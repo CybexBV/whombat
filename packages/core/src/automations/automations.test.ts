@@ -33,8 +33,7 @@ describe('cron parsing', () => {
     expect(f.hours.size).toBe(9);
     expect([...f.months]).toEqual([1, 2, 3]);
     expect([...f.weekdays]).toEqual([1, 2, 3, 4, 5]);
-  });
-  it('treats 7 as Sunday', () => {
+    // 7 is Sunday too.
     expect([...parseCron('0 0 * * 7').weekdays]).toEqual([0]);
   });
   it('refuses malformed expressions with a readable message', () => {

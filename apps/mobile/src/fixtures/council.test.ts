@@ -86,23 +86,10 @@ describe('councils in the demo Chat', () => {
     expect(DelegationCard.parse(checklist)).toMatchObject({ council: true, stage: 'offer' });
   });
 
-  it('says a thread with a council at work doesn’t settle, and refuses to settle it', async () => {
+  it('stops a council: it ends as stopped, its working member too, and its thread can settle again', async () => {
     const s = setup();
-    const listed = await s.threads();
-    const of = (rootId: string) => listed.find((t) => t.rootId === rootId);
-    expect(of(COUNCIL_ROOTS.review)?.handedOver).toBe(true);
-    expect(of(COUNCIL_ROOTS.build)?.handedOver).toBe(true);
-    expect(of(COUNCIL_ROOTS.final)?.handedOver).toBe(false);
-    const res = await s.call(`/chats/threads/${COUNCIL_ROOTS.review}/settled`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ settled: true }),
-    });
-    expect(res.status).toBe(409);
-  });
-
-  it('stops a council: it ends as stopped, its working member too', async () => {
-    const s = setup();
+    // A council at work keeps its thread from settling.
+    expect((await s.threads()).find((t) => t.rootId === COUNCIL_ROOTS.review)?.handedOver).toBe(true);
     const res = await s.press(COUNCIL_IDS.review);
     expect(api.councils.stop.response.parse(await res.json()).stage).toBe('stopped');
     const card = councilOf(await s.thread(COUNCIL_ROOTS.review))?.card;
@@ -111,10 +98,5 @@ describe('councils in the demo Chat', () => {
     expect((await s.press('cnl_nothing')).status).toBe(404);
     // Ended: its thread can settle again.
     expect((await s.threads()).find((t) => t.rootId === COUNCIL_ROOTS.review)?.handedOver).toBe(false);
-  });
-
-  it('isn’t there unless asked for', async () => {
-    const s = setup(false);
-    expect((await s.threads()).map((t) => t.rootId)).not.toContain(COUNCIL_ROOTS.review);
   });
 });

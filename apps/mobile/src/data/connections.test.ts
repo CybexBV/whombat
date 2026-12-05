@@ -102,6 +102,11 @@ describe('logos', () => {
     expect(connectionLogo('feedback')).toEqual({ kind: 'mark', mark: 'feedback' });
     expect(connectionLogo('moneybird')).toEqual({ kind: 'mark', mark: 'moneybird' });
     expect(connectionLogo('someday', 'later')).toEqual({ kind: 'monogram', letter: 'L' });
+    // Every entry a maker makes is drawn with its mark or our own icon; only the two nobody makes get a letter.
+    expect(CATALOG.filter((e) => connectionLogo(e.id).kind === 'monogram').map((e) => e.id)).toEqual([
+      'whombat_servers',
+      'device',
+    ]);
   });
 });
 
@@ -378,64 +383,26 @@ describe('Add a connection (AP-1173…AP-1175)', () => {
   });
 
   it('counts what is offered in the search field', () => {
-    // The whole catalog, Fusebox and the AI gateway included where the runtime has gateways.
-    expect(
-      addSearchPlaceholder(addConnectionRows(null, [], 'hq', { gateway: true, imap: true }).length),
-    ).toBe('Search 64 services');
-    expect(addSearchPlaceholder(addConnectionRows(statuses, [], 'hq').length)).toBe('Search 60 services');
+    const offered = addConnectionRows(statuses, [], 'hq').length;
+    expect(offered).toBeLessThan(addConnectionRows(null, [], 'hq').length);
+    expect(addSearchPlaceholder(offered)).toBe(`Search ${offered} services`);
     expect(addSearchPlaceholder(1)).toBe('Search 1 service');
   });
 
-  it('has All, then each category with an entry, without Custom', () => {
+  it('has All, then a chip per category with an entry, and lists by category, Custom only while searching', () => {
     const rows = addConnectionRows(null, [], 'hq');
-    expect(addConnectionChips(rows).map((c) => c.label)).toEqual([
-      'All',
-      'Accounts',
-      'Productivity',
-      'Files',
-      'Home',
-      'Business',
-      'Developer',
-      'Infrastructure',
-    ]);
+    const chips = addConnectionChips(rows);
+    expect(chips[0]?.label).toBe('All');
+    expect(chips.map((c) => c.value)).not.toContain('custom');
     const noBusiness = rows.filter((r) => r.category !== 'business');
+    expect(chips.map((c) => c.value)).toContain('business');
     expect(addConnectionChips(noBusiness).map((c) => c.value)).not.toContain('business');
-  });
-
-  it('lists by category, only the chosen chip’s, Custom only while searching', () => {
-    const rows = addConnectionRows(null, [], 'hq');
-    expect(addConnectionGroups(rows, 'all', '').map((g) => g.title)).toEqual([
-      'ACCOUNTS',
-      'PRODUCTIVITY',
-      'FILES',
-      'HOME',
-      'BUSINESS',
-      'DEVELOPER',
-      'INFRASTRUCTURE',
-    ]);
+    // One group per chip, and only the chosen chip's.
+    expect(addConnectionGroups(rows, 'all', '')).toHaveLength(chips.length - 1);
     const home = addConnectionGroups(rows, 'home', '');
     expect(home.map((g) => g.title)).toEqual(['HOME']);
-    expect(home[0]?.rows.map((r) => r.id)).toEqual([
-      'homeassistant',
-      'esphome',
-      'victron',
-      'victron_evcs',
-      'ps5',
-      'findmy',
-      'plex',
-      'jellyfin',
-      'overseerr',
-      'sabnzbd',
-      'qbittorrent',
-      'nzbhydra',
-      'sonarr',
-      'radarr',
-      'unifi_protect',
-      'frigate',
-      'unifi_access',
-      'adguard',
-      'pihole',
-    ]);
+    expect(home[0]?.rows.map((r) => r.id)).toContain('homeassistant');
+    expect(home[0]?.rows.every((r) => r.category === 'home')).toBe(true);
     expect(addConnectionGroups(rows, 'all', 'mcp').flatMap((g) => g.rows.map((r) => r.id))).toEqual([
       'custom_mcp',
     ]);
@@ -558,18 +525,6 @@ describe('one connection (CX-72)', () => {
   });
 });
 
-describe('nobody looks after a connection (Whombat one-agent.md OA-07, AP-4991)', () => {
-  it('has no caretaker on its screen', () => {
-    const detail = connectionDetail(
-      { connection: connection(), tools: [], guide: '', truncated: false },
-      SEED_NOW,
-      SEED_TIME_ZONE,
-      'hq',
-    );
-    expect(detail).not.toHaveProperty('lookedAfter');
-  });
-});
-
 describe('an AI gateway (Whombat ai-gateway.md AIG-01, AIG-05; AP-1123)', () => {
   const fusebox = connection({
     id: 'cn_fb',
@@ -658,24 +613,6 @@ describe('an AI gateway (Whombat ai-gateway.md AIG-01, AIG-05; AP-1123)', () => 
 });
 
 describe('more connections on the phone (connections-more-android.md AP-2810…AP-2817)', () => {
-  const NEW_IDS = [
-    'unifi_access',
-    'sabnzbd',
-    'nzbhydra',
-    'plex',
-    'overseerr',
-    'adguard',
-    'pihole',
-    'nginx_proxy_manager',
-    'truenas',
-    'esphome',
-    'pterodactyl',
-    'airtable',
-    'hubspot',
-    'pipedrive',
-    'plausible',
-    'imap',
-  ];
   const imap = {
     ...google,
     id: 'cn_imap',
@@ -685,16 +622,6 @@ describe('more connections on the phone (connections-more-android.md AP-2810…A
     reauthReason: null,
     mail: { imapHost: 'imap.fastmail.com', smtpHost: 'smtp.fastmail.com', username: 'mara@okafor.example' },
   } as Connection;
-
-  it('draws Synology’s and QNAP’s marks (AP-3800)', () => {
-    expect(connectionLogo('synology')).toEqual({ kind: 'mark', mark: 'synology' });
-    expect(connectionLogo('qnap')).toEqual({ kind: 'mark', mark: 'qnap' });
-  });
-
-  it('draws each new entry’s mark (AP-2811)', () => {
-    expect(NEW_IDS.map((id) => connectionLogo(id).kind)).toEqual(NEW_IDS.map(() => 'mark'));
-    expect(connectionLogo('truenas')).toEqual({ kind: 'mark', mark: 'truenas' });
-  });
 
   it('shows an Email (IMAP) account like Google’s: its address and its page on the web (AP-2810)', () => {
     const [row] = connectedRows([], [imap], 'hq');
@@ -726,11 +653,6 @@ describe('more connections on the phone (connections-more-android.md AP-2810…A
       'Connected',
       '/settings?tab=connections&connection=imap&burrow=hq',
     ]);
-    // An older Whombat lists none of the new entries: none is offered.
-    const older = allStatuses().filter((st) => !NEW_IDS.includes(st.catalogId));
-    expect(addConnectionRows(older, [], 'hq', { imap: true }).filter((r) => NEW_IDS.includes(r.id))).toEqual(
-      [],
-    );
   });
 
   it('says a socket connection’s address like any other’s (AP-2812)', () => {

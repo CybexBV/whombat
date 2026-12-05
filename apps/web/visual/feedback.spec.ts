@@ -38,15 +38,19 @@ async function openIntegration(page: Page) {
 }
 
 for (const theme of THEMES) {
-  test(`settings, Feedback list (${theme})`, async ({ page }) => {
+  // One journey: the list, the integration's page, its widget settings and its installation snippets.
+  test(`settings, Feedback list and integration (${theme})`, async ({ page }) => {
     await openFeedback(page, theme);
     await expect(page).toHaveScreenshot(`feedback-list-${theme}.png`);
-  });
-
-  test(`settings, Feedback integration (${theme})`, async ({ page }) => {
-    await openFeedback(page, theme);
     const view = await openIntegration(page);
     await expect(page).toHaveScreenshot(`feedback-integration-${theme}.png`);
+    // The widget settings first: choosing an installation method below must not be in their shot.
+    await view
+      .getByText('THE FORM ON YOUR WEBSITE', { exact: true })
+      .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await view.getByText('REPORTER SIGN-IN', { exact: true }).waitFor();
+    await settle(page);
+    await expect(page).toHaveScreenshot(`feedback-integration-widget-${theme}.png`);
     await view.getByText('INSTALL', { exact: true }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await settle(page);
     await expect(page).toHaveScreenshot(`feedback-integration-install-${theme}.png`);
@@ -61,17 +65,6 @@ for (const theme of THEMES) {
     await expect(view.locator('pre')).not.toContainText('Report a problem');
     await settle(page);
     await expect(page).toHaveScreenshot(`feedback-integration-install-custom-${theme}.png`);
-  });
-
-  test(`settings, Feedback integration widget settings (${theme})`, async ({ page }) => {
-    await openFeedback(page, theme);
-    const view = await openIntegration(page);
-    await view
-      .getByText('THE FORM ON YOUR WEBSITE', { exact: true })
-      .evaluate((el) => el.scrollIntoView({ block: 'start' }));
-    await view.getByText('REPORTER SIGN-IN', { exact: true }).waitFor();
-    await settle(page);
-    await expect(page).toHaveScreenshot(`feedback-integration-widget-${theme}.png`);
   });
 
   test(`settings, Feedback new integration (${theme})`, async ({ page }) => {

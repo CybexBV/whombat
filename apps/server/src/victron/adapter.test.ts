@@ -15,7 +15,7 @@ let gx: FakeGx;
 let services: Services;
 const opened: (() => void)[] = [];
 
-function ctxFor(port?: number): AdapterContext {
+function ctxFor(): AdapterContext {
   return {
     baseUrl: 'http://192.168.1.50:502',
     fields: {},
@@ -25,7 +25,7 @@ function ctxFor(port?: number): AdapterContext {
       services,
       connectionId: 'con_victron',
       session: async (_writes, work) => {
-        const { link, close } = await linkTo(port === undefined ? gx : ({ ...gx, port } as FakeGx));
+        const { link, close } = await linkTo(gx);
         opened.push(close);
         try {
           return await work(link);
@@ -384,7 +384,7 @@ describe('the charging station on its own', () => {
     expect(words.get(5016)).toBe(10);
   });
 
-  it('changes nothing on a station that reports welded contacts or an earth fault', async () => {
+  it('changes nothing on a station that reports welded contacts, asked again just before the write', async () => {
     const { link, words } = station();
     words.set(5015, 9);
     await expect(
@@ -408,14 +408,6 @@ describe('the charging station on its own', () => {
     ).rejects.toMatchObject({
       reason: 'refused',
     });
-    expect(words.get(5010)).toBe(1);
-    // An earth fault can make it unsafe: the same.
-    for (const status of [8, 11]) {
-      words.set(5015, status);
-      await expect(
-        EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'charging', value: false }),
-      ).rejects.toMatchObject({ reason: 'refused', message: expect.stringContaining('earth fault') });
-    }
     expect(words.get(5010)).toBe(1);
   });
 

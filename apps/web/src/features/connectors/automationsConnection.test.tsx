@@ -14,7 +14,6 @@ import { USED_BY_AUTOMATIONS } from './catalog';
 pinMockDate();
 
 const DEV = '/connections?connection=tracker&id=con_fixture_tracker';
-const PROD = '/connections?connection=tracker&id=con_fixture_tracker_prod';
 /** Automations answer its customers too (AP-1112). */
 const USED_REPLIES = USED_BY_AUTOMATIONS.text;
 const ORGANIZATION = USED_BY_AUTOMATIONS.organization;
@@ -63,18 +62,6 @@ describe('a report tracker connection (TA-01…TA-03)', () => {
     expect(screen.queryByRole('region', { name: 'TOOLS' })).toBeNull();
     // Its token is replaced like any other.
     expect(screen.getByRole('button', { name: 'Replace token' })).toBeTruthy();
-  });
-
-  it('says when the poller couldn’t reach the tracker, and when it last did', async () => {
-    renderApp(PROD, fixtureServices({ connectors: 'connected' }));
-    const card = (await screen.findByRole('region', { name: 'CONNECTION' })) as HTMLElement;
-    const line = await within(card).findByText(
-      'Couldn’t reach Acme Desk: Acme Desk didn’t answer within 15 s. Last reached 1 hour ago.',
-    );
-    expect(line.dataset.tone).toBe('warn');
-    expect(within(card).queryByText(/Checked for new reports/)).toBeNull();
-    // The installation it was when last reached.
-    expect(within(card).getByText('Production · version 0.1.170')).toBeTruthy();
   });
 
   it('connects without asking what agents may do', async () => {

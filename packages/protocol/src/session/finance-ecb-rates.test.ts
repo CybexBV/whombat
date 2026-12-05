@@ -10,7 +10,6 @@ import { api } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { decodeTolerant } from './tolerant.js';
-import { FINANCE_ANSWERS_MINOR, FINANCE_ECB_RATES_MINOR } from './version.js';
 
 /** The ready notes before the ECB rates minor. */
 const DraftReadyNoteBefore = z.discriminatedUnion('code', [
@@ -90,10 +89,6 @@ const ecbDraft = {
 };
 
 describe('ECB rates against the schemas of the minor before them', () => {
-  it('comes after the quick answers', () => {
-    expect(FINANCE_ECB_RATES_MINOR).toBeGreaterThan(FINANCE_ANSWERS_MINOR);
-  });
-
   it('reads a draft at the ECB rate whole today and without the new note on an older app', () => {
     const today = decodeTolerant(FinanceProposal, ecbDraft);
     expect(today.ok && today.skipped).toEqual([]);

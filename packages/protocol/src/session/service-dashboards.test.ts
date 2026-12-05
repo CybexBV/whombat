@@ -14,7 +14,7 @@ const REF = 'eyJjIjoiY29uX3BsZXgiLCJzIjoiYyJ9.q3Vx9LpA0dZkT7mW2bNcYe';
 const open = (resource: unknown) => ({ t: 'open', stream: 11, spec: { kind: 'download', resource } });
 
 describe('a picture as a download (CT-1000)', () => {
-  it('opens a thing’s picture by its ref', () => {
+  it('opens a thing’s picture by its ref; refuses a ref that isn’t one, a thing too long and a missing part', () => {
     const r = Open.safeParse(
       open({ type: 'thing-image', burrow: 'lumio-bv', thing: 'connection:con_plex', ref: REF }),
     );
@@ -24,9 +24,6 @@ describe('a picture as a download (CT-1000)', () => {
       resource: { type: 'thing-image', burrow: 'lumio-bv', thing: 'connection:con_plex', ref: REF },
     });
     expect(spec.kind === 'download' && spec.resource.type).toBe('thing-image');
-  });
-
-  it('refuses a ref that isn’t one, a thing too long and a missing part', () => {
     for (const resource of [
       { type: 'thing-image', burrow: 'lumio-bv', thing: 'connection:con_plex', ref: 'short.ref' },
       {

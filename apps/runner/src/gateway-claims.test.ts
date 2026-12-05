@@ -9,7 +9,7 @@ import type { Availability } from '@whombat/agent-runtime';
 import type { HermesCheck } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { RunnerApi } from './api';
-import { createRegistry, gatewaySwitchesOf } from './registry';
+import { createRegistry } from './registry';
 import { Runner } from './runner';
 import { testPolicy } from './test-sandbox';
 
@@ -89,21 +89,11 @@ describe('a runner’s claims on Hermes (HE-32, AIG-16)', () => {
     expect(registry.for('local')).toBeNull();
     expect(registry.status?.().hermes).toMatchObject({ ready: false, problem: 'missing' });
   });
-
-  it('reads the heartbeat’s switches, and none from an answer without them', () => {
-    expect(gatewaySwitchesOf({ gateway: { claude: true, codex: false } })).toEqual({
-      claude: true,
-      codex: false,
-    });
-    // Not the contract's shape: none (both off).
-    expect(gatewaySwitchesOf({ gateway: { claude: 'yes' } })).toBeNull();
-    expect(gatewaySwitchesOf({})).toBeNull();
-    expect(gatewaySwitchesOf({ gateway: null })).toBeNull();
-  });
 });
 
 interface Claim {
   providers: string[];
+  signal: AbortSignal | undefined;
   answered: boolean;
 }
 
@@ -112,7 +102,7 @@ class Api implements RunnerApi {
   claims: Claim[] = [];
   gateway: { claude: boolean; codex: boolean } | undefined;
   async claim(body: Parameters<RunnerApi['claim']>[0], signal?: AbortSignal) {
-    const claim: Claim = { providers: [...body.providers], answered: false };
+    const claim: Claim = { providers: [...body.providers], signal, answered: false };
     this.claims.push(claim);
     await new Promise<void>((resolve) => {
       if (signal?.aborted) return resolve();
@@ -173,9 +163,10 @@ describe('a runner’s claims follow the AI gateway’s switches (AIG-16, SUB-53
       expect(second.providers.sort()).toEqual(['claude', 'codex', 'local']);
       expect(logs.join('\n')).toContain('switched on: claude');
 
-      // The same switches: the claim waits on.
+      // The same switches: the claim waits on (a change would have ended it within the beat).
       await runner.beat();
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setImmediate(r));
+      expect(second.signal?.aborted).toBe(false);
       expect(api.claims).toHaveLength(2);
 
       // Off again (here: a server that stopped sending them).

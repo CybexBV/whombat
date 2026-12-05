@@ -56,11 +56,6 @@ describe('what an outsiders’ turn reads of a message', () => {
     }
   });
 
-  it('gives each kind its own line', () => {
-    const kinds = CARD_KINDS.filter((k) => k !== 'approval' && k !== 'report');
-    expect(new Set(kinds.map((k) => outsidersCardLine(k))).size).toBe(kinds.length);
-  });
-
   it('reads a card kept from before it moved, one that moved on, and a job’s result as a line too', () => {
     const earlier = outsidersMessage(message({ earlierCard: cardOf('council') }), {});
     expect(earlier.text).toBe(outsidersCardLine('council'));

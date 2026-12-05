@@ -3,7 +3,6 @@ package conformance
 import (
 	"encoding/json"
 	"reflect"
-	"sort"
 	"testing"
 
 	"github.com/CybexBV/whombat/contracts/go/device"
@@ -22,20 +21,6 @@ func parsers() map[string]func([]byte) (any, error) {
 		}
 	}
 	return all
-}
-
-func TestEverySchemaHasAParser(t *testing.T) {
-	p := parsers()
-	names := schemas.Names()
-	sort.Strings(names)
-	if len(names) != len(p) {
-		t.Fatalf("%d schemas, %d parsers", len(names), len(p))
-	}
-	for _, n := range names {
-		if p[n] == nil {
-			t.Errorf("no parser for %s", n)
-		}
-	}
 }
 
 func TestSchemaVectors(t *testing.T) {

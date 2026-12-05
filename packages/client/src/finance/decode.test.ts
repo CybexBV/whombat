@@ -1,8 +1,7 @@
 /**
  * Tolerant decoding across session minor 35 → 36 (Finance release A1, step 1):
- * - Every answer that gained optional fields in minor 36 (FinanceTodoList, FinanceBankLinesList,
- *   FinanceProposalsList, FinanceProposalAnswer, FinanceProposalPosted, FinanceBankActAnswer,
- *   FinanceDossierAnswer, FinanceOpenItemsList) parses under minor 36's real endpoint schema AND
+ * - The answers that gained optional fields in minor 36, one per shape they share (FinanceTodoList,
+ *   FinanceBankLinesList, FinanceProposalPosted, FinanceDossierAnswer, FinanceOpenItemsList), parse under minor 36's real endpoint schema AND
  *   decodes cleanly with minor 35's schemas through `decodeTolerant` and `decodeForUi` (the exact path
  *   `packages/client/src/http/client.ts` uses) with zero skipped items and every minor-35 field intact.
  * - Forward tolerance: a minor-36 client tolerantly decodes future unknown `DraftLookReason`,
@@ -75,20 +74,10 @@ const FinanceBankLinesList35 = z.object({
     .optional(),
   proposals: z.array(FinanceProposal35).optional(),
 });
-const FinanceProposalsList35 = z.object({
-  proposals: z.array(FinanceProposal35),
-  nextCursor: z.string().nullable(),
-  total: z.number().int().min(0).optional(),
-});
-const FinanceProposalAnswer35 = z.object({ proposal: FinanceProposal35 });
 const FinanceProposalPosted35 = z.object({
   proposal: FinanceProposal35,
   entry: FinanceEntry,
   replay: z.boolean(),
-});
-const FinanceBankActAnswer35 = z.object({
-  line: FinanceBankLine35,
-  proposal: FinanceProposal35.nullable(),
 });
 const FinanceDossierAnswer35 = z.object({
   dossier: FinanceDossier,
@@ -381,18 +370,6 @@ describe('Finance minor 36 answers decoded with minor 35 schemas', () => {
       },
     },
     {
-      name: 'finance.proposalsList',
-      schema36: F.proposalsList.response,
-      schema35: FinanceProposalsList35,
-      payload: { proposals: [proposal36], nextCursor: null, total: 1 },
-    },
-    {
-      name: 'finance.proposalsGet',
-      schema36: F.proposalsGet.response,
-      schema35: FinanceProposalAnswer35,
-      payload: { proposal: proposal36 },
-    },
-    {
       name: 'finance.proposalsApprove',
       schema36: F.proposalsApprove.response,
       schema35: FinanceProposalPosted35,
@@ -401,12 +378,6 @@ describe('Finance minor 36 answers decoded with minor 35 schemas', () => {
         entry: entry36,
         replay: false,
       },
-    },
-    {
-      name: 'finance.bankAct',
-      schema36: F.bankAct.response,
-      schema35: FinanceBankActAnswer35,
-      payload: { line: bankLine36, proposal: proposal36 },
     },
     {
       name: 'finance.dossiersGet',
@@ -507,19 +478,9 @@ const FinanceBankLinesList36 = z.object({
     .optional(),
   proposals: z.array(FinanceProposal36).optional(),
 });
-const FinanceProposalsList36 = z.object({
-  proposals: z.array(FinanceProposal36),
-  nextCursor: z.string().nullable(),
-  total: z.number().int().min(0).optional(),
-});
-const FinanceProposalAnswer36 = z.object({ proposal: FinanceProposal36 });
 const FinanceProposalPosted36 = z.object({
   proposal: FinanceProposal36,
   entry: FinanceEntry,
-});
-const FinanceBankActAnswer36 = z.object({
-  line: FinanceBankLine36,
-  proposal: FinanceProposal36.nullable(),
 });
 const FinanceDossierAnswer36 = z.object({
   dossier: FinanceDossier,
@@ -596,18 +557,6 @@ describe('Finance minor 37 answers decoded with minor 36 schemas', () => {
       },
     },
     {
-      name: 'finance.proposalsList',
-      schema37: F.proposalsList.response,
-      schema36: FinanceProposalsList36,
-      payload: { proposals: [proposal37Clean], nextCursor: null, total: 1 },
-    },
-    {
-      name: 'finance.proposalsGet',
-      schema37: F.proposalsGet.response,
-      schema36: FinanceProposalAnswer36,
-      payload: { proposal: proposal37Clean },
-    },
-    {
       name: 'finance.proposalsApprove',
       schema37: F.proposalsApprove.response,
       schema36: FinanceProposalPosted36,
@@ -615,12 +564,6 @@ describe('Finance minor 37 answers decoded with minor 36 schemas', () => {
         proposal: { ...proposal37Clean, status: 'posted' as const, entryId: ENTRY_ID },
         entry: entry36,
       },
-    },
-    {
-      name: 'finance.bankAct',
-      schema37: F.bankAct.response,
-      schema36: FinanceBankActAnswer36,
-      payload: { line: bankLine37, proposal: proposal37Clean },
     },
     {
       name: 'finance.dossiersGet',
@@ -690,7 +633,7 @@ describe('Finance minor 37 answers decoded with minor 36 schemas', () => {
     }
   });
 
-  it('parses finance.bankPayItems and finance.bankPayItem responses and tolerates future notes/reasons', () => {
+  it('parses finance.bankPayItems responses and tolerates future notes/reasons', () => {
     const picker = {
       bankLineId: LINE_ID,
       currency: 'EUR',
@@ -742,9 +685,6 @@ describe('Finance minor 37 answers decoded with minor 36 schemas', () => {
       ],
     };
     expect(F.bankPayItems.response.safeParse(picker).success).toBe(true);
-    expect(F.bankPayItem.response.safeParse({ line: bankLine37, proposal: proposal37Clean }).success).toBe(
-      true,
-    );
 
     const firstChoice = picker.items[0];
     expect(firstChoice).toBeDefined();

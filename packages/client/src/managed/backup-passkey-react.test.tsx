@@ -77,34 +77,13 @@ describe('one default passkey action', () => {
     expect(overview.result.current.busy).toBe(false);
   });
 
-  it('keeps pending appliances visible even when the current Whombat is ready', async () => {
+  it('keeps Finish setup after an interrupted check or a pending Whombat, even if the saved status says ready', async () => {
     const scope = {};
     const load = vi.fn().mockResolvedValue(ready);
     const invoke = vi
       .fn()
-      .mockResolvedValueOnce({ note: 'Office is offline', complete: false, pending: true })
+      .mockResolvedValueOnce({ note: onePasskeyText('en').cancelled, complete: false, pending: true })
       .mockResolvedValueOnce({ note: 'Everything checked', complete: true });
-    const first = renderHook(() => useBackupPasskeyAction(scope, invoke, load));
-    await waitFor(() => expect(first.result.current.view?.phase).toBe('ready'));
-    await act(async () => {
-      await first.result.current();
-    });
-    first.unmount();
-    const next = renderHook(() => useBackupPasskeyAction(scope, invoke, load));
-    expect(next.result.current.view?.phase).toBe('incomplete');
-    expect(next.result.current.label).toBe(T.finish);
-    await act(async () => {
-      await next.result.current();
-    });
-    expect(next.result.current.view?.phase).toBe('ready');
-  });
-
-  it('keeps Finish setup after an interrupted check, even if the last saved status says ready', async () => {
-    const scope = {};
-    const load = vi.fn().mockResolvedValue(ready);
-    const invoke = vi
-      .fn()
-      .mockResolvedValue({ note: onePasskeyText('en').cancelled, complete: false, pending: true });
     const devices = renderHook(() => useBackupPasskeyAction(scope, invoke, load));
     await waitFor(() => expect(devices.result.current.view?.phase).toBe('ready'));
     await act(async () => {
@@ -114,8 +93,13 @@ describe('one default passkey action', () => {
     expect(devices.result.current.label).toBe(T.finish);
     devices.unmount();
     const overview = renderHook(() => useBackupPasskeyAction(scope, invoke, load));
+    expect(overview.result.current.view?.phase).toBe('incomplete');
     expect(overview.result.current.label).toBe(T.finish);
     expect(overview.result.current.note).toBe(onePasskeyText('en').cancelled);
+    await act(async () => {
+      await overview.result.current();
+    });
+    expect(overview.result.current.view?.phase).toBe('ready');
   });
 
   it('does not start a ceremony when account status cannot be read; retry only reloads', async () => {

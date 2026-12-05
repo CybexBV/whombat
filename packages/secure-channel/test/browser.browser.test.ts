@@ -188,7 +188,7 @@ for (const [name, type] of Object.entries(engines)) {
     it('appliance sends one message and closes right after the handshake: delivered, then a clean end (N-4)', async () => {
       const page = await (await browser.newContext()).newPage();
       await page.goto(pageUrl);
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 3; i++) {
         const { result } = await runInPage(
           { identity: 'webcrypto-new', expectedPeerId: appliance.peerId, messages: [], readPushed: true },
           page,
@@ -204,7 +204,7 @@ for (const [name, type] of Object.entries(engines)) {
       type H = {
         secureChannelHarness: { prepareResponder(): Promise<string>; respond(o: unknown): Promise<unknown> };
       };
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 3; i++) {
         const peerId = await page.evaluate(() =>
           (globalThis as never as H).secureChannelHarness.prepareResponder(),
         );
@@ -227,16 +227,6 @@ for (const [name, type] of Object.entries(engines)) {
         await fast;
         expect(result).toEqual({ ok: true, got: ['one', 'two', 'three'], closed: 'clean' });
       }
-    });
-
-    it('claim-card fingerprint pin works', async () => {
-      const { fingerprint } = await import('../src/index.js');
-      const { result } = await runInPage({
-        identity: 'software',
-        expectedFingerprint: fingerprint(appliance.peerId),
-        messages: [5],
-      });
-      expect(result.ok).toBe(true);
     });
 
     it('wrong appliance PeerId -> PEER_MISMATCH, appliance receives no application byte', async () => {

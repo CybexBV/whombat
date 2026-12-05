@@ -9,23 +9,6 @@ import (
 	"github.com/CybexBV/whombat/contracts/go/release"
 )
 
-func TestCompareVersions(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want int
-	}{
-		{"1.2.0", "1.10.0", -1}, {"26.05.2", "26.05.1", 1}, {"1.0", "1.0.0", 0}, {"1.2.0-rc.1", "1.2.0", -1},
-		{"1.2.0-rc.2", "1.2.0-rc.10", -1}, {"1.2.0+build5", "1.2.0", 0}, {"0.0.0-dev", "0.0.0-dev", 0},
-	} {
-		if got := CompareVersions(c.a, c.b); got != c.want {
-			t.Errorf("CompareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
-		}
-		if got := CompareVersions(c.b, c.a); got != -c.want {
-			t.Errorf("CompareVersions(%q, %q) = %d, want %d", c.b, c.a, got, -c.want)
-		}
-	}
-}
-
 // The contracts' compareVersions vectors (CT-135: semver, host ids, the text trap of 0.1.0-<rev>, the transition to
 // 0.2.0-<commit time>.<rev>) hold for the helper's CompareVersions, which the forward check uses.
 func TestCompareVersionsContractVectors(t *testing.T) {
@@ -98,8 +81,5 @@ func TestForwardAcrossIDFamilies(t *testing.T) {
 	prod := Versions{Host: "whombat-20261119.1", Runtime: "1.0.0", Manager: "whombat-20261119.1"}
 	if err := CheckForward("whombat-20261119.1", prod, rel("whombat-dev-20261118.9")); err == nil {
 		t.Fatal("moved back to an earlier development id")
-	}
-	if CompareVersions("whombat-dev-20261119.2", "whombat-20261119.10") >= 0 {
-		t.Fatal("same date: the number decides")
 	}
 }

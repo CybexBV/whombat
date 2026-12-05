@@ -8,7 +8,7 @@
 import { ASSESSOR_TOOLS } from '@whombat/agent-runtime/feedback';
 import { type AgentRuntime, FEEDBACK_MAX_ASSESSMENT_ATTEMPTS, type FeedbackIntegration } from '@whombat/core';
 import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyAgentToken } from '../auth/agent-tokens';
 import { setRepoEnabled } from '../commands/burrows';
 import { sendMessage } from '../commands/messages';
@@ -643,9 +643,7 @@ describe('failures, retries and the attempts cap (FB-23)', () => {
       expect(await t.services.runtime.sweepUnrunnable()).toBe(1);
       const failed = await reportRow(report.id);
       expect(failed.assessmentState).toBe('failed');
-      expect(failed.assessmentReason).toBe(
-        'The agent’s AI provider isn’t set up on this Whombat, so the assessment couldn’t run.',
-      );
+      expect(failed.assessmentReason).toContain('AI provider');
       await setAgentRuntime(IDS.dusty, { provider: 'claude' });
       await t.commit(IDS.mara, retryAssessment, { reportId: report.id });
       await pass();
@@ -687,11 +685,14 @@ describe('failures, retries and the attempts cap (FB-23)', () => {
     expect(await runner().complete(ctx, { outcome: 'failed', error: RUNNER_SHUTDOWN })).toBe(200);
     const [requeued] = await dispatchesOf(report.id);
     expect(requeued).toMatchObject({ state: 'queued' });
-    await new Promise((r) => setTimeout(r, 60));
-    // Nothing is left to do: no turn, no “I couldn’t finish this”.
-    expect(await runner().claim()).toBeNull();
-    const [ended] = await dispatchesOf(report.id);
-    expect(ended).toMatchObject({ state: 'done' });
+    // Nothing is left to do once its short retry wait is over: no turn, no “I couldn’t finish this”.
+    await vi.waitFor(
+      async () => {
+        expect(await runner().claim()).toBeNull();
+        expect((await dispatchesOf(report.id))[0]?.state).toBe('done');
+      },
+      { timeout: 5000, interval: 10 },
+    );
     expect(await threadOf(report.rootMessageId)).toHaveLength(before);
     expect(await reportRow(report.id)).toMatchObject({ assessmentState: 'done' });
   });
@@ -710,17 +711,23 @@ describe('failures, retries and the attempts cap (FB-23)', () => {
     await expire();
     await t.services.runtime.sweep();
     expect((await reportRow(report.id)).assessmentState).toBe('running');
-    await new Promise((r) => setTimeout(r, 60));
-    const second = await claimFor(report.id);
+    // Claimable again once its short retry wait is over.
+    const second = await vi.waitFor(
+      async () => {
+        const ctx = await runner().claim();
+        if (!ctx) throw new Error('not claimable yet');
+        return ctx;
+      },
+      { timeout: 5000, interval: 10 },
+    );
+    expect(second.feedback?.reportId).toBe(report.id);
     expect(second.dispatch.id).toBe(first.dispatch.id);
     expect(second.dispatch.providerSessionId).toBeNull();
     await expire();
     await t.services.runtime.sweep();
-    expect(await reportRow(report.id)).toMatchObject({
-      assessmentState: 'failed',
-      assessmentReason:
-        'The agent’s runner stopped responding during the assessment, and again when it was retried.',
-    });
+    const failed = await reportRow(report.id);
+    expect(failed.assessmentState).toBe('failed');
+    expect(failed.assessmentReason).toContain('stopped responding');
   });
 });
 

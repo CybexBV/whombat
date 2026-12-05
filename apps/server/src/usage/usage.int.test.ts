@@ -80,15 +80,6 @@ function reading(windows: UsageWindow[], extra: Partial<ProbeUsage> = {}): Probe
   };
 }
 
-async function _personIn(accountId: string): Promise<string> {
-  const [row] = await t.services.db
-    .select()
-    .from(principals)
-    .where(and(eq(principals.burrowId, moss.burrowId), eq(principals.accountId, accountId)));
-  if (!row) throw new Error('not in burrow');
-  return row.id;
-}
-
 async function dmOf(personId: string): Promise<{ agentId: string; dmId: string }> {
   const [agent] = await t.services.db
     .select()
@@ -303,7 +294,7 @@ describe('alerts', () => {
 });
 
 describe('the probe schedule', () => {
-  it('probes what is due, never an API key, never under a running turn; drops signed-out snapshots', async () => {
+  it('probes what is due, never under a running turn; drops signed-out snapshots', async () => {
     source.answers.set(`${moss.maraAccount}/claude`, reading([window('five_hour', 5)]));
     await onClaude();
     const { dispatchId } = await agentTokenFor(t.services, moss.burrowId, moss.agent, moss.maraDm, {

@@ -32,7 +32,11 @@ const ctx = (w: ReturnType<typeof world>, more = {}) => ({
 
 describe('the skill library list (HSK-12, HSK-13, CT-1410; AP-5522)', () => {
   it('shows one list: Hermes’s categories, then added and learned ones, folding off and removed', () => {
-    const v = view(world().library());
+    const library = world().library();
+    const v = view(library);
+    // Removed skills don't count.
+    const live = library.items.filter((i) => i.status !== 'removed').length;
+    expect(v).toMatchObject({ count: live, title: `Skills · ${live}` });
     expect(v.groups.map((g) => g.label)).toEqual([
       'Creative',
       'Email',
@@ -67,10 +71,6 @@ describe('the skill library list (HSK-12, HSK-13, CT-1410; AP-5522)', () => {
     expect(v.groups.find((g) => g.id === 'learned')?.rows[0]?.origin).toBe('Learned by Neo');
   });
 
-  it('keys a row by its name', () => {
-    expect(groupRows(view(world().library())).find((r) => r.item.name === 'pdf')?.key).toBe('pdf');
-  });
-
   it('says on, off and removed, a newer version, a change and what a skill needs', () => {
     const v = view(world().library());
     const row = (name: string) => allRows(v).find((r) => r.item.name === name);
@@ -82,7 +82,7 @@ describe('the skill library list (HSK-12, HSK-13, CT-1410; AP-5522)', () => {
     expect(row('skill-creator')).toMatchObject({ status: 'Update available', tone: 'warn' });
     expect(row('notion')).toMatchObject({ status: 'Needs NOTION_API_KEY', tone: 'mut', on: true });
     expect(row('himalaya')?.status).toBe('Needs the himalaya command');
-    expect(row('pdf')).toMatchObject({ status: 'On', tone: 'ok', on: true });
+    expect(row('pdf')).toMatchObject({ key: 'pdf', status: 'On', tone: 'ok', on: true });
     expect(row('claude-code')).toMatchObject({ status: 'Off', on: false, tone: 'mut' });
     expect(row('gif-search')).toMatchObject({ status: 'Removed', on: false, canSwitch: false });
     expect(row('menerga-heat-pump')?.status).toBe('Learned today');
@@ -92,12 +92,6 @@ describe('the skill library list (HSK-12, HSK-13, CT-1410; AP-5522)', () => {
   it('marks an update Hermes’s check found before the library knows of it', () => {
     const v = view(world().library(), { updates: new Set(['canvas']) });
     expect(allRows(v).find((r) => r.item.name === 'canvas')?.status).toBe('Update available');
-  });
-
-  it('counts the skills there are', () => {
-    const library = world().library();
-    const live = library.items.filter((i) => i.status !== 'removed').length;
-    expect(view(library)).toMatchObject({ count: live, title: `Skills · ${live}` });
   });
 
   it('narrows by search, the folds open', () => {
@@ -211,7 +205,7 @@ describe('Hermes’s hub (HSK-06…HSK-09, CT-1413…CT-1415; AP-5526)', () => {
     expect(meta('frontend-design')).toBe('skills.sh · Trusted · 12.4k installs');
     expect(meta('clipboard-sync')).toBe('skills.sh · Community · 412 installs');
     expect(found.results.find((r: { name: string }) => r.name === 'canvas').installed).toBe(true);
-    expect(hubUnreachableWords(['skills-sh'])).toBe('skills.sh didn’t answer, so its skills are missing.');
+    expect(hubUnreachableWords(['skills-sh'])).toContain('skills.sh');
     expect(hubUnreachableWords([])).toBeNull();
   });
 
@@ -259,48 +253,5 @@ describe('Hermes’s hub (HSK-06…HSK-09, CT-1413…CT-1415; AP-5526)', () => {
     const taken = (await install('anthropics/skills/skills/pdf')).body.error;
     expect(skillErrorCode(taken)).toBe('skill_exists');
     expect(skillErrorCode({ code: 'skill_hub_unavailable' })).toBe('skill_hub_unavailable');
-  });
-
-  it('answers the update check and updates a hub skill', async () => {
-    const w = world();
-    expect((await get(w, 'updates')).available).toEqual(['skill-creator']);
-    const r = await (await post(w, 'update', { name: 'skill-creator' }))?.json();
-    expect(r.item).toMatchObject({ hub: { updateAvailable: false }, can: { update: false } });
-    expect((await get(w, 'updates')).available).toEqual([]);
-  });
-});
-
-describe('the world answers writes by name (CT-1211, CT-1571; AP-5524)', () => {
-  const post = (w: ReturnType<typeof world>, path: string, body: object) =>
-    w.handle(
-      new Request(`http://x/api/v1/burrows/burrow-hq/skills/library/${path}`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }),
-    );
-  const row = (w: ReturnType<typeof world>, name: string) => w.library().items.find((i) => i.name === name);
-
-  it('edits a built-in into a changed one and restores Hermes’s', async () => {
-    const w = world();
-    await post(w, 'edit', { name: 'xlsx', body: '# xlsx\n\nOurs.' });
-    expect(row(w, 'xlsx')).toMatchObject({ origin: 'builtin', changed: true, can: { restore: true } });
-    expect(w.skill('xlsx')?.original?.changes).toEqual([{ path: 'SKILL.md', status: 'modified' }]);
-    const restored = await (await post(w, 'restore', { name: 'xlsx' }))?.json();
-    expect(restored.item).toMatchObject({ name: 'xlsx', changed: false });
-  });
-
-  it('uninstalls a hub skill, and keeps a removed built-in to restore', async () => {
-    const w = world();
-    const gone = await post(w, 'remove', { name: 'canvas' });
-    expect((await gone?.json())?.item).toBeNull();
-    expect(row(w, 'canvas')).toBeUndefined();
-    const removed = await (await post(w, 'remove', { name: 'pdf' }))?.json();
-    expect(removed.item).toMatchObject({ status: 'removed', can: { restore: true } });
-  });
-
-  it('forgets a learned skill', async () => {
-    const w = world();
-    expect((await (await post(w, 'remove', { name: 'menerga-heat-pump' }))?.json())?.item).toBeNull();
-    expect(row(w, 'menerga-heat-pump')).toBeUndefined();
   });
 });

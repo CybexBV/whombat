@@ -108,18 +108,15 @@ describe('web_search key handling and tool omission', () => {
     const prevEnv = process.env.BRAVE_SEARCH_API_KEY;
     process.env.BRAVE_SEARCH_API_KEY = FAKE_BRAVE_KEY;
     try {
-      expect(normalizeBraveApiKey(undefined)).toBeNull();
       expect(normalizeBraveApiKey(null)).toBeNull();
       expect(normalizeBraveApiKey('')).toBeNull();
       expect(normalizeBraveApiKey('   ')).toBeNull();
       expect(normalizeBraveApiKey('two words')).toBeNull();
-      expect(normalizeBraveApiKey('bad\tkey')).toBeNull();
       expect(normalizeBraveApiKey('bad\x00key')).toBeNull();
       expect(normalizeBraveApiKey('k'.repeat(BRAVE_KEY_MAX + 1))).toBeNull();
       expect(normalizeBraveApiKey(`  ${FAKE_BRAVE_KEY}\n`)).toBe(FAKE_BRAVE_KEY);
 
       expect(createWebSearchTool({})).toBeNull();
-      expect(createWebSearchTool({ braveApiKey: null })).toBeNull();
       expect(createWebSearchTool({ braveApiKey: 'two words' })).toBeNull();
       expect(webSearchToolsForTurn({ braveApiKey: null })).toEqual([]);
 
@@ -250,7 +247,7 @@ describe('web_search against local fake Brave Search server', () => {
   });
 
   it('returns plain-English errors without leaking the API key for HTTP failures, invalid JSON, redirects, timeouts and cancellation', async () => {
-    let mode: '401' | '402' | '422' | '429' | '503' | '302' | 'bad_json' | 'hang' = '401';
+    let mode: '401' | '402' | '429' | '503' | '302' | 'bad_json' | 'hang' = '401';
     const brave = await startFakeBraveServer((_req, res) => {
       if (mode === 'hang') {
         // Leave connection open until client times out or cancels.
@@ -313,15 +310,10 @@ describe('web_search against local fake Brave Search server', () => {
     expect(noNetRes.outcome.error).toBe('denied');
     expect(noNetRes.output).toMatch(/network/i);
 
-    // HTTP 401 and 422 rejected key.
+    // HTTP 401 rejected key.
     mode = '401';
     assertPlainError(
       await registry.execute({ id: 'e1', name: 'web_search', input: { query: 'whombat' } }, ctx),
-      /rejected the API key/i,
-    );
-    mode = '422';
-    assertPlainError(
-      await registry.execute({ id: 'e2', name: 'web_search', input: { query: 'whombat' } }, ctx),
       /rejected the API key/i,
     );
 

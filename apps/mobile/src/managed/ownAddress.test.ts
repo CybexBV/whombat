@@ -2,7 +2,7 @@
 import { createRegistry, ownAddressRoute, ownAddressToKeep, parseLocalLink } from '@whombat/client/managed';
 import { localLinkFor } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
-import { addressRecord, communityRecord, phoneCommunityText, readBoxAddress } from './community';
+import { addressRecord, communityRecord, readBoxAddress } from './community';
 
 vi.mock('../../modules/whombat-passkeys', () => ({
   WhombatPasskeys: { supported: () => false },
@@ -91,9 +91,5 @@ describe('own names at <name>.whombat.app (4.16)', () => {
     expect(seen({ host: NEW, url: `https://${NEW}/` })).toBeNull();
     expect(seen(null)).toBeNull();
     expect(registry.get(BOX)?.ownAddress).toBe(`https://${NEW}/`);
-  });
-
-  it('typed addresses are explained with the new kind of name', () => {
-    expect(phoneCommunityText().start.placeholder).toBe('name.whombat.app');
   });
 });

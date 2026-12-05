@@ -359,7 +359,7 @@ it('tells when a thing down because of its server answers again', async () => {
   expect(card?.text).toContain('pve-02');
   expect(card?.text).toContain('answers again');
   // Still down with its server: nothing yet.
-  let before = await watchIncidents(w.services, w.burrowId, null);
+  const before = await watchIncidents(w.services, w.burrowId, null);
   const status = async () =>
     (await w.services.db.select().from(thingWatches).where(eq(thingWatches.id, back.watch.id)))[0]?.status;
   expect(await status()).toBe('watching');
@@ -367,8 +367,7 @@ it('tells when a thing down because of its server answers again', async () => {
   w.advance(MINUTE);
   await w.services.db.delete(thingCauses).where(eq(thingCauses.thingId, thing));
   await lines(thing, []);
-  before = await watchIncidents(w.services, w.burrowId, before);
-  expect(before).not.toBeNull();
+  await watchIncidents(w.services, w.burrowId, before);
   expect(await status()).toBe('happened');
   const thread = await replies(back.messageId);
   expect(thread).toHaveLength(2);
@@ -754,27 +753,6 @@ it('dates a Website check’s new outage from its new address when it is edited 
   const [row] = await openIncidentsOf(thing);
   expect(row?.startedAt).toEqual(from);
   await close(row?.id ?? '');
-});
-
-it('counts a Website check’s looks from the start again when it is edited in its outage’s first minute', async () => {
-  const thing = await website('cart', 'Cart');
-  await lines(thing, [NOT_ANSWERING]);
-  let before = await watchIncidents(w.services, w.burrowId, null);
-  w.advance(MINUTE);
-  before = await watchIncidents(w.services, w.burrowId, before);
-  expect(await openIncidentsOf(thing)).toHaveLength(1);
-  // Within the minute it is pointed at another address, which fails too: its first bad pass opens nothing.
-  await readdress(thing, 'cart');
-  await lines(thing, [NOT_ANSWERING]);
-  w.advance(MINUTE);
-  const from = w.now();
-  before = await watchIncidents(w.services, w.burrowId, before);
-  expect(await openIncidentsOf(thing)).toHaveLength(0);
-  w.advance(MINUTE);
-  before = await watchIncidents(w.services, w.burrowId, before);
-  const opened = await openIncidentsOf(thing);
-  expect(opened.map((r) => r.startedAt)).toEqual([from]);
-  await close(opened[0]?.id ?? '');
 });
 
 it('dates a Website check’s new outage from its new address, not from research on the old one', async () => {

@@ -1,6 +1,6 @@
 import type { HostServer } from '@whombat/core';
 import { taskLostText } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ASK_AFTER_MS,
   ASK_EVERY_MS,
@@ -342,7 +342,7 @@ describe('long work reports back (PX-05)', () => {
       guestId: 'pve:101',
       data: { event: 'task.finished', task: 'UPID:a', result: 'error', message: 'no space left on device' },
     });
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.waitFor(() => expect(store.told).toHaveLength(1));
     expect(store.told.map((t) => [t.end.state, t.end.words])).toEqual([
       ['error', 'Moving web from pve-02 to pve-01 didn’t work: the storage is full.'],
     ]);
@@ -463,13 +463,11 @@ describe('hints with a way out (PX-07)', () => {
       href: '/things/server%3Apve-02?tab=guests',
       wayOut: 'Add them to a backup plan.',
     });
+    // A guest it can't find: the server's tab.
     expect(hintLink(hint('guest.agent_down', 'gone'), guests).href).toBe(
       '/things/server%3Apve-02?tab=guests',
     );
     expect(hintLink(hint('storage.overcommit', '1.2 TB of guest disks on 1 TB', 'storage'), []).href).toBe(
-      '/things/server%3Apve-02?tab=storage',
-    );
-    expect(hintLink(hint('disk.space', '910 GB of 1 TB used', 'storage'), []).href).toBe(
       '/things/server%3Apve-02?tab=storage',
     );
     expect(hintLink(hint('agent.outdated', 'x', 'agent'), []).href).toBe('/things/server%3Apve-02');

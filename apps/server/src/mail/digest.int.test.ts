@@ -121,7 +121,7 @@ describe('what goes in and what holds it back', () => {
     expect(mail?.text).toContain('  http://localhost:5180/burrow-hq/log?approval=12');
   });
 
-  it('nothing during Do not disturb; it goes once DND ended; nothing when email is off', async () => {
+  it('nothing during Do not disturb; it goes once DND ended; nothing when email is off or in quiet hours', async () => {
     await prefs(IDS.mara, { dndUntil: at(230).toISOString() });
     await mention(IDS.dusty, IDS.mara, '@Mara lunch?');
     expect((await digest.runOnce(at(225))).emails).toBe(0);
@@ -129,9 +129,7 @@ describe('what goes in and what holds it back', () => {
     await prefs(IDS.mara, { email: 'off' });
     await mention(IDS.dusty, IDS.mara, '@Mara and dinner?');
     expect((await digest.runOnce(at(300))).emails).toBe(0);
-  });
-
-  it('nothing in quiet hours', async () => {
+    // Email on again, the dinner question waiting, but quiet all day.
     await prefs(IDS.mara, {
       schedule: {
         enabled: true,

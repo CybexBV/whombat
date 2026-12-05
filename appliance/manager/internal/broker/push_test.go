@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi/fakecontrol"
 	"github.com/CybexBV/whombat/contracts/go/device"
 	"github.com/CybexBV/whombat/contracts/go/local"
 	"github.com/CybexBV/whombat/contracts/go/protocol"
@@ -17,7 +18,8 @@ func TestPushCarriesUrgent(t *testing.T) {
 	fl := &fakeLink{}
 	fl.set(protocol.LinkStateOn)
 	fc, sock := startLink(t, fl)
-	resp, m := post(t, client(sock), local.ManagerPathPush, urgentPush)
+	c := client(sock)
+	resp, m := post(t, c, local.ManagerPathPush, urgentPush)
 	if resp.StatusCode != 200 {
 		t.Fatalf("%d %v", resp.StatusCode, m)
 	}
@@ -30,18 +32,11 @@ func TestPushCarriesUrgent(t *testing.T) {
 	if len(sent) != 1 || !strings.Contains(sent[0], `"urgent":true`) {
 		t.Fatalf("control got %v, want one push saying urgent", sent)
 	}
-}
 
-// A control from before `urgent` refuses it; the manager says control refused, so the runtime sends the push again
-// without it.
-func TestPushUrgentRefusedByOlderControl(t *testing.T) {
-	t.Parallel()
-	fl := &fakeLink{}
-	fl.set(protocol.LinkStateOn)
-	fc, sock := startLink(t, fl)
-	fc.BeforeUrgent = true
-	c := client(sock)
-	resp, m := post(t, c, local.ManagerPathPush, urgentPush)
+	// A control from before `urgent` refuses it; the manager says control refused, so the runtime sends the push again
+	// without it.
+	fc.Set(func(fc *fakecontrol.Control) { fc.BeforeUrgent = true })
+	resp, m = post(t, c, local.ManagerPathPush, urgentPush)
 	code, _ := m["error"].(map[string]any)["code"].(string)
 	if resp.StatusCode != 502 || code != "control_refused" {
 		t.Fatalf("urgent to an older control: %d %v, want 502 control_refused", resp.StatusCode, m)

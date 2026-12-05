@@ -24,7 +24,6 @@ import { CONTEXT_OVERFLOW_ERROR_CODE, CONTEXT_OVERFLOW_MESSAGE } from '../usage/
 import { WriteRecordStore } from '../writes/index.js';
 import {
   ACT_NOW_NOTE,
-  announcesActionWithoutDoingIt,
   type BeforeModelCallContext,
   CONTINUE_NOTE,
   joinAnswerTexts,
@@ -202,19 +201,6 @@ describe('a failed model call', () => {
 });
 
 describe('the wrap-up request', () => {
-  it('is sent once, and a failure falls back to plain words', async () => {
-    const { tool } = countingTool('step');
-    const transport = new FakeModelTransport([
-      fakeToolCallReply([{ id: 's1', name: 'step', input: {} }]),
-      fakeErrorReply(overloaded),
-      fakeTextReply('Summed up.'),
-    ]);
-    const { result } = await run(transport, { tools: [tool], stepLimit: 1, retry: noWait });
-    expect(result.status).toBe('done');
-    expect(result.finalText).toBe(wrapUpFallbackText('step_limit'));
-    expect(transport.requests).toHaveLength(2);
-  });
-
   it('never goes past the hard cap when the turn gets stuck', async () => {
     const same = (id: string) => fakeToolCallReply([{ id, name: 'lookup', input: { q: 'x' } }]);
     const script = () => [same('l1'), same('l2'), same('l3'), same('l4'), fakeTextReply('Found nothing.')];
@@ -294,42 +280,37 @@ describe('a tool call cut off at the output limit again and again', () => {
 });
 
 describe('a turn at its limit keeps what it said', () => {
-  it('answers with a reply cut off at the output limit when no call is left to carry on', async () => {
+  it('answers with what it already said instead of asking again when no call is left', async () => {
     const capped = new FakeModelTransport([
       fakeTextReply('Part one, ', { stopReason: 'max_tokens' }),
       fakeTextReply('part two', { stopReason: 'max_tokens' }),
     ]);
-    const first = await run(capped, { maxModelCalls: 2 });
-    expect(first.result.status).toBe('done');
-    expect(first.result.finalText).toBe('Part one, part two');
+    const cutOff = await run(capped, { maxModelCalls: 2 });
+    expect(cutOff.result).toMatchObject({ status: 'done', finalText: 'Part one, part two' });
     expect(capped.requests).toHaveLength(2);
 
     const stepped = new FakeModelTransport([fakeTextReply('Part one', { stopReason: 'max_tokens' })]);
-    const second = await run(stepped, { stepLimit: 1 });
-    expect(second.result.status).toBe('done');
-    expect(second.result.finalText).toBe('Part one');
+    const atStepLimit = await run(stepped, { stepLimit: 1 });
+    expect(atStepLimit.result).toMatchObject({ status: 'done', finalText: 'Part one' });
     expect(stepped.requests).toHaveLength(1);
-  });
 
-  it('lets an announced action stand when no call is left to nudge it', async () => {
-    const { tool, runs } = countingTool('read_logs');
-    const transport = new FakeModelTransport([fakeTextReply('Let me now check the logs.')]);
-    const { result } = await run(transport, { tools: [tool], maxModelCalls: 1 });
-    expect(result.status).toBe('done');
-    expect(result.finalText).toBe('Let me now check the logs.');
-    expect(runs).toHaveLength(0);
-  });
+    // An announced action stands, with nothing left to nudge it.
+    const logs = countingTool('read_logs');
+    const announced = await run(new FakeModelTransport([fakeTextReply('Let me now check the logs.')]), {
+      tools: [logs.tool],
+      maxModelCalls: 1,
+    });
+    expect(announced.result).toMatchObject({ status: 'done', finalText: 'Let me now check the logs.' });
+    expect(logs.runs).toHaveLength(0);
 
-  it('answers with what was said before an empty last reply instead of asking again', async () => {
-    const { tool } = countingTool('df');
-    const transport = new FakeModelTransport([
+    // An empty last reply is not asked again: the words before it are the answer.
+    const empty = new FakeModelTransport([
       fakeToolCallReply([{ id: 'd1', name: 'df', input: {} }], { text: 'Checking the disk.' }),
       fakeTextReply(''),
     ]);
-    const { result } = await run(transport, { tools: [tool], maxModelCalls: 2 });
-    expect(result.status).toBe('done');
-    expect(result.finalText).toBe('Checking the disk.');
-    expect(transport.requests).toHaveLength(2);
+    const afterEmpty = await run(empty, { tools: [countingTool('df').tool], maxModelCalls: 2 });
+    expect(afterEmpty.result).toMatchObject({ status: 'done', finalText: 'Checking the disk.' });
+    expect(empty.requests).toHaveLength(2);
   });
 
   it('keeps what was said when the cap stops tools from running', async () => {
@@ -408,34 +389,9 @@ describe('the wrap-up call', () => {
     expect(result.finalText).not.toContain(said[0]);
     expect(transport.requests).toHaveLength(4);
   });
-
-  it('shortens a conversation that just outgrew the context window first', async () => {
-    const contexts: BeforeModelCallContext[] = [];
-    const transport = new FakeModelTransport([fakeErrorReply(overflow), fakeTextReply('Summed up.')]);
-    const { result } = await run(transport, {
-      stepLimit: 1,
-      beforeModelCall: (ctx) => void contexts.push(ctx),
-    });
-    expect(result.finalText).toBe('Summed up.');
-    expect(contexts[1]).toMatchObject({ forceCompaction: true, overflowAttempt: 1 });
-  });
 });
 
 describe('an act-now nudge', () => {
-  it('keeps the nudged reply when the model then answers without doing anything', async () => {
-    const { tool, runs } = countingTool('deploy_status');
-    const nudged = 'The deploy is running. Let me now check on it again.';
-    expect(announcesActionWithoutDoingIt(nudged)).toBe(true);
-    const transport = new FakeModelTransport([
-      fakeTextReply(nudged),
-      fakeTextReply('Nothing more to check right now.'),
-    ]);
-    const { result } = await run(transport, { tools: [tool] });
-    expect(lastMessage(transport, 1)).toMatchObject({ role: 'user', content: ACT_NOW_NOTE });
-    expect(result.finalText).toBe(joinAnswerTexts([nudged, 'Nothing more to check right now.']));
-    expect(runs).toHaveLength(0);
-  });
-
   it('lets an answer of only the silent marker stay silent', async () => {
     const { tool } = countingTool('read_logs');
     const transport = new FakeModelTransport([
@@ -500,7 +456,7 @@ describe('a note asking the model to carry on', () => {
 });
 
 describe('recovering from a conversation that outgrew the context window', () => {
-  it('says which recovery each shortening is', async () => {
+  it('says which recovery each shortening is, also at the step limit', async () => {
     const contexts: BeforeModelCallContext[] = [];
     const transport = new FakeModelTransport([
       fakeErrorReply(overflow),
@@ -510,6 +466,13 @@ describe('recovering from a conversation that outgrew the context window', () =>
     const { result } = await run(transport, { beforeModelCall: (ctx) => void contexts.push(ctx) });
     expect(result.finalText).toBe('Fits now.');
     expect(contexts.map((c) => c.overflowAttempt)).toEqual([undefined, 1, 2]);
+
+    // On the last request the step limit allows, the conversation is shortened before the turn sums up.
+    const atLimit: BeforeModelCallContext[] = [];
+    const limited = new FakeModelTransport([fakeErrorReply(overflow), fakeTextReply('Summed up.')]);
+    const second = await run(limited, { stepLimit: 1, beforeModelCall: (ctx) => void atLimit.push(ctx) });
+    expect(second.result.finalText).toBe('Summed up.');
+    expect(atLimit[1]).toMatchObject({ forceCompaction: true, overflowAttempt: 1 });
   });
 });
 
@@ -807,17 +770,15 @@ describe('an edit cut off on an earlier attempt', () => {
     expect(text).not.toContain('other.txt');
   });
 
-  it('gives finished writes missing from the history ids of their own when the server reused one', async () => {
-    const { sessionStore, writeStore } = await makeStores();
-    const dispatchId = 'dsp_reused_missing';
-    const session = await sessionStore.create();
-    await session.append({ role: 'user', content: 'Write both notes' }, { dispatchId });
-    // Two writes under one id, after a write whose own id is what a renamed copy might be called.
-    for (const [callId, file] of [
-      ['call_0_2', 'a.txt'],
-      ['call_0', 'b.txt'],
-      ['call_0', 'c.txt'],
-    ] as const) {
+  it('gives every finished write an id of its own when the server reused one, and shows each once', async () => {
+    // Some model servers number calls per reply or per turn, so finished writes can share an id with each other or
+    // with a call already in the history.
+    async function recordWrite(
+      writeStore: WriteRecordStore,
+      dispatchId: string,
+      callId: string,
+      file: string,
+    ) {
       const input = { file_path: file, content: 'note' };
       await writeStore.recordStart(dispatchId, { callId, tool: 'Write', input, attempt: 1 });
       await writeStore.recordResult(dispatchId, {
@@ -828,145 +789,112 @@ describe('an edit cut off on an earlier attempt', () => {
         content: `Wrote ${file}.`,
       });
     }
-
-    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
-    await runDiggerLoop({
-      transport,
-      sessionStore,
-      writeStore,
-      dispatchId,
-      attempt: 2,
-      resumeSessionId: session.id,
-      model: 'claude-sonnet-5-5',
-      prompt: 'Write both notes',
-      emit: () => {},
-    });
-    const sent = transport.requests[0]?.request.messages ?? [];
-    const callIds = sent.flatMap((m) =>
-      m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [],
-    );
-    expect(callIds).toHaveLength(3);
-    expect(new Set(callIds).size).toBe(3);
-    const resultIds = sent.flatMap((m) => (m.role === 'tool' ? [m.toolCallId] : []));
-    expect(resultIds).toEqual(callIds);
-  });
-
-  it('shows a second finished write under a reused id even when the first is in the history', async () => {
-    const { sessionStore, writeStore } = await makeStores();
-    const dispatchId = 'dsp_reused_recorded';
-    const session = await sessionStore.create();
-    await session.append({ role: 'user', content: 'Write both notes' }, { dispatchId });
-    const first = { file_path: 'a.txt', content: 'note' };
-    await session.append(
-      { role: 'assistant', content: null, toolCalls: [{ id: 'call_0', name: 'Write', input: first }] },
-      { dispatchId },
-    );
-    await session.append({ role: 'tool', toolCallId: 'call_0', content: 'Wrote a.txt.' }, { dispatchId });
-    // The server reused the id for the next call, which finished before the crash but never reached the history.
-    for (const file of ['a.txt', 'b.txt']) {
-      const input = { file_path: file, content: 'note' };
-      await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Write', input, attempt: 1 });
-      await writeStore.recordResult(dispatchId, {
-        callId: 'call_0',
-        tool: 'Write',
-        attempt: 1,
-        ok: true,
-        content: `Wrote ${file}.`,
+    /** Retries the dispatch and returns what its first request sent: the call ids and the tool results. */
+    async function retry(
+      stores: Awaited<ReturnType<typeof makeStores>>,
+      sessionId: string,
+      dispatchId: string,
+    ) {
+      const transport = new FakeModelTransport([fakeTextReply('Done.')]);
+      await runDiggerLoop({
+        ...stores,
+        transport,
+        dispatchId,
+        attempt: 2,
+        resumeSessionId: sessionId,
+        model: 'claude-sonnet-5-5',
+        prompt: 'Write the notes',
+        emit: () => {},
       });
+      const sent = transport.requests[0]?.request.messages ?? [];
+      return {
+        callIds: sent.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [])),
+        resultIds: sent.flatMap((m) => (m.role === 'tool' ? [m.toolCallId] : [])),
+        results: sent.flatMap((m) => (m.role === 'tool' ? [String(m.content)] : [])),
+      };
     }
 
-    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
-    await runDiggerLoop({
-      transport,
-      sessionStore,
-      writeStore,
-      dispatchId,
-      attempt: 2,
-      resumeSessionId: session.id,
-      model: 'claude-sonnet-5-5',
-      prompt: 'Write both notes',
-      emit: () => {},
-    });
-    const sent = transport.requests[0]?.request.messages ?? [];
-    const results = sent.flatMap((m) => (m.role === 'tool' ? [String(m.content)] : []));
-    expect(results.filter((text) => text.includes('b.txt'))).toHaveLength(1);
-    expect(results.filter((text) => text.includes('a.txt'))).toHaveLength(1);
-    const callIds = sent.flatMap((m) =>
-      m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [],
-    );
-    expect(new Set(callIds).size).toBe(callIds.length);
-  });
+    // Two writes under one id, after a write whose own id is what a renamed copy might be called; none in the history.
+    const missing = await makeStores();
+    const missingSession = await missing.sessionStore.create();
+    await missingSession.append({ role: 'user', content: 'Write the notes' }, { dispatchId: 'dsp_missing' });
+    for (const [callId, file] of [
+      ['call_0_2', 'a.txt'],
+      ['call_0', 'b.txt'],
+      ['call_0', 'c.txt'],
+    ] as const) {
+      await recordWrite(missing.writeStore, 'dsp_missing', callId, file);
+    }
+    const first = await retry(missing, missingSession.id, 'dsp_missing');
+    expect(first.callIds).toHaveLength(3);
+    expect(new Set(first.callIds).size).toBe(3);
+    expect(first.resultIds).toEqual(first.callIds);
 
-  it('shows a finished write whose id an earlier turn also used', async () => {
-    const { sessionStore, writeStore } = await makeStores();
-    const session = await sessionStore.create();
-    // A server that numbers its calls from zero every turn: the last turn's call had this id too.
-    await session.append({ role: 'user', content: 'Read the notes' }, { dispatchId: 'dsp_earlier' });
-    await session.append(
+    // The first write under the id is in the history; the second finished but never reached it.
+    const recorded = await makeStores();
+    const recordedSession = await recorded.sessionStore.create();
+    const dispatchId = 'dsp_recorded';
+    await recordedSession.append({ role: 'user', content: 'Write the notes' }, { dispatchId });
+    await recordedSession.append(
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'call_0', name: 'Write', input: { file_path: 'a.txt', content: 'note' } }],
+      },
+      { dispatchId },
+    );
+    await recordedSession.append(
+      { role: 'tool', toolCallId: 'call_0', content: 'Wrote a.txt.' },
+      { dispatchId },
+    );
+    for (const file of ['a.txt', 'b.txt']) await recordWrite(recorded.writeStore, dispatchId, 'call_0', file);
+    const second = await retry(recorded, recordedSession.id, dispatchId);
+    expect(second.results.filter((text) => text.includes('b.txt'))).toHaveLength(1);
+    expect(second.results.filter((text) => text.includes('a.txt'))).toHaveLength(1);
+    expect(new Set(second.callIds).size).toBe(second.callIds.length);
+
+    // An earlier turn's call had the same id as this turn's finished write.
+    const earlier = await makeStores();
+    const earlierSession = await earlier.sessionStore.create();
+    const before = { dispatchId: 'dsp_earlier' };
+    await earlierSession.append({ role: 'user', content: 'Read the notes' }, before);
+    await earlierSession.append(
       {
         role: 'assistant',
         content: null,
         toolCalls: [{ id: 'call_0', name: 'Read', input: { file_path: 'a.txt' } }],
       },
-      { dispatchId: 'dsp_earlier' },
+      before,
     );
-    await session.append(
-      { role: 'tool', toolCallId: 'call_0', content: 'note' },
-      { dispatchId: 'dsp_earlier' },
-    );
-    await session.append({ role: 'assistant', content: 'Read it.' }, { dispatchId: 'dsp_earlier' });
-
-    const dispatchId = 'dsp_now';
-    await session.append({ role: 'user', content: 'Write the summary' }, { dispatchId });
-    const input = { file_path: 'summary.txt', content: 'done' };
-    await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Write', input, attempt: 1 });
-    await writeStore.recordResult(dispatchId, {
-      callId: 'call_0',
-      tool: 'Write',
-      attempt: 1,
-      ok: true,
-      content: 'Wrote summary.txt.',
-    });
-
-    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
-    await runDiggerLoop({
-      transport,
-      sessionStore,
-      writeStore,
-      dispatchId,
-      attempt: 2,
-      resumeSessionId: session.id,
-      model: 'claude-sonnet-5-5',
-      prompt: 'Write the summary',
-      emit: () => {},
-    });
-    const sent = transport.requests[0]?.request.messages ?? [];
-    const results = sent.flatMap((m) => (m.role === 'tool' ? [String(m.content)] : []));
-    expect(results.some((text) => text.includes('summary.txt'))).toBe(true);
-    const callIds = sent.flatMap((m) =>
-      m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [],
-    );
-    expect(new Set(callIds).size).toBe(callIds.length);
+    await earlierSession.append({ role: 'tool', toolCallId: 'call_0', content: 'note' }, before);
+    await earlierSession.append({ role: 'assistant', content: 'Read it.' }, before);
+    await earlierSession.append({ role: 'user', content: 'Write the summary' }, { dispatchId: 'dsp_now' });
+    await recordWrite(earlier.writeStore, 'dsp_now', 'call_0', 'summary.txt');
+    const third = await retry(earlier, earlierSession.id, 'dsp_now');
+    expect(third.results.some((text) => text.includes('summary.txt'))).toBe(true);
+    expect(new Set(third.callIds).size).toBe(third.callIds.length);
   });
 
-  it('keeps its “check the file” note when the edit was closed as cancelled', async () => {
+  it('keeps its “check the file” note when the edit was closed as cancelled, one note per cut-off job', async () => {
     const { sessionStore, writeStore } = await makeStores();
-    const dispatchId = 'dsp_cancelled_edit';
     const session = await sessionStore.create();
     const input = { file_path: 'notes.txt', old_string: 'a', new_string: 'b' };
-    await session.append({ role: 'user', content: 'Fix the notes' }, { dispatchId });
-    await session.append(
-      { role: 'assistant', content: null, toolCalls: [{ id: 'e_1', name: 'Edit', input }] },
-      { dispatchId },
-    );
-    // Stop (or a lost runner) closed the call with a plain "Cancelled." while the edit itself may have landed.
-    await session.append(
-      { role: 'tool', toolCallId: 'e_1', content: 'Cancelled.', isError: true },
-      { dispatchId },
-    );
-    await writeStore.recordStart(dispatchId, { callId: 'e_1', tool: 'Edit', input, attempt: 1 });
 
-    const retry = async (attempt: number) => {
+    /** Closes the edit with a plain "Cancelled." (Stop, or a lost runner) while the edit itself may have landed. */
+    const cutOff = async (dispatchId: string, callId: string) => {
+      await session.append({ role: 'user', content: 'Fix the notes' }, { dispatchId });
+      await session.append(
+        { role: 'assistant', content: null, toolCalls: [{ id: callId, name: 'Edit', input }] },
+        { dispatchId },
+      );
+      await session.append(
+        { role: 'tool', toolCallId: callId, content: 'Cancelled.', isError: true },
+        { dispatchId },
+      );
+      await writeStore.recordStart(dispatchId, { callId, tool: 'Edit', input, attempt: 1 });
+    };
+    /** Retries the job and returns the saved notes that name the file. */
+    const retry = async (dispatchId: string, attempt: number) => {
       const result = await runDiggerLoop({
         transport: new FakeModelTransport([fakeTextReply('Checked it.')]),
         sessionStore,
@@ -985,47 +913,13 @@ describe('an edit cut off on an earlier attempt', () => {
       );
     };
 
-    expect(await retry(2)).toHaveLength(1);
+    await cutOff('dsp_first_edit', 'e_1');
+    expect(await retry('dsp_first_edit', 2)).toHaveLength(1);
     // A later retry finds the note already there.
-    expect(await retry(3)).toHaveLength(1);
-  });
-
-  it('gets its own note when an earlier job’s cut-off edit of the same file already has one', async () => {
-    const { sessionStore, writeStore } = await makeStores();
-    const session = await sessionStore.create();
-    const input = { file_path: 'notes.txt', old_string: 'a', new_string: 'b' };
-
-    const cutOffThenRetry = async (dispatchId: string, callId: string) => {
-      await session.append({ role: 'user', content: 'Fix the notes' }, { dispatchId });
-      await session.append(
-        { role: 'assistant', content: null, toolCalls: [{ id: callId, name: 'Edit', input }] },
-        { dispatchId },
-      );
-      await session.append(
-        { role: 'tool', toolCallId: callId, content: 'Cancelled.', isError: true },
-        { dispatchId },
-      );
-      await writeStore.recordStart(dispatchId, { callId, tool: 'Edit', input, attempt: 1 });
-      const result = await runDiggerLoop({
-        transport: new FakeModelTransport([fakeTextReply('Checked it.')]),
-        sessionStore,
-        writeStore,
-        dispatchId,
-        attempt: 2,
-        resumeSessionId: session.id,
-        model: 'claude-sonnet-5-5',
-        prompt: 'Fix the notes',
-        emit: () => {},
-      });
-      expect(result.status).toBe('done');
-      const saved = await sessionStore.resume(session.id);
-      return (saved?.messages ?? []).filter(
-        (m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes('notes.txt'),
-      );
-    };
-
-    expect(await cutOffThenRetry('dsp_first_edit', 'e_1')).toHaveLength(1);
-    expect(await cutOffThenRetry('dsp_second_edit', 'e_2')).toHaveLength(2);
+    expect(await retry('dsp_first_edit', 3)).toHaveLength(1);
+    // A later job's cut-off edit of the same file gets a note of its own.
+    await cutOff('dsp_second_edit', 'e_2');
+    expect(await retry('dsp_second_edit', 2)).toHaveLength(2);
   });
 });
 

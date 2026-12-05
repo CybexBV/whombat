@@ -14,6 +14,10 @@ describe('isHeifPhoto', () => {
     expect(isHeifPhoto(ftyp('heic', 'mif1', 'heic'))).toBe(true);
     expect(isHeifPhoto(ftyp('mif1', 'heif'))).toBe(true);
     expect(isHeifPhoto(ftyp('isom', 'msf1'))).toBe(true);
+    // Other files go through.
+    expect(isHeifPhoto(ftyp('isom', 'mp41'))).toBe(false);
+    expect(isHeifPhoto(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]))).toBe(false);
+    expect(isHeifPhoto(new TextEncoder().encode('%PDF-1.7'))).toBe(false);
   });
 
   it('takes AVIF, which shares HEIF’s container brands, for what it is', () => {
@@ -25,11 +29,5 @@ describe('isHeifPhoto', () => {
     const big = ftyp('heic', 'mif1');
     big[0] = 0x80;
     expect(isHeifPhoto(big)).toBe(true);
-  });
-
-  it('lets other files through', () => {
-    expect(isHeifPhoto(ftyp('isom', 'mp41'))).toBe(false);
-    expect(isHeifPhoto(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]))).toBe(false);
-    expect(isHeifPhoto(new TextEncoder().encode('%PDF-1.7'))).toBe(false);
   });
 });

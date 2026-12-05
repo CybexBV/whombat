@@ -20,9 +20,7 @@ import {
   CLAUDE_KEY_FILE,
   chatgptAccessTokenLogin,
   chatgptDeviceLogin,
-  chatgptInstall,
   chatgptLoginFailure,
-  chatgptRemove,
   claudeApiKeyLogin,
   claudeManagedSettings,
   credentialEnv,
@@ -171,19 +169,13 @@ describe('ChatGPT sign-in through Hermes (the plugin’s steps standing in, HN-0
     expect(chatgptLoginFailure('busy').message).toMatch(/OpenAI/);
   });
 
-  it('moves the staged login into the profile, signs out, and keeps a token only on stdin', async () => {
+  // Moving the login into the profile and signing out are checked through the sign-in executor
+  // (chatgpt-signin.test.ts); here only that the token never reaches a step's arguments or environment.
+  it('keeps an access token only on stdin', async () => {
     const home = staging();
-    const profile = join(root(), 'profiles', 'acc_mara');
-    mkdirSync(profile, { recursive: true, mode: 0o700 });
     expect(await chatgptAccessTokenLogin(steps, home, 'not-a-jwt')).toMatchObject({ ok: false });
     expect(await chatgptAccessTokenLogin(steps, home, 'aaa.bbb.ccc')).toEqual({ ok: true });
     expect(calls(home).every((c) => !JSON.stringify(c).includes('aaa.bbb.ccc'))).toBe(true);
-    await chatgptInstall(steps, home, profile);
-    expect(existsSync(join(profile, 'auth.json'))).toBe(true);
-    expect(existsSync(join(home, 'auth.json'))).toBe(false);
-    await expect(chatgptInstall(steps, home, profile)).rejects.toThrow(/install/);
-    expect(await chatgptRemove(steps, profile, home)).toEqual({ removed: true });
-    expect(await chatgptRemove(steps, profile, home)).toEqual({ removed: false });
   });
 
   it('an OpenAI API key is a private file of its home, no step run', async () => {

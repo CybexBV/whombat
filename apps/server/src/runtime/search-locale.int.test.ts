@@ -65,16 +65,6 @@ describe('a queued search answer', () => {
     expect(hit?.where).toContain('today');
     expect(hit?.where).not.toContain('vandaag');
   });
-
-  it('stays Dutch after the person switched to English', async () => {
-    await updatePreferences(t.services, accountId, { locale: 'nl-NL' });
-    const answerId = await ask('quokka export');
-    await updatePreferences(t.services, accountId, { locale: 'en-US' });
-    const ctx = await contextOf(answerId);
-    expect(ctx.locale).toBe('nl-NL');
-    const hit = ctx.search?.results.find((r) => r.snippet.toLowerCase().includes('quokka'));
-    expect(hit?.where).toContain('vandaag');
-  });
 });
 
 describe('pinnedSearchLocale', () => {

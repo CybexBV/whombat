@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -45,8 +46,6 @@ func TestDecodeRequest(t *testing.T) {
 		`{"v":1,"op":"collect-garbage","releaseId":"rt-1"}`,
 		`{"v":1,"op":"collect-garbage","storePaths":["/nix/store/0123456789abcdfghijklmnpqrsvwxyz-whombat-runtime-1.0.0"]}`,
 		`{"v":1,"op":"collect-garbage","checkpointId":"c1"}`,
-		`{"v":1,"op":"collect-garbage","maxFreed":1}`,
-		`{"v":1,"op":"collect-garbage","delete":"old"}`,
 		// hardware-log takes nothing: what it reads is fixed (MG-114).
 		`{"v":1,"op":"hardware-log","releaseId":"rt-1"}`,
 		`{"v":1,"op":"hardware-log","storePaths":["/nix/store/0123456789abcdfghijklmnpqrsvwxyz-whombat-runtime-1.0.0"]}`,
@@ -96,5 +95,33 @@ func TestMissingPathsRequest(t *testing.T) {
 	}
 	if err := (Request{V: 1, Op: OpMissingPaths, StorePaths: tooMany}).Validate(); err == nil {
 		t.Error("too many paths accepted")
+	}
+}
+
+func TestCableRequests(t *testing.T) {
+	for _, c := range []struct {
+		req Request
+		ok  bool
+	}{
+		{Request{Op: OpCableSet, ChangeID: "c-abcdefgh", Use: "wifi", DeadlineSec: 120}, true},
+		{Request{Op: OpCableSet, ChangeID: "c-abcdefgh", Use: "cable"}, true},
+		{Request{Op: OpCableSet, ChangeID: "c-abcdefgh", Use: "off"}, false},
+		{Request{Op: OpCableSet, ChangeID: "c-abcdefgh"}, false},
+		{Request{Op: OpCableSet, ChangeID: "nope", Use: "wifi"}, false},
+		{Request{Op: OpCableSet, ChangeID: "c-abcdefgh", Use: "wifi", SSID: "Home"}, false},
+		{Request{Op: OpCableSet, ChangeID: "c-abcdefgh", Use: "wifi", DeadlineSec: MaxWifiDeadlineSec + 1}, false},
+		{Request{Op: OpCableConfirm, ChangeID: "c-abcdefgh"}, true},
+		{Request{Op: OpCableConfirm, ChangeID: "c-abcdefgh", Use: "wifi"}, false},
+		{Request{Op: OpCableRevert, ChangeID: "c-abcdefgh", DeadlineSec: 3}, false},
+		{Request{Op: OpWifiConfirm, ChangeID: "c-abcdefgh", Use: "wifi"}, false},
+		{Request{Op: OpCableStatus}, true},
+		{Request{Op: OpCableStatus, ChangeID: "c-abcdefgh"}, false},
+	} {
+		c.req.V = Version
+		b, _ := json.Marshal(c.req)
+		_, err := DecodeRequest(b)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err %v, want ok %v", b, err, c.ok)
+		}
 	}
 }

@@ -109,9 +109,15 @@ func refusal(t *testing.T, err error, reason string) {
 	}
 }
 
-// Restores the app can't do are refused before anything changes, with a reason the app shows: a backup from a newer
-// Whombat, not enough room, a backup that isn't there, no place. The runtime is never stopped.
-func TestAppRestoreRefusedUpFront(t *testing.T) {
+// One pair of boxes for every restore from the app that must leave the box as it was, since each step ends with the
+// box back as before. Restores the app can't do are refused before anything changes, with a reason the app shows: a
+// backup from a newer Whombat, not enough room, a backup that isn't there, no place; the runtime is never stopped.
+// A restore that fails after the runtime stopped is undone: the box's files and database are back, the runtime starts
+// again, the status says why; the same when the restore unit's schema step fails (a backup from a newer Whombat).
+// A power cut mid-restore never leaves a box that has to be reset: at the next start what the restore changed is put
+// back and the status says to try again, and trying again works. Cut after the checkpoint was in place (the schema step
+// never ended), and in a console restore after prepare and during apply.
+func TestAppRestoreRefusedFailedOrCutIsUndone(t *testing.T) {
 	ctx := context.Background()
 	x := newTwoBoxes(t)
 	schema := x.ckB.Manifest.Database.SchemaVersion
@@ -141,6 +147,89 @@ func TestAppRestoreRefusedUpFront(t *testing.T) {
 		t.Fatalf("the runtime was stopped %d times", x.stops)
 	}
 	x.asBefore(t)
+
+	// A restore that fails after the runtime stopped.
+	o = x.opts(x.ckA.Manifest.ID)
+	o.Git = gitinv.Runner{Git: "/nonexistent/git"} // the git check fails after the files are restored
+	if err := quarantine.AppRestore(ctx, x.cfg, o); err == nil {
+		t.Fatal("the restore succeeded")
+	}
+	if x.stops != 1 || x.starts != 1 {
+		t.Fatalf("runtime stopped %d, started %d", x.stops, x.starts)
+	}
+	x.asBefore(t)
+	x.result(t, false, quarantine.ReasonFailed)
+	if listing.LoadBound(x.cfg) != nil {
+		t.Fatal("an undone restore bounded the earlier Whombat's key")
+	}
+
+	if err := quarantine.AppRestore(ctx, x.cfg, x.opts(x.ckA.Manifest.ID)); err != nil {
+		t.Fatalf("trying again: %v", err)
+	}
+	if err := quarantine.End(ctx, x.cfg, x.admin, x.ckA.Manifest.ID, quarantine.ReasonNewer, "schema-check 12"); err != nil {
+		t.Fatal(err)
+	}
+	x.asBefore(t)
+	x.result(t, false, quarantine.ReasonNewer)
+	if listing.LoadBound(x.cfg) != nil {
+		t.Fatal("an undone restore bounded the earlier Whombat's key")
+	}
+
+	// A power cut mid-restore.
+	if err := quarantine.AppRestore(ctx, x.cfg, x.opts(x.ckA.Manifest.ID)); err != nil {
+		t.Fatal(err)
+	}
+	// The power goes during the schema step: restore-end never runs; the status says a restore runs.
+	_, _ = state.UpdateStatus(x.cfg, func(s *state.Status) { s.Running = &state.Running{ID: "r", Op: "restore", Stage: "start"} })
+	if err := quarantine.Recover(ctx, x.cfg, x.admin, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	x.asBefore(t)
+	x.result(t, false, quarantine.ReasonInterrupted)
+	// Where the runtime reads it: failed, interrupted, the person's sentence and nothing technical.
+	st, err := api.CurrentRestore(x.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Phase != "failed" || st.Reason == nil || *st.Reason != quarantine.ReasonInterrupted || st.Error == nil ||
+		*st.Error != quarantine.LoadResult(x.cfg).Error {
+		t.Fatalf("restore state %+v", st)
+	}
+
+	// The console's prepare, then the power goes before apply.
+	if _, err := quarantine.Prepare(ctx, x.cfg, x.admin, x.B.DB.Name, x.owner, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	if err := quarantine.Recover(ctx, x.cfg, x.admin, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	x.asBefore(t)
+
+	// The console's prepare, then the power goes during apply: the marker says restoring, part of the data is there.
+	aside, err := quarantine.Prepare(ctx, x.cfg, x.admin, x.B.DB.Name, x.owner, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &quarantine.Marker{Kind: quarantine.Kind, Phase: quarantine.PhaseRestoring, SetAside: filepath.Base(aside)[len("whombat-set-aside-"):]}
+	if err := state.WriteJSON(quarantine.Path(x.cfg), m, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	WriteFile(t, filepath.Join(x.cfg.Layout().Home(), "partial.txt"), "half restored")
+	if _, err := quarantine.Prepare(ctx, x.cfg, x.admin, x.B.DB.Name, x.owner, t.Logf); err == nil {
+		t.Fatal("prepare ran while a restore is unfinished")
+	}
+	if err := quarantine.Recover(ctx, x.cfg, x.admin, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(x.cfg.Layout().Home(), "partial.txt")); !os.IsNotExist(err) {
+		t.Fatalf("the half-restored data stays: %v", err)
+	}
+	x.asBefore(t)
+
+	// Trying again works.
+	if err := quarantine.AppRestore(ctx, x.cfg, x.opts(x.ckA.Manifest.ID)); err != nil {
+		t.Fatalf("trying again: %v", err)
+	}
 }
 
 // After an adopt, the box's own backups still come back (its own key first), and the earlier Whombat's too; once one
@@ -237,100 +326,6 @@ func TestAppRestoreOwnAndAdopted(t *testing.T) {
 	o.Snapshot = later.Manifest.ID
 	if rep, err := drill.Run(ctx, x.cfg, o); err == nil || rep.CheckpointID == later.Manifest.ID {
 		t.Fatalf("checked the old box's later backup: %v", err)
-	}
-}
-
-// A restore that fails after the runtime stopped is undone: the box's files and database are back, the runtime starts
-// again, the status says why. The same when the restore unit's schema step fails (a backup from a newer Whombat).
-func TestAppRestoreFailureIsUndone(t *testing.T) {
-	ctx := context.Background()
-	x := newTwoBoxes(t)
-	o := x.opts(x.ckA.Manifest.ID)
-	o.Git = gitinv.Runner{Git: "/nonexistent/git"} // the git check fails after the files are restored
-	if err := quarantine.AppRestore(ctx, x.cfg, o); err == nil {
-		t.Fatal("the restore succeeded")
-	}
-	if x.stops != 1 || x.starts != 1 {
-		t.Fatalf("runtime stopped %d, started %d", x.stops, x.starts)
-	}
-	x.asBefore(t)
-	x.result(t, false, quarantine.ReasonFailed)
-	if listing.LoadBound(x.cfg) != nil {
-		t.Fatal("an undone restore bounded the earlier Whombat's key")
-	}
-
-	if err := quarantine.AppRestore(ctx, x.cfg, x.opts(x.ckA.Manifest.ID)); err != nil {
-		t.Fatalf("trying again: %v", err)
-	}
-	if err := quarantine.End(ctx, x.cfg, x.admin, x.ckA.Manifest.ID, quarantine.ReasonNewer, "schema-check 12"); err != nil {
-		t.Fatal(err)
-	}
-	x.asBefore(t)
-	x.result(t, false, quarantine.ReasonNewer)
-	if listing.LoadBound(x.cfg) != nil {
-		t.Fatal("an undone restore bounded the earlier Whombat's key")
-	}
-}
-
-// A power cut mid-restore never leaves a box that has to be reset: at the next start what the restore changed is put
-// back and the status says to try again, and trying again works. Cut after the checkpoint was in place (the schema step
-// never ended), and in a console restore after prepare and during apply.
-func TestPowerCutMidRestore(t *testing.T) {
-	ctx := context.Background()
-	x := newTwoBoxes(t)
-	if err := quarantine.AppRestore(ctx, x.cfg, x.opts(x.ckA.Manifest.ID)); err != nil {
-		t.Fatal(err)
-	}
-	// The power goes during the schema step: restore-end never runs; the status says a restore runs.
-	_, _ = state.UpdateStatus(x.cfg, func(s *state.Status) { s.Running = &state.Running{ID: "r", Op: "restore", Stage: "start"} })
-	if err := quarantine.Recover(ctx, x.cfg, x.admin, t.Logf); err != nil {
-		t.Fatal(err)
-	}
-	x.asBefore(t)
-	x.result(t, false, quarantine.ReasonInterrupted)
-	// Where the runtime reads it: failed, interrupted, the person's sentence and nothing technical.
-	st, err := api.CurrentRestore(x.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.Phase != "failed" || st.Reason == nil || *st.Reason != quarantine.ReasonInterrupted || st.Error == nil ||
-		*st.Error != quarantine.LoadResult(x.cfg).Error {
-		t.Fatalf("restore state %+v", st)
-	}
-
-	// The console's prepare, then the power goes before apply.
-	if _, err := quarantine.Prepare(ctx, x.cfg, x.admin, x.B.DB.Name, x.owner, t.Logf); err != nil {
-		t.Fatal(err)
-	}
-	if err := quarantine.Recover(ctx, x.cfg, x.admin, t.Logf); err != nil {
-		t.Fatal(err)
-	}
-	x.asBefore(t)
-
-	// The console's prepare, then the power goes during apply: the marker says restoring, part of the data is there.
-	aside, err := quarantine.Prepare(ctx, x.cfg, x.admin, x.B.DB.Name, x.owner, t.Logf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := &quarantine.Marker{Kind: quarantine.Kind, Phase: quarantine.PhaseRestoring, SetAside: filepath.Base(aside)[len("whombat-set-aside-"):]}
-	if err := state.WriteJSON(quarantine.Path(x.cfg), m, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	WriteFile(t, filepath.Join(x.cfg.Layout().Home(), "partial.txt"), "half restored")
-	if _, err := quarantine.Prepare(ctx, x.cfg, x.admin, x.B.DB.Name, x.owner, t.Logf); err == nil {
-		t.Fatal("prepare ran while a restore is unfinished")
-	}
-	if err := quarantine.Recover(ctx, x.cfg, x.admin, t.Logf); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(x.cfg.Layout().Home(), "partial.txt")); !os.IsNotExist(err) {
-		t.Fatalf("the half-restored data stays: %v", err)
-	}
-	x.asBefore(t)
-
-	// Trying again works.
-	if err := quarantine.AppRestore(ctx, x.cfg, x.opts(x.ckA.Manifest.ID)); err != nil {
-		t.Fatalf("trying again: %v", err)
 	}
 }
 

@@ -138,7 +138,7 @@ func TestManageSwitchAndPermissions(t *testing.T) {
 }
 
 func TestManageChanges(t *testing.T) {
-	e, admin := adminEnv(t, func(c *Config) { c.TaskPollInterval = 50 * time.Millisecond })
+	e, admin := adminEnv(t, func(c *Config) { c.TaskPollInterval = 10 * time.Millisecond })
 	fa := setupManageHost(t, e, admin)
 	const config = "/api/v1/servers/shale/guests/pve:100/config"
 
@@ -238,6 +238,15 @@ func TestManageChanges(t *testing.T) {
 	if items, ok := tasks["items"].([]any); !ok || len(items) != 0 {
 		t.Errorf("empty task list = %v", tasks)
 	}
+	// The fleet's guest list takes a tag, matched whatever its case.
+	var tagged struct {
+		Total int            `json:"total"`
+		Tags  map[string]int `json:"tags"`
+	}
+	admin.json(http.MethodGet, "/api/v1/guests?tag=K3S", nil, 200, &tagged)
+	if tagged.Total != 2 || tagged.Tags["k3s"] != 2 {
+		t.Errorf("tag k3s = %+v", tagged)
+	}
 
 	// Deleting needs the guest's name; templates are guests here too.
 	del := "/api/v1/servers/shale/guests/pve:9000"
@@ -277,7 +286,7 @@ func TestManageChanges(t *testing.T) {
 }
 
 func TestManageTasks(t *testing.T) {
-	e, admin := adminEnv(t, func(c *Config) { c.TaskPollInterval = 50 * time.Millisecond })
+	e, admin := adminEnv(t, func(c *Config) { c.TaskPollInterval = 10 * time.Millisecond })
 	fa := setupManageHost(t, e, admin)
 	sub, _, _ := e.h.bus.Subscribe(0, store.RoleRank(store.RoleViewer), 0)
 	defer e.h.bus.Unsubscribe(sub)
@@ -381,42 +390,6 @@ func TestManageOneChangePerGuest(t *testing.T) {
 		t.Errorf("move = %d", code)
 	}
 	admin.json(http.MethodPut, "/api/v1/servers/shale/guests/pve:100/config", map[string]any{"set": map[string]string{"cores": "4"}}, 200, nil)
-}
-
-func TestGuestTagsThroughTheAPI(t *testing.T) {
-	e, admin := adminEnv(t, nil)
-	setupManageHost(t, e, admin)
-	var page struct {
-		Guests []struct {
-			ID         string   `json:"id"`
-			Tags       []string `json:"tags"`
-			HAState    string   `json:"ha_state"`
-			BackupJob  *bool    `json:"backup_job"`
-			GuestAgent string   `json:"guest_agent"`
-		} `json:"guests"`
-		Total int            `json:"total"`
-		Tags  map[string]int `json:"tags"`
-	}
-	admin.json(http.MethodGet, "/api/v1/guests?tag=K3S", nil, 200, &page)
-	if page.Total != 2 || page.Tags["prod"] != 3 || page.Tags["k3s"] != 2 {
-		t.Fatalf("tag k3s = %+v", page)
-	}
-	g := page.Guests[0]
-	if g.HAState != "started" || g.BackupJob == nil || !*g.BackupJob || g.GuestAgent != "running" || len(g.Tags) != 2 {
-		t.Errorf("guest = %+v", g)
-	}
-	var d map[string]any
-	admin.json(http.MethodGet, "/api/v1/servers/shale", nil, 200, &d)
-	kinds := map[string]bool{}
-	for _, h := range d["hints"].([]any) {
-		kinds[h.(map[string]any)["kind"].(string)] = true
-	}
-	for _, k := range []string{model.HintNoBackupJob, model.HintBackupOld, model.HintPendingChanges, model.HintAgentDown,
-		model.HintSnapshotOld, model.HintStorageOvercommit} {
-		if !kinds[k] {
-			t.Errorf("shale has no %s hint: %v", k, kinds)
-		}
-	}
 }
 
 // An isolated restore reaches only an agent that can do it: an older one

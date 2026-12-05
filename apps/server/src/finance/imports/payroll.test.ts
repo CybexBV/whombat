@@ -93,7 +93,7 @@ describe('a payroll run as a booking', () => {
     expect(payrollProposal(january, bare, null)?.unplaced).toBe(3);
   });
 
-  it('puts a line it can’t place on the suspense account, and gives up without one', () => {
+  it('puts a line it can’t place on the suspense account, each of the provider’s accounts apart, and gives up without one', () => {
     const run = {
       runRef: 'R1',
       period: '2026-03',
@@ -117,11 +117,9 @@ describe('a payroll run as a booking', () => {
         null,
       ),
     ).toBeNull();
-  });
 
-  it('places a cost it can’t name on suspense, not on wages, each of the provider’s accounts apart', () => {
-    expect(payrollPart('Mystery', true)).toBe('unknown');
-    const run = {
+    // A cost it can't name goes to suspense, not to wages, one line per account the provider used.
+    const costs = {
       runRef: 'R2',
       period: '2026-03',
       lines: [
@@ -132,9 +130,9 @@ describe('a payroll run as a booking', () => {
         { description: 'Netto lonen', debit: 0, credit: 1600 },
       ],
     };
-    const proposal = payrollProposal(run, template, null);
-    expect(proposal?.unplaced).toBe(3);
-    expect(proposal?.lines.map((l) => [l.accountCode, l.debit - l.credit, l.description])).toEqual([
+    const split = payrollProposal(costs, template, null);
+    expect(split?.unplaced).toBe(3);
+    expect(split?.lines.map((l) => [l.accountCode, l.debit - l.credit, l.description])).toEqual([
       ['1750', -1600, 'Te betalen nettolonen'],
       ['1990', 300, '4321 · Vraagposten'],
       ['1990', 300, '4322 · Vraagposten'],

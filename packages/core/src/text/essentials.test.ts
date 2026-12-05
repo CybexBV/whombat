@@ -1,7 +1,6 @@
-/** Contracts 0.26, the essentials: emoji, failed-turn copy, the composer (CT-167…CT-181). */
+/** Contracts 0.26, the essentials: emoji and failed-turn copy (CT-167…CT-181). */
 import { describe, expect, it } from 'vitest';
 import { TurnFailureCode } from '../domain/dispatch.js';
-import { composerPlaceholder } from './copy.js';
 import {
   EMOJI,
   EMOJI_GROUP_LABELS,
@@ -73,32 +72,16 @@ describe('failed-turn copy (CT-167)', () => {
     }
   });
 
-  it('names the provider and the reset time', () => {
-    const chatgpt = turnFailureText('signin', { provider: 'codex' });
-    expect(chatgpt).toContain('ChatGPT');
-    expect(chatgpt).toContain('Settings → AI');
-    expect(chatgpt).not.toMatch(/codex/i);
-    expect(turnFailureText('provider')).toContain('the AI provider');
-    expect(
-      turnFailureText('usage_limit', {
-        provider: 'claude',
-        resetsAt: '2026-09-30T14:00:00.000Z',
-        now: '2026-09-30T10:00:00.000Z',
-        timeZone: 'Europe/Amsterdam',
-      }),
-    ).toBe(
-      'I stopped because the Claude usage limit was reached. It resets at 16:00; press Try again after that.',
-    );
-    expect(turnFailureText('usage_limit')).toBe(
-      'I stopped because the usage limit was reached. Press Try again once it resets.',
-    );
+  it('names the provider and the reset time in the person’s zone', () => {
+    const limit = turnFailureText('usage_limit', {
+      provider: 'claude',
+      resetsAt: '2026-09-30T14:00:00.000Z',
+      now: '2026-09-30T10:00:00.000Z',
+      timeZone: 'Europe/Amsterdam',
+    });
+    expect(limit).toContain('Claude');
+    expect(limit).toContain('16:00');
+    expect(turnFailureText('usage_limit')).not.toMatch(/\d\d:\d\d/);
     expect(turnRetriedText('2026-09-30T12:32:00.000Z', 'Europe/Amsterdam')).toBe('Tried again · 14:32');
-  });
-});
-
-describe('the composer', () => {
-  it('names the agent in the chat and the PR in a branch room', () => {
-    expect(composerPlaceholder({ kind: 'dm', agentName: 'Dusty' })).toBe('Message Dusty');
-    expect(composerPlaceholder({ kind: 'branch', prNumber: 482 })).toBe('Comment on PR #482');
   });
 });

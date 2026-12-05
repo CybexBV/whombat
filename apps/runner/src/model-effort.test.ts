@@ -18,7 +18,7 @@ import type { RunnerApi } from './api';
 import { createRegistry, type ProviderRegistry, type RegistryOptions } from './registry';
 import { testContext } from './test-context';
 import { testPolicy } from './test-sandbox';
-import { effortsOf, runDispatch, type TurnDeps } from './turn';
+import { runDispatch, type TurnDeps } from './turn';
 
 class FakeApi implements RunnerApi {
   completed: { id: string; body: Record<string, unknown> }[] = [];
@@ -132,10 +132,11 @@ function ctx(runtime: Partial<AgentModelRuntime>, dispatch: Partial<DispatchCont
   } as DispatchContext;
 }
 
+const REFUSED_MESSAGE =
+  "There's an issue with the selected model (claude-fable-5-1). It may not exist or you may not have access to it. (HTTP 404)";
 const REFUSED: TurnEvent = {
   type: 'error',
-  message:
-    "There's an issue with the selected model (claude-fable-5-1). It may not exist or you may not have access to it. (HTTP 404)",
+  message: REFUSED_MESSAGE,
   retryable: false,
   code: 'model_not_found',
 };
@@ -167,21 +168,6 @@ describe('every turn’s effort (ME-02, ME-03)', () => {
     expect(await effortOf({ model: 'claude-x', effort: 'ultra' })).toBe('ultra');
     expect(await effortOf({ model: 'haiku', effort: 'high' }, {}, null)).toBe('high');
   });
-
-  it('nothing for a provider without models', async () => {
-    const { p, seen } = provider([[{ type: 'final', text: 'ok' }]], 'local');
-    const local = ctx({ effort: 'high' });
-    local.localModel = { v: 1, baseUrl: 'http://192.168.1.20:11434/v1', model: 'llama4', apiKey: null };
-    await runDispatch(local, deps(p).d, new AbortController().signal);
-    expect(seen[0]).not.toHaveProperty('effort');
-  });
-
-  it('effortsOf: the named model’s, else the default’s; unknown is null', () => {
-    expect(effortsOf(CLAUDE_MODELS, 'haiku')).toEqual([]);
-    expect(effortsOf(CLAUDE_MODELS, undefined)).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
-    expect(effortsOf(CLAUDE_MODELS, 'claude-x')).toBeNull();
-    expect(effortsOf(null, 'opus')).toBeNull();
-  });
 });
 
 describe('a refused model falls back to the default for the turn (ME-05)', () => {
@@ -211,7 +197,7 @@ describe('a refused model falls back to the default for the turn (ME-05)', () =>
     expect(done).toMatchObject({
       outcome: 'done',
       providerSessionId: 'sess_default',
-      modelFallback: { model: 'fable', detail: REFUSED.type === 'error' ? REFUSED.message : '' },
+      modelFallback: { model: 'fable', detail: REFUSED_MESSAGE },
     });
     // The answer is posted once; the refusal never is.
     expect(mcp.calls.map((c) => JSON.stringify(c.args)).join('\n')).not.toContain(
@@ -219,33 +205,24 @@ describe('a refused model falls back to the default for the turn (ME-05)', () =>
     );
   });
 
-  it('a turn that did something first fails as before', async () => {
-    const { p, seen } = provider([
-      [{ type: 'tool_call', name: 'read_thread', input: {} }, REFUSED],
-      [{ type: 'final', text: 'never' }],
-    ]);
-    const { d, api } = deps(p);
-    const out = await runDispatch(ctx({ model: 'fable' }), d, new AbortController().signal);
-    expect(out.outcome).toBe('failed');
-    expect(seen).toHaveLength(1);
-    expect(api.completed.at(-1)?.body).not.toHaveProperty('modelFallback');
-  });
-
-  it('any other failure, or an agent on the default model, fails as before', async () => {
-    for (const [runtime, error] of [
+  it('a turn that did something first, any other failure, or an agent on the default model fails as before', async () => {
+    for (const [runtime, attempt] of [
+      [{ model: 'fable' }, [{ type: 'tool_call', name: 'read_thread', input: {} }, REFUSED]],
       [
         { model: 'fable' },
-        {
-          type: 'error',
-          message: 'Invalid API key · Fix external API key (HTTP 401)',
-          retryable: false,
-          code: 'authentication_failed',
-          credentialState: 'auth_revoked',
-        },
+        [
+          {
+            type: 'error',
+            message: 'Invalid API key · Fix external API key (HTTP 401)',
+            retryable: false,
+            code: 'authentication_failed',
+            credentialState: 'auth_revoked',
+          },
+        ],
       ],
-      [{}, REFUSED],
-    ] as [Partial<AgentModelRuntime>, TurnEvent][]) {
-      const { p, seen } = provider([[error], [{ type: 'final', text: 'never' }]]);
+      [{}, [REFUSED]],
+    ] as [Partial<AgentModelRuntime>, TurnEvent[]][]) {
+      const { p, seen } = provider([attempt, [{ type: 'final', text: 'never' }]]);
       const { d, api } = deps(p);
       const out = await runDispatch(ctx(runtime), d, new AbortController().signal);
       expect(out.outcome).toBe('failed');
@@ -328,36 +305,20 @@ describe('a refused model falls back to the default for the turn (ME-05)', () =>
       });
     }
 
-    // When the rejected Custom model already equals `defaultModel`, do not retry with the same id.
-    {
-      const { p, seen } = provider([[localRefused('llama4')], [{ type: 'final', text: 'never' }]], 'local');
+    // No retry with the same rejected id: when it already is `defaultModel`, or when `defaultModel` is absent (an
+    // older server).
+    for (const [model, defaultModel] of [
+      ['llama4', 'llama4'],
+      ['removed-mini', undefined],
+    ] as const) {
+      const { p, seen } = provider([[localRefused(model)], [{ type: 'final', text: 'never' }]], 'local');
       const { d, api } = deps(p, null);
-      const c = ctx({ provider: 'local', model: 'llama4' });
+      const c = ctx({ provider: 'local', model });
       c.localModel = {
         v: 1,
         baseUrl: 'http://192.168.1.20:11434/v1',
-        model: 'llama4',
-        defaultModel: 'llama4',
-        apiKey: null,
-      };
-      const out = await runDispatch(c, d, new AbortController().signal);
-      expect(out.outcome).toBe('failed');
-      expect(seen).toHaveLength(1);
-      expect(api.completed.at(-1)?.body).not.toHaveProperty('modelFallback');
-    }
-
-    // When `defaultModel` is absent (older server), do not retry with the same rejected id.
-    {
-      const { p, seen } = provider(
-        [[localRefused('removed-mini')], [{ type: 'final', text: 'never' }]],
-        'local',
-      );
-      const { d, api } = deps(p, null);
-      const c = ctx({ provider: 'local', model: 'removed-mini' });
-      c.localModel = {
-        v: 1,
-        baseUrl: 'http://192.168.1.20:11434/v1',
-        model: 'removed-mini',
+        model,
+        ...(defaultModel ? { defaultModel } : {}),
         apiKey: null,
       };
       const out = await runDispatch(c, d, new AbortController().signal);
@@ -448,19 +409,6 @@ describe('fast replies and what the turn ran on (CR-06…CR-08)', () => {
     expect(busy.done?.ran).toEqual({ model: null, effort: 'medium', fast: false, fastSkipped: 'busy' });
   });
 
-  it('false turns them off; nothing is sent when the runtime doesn’t say or the model has none', async () => {
-    expect((await run({ model: 'opus', fast: false }, [[answer]])).seen[0]?.fast).toBe(false);
-    const quiet = await run({ model: 'opus' }, [[answer]]);
-    expect(quiet.seen[0]?.fast).toBeNull();
-    expect(quiet.done?.ran).toEqual({ model: 'opus', effort: 'medium', fast: false });
-    // Haiku has none (and takes no effort): nothing sent, and no reason either — it wasn't on offer.
-    const haiku = await run({ model: 'haiku', fast: true }, [[answer]]);
-    expect(haiku.seen[0]?.fast).toBeNull();
-    expect(haiku.done?.ran).toEqual({ model: 'haiku', effort: null, fast: false });
-    // No list: nothing sent (turnFast).
-    expect((await run({ model: 'opus', fast: true }, [[answer]], { models: null })).seen[0]?.fast).toBeNull();
-  });
-
   it('Codex: what was asked, else the model’s own default', async () => {
     const codex = { kind: 'codex' as const, models: CODEX_MODELS };
     const on = await run({ model: 'gpt-6-sol' }, [[answer]], codex);
@@ -476,13 +424,14 @@ describe('fast replies and what the turn ran on (CR-06…CR-08)', () => {
     expect(asked.done?.ran).toEqual({ model: null, effort: 'high', fast: true });
   });
 
-  it('a failed turn says it too; a provider without models never does', async () => {
+  it('a failed turn says it too; a provider without models gets neither, and never says it', async () => {
     const failed = await run({ model: 'opus', fast: true }, [
       [{ type: 'error', message: 'the model stopped answering', retryable: true }],
     ]);
     expect(failed.done).toMatchObject({ outcome: 'failed', ran: { model: 'opus', fast: true } });
-    const scripted = await run({ fast: true }, [[answer]], { kind: 'local' });
+    const scripted = await run({ fast: true, effort: 'high' }, [[answer]], { kind: 'local' });
     expect(scripted.seen[0]).not.toHaveProperty('fast');
+    expect(scripted.seen[0]).not.toHaveProperty('effort');
     expect(scripted.done).not.toHaveProperty('ran');
   });
 

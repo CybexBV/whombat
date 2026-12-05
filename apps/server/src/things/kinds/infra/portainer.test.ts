@@ -110,8 +110,8 @@ describe('portainer page', () => {
     expect(notices[1]?.detail).toContain('code 1');
     // Keyed by environment and name: Docker's id changes when a container is made again (QN-S3x).
     expect(notices.map((n) => [n.check, n.nature, n.subject?.id])).toEqual([
-      ['portainer.unhealthy', 'problem', `container:3/${notices[0]?.title.split(' ')[0]}`],
-      ['portainer.stopped', 'problem', `container:3/${notices[1]?.title.split(' ')[0]}`],
+      ['portainer.unhealthy', 'problem', 'container:3/grafana'],
+      ['portainer.stopped', 'problem', 'container:3/nextcloud-db'],
     ]);
     for (const n of notices) expect(PORTAINER_CHECKS.map((c) => c.check)).toContain(n.check);
     // The lines decide warn and bad (QN-S30).

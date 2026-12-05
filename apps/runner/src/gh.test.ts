@@ -18,7 +18,7 @@ import {
   type GhAuthorizeBody,
   type GhAuthorizeReply,
 } from '@whombat/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunnerApiError } from './api';
 import {
   GH_EXIT_TIMED_OUT,
@@ -252,16 +252,16 @@ describe('the gh service', () => {
     const r = await ask(s.socket, { args: ['run', 'view', '--log'], files: [], stdin: null });
     expect(r.exitCode).toBe(0);
     expect(r.stdout.startsWith('a'.repeat(1000))).toBe(true);
-    expect(r.stdout).toContain('[Whombat cut gh’s output here: it keeps at most 8 MiB.]');
+    expect(r.stdout).toContain('at most 8 MiB');
     expect(r.stdout.length).toBeLessThan(GH_STDOUT_MAX + 200);
-    expect(r.stderr).toContain('[Whombat cut gh’s errors here: it keeps at most 1 MiB.]');
+    expect(r.stderr).toContain('at most 1 MiB');
   }, 20_000);
 
   it('stops a gh that runs too long: exit 124 and a line', async () => {
     const { s } = await service(async () => run(['sleep']), { timeoutMs: 300 });
     const r = await ask(s.socket, { args: ['run', 'watch'], files: [], stdin: null });
     expect(r.exitCode).toBe(GH_EXIT_TIMED_OUT);
-    expect(r.stderr).toContain('it took longer than 0 seconds, so Whombat stopped it.');
+    expect(r.stderr).toContain('Whombat stopped it');
   });
 
   it('the server’s errors are one line and exit 1 (AGH-15)', async () => {
@@ -290,33 +290,27 @@ describe('the gh service', () => {
 
   it('refuses what it can’t read and a run that names a file the command didn’t send', async () => {
     const { s, calls } = await service(async () => run(['api', '--input', '@whombat-file:3']));
-    expect((await ask(s.socket, { args: 'pr list' })).stderr).toBe(
-      'gh: Whombat couldn’t read this command.\n',
-    );
+    expect((await ask(s.socket, { args: 'pr list' })).stderr).toContain('couldn’t read this command');
     expect(calls).toHaveLength(0);
     const r = await ask(s.socket, {
       args: ['api', 'x', '--input', 'a'],
       files: [{ path: 'a', base64: b64('1') }],
       stdin: null,
     });
-    expect(r).toEqual({
-      exitCode: 1,
-      stdout: '',
-      stderr: 'gh: Whombat’s answer named a file the command didn’t send.\n',
-    });
+    expect(r).toMatchObject({ exitCode: 1, stdout: '' });
+    expect(r.stderr).toContain('named a file the command didn’t send');
   });
 
   it('a 0600 socket in the turn’s folder; close removes it and stops a running gh', async () => {
     const { s } = await service(async () => run(['sleep']));
     expect(statSync(s.socket).mode & 0o777).toBe(0o600);
     const pending = ask(s.socket, { args: ['run', 'watch'], files: [], stdin: null }).catch(() => null);
-    await new Promise((r) => setTimeout(r, 300));
     const runs = join(root, 'tmp', 'gh-runs');
-    expect(readdirSync(runs)).toHaveLength(1);
+    await vi.waitFor(() => expect(readdirSync(runs)).toHaveLength(1));
     await s.close();
     expect(await pending).toBeNull();
-    await new Promise((r) => setTimeout(r, 100));
-    expect(readdirSync(runs)).toEqual([]);
+    // The run's folder goes once the stopped gh has exited.
+    await vi.waitFor(() => expect(readdirSync(runs)).toEqual([]));
     expect(existsSync(s.socket)).toBe(false);
   });
 

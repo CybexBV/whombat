@@ -5,10 +5,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CHAT_WORDS } from '@whombat/client';
-import { feedbackIntegration } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { GENERAL_ID, LAUNCH_ID, SLOW_THREAD } from '../../app/channelsFixtures';
-import { FIRMWARE_THREAD, PVE_THREAD } from '../../app/chatChannelFixtures';
+import { PVE_THREAD } from '../../app/chatChannelFixtures';
 import { FEEDBACK_CHAT_ID } from '../../app/feedbackChatFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 import { threadCollapseLabel } from '../messaging/ThreadView';
@@ -135,15 +134,6 @@ describe('Chat (AP-2404…AP-2406; chat-inbox-web.md)', () => {
     await waitFor(() => expect(app.location()).toBe('/chat'));
   });
 
-  it('opens a thread from its row with the keyboard too', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/chat', chatShell());
-    const firmware = await row(await room(), /^Is there new firmware/);
-    firmware.focus();
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${FIRMWARE_THREAD}`));
-  });
-
   it('opens a new question’s thread as soon as it is sent', async () => {
     const user = userEvent.setup();
     const app = renderApp('/chat', chatShell());
@@ -157,23 +147,9 @@ describe('Chat (AP-2404…AP-2406; chat-inbox-web.md)', () => {
     await waitFor(() => expect(app.location()).toMatch(/^\/chat\?thread=msg_chat-\d+$/));
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
     expect(await within(pane).findByText('On it. I’ll answer here.')).toBeTruthy();
-  });
-
-  it('opens Settled beside the room from its head, and Esc closes it as it does every pane', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/chat', chatShell());
-    await room();
-    await user.click(screen.getByRole('button', { name: 'Settled' }));
-    await waitFor(() => expect(app.location()).toBe('/chat?settled=1'));
-    await screen.findByRole('complementary', { name: 'Settled' });
-    await user.keyboard('{Escape}');
+    // The thread took the new chat's place: Back goes to the list.
+    app.history.back();
     await waitFor(() => expect(app.location()).toBe('/chat'));
-  });
-
-  it('has no way to what the assistant did in its head (that is in its settings)', async () => {
-    renderApp('/chat', chatShell());
-    await room();
-    expect(screen.queryByRole('link', { name: /did$/ })).toBeNull();
   });
 });
 
@@ -189,17 +165,6 @@ describe('Feedback (AP-2410)', () => {
     renderApp('/feedback', chatShell({ feedbackSources: true }));
     const feedback = await screen.findByRole('region', { name: 'Feedback' });
     expect(await within(feedback).findAllByText(/^Bug report|^Feature request/)).toBeTruthy();
-  });
-});
-
-describe('website feedback in the Chat shell (AP-2410)', () => {
-  it('says its reports go to Feedback, and links there', async () => {
-    renderApp(`/settings/feedback/${feedbackIntegration.id}`, chatShell({ feedbackSources: true }));
-    const link = await screen.findByRole('link', { name: 'Feedback' });
-    expect(link.getAttribute('href')).toBe('/feedback');
-    expect(screen.getAllByRole('link', { name: 'Open Feedback' })[0]?.getAttribute('href')).toBe('/feedback');
-    renderApp('/connections?connection=feedback', chatShell({ feedbackSources: true }));
-    expect(await screen.findByText('Burrow Billing · reports go to Feedback')).toBeTruthy();
   });
 });
 

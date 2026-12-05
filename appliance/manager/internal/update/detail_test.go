@@ -47,19 +47,29 @@ func TestFailureDetailOfASchemaRefusal(t *testing.T) {
 		len(d.FailedChecks) != 0 || d.At != testworld.T0.Unix() {
 		t.Fatalf("detail %+v schema %+v", d, d.Schema)
 	}
-	// Quarantined, the candidate gone: the last failure still names it.
+	// Quarantined, the candidate gone: the last failure still names it. A failure before activation is retried by the
+	// box itself up to MaxAttempts, unlike a failed verification, and nothing was migrated.
 	w.Run(400, testworld.PhaseIs(update.Quarantined))
-	if d := reportable(t, w.State()); d.Release != testworld.NoFloors || d.Code != "schema_incompatible" {
+	st := w.State()
+	if d := reportable(t, st); d.Release != testworld.NoFloors || d.Code != "schema_incompatible" {
 		t.Fatalf("quarantined %+v", d)
 	}
+	if q := st.Quarantine[testworld.NoFloors]; q.Attempts != w.Policy.MaxAttempts || len(st.VerificationFailures) != 0 || w.Helper.DBSchema() != 10 {
+		t.Fatalf("quarantine %+v counts %v schema %d", q, st.VerificationFailures, w.Helper.DBSchema())
+	}
+	factoryRunning(t, w)
 	// A candidate that migrates and reports floors is judged at its target: the detail names it.
 	w = testworld.New(t)
 	mustOffer(t, w, testworld.PastFloors, update.DecisionStarted)
 	w.Run(400, testworld.PhaseIs(update.Healthy))
 	mustOffer(t, w, testworld.Schema10, update.DecisionStarted)
 	w.Run(100, testworld.PhaseIs(update.Failed))
-	if d := reportable(t, w.State()); strings.Join(d.Reasons, ",") != "candidate_cannot_read_schema" || d.Schema.Database != 11 || d.Schema.Target != nil {
+	st = w.State()
+	if d := reportable(t, st); strings.Join(d.Reasons, ",") != "candidate_cannot_read_schema" || d.Schema.Database != 11 || d.Schema.Target != nil {
 		t.Fatalf("refused by its own check: %+v %+v", d, d.Schema)
+	}
+	if f := st.Candidate.Failure; !strings.Contains(f.Message, "newer_incompatible") || w.Helper.DBSchema() != 11 {
+		t.Fatalf("failure %+v schema %d", f, w.Helper.DBSchema())
 	}
 }
 

@@ -15,15 +15,15 @@ import { COUNCIL_SETTINGS_HREF } from '../../cards/CouncilCard';
 
 const B = `/burrows/${burrow.slug}`;
 const SETUP = `${B}/councils/setup`;
-const COUNCIL = '/settings?tab=assistant&part=council';
+/** Where the live council card's link goes. */
+const COUNCIL = COUNCIL_SETTINGS_HREF;
 
 function open(
   options: WebFixtureOptions = {},
   answer?: (call: RecordedCall, response: Response) => Response | Promise<Response>,
-  at = COUNCIL,
 ) {
   const { fetch, calls } = recordingWorld(options, answer);
-  const app = renderApp(at, mockedServices(fetch));
+  const app = renderApp(COUNCIL, mockedServices(fetch));
   return { calls, app };
 }
 
@@ -63,13 +63,6 @@ describe('Settings → the assistant → Council', () => {
     expect(calls.filter((c) => c.path.startsWith(SETUP))).toEqual([]);
   });
 
-  it('shows T3 Code’s council when none was ever saved', async () => {
-    open({ councilSetups: { seeded: false } });
-    const { row } = await council();
-    expect(row.textContent).toContain(W.sits);
-    expect(seatLines(row)).toHaveLength(4);
-  });
-
   it('keeps the council readable without T3 Code’s list, and says why', async () => {
     open({ councilSetups: { t3: 'not_connected' } });
     await screen.findByText(W.t3.not_connected);
@@ -96,11 +89,5 @@ describe('Settings → the assistant → Council', () => {
     expect(muse.dataset.seatAvailable).toBe('false');
     expect(muse.textContent).toContain(W.notAvailable);
     expect((row.querySelectorAll('li')[0] as HTMLElement).dataset.seatAvailable).toBe('true');
-  });
-
-  it('is where the live council card’s link goes', async () => {
-    open({}, undefined, COUNCIL_SETTINGS_HREF);
-    const { row } = await council();
-    expect(seatLines(row)).toHaveLength(4);
   });
 });

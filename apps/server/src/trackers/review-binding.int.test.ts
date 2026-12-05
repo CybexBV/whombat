@@ -732,15 +732,6 @@ describe('a report that can’t go on reaches the person, once (TA-61)', () => {
     expect((await w.run(id)).status).toBe('failed');
     expect(await unlanded(id)).toEqual([]);
   });
-
-  it('a run a person stopped during its fix tells nobody', async () => {
-    const { runId } = await toFix('Saving a tag fails');
-    const run = await w.run(runId);
-    await w.ok(IDS.mara, controlAutomationRun, { number: run.number, action: 'cancel' });
-    await w.settle();
-    expect((await w.run(runId)).status).toBe('cancelled');
-    expect(await unlanded(runId)).toEqual([]);
-  });
 });
 
 describe('a T3 Code fix that doesn’t get through goes round again by itself', () => {
@@ -782,9 +773,7 @@ describe('a T3 Code fix that doesn’t get through goes round again by itself', 
       cause: 'review_changes',
       reviewAttempt: 1,
     });
-    expect(await againLines(runId)).toEqual([
-      'The review asked for changes, so the fix is being worked on again (try 2 of 10).',
-    ]);
+    expect(await againLines(runId)).toEqual([expect.stringMatching(/asked for changes.*\(try 2 of 10\)/)]);
     expect(await unlanded(runId)).toEqual([]);
 
     // The thread fixes it on the same branch and has the new head reviewed; this time it approves.
@@ -880,7 +869,7 @@ describe('a T3 Code fix that doesn’t get through goes round again by itself', 
     expect(step(run, 'fix').dispatchId).not.toBe(fix.fixTurn);
     expect(String(step(run, 'fix').output.instructions)).toContain('the fix step failed');
     expect(await againLines(fix.runId)).toEqual([
-      'The fix couldn’t be finished, so it’s being worked on again (try 2 of 10).',
+      expect.stringMatching(/fix couldn’t be finished.*\(try 2 of 10\)/),
     ]);
   });
 
@@ -931,8 +920,8 @@ describe('a T3 Code fix that doesn’t get through goes round again by itself', 
     expect(told).toContain('couldn’t be confirmed for the branch as it is');
     expect(told).toContain(NOT_REVIEWED_THIS_TRY);
     expect(await againLines(runId)).toEqual([
-      'The pull request’s checks failed, so the fix is being worked on again (try 2 of 10).',
-      'The review couldn’t be confirmed, so the fix is being worked on again (try 3 of 10).',
+      expect.stringMatching(/checks failed.*\(try 2 of 10\)/),
+      expect.stringMatching(/review couldn’t be confirmed.*\(try 3 of 10\)/),
     ]);
 
     // Try 3 has its own review: that approval holds, and the open pull request merges once its checks pass.
@@ -974,7 +963,7 @@ describe('a T3 Code fix that doesn’t get through goes round again by itself', 
       reviewAttempt: 2,
     });
     expect(await againLines(runId)).toEqual([
-      'The review couldn’t be confirmed, so the fix is being worked on again (try 2 of 10).',
+      expect.stringMatching(/review couldn’t be confirmed.*\(try 2 of 10\)/),
     ]);
 
     // Try 2: the reviewer still can't be read at first: this try's own read again.
@@ -1028,7 +1017,7 @@ describe('a T3 Code fix that doesn’t get through goes round again by itself', 
     expect(notes[0]?.text).not.toContain('Acme Fleet');
   });
 
-  it('never for a run a person stopped', async () => {
+  it('never for a run a person stopped, which tells nobody either', async () => {
     const { runId } = await toFix('Saving a printer name fails');
     const run = await w.run(runId);
     await w.ok(IDS.mara, controlAutomationRun, { number: run.number, action: 'cancel' });
@@ -1037,6 +1026,7 @@ describe('a T3 Code fix that doesn’t get through goes round again by itself', 
     expect(after.status).toBe('cancelled');
     expect(step(after, 'fix').attempt).toBe(0);
     expect(await againLines(runId)).toEqual([]);
+    expect(await unlanded(runId)).toEqual([]);
   });
 });
 

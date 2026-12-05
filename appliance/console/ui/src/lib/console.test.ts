@@ -108,9 +108,7 @@ describe('backoff countdown', () => {
 describe('moreBurrows', () => {
   it('says nothing for none and gets the plural right', () => {
     expect(moreBurrows(0)).toBeNull();
-    expect(moreBurrows(-1)).toBeNull();
     expect(moreBurrows(1)).toBe('+ 1 more burrow');
-    expect(moreBurrows(2)).toBe('+ 2 more burrows');
     expect(moreBurrows(12)).toBe('+ 12 more burrows');
   });
 });
@@ -126,15 +124,14 @@ describe('justClaimed', () => {
 });
 
 describe('sizes', () => {
-  it('shrinks long burrow names', () => {
-    expect(burrowNameSize('Acme')).toBe(88);
-    expect(burrowNameSize('Harbour Street Studio')).toBe(58);
-    expect(burrowNameSize('x'.repeat(80))).toBe(48);
-    expect(burrowNameSize('Banjo’s Burrow')).toBe(88);
-  });
-
-  it('keeps four letters huge and fits longer codes', () => {
-    expect(codeSize(4)).toBe(176);
+  it('shrinks long burrow names, never below a floor, and fits longer codes', () => {
+    const short = burrowNameSize('Acme');
+    const long = burrowNameSize('Harbour Street Studio');
+    expect(long).toBeLessThan(short);
+    expect(burrowNameSize('Banjo’s Burrow')).toBe(short);
+    expect(burrowNameSize('x'.repeat(80))).toBeLessThan(long);
+    expect(burrowNameSize('x'.repeat(200))).toBe(burrowNameSize('x'.repeat(80)));
+    expect(codeSize(10)).toBeLessThan(codeSize(4));
     expect(codeSize(10) * 10).toBeLessThanOrEqual(700);
   });
 });

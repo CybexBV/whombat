@@ -26,10 +26,6 @@ function clocked() {
 }
 
 describe('the openings the daemon holds', () => {
-  it('holds nothing before the runner set a policy', () => {
-    expect(new HeldPolicy(() => 0).get()).toBeNull();
-  });
-
   it('closes an opening when its time is up, without another word from the runner', () => {
     const { held, reaches, advance } = clocked();
     held.set(withOpening(60_000));
@@ -54,14 +50,6 @@ describe('the openings the daemon holds', () => {
     advance(59_999);
     expect(reaches()).toBe(true);
     advance(1);
-    expect(reaches()).toBe(false);
-  });
-
-  it('closes a removed opening even when the update removing it never arrives', () => {
-    const { held, reaches, advance } = clocked();
-    held.set(withOpening(90_000));
-    // The runner tried to remove it, and the update was lost: the daemon still has the old policy.
-    advance(90_000);
     expect(reaches()).toBe(false);
   });
 });

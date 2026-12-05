@@ -125,12 +125,9 @@ describe('device profiles', () => {
     });
   });
 
-  it('takes an action’s unit from the reading of the same register', () => {
+  it('takes an action’s unit from the reading of the same register, or its own, and checks a reading’s codes', () => {
     expect(actionUnit(profile, profile.actions[0] as never)).toBe('°C');
     expect(actionUnit(profile, profile.actions[1] as never)).toBeUndefined();
-  });
-
-  it('prefers an action’s own unit and checks a reading’s words for its codes (contracts 0.80.1)', () => {
     expect(actionUnit(profile, { ...(profile.actions[0] as DeviceAction), unit: 'K' })).toBe('K');
     const doubled = DeviceProfile.parse({
       ...input,
@@ -164,16 +161,10 @@ describe('device profiles', () => {
     const room = profile.actions[0] as never;
     const boost = profile.actions[1] as never;
     expect(choiceProblem(room, { tier: 'can', limits: { min: 16, max: 24 } })).toBeNull();
-    expect(choiceProblem(room, { tier: 'can', limits: { min: 30 } })).toBe(
-      'Room temperature can’t go above 28.',
-    );
-    expect(choiceProblem(room, { tier: 'can', limits: { choices: [1] } })).toBe(
-      'Room temperature is a number: give a range, not choices.',
-    );
+    expect(choiceProblem(room, { tier: 'can', limits: { min: 30 } })).toMatch(/above 28/);
+    expect(choiceProblem(room, { tier: 'can', limits: { choices: [1] } })).toMatch(/not choices/);
     expect(choiceProblem(boost, { tier: 'can', limits: { choices: [true] } })).toBeNull();
-    expect(choiceProblem(boost, { tier: 'can', limits: { max: 1 } })).toBe(
-      'Hot water boost has no range; pick from its choices.',
-    );
+    expect(choiceProblem(boost, { tier: 'can', limits: { max: 1 } })).toMatch(/no range/);
   });
 
   it('hashes the profile: a rewrite is a new hash', () => {

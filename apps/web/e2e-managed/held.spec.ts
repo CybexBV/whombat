@@ -3,7 +3,7 @@
  * No invite or link to get back in any more (AP-5674), and no card or invite code since Whombat Link (LNK-35).
  */
 import { expect, type Page, test } from '@playwright/test';
-import { cards, claimFresh, fake, fresh, signIn } from './support';
+import { claimFresh, fake, fresh, signIn } from './support';
 
 const CLAIM_CARD = 'whombat:claim-card';
 /** A valid value for each held record: a device link, a card and a signup code (one-person.md AP-5674). */
@@ -38,16 +38,6 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 });
 
-test('a card’s link holds nothing any more (Whombat Link): its secret only leaves the address bar', async ({
-  page,
-}) => {
-  const c = (await cards(page)).fresh;
-  await page.goto(c.link);
-  await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
-  expect(page.url()).not.toContain('#');
-  expect(await raw(page, CLAIM_CARD)).toBeNull();
-});
-
 test('a Whombat this browser can’t store is kept for this page, the list says so, and a reload doesn’t pretend', async ({
   page,
 }) => {
@@ -70,9 +60,7 @@ test('a Whombat this browser can’t store is kept for this page, the list says 
     window.dispatchEvent(new Event('whombat:navigate'));
   });
   await expect(page.getByRole('heading', { name: 'Pick a Whombat' })).toBeVisible();
-  const cantKeep = page.getByText(
-    'This browser can’t keep a device key safely. Use a recent Chrome, Edge, Firefox or Safari.',
-  );
+  const cantKeep = page.getByText('This browser can’t keep a device key safely.', { exact: false });
   await expect(cantKeep).toBeVisible();
   // Kept for this page: it still opens.
   await page.getByRole('button', { name: 'Open Burrow HQ' }).click();

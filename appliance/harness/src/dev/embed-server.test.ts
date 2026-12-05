@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -84,7 +85,10 @@ describe('embed server (IN-54)', () => {
         expect((await fetch(`${base}${p}${q}`)).status, p).toBe(404);
       expect((await fetch(`${base}/%E0%A4%A`)).status).toBe(400);
       expect((await fetch(`${base}/embed/v1/widget.js`, { method: 'POST' })).status).toBe(405);
-      await new Promise((r) => setTimeout(r, 200));
+      // Stopped and closed, everything it printed has arrived.
+      const closed = once(child, 'close');
+      child.kill();
+      await closed;
       expect(out).not.toContain('secret');
       expect(out.trim().split('\n')).toHaveLength(1);
     } finally {

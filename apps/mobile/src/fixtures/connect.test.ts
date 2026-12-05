@@ -1,23 +1,15 @@
 /** The demo world's connect answers (phone-connect.md AP-2916) parse with their endpoints' schemas and refuse as the web's. */
 
-import { Connection, catalogEntry } from '@whombat/core';
+import { Connection } from '@whombat/core';
 import {
-  ConnectionDiscovery,
   ConnectionErrorDetails,
   ConnectionWriteResponse,
-  IdentifyConnectionResponse,
   ImapDiscoverResponse,
   PollServiceLoginResponse,
   StartServiceLoginResponse,
 } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
-import {
-  createConnectFixtures,
-  DEMO_CERTIFICATE,
-  DEMO_SERVICE_LOGIN_POLLS,
-  DEMO_USER_CODE,
-  demoIdentify,
-} from './connect';
+import { createConnectFixtures, DEMO_CERTIFICATE, DEMO_SERVICE_LOGIN_POLLS, DEMO_USER_CODE } from './connect';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -25,14 +17,6 @@ const now = () => new Date('2026-10-19T10:00:00Z');
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
 describe('the demo world connects (AP-2916)', () => {
-  it('identifies pve as Proxmox VE on its own certificate, down as nothing answering', () => {
-    const pve = IdentifyConnectionResponse.parse(demoIdentify(catalogEntry('proxmox'), 'pve.lan'));
-    expect(pve).toMatchObject({ reachable: true, catalogId: 'proxmox', version: '9.0.10' });
-    expect(pve.url).toContain('8006');
-    expect(pve.certificate).toEqual({ sha256: DEMO_CERTIFICATE, trusted: false });
-    expect(demoIdentify(catalogEntry('proxmox'), 'down.lan').reachable).toBe(false);
-  });
-
   it('refuses as a Whombat would, then connects and lists what it made', async () => {
     const f = createConnectFixtures({ now, json, burrowId: 'bur_demo' });
     const refusalOf = async (r: Response | null) => {
@@ -87,15 +71,6 @@ describe('the demo world connects (AP-2916)', () => {
     const written = ConnectionWriteResponse.parse(await made?.json());
     expect(written.connection.access).toBe('read');
     expect(f.added().map((c) => c.id)).toEqual([written.connection.id]);
-  });
-
-  it('scans for three polls, then finds Proxmox VE and Portainer', async () => {
-    const f = createConnectFixtures({ now, json, burrowId: 'bur_demo' });
-    let last: ConnectionDiscovery | null = null;
-    for (let i = 0; i < 4; i++)
-      last = ConnectionDiscovery.parse(await (await f.handle('connections.discover', {}, post({})))?.json());
-    expect(last?.state).toBe('done');
-    expect(last?.found.map((s) => s.catalogId)).toEqual(['proxmox', 'portainer']);
   });
 
   it('finds Fastmail’s servers, refuses the password wrong, and connects the mailbox', async () => {

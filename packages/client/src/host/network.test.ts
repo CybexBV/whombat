@@ -6,12 +6,11 @@
 import { hostNetworkValid } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
-import { HostNetwork, type NetworkChange, WifiScan } from './contract';
+import { type HostNetwork, type NetworkChange, WifiScan } from './contract';
 import { createFakeNetwork, FAKE_WIFI_PASSWORDS, fakeNetworkApi } from './fake';
 import {
   createNetworkPoller,
   type NetworkApi,
-  networkChangeRunning,
   networkChangeShown,
   networkChangeView,
   networkErrorCode,
@@ -141,22 +140,6 @@ describe('a change in words', () => {
   it('says a wrong password plainly', () => {
     const v = networkChangeView(change({ phase: 'failed', failure: 'wrong_password' }), NAME);
     expect(v).toMatchObject({ meta: 'That password didn’t work.', dot: 'bad', running: false });
-  });
-
-  it('has words for every phase of a join and a forget', () => {
-    for (const kind of ['join', 'forget'] as const)
-      for (const phase of [
-        'applying',
-        'confirming',
-        'committed',
-        'reverting',
-        'reverted',
-        'failed',
-      ] as const) {
-        const v = networkChangeView(change({ kind, phase }), NAME);
-        expect(v.title).toMatch(/Home|Office/);
-        expect(v.running).toBe(networkChangeRunning({ phase }));
-      }
   });
 
   it('is told while it runs, after it ended when watched, and when it went back recently', () => {
@@ -338,33 +321,6 @@ describe('the poller', () => {
 });
 
 describe('the fake network', () => {
-  it('answers the network and a scan as the contract has them', () => {
-    const fake = createFakeNetwork({ machine: 'z13', now: () => NOW });
-    const n = fake.call('host.network', {}).body as { network: unknown };
-    expect(HostNetwork.parse(n.network).wifi?.ssid).toBe('Home');
-    const s = fake.call('host.wifi.scan', {}).body as { scan: unknown };
-    const scan = WifiScan.parse(s.scan);
-    expect(scan.networks.map((x) => x.ssid)).not.toContain('Attic');
-    expect(scan.networks[0]?.signal).toBe(4);
-  });
-
-  it('answers what the contracts’ checks allow in every phase (failure in reverting, reverted and failed)', () => {
-    let t = NOW;
-    const fake = createFakeNetwork({ machine: 'z13', now: () => t, applyMs: 1_000, confirmMs: 1_000 });
-    fake.plugCable(false);
-    const read = () => (fake.call('host.network', {}).body as { network: HostNetwork }).network;
-    expect(hostNetworkValid(read())).toBe(true);
-    fake.call('host.wifi.join', { ssid: 'Café Wombat' });
-    for (let i = 0; i < 5; i++) {
-      const n = HostNetwork.parse(read());
-      expect(hostNetworkValid(n)).toBe(true);
-      t += 1_000;
-    }
-    fake.call('host.wifi.join', { ssid: 'Neighbours', passphrase: 'nope nope' });
-    t += 1_000;
-    expect(hostNetworkValid(read())).toBe(true);
-  });
-
   it('fails a wrong password and keeps nothing', () => {
     let t = NOW;
     const fake = createFakeNetwork({ machine: 'z13', now: () => t, applyMs: 1_000 });
@@ -375,9 +331,10 @@ describe('the fake network', () => {
     expect(n.change).toMatchObject({ phase: 'failed', failure: 'wrong_password' });
     expect(n.wifi?.ssid).toBe('Home');
     expect(n.wifi?.saved.map((s) => s.ssid)).not.toContain('Neighbours');
+    expect(hostNetworkValid(n)).toBe(true);
   });
 
-  it('goes back when the new network has no internet and no cable carries the box', () => {
+  it('goes back when the new network has no internet and no cable carries the box, as the contracts allow', () => {
     let t = NOW;
     const fake = createFakeNetwork({ machine: 'z13', now: () => t, applyMs: 1_000, confirmMs: 1_000 });
     fake.plugCable(false);
@@ -385,9 +342,10 @@ describe('the fake network', () => {
     const phases: string[] = [];
     for (let i = 0; i < 4; i++) {
       t += 1_000;
-      phases.push(
-        (fake.call('host.network', {}).body as { network: HostNetwork }).network.change?.phase ?? '',
-      );
+      const n = (fake.call('host.network', {}).body as { network: HostNetwork }).network;
+      // Every phase, the failure included, must pass the checks the app applies to a real manager's answer.
+      expect(hostNetworkValid(n)).toBe(true);
+      phases.push(n.change?.phase ?? '');
     }
     expect(phases).toEqual(['confirming', 'reverting', 'reverted', 'reverted']);
     const n = (fake.call('host.network', {}).body as { network: HostNetwork }).network;

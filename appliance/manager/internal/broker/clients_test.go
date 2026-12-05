@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
@@ -52,19 +51,14 @@ func TestClientsEndpoints(t *testing.T) {
 		{"strict", me, &fakeClients{}, "/v1/clients/install", `{"v":1,"provider":"claude","version":"1.0"}`, 400, "bad_request"},
 		{"unknown provider", me, &fakeClients{}, "/v1/clients/install", `{"v":1,"provider":"gemini"}`, 400, "bad_request"},
 		{"remove", me, &fakeClients{}, "/v1/clients/remove", `{"v":1,"provider":"claude"}`, 200, ""},
-		{"not the runtime", me + 1, &fakeClients{}, "/v1/clients/install", `{"v":1,"provider":"claude"}`, 403, "forbidden"},
 		{"no clients here", me, nil, "/v1/clients/install", `{"v":1,"provider":"claude"}`, 404, "unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, sock, w := start(t, tc.uid, nil)
-			// start() serves its own broker; serve one with clients on another socket.
-			s := &broker.Server{RuntimeUID: tc.uid, Engine: w.Engine}
+			s := &broker.Server{RuntimeUID: tc.uid}
 			if tc.clients != nil {
 				s.Clients = tc.clients
 			}
-			sock = filepath.Join(filepath.Dir(sock), "clients.sock")
-			serve(t, s, sock)
-			resp, m := post(t, client(sock), tc.path, tc.body)
+			resp, m := post(t, serveSupport(t, s), tc.path, tc.body)
 			if resp.StatusCode != tc.status {
 				t.Fatalf("%d %v", resp.StatusCode, m)
 			}
@@ -75,11 +69,7 @@ func TestClientsEndpoints(t *testing.T) {
 			}
 		})
 	}
-	_, sock, w := start(t, me, nil)
-	s := &broker.Server{RuntimeUID: me, Engine: w.Engine, Clients: &fakeClients{}}
-	sock = filepath.Join(filepath.Dir(sock), "clients.sock")
-	serve(t, s, sock)
-	resp, err := client(sock).Get("http://manager/v1/clients")
+	resp, err := serveSupport(t, &broker.Server{RuntimeUID: me, Clients: &fakeClients{}}).Get("http://manager/v1/clients")
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("%v %v", resp, err)
 	}

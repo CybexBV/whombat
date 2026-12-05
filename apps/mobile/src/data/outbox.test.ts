@@ -86,7 +86,10 @@ describe('the outbox (AP-717)', () => {
     first.add({ burrow: 'burrow-hq', conversationId: 'cv_1', threadRootId: null, text: 'two' });
     await first.flush();
     expect(sent).toEqual([]);
-    await new Promise((ok) => setTimeout(ok, 0));
+    // The outbox saves in the background: wait for the sealed copy rather than a fixed pause.
+    await vi.waitFor(async () => expect(await b.load('managed:org/dev', 'outbox')).toHaveLength(2), {
+      interval: 1,
+    });
 
     const second = make();
     await second.load();
@@ -98,8 +101,9 @@ describe('the outbox (AP-717)', () => {
     await second.flush();
     expect(sent).toEqual(['one', 'two']);
     expect(second.items()).toEqual([]);
-    await new Promise((ok) => setTimeout(ok, 0));
-    expect(await b.load('managed:org/dev', 'outbox')).toBeNull();
+    await vi.waitFor(async () => expect(await b.load('managed:org/dev', 'outbox')).toBeNull(), {
+      interval: 1,
+    });
   });
 
   it('keeps a refused message with its reason; Retry sends it again, Delete drops it', async () => {

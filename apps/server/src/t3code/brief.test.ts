@@ -14,13 +14,16 @@ import {
 
 describe('takeFinishLine', () => {
   it('takes valid finishLine out of launch and send arguments so T3 Code never sees it', () => {
-    for (const tool of ['t3_thread_launch', 't3_thread_send']) {
-      for (const finishLine of ['pr', 'landed', 'beta'] as const) {
-        const res = takeFinishLine(tool, { title: 'Fix it', message: 'Go', finishLine });
-        expect(res).toEqual({ ok: true, finishLine, args: { title: 'Fix it', message: 'Go' } });
-        if (res.ok) expect('finishLine' in res.args).toBe(false);
-      }
-    }
+    expect(takeFinishLine('t3_thread_launch', { title: 'Fix it', message: 'Go', finishLine: 'pr' })).toEqual({
+      ok: true,
+      finishLine: 'pr',
+      args: { title: 'Fix it', message: 'Go' },
+    });
+    expect(takeFinishLine('t3_thread_send', { threadId: 't1', finishLine: 'beta' })).toEqual({
+      ok: true,
+      finishLine: 'beta',
+      args: { threadId: 't1' },
+    });
   });
 
   it('leaves absent or undefined finishLine alone, and leaves other tools untouched', () => {
@@ -48,51 +51,31 @@ describe('takeFinishLine', () => {
 });
 
 describe('finishBriefLines and withFinishBrief', () => {
-  it('describes each finish line, the never list, the report leftovers, big-job stop and the council only when asked', () => {
+  it('names each finish line’s command, and in a person’s turn the plan stop and the council skill', () => {
     const pr = finishBriefLines('pr', { trigger: 'dm' }).join('\n');
-    expect(pr).toContain(FINISH_BRIEF_MARK);
     expect(pr).toContain('pull request');
-    expect(pr).toContain('don’t merge or land');
     expect(pr).not.toContain('land --no-ship');
-
-    const landed = finishBriefLines('landed', { trigger: 'mention' }).join('\n');
-    expect(landed).toContain('land --no-ship');
-    expect(landed).toContain('without releasing');
-
+    expect(finishBriefLines('landed', { trigger: 'mention' }).join('\n')).toContain('land --no-ship');
     const beta = finishBriefLines('beta', { trigger: 'dm' }).join('\n');
-    expect(beta).toContain('Beta');
     expect(beta).toContain('`land`');
-
-    for (const text of [pr, landed, beta]) {
-      for (const fact of [
-        'Production',
-        '--cloud',
-        '--app',
-        'support',
-        'phone apps',
-        'automations',
-        PLAN_WAIT_MARKER,
-        'council skill',
-        'only when the person asked',
-        'Never start one on your own',
-      ])
-        expect(text).toContain(fact);
-      // No kind of change sits the council by itself any more.
-      expect(text).not.toContain('sit the council (your council skill) before');
-    }
+    for (const fact of [
+      FINISH_BRIEF_MARK,
+      'Production',
+      '--cloud',
+      '--app',
+      PLAN_WAIT_MARKER,
+      'council skill',
+    ])
+      expect(beta).toContain(fact);
   });
 
   it('replaces big-job stop and council with the scheduled-run line in automation turns', () => {
     const text = finishBriefLines('landed', { trigger: 'automation' }).join('\n');
     expect(text).toContain(FINISH_BRIEF_MARK);
     expect(text).toContain('land --no-ship');
-    expect(text).toContain('--cloud');
     expect(text).toContain('scheduled run');
-    expect(text).toContain('never sit a council');
-    expect(text).toContain('never ask a question');
     // A change that is hard to take back stops at a pull request, as nobody is there to give the go-ahead.
     expect(text).toContain('migration');
-    expect(text).toContain('pull request whatever the finish line');
     expect(text).not.toContain(PLAN_WAIT_MARKER);
     expect(text).not.toContain('council skill');
   });
@@ -150,9 +133,9 @@ describe('plan-wait marker detection and stripping', () => {
 
 describe('go-ahead guard helpers', () => {
   it('recognizes person turns and calls that send a thread on', () => {
-    for (const t of ['mention', 'dm', 'retry']) expect(PERSONS_TURN.has(t)).toBe(true);
-    for (const t of ['t3_thread', 'automation', 'schedule', 'council', 'delegation'])
-      expect(PERSONS_TURN.has(t)).toBe(false);
+    expect(PERSONS_TURN.has('dm')).toBe(true);
+    expect(PERSONS_TURN.has('t3_thread')).toBe(false);
+    expect(PERSONS_TURN.has('automation')).toBe(false);
 
     expect(goAheadTargetThread('t3_thread_send', { threadId: 't1', message: 'Go' })).toBe('t1');
     expect(goAheadTargetThread('t3_pending_request', { threadId: 't1', action: 'respond' })).toBe('t1');

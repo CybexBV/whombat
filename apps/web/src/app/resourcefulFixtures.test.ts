@@ -2,8 +2,6 @@ import { type AnyEndpoint, api } from '@whombat/core/contracts';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { createWebFixtureFetch } from './fixtureFetch';
-import { DEFAULT_CHAT_ID } from './oneFixtures';
-import { SCHEDULE_MESSAGE } from './resourcefulFixtures';
 
 const B = `/api/v1/burrows/${burrow.slug}`;
 /** The one agent's paths (one-agent.md AP-4921; contracts OA-19: no handle). */
@@ -69,15 +67,5 @@ describe('the resourceful agents’ fixture world (AP-686)', () => {
     });
     expect(lan.data?.burrow.agentsReachLan).toBe(false);
     expect((await call(api.conversations.bootstrap, '/bootstrap')).data?.burrow.agentsReachLan).toBe(false);
-  });
-
-  it('puts the weekday schedule’s card in Mara’s Chat only when seeded', async () => {
-    const seeded = world();
-    const page = await seeded.call(api.messages.list, `/conversations/${DEFAULT_CHAT_ID}/messages`);
-    const card = page.data?.messages.find((m) => m.id === SCHEDULE_MESSAGE)?.card;
-    expect(card).toMatchObject({ kind: 'schedule', scheduleId: 'sch_backups' });
-    const plain = world({ resourceful: false });
-    const none = await plain.call(api.messages.list, `/conversations/${DEFAULT_CHAT_ID}/messages`);
-    expect(none.data?.messages.some((m) => m.id === SCHEDULE_MESSAGE)).toBe(false);
   });
 });

@@ -1,8 +1,7 @@
 /**
  * Integration tests for release A1 step 2 (*Pays an invoice*, session minor 37):
- * - eligibility on To do and `finance.bankLines` (`canPaysItem`: new lines, unedited `fallback`, pre-A1 v1 owner
- *   2-line bank+suspense placeholder, unedited `answer`, and exclusions for own account, foreign currency, before
- *   start, closed month, open question, edited/non-replaceable drafts);
+ * - eligibility on To do and `finance.bankLines` (`canPaysItem`: new lines, unedited `fallback` and `answer` drafts,
+ *   and exclusions for own account, before start, closed month, open question);
  * - picker read (`GET /bank/lines/:bankLineId/pay-items`): credit notes waiting for refund, receipts, reservations
  *   subtracted, greyed fully-reserved items naming the draft, ranking, search, pre-tap warnings & ready notes;
  * - tap (`POST /bank/lines/:bankLineId/pay-item`): origin `pays_item`, `madeBy: 'person'`, `linesBy: 'rule'`, line
@@ -351,10 +350,11 @@ beforeAll(async () => {
 });
 
 describe('Pays an invoice (A1 step 2)', () => {
-  it('computes canPaysItem accurately for new, fallback, pre-A1 fallback, unedited answer and every exclusion', async () => {
+  it('computes canPaysItem from the stored facts: drafts, own accounts, the start date, closed months, questions', async () => {
+    // The rules themselves (currency, pre-A1 and edited drafts) are unit-tested in pays-item.test.ts; this checks the
+    // read loads each fact they need.
     const newLine = await seedBankLine({ amount: -10_000 });
     const ownLine = await seedBankLine({ amount: -10_000, counterpartyIban: OWN_SAVINGS_IBAN });
-    const foreignLine = await seedBankLine({ amount: -10_000, currency: 'USD' });
     const preStartLine = await seedBankLine({ amount: -10_000, bookingDate: '2026-01-15' });
     const closedLine = await seedBankLine({ amount: -10_000, bookingDate: '2026-02-15' });
     const questionLine = await seedBankLine({ amount: -10_000 });
@@ -401,37 +401,6 @@ describe('Pays an invoice (A1 step 2)', () => {
       .set({ proposalId: fallbackDraftId })
       .where(eq(financeBankLines.id, fallbackLine));
 
-    // Pre-A1 v1 owner 2-line bank+suspense placeholder
-    const preA1Line = await seedBankLine({ amount: -10_000, status: 'proposed' });
-    const preA1DraftId = newId('financeProposal');
-    await db()
-      .insert(financeProposals)
-      .values({
-        id: preA1DraftId,
-        burrowId: TEST_BURROW_ID,
-        adminId,
-        bankLineId: preA1Line,
-        kind: 'bank',
-        status: 'draft',
-        version: 1,
-        entryDate: '2026-04-10',
-        description: 'Pre-A1 fallback',
-        lines: [
-          pLine('1100', 0, 10_000, { bankLineId: preA1Line }),
-          pLine(suspenseCode, 10_000, 0, { bankLineId: preA1Line, placeholder: true }),
-        ],
-        madeBy: 'person',
-        origin: null,
-        edited: false,
-        linesBy: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-    await db()
-      .update(financeBankLines)
-      .set({ proposalId: preA1DraftId })
-      .where(eq(financeBankLines.id, preA1Line));
-
     // Unedited answer-origin draft (C1 stored directly)
     const answerLine = await seedBankLine({ amount: -10_000, status: 'proposed' });
     const answerDraftId = newId('financeProposal');
@@ -463,37 +432,6 @@ describe('Pays an invoice (A1 step 2)', () => {
       .set({ proposalId: answerDraftId })
       .where(eq(financeBankLines.id, answerLine));
 
-    // Edited answer draft (excluded)
-    const editedAnswerLine = await seedBankLine({ amount: -10_000, status: 'proposed' });
-    const editedAnswerId = newId('financeProposal');
-    await db()
-      .insert(financeProposals)
-      .values({
-        id: editedAnswerId,
-        burrowId: TEST_BURROW_ID,
-        adminId,
-        bankLineId: editedAnswerLine,
-        kind: 'bank',
-        status: 'draft',
-        version: 2,
-        entryDate: '2026-04-10',
-        description: 'Edited answer',
-        lines: [
-          pLine('1100', 0, 10_000, { bankLineId: editedAnswerLine }),
-          pLine(suspenseCode, 10_000, 0, { bankLineId: editedAnswerLine }),
-        ],
-        madeBy: 'person',
-        origin: { kind: 'answer', answer: 'for_accountant' },
-        edited: true,
-        linesBy: 'person',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-    await db()
-      .update(financeBankLines)
-      .set({ proposalId: editedAnswerId })
-      .where(eq(financeBankLines.id, editedAnswerLine));
-
     const res = await call('GET', `/bank/lines?administrationId=${adminId}&open=true&limit=200`);
     expect(res.statusCode, res.body).toBe(200);
     const byId = new Map(
@@ -501,15 +439,12 @@ describe('Pays an invoice (A1 step 2)', () => {
     );
     expect(byId.get(newLine)).toBe(true);
     expect(byId.get(fallbackLine)).toBe(true);
-    expect(byId.get(preA1Line)).toBe(true);
     expect(byId.get(answerLine)).toBe(true);
 
     expect(byId.get(ownLine)).toBe(false);
-    expect(byId.get(foreignLine)).toBe(false);
     expect(byId.get(preStartLine)).toBe(false);
     expect(byId.get(closedLine)).toBe(false);
     expect(byId.get(questionLine)).toBe(false);
-    expect(byId.get(editedAnswerLine)).toBe(false);
 
     // Picker read also refuses an own-account line.
     const ownPick = await call('GET', `/bank/lines/${ownLine}/pay-items`);

@@ -53,9 +53,8 @@ describe('cutting after the check (VT-D20)', () => {
     expect(startTail('aaaa', 'aaab')).toBe(3);
     expect(startTail('\u0000ab', 'ab\u0000abz')).toBe(2);
     const long = 'x'.repeat(40_000);
-    const started = Date.now();
+    // A quadratic search over this input would run past the test's own timeout.
     expect(startTail(`${long}${long.slice(0, 100)}`, `${long}y`)).toBe(40_000);
-    expect(Date.now() - started).toBeLessThan(500);
   });
 
   it('cuts text to the cap and drops a tail that starts the secret', () => {

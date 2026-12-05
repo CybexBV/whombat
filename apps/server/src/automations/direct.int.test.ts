@@ -425,7 +425,7 @@ describe('a run_action step', () => {
       target: 'script.good_night',
       action: 'turn_on' as const,
     };
-    await expect(w.publish(definition([script]))).rejects.toThrow();
+    await expect(w.publish(definition([script]))).rejects.toThrow(/script/);
 
     const id = await savedWithScript('Saved good night');
     const calls = home.calls.length;
@@ -461,9 +461,8 @@ describe('a run_action step', () => {
     expect(on.state).toBe('succeeded');
     expect(String((on.output as Json).text)).toContain('win11-lab');
     expect(String((on.output as Json).text)).not.toContain('plex');
-  });
 
-  it('says the names Whombat knows now for an automation saved under other names', async () => {
+    // One saved under other names (as a draft could before the names were checked) says today's when it runs.
     home.states.set('light.porch', 'off');
     const light = {
       id: 'act',
@@ -474,18 +473,9 @@ describe('a run_action step', () => {
       targetName: 'Porch light',
       action: 'turn_on' as const,
     };
-    const id = await w.publish(definition([light]), { name: 'Saved under another name' });
-    const v = await savedSteps(id);
-    // As a draft could have saved it before the names were checked: another light's name.
-    const steps = v.definition.steps.map((x) =>
-      x.kind === 'run_action' ? { ...x, thingName: 'Hallway', targetName: 'Kitchen light' } : x,
-    );
-    await w.services.db
-      .update(automationVersions)
-      .set({ definition: { ...v.definition, steps } })
-      .where(and(eq(automationVersions.automationId, id), eq(automationVersions.n, v.n)));
-    const run = await runNow(id);
-    const act = step(run, 'act');
+    const saved = await w.publish(definition([light]), { name: 'Saved under another name' });
+    await saveSteps(saved, (x) => ({ ...x, thingName: 'Hallway', targetName: 'Kitchen light' }));
+    const act = step(await runNow(saved), 'act');
     expect(act.state).toBe('succeeded');
     expect(String((act.output as Json).text)).toContain('Porch light');
     expect(`${(act.output as Json).text} ${act.inputSummary}`).not.toMatch(/Kitchen|Hallway/);
@@ -857,15 +847,6 @@ describe('Home Assistant and Protect starts', () => {
       await change('on', 'off');
       await w.settle();
       w.advance(10 * MINUTE);
-      await w.settle();
-      expect(await w.runs(id)).toHaveLength(0);
-
-      // Wet again, and wet ten minutes later, but from a later change Whombat didn't hear: it didn't hold.
-      const wet = w.now().getTime() / 1000;
-      await change('off', 'on', wet);
-      await w.settle();
-      w.advance(10 * MINUTE);
-      now.mockReturnValue({ state: 'on', changedAt: wet + 240 });
       await w.settle();
       expect(await w.runs(id)).toHaveLength(0);
 

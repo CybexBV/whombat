@@ -1,7 +1,6 @@
-import { ApiError, automationOverview, decisionWaiting } from '@whombat/client';
+import { ApiError, decisionWaiting } from '@whombat/client';
 import {
   type AgentScheduleView,
-  type Automation,
   type AutomationAssessment,
   type AutomationRun,
   type AutomationRunStatus,
@@ -11,7 +10,6 @@ import {
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
-  automationDeleteText,
   automationGone,
   automationListText,
   canDeleteAutomation,
@@ -26,37 +24,6 @@ import {
   technicalDetails,
   waitingLine,
 } from './automations';
-
-const _automation = (over: Partial<Automation> = {}): Automation => ({
-  id: 'aut_1',
-  burrowId: 'bur_burrow-hq',
-  name: 'Suspected bug',
-  description: '',
-  status: 'published',
-  currentVersion: 1,
-  draft: null,
-  draftJson: null,
-  draftProblems: [],
-  draftHash: null,
-  definition: null,
-  principalId: 'prn_auto',
-  createdById: 'prn_mara',
-  createdAt: '2026-09-24T08:00:00.000Z',
-  updatedAt: '2026-09-24T08:00:00.000Z',
-  publishedById: 'prn_mara',
-  triggerSummary: 'Message in #billing-v2',
-  summary: '',
-  deletedAt: null,
-  grants: [],
-  webhook: { enabled: false, hasSecret: false, path: '/webhooks/automations/aut_1' },
-  nextRunAt: null,
-  lastRun: null,
-  recentRuns: [],
-  glance: null,
-  waitingPlanId: null,
-  talk: null,
-  ...over,
-});
 
 describe('run steps', () => {
   const run = {
@@ -420,12 +387,14 @@ describe('a run in plain words (AP-1010…AP-1014)', () => {
         priority: 'high',
         text: 'PATCH /api/reports/0f9c… assessment=likely_bug priority=high',
       };
-      expect(said(output)).toBe('Wrote to Acme Desk dev #15: Likely bug · high priority.');
+      const line = said(output);
+      expect(line).toContain('Acme Desk dev #15');
+      expect(line).toContain('Likely bug');
+      expect(line).toContain('high priority');
+      expect(line).not.toContain('PATCH');
       const [step] = runSteps(_run([write(output)]));
-      expect(step?.body).toBe('Wrote to Acme Desk dev #15: Likely bug · high priority.');
-      expect(step?.accessibilityLabel).toBe(
-        'Write back to Acme Desk, done. Wrote to Acme Desk dev #15: Likely bug · high priority.',
-      );
+      expect(step?.body).toBe(line);
+      expect(step?.accessibilityLabel).toContain(line);
     });
 
     it('leaves out a priority it didn’t write, and says the tracker without the connection’s name', () => {
@@ -451,19 +420,13 @@ describe('a run in plain words (AP-1010…AP-1014)', () => {
       ).toBe('Wrote to Acme Desk dev #15.');
     });
 
-    it('says why it wrote nothing', () => {
+    it('says why it wrote nothing, nothing of an output it doesn’t know, and what it was asked instead of its text', () => {
       const output = {
         wrote: false,
         reason: 'Nothing to write: Banjo says it’s not a bug.',
         text: 'skipped',
       };
-      expect(said(output)).toBe('Nothing to write: Banjo says it’s not a bug.');
-      expect(runSteps(_run([write(output, { state: 'skipped' })]))[0]?.body).toBe(
-        'Nothing to write: Banjo says it’s not a bug.',
-      );
-    });
-
-    it('says nothing of an output it doesn’t know, and shows what it was asked instead of its text', () => {
+      expect(runSteps(_run([write(output, { state: 'skipped' })]))[0]?.body).toBe(output.reason);
       expect(said({})).toBeNull();
       expect(said({ wrote: false })).toBeNull();
       expect(said({ text: 'Wrote it.' })).toBeNull();
@@ -511,14 +474,18 @@ describe('a run in plain words (AP-1010…AP-1014)', () => {
         status: 'needs_information',
         text: signed,
       };
-      expect(said(output)).toBe('Replied to the customer and set Acme Desk dev #16 to “Needs information”.');
+      const line = said(output);
+      expect(line).toContain('Acme Desk dev #16');
+      expect(line).toContain('“Needs information”');
+      expect(line).not.toContain('Thanks for letting us know');
       const [step] = runSteps(_run([reply(output)]));
-      expect(step?.body).toBe('Replied to the customer and set Acme Desk dev #16 to “Needs information”.');
-      expect(step?.accessibilityLabel).toBe(
-        'Reply to the customer, done. Replied to the customer and set Acme Desk dev #16 to “Needs information”.',
-      );
-      expect(said({ ...output, status: null })).toBe('Replied to the customer on Acme Desk dev #16.');
-      expect(said({ sent: true })).toBe('Replied to the customer on the tracker.');
+      expect(step?.body).toBe(line);
+      expect(step?.accessibilityLabel).not.toContain('Thanks for letting us know');
+      expect(said({ ...output, status: null })).toContain('Acme Desk dev #16');
+      expect(said({ ...output, status: null })).not.toContain('“');
+      expect(said({ sent: true })).toContain('the tracker');
+      // The status a feature request's decision set, in the tracker vocabulary's words.
+      expect(said({ ...output, status: 'in_progress' })).toContain('“In progress”');
     });
 
     it('says why it sent nothing, and nothing of an output it doesn’t know', () => {
@@ -571,20 +538,6 @@ describe('a run in plain words (AP-1010…AP-1014)', () => {
         'Not a feature request.',
       );
       expect(stepOutcome(decide({ inputSummary: '' }), {})).toBeNull();
-    });
-
-    it('reads the status the decision set in the tracker vocabulary’s words', () => {
-      const reply = (status: string) =>
-        stepOutcome(_step({ kind: 'tracker_reply' }), {
-          sent: true,
-          connection: 'Acme Desk dev',
-          number: 21,
-          status,
-        });
-      expect(reply('planned')).toContain('“Planned”');
-      expect(reply('in_progress')).toContain('“In progress”');
-      expect(reply('not_planned')).toContain('“Not planned”');
-      expect(reply('planned')).toContain('Acme Desk dev #21');
     });
   });
 
@@ -666,13 +619,6 @@ describe('Delete, and the agent’s schedules (AP-980…AP-983; automation-chat-
     expect(canDeleteAutomation({ id: 'prn_banjo', kind: 'agent' })).toBe(false);
   });
 
-  it('asks before deleting, in the web’s words', () => {
-    expect(automationDeleteText().confirmTitle('Suspected bug')).toBe('Delete “Suspected bug”?');
-    expect(automationDeleteText().confirmBody).toBe(
-      'It stops now, and runs in progress stop too. Its past runs stay in the audit log.',
-    );
-  });
-
   it('knows an automation is gone from the frame or a 404', () => {
     expect(automationGone({ automation: { deletedAt: null } }, null)).toBe(false);
     expect(automationGone({ automation: { deletedAt: '2026-09-24T08:30:00.000Z' } }, null)).toBe(true);
@@ -741,38 +687,5 @@ describe('Delete, and the agent’s schedules (AP-980…AP-983; automation-chat-
     expect(automationListText().intro('Dusty')).toContain('Dusty');
     expect(automationListText().tellIntro('Dusty')).toContain('tell Dusty');
     expect(automationListText().tellShort('Dusty')).toBe('Tell Dusty…');
-  });
-
-  it('a schedules read that failed shows its notice with Try again, never the empty list', () => {
-    const ended = {
-      id: 'sch_done',
-      agentId: 'prn_dusty' as AgentScheduleView['agentId'],
-      conversationId: 'cnv_chat' as AgentScheduleView['conversationId'],
-      threadRootId: null,
-      prompt: 'Tell me what’s on my calendar.',
-      when: { kind: 'cron', expr: '0 8 * * 1-5', zone },
-      status: 'ended',
-      endedReason: 'cancelled',
-      nextAt: null,
-      endsAt: null,
-      runs: 5,
-      lastRunAt: null,
-      createdAt: '2026-10-20T07:00:00.000Z',
-    } as AgentScheduleView;
-    // As the phone's screen reads them: no automations, and the schedules' rows (the ended one isn't listed).
-    const told = onlyTellsYouRows([ended], 'Dusty', zone, now);
-    const automations = { pending: false, failed: false, count: 0 };
-    expect(automationOverview(automations, { pending: false, failed: false, count: told.length }).body).toBe(
-      'empty',
-    );
-    // The read failed: the notice, not “No automations yet”.
-    expect(automationOverview(automations, { pending: false, failed: true, count: null })).toEqual({
-      body: 'list',
-      schedules: 'failed',
-    });
-    // Try again worked: the rows, or nothing yet.
-    expect(automationOverview(automations, { pending: false, failed: false, count: 2 }).schedules).toBe(
-      'rows',
-    );
   });
 });

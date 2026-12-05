@@ -200,11 +200,6 @@ describe('code blocks and previews (CT-149)', () => {
     expect(codePreview(null, LOGO_PAGE)).toBe('html');
     expect(codePreview('ts', LOGO_PAGE)).toBeNull();
   });
-
-  it('gives the same output for the same text', () => {
-    const src = `# T\n| a |\n|---|\n| 1 |\n- [ ] x\n${LOGO_PAGE}`;
-    expect(parseMessage(src)).toEqual(parseMessage(src));
-  });
 });
 
 describe('plainMessageText (CT-149)', () => {

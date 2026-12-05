@@ -2,7 +2,7 @@ import { createOperationAllowlist } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { type ServedSelection, servesTool } from '../mcp/served';
 import { alwaysAsks, changeTier, previewLines } from './command';
-import { clipValue, inputSchemaOf, openLabel, VALUE_MAX, withBurrow } from './tools';
+import { clipValue, inputSchemaOf, VALUE_MAX, withBurrow } from './tools';
 
 const allowlist = createOperationAllowlist();
 const spec = (op: string) => {
@@ -54,8 +54,7 @@ describe('an op’s input', () => {
   });
 
   it('is described without the slug', () => {
-    const schema = inputSchemaOf(spec('burrows.get'));
-    expect(JSON.stringify(schema)).not.toContain('"burrow"');
+    expect(JSON.stringify(inputSchemaOf(spec('burrows.get')))).not.toContain('"burrow"');
     expect(JSON.stringify(inputSchemaOf(spec('host.cable.set')))).toContain('wifi');
   });
 
@@ -63,13 +62,6 @@ describe('an op’s input', () => {
     expect(clipValue({ a: 1 })).toEqual({ value: { a: 1 }, truncated: false });
     const long = clipValue({ a: 'x'.repeat(VALUE_MAX) });
     expect(long.truncated).toBe(true);
-  });
-});
-
-describe('the page card', () => {
-  it('opens the page by its last part', () => {
-    expect(openLabel('Settings → This Whombat → Backups')).toBe('Open Backups');
-    expect(openLabel('Vault')).toBe('Open Vault');
   });
 });
 

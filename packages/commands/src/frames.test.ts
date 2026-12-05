@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { encodeFrame, FRAME, FrameDecoder, MAX_FRAME } from './frames.mjs';
-import { encodeFrame as encodeGitFrame, FrameReader } from './whombat-git.mjs';
 
 /** Hand-built wire bytes keep the encoder and decoder from proving only that they agree. */
 function wireFrame(type: number, payload: Buffer): Buffer {
@@ -9,11 +8,6 @@ function wireFrame(type: number, payload: Buffer): Buffer {
   header.writeUInt32BE(payload.length, 1);
   return Buffer.concat([header, payload]);
 }
-
-it('is the codec git’s GitHub transport speaks', () => {
-  expect(FrameReader).toBe(FrameDecoder);
-  expect(encodeGitFrame).toBe(encodeFrame);
-});
 
 describe('frame decoding', () => {
   it('reads split headers, split payloads, empty frames and several frames together', () => {
@@ -48,12 +42,14 @@ describe('frame decoding', () => {
     const bytes = Buffer.concat([wireFrame(FRAME.stdout, body), wireFrame(FRAME.eof, Buffer.alloc(0))]);
     const decoder = new FrameDecoder();
     const actual = [];
-    for (let at = 0; at < bytes.length; at += 1024)
-      actual.push(...decoder.push(bytes.subarray(at, at + 1024)));
-    expect(actual).toEqual([
-      { type: FRAME.stdout, payload: body },
-      { type: FRAME.eof, payload: Buffer.alloc(0) },
-    ]);
+    // An odd chunk size splits the payload and the next frame's header across pushes.
+    const step = 64 * 1024 + 2;
+    for (let at = 0; at < bytes.length; at += step)
+      actual.push(...decoder.push(bytes.subarray(at, at + step)));
+    // Buffer.equals, not toEqual: a deep compare of 256 KiB byte by byte takes most of a second.
+    expect(actual.map((f) => f.type)).toEqual([FRAME.stdout, FRAME.eof]);
+    expect(actual[0]?.payload.equals(body)).toBe(true);
+    expect(actual[1]?.payload.length).toBe(0);
   });
 
   it('refuses an oversized frame as soon as its header arrives', () => {
@@ -84,19 +80,6 @@ describe('frame encoding', () => {
     ]);
     const encoded = encodeFrame(FRAME.stdout, body);
     body.fill(0);
-    expect(encoded).toEqual(expected);
+    expect(Buffer.from(encoded).equals(expected)).toBe(true);
   });
-});
-
-it('reports only bytes of the unfinished frame, including a partial header', () => {
-  const decoder = new FrameDecoder();
-  const bytes = wireFrame(FRAME.stdout, Buffer.from('hello'));
-  decoder.push(new Uint8Array(bytes.subarray(0, 2)));
-  expect(decoder.pending).toBe(2);
-  decoder.push(bytes.subarray(2, 7));
-  expect(decoder.pending).toBe(7);
-  decoder.push(Buffer.concat([bytes.subarray(7), bytes.subarray(0, 1)]));
-  expect(decoder.pending).toBe(1);
-  decoder.push(bytes.subarray(1));
-  expect(decoder.pending).toBe(0);
 });

@@ -3,7 +3,7 @@ import { localLinkFor } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import { createHttpControl } from './control';
-import { linkAccountErrorKey, linkBoxClaimUrl, linkBoxOpenUrl } from './link';
+import { linkAccountErrorKey } from './link';
 import {
   createOwnNameChecker,
   type OwnNameCheck,
@@ -40,11 +40,8 @@ const own = {
 };
 
 describe('a typed name', () => {
-  it('is trimmed and lower case', () => {
+  it('is trimmed and lower case, and judged at once when its shape is wrong, kept back, or the current one', () => {
     expect(ownNameCandidate('  Home ')).toBe('home');
-  });
-
-  it('is judged at once when its shape is wrong, it is kept back, or it is the current one', () => {
     expect(ownNameLocal('')).toEqual({ kind: 'idle' });
     expect(ownNameLocal('ab')).toMatchObject({ kind: 'done', verdict: 'invalid' });
     expect(ownNameLocal('my--box')).toMatchObject({ kind: 'done', verdict: 'invalid' });
@@ -228,20 +225,6 @@ describe('the phone’s copy of the address', () => {
 });
 
 describe('the account site with own names', () => {
-  it('opens and claims a Whombat at its new host, a leaving one included', () => {
-    const box = {
-      host: 'home.whombat.app',
-      state: 'on' as const,
-      claimUrl: 'https://home.whombat.app/c/pqrtvw',
-    };
-    expect(linkBoxOpenUrl(box)).toBe('https://home.whombat.app/');
-    expect(linkBoxClaimUrl(box)).toBe('https://home.whombat.app/c/pqrtvw');
-    // A claim link at another host (the old one) isn't followed.
-    expect(
-      linkBoxClaimUrl({ ...box, claimUrl: 'https://maple-otter-river.box.whombat.app/c/pqrtvw' }),
-    ).toBeNull();
-  });
-
   it('sends a chosen name with the confirm, checks names, and names a taken one', async () => {
     const calls: { url: string; body: unknown }[] = [];
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {

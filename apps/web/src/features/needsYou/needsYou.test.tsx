@@ -4,7 +4,7 @@
  * Bring it back, and the older addresses. The fixture world's Needs you and Watch, with the looks Neo looked into
  * (lookFixtures.ts).
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { dailyFigureAt } from '@whombat/avatars/daily';
 import { needsYouWords } from '@whombat/client';
@@ -134,15 +134,6 @@ describe('the Inbox (IBX-01; NYL-01, NYL-04, NYL-05)', () => {
     expect(await within(await group('Needs you')).findByRole('article', { name })).toBeTruthy();
   });
 
-  it('says what Settled is for only once it is opened', async () => {
-    const user = userEvent.setup();
-    renderApp('/inbox', world());
-    const settled = await group('Settled');
-    expect(within(settled).queryByText(needsYouWords().noneSettled)).toBeNull();
-    await user.click(within(settled).getByRole('button', { name: /^Settled/ }));
-    expect(within(settled).getByText(needsYouWords().noneSettled)).toBeTruthy();
-  });
-
   it.each([['/watch?item=wch_pve-01-backup'], ['/needs-you?item=wch_pve-01-backup']])(
     'opens on the item %s names, at the Inbox’s address',
     async (url) => {
@@ -158,24 +149,36 @@ describe('the Inbox (IBX-01; NYL-01, NYL-04, NYL-05)', () => {
 });
 
 describe('Neo, from a row (IBX-05…IBX-07; NYL-06; look-research-web.md AP-5905)', () => {
-  it('asks to fix it in the thing’s own thread instead of starting another', async () => {
+  it('opens the thread Neo works in from each kind of row', async () => {
     const user = userEvent.setup();
     const app = renderApp('/inbox', looks());
-    const you = await group('Needs you');
-    const line = await within(you).findByRole('article', {
-      name: '1 guest has changes waiting for a restart',
-    });
+    /** The row called `name` in Needs you, after coming back to the Inbox from a thread. */
+    const rowIn = async (name: string) => {
+      if (app.location() !== '/inbox') act(() => app.history.push('/inbox'));
+      return within(await group('Needs you')).findByRole('article', { name });
+    };
+
+    // A thing Neo already looked into: fixed in its own thread instead of starting another.
+    const line = await rowIn('1 guest has changes waiting for a restart');
     await user.click(within(line).getByRole('button', { name: 'Ask Neo to handle it' }));
     await waitFor(() => expect(app.location()).toBe(`/chat?thread=${PVE_LOOK_THREAD}`));
-  });
 
-  it('hands it to Neo and opens the thread it works in (BPL-15)', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/inbox', looks());
-    const you = await group('Needs you');
-    const disk = await within(you).findByRole('article', { name: 'The disk array on blackbox has failed' });
+    // Handed to Neo: the thread it works in.
+    const disk = await rowIn('The disk array on blackbox has failed');
     await user.click(within(disk).getByRole('button', { name: 'Ask Neo to handle it' }));
     await waitFor(() => expect(app.location()).toMatch(/^\/chat\?thread=msg_look-/));
+
+    // A finding: its step first; pressed, its thread opens.
+    const ha = await rowIn('Zigbee stopped working in Home Assistant');
+    expect(within(ha).getByRole('img', { name: 'Neo' })).toBeTruthy();
+    expect(buttons(ha)).toEqual(['Restart Zigbee', 'More for Zigbee stopped working in Home Assistant']);
+    await user.click(within(ha).getByRole('button', { name: 'Restart Zigbee' }));
+    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${HA_LOOK_THREAD}`));
+
+    // Once Neo looked into it, Talk opens the look's thread, where the whole story is.
+    const unifi = await rowIn('The hallway access point is offline');
+    await more(user, unifi, 'Talk to Neo about it');
+    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${UNIFI_LOOK_THREAD}`));
   });
 
   it('talks it over in a thread Neo opens with the item', async () => {
@@ -186,26 +189,6 @@ describe('Neo, from a row (IBX-05…IBX-07; NYL-06; look-research-web.md AP-5905
     await more(user, disk, 'Talk to Neo about it');
     await waitFor(() => expect(app.location()).toMatch(/^\/chat\?thread=/));
     expect((await screen.findAllByText(/The disk array on blackbox has failed/)).length).toBeGreaterThan(0);
-  });
-
-  it('a finding: its step first; pressed, its thread opens (BPL-15)', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/inbox', looks());
-    const you = await group('Needs you');
-    const ha = await within(you).findByRole('article', { name: 'Zigbee stopped working in Home Assistant' });
-    expect(within(ha).getByRole('img', { name: 'Neo' })).toBeTruthy();
-    expect(buttons(ha)).toEqual(['Restart Zigbee', 'More for Zigbee stopped working in Home Assistant']);
-    await user.click(within(ha).getByRole('button', { name: 'Restart Zigbee' }));
-    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${HA_LOOK_THREAD}`));
-  });
-
-  it('once Neo looked into it, Talk opens the look’s thread, where the whole story is', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/inbox', looks());
-    const you = await group('Needs you');
-    const unifi = await within(you).findByRole('article', { name: 'The hallway access point is offline' });
-    await more(user, unifi, 'Talk to Neo about it');
-    await waitFor(() => expect(app.location()).toBe(`/chat?thread=${UNIFI_LOOK_THREAD}`));
   });
 });
 
@@ -412,9 +395,14 @@ describe('an empty Inbox', () => {
     expect(card.querySelector('[data-dusty-figure]')).toBeTruthy();
   });
 
-  it('has no Dusty while anything is listed', async () => {
+  it('has no Dusty while anything is listed, and says what Settled is for only once it is opened', async () => {
+    const user = userEvent.setup();
     renderApp('/inbox', world());
     await group('Needs you');
     expect(document.querySelector('[data-dusty-figure]')).toBeNull();
+    const settled = await group('Settled');
+    expect(within(settled).queryByText(needsYouWords().noneSettled)).toBeNull();
+    await user.click(within(settled).getByRole('button', { name: /^Settled/ }));
+    expect(within(settled).getByText(needsYouWords().noneSettled)).toBeTruthy();
   });
 });

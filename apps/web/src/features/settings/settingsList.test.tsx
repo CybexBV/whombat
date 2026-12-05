@@ -141,7 +141,8 @@ describe('Settings at a phone’s width', () => {
 });
 
 describe('What needs you, above the list', () => {
-  it('shows each thing as a row to the page that fixes it, the screen asking to unlock first', async () => {
+  it('shows each thing as a row to the page that fixes it, the screen asking to unlock first, and hides while searching', async () => {
+    const user = userEvent.setup();
     desk.request = { secondsLeft: 40 } as DeskUnlockRequest;
     vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status);
     vi.spyOn(sessionOps, 'endpointsList').mockResolvedValue({ endpoints: [] });
@@ -152,24 +153,8 @@ describe('What needs you, above the list', () => {
     expect(backups.closest('a')?.getAttribute('href')).toContain('tab=backups');
     expect(backups.closest('a')?.getAttribute('href')).toContain('#set-up');
     expect(needs[0]?.getAttribute('href')).toContain('tab=status');
-  });
-
-  it('hides while searching', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status);
-    vi.spyOn(sessionOps, 'endpointsList').mockResolvedValue({ endpoints: [] });
-    renderApp('/settings', managed());
-    await screen.findByText(thisWhombatText('en').backupsOff);
+    // It hides while searching.
     await user.type(screen.getByRole('searchbox', { name: LIST.search }), 'backups');
     await waitFor(() => expect(document.querySelector('[data-settings-needs]')).toBeNull());
-  });
-});
-
-describe('Settings → Notifications', () => {
-  it('starts with whether this browser can notify you', async () => {
-    renderApp('/settings?tab=notifications', fixtureServices());
-    const browser = await screen.findByRole('region', { name: 'THIS BROWSER' });
-    const dnd = screen.getByRole('region', { name: 'DO NOT DISTURB' });
-    expect(browser.compareDocumentPosition(dnd) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

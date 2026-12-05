@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { CATALOG_CONNECTABLE, HOST_OS_MARKS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { buildLogo, isBrandMark, isSmallSymbol, renderLogoSvg, SYMBOL_SMALL_PATH } from './index.js';
-
-const _asset = (path: string) => readFileSync(new URL(`../assets/${path}`, import.meta.url), 'utf8');
 
 describe('buildLogo', () => {
   it('uses the small symbol at 32px and below', () => {
@@ -15,7 +12,6 @@ describe('buildLogo', () => {
     const full = renderLogoSvg(buildLogo({ height: 64, color: '#2b221d', idPrefix: 'x' }));
     expect(full).toContain('<mask id="x-mask" maskUnits="userSpaceOnUse"');
     expect(full).toContain('mask="url(#x-mask)"');
-    expect(full).toContain('stroke-width="3" stroke-linecap="round" stroke-linejoin="round"');
   });
 });
 

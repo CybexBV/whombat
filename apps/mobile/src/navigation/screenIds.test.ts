@@ -45,20 +45,16 @@ describe('a thread or conversation opened from another', () => {
     ]);
   });
 
-  it('does the same for conversations, by id or by pull request', () => {
+  it('does the same for conversations, by id or by pull request, and for approvals', () => {
     let state = router.getInitialState(options);
     state = open(state, 'Conversation', { conversationId: 'cnv_a' });
     state = open(state, 'Conversation', { conversationId: 'cnv_b' });
     state = open(state, 'Conversation', { prNumber: 7 });
     expect(state.routes.map((r) => r.name)).toEqual(['Tabs', 'Conversation', 'Conversation', 'Conversation']);
-  });
-
-  it('does the same for approvals', () => {
-    let state = router.getInitialState(options);
-    state = open(state, 'Approval', { number: 12 });
-    state = open(state, 'Approval', { number: 13 });
-    expect(shown(state)).toEqual([
-      ['Tabs', null],
+    let approvals = router.getInitialState(options);
+    approvals = open(approvals, 'Approval', { number: 12 });
+    approvals = open(approvals, 'Approval', { number: 13 });
+    expect(shown(approvals).slice(1)).toEqual([
       ['Approval', { number: 12 }],
       ['Approval', { number: 13 }],
     ]);

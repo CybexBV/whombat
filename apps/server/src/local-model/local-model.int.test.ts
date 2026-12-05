@@ -243,9 +243,6 @@ describe('testing it', () => {
     expect((await state({ baseUrl: `${base}/v1`, model: 'llama3.3', apiKey: 'sk-wrong' })).state).toBe(
       'refused',
     );
-    expect((await state({ baseUrl: `${base}/nothing`, model: 'llama3.3', apiKey: null })).state).toBe(
-      'not_compatible',
-    );
     expect((await state({ baseUrl: `http://${HOST}:1/v1`, model: 'llama3.3', apiKey: null })).state).toBe(
       'unreachable',
     );

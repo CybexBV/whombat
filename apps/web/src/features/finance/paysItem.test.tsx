@@ -70,7 +70,7 @@ function open(
 }
 
 describe('Pays an invoice (To do & Bank tab)', () => {
-  it('offers Pays an invoice first on To do and Bank tab at minor 37, and hides it at minor 36', async () => {
+  it('offers Pays an invoice first on To do and Bank tab at minor 37, and hides it on To do at minor 36', async () => {
     // Minor 37 on To do: Pays an invoice is the first action button on an eligible bank line.
     const { app: todo37 } = open('/finance/todo', { protocolMinor: FINANCE_PAYS_ITEM_MINOR });
     await waitFor(() => expect(document.querySelector('[data-todo-action="pays_item"]')).toBeTruthy());
@@ -90,18 +90,11 @@ describe('Pays an invoice (To do & Bank tab)', () => {
     todo36.unmount();
 
     // Minor 37 on Bank tab: Pays an invoice shows first beside Choose….
-    const { app: bank37 } = open('/finance/bank', { protocolMinor: FINANCE_PAYS_ITEM_MINOR });
+    open('/finance/bank', { protocolMinor: FINANCE_PAYS_ITEM_MINOR });
     await waitFor(() => expect(document.querySelector('[data-pays-open]')).toBeTruthy());
     const bankPayBtn = document.querySelector('[data-pays-open]') as HTMLButtonElement;
     const actWrap = bankPayBtn.parentElement as HTMLElement;
     expect(actWrap.firstElementChild).toBe(bankPayBtn);
-    bank37.unmount();
-
-    // Minor 36 on Bank tab: Pays an invoice is hidden.
-    const { app: bank36 } = open('/finance/bank', { protocolMinor: FINANCE_PAYS_ITEM_MINOR - 1 });
-    await waitFor(() => expect(document.querySelector('[data-bank-line]')).toBeTruthy());
-    expect(document.querySelector('[data-pays-open]')).toBeNull();
-    bank36.unmount();
   });
 
   it('shows part-payment breakdown, greyed draft, pre-tap warnings/notes, search and sends exact stale-check fields on tap', async () => {

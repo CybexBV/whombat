@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Disk } from './api';
-import { CONSOLE, checkNote, diskHolds, diskNote, GUIDE, GUIDE_LABEL, INSTALLER, WORD } from './copy';
+import { CONSOLE, checkNote, diskHolds, diskNote, INSTALLER, WORD } from './copy';
 
 // The console's words must stay those of the text console (CG-07): every WORD is a string literal in
 // console/internal/screen, with %s / %d where the page fills in a value.
@@ -10,21 +10,15 @@ const go = ['render.go', 'start.go']
   .join('\n');
 
 describe('WORD', () => {
-  it.each(Object.entries(WORD))('%s is verbatim from the text console', (_, w) => {
-    // Each value the page fills in is a %s (a count of minutes: %d), in order.
-    const values = typeof w === 'function' ? Array.from({ length: w.length }, () => '\u0000') : [];
-    const text = typeof w === 'function' ? (w as (...v: never[]) => string)(...(values as never[])) : w;
-    const literal = text.replaceAll('\u0000', typeof w === 'function' && /min\.$/.test(text) ? '%d' : '%s');
-    expect(go).toContain(`"${literal}"`);
-  });
-});
-
-// The guide is Dusty, the apps' own character.
-describe('the guide', () => {
-  it('is Dusty', () => {
-    expect(GUIDE).toBe('Dusty');
-    expect(GUIDE_LABEL).toBe('Dusty, your guide');
-    expect(INSTALLER.welcomeSay).toBe('Hi, I’m Dusty. I’ll show you the way. It’s mostly digging.');
+  it('is verbatim from the text console', () => {
+    const missing = Object.entries(WORD).filter(([, w]) => {
+      // Each value the page fills in is a %s (a count of minutes: %d), in order.
+      const values = typeof w === 'function' ? Array.from({ length: w.length }, () => '\u0000') : [];
+      const text = typeof w === 'function' ? (w as (...v: never[]) => string)(...(values as never[])) : w;
+      const literal = text.replaceAll('\u0000', typeof w === 'function' && /min\.$/.test(text) ? '%d' : '%s');
+      return !go.includes(`"${literal}"`);
+    });
+    expect(missing.map(([key]) => key)).toEqual([]);
   });
 });
 
@@ -104,10 +98,6 @@ describe('what a disk holds', () => {
   it('says nothing for an empty disk, or when the server didn’t say', () => {
     expect(diskHolds({ ...base, empty: true, parts: [] })).toBeNull();
     expect(diskHolds(base)).toBeNull();
-  });
-  it('confirms an empty disk with a button, not the name typed', () => {
-    expect(INSTALLER.eraseEmpty).not.toContain('sda');
-    expect(INSTALLER.erase('sda')).toContain('sda');
   });
 });
 

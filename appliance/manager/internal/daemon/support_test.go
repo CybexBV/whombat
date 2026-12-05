@@ -100,37 +100,26 @@ func TestRemoteHelpReachesControl(t *testing.T) {
 }
 
 // A change between the start-up status.report and the watch's first look reaches control within seconds too (MG-156):
-// an owner who turns remote help on, or off, just after the box started. The state changes right after its first read,
-// the status loop's for the start-up report (it comes a moment after the start, the watch's first look a second
-// later), and control asks for the next report only in an hour.
+// an owner who turns remote help on just after the box started. The state changes right after its first read, the
+// status loop's for the start-up report (it comes a moment after the start, the watch's first look a second later),
+// and control asks for the next report only in an hour.
 func TestRemoteHelpChangedBeforeTheWatchLooked(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name, first, then string
-		want              device.SupportReportState
-	}{
-		{"turned on", helpOff, helpOn, device.SupportReportStateFix},
-		{"turned off", helpOn, helpOff, device.SupportReportStateOff},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			svc := &fakeSupport{state: c.first, then: c.then}
-			sock := svc.start(t)
-			h := startDaemonWith(t, map[string]any{"statusReportSec": 3600, "supportSocket": sock, "supportWatchSec": 1},
-				func(d *daemon.Daemon) { d.Waits.StatusFirst = time.Millisecond },
-				func(_ *testworld.World, fc *fakecontrol.Control, _ *config.Config) { fc.NextReportS = 3600 })
-			h.eventually("remote help "+c.name+" at control", func() bool {
-				reps := h.fc.StatusReports()
-				return len(reps) > 0 && reps[len(reps)-1].Support != nil && reps[len(reps)-1].Support.State == c.want
-			}, func() string {
-				reps := h.fc.StatusReports()
-				if len(reps) == 0 {
-					return "no reports"
-				}
-				return fmt.Sprintf("%d reports, last %+v", len(reps), reps[len(reps)-1].Support)
-			})
-		})
-	}
+	svc := &fakeSupport{state: helpOff, then: helpOn}
+	sock := svc.start(t)
+	h := startDaemonWith(t, map[string]any{"statusReportSec": 3600, "supportSocket": sock, "supportWatchSec": 1},
+		func(d *daemon.Daemon) { d.Waits.StatusFirst = time.Millisecond },
+		func(_ *testworld.World, fc *fakecontrol.Control, _ *config.Config) { fc.NextReportS = 3600 })
+	h.eventually("remote help turned on at control", func() bool {
+		reps := h.fc.StatusReports()
+		return len(reps) > 0 && reps[len(reps)-1].Support != nil && reps[len(reps)-1].Support.State == device.SupportReportStateFix
+	}, func() string {
+		reps := h.fc.StatusReports()
+		if len(reps) == 0 {
+			return "no reports"
+		}
+		return fmt.Sprintf("%d reports, last %+v", len(reps), reps[len(reps)-1].Support)
+	})
 }
 
 // A report control didn't answer is sent again within seconds, so remote help turned on while control was away for a

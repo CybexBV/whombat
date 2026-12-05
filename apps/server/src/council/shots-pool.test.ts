@@ -33,14 +33,10 @@ afterEach(async () => {
 });
 
 describe('the council’s picture worker, one job at a time', () => {
-  it('answers jobs in order off the event loop', async () => {
+  it('answers jobs in order off the event loop, and refuses more than a short queue as busy', async () => {
     pool = new ShotPool({ url: standIn() });
     const sizes = await Promise.all([1, 2, 3].map((n) => pool?.runner.check(Buffer.from([n]), 'image/png')));
     expect(sizes.map((s) => s?.width)).toEqual([1, 2, 3]);
-  });
-
-  it('refuses more than a short queue, as busy', async () => {
-    pool = new ShotPool({ url: standIn() });
     const jobs = Array.from({ length: SHOTS_QUEUE_MAX + 3 }, (_, n) =>
       (pool as ShotPool).runner.check(Buffer.from([n + 1]), 'image/png').then(
         () => 'ok',

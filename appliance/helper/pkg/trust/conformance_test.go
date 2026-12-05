@@ -2,7 +2,6 @@ package trust_test
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -88,9 +87,4 @@ func TestAssignmentVectorsThroughTrust(t *testing.T) {
 			t.Errorf("%s: got %s want %s", c.Name, got, c.Expect)
 		}
 	}
-}
-
-func sha256Hex(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
 }

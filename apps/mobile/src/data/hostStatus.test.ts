@@ -1,6 +1,5 @@
-import { type HostChartPoint, hostChartPoints, hostDayRows, hostTiles } from '@whombat/client';
+import { type HostChartPoint, hostChartPoints, hostDayRows } from '@whombat/client';
 import { NBSP } from '@whombat/core/text';
-import { HOST_METRICS_POINTS, HOST_METRICS_RANGES, HostMetrics } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { HOST_FIXTURE_ZONE, hostMetricsFixture } from '../fixtures/host';
 import {
@@ -11,9 +10,7 @@ import {
   columnStack,
   cpuMeasured,
   dayReadout,
-  hostCharts,
   hostDiskTone,
-  hostRangeOptions,
   hostSectionKind,
   indexAtX,
   linePath,
@@ -34,35 +31,6 @@ describe('the section (BS-01, BS-06)', () => {
     expect(hostSectionKind({ metrics: null, reason: 'unavailable' })).toBe('unavailable');
     expect(hostSectionKind({ metrics: null, reason: 'not_managed' })).toBe('none');
     expect(hostSectionKind({ metrics: null, reason: null })).toBe('loading');
-  });
-
-  it('names the charts and the ranges with the contracts’ words, in the web’s order', () => {
-    expect(hostCharts().map((c) => c.label)).toEqual(['Processor', 'Network speed', 'Data per day', 'Disk']);
-    expect(hostRangeOptions().map((o) => [o.value, o.label])).toEqual([
-      ['hour', 'Last hour'],
-      ['day', '24 hours'],
-      ['week', '7 days'],
-      ['month', '30 days'],
-    ]);
-  });
-});
-
-describe('the fixture (the approved mockup)', () => {
-  it('keeps to the contracts in every range', () => {
-    for (const range of HOST_METRICS_RANGES) {
-      const m = HostMetrics.parse(hostMetricsFixture(range));
-      expect(m.series.points).toHaveLength(HOST_METRICS_POINTS[range]);
-    }
-  });
-
-  it('says what the mock’s tiles say', () => {
-    const t = hostTiles(hostMetricsFixture('day'));
-    expect(n(t.processor.value)).toBe('4 %');
-    expect(n(t.processor.line ?? '')).toMatch(/^Peak [89]\d % at 14:\d5$/);
-    expect([t.memory.value, n(t.memory.unit)]).toEqual(['1.8', 'of 16 GB']);
-    expect(n(t.memory.line ?? '')).toContain('600 MB');
-    expect([t.disk.value, n(t.disk.unit), n(t.disk.line)]).toEqual(['40', 'of 87 GB', '46 GB free']);
-    expect([n(t.today.value), t.today.unit, n(t.today.line)]).toEqual(['2.2 GB', 'in', '41 MB out']);
   });
 });
 

@@ -122,11 +122,11 @@ describe('the lines to book', () => {
   const shownIds = () =>
     [...document.querySelectorAll('[data-bank-line]')].map((r) => r.getAttribute('data-bank-line'));
 
-  it('reads the pages shown again from the first when a line is booked: none shows twice or goes missing', async () => {
+  it('reads the pages shown again from the first when a line is booked, none twice or missing, and starts at the first page in another business', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
-    const { book } = await queue(services);
-    renderApp('/finance/bank', services);
+    const { asked, book } = await queue(services);
+    const { history } = renderApp('/finance/bank', services);
     await waitFor(() => expect(shownIds()).toHaveLength(200));
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(shownIds()).toHaveLength(250));
@@ -141,16 +141,6 @@ describe('the lines to book', () => {
     expect(new Set(ids).size).toBe(249);
     expect(ids).not.toContain('fbn_queue0005');
     expect(ids).toContain('fbn_queue0200');
-  });
-
-  it('starts at the first page in another business', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    const { asked } = await queue(services);
-    const { history } = renderApp('/finance/bank', services);
-    await waitFor(() => expect(shownIds()).toHaveLength(200));
-    await user.click(screen.getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(shownIds()).toHaveLength(250));
 
     asked.length = 0;
     act(() => history.push('/finance/bank?admin=fad_fxholding'));
@@ -233,16 +223,7 @@ describe('a bank account’s last statement', () => {
 
   it('says which ends last can’t be told instead of showing a balance', async () => {
     const services = fixtureServices({ finance: 'seeded' });
-    const call = services.client.session.call.bind(services.client.session);
-    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
-      const out = await call(ep, input, options);
-      if (ep.id !== f.bankStatements.id || out.status !== 200) return out;
-      const body = out.body as { statements: FinanceBankStatement[] };
-      return {
-        ...out,
-        body: { ...body, statements: body.statements.map((s) => ({ ...s, orderUnknown: true })) },
-      };
-    });
+    statementsAnswer(services, (statements) => statements.map((s) => ({ ...s, orderUnknown: true })));
     renderApp('/finance/bank', services);
     await waitFor(() => expect(document.querySelector('[data-bank-same-day]')).toBeTruthy());
     const card = document.querySelector('[data-bank-same-day]')?.closest('[data-finance-bank-account]');

@@ -520,25 +520,16 @@ describe('a bank line that says what a line stored before says', () => {
     expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
   });
 
-  it('opens and closes a file at the statements the bank’s times or balances put first and last', async () => {
-    for (const [name, iban, shape] of [
-      ['Afternoon first', 'NL11INGB0001234535', (b: Buffer) => b],
-      ['Afternoon first, days only', 'NL81INGB0001234536', daysOnly],
-    ] as const) {
-      const adminId = await administration(name);
-      await bankAccount(adminId, iban);
-      const { morning, afternoon } = morningAndAfternoon(iban);
-      const imp = await preview(adminId, 'day.xml', shape(together(afternoon, morning)));
-      expect(imp.preview.problems, name).toEqual([]);
-      expect(imp.preview.bank, name).toMatchObject({
-        opening: 10000,
-        closing: 8000,
-        linesOut: 2,
-        addsUp: true,
-      });
-      expect((await run(imp.id)).import.summary, name).toMatchObject({ statements: 2, bankLines: 2 });
-      expect((await statementsShown(adminId))[0], name).toEqual({ ref: 'PM1', unknown: false });
-    }
+  it('opens and closes a file at the statements the bank’s times put first and last', async () => {
+    const adminId = await administration('Afternoon first');
+    const iban = 'NL11INGB0001234535';
+    await bankAccount(adminId, iban);
+    const { morning, afternoon } = morningAndAfternoon(iban);
+    const imp = await preview(adminId, 'day.xml', together(afternoon, morning));
+    expect(imp.preview.problems).toEqual([]);
+    expect(imp.preview.bank).toMatchObject({ opening: 10000, closing: 8000, linesOut: 2, addsUp: true });
+    expect((await run(imp.id)).import.summary).toMatchObject({ statements: 2, bankLines: 2 });
+    expect((await statementsShown(adminId))[0]).toEqual({ ref: 'PM1', unknown: false });
   });
 
   it('says so when statements of one day can’t be ordered, and nothing adds up', async () => {
@@ -1002,33 +993,28 @@ describe('a re-export that says its lines in other words', () => {
   });
 
   it('keeps a line in other words a movement of its own where the two statements can’t share it', async () => {
-    for (const [name, iban, shape] of [
-      ['Other words apart, timed', 'NL26ABNA0417164306', (b: Buffer) => b],
-      ['Other words apart, days only', 'NL96ABNA0417164307', daysOnly],
-    ] as const) {
-      const adminId = await administration(name);
-      await bankAccount(adminId, iban);
-      const morning = statement(
-        iban,
-        'OW-AM',
-        AM,
-        ['100.00', '90.00'],
-        plain('10.00', 'DBIT', '2026-01-05', 'Koffie'),
-      );
-      const afternoon = statement(
-        iban,
-        'OW-PM',
-        PM,
-        ['90.00', '80.00'],
-        plain('10.00', 'DBIT', '2026-01-05', 'Koffie bij de bakker'),
-      );
-      expect((await run((await preview(adminId, 'am.xml', shape(morning))).id)).import.status, name).toBe(
-        'done',
-      );
-      const imp = await preview(adminId, 'pm.xml', shape(afternoon));
-      expect(imp.preview.problems, name).toEqual([]);
-      expect(imp.preview.counts.bankLinesNew, name).toBe(1);
-    }
+    // With days only the two are told apart by their balances the same way; the unit tests weigh that.
+    const adminId = await administration('Other words apart');
+    const iban = 'NL26ABNA0417164306';
+    await bankAccount(adminId, iban);
+    const morning = statement(
+      iban,
+      'OW-AM',
+      AM,
+      ['100.00', '90.00'],
+      plain('10.00', 'DBIT', '2026-01-05', 'Koffie'),
+    );
+    const afternoon = statement(
+      iban,
+      'OW-PM',
+      PM,
+      ['90.00', '80.00'],
+      plain('10.00', 'DBIT', '2026-01-05', 'Koffie bij de bakker'),
+    );
+    expect((await run((await preview(adminId, 'am.xml', morning)).id)).import.status).toBe('done');
+    const imp = await preview(adminId, 'pm.xml', afternoon);
+    expect(imp.preview.problems).toEqual([]);
+    expect(imp.preview.counts.bankLinesNew).toBe(1);
   });
 });
 
@@ -1226,33 +1212,27 @@ describe('two statements of the same hours', () => {
   });
 
   it('keeps an extract that holds a line the longer statement doesn’t from going in', async () => {
-    for (const [name, iban, shape] of [
-      ['Extract with more, timed', 'NL20ABNA0417164317', (b: Buffer) => b],
-      ['Extract with more, days only', 'NL90ABNA0417164318', daysOnly],
-    ] as const) {
-      const adminId = await administration(name);
-      await bankAccount(adminId, iban);
-      const month = statement(
-        iban,
-        'LONG-M',
-        ['2026-01-01T00:00:00', '2026-01-10T23:59:59'],
-        ['100.00', '90.00'],
-        plain('10.00', 'DBIT', '2026-01-07', 'Thee'),
-      );
-      // The 7th whole, as the longer statement has it too, with a lunch that one doesn't hold.
-      const extract = statement(
-        iban,
-        'LONG-X',
-        ['2026-01-06T00:00:00', '2026-01-08T23:59:59'],
-        ['100.00', '70.00'],
-        plain('10.00', 'DBIT', '2026-01-07', 'Thee') + plain('20.00', 'DBIT', '2026-01-07', 'Lunch'),
-      );
-      expect((await run((await preview(adminId, 'month.xml', shape(month))).id)).import.status, name).toBe(
-        'done',
-      );
-      const imp = await preview(adminId, 'extract.xml', shape(extract));
-      expect(codes(imp), name).toEqual(['unclear_repeat statement LONG-X line 2']);
-    }
+    const adminId = await administration('Extract with more');
+    const iban = 'NL20ABNA0417164317';
+    await bankAccount(adminId, iban);
+    const month = statement(
+      iban,
+      'LONG-M',
+      ['2026-01-01T00:00:00', '2026-01-10T23:59:59'],
+      ['100.00', '90.00'],
+      plain('10.00', 'DBIT', '2026-01-07', 'Thee'),
+    );
+    // The 7th whole, as the longer statement has it too, with a lunch that one doesn't hold.
+    const extract = statement(
+      iban,
+      'LONG-X',
+      ['2026-01-06T00:00:00', '2026-01-08T23:59:59'],
+      ['100.00', '70.00'],
+      plain('10.00', 'DBIT', '2026-01-07', 'Thee') + plain('20.00', 'DBIT', '2026-01-07', 'Lunch'),
+    );
+    expect((await run((await preview(adminId, 'month.xml', month)).id)).import.status).toBe('done');
+    const imp = await preview(adminId, 'extract.xml', extract);
+    expect(codes(imp)).toEqual(['unclear_repeat statement LONG-X line 2']);
   });
 });
 

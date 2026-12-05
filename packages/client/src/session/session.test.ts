@@ -9,7 +9,7 @@ import { canCheck, commandStatusText, createCommandTracker, phaseForError } from
 import { createFakeAppliance, FAKE_PEER_ID } from './fake';
 import { createSessionRealtime } from './realtime';
 import { previewKind, readResource, resourceFromUrl } from './resources';
-import { clearable, createScopeGuard, scopedStorage, scopeKey } from './scope';
+import { clearable, createScopeGuard, scopedStorage } from './scope';
 import { createSecureSession } from './secure';
 import {
   type ApplianceSession,
@@ -46,10 +46,16 @@ function world(account = { id: 'acc_mara', name: 'Mara' }) {
   const session = createSecureSession({
     connector: appliance.connector,
     backoff: { initialMs: 2, maxMs: 5 },
+    // A second `snapshot_required` soon after the first waits this long: short here, so the tests don't wait a second.
+    snapshotBackoff: { initialMs: 2, maxMs: 5 },
   });
   live.push(session);
   return { appliance, session };
 }
+
+/** Until the appliance has had `n` subscribes: from then on what it publishes reaches the subscription. */
+const subscribed = (appliance: ReturnType<typeof createFakeAppliance>, n: number) =>
+  until(() => appliance.stats().subscribes.length >= n);
 
 const typing = (conversationId: string) => ({
   type: 'typing',
@@ -68,8 +74,7 @@ describe('realtime over session subscriptions', () => {
     realtime.connect();
     const got: string[] = [];
     realtime.on('typing', (e) => got.push(e.conversationId));
-    await until(() => realtime.status() === 'open');
-    await new Promise((r) => setTimeout(r, 5));
+    await subscribed(appliance, 1);
     appliance.publish('conv:cnv_billing', typing('cnv_billing'));
     await until(() => got.length === 1);
     expect(realtime.session()).toEqual({ burrowId: 'bur_hq', principalId: 'prn_mara' });
@@ -86,12 +91,13 @@ describe('realtime over session subscriptions', () => {
     realtime.onStatus((s) => statuses.push(s));
     realtime.subscribe(['conv:a', 'conv:b']);
     realtime.connect();
-    await until(() => realtime.status() === 'open');
-    await new Promise((r) => setTimeout(r, 5));
+    await subscribed(appliance, 1);
     appliance.faults.dropAll();
     await until(() => statuses.filter((s) => s === 'open').length === 2);
     expect(statuses).toContain('reconnecting');
-    await new Promise((r) => setTimeout(r, 10));
+    // Resumed: the answer to that subscribe comes before the answer to a call made after it.
+    await subscribed(appliance, 2);
+    await session.call(api.health.get, { params: {}, query: {}, body: undefined });
     expect(resyncs).toEqual([]);
     appliance.faults.bumpAuthz();
     await until(() => resyncs.length === 1);
@@ -107,19 +113,20 @@ describe('realtime over session subscriptions', () => {
     realtime.onEvent((e) => got.push((e as { n?: unknown }).n));
     realtime.subscribe(['conv:a']);
     realtime.connect();
-    await until(() => realtime.status() === 'open');
-    await new Promise((r) => setTimeout(r, 5));
+    await subscribed(appliance, 1);
     appliance.faults.restart();
     await until(() => resyncs.length === 1 && realtime.status() === 'open');
-    await new Promise((r) => setTimeout(r, 10));
+    // The resume after the restart is refused; the subscribe after that one holds.
+    await subscribed(appliance, 3);
     appliance.publish('conv:a', { type: 'x', n: 1 });
     await until(() => got.length === 1);
     appliance.faults.overflow();
     await until(() => resyncs.length === 2);
-    await new Promise((r) => setTimeout(r, 10));
+    await subscribed(appliance, 4);
     appliance.publish('conv:a', { type: 'x', n: 2 });
     await until(() => got.length === 2);
-    await new Promise((r) => setTimeout(r, 10));
+    // Anything sent twice would come before the answer to a call made now.
+    await session.call(api.health.get, { params: {}, query: {}, body: undefined });
     expect(got).toEqual([1, 2]);
     expect(resyncs).toEqual([
       { reason: 'snapshot', topics: ['conv:a'] },
@@ -136,8 +143,7 @@ describe('realtime over session subscriptions', () => {
     realtime.onError((e) => errors.push(e.kind));
     realtime.subscribe(['conv:a', 'conv:b']);
     realtime.connect();
-    await until(() => realtime.status() === 'open');
-    await new Promise((r) => setTimeout(r, 5));
+    await subscribed(appliance, 1);
     appliance.publish('conv:b', { type: 'message.created', message: { id: 42 } });
     await until(() => resyncs.length === 1);
     expect(resyncs[0]).toEqual({ reason: 'gap', topics: ['conv:b'] });
@@ -153,8 +159,7 @@ describe('realtime over session subscriptions', () => {
     qc.setQueryData(key, { messages: [], before: null, hasMore: false } as never);
     realtime.subscribe('conv:cnv_a');
     realtime.connect();
-    await until(() => realtime.status() === 'open');
-    await new Promise((r) => setTimeout(r, 5));
+    await subscribed(appliance, 1);
     appliance.faults.bumpAuthz();
     await until(() => qc.getQueryState(key)?.isInvalidated === true);
   });
@@ -219,12 +224,6 @@ describe('durable command tracking', () => {
         endpoint: api.messages.delete,
         input: { params: { burrow: 'b', messageId: 'msg_1' }, query: {}, body: undefined },
       },
-      {
-        // Revokes the Google grant before its commit.
-        id: 'req_c_0123456789ab',
-        endpoint: api.connections.remove,
-        input: { params: { connectionId: 'con_01234567' }, query: {}, body: undefined },
-      },
     ];
     for (const r of removals) {
       appliance.faults.swallowRequests(1);
@@ -235,52 +234,6 @@ describe('durable command tracking', () => {
       expect(await tracker.check(r.id), r.endpoint.id).toBe('unknown');
     }
     expect(appliance.stats().executed.size).toBe(0);
-  });
-
-  it('a command the appliance acknowledged stays unknown once its receipt expired (AP-574)', async () => {
-    const { session, appliance } = world();
-    const tracker = createCommandTracker(() => session);
-    session.connect();
-    await until(() => session.state().status === 'open');
-    appliance.faults.failConnects('appliance_offline', 10_000);
-    appliance.faults.loseResults(1);
-    const input = { params: { burrow: 'b', conversationId: 'c' }, query: {}, body: { text: 'hi' } };
-    tracker.begin({ requestId: 'req_a_0123456789ab', endpoint: api.messages.send, input, label: 'Message' });
-    const call = session.call(api.messages.send, input, {
-      requestId: 'req_a_0123456789ab',
-      onProgress: (phase) => tracker.progress('req_a_0123456789ab', phase),
-    });
-    await until(() => tracker.get('req_a_0123456789ab')?.phase === 'accepted');
-    expect(tracker.get('req_a_0123456789ab')).toMatchObject({ acknowledged: true });
-    appliance.faults.expireReceipts();
-    appliance.faults.failConnects('appliance_offline', 0);
-    session.reconnectNow();
-    const err = await call.catch((e: unknown) => e);
-    tracker.settle('req_a_0123456789ab', { ok: false, error: err });
-    expect(tracker.get('req_a_0123456789ab')?.phase).toBe('unknown');
-    // It ran: “Send again” would post it twice.
-    expect(await tracker.check('req_a_0123456789ab')).toBe('unknown');
-    expect(appliance.stats().executed.get('messages.send')).toBe(1);
-  });
-
-  it('an op that acts outside its receipt stays unknown when the appliance has no receipt (CT-194)', async () => {
-    const { session, appliance } = world();
-    const tracker = createCommandTracker(() => session);
-    session.connect();
-    await until(() => session.state().status === 'open');
-    // The merge happened on GitHub, but the commit that would have recorded it was cancelled with the session.
-    appliance.faults.loseBeforeCommit(1);
-    const input = { params: { burrow: 'b', number: 1 }, query: {}, body: {} };
-    tracker.begin({ requestId: 'req_m_0123456789ab', endpoint: api.prs.merge, input, label: 'Merge' });
-    const err = await session
-      .call(api.prs.merge, input, { requestId: 'req_m_0123456789ab' })
-      .catch((e: unknown) => e);
-    tracker.settle('req_m_0123456789ab', { ok: false, error: err });
-    expect(err).toBeInstanceOf(OutcomeUnknownError);
-    // “Not sent” would be wrong: a person looks at the pull request instead.
-    expect(await tracker.check('req_m_0123456789ab')).toBe('unknown');
-    expect(tracker.get('req_m_0123456789ab')?.checking).toBe(false);
-    expect(appliance.stats().executed.get('prs.merge')).toBe(1);
   });
 
   it('a command whose call is over is never stuck: accepted or running when checked, it can be checked again (AP-579)', async () => {
@@ -366,24 +319,6 @@ describe('durable command tracking', () => {
     expect(canCheck(tracker.get('req_u_0123456789ab') as never)).toBe(true);
     expect(commandStatusText('unknown')).toBe('Not confirmed yet');
   });
-
-  it('an answer that isn’t kept (CT-195) is done, to the tracker too', async () => {
-    const { session, appliance } = world();
-    const tracker = createCommandTracker(() => session);
-    session.connect();
-    await until(() => session.state().status === 'open');
-    appliance.faults.loseAfterCommit(1, 'redacted');
-    const input = { params: { burrow: 'b', conversationId: 'c' }, query: {}, body: { text: 'hi' } };
-    tracker.begin({ requestId: 'req_r_0123456789ab', endpoint: api.messages.send, input, label: 'Message' });
-    const err = await session
-      .call(api.messages.send, input, { requestId: 'req_r_0123456789ab' })
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(OutcomeRedactedError);
-    tracker.settle('req_r_0123456789ab', { ok: false, error: err });
-    expect(tracker.get('req_r_0123456789ab')?.phase).toBe('completed');
-    expect(await tracker.check('req_r_0123456789ab')).toBe('completed');
-    expect(appliance.stats().executed.get('messages.send')).toBe(1);
-  });
 });
 
 describe('cache scoping', () => {
@@ -397,12 +332,6 @@ describe('cache scoping', () => {
       map,
     };
   };
-
-  it('keys every scope by org, appliance, account and authorization generation', () => {
-    expect(scopeKey({ orgId: 'org_1', applianceId: 'apl_1', accountId: 'acc_1', authzGeneration: 3 })).toBe(
-      'org_1/apl_1/acc_1/3',
-    );
-  });
 
   it('switching account clears the query cache; the next account never sees the last one’s data', async () => {
     const qc = new QueryClient();

@@ -300,7 +300,18 @@ describe('a member’s session', () => {
   });
 
   it('runs only the member ops, and only on channels', async () => {
-    for (const op of ['members.list', 'conversations.bootstrap', 'appliance.status', 'notifications.list'])
+    // No owner ops, and of enrolling only asking again to join is left: no codes, pairings or invitation checks.
+    for (const op of [
+      'members.list',
+      'conversations.bootstrap',
+      'conversations.setNotify',
+      'appliance.status',
+      'notifications.list',
+      'enroll.invite.check',
+      'enroll.pair.request',
+      'enroll.screen.request',
+      'enroll.link.accept',
+    ])
       expect(await noor.c.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
     // The owner's own room isn't there for a member; an archived channel neither.
     const list = (conversationId: string) =>
@@ -633,22 +644,6 @@ describe('what a member may and may not ask for besides channels', () => {
     bo = { c: j.c, principalId: p?.id as string };
   });
 
-  it('makes no codes, pairings or invitation checks: only asking again to join is left of enrolling', async () => {
-    for (const op of [
-      'enroll.invite.check',
-      'enroll.pair.request',
-      'enroll.screen.request',
-      'enroll.link.accept',
-    ])
-      expect(await bo.c.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
-    expect(
-      await bo.c.request('conversations.setNotify', {
-        params: { burrow: 'burrow-hq', conversationId: channelId },
-        body: { notify: 'all' },
-      }),
-    ).toMatchObject({ t: 'error', code: 'unknown_op' });
-  });
-
   it('keeps every device to the enrollment budget, enrolled or not', async () => {
     const device = await m.client(await m.enroll(IDS.mara));
     let last: unknown;
@@ -730,12 +725,15 @@ describe('what a member may and may not ask for besides channels', () => {
     const joining = join(secret, 'Lou');
     // The join waits for the lock (this database's advisory locks only: the server may hold others').
     await expect
-      .poll(async () => {
-        const rows = await db.execute<{ n: number }>(
-          sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`,
-        );
-        return rows[0]?.n ?? 0;
-      })
+      .poll(
+        async () => {
+          const rows = await db.execute<{ n: number }>(
+            sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`,
+          );
+          return rows[0]?.n ?? 0;
+        },
+        { timeout: 10_000 },
+      )
       .toBeGreaterThan(0);
     await db
       .update(memberInvites)

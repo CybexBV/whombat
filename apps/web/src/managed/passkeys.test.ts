@@ -14,19 +14,14 @@ import { signInFailure, webPrf } from './passkeys';
 describe('signInFailure (AP-804)', () => {
   const unsupported = new PasskeyError('unsupported');
 
-  it('keeps the autofill quiet when it fails before a passkey was picked', () => {
+  it('keeps the autofill quiet until a passkey was picked; after a pick or a click it says what went wrong', () => {
     expect(signInFailure(unsupported, { conditional: true }, false)).toBeInstanceOf(PasskeyCancelled);
     expect(signInFailure(new Error('offline'), { conditional: true }, false)).toBeInstanceOf(
       PasskeyCancelled,
     );
-  });
-
-  it('says what went wrong once a passkey was picked from the autofill', () => {
     const invalid = new PasskeyError('invalid');
     expect(signInFailure(invalid, { conditional: true }, true)).toBe(invalid);
-  });
-
-  it('says what went wrong after a click on “Sign in with a passkey”', () => {
+    // A click on “Sign in with a passkey”.
     expect(signInFailure(unsupported, {}, false)).toBe(unsupported);
     expect(signInFailure(unsupported, { conditional: false }, false)).toBe(unsupported);
   });

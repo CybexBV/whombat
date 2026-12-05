@@ -24,7 +24,6 @@ import {
 } from '../../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import {
-  baseOf,
   draftDay,
   draftDossier,
   line,
@@ -38,7 +37,6 @@ import { useTestServer } from '../../test/harness';
 import { financeApproveProposal, financeReverseEntry, financeUpdateProposal } from '../commands/booking';
 import { financeClosePeriod } from '../commands/periods';
 import { financeTaxAssessmentSet } from './commands';
-import { vatFilingPackageSection } from './package';
 import { setAsideOf } from './set-aside';
 
 const t = useTestServer({ seed: true });
@@ -773,28 +771,6 @@ describe('late purchase invoices: years, drafts from before and older apps', () 
     });
   });
 
-  it('drafts an invoice that arrives on a KOR day as that day’s drafts have it', async () => {
-    const { admin } = await covered('Kor late BV');
-    await kit.update(admin, {
-      vatSchemes: [
-        { startsOn: '2025-01-01', endsOn: '2025-03-31', scheme: 'standard' },
-        { startsOn: '2025-04-01', endsOn: null, scheme: 'kor' },
-      ],
-    });
-    const mailed = new Date('2025-04-05T08:00:00Z');
-    const late = await purchaseDossier(admin, '2025-03-28', mailed, 'ready', mailed);
-    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: late });
-    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
-    expect(drafted.result.entryDate).toBe('2025-04-05');
-    const [row] = await db()
-      .select()
-      .from(financeProposals)
-      .where(eq(financeProposals.id, drafted.result.id));
-    // No VAT to reclaim under KOR: it is part of the cost.
-    expect(row?.vatSetUnder).toEqual({ scheme: 'kor', day: '2025-04-05' });
-    expect(row?.lines.map((l) => l.accountCode)).not.toContain('1520');
-  });
-
   it('drafts a late invoice again when a change of scheme moves the day it books on, both ways', async () => {
     const standardTo = (to: string) => [
       { startsOn: '2025-01-01', endsOn: to, scheme: 'standard' },
@@ -1048,33 +1024,6 @@ describe('keep aside', () => {
       assessments: [expect.objectContaining({ kind: 'vpb', open: 100_000 })],
     });
   });
-
-  it('leaves unpaid sales out under the cash scheme', async () => {
-    const { admin } = await covered('Cash Aside BV', { vatCashScheme: true });
-    const base = baseOf(21_000);
-    await postImported(admin, '2025-02-01', [
-      line('1300', base + 21_000, 0, { itemRef: 'VF-CASH-1' }),
-      line('8000', 0, base, vat('nl_high', base)),
-      line('1500', 0, 21_000, vat('nl_high', base)),
-    ]);
-    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
-  });
-
-  it('takes a partial credit note’s VAT off once under the cash scheme', async () => {
-    // €1,210 billed, €605 credited and nothing paid: all of the €105 VAT left is still unpaid.
-    const { admin } = await covered('Cash Credit BV', { vatCashScheme: true });
-    await postImported(admin, '2025-02-01', [
-      line('1300', 121_000, 0, { itemRef: 'VF-CASH-2' }),
-      line('8000', 0, 100_000, vat('nl_high', 100_000)),
-      line('1500', 0, 21_000, vat('nl_high', 100_000)),
-    ]);
-    await postImported(admin, '2025-02-10', [
-      line('1300', 0, 60_500, { itemRef: 'VF-CASH-2' }),
-      line('8000', 50_000, 0, vat('nl_high', -50_000)),
-      line('1500', 10_500, 0, vat('nl_high', -50_000)),
-    ]);
-    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
-  });
 });
 
 describe('years and the package', () => {
@@ -1108,13 +1057,6 @@ describe('years and the package', () => {
     const vpb = answers.choices.find((c: { answer: string }) => c.answer === 'vpb');
     expect(vpb.defaultFiscalYear).toEqual({ from: '2026-01-01', to: '2026-12-31' });
     expect(vpb.fiscalYears).toContainEqual(vpb.defaultFiscalYear);
-  });
-
-  it('notes an empty VAT section in the package’s own language', () => {
-    const en = vatFilingPackageSection('en').note;
-    const nl = vatFilingPackageSection('nl').note;
-    expect(nl).toMatch(/btw-aangifte/);
-    expect(nl).not.toBe(en);
   });
 });
 

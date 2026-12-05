@@ -322,9 +322,8 @@ describe('what people and the next fix turn hear', () => {
   it('one line per try, saying why and which; a review done again has no try number', () => {
     expect(againLine('review_changes', 2, 10)).toContain('(try 2 of 10)');
     expect(againLine('checks_failed', 3, 10)).toContain('checks failed');
-    expect(againLine('review_unconfirmed', 2, 10)).toBe(
-      'The review couldn’t be confirmed, so the fix is being worked on again (try 2 of 10).',
-    );
+    expect(againLine('review_unconfirmed', 2, 10)).toContain('couldn’t be confirmed');
+    expect(againLine('review_unconfirmed', 2, 10)).toContain('(try 2 of 10)');
     expect(againLine('conflict', 4, 10)).toContain('base branch');
     expect(againLine('review_failed', 2, 10)).toBe(REVIEW_REDO_LINE);
     expect(REVIEW_REDO_LINE).not.toContain('try');

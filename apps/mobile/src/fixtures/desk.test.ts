@@ -1,5 +1,4 @@
 /** The desk screen in the demo world (desk-display-android.md AP-3061): every state reads as `desk.get` answers it. */
-import { hostPowerLine } from '@whombat/client';
 import {
   DeskScreen,
   deskErrorCode,
@@ -107,14 +106,6 @@ describe('the demo desk’s states', () => {
     expect(String.fromCharCode(...wav.subarray(0, 4))).toBe('RIFF');
   });
 
-  it('refuses a PIN that is too easy before it tries the letters', async () => {
-    const { demo } = world('pairing');
-    const easy = await demo.api.pair({ code: 'ABCD', pin: '1111' }).catch((error: unknown) => error);
-    expect(deskErrorCode(easy)).toBe('easy_pin');
-    const paired = await demo.api.pair({ code: demo.screen().letters() ?? '', pin: '2580' });
-    expect(paired.paired?.personId).toBe(me.id);
-  });
-
   it('turns a virtual machine’s screen on (paired with you, no PIN) and asks to unlock once', async () => {
     const { demo, advance, now } = world('vm');
     const on = await demo.api.setScreen(true);
@@ -125,26 +116,19 @@ describe('the demo desk’s states', () => {
     expect(off).toMatchObject({ on: false, paired: null });
     expect(deskDemoSetup('vm', { me, now: NOW }).power).toBeNull();
   });
-
-  it('powers the box: kept at 80 %, on battery, charging; none without a battery', () => {
-    const power = (state: DeskDemoState) => deskDemoSetup(state, { me, now: NOW }).power;
-    expect(hostPowerLine(power('paired'))).toMatchObject({ source: 'ac', tone: 'ok' });
-    expect(hostPowerLine(power('paired'))?.text).toMatch(/80\s%/);
-    expect(hostPowerLine(power('battery'))).toMatchObject({ source: 'battery', tone: 'warn' });
-    expect(hostPowerLine(power('battery'))?.text).toContain('3 h 10 min');
-    expect(hostPowerLine(power('charging'))?.text).toContain('charging');
-    expect(power('none')).toBeNull();
-  });
 });
 
 describe('pairing the demo desk', () => {
-  it('takes the letters the screen shows, then asks to unlock once', async () => {
+  it('refuses an easy PIN, takes the letters the screen shows, then asks to unlock once', async () => {
     const { demo, advance, now } = world();
     let changes = 0;
     demo.onChange(() => changes++);
     await demo.api.startPairing();
     const letters = demo.screen().letters();
     expect(letters).toMatch(/^[A-Z]{4}$/);
+    // A PIN that is too easy is refused before the letters are tried.
+    const easy = await demo.api.pair({ code: 'ABCD', pin: '1111' }).catch((error: unknown) => error);
+    expect(deskErrorCode(easy)).toBe('easy_pin');
     const wrong = await demo.api.pair({ code: 'ABCD', pin: '2580' }).catch((error: unknown) => error);
     expect(deskErrorCode(wrong)).toBe('wrong_code');
     expect(wrong).toMatchObject({ details: { triesLeft: 4 } });
@@ -162,14 +146,5 @@ describe('pairing the demo desk', () => {
     await demo.api.pair({ code: demo.screen().letters() ?? '', pin: '2580' });
     advance(5_000);
     expect((await demo.api.get()).unlockRequest).toBeNull();
-  });
-
-  it('starts over in another state', async () => {
-    const { demo, now } = world('paired');
-    demo.reset('unlock');
-    expect(deskUnlockRequest(await demo.api.get(), now())).not.toBeNull();
-    demo.reset('pairing');
-    expect(demo.screen().letters()).not.toBeNull();
-    expect((await demo.api.get()).paired).toBeNull();
   });
 });

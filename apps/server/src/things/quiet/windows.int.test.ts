@@ -2,11 +2,11 @@
  * Keep quiet for a while and one cause, end to end. It needs Postgres because
  * the commands, the health pass, the quiet reads, the causes job and Home's reads meet only there. A connection to a
  * stub that answers with an error: kept quiet over `things.keepQuiet` (its page says so, its dot and Needs you are
- * quiet, the pass counts nothing), ended with End now (what is still wrong counts again from the start), Undo, the
+ * quiet, the pass counts nothing), ended with End now (what is still wrong counts again from the start), the
  * assistant only on the person's word, a cause on its page and Home, and an internet outage taking it with it.
  */
 import { api, type ThingPage, thingId } from '@whombat/core';
-import { desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type Stub, startStub } from '../../connections/provision/testing-home';
 import {
@@ -21,9 +21,7 @@ import {
 } from '../../db/schema/index';
 import { checkConnectionHealth } from '../../home/health';
 import { needsYou, things, watchList } from '../../home/overview';
-import { directUndoerFor, openChange } from '../../home/registry';
 import type { ToolContext } from '../../mcp/tools';
-import type { ActorInfo } from '../../read/principals';
 import type { DispatchRow } from '../../runtime/context';
 import { IDS } from '../../seed/test-world';
 import { insertConnection } from '../../test/connections';
@@ -185,30 +183,6 @@ describe('Keep quiet for a while', () => {
     await pass();
     expect((await myThing())?.status).not.toBe('ok');
     expect((await call(person, 'POST', path('/keep-quiet/end'), {})).status).toBe(404);
-  });
-
-  it('Undo of keeping it quiet ends it', async () => {
-    await call(person, 'POST', path('/keep-quiet'), { minutes: 30 });
-    const [row] = await t.services.db
-      .select()
-      .from(changes)
-      .where(eq(changes.kind, KEEP_QUIET_CHANGE_KIND))
-      .orderBy(desc(changes.createdAt))
-      .limit(1);
-    const undoer = directUndoerFor(KEEP_QUIET_CHANGE_KIND);
-    const opened = row ? openChange(t.services.custody, row) : null;
-    if (!opened || !undoer) throw new Error('no undo');
-    const result = await undoer(
-      {
-        services: t.services,
-        burrowId: t.burrowId,
-        person: { id: IDS.mara, kind: 'person' } as ActorInfo,
-        now: t.services.clock(),
-      },
-      opened,
-    );
-    expect(result).toMatchObject({ ok: true, state: 'undone' });
-    expect((await page()).keptQuiet).toBeUndefined();
   });
 
   it('Home says until when also while the connection needs signing in again', async () => {

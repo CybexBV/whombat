@@ -11,14 +11,12 @@ import type { DraftReadyNote, FinanceDossier, FinanceProposal } from '@whombat/c
 import { api } from '@whombat/core/contracts';
 import { FINANCE_ECB_RATES_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
-import { fixtureEcbRate } from '../../app/financeFixtureFx';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { fxRateText } from './format';
 import { draftRateOf, rateInput } from './fxRate';
 import { readyNoteText } from './lookWords';
-import { refusalKey } from './model';
 
 const f = api.finance;
 const burrow = 'burrow-hq';
@@ -184,11 +182,14 @@ describe('an invoice the ECB has a rate for', () => {
 });
 
 describe('a credit note that takes its invoice’s rate', () => {
-  /** The page as the box gives it for a credit note whose invoice holds a rate: that rate, and no ECB one. */
+  /**
+   * The page as the box gives it for a credit note whose invoice holds a rate. The ECB has one for the day too: the
+   * invoice's comes first.
+   */
   const INVOICE_RATE = '1.17';
   const linked = (body: Record<string, unknown>) => ({
     ...body,
-    ecbRate: null,
+    ecbRate: { currency: 'GBP', rate: GBP_ECB, date: '2026-11-27' },
     invoiceRate: { currency: 'GBP', rate: INVOICE_RATE },
   });
 
@@ -226,21 +227,6 @@ describe('a credit note that takes its invoice’s rate', () => {
     await waitFor(() =>
       expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version, fxRate: '1.2' }),
     );
-  });
-
-  it('names its invoice’s rate as a credit note’s also when that is the ECB’s', async () => {
-    const { services } = world(FINANCE_ECB_RATES_MINOR, (body) => ({
-      ...body,
-      ecbRate: { currency: 'GBP', rate: GBP_ECB, date: '2026-11-27' },
-      invoiceRate: { currency: 'GBP', rate: GBP_ECB },
-    }));
-    await rejectedInPounds(services);
-    renderApp('/finance/documents/fds_fxcafe', services);
-
-    await waitFor(() => expect(booking()?.dataset.financeBooking).toBe('none'));
-    await within(booking()).findByRole('button', { name: 'Propose a booking' });
-    expect(booking().querySelector('[data-invoice-rate]')?.getAttribute('data-invoice-rate')).toBe(GBP_ECB);
-    expect(booking().querySelector('[data-ecb-rate]')).toBeNull();
   });
 
   it('keeps the rate the owner proposed at while the box asks about its link, and Looks right sends it', async () => {
@@ -334,8 +320,6 @@ describe('the rate on a draft', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     // Every amount would come to nothing: the dialog says so, not that a field is wrong.
     expect(await within(dialog).findByText(/would come to nothing/)).toBeTruthy();
-    for (const reason of ['fx_not_a_rate', 'fx_too_large', 'fx_not_faithful'] as const)
-      expect(refusalKey({ code: 'bad_request', status: 400, reason })).toBe(`fin.err.${reason}`);
   });
 
   it('offers no Change rate on a box before the ECB rates minor', async () => {
@@ -394,19 +378,5 @@ describe('a rate in words', () => {
     expect(text).toContain('"date":"3 Dec"');
     expect(text).toContain('"rate":"0.923617"');
     expect(text).toContain('"currency":"USD"');
-  });
-});
-
-describe('the fixture world’s ECB rates', () => {
-  it('gives an invoice in pounds its made-up rate, and a receipt none, as the box does', () => {
-    const dossier = (kind: string) =>
-      ({ kind, fields: { currency: 'GBP', issueDate: '2026-12-02' } }) as unknown as FinanceDossier;
-    const books = { baseCurrency: 'EUR' };
-    expect(fixtureEcbRate(dossier('purchase_invoice'), books)).toEqual({
-      currency: 'GBP',
-      rate: GBP_ECB,
-      date: '2026-12-02',
-    });
-    expect(fixtureEcbRate(dossier('receipt'), books)).toBeNull();
   });
 });

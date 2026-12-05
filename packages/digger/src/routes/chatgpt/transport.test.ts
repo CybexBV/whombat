@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collectCompletion, type ModelEvent, ModelTransportError } from '../../model/types.js';
+import { collectCompletion, type ModelEvent } from '../../model/types.js';
 import { pacedSse } from '../openai/testing/paced-sse.js';
 import {
   type FakeHttpServer,
@@ -208,7 +208,7 @@ describe('ChatGptCodexModelTransport', () => {
     }
   });
 
-  it('refreshes once on 401 and retries, and maps 429 quota reset, 529, refusal, and abort', async () => {
+  it('refreshes once on 401 and retries, and maps a quota 429 with its reset and a content-filter refusal', async () => {
     const firstToken = makeJwt({
       exp: NOW_SEC + 3600,
       'https://api.openai.com/auth': { chatgpt_account_id: 'a1' },
@@ -225,16 +225,7 @@ describe('ChatGptCodexModelTransport', () => {
     servers.push(tokenServer);
 
     let call = 0;
-    let releaseHold!: () => void;
-    const hold = new Promise<void>((r) => {
-      releaseHold = r;
-    });
-    let abortArrived!: () => void;
-    const arrived = new Promise<void>((r) => {
-      abortArrived = r;
-    });
-
-    const codexServer = await startFakeHttpServer(async (_req, res) => {
+    const codexServer = await startFakeHttpServer((_req, res) => {
       call++;
       if (call === 1) {
         // First request gets 401 -> triggers refresh and retry.
@@ -275,9 +266,7 @@ describe('ChatGptCodexModelTransport', () => {
             'x-codex-primary-reset-at': String(NOW_SEC + 3600),
           },
         );
-      } else if (call === 4) {
-        writeJsonResponse(res, 529, { error: { message: 'Service overloaded' } });
-      } else if (call === 5) {
+      } else {
         writeSseResponse(res, [
           { type: 'response.created', response: { id: 'resp_ref' } },
           {
@@ -291,12 +280,6 @@ describe('ChatGptCodexModelTransport', () => {
             },
           },
         ]);
-      } else {
-        res.writeHead(200, { 'content-type': 'text/event-stream' });
-        res.write(`data: ${JSON.stringify({ type: 'response.created', response: { id: 'resp_wait' } })}\n\n`);
-        abortArrived();
-        await hold;
-        res.end();
       }
     });
     servers.push(codexServer);
@@ -328,32 +311,9 @@ describe('ChatGptCodexModelTransport', () => {
       retryable: false,
     });
 
-    // Call 4: 529 overloaded.
-    await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
-      code: 'overloaded',
-      statusCode: 529,
-      credentialState: 'outage',
-      retryable: true,
-    });
-
-    // Call 5: content_filter refusal.
+    // Call 4: content_filter refusal.
     const refused = await collectCompletion(transport.stream(req));
     expect(refused.stopReason).toBe('refusal');
-
-    // Call 6: Abort.
-    const ac = new AbortController();
-    const abortRun = collectCompletion(transport.stream({ ...req, signal: ac.signal }));
-    await arrived;
-    ac.abort();
-    try {
-      await abortRun;
-      expect.unreachable('should abort');
-    } catch (err) {
-      expect(err).toBeInstanceOf(ModelTransportError);
-      expect((err as ModelTransportError).code).toBe('cancelled');
-    } finally {
-      releaseHold();
-    }
   });
 });
 

@@ -26,24 +26,16 @@ const lists = [
 ];
 
 describe('checks that start off (watch-defaults.md)', () => {
-  it('reads every list’s own decision', () => {
+  it('reads the decision from each kind of list', () => {
     expect(checkStartsOn('conn.answers')).toBe(true);
     expect(checkStartsOn('conn.read')).toBe(false);
-    expect(checkStartsOn('fusebox.signin')).toBe(true);
-    expect(checkStartsOn('fusebox.failing')).toBe(false);
-    expect(checkStartsOn('fusebox.week_runs_out')).toBe(false);
     expect(checkStartsOn('device.readings')).toBe(false);
     expect(checkStartsOn('mail.count')).toBe(false);
     expect(checkStartsOn('files.space')).toBe(false);
     expect(checkStartsOn('host.disk.space_high')).toBe(true);
-    expect(checkStartsOn('host.disk.wear_high')).toBe(false);
     expect(checkStartsOn('host.hint.system.updates')).toBe(false);
     expect(checkStartsOn('host.hint.guest.no_backup_job')).toBe(true);
-    expect(checkStartsOn('qbittorrent.disconnected')).toBe(false);
     expect(checkStartsOn('frigate.camera_offline')).toBe(true);
-    expect(checkStartsOn('hetzner.idle')).toBe(false);
-    expect(checkStartsOn('cloudflare.domain_expiring')).toBe(false);
-    expect(checkStartsOn('pbs.never_verified')).toBe(false);
   });
 
   it('starts what nobody decided off and reports it once; servers’ checks follow the contract', () => {

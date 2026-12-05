@@ -1,7 +1,6 @@
 import {
   ControlError,
   PasskeyCancelled,
-  PasskeyError,
   passkeyCopy,
   passkeyErrorOf,
   passkeyErrorText,
@@ -37,7 +36,6 @@ describe('passkeys through Credential Manager (AP-798)', () => {
     expect(await p.supportsConditional()).toBe(false);
     expect(await p.create({ challenge: 'c' } as never)).toEqual({ made: { challenge: 'c' } });
     await expect(p.get({ challenge: 'c' })).rejects.toBeInstanceOf(PasskeyCancelled);
-    expect(new PasskeyError('none').code).toBe('none');
   });
 
   it('a passkey kept for a retired Whombat’s kit says so (and is no `gone`, which alone is forgotten)', () => {

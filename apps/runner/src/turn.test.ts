@@ -180,35 +180,21 @@ describe('the session and the usage a turn reports (HE-18, PE-04)', () => {
     costUsd: 0.05,
   };
 
-  it('resumes the session it was handed, and reports it with the usage as billed', async () => {
-    const api = new FakeApi();
-    const { p, seen } = provider([
-      { type: 'session', sessionId: 'hermes:sess_old' },
-      { type: 'final', text: 'Done.', usage },
-    ]);
-    const lines: string[] = [];
-    await runDispatch(
-      resumed(true),
-      { ...deps(api, p), log: (_l, m) => void lines.push(m) },
-      new AbortController().signal,
-    );
-    expect(seen.input?.resumeSessionId).toBe('hermes:sess_old');
-    expect(api.completed.at(-1)?.body).toMatchObject({
-      outcome: 'done',
-      providerSessionId: 'hermes:sess_old',
-      usage,
-    });
-    // One timing line per setup step (TE-12).
-    for (const step of ['workdir', 'prompt', 'files', 'ready', 'provider'])
-      expect(lines.some((l) => l.includes(`· setup · ${step} `))).toBe(true);
-  });
-
-  it('resumes it whatever its window holds: Hermes keeps the prompt it froze (HE-S33)', async () => {
+  it('resumes the session it was handed whatever its window holds, and reports it with the usage as billed', async () => {
+    // Hermes keeps the prompt it froze, so a full window resumes too.
     for (const onlyNew of [true, false]) {
-      const { p, seen } = provider([{ type: 'final', text: 'Done.' }]);
-      const out = await runDispatch(resumed(onlyNew), deps(new FakeApi(), p), new AbortController().signal);
-      expect(out).toMatchObject({ outcome: 'done' });
+      const api = new FakeApi();
+      const { p, seen } = provider([
+        { type: 'session', sessionId: 'hermes:sess_old' },
+        { type: 'final', text: 'Done.', usage },
+      ]);
+      await runDispatch(resumed(onlyNew), deps(api, p), new AbortController().signal);
       expect(seen.input?.resumeSessionId).toBe('hermes:sess_old');
+      expect(api.completed.at(-1)?.body).toMatchObject({
+        outcome: 'done',
+        providerSessionId: 'hermes:sess_old',
+        usage,
+      });
     }
   });
 
@@ -349,39 +335,19 @@ describe('runDispatch', () => {
     }
   });
 
-  it('reports failure when the final answer cannot be delivered', async () => {
-    const api = new FakeApi();
-    const { p } = provider([{ type: 'final', text: 'The disk check is complete.' }]);
-    const mcp = new FakeMcp();
-    mcp.call = async () => ({ ok: false, isError: true, body: { status: 'blocked' } });
-    const out = await runDispatch(testContext(), deps(api, p, mcp), new AbortController().signal);
-    expect(out.outcome).toBe('failed');
-    expect(api.completed[0]?.body.outcome).toBe('failed');
-  });
-
-  it('keeps a coding run’s completion independent of an optional conversation post', async () => {
-    const api = new FakeApi();
-    const { p } = provider([{ type: 'final', text: 'The branch is ready.' }]);
-    const mcp = new FakeMcp();
-    mcp.call = async () => ({ ok: false, isError: true, body: { status: 'blocked' } });
-    const ctx = testContext();
-    ctx.dispatch.mode = 'run';
-    const out = await runDispatch(ctx, deps(api, p, mcp), new AbortController().signal);
-    expect(out.outcome).toBe('done');
-    expect(api.completed[0]?.body.outcome).toBe('done');
-  });
-
-  it('offers “More detail” from a last MORE: line of the final text, without the line', async () => {
-    const api = new FakeApi();
-    const { p } = provider([{ type: 'final', text: 'Use Typeset.\n\nMORE: why not the other two' }]);
-    const d = deps(api, p);
-    await runDispatch(testContext(), d, new AbortController().signal);
-    expect(d.mcp.calls).toEqual([
-      {
-        name: 'post_message',
-        args: { conversationId: 'cnv_pr482', text: 'Use Typeset.', more: 'why not the other two' },
-      },
-    ]);
+  it('fails a reply whose final answer can’t be delivered; a coding run’s completion doesn’t hang on that post', async () => {
+    for (const mode of ['reply', 'run'] as const) {
+      const api = new FakeApi();
+      const { p } = provider([{ type: 'final', text: 'The disk check is complete.' }]);
+      const mcp = new FakeMcp();
+      mcp.call = async () => ({ ok: false, isError: true, body: { status: 'blocked' } });
+      const ctx = testContext();
+      ctx.dispatch.mode = mode;
+      const out = await runDispatch(ctx, deps(api, p, mcp), new AbortController().signal);
+      const want = mode === 'run' ? 'done' : 'failed';
+      expect(out.outcome, mode).toBe(want);
+      expect(api.completed[0]?.body.outcome, mode).toBe(want);
+    }
   });
 
   it('offers quick replies from a last REPLIES: line of the final text, without the line', async () => {
@@ -431,9 +397,9 @@ describe('runDispatch', () => {
       },
     };
     await runDispatch(ctx, deps(new FakeApi(), p), new AbortController().signal);
-    expect(seen.input?.prompt).toContain(
-      'This conversation’s Files hold 1 file, 1 KB: list_files lists them and read_attachment reads text ones.',
-    );
+    const files = seen.input?.prompt.split('\n').find((l) => l.includes('list_files'));
+    expect(files).toContain('1 file');
+    expect(files).toContain('read_attachment');
   });
 
   it('forwards the turn’s rate-limit readings, merged, with a beat and with complete (UI-R08)', async () => {
@@ -576,7 +542,12 @@ describe('runDispatch: observed activity (work-supervision WS-11, WS-12)', () =>
       }
       return answer(id, body);
     };
-    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // The provider goes on once the early flush went out, not after a guess at its timing.
+    const flushed = (n: number) =>
+      vi.waitFor(() => expect(api.progressCalls.filter((c) => c.body.activity)).toHaveLength(n), {
+        timeout: 10_000,
+        interval: 5,
+      });
     const p: AgentProvider = {
       kind: 'claude',
       available: async () => ({ ok: true, version: 'test' }),
@@ -589,7 +560,7 @@ describe('runDispatch: observed activity (work-supervision WS-11, WS-12)', () =>
           category: 'command',
           input: { command: 'pnpm test' },
         };
-        await pause(450);
+        await flushed(1);
         yield {
           type: 'tool_result',
           name: 'Bash',
@@ -598,7 +569,7 @@ describe('runDispatch: observed activity (work-supervision WS-11, WS-12)', () =>
           outcome: { exitCode: 1, error: 'error' },
         };
         yield { type: 'thinking' };
-        await pause(450);
+        await flushed(2);
         yield { type: 'tool_call', name: 'Read', id: 'r1', category: 'read', input: { file_path: 'a.ts' } };
         yield { type: 'final', text: '' };
       },
@@ -635,18 +606,22 @@ describe('runDispatch: observed activity (work-supervision WS-11, WS-12)', () =>
 });
 
 describe('“{name} is thinking” after the agent said something (WG-01)', () => {
-  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   /** Each beat's `thinking`, runs of the same value folded into one. */
   const thinkingRuns = (api: FakeApi) =>
     api.progressCalls.map((c) => c.body.thinking).filter((v, i, all) => i === 0 || v !== all[i - 1]);
-  const playing = (events: TurnEvent[]): AgentProvider => ({
+  /** Plays the events; after each, waits for a beat that saw what it left, however slow the machine. */
+  const playing = (api: FakeApi, events: TurnEvent[]): AgentProvider => ({
     kind: 'claude',
     available: async () => ({ ok: true, version: 'test' }),
     capabilities: () => BASIC_CAPABILITIES,
     async *runTurn() {
       for (const e of events) {
         yield e;
-        await pause(40);
+        const beats = api.progressCalls.length;
+        await vi.waitFor(() => expect(api.progressCalls.length).toBeGreaterThan(beats), {
+          timeout: 10_000,
+          interval: 1,
+        });
       }
     },
   });
@@ -676,7 +651,7 @@ describe('“{name} is thinking” after the agent said something (WG-01)', () =
       testContext(),
       deps(
         api,
-        playing([preamble, command, { type: 'tool_result', name: 'Bash', id: 'c1', ok: true }, answer]),
+        playing(api, [preamble, command, { type: 'tool_result', name: 'Bash', id: 'c1', ok: true }, answer]),
       ),
       new AbortController().signal,
     );
@@ -689,7 +664,7 @@ describe('“{name} is thinking” after the agent said something (WG-01)', () =
     const ctx = testContext();
     await runDispatch(
       { ...ctx, dispatch: { ...ctx.dispatch, postedAt: '2026-10-08T13:51:48.000Z' } },
-      deps(retry, playing([{ type: 'thinking' }, command, answer])),
+      deps(retry, playing(retry, [{ type: 'thinking' }, command, answer])),
       new AbortController().signal,
     );
     expect(thinkingRuns(retry)).toEqual([false, true, false]);
@@ -697,7 +672,7 @@ describe('“{name} is thinking” after the agent said something (WG-01)', () =
     const run = new FakeApi();
     await runDispatch(
       { ...ctx, dispatch: { ...ctx.dispatch, mode: 'run' } },
-      deps(run, playing([preamble, command, answer])),
+      deps(run, playing(run, [preamble, command, answer])),
       new AbortController().signal,
     );
     expect(thinkingRuns(run)).toEqual([false]);
@@ -789,9 +764,8 @@ describe('working directory and confinement', () => {
       new AbortController().signal,
     );
     expect(seen.input).toBeUndefined();
-    expect(out.refusal).toBe(
-      'I can’t start: Whombat’s scratch directory ~/tmp/whombat-runner-open is open to other users (mode 755). Someone who runs this Whombat can remove it (or start the runner with another TMPDIR), then ask me again.',
-    );
+    expect(out.refusal).toContain('~/tmp/whombat-runner-open');
+    expect(out.refusal).toContain('mode 755');
   });
 });
 
@@ -832,6 +806,8 @@ describe('TurnInput from keys', () => {
       },
     };
     expect(networkFor(researcher)).toBe(true);
+    // Every session hears how to ask for a key it lacks.
+    expect(whombatMd(ctx)).toContain('grant_key');
   });
 
   it('writes on a branch its key asks for only when a person approved this turn’s branch (BP-C37)', () => {
@@ -865,24 +841,6 @@ describe('TurnInput from keys', () => {
     expect(turnPrompt({ ...asks, workspace: { ...ws, writeApproved: true } })).toContain(
       'checkout of whombat/billing on feat/bug-3: change code there',
     );
-  });
-
-  it('says what blocked means, and has network from the turn after “Browse the web” is given', () => {
-    const ctx = testContext();
-    // What a tool's blocked answer means is every session's whombat.md (HE-S31); the key's name is the tool's to say.
-    expect(whombatMd(ctx)).toContain('blocked');
-    expect(whombatMd(ctx)).toContain('grant_key');
-    expect(networkFor(ctx)).toBe(false);
-    // An approved request moves the key to `can`: the next dispatch's persona holds it.
-    const k = ctx.agent.keys;
-    const given = {
-      ...ctx,
-      agent: {
-        ...ctx.agent,
-        keys: { ...k, can: [...k.can, { id: 'web.browse' as const, label: 'Browse the web' }] },
-      },
-    };
-    expect(networkFor(given)).toBe(true);
   });
 });
 

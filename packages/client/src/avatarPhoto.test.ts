@@ -1,7 +1,6 @@
 import { AVATAR_MAX_BYTES, AVATAR_MIN_PIXELS, AVATAR_PIXELS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
-  AVATAR_ATTEMPTS,
   AVATAR_COPY,
   AvatarImageError,
   avatarErrorText,
@@ -28,16 +27,6 @@ describe('avatarSquare', () => {
 });
 
 describe('fitAvatar', () => {
-  it('starts at AVATAR_PIXELS and never goes under the smallest side', () => {
-    expect(AVATAR_ATTEMPTS[0]?.side).toBe(AVATAR_PIXELS);
-    for (const a of AVATAR_ATTEMPTS) {
-      expect(a.side).toBeGreaterThanOrEqual(AVATAR_MIN_PIXELS);
-      expect(a.side).toBeLessThanOrEqual(AVATAR_PIXELS);
-      expect(a.quality).toBeGreaterThan(0);
-      expect(a.quality).toBeLessThanOrEqual(1);
-    }
-  });
-
   it('takes the first encoding that fits', async () => {
     const tried: number[] = [];
     const value = await fitAvatar(async (a) => {

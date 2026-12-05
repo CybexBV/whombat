@@ -141,64 +141,26 @@ describe('buildInvoiceProposal for numberless documents, cross-kind pairs and cr
     expect(payableRef(rebooked)).toBe('fcp_coffeeshop1:~fds_rcpt3');
   });
 
-  it('books credit notes on creditedItemRef, else creditedInvoiceNumber, else own number or ~ key', () => {
-    const linked = buildInvoiceProposal({
-      kind: 'purchase_credit_note',
-      fields: receiptFields({
-        documentType: 'credit_note',
-        invoiceNumber: 'CN-1',
-        creditedInvoiceNumber: 'INV-999',
-      }),
-      accounts: ACCOUNTS,
-      baseCurrency: 'EUR',
-      counterparty: SUPPLIER,
-      dossierId: 'fds_cn1',
-      creditedItemRef: 'fcp_coffeeshop1:~fds_rcpt1',
-    });
-    expect(payableRef(linked)).toBe('fcp_coffeeshop1:~fds_rcpt1');
-
-    const namingNumber = buildInvoiceProposal({
-      kind: 'purchase_credit_note',
-      fields: receiptFields({
-        documentType: 'credit_note',
-        invoiceNumber: 'CN-2',
-        creditedInvoiceNumber: 'INV-500',
-      }),
-      accounts: ACCOUNTS,
-      baseCurrency: 'EUR',
-      counterparty: SUPPLIER,
-      dossierId: 'fds_cn2',
-    });
-    expect(payableRef(namingNumber)).toBe('fcp_coffeeshop1:INV500');
-
-    const namingNothingWithOwn = buildInvoiceProposal({
-      kind: 'purchase_credit_note',
-      fields: receiptFields({
-        documentType: 'credit_note',
-        invoiceNumber: 'CN-3',
-        creditedInvoiceNumber: null,
-      }),
-      accounts: ACCOUNTS,
-      baseCurrency: 'EUR',
-      counterparty: SUPPLIER,
-      dossierId: 'fds_cn3',
-    });
-    expect(payableRef(namingNothingWithOwn)).toBe('fcp_coffeeshop1:CN3');
-
-    const namingNothingNumberless = buildInvoiceProposal({
-      kind: 'purchase_credit_note',
-      fields: receiptFields({
-        documentType: 'credit_note',
-        invoiceNumber: null,
-        creditedInvoiceNumber: null,
-      }),
-      accounts: ACCOUNTS,
-      baseCurrency: 'EUR',
-      counterparty: SUPPLIER,
-      dossierId: 'fds_cn4',
-    });
-    expect(payableRef(namingNothingNumberless)).toBe('fcp_coffeeshop1:~fds_cn4');
-  });
+  it.each([
+    ['the linked item', 'CN-1', 'INV-999', 'fcp_coffeeshop1:~fds_rcpt1', 'fcp_coffeeshop1:~fds_rcpt1'],
+    ['the credited number', 'CN-2', 'INV-500', undefined, 'fcp_coffeeshop1:INV500'],
+    ['its own number', 'CN-3', null, undefined, 'fcp_coffeeshop1:CN3'],
+    ['its ~ key', null, null, undefined, 'fcp_coffeeshop1:~fds_cn4'],
+  ] as const)(
+    'books a credit note on %s',
+    (_, invoiceNumber, creditedInvoiceNumber, creditedItemRef, expected) => {
+      const credit = buildInvoiceProposal({
+        kind: 'purchase_credit_note',
+        fields: receiptFields({ documentType: 'credit_note', invoiceNumber, creditedInvoiceNumber }),
+        accounts: ACCOUNTS,
+        baseCurrency: 'EUR',
+        counterparty: SUPPLIER,
+        dossierId: 'fds_cn4',
+        ...(creditedItemRef ? { creditedItemRef } : {}),
+      });
+      expect(payableRef(credit)).toBe(expected);
+    },
+  );
 });
 
 describe('numberless receipt bank matching', () => {

@@ -13,9 +13,13 @@ function remote(payload: Record<string, unknown>, identifier = 'thr_1') {
 }
 
 describe('iOS push payloads', () => {
-  it('reads the APNs payload from the trigger, not content.data', () => {
+  it('reads the APNs payload from the trigger, content.data only for a local notification', () => {
     const p = pushPayload(remote({ w: { kind: 'mention', ref: REF } }));
     expect(managedPush(p)).toEqual({ kind: 'mention', ref: REF });
+    // A local notification: content.data.
+    expect(pushPayload({ content: { data: { path: '/c/general' } }, trigger: null })).toEqual({
+      path: '/c/general',
+    });
   });
 
   it('keeps which Whombat sent it, on the push and in the shade', () => {
@@ -30,11 +34,6 @@ describe('iOS push payloads', () => {
     ).toBe(from);
   });
 
-  it('falls back to content.data for a local notification', () => {
-    const p = pushPayload({ content: { data: { path: '/c/general' } }, trigger: null });
-    expect(p).toEqual({ path: '/c/general' });
-  });
-
   it('knows Whombat alerts and leaves others alone', () => {
     expect(isWhombatPush(pushPayload(remote({ w: { kind: 'run', ref: REF } })))).toBe(true);
     expect(isWhombatPush(pushPayload(remote({ path: '/runs/4' })))).toBe(true);
@@ -42,12 +41,9 @@ describe('iOS push payloads', () => {
     expect(isWhombatPush(null)).toBe(false);
   });
 
-  it('turns iOS seconds into epoch ms', () => {
+  it('describes delivered notifications for the shade check by their collapse id, iOS seconds as epoch ms', () => {
     expect(epochMs(1_730_000_000.25)).toBe(1_730_000_000_250);
     expect(epochMs(1_730_000_000_250)).toBe(1_730_000_000_250);
-  });
-
-  it('describes delivered notifications for the shade check by their collapse id', () => {
     expect(
       shadeEntry({ date: 1_730_000_000, request: remote({ w: { kind: 'approval', ref: REF } }, 'apr_12') }),
     ).toEqual({ tag: 'apr_12', postedAt: 1_730_000_000_000, kind: 'approval', ref: REF });

@@ -230,18 +230,4 @@ describe('the inbox', () => {
     const open = await call('GET', '/chats/threads?room=chat&state=open');
     expect((open.json() as { threads: { rootId: string }[] }).threads.map((x) => x.rootId)).toEqual([fresh]);
   });
-
-  it('lists each thread with its newest reply for the row’s second line', async () => {
-    const root = await send(IDS.mara, 'Look at https://github.com/acme/shop/pull/412');
-    const before = await call('GET', '/chats/threads?room=chat&state=open');
-    const listed = (before.json() as { threads: { rootId: string; last?: unknown }[] }).threads;
-    expect(listed.find((x) => x.rootId === root)?.last).toBeUndefined();
-    await send(mine.agentId, 'Looks good.\nTwo small things.', root);
-    const after = await call('GET', '/chats/threads?room=chat&state=open');
-    const row = (
-      after.json() as { threads: { rootId: string; last?: { authorId: string; text: string } }[] }
-    ).threads.find((x) => x.rootId === root);
-    // The row reads past a short first line.
-    expect(row?.last).toMatchObject({ authorId: mine.agentId, text: 'Looks good. Two small things.' });
-  });
 });

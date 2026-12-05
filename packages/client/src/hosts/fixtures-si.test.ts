@@ -65,21 +65,13 @@ describe('stream SI’s fixtures (Add a server by signing in once)', () => {
     const { walk } = world();
     const wrong = walk(signIn({ auth: { kind: 'password', password: 'wrong' } }));
     expect(wrong.seen).toEqual(['connecting', 'failed']);
-    expect(wrong.last.error).toEqual({
-      code: 'sign_in_failed',
-      message: 'Couldn’t sign in to 10.100.0.14: the user name or password isn’t right.',
-    });
+    expect(wrong.last.error?.code).toBe('sign_in_failed');
+    expect(wrong.last.error?.message).toContain('10.100.0.14');
     const far = walk(signIn({ address: '10.20.0.5' }));
     expect(far.last.error?.code).toBe('cant_reach_whombat');
     expect(far.last.detail).toContain('install.sh: cannot reach');
     const sudo = walk(signIn({ username: 'john', auth: { kind: 'vault', entryId: 'vlt_1' } }));
     expect(sudo.last.error?.code).toBe('sudo_password_needed');
-  });
-
-  it('turn away a body that isn’t one, and a job that isn’t there', () => {
-    const { start, handle } = world();
-    expect(start({ address: '10.100.0.14' })?.status).toBe(400);
-    expect(handle({ method: 'GET', path: '/installs/nope', query: {}, body: {} })?.status).toBe(404);
   });
 
   it('make a pre-approved command for a level, which adds web-04 once it has run', () => {

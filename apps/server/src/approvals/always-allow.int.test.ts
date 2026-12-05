@@ -2,8 +2,8 @@
  * “Always allow” on a risk row's card (docs/decisions/resourceful-agents.md RA-06, RA-DC08; RA-DS32, RA-DS33):
  * `approvals.decide` with `scope: 'agent'` approves a typed action under a risk row and sets the row to On for the agent,
  * signed as the key change it is by the person; the approval carries the scope. Refused: with a no, on anything but a
- * risk-row action, `task` on one, and by someone who may not decide it (nothing changes). Undo before it ran puts the
- * row back. The agent's next deploy runs without a card.
+ * risk-row action, and `task` on one (nothing changes). Undo before it ran puts the row back. The agent's next deploy
+ * runs without a card.
  */
 import { api, buildPath, type GrantInput, keyRowTier, withKeyRowTier } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -78,7 +78,7 @@ beforeAll(async () => {
 });
 
 describe('Always allow (RA-06)', () => {
-  it('refuses a scope where it means nothing, and anyone who may not decide, changing nothing', async () => {
+  it('refuses a scope where it means nothing, changing nothing', async () => {
     const asked = await banjoAsks();
     // A no has no scope; a deploy is allowed once or always, never “for the task”.
     expect(

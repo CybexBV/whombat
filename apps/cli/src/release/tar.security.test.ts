@@ -3,18 +3,16 @@
  * archives from `review/security2`, now refused. docs/decisions/bp-distribution.md BP-F12, BP-F14.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { extractTarGz, linkPassesThroughLink, parsePax, UnsafeArchiveError } from './tar';
 
-const BASE = join(process.env.HOME || homedir(), '.cache', 'wb-tmp', 'sec2');
 let dir: string;
 beforeEach(() => {
-  mkdirSync(BASE, { recursive: true });
-  dir = mkdtempSync(join(BASE, 'tar-'));
+  dir = mkdtempSync(join(tmpdir(), 'wb-sec2-tar-'));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -152,14 +150,14 @@ describe('SEC2-F2: sizes that don’t parse', () => {
     expect(await extractInChild(file)).toBe('ERR corrupt archive (the size field isn’t a number)');
   }, 30_000);
 
-  it('a pax size that isn’t a whole number is refused', async () => {
-    for (const size of ['abc', '1.5', '1e3', ''])
-      expect(
-        await extractInChild(
-          archive(`p-${size || 'empty'}.tar.gz`, [...pax({ size }), rawHeader('f', '0'), Buffer.alloc(512)]),
-        ),
-      ).toBe('ERR corrupt archive (a pax size isn’t a valid number)');
-  }, 60_000);
+  // The other malformed pax sizes are parsePaxSize's own unit test (packages/node-io); this is the one that used to hang.
+  it('a pax size that isn’t a number is refused, not an endless loop', async () => {
+    expect(
+      await extractInChild(
+        archive('p-abc.tar.gz', [...pax({ size: 'abc' }), rawHeader('f', '0'), Buffer.alloc(512)]),
+      ),
+    ).toBe('ERR corrupt archive (a pax size isn’t a valid number)');
+  }, 30_000);
 
   it('a negative pax size is refused before anything is written', async () => {
     const body = Buffer.alloc(256 * 1024, 0x42);
@@ -172,7 +170,7 @@ describe('SEC2-F2: sizes that don’t parse', () => {
     await expect(extractTarGz(file, out, { maxBytes: 1024 })).rejects.toThrow(
       /a pax size isn’t a valid number/,
     );
-    expect(existsSync(join(out, 'big')) ? statSync(join(out, 'big')).size : 0).toBeLessThanOrEqual(1024);
+    expect(existsSync(join(out, 'big'))).toBe(false);
   });
 
   it('a pax size past 2^53, and records that don’t parse, are refused', async () => {
@@ -194,7 +192,7 @@ describe('SEC2-F2: sizes that don’t parse', () => {
     ).rejects.toThrow(/pax header record doesn’t parse/);
   });
 
-  it('a mode or mtime that isn’t octal is refused too', async () => {
+  it('a mode that isn’t octal is refused too', async () => {
     const h = rawHeader('f', '0');
     h.write('0000z44\0', 100);
     h.fill(' ', 148, 156);

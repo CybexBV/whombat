@@ -43,20 +43,17 @@ afterEach(async () => {
 });
 
 describe('Paperless-ngx (CS-24)', () => {
-  it('answers the account’s token at either level, with the note that it is shared', async () => {
+  it('answers the account’s token, with the note that it is shared', async () => {
     stub = await startStub(fakePaperless({}));
-    for (const access of ['read', 'manage'] as const) {
-      const made = await provisionPaperless(stubInput(stub, 'paperless', { access }));
-      expect(made).toEqual({
-        fields: {},
-        secret: TOKEN,
-        limited: false,
-        externalName: null,
-        note: PAPERLESS_SHARED_NOTE,
-      });
-    }
+    const made = await provisionPaperless(stubInput(stub, 'paperless', { access: 'read' }));
+    expect(made).toEqual({
+      fields: {},
+      secret: TOKEN,
+      limited: false,
+      externalName: null,
+      note: PAPERLESS_SHARED_NOTE,
+    });
     expect(stub.calls('POST /api/token/').map((r) => r.json())).toEqual([
-      { username: 'mara', password: TEST_PASSWORD },
       { username: 'mara', password: TEST_PASSWORD },
     ]);
     expect(stub.requests[0]?.headers['content-type']).toBe('application/json');

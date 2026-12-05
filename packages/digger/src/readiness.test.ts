@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkDiggerReadiness, DIGGER_MIN_NODE_MAJOR, defaultDiggerEngineFiles } from './readiness.ts';
+import { checkDiggerReadiness, DIGGER_MIN_NODE_MAJOR } from './readiness.ts';
 
 const dirs: string[] = [];
 
@@ -40,8 +40,6 @@ describe('checkDiggerReadiness', () => {
     const profileDir = await makeTempDir('digger-ready-profile-');
     const binDir = await makeTempDir('digger-ready-bin-');
     const fake = await makeFakeClaude(binDir, '2.1.12 (Claude Code)');
-
-    expect(defaultDiggerEngineFiles().length).toBeGreaterThanOrEqual(6);
 
     const res = await checkDiggerReadiness({
       profileDir,

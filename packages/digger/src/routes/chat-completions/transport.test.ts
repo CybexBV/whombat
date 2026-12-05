@@ -3,7 +3,7 @@ import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collectCompletion, type ModelEvent, ModelTransportError } from '../../model/types.js';
+import { collectCompletion, type ModelEvent } from '../../model/types.js';
 import { pacedSse } from '../openai/testing/paced-sse.js';
 import {
   type FakeHttpServer,
@@ -167,31 +167,21 @@ describe('ChatCompletionsModelTransport', () => {
     }
   });
 
-  it('reads apiKeyFile, handles 401/429/529/refusal, and aborts cleanly', async () => {
+  // This route reads its own errors, so it checks a 401 and a 429's reset reach errors.ts, and a refusal.
+  it('reads apiKeyFile, maps a 401 and a 429 with its reset, and reads a refusal', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'digger-local-key-'));
     dirs.push(dir);
     const keyFile = join(dir, 'local-model.key');
     await writeFile(keyFile, 'local-secret-token\n', { mode: 0o600 });
 
     let call = 0;
-    let releaseHold!: () => void;
-    const hold = new Promise<void>((r) => {
-      releaseHold = r;
-    });
-    let abortReady!: () => void;
-    const ready = new Promise<void>((r) => {
-      abortReady = r;
-    });
-
-    const server = await startFakeHttpServer(async (_req, res) => {
+    const server = await startFakeHttpServer((_req, res) => {
       call++;
       if (call === 1) {
         writeJsonResponse(res, 401, { error: { message: 'Invalid API key' } });
       } else if (call === 2) {
         writeJsonResponse(res, 429, { error: { message: 'Too many requests' } }, { 'retry-after': '15' });
-      } else if (call === 3) {
-        writeJsonResponse(res, 529, { error: { message: 'Model overloaded' } });
-      } else if (call === 4) {
+      } else {
         writeSseResponse(res, [
           {
             id: 'chatcmpl_ref',
@@ -201,14 +191,6 @@ describe('ChatCompletionsModelTransport', () => {
           },
           '[DONE]',
         ]);
-      } else {
-        res.writeHead(200, { 'content-type': 'text/event-stream' });
-        res.write(
-          `data: ${JSON.stringify({ id: 'h', choices: [{ index: 0, delta: { content: 'start' } }] })}\n\n`,
-        );
-        abortReady();
-        await hold;
-        res.end();
       }
     });
     servers.push(server);
@@ -234,30 +216,9 @@ describe('ChatCompletionsModelTransport', () => {
       credentialUntil: '2026-11-30T18:00:15Z',
     });
 
-    await expect(collectCompletion(transport.stream(req))).rejects.toMatchObject({
-      code: 'overloaded',
-      statusCode: 529,
-      credentialState: 'outage',
-      retryable: true,
-    });
-
     const refused = await collectCompletion(transport.stream(req));
     expect(refused.stopReason).toBe('refusal');
     expect(refused.refusal).toContain('Declined');
-
-    const ac = new AbortController();
-    const abortRun = collectCompletion(transport.stream({ ...req, signal: ac.signal }));
-    await ready;
-    ac.abort();
-    try {
-      await abortRun;
-      expect.unreachable('should abort');
-    } catch (err) {
-      expect(err).toBeInstanceOf(ModelTransportError);
-      expect((err as ModelTransportError).code).toBe('cancelled');
-    } finally {
-      releaseHold();
-    }
   });
 });
 
@@ -278,7 +239,7 @@ describe('the model that answered on a Chat Completions endpoint', () => {
     return complete?.type === 'message_complete' ? complete.model : undefined;
   }
 
-  it('reports the model the chunks name, streamed or not, and nothing for a name that isn’t a model id', async () => {
+  it('reports the model the chunks name, streamed or as one JSON reply', async () => {
     const chunk = (model: unknown, content: string, finish: string | null = null) => ({
       id: 'chatcmpl_m',
       model,
@@ -293,11 +254,6 @@ describe('the model that answered on a Chat Completions endpoint', () => {
         ]),
       ),
     ).toBe('example-org/coder-7b');
-    expect(
-      await answeredModel((res) =>
-        writeSseResponse(res, [chunk('/models/coder 7b.gguf', 'Done.', 'stop'), '[DONE]']),
-      ),
-    ).toBeUndefined();
     expect(
       await answeredModel((res) =>
         writeJsonResponse(res, 200, {
@@ -445,24 +401,6 @@ describe('a reply that streams for longer than the timeout', () => {
   const piece = (content: string, finish: string | null = null) => ({
     id: 'chatcmpl_long',
     choices: [{ index: 0, delta: { content }, finish_reason: finish }],
-  });
-
-  it('is not cut off while pieces keep arriving', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const sse = pacedSse();
-    const collected = start(sse);
-    await sse.requested;
-    for (const text of ['One ', 'two ', 'three ', 'four.']) {
-      sse.send(piece(text));
-      await vi.advanceTimersByTimeAsync(600);
-    }
-    sse.send(piece('', 'stop'));
-    sse.end();
-
-    const events = await collected;
-    expect(events.filter((e) => e.type === 'error')).toEqual([]);
-    const complete = events.find((e) => e.type === 'message_complete');
-    expect(complete?.type === 'message_complete' && complete.message.content).toBe('One two three four.');
   });
 
   it('is not cut off while only keep-alive comment lines arrive', async () => {

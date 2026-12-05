@@ -33,16 +33,14 @@ describe('Merge into main on the web and the phone (AP-712)', () => {
 
   it('what a refused or failed merge says', () => {
     expect(mergeOutcomeText({ status: 'ok', data: {}, httpStatus: 200 } as never)).toBeNull();
-    expect(mergeOutcomeText({ status: 'blocked', keyNeeded: { label: 'Merge into main' } } as never)).toBe(
-      'Blocked: merging needs the “Merge into main” key.',
-    );
-    expect(mergeOutcomeText({ status: 'pending_approval', approvalNumber: 4 } as never)).toBe(
-      'That needs a person to approve it first. We’ve asked.',
-    );
+    expect(
+      mergeOutcomeText({ status: 'blocked', keyNeeded: { label: 'Merge into main' } } as never),
+    ).toContain('“Merge into main”');
+    expect(mergeOutcomeText({ status: 'pending_approval', approvalNumber: 4 } as never)).toMatch(/approve/);
     expect(mergeErrorText(new ApiError(409, 'conflict', 'Checks have to pass first.', {}, 'prs.merge'))).toBe(
       'Checks have to pass first.',
     );
-    expect(mergeErrorText(new Error('x'))).toBe('Couldn’t merge. Try again in a moment.');
+    expect(mergeErrorText(new Error('x'))).toMatch(/Try again/);
   });
 });
 

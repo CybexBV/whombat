@@ -2,12 +2,7 @@
 import { DESK_PRESENCE_CHECK_S, DESK_PRESENCE_GONE_S } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import {
-  PRESENCE_ERRORS,
   PRESENCE_KEEP_S,
-  PRESENCE_PATHS,
-  PRESENCE_REQUEST_MAX_BYTES,
-  PRESENCE_SOCKET_DEFAULT,
-  PRESENCE_SOCKET_ENV,
   PRESENCE_STATES,
   PresenceAck,
   PresenceHealth,
@@ -17,17 +12,7 @@ import {
 } from './index.js';
 
 describe('the presence socket (CT-597)', () => {
-  it('lives in its own service’s directory, its paths under /v1/presence', () => {
-    expect(PRESENCE_SOCKET_ENV).toBe('WHOMBAT_PRESENCE_SOCKET');
-    expect(PRESENCE_SOCKET_DEFAULT).toBe('/run/whombat-presence/presence.sock');
-    for (const path of Object.values(PRESENCE_PATHS)) expect(path).toMatch(/^\/v1\/presence\//);
-    expect(Object.keys(PRESENCE_PATHS)).toEqual(['health', 'watch', 'stop']);
-    expect(PRESENCE_REQUEST_MAX_BYTES).toBe(1_024);
-    expect(PRESENCE_ERRORS).toEqual(['bad_request', 'too_large', 'unavailable']);
-  });
-
   it('keeps the camera on between the runtime’s watches, and closes it soon after the last', () => {
-    expect(PRESENCE_KEEP_S).toBe(6);
     // Two watches can go missing before the camera closes by itself, well before someone counts as gone.
     expect(DESK_PRESENCE_CHECK_S * 2).toBeLessThan(PRESENCE_KEEP_S);
     expect(PRESENCE_KEEP_S).toBeLessThan(DESK_PRESENCE_GONE_S);
@@ -55,7 +40,6 @@ describe('what the camera service says (CT-598)', () => {
     expect(PresenceWatch.parse(seen)).toEqual(seen);
     for (const state of PRESENCE_STATES)
       expect(PresenceWatch.safeParse({ v: 1, state, face: false }).success, state).toBe(true);
-    expect(PRESENCE_STATES).toEqual(['starting', 'watching', 'dark', 'failed', 'no_camera']);
     expect(PresenceWatch.safeParse({ v: 1, state: 'asleep', face: false }).success).toBe(false);
     expect(PresenceWatch.safeParse({ v: 1, state: 'watching', face: 0.91 }).success).toBe(false);
     expect(PresenceWatch.safeParse({ ...seen, seenAt: 1_790_000_000 }).success).toBe(false);

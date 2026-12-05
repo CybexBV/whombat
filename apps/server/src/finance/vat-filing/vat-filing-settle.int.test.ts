@@ -137,8 +137,7 @@ describe('a settlement by hand keeps the period it settled', () => {
     await approve((await fileAsComputed(admin, '2025-Q1')) as string);
     expect(await balance(admin, '1500')).toBe(0);
     expect(await balance(admin, '1540')).toBe(-400_000);
-    const lineId = await kit.bankLine(admin, bank, statementId, '2025-04-10', -300_000);
-    expect(lineId).toBeTruthy();
+    await kit.bankLine(admin, bank, statementId, '2025-04-10', -300_000);
     await post(admin, '2025-04-10', [line('1540', 300_000, 0), line('1100', 0, 300_000)]);
     expect(await setAside(admin)).toMatchObject({ vat: 100_000, vatRefund: 0 });
   });

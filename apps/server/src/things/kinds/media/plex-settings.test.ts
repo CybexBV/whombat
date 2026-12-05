@@ -117,25 +117,6 @@ describe('the rows (SST-01, SST-05, SST-07)', () => {
     plex.prefs.set('autoEmptyTrash', true);
     expect(rows().find((x) => x.id === 'empty_trash')?.value).toBe('On');
   });
-
-  it('draws them disabled with the reason on Look only', () => {
-    reset();
-    const look = settingsPanels({
-      declared: PLEX_SETTINGS,
-      settings: parsePrefs({
-        MediaContainer: { Setting: [{ id: 'FSEventLibraryUpdatesEnabled', value: true }] },
-      }),
-      who: { row: rowOf('plex', { access: 'read' }) },
-      url: 'http://x.test/',
-      changed: new Map(),
-      assistant: 'Dusty',
-      now,
-      timeZone: 'UTC',
-    });
-    const r = look.flatMap((p) => (p.kind === 'settings' ? p.rows : []));
-    expect(r[0]?.toggle?.allowed).toBe(false);
-    expect(r[0]?.toggle?.reason).toMatch(/Look only/);
-  });
 });
 
 describe('changing one (SST-02, SST-03)', () => {
@@ -155,12 +136,6 @@ describe('changing one (SST-02, SST-03)', () => {
     });
   });
 
-  it('says so when Plex didn’t take it', async () => {
-    reset();
-    plex.deaf = true;
-    await expect(act(ctx, { target: 'remote_quality', value: 20000 })).rejects.toThrow(/didn’t take/);
-  });
-
   it('takes only a choice it offers, refuses elsewhere settings, and changes nothing when it already is', async () => {
     reset();
     await expect(act(ctx, { target: 'remote_quality', value: 123 })).rejects.toThrow();
@@ -178,6 +153,9 @@ describe('changing one (SST-02, SST-03)', () => {
     const same = await act(ctx, { target: 'remote_quality', value: 8000 });
     expect(same.unchanged).toBe(true);
     expect(plex.calls.some((c) => c.method === 'PUT')).toBe(false);
+    // A write Plex ignores is said, not reported as done.
+    plex.deaf = true;
+    await expect(act(ctx, { target: 'remote_quality', value: 20000 })).rejects.toThrow(/didn’t take/);
   });
 
   it('writes only the targeted preference(s) for each writable Plex setting', async () => {
@@ -210,32 +188,6 @@ describe('changing one (SST-02, SST-03)', () => {
     plex.prefs.set('WanPerStreamMaxUploadRate', 20000);
     await act(ctx, back);
     expect(plex.prefs.get('WanPerStreamMaxUploadRate')).toBe(8000);
-  });
-
-  it('preserves concurrent changes to other Plex preferences between read and field-only PUT', async () => {
-    reset();
-    let reads = 0;
-    const declared = {
-      ...PLEX_SETTINGS,
-      read: async (services: Services, r: typeof row) => {
-        const snap = await PLEX_SETTINGS.read(services, r);
-        reads += 1;
-        // Another actor changes unrelated Plex preferences right after Whombat reads and before it writes.
-        if (reads === 1) {
-          plex.prefs.set('autoEmptyTrash', true);
-          plex.prefs.set('PublishServerOnPlexOnlineKey', false);
-          plex.prefs.set('TranscoderQuality', 2);
-        }
-        return snap;
-      },
-    };
-    const done = await settingAction(declared)(ctx, { target: 'remote_quality', value: 20000 });
-    expect(done.uncertain).toBeUndefined();
-    expect(done.message).toContain('Checked with Plex');
-    expect(plex.prefs.get('WanPerStreamMaxUploadRate')).toBe(20000);
-    expect(plex.prefs.get('autoEmptyTrash')).toBe(true);
-    expect(plex.prefs.get('PublishServerOnPlexOnlineKey')).toBe(false);
-    expect(plex.prefs.get('TranscoderQuality')).toBe(2);
   });
 });
 

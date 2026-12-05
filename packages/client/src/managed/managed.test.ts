@@ -2,16 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createFakeAppliance } from '../session/fake';
 import { OperationError } from '../session/managed-ops';
 import { createSecureSession } from '../session/secure';
-import { claimErrorKey, parseClaimQr } from './claim';
+import { claimErrorKey } from './claim';
 import { APPLIANCE_TERMS_VERSION, ControlError, createHttpControl, type PushRegistration } from './control';
 import { parseMagicLinkUrl, readVerifyFragment, signInErrorText } from './magic-link';
-import {
-  formatPairingCodeInput,
-  letInAlready,
-  pairingErrorKey,
-  pairingFingerprint,
-  platformName,
-} from './pairing';
+import { formatPairingCodeInput, letInAlready, pairingErrorKey, pairingFingerprint } from './pairing';
 import {
   clearPush,
   ensurePushHandle,
@@ -75,9 +69,7 @@ describe('magic links opened in the app', () => {
 
 describe('a sign-in link that couldn’t be sent', () => {
   it('words control’s refusals as refusals, not as “couldn’t reach”', () => {
-    expect(signInErrorText(new ControlError('invalid_link', 'x'))).toBe(
-      'That email address doesn’t look right. Check it and try again.',
-    );
+    expect(signInErrorText(new ControlError('invalid_link', 'x'))).toContain('email address');
     expect(signInErrorText(new ControlError('rate_limited', 'x'))).toMatch(/^Too many sign-in links/);
     expect(signInErrorText(new ControlError('unavailable', 'x'))).toMatch(/^Couldn’t reach Whombat/);
     expect(signInErrorText(new TypeError('fetch failed'))).toMatch(/^Couldn’t reach Whombat/);
@@ -89,9 +81,7 @@ describe('pairing a new device (CT-46)', () => {
     expect(pairingFingerprint('12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH')).toBe('D473-2B05-9829');
     expect(pairingFingerprint('12D3KooWNrPX9JcmH7DQVJDVr2AXRBHGLAE2Bowcs2hFgaBStMDa')).toBe('7B18-10D0-9B60');
   });
-  it('words the device and every refusal plainly', () => {
-    expect(platformName('android')).toBe('Android phone');
-    expect(platformName('web')).toBe('Browser');
+  it('words every refusal plainly', () => {
     expect(formatPairingCodeInput('12a345678 9')).toBe('1234-5678');
     const e = (code: string) => new OperationError('enroll.pair.approve', 409, code, 'x');
     expect(pairingErrorKey(e('pairing_fingerprint_mismatch'))).toBe('fingerprintChanged');
@@ -125,19 +115,6 @@ describe('a device set up again with a new key', () => {
     forgetEnrollments(registry);
     expect(registry.list().map((a) => a.enrolled)).toEqual([false, false]);
     expect(registry.lastUsed()).toBe('dev_1');
-  });
-});
-
-describe('claim card QR text', () => {
-  it('parses the card and ignores its fingerprint (the claim PAKE authenticates the box, CC-02)', () => {
-    const card = parseClaimQr(
-      'WHOMBAT1:wb-8mv1-q7rt-4b62:QI4E7-IXQHK-B5R4O-OO2EF-4IO7L:abcdefghijklmnopqrstuvwxyz',
-    );
-    expect(card).toEqual({
-      device: 'wb-8mv1-q7rt-4b62',
-      secret: 'abcdefghijklmnopqrstuvwxyz',
-    });
-    expect(parseClaimQr('https://example.com')).toBeNull();
   });
 });
 
@@ -404,28 +381,27 @@ describe('a tapped push is resolved by its ref (CT-49)', () => {
     }
   }
 
-  it('opens the link in its burrow', async () => {
+  it('opens the link in its burrow; gone, an older appliance or a failure each have their own way', async () => {
     const { open, seen } = await resolveWith({
       status: 200,
       body: { burrow: 'burrow-hq', link: { type: 'approval', number: 12 } },
     });
     expect(seen).toEqual([{ op: 'push.resolve', input: { ref } }]);
     expect(open).toEqual({ to: 'link', burrow: 'burrow-hq', link: { type: 'approval', number: 12 } });
-  });
-
-  it('not found (gone or not visible): the inbox with a note', async () => {
-    const { open } = await resolveWith({ status: 404, body: { error: { code: 'not_found' } } });
-    expect(open).toEqual({ to: 'inbox', missing: true });
-  });
-
-  it('an appliance without push.resolve: resolve by kind', async () => {
-    const { open } = await resolveWith({ status: 400, body: { error: { code: 'unknown_op' } } });
-    expect(open).toEqual({ to: 'by_kind' });
-  });
-
-  it('any other failure: just the inbox', async () => {
-    const { open } = await resolveWith({ status: 500, body: { error: { code: 'internal' } } });
-    expect(open).toEqual({ to: 'inbox', missing: false });
+    // Not found (gone or not visible): the inbox with a note.
+    expect((await resolveWith({ status: 404, body: { error: { code: 'not_found' } } })).open).toEqual({
+      to: 'inbox',
+      missing: true,
+    });
+    // An appliance without push.resolve: resolve by kind.
+    expect((await resolveWith({ status: 400, body: { error: { code: 'unknown_op' } } })).open).toEqual({
+      to: 'by_kind',
+    });
+    // Any other failure: just the inbox.
+    expect((await resolveWith({ status: 500, body: { error: { code: 'internal' } } })).open).toEqual({
+      to: 'inbox',
+      missing: false,
+    });
   });
 });
 

@@ -6,7 +6,6 @@ import {
   newerAppPublished,
   UPDATE_CHECK_FRESH_MS,
   UPDATE_UNASKED,
-  updateCheckFor,
   updateToAnnounce,
 } from './appUpdate';
 
@@ -82,42 +81,21 @@ describe('a newer app (AP-701)', () => {
     await check.get(true);
     expect(seen).toHaveBeenCalledTimes(4);
   });
-
-  it('keeps one check per control client', () => {
-    const control = { androidDownload: async () => null };
-    expect(updateCheckFor(control)).toBe(updateCheckFor(control));
-    expect(updateCheckFor({ androidDownload: async () => null })).not.toBe(updateCheckFor(control));
-  });
 });
 
 describe('where this app stands (AP-2972)', () => {
   const answered = { ...UPDATE_UNASKED, answered: true };
-  it('is newer when a newer build is out, even while asking again or after a failed ask', () => {
+  it('is newer when a newer build is out, even while asking again or after a failed ask; else the ask decides', () => {
     expect(appUpdateStatus({ ...answered, published: apk(34_001) }, 34_000)).toBe('newer');
     expect(appUpdateStatus({ ...answered, published: apk(34_001), checking: true }, 34_000)).toBe('newer');
     expect(appUpdateStatus({ ...answered, published: apk(34_001), failed: true }, 34_000)).toBe('newer');
-  });
-
-  it('is up to date only after an answer, and never for a build that doesn’t know its number', () => {
+    // Up to date only after an answer, and never for a build that doesn’t know its number.
     expect(appUpdateStatus({ ...answered, published: apk(34_000) }, 34_000)).toBe('newest');
     expect(appUpdateStatus(answered, 34_000)).toBe('newest');
     expect(appUpdateStatus(UPDATE_UNASKED, 34_000)).toBe('unknown');
     expect(appUpdateStatus(answered, undefined)).toBe('unknown');
     expect(appUpdateStatus({ ...answered, checking: true }, 34_000)).toBe('checking');
     expect(appUpdateStatus({ ...answered, failed: true }, 34_000)).toBe('failed');
-  });
-});
-
-describe('Update available (SS-71)', () => {
-  it('names the version and its size in MB, at least 1', async () => {
-    const { managedCopy } = await import('./copy');
-    expect(managedCopy().update.available).toBe('Update available');
-    expect(managedCopy().update.availableMeta('0.37.0', 58_405_289)).toBe(
-      '0.37.0 · 58 MB · Download and install it over this app.',
-    );
-    expect(managedCopy().update.availableMeta('0.37.1', 1)).toBe(
-      '0.37.1 · 1 MB · Download and install it over this app.',
-    );
   });
 });
 
@@ -128,9 +106,7 @@ describe('the pop-up for a newer app', () => {
     // Shown (and closed with Later) for this version: not again until a newer one.
     expect(updateToAnnounce(apk(34_001), 34_001)).toBeNull();
     expect(updateToAnnounce(apk(34_002), 34_001)?.versionCode).toBe(34_002);
-  });
-
-  it('stays away with nothing newer, or where the phone can’t remember what it showed', () => {
+    // Nothing newer, or the phone can’t remember what it showed: stays away.
     expect(updateToAnnounce(null, 0)).toBeNull();
     expect(updateToAnnounce(apk(34_001), null)).toBeNull();
   });

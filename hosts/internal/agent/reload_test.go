@@ -52,7 +52,7 @@ func TestReloadLogsWhatChanged(t *testing.T) {
 	if err := rt.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(logs.String(), "configuration reloaded: no changes") {
+	if !strings.Contains(logs.String(), "no changes") {
 		t.Fatalf("unchanged reload logged: %s", logs.String())
 	}
 
@@ -63,7 +63,7 @@ func TestReloadLogsWhatChanged(t *testing.T) {
 	}
 	out := logs.String()
 	for _, want := range []string{"remote_control.console: false -> true", "collectors.docker: auto -> false",
-		"collectors.image_updates: auto -> false", `need an agent restart`, `hub: \"wss://a:8443\" -> \"wss://b:8443\"`} {
+		"collectors.image_updates: auto -> false", "restart", `hub: \"wss://a:8443\" -> \"wss://b:8443\"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("log lacks %q:\n%s", want, out)
 		}

@@ -31,25 +31,25 @@ const NBSP = '\u00a0';
 const literal = (w: string) => (w.includes(NBSP) ? `\`${w.replaceAll(NBSP, '\u0024{NBSP}')}\`` : `'${w}'`);
 
 describe('SCREEN_WORDS', () => {
-  it.each(leaves(SCREEN_WORDS).map((l) => [l.path.join('.'), l.word]))(
-    '%s is the contracts’ English word under the same key',
-    (path, word) => {
-      expect(deskCatalog.get(`desk.screens.${path}`)).toBe(word);
-    },
-  );
+  it('are the contracts’ English words under the same keys', () => {
+    const wrong = leaves(SCREEN_WORDS).filter(
+      ({ path, word }) => deskCatalog.get(`desk.screens.${path.join('.')}`) !== word,
+    );
+    expect(wrong.map((l) => l.path.join('.'))).toEqual([]);
+  });
 });
 
 describe('DESK_WORDS', () => {
-  it.each(leaves(DESK_WORDS).map((l) => [l.path.join('.'), l.word]))(
-    '%s is the contracts’ word under the same key',
-    (path, word) => {
+  it('are the contracts’ words under the same keys', () => {
+    const wrong = leaves(DESK_WORDS).filter(({ path, word }) => {
+      const key = path.join('.');
       // A task row's states are core's task card words, which desk.ts takes as they are (0.116); the rest are core's
       // catalog's `desk.*` under the same path.
-      if (path.startsWith('tasks.'))
-        expect(taskCardSource).toContain(`${path.split('.').at(-1)}: ${literal(word)}`);
-      else expect(deskCatalog.get(`desk.${path}`)).toBe(word);
-    },
-  );
+      if (key.startsWith('tasks.')) return !taskCardSource.includes(`${path.at(-1)}: ${literal(word)}`);
+      return deskCatalog.get(`desk.${key}`) !== word;
+    });
+    expect(wrong.map((l) => l.path.join('.'))).toEqual([]);
+  });
 
   it('takes a task row’s states where the contracts’ desk words take them (0.116, TF-17)', () => {
     expect(deskWordsSource).toContain('tasks: TASK_CARD_WORDS.states,');
@@ -176,17 +176,7 @@ describe('found on your network (DF-09, CG-231)', () => {
     expect(foundHead({ progress: null, count: 8, finishedAt: null }, now)).toBe('8 found');
   });
 
-  it('keeps DF-09’s key words, curly quotes and arrows', () => {
-    expect(FOUND.title).toBe('Found on your network');
-    expect(FOUND.stripTitle).toBe('Still on your network');
-    expect(FOUND.notNow).toBe(DESK_WORDS.notNow);
-    expect(FOUND.looking).toContain('I’m');
-    expect(FOUND.foundManyMore).toContain('I’ll');
-    expect(`${FOUND.connectMany.before}app.whombat.com${FOUND.connectMany.after}`).toContain(
-      'computer: app.whombat.com → Connections',
-    );
-    expect(FOUND.connectOne.before).toContain('Connect it');
-    expect(`${FOUND.stripConnect.before}app.whombat.com`).toBe('Connect on app.whombat.com');
+  it('fills the strip’s count', () => {
     expect(fill(FOUND.stripMore, { k: 4 })).toBe('+4 more');
   });
 });

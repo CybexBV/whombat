@@ -28,18 +28,14 @@ async function statusOf(c: TestSessionClient, id: string) {
 
 describe('receipts across enrollment (CS-04)', () => {
   const olive = testIdentity();
-  let claimRequest: Extract<ClientMessage, { t: 'request' }>;
-  let claimAnswer: unknown;
 
-  it('the device that claimed finds its claim after the answer was lost, and a retry replays it', async () => {
+  it('the device that claimed finds its claim after the answer was lost, a retry replays it, nobody else sees it', async () => {
     const first = await m.client(olive);
     const sent = recorded(first);
     const { claim } = await m.claim(first, { deviceId: 'dev-receipts', name: 'Olive' });
     expect(claim).toMatchObject({ t: 'result' });
-    claimAnswer = claim;
     const request = sent.find((x) => x.t === 'request' && x.op === 'enroll.claim');
     if (request?.t !== 'request') throw new Error('no claim request');
-    claimRequest = request;
     first.close();
     await first.closed;
 
@@ -53,12 +49,9 @@ describe('receipts across enrollment (CS-04)', () => {
     });
     const retry = await again.request(request.op, request.input, { id: request.id });
     expect(retry).toEqual(claim);
-  });
-
-  it('another device never sees it', async () => {
+    // Another device never sees it.
     const stranger = await m.client();
-    expect(await statusOf(stranger, claimRequest.id)).toMatchObject({ state: 'not_found' });
-    expect(claimAnswer).toBeDefined();
+    expect(await statusOf(stranger, request.id)).toMatchObject({ state: 'not_found' });
   });
 
   it('a device link accepted before the answer was lost: the device learns it went through (its result isn’t kept)', async () => {

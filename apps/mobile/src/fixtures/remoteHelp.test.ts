@@ -18,6 +18,7 @@ const NOW = Date.parse('2026-10-21T12:05:00Z');
 function world(state: RemoteHelpDemoState = 'off') {
   let now = NOW;
   const timers: { fn: () => void; at: number }[] = [];
+  const waiting: (() => void)[] = [];
   const demo = createDemoRemoteHelp({
     me,
     state,
@@ -26,6 +27,7 @@ function world(state: RemoteHelpDemoState = 'off') {
     setTimer: (fn, ms) => {
       const t = { fn, at: now + ms };
       timers.push(t);
+      for (const w of waiting.splice(0)) w();
       return t;
     },
     clearTimer: (t) => {
@@ -40,7 +42,9 @@ function world(state: RemoteHelpDemoState = 'off') {
       t.fn();
     }
   };
-  return { demo, advance };
+  /** Resolves once the demo sets its next timer, however many steps it takes to get there. */
+  const nextTimer = () => new Promise<void>((resolve) => waiting.push(resolve));
+  return { demo, advance, nextTimer };
 }
 
 /** The shared card for what the demo answers. */
@@ -119,7 +123,7 @@ describe('turning it on in the demo', () => {
   });
 
   it('confirms with the demo’s passkey, bound to the choice and this phone', async () => {
-    const { demo, advance } = world('passkey');
+    const { demo, advance, nextTimer } = world('passkey');
     const deps = {
       api: demo.api,
       platform: demo.platform,
@@ -128,10 +132,10 @@ describe('turning it on in the demo', () => {
         throw new Error('no dialog with a passkey');
       },
     };
+    const timer = nextTimer();
     const turning = turnOnRemoteHelp(deps, { level: 'look', duration: 'week' });
     // The authenticator answers after a moment, as a fingerprint does.
-    await Promise.resolve();
-    await Promise.resolve();
+    await timer;
     advance(600);
     await expect(turning).resolves.toMatchObject({ kind: 'on', state: { grant: { level: 'look' } } });
     // A passkey request for one choice confirms that choice only.
@@ -149,13 +153,6 @@ describe('turning it on in the demo', () => {
     expect(stopped.grant).toBeNull();
     advance(10_000);
     expect((await demo.api.get()).connected).toEqual([]);
-    expect(await demo.api.visits()).toEqual([]);
-  });
-
-  it('starts over in another state', async () => {
-    const { demo } = world('on');
-    demo.reset('off');
-    expect((await demo.api.get()).grant).toBeNull();
     expect(await demo.api.visits()).toEqual([]);
   });
 });

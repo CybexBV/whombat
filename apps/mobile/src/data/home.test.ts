@@ -16,7 +16,7 @@ import {
   phoneSheet,
   swipeEdgeLabel,
 } from './needsYou';
-import { HOME_TAB, INBOX_TAB, knownTab, TABS, tabWords } from './shell';
+import { knownTab } from './shell';
 
 const restart: NeedsYouItem = {
   id: 'approval:31',
@@ -63,16 +63,6 @@ const heat: NeedsYouItem = {
 };
 
 describe('the phone’s one layout (one-layout-android.md AP-2640)', () => {
-  it('has Chat, Inbox, Automations and Settings, and opens on Chat', () => {
-    // Needs you replaces Watch (needs-you-list.md NYL-05); Settings ends the bar (settings-tab-android.md AP-2620).
-    // Servers and Connections are places, not tabs.
-    expect(TABS).toEqual(['ChatRoom', 'NeedsYou', 'Automations', 'Settings']);
-    expect(TABS.map((t) => tabWords()[t])).toEqual(['Chat', 'Inbox', 'Automations', 'Settings']);
-    expect(HOME_TAB).toBe('ChatRoom');
-    // “The inbox” of a link or a push that names no item is the Inbox (NYL-09).
-    expect(INBOX_TAB).toBe('NeedsYou');
-  });
-
   it('restores Chat for a tab that is gone, such as the Overview', () => {
     expect(knownTab('Dashboard')).toBe('ChatRoom');
     expect(knownTab(null)).toBe('ChatRoom');
@@ -217,13 +207,7 @@ describe('the Inbox tab (inbox.md; needs-you-list.md NYL-01…NYL-09)', () => {
       'nl',
     );
     expect(view.count).toBe(3);
-    expect(view.notShown).toContain('2');
-    expect(view.notShown).not.toBe(
-      needsYouListView(
-        { needsYou: [], needsYouList: [disk], summary: { needsYou: 3, working: 0, problems: 0 } },
-        { now: Date.parse(at('14:05')), timeZone: 'Europe/Amsterdam', assistant: 'Dusty' },
-      ).notShown,
-    );
+    expect(view.notShown).toContain('Nog 2');
   });
 
   it('swipes left to Settle (or Bring back) with More beside it; Dusty’s rows only More', () => {

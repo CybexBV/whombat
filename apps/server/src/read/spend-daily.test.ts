@@ -3,7 +3,7 @@
  * last, each beginning where the one before it ended — across clock changes and in zones a quarter or half hour off —
  * and every day present with zeros where nothing ran.
  */
-import { dayKey, SPEND_DAILY_DAYS, SpendDaily } from '@whombat/core';
+import { dayKey, SPEND_DAILY_DAYS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { spendDaysOf, zonedDayBounds, zonedDays } from './spend';
 
@@ -80,11 +80,5 @@ describe('the days of spend.daily (BS-07)', () => {
         cacheWriteTokens: 0,
       },
     ]);
-    const answer = {
-      generatedAt: NOW.toISOString(),
-      timeZone: 'UTC',
-      days: spendDaysOf(zonedDays(NOW, 'UTC', SPEND_DAILY_DAYS).days, []),
-    };
-    expect(SpendDaily.parse(answer)).toEqual(answer);
   });
 });

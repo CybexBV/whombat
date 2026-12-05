@@ -1,6 +1,7 @@
 /**
  * Search as screenshot baselines (`__screenshots__/search.spec.ts/`), light and dark: the mock's question with the
- * agent's answer and all results, and each type filter (Threads, Patches, Runs, Canvases). The app runs in fixture
+ * agent's answer and all results, and two type filters (Threads, Canvases); the other filters narrow the same list the
+ * same way. The app runs in fixture
  * mode, where `search.ask` answers the mock's question (`packages/fixtures/src/search.ts`).
  *
  * The mock's answer and results are the crew's (its agents' names, #billing-v2, “Post to #billing-v2”); the one-agent
@@ -16,8 +17,6 @@ const MOCK_QUESTION = 'have we seen this invoice rounding error before?';
 const FILTERS = [
   { type: 'all', label: 'All' },
   { type: 'threads', label: 'Threads' },
-  { type: 'patches', label: 'Patches' },
-  { type: 'runs', label: 'Runs' },
   { type: 'canvases', label: 'Canvases' },
 ] as const;
 

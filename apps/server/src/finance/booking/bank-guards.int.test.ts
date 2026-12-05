@@ -1066,7 +1066,7 @@ describe('6 & 8. CAMT batch count, re-import identity, and batched counterparty 
     });
   });
 
-  it('looks up counterparties by IBAN in one batch via the GIN index', async () => {
+  it('looks up counterparties by IBAN in one batch, and names another only for an IBAN it alone holds', async () => {
     const sharedIban = 'NL91ABNA0417164991';
     const otherOnlyIban = 'NL91ABNA0417164992';
     const supA = await seedCounterparty('IBAN Supplier A', [sharedIban]);

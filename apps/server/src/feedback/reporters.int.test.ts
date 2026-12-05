@@ -1,7 +1,7 @@
 /**
  * The navigation trail and the integration's visitor switches (docs/decisions/feedback-reporters.md FR-03, FR-04): the
  * switches are stored and published in the site card's config, the trail is kept sanitized with the integration's
- * `redactPaths` (or dropped when switched off, refused above 10) and answered as `submitted.trail`. Reporter sign-in
+ * `redactPaths` and answered as `submitted.trail`. Reporter sign-in
  * runs through control (`drop/reporters.int.test.ts`).
  */
 import { api, buildPath, type FeedbackIntegration, type FeedbackReport } from '@whombat/core';
@@ -11,7 +11,6 @@ import { feedbackIntegrations, feedbackReports } from '../db/schema/index';
 import {
   createIntegration,
   filed,
-  fileReport,
   IDS,
   integrationSettings,
   SITE_ORIGIN,
@@ -89,27 +88,12 @@ beforeAll(async () => {
   mara = (await sessionFor(t.services, IDS.mara)).cookie;
 });
 
+// What the switches mean, settings saved before they existed, a missing or switched-off trail and the 10-step cap are
+// the unit tests' (reporters.test.ts); these prove the stored settings and the filing path.
 describe('the integration’s switches and the card’s config (FR-03)', () => {
-  it('both default to on, are stored and published', async () => {
+  it('both default to on, are stored and published; switched off, the config says so', async () => {
     expect(integration).toMatchObject({ trail: 'on', reporterSignIn: 'on' });
     expect(await configOf(integration.id)).toMatchObject({ trail: true, reporters: true });
-  });
-
-  it('settings saved before contracts 0.25 (no switches) read as on', async () => {
-    const [row] = await t.services.db
-      .select()
-      .from(feedbackIntegrations)
-      .where(eq(feedbackIntegrations.id, other.id));
-    if (!row) throw new Error('no integration');
-    const { trail: _t, reporterSignIn: _r, ...old } = row.settings;
-    await t.services.db
-      .update(feedbackIntegrations)
-      .set({ settings: old as typeof row.settings })
-      .where(eq(feedbackIntegrations.id, other.id));
-    expect(await configOf(other.id)).toMatchObject({ trail: true, reporters: true });
-  });
-
-  it('switched off, the config says so', async () => {
     await setSettings(other.id, {
       name: 'Docs',
       allowedOrigins: ['https://docs.lumio.example'],
@@ -137,34 +121,5 @@ describe('the navigation trail (FR-04)', () => {
     // Never inside `context`: a 0.24 client parses it strictly and would refuse the whole report.
     expect(Object.keys(report.submitted.context)).not.toContain('trail');
     expect(report.submitted.reporter.verified).toBe(false);
-  });
-
-  it('a report without one answers an empty trail', async () => {
-    const res = await filed(t, site, submission());
-    const report = await getReport((await reportRow(res.reference)).id);
-    expect(report.submitted.trail).toEqual([]);
-  });
-
-  it('is dropped when the integration’s trail is off', async () => {
-    const res = await filed(
-      t,
-      other.siteId,
-      submission({
-        parentOrigin: 'https://docs.lumio.example',
-        context: { ...submission().context, trail: TRAIL },
-      }),
-    );
-    const row = await reportRow(res.reference);
-    expect(row.context).not.toHaveProperty('trail');
-  });
-
-  it('more than 10 steps are refused before the schema', async () => {
-    const steps = Array.from({ length: 11 }, (_, i) => ({
-      url: `${SITE_ORIGIN}/p${i}`,
-      title: null,
-      at: '2026-09-30T10:00:00.000Z',
-    }));
-    const res = await fileReport(t, site, submission({ context: { ...submission().context, trail: steps } }));
-    expect(res).toEqual({ outcome: 'refused', code: 'invalid', fields: ['context.trail'] });
   });
 });

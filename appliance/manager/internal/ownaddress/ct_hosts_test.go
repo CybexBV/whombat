@@ -36,13 +36,17 @@ func TestCTOverTwoHosts(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() { cancel(); w.Wait() }()
 	w.Follow(ctx, []string{newHost, oldHost})
+	// The checks run on the watch's own goroutines: wait for what they leave, with room for a busy machine.
+	until := func(ok func() bool) {
+		for deadline := time.Now().Add(10 * time.Second); !ok() && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+	}
 	fresh := func() bool {
 		r := w.Response(c.now())
 		return r != nil && len(r.Hosts) == 2 && r.LastFreshAt != nil
 	}
-	for i := 0; i < 200 && !fresh(); i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
+	until(fresh)
 	r := w.Response(c.now())
 	if !fresh() || !slices.Equal(r.Hosts, []string{newHost, oldHost}) || r.Validate() != nil {
 		t.Fatalf("%+v", r)
@@ -75,9 +79,7 @@ func TestCTOverTwoHosts(t *testing.T) {
 	c.add(time.Hour)
 	open.Store(false)
 	w.Follow(ctx, []string{homeHost, newHost})
-	for i := 0; i < 200 && len(w.Response(c.now()).Hosts) < 2; i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
+	until(func() bool { return len(w.Response(c.now()).Hosts) == 2 })
 	r = w.Response(c.now())
 	if !slices.Equal(r.Hosts, []string{homeHost, newHost}) || r.LastFreshAt != nil || r.CheckingSince != "2026-11-23T13:00:00Z" {
 		t.Fatalf("with a new host: %+v", r)

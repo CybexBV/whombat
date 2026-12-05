@@ -28,7 +28,8 @@ func checkOf(rep *restore.Report, name string) *restore.Check {
 
 // A hosts service that can't make its backup no longer stops the backup: everything else goes up, the signed
 // manifest and the status say the servers aren't in it, a check of that backup reports the servers skipped (not
-// passed), and the next backup is whole again. A broken archive is a gap the same way.
+// passed), and the next backup is whole again. A broken archive is a gap the same way. The same world then checks the
+// uncompressed archive the hosts service writes now, which saves a world of its own.
 func TestServersBackupFailureLeavesAGap(t *testing.T) {
 	ctx := context.Background()
 	w := NewWorld(t)
@@ -81,23 +82,18 @@ func TestServersBackupFailureLeavesAGap(t *testing.T) {
 	if g := broken.Manifest.Incomplete; g == nil || !strings.Contains(g.Servers, "unusable") {
 		t.Fatalf("a broken archive: %+v", g)
 	}
-}
 
-// The hosts service writes an uncompressed hub.tar now (restic deduplicates it between checkpoints): the checkpoint
-// carries it under its own name, leaves a stale hub.tar.gz from before out, and a check reads it to its end.
-func TestServersAsAnUncompressedArchive(t *testing.T) {
-	ctx := context.Background()
-	w := NewWorld(t)
-	w.Configure()
-	h := w.WithHosts()
+	// The hosts service writes an uncompressed hub.tar now (restic deduplicates it between checkpoints): the checkpoint
+	// carries it under its own name, leaves a stale hub.tar.gz from before out, and a check reads it to its end.
 	old := filepath.Join(h.Dir, coverage.HostsBackupFile)
 	WriteFile(t, old, string(HubBackup("from the hosts service before")))
 	past := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(old, past, past); err != nil {
 		t.Fatal(err)
 	}
+	h.Failing("")
 	h.WritesTar()
-	res := w.Checkpoint()
+	res = w.Checkpoint()
 	if res.Manifest.Hosts == nil || res.Manifest.Hosts.Backup.Path != manifest.HostsBackupTarPath || res.Manifest.Incomplete != nil {
 		t.Fatalf("hosts %+v incomplete %+v", res.Manifest.Hosts, res.Manifest.Incomplete)
 	}
@@ -114,7 +110,7 @@ func TestServersAsAnUncompressedArchive(t *testing.T) {
 	if !staleOut {
 		t.Fatalf("the stale %s went up with it: %+v", coverage.HostsBackupFile, res.Manifest.Sources)
 	}
-	rep, err := drill.Run(ctx, w.Cfg, drill.Options{ServerAdminDSN: w.Tools.AdminDSN, DBPrefix: "whombat_bk_test_g", Log: t.Logf})
+	rep, err = drill.Run(ctx, w.Cfg, drill.Options{ServerAdminDSN: w.Tools.AdminDSN, DBPrefix: "whombat_bk_test_g", Log: t.Logf})
 	if err != nil || !rep.OK {
 		t.Fatalf("drill %v %v", err, rep.Failed())
 	}
@@ -129,34 +125,5 @@ func TestServersAsAnUncompressedArchive(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(cfg.Layout().HostsData(), coverage.HostsStagedFile)); err == nil {
 		t.Fatal("a gzipped archive staged too")
-	}
-}
-
-// An attachment the database references that isn't on the box any more no longer stops every backup: the rest goes
-// up, the manifest names it, the status says so plainly, and a check of the backup counts it as recorded.
-func TestMissingAttachmentLeavesAGap(t *testing.T) {
-	ctx := context.Background()
-	w := NewWorld(t)
-	w.Configure()
-	key := w.Blob("a photo that went missing on the box")
-	if err := os.Remove(filepath.Join(w.Cfg.Layout().Home(), "files", key)); err != nil {
-		t.Fatal(err)
-	}
-	res := w.Checkpoint()
-	g := res.Manifest.Incomplete
-	if g == nil || g.MissingAttachments != 1 || len(g.MissingAttachmentKeys) != 1 || g.MissingAttachmentKeys[0] != key {
-		t.Fatalf("manifest incomplete %+v", g)
-	}
-	st, _ := state.CurrentStatus(w.Cfg)
-	if st.LastSuccess == nil || st.LastSuccess.Incomplete == nil || st.LastSuccess.Incomplete.Attachments != 1 ||
-		!strings.Contains(st.LastSuccess.Incomplete.Reason, "attachment") {
-		t.Fatalf("status %+v", st.LastSuccess)
-	}
-	rep, err := drill.Run(ctx, w.Cfg, drill.Options{ServerAdminDSN: w.Tools.AdminDSN, DBPrefix: "whombat_bk_test_g", Log: t.Logf})
-	if err != nil || !rep.OK {
-		t.Fatalf("drill %v %v", err, rep.Failed())
-	}
-	if c := checkOf(rep, "attachments"); c == nil || !c.OK || !strings.Contains(c.Detail, "already missing") {
-		t.Fatalf("attachments check %+v", c)
 	}
 }

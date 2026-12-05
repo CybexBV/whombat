@@ -47,7 +47,7 @@ describe('Settings → the assistant → Name and look', () => {
     expect(within(c).getByRole('group', { name: 'Ideas' })).toBeTruthy();
   });
 
-  it('renames on Save, and the name is everywhere at once', async () => {
+  it('says why a name can’t be saved, under the field; renames on Save, and the name is everywhere at once', async () => {
     const user = userEvent.setup();
     renderApp('/settings?tab=agent', fixtureServices({}));
     const c = await card();
@@ -55,23 +55,17 @@ describe('Settings → the assistant → Name and look', () => {
     const save = within(c).getByRole('button', { name: 'Save' });
     expect(save.hasAttribute('disabled')).toBe(true);
     await user.clear(field);
+    await user.type(field, 'Whombat');
+    await user.click(save);
+    expect((await within(c).findByRole('alert')).textContent).toBe(AGENT_NAME_RESERVED_TEXT);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+
+    await user.clear(field);
     await user.type(field, 'Rex');
     await user.click(save);
     expect(await screen.findByText(/is now called Rex\.$/)).toBeTruthy();
     // The page's own words say it at once.
     expect(await screen.findByText(agentWords('Rex').talkLine)).toBeTruthy();
-  });
-
-  it('says why a name can’t be saved, under the field', async () => {
-    const user = userEvent.setup();
-    renderApp('/settings?tab=agent', fixtureServices({}));
-    const c = await card();
-    const field = within(c).getByLabelText('NAME');
-    await user.clear(field);
-    await user.type(field, 'Whombat');
-    await user.click(within(c).getByRole('button', { name: 'Save' }));
-    expect((await within(c).findByRole('alert')).textContent).toBe(AGENT_NAME_RESERVED_TEXT);
-    expect(field.getAttribute('aria-invalid')).toBe('true');
   });
 
   it('saves another way of talking and keeps the name: a pick sends only the face', async () => {
@@ -82,13 +76,13 @@ describe('Settings → the assistant → Name and look', () => {
     await user.click(within(c).getByRole('radio', { name: agentTalkName('hazel') }));
     // The example answers at once, in the voice just picked.
     expect(c.textContent).toContain(agentTalkSample('hazel').answer);
-    expect(await screen.findByText(agentWords('Neo').newFace, undefined, { timeout: 3000 })).toBeTruthy();
+    await waitFor(() => expect(updates).toEqual([{ face: 'hazel' }]));
+    expect(await screen.findByText(agentWords('Neo').newFace)).toBeTruthy();
     await waitFor(() =>
       expect(
         (within(c).getByRole('radio', { name: agentTalkName('hazel') }) as HTMLInputElement).checked,
       ).toBe(true),
     );
-    expect(updates).toEqual([{ face: 'hazel' }]);
     expect((within(c).getByLabelText('NAME') as HTMLInputElement).value).toBe('Neo');
   });
 

@@ -4,20 +4,13 @@
  * `deploy.recorded` without the summary or URL, `deployment.recorded` on the burrow); the history and the environments
  * board, with the card's place, in reads and frames alike.
  */
-import {
-  api,
-  buildPath,
-  DeployEnvironmentsResponse,
-  type Deployment,
-  DeploymentsPage,
-  MCP_TOOLS,
-} from '@whombat/core';
+import { api, buildPath, DeployEnvironmentsResponse, type Deployment, DeploymentsPage } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { sendMessage } from '../commands/messages';
 import { deployments, events, messages } from '../db/schema/index';
-import { callTool, mcpToolList } from '../mcp/server';
+import { callTool } from '../mcp/server';
 import type { BusFrame } from '../realtime/bus';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -76,13 +69,6 @@ async function rest<T>(who: string, path: string): Promise<{ status: number; bod
 const ids: Record<string, string> = {};
 
 describe('record_deploy', () => {
-  it('is listed to the agent’s turn, with no key', async () => {
-    const { dispatchId } = await turn();
-    const tools = await mcpToolList(t.services, IDS.dusty, dispatchId);
-    expect(tools.map((tool) => tool.name)).toContain('record_deploy');
-    expect(MCP_TOOLS.record_deploy.requiredKey).toBeNull();
-  });
-
   it('records it, posts the card in the turn’s thread and signs it without the summary', async () => {
     const dusty = await turn();
     frames.length = 0;

@@ -24,16 +24,13 @@ beforeAll(async () => {
 });
 
 describe('diagnostic bundles', () => {
-  it('`updates` needs the manager’s facts', async () => {
-    expect(
-      await (await m.client(owner)).request('diagnostics.create', { scopes: ['updates'] }),
-    ).toMatchObject({
+  it('builds every scope from allowlisted sources; preview is the stored document; download streams its bytes', async () => {
+    const c = await m.client(owner);
+    // `updates` needs the manager's facts.
+    expect(await c.request('diagnostics.create', { scopes: ['updates'] })).toMatchObject({
       t: 'error',
       code: 'conflict',
     });
-  });
-
-  it('builds every scope from allowlisted sources; preview is the stored document; download streams its bytes', async () => {
     m.runtime.dispatcher.facts = {
       ...m.runtime.dispatcher.facts,
       update: {
@@ -45,7 +42,6 @@ describe('diagnostic bundles', () => {
         failure: 'health timeout: /secret/path', // free text never passes the code pattern
       },
     };
-    const c = await m.client(owner);
     // An error for the `errors` scope.
     await c.request('enroll.pair.lookup', { code: '0000-0000' });
     const created = await c.request('diagnostics.create', { scopes: [...ALL] });

@@ -39,14 +39,12 @@ describe('nasPlaceDriver', () => {
 });
 
 describe('the NAS’s address', () => {
-  it('takes a private IPv4 address only', () => {
+  it('takes a private IPv4 address only', async () => {
     for (const a of ['10.0.0.5', '172.16.3.4', '172.31.255.1', '192.168.1.30'])
       expect(privateIpv4(a)).toBe(true);
     for (const a of ['8.8.8.8', '172.32.0.1', '127.0.0.1', 'fd00::1', 'nas.local'])
       expect(privateIpv4(a)).toBe(false);
-  });
-
-  it('is the connection’s address when it is one', async () => {
+    // The connection's own address, when it is one.
     expect(await nasAddress(services, row({}))).toBe('192.168.1.30');
   });
 });

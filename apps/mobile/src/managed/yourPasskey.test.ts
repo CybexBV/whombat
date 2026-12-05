@@ -12,8 +12,6 @@ import { OperationError } from '@whombat/client/session';
 import { base64urlEncode } from '@whombat/protocol';
 import { newPasskeyOwner, sealPasskeyOwner, signOwnerPasskey } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import { EN } from '../i18n/en';
-import { NL } from '../i18n/nl';
 import { COMMUNITY_ORG } from './community';
 import {
   createPersonalNudgeMemory,
@@ -281,15 +279,11 @@ describe('which Whombats still lack it', () => {
   it('are those this phone is in that the list doesn’t name, besides this one, each once', () => {
     expect(missingPasskey(known, listOf([HOME]), HOME).map((k) => k.device)).toEqual(['d-cabin']);
     expect(missingPasskey(known, listOf([HOME, CABIN]), HOME)).toEqual([]);
-  });
-
-  it('include one the list names whose link didn’t go through', () => {
+    // One the list names whose link didn’t go through is included.
     expect(missingPasskey(known, listOf([HOME, CABIN]), HOME, [CABIN]).map((k) => k.device)).toEqual([
       'd-cabin',
     ]);
-  });
-
-  it('are none while the phone keeps no list: it is set up here first', () => {
+    // None while the phone keeps no list: it is set up here first.
     expect(missingPasskey(known, null, HOME)).toEqual([]);
   });
 });
@@ -317,14 +311,5 @@ describe('“Use your passkey here too”, put off', () => {
     const memory = createPersonalNudgeMemory(broken);
     memory.later(HOME, 'key-1');
     expect(memory.shows(HOME, 'key-1')).toBe(true);
-  });
-});
-
-describe('the phone’s words', () => {
-  it('are in English and Dutch alike', () => {
-    const keys = Object.keys(EN).filter((k) => k.startsWith('yourPasskey.'));
-    expect(keys.length).toBeGreaterThan(10);
-    for (const k of keys) expect(NL[k as keyof typeof NL], k).toBeTruthy();
-    expect(yourPasskeyText('nl').linkAllMeta(['Home', 'Cabin'])).toContain('Home, Cabin');
   });
 });

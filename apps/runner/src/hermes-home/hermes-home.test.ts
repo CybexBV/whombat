@@ -362,50 +362,51 @@ describe('the Hermes-home service: listing a profile’s sessions (hermes-native
   });
 });
 
-describe('the Hermes-home service: a home’s archive (backups)', () => {
-  async function exportAll(ok: Awaited<ReturnType<typeof setup>>['ok'], home: unknown) {
-    const begun = await ok<{ transfer: string; bytes: number; sha256: string; files: number }>(
-      'home.exportBegin',
-      {
-        home,
-      },
-    );
-    const parts: Buffer[] = [];
-    for (let offset = 0; offset < begun.bytes; ) {
-      const { data } = await ok<{ data: string }>('home.exportChunk', {
-        transfer: begun.transfer,
-        offset,
-        length: Math.min(64 * 1024, begun.bytes - offset),
-      });
-      const chunk = Buffer.from(data, 'base64');
-      parts.push(chunk);
-      offset += chunk.length;
-    }
-    await ok('home.discard', { transfer: begun.transfer });
-    return { ...begun, archive: Buffer.concat(parts) };
-  }
-
-  async function importAll(
-    ok: Awaited<ReturnType<typeof setup>>['ok'],
-    home: unknown,
-    archive: Buffer,
-    sha256: string,
-    mode: 'replace' | 'fill',
-  ) {
-    const { transfer } = await ok<{ transfer: string }>('home.importBegin', {
+/** A home's archive as the server takes it, chunk by chunk; and given back the same way. */
+async function exportAll(ok: Awaited<ReturnType<typeof setup>>['ok'], home: unknown) {
+  const begun = await ok<{ transfer: string; bytes: number; sha256: string; files: number }>(
+    'home.exportBegin',
+    {
       home,
-      bytes: archive.length,
-      sha256,
+    },
+  );
+  const parts: Buffer[] = [];
+  for (let offset = 0; offset < begun.bytes; ) {
+    const { data } = await ok<{ data: string }>('home.exportChunk', {
+      transfer: begun.transfer,
+      offset,
+      length: Math.min(64 * 1024, begun.bytes - offset),
     });
-    for (let offset = 0; offset < archive.length; offset += 50_000)
-      await ok('home.importChunk', {
-        transfer,
-        offset,
-        data: archive.subarray(offset, offset + 50_000).toString('base64'),
-      });
-    return ok<{ files: number; kept: number }>('home.importCommit', { transfer, mode });
+    const chunk = Buffer.from(data, 'base64');
+    parts.push(chunk);
+    offset += chunk.length;
   }
+  await ok('home.discard', { transfer: begun.transfer });
+  return { ...begun, archive: Buffer.concat(parts) };
+}
 
+async function importAll(
+  ok: Awaited<ReturnType<typeof setup>>['ok'],
+  home: unknown,
+  archive: Buffer,
+  sha256: string,
+  mode: 'replace' | 'fill',
+) {
+  const { transfer } = await ok<{ transfer: string }>('home.importBegin', {
+    home,
+    bytes: archive.length,
+    sha256,
+  });
+  for (let offset = 0; offset < archive.length; offset += 50_000)
+    await ok('home.importChunk', {
+      transfer,
+      offset,
+      data: archive.subarray(offset, offset + 50_000).toString('base64'),
+    });
+  return ok<{ files: number; kept: number }>('home.importCommit', { transfer, mode });
+}
+
+describe('the Hermes-home service: a home’s archive (backups)', () => {
   it('carries the person’s memory and sessions, never their skills, what the runner writes or Hermes’s logs', async () => {
     const a = await setup();
     const profile = a.root;
@@ -683,59 +684,21 @@ describe('the Hermes-home service: Digger sessions and backups', () => {
   });
 
   it('includes digger/ in profile backups and merges it file by file on fill and clears on empty replace', async () => {
-    const exportAll = async (ok: Awaited<ReturnType<typeof setup>>['ok']) => {
-      const begun = await ok<{ transfer: string; bytes: number; sha256: string; files: number }>(
-        'home.exportBegin',
-        { home: { kind: 'profile', home: 'person' } },
-      );
-      const parts: Buffer[] = [];
-      for (let offset = 0; offset < begun.bytes; ) {
-        const { data } = await ok<{ data: string }>('home.exportChunk', {
-          transfer: begun.transfer,
-          offset,
-          length: Math.min(64 * 1024, begun.bytes - offset),
-        });
-        const chunk = Buffer.from(data, 'base64');
-        parts.push(chunk);
-        offset += chunk.length;
-      }
-      await ok('home.discard', { transfer: begun.transfer });
-      return { ...begun, archive: Buffer.concat(parts) };
-    };
-    const importAll = async (
-      ok: Awaited<ReturnType<typeof setup>>['ok'],
-      archive: Buffer,
-      sha256: string,
-      mode: 'replace' | 'fill',
-    ) => {
-      const { transfer } = await ok<{ transfer: string }>('home.importBegin', {
-        home: { kind: 'profile', home: 'person' },
-        bytes: archive.length,
-        sha256,
-      });
-      for (let offset = 0; offset < archive.length; offset += 50_000)
-        await ok('home.importChunk', {
-          transfer,
-          offset,
-          data: archive.subarray(offset, offset + 50_000).toString('base64'),
-        });
-      return ok<{ files: number; kept: number }>('home.importCommit', { transfer, mode });
-    };
-
+    const person = { kind: 'profile', home: 'person' };
     const a = await setup();
     diggerFiles(a.root, 'sess-1', [{ id: 'dsp_1', inLog: true }]);
     // Transient lock/tmp files inside digger/ stay out of backups.
     writeFileSync(join(a.root, 'digger', 'sessions', 'sess-1.jsonl.tmp'), 'tmp');
     writeFileSync(join(a.root, 'digger', 'writes', 'dsp_1.lock'), 'lock');
 
-    const exported = await exportAll(a.ok);
+    const exported = await exportAll(a.ok, person);
     expect(exported.files).toBe(2);
 
     // Fill merges into an existing digger/ folder without overwriting existing files.
     const b = await setup();
     diggerFiles(b.root, 'sess-existing', [{ id: 'dsp_existing', inLog: true }]);
     writeFileSync(join(b.root, 'digger', 'sessions', 'sess-1.jsonl'), '{"keep":"local"}\n');
-    const filled = await importAll(b.ok, exported.archive, exported.sha256, 'fill');
+    const filled = await importAll(b.ok, person, exported.archive, exported.sha256, 'fill');
     expect(filled).toEqual({ files: 2, kept: 1 });
     expect(readFileSync(join(b.root, 'digger', 'sessions', 'sess-1.jsonl'), 'utf8')).toBe(
       '{"keep":"local"}\n',
@@ -745,9 +708,9 @@ describe('the Hermes-home service: Digger sessions and backups', () => {
 
     // Replace with an empty profile archive clears digger/.
     const empty = await setup();
-    const emptyArchive = await exportAll(empty.ok);
+    const emptyArchive = await exportAll(empty.ok, person);
     expect(emptyArchive.files).toBe(0);
-    await importAll(b.ok, emptyArchive.archive, emptyArchive.sha256, 'replace');
+    await importAll(b.ok, person, emptyArchive.archive, emptyArchive.sha256, 'replace');
     expect(existsSync(join(b.root, 'digger'))).toBe(false);
   });
 });

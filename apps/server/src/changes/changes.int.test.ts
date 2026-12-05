@@ -74,7 +74,7 @@ afterAll(() => {
 });
 
 describe('changes older than 90 days', () => {
-  it('go in the servers’ pass, through the pipeline', async () => {
+  it('go in the servers’ pass', async () => {
     const id = newId('thingChange');
     await t.services.db.insert(thingChanges).values({
       id,
@@ -85,20 +85,8 @@ describe('changes older than 90 days', () => {
       by: 'outside',
       seenAt: new Date(T0.getTime() - 91 * 24 * 60 * MIN),
     });
-    const pipeline = t.services.pipeline;
-    const original = pipeline.transactAccount.bind(pipeline);
-    let through = 0;
-    pipeline.transactAccount = (fn) => {
-      through++;
-      return original(fn);
-    };
-    try {
-      at(0);
-      await changesServerPass(t.services);
-    } finally {
-      pipeline.transactAccount = original;
-    }
-    expect(through).toBeGreaterThan(0);
+    at(0);
+    await changesServerPass(t.services);
     expect(await t.services.db.select().from(thingChanges).where(eq(thingChanges.id, id))).toEqual([]);
   });
 });

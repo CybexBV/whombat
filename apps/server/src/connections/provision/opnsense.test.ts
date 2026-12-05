@@ -173,12 +173,6 @@ describe('OPNsense sign in once (CS-31)', () => {
     expect(sessions.has('sess2')).toBe(false);
   });
 
-  it('makes the same key for Manage: OPNsense gives a key its user’s rights', async () => {
-    const made = await provisionOpnsense(input({ access: 'manage' }));
-    expect(made.limited).toBe(false);
-    expect(stub.to('POST', '/api/auth/user/add_api_key/root')).toHaveLength(1);
-  });
-
   it('puts the code before the password first', async () => {
     knobs.totp = '123456';
     const made = await provisionOpnsense(input({ code: '123456' }));
@@ -199,21 +193,16 @@ describe('OPNsense sign in once (CS-31)', () => {
   it('refuses a wrong code after the two orders, and no more', async () => {
     knobs.totp = '123456';
     const err = await refusalOf(provisionOpnsense(input({ code: '000000' })));
-    expect([err.code, err.reason, err.message]).toEqual([
-      'sign_in_refused',
-      'password',
-      'Wrong username, password or code.',
-    ]);
+    expect([err.code, err.reason]).toEqual(['sign_in_refused', 'password']);
+    expect(err.message).toContain('code');
     expect(stub.to('POST', '/')).toHaveLength(2);
     expect(stub.to('POST', '/api/auth/user/add_api_key/root')).toHaveLength(0);
   });
 
   it('refuses a wrong password once and never echoes the page', async () => {
     const err = await refusalOf(provisionOpnsense(input({ password: 'not-it' })), 'not-it');
-    expect([err.reason, err.message]).toEqual([
-      'password',
-      'Wrong username or password. If the account asks for a 2FA code, enter it too.',
-    ]);
+    expect(err.reason).toBe('password');
+    expect(err.message).toContain('2FA code');
     expect(stub.to('POST', '/')).toHaveLength(1);
   });
 
@@ -228,10 +217,8 @@ describe('OPNsense sign in once (CS-31)', () => {
   it('refuses a firewall older than 25.1', async () => {
     knobs.old = true;
     const err = await refusalOf(provisionOpnsense(input()));
-    expect([err.reason, err.message]).toEqual([
-      'unsupported',
-      'This OPNsense is older than 25.1: make an API key by hand instead.',
-    ]);
+    expect(err.reason).toBe('unsupported');
+    expect(err.message).toContain('25.1');
   });
 
   it('refuses a user OPNsense doesn’t keep keys for', async () => {

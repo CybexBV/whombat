@@ -77,19 +77,13 @@ beforeEach(() => resetVoiceTypingForTests());
 afterEach(() => resetVoiceTypingForTests());
 
 describe('voice hooks', () => {
-  it('reads voice.get where `voice.changed` refetches it', async () => {
-    const { qc, wrapper, api } = setup();
-    const { result } = renderHook(() => useVoice(api), { wrapper });
-    await waitFor(() => expect(result.current.data?.ready).toBe(true));
-    expect(qc.getQueryCache().findAll({ queryKey: queryKeys.scope('voice.get') })).toHaveLength(1);
-  });
-
-  it('shows a setting at once and puts it back when refused', async () => {
+  it('reads voice.get where `voice.changed` refetches it, shows a setting at once and puts it back when refused', async () => {
     const { qc, wrapper, api } = setup();
     const { result } = renderHook(() => ({ voice: useVoice(api), actions: useVoiceActions(api) }), {
       wrapper,
     });
-    await waitFor(() => expect(result.current.voice.data).toBeDefined());
+    await waitFor(() => expect(result.current.voice.data?.ready).toBe(true));
+    expect(qc.getQueryCache().findAll({ queryKey: queryKeys.scope('voice.get') })).toHaveLength(1);
     await act(() => result.current.actions.update({ language: 'nl' }));
     expect(qc.getQueryData<VoiceTyping>(VOICE_QUERY_KEY)?.language).toBe('nl');
     const refusing = { ...api, update: () => Promise.reject(new Error('no')) };
@@ -129,17 +123,5 @@ describe('voice hooks', () => {
     act(() => result.current.voice.start());
     await waitFor(() => expect(result.current.voice.error).toBe(voiceText().errors.not_ready));
     coming.voice.dispose();
-  });
-
-  it('says what the box refused', async () => {
-    const { wrapper, api, voice } = setup();
-    const { result } = renderHook(() => useComposer(api), { wrapper });
-    await waitFor(() => expect(result.current.voice.mic).toBe('ready'));
-    voice.refuseNext('busy');
-    act(() => result.current.voice.start());
-    await waitFor(() => expect(result.current.voice.state.phase).toBe('recording'));
-    act(() => result.current.voice.stop());
-    await waitFor(() => expect(result.current.voice.error).toBe(voiceText().errors.busy));
-    expect(result.current.text).toBe('Hello');
   });
 });

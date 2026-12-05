@@ -4,6 +4,8 @@ import {
   forgetHeld,
   forgetHeldFor,
   heldRecords,
+  heldSignupCode,
+  holdSignupCode,
   LINK_HELD_MS,
   SIGNUP_CODE_HELD_MS,
 } from './held';
@@ -115,17 +117,14 @@ describe('the held links (AP-591)', () => {
     }
   });
 
-  it('the legacy shapes of every held link still read', () => {
-    const { records } = at();
-    put(KEYS.addDevice, { device: 'dev_1', peerId: PEER, at: T0 - HOUR });
-    put(KEYS.claimCard, { device: 'dev_1', secret: CLAIM_SECRET, at: T0 - HOUR / 2 });
-    put(KEYS.signupCode, { code: '7KQ2-M4XD', at: T0 - HOUR / 2 });
-    expect(records.addDevice.read()).toEqual({ device: 'dev_1', peerId: PEER });
-    expect(records.claimCard.read()).toEqual({ device: 'dev_1', secret: CLAIM_SECRET });
-    expect(records.signupCode.read()).toEqual({ code: '7KQ2-M4XD' });
-    // The code's hour from before AP-590 (AP-161) is kept, not the seven days of the older links.
-    put(KEYS.signupCode, { code: '7KQ2-M4XD', at: T0 - HOUR });
-    expect(records.signupCode.read()).toBeNull();
+  it('the invite code’s helpers hold it in localStorage, so the magic link’s new tab still has it', () => {
+    holdSignupCode('7KQ2-M4XD');
+    expect(stored(KEYS.signupCode)).toMatchObject({ value: { code: '7KQ2-M4XD' } });
+    expect(sessionStorage.getItem(KEYS.signupCode)).toBeNull();
+    expect(heldSignupCode()).toBe('7KQ2-M4XD');
+    holdSignupCode(null);
+    expect(localStorage.getItem(KEYS.signupCode)).toBeNull();
+    expect(heldSignupCode()).toBeNull();
   });
 
   it('a new link starts a new hold', () => {

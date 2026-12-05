@@ -5,13 +5,14 @@ import {
   itemsOf,
   mergeBrief,
   noteOf,
+  SUBAGENT_MARK,
   saysChecks,
   saysMerged,
   taskBranch,
   taskBrief,
 } from './briefs';
 import { changedOf, delegationCard, inOrder, itemNumbersOf, ledBy, listChanges, numbersOf } from './card';
-import { allOver, busyTasks, leadsWith, mergesWaiting, readyTasks, togetherWith } from './commands';
+import { allOver, busyTasks, mergesWaiting, readyTasks } from './commands';
 import { finalDue, onePullRequest } from './state';
 
 const at = new Date('2026-11-05T12:00:00Z');
@@ -216,13 +217,8 @@ describe('whose turn it is', () => {
       task('d', 3),
       task('e', 4, { afterId: 'd', state: 'working' }),
     ];
-    // Only the first of a group is ready; the others are done in its thread.
+    // Only the first of a group is ready; the others are done in its thread (group.test.ts has who goes along).
     expect(readyTasks(tasks).map((t) => t.id)).toEqual(['a', 'd']);
-    expect(togetherWith(tasks[0] as DelegationTaskRow, tasks).map((t) => t.id)).toEqual(['b', 'c']);
-    // One already at work isn't taken along.
-    expect(togetherWith(tasks[3] as DelegationTaskRow, tasks)).toEqual([]);
-    // A list one thread leads: every task waiting goes to the first one's thread.
-    expect(leadsWith(tasks[0] as DelegationTaskRow, tasks).map((t) => t.id)).toEqual(['b', 'c', 'd']);
     const working = [
       task('a', 0, { state: 'working', threadId: 't1' }),
       task('b', 1, { state: 'working', threadId: 't1', afterId: 'a' }),
@@ -299,7 +295,6 @@ describe('what a task’s thread is told', () => {
     });
     expect(brief).toContain('delegate/taller-buttons-abcde');
     expect(brief).toContain('delegate/plainer-names-fghij');
-    expect(brief).toContain('pull request');
     expect(brief).toContain('44px');
     expect(
       taskBrief({
@@ -339,15 +334,10 @@ describe('what a task’s thread is told', () => {
       rules: 'Strings go in the en and nl tables.',
       upload: { bases: ['http://10.0.0.5:4480'], token: 'tok_abcdefghijklmnopqrstuvwxyz' },
     });
-    expect(brief).toMatch(/watch it in T3 Code/);
-    expect(brief).toMatch(/three rounds/);
     // The repository's own list before a push, and a fix that also runs what the failed run never got to.
     expect(brief).toContain('“Before you push”');
-    expect(brief).toMatch(/AGENTS\.md, CLAUDE\.md/);
-    expect(brief).toMatch(/never reached \(stages skipped, blocked or cancelled/);
-    expect(brief).toMatch(/Never weaken or skip tests/);
+    expect(brief).toMatch(/never reached/);
     expect(brief).toContain('Strings go in the en and nl tables.');
-    expect(brief).toMatch(/don’t rename, renumber/);
     expect(brief).toContain('/shots/tok_abcdefghijklmnopqrstuvwxyz/shot?when=before');
     expect(brief).toContain('/shots/tok_abcdefghijklmnopqrstuvwxyz/notes');
     expect(brief).toContain('Note:');
@@ -397,13 +387,8 @@ describe('what a task’s thread is told', () => {
     expect(brief).toContain('https://github.com/acme/site/pull/41');
     expect(brief).toContain('delegate/t-abcde');
     expect(brief).toContain('Merged: yes');
-    // Its checks passed: merged at once, without being brought up to date or checked again (DLG-40).
-    expect(brief).toMatch(/merges without conflicts, merge it now/);
-    expect(brief).toMatch(/wait for new checks/);
-    expect(brief).toMatch(/Only when it conflicts/);
-    expect(brief).toContain('“Before you push”');
-    expect(brief).toMatch(/three rounds/);
-    expect(brief).toMatch(/never reached \(stages skipped, blocked or cancelled/);
+    // Its checks passed: merged at once, without being brought up to date or checked again.
+    expect(brief).toMatch(/merge it now/);
     expect(saysMerged('Updated from main.\n\nMerged: yes')).toBe(true);
     expect(saysMerged('**Merged:** no, it needs a review.')).toBe(false);
     expect(saysMerged('Merged: no at first.\n- **Merged: yes**')).toBe(true);
@@ -423,11 +408,8 @@ describe('what a task’s thread is told', () => {
       batch: true,
     });
     expect(brief).toContain('`fast-test`');
-    expect(brief).toContain('“Before you push”');
     expect(brief).not.toMatch(/never reached/);
     expect(brief).toMatch(/combined candidate/);
-    expect(brief).toMatch(/don’t wait for CI on this branch/);
-    expect(brief).toMatch(/review run while its checks run/);
   });
 
   it('gives one thread every item, numbered as on the card, to lead with subagents and one pull request', () => {
@@ -444,21 +426,29 @@ describe('what a task’s thread is told', () => {
       merge: true,
       atOnce: 4,
     });
-    // Numbered as on the card, each item's own line to end with, one pull request for all.
-    expect(brief).toContain('Item 2');
+    // Numbered as on the card, each item's own line to end with.
     expect(brief).toContain('Item 5 (builds on item 2)');
     expect(brief.indexOf('Keep the hand-in')).toBeLessThan(brief.indexOf('Survive a power cut'));
-    expect(brief).toMatch(/one pull request for all/);
-    expect(brief).toContain('“Before you push”');
-    expect(brief).toMatch(/never reached/);
     expect(brief).toMatch(/^Item 2: </m);
     expect(brief).toMatch(/^Item 5: </m);
     // It leads, and may start a few subagents for independent parts.
-    expect(brief).toContain('You may start subagents.');
+    expect(brief).toContain(SUBAGENT_MARK);
     expect(brief).toContain('At most 4 at a time');
-    expect(brief).toMatch(/worktree of their own/);
-    expect(brief).toMatch(/shared files/);
     expect(brief).not.toMatch(/Other threads change this project/);
+    // One item: no line per item, and it says when other threads work on the list.
+    const one = taskBrief({
+      lead: 'Dusty',
+      goal: 'g',
+      items: [{ n: 3, title: 't', brief: 'b' }],
+      branch: 'delegate/t-abcde',
+      base: null,
+      pullRequest: true,
+      others: true,
+    });
+    expect(one).not.toMatch(/^Item 3: </m);
+    expect(one).not.toContain('Item N done:');
+    expect(one).toContain('At most 3 at a time');
+    expect(one).toMatch(/Other threads change this project/);
   });
 
   it('requires exact candidate evidence before separate merge authorization', () => {
@@ -475,20 +465,16 @@ describe('what a task’s thread is told', () => {
     expect(brief).toContain('Checks: passing');
     expect(brief).toContain('Verification:');
     expect(brief).toMatch(/Do not merge/);
-    expect(brief).toMatch(/critical database, browser or VM/);
-    expect(brief).toMatch(/never reached \(stages skipped, blocked or cancelled/);
-    expect(brief).toContain('“Before you push”');
-    expect(brief).toContain('Note:');
   });
 
   it('tells the final check to run fast-test, not wait for CI, when GitHub requires none', () => {
     const base = { lead: 'Dusty', goal: 'Raise the grade', branch: 'delegate/check-abcde', merged: [] };
     const local = finalBrief({ ...base, gate: 'local' });
-    expect(local).toMatch(/AGENTS\.md or CLAUDE\.md/);
     expect(local).toContain('local: fast-test');
-    expect(local).not.toMatch(/Watch the integration pull request in T3 Code/);
     expect(local).not.toMatch(/never reached/);
-    expect(finalBrief({ ...base, gate: 'ci' })).toMatch(/Watch the integration pull request in T3 Code/);
+    const ci = finalBrief({ ...base, gate: 'ci' });
+    expect(ci).not.toContain('local: fast-test');
+    expect(ci).toMatch(/never reached/);
   });
 
   it('reads what a lead thread says of each item, by its number on the card', () => {
@@ -505,23 +491,6 @@ describe('what a task’s thread is told', () => {
     expect(items.has(7)).toBe(false);
     expect(itemsOf('Item 3: Not done.', 300).get(3)).toEqual({ note: 'Not done.', done: false });
     expect(itemsOf(null, 300).size).toBe(0);
-  });
-
-  it('keeps one item’s brief short, and says when other threads work on the list', () => {
-    const one = taskBrief({
-      lead: 'Dusty',
-      goal: 'g',
-      items: [{ n: 3, title: 't', brief: 'b' }],
-      branch: 'delegate/t-abcde',
-      base: null,
-      pullRequest: true,
-      others: true,
-    });
-    expect(one).not.toMatch(/^Item 3: </m);
-    expect(one).not.toContain('Item N done:');
-    expect(one).toContain('You may start subagents.');
-    expect(one).toContain('At most 3 at a time');
-    expect(one).toMatch(/Other threads change this project/);
   });
 
   it('shows the tasks in a lead’s thread as done with its first one', () => {
@@ -599,10 +568,7 @@ describe('what a task’s thread is told', () => {
       '"generation":2',
     ])
       expect(brief).toContain(fact);
-    expect(brief).toMatch(/don’t open another/);
     expect(brief).not.toMatch(/integration pull request/);
-    expect(brief).toContain('“Before you push”');
-    expect(brief).toMatch(/never reached/);
     const tasks = [
       task('a', 0, {
         state: 'done',

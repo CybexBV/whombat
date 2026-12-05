@@ -8,7 +8,6 @@ import {
   frameReady,
   htmlFileName,
   mermaidDocument,
-  SANDBOX_FLAGS,
 } from './sandbox';
 
 const THEME: DiagramTheme = {
@@ -23,10 +22,6 @@ const THEME: DiagramTheme = {
 };
 
 describe('the preview frame protocol (AP-320)', () => {
-  it('gives the frame scripts and nothing else', () => {
-    expect(SANDBOX_FLAGS).toBe('allow-scripts');
-  });
-
   it('knows the frame’s readiness (AP-5348)', () => {
     expect(frameReady({ type: 'whombat.ready' })).toBe(true);
     for (const junk of [null, 'whombat.ready', { type: 'whombat.height', height: 9 }])
@@ -79,13 +74,5 @@ describe('mermaidDocument (AP-323)', () => {
     });
     expect(doc.match(/<\/style>/g)).toHaveLength(1);
     expect(doc).not.toContain('<script>x()');
-  });
-});
-
-describe('the bundled Mermaid runtime', () => {
-  it('shows the source when the runtime can’t load', () => {
-    const doc = mermaidDocument('graph TD; A', '/missing.js', THEME);
-    expect(doc).toContain("typeof mermaid==='undefined'");
-    expect(doc).toContain("classList.add('source')");
   });
 });

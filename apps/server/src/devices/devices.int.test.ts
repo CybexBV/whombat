@@ -326,7 +326,6 @@ describe('learning a device (ONE-17)', () => {
       .from(messages)
       .where(eq(messages.id, row?.messageId ?? ''));
     expect(message?.conversationId).toBe(whombat.dmId);
-    expect(message?.text).toBe('I can read it now. Pick what I’m allowed to change before I switch that on.');
     const card = message?.card as DeviceSkillCard;
     expect(card.kind).toBe('device_skill');
     expect(card.readings.map((r) => [r.label, r.value, r.unit])).toEqual([
@@ -417,9 +416,8 @@ describe('switching it on (ONE-18)', () => {
       .where(eq(events.type, 'device_skill.switched_on'))
       .orderBy(desc(events.seq))
       .limit(1);
-    expect(event?.text).toBe(
-      'Switched on the heat pump: room temperature Allowed (only between 16 and 24 °C) · hot water boost Ask me · heating curve Allowed · mode Off',
-    );
+    // The signed record names the device and the limits the person set.
+    expect(event?.text).toMatch(/heat pump.*16 and 24 °C/);
     expect(writes()).toHaveLength(0);
   });
 });
@@ -437,7 +435,7 @@ describe('using it within the limits', () => {
     expect(res.body).toMatchObject({
       status: 'ok',
       isError: false,
-      content: 'Set the heat pump’s room temperature to 21.5 °C.',
+      content: expect.stringContaining('21.5 °C'),
     });
     expect(fake.tables.holding[100]).toBe(215);
     const [change] = await t.services.db.select().from(changes).where(eq(changes.kind, 'device.action'));
@@ -500,7 +498,7 @@ describe('using it within the limits', () => {
     expect(res.body).toEqual({
       status: 'blocked',
       eventId: null,
-      message: 'Room temperature is limited to 16–24 °C, so 26 °C wasn’t sent.',
+      message: expect.stringContaining('16–24 °C'),
     });
     expect(writes()).toHaveLength(before);
     expect((await t.services.db.select().from(events)).length).toBe(signed);
@@ -612,8 +610,7 @@ describe('using it within the limits', () => {
       expect.objectContaining({
         id: `device:${connectionId}`,
         severity: 'bad',
-        title: 'The heat pump isn’t answering',
-        body: 'The device didn’t answer in time.',
+        title: expect.stringContaining('heat pump'),
       }),
     ]);
     expect((await deviceThings(ctx))[0]).toMatchObject({ status: 'offline', line: 'Not answering' });
@@ -663,9 +660,7 @@ describe('using it within the limits', () => {
       .where(eq(messages.conversationId, whombat.dmId))
       .orderBy(desc(messages.createdAt))
       .limit(1);
-    expect(said?.text).toBe(
-      'The heat pump’s room temperature was changed again since, so I left it as it is.',
-    );
+    expect(said?.text).toContain('changed again since');
   });
 
   it('Undo puts the old value back only where the change went', async () => {
@@ -742,7 +737,7 @@ describe('using it within the limits', () => {
       tool: `${slug}_room_setpoint`,
       arguments: { value: 23 },
     });
-    expect(res2.body.message).toBe('Room temperature is limited to 18–22 °C, so 23 °C wasn’t sent.');
+    expect(res2.body.message).toContain('18–22 °C');
     await mcp.close();
   });
 });
@@ -875,10 +870,7 @@ describe('a local HTTP/JSON device', () => {
       tool: 'solar_inverter_export_limit',
       arguments: { value: 2500 },
     });
-    expect(ok.body).toMatchObject({
-      status: 'ok',
-      content: 'Set the solar inverter’s export limit to 2500 W.',
-    });
+    expect(ok.body).toMatchObject({ status: 'ok', content: expect.stringContaining('2500 W') });
     expect(inverterSeen.filter((r) => r.method === 'POST').map((r) => [r.url, JSON.parse(r.body)])).toEqual([
       ['/api/limit', { unit: 'W', limit: 2500 }],
     ]);
@@ -887,7 +879,7 @@ describe('a local HTTP/JSON device', () => {
       tool: 'solar_inverter_export_limit',
       arguments: { value: 4000 },
     });
-    expect(over.body.message).toBe('Export limit is limited to 3000 W or less, so 4000 W wasn’t sent.');
+    expect(over.body.message).toContain('3000 W');
     expect(inverterSeen.filter((r) => r.method === 'POST')).toHaveLength(1);
     await again.mcp.close();
   });

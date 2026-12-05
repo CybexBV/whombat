@@ -350,15 +350,7 @@ describe('changing how VAT is filed', () => {
         },
       }),
     ).rejects.toMatchObject({ code: 'bad_request' });
-
-    // Set up ahead of its first day: KOR may start on that day.
-    const firstDay = `${Number(today.slice(0, 4)) + 1}-01-01`;
-    const ahead = await korBusiness('SetUpAhead', {
-      startDate: firstDay,
-      vatSchemes: [{ startsOn: firstDay, endsOn: null, scheme: 'kor' }],
-    });
-    const read = await apiCall('finance.administrationsGet', { params: { administrationId: ahead } });
-    expect(read.administration.vatFiling).toBe('kor');
+    // A business set up ahead of its first day may start KOR on that day (the set-up-ahead case below).
   });
 
   it('reports today’s VAT filing from the periods, whatever the stored copy says', async () => {
@@ -1368,13 +1360,15 @@ describe('what a scheme change leaves behind', () => {
     expect([await rowsOf(editedDossier), await rowsOf(bookedDossier)]).toEqual(before);
   });
 
-  it('reads a business set up ahead by its first day', async () => {
+  it('takes and reads a business set up ahead by its first day, KOR from that day', async () => {
     const today = await serverToday();
     const firstDay = `${Number(today.slice(0, 4)) + 1}-01-01`;
     const ahead = await korBusiness('AheadOverview', {
       startDate: firstDay,
       vatSchemes: [{ startsOn: firstDay, endsOn: null, scheme: 'kor' }],
     });
+    const read = await apiCall('finance.administrationsGet', { params: { administrationId: ahead } });
+    expect(read.administration.vatFiling).toBe('kor');
     const overview = await apiCall('finance.overview', { query: { administrationId: ahead } });
     const vat = overview.businesses[0].vat;
     expect(vat).toMatchObject({ period: `${firstDay.slice(0, 4)}-Q1`, scheme: 'kor' });

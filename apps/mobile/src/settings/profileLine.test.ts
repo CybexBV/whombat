@@ -7,8 +7,4 @@ describe('the line under your name in Settings → Profile', () => {
     expect(profileLine({ email: 'mara@example.com' }, false)).toBe('mara@example.com');
     expect(profileLine({ email: memberAccountEmail('acc_noor') }, false)).toBeNull();
   });
-
-  it('says demo in the demo world', () => {
-    expect(profileLine({ email: 'mara@example.com', title: 'Founder' }, true)).toContain('Founder');
-  });
 });

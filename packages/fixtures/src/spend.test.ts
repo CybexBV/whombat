@@ -1,9 +1,9 @@
 /** Spend in the mock world (Whombat spend.md): the fixtures parse, add up, and the fixture fetch serves them. */
 import { api } from '@whombat/core/contracts';
-import { formatTokenCount, SpendOverview, spendLine, spendTokens } from '@whombat/core/domain';
+import { SpendOverview } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { createFixtureFetch } from './fetch.js';
-import { SPEND_TURNS, spendOverview, spendWeek } from './spend.js';
+import { SPEND_TURNS, spendOverview } from './spend.js';
 
 const BASE = 'http://fixtures.local/api/v1';
 
@@ -16,13 +16,6 @@ describe('spend fixtures', () => {
     expect(overview.totals.month.turns).toBe(SPEND_TURNS.length);
     expect(overview.totals.month.unreportedTurns).toBe(2);
     expect(overview.plans.map((p) => p.planId)).toEqual(['pln_invoice-pdf']);
-  });
-
-  it('have plausible numbers: millions of tokens a month, a few dollars a day', () => {
-    expect(formatTokenCount(spendTokens(overview.totals.month))).toMatch(/^\d+(\.\d)?M$/);
-    const week = spendWeek();
-    expect(week.week).toEqual(overview.totals.week);
-    expect(spendLine(week.week)).toMatch(/^This week: [\d.]+[kM] tokens · about \$[\d,]+\.\d\d$/);
   });
 
   it('are served by createFixtureFetch()', async () => {

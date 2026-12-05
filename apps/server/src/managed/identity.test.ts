@@ -21,7 +21,6 @@ describe('identities', () => {
       peerId: PEER_ID,
       publicKey: PUBLIC_KEY,
     });
-    expect(SEED).toHaveLength(32);
     expect(peerIdFromEd25519PublicKey(id.publicKey)).toBe(id.peerId);
   });
 

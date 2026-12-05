@@ -45,11 +45,7 @@ test('lapsed: a message to the agent is refused, a plain comment still posts', a
   const composer = page.getByRole('textbox', { name: /Comment on PR #482/ });
   await composer.fill('@Neo draft the release notes');
   await composer.press('Enter');
-  await expect(
-    page.getByText(
-      'Your Whombat’s subscription has ended, so your agent and automations are paused. You can still read and export everything.',
-    ),
-  ).toBeVisible();
+  await expect(page.getByText('your agent and automations are paused', { exact: false })).toBeVisible();
   await composer.fill('Lunch at one');
   await composer.press('Enter');
   await expect(page.getByText('Lunch at one')).toBeVisible();
@@ -101,11 +97,7 @@ test('control’s claim refusals: a self-installed box, and the plan’s Whombat
   };
   await fake(page, 'claimRefusal', 'self_install_not_allowed');
   await claim();
-  await expect(
-    page.getByText(
-      'This Whombat was installed by hand, and your plan doesn’t include self-installed Whombats.',
-    ),
-  ).toBeVisible();
+  await expect(page.getByText('installed by hand', { exact: false })).toBeVisible();
   await fake(page, 'claimRefusal', 'devices_allowed_reached');
   await claim();
   await expect(page.getByText('Your plan covers 1 Whombat.')).toBeVisible();
@@ -125,9 +117,7 @@ test('deleting the cloud account: what goes and what stays, the typed email, ref
   await expect(go).toBeDisabled();
   await page.getByLabel('Type your email to confirm').fill('mara@burrowhq.example');
   await go.click();
-  await expect(
-    page.getByText('Your organization still has a Whombat. Retire it first, or contact support.'),
-  ).toBeVisible();
+  await expect(page.getByText('Your organization still has a Whombat.', { exact: false })).toBeVisible();
   await fake(page, 'deleteRefusal', 'subscription_live');
   await go.click();
   await expect(

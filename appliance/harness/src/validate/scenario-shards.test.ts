@@ -53,7 +53,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('private scenario report aggregation', () => {
-  it('imports the exact scenario and evidence, then purges only its private environment', async () => {
+  it('clears what a killed run left, imports the exact scenario and evidence, then purges only its private environment', async () => {
     response(goodReport());
     const result = await runScenarioShard(file, 1, dir, () => {});
     expect(result.scenarios).toEqual(goodReport().scenarios);
@@ -68,11 +68,7 @@ describe('private scenario report aggregation', () => {
     expect(options.env?.WB_MGD_PINS).toBe(PINS_FILE);
     expect(vi.mocked(run).mock.calls[0]?.[1]).toEqual(args);
     expect(vi.mocked(run).mock.calls[1]?.[2].env).toEqual(options.env);
-  });
-
-  it('clears a private environment a killed run left before checking its ports', async () => {
-    response(goodReport());
-    await runScenarioShard(file, 1, dir, () => {});
+    // A private environment a killed run left is cleared before its ports are checked.
     const order = vi.mocked(run).mock.invocationCallOrder[0] ?? 0;
     expect(vi.mocked(busyPorts).mock.invocationCallOrder[0]).toBeGreaterThan(order);
   });

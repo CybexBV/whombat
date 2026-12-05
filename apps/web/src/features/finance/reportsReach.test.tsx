@@ -55,93 +55,7 @@ async function someEntry(services: AppServices): Promise<FinanceEntry> {
 }
 
 describe('an account’s ledger', () => {
-  it('shows every line page after page, and opens an entry’s trail from its number', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    const entry = await someEntry(services);
-    // 201 lines of €1 on the cash account, given 200 at a time as the box does.
-    const rows: LedgerRow[] = Array.from({ length: 201 }, (_, i) => ({
-      entryId: entry.id,
-      entryNumber: i + 1,
-      entryDate: '2026-01-05',
-      lineId: `fln_line${String(i).padStart(4, '0')}`,
-      description: `Line ${i + 1}`,
-      debit: 100,
-      credit: 0,
-      balance: (i + 1) * 100,
-      documentId: null,
-      dossierId: null,
-      bankLineId: null,
-    }));
-    const asked: (string | undefined)[] = [];
-    answer(services, {
-      [f.reportsTrialBalance.id]: (q) => ({
-        administrationId: HOLD,
-        from: q.from,
-        to: q.to,
-        rows: [
-          {
-            accountId: 'fac_cash',
-            code: '1000',
-            name: 'Kas',
-            type: 'asset',
-            rgsCode: null,
-            opening: 0,
-            debit: 20100,
-            credit: 0,
-            closing: 20100,
-          },
-        ],
-        totals: { debit: 20100, credit: 0 },
-      }),
-      [f.reportsLedger.id]: (q) => {
-        const cursor = q.cursor as string | undefined;
-        asked.push(cursor);
-        const from = cursor ? Number(cursor) : 0;
-        const limit = Number(q.limit);
-        return {
-          account: {
-            id: 'fac_cash',
-            administrationId: HOLD,
-            code: '1000',
-            name: 'Kas',
-            type: 'asset',
-            rgsCode: null,
-            defaultVatCode: null,
-            role: null,
-            activeFrom: null,
-            activeUntil: null,
-          },
-          opening: 0,
-          rows: rows.slice(from, from + limit),
-          nextCursor: from + limit < rows.length ? String(from + limit) : null,
-        };
-      },
-    });
-
-    renderApp(`/finance/reports?report=trial&admin=${HOLD}`, services);
-    await user.click(await screen.findByText('Kas'));
-    await waitFor(() => expect(document.querySelectorAll('[data-ledger-line]')).toHaveLength(200));
-    await user.click(screen.getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(document.querySelectorAll('[data-ledger-line]')).toHaveLength(201));
-    expect(document.querySelector('[data-ledger-line="fln_line0200"]')).not.toBeNull();
-    expect(asked).toEqual([undefined, '200']);
-    // Every line is there, so nothing is left to show.
-    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
-
-    const last = document.querySelector('[data-ledger-line="fln_line0200"]') as HTMLElement;
-    await user.click(within(last).getByRole('button', { name: /201/ }));
-    const trail = await waitFor(() => {
-      const row = document.querySelector(`[data-trail="${entry.id}"]`);
-      expect(row).not.toBeNull();
-      return row as HTMLElement;
-    });
-    expect(await within(trail).findByText('Where it came from')).toBeTruthy();
-  });
-});
-
-describe('an account’s ledger after a line is booked near the top', () => {
-  it('reads the pages shown again from the first, so no line slips between two pages', async () => {
+  it('shows every line page after page, reads them again from the first after a line is booked near the top, and opens an entry’s trail', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     const entry = await someEntry(services);
@@ -210,6 +124,8 @@ describe('an account’s ledger after a line is booked near the top', () => {
     await waitFor(() => expect(shown()).toHaveLength(200));
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(shown()).toHaveLength(250));
+    // Every line is there, so nothing is left to show.
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
 
     // A line backdated to the top: the old last line of the first page moves to the second.
     rows = [row('fln_early', 251), ...rows];
@@ -219,48 +135,21 @@ describe('an account’s ledger after a line is booked near the top', () => {
     await waitFor(() => expect(shown()).toHaveLength(251));
     expect(shown()).toContain('fln_line0199');
     expect(new Set(shown()).size).toBe(251);
+
+    // A line's entry number opens where it came from.
+    const last = document.querySelector('[data-ledger-line="fln_line0249"]') as HTMLElement;
+    await user.click(within(last).getByRole('button', { name: /250/ }));
+    const trail = await waitFor(() => {
+      const found = document.querySelector(`[data-trail="${entry.id}"]`);
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    expect(await within(trail).findByText('Where it came from')).toBeTruthy();
   });
 });
 
 describe('the VAT return’s lines to review', () => {
-  it('counts all of them and shows the ones past the first 500', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    const entry = await someEntry(services);
-    const lines = Array.from({ length: 501 }, (_, i) => ({
-      lineId: `fln_review${String(i).padStart(4, '0')}`,
-      entryId: entry.id,
-      reason: 'no_code',
-    }));
-    const call = services.client.session.call.bind(services.client.session);
-    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
-      if (ep.id !== f.reportsVat.id) return call(ep, input, options);
-      const answered = await call(ep, input, options);
-      const cursor = (input.query as { cursor?: string }).cursor;
-      const from = cursor ? Number(cursor) : 0;
-      return {
-        ...answered,
-        body: {
-          ...(answered.body as object),
-          toReview: lines.slice(from, from + 500),
-          toReviewCount: lines.length,
-          toReviewNext: from + 500 < lines.length ? String(from + 500) : null,
-        },
-      };
-    });
-
-    renderApp(`/finance/reports?report=vat&admin=${HOLD}`, services);
-    await waitFor(() => expect(document.querySelector('[data-vat-review="501"]')).not.toBeNull());
-    await waitFor(() => expect(document.querySelectorAll('[data-review-line]')).toHaveLength(500));
-    await user.click(screen.getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(document.querySelectorAll('[data-review-line]')).toHaveLength(501));
-    expect(document.querySelector('[data-review-line="fln_review0500"]')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
-  });
-});
-
-describe('the VAT return’s lines to review after a line is booked near the top', () => {
-  it('reads the pages shown again from the first, so no line slips between two pages', async () => {
+  it('counts all of them, shows the ones past the first 500, and reads them again from the first after a line is booked near the top', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     const entry = await someEntry(services);
@@ -288,9 +177,11 @@ describe('the VAT return’s lines to review after a line is booked near the top
       [...document.querySelectorAll('[data-review-line]')].map((r) => r.getAttribute('data-review-line'));
 
     renderApp(`/finance/reports?report=vat&admin=${HOLD}`, services);
+    await waitFor(() => expect(document.querySelector('[data-vat-review="501"]')).not.toBeNull());
     await waitFor(() => expect(shown()).toHaveLength(500));
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(shown()).toHaveLength(501));
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
 
     lines = [line('fln_early'), ...lines];
     await act(async () => {
@@ -318,39 +209,16 @@ describe('an open invoice', () => {
     ...over,
   });
 
-  it('keeps its due date beside what was paid of it', async () => {
+  it('keeps its due date beside what was paid, puts receipts in their own section and shows numberless documents by kind and date', async () => {
     const services = fixtureServices({ finance: 'seeded' });
-    answer(services, {
-      [f.reportsOpenItems.id]: () => ({ items: [item({})], nextCursor: null }),
+    const partPaid = item({});
+    // Corrected from €100 to €80 by a later opening file: its original is what the books now hold, so nothing was paid.
+    const corrected = item({
+      itemRef: 'fcp_other:VH-2',
+      counterpartyName: 'Other Customer B.V.',
+      invoiceNumber: 'VH-2',
+      original: 8000,
     });
-    renderApp(`/finance/reports?report=open&admin=${HOLD}`, services);
-    const owed = await waitFor(() => {
-      const card = document.querySelector('[data-open-items="receivable"]');
-      expect(card?.textContent).toContain('Example Customer B.V.');
-      return card as HTMLElement;
-    });
-    expect(owed.textContent).toMatch(/Part paid/);
-    expect(owed.textContent).toMatch(/Due /);
-  });
-
-  it('says nothing was paid of an invoice the opening balance corrected', async () => {
-    const services = fixtureServices({ finance: 'seeded' });
-    // Corrected from €100 to €80 by a later opening file: its original is what the books now hold.
-    answer(services, {
-      [f.reportsOpenItems.id]: () => ({ items: [item({ original: 8000 })], nextCursor: null }),
-    });
-    renderApp(`/finance/reports?report=open&admin=${HOLD}`, services);
-    const owed = await waitFor(() => {
-      const card = document.querySelector('[data-open-items="receivable"]');
-      expect(card?.textContent).toContain('Example Customer B.V.');
-      return card as HTMLElement;
-    });
-    expect(owed.textContent).not.toMatch(/Part paid/);
-    expect(owed.textContent).toMatch(/Due /);
-  });
-
-  it('puts receipts in their own section and shows numberless documents by kind and date', async () => {
-    const services = fixtureServices({ finance: 'seeded' });
     const receipt = item({
       itemRef: 'fcp_shop:~fds_rcpt1',
       side: 'payable',
@@ -376,9 +244,16 @@ describe('an open invoice', () => {
       dueDate: null,
     });
     answer(services, {
-      [f.reportsOpenItems.id]: () => ({ items: [bill, receipt], nextCursor: null }),
+      [f.reportsOpenItems.id]: () => ({ items: [partPaid, corrected, bill, receipt], nextCursor: null }),
     });
     renderApp(`/finance/reports?report=open&admin=${HOLD}`, services);
+    const owed = await waitFor(() => {
+      const card = document.querySelector('[data-open-items="receivable"]');
+      expect(card?.textContent).toContain('Other Customer B.V.');
+      return card as HTMLElement;
+    });
+    expect(owed.querySelectorAll('[data-part-paid]')).toHaveLength(1);
+    expect(owed.textContent?.match(/Due /g)).toHaveLength(2);
     const payable = await waitFor(() => {
       const card = document.querySelector('[data-open-items="payable"]');
       expect(card?.textContent).toContain('Vendor B.V.');
@@ -414,56 +289,10 @@ describe('the comparison’s header', () => {
     explanation: status === 'explained' ? 'Bank costs booked late' : null,
     explainedAt: status === 'explained' ? '2026-04-10T10:00:00.000Z' : null,
   });
-  const header = async (cmp: Partial<FinanceComparison>) => {
+
+  it('says everything matches only when every figure was compared and agrees, and names what stands in the way', async () => {
     const services = fixtureServices({ finance: 'seeded' });
-    answer(services, {
-      [f.reportsComparison.id]: (q) => ({
-        administrationId: HOLD,
-        period: q.period,
-        hasReference: { vat: true, balances: true },
-        rows: [],
-        ...cmp,
-      }),
-    });
-    renderApp(`/finance/reports?report=compare&admin=${HOLD}`, services);
-    return waitFor(() => {
-      const line = document.querySelector('[data-differences]');
-      expect(line).not.toBeNull();
-      return line as HTMLElement;
-    });
-  };
-
-  it('doesn’t say everything matches while an explained difference remains', async () => {
-    const line = await header({ rows: [row('explained')], vatToReview: 0 });
-    expect(line.getAttribute('data-explained')).toBe('1');
-    expect(line.hasAttribute('data-all-same')).toBe(false);
-    expect(line.textContent).not.toContain('Everything matches');
-    expect(line.textContent).toContain('explained');
-  });
-
-  it('says which of the accountant’s figures weren’t supplied', async () => {
-    const line = await header({ rows: [row('same')], hasReference: { vat: false, balances: true } });
-    expect(line.hasAttribute('data-all-same')).toBe(false);
-    expect(document.querySelector('[data-comparison-missing="vat"]')).not.toBeNull();
-    expect(document.querySelector('[data-comparison-missing="balances"]')).toBeNull();
-  });
-
-  it('shows the VAT return’s lines to review beside a VAT match', async () => {
-    const line = await header({ rows: [row('same', 'vat_rubric'), row('same')], vatToReview: 3 });
-    expect(line.hasAttribute('data-all-same')).toBe(false);
-    expect(
-      document.querySelector('[data-comparison-vat-review]')?.getAttribute('data-comparison-vat-review'),
-    ).toBe('3');
-  });
-
-  it('says everything matches when every figure was compared and agrees', async () => {
-    const line = await header({ rows: [row('same', 'vat_rubric'), row('same')], vatToReview: 0 });
-    expect(line.hasAttribute('data-all-same')).toBe(true);
-    expect(line.textContent).toContain('Everything matches');
-  });
-
-  it('names a figure the accountant’s leave out, and doesn’t say everything matches', async () => {
-    // A €100 sale with €21 VAT, the balances alike, and a return of the VAT only: the turnover isn't compared.
+    // A €100 sale with €21 VAT and a return of the VAT only: the turnover isn't compared.
     const turnover: ComparisonRow = {
       ...row('same', 'vat_rubric'),
       key: '1a.base',
@@ -474,12 +303,47 @@ describe('the comparison’s header', () => {
       differenceId: null,
       status: 'no_reference',
     };
-    const line = await header({ rows: [row('same', 'vat_rubric'), turnover, row('same')], vatToReview: 0 });
+    // An explained difference, no balances supplied, lines waiting on the return and a figure left out.
+    let cmp: Partial<FinanceComparison> = {
+      rows: [row('explained'), row('same', 'vat_rubric'), turnover],
+      hasReference: { vat: true, balances: false },
+      vatToReview: 3,
+    };
+    answer(services, {
+      [f.reportsComparison.id]: (q) => ({
+        administrationId: HOLD,
+        period: q.period,
+        hasReference: { vat: true, balances: true },
+        rows: [],
+        ...cmp,
+      }),
+    });
+    renderApp(`/finance/reports?report=compare&admin=${HOLD}`, services);
+    const line = await waitFor(() => {
+      const found = document.querySelector('[data-differences]');
+      expect(found?.getAttribute('data-explained')).toBe('1');
+      return found as HTMLElement;
+    });
     expect(line.hasAttribute('data-all-same')).toBe(false);
     expect(line.textContent).not.toContain('Everything matches');
+    expect(document.querySelector('[data-comparison-missing="balances"]')).not.toBeNull();
+    expect(document.querySelector('[data-comparison-missing="vat"]')).toBeNull();
+    expect(
+      document.querySelector('[data-comparison-vat-review]')?.getAttribute('data-comparison-vat-review'),
+    ).toBe('3');
     const note = document.querySelector('[data-comparison-not-compared]');
     expect(note?.getAttribute('data-comparison-not-compared')).toBe('vat_rubric:1a.base');
     expect(note?.textContent).toContain('1a · Turnover');
+
+    // Every figure supplied, compared and alike, and VAT waits on nothing.
+    cmp = { rows: [row('same', 'vat_rubric'), row('same')], vatToReview: 0 };
+    await act(async () => {
+      await services.queryClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(document.querySelector('[data-differences]')?.hasAttribute('data-all-same')).toBe(true),
+    );
+    expect(document.querySelector('[data-differences]')?.textContent).toContain('Everything matches');
   });
 
   it('names the file that stored the period’s figures, never the latest import of another', async () => {

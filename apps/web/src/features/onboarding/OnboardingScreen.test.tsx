@@ -22,9 +22,9 @@ vi.mock('../ai/terminal', () => ({
 }));
 
 describe('OnboardingScreen (fixture bootstrap)', () => {
-  it('renders step 1 copy and checks the name against the seeded burrow', async () => {
+  it('renders step 1 copy, checks the name against the seeded burrow, and Skip for now leaves', async () => {
     const user = userEvent.setup();
-    renderApp('/onboarding');
+    const app = renderApp('/onboarding');
     await screen.findByRole('heading', { name: 'Name your Whombat' });
     expect(screen.getByText('STEP 1 OF 3')).toBeTruthy();
     // Three steps (Whombat one-agent.md OA-13, one-person.md OP-11); “Set up your AI” replaces the mock's “Connect your
@@ -41,12 +41,7 @@ describe('OnboardingScreen (fixture bootstrap)', () => {
     // Burrows are path-based at app.whombat.com.
     expect(screen.getByText('app.whombat.com/burrow-hq')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
-  });
 
-  it('"Skip for now" leaves onboarding for the account’s first burrow', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/onboarding');
-    await screen.findByRole('heading', { name: 'Name your Whombat' });
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await waitFor(() => expect(app.location()).not.toMatch(/^\/onboarding/));
   });
@@ -429,7 +424,9 @@ describe('OnboardingScreen (mocked server)', () => {
 
   it('installs a client as soon as it is chosen, with the runtime’s progress, and nothing else (AP-194)', async () => {
     const user = userEvent.setup();
-    const ai = createFakeAi({ installMs: 1_500 });
+    // The install moves only when the test moves the fake's clock, so a slow machine can't skip a step.
+    let now = Date.now();
+    const ai = createFakeAi({ installMs: 1_000, now: () => now });
     const calls: { method: string; path: string; body: unknown }[] = [];
     renderApp('/onboarding', mockedServices(mockServer({ ai, calls })));
     await toAiStep(user);
@@ -438,11 +435,11 @@ describe('OnboardingScreen (mocked server)', () => {
     // No Install button to find: the bar shows up by itself and fills with the percentages the list reports.
     const bar = await within(card).findByRole('progressbar');
     expect(within(card).queryByRole('button', { name: 'Install' })).toBeNull();
-    await waitFor(() => expect(Number(bar.getAttribute('aria-valuenow'))).toBeGreaterThan(0), {
-      timeout: 3000,
-    });
-    expect(within(card).getByText(/^Installing · \d+%$/)).toBeTruthy();
-    expect(await within(card).findByText('Installed · 2.1.278', {}, { timeout: 4000 })).toBeTruthy();
+    now += 500;
+    await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('50'), { timeout: 3000 });
+    expect(within(card).getByText('Installing · 50%')).toBeTruthy();
+    now += 500;
+    expect(await within(card).findByText('Installed · 2.1.278', {}, { timeout: 3000 })).toBeTruthy();
     expect(within(card).queryByRole('progressbar')).toBeNull();
     const installs = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/install'));
     expect(installs.map((c) => c.path)).toEqual(['/clients/claude/install']);

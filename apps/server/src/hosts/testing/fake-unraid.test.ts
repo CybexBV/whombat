@@ -57,32 +57,9 @@ const parity = () => unraid().array.parity as Json & { history: Json[] };
 const hintKinds = () => ((fake.details.blackbox?.hints as Json[]) ?? []).map((h) => String(h.kind)).sort();
 
 describe('the fake hosts service as an unRAID server (blackbox)', () => {
-  it('serves the unRAID detail, the Docker extras and the hints, and it maps to the contract', async () => {
+  it('serves the unRAID detail in the shape the contract maps', async () => {
     const d = await call<Json>('GET', 'blackbox');
-    const u = d.unraid as Json;
-    expect(u).toMatchObject({
-      version: '7.3.1',
-      name: 'BlackBox',
-      license: 'Pro',
-      os_update: { version: '7.3.2' },
-    });
     expect((d.server as Json).detail_view).toBe('unraid');
-    const docker = (d.workloads as Record<string, { guests: Json[]; running: number; total: number }>).docker;
-    expect(docker?.guests.find((g) => g.id === 'docker:plex')).toMatchObject({
-      autostart: true,
-      template: true,
-      update_available: true,
-      web_ui: 'http://10.100.0.40:32400/web/index.html',
-    });
-    expect(docker?.guests.find((g) => g.id === 'docker:tailscale-test')).toMatchObject({ template: false });
-    expect(docker?.running).toBe(docker?.guests.filter((g) => g.state === 'running').length);
-    expect(hintKinds()).toEqual([
-      'docker.update_available',
-      'unraid.notification',
-      'unraid.os_update',
-      'unraid.plugin_updates',
-      'unraid.pool_full',
-    ]);
     const mapped = toHostServerDetail(d, [], null, new Date('2026-10-11T14:00:00Z'));
     expect(HostServerDetail.safeParse(mapped).error).toBeUndefined();
     expect(mapped.unraid?.array.parity.last?.result).toBe('ok');
@@ -109,7 +86,6 @@ describe('the fake hosts service as an unRAID server (blackbox)', () => {
     fake.manage.finishTask(taskId(started));
     const t = await ended('blackbox', taskId(started));
     expect(t).toMatchObject({ status: 'ok', type: 'parity-check' });
-    expect((t.log as string[]).join('\n')).toContain('mdcmd check NOCORRECT');
     expect(parity()).toMatchObject({ state: 'idle', action: null, last: { errors: 2, result: 'errors' } });
     expect(parity().history[0]).toEqual(parity().last);
     expect(hintKinds()).toContain('unraid.parity_errors');

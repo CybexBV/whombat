@@ -1,20 +1,17 @@
 import type { WorkLine } from '@whombat/client';
 import type { Message } from '@whombat/core';
-import { MESSAGES_BY_CONVERSATION, PRINCIPALS } from '@whombat/fixtures';
+import { MESSAGES_BY_CONVERSATION } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
   activeCommand,
   historyMessages,
   isFailedTurn,
   newestAgentFace,
-  principalLookup,
   replyFaceState,
   sameWorkLine,
 } from './model';
 
-const _TZ = 'Europe/Amsterdam';
 const billing = MESSAGES_BY_CONVERSATION.cnv_pr482 ?? [];
-const _lookup = principalLookup({ principals: PRINCIPALS });
 
 describe('history and day grouping', () => {
   it('flattens infinite pages (newest page first) into one list, oldest first, without duplicates', () => {

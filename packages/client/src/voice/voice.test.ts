@@ -4,7 +4,7 @@
  * Settings → This Whombat → VOICE TYPING and the mic show.
  */
 import { DUTCH_VOICE_LICENCE_URL, DUTCH_VOICE_LICENCE_VERSION, type VoiceTyping } from '@whombat/core/domain';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeSession } from '../session/fake-session';
 import { OperationError } from '../session/managed-ops';
 import { StreamError } from '../session/types';
@@ -61,7 +61,7 @@ describe('voice typing over the session', () => {
     expect(long.seconds).toBe(40);
   });
 
-  it('answers a refusal with the box’s reason', async () => {
+  it('answers a refusal with the box’s reason, and refuses a recording over five minutes before its bytes go', async () => {
     const voice = createFakeVoice({ ...instant });
     const { api } = open(voice);
     voice.refuseNext('busy');
@@ -71,10 +71,6 @@ describe('voice typing over the session', () => {
     await api.update({ on: false });
     const off = await api.transcribe({ burrow: 'home', wav: seconds(1) }).catch((e: unknown) => e);
     expect(voiceTypingProblemOf(off)).toBe('dictation_off');
-  });
-
-  it('refuses a recording over five minutes before its bytes go', async () => {
-    const { api } = open(createFakeVoice({ ...instant }));
     const tooLong = await api.transcribe({ burrow: 'home', wav: seconds(301) }).catch((e: unknown) => e);
     expect(voiceTypingProblemOf(tooLong)).toBe('too_long');
   });
@@ -86,9 +82,10 @@ describe('voice typing over the session', () => {
     expect(before.models.find((m) => m.id === 'whisper')).toMatchObject({ state: 'absent', inUse: true });
     const fetching = await api.fetchModel('whisper');
     expect(fetching.models.find((m) => m.id === 'whisper')?.state).toBe('downloading');
-    await new Promise((r) => setTimeout(r, 10));
-    const after = await api.get();
-    expect(after).toMatchObject({ uses: 'whisper', ready: true });
+    // The fake's timers run at once: the download ends a few turns later.
+    await vi.waitFor(async () => expect(await api.get()).toMatchObject({ uses: 'whisper', ready: true }), {
+      interval: 1,
+    });
     const nl = await api.update({ language: 'nl', model: 'parakeet' });
     expect(nl).toMatchObject({ language: 'nl', model: 'parakeet', uses: 'parakeet' });
     expect((await api.removeModel('whisper')).models.find((m) => m.id === 'whisper')?.state).toBe('absent');
@@ -116,8 +113,7 @@ describe('voice typing over the session', () => {
       state: 'downloading',
       licenceVersion: DUTCH_VOICE_LICENCE_VERSION,
     });
-    await new Promise((r) => setTimeout(r, 10));
-    expect((await api.get()).dutchVoice?.state).toBe('ready');
+    await vi.waitFor(async () => expect((await api.get()).dutchVoice?.state).toBe('ready'), { interval: 1 });
     const off = await api.setDutchVoice({ on: false });
     expect(off.dutchVoice).toMatchObject({
       on: false,
@@ -154,13 +150,10 @@ describe('the mic', () => {
 });
 
 describe('Settings → VOICE TYPING', () => {
-  it('is shown only where the box has the speech service', () => {
-    expect(voiceSectionShown(typing())).toBe(true);
+  it('is shown only where the box has the speech service, and lists the choices and models', () => {
     expect(voiceSectionShown(typing({ available: false }))).toBe(false);
     expect(voiceSectionShown(null)).toBe(false);
-  });
-
-  it('lists the choices, what Automatic uses now and the models with their size and action', () => {
+    expect(voiceSectionShown(typing())).toBe(true);
     const v = voiceSectionView(typing());
     expect(v.on.on).toBe(true);
     expect(v.model.options.map((o) => o.value)).toEqual(['auto', 'parakeet', 'whisper']);

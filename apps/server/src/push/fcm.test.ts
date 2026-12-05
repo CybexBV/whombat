@@ -35,13 +35,6 @@ describe('buildFcmMessage', () => {
     expect(message.message.android.priority).toBe('high');
   });
 
-  it('says when previews are off, in the data and in the payload', () => {
-    const message = buildFcmMessage({ ...payload, preview: false }, 'device-token');
-    expect(message.message.data).toMatchObject({ preview: 'false' });
-    expect(JSON.parse(message.message.data.payload).preview).toBe(false);
-    expect(buildFcmMessage(payload, 'device-token').message.data).not.toHaveProperty('preview');
-  });
-
   it('never sends the words it was handed when previews are off, in the data or the payload copy', () => {
     const built = buildFcmMessage(
       {
@@ -60,6 +53,8 @@ describe('buildFcmMessage', () => {
     expect(built.message.data.title).toBe('Whombat');
     expect(built.message.data.body).toBe(genericPushText('agent_update', 'en'));
     expect(JSON.parse(built.message.data.payload)).toMatchObject({ preview: false, kind: 'agent_update' });
+    expect(built.message.data).toMatchObject({ preview: 'false' });
+    expect(buildFcmMessage(payload, 'device-token').message.data).not.toHaveProperty('preview');
   });
 
   it('keeps a generic line in the person’s language when previews are off', () => {
@@ -127,7 +122,7 @@ describe('buildFcmMessage', () => {
 });
 
 describe('parseServiceAccount', () => {
-  it('accepts a well-formed Google service account key', () => {
+  it('accepts a well-formed Google service account key and nothing else', () => {
     const json = JSON.stringify({
       client_email: 'push@whombat.iam.gserviceaccount.com',
       private_key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n',
@@ -138,9 +133,7 @@ describe('parseServiceAccount', () => {
       private_key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n',
       project_id: 'whombat-prod',
     });
-  });
-
-  it('rejects invalid JSON and JSON missing required fields', () => {
+    // Invalid JSON, or JSON without the required fields.
     expect(parseServiceAccount('not json')).toBeNull();
     expect(parseServiceAccount(JSON.stringify({ client_email: 'a@b.com' }))).toBeNull();
   });
@@ -149,16 +142,10 @@ describe('parseServiceAccount', () => {
 describe('sendFcm', () => {
   const device: PushDevice = { id: 'device_1', provider: 'fcm', token: 'tok', webPush: null };
 
-  it('skips (without throwing) when FCM_SERVICE_ACCOUNT_JSON is unset', async () => {
-    const config = loadConfig({});
-    const outcome = await sendFcm(config, silentLogger, device, payload);
-    expect(outcome).toBe('skipped');
-  });
-
-  it('skips when the JSON is not a valid service account key', async () => {
-    const config = loadConfig({ FCM_SERVICE_ACCOUNT_JSON: '{"nope":true}' });
-    const outcome = await sendFcm(config, silentLogger, device, payload);
-    expect(outcome).toBe('skipped');
+  it('skips, without throwing, when there is no usable service account key', async () => {
+    expect(await sendFcm(loadConfig({}), silentLogger, device, payload)).toBe('skipped');
+    const broken = loadConfig({ FCM_SERVICE_ACCOUNT_JSON: '{"nope":true}' });
+    expect(await sendFcm(broken, silentLogger, device, payload)).toBe('skipped');
   });
 
   it('development: posts the FCM message to FCM_RELAY_URL instead of Google', async () => {

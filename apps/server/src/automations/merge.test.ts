@@ -214,36 +214,22 @@ describe('mergeReadiness', () => {
   });
 
   it('leaves it for a person, in order', () => {
-    const fails = (t: MergeTarget | null, o: Parameters<typeof ready>[1] = {}) => {
+    // Each case also breaks every rule after it, so the cause says which one came first.
+    const cause = (t: MergeTarget | null, o: Parameters<typeof ready>[1] = {}) => {
       const r = ready(t, o);
-      return r.kind === 'fail' ? [r.error, r.summary] : r;
+      return r.kind === 'fail' ? r.cause : r.kind;
     };
-    expect(fails(null)).toEqual([
-      'Whombat doesn’t know PR #10 in acme/web, so I left it for you.',
-      'PR #10 not found',
-    ]);
-    expect(fails(target({ state: 'closed', checks: ['failed'] }))).toEqual([
-      'PR #10 was closed, so there was nothing to merge.',
-      'PR #10 was closed',
-    ]);
-    expect(fails(target({ headSha: 'b'.repeat(40), checks: ['passed'] }))).toEqual([
-      'PR #10 changed after the review, so I left it for you.',
-      'PR #10 changed after the review',
-    ]);
+    expect(cause(null)).toBe('unknown');
+    expect(ready(null)).toMatchObject({ error: expect.stringContaining('PR #10 in acme/web') });
+    expect(cause(target({ state: 'closed', checks: ['failed'] }))).toBe('closed');
+    expect(cause(target({ headSha: 'b'.repeat(40), checks: ['passed'] }))).toBe('changed');
     expect(
-      fails(target({ checks: ['passed'] }), { review: { ...approved, verdict: 'changes_needed' } }),
-    ).toEqual([
-      'The review asked for changes, so I left PR #10 for you.',
-      'The review asked for changes on PR #10',
-    ]);
-    expect(fails(target({ checks: ['failed'], reviewers: ['approved', 'changes_requested'] }))).toEqual([
-      'Someone asked for changes on PR #10, so I left it for you.',
-      'Changes requested on PR #10',
-    ]);
-    expect(fails(target({ checks: ['passed', 'failed'] }))).toEqual([
-      'Checks failed on PR #10, so I left it for you.',
-      'Checks failed on PR #10',
-    ]);
+      cause(target({ checks: ['passed'] }), { review: { ...approved, verdict: 'changes_needed' } }),
+    ).toBe('review_changes');
+    expect(cause(target({ checks: ['failed'], reviewers: ['approved', 'changes_requested'] }))).toBe(
+      'changes_requested',
+    );
+    expect(cause(target({ checks: ['passed', 'failed'] }))).toBe('checks_failed');
   });
 
   it('succeeds when someone merged it meanwhile, whatever else', () => {

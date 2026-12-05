@@ -154,26 +154,17 @@ describe('the Finance folder’s levels', () => {
 });
 
 describe('adding to the Finance folder', () => {
-  it('keeps a first document added in an empty Other documents folder, in its business', async () => {
+  it('keeps a file added in Other documents in its business, even a first one; Finance reads one added anywhere else', async () => {
     const upload = vi.fn(async () => stored);
-    const place = { business: 'fad_new', year: THIS_YEAR, folder: 'other' as const };
-    expect(financeShelfView(empty, place, THIS_YEAR, 'en').kind).toBe('documents');
-    await addToFinance(upload, source, place);
-    expect(upload).toHaveBeenCalledWith(source, { purpose: 'keep', administrationId: 'fad_new' });
-  });
-
-  it('keeps a file added in Other documents, in the business it was added in', async () => {
-    const upload = vi.fn(async () => stored);
-    const place = { business: 'fad_holding', year: 2026, folder: 'other' as const };
-    expect(financeAddFor(place, 'en')?.purpose).toBe('keep');
-    await addToFinance(upload, source, place);
-    expect(upload).toHaveBeenCalledWith(source, { purpose: 'keep', administrationId: 'fad_holding' });
-  });
-
-  it('lets Finance read a file added anywhere else, with no business from staging', async () => {
-    const upload = vi.fn(async () => stored);
+    const first = { business: 'fad_new', year: THIS_YEAR, folder: 'other' as const };
+    expect(financeShelfView(empty, first, THIS_YEAR, 'en').kind).toBe('documents');
+    await addToFinance(upload, source, first);
+    expect(upload).toHaveBeenLastCalledWith(source, { purpose: 'keep', administrationId: 'fad_new' });
+    await addToFinance(upload, source, { business: 'fad_holding', year: 2026, folder: 'other' });
+    expect(upload).toHaveBeenLastCalledWith(source, { purpose: 'keep', administrationId: 'fad_holding' });
+    // Anywhere else Finance reads it, with no business from staging.
     await addToFinance(upload, source, { business: 'staging', year: 2026, folder: 'receipts' });
-    expect(upload).toHaveBeenCalledWith(source, { purpose: 'dossier', administrationId: undefined });
+    expect(upload).toHaveBeenLastCalledWith(source, { purpose: 'dossier', administrationId: undefined });
     expect(financeAddFor({}, 'en')?.purpose).toBe('dossier');
   });
 
@@ -250,7 +241,6 @@ describe('a document’s row', () => {
     const dutch = financeEntryRow(before, 'nl').line;
     expect(english.split(' · ')).toContain(financeFilesCopy('en').beforeStart);
     expect(dutch.split(' · ')).toContain(financeFilesCopy('nl').beforeStart);
-    expect(financeFilesCopy('nl').beforeStart).not.toBe(financeFilesCopy('en').beforeStart);
     expect(financeEntryRow(entry, 'nl').line.split(' · ')).toHaveLength(3);
   });
 

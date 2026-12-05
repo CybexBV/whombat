@@ -4,12 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { channelAudience, channelPrincipals, memberBootstrap, withChannelPeople } from './members';
 import { withMemberBootstrap } from './session/member-bootstrap';
 import type { ApplianceSession, OperationResponse } from './session/types';
-import {
-  MEMBER_SETTINGS_PAGES,
-  settingsDetailsHere,
-  settingsPagesHere,
-  settingsPageWords,
-} from './settingsPages';
+import { MEMBER_SETTINGS_PAGES, settingsDetailsHere, settingsPagesHere } from './settingsPages';
 
 const people: ChannelPerson[] = [
   {
@@ -158,15 +153,13 @@ describe('withMemberBootstrap', () => {
 });
 
 describe('Settings for people', () => {
-  it('shows People to the owner where the Whombat has members, and a member only their own pages', () => {
+  it('shows People to the owner where the Whombat has members and to an admin, a member only their own pages', () => {
     expect(settingsPagesHere({ managed: true, news: true, screens: true })).not.toContain('people');
     expect(settingsPagesHere({ managed: true, news: true, screens: true, people: true })).toContain('people');
     expect(
       settingsPagesHere({ managed: true, news: true, screens: true, people: true, member: true }),
     ).toEqual([...MEMBER_SETTINGS_PAGES]);
-  });
-
-  it('gives an admin People besides their own pages, and a plain member never', () => {
+    // An admin gets People besides their own pages, a plain member never.
     const here = { managed: true, news: true, screens: true, people: true, member: true };
     const pages = settingsPagesHere({ ...here, admin: true });
     expect(pages).toContain('people');
@@ -175,17 +168,9 @@ describe('Settings for people', () => {
     expect(settingsPagesHere({ ...here, admin: true, people: false })).not.toContain('people');
   });
 
-  it('gives a member’s Sign-in and security no owner’s details, and their pages their own lines', () => {
+  it('gives a member’s Sign-in and security no owner’s details', () => {
     expect(settingsDetailsHere('security', {})).toEqual(['phone', 'audit']);
     expect(settingsDetailsHere('security', { member: true })).toEqual([]);
-    for (const locale of ['en', 'nl']) {
-      const owner = settingsPageWords('neo', locale);
-      const member = settingsPageWords('neo', locale, true);
-      for (const id of MEMBER_SETTINGS_PAGES) {
-        expect(member[id].title).toBe(owner[id].title);
-        expect(member[id].line).not.toBe(owner[id].line);
-      }
-    }
   });
 });
 

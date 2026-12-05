@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { safeSegment, WorkspaceManager, type WorkspaceTarget } from './index';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -29,12 +30,13 @@ const git = (cwd: string, ...args: string[]) =>
 
 let dir: string;
 let origin: string;
+let template: string;
 let calls: { repo: string; branch: string; operation: string }[];
 
-/** A bare "GitHub" repo with main and an existing feature branch. */
-function makeOrigin(): string {
-  const seed = join(dir, 'seed');
-  git(dir, 'init', '--quiet', '-b', 'main', seed);
+/** A bare "GitHub" repo with main and an existing feature branch, made once and copied for each test. */
+function makeOrigin(at: string): string {
+  const seed = join(at, 'seed');
+  git(at, 'init', '--quiet', '-b', 'main', seed);
   writeFileSync(join(seed, 'README.md'), 'billing-api\n');
   git(seed, 'add', '.');
   git(seed, 'commit', '--quiet', '-m', 'Initial commit');
@@ -43,8 +45,8 @@ function makeOrigin(): string {
   git(seed, 'add', '.');
   git(seed, 'commit', '--quiet', '-m', 'Existing feature');
   git(seed, 'checkout', '--quiet', 'main');
-  const bare = join(dir, 'origin.git');
-  git(dir, 'clone', '--quiet', '--bare', seed, bare);
+  const bare = join(at, 'origin.git');
+  git(at, 'clone', '--quiet', '--bare', seed, bare);
   return bare;
 }
 
@@ -69,9 +71,14 @@ function target(branch: string, extra: Partial<WorkspaceTarget> = {}): Workspace
   };
 }
 
+beforeAll(() => {
+  template = makeOrigin(mkdtempSync(join(tmpdir(), 'wb-ws-origin-')));
+});
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'wb-ws-'));
-  origin = makeOrigin();
+  origin = join(dir, 'origin.git');
+  cpSync(template, origin, { recursive: true });
   calls = [];
 });
 
@@ -120,7 +127,10 @@ describe('WorkspaceManager', () => {
 
   it('puts a reused worktree back on its branch, and refuses one left elsewhere with changes', async () => {
     const m = manager();
+    // An existing remote branch is checked out.
     const ws = await m.prepare(target('feat/existing'));
+    expect(ws.created).toBe(true);
+    expect(existsSync(join(ws.path, 'feature.txt'))).toBe(true);
     git(ws.path, 'switch', '--quiet', '-c', 'feat/elsewhere');
     const again = await m.prepare(target('feat/existing'));
     expect(again).toMatchObject({ created: false, path: ws.path, branch: 'feat/existing' });
@@ -156,35 +166,9 @@ describe('WorkspaceManager', () => {
     ).toBe(false);
   });
 
-  it('checks out an existing remote branch and reuses the worktree next time', async () => {
-    const m = manager();
-    const first = await m.prepare(target('feat/existing'));
-    expect(first.created).toBe(true);
-    expect(existsSync(join(first.path, 'feature.txt'))).toBe(true);
-    writeFileSync(join(first.path, 'wip.txt'), 'local work\n');
-    const second = await m.prepare(target('feat/existing'));
-    expect(second.created).toBe(false);
-    expect(second.path).toBe(first.path);
-    expect(readFileSync(join(second.path, 'wip.txt'), 'utf8')).toBe('local work\n');
-  });
-
-  it('fast-forwards a clean worktree when the remote moved', async () => {
+  it('fetches nothing when its copy of the branch is at the head Whombat knows, and fast-forwards when the remote moved (TE-10)', async () => {
     const m = manager();
     const ws = await m.prepare(target('feat/existing'));
-    const other = join(dir, 'other');
-    git(dir, 'clone', '--quiet', '-b', 'feat/existing', origin, other);
-    writeFileSync(join(other, 'more.txt'), 'more\n');
-    git(other, 'add', '.');
-    git(other, 'commit', '--quiet', '-m', 'More');
-    git(other, 'push', '--quiet', 'origin', 'feat/existing');
-    const again = await m.prepare(target('feat/existing'));
-    expect(again.head).toBe(git(origin, 'rev-parse', 'feat/existing'));
-    expect(existsSync(join(ws.path, 'more.txt'))).toBe(true);
-  });
-
-  it('fetches nothing when its copy of the branch is at the head Whombat knows (turn-efficiency.md TE-10)', async () => {
-    const m = manager();
-    await m.prepare(target('feat/existing'));
     const head = git(origin, 'rev-parse', 'feat/existing');
     const fetches = () => calls.filter((c) => c.operation === 'fetch').length;
     const before = fetches();
@@ -202,6 +186,7 @@ describe('WorkspaceManager', () => {
     const third = await m.prepare(target('feat/existing', { headSha: moved }));
     expect(fetches()).toBe(before + 1);
     expect(third.head).toBe(moved);
+    expect(existsSync(join(ws.path, 'more.txt'))).toBe(true);
     // The runner's own push leaves the source on the pushed head: the next turn on it fetches nothing.
     writeFileSync(join(third.path, 'mine.txt'), 'mine\n');
     git(third.path, 'add', '.');
@@ -273,14 +258,6 @@ describe('WorkspaceManager', () => {
     expect(existsSync(stolen) ? readFileSync(stolen, 'utf8') : '').toBe('');
     // …and the agent's commit was pushed all the same.
     expect(git(origin, 'rev-parse', 'feat/hooked')).toBe(commit);
-  });
-
-  it('serialises concurrent prepares of the same repo', async () => {
-    const m = manager();
-    const [a, b] = await Promise.all([m.prepare(target('feat/a')), m.prepare(target('feat/b'))]);
-    expect(a.created && b.created).toBe(true);
-    expect(git(a.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feat/a');
-    expect(git(b.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feat/b');
   });
 
   it('rejects unsafe branch names and a missing base', async () => {

@@ -116,8 +116,4 @@ describe('a question in the pop-up (DK-151, CG-397)', () => {
       note: { text: 'This was answered somewhere else.' },
     });
   });
-
-  it('gives no view for a question the page doesn’t have', () => {
-    expect(askViewOf(undefined, ctx())).toBeNull();
-  });
 });

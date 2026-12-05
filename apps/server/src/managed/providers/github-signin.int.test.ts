@@ -23,6 +23,7 @@ import { waitFor } from '../../test/runner';
 import type { RequestAnswer } from '../dispatcher';
 import { RequestControl } from '../dispatcher';
 import type { SessionPrincipal } from '../trust';
+import { GITHUB_SIGN_IN_FIRST } from './github-adapter';
 import { providerLogins } from './service';
 
 const root = mkdtempSync(join(tmpdir(), 'wb-gh-signin-'));
@@ -88,7 +89,7 @@ describe('GitHub on a managed Whombat', () => {
     const answer = await run(mara, 'github.connect', { params: { burrow: BURROW } });
     expect(answer).toMatchObject({
       type: 'error',
-      message: expect.stringMatching(/^Sign in to GitHub with your own GitHub account first/),
+      message: GITHUB_SIGN_IN_FIRST,
     });
   });
 
@@ -119,7 +120,7 @@ describe('GitHub on a managed Whombat', () => {
       signInNeeded: false,
       canConnect: true,
       connected: true,
-      note: 'GitHub runs as Mara Okafor’s own GitHub sign-in.',
+      note: expect.stringContaining('Mara Okafor'),
     });
     const signedBefore = await m.t.services.db
       .select()
@@ -133,7 +134,7 @@ describe('GitHub on a managed Whombat', () => {
       output: {
         connected: true,
         signInNeeded: false,
-        note: 'GitHub runs as Mara Okafor’s own GitHub sign-in.',
+        note: expect.stringContaining('Mara Okafor'),
       },
     });
     const [conn] = await m.t.services.db.select().from(githubConnections);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atPointer, decodeRegisters, encodeRegisters, registersFor, ValueError, withPointer } from './values';
+import { atPointer, decodeRegisters, encodeRegisters, ValueError, withPointer } from './values';
 
 describe('register values', () => {
   it('decodes each type, scaled', () => {
@@ -25,12 +25,6 @@ describe('register values', () => {
     expect(() => encodeRegisters(-1, 'u16')).toThrow('outside what the device can hold');
     expect(() => encodeRegisters('21' as unknown as number, 'u16')).toThrow('a number');
     expect(() => encodeRegisters(1, 'bool')).toThrow('on or off');
-  });
-
-  it('knows how many registers a type takes', () => {
-    expect(registersFor('f32')).toBe(2);
-    expect(registersFor('s16')).toBe(1);
-    expect(registersFor('bool')).toBe(1);
   });
 
   it('reads and writes JSON pointers', () => {

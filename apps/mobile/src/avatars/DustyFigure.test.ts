@@ -36,19 +36,10 @@ describe('Dusty standing on the phone', () => {
     }
   });
 
-  it('is hidden from screen readers and stands on a drawn ground', () => {
-    const figure = source('DustyFigure.tsx');
-    expect(figure).toContain('accessibilityElementsHidden');
-    expect(figure).toContain('importantForAccessibility="no-hide-descendants"');
-    expect(figure).toContain('<RadialGradient');
-  });
-
-  it('greets in an empty chat in the pose of the hour, and steps aside when there is no room', () => {
-    const screen = source('../screens/ChatRoomScreen.tsx');
-    expect(screen).toContain('figurePoseAt(new Date().getHours())');
-    expect(screen).toMatch(/height >= GREETING_FIGURE_MIN \? <DustyFigure/);
-    // Both empty Chats greet: the room's, and a new chat's (in All Whombats with who answers).
-    expect(screen.match(/<DustyGreeting\s+text=\{/g)?.length).toBe(2);
-    expect(screen).toMatch(/<DustyGreeting\s+text=\{allChat \? [^}]*newChatHint : words\.chatEmpty\}/);
+  it('is hidden from screen readers, as his card is', () => {
+    for (const file of ['DustyFigure.tsx', 'DustyCard.tsx']) {
+      expect(source(file)).toContain('accessibilityElementsHidden');
+      expect(source(file)).toContain('importantForAccessibility="no-hide-descendants"');
+    }
   });
 });

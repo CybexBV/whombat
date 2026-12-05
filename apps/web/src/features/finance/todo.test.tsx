@@ -105,24 +105,6 @@ describe('To do', () => {
     expect(within(ready).getByRole('button', { name: 'Book all 3' })).toBeTruthy();
   });
 
-  it('books all shown in order and stops at the first the box refuses, naming it', async () => {
-    const user = userEvent.setup();
-    let approvals = 0;
-    const { calls } = open('/finance/todo', {
-      refuse: (call) => call.path.endsWith('/approve') && ++approvals === 2,
-    });
-    const ready = await section('Ready to book');
-    await waitFor(() => expect(rowsOf(ready).length).toBe(3));
-    const second = rowsOf(ready)[1] as HTMLElement;
-    const name = within(second).getByRole('link').textContent ?? '';
-    await user.click(within(ready).getByRole('button', { name: 'Book all 3' }));
-    const stopped = await screen.findByRole('alert');
-    expect(stopped.hasAttribute('data-book-all-stopped')).toBe(true);
-    expect(stopped.textContent).toContain(name);
-    // The third was never tried.
-    expect(calls.filter((c) => c.path.endsWith('/approve')).length).toBe(2);
-  });
-
   it('sends one pressId per Book all press, skips needs_look showing its reason on that row, and stops on look_timeout', async () => {
     const user = userEvent.setup();
     let approvals = 0;
@@ -168,11 +150,13 @@ describe('To do', () => {
     const ready = await section('Ready to book');
     await waitFor(() => expect(rowsOf(ready).length).toBe(3));
     const firstKey = rowsOf(ready)[0]?.dataset.todoRow;
+    const third = within(rowsOf(ready)[2] as HTMLElement).getByRole('link').textContent ?? '';
     await user.click(within(ready).getByRole('button', { name: 'Book all 3' }));
 
-    // Stopped at #3 (look_timeout), while #1 (needs_look) was skipped and #2 succeeded.
+    // Stopped at #3 (look_timeout), naming it, while #1 (needs_look) was skipped and #2 succeeded.
     const stopped = await screen.findByRole('alert');
     expect(stopped.hasAttribute('data-book-all-stopped')).toBe(true);
+    expect(stopped.textContent).toContain(third);
     const firstRow = document.querySelector(`[data-todo-row="${firstKey}"]`) as HTMLElement;
     expect(firstRow.querySelector('[data-todo-skipped]')?.textContent).toContain('Other BV');
 
@@ -348,16 +332,14 @@ describe('the header', () => {
   const options = () =>
     [...(document.querySelector('[data-business-select]') as HTMLSelectElement).options].map((o) => o.value);
 
-  it('offers every business and what waits for one on To do, without the waiting ones on the Overview', async () => {
+  it('offers every business and what waits for one on To do, not the waiting ones on the Overview, and always one on Reports', async () => {
+    const user = userEvent.setup();
     open('/finance/todo');
     await section('Ready to book');
     await waitFor(() => expect(options()).toEqual(['', 'staging', HOLD, TRADE]));
-    await userEvent.setup().click(screen.getAllByRole('link', { name: 'Overview' })[0] as HTMLElement);
+    await user.click(screen.getAllByRole('link', { name: 'Overview' })[0] as HTMLElement);
     await waitFor(() => expect(options()).toEqual(['', HOLD, TRADE]));
-  });
-
-  it('always shows one business on Reports, the list’s first without a choice', async () => {
-    open('/finance/reports');
+    await user.click(screen.getAllByRole('link', { name: 'Reports' })[0] as HTMLElement);
     await waitFor(() => expect(options()).toEqual([HOLD, TRADE]));
     expect((document.querySelector('[data-business-select]') as HTMLSelectElement).value).toBe(HOLD);
   });

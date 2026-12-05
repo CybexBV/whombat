@@ -267,7 +267,8 @@ func TestPublishReleaseOrdering(t *testing.T) {
 	before := load().Status()
 	// 2026-09-28's whombat-20260928.6 after .5: its runtime rev sorts before e847497, and the id is older now too.
 	old := export("whombat-20260929.2", "whombat-20260929.2", "0.1.0-195421a", "0.1.0")
-	if _, err := publish(old); !errors.Is(err, devtuf.ErrNotNewer) || !strings.Contains(err.Error(), "older than what the published prod releases carry (runtime 0.1.0-195421a < 0.2.0-20260929080000.1a2b3c4 of whombat-20260929.1, manager 0.1.0 < 0.2.0-20260929090000.5d6e7f8 of whombat-20260929.1)") {
+	if _, err := publish(old); !errors.Is(err, devtuf.ErrNotNewer) || !strings.Contains(err.Error(), "runtime 0.1.0-195421a < 0.2.0-20260929080000.1a2b3c4") ||
+		!strings.Contains(err.Error(), "manager 0.1.0 < 0.2.0-20260929090000.5d6e7f8") {
 		t.Fatalf("older: %v", err)
 	}
 	after := load().Status()

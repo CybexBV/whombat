@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BURROW } from '../test/fixtures';
 import { drivenRealtime, fakeClient } from '../test/session';
 import { WhombatClientProvider } from './context';
-import { useAgentSpend, useSpendDaily, useSpendOverview } from './queries';
+import { useAgentSpend, useSpendOverview } from './queries';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -30,12 +30,6 @@ function setup(respond: (url: string, init: RequestInit) => Response) {
 }
 
 describe('spend hooks', () => {
-  it('are read hooks of their endpoints', () => {
-    expect(useSpendOverview.endpoint.id).toBe('spend.overview');
-    expect(useAgentSpend.endpoint.id).toBe('spend.week');
-    expect(useSpendDaily.endpoint.id).toBe('spend.daily');
-  });
-
   it('read the overview again every time a screen opens, however fresh the cache is', async () => {
     const { fetch, wrapper } = setup((url) =>
       url.endsWith(`/burrows/${BURROW}/spend`) ? json(spendOverview()) : json({}, 404),

@@ -3,13 +3,7 @@ import { createServer, type RequestListener } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  SupportCallError,
-  SupportSocketClient,
-  supportRefused,
-  supportRoute,
-  tolerantVisits,
-} from './remote-help-client';
+import { SupportCallError, SupportSocketClient, supportRefused, tolerantVisits } from './remote-help-client';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -111,11 +105,6 @@ describe('the support socket’s client (RH-S02)', () => {
     expect(await client.transcript('v_2')).toBeNull();
     expect(await client.transcript('../../etc/shadow')).toBeNull();
     expect(urls).toEqual(['/v1/visits/v_1/transcript', '/v1/visits/v_2/transcript']);
-  });
-
-  it('reads a route with or without its method', () => {
-    expect(supportRoute('GET /v1/state')).toEqual({ method: 'GET', path: '/v1/state' });
-    expect(supportRoute('/v1/grant', 'POST')).toEqual({ method: 'POST', path: '/v1/grant' });
   });
 });
 

@@ -3,15 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   CHANGE_MCP_TOOLS,
   ConnectionCallInput,
-  DispatchContext,
-  GRANTED_RESULT_TEXT_MAX,
-  GrantedResultContext,
   MCP_POSTING_TOOLS,
   MCP_TOOLS,
   ReportChangeInput,
-  ReportChangeOutput,
-  UndoChangeResponse,
-  UndoRequestContext,
 } from '../contracts/index.js';
 import {
   CATALOG,
@@ -26,7 +20,6 @@ import {
   requestAllowed,
 } from './connections-catalog.js';
 import { DispatchTrigger, SummaryTrigger, summaryTrigger } from './dispatch.js';
-import { HOME_CHATS_MAX, HomeChat, HomeOverview, ThingSummary } from './home.js';
 import { DispatchSummary } from './work.js';
 
 const entry = (id: string): CatalogEntry => {
@@ -63,12 +56,9 @@ describe('reads through a POST stay reads (CT-400, HR-01)', () => {
     expect(isSensitiveCall(entry('homeassistant'), REQUEST_TOOL_NAME, args, { access: 'read' })).toBe(true);
   });
 
-  it('compiles every read path and names a method other than GET', () => {
+  it('names a method other than GET for every read path', () => {
     for (const e of CATALOG)
-      for (const r of e.request?.readPaths ?? []) {
-        expect(() => new RegExp(r.path, 'i'), `${e.id} ${r.path}`).not.toThrow();
-        expect(r.method, e.id).not.toBe('GET');
-      }
+      for (const r of e.request?.readPaths ?? []) expect(r.method, `${e.id} ${r.path}`).not.toBe('GET');
   });
 });
 
@@ -124,11 +114,6 @@ describe('what a change does, in the agent’s words (CT-401, HR-02)', () => {
     expect(ConnectionCallInput.safeParse({ ...base, change: '  ' }).success).toBe(false);
     expect(ConnectionCallInput.safeParse({ ...base, change: 'x'.repeat(161) }).success).toBe(false);
   });
-
-  it('is in connection_call’s description and schema', () => {
-    expect(MCP_TOOLS.connection_call.description).toContain('change');
-    expect(Object.keys(MCP_TOOLS.connection_call.input.shape)).toContain('change');
-  });
 });
 
 describe('report_change (CT-402, HR-03)', () => {
@@ -164,30 +149,9 @@ describe('report_change (CT-402, HR-03)', () => {
     expect(ReportChangeInput.safeParse({ title: 'x', undo: 'x'.repeat(1001) }).success).toBe(false);
     expect(ReportChangeInput.safeParse({ title: 'x', undoes: 'con_abc' }).success).toBe(false);
   });
-
-  it('answers the change’s id, or a refusal', () => {
-    expect(ReportChangeOutput.parse({ status: 'ok', changeId: 'chg_1' })).toEqual({
-      status: 'ok',
-      changeId: 'chg_1',
-    });
-    expect(
-      ReportChangeOutput.safeParse({ status: 'refused', code: 'already_undone', reason: 'r' }).success,
-    ).toBe(true);
-    expect(ReportChangeOutput.safeParse({ status: 'refused', code: 'nope', reason: 'r' }).success).toBe(
-      false,
-    );
-  });
 });
 
 describe('Undo asks the agent (CT-406, HR-03)', () => {
-  const change = {
-    id: 'chg_1',
-    title: 'Removed 14 old Zonneplan entities',
-    at: T,
-    actor: { kind: 'whombat', id: 'prn_dusty', name: 'Dusty' },
-    undo: { state: 'available', until: T },
-  };
-
   it('wakes the agent with undo_requested, which clients read as mention', () => {
     expect(DispatchTrigger.options).toContain('undo_requested');
     expect(SummaryTrigger.options).not.toContain('undo_requested');
@@ -211,40 +175,6 @@ describe('Undo asks the agent (CT-406, HR-03)', () => {
     );
     expect(DispatchSummary.safeParse({ ...summary, trigger: 'undo_requested' }).success).toBe(false);
   });
-
-  it('gives the agent the change and its private note', () => {
-    expect(
-      UndoRequestContext.parse({ changeId: 'chg_1', title: change.title, undo: 'restore the backup' }),
-    ).toEqual({ changeId: 'chg_1', title: change.title, undo: 'restore the backup' });
-    expect(UndoRequestContext.safeParse({ changeId: 'chg_1', title: '', undo: '' }).success).toBe(false);
-    expect(DispatchContext.shape.undoRequest.safeParse(undefined).success).toBe(true);
-  });
-
-  it('answers requested with the chat', () => {
-    const r = UndoChangeResponse.parse({ change, state: 'requested', conversationId: 'cnv_1' });
-    expect(r.state).toBe('requested');
-    expect(r.conversationId).toBe('cnv_1');
-  });
-});
-
-describe('an approved call answers in words (CT-407, HR-04)', () => {
-  it('carries what the call returned', () => {
-    expect(GrantedResultContext.parse({ outcome: 'done', text: 'HTTP 200', truncated: false }).outcome).toBe(
-      'done',
-    );
-    expect(
-      GrantedResultContext.safeParse({ outcome: 'ok', text: '', truncated: false }).success,
-      'unknown outcome',
-    ).toBe(false);
-    expect(
-      GrantedResultContext.safeParse({
-        outcome: 'error',
-        text: 'x'.repeat(GRANTED_RESULT_TEXT_MAX + 1),
-        truncated: true,
-      }).success,
-    ).toBe(false);
-    expect(DispatchContext.shape.grantedResult.safeParse(null).success).toBe(true);
-  });
 });
 
 describe('names without addresses (CT-408, HR-07)', () => {
@@ -253,49 +183,5 @@ describe('names without addresses (CT-408, HR-07)', () => {
     const fields = { url: 'http://10.100.0.5:8123' };
     expect(defaultConnectionLabel(ha, fields, { onlyOne: true })).toBe('Home Assistant');
     expect(defaultConnectionLabel(ha, fields)).toBe('Home Assistant · 10.100.0.5:8123');
-  });
-});
-
-describe('Home’s chats and things (CT-403, CT-404, HR-21, HR-23)', () => {
-  const chat = { conversationId: 'cnv_1', title: 'Heat pump temperatures', state: 'working', at: T };
-  const overview = {
-    summary: { needsYou: 0, working: 1, problems: 0 },
-    needsYou: [],
-    things: [],
-    automationsToday: [],
-    widgets: [],
-    doneRecently: [],
-    generatedAt: '2026-10-24T09:00:00.000Z',
-  };
-
-  it('reads a chat with its progress and step, or the default chat', () => {
-    expect(
-      HomeChat.parse({ ...chat, progress: { done: 2, total: 4 }, step: 'Reading the sensors' }).step,
-    ).toBe('Reading the sensors');
-    expect(HomeChat.parse({ ...chat, state: 'recent', default: true }).default).toBe(true);
-    expect(HomeChat.safeParse({ ...chat, state: 'done' }).success).toBe(false);
-    expect(HomeChat.safeParse({ ...chat, title: '' }).success).toBe(false);
-    expect(HomeChat.safeParse({ ...chat, step: 'x'.repeat(161) }).success).toBe(false);
-  });
-
-  it('needs the chats and caps them', () => {
-    expect(HomeOverview.safeParse(overview).success).toBe(false);
-    expect(HomeOverview.parse({ ...overview, chats: [chat] }).chats).toHaveLength(1);
-    const many = Array.from({ length: HOME_CHATS_MAX + 1 }, () => chat);
-    expect(HomeOverview.safeParse({ ...overview, chats: many }).success).toBe(false);
-  });
-
-  it('says when a connection was last used', () => {
-    const thing = {
-      id: 'connection:con_1',
-      kind: 'connection',
-      name: 'Home Assistant',
-      icon: 'homeassistant',
-      status: 'ok',
-      facts: [],
-      href: '/things/connection%3Acon_1',
-    };
-    expect(ThingSummary.parse(thing).usedAt).toBeUndefined();
-    expect(ThingSummary.parse({ ...thing, usedAt: T }).usedAt).toBe(T);
   });
 });

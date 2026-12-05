@@ -30,6 +30,8 @@ export interface FakeBackupOptionsOptions {
   available?: boolean;
   /** Seconds a restore's stages take (default: a few seconds each). */
   restoreStageMs?: number;
+  /** How long looking on the network and adopting backups take (default: a moment, as on a real box). */
+  momentMs?: number;
   /** The status this box has: none (unprotected), or backed up. */
   protectedAtStart?: boolean;
   /** Where bringing it back stands at the start (`ready`: a passkey holds the key; the fake world starts without). */
@@ -650,7 +652,9 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
       // Looking next to backups on this network takes a moment.
       if (op === 'backup.findKits') {
         const kits = options.nearKits ?? [];
-        return new Promise((r) => setTimeout(() => r(ok({ kits, places: kits.length ? 1 : 0 })), 1200));
+        return new Promise((r) =>
+          setTimeout(() => r(ok({ kits, places: kits.length ? 1 : 0 })), options.momentMs ?? 1200),
+        );
       }
       if (op === 'backup.letAssistantSetUp') return Promise.resolve(ok({ ok: true }));
       // The backup service not answering: the overview keeps what the runtime knows and says so; the rest is refused.
@@ -735,7 +739,7 @@ export function createFakeBackupOptions(options: FakeBackupOptionsOptions = {}):
           oldApplianceId: material.applianceId,
           checkpoints: backupListFixture(now() - 7 * 3600_000, material.applianceId, false),
         };
-        return new Promise((r) => setTimeout(() => r(ok(adopted)), 1200));
+        return new Promise((r) => setTimeout(() => r(ok(adopted)), options.momentMs ?? 1200));
       }
       if (op === 'backup.restore') {
         const checkpoint = adopted?.checkpoints.find((c) => c.id === input.checkpointId);

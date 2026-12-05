@@ -452,6 +452,24 @@ describe('End now and Whombat’s own work', () => {
     expect(fake.maintenance).toEqual([]);
   });
 
+  /** A connection's window of `owner` (no maintenance) that runs out by itself five minutes after `base`. */
+  const runsOut = (id: string, owner: string, base: Date) =>
+    t.services.db.insert(quietWindows).values({
+      id,
+      ownerId: owner,
+      thingId: thingId('connection', `con_${id}`),
+      guestId: null,
+      startsAt: new Date(base.getTime() - 3600_000),
+      endsAt: new Date(base.getTime() + 5 * 60_000),
+      note: null,
+      byId: IDS.mara,
+      work: null,
+      maintenanceId: null,
+      endedAt: null,
+      endedById: null,
+      createdAt: new Date(base.getTime() - 3600_000),
+    });
+
   it('tells Home when the work ends and when a window runs out', async () => {
     await keepQuietForWork(t.services, {
       burrowId: t.burrowId,
@@ -478,21 +496,7 @@ describe('End now and Whombat’s own work', () => {
 
       // A connection's window (no maintenance) that runs out by itself is told once, at the first sweep after its end.
       const base = new Date(at.getTime() + 24 * 3600_000);
-      await t.services.db.insert(quietWindows).values({
-        id: 'qw_runs_out',
-        ownerId: t.burrowId,
-        thingId: thingId('connection', 'con_runs_out'),
-        guestId: null,
-        startsAt: new Date(base.getTime() - 3600_000),
-        endsAt: new Date(base.getTime() + 5 * 60_000),
-        note: null,
-        byId: IDS.mara,
-        work: null,
-        maintenanceId: null,
-        endedAt: null,
-        endedById: null,
-        createdAt: new Date(base.getTime() - 3600_000),
-      });
+      await runsOut('qw_runs_out', t.burrowId, base);
       await sweepQuietWindows(t.services, base);
       told = heard.parts.length;
       await sweepQuietWindows(t.services, new Date(base.getTime() + 6 * 60_000));
@@ -503,24 +507,6 @@ describe('End now and Whombat’s own work', () => {
       heard.stop();
     }
   });
-
-  /** A connection's window of `owner` (no maintenance) that runs out by itself five minutes after `base`. */
-  const runsOut = (id: string, owner: string, base: Date) =>
-    t.services.db.insert(quietWindows).values({
-      id,
-      ownerId: owner,
-      thingId: thingId('connection', `con_${id}`),
-      guestId: null,
-      startsAt: new Date(base.getTime() - 3600_000),
-      endsAt: new Date(base.getTime() + 5 * 60_000),
-      note: null,
-      byId: IDS.mara,
-      work: null,
-      maintenanceId: null,
-      endedAt: null,
-      endedById: null,
-      createdAt: new Date(base.getTime() - 3600_000),
-    });
 
   it('tells of a window that ran out during a sweep that failed at the next sweep', async () => {
     const base = new Date(t.services.clock().getTime() + 48 * 3600_000);

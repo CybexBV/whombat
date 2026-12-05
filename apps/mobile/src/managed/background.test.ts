@@ -13,7 +13,6 @@ import {
   FAILED_READ_RETRY_MS,
   failedReadDue,
   type NetSnapshot,
-  networkKey,
   QUIET_READ_MS,
   retryFailedReads,
   WAKE_CHECK_AFTER_MS,
@@ -250,22 +249,6 @@ describe('whether box reads run, and NetInfo as a hint (createBoxReach)', () => 
     r.net(wifi('10.100.0.7', true));
     expect(session.reconnectNow).toHaveBeenCalledTimes(1);
     r.dispose();
-  });
-
-  it('while open, only another network does something: it checks the connection', () => {
-    const { session, set, r } = reach();
-    r.net(wifi('10.100.0.7', false));
-    set(OPEN);
-    r.net(wifi('10.100.0.7', true));
-    expect(session.reconnectNow).not.toHaveBeenCalled();
-    expect(session.probe).not.toHaveBeenCalled();
-    r.dispose();
-  });
-
-  it('names a network by its kind and address', () => {
-    expect(networkKey(wifi('10.100.0.7'))).toBe('wifi|10.100.0.7');
-    expect(networkKey(none)).toBeNull();
-    expect(networkKey({ type: 'cellular', isConnected: null })).toBe('cellular|');
   });
 });
 

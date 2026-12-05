@@ -87,15 +87,29 @@ describe('pageTarget', () => {
   });
 });
 
+/** What the host sends, and a promise for when `n` messages have gone (its answers are async). */
+function outbox(n: number) {
+  const sent: PagesHostMessage[] = [];
+  let done: () => void = () => {};
+  const all = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  const send = (m: PagesHostMessage) => {
+    sent.push(m);
+    if (sent.length >= n) done();
+  };
+  return { sent, send, all };
+}
+
 describe('PageSetHost', () => {
   it('shows the page when the frame is ready and answers its asks', async () => {
     const { reader } = setOf(files);
-    const sent: PagesHostMessage[] = [];
-    const host = new PageSetHost(reader, (m) => sent.push(m));
+    const { sent, send, all } = outbox(3);
+    const host = new PageSetHost(reader, send);
     host.handle({ type: 'whombat.pages.ready' }, { path: 'index.html', hash: '' });
     host.handle({ type: 'whombat.pages.need', id: 1, path: 'shot.png' }, { path: 'index.html', hash: '' });
     host.handle({ type: 'whombat.pages.need', id: 2, path: 'nope.css' }, { path: 'index.html', hash: '' });
-    await new Promise((r) => setTimeout(r, 10));
+    await all;
     expect(sent[0]).toEqual({ type: 'whombat.pages.show', path: 'index.html', hash: '', query: '' });
     const shot = sent.find((m) => m.type === 'whombat.pages.file' && m.id === 1);
     expect(shot).toMatchObject({ ok: true, contentType: 'image/png' });
@@ -105,10 +119,10 @@ describe('PageSetHost', () => {
 
   it('sends base64 to the phone’s WebView', async () => {
     const { reader } = setOf(files);
-    const sent: PagesHostMessage[] = [];
-    const host = new PageSetHost(reader, (m) => sent.push(m), 'base64');
+    const { sent, send, all } = outbox(1);
+    const host = new PageSetHost(reader, send, 'base64');
     host.handle('{"type":"whombat.pages.need","id":3,"path":"shot.png"}', { path: 'index.html', hash: '' });
-    await new Promise((r) => setTimeout(r, 10));
+    await all;
     expect(sent[0]).toMatchObject({ id: 3, ok: true, base64: 'iVBORw==' });
   });
 

@@ -243,44 +243,15 @@ describe('one moment of the books', () => {
 });
 
 describe('a ledger file', () => {
-  it('holds every line of a long ledger', { timeout: 120_000 }, async () => {
-    // 50,001 entries of two one-cent lines each on 4310: 100,002 lines, more than the one page the file used to read.
-    const [cents] = await t.services.db
-      .select()
-      .from(financeAccounts)
-      .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.code, '4310')));
-    const m = 50_001;
-    const prefix = newId('financeEntry');
-    await t.services.sql.begin(async (tx) => {
-      const [{ next }] = (await tx`
-        select coalesce(max(number), 0) as next from finance_entries where admin_id = ${adminId}
-      `) as unknown as [{ next: number }];
-      await tx`
-        insert into finance_entries (id, burrow_id, admin_id, number, entry_date, kind, description, line_count, at)
-        select ${prefix} || '-' || g, ${TEST_BURROW_ID}, ${adminId}, ${next}::int + g, '2027-03-15', 'memorial',
-          'Cent', 2, now()
-        from generate_series(1, ${m}::int) as g
-      `;
-      await tx`
-        insert into finance_lines (id, burrow_id, entry_id, admin_id, line_no, account_id, debit, credit, description)
-        select ${prefix} || '-' || g || '-' || k, ${TEST_BURROW_ID}, ${prefix} || '-' || g, ${adminId}, k,
-          ${cents?.id as string}, case when k = 1 then 1 else 0 end, case when k = 2 then 1 else 0 end, 'Cent'
-        from generate_series(1, ${m}::int) as g, generate_series(1, 2) as k
-      `;
-    });
-    const query = { report: 'ledger' as const, accountCode: '4310', from: '2027-03-01', to: '2027-03-31' };
-    const { csv } = await financeCsv(t.services.db, await administration(), query, '2027-12-31');
-    // A header, the opening and every line.
-    expect(csv.trimEnd().split(/\r?\n/)).toHaveLength(2 * m + 2);
-  });
-
-  it('is refused rather than cut when the span has more lines than a file holds', async () => {
+  it('holds every line read page after page, and is refused rather than cut past what a file holds', async () => {
     const query = { report: 'ledger' as const, accountCode: '1100', from: '2027-01-01', to: '2027-02-28' };
     const limits = { pageRows: 2, maxRows: 4 };
     const whole = await financeCsv(t.services.db, await administration(), query, '2027-12-31', {
       pageRows: 2,
       maxRows: 50,
     });
+    // Read two lines a page, the file is the same as read in one page.
+    expect(whole).toEqual(await financeCsv(t.services.db, await administration(), query, '2027-12-31'));
     const rows = whole.csv.trimEnd().split(/\r?\n/).length - 2;
     expect(rows).toBeGreaterThan(4);
     await expect(

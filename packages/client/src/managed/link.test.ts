@@ -263,24 +263,6 @@ describe('the price, the year and free time (one-environment.md)', () => {
     const month = { ...live, trialEndsAt: DEC18, currentPeriodEnd: DEC18, discount: null };
     expect(linkPlanLine(month, TZ)).toBe(T.planTrial('18 December 2026'));
   });
-  it('control’s billing refusals in plain words', () => {
-    for (const code of [
-      'checkout_busy',
-      'billing_provider_refused',
-      'billing_provider_error',
-      'manual_billing',
-      'no_subscription',
-      'promotion_code_on_payment_page',
-    ])
-      expect(linkAccountErrorText(new ControlError(code as 'checkout_busy', 'x'))).toBe(
-        T.errors[code as keyof typeof T.errors],
-      );
-    expect(
-      controlErrorCodeOf(400, {
-        error: { code: 'bad_request', details: { code: 'promotion_code_on_payment_page' } },
-      }),
-    ).toBe('promotion_code_on_payment_page');
-  });
   it('what Checkout is sent: the interval where control takes it, the terms once ticked, never a code', () => {
     const terms = { version: SUBSCRIPTION_TERMS_VERSION };
     expect(linkCheckoutInput(plan(), { interval: 'year', terms })).toEqual({ terms });
@@ -421,8 +403,19 @@ describe('refusals', () => {
     expect(err(403, 'forbidden', 'email_unconfirmed')).toBe('email_unconfirmed');
     expect(err(403, 'entitlement_withheld', 'link_trial_boxes')).toBe('link_trial_boxes');
     expect(err(403, 'entitlement_withheld', 'link_subscribe')).toBe('link_subscribe');
-    expect(linkAccountErrorText(new ControlError('link_trial_boxes', 'x'))).toBe(T.errors.link_trial_boxes);
-    expect(linkAccountErrorText(new ControlError('manual_billing', 'x'))).toBe(T.errors.manual_billing);
+    expect(err(400, 'bad_request', 'promotion_code_on_payment_page')).toBe('promotion_code_on_payment_page');
+    for (const code of [
+      'link_trial_boxes',
+      'checkout_busy',
+      'billing_provider_refused',
+      'billing_provider_error',
+      'manual_billing',
+      'no_subscription',
+      'promotion_code_on_payment_page',
+    ])
+      expect(linkAccountErrorText(new ControlError(code as 'checkout_busy', 'x'))).toBe(
+        T.errors[code as keyof typeof T.errors],
+      );
     expect(linkAccountErrorText(new Error('boom'))).toBe(T.errors.failed);
   });
 });
@@ -482,42 +475,27 @@ describe('the account site’s calls', () => {
 });
 
 describe('back from Checkout', () => {
-  it('asks until the plan runs, then stops', async () => {
-    const answers = [plan(), plan(), plan({ state: 'trialing' })];
-    let t = 0;
-    const seen: string[] = [];
-    const out = await pollLinkCheckout({
-      load: async () => ({ plan: answers.shift() ?? plan(), boxes: [] }),
-      onAccount: (a) => seen.push(a.plan.state),
-      sleep: async (ms) => {
-        t += ms;
-      },
-      now: () => t,
-    });
-    expect(out).toBe('done');
-    expect(seen).toEqual(['none', 'none', 'trialing']);
-  });
-  it('waits past the free month without a card until the card shows', async () => {
-    const answers = [
-      plan({ state: 'trialing', cardOnFile: false }),
-      plan({ state: 'trialing', cardOnFile: false }),
-      plan({ state: 'trialing', cardOnFile: true }),
-    ];
-    let t = 0;
-    let asked = 0;
-    const out = await pollLinkCheckout({
-      load: async () => {
-        asked += 1;
-        return { plan: answers.shift() ?? plan(), boxes: [] };
-      },
-      onAccount: () => {},
-      sleep: async (ms) => {
-        t += ms;
-      },
-      now: () => t,
-    });
-    expect(out).toBe('done');
-    expect(asked).toBe(3);
+  it('asks until the plan runs (past the free month without a card, until the card shows), then stops', async () => {
+    const run = async (answers: LinkAccount['plan'][]) => {
+      let t = 0;
+      const seen: LinkAccount['plan'][] = [];
+      const out = await pollLinkCheckout({
+        load: async () => ({ plan: answers.shift() ?? plan(), boxes: [] }),
+        onAccount: (a) => seen.push(a.plan),
+        sleep: async (ms) => {
+          t += ms;
+        },
+        now: () => t,
+      });
+      return { out, seen };
+    };
+    const started = await run([plan(), plan(), plan({ state: 'trialing' })]);
+    expect(started.out).toBe('done');
+    expect(started.seen.map((p) => p.state)).toEqual(['none', 'none', 'trialing']);
+    const noCard = plan({ state: 'trialing', cardOnFile: false });
+    const carded = await run([noCard, noCard, plan({ state: 'trialing', cardOnFile: true })]);
+    expect(carded.out).toBe('done');
+    expect(carded.seen.map((p) => p.cardOnFile)).toEqual([false, false, true]);
   });
   it('gives up after a minute', async () => {
     let t = 0;
@@ -574,6 +552,8 @@ describe('after linking, waiting for the Whombat’s own address', () => {
     const answers = [starting, unclaimed, unclaimed, withLink];
     let asked = 0;
     const stages: string[] = [];
+    const waits: number[] = [];
+    const c = clock();
     const out = await pollLinkAddress({
       device: unclaimed.device,
       load: async () => {
@@ -581,10 +561,17 @@ describe('after linking, waiting for the Whombat’s own address', () => {
         return { plan: plan(), boxes: [answers.shift() ?? withLink] };
       },
       onStage: (stage) => stages.push(stage),
-      ...clock(),
+      now: c.now,
+      sleep: (ms) => {
+        waits.push(ms);
+        return c.sleep(ms);
+      },
     });
     expect(out).toMatchObject({ url: `https://${host}/c/pqrtvw`, claim: true });
     expect(asked).toBe(4);
+    // Every couple of seconds, so the page opens soon after the claim link reaches control.
+    expect(waits).toHaveLength(3);
+    for (const ms of waits) expect(ms).toBeLessThanOrEqual(2_000);
     // What the page shows meanwhile: its address first, then its page answering.
     expect(stages).toEqual(['address', 'page', 'page']);
   });
@@ -601,21 +588,6 @@ describe('after linking, waiting for the Whombat’s own address', () => {
     });
     expect(out).toMatchObject({ url: `https://${host}/`, claim: true });
     expect(asked).toBe(LINK_CLAIM_URL_GRACE_MS / LINK_ADDRESS_POLL_EVERY_MS + 1);
-  });
-
-  it('asks every couple of seconds, so the page opens soon after the claim link reaches control', async () => {
-    const waits: number[] = [];
-    const answers = [starting, unclaimed, withLink];
-    await pollLinkAddress({
-      device: unclaimed.device,
-      load: async () => ({ plan: plan(), boxes: [answers.shift() ?? withLink] }),
-      sleep: async (ms) => {
-        waits.push(ms);
-      },
-      now: () => 0,
-    });
-    expect(waits).toHaveLength(2);
-    for (const ms of waits) expect(ms).toBeLessThanOrEqual(2_000);
   });
 
   it('gives up after a while', async () => {

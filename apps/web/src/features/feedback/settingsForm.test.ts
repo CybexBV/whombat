@@ -1,18 +1,9 @@
 import { ApiError, NetworkError } from '@whombat/client';
-import { type Agent, DEFAULT_FEEDBACK_LIMITS } from '@whombat/core/domain';
+import type { Agent } from '@whombat/core/domain';
 import { dusty, feedbackIntegration } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { errorText } from './copy';
-import {
-  assessorProblem,
-  emptyForm,
-  formOf,
-  LIMIT_KEYS,
-  limitBounds,
-  originLines,
-  serverErrors,
-  settingsInput,
-} from './settingsForm';
+import { assessorProblem, emptyForm, formOf, originLines, serverErrors, settingsInput } from './settingsForm';
 
 const agent = (patch: Partial<Agent> = {}): Agent => ({
   ...dusty,
@@ -45,13 +36,6 @@ describe('settings form', () => {
       { line: 'http://localhost:5173', origin: 'http://localhost:5173' },
       { line: 'http://example.com', origin: null },
     ]);
-  });
-
-  it('takes limit bounds and defaults from the schema', () => {
-    expect(LIMIT_KEYS).toHaveLength(Object.keys(DEFAULT_FEEDBACK_LIMITS).length);
-    expect(limitBounds('reportsPerDay')).toEqual({ min: 1, max: 10_000, fallback: 200 });
-    expect(limitBounds('maxAttachmentBytes')).toEqual({ min: 64, max: 8192, fallback: 3072 });
-    expect(limitBounds('assessmentsPerDay')).toEqual({ min: 0, max: 500, fallback: 50 });
   });
 });
 

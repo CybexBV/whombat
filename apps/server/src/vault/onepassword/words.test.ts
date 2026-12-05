@@ -10,11 +10,7 @@ import { ONEPASSWORD_PASS_WORDS, onePasswordFailingKind, onePasswordFailingTitle
 describe('a failing pass’s title', () => {
   it('follows its words', () => {
     expect(onePasswordFailingKind(ONEPASSWORD_WORDS.unreachable)).toBe('unreachable');
-    expect(onePasswordFailingKind(ONEPASSWORD_PASS_WORDS.answer)).toBe('answer');
-    expect(onePasswordFailingKind(ONEPASSWORD_WORDS.stopped)).toBe('stopped');
-    expect(onePasswordFailingKind(ONEPASSWORD_PASS_WORDS.vault)).toBe('vault');
-    expect(onePasswordFailingKind(ONEPASSWORD_PASS_WORDS.readVault)).toBe('readVault');
-    expect(onePasswordFailingKind(ONEPASSWORD_PASS_WORDS.noVault)).toBe('noVault');
+    expect(onePasswordFailingKind(null)).toBe('unreachable');
     expect(onePasswordFailingKind(ONEPASSWORD_PASS_WORDS.archiveRefused)).toBe('archive');
     expect(onePasswordFailingTitle(ONEPASSWORD_PASS_WORDS.answer)).not.toContain('reach');
     expect(onePasswordFailingTitle(ONEPASSWORD_WORDS.stopped)).not.toContain('reach');

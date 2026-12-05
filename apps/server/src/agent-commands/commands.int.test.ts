@@ -16,7 +16,6 @@ import {
   dispatches,
   events,
   messages,
-  vaultSshServers,
 } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { setGrant } from '../test/approvals';
@@ -28,8 +27,11 @@ import { addVaultSshServer, createVaultSshEntry } from '../vault/ssh-commands';
 import { generateSshKey } from '../vault/ssh-keys';
 import { setCommandDeliveryGraceForTests } from './commands';
 import { holdDispatch, liveDispatch, RUNNER, runnerCall, threadRoot } from './testing';
+import { runnerWaiting } from './waiters';
 
 const t = useTestServer({ seed: true, app: true });
+/** How long a yes no runner picked up waits before it wakes the agent, in these tests. */
+const GRACE_MS = 150;
 
 let root = '';
 
@@ -70,6 +72,13 @@ async function wait(dispatchId: string, approvalId: string, waitMs = 0) {
   });
 }
 
+/** A runner's long poll on the request, once the server holds it open (so a decision reaches a waiting runner). */
+async function waitingRunner(dispatchId: string, approvalId: string) {
+  const answer = wait(dispatchId, approvalId, 5000);
+  await waitFor(() => runnerWaiting(t.services, approvalId), 5000, 'the runner to wait');
+  return { answer };
+}
+
 async function approvalRow(id: string) {
   const [row] = await t.services.db.select().from(approvals).where(eq(approvals.id, id));
   if (!row) throw new Error('no approval');
@@ -91,7 +100,7 @@ const wakesFor = async (approvalId: string) =>
     .where(and(eq(dispatches.approvalId, approvalId), eq(dispatches.trigger, 'approval_granted')));
 
 beforeAll(async () => {
-  setCommandDeliveryGraceForTests(150);
+  setCommandDeliveryGraceForTests(GRACE_MS);
   useVaultNetForTests(t.services, {
     resolve: async (host) => {
       if (host === 'web-1.example.com') return [{ address: '93.184.216.34', family: 4 }];
@@ -243,10 +252,9 @@ describe('Ask: a card for the person, and the yes’s scope (AC-41, AC-42)', () 
 
   it('Allow once: the waiting command runs, the pass is spent, nobody is woken, the log says allowed', async () => {
     const d = (await passOf(once))?.dispatchId ?? '';
-    const waiting = wait(d, once, 5000);
-    await new Promise((r) => setTimeout(r, 100));
+    const waiting = await waitingRunner(d, once);
     expect((await decideAs(IDS.mara, once, { decision: 'approve', scope: 'once' })).status).toBe('ok');
-    const answer = await waiting;
+    const answer = await waiting.answer;
     expect(answer.body).toEqual({
       outcome: 'run',
       scope: 'once',
@@ -257,7 +265,8 @@ describe('Ask: a card for the person, and the yes’s scope (AC-41, AC-42)', () 
     expect(pass?.deliveredAt).toBeTruthy();
     expect(pass?.usedAt).toBeTruthy();
     await waitFor(async () => (await approvalRow(once)).executedAt);
-    await new Promise((r) => setTimeout(r, 300));
+    // Nothing to wait for that would happen: give the wake-up's grace time to pass.
+    await new Promise((r) => setTimeout(r, 2 * GRACE_MS));
     expect(await wakesFor(once)).toEqual([]);
     const [executed] = await t.services.db
       .select()
@@ -453,11 +462,10 @@ describe('a late yes, a no, and who decides (AC-41, AC-42)', () => {
     const d = await liveDispatch(t, { threadRootId: root });
     const asked = await authorize(d.id, 'helm upgrade invoices ./chart', 'deploy');
     const id = String(asked.body.approvalId);
-    const waiting = wait(d.id, id, 5000);
-    await new Promise((r) => setTimeout(r, 100));
+    const waiting = await waitingRunner(d.id, id);
     const before = await t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
     expect((await decideAs(IDS.mara, id, { decision: 'decline' })).status).toBe('ok');
-    expect((await waiting).body).toEqual({
+    expect((await waiting.answer).body).toEqual({
       outcome: 'declined',
       scope: null,
       message: 'Mara said no; the command didn’t run.',
@@ -482,16 +490,17 @@ describe('a late yes, a no, and who decides (AC-41, AC-42)', () => {
     const asked = await authorize(d.id, 'terraform apply', 'deploy');
     const id = String(asked.body.approvalId);
     await expect(decideAs(IDS.mara, id, { decision: 'decline', scope: 'once' })).rejects.toThrow(/scope/);
-    // A scope on another kind of approval.
-    const [other] = await t.services.db
-      .select()
-      .from(approvals)
-      .where(and(eq(approvals.burrowId, t.burrowId), eq(approvals.state, 'pending')));
-    const notCommand = other && other.action.type !== 'run_command' ? other : null;
-    if (notCommand)
-      await expect(
-        t.commit(IDS.mara, decideApproval, { number: notCommand.number, decision: 'approve', scope: 'task' }),
-      ).rejects.toThrow(/scope/);
+    // A scope on another kind of approval (the seeded staging deploy).
+    const notCommand = (
+      await t.services.db
+        .select()
+        .from(approvals)
+        .where(and(eq(approvals.burrowId, t.burrowId), eq(approvals.state, 'pending')))
+    ).find((a) => a.action.type !== 'run_command');
+    if (!notCommand) throw new Error('no pending approval that isn’t a command');
+    await expect(
+      t.commit(IDS.mara, decideApproval, { number: notCommand.number, decision: 'approve', scope: 'task' }),
+    ).rejects.toThrow(/scope/);
     expect((await decideAs(IDS.mara, id, { decision: 'approve', scope: 'task' })).status).toBe('ok');
     const { removeCommandAllowance } = await import('./commands');
     const res = await t.commit(IDS.dusty, removeCommandAllowance, {
@@ -515,10 +524,9 @@ describe('Hermes’s web and browser tools at Ask (HE-44, CT-1236)', () => {
       params: { command: 'web_extract', category: 'web', target: 'docs.example.com' },
     });
     expect(row.conversationId).toBe(IDS.billing);
-    const waiting = wait(d.id, id, 5000);
-    await new Promise((r) => setTimeout(r, 100));
+    const waiting = await waitingRunner(d.id, id);
     expect((await decideAs(IDS.mara, id, { decision: 'approve', scope: 'task' })).status).toBe('ok');
-    expect((await waiting).body).toMatchObject({ outcome: 'run', scope: 'task' });
+    expect((await waiting.answer).body).toMatchObject({ outcome: 'run', scope: 'task' });
     // The same site again in the task: at once; a search (no site) or another site asks.
     expect((await authorize(d.id, 'web_search', 'web', 'docs.example.com')).body.outcome).toBe('run');
     expect((await authorize(d.id, 'web_extract', 'web', 'other.example.org')).body.outcome).toBe('pending');
@@ -530,25 +538,14 @@ describe('Hermes’s web and browser tools at Ask (HE-44, CT-1236)', () => {
     const asked = await authorize(d.id, 'browser_navigate', 'browser', 'shop.example.com');
     const id = String(asked.body.approvalId);
     expect((await approvalRow(id)).keyId).toBe('browser.use');
-    const waiting = wait(d.id, id, 5000);
-    await new Promise((r) => setTimeout(r, 100));
+    const waiting = await waitingRunner(d.id, id);
     expect((await decideAs(IDS.mara, id, { decision: 'decline' })).status).toBe('ok');
-    expect((await waiting).body).toMatchObject({
+    expect((await waiting.answer).body).toMatchObject({
       outcome: 'declined',
       message: 'Mara said no; it didn’t happen.',
     });
     await grant('web.browse', 'cannot');
     await grant('browser.use', 'cannot');
     expect((await authorize(d.id, 'web_search', 'web')).body).toMatchObject({ outcome: 'blocked' });
-  });
-});
-
-describe('production servers in the agent’s turn (AC-11)', () => {
-  it('are in DispatchContext.commands even without a key to them', async () => {
-    const [server] = await t.services.db
-      .select()
-      .from(vaultSshServers)
-      .where(eq(vaultSshServers.name, 'web-1'));
-    expect(server?.production).toBe(true);
   });
 });

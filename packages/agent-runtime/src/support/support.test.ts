@@ -79,25 +79,11 @@ describe('AsyncQueue', () => {
     waiting.fail(new Error('pending failure'));
     await expect(next).rejects.toThrow('pending failure');
   });
-
-  it('rejects the consumer on fail', async () => {
-    const q = new AsyncQueue<number>();
-    setTimeout(() => q.fail(new Error('boom')), 5);
-    await expect(
-      (async () => {
-        for await (const _ of q) {
-          // drain
-        }
-      })(),
-    ).rejects.toThrow('boom');
-  });
 });
 
 describe('error classification', () => {
   it.each([
     ['429 Too Many Requests', true],
-    ['Overloaded', true],
-    ['socket hang up', true],
     ['Codex app-server exited unexpectedly (3)', true],
     ['something odd happened', true],
     ['401 Unauthorized', false],

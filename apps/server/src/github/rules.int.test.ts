@@ -115,7 +115,7 @@ describe('switched-off repos do not exist for agents', () => {
     try {
       const ctx = await buildDispatchContext(t.services, run);
       expect(ctx.workspace).toBeNull();
-      expect(ctx.facts).not.toContain(expect.stringContaining(REPO));
+      expect(ctx.facts.join('\n')).not.toContain(REPO);
       expect((await buildDispatchContext(t.services, room)).workspace).toBeNull();
     } finally {
       await setBilling(true);

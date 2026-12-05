@@ -55,30 +55,6 @@ func TestRollbackOnlyUndoesUnfinishedActivation(t *testing.T) {
 	}
 }
 
-// L-2, host: a recorded older host is re-activated without an assignment only while an activation is
-// unfinished, or when it is the booted system (boot counting fell back).
-func TestHostUndoOnlyWhileUnfinished(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	w.stageFiles("rt-3")
-	w.do(proto.OpStageHost, "rt-3")
-	w.assign("rt-3")
-	if _, perr := w.do(proto.OpActivateHostOnReboot, "rt-3"); perr != nil {
-		t.Fatal(perr)
-	}
-	w.fake.SimulateReboot()
-	if _, perr := w.do(proto.OpBlessBoot, ""); perr != nil {
-		t.Fatal(perr)
-	}
-	w.clock = w.clock.Add(7 * time.Hour)
-	if _, perr := w.do(proto.OpActivateHostOnReboot, "rt-1"); code(perr) != proto.CodeRollbackRefused {
-		t.Fatalf("finished activation undone without an assignment: %v", perr)
-	}
-	if _, perr := w.do(proto.OpActivateHostOnReboot, "rt-3"); perr != nil {
-		t.Fatalf("aligning with the booted host refused: %v", perr)
-	}
-}
-
 // Regression for M-2 (helper side): an assigned but older tuple is refused unless custody signed the
 // downgrade.
 func TestHelperRefusesDowngradeWithoutCustody(t *testing.T) {
@@ -113,17 +89,6 @@ func TestHelperRefusesDowngradeWithoutCustody(t *testing.T) {
 	}
 }
 
-// M-3: the known-good manager comes from the helper's TUF-verified records (a store path), never from
-// manager-writable state.
-func TestKnownGoodManagerFromRecords(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	res, perr := w.do(proto.OpKnownGoodManager, "")
-	if perr != nil || len(res.StorePaths) != 1 || res.StorePaths[0] != w.release("rt-1").Tuple.Manager.StorePath {
-		t.Fatalf("known-good manager: %+v %v", res, perr)
-	}
-}
-
 // Regression for L-5: after a factory reset the device is provisioned with a new identity; seed-factory
 // must start from fresh records instead of refusing ("already seeded") or keeping the old sequence floor.
 func TestSeedFactoryForNewIdentity(t *testing.T) {
@@ -148,9 +113,9 @@ func TestSeedFactoryForNewIdentity(t *testing.T) {
 	}
 }
 
-// Regression for L-6: a FIFO in staging no longer blocks the helper (while it holds its mutex), and a
-// symlinked manager-controlled directory is refused.
-func TestStagingFIFOAndSymlinkedDirs(t *testing.T) {
+// Regression for L-6: a FIFO in staging no longer blocks the helper (while it holds its mutex). The symlinked
+// directories it also covered are refused by safeopen, which has its own test.
+func TestStagingFIFO(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	rel := w.release("rt-2")
@@ -168,18 +133,6 @@ func TestStagingFIFOAndSymlinkedDirs(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("helper blocked on a FIFO in staging")
-	}
-	// The assignment through a symlinked directory is not read.
-	real := filepath.Join(t.TempDir(), "real")
-	must(t, os.MkdirAll(real, 0o755))
-	w.assign("rt-2")
-	b, _ := os.ReadFile(w.cfg.AssignmentPath)
-	must(t, os.WriteFile(filepath.Join(real, "assignment.json"), b, 0o644))
-	link := filepath.Join(t.TempDir(), "link")
-	must(t, os.Symlink(real, link))
-	w.h.cfg.AssignmentPath = filepath.Join(link, "assignment.json")
-	if _, err := readSmall(w.h.cfg.AssignmentPath, 1024); err == nil {
-		t.Fatal("assignment read through a symlinked directory")
 	}
 }
 

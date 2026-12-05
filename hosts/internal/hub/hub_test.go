@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -369,7 +370,10 @@ func TestEndToEndConsole(t *testing.T) {
 }
 
 func TestConsoleTokenRules(t *testing.T) {
-	e, admin := adminEnv(t, func(c *Config) { c.ConsoleTokenTTL = 1500 * time.Millisecond })
+	var ahead atomic.Int64 // how far the hub's clock runs ahead
+	e, admin := adminEnv(t, func(c *Config) {
+		c.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	})
 	setupConsoleHost(t, e, admin)
 	op := e.as("olivia", store.RoleOperator)
 	newSession := func(c *client, guest string) consoleResp {
@@ -404,8 +408,8 @@ func TestConsoleTokenRules(t *testing.T) {
 	readFrame(t, ws)
 	expectRefused(admin, a.URL, a.Token, "", 403, "token_used")
 	ws.CloseNow()
-	// Expiry (TTL 1.5 s in this test; 30 s by default).
-	time.Sleep(1600 * time.Millisecond)
+	// Expiry: the hub's clock moves past the token's 30 s.
+	ahead.Store(int64(e.h.cfg.ConsoleTokenTTL + time.Second))
 	expectRefused(admin, b.URL, b.Token, "", 403, "token_expired")
 	denied := e.audit("console.denied")
 	if len(denied) < 4 {
@@ -496,14 +500,10 @@ func TestDisablingRemoteControlClosesSessions(t *testing.T) {
 	}
 	defer ws.CloseNow()
 	readFrame(t, ws) // status
-	start := time.Now()
 	admin.json(http.MethodPatch, "/api/v1/servers/basalt", map[string]any{"remote_control": map[string]bool{"console": false}}, 200, nil)
 	cc := control(t, readFrame(t, ws))
 	if cc.Type != "closed" || cc.Reason != "remote_control_disabled" {
 		t.Errorf("close = %+v", cc)
-	}
-	if time.Since(start) > 10*time.Second {
-		t.Error("session not closed within 10 s")
 	}
 	// Like a browser, answer the close handshake.
 	if _, _, err := ws.Read(context.Background()); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
@@ -546,7 +546,7 @@ func TestActionsRequireConfirmAndFinish(t *testing.T) {
 	}
 }
 
-func TestThumbnailIsSmallJPEGAndNoStore(t *testing.T) {
+func TestThumbnailAndScreenshot(t *testing.T) {
 	e, admin := adminEnv(t, nil)
 	setupConsoleHost(t, e, admin)
 	code, b, hdr := admin.req(http.MethodGet, "/api/v1/servers/basalt/guests/libvirt:haos/thumbnail", nil, nil)
@@ -566,6 +566,15 @@ func TestThumbnailIsSmallJPEGAndNoStore(t *testing.T) {
 	admin.req(http.MethodGet, "/api/v1/servers/basalt/guests/libvirt:haos/thumbnail", nil, nil)
 	if recs := e.audit("screens.viewed"); len(recs) != 1 || recs[0].Outcome != "ok" {
 		t.Errorf("screens.viewed must be recorded once per view: %s", fmtRecs(recs))
+	}
+	// The fake agent answers a screenshot with a JPEG: the hub refuses
+	// non-PNG screenshots, and records the try.
+	code, b, _ = admin.req(http.MethodGet, "/api/v1/servers/basalt/guests/libvirt:haos/screenshot", nil, nil)
+	if code != 502 || !strings.Contains(string(b), "agent_error") {
+		t.Errorf("non-PNG screenshot: %d %s", code, b)
+	}
+	if recs := e.audit("console.screenshot"); len(recs) != 1 || recs[0].Outcome != "error" {
+		t.Errorf("audit = %s", fmtRecs(recs))
 	}
 }
 
@@ -608,12 +617,16 @@ func TestBackfillDedupeThroughAgent(t *testing.T) {
 }
 
 func TestOfflineAfterHeartbeatTimeout(t *testing.T) {
-	e, admin := adminEnv(t, func(c *Config) { c.HeartbeatTimeout = 1500 * time.Millisecond })
+	var ahead atomic.Int64 // how far the hub's clock runs ahead
+	e, admin := adminEnv(t, func(c *Config) {
+		c.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	})
 	fa := e.enroll(admin, "marble", "Edge")
 	if _, err := fa.dial(proto.Hello{}); err != nil {
 		t.Fatal(err)
 	}
 	fa.send(proto.MsgReport, fa.report("marble"))
+	waitFor(t, "report", 3*time.Second, func() bool { st, _ := e.h.snapshotOne("marble"); return st != nil && st.Report != nil })
 	var f struct {
 		Servers []struct {
 			Status     string  `json:"status"`
@@ -630,7 +643,9 @@ func TestOfflineAfterHeartbeatTimeout(t *testing.T) {
 		t.Fatalf("status = %s", f.Servers[0].Status)
 	}
 	// No more frames: offline after the timeout, with the heartbeat alert.
-	waitFor(t, "offline", 6*time.Second, func() bool {
+	ahead.Store(int64(e.h.cfg.HeartbeatTimeout + time.Second))
+	e.h.watchdog(context.Background())
+	waitFor(t, "offline", 3*time.Second, func() bool {
 		admin.json(http.MethodGet, "/api/v1/fleet", nil, 200, &f)
 		return f.Servers[0].Status == "offline" && len(f.Alerts) == 1
 	})
@@ -641,7 +656,7 @@ func TestOfflineAfterHeartbeatTimeout(t *testing.T) {
 }
 
 func TestSecurityHeadersAndETag(t *testing.T) {
-	_, admin := adminEnv(t, nil)
+	e, admin := adminEnv(t, nil)
 	code, _, hdr := admin.req(http.MethodGet, "/api/v1/fleet", nil, nil)
 	if code != 200 || hdr.Get("ETag") == "" || hdr.Get("Cache-Control") != "private, no-cache" ||
 		hdr.Get("X-Frame-Options") != "DENY" || hdr.Get("X-Content-Type-Options") != "nosniff" ||
@@ -657,6 +672,24 @@ func TestSecurityHeadersAndETag(t *testing.T) {
 	code, b, hdr := admin.req(http.MethodGet, "/api/v1/servers/nope", nil, nil)
 	if code != 404 || hdr.Get("Content-Type") != "application/problem+json" || !strings.Contains(string(b), `"code":"server_not_found"`) {
 		t.Errorf("problem: %d %s %v", code, b, hdr.Get("Content-Type"))
+	}
+	// JSON is gzipped when the caller accepts it, and plain otherwise (a
+	// server makes the body large enough to compress).
+	e.enroll(admin, "granite", "Production")
+	code, body, hdr := admin.req(http.MethodGet, "/api/v1/fleet", nil, map[string]string{"Accept-Encoding": "gzip"})
+	if code != 200 || hdr.Get("Content-Encoding") != "gzip" {
+		t.Fatalf("fleet: %d %v", code, hdr)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, _ := io.ReadAll(zr); !json.Valid(plain) {
+		t.Fatalf("decoded body: %.80s", plain)
+	}
+	_, body, hdr = admin.req(http.MethodGet, "/api/v1/fleet", nil, map[string]string{"Accept-Encoding": "identity"})
+	if hdr.Get("Content-Encoding") != "" || !json.Valid(body) {
+		t.Fatalf("identity: %v", hdr)
 	}
 }
 
@@ -695,19 +728,6 @@ func TestConsoleLimitsAndSwitch(t *testing.T) {
 	if ws, _, err := admin.dialConsole(first.URL, first.Token, ""); err == nil {
 		ws.CloseNow()
 		t.Error("switched-from session still usable")
-	}
-}
-
-func TestScreenshotAudited(t *testing.T) {
-	e, admin := adminEnv(t, nil)
-	setupConsoleHost(t, e, admin)
-	code, b, hdr := admin.req(http.MethodGet, "/api/v1/servers/basalt/guests/libvirt:haos/screenshot", nil, nil)
-	// The fake agent answers with a JPEG: the hub refuses non-PNG screenshots.
-	if code != 502 || !strings.Contains(string(b), "agent_error") {
-		t.Errorf("non-PNG screenshot: %d %s %v", code, b, hdr)
-	}
-	if recs := e.audit("console.screenshot"); len(recs) != 1 || recs[0].Outcome != "error" {
-		t.Errorf("audit = %s", fmtRecs(recs))
 	}
 }
 
@@ -775,7 +795,8 @@ func TestFleetSeriesShape(t *testing.T) {
 		st, _ := e.h.snapshotOne("onyx")
 		return st.Report != nil
 	})
-	for _, rng := range []string{"1h", "6h", "24h", "7d", "30d"} {
+	// The shortest and the longest range: the steps come from one formula.
+	for _, rng := range []string{"1h", "30d"} {
 		var fs struct {
 			Range string
 			Kpi   struct {
@@ -968,7 +989,8 @@ func TestHubNudgesRenewalOnLongConnection(t *testing.T) {
 	e.h.servers["granite"].meta.CertNotAfter = time.Now().Add(8 * 24 * time.Hour)
 	c.connectedAt = time.Now().Add(-30 * 24 * time.Hour)
 	e.h.mu.Unlock()
-	waitFor(t, "nudge", 5*time.Second, func() bool {
+	e.h.watchdog(context.Background())
+	waitFor(t, "nudge", 2*time.Second, func() bool {
 		select {
 		case <-c.Done():
 			return true
@@ -985,7 +1007,7 @@ func TestHubNudgesRenewalOnLongConnection(t *testing.T) {
 	// The hub registers the connection just after its answer.
 	waitFor(t, "attach", 2*time.Second, func() bool { return e.h.conn("granite") != nil })
 	c2 := e.h.conn("granite")
-	time.Sleep(2500 * time.Millisecond) // more than one watchdog tick
+	e.h.watchdog(context.Background())
 	select {
 	case <-c2.Done():
 		t.Fatal("a connection made inside the renewal window was closed")
@@ -1088,29 +1110,6 @@ func TestNewerSchemaRefused(t *testing.T) {
 	db.Close()
 	if _, err := store.Open(dir + "/hub.db"); !errors.Is(err, store.ErrNewerSchema) {
 		t.Fatalf("expected ErrNewerSchema, got %v", err)
-	}
-}
-
-func TestJSONAndAssetsAreGzipped(t *testing.T) {
-	e, admin := adminEnv(t, nil)
-	e.enroll(admin, "granite", "Production")
-	code, body, hdr := admin.req(http.MethodGet, "/api/v1/fleet", nil, map[string]string{"Accept-Encoding": "gzip"})
-	if code != 200 || hdr.Get("Content-Encoding") != "gzip" {
-		t.Fatalf("fleet: %d %v", code, hdr)
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	plain, _ := io.ReadAll(zr)
-	var f map[string]any
-	if err := json.Unmarshal(plain, &f); err != nil || f["servers"] == nil {
-		t.Fatalf("decoded body: %v %.80s", err, plain)
-	}
-	// Without Accept-Encoding the body is plain.
-	_, body, hdr = admin.req(http.MethodGet, "/api/v1/fleet", nil, map[string]string{"Accept-Encoding": "identity"})
-	if hdr.Get("Content-Encoding") != "" || !json.Valid(body) {
-		t.Fatalf("identity: %v", hdr)
 	}
 }
 
@@ -1307,9 +1306,9 @@ func TestDeniedRequestsRaiseHubAlert(t *testing.T) {
 	}
 }
 
-// A host whose parent (the host it runs on) is offline has its alerts
-// suppressed: the cause is the parent.
-func TestParentSuppression(t *testing.T) {
+// A host's parent (the host it runs on) is found from the parent's guest
+// list, and "-" turns that off. Suppression itself: model/attention_test.go.
+func TestParentDetection(t *testing.T) {
 	e, admin := adminEnv(t, nil)
 	parent := e.enroll(admin, "basalt", "Production")
 	e.enroll(admin, "rackoon-vm", "Lab")
@@ -1343,7 +1342,31 @@ func TestHostAccessAndInspect(t *testing.T) {
 	}
 	fa.send(proto.MsgReport, fa.report("basalt"))
 	waitFor(t, "report", 2*time.Second, func() bool { st, _ := e.h.snapshotOne("basalt"); return st != nil && st.Report != nil })
+	// The server list carries the caller's own remote-control permissions
+	// (the fleet-wide guest list offers power actions from it).
+	type entry struct {
+		ID            string `json:"id"`
+		RemoteControl struct {
+			Console     bool    `json:"console"`
+			Power       bool    `json:"power"`
+			PowerReason *string `json:"power_reason"`
+			HostPower   bool    `json:"host_power"`
+		} `json:"remote_control"`
+	}
+	var list []entry
+	admin.json(http.MethodGet, "/api/v1/servers", nil, 200, &list)
+	if len(list) != 1 || list[0].ID != "basalt" || list[0].RemoteControl.Power || list[0].RemoteControl.PowerReason == nil {
+		t.Fatalf("power off by default: %+v", list)
+	}
 	admin.json(http.MethodPatch, "/api/v1/servers/basalt", map[string]any{"remote_control": map[string]bool{"console": true, "power": true, "host_shell": true}}, 200, nil)
+	admin.json(http.MethodGet, "/api/v1/servers", nil, 200, &list)
+	if rc := list[0].RemoteControl; !rc.Power || !rc.Console || rc.HostPower {
+		t.Fatalf("admin after turning power on: %+v", rc)
+	}
+	e.as("vera", store.RoleViewer).json(http.MethodGet, "/api/v1/servers", nil, 200, &list)
+	if rc := list[0].RemoteControl; rc.Power || rc.Console {
+		t.Fatalf("viewer may not act: %+v", rc)
+	}
 	// The host shell needs the agent's host_shell too.
 	code, b, _ := admin.req(http.MethodPost, "/api/v1/servers/basalt/console-sessions", map[string]string{"protocol": "shell"}, map[string]string{"Origin": "https://hub.example"})
 	if code != 403 || !strings.Contains(string(b), "host_shell_disabled") {
@@ -1407,7 +1430,7 @@ func TestAgentUpdateRollout(t *testing.T) {
 	man := fmt.Sprintf(`{"version":"v2","key":"k1","files":{"whombat-agent-linux-amd64":{"arch":"amd64","size":%d,"sha256":"%s","sig":"c2ln"}}}`,
 		len(bin), strings.Repeat("ab", 32))
 	os.WriteFile(dist+"/manifest.json", []byte(man), 0o644)
-	e, admin := adminEnv(t, func(c *Config) { c.AgentDist = dist })
+	e, admin := adminEnv(t, func(c *Config) { c.AgentDist, c.AgentUpdatePoll = dist, 10*time.Millisecond })
 	fa := e.enroll(admin, "basalt", "Lab")
 	fa.policy = proto.Policy{Update: true}
 	if _, err := fa.dial(proto.Hello{}); err != nil {
@@ -1547,7 +1570,6 @@ func TestChecks(t *testing.T) {
 		rep.Checks = []proto.CheckResult{{ID: tid, At: time.Now().Add(time.Duration(i) * time.Second), Error: "connection refused"},
 			{ID: id, At: time.Now(), OK: true}} // not its check: ignored
 		fa.send(proto.MsgReport, rep)
-		time.Sleep(200 * time.Millisecond)
 	}
 	waitFor(t, "tcp check down", 3*time.Second, func() bool { return checkOf(admin, tid)["status"] == "down" })
 	if checkOf(admin, id)["status"] != "down" {

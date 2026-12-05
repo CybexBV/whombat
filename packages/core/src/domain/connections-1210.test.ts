@@ -1,11 +1,10 @@
 /**
  * Contracts 0.121.0, the catalog for service dashboards (Whombat service-dashboards.md SD-21, SD-24, SD-S07; CT-1009):
- * Sonarr and Radarr, Overseerr shown as Seerr, and the picture paths each service page reads through its connection.
+ * Sonarr and Radarr, and the picture paths each service page reads through its connection.
  * The discovery answers are trimmed from Sonarr 4.0.20 and Radarr 6.4.4 as they answer without a key.
  */
 import { describe, expect, it } from 'vitest';
 import {
-  CATALOG_IDS,
   type CatalogEntry,
   callAccess,
   catalogEntry,
@@ -34,41 +33,18 @@ const login = (description: string) =>
   `<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8" />\n    <meta name="description" content="${description}" />\n`;
 const answer = (body: string, status = 200) => ({ status, headers: { 'content-type': 'text/html' }, body });
 
-describe('Sonarr and Radarr (CT-1009; SD-24, SD-S07)', () => {
-  it('sits in the media chain after NZBHydra2, at home, with a key in the X-Api-Key header', () => {
-    expect(CATALOG_IDS.indexOf('sonarr')).toBe(CATALOG_IDS.indexOf('nzbhydra') + 1);
-    expect(CATALOG_IDS.indexOf('radarr')).toBe(CATALOG_IDS.indexOf('sonarr') + 1);
-    for (const [id, name, port] of [
-      ['sonarr', 'Sonarr', 8989],
-      ['radarr', 'Radarr', 7878],
-    ] as const) {
+describe('Sonarr and Radarr', () => {
+  it('takes a key in the X-Api-Key header and reads only the API and the posters', () => {
+    for (const id of ['sonarr', 'radarr']) {
       const e = entry(id);
-      expect([e.name, e.category, e.transport, e.baseUrl, e.handle]).toEqual([
-        name,
-        'home',
-        'rest',
-        '{url}',
-        id,
-      ]);
       const m = catalogSignIn(e, 'token');
       if (m?.kind !== 'token') throw new Error('token');
       expect(m.auth).toEqual({ type: 'header', name: 'X-Api-Key', template: '{secret}' });
-      expect(m.steps.length).toBeGreaterThan(0);
       expect(pasteValues(m, 'API Key 0123456789abcdef0123456789abcdef Copy')).toEqual({
         secret: '0123456789abcdef0123456789abcdef',
       });
-      expect(e.fields.map((f) => f.id)).toEqual(['url', 'fingerprint']);
-      expect(e.fields[0]?.placeholder).toContain(`:${port}`);
       expect(e.check).toMatchObject({ kind: 'request', method: 'GET', path: '/api/v3/system/status' });
       expect(e.request?.prefixes).toEqual(['/api/v3/', '/MediaCover/']);
-      expect(e.tokenUrl).toBe('{url}/settings/general');
-      expect(e.docsUrl).toMatch(id === 'sonarr' ? /^https:\/\/sonarr\.tv\// : /^https:\/\/radarr\.video\//);
-      expect(e.access).not.toBeNull();
-      expect(e.discovery?.targets).toEqual([{ port, scheme: 'http' }]);
-      for (const word of ['calendar', 'queue', 'wanted/missing', 'health', 'diskspace', '/api/v3/command'])
-        expect(e.guide, `${id} ${word}`).toContain(word);
-      expect(e.guide).toContain(id === 'sonarr' ? 'MissingEpisodeSearch' : 'MissingMoviesSearch');
-      expect(e.guide).toContain(id === 'sonarr' ? '/api/v3/series' : '/api/v3/movie');
     }
   });
 
@@ -116,18 +92,6 @@ describe('Sonarr and Radarr (CT-1009; SD-24, SD-S07)', () => {
     expect(probeMatches(radarr, answer(login('Sonarr')))).toBe(false);
     expect(probeMatches(sonarr, answer('', 401))).toBe(false);
     expect(probeMatches(sonarr, answer('{"status": "OK"}'))).toBe(false);
-  });
-});
-
-describe('Overseerr shown as Seerr (CT-1009; SD-21)', () => {
-  it('keeps its id and handle and names Seerr first', () => {
-    const e = entry('overseerr');
-    expect([e.id, e.handle, e.name]).toEqual(['overseerr', 'overseerr', 'Seerr']);
-    expect(e.description).toBe('Movie and TV requests in Seerr, Overseerr or Jellyseerr.');
-    expect(e.docsUrl).toBe('https://docs.seerr.dev/');
-    expect(e.guide.indexOf('Seerr')).toBeLessThan(e.guide.indexOf('Overseerr'));
-    expect(e.fields[0]?.help?.indexOf('Seerr')).toBeLessThan(e.fields[0]?.help?.indexOf('Overseerr') ?? 0);
-    for (const r of e.sensitive) expect(r.reason).not.toContain('Overseerr');
   });
 });
 

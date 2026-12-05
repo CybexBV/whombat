@@ -2,23 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LineMatcher, LineMatchStopped } from './grep-worker';
 
 describe('Grep’s line matcher', () => {
-  it('numbers lines as Grep splits them and stops at the number asked for', async () => {
-    const matcher = new LineMatcher({
-      source: 'x',
-      flags: '',
-      deadlineMs: 10_000,
-      signal: new AbortController().signal,
-    });
-    try {
-      expect(await matcher.matchingLines('x\r\ny\r\nx\r\n', 10)).toEqual([0, 2]);
-      expect(await matcher.matchingLines('x\nx\nx', 2)).toEqual([0, 1]);
-      expect(await matcher.matchingLines('', 5)).toEqual([]);
-    } finally {
-      matcher.close();
-    }
-  });
-
-  it('agrees with Grep’s own line splitting on awkward line endings', async () => {
+  it('agrees with Grep’s own line splitting on awkward line endings and stops at the number asked for', async () => {
     // How `Grep` splits a file for its output (`splitLines` in files.ts).
     const grepLines = (content: string): string[] => {
       if (content.length === 0) return [];
@@ -52,6 +36,7 @@ describe('Grep’s line matcher', () => {
           const expected = grepLines(text).flatMap((line, i) => (pattern.test(line) ? [i] : []));
           expect(await matcher.matchingLines(text, 1000), JSON.stringify({ source, text })).toEqual(expected);
         }
+        if (source === 'b') expect(await matcher.matchingLines('b\nb\nb', 2)).toEqual([0, 1]);
       } finally {
         matcher.close();
       }

@@ -4,11 +4,9 @@ import { signInsAvailable } from './service';
 // SUB-56: the appliance gives the credentials root to the runner alone; the server still offers sign-ins through the
 // runner's bridge.
 describe('signInsAvailable', () => {
-  it('without a root of its own: available through the runner', () => {
+  it('through the runner without a root of its own; with the local executor only given a root', () => {
     expect(signInsAvailable({})).toBe(true);
     expect(signInsAvailable({ WHOMBAT_SIGNIN_EXECUTOR: 'runner' })).toBe(true);
-  });
-  it('with the local executor it needs a root', () => {
     expect(signInsAvailable({ WHOMBAT_SIGNIN_EXECUTOR: 'local' })).toBe(false);
     expect(
       signInsAvailable({

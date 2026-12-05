@@ -343,7 +343,6 @@ beforeAll(async () => {
 describe('To do', () => {
   it('puts every subject once in the group of the effort it asks, in the list’s order', async () => {
     const list = await todo();
-    const placed = list.items.map((i) => [i.key.slice(0, 2), i.group]);
     expect(list.items.map((i) => i.group)).toEqual(
       [...list.items.map((i) => i.group)].sort(
         (a, b) => ['ready', 'choice', 'look'].indexOf(a) - ['ready', 'choice', 'look'].indexOf(b),
@@ -377,7 +376,7 @@ describe('To do', () => {
     expect(new Set(list.items.map((i) => i.key)).size).toBe(list.items.length);
     // The payment of an invoice that waits waits under the invoice's row.
     expect(at(`b:${ids.paysLine}`)).toBeUndefined();
-    expect(placed).toHaveLength(8);
+    expect(list.items).toHaveLength(8);
     expect(list.counts).toEqual({ ready: 1, choice: 4, look: 3, reading: 1 });
   });
 

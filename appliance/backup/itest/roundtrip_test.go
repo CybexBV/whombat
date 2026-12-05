@@ -19,11 +19,13 @@ import (
 )
 
 // A continuous writer standing in for the runtime's commit pipeline: each write inserts a row and writes
-// its file, inside Begin/End (the fake runtime holds Begin while a backup barrier is up).
+// its file, inside Begin/End (the fake runtime holds Begin while a backup barrier is up). It returns once the first
+// write is done, so the checkpoint that follows overlaps writes in flight.
 func startWriter(t *testing.T, w *World) (stop func() int64) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var n atomic.Int64
 	var wg sync.WaitGroup
+	first := make(chan struct{})
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -47,10 +49,17 @@ func startWriter(t *testing.T, w *World) (stop func() int64) {
 				t.Error(err)
 				return
 			}
-			n.Add(1)
+			if n.Add(1) == 1 {
+				close(first)
+			}
 			time.Sleep(2 * time.Millisecond)
 		}
 	}()
+	select {
+	case <-first:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the writer never wrote")
+	}
 	return func() int64 { cancel(); wg.Wait(); return n.Load() }
 }
 
@@ -58,7 +67,6 @@ func TestRoundTripWithUnpushedAndUncommittedWork(t *testing.T) {
 	w := NewWorld(t)
 	w.Configure()
 	stopWriter := startWriter(t, w)
-	time.Sleep(150 * time.Millisecond)
 	res := w.Checkpoint()
 	written := stopWriter()
 	m := res.Manifest

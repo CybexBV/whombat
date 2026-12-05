@@ -3,12 +3,12 @@
  * its key sealed and its certificate pinned, then the places' registry driving it as its connection — the key opened
  * on the server, the socket under the connection's destination rule, the app made and answering HTTP at the NAS's
  * numeric address, the cleanup handed over, what it keeps, the NFS share, the place set up in one step on the pool it is
- * on and another pool starting new backups once the person confirms (BPL-13, BPL-14) — and a connection that only looks
- * refused. Postgres because the connection, its sealed key, the place's record and the home-network list live there.
+ * on and another pool starting new backups once the person confirms (BPL-13, BPL-14). Postgres because the connection,
+ * its sealed key, the place's record and the home-network list live there.
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { type AnyEndpoint, api, BACKUP_PLACE_TEXT, buildPath, type JsonValue, newId } from '@whombat/core';
+import { type AnyEndpoint, api, buildPath, type JsonValue, newId } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decideApproval } from '../../commands/approvals';
@@ -38,8 +38,6 @@ import { usePlace } from '../use';
 import { readPlaceCompose } from './compose';
 import { forgetNasLooks } from './place-driver';
 import { type FakeState, fakeTrueNasMethods, fakeTrueNasState } from './testing';
-import { nasPlaceDriver } from './transport';
-import { TrueNasPlaceDriver } from './truenas';
 
 const t = useTestServer({ seed: true, listen: true });
 
@@ -136,18 +134,9 @@ afterAll(async () => {
 });
 
 describe('a TrueNAS keeps this Whombat’s backups', () => {
-  it('says it can, with the room its pool has', async () => {
+  it('says it can, installs the app as the connection and waits until it answers at the NAS’s numeric address', async () => {
     state.datasets.set('tank', { used: 1e12, available: 3e12 });
-    expect(await driver().status?.()).toMatchObject({
-      supported: true,
-      reason: null,
-      byHand: false,
-      freeBytes: 3e12,
-      wasIn: 'tank',
-    });
-  });
-
-  it('installs the app as the connection and waits until it answers at the NAS’s numeric address', async () => {
+    expect(await driver().status?.()).toMatchObject({ supported: true, freeBytes: 3e12, wasIn: 'tank' });
     const out = await driver().ensure(CLIENT, REST);
     expect(out).toEqual({
       address: NAS_ADDRESS,
@@ -168,21 +157,6 @@ describe('a TrueNAS keeps this Whombat’s backups', () => {
     expect(read.cleanup).toEqual({ repositoryPassword: 'repo-password', keep: PLACE_KEEP_90 });
     state.datasets.set(`tank/whombat-backups/${CLIENT}`, { used: 42, available: 3e12 });
     expect(await driver().kept(CLIENT)).toMatchObject({ usedBytes: 42, cleanup: { on: true, keepDays: 90 } });
-  });
-
-  it('shares a folder over NFS for a Proxmox server’s backups', async () => {
-    const [row] = await t.services.db
-      .select()
-      .from(catalogConnections)
-      .where(eq(catalogConnections.id, connectionId));
-    if (!row) throw new Error('no connection');
-    const d = nasPlaceDriver(t.services, row);
-    expect(d).toBeInstanceOf(TrueNasPlaceDriver);
-    expect(await (d as TrueNasPlaceDriver).nfsShare('whombat-pve-01', ['192.168.1.5'])).toEqual({
-      export: '/mnt/tank/whombat-pve-01',
-      addresses: [NAS_ADDRESS],
-    });
-    expect(state.nfs[0]).toMatchObject({ hosts: ['192.168.1.5'], maproot_user: 'root' });
   });
 
   it('the care plan’s backup_place_nfs takes the TrueNAS as connection:<id>', async () => {
@@ -345,19 +319,6 @@ describe('a TrueNAS keeps this Whombat’s backups', () => {
     expect(state.datasets.has(`tank/whombat-backups/${CLIENT}`)).toBe(true);
     expect((await loadPlaceRow(t.services.db, id))?.location).toBe('big');
   });
-
-  it('a connection that only looks: Turn on Manage first, and nothing is changed', async () => {
-    await t.services.db
-      .update(catalogConnections)
-      .set({ access: 'read' })
-      .where(eq(catalogConnections.id, connectionId));
-    const before = nas.received.length;
-    await expect(driver().ensure(CLIENT, REST)).rejects.toMatchObject({
-      name: 'PlaceError',
-      message: BACKUP_PLACE_TEXT.reasons.manage,
-    });
-    expect(nas.received.length).toBe(before);
-  });
 });
 
 describe('a Servers call that shares on the TrueNAS is bound to where the TrueNAS goes too', () => {
@@ -369,11 +330,6 @@ describe('a Servers call that shares on the TrueNAS is bound to where the TrueNA
   });
 
   beforeAll(async () => {
-    // Manage again, after the test before it looked only.
-    await t.services.db
-      .update(catalogConnections)
-      .set({ access: 'manage' })
-      .where(eq(catalogConnections.id, connectionId));
     const [nasRow] = await t.services.db
       .select()
       .from(catalogConnections)

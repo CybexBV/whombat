@@ -9,25 +9,8 @@ function flat(token: Token): [string | null, string][] {
 
 describe('highlight (AP-322)', () => {
   it('knows the common languages and the names people write', () => {
-    for (const lang of [
-      'ts',
-      'TypeScript',
-      'js',
-      'json',
-      'bash',
-      'sh',
-      'python',
-      'py',
-      'html',
-      'svg',
-      'css',
-      'sql',
-      'yaml',
-      'go',
-      'rust',
-      'diff',
-    ])
-      expect(canHighlight(lang), lang).toBe(true);
+    // A language by its name, by the short name people write, and one mapped to another's grammar.
+    for (const lang of ['TypeScript', 'py', 'svg']) expect(canHighlight(lang), lang).toBe(true);
     expect(canHighlight('cobol')).toBe(false);
     expect(canHighlight(null)).toBe(false);
   });

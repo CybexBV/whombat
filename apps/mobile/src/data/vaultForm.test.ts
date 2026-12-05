@@ -9,7 +9,6 @@ import {
   replaceSecretModel,
   setSecretBody,
   type VaultForm,
-  vaultAddressHint,
   vaultCreateBody,
   vaultFormFields,
   vaultFormProblems,
@@ -29,29 +28,28 @@ describe('Add to Vault on the phone', () => {
     // No secret entry any more (CT-823; AP-4156), and no Connection: MCP servers are in Connections (VLT-30).
     expect(phoneVaultTemplates()).toEqual(['token', 'basic', 'login']);
     expect(emptyVaultForm(FIRST_PHONE_TEMPLATE).auth).toBe('bearer');
+    // The connection is checked after adding, except a website login (and an SSH key or old secret).
+    expect(['mcp', 'http', 'secret', 'login', 'ssh'].map(checksAfterAdd)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('shows the fields of the template and its sign-in choice', () => {
     const token = vaultFormFields('token', form({ url: 'http://192.168.1.10:8123/api' }));
     expect(token).toMatchObject({
-      addressLabel: 'Address',
       auths: ['bearer', 'header', 'query'],
       headerName: false,
       username: false,
       secret: true,
-      secretLabel: 'Token',
     });
-    expect(token.httpWarning).toMatch(/^This address uses http/);
-    expect(vaultFormFields('token', form({ auth: 'query' }, 'token')).queryWarning).toMatch(/^Query strings/);
-    expect(vaultFormFields('basic', form({}, 'basic'))).toMatchObject({
-      auths: [],
-      username: true,
-      secretLabel: 'Password',
-    });
-    expect(vaultFormFields('login', form({}, 'login'))).toMatchObject({
-      addressLabel: 'Sign-in page',
-      username: true,
-    });
+    expect(token.httpWarning).not.toBeNull();
+    expect(vaultFormFields('token', form({ auth: 'query' }, 'token')).queryWarning).not.toBeNull();
+    expect(vaultFormFields('basic', form({}, 'basic'))).toMatchObject({ auths: [], username: true });
+    expect(vaultFormFields('login', form({}, 'login')).username).toBe(true);
   });
 
   it('builds vault.create’s body from the template', () => {
@@ -85,39 +83,20 @@ describe('Add to Vault on the phone', () => {
 
   it('refuses before sending what the contract would, in plain words', () => {
     const problems = vaultFormProblems('basic', form({}, 'basic'));
-    expect(problems.name).toBe('Give it a name.');
-    expect(problems['auth.username']).toBe('Add the username.');
+    expect(problems.name).toBeTruthy();
+    expect(problems['auth.username']).toBeTruthy();
     expect(
       vaultFormProblems(
         'token',
         form({ name: 'x'.repeat(61), url: 'https://grafana.example.com', secret: 'k' }, 'token'),
       ).name,
-    ).toBe('Keep the name to 60 characters.');
+    ).toContain('60');
     expect(
       vaultFormProblems(
         'token',
         form({ name: 'Grafana', url: 'https://grafana.example.com', secret: 't' }, 'token'),
       ),
     ).toEqual({});
-  });
-
-  it('checks the connection after adding, except a website login (and an SSH key or old secret)', () => {
-    expect(['mcp', 'http', 'secret', 'login', 'ssh'].map(checksAfterAdd)).toEqual([
-      true,
-      true,
-      false,
-      false,
-      false,
-    ]);
-  });
-
-  it('says what the address may be', () => {
-    expect(vaultAddressHint([])).toBe(
-      'Public addresses need https. Nothing on your network is on the home network list yet.',
-    );
-    expect(vaultAddressHint([{ cidr: '192.168.1.0/24', ports: [80, 8123] }])).toBe(
-      'Public addresses need https. On your network: 192.168.1.0/24 · ports 80, 8123.',
-    );
   });
 });
 

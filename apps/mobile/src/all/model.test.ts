@@ -4,7 +4,6 @@ import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import { DEFAULT_AGENT_NAME } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
-  ALL_TABS,
   answerers,
   createHops,
   hopOf,
@@ -79,12 +78,9 @@ const known = (): Pick<KnownAppliance, 'purpose' | 'accent' | 'enrolled'> => ({
 });
 
 describe('the tabs in All Whombats', () => {
-  it('keeps Chat, Inbox, and Automations', () => {
-    expect(tabsIn(true, TABS)).toEqual(ALL_TABS);
+  it('keeps Chat, Inbox, and Automations, opens Chat for a tab the mode doesn’t have, and keeps ones it has', () => {
+    expect(tabsIn(true, TABS)).toEqual(['ChatRoom', 'NeedsYou', 'Automations']);
     expect(tabsIn(false, TABS)).toEqual(TABS);
-  });
-
-  it('opens Chat for a tab the mode doesn’t have, and keeps ones it has', () => {
     expect(tabIn(true, TABS, 'Settings')).toBe('ChatRoom');
     expect(tabIn(true, TABS, 'NeedsYou')).toBe('NeedsYou');
     expect(tabIn(true, TABS, 'Automations')).toBe('Automations');
@@ -149,11 +145,6 @@ describe('sheetView', () => {
     });
     expect(view.all).toBeNull();
     expect(view.rows).toHaveLength(2);
-  });
-
-  it('says each row once for a screen reader, with its name', () => {
-    const view = sheetView(input);
-    for (const r of view.rows) expect(r.label.startsWith(r.name)).toBe(true);
   });
 
   it('wears each Whombat’s agent on its mark: the open one’s bootstrap, the pool, else what the phone remembers', () => {
@@ -236,10 +227,6 @@ describe('readableOthers', () => {
 });
 
 describe('unreachableLine', () => {
-  it('says nothing when every Whombat can be read', () => {
-    expect(unreachableLine({ boxes: [box('home', 'Home'), box('lab', 'Lab')], mounted: 'home' })).toBeNull();
-  });
-
   it('names a Whombat out of reach, and one whose list didn’t answer', () => {
     const line = unreachableLine({
       boxes: [box('home', 'Home'), box('lab', 'Lab', { status: 'offline' }), box('support', 'Support')],
@@ -251,7 +238,8 @@ describe('unreachableLine', () => {
     expect(line).not.toContain('Home');
   });
 
-  it('never names the open Whombat, whose own screens say how it is', () => {
+  it('says nothing when every Whombat can be read, and never names the open one, whose own screens say how it is', () => {
+    expect(unreachableLine({ boxes: [box('home', 'Home'), box('lab', 'Lab')], mounted: 'home' })).toBeNull();
     expect(
       unreachableLine({ boxes: [box('home', 'Home', { status: 'offline' })], mounted: 'home' }),
     ).toBeNull();

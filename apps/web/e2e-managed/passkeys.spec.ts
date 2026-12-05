@@ -2,15 +2,10 @@
  * Passkeys that open a Whombat (Whombat passkeys.md PK-04…PK-10, passkeys.md AP-785…): Chrome's virtual authenticator
  * (CDP `WebAuthn`, CTAP2, internal, resident keys, user verification) against the fake control and Whombat, which check
  * the client data, challenge and user handle as the real ones do (without the signature).
- *
- * `PASSKEY_SHOTS=1` also writes review screenshots (light and dark) to `MANAGED_SHOTS_DIR` (default `tmp/shots`).
  */
 import { type CDPSession, expect, type Locator, type Page, test } from '@playwright/test';
 import { BACKUP_PASSKEY_HREF, passkeyUserHandleBase64url } from '@whombat/protocol/session';
 import { claimAndSaveKit, fake, fresh, signIn } from './support';
-
-const SHOTS = process.env.MANAGED_SHOTS_DIR ?? '../../tmp/shots';
-const shots = !!process.env.PASSKEY_SHOTS;
 
 async function authenticator(page: Page, hasPrf = true): Promise<CDPSession> {
   const cdp = await page.context().newCDPSession(page);
@@ -49,8 +44,11 @@ async function setup(page: Page) {
   return claimAndSaveKit(page);
 }
 
-/** This browser becomes a new device: no key, no records, signed out; the world (control, Whombats) stays. */
-async function newDevice(page: Page) {
+/**
+ * This browser forgets its key, its records and its sign-in, then opens the start again; the world (control,
+ * Whombats) stays.
+ */
+async function forgetThisDevice(page: Page) {
   await page.evaluate(() => {
     for (const k of Object.keys(localStorage))
       if (k.startsWith('whombat:appliances:') || k === 'whombat:cloud-token') localStorage.removeItem(k);
@@ -60,6 +58,11 @@ async function newDevice(page: Page) {
     indexedDB.deleteDatabase('whombat-keys');
   });
   await page.goto('/');
+}
+
+/** This browser becomes a new device: no key, no records, signed out. */
+async function newDevice(page: Page) {
+  await forgetThisDevice(page);
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 }
 
@@ -146,15 +149,6 @@ test('add a passkey in Devices, then a new device opens the Whombat with one tou
   // The Whombat first, then control (PK-06): both keep it.
   expect(await fake<unknown[]>(page, 'passkeys', c.device)).toHaveLength(1);
   expect(await fake<unknown[]>(page, 'controlPasskeys')).toHaveLength(1);
-  if (shots)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      // The theme's colours ease in: the still is taken once they are there.
-      await page.waitForTimeout(400);
-      await section.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${SHOTS}/passkeys-${theme}-devices.png` });
-    }
-  await page.emulateMedia({ colorScheme: 'light' });
 
   // Backed up and no passkey holds the backups' key yet: “one touch more”, with the touch right there.
   await fake(page, 'backup', c.device, 'protected');
@@ -176,19 +170,6 @@ test('add a passkey in Devices, then a new device opens the Whombat with one tou
   await expect(
     page.locator('[data-needs-you]').getByRole('button', { name: 'Finish setup', exact: true }),
   ).toHaveCount(1);
-  if (shots)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: `${SHOTS}/passkeys-${theme}-overview.png` });
-      await page.goto(devices);
-      await expect(section.getByRole('button', { name: 'Finish setup', exact: true })).toBeVisible();
-      await page.waitForTimeout(400);
-      await section.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${SHOTS}/passkeys-${theme}-devices-touch.png` });
-      await page.goto(status);
-    }
-  await page.emulateMedia({ colorScheme: 'light' });
 
   await newDevice(page);
   const before = Object.keys(
@@ -197,14 +178,6 @@ test('add a passkey in Devices, then a new device opens the Whombat with one tou
   );
   await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
   await expect(page.getByLabel('Email')).toHaveAttribute('autocomplete', 'username webauthn');
-  if (shots)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      // The theme's colours ease in: the still is taken once they are there.
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: `${SHOTS}/passkeys-${theme}-sign-in.png` });
-    }
-  await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   // Straight into the Whombat: no list, no setup, no pairing.
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
@@ -250,11 +223,6 @@ test('no passkey and backups waiting show one setup action; it sets up all three
   await expect(needs.getByRole('button', { name: 'Set up my passkey', exact: true })).toHaveCount(1);
   await expect(needs).not.toContainText('Touch');
   await expect(needs).not.toContainText('No passkey yet');
-  if (shots)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      await page.screenshot({ path: `${SHOTS}/one-passkey-empty-${theme}.png`, animations: 'disabled' });
-    }
   await needs.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
   await expect(page.getByText('Passkey ready', { exact: true })).toBeVisible();
   expect(await fake<unknown[]>(page, 'controlPasskeys')).toHaveLength(1);
@@ -367,12 +335,6 @@ test('one shared passkey replaces the old credential and is reused for backups a
   expect((await fake<{ id: string }[]>(page, 'controlPasskeys')).map((p) => p.id)).toEqual(
     one.map((p) => p.id),
   );
-  if (shots)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      await section.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${SHOTS}/one-passkey-${theme}.png`, animations: 'disabled' });
-    }
 });
 
 test('cancelling setup keeps the key; Finish saves and checks backups in one prompt', async ({ page }) => {
@@ -423,12 +385,6 @@ test('cancelling setup keeps the key; Finish saves and checks backups in one pro
   await expect(section).toContainText('Whombat 1 of 1');
   await expect(section).toContainText('check access');
   await expect(section.getByRole('button', { name: 'Checking your passkey…', exact: true })).toBeDisabled();
-  if (shots)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      await section.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${SHOTS}/one-passkey-checking-${theme}.png`, animations: 'disabled' });
-    }
   await page.evaluate(() =>
     (window as unknown as { passkeyPrompt: { release: () => void } }).passkeyPrompt.release(),
   );
@@ -447,8 +403,11 @@ test('the autofill failing on load says nothing; the button says why (AP-804)', 
     Object.defineProperty(window.PublicKeyCredential, 'isConditionalMediationAvailable', {
       value: async () => true,
     });
+    const asked = { count: 0 };
+    Object.assign(window, { passkeyAsked: asked });
     Object.defineProperty(navigator.credentials, 'get', {
       value: async () => {
+        asked.count++;
         throw new DOMException('Resident credentials are not supported at this time.', 'NotSupportedError');
       },
     });
@@ -456,22 +415,27 @@ test('the autofill failing on load says nothing; the button says why (AP-804)', 
   await setup(page);
   await newDevice(page);
   await expect(page.getByLabel('Email')).toHaveAttribute('autocomplete', 'username webauthn');
-  await page.waitForTimeout(1000);
+  // The email field's autofill asked and failed: only then is “says nothing” worth checking.
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { passkeyAsked: { count: number } }).passkeyAsked.count),
+    )
+    .toBeGreaterThan(0);
   await expect(page.getByText('Passkeys don’t work here', { exact: false })).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await expect(page.getByText('Passkeys don’t work here. Sign in with your email instead.')).toBeVisible();
+  await expect(page.getByText('Passkeys don’t work here', { exact: false })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 });
 
-/** Where the only setup action shows: How it’s doing's NEEDS YOU, Backups, Sign-in and security, and the Inbox. */
+/** Where the only setup action shows, with its line there: How it’s doing's NEEDS YOU and the Inbox. */
 const ENTRIES = {
-  Status: status,
-  Backups: '/settings?tab=backups',
-  Security: devices,
-  Inbox: '/inbox',
+  Status: { path: status, line: '[data-needs-you]' },
+  Inbox: { path: '/inbox', line: '[data-needs-you-item="backup:passkey"]' },
 } as const;
 
-for (const entry of ['Status', 'Backups', 'Security', 'Inbox'] as const) {
+// Status (which also walks to Backups' line) and the Inbox (its own needs-you item); Sign-in and security's Finish
+// setup and its cancellation are the shared-passkey and cancelling tests above.
+for (const entry of ['Status', 'Inbox'] as const) {
   test(`the only setup action reuses the same flow and preserves cancellation in ${entry}`, async ({
     page,
   }) => {
@@ -482,7 +446,7 @@ for (const entry of ['Status', 'Backups', 'Security', 'Inbox'] as const) {
     await page.goto(devices);
     await expect(page.getByRole('region', { name: 'PASSKEYS' })).toBeVisible();
     await fake(page, 'backup', c.device, 'protected');
-    await page.goto(ENTRIES[entry]);
+    await page.goto(ENTRIES[entry].path);
     if (entry === 'Inbox') {
       await expect(page.locator('[data-needs-you-item]').first()).toBeVisible();
       // The fake box serves the fixture Inbox, so give its query the real passkey ask.
@@ -512,16 +476,7 @@ for (const entry of ['Status', 'Backups', 'Security', 'Inbox'] as const) {
       }, BACKUP_PASSKEY_HREF);
       expect(patched).toBeGreaterThan(0);
     }
-    const line =
-      entry === 'Security'
-        ? page.getByRole('region', { name: 'PASSKEYS' })
-        : page.locator(
-            entry === 'Inbox'
-              ? '[data-needs-you-item="backup:passkey"]'
-              : entry === 'Backups'
-                ? '[data-backup-passkey]'
-                : '[data-needs-you]',
-          );
+    const line = page.locator(ENTRIES[entry].line);
     await expect(line.getByRole('button', { name: 'Finish setup', exact: true })).toBeEnabled();
     // There is no initial sign-in-only touch or upgrade mode: this click starts the one setup ceremony.
     await page.evaluate(() => {
@@ -538,15 +493,6 @@ for (const entry of ['Status', 'Backups', 'Security', 'Inbox'] as const) {
       .toBe(1);
     await expect(line.getByRole('button', { name: 'Finish setup', exact: true })).toBeEnabled();
     await expect(line).toContainText('The check stopped');
-    if (shots)
-      for (const theme of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme: theme });
-        await page.getByRole('button', { name: 'Finish setup', exact: true }).scrollIntoViewIfNeeded();
-        await page.screenshot({
-          path: `${SHOTS}/passkeys-${theme}-upgrade-${entry.toLowerCase()}.png`,
-          animations: 'disabled',
-        });
-      }
     if (entry === 'Status') {
       // Backups from the Settings list, without a reload: its passkey line offers the same setup.
       await page.locator('[data-settings-row="backups"]').click();
@@ -586,13 +532,8 @@ test('a passkey sign-in that stopped halfway leaves the passkey on the pairing s
   await newDevice(page);
   // The Whombat answers what the app has no words for: pinned from the passkey, not let in (John's Firefox).
   await fake(page, 'passkeyEnrollDown', true);
-  const warnings: string[] = [];
-  page.on('console', (m) => {
-    if (m.type() === 'warning') warnings.push(m.text());
-  });
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   await expect(page.getByText('That didn’t work. Try again.')).toBeVisible({ timeout: 20_000 });
-  expect(warnings.join('\n')).toContain('enroll.passkey: 400 invalid_input');
   await page.getByRole('button', { name: 'Set up this device another way' }).click();
   await expect(page.getByRole('heading', { name: 'Let this device in' })).toBeVisible();
   await fake(page, 'passkeyEnrollDown', false);
@@ -615,14 +556,7 @@ test('a challenge not bound to this device is refused before the authenticator i
   await fake(page, 'passkeyChallenge', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   await newDevice(page);
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await expect(
-    page.getByText(
-      'Whombat’s servers sent a sign-in request this device didn’t expect, so nothing was signed.',
-      {
-        exact: false,
-      },
-    ),
-  ).toBeVisible();
+  await expect(page.getByText('so nothing was signed', { exact: false })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 });
 
@@ -637,8 +571,8 @@ test('the email field’s autofill offers the passkey: picking it opens the Whom
     .getByRole('button', { name: 'Set up my passkey', exact: true })
     .click();
   await expect(page.getByText(/Your passkey (is ready|is saved)/).first()).toBeVisible();
-  await newDevice(page).catch(() => {});
-  // The virtual authenticator picks the offered passkey by itself.
+  // No “Sign in” screen to wait for: the virtual authenticator picks the offered passkey by itself.
+  await forgetThisDevice(page);
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
   const passkeys = await fake<{ lastUsedAt: string | null }[]>(page, 'passkeys', c.device);
   expect(passkeys[0]?.lastUsedAt).not.toBeNull();
@@ -676,14 +610,6 @@ test('the nudge uses the same full passkey setup, or Not now for good (PK-10)', 
   const nudge = page.getByTestId('passkey-nudge');
   await expect(nudge).toContainText('One passkey to sign in');
   await expectBelowSignInNotice(page, nudge);
-  if (shots)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      // The theme's colours ease in: the still is taken once they are there.
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: `${SHOTS}/passkeys-${theme}-nudge.png` });
-    }
-  await page.emulateMedia({ colorScheme: 'light' });
   await nudge.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
   await expect(nudge).toHaveCount(0);
   await page.reload();
@@ -708,33 +634,9 @@ test('a device a passkey let in is told on the person’s other devices, under t
   const told = page.getByTestId('passkey-new-device');
   await expect(told).toContainText('New device signed in with a passkey: Pixel 9 · Android app');
   await expectBelowSignInNotice(page, told);
-  if (shots)
-    for (const theme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: theme });
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: `${SHOTS}/passkeys-${theme}-new-device.png` });
-    }
-  await page.emulateMedia({ colorScheme: 'light' });
   await told.getByRole('link', { name: 'Review' }).click();
   await expect(page.getByRole('region', { name: 'PASSKEYS' })).toBeVisible();
   await page.goto('/');
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('passkey-new-device')).toHaveCount(0);
-});
-
-test('Set up this device offers a passkey (shots only)', async ({ page }) => {
-  test.skip(!shots, 'set PASSKEY_SHOTS=1 to write review screenshots');
-  const c = await setup(page);
-  await page.evaluate(() => {
-    for (const k of Object.keys(localStorage))
-      if (k.startsWith('whombat:appliances:')) localStorage.removeItem(k);
-  });
-  await page.goto(`/appliances/${c.device}/setup`);
-  await expect(page.getByRole('button', { name: 'Use a passkey' })).toBeVisible();
-  for (const theme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    // The theme's colours ease in: the still is taken once they are there.
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: `${SHOTS}/passkeys-${theme}-setup.png` });
-  }
 });

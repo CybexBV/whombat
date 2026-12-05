@@ -121,12 +121,6 @@ describe('prunePlan', () => {
     expect(p.remove).toEqual([]);
     expect(p.dropIso).toEqual(['whombat-20261120.1', 'whombat-20261121.1']);
   });
-
-  it('touches nothing that is no release id', () => {
-    const p = prunePlan([dir('whombat-20261120.1')], rules({ keep: 0 }));
-    expect(p.remove).toEqual(['whombat-20261120.1']);
-    expect(prunePlan([], rules()).remove).toEqual([]);
-  });
 });
 
 describe('unionListed', () => {

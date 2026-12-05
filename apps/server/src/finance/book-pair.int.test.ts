@@ -393,71 +393,50 @@ describe('payment pairs in To do', () => {
     expect(row(items, `p:${draft.id}`)?.pair).toBeUndefined();
   });
 
-  it('learns no account from a payer whose name only contains the supplier’s', async () => {
-    const party = await seedParty(adminId, 'Voorbeeld Druk B.V.', {
-      accountCode: '4220',
-      vatCode: 'nl_high',
-    });
-    const dossierId = await seedDossier({
-      adminId,
-      counterpartyId: party,
-      issueDate: '2026-08-20',
+  it.each([
+    {
+      rule: 'a payer whose name only contains the supplier’s',
+      supplier: 'Voorbeeld Druk B.V.',
+      payer: 'Voorbeeld Druk Holding B.V.',
+      payerIban: 'NL85ABNA0123400005',
       invoiceNumber: 'VDR-2026-41',
+      issueDate: '2026-08-20',
+      bookingDate: '2026-08-24',
       net: 6_000,
       vat: 1_260,
-      vatRate: '21',
-      supplierName: 'Voorbeeld Druk B.V.',
-    });
-    const draft = await draftForDossier(dossierId);
-    const lineId = await seedBankLine({
-      adminId,
-      bankAccountId,
-      amount: -7_260,
-      bookingDate: '2026-08-24',
-      counterpartyName: 'Voorbeeld Druk Holding B.V.',
-      counterpartyIban: 'NL85ABNA0123400005',
-      description: 'Factuur VDR-2026-41',
-    });
-    const booked = await apiCall(
-      'finance.bookPair',
-      {
-        params: { bankLineId: lineId },
-        body: {
-          proposal: { id: draft.id, expectedVersion: draft.version },
-          item: null,
-          idempotencyKey: key(),
-        },
-      },
-      MINOR,
-    );
-    expect(booked.line.status).toBe('booked');
-    expect(await ibansOf(party)).toEqual([]);
-  });
-
-  it('learns no account from a sister firm of another legal form', async () => {
-    const party = await seedParty(adminId, 'Voorbeeld Beheer B.V.', {
-      accountCode: '4220',
-      vatCode: 'nl_high',
-    });
+    },
+    {
+      rule: 'a sister firm of another legal form',
+      supplier: 'Voorbeeld Beheer B.V.',
+      payer: 'Voorbeeld Beheer C.V.',
+      payerIban: 'NL20ABNA0123400011',
+      invoiceNumber: 'VBH-2026-17',
+      issueDate: '2026-08-21',
+      bookingDate: '2026-08-25',
+      net: 5_000,
+      vat: 1_050,
+    },
+  ])('learns no account from $rule', async (c) => {
+    const party = await seedParty(adminId, c.supplier, { accountCode: '4220', vatCode: 'nl_high' });
     const dossierId = await seedDossier({
       adminId,
       counterpartyId: party,
-      issueDate: '2026-08-21',
-      invoiceNumber: 'VBH-2026-17',
-      net: 5_000,
-      vat: 1_050,
+      issueDate: c.issueDate,
+      invoiceNumber: c.invoiceNumber,
+      net: c.net,
+      vat: c.vat,
       vatRate: '21',
-      supplierName: 'Voorbeeld Beheer B.V.',
+      supplierName: c.supplier,
     });
     const draft = await draftForDossier(dossierId);
     const lineId = await seedBankLine({
       adminId,
       bankAccountId,
-      amount: -6_050,
-      bookingDate: '2026-08-25',
-      counterpartyName: 'Voorbeeld Beheer C.V.',
-      counterpartyIban: 'NL20ABNA0123400011',
-      description: 'Factuur VBH-2026-17',
+      amount: -(c.net + c.vat),
+      bookingDate: c.bookingDate,
+      counterpartyName: c.payer,
+      counterpartyIban: c.payerIban,
+      description: `Factuur ${c.invoiceNumber}`,
     });
     const booked = await apiCall(
       'finance.bookPair',

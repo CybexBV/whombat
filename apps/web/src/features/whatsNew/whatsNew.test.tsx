@@ -68,6 +68,7 @@ vi.mock('../settings/AgentUpdatesSwitch', () => ({
 }));
 
 const { whatsNewMarkdown, WHATS_NEW_MARKDOWN } = await import('./changelog');
+const { whatsNewOpensFresh } = await import('./freshPage');
 const { WhatsNewScreen } = await import('./WhatsNewScreen');
 const { WhatsNewNotice, claimRelease, forgetWhatsNewNotices } = await import('../../managed/WhatsNewNotice');
 const { WhatsNewRow } = await import('../settings/ManagedTabs');
@@ -139,6 +140,7 @@ function renderAt(ui: ReactNode, path = '/') {
 }
 
 const seenEntry = whatsNewSeenKey(BOX);
+const notice = () => screen.queryByTestId('whats-new-notice');
 
 /** The release this browser keeps as seen (it keeps when the release was installed beside it). */
 function seenRelease(): string | null {
@@ -188,19 +190,43 @@ describe('Help and about', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'What’s new in Whombat' })).toBeTruthy();
   });
 
-  it('on the page a box serves, Read loads the page afresh, with the notes of the version now running', async () => {
+  it('on the page a box or the hosted app serves, What’s new loads afresh, with the notes of the version now running', async () => {
+    // A page open across an update still runs the version from before it: the browser loads the page again.
+    expect(whatsNewOpensFresh()).toBe(false);
+    vi.stubEnv('VITE_WHOMBAT_TARGET', 'hosted');
+    expect(whatsNewOpensFresh()).toBe(true);
     vi.stubEnv('VITE_WHOMBAT_TARGET', 'box');
     try {
       const user = userEvent.setup();
-      const view = renderAt(version);
-      const updates = await screen.findByRole('region', { name: 'VERSION' });
-      const read = within(updates).getByRole('link', { name: WHATS_NEW_TEXT.open });
-      expect(read.getAttribute('href')).toBe(WHATS_NEW_PATH);
+      window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
+      ops.status.mockResolvedValue(status('whombat-20261127.2'));
+      const { router } = renderAt(
+        <>
+          {version}
+          <WhatsNewNotice onWhatsNew={false} />
+        </>,
+      );
+      // Each click's navigation, awaited instead of a guessed wait.
+      const navigations: Promise<unknown>[] = [];
+      const navigate = router.navigate.bind(router);
+      vi.spyOn(router, 'navigate').mockImplementation((options) => {
+        const done = navigate(options);
+        navigations.push(done);
+        return done;
+      });
+      const see = await screen.findByRole('link', { name: WHATS_NEW_TEXT.see });
+      const read = within(screen.getByRole('region', { name: 'VERSION' })).getByRole('link', {
+        name: WHATS_NEW_TEXT.open,
+      });
+      for (const link of [read, see]) expect(link.getAttribute('href')).toBe(WHATS_NEW_PATH);
+      await user.click(see);
       await user.click(read);
-      // Not drawn by this page: the browser asks the box for it, which serves its version now running.
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-      expect(view.router.state.location.pathname).toBe('/');
+      await act(() => Promise.all(navigations));
+      expect(navigations).toHaveLength(2);
+      expect(router.state.location.pathname).toBe('/');
       expect(screen.queryByRole('heading', { level: 1, name: 'What’s new in Whombat' })).toBeNull();
+      expect(notice()).toBeNull();
+      expect(seenRelease()).toBe('whombat-20261127.2');
     } finally {
       vi.unstubAllEnvs();
     }
@@ -208,8 +234,6 @@ describe('Help and about', () => {
 });
 
 describe('the notice after an update', () => {
-  const notice = () => screen.queryByTestId('whats-new-notice');
-
   it('says nothing on the first look and remembers the release', async () => {
     ops.status.mockResolvedValue(status('whombat-20261127.2'));
     renderAt(<WhatsNewNotice onWhatsNew={false} />);
@@ -247,18 +271,6 @@ describe('the notice after an update', () => {
     expect(notice()).toBeNull();
   });
 
-  it('shows once: opened again before it was dismissed, the same release says nothing', async () => {
-    window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
-    ops.status.mockResolvedValue(status('whombat-20261127.2'));
-    const first = renderAt(<WhatsNewNotice onWhatsNew={false} />);
-    await screen.findByTestId('whats-new-notice');
-    // The page is closed (what it held goes with it) and opened again.
-    first.unmount();
-    forgetWhatsNewNotices();
-    await renderAt(<WhatsNewNotice onWhatsNew={false} />).statusRead();
-    expect(notice()).toBeNull();
-  });
-
   it('an open page hears of an update once the box is back', async () => {
     window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
     ops.status.mockResolvedValue(status('whombat-20261126.5'));
@@ -290,27 +302,6 @@ describe('the notice after an update', () => {
       await act(async () => {});
       expect(notice()).toBeNull();
       // The check is done: the page asks again by itself while an update moves.
-      ops.status.mockResolvedValue(status('whombat-20261127.2'));
-      await act(() => vi.advanceTimersByTimeAsync(6_000));
-      expect(await screen.findByTestId('whats-new-notice')).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('an open page back before the box says how its updates stand asks again until it does', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
-      ops.status.mockResolvedValue(status('whombat-20261126.5'));
-      await renderAt(<WhatsNewNotice onWhatsNew={false} />).statusRead();
-      // Back, but the box's manager hasn't said yet how its updates stand.
-      ops.status.mockResolvedValue({ ...status(null), update: null });
-      act(() => session.move('connecting'));
-      act(() => session.move('open'));
-      await vi.waitFor(() => expect(ops.status).toHaveBeenCalledTimes(2));
-      await act(async () => {});
-      expect(notice()).toBeNull();
       ops.status.mockResolvedValue(status('whombat-20261127.2'));
       await act(() => vi.advanceTimersByTimeAsync(6_000));
       expect(await screen.findByTestId('whats-new-notice')).toBeTruthy();
@@ -438,26 +429,6 @@ describe('the notice after an update', () => {
     }
   });
 
-  it('a read that fails just after the box is back is asked again', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
-      ops.status.mockResolvedValue(status('whombat-20261126.5'));
-      await renderAt(<WhatsNewNotice onWhatsNew={false} />).statusRead();
-      ops.status.mockRejectedValueOnce(new Error('not yet'));
-      ops.status.mockResolvedValue(status('whombat-20261127.2'));
-      act(() => session.move('connecting'));
-      act(() => session.move('open'));
-      await vi.waitFor(() => expect(ops.status).toHaveBeenCalledTimes(2));
-      await act(async () => {});
-      expect(notice()).toBeNull();
-      await act(() => vi.advanceTimersByTimeAsync(6_000));
-      expect(await screen.findByTestId('whats-new-notice')).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('See what’s new opens the page and counts as seen', async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
@@ -477,68 +448,35 @@ describe('the notice after an update', () => {
     expect(notice()).toBeNull();
   });
 
-  it('on the page a box serves, See what’s new loads the page afresh, with the notes of the version now running', async () => {
-    vi.stubEnv('VITE_WHOMBAT_TARGET', 'box');
-    try {
-      window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
-      ops.status.mockResolvedValue(status('whombat-20261127.2'));
-      const user = userEvent.setup();
-      const view = renderAt(<WhatsNewNotice onWhatsNew={false} />);
-      const see = await screen.findByRole('link', { name: WHATS_NEW_TEXT.see });
-      expect(see.getAttribute('href')).toBe(WHATS_NEW_PATH);
-      await user.click(see);
-      // A page open across the update still runs the version from before it: the browser loads the page again.
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-      expect(view.router.state.location.pathname).toBe('/');
-      expect(screen.queryByRole('heading', { level: 1, name: 'What’s new in Whombat' })).toBeNull();
-      expect(notice()).toBeNull();
-      expect(seenRelease()).toBe('whombat-20261127.2');
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('on the hosted app too, See what’s new loads the page afresh, with the changelog published now', async () => {
-    vi.stubEnv('VITE_WHOMBAT_TARGET', 'hosted');
-    try {
-      window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
-      ops.status.mockResolvedValue(status('whombat-20261127.2'));
-      const user = userEvent.setup();
-      const view = renderAt(<WhatsNewNotice onWhatsNew={false} />);
-      await user.click(await screen.findByRole('link', { name: WHATS_NEW_TEXT.see }));
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-      expect(view.router.state.location.pathname).toBe('/');
-      expect(screen.queryByRole('heading', { level: 1, name: 'What’s new in Whombat' })).toBeNull();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('a page opened while its first read fails asks again shortly', async () => {
+  // While the box is just back (or the page just opened), an answer that can't tell yet is asked again shortly.
+  it.each([
+    { when: 'opened', first: 'a failed read' },
+    { when: 'opened', first: 'no update facts' },
+    { when: 'back', first: 'a failed read' },
+    { when: 'back', first: 'no update facts' },
+  ] as const)('a page $when that gets $first asks again until the box says', async ({ when, first }) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
-      ops.status.mockRejectedValueOnce(new Error('not yet'));
-      ops.status.mockResolvedValue(status('whombat-20261127.2'));
-      renderAt(<WhatsNewNotice onWhatsNew={false} />);
-      await vi.waitFor(() => expect(ops.status).toHaveBeenCalledTimes(1));
-      await act(async () => {});
-      expect(notice()).toBeNull();
-      await act(() => vi.advanceTimersByTimeAsync(6_000));
-      expect(await screen.findByTestId('whats-new-notice')).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('a page opened before the box says how its updates stand asks again until it does', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
-      ops.status.mockResolvedValueOnce({ ...status(null), update: null });
-      ops.status.mockResolvedValue(status('whombat-20261127.2'));
-      renderAt(<WhatsNewNotice onWhatsNew={false} />);
-      await vi.waitFor(() => expect(ops.status).toHaveBeenCalledTimes(1));
+      const unclear = () =>
+        first === 'a failed read'
+          ? ops.status.mockRejectedValueOnce(new Error('not yet'))
+          : ops.status.mockResolvedValueOnce({ ...status(null), update: null });
+      let calls = 1;
+      if (when === 'back') {
+        ops.status.mockResolvedValue(status('whombat-20261126.5'));
+        await renderAt(<WhatsNewNotice onWhatsNew={false} />).statusRead();
+        unclear();
+        ops.status.mockResolvedValue(status('whombat-20261127.2'));
+        act(() => session.move('connecting'));
+        act(() => session.move('open'));
+        calls = 2;
+      } else {
+        unclear();
+        ops.status.mockResolvedValue(status('whombat-20261127.2'));
+        renderAt(<WhatsNewNotice onWhatsNew={false} />);
+      }
+      await vi.waitFor(() => expect(ops.status).toHaveBeenCalledTimes(calls));
       await act(async () => {});
       expect(notice()).toBeNull();
       await act(() => vi.advanceTimersByTimeAsync(6_000));
@@ -555,7 +493,7 @@ describe('the notice after an update', () => {
     const locks = {
       request: (_name: string, take: () => unknown) => {
         claims += 1;
-        const turn = last.then(() => new Promise((resolve) => setTimeout(() => resolve(take()), 5)));
+        const turn = last.then(() => take());
         last = turn;
         return turn;
       },

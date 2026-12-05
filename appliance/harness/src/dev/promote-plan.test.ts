@@ -42,10 +42,8 @@ describe('promote: a Beta release to Production on John’s word (ONE-19)', () =
     expect(steps.map((s) => s.kind)).toEqual(['promote', 'wait', 'iso-upload', 'notes']);
     const words = planWords(ID, steps);
     expect(words).toContain('gh-promote');
-    expect(words).toContain("whombat-20261120.1's installer");
-    expect(words).toContain('whombat-installer-vX.Y.iso');
+    expect(words).toContain('whombat-20261120.1');
     expect(words).toContain('installer/latest.json');
-    expect(words).toContain('remove every older installer');
   });
 
   it('builds the host’s ISO first when it has none, and leaves the installer alone with --no-iso', () => {

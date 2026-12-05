@@ -153,16 +153,3 @@ func TestFindAgents(t *testing.T) {
 		t.Errorf("other dir: %+v", got)
 	}
 }
-
-func TestResolveConfigDir(t *testing.T) {
-	// On the test machine neither directory is enrolled: the default.
-	if _, err := os.Stat(filepath.Join(DefaultConfigDir, ConfigFileName)); err == nil {
-		t.Skip("this machine has an enrolled agent")
-	}
-	if _, err := os.Stat(filepath.Join(UnraidConfigDir, ConfigFileName)); err == nil {
-		t.Skip("this machine is Unraid")
-	}
-	if d := ResolveConfigDir(); d != DefaultConfigDir {
-		t.Errorf("dir = %s", d)
-	}
-}

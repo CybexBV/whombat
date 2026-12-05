@@ -374,25 +374,17 @@ func TestIncusParsers(t *testing.T) {
 	}
 }
 
+// The event stream test covers the default project, ?project= sources,
+// started, updated and deleted; these are the other branches.
 func TestIncusEvents(t *testing.T) {
 	ev := incusEvent{Project: "default"}
-	ev.Metadata.Source = "/1.0/instances/web"
-	if got := incusEventGuest(&ev); got != "web" {
-		t.Errorf("default project: %q", got)
-	}
-	ev.Metadata.Source = "/1.0/instances/job-1?project=ci"
-	if got := incusEventGuest(&ev); got != "ci/job-1" {
-		t.Errorf("project: %q", got)
-	}
 	ev.Metadata.Source = "/1.0/instances/web/snapshots/s1"
 	if got := incusEventGuest(&ev); got != "" {
 		t.Errorf("snapshot source: %q", got)
 	}
 	for action, want := range map[string]string{
-		"instance-started": proto.StateRunning, "instance-stopped": proto.StateStopped,
-		"instance-paused": proto.StatePaused, "instance-resumed": proto.StateRunning,
-		"instance-shutdown": proto.StateStopped, "instance-deleted": proto.StateStopped,
-		"instance-updated": "", "instance-snapshot-created": "",
+		"instance-stopped": proto.StateStopped, "instance-paused": proto.StatePaused, "instance-resumed": proto.StateRunning,
+		"instance-shutdown": proto.StateStopped, "instance-snapshot-created": "",
 	} {
 		if got, _ := incusEventState(action); got != want {
 			t.Errorf("incusEventState(%q) = %q", action, got)

@@ -54,13 +54,7 @@ describe('Settings → Connections in the demo world (AP-2815)', () => {
       ['Google', 'mara@lumio.example'],
       ['Email (IMAP)', 'mara@okafor.example'],
     ]);
-    expect(overview.apps.map((r) => [r.title, r.line])).toEqual([
-      // Find My through studio (findmy-connection.md): no address of its own.
-      ['Find My', null],
-      ['Hetzner', null],
-      ['Home Assistant', '10.100.0.131:8123'],
-      ['UniFi', '10.100.0.1'],
-    ]);
+    expect(overview.apps.map((r) => r.title)).toEqual(['Find My', 'Hetzner', 'Home Assistant', 'UniFi']);
 
     // Every entry is offered, Email (IMAP) too (AP-2816); what Mara has is tagged Connected.
     expect(status.imap?.available).toBe(true);

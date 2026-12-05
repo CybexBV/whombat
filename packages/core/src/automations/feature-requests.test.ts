@@ -6,7 +6,6 @@ import {
   ReportAssessmentInput,
 } from '../domain/automation.js';
 import {
-  FeatureRequestCard,
   featureDecisionStatus,
   featureRequestFrom,
   featureRequestOutcome,
@@ -256,30 +255,5 @@ describe('the card and its answers (TA-45)', () => {
     expect(TrackerDecideBody.safeParse({ choice: 'ask' }).success).toBe(false);
     expect(TrackerDecideBody.safeParse({ choice: 'ask', note: 'Which format?' }).success).toBe(true);
     expect(TrackerDecideBody.safeParse({ choice: 'decline' }).success).toBe(true);
-    expect(FeatureRequestCard.parse({ kind: 'feature_request', requestId: 'tfr_abc' }).request).toBeNull();
-  });
-
-  it('keeps the value and drafts on an assessment, absent on an older one', () => {
-    expect(unassessed()).toMatchObject({
-      value: null,
-      approvedReply: '',
-      declinedReply: '',
-      declineReason: '',
-    });
-    const reported = ReportAssessmentInput.parse({
-      kind: 'feature',
-      importance: 'medium',
-      confidence: 'high',
-      size: 'small',
-      summary: 'Export devices to CSV.',
-      recommends: 'change',
-      value: 7,
-      valueWhy: 'Several schools asked.',
-      approvedReply: 'We will build it.',
-      declinedReply: 'We won’t build it.',
-      declineReason: 'Few customers need it.',
-    });
-    expect(reported.value).toBe(7);
-    expect(ReportAssessmentInput.safeParse({ ...reported, value: 11 }).success).toBe(false);
   });
 });

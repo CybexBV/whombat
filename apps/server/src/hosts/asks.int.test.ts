@@ -135,7 +135,7 @@ describe('Asks you first on the server’s settings (SA-04, SA-05)', () => {
       .where(eq(events.type, 'servers.asks_changed'))
       .orderBy(desc(events.seq))
       .limit(1);
-    expect(event).toMatchObject({ text: 'Whombat stopped asking first on granite' });
+    expect(event?.text).toContain('stopped asking first on granite');
     // The fleet, the server's page and the assistant's tools say it.
     const fleet = await as('GET', '/hosts/fleet');
     expect(
@@ -265,7 +265,7 @@ describe('Don’t ask again on {server} (SA-07)', () => {
       .where(and(eq(changes.kind, 'servers.asks'), eq(changes.subjectId, 'granite')))
       .orderBy(desc(changes.createdAt))
       .limit(1);
-    expect(change?.title).toBe('Whombat stopped asking first on granite');
+    expect(change?.title).toContain('stopped asking');
     const undo = await as('POST', `/changes/${change?.id}/undo`);
     expect(undo).toMatchObject({ status: 200, body: { state: 'undone' } });
     expect(await asksRow('granite')).toMatchObject({ asksFirst: 'risky' });

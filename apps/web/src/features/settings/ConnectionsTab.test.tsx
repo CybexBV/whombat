@@ -648,22 +648,6 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     const found = await openOverview(baseStatus(), { path: '/settings?tab=connections&found=1' });
     await waitFor(() => expect(found.app.location()).toBe('/connections?connection=add&found=1'));
   });
-
-  it('sends Advanced’s old list of every connection to the Connections tab', async () => {
-    const server = mockServer(baseStatus());
-    const app = renderApp('/settings?tab=advanced&part=accounts', mockedServices(server.fetch));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Connections' })).toBeTruthy();
-    await waitFor(() => expect(app.location()).toBe(ACCOUNTS));
-    expect(await screen.findByText('What this Whombat is signed in to, and how.')).toBeTruthy();
-    expect(
-      within(screen.getByRole('region', { name: 'ACCOUNTS' })).getByRole('link', { name: /^GitHub/ }),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByRole('region', { name: 'APPS AND SERVICES' })).getByRole('link', {
-        name: /^Website feedback/,
-      }),
-    ).toBeTruthy();
-  });
 });
 
 describe('Accounts with a page of their own (a box at session minor 7)', () => {

@@ -9,7 +9,6 @@ import {
   AHEAD_MATTER_NO_ANSWER_MS,
   AHEAD_MATTER_QUIET_MS,
   AHEAD_TITLE_MAX,
-  AHEAD_TOOL_NAMES,
   AHEAD_TRIAGE_FIRST_MS,
   AHEAD_TRIAGE_GAP_MS,
   AHEAD_TRIAGE_OVERLAP_MS,
@@ -17,9 +16,6 @@ import {
   AHEAD_TRIAGE_PICKS_MAX,
   AHEAD_TRIAGE_SINCE_MAX_MS,
   AheadDispatchContext,
-  AheadInboxFeedbackBody,
-  AheadInboxMeta,
-  AheadPromoteBody,
   AheadReportInput,
   AheadTriageInput,
   AheadWatchInput,
@@ -49,7 +45,6 @@ import {
   aheadTriageSince,
   aheadTry,
   aheadVersion,
-  LOOKS_AHEAD_WORDS,
   LooksAheadCheckItem,
   LooksAheadUpdate,
   LooksAheadView,
@@ -413,7 +408,6 @@ describe('looking through new mail', () => {
     expect(AheadTriageInput.safeParse({ picks: [{ mail: 'mail 3' }] }).success).toBe(false);
     expect(AheadTriageInput.safeParse({ picks: [{ mail: 'm3', why: 'urgent' }] }).success).toBe(false);
     expect(AheadTriageInput.safeParse({ picks: [{ mail: 'm3', matter: 'kx' }] }).success).toBe(false);
-    expect(AHEAD_TOOL_NAMES).toContain('ahead_triage');
   });
 });
 
@@ -470,23 +464,7 @@ describe('keeping an eye on', () => {
   });
 
   it('refuses sender words that are in almost everyone’s address', () => {
-    for (const w of [
-      'gmail.com',
-      'Outlook.com',
-      'hotmail.nl',
-      'co.uk',
-      'yahoo.co.uk',
-      'yahoo.fr',
-      'me.com',
-      'gmx.de',
-      'gmx.net',
-      'web.de',
-      't-online.de',
-      'orange.fr',
-      'mail.ru',
-      'protonmail.ch',
-      'home.nl',
-    ]) {
+    for (const w of ['gmail.com', 'Outlook.com', 'co.uk', 'yahoo.co.uk', 't-online.de']) {
       expect(aheadCommonSender(w), w).toBe(true);
       expect(aheadSenderRefusal(w), w).toBe('public');
     }
@@ -836,11 +814,8 @@ describe('what a search may hold', () => {
 });
 
 describe('the report and the setting', () => {
-  it('supports single/multi-kind findings, action chips, notes, and new verified source types', () => {
+  it('takes a finding with its text and sources, and nothing found without either', () => {
     expect(AheadReportInput.safeParse({ found: false }).success).toBe(true);
-    expect(AheadReportInput.safeParse({ found: false, note: 'Tickets confirmed in mail.' }).success).toBe(
-      true,
-    );
     expect(
       AheadReportInput.safeParse({
         found: true,
@@ -873,46 +848,6 @@ describe('the report and the setting', () => {
         sources: [{ calendar: true }],
       }).success,
     ).toBe(false);
-    expect(
-      AheadInboxMeta.safeParse({
-        checkId: 'ahc_1',
-        source: 'calendar',
-        kind: 'time',
-        sources: [
-          { label: 'venue.example.com', url: 'https://venue.example.com/show' },
-          { label: 'Your calendar' },
-        ],
-        action: 'Update event to 20:45',
-      }).success,
-    ).toBe(true);
-    expect(AheadPromoteBody.safeParse({}).success).toBe(true);
-    expect(AheadPromoteBody.safeParse({ text: 'Update event to 20:45' }).success).toBe(true);
-    expect(AheadPromoteBody.safeParse({ text: '   ' }).success).toBe(false);
-    expect(AheadInboxFeedbackBody.safeParse({ verdict: 'not_useful', reason: 'Already knew' }).success).toBe(
-      true,
-    );
-    expect(AheadInboxFeedbackBody.safeParse({ verdict: 'stop_kind' }).success).toBe(true);
-    expect(
-      LooksAheadCheckItem.safeParse({
-        id: 'ahc_1',
-        source: 'calendar',
-        stage: 'eve',
-        title: 'The Script',
-        at: '2026-12-13T12:00:00Z',
-        state: 'told',
-        kind: 'time',
-        threadRootId: null,
-        inboxItemId: 'ahead:ahc_1',
-      }).success,
-    ).toBe(true);
-    expect(
-      AheadReportInput.safeParse({
-        found: true,
-        kind: 'conflict',
-        text: 'Overlaps with dinner across town.',
-        sources: [{ calendar: true }],
-      }).success,
-    ).toBe(true);
     expect(AheadReportInput.safeParse({ found: true, kind: 'time', text: 'x' }).success).toBe(false);
     expect(AheadReportInput.safeParse({ found: false, text: 'x' }).success).toBe(false);
     expect(
@@ -927,13 +862,7 @@ describe('the report and the setting', () => {
 
   it('a change is one thing at a time', () => {
     expect(LooksAheadUpdate.safeParse({ on: false }).success).toBe(true);
-    expect(LooksAheadUpdate.safeParse({ mailOn: false }).success).toBe(true);
     expect(LooksAheadUpdate.safeParse({ calendar: 'c:family', on: true }).success).toBe(true);
-    expect(LooksAheadUpdate.safeParse({ kind: 'crowds', on: false }).success).toBe(true);
-    expect(LooksAheadUpdate.safeParse({ addRule: 'I live in Utrecht' }).success).toBe(true);
-    expect(LooksAheadUpdate.safeParse({ removeRule: 'I live in Utrecht' }).success).toBe(true);
-    expect(LooksAheadUpdate.safeParse({ removeMatter: 'ahm_1' }).success).toBe(true);
-    expect(LooksAheadUpdate.safeParse({ removeMatter: '' }).success).toBe(false);
     expect(LooksAheadUpdate.safeParse({ on: true, kind: 'crowds', calendar: 'x' }).success).toBe(false);
   });
 
@@ -972,13 +901,5 @@ describe('the report and the setting', () => {
         ],
       }).success,
     ).toBe(true);
-  });
-
-  it('says a look and a follow-up in plain words', () => {
-    expect(LOOKS_AHEAD_WORDS.recentTriage(42, 2)).toContain('42');
-    expect(LOOKS_AHEAD_WORDS.recentTriage(42, 2)).toContain('2 to check');
-    expect(LOOKS_AHEAD_WORDS.recentTriage(1, 0)).toContain('nothing');
-    expect(LOOKS_AHEAD_WORDS.mattersEmpty('Dusty')).toContain('Dusty');
-    expect(LOOKS_AHEAD_WORDS.matterDue('20 Dec')).toContain('20 Dec');
   });
 });

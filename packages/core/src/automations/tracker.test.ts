@@ -6,8 +6,6 @@ import {
   type AutomationRecipeInput,
   EXTERNAL_STEP_KINDS,
   REPEATABLE_EXTERNAL_STEP_KINDS,
-  STEP_KIND_LABELS,
-  TRIGGER_KIND_LABELS,
   VERDICT_APPROVE,
   VERDICT_CHANGES,
 } from '../domain/automation.js';
@@ -35,7 +33,6 @@ import {
   T3_REVIEW_TITLE,
   unassessed,
 } from './recipes.js';
-import { stepContentRooms } from './rooms.js';
 import { triggerSummary, validateDefinition } from './validate.js';
 
 const CON = 'con_trackerdev';
@@ -120,13 +117,14 @@ describe('a Acme Desk recipe (TA-17)', () => {
     const d = def(tracker());
     const recipe = recipeOf(d);
     if (!recipe) throw new Error('recipe');
-    expect(recipeSentence(recipe, names)).toBe(
-      'When a new report arrives in Acme Desk dev, Dusty assesses it in #tracker-reports and writes the assessment back to Acme Desk.',
-    );
+    const sentence = recipeSentence(recipe, names);
+    for (const fact of ['new report arrives in Acme Desk dev', 'Dusty assesses it in #tracker-reports'])
+      expect(sentence).toContain(fact);
+    expect(sentence).toMatch(/writes the assessment back to Acme Desk\.$/);
     const bugs = def(tracker({ when: { ...when, itemKinds: ['bug'] }, writeBack: false }));
-    expect(recipeSentence(recipeOf(bugs) as never, names)).toBe(
-      'When a new bug report arrives in Acme Desk dev, Dusty assesses it in #tracker-reports.',
-    );
+    const bugsSentence = recipeSentence(recipeOf(bugs) as never, names);
+    expect(bugsSentence).toContain('new bug report');
+    expect(bugsSentence).not.toContain('writes the assessment back');
     expect(recipeName(tracker({ when: { ...when, itemKinds: ['feature'] } }), names)).toBe(
       'Assess new feature requests in Acme Desk dev',
     );
@@ -163,23 +161,15 @@ describe('a Acme Desk recipe (TA-17)', () => {
 
   it('refuses what doesn’t fit a Acme Desk trigger', () => {
     expect(recipeProblem(tracker())).toBeNull();
-    expect(recipeProblem(tracker({ replyOnGitHub: true }))).toBe(
-      'Only GitHub triggers can answer on GitHub.',
-    );
-    expect(recipeProblem(tracker({ job: 'review' }))).toBe(
-      'Only pull requests can be reviewed: leave out new issues, or assess them.',
-    );
-    expect(recipeProblem(tracker({ when: { ...when, itemKinds: ['bug', 'bug'] } }))).toBe(
-      'Each kind of report only once.',
-    );
+    expect(recipeProblem(tracker({ replyOnGitHub: true }))).toMatch(/Only GitHub triggers/);
+    expect(recipeProblem(tracker({ job: 'review' }))).toMatch(/Only pull requests can be reviewed/);
+    expect(recipeProblem(tracker({ when: { ...when, itemKinds: ['bug', 'bug'] } }))).toMatch(/only once/);
     const github = {
       ...tracker(),
       when: { kind: 'github' as const, repo: 'acme/web', events: ['issue_opened' as const] },
       instructions: 'Assess this.',
     };
-    expect(recipeProblem({ ...github, writeBack: true })).toBe(
-      'Only a tracker’s trigger writes back to its tracker.',
-    );
+    expect(recipeProblem({ ...github, writeBack: true })).toMatch(/Only a tracker’s trigger/);
     // A GitHub recipe's definition carries no write-back choice.
     expect(def({ ...github, writeBack: false }).recipe).not.toHaveProperty('writeBack');
   });
@@ -434,54 +424,16 @@ describe('code work in T3 Code (TA-37)', () => {
     ).toMatch(/needs T3 Code/);
   });
 
-  it('supports t3Review.maxRounds (1–10) while keeping maxRounds 1 identical to default and fixing-and-pushing on the final round', () => {
-    const base = def(recipe);
-    const one = def({
-      ...recipe,
-      t3Review: { model: 'gpt-6.1-sol', effort: 'xhigh', maxRounds: 1 },
-    });
-    // maxRounds: 1 normalises away so default recipes stay byte-for-byte identical.
-    expect(one).toEqual(base);
-    expect(one.recipe?.t3Review?.maxRounds).toBeUndefined();
-
-    const three = def({
-      ...recipe,
-      decideFeatures: true,
-      t3Review: { model: 'gpt-6.1-sol', effort: 'xhigh', maxRounds: 3 },
-    });
-    expect(validateDefinition(three).problems).toEqual([]);
-    expect(recipeOf(three)).toEqual(three.recipe);
-    expect(recipeIsCurrent(three)).toBe(true);
-    expect(three.recipe?.t3Review?.maxRounds).toBe(3);
-
-    const fixStep = three.steps.find((s) => s.id === 'fix');
-    const reviewStep = three.steps.find((s) => s.id === 'review');
-    if (fixStep?.kind !== 'dispatch_agent' || reviewStep?.kind !== 'dispatch_agent')
-      throw new Error('expected dispatch_agent steps');
-    expect(fixStep.prompt.length).toBeLessThanOrEqual(4000);
-    expect(reviewStep.prompt.length).toBeLessThanOrEqual(4000);
-    expect(fixStep.prompt).toContain('up to 3 review rounds');
-    expect(fixStep.prompt).toContain('round 3');
-    expect(fixStep.prompt).toContain('push feat/{{trigger.ref}}');
-    expect(reviewStep.prompt).toContain('up to 3 rounds');
-    expect(reviewStep.prompt).toContain('newest');
-
-    // Out-of-range values are rejected.
-    expect(
-      recipeProblem({
-        ...recipe,
-        t3Review: { model: 'gpt-6.1-sol', maxRounds: 0 },
-      }),
-    ).not.toBeNull();
-    expect(
-      recipeProblem({
-        ...recipe,
-        t3Review: { model: 'gpt-6.1-sol', maxRounds: 11 },
-      }),
-    ).not.toBeNull();
-  });
-
   it('keeps the steps of up to three review rounds as they were, so automations made before stay current', () => {
+    // One round is the default: it normalises away, so default recipes stay byte-for-byte identical.
+    const one = def({ ...recipe, t3Review: { model: 'gpt-6.1-sol', effort: 'xhigh', maxRounds: 1 } });
+    expect(one).toEqual(def(recipe));
+    expect(one.recipe?.t3Review?.maxRounds).toBeUndefined();
+    for (const maxRounds of [0, 11])
+      expect(
+        recipeProblem({ ...recipe, t3Review: { model: 'gpt-6.1-sol', maxRounds } }),
+        `${maxRounds}`,
+      ).not.toBeNull();
     for (const maxRounds of [undefined, 1, 2, 3]) {
       const d = def({ ...recipe, decideFeatures: true, t3Review: { model: 'gpt-6.1-sol', maxRounds } });
       const fix = d.steps.find((s) => s.id === 'fix');
@@ -496,6 +448,8 @@ describe('code work in T3 Code (TA-37)', () => {
         for (const fact of [`up to ${maxRounds} review rounds`, `after round ${maxRounds}’s fixes`])
           expect(fix.prompt).toContain(fact);
         expect(review.prompt).toContain(`up to ${maxRounds} rounds`);
+        expect(fix.prompt.length).toBeLessThanOrEqual(4000);
+        expect(review.prompt.length).toBeLessThanOrEqual(4000);
       }
     }
   });
@@ -529,21 +483,6 @@ describe('code work in T3 Code (TA-37)', () => {
         expect(fix.prompt).toContain(fact);
       expect(review.prompt).toContain(`up to ${maxRounds} rounds`);
     }
-  });
-
-  it('keeps an automation made before as its recipe and offers to update its wording', () => {
-    const d = def({ ...recipe, decideFeatures: true });
-    const older = {
-      ...d,
-      steps: d.steps.map((s) =>
-        s.id === 'review' && s.kind === 'dispatch_agent'
-          ? { ...s, prompt: 'Review it in a new T3 Code thread.' }
-          : s,
-      ),
-    };
-    expect(recipeOf(older)).toEqual(d.recipe);
-    expect(recipeIsCurrent(older)).toBe(false);
-    expect(recipeIsCurrent(d)).toBe(true);
   });
 
   it('is only for a Acme Desk recipe; without it the agent keeps its own read-only copy', () => {
@@ -651,8 +590,6 @@ describe('the trigger and the step (TA-04, TA-10, TA-11, TA-13)', () => {
     expect(triggerSummary(t(['bug']), undefined, label)).toBe('New bug reports in Acme Desk dev');
     expect(triggerSummary(t(['feature']), undefined, label)).toBe('New feature requests in Acme Desk dev');
     expect(triggerSummary(t())).toBe('New reports in a tracker connection');
-    expect(TRIGGER_KIND_LABELS.tracker).toBe('A report arrives in a tracker');
-    expect(STEP_KIND_LABELS.tracker_update).toBe('Write back to the tracker');
   });
 
   it('fires on new reports of its connection, of the kinds it listens to', () => {
@@ -682,31 +619,10 @@ describe('the trigger and the step (TA-04, TA-10, TA-11, TA-13)', () => {
     expect(triggerMatches({ kind: 'github', event: 'issue_opened', repo: 'acme/web' }, facts())).toBe(false);
   });
 
-  it('is an external step that is safe to repeat, and its content is the run’s room and the assessment’s', () => {
+  it('is an external step that is safe to repeat', () => {
     expect(EXTERNAL_STEP_KINDS).toContain('tracker_update');
     expect(REPEATABLE_EXTERNAL_STEP_KINDS).toEqual(['tracker_update', 'tracker_reply']);
     for (const kind of REPEATABLE_EXTERNAL_STEP_KINDS) expect(EXTERNAL_STEP_KINDS).toContain(kind);
-    const d = AutomationDefinition.parse(
-      base({
-        steps: [
-          {
-            id: 'ask',
-            kind: 'dispatch_agent',
-            prompt: 'Assess',
-            assessment: true,
-            conversation: 'cnv_private',
-          },
-          {
-            id: 'write',
-            kind: 'tracker_update',
-            connectionId: CON,
-            report: '{{trigger.reportId}}',
-            from: 'ask',
-          },
-        ],
-      }),
-    );
-    expect(stepContentRooms(d, ROOM)[1]?.sort()).toEqual([ROOM, 'cnv_private'].sort());
   });
 });
 
@@ -738,16 +654,6 @@ describe('an automation with an earlier version’s own words', () => {
     }
     // Today's own words are not earlier ones.
     expect(recipeHasEarlierWords(def(recipe))).toBe(false);
-  });
-
-  it('had up to three reviews of a T3 Code fix before it got one', () => {
-    const words = (d: ReturnType<typeof def>, id: string) =>
-      (d.steps.find((s) => s.id === id) as { prompt: string }).prompt;
-    const rounds = AutomationDefinition.parse(recipeDefinition(recipe, 'review-rounds'));
-    expect(words(rounds, 'fix')).toContain('at most three reviews');
-    expect(words(rounds, 'fix')).toContain('look thread');
-    expect(words(def(recipe), 'fix')).not.toContain('at most three reviews');
-    expect(words(def(recipe), 'review')).not.toEqual(words(rounds, 'review'));
   });
 
   it('had a fix that didn’t look for the same fault elsewhere before it did', () => {

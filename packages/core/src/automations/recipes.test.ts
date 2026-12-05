@@ -177,13 +177,16 @@ describe('recipeProblem and jobs', () => {
 describe('sentences', () => {
   it('says what a recipe does', () => {
     const def = AutomationDefinition.parse(recipeDefinition(github()));
-    expect(recipeSentence(def.recipe as never, names)).toBe(
-      'When a new issue or pull request is opened on acme/web, Dusty assesses it in #web and comments on GitHub.',
-    );
+    const sentence = recipeSentence(def.recipe as never, names);
+    for (const fact of [
+      'issue or pull request',
+      'acme/web',
+      'Dusty assesses it in #web',
+      'comments on GitHub',
+    ])
+      expect(sentence).toContain(fact);
     expect(buildRecipe(github(), names).name).toBe('Assess new issues and pull requests on acme/web');
-    expect(describeAutomation(def, { agent: 'Dusty', conversationTitle: () => '#web' })).toBe(
-      'When a new issue or pull request is opened on acme/web, Dusty assesses it in #web and comments on GitHub.',
-    );
+    expect(describeAutomation(def, { agent: 'Dusty', conversationTitle: () => '#web' })).toBe(sentence);
   });
 
   it('falls back to the triggers and the number of steps', () => {
@@ -216,9 +219,7 @@ describe('GitHub trigger filters', () => {
     expect(triggerMatches(trigger, facts({ readied: true }))).toBe(false);
     expect(triggerMatches({ ...trigger, bots: false }, facts({ bot: true }))).toBe(false);
     expect(triggerMatches(trigger, facts({ bot: true }))).toBe(true);
-  });
-
-  it('fires on new issues', () => {
+    // New issues too, whatever the case of the repository's name.
     expect(
       triggerMatches(
         { kind: 'github', event: 'issue_opened', repo: 'Acme/Web' },
@@ -258,7 +259,7 @@ describe('validation of the 0.66 parts', () => {
     };
     expect(validateDefinition(def).problems).toEqual([
       'triggers[0].branch: issues have no branch.',
-      'steps[0].workspace: a pull request’s checkout is only for reading.'.replace('’', "'"),
+      "steps[0].workspace: a pull request's checkout is only for reading.",
       'steps[0].workspace: a checkout is of a branch or of a pull request, not both.',
       'steps[1].text: there is no step “nope”.',
     ]);

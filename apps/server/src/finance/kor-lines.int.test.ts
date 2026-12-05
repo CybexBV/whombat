@@ -628,13 +628,3 @@ describe('ending KOR', () => {
     expect(claimsVat((await pendingDraftOf(purchase))?.lines)).toBe(true);
   });
 });
-
-// A taxed sale still books on a KOR business's standard day: the checks above don't hold what has its VAT.
-describe('a sale with its VAT', () => {
-  it('books after KOR ended', async () => {
-    const adminId = await korUntilMarch('KorTaxedAfterBiz', 'standard');
-    const sale = await draftSale(adminId, '2026-05-01', taxedSale(50_000));
-    expect(await lookOf(sale.id)).toEqual([]);
-    await book(sale);
-  });
-});

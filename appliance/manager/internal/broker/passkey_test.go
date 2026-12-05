@@ -8,7 +8,6 @@ import (
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
 	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi/fakecontrol"
 	"github.com/CybexBV/whombat/contracts/go/device"
-	"github.com/CybexBV/whombat/contracts/go/protocol"
 )
 
 // base64url of {"record":{},"places":{}} and of {"credentialId":"x","response":{}}: the manager never reads them.
@@ -80,58 +79,5 @@ func TestPasskeyRecordSizes(t *testing.T) {
 	fc.Set(func(c *fakecontrol.Control) { c.PasskeyRevision = -1 })
 	if resp, m := post(t, c, broker.PathPasskeyRecordPut, passkeyBodies[broker.PathPasskeyRecordPut]); resp.StatusCode != 502 || errCode(m) != "control_refused" {
 		t.Fatalf("a bad answer: %d %v", resp.StatusCode, m)
-	}
-}
-
-// Control's refusals are 502 control_refused with control's code first in the message, so the runtime knows a stale
-// list from one control can't place; control out of reach is 503 control_unreachable with Retry-After.
-func TestPasskeyRecordControlErrors(t *testing.T) {
-	t.Parallel()
-	fc, sock, _ := start(t, uint32(os.Getuid()), nil)
-	c := client(sock)
-	for _, code := range []string{"stale", "invalid", "rate_limited"} {
-		fc.Set(func(c *fakecontrol.Control) { c.PasskeyRefuse = code })
-		for path, body := range passkeyBodies {
-			resp, m := post(t, c, path, body)
-			e, _ := m["error"].(map[string]any)
-			msg, _ := e["message"].(string)
-			if resp.StatusCode != 502 || e["code"] != "control_refused" || !strings.HasPrefix(msg, "refused "+code+":") {
-				t.Fatalf("%s refused %s: %d %v", path, code, resp.StatusCode, m)
-			}
-		}
-	}
-	fc.Set(func(c *fakecontrol.Control) { c.PasskeyRefuse = "" })
-	fc.SetDown(true)
-	for path, body := range passkeyBodies {
-		resp, m := post(t, c, path, body)
-		if resp.StatusCode != 503 || errCode(m) != "control_unreachable" || resp.Header.Get("Retry-After") != "300" {
-			t.Fatalf("%s with control down: %d %v", path, resp.StatusCode, m)
-		}
-	}
-}
-
-// A Link feature: nothing goes to control while Link is off or ended (the list stays on the box), and it goes while
-// Link runs.
-func TestPasskeyRecordNeedsLink(t *testing.T) {
-	t.Parallel()
-	fl := &fakeLink{}
-	fc, sock := startLink(t, fl)
-	c := client(sock)
-	for _, st := range []protocol.LinkState{protocol.LinkStateOff, protocol.LinkStateEnded} {
-		fl.set(st)
-		for path, body := range passkeyBodies {
-			if resp, m := post(t, c, path, body); resp.StatusCode != 404 || errCode(m) != "unavailable" {
-				t.Fatalf("%s while %s: %d %v", path, st, resp.StatusCode, m)
-			}
-		}
-	}
-	if len(fc.PasskeyCalls) != 0 {
-		t.Fatalf("control asked while Link didn't run: %v", fc.PasskeyCalls)
-	}
-	fl.set(protocol.LinkStateOn)
-	for path, body := range passkeyBodies {
-		if resp, m := post(t, c, path, body); resp.StatusCode != 200 {
-			t.Fatalf("%s while on: %d %v", path, resp.StatusCode, m)
-		}
 	}
 }

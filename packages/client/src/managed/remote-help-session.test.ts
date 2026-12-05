@@ -102,7 +102,7 @@ describe('remote help over the session', () => {
     }
   });
 
-  it('a refusal carries its reason; a visit without a command line is not found', async () => {
+  it('a refusal carries its reason; a visit without a command line is refused', async () => {
     const { remote, session } = world();
     try {
       remote.setEnvironment('prod');
@@ -113,7 +113,11 @@ describe('remote help over the session', () => {
       expect((refused as OperationError).details).toMatchObject({ code: 'forever_not_allowed' });
       await sessionOps.remoteHelpStart(session, { level: 'look', duration: 'hour' });
       const id = remote.visit() as string;
-      await expect(sessionOps.remoteHelpTranscript(session, id)).rejects.toBeTruthy();
+      // The box refuses the export stream; the refusal reads as an operation error, not a dropped connection.
+      await expect(sessionOps.remoteHelpTranscript(session, id)).rejects.toMatchObject({
+        name: 'OperationError',
+        code: 'stream_refused',
+      });
     } finally {
       session.close();
     }

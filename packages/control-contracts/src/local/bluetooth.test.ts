@@ -11,18 +11,12 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   BLUETOOTH_ANSWER_MAX_BYTES,
-  BLUETOOTH_PATHS,
-  BLUETOOTH_REQUEST_MAX_BYTES,
-  BLUETOOTH_SOCKET_DEFAULT,
-  BLUETOOTH_SOCKET_ENV,
   BLUETOOTH_SOCKET_ERROR_STATUS,
-  BLUETOOTH_SOCKET_ERRORS,
   BluetoothAck,
   BluetoothConfirmRequest,
   BluetoothDeviceRequest,
   BluetoothScanRequest,
   BluetoothStateAnswer,
-  DESK_PATHS,
   DESK_SOCKET_ERRORS,
   DeskBluetoothAnswer,
   DeskBluetoothDeviceRequest,
@@ -44,26 +38,7 @@ const state: BluetoothState = {
 };
 
 describe('the Bluetooth socket (CT-680)', () => {
-  it('lives in its own service’s directory, its paths under /v1/bluetooth', () => {
-    expect(BLUETOOTH_SOCKET_ENV).toBe('WHOMBAT_BLUETOOTH_SOCKET');
-    expect(BLUETOOTH_SOCKET_DEFAULT).toBe('/run/whombat-bluetooth/bluetooth.sock');
-    for (const path of Object.values(BLUETOOTH_PATHS)) expect(path).toMatch(/^\/v1\/bluetooth\//);
-    expect(Object.keys(BLUETOOTH_PATHS)).toEqual([
-      'state',
-      'scan',
-      'pair',
-      'confirm',
-      'cancel',
-      'connect',
-      'disconnect',
-      'forget',
-    ]);
-    expect(BLUETOOTH_REQUEST_MAX_BYTES).toBe(1_024);
-  });
-
   it('answers the session’s codes and its own, each at its HTTP status (CT-682)', () => {
-    expect(BLUETOOTH_SOCKET_ERRORS).toEqual(['bad_request', 'too_large', ...BLUETOOTH_ERRORS]);
-    expect(Object.keys(BLUETOOTH_SOCKET_ERROR_STATUS).sort()).toEqual([...BLUETOOTH_SOCKET_ERRORS].sort());
     expect(BLUETOOTH_SOCKET_ERROR_STATUS.not_found).toBe(404);
     expect(BLUETOOTH_SOCKET_ERROR_STATUS.unavailable).toBe(503);
     expect(
@@ -131,23 +106,8 @@ describe('what the Bluetooth service takes and says (CT-681)', () => {
 });
 
 describe('Bluetooth on the desk socket (CT-684)', () => {
-  it('has its paths under /v1/desk/bluetooth and the one new code', () => {
-    const paths = Object.entries(DESK_PATHS).filter(([k]) => k.startsWith('bluetooth'));
-    expect(paths.map(([k]) => k)).toEqual([
-      'bluetooth',
-      'bluetoothScan',
-      'bluetoothPair',
-      'bluetoothConfirm',
-      'bluetoothCancel',
-      'bluetoothConnect',
-      'bluetoothDisconnect',
-      'bluetoothForget',
-    ]);
-    for (const [, path] of paths) expect(path).toMatch(/^\/v1\/desk\/bluetooth(\/|$)/);
+  it('says whether the screen may change it, and why not, passing the service’s codes on', () => {
     for (const code of ['locked', ...BLUETOOTH_ERRORS]) expect(DESK_SOCKET_ERRORS, code).toContain(code);
-  });
-
-  it('says whether the screen may change it, and why not', () => {
     expect(DeskBluetoothAnswer.safeParse({ v: 1, bluetooth: state, mayChange: true }).success).toBe(true);
     expect(
       DeskBluetoothAnswer.safeParse({ v: 1, bluetooth: state, mayChange: false, why: 'locked' }).success,

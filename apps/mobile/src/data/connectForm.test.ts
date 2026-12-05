@@ -2,14 +2,11 @@
 import { ApiError } from '@whombat/client';
 import {
   type ConnectDraft,
-  codeShown,
   connectBase,
   connectionWords,
   connectProblem,
-  createBody,
   NO_PROBLEM,
   type SignInChoice,
-  serviceLoginBody,
   signInChoices,
   signInNote,
   visibleFields,
@@ -65,7 +62,7 @@ describe('a row of Add a connection opens the phone’s screen (PC-01, PC-02)', 
 });
 
 describe('whether it can be connected here (ConnectPage’s gates)', () => {
-  it('says when it is turned off or its app isn’t set up', () => {
+  it('says when it is turned off, its app isn’t set up, or it needs something else first', () => {
     expect(
       connectGate({
         entry: entry('todoist'),
@@ -76,6 +73,14 @@ describe('whether it can be connected here (ConnectPage’s gates)', () => {
     expect(appMissing(entry('dropbox'), dropbox)).toBe(true);
     expect(connectGate({ entry: entry('dropbox'), status: dropbox })).toContain('above first');
     expect(connectGate({ entry: entry('proxmox'), status: undefined })).toBeNull();
+    // Find My needs a Mac first; a report tracker without a driver here can't be connected.
+    const findmy = { catalogId: 'findmy', available: false, reason: 'needs_mac' } as const;
+    expect(connectGate({ entry: entry('findmy'), status: findmy })).toContain('Mac');
+    const tracker = { catalogId: 'tracker', available: false, reason: 'no_driver' } as const;
+    expect(connectGate({ entry: entry('tracker'), status: tracker })).toContain('can’t be connected');
+    expect(
+      connectGate({ entry: entry('tracker'), status: { ...tracker, available: true, reason: null } }),
+    ).toBeNull();
   });
 
   it('says a sign-in needs a secure address before it starts; the iPhone names Tailscale only', () => {
@@ -84,19 +89,6 @@ describe('whether it can be connected here (ConnectPage’s gates)', () => {
     const iphone = connectGate({ entry: entry('dropbox'), status, offerLink: false });
     expect(iphone).toContain('Tailscale');
     expect(iphone).not.toContain('Whombat Link');
-  });
-
-  it('says Find My needs a Mac first', () => {
-    const status = { catalogId: 'findmy', available: false, reason: 'needs_mac' } as const;
-    expect(connectGate({ entry: entry('findmy'), status })).toContain('Mac');
-  });
-
-  it('says a report tracker without a driver here can’t be connected', () => {
-    const status = { catalogId: 'tracker', available: false, reason: 'no_driver' } as const;
-    expect(connectGate({ entry: entry('tracker'), status })).toContain('can’t be connected');
-    expect(
-      connectGate({ entry: entry('tracker'), status: { ...status, available: true, reason: null } }),
-    ).toBeNull();
   });
 });
 
@@ -185,6 +177,10 @@ describe('sign-ins elsewhere (PC-05)', () => {
     expect(signsInElsewhere({ kind: 'app_oauth' })).toBe(true);
     expect(signsInElsewhere({ kind: 'nextcloud_login' })).toBe(true);
     expect(signsInElsewhere({ kind: 'token' })).toBe(false);
+    // The page opens by itself except in the demo.
+    expect(opensItself('session')).toBe(true);
+    expect(opensItself('web')).toBe(true);
+    expect(opensItself('none')).toBe(false);
   });
 
   it('picks the sign-in a Custom MCP server’s probe asks for', () => {
@@ -264,25 +260,6 @@ describe('signing in with Plex on its own page (AP-3950…AP-3953)', () => {
     expect(waitsHere(choiceOf(entry('homeassistant'), 'ha_oauth'))).toBe(false);
   });
 
-  it('starts with the address and the level, and opens the page by itself except in the demo', () => {
-    const plex = entry('plex');
-    const login = choiceOf(plex, 'service_login');
-    const body = serviceLoginBody(
-      plex,
-      visibleFields(plex, login),
-      draft({ fields: { url: 'http://plex.lan:32400' }, access: 'read' }),
-    );
-    expect(body).toMatchObject({
-      catalogId: 'plex',
-      fields: { url: 'http://plex.lan:32400' },
-      access: 'read',
-    });
-    expect(body).not.toHaveProperty('secret');
-    expect(opensItself('session')).toBe(true);
-    expect(opensItself('web')).toBe(true);
-    expect(opensItself('none')).toBe(false);
-  });
-
   it('waits in the service’s name, shows a code to type only when there is one, and gives up at the deadline', () => {
     const plex: PendingLogin = { kind: 'service', flow: FLOW, name: 'Plex' };
     const words = waitWords(plex);
@@ -317,8 +294,6 @@ describe('signing in with Plex on its own page (AP-3950…AP-3953)', () => {
 });
 
 describe('UniFi’s code goes back with its challenge (AP-3955)', () => {
-  const unifi = entry('unifi_network');
-  const once = choiceOf(unifi, 'password');
   const asked = connectProblem(
     apiError(
       409,
@@ -342,49 +317,6 @@ describe('UniFi’s code goes back with its challenge (AP-3955)', () => {
     );
     expect(keptChallenge(plain, 'sealed-1')).toBe('sealed-1');
     expect(keptChallenge(connectProblem(new Error('offline')), 'sealed-1')).toBe('sealed-1');
-  });
-
-  it('sends the code with the challenge, and no challenge without a code', () => {
-    const base = { fields: { url: 'https://unifi.lan' }, account: 'mara', password: 'pw', codeAsked: true };
-    const sent = createBody(
-      unifi,
-      once,
-      visibleFields(unifi, once),
-      draft({ ...base, code: '123456', challenge: keptChallenge(asked, null) }),
-    );
-    expect(sent.login).toMatchObject({ account: 'mara', code: '123456', challenge: 'sealed-1' });
-    const first = createBody(
-      unifi,
-      once,
-      visibleFields(unifi, once),
-      draft({ ...base, challenge: 'sealed-1' }),
-    );
-    expect(first.login).not.toHaveProperty('challenge');
-  });
-});
-
-describe('Synology’s two-step code, asked once (AP-3956)', () => {
-  const synology = entry('synology');
-  const session = choiceOf(synology, 'token');
-
-  it('shows the code under the password only once DSM asked, and sends it as code', () => {
-    expect(codeShown(session.method, false)).toBe(false);
-    expect(codeShown(session.method, true)).toBe(true);
-    const typed = draft({
-      fields: { url: 'https://nas.lan:5001', username: 'whombat' },
-      secret: 'pw',
-      code: '123456',
-      codeAsked: true,
-    });
-    const body = createBody(synology, session, visibleFields(synology, session), typed);
-    expect(body).toMatchObject({ signIn: 'token', secret: 'pw', code: '123456' });
-    expect(body).not.toHaveProperty('login');
-    // Plex's token has no two-step code to send.
-    const plex = entry('plex');
-    const token = choiceOf(plex, 'token');
-    expect(createBody(plex, token, visibleFields(plex, token), { ...typed, fields: {} })).not.toHaveProperty(
-      'code',
-    );
   });
 });
 

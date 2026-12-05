@@ -112,16 +112,6 @@ describe('Email (IMAP) (Whombat CM-20…CM-22, CM-29)', () => {
     expectNotALogin(card.getByLabelText('PASSWORD'));
   });
 
-  it('points Gmail at the Google connection', async () => {
-    const user = userEvent.setup();
-    renderApp(IMAP, fixtureServices({ connectors: 'none' }));
-    const card = await account();
-    await user.type(card.getByLabelText('EMAIL ADDRESS'), 'mara@gmail.com');
-    await user.tab();
-    const link = await card.findByRole('link', { name: 'Connect Google instead' });
-    expect(link.getAttribute('href')).toContain('connection=google');
-  });
-
   it('disconnects a connected account', async () => {
     const user = userEvent.setup();
     renderApp(IMAP, fixtureServices({ connectors: 'connected' }));

@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AdmissionClaims } from '../admission.js';
 import { OwnAddressHost, OwnAddressLabel } from '../own-address.js';
-import { APP_ERROR_CODES } from './errors.js';
 import { SESSION_OPERATIONS } from './operations.js';
-import {
-  OWN_ADDRESS_RENAME_ERROR_CODES,
-  OwnAddressCheckInput,
-  OwnAddressCheckOutput,
-  OwnAddressSummary,
-} from './own-address.js';
-import { OWN_ADDRESS_NAMES_MINOR, SESSION_PROTOCOL } from './version.js';
+import { OwnAddressCheckInput, OwnAddressCheckOutput, OwnAddressSummary } from './own-address.js';
 
 const summary = {
   host: 'home.whombat.app',
@@ -21,12 +14,9 @@ const summary = {
 };
 
 describe('own names in the session (minor 6)', () => {
-  it('has the check, a read, and the rename, never resent', () => {
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(OWN_ADDRESS_NAMES_MINOR);
+  it('checks freely and never resends the rename', () => {
     expect(SESSION_OPERATIONS.get('ownAddress.check')).toMatchObject({ mutating: false, retry: 'safe' });
     expect(SESSION_OPERATIONS.get('ownAddress.rename')).toMatchObject({ mutating: true, retry: 'never' });
-    for (const code of [...OWN_ADDRESS_RENAME_ERROR_CODES, 'address_moved'])
-      expect(APP_ERROR_CODES).toHaveProperty([code]);
   });
 
   it('reads chosen names, digits and hosts under whombat.app', () => {

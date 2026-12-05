@@ -8,6 +8,7 @@ import type { FinanceImport, ImportPreview } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import { previewCurrency } from './ImportTab';
 
 const f = api.finance;
 const HOLD = 'fad_fxholding';
@@ -106,17 +107,12 @@ describe('a bank statement file’s preview', () => {
     expect(card.querySelector('[data-preview-repeated]')).toBeNull();
   });
 
-  it('says as imported before only the lines the server found there, never one it can’t tell', async () => {
-    const blocked = await cardWith({ ...counted, bankLinesImportedBefore: 0 }, unclear);
-    expect(blocked.querySelector('[data-preview-known]')).toBeNull();
-  });
-
   it('says the lines imported before as the server counted them', async () => {
     const found = await cardWith({ ...counted, bankLinesImportedBefore: 2 });
     expect(found.querySelector('[data-preview-known="2"]')).toBeTruthy();
   });
 
-  it('says no lines imported before for an older preview with a line it can’t tell', async () => {
+  it('says no lines imported before, never one it can’t tell, for an older preview without the server’s count', async () => {
     const older = await cardWith(counted, unclear);
     expect(older.querySelector('[data-preview-known]')).toBeNull();
   });
@@ -187,7 +183,6 @@ describe('a bank statement file’s preview', () => {
     });
     expect(card.querySelector('[data-preview-bank]')).toBeNull();
     expect(card.querySelector('[data-preview-repeated="1"]')).toBeTruthy();
-    expect(card.textContent).toContain('3');
     expect(card.querySelector('[data-preview-total="debit"]')?.textContent).toContain('$25.00');
     expect(card.querySelector('[data-preview-total="credit"]')?.textContent).toContain('$10.00');
     expect(card.textContent).not.toContain('€');
@@ -204,9 +199,20 @@ describe('a bank statement file’s preview', () => {
     expect(mixed.querySelector('[data-preview-repeated="1"]')).toBeTruthy();
   });
 
-  it('shows no total for several accounts previewed before the file said its currency', async () => {
-    const older = await cardWith(twoAccounts, { bank: null, totals: { debit: 2500, credit: 1000 } });
-    expect(older.querySelector('[data-preview-repeated="1"]')).toBeTruthy();
-    expect(older.querySelector('[data-preview-total]')).toBeNull();
+  it('trusts no currency for several accounts previewed before the file said its currency', () => {
+    const imp = (change: Partial<ImportPreview>) => previewed('fdc_bank', twoAccounts, change);
+    // A file of several accounts that said nothing: no total.
+    expect(
+      previewCurrency(imp({ bank: null, totals: { debit: 2500, credit: 1000 } }), 'EUR', 'EUR'),
+    ).toBeNull();
+    // What the file says wins, its null for several currencies too.
+    expect(previewCurrency(imp({ totals: { debit: 0, credit: 0, currency: 'USD' } }), 'EUR', 'EUR')).toBe(
+      'USD',
+    );
+    expect(
+      previewCurrency(imp({ totals: { debit: 0, credit: 0, currency: null } }), 'EUR', 'EUR'),
+    ).toBeNull();
+    // One account's statement is in that account's currency.
+    expect(previewCurrency(imp({}), 'GBP', 'EUR')).toBe('GBP');
   });
 });

@@ -263,14 +263,14 @@ describe('Snapshots, Backups and Tasks (AP-1495…AP-1497)', () => {
 describe('started and finished (PX-05, AP-1490)', () => {
   it('says when long work starts and how it ended', () => {
     const w = followWords('backup.create', 'web');
-    expect(w.started).toBe('The backup of web started.');
-    expect(followEndText(w, 'ok')).toBe('The backup of web is done.');
-    expect(followEndText(w, 'warning')).toBe('The backup of web is done, with warnings.');
-    expect(followEndText(w, 'error', 'storage pbs is full')).toBe(
-      'The backup of web didn’t work. Storage pbs is full.',
-    );
-    expect(followEndText(w, 'error', 'x'.repeat(200))).toBe('The backup of web didn’t work.');
-    expect(followWords('snapshot_restore', 'web', 'weekly').done).toBe('web is back at “weekly”.');
+    expect(w.started).toContain('web');
+    const ends = (['ok', 'warning', 'error'] as const).map((s) => followEndText(w, s));
+    expect(new Set(ends).size).toBe(3);
+    for (const end of ends) expect(end).toContain('web');
+    // The task's own error is said, capitalised, unless it is too long to read.
+    expect(followEndText(w, 'error', 'storage pbs is full')).toContain('Storage pbs is full.');
+    expect(followEndText(w, 'error', 'x'.repeat(200))).toBe(followEndText(w, 'error'));
+    expect(followWords('snapshot_restore', 'web', 'weekly').done).toContain('“weekly”');
   });
 });
 

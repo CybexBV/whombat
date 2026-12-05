@@ -82,8 +82,9 @@ const (
 const maxRestoreBytes = 1 << 30
 
 // restoreStopDelay is how long after answering the hub stops to apply a
-// staged backup (the answer reaches the client first).
-const restoreStopDelay = 500 * time.Millisecond
+// staged backup (the answer reaches the client first). A variable so tests
+// need not wait for it.
+var restoreStopDelay = 500 * time.Millisecond
 
 // ErrRestart ends Run when the hub stopped to apply a staged backup: the
 // service manager starts it again (Restart=always).

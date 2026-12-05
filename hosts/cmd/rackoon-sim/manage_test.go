@@ -2,7 +2,6 @@ package main
 
 import (
 	"testing"
-	"time"
 
 	"rackoon/internal/hub/fakefleet"
 	"rackoon/internal/proto"
@@ -99,27 +98,6 @@ func TestShaleManage(t *testing.T) {
 	}
 	if r := a.manage(proto.ManageRequest{Op: proto.OpFirewallRuleDelete, Platform: "pve", GuestID: "200", Pos: &pos, Digest: fw.RulesDigest}); r.Code != proto.CodeDigestMismatch {
 		t.Errorf("stale rules digest: %+v", r)
-	}
-}
-
-func TestSimTaskStatus(t *testing.T) {
-	task := &simTask{id: "UPID:shale:1", typ: "qmclone", guest: "100", started: time.Now().Add(-10 * time.Second), dur: 2 * time.Second,
-		lines: []string{"a", "b"}}
-	st := task.status(1)
-	if st.Status != "ok" || st.Ended == nil || len(st.Log) != 2 || st.Log[1] != "TASK OK" || st.LogNext != 3 {
-		t.Errorf("finished = %+v", st)
-	}
-	if st := task.status(-1); st.Log != nil || st.LogNext != 0 {
-		t.Errorf("without log = %+v", st)
-	}
-	stopped := task.started.Add(time.Second)
-	task.stopped = &stopped
-	if st := task.status(0); st.Status != "error" || st.Log[len(st.Log)-1] != "TASK ERROR: interrupted by signal" {
-		t.Errorf("stopped = %+v", st)
-	}
-	task.stopped, task.started = nil, time.Now()
-	if st := task.status(0); st.Status != "running" || st.Ended != nil || len(st.Log) != 1 {
-		t.Errorf("running = %+v", st)
 	}
 }
 

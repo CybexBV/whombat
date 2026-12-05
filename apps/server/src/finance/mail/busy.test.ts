@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GoogleApiError } from '../../connectors/types';
-import { BUSY_WAITS_MS, busyWait, isBusy, isRateLimited, patiently } from './busy';
+import { busyWait, isBusy, isRateLimited, patiently } from './busy';
 
 const busy = () => new GoogleApiError(429, 'Too many requests', 'rate_limited');
 
@@ -51,9 +51,7 @@ describe('reading a mailbox while it is busy', () => {
     expect(late.calls).toBe(1);
   });
 
-  it('backs off as Google asks, up to a minute, and waits for the time Gmail names', () => {
-    expect(BUSY_WAITS_MS.at(-1)).toBe(64_000);
-    expect(BUSY_WAITS_MS.reduce((a, b) => a + b, 0)).toBeGreaterThan(60_000);
+  it('waits for the time Gmail names, unless it is too far off', () => {
     const now = Date.parse('2026-12-03T16:00:00Z');
     const until = (at: string) =>
       new GoogleApiError(403, 'User-rate limit exceeded', 'rate_limited', null, { retryAt: new Date(at) });

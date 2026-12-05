@@ -47,13 +47,11 @@ describe('What’s protected', () => {
     await waitFor(() => expect(within(tests).getByText(/worked today/)).toBeTruthy());
   });
 
-  it('is reached from the Servers list', async () => {
-    renderApp('/servers', fixtureServices({ hosts: true }));
-    const link = await screen.findByRole('link', { name: /What’s protected/ });
-    expect(link.getAttribute('href')).toBe('/protected');
-  });
-
-  it('is reached from This Whombat’s backups, beside the backups themselves', async () => {
+  it('is reached from the Servers list and from This Whombat’s backups', async () => {
+    const servers = renderApp('/servers', fixtureServices({ hosts: true }));
+    const fromServers = await screen.findByRole('link', { name: /What’s protected/ });
+    expect(fromServers.getAttribute('href')).toBe('/protected');
+    servers.unmount();
     renderApp('/settings?tab=appliance&section=backups', fixtureServices());
     const link = await screen.findByRole('link', { name: /What’s protected/ }, { timeout: 5000 });
     expect(link.getAttribute('href')).toBe('/protected');

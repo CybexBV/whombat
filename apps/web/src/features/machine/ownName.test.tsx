@@ -3,7 +3,7 @@
  * a refusal in plain words, the old address while it still works and Cloudflare's line; the banner at the old address
  * and its way to the new one; the passkeys section's prompt at the new address.
  */
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ownNameText } from '@whombat/client/managed';
 import { OperationError, type OwnAddressSummary } from '@whombat/client/session';
@@ -25,6 +25,7 @@ vi.mock('../../app/providers', () => ({ useAppServices: () => services.value }))
 
 const ops = vi.hoisted(() => ({
   own: null as unknown,
+  readOwn: vi.fn(),
   check: vi.fn(),
   rename: vi.fn(),
   linkCreate: vi.fn(),
@@ -33,7 +34,10 @@ const ops = vi.hoisted(() => ({
 }));
 vi.mock('@whombat/client/managed', async (original) => ({
   ...(await original<typeof import('@whombat/client/managed')>()),
-  readOwnAddress: async () => ops.own,
+  readOwnAddress: async () => {
+    ops.readOwn();
+    return ops.own;
+  },
   readReach: async () => ({ link: { state: 'on' } }),
   createBoxPasskey: async () => ops.registerBegin(),
 }));
@@ -177,7 +181,9 @@ describe('the banner at the old address', () => {
     ops.own = summary('home.whombat.app', { host: OLD, days: 30 });
     services.value.managed.page.host = 'home.whombat.app';
     render(<MovedBanner />);
-    await new Promise((r) => setTimeout(r, 20));
+    // The address was read and its answer rendered: still no banner.
+    await vi.waitFor(() => expect(ops.readOwn).toHaveBeenCalled());
+    await act(async () => {});
     expect(screen.queryByTestId('own-address-moved')).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -113,6 +114,7 @@ func TestHoldEndsWhenEveryoneIsBack(t *testing.T) {
 }
 
 func TestURLAddr(t *testing.T) {
+	// An empty want: not an address (a name, or not wss).
 	for in, want := range map[string]string{
 		"wss://10.100.1.97:8443": "10.100.1.97:8443",
 		"wss://[fd00::5]:8443":   "[fd00::5]:8443",
@@ -121,13 +123,8 @@ func TestURLAddr(t *testing.T) {
 		"https://10.100.1.97:84": "",
 	} {
 		ap, ok := urlAddr(in)
-		if got := ""; ok {
-			got = ap.String()
-			if got != want {
-				t.Errorf("%s: %s, want %s", in, got, want)
-			}
-		} else if want != "" {
-			t.Errorf("%s: not parsed", in)
+		if ok != (want != "") || (ok && ap.String() != want) {
+			t.Errorf("%s: %v %v, want %q", in, ap, ok, want)
 		}
 	}
 }
@@ -178,9 +175,9 @@ func openAlerts(t *testing.T, admin *client) []string {
 }
 
 func TestMassDropHoldsHeartbeatAlerts(t *testing.T) {
+	var ahead atomic.Int64 // how far the hub's clock runs ahead
 	e, admin := adminEnv(t, func(c *Config) {
-		c.HeartbeatTimeout = 300 * time.Millisecond
-		c.ReconnectHold = 5 * time.Second
+		c.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	})
 	agents := connectAll(t, e, admin, "basalt", "granite", "obsidian")
 	for _, a := range agents {
@@ -196,12 +193,11 @@ func TestMassDropHoldsHeartbeatAlerts(t *testing.T) {
 	if rc["reason"] != holdManyDropped {
 		t.Fatalf("reconnecting = %v", rc)
 	}
-	until, err := time.Parse(time.RFC3339, rc["until"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Offline (the page shows the truth), but no alert yet.
-	waitFor(t, "offline", 5*time.Second, func() bool {
+	// Past the heartbeat timeout: offline (the page shows the truth), but no
+	// alert yet.
+	ahead.Store(int64(e.h.cfg.HeartbeatTimeout + time.Second))
+	e.h.watchdog(context.Background())
+	waitFor(t, "offline", 3*time.Second, func() bool {
 		var f struct{ Servers []struct{ Status string } }
 		admin.json(http.MethodGet, "/api/v1/fleet", nil, 200, &f)
 		for _, s := range f.Servers {
@@ -214,11 +210,10 @@ func TestMassDropHoldsHeartbeatAlerts(t *testing.T) {
 	if got := openAlerts(t, admin); len(got) != 0 {
 		t.Fatalf("alerts inside the hold: %v", got)
 	}
-	// After it, every server still away gets its alert.
-	waitFor(t, "alerts after the hold", 12*time.Second, func() bool { return len(openAlerts(t, admin)) == 3 })
-	if time.Now().Before(until.Add(-time.Second)) {
-		t.Errorf("alerts opened before the hold's end %s", until)
-	}
+	// After the hold, every server still away gets its alert.
+	ahead.Store(int64(e.h.cfg.ReconnectHold + 2*time.Second))
+	e.h.watchdog(context.Background())
+	waitFor(t, "alerts after the hold", 3*time.Second, func() bool { return len(openAlerts(t, admin)) == 3 })
 	admin.json(http.MethodGet, "/api/v1/hub", nil, 200, &hub)
 	if hub["reconnecting"] != nil {
 		t.Errorf("still reconnecting: %v", hub["reconnecting"])
@@ -251,7 +246,8 @@ func TestAddressChangeHoldsAgentsOnTheGoneAddress(t *testing.T) {
 			t.Fatal(code, err)
 		}
 	}
-	waitFor(t, "the hold to end", 5*time.Second, func() bool { return e.h.reconnectingJSON() == nil })
+	// The watchdog ends a hold once everyone is back; settle as it would.
+	waitFor(t, "the hold to end", 5*time.Second, func() bool { e.h.settleHold(); return e.h.reconnectingJSON() == nil })
 }
 
 func TestAlertOfAServerBackInsideAHoldCloses(t *testing.T) {
@@ -296,11 +292,13 @@ func TestAlertOfAServerBackInsideAHoldCloses(t *testing.T) {
 			a.sess.Close()
 		}
 	}
+	// The waits run the watchdog themselves rather than wait for its tick.
+	watchdog := func() { e.h.watchdog(context.Background()) }
 	// One server goes quiet on its own: its alert opens.
 	quiet(agents[0])
 	waitFor(t, "basalt's alert", 8*time.Second, func() bool {
-		got := openAlerts(t, admin)
-		return len(got) == 1
+		watchdog()
+		return len(openAlerts(t, admin)) == 1
 	})
 	// Then most of the others drop at once: the hub holds their alerts.
 	quiet(agents[1:5]...)
@@ -314,7 +312,7 @@ func TestAlertOfAServerBackInsideAHoldCloses(t *testing.T) {
 	up[agents[0]] = true
 	mu.Unlock()
 	agents[0].send(proto.MsgReport, agents[0].report("basalt"))
-	waitFor(t, "basalt's alert closed", 8*time.Second, func() bool { return len(openAlerts(t, admin)) == 0 })
+	waitFor(t, "basalt's alert closed", 8*time.Second, func() bool { watchdog(); return len(openAlerts(t, admin)) == 0 })
 	if hubInfo(t, admin)["reconnecting"] == nil {
 		t.Fatal("the hold ended before the alert closed")
 	}

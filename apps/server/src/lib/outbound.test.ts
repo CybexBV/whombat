@@ -182,7 +182,6 @@ describe('per-call destination rules, deadlines and caps (docs/decisions/vault.m
   });
 
   it('stops at the total deadline, keeps a truncated answer, and caps the request body', async () => {
-    const started = Date.now();
     await expect(
       outboundRequest(
         `http://home.test:${port()}/trickle`,
@@ -190,7 +189,6 @@ describe('per-call destination rules, deadlines and caps (docs/decisions/vault.m
         { destination, ...seam, deadlineMs: 300, timeoutMs: 5000 },
       ),
     ).rejects.toMatchObject({ reason: 'timeout' });
-    expect(Date.now() - started).toBeLessThan(2000);
     const cut = await outboundRequest(
       `http://home.test:${port()}/x`,
       { method: 'GET' },

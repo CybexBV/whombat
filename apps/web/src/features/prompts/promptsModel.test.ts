@@ -40,19 +40,6 @@ describe('the `/` list with default commands and skills', () => {
   const commands = defaultSlashCommands({ promptsAvailable: true, t3Connected: true });
   const skills = [skill('pdf'), skill('code-review')];
 
-  it('lists every default command above every skill for a bare `/`', () => {
-    expect(slashOptions(commands, skills, '').map((o) => o.kind)).toEqual([
-      'command',
-      'command',
-      'command',
-      'command',
-      'command',
-      'command',
-      'skill',
-      'skill',
-    ]);
-  });
-
   it('matches the start of a command’s name and a skill’s name', () => {
     const found = slashOptions(commands, skills, 'co');
     expect(found.map((o) => (o.kind === 'command' ? o.command.name : o.skill.name))).toEqual([

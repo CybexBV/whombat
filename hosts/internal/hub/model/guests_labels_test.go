@@ -9,30 +9,49 @@ import (
 	"rackoon/internal/proto"
 )
 
-// Whombat's own containers carry whombat.service=1 through to Whombat, which
-// leaves them out of what people see; other containers carry no labels.
-func TestGuestWhombatServiceLabel(t *testing.T) {
-	own := BuildGuest(proto.PlatformGuest{Platform: proto.PlatformDocker, Guest: &proto.Guest{ID: "wb-db", Name: "wb-db", State: proto.StateRunning, WhombatService: true}}, time.Now())
-	b, _ := json.Marshal(own)
-	if !strings.Contains(string(b), `"labels":{"whombat.service":"1"}`) {
+// What a Docker container adds to Whombat's guest object, and what an agent
+// that doesn't say it leaves out: whombat.service=1 marks Whombat's own
+// containers (left out of what people see), the image id tells a new image
+// pulled under the same tag from the one before, a container has no vcpu
+// key, and an agent with shell
+// and logs gives the container a console whose logs stay while it is
+// stopped. Without protocols the console keeps the fixture shape
+// {"available": false}.
+func TestDockerGuestWireFields(t *testing.T) {
+	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
+	docker := func(g proto.Guest) string {
+		b, err := json.Marshal(BuildGuest(proto.PlatformGuest{Platform: proto.PlatformDocker, Guest: &g}, now))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if b := docker(proto.Guest{ID: "web", Name: "web", Image: "nginx", State: proto.StateRunning}); strings.Contains(b, `"labels"`) ||
+		strings.Contains(b, `"image_id"`) || strings.Contains(b, `"vcpu"`) || !strings.Contains(b, `"console":{"available":false}`) {
+		t.Errorf("plain container json = %s", b)
+	}
+	if b := docker(proto.Guest{ID: "wb-db", Name: "wb-db", State: proto.StateRunning, WhombatService: true}); !strings.Contains(b, `"labels":{"whombat.service":"1"}`) {
 		t.Errorf("own container json = %s", b)
 	}
-	other := BuildGuest(proto.PlatformGuest{Platform: proto.PlatformDocker, Guest: &proto.Guest{ID: "web", Name: "web", State: proto.StateRunning}}, time.Now())
-	if b, _ := json.Marshal(other); strings.Contains(string(b), `"labels"`) {
-		t.Errorf("other container json = %s", b)
-	}
-}
-
-// A container's image id passes through to Whombat, which tells a new image
-// pulled under the same tag from the one before; an agent that doesn't say
-// it adds no key.
-func TestGuestImageID(t *testing.T) {
-	g := BuildGuest(proto.PlatformGuest{Platform: proto.PlatformDocker, Guest: &proto.Guest{ID: "web", Name: "web", Image: "nginx", ImageID: "sha256:0123456789abcdef", State: proto.StateRunning}}, time.Now())
-	if b, _ := json.Marshal(g); !strings.Contains(string(b), `"image_id":"sha256:0123456789abcdef"`) {
+	if b := docker(proto.Guest{ID: "web", Name: "web", Image: "nginx", ImageID: "sha256:0123456789abcdef", State: proto.StateRunning}); !strings.Contains(b, `"image_id":"sha256:0123456789abcdef"`) {
 		t.Errorf("container json = %s", b)
 	}
-	old := BuildGuest(proto.PlatformGuest{Platform: proto.PlatformDocker, Guest: &proto.Guest{ID: "web", Name: "web", Image: "nginx", State: proto.StateRunning}}, time.Now())
-	if b, _ := json.Marshal(old); strings.Contains(string(b), `"image_id"`) {
-		t.Errorf("container without an image id json = %s", b)
+	caps := proto.ConsoleCaps{Protocols: []string{proto.ProtoShell, proto.ProtoLogs}, Default: proto.ProtoShell}
+	for _, state := range []string{proto.StateRunning, proto.StateStopped} {
+		var m struct {
+			Console struct {
+				Available bool     `json:"available"`
+				Protocols []string `json:"protocols"`
+				Default   *string  `json:"default_protocol"`
+			} `json:"console"`
+		}
+		b := docker(proto.Guest{ID: "web", Kind: "container", State: state, Console: caps})
+		if err := json.Unmarshal([]byte(b), &m); err != nil {
+			t.Fatal(err)
+		}
+		c := m.Console
+		if !c.Available || len(c.Protocols) != 2 || c.Protocols[1] != proto.ProtoLogs || c.Default == nil || *c.Default != proto.ProtoShell {
+			t.Errorf("%s docker console = %s", state, b)
+		}
 	}
 }

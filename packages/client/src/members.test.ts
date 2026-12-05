@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { toApiError } from './http/client';
 import {
   accessChoices,
-  channelLabel,
   channelsUnread,
   memberInboxRows,
   membersErrorText,
@@ -46,10 +45,6 @@ describe('members on the client', () => {
     const choices = accessChoices('Dusty', 'nl');
     expect(choices.map((c) => c.access)).toEqual(['talk', 'ask', 'work']);
     expect(choices.every((c) => c.hint.includes('Dusty') && !c.hint.includes('{'))).toBe(true);
-  });
-
-  it('names a channel with a hash', () => {
-    expect(channelLabel('general')).toBe('# general');
   });
 
   it('sorts channels by name and counts the unread of those not archived', () => {

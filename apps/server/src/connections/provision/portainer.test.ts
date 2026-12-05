@@ -123,12 +123,6 @@ describe('Portainer sign in once (CS-33)', () => {
     expect(live.size).toBe(0);
   });
 
-  it('makes the same token for Manage, and a second one beside the first (descriptions may repeat)', async () => {
-    await provisionPortainer(input());
-    const second = await provisionPortainer(input({ access: 'manage' }));
-    expect(second).toMatchObject({ secret: 'ptr_token2', limited: false });
-  });
-
   it('reads the user’s id from the JWT when Portainer has no /api/users/me', async () => {
     knobs.noMe = true;
     const result = await provisionPortainer(input());

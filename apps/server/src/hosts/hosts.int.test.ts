@@ -16,6 +16,7 @@ import {
   dispatches,
   events,
   messages,
+  serverNames,
   widgetPoints,
   widgets,
 } from '../db/schema/index';
@@ -64,7 +65,7 @@ async function as(method: string, path: string, body?: unknown) {
   });
   return {
     status: res.statusCode,
-    body: res.json() as Record<string, unknown> & { error?: { message: string } },
+    body: res.json() as Record<string, unknown> & { error?: { code?: string; message: string } },
   };
 }
 
@@ -145,14 +146,15 @@ afterAll(async () => {
 });
 
 describe('status and reads', () => {
-  it('says the service is here and healthy', async () => {
+  it('says the service is healthy, reads the fleet, a detail as the person, and refuses an unknown server', async () => {
     const o = await as('GET', '/status');
     expect(o.status).toBe(200);
-    expect(o.body).toMatchObject({ present: true, healthy: true, servers: 10 });
-    expect(o.body.agentUrl).toBe('wss://10.100.0.2:8443');
-  });
-
-  it('reads the fleet, and a detail read as the person', async () => {
+    expect(o.body).toMatchObject({
+      present: true,
+      healthy: true,
+      servers: 10,
+      agentUrl: 'wss://10.100.0.2:8443',
+    });
     const res = await as('GET', '/fleet');
     expect(res.status).toBe(200);
     const servers = res.body.servers as { id: string; status: string; cpu24h: unknown[] }[];
@@ -163,12 +165,6 @@ describe('status and reads', () => {
     const call = fake.calls('GET', '/api/v1/servers/basalt').at(-1);
     expect(call?.actor).toBe('prn_mara|Mara Okafor');
     expect(call?.role).toBe('admin');
-  });
-
-  it('maps a Proxmox server and refuses an unknown one in plain words', async () => {
-    const shale = await as('GET', '/servers/shale');
-    expect(shale.status).toBe(200);
-    expect((shale.body.server as { platform: string }).platform).toBe('proxmox');
     const none = await as('GET', '/servers/nope');
     expect(none.status).toBe(404);
     expect(none.body.error?.message).toBe('There’s no server called nope.');
@@ -529,19 +525,6 @@ describe('the Servers connection', () => {
       .where(and(eq(connectionTools.connectionId, row?.id as string), eq(connectionTools.name, tool)));
   }
 
-  it('is provisioned in the burrow with the Servers tools', async () => {
-    const id = await ensureServersConnection(t.services);
-    expect(id).toBeTruthy();
-    const tools = await t.services.db
-      .select()
-      .from(connectionTools)
-      .where(eq(connectionTools.connectionId, id as string));
-    expect(tools.map((x) => x.name)).toContain('server_command');
-    expect(tools.find((x) => x.name === 'servers_overview')?.tier).toBe('can');
-    // Changes start Allowed like every connection's (CX-20a); the sensitive ones ask whatever the tier.
-    expect(tools.find((x) => x.name === 'guest_power')?.tier).toBe('can');
-  });
-
   it('signs in with `none`, setting the first version’s `builtin` right, so the Connections list reads it', async () => {
     const servers = async () =>
       (
@@ -550,6 +533,7 @@ describe('the Servers connection', () => {
           .from(catalogConnections)
           .where(eq(catalogConnections.catalogId, 'whombat_servers'))
       )[0];
+    await ensureServersConnection(t.services);
     expect((await servers())?.signIn).toBe('none');
     await t.services.db
       .update(catalogConnections)
@@ -723,7 +707,9 @@ describe('the Servers connection', () => {
       .select()
       .from(connectionTools)
       .where(eq(connectionTools.connectionId, ids[0] as string));
-    expect(tools.map((tool) => tool.name)).toContain('servers_overview');
+    expect(tools.find((x) => x.name === 'servers_overview')?.tier).toBe('can');
+    // Changes start Allowed like every connection's; the sensitive ones ask whatever the tier.
+    expect(tools.find((x) => x.name === 'guest_power')?.tier).toBe('can');
   });
 });
 
@@ -862,7 +848,7 @@ describe('agents that keep themselves up to date (agent-updates.md)', () => {
       expect((await as('POST', '/servers/flint/agent/update')).status).toBe(202);
       const busy = await as('POST', '/servers/onyx/agent/update');
       expect(busy.status).toBe(409);
-      expect(busy.body.error?.message).toBe('Another update is already running. Try again in a few minutes.');
+      expect(busy.body.error?.message).toMatch(/already running/);
       fake.agents.finish('flint');
     } finally {
       fake.agents.autoFinish = true;
@@ -1554,5 +1540,99 @@ describe('Docker Compose app updates (app-updates.md)', () => {
       asksFirst: ['database'],
     });
     expect(basalt?.apps.find((a) => a.app === 'docker:traefik')?.asksFirst).toBeUndefined();
+  });
+});
+
+describe('naming a server', () => {
+  // Whombat keeps the name, not the hosts service: the fleet, the server's page, its settings, the assistant's tools
+  // and later changes' words say it, and the rename is a commit with its own row, signed event and Undo.
+  async function nameRow(serverId: string) {
+    const [row] = await t.services.db
+      .select()
+      .from(serverNames)
+      .where(and(eq(serverNames.burrowId, t.burrowId), eq(serverNames.serverId, serverId)));
+    return row ?? null;
+  }
+  async function lastEventOf(type: string) {
+    const [row] = await t.services.db
+      .select()
+      .from(events)
+      .where(eq(events.type, type))
+      .orderBy(desc(events.seq))
+      .limit(1);
+    return row ?? null;
+  }
+  const fleetRow = async (id: string) =>
+    ((await as('GET', '/fleet')).body.servers as { id: string; name: string }[]).find((s) => s.id === id);
+
+  it('keeps the name in Whombat and every read says it', async () => {
+    const patches = fake.calls('PATCH', '/api/v1/servers/granite').length;
+    const res = await as('PATCH', '/servers/granite', { name: '  The Rock ' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: 'granite', name: 'The Rock' });
+    expect(fake.calls('PATCH', '/api/v1/servers/granite').length).toBe(patches);
+    expect(await nameRow('granite')).toMatchObject({ name: 'The Rock', changedById: IDS.mara });
+    const event = await lastEventOf('servers.renamed');
+    expect(event?.text).toContain('granite');
+    expect(event?.text).toContain('The Rock');
+
+    expect(await fleetRow('granite')).toMatchObject({ name: 'The Rock' });
+    expect((await as('GET', '/servers/granite')).body.server).toMatchObject({
+      id: 'granite',
+      name: 'The Rock',
+    });
+    expect((await as('GET', '/servers/granite/settings')).body.name).toBe('The Rock');
+    // A server nobody named goes by its id.
+    expect(await fleetRow('shale')).toMatchObject({ name: 'shale' });
+    expect((await as('GET', '/servers/shale/settings')).body.name).toBeNull();
+  });
+
+  it('tells the assistant the name, finds the server by it, and says it in the words of later changes', async () => {
+    const overview = JSON.parse((await call('servers_overview', {})).content ?? '{}') as {
+      servers: { id: string; name?: string }[];
+    };
+    expect(overview.servers.find((s) => s.id === 'granite')?.name).toBe('The Rock');
+    expect(overview.servers.find((s) => s.id === 'shale')?.name).toBeUndefined();
+    const detail = await call('server_detail', { server: 'the rock' });
+    expect(detail.status).toBe('ok');
+    expect(JSON.parse(detail.content ?? '{}').server).toMatchObject({ id: 'granite', name: 'The Rock' });
+
+    expect((await as('PATCH', '/servers/granite', { asksFirst: 'risky' })).status).toBe(200);
+    expect((await lastEventOf('servers.asks_changed'))?.text).toContain('The Rock');
+    expect((await as('PATCH', '/servers/granite', { location: 'Rack 3' })).status).toBe(200);
+    expect((await lastEventOf('hosts.change'))?.text).toContain('The Rock');
+  });
+
+  it('refuses a name another server goes by, ignoring case, or of two lines', async () => {
+    const taken = await as('PATCH', '/servers/shale', { name: 'the ROCK' });
+    expect(taken.status).toBe(409);
+    expect(taken.body.error?.code).toBe('conflict');
+    expect((await as('PATCH', '/servers/shale', { name: 'GRANITE' })).status).toBe(409);
+    expect((await as('PATCH', '/servers/shale', { name: 'a\nb' })).status).toBe(400);
+    expect((await as('PATCH', '/servers/shale', { name: 'x'.repeat(61) })).status).toBe(400);
+    expect(await nameRow('shale')).toBeNull();
+    // Its own name in other capitals is fine.
+    expect((await as('PATCH', '/servers/granite', { name: 'The ROCK' })).body.name).toBe('The ROCK');
+  });
+
+  it('puts the name before back with Undo, the id with an empty name, and removes it with the server', async () => {
+    const [change] = await t.services.db
+      .select()
+      .from(changes)
+      .where(and(eq(changes.kind, 'servers.rename'), eq(changes.subjectId, 'granite')))
+      .orderBy(desc(changes.createdAt))
+      .limit(1);
+    expect(await pressUndo(change?.id as string)).toMatchObject({ status: 200, body: { state: 'undone' } });
+    expect(await nameRow('granite')).toMatchObject({ name: 'The Rock' });
+
+    const back = await as('PATCH', '/servers/granite', { name: null });
+    expect(back.body).toMatchObject({ id: 'granite', name: null });
+    expect(await nameRow('granite')).toBeNull();
+    expect(await fleetRow('granite')).toMatchObject({ name: 'granite' });
+
+    expect((await as('PATCH', '/servers/flint', { name: 'Kitchen box' })).status).toBe(200);
+    expect(await nameRow('flint')).not.toBeNull();
+    expect((await as('DELETE', '/servers/flint')).status).toBe(200);
+    expect(await nameRow('flint')).toBeNull();
   });
 });

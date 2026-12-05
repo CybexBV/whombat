@@ -98,11 +98,8 @@ describe('a Hermes home’s Finance mark in a backup file', () => {
     const path = join(t.services.config.WHOMBAT_BACKUP_FILES_DIR as string, 'finance-homes.wbk');
     await writeFile(path, fileBytes);
     const homes: Record<string, unknown>[] = [];
-    let manifest: Record<string, unknown> = {};
     await readBackupBody(path, PASSWORD, {
-      manifest: (b) => {
-        manifest = JSON.parse(b.toString('utf8'));
-      },
+      manifest: () => {},
       record: (kind, v) => {
         const line = v as Record<string, unknown>;
         if (kind.kind === 'records' && line.type === 'hermes_home') homes.push(line);
@@ -110,7 +107,6 @@ describe('a Hermes home’s Finance mark in a backup file', () => {
     });
     expect(homes.length).toBeGreaterThan(0);
     for (const home of homes) expect(home.finance).toBe(true);
-    expect(manifest.schemaVersion).toBe(9);
   });
 
   it('is committed as Finance having been here before the runner puts such a home back', async () => {

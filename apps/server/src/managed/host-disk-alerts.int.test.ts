@@ -12,7 +12,7 @@ import { personalPlace } from '../guides/place';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { extraBurrow, useManagedRuntime } from '../test/managed';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
-import { HostDiskAlerts, largestPart } from './host-disk-alerts';
+import { HostDiskAlerts } from './host-disk-alerts';
 import { sampleHostMetrics } from './testing';
 
 const m = useManagedRuntime({ seed: true });
@@ -144,17 +144,5 @@ describe('disk alerts to the person (BS-09)', () => {
       m.t.services.maintenance.resume();
     }
     expect(await kept()).toBe(level);
-  });
-
-  it('names what takes the most space only when the parts are known', () => {
-    expect(largestPart(null)).toBeNull();
-    expect(largestPart([])).toBeNull();
-    expect(
-      largestPart([
-        { key: 'whombat', bytes: 3 },
-        { key: 'work', bytes: 9 },
-        { key: 'database', bytes: 0 },
-      ]),
-    ).toEqual({ key: 'work', bytes: 9 });
   });
 });

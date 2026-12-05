@@ -55,20 +55,14 @@ describe('splitTemporary and shownGuests', () => {
     g('incus:ci-platform/ci-template-linux', 'ci-template-linux', 'incus'),
   ];
 
-  it('keeps the order of both halves', () => {
+  it('keeps the order of both halves, shows everything only when asked and counts what it hides', () => {
     const { kept, temporary } = splitTemporary(list);
     expect(kept.map((x) => x.name)).toEqual(['postgres', 'web']);
     expect(temporary.map((x) => x.name)).toEqual(['ci-job-1', 'ci-template-linux']);
-  });
-
-  it('shows everything only when asked, and says how many it hides', () => {
     expect(shownGuests(list, false)).toMatchObject({ hidden: 2 });
     expect(shownGuests(list, false).shown).toHaveLength(2);
     expect(shownGuests(list, true)).toMatchObject({ hidden: 0 });
     expect(shownGuests(list, true).shown).toHaveLength(4);
-  });
-
-  it('counts the hidden ones in the row', () => {
     expect(temporaryWords('en').hidden(1)).toContain('1 temporary machine ');
     expect(temporaryWords('en').hidden(6)).toContain('6 temporary machines');
   });

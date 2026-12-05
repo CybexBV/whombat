@@ -190,11 +190,6 @@ func TestHelperUpdateStream(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cfg.StateDir, helperZipName)); !os.IsNotExist(err) {
 		t.Fatalf("the received zip is still there: %v", err)
 	}
-	select {
-	case <-restarted:
-		t.Fatal("the agent restarted for a helper update")
-	case <-time.After(200 * time.Millisecond):
-	}
 	if r := sendUpdate(t, side, req, payload); r.Code != CodeSameVersion {
 		t.Fatalf("again: %+v", r)
 	}
@@ -212,6 +207,13 @@ func TestHelperUpdateStream(t *testing.T) {
 	odd.Component = "kernel"
 	if r := sendUpdate(t, side, odd, payload); r.Code != CodeUnsupported {
 		t.Fatalf("unknown component: %+v", r)
+	}
+	// A restart would have been asked for right after the good update's stream
+	// closed; the round trips since then leave it ample time to show up.
+	select {
+	case <-restarted:
+		t.Fatal("the agent restarted for a helper update")
+	default:
 	}
 }
 

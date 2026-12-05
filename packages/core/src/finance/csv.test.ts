@@ -51,11 +51,9 @@ describe('reading CSV', () => {
 
   it('refuses a quote that never closes, and too many rows', () => {
     expect(() => parseCsv('a;b\n"open;2\n3;4\n')).toThrow(CsvError);
-    try {
-      parseCsv('a;b\n"open;2\n');
-    } catch (error) {
-      expect(error).toMatchObject({ code: 'unterminated_quote', line: 2 });
-    }
+    expect(() => parseCsv('a;b\n"open;2\n')).toThrow(
+      expect.objectContaining({ code: 'unterminated_quote', line: 2 }),
+    );
     expect(() => parseCsv('1;2\n3;4\n5;6\n', { maxRows: 2 })).toThrow(CsvError);
   });
 });

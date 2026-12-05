@@ -1,4 +1,4 @@
-import { FieldEvidence, FinanceAdministration, FinanceDossier, type InvoiceFields } from '@whombat/core';
+import { type FieldEvidence, FinanceAdministration, FinanceDossier, type InvoiceFields } from '@whombat/core';
 import {
   applyAiSuggestions,
   applyFinanceAiReport,
@@ -12,7 +12,6 @@ import {
   sumVatRowsByRate,
 } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 
 const DOC = 'fdc_testdoc00001';
 
@@ -574,18 +573,7 @@ describe('Finance AI reading pure rules', () => {
   });
 
   it('keeps older minor schemas decoding payloads that omit new minor fields', () => {
-    const PrevEvidence = z.object({
-      source: z.enum(['ubl', 'pdf_text', 'person', 'assistant', 'import']),
-      documentId: FieldEvidence.shape.documentId,
-      page: FieldEvidence.shape.page,
-      path: FieldEvidence.shape.path,
-      text: FieldEvidence.shape.text,
-    });
-    const PrevAdmin = FinanceAdministration.omit({ aiReading: true }).strict();
-    const PrevDossier = FinanceDossier.omit({ aiRead: true })
-      .extend({ evidence: z.record(z.string(), PrevEvidence) })
-      .strict();
-
+    // Payloads stored before the AI reading fields existed still parse.
     const oldAdminPayload = {
       id: 'fad_123456789012',
       name: 'Holding',
@@ -609,7 +597,6 @@ describe('Finance AI reading pure rules', () => {
       createdAt: '2027-01-01T00:00:00.000Z',
       updatedAt: '2027-01-01T00:00:00.000Z',
     };
-    expect(PrevAdmin.safeParse(oldAdminPayload).success).toBe(true);
     expect(FinanceAdministration.safeParse(oldAdminPayload).success).toBe(true);
 
     const oldDossierPayload = {
@@ -634,7 +621,6 @@ describe('Finance AI reading pure rules', () => {
       createdAt: '2027-01-01T00:00:00.000Z',
       updatedAt: '2027-01-01T00:00:00.000Z',
     };
-    expect(PrevDossier.safeParse(oldDossierPayload).success).toBe(true);
     expect(FinanceDossier.safeParse(oldDossierPayload).success).toBe(true);
   });
 });

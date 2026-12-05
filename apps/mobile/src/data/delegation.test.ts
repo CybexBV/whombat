@@ -275,7 +275,7 @@ describe('the ended card', () => {
 });
 
 describe('when a press didn’t go through', () => {
-  it('says a Whombat from before delegations needs an update', () => {
+  it('says a Whombat from before delegations needs an update, else the server’s or the card’s words', () => {
     const older = new ApiError(
       404,
       'unknown',
@@ -284,9 +284,7 @@ describe('when a press didn’t go through', () => {
       'delegations.pick',
     );
     expect(delegationActionProblem(older, DELEGATION_WORDS.failed.pick)).toBe(PROBLEM_WORDS.whombatUpdate);
-  });
-
-  it('keeps the server’s own words, else the card’s sentence for that press', () => {
+    // Otherwise the server's own words, else the card's sentence for that press.
     const ended = new ApiError(409, 'conflict', 'These were handed over already.', null, 'delegations.pick');
     expect(delegationActionProblem(ended, DELEGATION_WORDS.failed.pick)).toBe(
       'These were handed over already.',

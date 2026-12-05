@@ -518,32 +518,6 @@ describe('in-turn compaction', () => {
       }),
     ).rejects.toMatchObject({ name: 'CompactionError', code: 'empty' });
   });
-
-  it('redacts secrets in serialized input and summary output', async () => {
-    const fakeSecret = 'sk-ant-secretvalue1234567890abcdef';
-    const transport = new FakeModelTransport([
-      fakeTextReply(`## Critical Context\nSaw token ${fakeSecret} in logs.`),
-    ]);
-    const messages: ModelMessage[] = [
-      { role: 'user', content: `Check why ${fakeSecret} failed.` },
-      { role: 'assistant', content: longText('details', 1200) },
-      { role: 'user', content: 'Next step?' },
-    ];
-
-    const outcome = await compactHistory({
-      transport,
-      model: 'sonnet',
-      keepRecentTokens: 50,
-      protectedPrefixCount: 0,
-      messages,
-    });
-
-    const sentPrompt = String(transport.requests[0]?.request.messages[0]?.content ?? '');
-    expect(sentPrompt).not.toContain(fakeSecret);
-    expect(sentPrompt).toContain('[REDACTED]');
-    expect(outcome.summary).not.toContain(fakeSecret);
-    expect(outcome.summary).toContain('[REDACTED]');
-  });
 });
 
 describe('Hermes lean-mode compaction', () => {

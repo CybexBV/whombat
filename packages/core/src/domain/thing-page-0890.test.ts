@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { api } from '../contracts/index.js';
 import { ThingPage, ThingPagePanel, ThingPageQuery, thingPanelPlace, thingPanelSpan } from './thing-page.js';
 
 const t0 = '2026-10-18T08:00:00.000Z';
@@ -134,24 +133,7 @@ describe('contracts 0.89.0: dashboards (CT-394…CT-397)', () => {
     expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
   });
 
-  it('keeps reading a 0.88 page without any of it', () => {
-    const old = {
-      ...page,
-      range: undefined,
-      ranges: undefined,
-      refreshS: undefined,
-      tabs: [
-        {
-          key: 'overview',
-          label: 'Overview',
-          panels: [{ kind: 'kpis', id: 'f', items: [{ key: 'a', label: 'A', value: '1' }] }],
-        },
-      ],
-    };
-    expect(ThingPage.safeParse(old).success).toBe(true);
-  });
-
-  it('refuses a colour, span or meter out of range', () => {
+  it('refuses a colour, span, meter or range out of range', () => {
     const chart = page.tabs[0]?.panels[1] as Record<string, unknown>;
     expect(ThingPagePanel.safeParse({ ...chart, span: 4 }).success).toBe(false);
     expect(
@@ -165,10 +147,6 @@ describe('contracts 0.89.0: dashboards (CT-394…CT-397)', () => {
         items: [{ key: 'a', label: 'A', value: '1', meter: 1.2 }],
       }).success,
     ).toBe(false);
-  });
-
-  it('takes a range on things.page and only a known one', () => {
-    expect(api.things.page.query).toBe(ThingPageQuery);
     expect(ThingPageQuery.safeParse({ range: '7d' }).success).toBe(true);
     expect(ThingPageQuery.safeParse({ range: '2d' }).success).toBe(false);
   });

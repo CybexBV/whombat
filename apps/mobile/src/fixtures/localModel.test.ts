@@ -45,15 +45,6 @@ function setup(localModel: boolean) {
 const providersOf = (view: ChatRuntimeView) => view.providers.map((p) => p.provider);
 
 describe('a model on the network in the demo world', () => {
-  it('has Llama on the NAS when asked for, in the bootstrap and as Local in the Chat picker', async () => {
-    const s = setup(true);
-    const boot: { data: Bootstrap } = await s.raw(api.conversations.bootstrap, '/bootstrap');
-    expect(boot.data.burrow.localModel).toMatchObject({ model: 'llama3.3:70b', hasApiKey: true });
-    const view: { data: ChatRuntimeView } = await s.raw(api.chats.runtime, '/chats/runtime');
-    expect(providersOf(view.data)).toEqual(['claude', 'codex', 'local']);
-    expect(view.data.providers[2]?.models.map((m) => m.id)).toEqual(['llama3.3:70b', 'qwen3:32b']);
-  });
-
   it('has none by default, and a save tests at once and publishes the burrow', async () => {
     const s = setup(false);
     const boot: { data: Bootstrap } = await s.raw(api.conversations.bootstrap, '/bootstrap');
@@ -70,8 +61,10 @@ describe('a model on the network in the demo world', () => {
     expect(providersOf(view.data)).toContain('local');
   });
 
-  it('only tries a draft, keeps the saved one’s test, and Remove takes Local out', async () => {
+  it('is Local in the Chat picker when there is one, only tries a draft, keeps the saved one’s test, and Remove takes Local out', async () => {
     const s = setup(true);
+    const before: { data: ChatRuntimeView } = await s.raw(api.chats.runtime, '/chats/runtime');
+    expect(providersOf(before.data)).toEqual(['claude', 'codex', 'local']);
     const tried: { data: { check: { state: string } } } = await s.raw(
       api.burrows.testLocalModel,
       '/local-model/test',

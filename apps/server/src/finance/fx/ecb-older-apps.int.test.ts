@@ -162,7 +162,7 @@ const hasEcbNote = (p: { readyNotes?: { code: string }[] }) =>
   (p.readyNotes ?? []).some((n) => n.code === 'ecb_rate');
 
 describe('an app older than the ECB rates', () => {
-  it('gets a stale change’s proposal without the ECB day or note', async () => {
+  it('gets a stale change’s or approval’s proposal without the ECB day or note', async () => {
     const draft = await ecbDraft('2026-2001');
     // Changed on another device: the description only, so the draft keeps its ECB day.
     await ok(current, 'finance.proposalsUpdate', {
@@ -180,24 +180,18 @@ describe('an app older than the ECB rates', () => {
     const toCurrent = await staleAnswer(current, 'finance.proposalsUpdate', input);
     expect(toCurrent.fxDate).toBe('2026-11-27');
     expect(hasEcbNote(toCurrent)).toBe(true);
-  });
 
-  it('gets a stale approval’s proposal without the ECB day or note', async () => {
-    const draft = await ecbDraft('2026-2002');
-    await ok(current, 'finance.proposalsUpdate', {
-      params: { ...B, proposalId: draft.id },
-      body: { expectedVersion: draft.version, description: 'Tools, changed elsewhere' },
-    });
+    // An approval of the version read before the change is stale the same way, and answers the same way.
     const approve = () => ({
       params: { ...B, proposalId: draft.id },
       body: { expectedVersion: draft.version, idempotencyKey: `older-app-approval-${++approvals}` },
     });
-    const toOlder = await staleAnswer(older, 'finance.proposalsApprove', approve());
-    expect(toOlder).not.toHaveProperty('fxDate');
-    expect(hasEcbNote(toOlder)).toBe(false);
-    const toCurrent = await staleAnswer(current, 'finance.proposalsApprove', approve());
-    expect(toCurrent.fxDate).toBe('2026-11-27');
-    expect(hasEcbNote(toCurrent)).toBe(true);
+    const approveOlder = await staleAnswer(older, 'finance.proposalsApprove', approve());
+    expect(approveOlder).not.toHaveProperty('fxDate');
+    expect(hasEcbNote(approveOlder)).toBe(false);
+    const approveCurrent = await staleAnswer(current, 'finance.proposalsApprove', approve());
+    expect(approveCurrent.fxDate).toBe('2026-11-27');
+    expect(hasEcbNote(approveCurrent)).toBe(true);
   });
 
   it('gets a document page without the rate it takes', async () => {

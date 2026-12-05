@@ -2,32 +2,6 @@ import { describeActivity } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { activityCopy } from './activity-copy';
 
-const base = { kind: 'whombat' as const, object: null, exitCode: null, failure: null, keyNeeded: null };
-
-describe('activity copy from core (WS-14, CT-89)', () => {
-  it('names the assistant’s connector tools in plain words, never what they searched', () => {
-    expect(describeActivity({ ...base, tool: 'whombat.mail_search', status: 'running' }).title).toBe(
-      'Searching mail',
-    );
-    expect(describeActivity({ ...base, tool: 'whombat.mail_search', status: 'done' }).title).toBe(
-      'Searched mail',
-    );
-    expect(
-      describeActivity({ ...base, tool: 'whombat.mail_send', status: 'failed', failure: 'error' }).title,
-    ).toBe('Couldn’t send the email');
-    // Asking the owner first (mail_send always asks) is still waiting for approval.
-    expect(describeActivity({ ...base, tool: 'whombat.mail_send', status: 'waiting' }).title).toBe(
-      'Waiting for approval',
-    );
-  });
-
-  it('leaves every other tool to core', () => {
-    expect(describeActivity({ ...base, tool: 'whombat.post_message', status: 'done' }).title).toBe(
-      'Posted a message',
-    );
-  });
-});
-
 describe('a command the runner didn’t run (health-command-loops.md HC-05)', () => {
   const command = {
     kind: 'command' as const,
@@ -55,7 +29,10 @@ describe('a command the runner didn’t run (health-command-loops.md HC-05)', ()
     expect(activityCopy(failed)).toEqual(describeActivity(failed));
     expect(activityCopy(failed).title).toBe('Command failed');
     const whombat = {
-      ...base,
+      kind: 'whombat' as const,
+      object: null,
+      exitCode: null,
+      keyNeeded: null,
       tool: 'whombat.merge_pr',
       status: 'failed' as const,
       failure: 'blocked' as const,

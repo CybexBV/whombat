@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { slotProblems } from '../slots';
 import {
-  ADGUARD_CHECKS,
   adguardNames,
   busiestDevices,
   type DnsCtx,
@@ -19,7 +18,6 @@ import {
   hourWords,
   listRows,
   newer,
-  PIHOLE_CHECKS,
   parseAdguard,
   parsePihole,
   twoHours,
@@ -109,6 +107,7 @@ describe('Pi-hole', () => {
     expect(s.lists?.[0]?.name).toBe('StevenBlack/hosts');
     expect(s.topBlocked?.[0]).toEqual({ domain: 'doubleclick.net', count: 3 });
     expect(s.gravityAt?.getTime()).toBe(1792611580_000);
+    expect(busiestDevices(s)?.items[0]).toMatchObject({ label: 'localhost', person: true });
   });
 
   it('turns ten-minute buckets into hours', () => {
@@ -179,6 +178,11 @@ describe('Pi-hole', () => {
     expect(s.update).toBe('v6.6');
     expect(dnsKpis(s, ctx({ now: later })).find((k) => k.key === 'lists')?.tone).toBe('warn');
     expect(listRows(s, later)[0]?.cells.name?.dot).toBe('warn');
+    // Lists from last week aren't old yet: Pi-hole rebuilds them weekly.
+    const eightDays = new Date(NOW.getTime() + 8 * 86_400_000);
+    expect(dnsNotices(pihole({}, eightDays), ctx({ now: eightDays })).map((n) => n.id)).not.toContain(
+      'lists-old',
+    );
   });
 
   it('gives the four figures in order, and the chart stacked', () => {
@@ -193,10 +197,6 @@ describe('Pi-hole', () => {
     expect(chart?.series.map((x) => x.key)).toEqual(['allowed', 'blocked']);
     expect(chart?.timestamps.length).toBe(chart?.series[0]?.values.length);
     expect(chart?.labels).toHaveLength(chart?.timestamps.length ?? 0);
-  });
-
-  it('names clients', () => {
-    expect(busiestDevices(pihole())?.items[0]).toMatchObject({ label: 'localhost', person: true });
   });
 
   it('offers pause, resume and update with the access applied', () => {
@@ -235,13 +235,6 @@ describe('Pi-hole', () => {
     expect(said[2]).toMatchObject({ subject: { id: '+more', name: '8 more' }, ignore: { lifts: 'newer' } });
   });
 
-  it('lists from last week aren’t old yet: Pi-hole rebuilds them weekly (QN-04)', () => {
-    const eightDays = new Date(NOW.getTime() + 8 * 86_400_000);
-    expect(dnsNotices(pihole({}, eightDays), ctx({ now: eightDays })).map((n) => n.id)).not.toContain(
-      'lists-old',
-    );
-  });
-
   it('leaves out of lifting the parts it couldn’t read (QN-S21)', () => {
     expect(dnsSkipped(pihole())).toEqual([]);
     expect(dnsSkipped(pihole({ messages: null, version: null, lists: null, blocking: null }))).toEqual([
@@ -255,8 +248,6 @@ describe('Pi-hole', () => {
       'dns.lists_old',
       'dns.filtering_off',
     ]);
-    expect(PIHOLE_CHECKS.map((c) => c.check)).not.toContain('dns.not_running');
-    expect(ADGUARD_CHECKS.map((c) => c.check)).not.toContain('dns.message');
   });
 });
 
@@ -428,15 +419,13 @@ describe('the Summary in slots', () => {
         'Europe/Amsterdam',
       )[1],
     ).toBe('04');
-  });
-
-  it('hours as short words, the last one now', () => {
-    const at = [
+    // Hours as short words, the last one now.
+    const three = [
       new Date('2026-10-21T12:00:00Z'),
       new Date('2026-10-21T13:00:00Z'),
       new Date('2026-10-21T14:00:00Z'),
     ];
-    expect(hourWords(at, 'Europe/Amsterdam')).toEqual(['14', '15', 'Now']);
+    expect(hourWords(three, 'Europe/Amsterdam')).toEqual(['14', '15', 'Now']);
   });
 });
 

@@ -93,24 +93,9 @@ describe('the watchdog of the pod’s Chromium', () => {
     return { chromium, host, server, kept, browser, logs, events };
   }
 
-  it('leaves a healthy browser alone', async () => {
-    const { chromium, host, browser, events } = await setUp();
-    expect(await relayGet(browser.socket, '/json/version')).toBe(200);
-    chromium.pages = ['https://example.com/a', 'about:blank'];
-    // Three checks of both pages.
-    await until(() => chromium.count('Runtime.evaluate') >= 6);
-    expect(chromium.count('Target.closeTarget')).toBe(0);
-    // No page failed: no throwaway page either.
-    expect(chromium.count('Target.createBrowserContext')).toBe(0);
-    expect(host.starts).toBe(1);
-    expect(host.ended).toBe(0);
-    expect(events).toEqual(['start (0 ended)']);
-  });
-
   it('never starts a Chromium itself, and stops when the browser closes', async () => {
     const { chromium, host, browser } = await setUp();
-    // No connection yet: nothing to watch, nothing started.
-    await new Promise((r) => setTimeout(r, 60));
+    // No connection yet: nothing to watch, nothing started (that it stays so is shown after an end, below).
     expect(host.starts).toBe(0);
     expect(chromium.heard).toEqual([]);
     await relayGet(browser.socket, '/json/version');

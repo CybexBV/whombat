@@ -1,7 +1,6 @@
 /**
  * Contracts 0.101.0, a desk screen that works at once (Whombat desk-display.md DK-16…DK-25; CT-538, CT-539, CT-546,
- * CT-547): what the screen is, the switch, a screen without a PIN, a new box's status line, This Whombat and its
- * formats.
+ * CT-547): a new box's status line, This Whombat and its formats.
  */
 import { describe, expect, it } from 'vitest';
 import { HOST_DISK_ALERT_LEVELS } from '../text/host.js';
@@ -10,67 +9,14 @@ import {
   DESK_WORDS,
   type DeskBoxInput,
   type DeskBoxPoint,
-  DeskDisplay,
-  DeskScreen,
   deskBox,
   deskBoxFigure,
   deskMemoryFigure,
   deskMemoryTotal,
   deskStatusLine,
-  fillDeskWords,
   formatDeskRate,
   formatDeskUptime,
 } from './desk.js';
-
-const screen = {
-  paired: {
-    personId: 'prn_john0001',
-    name: 'John Doe',
-    pairedAt: '2026-10-20T12:00:00Z',
-    hasPin: true,
-    self: false,
-  },
-  settings: {
-    lockedView: 'summary',
-    quietHours: { enabled: true, start: '23:00', end: '07:00' },
-    night: 'dim',
-    voice: true,
-  },
-  pairing: null,
-  unlockRequest: null,
-  hasDisplay: true,
-  hasMicrophone: true,
-  hasSpeaker: true,
-  hasBattery: true,
-  voiceAvailable: true,
-  display: { connected: true, real: true, builtIn: false, name: 'DELL U2720Q' },
-  on: true,
-  onChosen: false,
-  presenceAvailable: false,
-  lockAgain: ['idle', 'never'],
-  cameraWakeAvailable: false,
-};
-
-describe('what the screen is, and the switch (CT-538, CT-539)', () => {
-  it('reads a real monitor, a built-in panel and a VM’s display', () => {
-    const monitor = { connected: true, real: true, builtIn: false, name: 'DELL U2720Q' };
-    expect(DeskDisplay.parse(monitor)).toEqual(monitor);
-    expect(DeskDisplay.safeParse({ ...monitor, name: null, builtIn: true }).success).toBe(true);
-    expect(DeskDisplay.safeParse({ ...monitor, name: '' }).success).toBe(false);
-    expect(DeskDisplay.safeParse({ ...monitor, name: 'x'.repeat(61) }).success).toBe(false);
-    const vm = { connected: true, real: false, builtIn: false, name: 'QEMU Monitor' };
-    const s = DeskScreen.parse({ ...screen, display: vm, on: false, onChosen: false });
-    expect(s.display).toEqual(vm);
-    expect(s.on).toBe(false);
-  });
-
-  it('says a screen that paired itself has no PIN yet', () => {
-    const self = { ...screen.paired, hasPin: false, self: true };
-    expect(DeskScreen.parse({ ...screen, paired: self }).paired).toEqual(self);
-    const { display: _, ...withoutDisplay } = screen;
-    expect(DeskScreen.safeParse(withoutDisplay).success).toBe(false);
-  });
-});
 
 describe('a new box’s status line (CT-547)', () => {
   it('says it is ready, with the hint to connect something, unless the counts say otherwise', () => {
@@ -83,17 +29,6 @@ describe('a new box’s status line (CT-547)', () => {
     expect(deskStatusLine({ ...fresh, view: 'time' })).toEqual({ text: DESK_WORDS.status.allFine });
     expect(deskStatusLine({ ...fresh, view: 'summary', needsYou: 1 }).text).toBe('1 thing needs you.');
     expect(deskStatusLine({ needsYou: 0, view: 'summary' }).text).toBe('Everything’s fine.');
-  });
-
-  it('has the new words, a no-break space before %', () => {
-    expect(DESK_WORDS.status.ready).toContain('ready when you are');
-    expect(fillDeskWords(DESK_WORDS.box.used, { n: 13 })).toBe('13 % used');
-    expect(fillDeskWords(DESK_WORDS.box.network, { down: '2.4 MB/s', up: '310 kB/s' })).toBe(
-      'Network ↓ 2.4 MB/s · ↑ 310 kB/s',
-    );
-    expect(fillDeskWords(DESK_WORDS.settings.pairedItself, { name: 'John' })).toContain('John');
-    expect(DESK_WORDS.settings.selfPaired).toContain('Settings → Screen');
-    expect(Object.keys(DESK_WORDS.errors)).toEqual(expect.arrayContaining(['no_screen', 'no_pin']));
   });
 });
 

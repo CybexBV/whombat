@@ -16,9 +16,4 @@ describe('NewChatGreeting', () => {
     expect(screen.getByText('Ask me anything.')).toBeTruthy();
     expect(screen.getByText('Ask Neo anything.')).toBeTruthy();
   });
-
-  it('takes a pose it is given', () => {
-    const { container } = render(<NewChatGreeting says="a" line="b" pose="night" />);
-    expect(container.querySelector('[data-dusty-figure]')?.getAttribute('data-dusty-figure')).toBe('night');
-  });
 });

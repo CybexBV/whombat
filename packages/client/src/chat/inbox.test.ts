@@ -155,9 +155,7 @@ describe('a row’s icon, title and name', () => {
       head: 'Hunt for bugs · shop',
       tail: null,
     });
-  });
-
-  it('gives a repository its first letter', () => {
+    // A repository's letter is its first letter.
     expect(repoLetter('shop')).toBe('S');
     expect(repoLetter('.github')).toBe('G');
     expect(repoLetter('_')).toBe('?');
@@ -308,11 +306,8 @@ describe('where a row stands', () => {
   const statusOf = (t: Partial<ChatThread>, handoffs: Handoff[] = [], live = false) =>
     rowStatus(thread({ rootId: ROOT, ...t }), handoffs, { live, me: ME, agentName: 'Dusty' });
 
-  it('says nothing when nothing goes on and nothing ended', () => {
+  it('says nothing when nothing goes on, and puts what waits for the person first, T3 Code asking for their OK too', () => {
     expect(statusOf({})).toBeNull();
-  });
-
-  it('puts what waits for the person first, T3 Code asking for their OK too', () => {
     expect(statusOf({ waiting: true, working: true })?.kind).toBe('waiting');
     const ok = statusOf({}, [handoff({ state: 'needs_ok', asks: 'push to main' })]);
     expect(ok).toMatchObject({ kind: 'waiting', words: INBOX_WORDS.waitingForYou });
@@ -328,9 +323,7 @@ describe('where a row stands', () => {
     expect(t3?.words).toContain('T3 Code');
     expect(t3 && rowStatusWords(t3, now.getTime())).toMatch(/· 6m$/);
     expect(statusOf({ handedOver: true })).toMatchObject({ kind: 'working', words: INBOX_WORDS.working });
-  });
-
-  it('waits for checks quietly', () => {
+    // Waiting for checks is quiet: no clock.
     const s = statusOf({ handedOver: true }, [handoff({ state: 'checks', pullRequests: ['#342'] })]);
     expect(s).toMatchObject({ kind: 'checks', words: INBOX_WORDS.waitingChecks, since: null });
   });

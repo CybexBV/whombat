@@ -113,14 +113,26 @@ describe('Documents', () => {
   const rows = () => document.querySelectorAll('[data-dossier]').length;
   const chip = (filter: string) => document.querySelector(`[data-filter="${filter}"]`)?.textContent;
 
-  it('shows the box’s counts and finds the old one still to do behind 250 booked ones', async () => {
+  it('shows the box’s counts, pages through all with Show more, asks the box for what was typed, and finds the old one still to do', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     const asked = await backfill(services);
     renderApp('/finance/documents', services);
     await waitFor(() => expect(rows()).toBe(50));
-    expect(chip('all')).toContain('251');
-    expect(chip('todo')).toContain('1');
+    expect(chip('all')).toMatch(/\D251$/);
+    expect(chip('todo')).toMatch(/\D1$/);
+    for (const n of [100, 150, 200, 250, 251]) {
+      await user.click(screen.getByRole('button', { name: 'Show more' }));
+      await waitFor(() => expect(rows()).toBe(n));
+    }
+    expect(screen.getByText('Oldest Supplies B.V.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Supplier, number or amount' }), 'oldest');
+    await waitFor(() => expect(asked.some((q) => q.q === 'oldest')).toBe(true));
+    await waitFor(() => expect(rows()).toBe(1));
+    // One search for the word, not one per letter.
+    expect(asked.filter((q) => typeof q.q === 'string' && q.q !== 'oldest')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: /^To do/ }));
     await waitFor(() => expect(screen.getByText('Oldest Supplies B.V.')).toBeTruthy());
@@ -155,40 +167,18 @@ describe('Documents', () => {
       await waitFor(() => expect(rows()).toBe(1));
       return { asked, view };
     }
-    // Nothing set aside, or a box that keeps no such list: no chip.
-    for (const none of [0, undefined]) {
-      const { view } = await open(none);
-      expect(chip('aside')).toBeUndefined();
-      view.unmount();
-    }
+    // Nothing set aside: no chip.
+    const { view } = await open(0);
+    expect(chip('aside')).toBeUndefined();
+    view.unmount();
 
     const { asked } = await open(1);
-    expect(chip('aside')).toContain('1');
+    expect(chip('aside')).toMatch(/\D1$/);
     await user.click(screen.getByRole('button', { name: /^Put aside/ }));
     await waitFor(() => expect(screen.getByText('office@school.example.com')).toBeTruthy());
     expect(asked.at(-1)?.aside).toBe(true);
     const row = document.querySelector('[data-dossier="fds_letter"]') as HTMLElement;
     expect(within(row).getByText('newsletter.pdf')).toBeTruthy();
-  });
-
-  it('pages through all of them with Show more, and asks the box for what was typed', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    const asked = await backfill(services);
-    renderApp('/finance/documents', services);
-    await waitFor(() => expect(rows()).toBe(50));
-    for (const n of [100, 150, 200, 250, 251]) {
-      await user.click(screen.getByRole('button', { name: 'Show more' }));
-      await waitFor(() => expect(rows()).toBe(n));
-    }
-    expect(screen.getByText('Oldest Supplies B.V.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
-
-    await user.type(screen.getByRole('searchbox', { name: 'Supplier, number or amount' }), 'oldest');
-    await waitFor(() => expect(asked.some((q) => q.q === 'oldest')).toBe(true));
-    await waitFor(() => expect(rows()).toBe(1));
-    // One search for the word, not one per letter.
-    expect(asked.filter((q) => typeof q.q === 'string' && q.q !== 'oldest')).toHaveLength(0);
   });
 
   it('keeps Show more waiting while the pages shown are read again', async () => {
@@ -485,17 +475,13 @@ describe('period pickers', () => {
     });
   }
 
-  it('offer the Journal’s months back to the books’ first day', async () => {
+  it('offer the Journal’s months and the reports’ quarters back to the books’ first day', async () => {
     const services = fixtureServices({ finance: 'seeded' });
     since2023(services);
-    renderApp('/finance/journal', services);
+    const journal = renderApp('/finance/journal', services);
     await waitFor(() => expect(document.querySelector('option[value="2023-01"]')).toBeTruthy());
     expect(document.querySelector('option[value="2026-09"]')).toBeTruthy();
-  });
-
-  it('offer the reports’ quarters and years back to the books’ first day', async () => {
-    const services = fixtureServices({ finance: 'seeded' });
-    since2023(services);
+    journal.unmount();
     renderApp('/finance/reports?report=vat', services);
     await waitFor(() => expect(document.querySelector('option[value="2023-Q1"]')).toBeTruthy());
   });

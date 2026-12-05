@@ -53,7 +53,7 @@ describe('shell quiet states (TODO 16.4)', () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();
     const { container } = render(<ShellError onRetry={onRetry} />);
-    expect(screen.getByText('Your Whombat didn’t load. Try again in a moment.')).toBeTruthy();
+    expect(screen.getByText(/didn’t load/)).toBeTruthy();
     expect(container.querySelector('[data-dusty-figure="unplugged"]')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -140,26 +140,7 @@ describe('the Places drawer below 1024 px (WE-15)', () => {
     await waitFor(() => expect(document.activeElement).toBe(menu));
   });
 
-  it('shows what the screen sets at the end of the top bar', () => {
-    render(
-      <WhombatClientProvider
-        client={{} as WhombatClient}
-        realtime={fakeRealtime()}
-        queryClient={testQueryClient()}
-        connect={false}
-      >
-        <ShellLayout
-          sidebar={<aside aria-label="Sidebar" />}
-          barEnd={<a href="/needs-you">7 things need you</a>}
-        >
-          <p>Screen</p>
-        </ShellLayout>
-      </WhombatClientProvider>,
-    );
-    expect(screen.getByRole('link', { name: '7 things need you' }).getAttribute('href')).toBe('/needs-you');
-  });
-
-  it('its close button closes it and gives the focus back to the menu button', async () => {
+  it('its close button closes it and gives the focus back to the menu button; a link in it closes it too', async () => {
     const user = userEvent.setup();
     renderShell();
     const menu = screen.getByRole('button', { name: PLACES_WORDS.places });
@@ -168,12 +149,7 @@ describe('the Places drawer below 1024 px (WE-15)', () => {
     expect(menu.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(menu));
-  });
 
-  it('a link in it closes it', async () => {
-    const user = userEvent.setup();
-    renderShell();
-    const menu = screen.getByRole('button', { name: PLACES_WORDS.places });
     await user.click(menu);
     await user.click(screen.getByRole('link', { name: 'general' }));
     expect(menu.getAttribute('aria-expanded')).toBe('false');

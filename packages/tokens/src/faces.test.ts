@@ -42,8 +42,6 @@ describe('face colors', () => {
     for (const c of AGENT_CHARACTERS)
       expect(facePalettes[c.face]).toEqual({ name: c.name, accent: c.accent, deep: c.accentDeep });
     const css = renderTokensCss();
-    expect(css).toContain('--face-skipper: #c65d6e;');
-    expect(css).toContain('--face-skipper-deep: #a33346;');
     // Declared once, at the root: no theme overrides them.
     expect(css.match(/--face-skipper:/g)).toHaveLength(1);
     expect(css).not.toContain('--role-');

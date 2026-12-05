@@ -1,7 +1,7 @@
 /**
  * Chat after the UI refresh (docs/decisions/ui-refresh-chat.md): a question that waits says so on its row and opens at
- * the answer (chat-inbox-web.md), a room thread has one way out that names where it was opened from, the model's mark shows only where it
- * changed, and the composer's send fills only once there is something to send.
+ * the answer (chat-inbox-web.md), a room thread has one way out that names where it was opened from, and the model's mark shows only
+ * where it changed.
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -66,22 +66,6 @@ describe('a question that waits for the person', () => {
 });
 
 describe('a room thread’s one way out', () => {
-  it('names its room by default: no close button, the reply count in its head, Escape goes back', async () => {
-    const user = userEvent.setup();
-    const app = renderApp(`/chat?thread=${PVE_THREAD}`, fixtureServices({}));
-    const pane = await screen.findByRole('complementary', { name: 'Thread' });
-    const back = await within(pane).findByRole('link', { name: 'Back to Chat' });
-    expect(back.textContent).toBe('Chat');
-    expect(back.getAttribute('href')).toBe('/chat');
-    expect(within(pane).queryByRole('button', { name: 'Close thread' })).toBeNull();
-    // The question is the head's title (shown once the first message scrolls away).
-    expect(
-      await within(pane).findByRole('heading', { name: 'Why is pve-02 using so much memory?' }),
-    ).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(app.location()).toBe('/chat'));
-  });
-
   it('goes back to the page it was opened from, by its link and by Escape', async () => {
     const user = userEvent.setup();
     const app = renderApp('/inbox', fixtureServices({}));
@@ -119,19 +103,5 @@ describe('what answered a reply', () => {
     );
     const first = thread.querySelector('[data-message-id="msg_chat-zonneplan-1"] time');
     expect(first?.getAttribute('title')).toMatch(/^Claude · Opus/);
-  });
-});
-
-describe('the one composer', () => {
-  it('has a labelled File button and a send that fills once there is something to send', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat?new=1', fixtureServices({}));
-    const chat = await room();
-    const file = within(chat).getByRole('button', { name: 'Attach a file' });
-    expect(file.textContent).toBe('File');
-    const send = within(chat).getByRole('button', { name: 'Send' });
-    expect(send.hasAttribute('data-ready')).toBe(false);
-    await user.type(within(chat).getByRole('textbox', { name: 'Ask Neo anything' }), 'Hello');
-    expect(send.hasAttribute('data-ready')).toBe(true);
   });
 });

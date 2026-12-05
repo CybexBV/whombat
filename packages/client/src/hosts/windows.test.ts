@@ -31,16 +31,12 @@ function pcPage(): HostServerDetail {
 }
 
 describe('a Windows PC’s page', () => {
-  it('is its own kind with the plain tabs it has', () => {
+  it('is its own kind with the plain tabs it has, its Windows on the System line and its own facts', () => {
     const d = pcPage();
     expect(isWindowsServer(d)).toBe(true);
     expect(serverDashboardKind(d)).toBe('windows');
     expect(serverDashboardTabs('windows')).toEqual(WINDOWS_SERVER_TABS);
     expect(WINDOWS_SERVER_TABS).not.toContain('guests');
-  });
-
-  it('says its Windows on the System line and its own facts in Technical details', () => {
-    const d = pcPage();
     expect(
       windowsSystemLine({ product: 'Windows 11 Pro', displayVersion: '24H2', build: '26100.2605' }),
     ).toBe('Windows 11 Pro 24H2 (26100.2605)');

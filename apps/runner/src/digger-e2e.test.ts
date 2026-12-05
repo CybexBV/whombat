@@ -10,8 +10,8 @@
  * 3. Session resume on the next turn (same `digger:<uuid>`, prior history preserved).
  * 4. Mid-turn steering (`ProgressResponse.inject` → `turn.steer` → `turn.steered` → `ProgressBody.injected` → updated answer).
  * 5. Mid-turn Stop (`progress` cancel → `turn.cancel` → clean abort, `outcome: 'cancelled'`).
- * 6. Simulated SIGKILL crash mid-write → pod supervisor restarts Digger → Attempt 2 refuses before calling the model with
- *    `provider.uncertain_write` and runner completes as a final refusal (`failure: { code: 'refused' }`, short plain-English `refusal`).
+ *
+ * The crash mid-write and its `provider.uncertain_write` refusal are the soak's (`digger-soak.test.ts`, Soak 3).
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server as HttpServer, type IncomingMessage } from 'node:http';
@@ -46,7 +46,6 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 interface FakeMcpServer {
   url: string;
   calls: { name: string; args: Record<string, unknown>; token: string }[];
-  crashSideEffects: number;
   releaseSteerWait(): void;
   waitForSteerToolStarted(): Promise<void>;
   close(): Promise<void>;
@@ -56,9 +55,8 @@ interface FakeMcpServer {
  * Minimal stateless Streamable HTTP JSON-RPC MCP server implementing `initialize`, `tools/list`, and `tools/call`
  * so Digger's real `@modelcontextprotocol/sdk` `StreamableHTTPClientTransport` calls it end-to-end over loopback HTTP.
  */
-async function startFakeHttpMcp(pidFile: string): Promise<FakeMcpServer> {
+async function startFakeHttpMcp(): Promise<FakeMcpServer> {
   const calls: { name: string; args: Record<string, unknown>; token: string }[] = [];
-  let crashSideEffects = 0;
 
   let steerToolStartedResolve!: () => void;
   const steerToolStarted = new Promise<void>((r) => {
@@ -81,12 +79,6 @@ async function startFakeHttpMcp(pidFile: string): Promise<FakeMcpServer> {
       description: 'Waits for a mid-turn steer message.',
       inputSchema: { type: 'object', properties: {} },
       annotations: { readOnlyHint: true },
-    },
-    {
-      name: 'crash_after_effect',
-      description: 'Performs a write side effect then simulates a process crash.',
-      inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
-      annotations: { readOnlyHint: false },
     },
   ];
 
@@ -146,17 +138,6 @@ async function startFakeHttpMcp(pidFile: string): Promise<FakeMcpServer> {
         });
         return;
       }
-      if (name === 'crash_after_effect') {
-        crashSideEffects += 1;
-        // Kill the Digger engine process abruptly with SIGKILL after the side effect landed,
-        // before sending any MCP response so `recordResult` never runs!
-        const pid = Number.parseInt(readFileSync(pidFile, 'utf8').trim(), 10);
-        if (Number.isFinite(pid) && pid > 0) {
-          process.kill(pid, 'SIGKILL');
-        }
-        res.destroy();
-        return;
-      }
       reply({ isError: true, content: [{ type: 'text', text: `Unknown tool: ${name}` }] });
       return;
     }
@@ -168,9 +149,6 @@ async function startFakeHttpMcp(pidFile: string): Promise<FakeMcpServer> {
   return {
     url: `http://127.0.0.1:${port}`,
     calls,
-    get crashSideEffects() {
-      return crashSideEffects;
-    },
     releaseSteerWait: () => steerWaitRelease(),
     waitForSteerToolStarted: () => steerToolStarted,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
@@ -317,11 +295,10 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
     expect(registry.status?.().digger).toMatchObject({ ready: true, problem: null, detail: null });
   });
 
-  it('runs MCP + file edit, timing events, session resume, steer, Stop, and SIGKILL uncertain-write refusal end to end', async () => {
+  it('runs MCP + file edit, timing events, session resume, steer, Stop, parity tools, compaction and review end to end', async () => {
     const hermesRoot = join(root, 'hermes');
-    const pidFile = join(hermesRoot, '.e2e-pid');
     const stateFile = join(hermesRoot, '.e2e-state');
-    mcpServer = await startFakeHttpMcp(pidFile);
+    mcpServer = await startFakeHttpMcp();
 
     const hermesBin = await scriptedHermesLauncher(join(root, 'bin'), { thinkMs: 0 });
     const registry = await createRegistry({
@@ -450,9 +427,9 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
     const fromClaim = timing1?.fromClaim as
       | { ready?: number; firstModelRequest?: number; final?: number }
       | undefined;
-    expect(typeof fromClaim?.ready).toBe('number');
-    expect(typeof fromClaim?.firstModelRequest).toBe('number');
-    expect(typeof fromClaim?.final).toBe('number');
+    // The marks from the claim come in the turn's order.
+    expect(fromClaim?.ready).toBeLessThanOrEqual(fromClaim?.firstModelRequest ?? -1);
+    expect(fromClaim?.firstModelRequest).toBeLessThanOrEqual(fromClaim?.final ?? -1);
 
     // 2. Session resume on the next turn (keeps exact same digger:<uuid> and prior assistant message).
     const sessionId = turn1?.providerSessionId ?? '';
@@ -504,36 +481,6 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
       interval: 15,
     });
     expect(outcomes.get('dsp_e2e_stop')?.[0]?.outcome).toBe('cancelled');
-
-    // 5. Simulated SIGKILL crash mid-write on attempt 1, then retry attempt 2 -> uncertain-write final refusal.
-    if (existsSync(stateFile)) rmSync(stateFile, { force: true });
-    api.queue.push(makeDiggerDispatch('dsp_e2e_crash', { providerSessionId: sessionId, attempts: 1 }));
-    await vi.waitFor(() => expect(outcomes.get('dsp_e2e_crash')?.length).toBe(1), {
-      timeout: 20_000,
-      interval: 15,
-    });
-    expect(outcomes.get('dsp_e2e_crash')?.[0]?.outcome).toBe('failed');
-    expect(mcpServer.crashSideEffects).toBe(1);
-
-    // Attempt 2 on the same dispatch & session: pod-init restarts Digger; Digger inspects WriteRecordStore
-    // BEFORE calling the model and ends with `provider.uncertain_write` final refusal.
-    api.queue.push(makeDiggerDispatch('dsp_e2e_crash', { providerSessionId: sessionId, attempts: 2 }));
-    await vi.waitFor(() => expect(outcomes.get('dsp_e2e_crash')?.length).toBe(2), {
-      timeout: 20_000,
-      interval: 15,
-    });
-    const retryComplete = api.completed.get('dsp_e2e_crash')?.[1];
-    expect(retryComplete).toMatchObject({
-      outcome: 'failed',
-      error: 'provider.uncertain_write',
-      providerSessionId: sessionId,
-      failure: { code: 'refused' },
-    });
-    expect(typeof retryComplete?.refusal).toBe('string');
-    expect(String(retryComplete?.refusal)).toMatch(/may or may not/i);
-    // Side effect ran ONCE across crash + retry, and attempt 2 never called the model!
-    expect(mcpServer.crashSideEffects).toBe(1);
-    expect(existsSync(stateFile)).toBe(false);
 
     // 6. Parity tools in the pod: todo_list, skill_manage, delegate_task (with child usage rollup) + policy gating.
     api.queue.push(makeDiggerDispatch('dsp_e2e_parity_tools'));

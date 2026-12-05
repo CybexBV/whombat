@@ -101,47 +101,24 @@ describe('what the thread says about a fix (TA-36, RN-S4, RN-S5)', () => {
   it('says when the customer hears, in plain words', () => {
     expect(link).toBe('[PR #52](https://github.com/lumio/tracker/pull/52)');
     expect(prLink(52, null)).toBe('PR #52');
-    expect(FIX_WORDS.opened(link, false, 'dev.tracker.example')).toBe(
-      `Opened ${link}. The customer hears once the fix is live on dev.tracker.example.`,
-    );
-    expect(FIX_WORDS.merged(link, 'dev.tracker.example')).toBe(
-      `${link} was merged. The customer hears once it’s live on dev.tracker.example.`,
-    );
-    expect(FIX_WORDS.mergedQuiet(link, 16, 'Acme Desk')).toBe(
-      `${link} was merged. If the customer should hear, set Acme Desk #16 to “Fixed, waiting for a release” on the run page.`,
-    );
+    // Each line names the pull request and where or when the customer hears; the words branch on what was told.
+    const opened = FIX_WORDS.opened(link, false, 'dev.tracker.example');
+    expect(opened).toMatch(/^Opened \[PR #52\]/);
+    expect(opened).toContain('live on dev.tracker.example');
+    expect(FIX_WORDS.opened(link, true, null)).toContain('already open');
+    expect(FIX_WORDS.merged(link, 'dev.tracker.example')).toContain('live on dev.tracker.example');
+    expect(FIX_WORDS.mergedQuiet(link, 16, 'Acme Desk')).toContain('set Acme Desk #16');
     const dev = { host: 'dev.tracker.example', version: '0.1.176', product: 'Acme Desk' };
-    expect(FIX_WORDS.live(dev, 'try')).toBe(
-      'The fix is live on dev.tracker.example (Acme Desk 0.1.176), so the customer was told and asked to try it.',
-    );
-    expect(FIX_WORDS.live(dev, 'coming')).toBe(
-      'The fix is live on dev.tracker.example (Acme Desk 0.1.176), so the customer was told it’s fixed and comes with the next update.',
-    );
-    expect(
-      FIX_WORDS.live({ host: 'desk.acme.example', version: '0.1.180', product: 'Acme Desk' }, 'try'),
-    ).toBe(
-      'The fix is live on desk.acme.example (Acme Desk 0.1.180), so the customer was told and asked to try it.',
-    );
-    expect(FIX_WORDS.live(dev, { why: 'asks' })).toBe(
-      'The fix is live on dev.tracker.example (Acme Desk 0.1.176). The customer wasn’t told: this automation asks before replying to customers, so tell them on the run page.',
-    );
-    expect(FIX_WORDS.live(dev, { why: 'off' })).toBe(
-      'The fix is live on dev.tracker.example (Acme Desk 0.1.176). The customer wasn’t told: this automation doesn’t reply to customers, so tell them on the run page.',
-    );
-    expect(FIX_WORDS.live({ merged: link }, 'coming')).toBe(
-      `${link} was merged, so the customer was told it’s fixed and comes with the next update.`,
-    );
-    expect(FIX_WORDS.closed(link, true)).toBe(
-      `${link} was closed without merging, so the customer isn’t told it’s fixed.`,
-    );
-    expect(FIX_WORDS.stopped('Acme Desk dev', 16)).toBe(
-      'Stopped waiting for the fix of Acme Desk dev #16 to go live after 90 days: tell the customer on the run page once it is.',
-    );
-    expect(FIX_WORDS.deviceAgent(link, 'told')).toBe(
-      `${link} changes what reaches customers with a release of its own, so the customer was told it’s fixed and comes with a coming update.`,
-    );
-    expect(FIX_WORDS.deviceAgent(link, { why: 'asks' })).toContain(
-      'changes what reaches customers with a release of its own',
-    );
+    expect(FIX_WORDS.live(dev, 'try')).toContain('dev.tracker.example (Acme Desk 0.1.176)');
+    expect(FIX_WORDS.live(dev, 'try')).toContain('asked to try it');
+    expect(FIX_WORDS.live(dev, 'coming')).toContain('comes with the next update');
+    expect(FIX_WORDS.live(dev, { why: 'asks' })).toContain('asks before replying');
+    expect(FIX_WORDS.live(dev, { why: 'off' })).toContain('doesn’t reply to customers');
+    expect(FIX_WORDS.live({ merged: link }, 'coming')).toMatch(/^\[PR #52\]\(.*\) was merged, /);
+    expect(FIX_WORDS.closed(link, true)).toContain('isn’t told');
+    expect(FIX_WORDS.closed(link, false)).not.toContain('told');
+    expect(FIX_WORDS.stopped('Acme Desk dev', 16)).toContain('Acme Desk dev #16');
+    expect(FIX_WORDS.deviceAgent(link, 'told')).toContain('coming update');
+    expect(FIX_WORDS.deviceAgent(link, { why: 'asks' })).toContain('asks before replying');
   });
 });

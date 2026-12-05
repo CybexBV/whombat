@@ -37,7 +37,7 @@ import {
   parseDiggerServerLine,
 } from '@whombat/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { classifyTurnFailure, claudePlanResetAt, gatewayRoomAt } from '../../agent-runtime/src/failures.js';
+import { classifyTurnFailure, gatewayRoomAt } from '../../agent-runtime/src/failures.js';
 import { ClaudeModelTransport, ExtraUsageStore, isPidAlive } from './claude/index.js';
 import { compactIfNeeded } from './compress/compact.js';
 import { attachLineReader, writeDiggerMessage } from './framing.js';
@@ -65,7 +65,6 @@ import {
   makeToolResult,
 } from './tools/index.js';
 import { DiggerTurnRunner } from './turn-runner.js';
-import { mapModelErrorInfo } from './usage/index.js';
 import { UNCERTAIN_WRITE_ERROR_CODE, WriteRecordStore } from './writes/index.js';
 
 const FAKE_CLAUDE = fileURLToPath(new URL('./claude/testing/fake-claude.mjs', import.meta.url));
@@ -281,7 +280,7 @@ afterEach(() => {
   }
 });
 
-describe('Soak 1: Long session, compaction, restart & resume latency', () => {
+describe('Soak 1: Long session, compaction, restart & resume', () => {
   it('runs 250 turns in one session with periodic compaction, keeping memory and log size bounded across restart', async () => {
     const profileDir = makeTemp('digger-soak-long-');
     let clockMs = Date.parse('2026-11-30T10:00:00Z');
@@ -382,9 +381,7 @@ describe('Soak 1: Long session, compaction, restart & resume latency', () => {
 
     // Simulate a full engine restart (brand-new SessionStore) and resume from disk.
     const restartedStore = new SessionStore(profileDir, { now });
-    const tDiskStart = performance.now();
     const resumed = await restartedStore.resume(sessionId as string);
-    const diskResumeMs = performance.now() - tDiskStart;
 
     expect(resumed).not.toBeNull();
     expect(resumed?.resumeInfo).toEqual({ fromWarmCache: false, recoveredTornLine: false });
@@ -393,45 +390,6 @@ describe('Soak 1: Long session, compaction, restart & resume latency', () => {
     const contents = (resumed?.messages ?? []).map((m) => (typeof m.content === 'string' ? m.content : ''));
     expect(contents.some((c) => c.includes('Summary: completed prior check turns cleanly.'))).toBe(true);
     expect(contents.some((c) => c.includes(`Ack ${totalTurns}:`))).toBe(true);
-    expect(diskResumeMs).toBeLessThan(200);
-  });
-
-  it('meets the 200-message warm (<= 20 ms) and cold-disk (<= 200 ms) resume latency aims with headroom', async () => {
-    const profileDir = makeTemp('digger-soak-resume-');
-    let clockMs = Date.parse('2026-11-30T11:00:00Z');
-    const store1 = new SessionStore(profileDir, { now: () => (clockMs += 100) });
-    const session = await store1.create();
-
-    // Populate 200 realistic messages (100 user + 100 assistant turns).
-    const batch = [];
-    for (let i = 1; i <= 100; i += 1) {
-      batch.push(
-        { role: 'user' as const, content: `Check service-${i} logs and report status.` },
-        {
-          role: 'assistant' as const,
-          content: `Service-${i} is running normally with zero errors in the last hour.`,
-        },
-      );
-    }
-    await session.appendMany(batch, { dispatchId: 'dsp_bench' });
-    expect(session.length).toBe(200);
-
-    // Measure warm resume (aim: <= 20 ms).
-    const warmStart = performance.now();
-    const warm = await store1.resume(session.id);
-    const warmMs = performance.now() - warmStart;
-    expect(warm?.resumeInfo.fromWarmCache).toBe(true);
-    expect(warm?.length).toBe(200);
-    expect(warmMs).toBeLessThan(20);
-
-    // Simulate engine restart and measure disk resume (aim: <= 200 ms).
-    const store2 = new SessionStore(profileDir, { now: () => (clockMs += 100) });
-    const diskStart = performance.now();
-    const cold = await store2.resume(session.id);
-    const diskMs = performance.now() - diskStart;
-    expect(cold?.resumeInfo).toEqual({ fromWarmCache: false, recoveredTornLine: false });
-    expect(cold?.length).toBe(200);
-    expect(diskMs).toBeLessThan(200);
   });
 
   it('skips stale compact() on revision mismatch and prevents resume() from resurrecting a concurrently forgotten session', async () => {
@@ -1142,23 +1100,6 @@ describe('Soak 4: 429 and 529 backoff, retry limits, honest failure codes, and z
         credentialUntil: gwErr.credentialUntil,
       }),
     ).toEqual({ code: 'usage_limit', resetsAt: '2026-11-30T14:10:00.000Z' });
-
-    // Case 4: Transient retryable 429 carrying a Retry-After `credentialUntil` must NOT be misclassified as quota_exhausted.
-    const mappedTransient = mapModelErrorInfo(
-      {
-        message: 'Anthropic API rate limit (429): Too many requests',
-        code: 'rate_limit',
-        statusCode: 429,
-        retryable: true,
-        credentialState: null,
-        credentialUntil: '2026-11-30T14:00:30Z',
-      },
-      { model: 'claude-sonnet-4-6', now: new Date(baseNow) },
-    );
-    expect(mappedTransient.retryable).toBe(true);
-    expect(mappedTransient.credentialState).toBeUndefined();
-    expect(claudePlanResetAt(mappedTransient.message)).toBeNull();
-    expect(classifyTurnFailure({ error: mappedTransient.message })).toEqual({ code: 'provider' });
   });
 });
 

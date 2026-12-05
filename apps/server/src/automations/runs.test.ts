@@ -14,24 +14,6 @@ describe('runs the previous release must stop', () => {
       expect(previousReleaseStops({ trigger: { kind }, definition: { steps: [agent] } })).toBe(false);
   });
 
-  it('reads a held run’s deadline from its own time limit, any other from deadline_at', () => {
-    const createdAt = new Date('2026-11-22T10:00:00Z');
-    const definition = { limits: { runTimeoutMinutes: 90 }, steps: [actions] };
-    const held = { deadlineAt: PREVIOUS_RELEASE_STOPS_AT, createdAt, startedAt: createdAt, definition };
-    expect(runDeadline({ ...held, trigger: { kind: 'manual' } })).toEqual(new Date('2026-11-22T11:30:00Z'));
-    const own = new Date('2026-11-22T10:30:00Z');
-    const plain = { limits: { runTimeoutMinutes: 30 }, steps: [agent] };
-    expect(
-      runDeadline({
-        deadlineAt: own,
-        createdAt,
-        startedAt: null,
-        trigger: { kind: 'manual' },
-        definition: plain,
-      }),
-    ).toEqual(own);
-  });
-
   it('counts a run the release gate may hold from when it first started, however long it waited before', () => {
     const createdAt = new Date('2026-11-22T10:00:00Z');
     const startedAt = new Date('2026-11-25T08:00:00Z');

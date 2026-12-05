@@ -21,6 +21,11 @@ describe('keep quiet for a while', () => {
   it('keeps a thing quiet from ⋯ until a time with a note, says so under the head, and ends it', async () => {
     const user = userEvent.setup();
     renderApp(HETZNER, calm());
+    // A calm world: What happened says nothing went wrong.
+    const happened = (await screen.findByRole('heading', { name: 'What happened' }, T)).closest(
+      'section',
+    ) as HTMLElement;
+    expect(await within(happened).findByText('Nothing went wrong in the last 30 days.')).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: 'More for Hetzner' }, T));
     await user.click(await screen.findByRole('menuitem', { name: 'Keep quiet…' }));
     const sheet = await screen.findByRole('dialog');
@@ -159,14 +164,6 @@ describe('what happened', () => {
     // “Show N more” belongs to the outages and changes: it comes before the heading.
     const more = within(card).getByRole('button', { name: /^Show \d+ more$/ });
     expect(more.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('says nothing went wrong on a calm world', async () => {
-    renderApp(HETZNER, calm());
-    const card = (await screen.findByRole('heading', { name: 'What happened' }, T)).closest(
-      'section',
-    ) as HTMLElement;
-    expect(await within(card).findByText('Nothing went wrong in the last 30 days.')).toBeTruthy();
   });
 });
 

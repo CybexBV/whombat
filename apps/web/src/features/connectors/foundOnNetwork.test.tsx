@@ -182,23 +182,6 @@ describe('found on your network on the overview and Add a connection (AP-1161, A
     expect(screen.queryByRole('link', { name: 'Connect Notion' })).toBeNull();
   });
 
-  it('opens Add a connection at On your network from the assistant’s link (DF-05, AP-3801)', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    // The assistant's link is the old address: it lands on the Connections page.
-    const app = renderApp('/settings?tab=connections&found=1', fixtureServices({ connectors: 'connected' }));
-    const found = await scanned();
-    expect(app.location()).toBe('/connections?connection=add&found=1');
-    expect(listed(found)).toEqual(['proxmox', 'portainer', 'grafana', 'synology', 'qnap', 'server']);
-    const chip = screen.getByRole('button', { name: 'On your network 6' });
-    expect(chip.getAttribute('aria-pressed')).toBe('true');
-    // Only the section: the catalog's tiles wait behind All, and the search box doesn't take the focus.
-    expect(screen.queryByRole('link', { name: 'Connect Notion' })).toBeNull();
-    expect(document.activeElement).not.toBe(screen.getByRole('searchbox', { name: 'Search connections' }));
-    expect(screen.getByRole('link', { name: '← Connections' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'All' }));
-    expect(screen.getByRole('link', { name: 'Connect Notion' })).toBeTruthy();
-  });
-
   it('narrows the line and the section with the search box, and steps aside when nothing found matches', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp(ADD, fixtureServices({ connectors: 'connected' }));

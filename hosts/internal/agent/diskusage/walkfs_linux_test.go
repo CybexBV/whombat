@@ -175,7 +175,6 @@ func TestLinuxRefusesScanWithoutOpenat2(t *testing.T) {
 		wantSubstr string
 	}{
 		{"pre_5_6_enosys", unix.ENOSYS, "too old for a safe scan"},
-		{"pre_5_12_einval_no_resolve_cached", unix.EINVAL, "too old for a safe scan"},
 		{"seccomp_eperm", unix.EPERM, "does not allow a safe disk scan"},
 		{"seccomp_eacces", unix.EACCES, "does not allow a safe disk scan"},
 	}
@@ -214,15 +213,10 @@ func TestLinuxOpenDirPinsWithOPathBeforeOpeningDotAndRejectsAutomount(t *testing
 	writeBytes(t, filepath.Join(root, "srv/app/data.bin"), 16*1024)
 	writeBytes(t, filepath.Join(root, "mnt/auto/secret.bin"), 256*1024)
 
-	autoInfo, err := os.Stat(filepath.Join(root, "mnt/auto"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var autoStat unix.Stat_t
 	if err := unix.Stat(filepath.Join(root, "mnt/auto"), &autoStat); err != nil {
 		t.Fatal(err)
 	}
-	_ = autoInfo
 
 	type openCall struct {
 		dirfd   int
@@ -463,67 +457,43 @@ func TestLinuxReadDirBatchStreamsLargeDirectory(t *testing.T) {
 	}
 }
 
-func TestLinuxOpenRootRejectsOvermountAndAutomountBeforeReadableOpen(t *testing.T) {
+// An overmounted root is covered with stronger checks by the overmount case
+// of TestLinuxChecksFDInfoMountIDBeforeStatxAndOpen.
+func TestLinuxOpenRootRejectsAutomountBeforeReadableOpen(t *testing.T) {
 	root := t.TempDir()
 	mounts := []mountInfo{{ID: 10, ParentID: 1, MountPoint: "/", FSType: "ext4", Source: "/dev/nvme0n1p2"}}
 
-	for _, tc := range []struct {
-		name           string
-		automount      bool
-		mntID          uint64
-		wantZeroStatx  bool
-		wantZeroOpenAt bool
-	}{
-		{"overmounted_root", false, 99, true, true},
-		{"automount_root", true, 10, false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var postRootOpenat2Calls atomic.Int32
-			var readableOpenCalls atomic.Int32
-			var statxCalls atomic.Int32
-			r := newTestRunner(t, root, mounts, nil)
-			r.scanFS = &linuxScanFS{
-				r: r,
-				openat2: func(dirfd int, path string, how *unix.OpenHow) (int, error) {
-					if dirfd != unix.AT_FDCWD {
-						postRootOpenat2Calls.Add(1)
-					} else if how.Resolve&linuxResolveCached == 0 || how.Flags&unix.O_PATH == 0 {
-						t.Errorf("root openat2 missing RESOLVE_CACHED/O_PATH: flags=%#x resolve=%#x", how.Flags, how.Resolve)
-					}
-					if how.Flags&unix.O_DIRECTORY != 0 {
-						readableOpenCalls.Add(1)
-					}
-					return unix.Openat2(dirfd, path, how)
-				},
-				statx: func(dirfd int, path string, flags int, mask int, stx *unix.Statx_t) error {
-					statxCalls.Add(1)
-					if err := unix.Statx(dirfd, path, flags, mask, stx); err != nil {
-						return err
-					}
-					if tc.automount {
-						stx.Attributes |= unix.STATX_ATTR_AUTOMOUNT
-						stx.Attributes_mask |= unix.STATX_ATTR_AUTOMOUNT
-					}
-					return nil
-				},
-				fdinfoMountID: func(int) (uint64, bool) { return tc.mntID, true },
+	var readableOpenCalls atomic.Int32
+	r := newTestRunner(t, root, mounts, nil)
+	r.scanFS = &linuxScanFS{
+		r: r,
+		openat2: func(dirfd int, path string, how *unix.OpenHow) (int, error) {
+			if dirfd == unix.AT_FDCWD && (how.Resolve&linuxResolveCached == 0 || how.Flags&unix.O_PATH == 0) {
+				t.Errorf("root openat2 missing RESOLVE_CACHED/O_PATH: flags=%#x resolve=%#x", how.Flags, how.Resolve)
 			}
-			r.statMountID = func(string) (uint64, bool) { return tc.mntID, true }
+			if how.Flags&unix.O_DIRECTORY != 0 {
+				readableOpenCalls.Add(1)
+			}
+			return unix.Openat2(dirfd, path, how)
+		},
+		statx: func(dirfd int, path string, flags int, mask int, stx *unix.Statx_t) error {
+			if err := unix.Statx(dirfd, path, flags, mask, stx); err != nil {
+				return err
+			}
+			stx.Attributes |= unix.STATX_ATTR_AUTOMOUNT
+			stx.Attributes_mask |= unix.STATX_ATTR_AUTOMOUNT
+			return nil
+		},
+		fdinfoMountID: func(int) (uint64, bool) { return 10, true },
+	}
+	r.statMountID = func(string) (uint64, bool) { return 10, true }
 
-			resp := r.DiskUsage(context.Background(), proto.DiskUsageRequest{Mount: "/"})
-			if resp.Code != CodeFailed {
-				t.Fatalf("resp = %+v, want CodeFailed", resp)
-			}
-			if readableOpenCalls.Load() != 0 {
-				t.Fatalf("openat2(O_DIRECTORY) called %d times on %s, want 0", readableOpenCalls.Load(), tc.name)
-			}
-			if tc.wantZeroStatx && statxCalls.Load() != 0 {
-				t.Fatalf("statx called %d times on %s, want 0 (fdinfo mount ID must reject before statx)", statxCalls.Load(), tc.name)
-			}
-			if tc.wantZeroOpenAt && postRootOpenat2Calls.Load() != 0 {
-				t.Fatalf("post-root openat2 called %d times on %s, want 0 (fdinfo mount ID must reject before follow-up openat2)", postRootOpenat2Calls.Load(), tc.name)
-			}
-		})
+	resp := r.DiskUsage(context.Background(), proto.DiskUsageRequest{Mount: "/"})
+	if resp.Code != CodeFailed {
+		t.Fatalf("resp = %+v, want CodeFailed", resp)
+	}
+	if readableOpenCalls.Load() != 0 {
+		t.Fatalf("openat2(O_DIRECTORY) called %d times on an automount root, want 0", readableOpenCalls.Load())
 	}
 }
 

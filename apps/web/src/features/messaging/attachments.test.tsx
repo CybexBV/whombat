@@ -355,10 +355,10 @@ describe('MessageAttachments', () => {
         ]}
       />,
     );
+    // The AVIF file comes as a plain file, yet it is a picture in the gallery with the others.
     const list = screen.getByRole('list', { name: 'Images' });
-    expect(list.className).toContain('gallery');
-    expect(list.className).toContain('cols3');
-    expect(screen.getByRole('button', { name: 'Open photo.avif' })).toBeTruthy();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(list).getByRole('button', { name: 'Open photo.avif' })).toBeTruthy();
   });
 
   it('previews at most ten lines and marks a cut-off file', () => {

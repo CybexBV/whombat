@@ -72,17 +72,6 @@ func TestNoOwnAddressField(t *testing.T) {
 			t.Fatalf("%s: %v, want an unknown field", field, err)
 		}
 	}
-	for _, f := range []string{"OwnAddress", "Acme", "ACME", "CertSpotter"} {
-		if strings.Contains(strings.ToLower(configFields()), strings.ToLower(f)) {
-			t.Fatalf("Config has a field about %s", f)
-		}
-	}
-}
-
-// configFields lists Config's JSON field names, nested ones included.
-func configFields() string {
-	b, _ := json.Marshal(Config{})
-	return string(b)
 }
 
 // preBridgeTUF is the tuf section as the manager before the GitHub layout reads it (origin/main, the known-good

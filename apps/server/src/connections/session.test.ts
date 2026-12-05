@@ -150,7 +150,7 @@ describe('signing in for a session (CM-10)', () => {
     }).catch((e: unknown) => e);
     expect((twoStep as SessionError).reason).toBe('two_step');
     expect(sessionRefusalText({ name: 'Nginx Proxy Manager' }, twoStep as SessionError)).toContain(
-      'Turn off two-step sign-in for the user Whombat signs in as.',
+      'Turn off two-step',
     );
   });
 
@@ -228,15 +228,6 @@ describe('signing in for a session (CM-10)', () => {
     await signOutSession(send, { auth: NPM, baseUrl: stub.url, token: 't' });
     await signOutSession(send, { auth: PIHOLE, baseUrl: 'http://127.0.0.1:1', token: 't' });
     expect(stub.requests).toHaveLength(1);
-  });
-});
-
-describe('the pieces (CM-10)', () => {
-  it('puts the session in the query when the spec says so', () => {
-    expect(sessionCredential({ type: 'query', name: 'sid' }, 'x')).toEqual({
-      headers: {},
-      query: { sid: 'x' },
-    });
   });
 });
 
@@ -380,8 +371,11 @@ describe('the session sign-in grown for Synology and QNAP (NS-03, NS-04)', () =>
       407: 'locked',
       410: 'expired',
     };
+    // One server whose answer changes: the reasons come from the codes, not the connection.
+    const world: { code?: number } = {};
+    stub = await startStub(fakeSynology(world));
     for (const [code, reason] of Object.entries(reasons)) {
-      stub = await startStub(fakeSynology({ code: Number(code) }));
+      world.code = Number(code);
       const err = (await signInSession(send, {
         entry: NAS_ENTRY,
         auth: SYNO,
@@ -394,9 +388,8 @@ describe('the session sign-in grown for Synology and QNAP (NS-03, NS-04)', () =>
       expect(err.reason, code).toBe(reason);
       expect(sessionRefusalText(NAS_ENTRY, err), code).toContain('The NAS');
       expect(accountRefused(err), code).toBe(reason !== 'locked');
-      await stub.close();
-      stub = null;
     }
+    await stub.close();
     expect(
       sessionRefusalText(NAS_ENTRY, new SessionError('two_step', 200, 'x', null)).toLowerCase(),
     ).toContain('two-step');
@@ -550,9 +543,8 @@ describe('two-step sign-in asked once (SG-09)', () => {
     world.trusted.clear();
     const again = (await signIn({ remembered: 'did-7' })) as SessionError;
     expect(again.reason).toBe('code_needed');
-    expect(reauthMessage(NAS_ENTRY, again, DSM_TWO_STEP)).toBe(
-      'Synology asks for a two-step code again. Replace the password and enter a code.',
-    );
+    // The spec's words, not the generic ones named after the entry.
+    expect(reauthMessage(NAS_ENTRY, again, DSM_TWO_STEP)).toContain('Synology');
     expect(sessionRefusalText(NAS_ENTRY, again)).toContain('authenticator app');
   });
 

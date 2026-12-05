@@ -404,27 +404,6 @@ describe('a conversation too long for the context window', () => {
     expect(mapped.message).not.toMatch(/^Rate limit \(HTTP 429\)/);
   });
 
-  it('tells the person in plain words that a fresh chat helps', () => {
-    const mapped = mapModelErrorInfo({
-      message: 'prompt is too long',
-      code: 'request_rejected',
-      retryable: false,
-    });
-    expect(mapped).toMatchObject({
-      code: CONTEXT_OVERFLOW_ERROR_CODE,
-      message: CONTEXT_OVERFLOW_MESSAGE,
-      retryable: false,
-    });
-    expect(toTurnErrorEvent({ message: 'maximum context length is 8192 tokens', status: 400 })).toMatchObject(
-      {
-        code: CONTEXT_OVERFLOW_ERROR_CODE,
-      },
-    );
-    expect(toTurnErrorEvent({ message: 'Too many requests', status: 429 }).code).not.toBe(
-      CONTEXT_OVERFLOW_ERROR_CODE,
-    );
-  });
-
   it('ends every route with the same final refusal, whichever mapper saw the overflow', () => {
     const seen = [
       mapModelErrorInfo({ message: 'prompt is too long', code: 'native_error', retryable: false }),
@@ -437,5 +416,10 @@ describe('a conversation too long for the context window', () => {
       expect(event.code).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
       expect(classifyTurnFailure({ refusalCode: event.code })).toEqual({ code: 'refused' });
     }
+    // The person reads that a fresh chat helps, and is not told to try again.
+    expect(seen[0]).toMatchObject({ message: CONTEXT_OVERFLOW_MESSAGE, retryable: false });
+    expect(toTurnErrorEvent({ message: 'Too many requests', status: 429 }).code).not.toBe(
+      CONTEXT_OVERFLOW_ERROR_CODE,
+    );
   });
 });

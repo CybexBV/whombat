@@ -39,6 +39,10 @@ describe('a copy’s page', () => {
     expect(
       copyQuestion(copyFactsOf(page()), copyFactsOf({ ...original, counterpartyId: 'fcp_2' }), fmt),
     ).toMatchObject({ key: 'fin.todo.dupLineMaybe', keepBoth: true });
+    // Once the other one is no invoice of its own, the box takes both.
+    expect(
+      copyQuestion(copyFactsOf(page()), copyFactsOf({ ...original, status: 'not_invoice' }), fmt).keepBoth,
+    ).toBe(true);
   });
 
   it('counts a side without a supplier as another supplier', () => {

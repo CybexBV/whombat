@@ -81,12 +81,8 @@ describe('the commands’ proxy', () => {
       s.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
     });
 
-  it('lets nothing through before the runner set a policy', async () => {
-    const r = await get('public.example');
-    expect(r.status).toBe(403);
-  });
-
-  it('takes the policy on its control socket, then lets the wall decide', async () => {
+  it('lets nothing through before the runner set a policy, then takes it on its control socket', async () => {
+    expect((await get('public.example')).status).toBe(403);
     const answer = await controlRequest(join(dir, 'control.sock'), { op: 'policy', policy: EMPTY_POLICY });
     expect(answer.ok).toBe(true);
     expect(await get('public.example')).toEqual({ status: 200, body: 'hello from outside' });

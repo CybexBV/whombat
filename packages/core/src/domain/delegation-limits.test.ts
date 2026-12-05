@@ -23,22 +23,19 @@ const cardTask = (n: number) => ({
 });
 
 describe('a full checklist and its final integration check', () => {
-  it('keeps ordinary task offers limited to twelve', () => {
-    const tasks = Array.from({ length: 12 }, (_, i) => ({
+  // An offer takes twelve tasks; the card and the agent's turn carry those twelve plus the final check.
+  it('limits offers to twelve tasks and carries the thirteenth check everywhere after', () => {
+    const offered = Array.from({ length: 12 }, (_, i) => ({
       title: `Task ${i + 1}`,
       brief: 'Make the requested change.',
     }));
-    expect(DelegateOfferInput.shape.tasks.safeParse(tasks).success).toBe(true);
-    expect(DelegateOfferInput.shape.tasks.safeParse([...tasks, tasks[0]]).success).toBe(false);
-  });
+    expect(DelegateOfferInput.shape.tasks.safeParse(offered).success).toBe(true);
+    expect(DelegateOfferInput.shape.tasks.safeParse([...offered, offered[0]]).success).toBe(false);
 
-  it('carries twelve ordinary tasks and the final check on the card', () => {
-    const tasks = Array.from({ length: 13 }, (_, i) => cardTask(i + 1));
-    expect(DelegationCard.shape.tasks.safeParse(tasks).success).toBe(true);
-    expect(DelegationCard.shape.tasks.safeParse([...tasks, cardTask(14)]).success).toBe(false);
-  });
+    const onCard = Array.from({ length: 13 }, (_, i) => cardTask(i + 1));
+    expect(DelegationCard.shape.tasks.safeParse(onCard).success).toBe(true);
+    expect(DelegationCard.shape.tasks.safeParse([...onCard, cardTask(14)]).success).toBe(false);
 
-  it('carries the same full checklist to the agent that handles its result', () => {
     const tasks = Array.from({ length: 13 }, (_, i) => ({
       ...cardTask(i + 1),
       taskId: `dlt_task${i + 1}`,

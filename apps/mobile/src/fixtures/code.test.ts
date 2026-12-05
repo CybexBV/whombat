@@ -64,6 +64,8 @@ describe('software work in the demo world', () => {
     // The thread's job view: its latest hand-over, with the stage it is on.
     expect(threadJob(handoffs, CODE_ROOTS.tests)?.stage).toBeTruthy();
     expect(threadJob(handoffs, CODE_ROOTS.council)).toBeNull();
+    // A job that waits for its council shows the council's step.
+    expect(threadJob(handoffs, CODE_ROOTS.reviewing)?.steps.at(-1)?.text).toBe(HANDOFF_COUNCIL_STEP);
   });
 
   it('answers an older app’s move with the thread as it is, still in Chat', async () => {
@@ -119,11 +121,5 @@ describe('software work in the demo world', () => {
     expect(view?.pending?.answers).toBe(1);
     expect(view?.points[0]?.answer?.choice).toBe('Remove');
     expect((await send()).status).toBe(409);
-  });
-
-  it('shows the council’s step on a job that waits for its council', async () => {
-    const s = setup();
-    const job = threadJob(await s.handoffs(), CODE_ROOTS.reviewing);
-    expect(job?.steps.at(-1)?.text).toBe(HANDOFF_COUNCIL_STEP);
   });
 });

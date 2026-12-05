@@ -488,7 +488,7 @@ func TestCollectGarbageDropsAStagedClosure(t *testing.T) {
 }
 
 // References keep paths alive: the shared library runtimes imported through their closure indexes (UP-X14) stays while
-// a kept generation's runtime references it, when the runtime that brought it goes (activator.TestFakeCollectGarbage
+// a kept generation's runtime references it, when the runtime that brought it goes (activator.TestFakeCollectFollowsReferences
 // covers the last referrer going).
 func TestCollectGarbageFollowsReferences(t *testing.T) {
 	t.Parallel()
@@ -524,24 +524,6 @@ func TestCollectGarbageFollowsReferences(t *testing.T) {
 	if perr != nil || res.Collected.Paths != 1 || !has(lib) || w.inStore("1.8.0") || !w.inStore("1.9.1") ||
 		!has(devtuf.FakeStorePath("whombat-provider-codex-0.50.0")) {
 		t.Fatalf("collect: %+v %v lib %v", res, perr, has(lib))
-	}
-}
-
-func TestFullDiskDuringStaging(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	w.fake.StoreQuota = 10 // bytes: nothing more fits
-	w.stageFiles("rt-2")
-	if _, perr := w.do(proto.OpStageRuntime, "rt-2"); code(perr) != proto.CodeNoSpace {
-		t.Fatalf("full disk: %v", perr)
-	}
-	// Existing runtime untouched.
-	if got := w.fake.Readlink("profiles/whombat-runtime"); got != devtuf.FakeStorePath("whombat-runtime-1.0.0") {
-		t.Fatalf("runtime changed: %s", got)
-	}
-	w.fake.StoreQuota = 0
-	if _, perr := w.do(proto.OpStageRuntime, "rt-2"); perr != nil {
-		t.Fatalf("after space freed: %v", perr)
 	}
 }
 
@@ -732,5 +714,12 @@ func TestHostRollbackToARuntimeOnlyReleaseStaysStrict(t *testing.T) {
 	w.clock = w.clock.Add(7 * time.Hour) // past the rollback window (6 h)
 	if _, perr := w.do(proto.OpActivateHostOnReboot, "rt-2"); code(perr) != proto.CodeRollbackRefused {
 		t.Fatalf("back to rt-2 after rt-3 was blessed: %v", perr)
+	}
+	if _, perr := w.do(proto.OpActivateHostOnReboot, "rt-1"); code(perr) != proto.CodeRollbackRefused {
+		t.Fatalf("back to the factory host after rt-3 was blessed: %v", perr)
+	}
+	// The booted host itself is an alignment, allowed without an assignment.
+	if _, perr := w.do(proto.OpActivateHostOnReboot, "rt-3"); perr != nil {
+		t.Fatalf("aligning with the booted host refused: %v", perr)
 	}
 }

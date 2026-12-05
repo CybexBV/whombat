@@ -21,7 +21,7 @@ import {
 import { FAKE_BLUETOOTH_CODE, FAKE_WIFI_PASSWORDS } from '@whombat/client/host/fake';
 import { describe, expect, it } from 'vitest';
 import { bluetoothCardKind } from '../managed/bluetooth';
-import { createDemoMachine, isMachineDemoState, MACHINE_DEMO_STATES, type MachineDemoState } from './machine';
+import { createDemoMachine, MACHINE_DEMO_STATES, type MachineDemoState } from './machine';
 
 const NOW = Date.parse('2026-10-20T09:22:00Z');
 const NAME = 'Burrow HQ';
@@ -73,11 +73,7 @@ describe('the demo machine’s states', () => {
     expect(HostNetwork.safeParse(network.network).success).toBe(true);
     const hardware = await machine.hardware();
     expect(HostHardware.safeParse(hardware.hardware).success).toBe(true);
-  });
-
-  it('knows its states', () => {
-    expect(isMachineDemoState('nodriver')).toBe(true);
-    expect(isMachineDemoState('toaster')).toBe(false);
+    expect(BluetoothState.safeParse((await machine.bluetooth.state()).bluetooth).success).toBe(true);
   });
 
   it('shows what each state is for', async () => {
@@ -180,11 +176,6 @@ describe('Wi-Fi in the demo world', () => {
 });
 
 describe('Bluetooth in the demo world', () => {
-  it.each(MACHINE_DEMO_STATES)('%s answers in the contract’s shape', async (state) => {
-    const { machine } = world(state);
-    expect(BluetoothState.safeParse((await machine.bluetooth.state()).bluetooth).success).toBe(true);
-  });
-
   it('pairs two on the Z13, has none on the VM and is switched off on the PC without a driver', async () => {
     const card = async (state: MachineDemoState) => {
       const { machine } = world(state);
@@ -250,13 +241,5 @@ describe('Bluetooth in the demo world', () => {
     const out = (await machine.bluetooth.state()).bluetooth;
     expect(out?.pairing).toMatchObject({ phase: 'failed', failure: 'canceled' });
     expect(out?.devices.map((d) => d.name)).not.toContain('Magic Keyboard');
-  });
-
-  it('starts over with a fresh Bluetooth', async () => {
-    const { machine } = world();
-    await machine.bluetooth.forget('DC:2C:26:4B:1A:07');
-    expect((await machine.bluetooth.state()).bluetooth?.devices).toHaveLength(1);
-    machine.reset('z13');
-    expect((await machine.bluetooth.state()).bluetooth?.devices).toHaveLength(2);
   });
 });

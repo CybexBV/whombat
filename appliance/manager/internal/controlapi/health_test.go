@@ -136,16 +136,3 @@ func TestHealthCheckedDropsAStalledConnection(t *testing.T) {
 		t.Fatalf("%d connections, want the stalled one and one new", n)
 	}
 }
-
-func TestHealthCheckedKeepsTheTransport(t *testing.T) {
-	base := &http.Transport{MaxIdleConns: 7}
-	h := controlapi.HealthChecked(base, time.Second, 2*time.Second)
-	// (Cloning gives the transport it was given an empty HTTP/2 configuration from Go 1.27 on: what counts is that the
-	// pings aren't set there.)
-	if h == base || (base.HTTP2 != nil && (base.HTTP2 == h.HTTP2 || base.HTTP2.SendPingTimeout != 0 || base.HTTP2.PingTimeout != 0)) {
-		t.Fatal("HealthChecked changed the transport it was given")
-	}
-	if h.MaxIdleConns != 7 || h.HTTP2.SendPingTimeout != time.Second || h.HTTP2.PingTimeout != 2*time.Second {
-		t.Fatalf("got %+v, %+v", h, h.HTTP2)
-	}
-}

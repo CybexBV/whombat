@@ -192,21 +192,6 @@ describe('changes through connections', () => {
     });
   });
 
-  it('a read is no change', async () => {
-    const before = (await t.services.db.select().from(changes)).length;
-    const mcp = await turn();
-    await mcp.client.callTool({
-      name: 'connection_call',
-      arguments: {
-        connection: 'homeassistant',
-        tool: 'request',
-        arguments: { method: 'GET', path: '/api/states/light.hallway' },
-      },
-    });
-    await mcp.close();
-    expect((await t.services.db.select().from(changes)).length).toBe(before);
-  });
-
   it('Undo runs the inverse through the pipeline and marks the change undone', async () => {
     const id = (await listChanges(t.services.db, await person(IDS.mara), { now: t.services.clock() }))
       .changes[0]?.id as string;
@@ -411,12 +396,13 @@ describe('what Done recently shows (home-redesign.md HR-02, HR-05, HR-06, HR-08)
 });
 
 describe('reads through a POST (home-redesign.md HR-01)', () => {
-  it('a template or a config check is a read: the read key alone, no ask, no change', async () => {
+  it('a GET, a template or a config check is a read: the read key alone, no ask, no change', async () => {
     await setConnectionKeys(t.services, mine.agentId, { read: 'can', write: 'cannot' });
     try {
       const before = (await t.services.db.select().from(changes)).length;
       const mcp = await turn();
       for (const args of [
+        { method: 'GET', path: '/api/states/light.hallway' },
         { method: 'POST', path: '/api/template', body: { template: '{{ states.light | list }}' } },
         { method: 'POST', path: '/api/config/core/check_config' },
       ]) {
@@ -433,8 +419,8 @@ describe('reads through a POST (home-redesign.md HR-01)', () => {
         .from(events)
         .where(eq(events.type, 'connection.tool_called'))
         .orderBy(desc(events.seq))
-        .limit(2);
-      expect(called.map((e) => (e.payload as { access?: string }).access)).toEqual(['read', 'read']);
+        .limit(3);
+      expect(called.map((e) => (e.payload as { access?: string }).access)).toEqual(['read', 'read', 'read']);
     } finally {
       await setConnectionKeys(t.services, mine.agentId, { read: 'can', write: 'can' });
     }

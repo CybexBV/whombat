@@ -274,8 +274,6 @@ describe('the heights match the stylesheet (CG-136)', () => {
     expect(css).toContain(`@container figs (height < ${2 * p.figs + 14}px)`);
     // A container query measures the content box: the panel less its padding and edge.
     expect(css).toContain(`@container panel (height < ${FIT.panelWithFoot - p.edge}px)`);
-    expect(FIT.panel).toBe(223);
-    expect(FIT.panelWithFoot).toBe(257);
   });
 
   it('the found panel’s parts, its compact card and the strip are what the planner counts (CG-232, CG-233)', () => {

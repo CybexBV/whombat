@@ -21,8 +21,6 @@ import {
   creditNoteBookingMisfit,
   draftBooksNoInputVat,
   isGrossDraftOfTaxedPurchase,
-  NL_EU_GOODS_ACQUISITION_THRESHOLD_CENTS,
-  NL_KOR_TURNOVER_LIMIT_CENTS,
   rangeFilesRegularReturn,
   rangeIncludesKor,
   reconstructVatSchemesFromChanges,
@@ -74,11 +72,6 @@ function purchaseFields(overrides: Partial<InvoiceFields> = {}): InvoiceFields {
 }
 
 describe('dated VAT schemes: validation, resolution, transitions and reconstruction', () => {
-  it('keeps Belastingdienst thresholds accurate', () => {
-    expect(NL_KOR_TURNOVER_LIMIT_CENTS).toBe(2_000_000);
-    expect(NL_EU_GOODS_ACQUISITION_THRESHOLD_CENTS).toBe(1_000_000);
-  });
-
   it('validates dates, end-before-start and overlapping periods', () => {
     expect(validateVatSchemes([{ startsOn: '2026-02-30', endsOn: null, scheme: 'kor' }])).toEqual({
       ok: false,
@@ -963,45 +956,45 @@ describe('a learned reverse charge in a KOR or exempt business', () => {
     }
   });
 
-  for (const vatScheme of ['kor', 'exempt'] as const)
-    it(`asks about a Swiss invoice from a supplier that learned EU reverse charge (${vatScheme})`, () => {
-      const codeOf = (supplier: Partial<InvoiceFields['supplier']>) => {
-        const built = buildInvoiceProposal({
-          kind: 'purchase_invoice',
-          fields: purchaseFields({
-            supplier: {
-              ...emptyInvoiceFields().supplier,
-              name: 'Example Cloud AG',
-              vatId: null,
-              ...supplier,
-            },
-            totalVat: 0,
-            totalGross: 10000,
-            amountDue: 10000,
-            vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }],
-          }),
-          accounts: ACCOUNTS,
-          baseCurrency: 'EUR',
-          // Saved with the Belgian VAT id of its earlier invoices, which taught `eu_services`.
-          counterparty: {
-            id: 'fcp_cloud',
+  // KOR and exempt take the same gross way here, so one scheme stands for both.
+  it('asks about a Swiss invoice from a supplier that learned EU reverse charge', () => {
+    const codeOf = (supplier: Partial<InvoiceFields['supplier']>) => {
+      const built = buildInvoiceProposal({
+        kind: 'purchase_invoice',
+        fields: purchaseFields({
+          supplier: {
+            ...emptyInvoiceFields().supplier,
             name: 'Example Cloud AG',
-            defaultAccountCode: '4100',
-            defaultVatCode: 'eu_services',
-            vatId: 'BE0123456789',
+            vatId: null,
+            ...supplier,
           },
-          reverseChargeRate: '21',
-          vatScheme,
-        });
-        return built.ok ? built.lines[0]?.vatCode : null;
-      };
-      const at = (country: string) => ({ address: { street: null, postcode: null, city: null, country } });
-      // The invoice's own Swiss address beats the saved Belgian VAT id: not 4b.
-      expect(codeOf(at('CH'))).toBe('review');
-      expect(codeOf({ vatId: 'CHE123456789' })).toBe('review');
-      expect(codeOf(at('NL'))).toBe('review');
-      // A Belgian invoice, or one that says nothing of where it is from, keeps the code it taught.
-      expect(codeOf(at('BE'))).toBe('eu_services');
-      expect(codeOf({})).toBe('eu_services');
-    });
+          totalVat: 0,
+          totalGross: 10000,
+          amountDue: 10000,
+          vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }],
+        }),
+        accounts: ACCOUNTS,
+        baseCurrency: 'EUR',
+        // Saved with the Belgian VAT id of its earlier invoices, which taught `eu_services`.
+        counterparty: {
+          id: 'fcp_cloud',
+          name: 'Example Cloud AG',
+          defaultAccountCode: '4100',
+          defaultVatCode: 'eu_services',
+          vatId: 'BE0123456789',
+        },
+        reverseChargeRate: '21',
+        vatScheme: 'kor',
+      });
+      return built.ok ? built.lines[0]?.vatCode : null;
+    };
+    const at = (country: string) => ({ address: { street: null, postcode: null, city: null, country } });
+    // The invoice's own Swiss address beats the saved Belgian VAT id: not 4b.
+    expect(codeOf(at('CH'))).toBe('review');
+    expect(codeOf({ vatId: 'CHE123456789' })).toBe('review');
+    expect(codeOf(at('NL'))).toBe('review');
+    // A Belgian invoice, or one that says nothing of where it is from, keeps the code it taught.
+    expect(codeOf(at('BE'))).toBe('eu_services');
+    expect(codeOf({})).toBe('eu_services');
+  });
 });

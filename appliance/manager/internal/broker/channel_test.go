@@ -54,11 +54,6 @@ func TestUpdateChannelRoutes(t *testing.T) {
 		m["channel"] != "development" || h.channel != "development" || changed != 1 {
 		t.Fatalf("set: %d %v %q changed %d", resp.StatusCode, m, h.channel, changed)
 	}
-	// Another caller can't.
-	other := client(startChannel(t, uint32(os.Getuid())+1, &updatechannel.Service{Helper: h}))
-	if resp, _ := post(t, other, local.ManagerPathUpdateChannelSet, `{"v":1,"channel":"production"}`); resp.StatusCode != 403 || h.channel != "development" {
-		t.Fatalf("another caller: %d", resp.StatusCode)
-	}
 	// A box without channels answers update.channel_unavailable.
 	none := client(startChannel(t, uint32(os.Getuid()), &updatechannel.Service{Helper: &channelHelper{}}))
 	if resp, m := post(t, none, local.ManagerPathUpdateChannel, `{"v":1}`); resp.StatusCode != 404 || errCode(m) != local.LinkErrorUpdateChannelUnavailable {

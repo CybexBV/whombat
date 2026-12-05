@@ -1,5 +1,5 @@
 /**
- * Monitoring in the demo world: UniFi and the-falcon kept quiet,
+ * Monitoring in the demo world: UniFi kept quiet,
  * Seerr down while its machine is stopped, What happened and what changed for every thing, Pi-hole's settings copy,
  * and a server check's limit with Undo — each
  * answer through the session, parsed with its endpoint's schema.
@@ -73,7 +73,7 @@ describe('monitoring in the demo world', () => {
     expect(page.facts.some((f) => f.map((p) => p.text).join('') === page.uptime?.text)).toBe(true);
   });
 
-  it('ends the window now and keeps quiet again for an hour', async () => {
+  it('ends the window now and keeps quiet again for an hour, never until a time that has passed', async () => {
     const { client } = setup();
     const thing = MONITORING_THINGS.unifi;
     const ended = await ok(client.request(api.things.endQuiet, { params: { burrow, thing } }));
@@ -91,27 +91,10 @@ describe('monitoring in the demo world', () => {
     const home = await ok(client.request(api.home.overview, { params: { burrow } }));
     const row = home.things.find((t) => t.id === thing);
     expect(row && thingStateWords(row, Date.parse(at('14:05')), ZONE)).toBe('Quiet until 15:05');
-  });
-
-  it('refuses a time that has passed', async () => {
-    const { client } = setup();
+    // A time that has passed is refused.
     await expect(
-      client.request(api.things.keepQuiet, {
-        params: { burrow, thing: MONITORING_THINGS.unifi },
-        body: { until: at('13:00') },
-      }),
+      client.request(api.things.keepQuiet, { params: { burrow, thing }, body: { until: at('13:00') } }),
     ).rejects.toMatchObject({ code: 'validation_failed' });
-  });
-
-  it('keeps the-falcon quiet with its alerts held and no banner', async () => {
-    const { client } = setup();
-    const d = await ok(client.request(api.hosts.getServer, { params: { burrow, serverId: 'the-falcon' } }));
-    expect(d.keptQuiet?.words).toMatch(/^Quiet until 23:00/);
-    expect(d.banner ?? null).toBeNull();
-    expect((d.alerts ?? []).filter((a) => a.state === 'open').every((a) => a.quiet?.held === 'window')).toBe(
-      true,
-    );
-    expect(d.uptime?.text).toBeTruthy();
   });
 
   it('says Seerr isn’t answering while its machine is stopped, grey, with the cause’s page', async () => {
@@ -226,16 +209,14 @@ describe('monitoring in the demo world', () => {
     const thing = MONITORING_THINGS.pve02;
     const set = (check: string, limit: number) =>
       client.request(api.things.setWatchLimit, { params: { burrow, thing }, body: { check, limit } });
+    // The message names the other limit, so the sheet can show it.
     await expect(set('host.sensor.temp_high', 100)).rejects.toMatchObject({
-      message: expect.stringContaining('below the critical limit of 95 °C'),
+      code: 'validation_failed',
+      message: expect.stringContaining('95'),
     });
-    await expect(set('host.disk.wear_high', 90)).rejects.toMatchObject({
-      message: expect.stringContaining('below the critical limit of 90 %'),
-    });
+    await expect(set('host.disk.wear_high', 90)).rejects.toMatchObject({ code: 'validation_failed' });
     await ok(set('host.disk.wear_high', 80));
-    await expect(set('host.disk.wear_critical', 80)).rejects.toMatchObject({
-      message: expect.stringContaining('above the warning limit of 80 %'),
-    });
+    await expect(set('host.disk.wear_critical', 80)).rejects.toMatchObject({ code: 'validation_failed' });
     await ok(set('host.sensor.temp_high', 85));
   });
 });

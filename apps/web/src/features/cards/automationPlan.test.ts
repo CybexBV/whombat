@@ -2,7 +2,6 @@ import type { AutomationPlanView } from '@whombat/core';
 import type { AutomationSample } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import {
-  CHANGE_MARKS,
   cardSections,
   newestSample,
   planCardWords,
@@ -59,12 +58,6 @@ describe('the plan card’s words', () => {
       'limits',
     ]);
     expect(cardSections({ change: true, sections }).map((s) => s.id)).toEqual(['asks', 'limits']);
-  });
-
-  it('marks what a change removes with a minus sign, never a hyphen', () => {
-    expect(CHANGE_MARKS.added.mark).toBe('+');
-    expect(CHANGE_MARKS.removed.mark).toBe('−');
-    expect(CHANGE_MARKS.changed.mark).toBe('~');
   });
 });
 

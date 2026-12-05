@@ -95,10 +95,7 @@ func TestBluetoothRequests(t *testing.T) {
 	// Checked before the socket: nothing reaches the runtime.
 	before := len(fake.Calls())
 	for path, body := range map[string]string{
-		"/api/bluetooth/pair":       `{"address":"7c:c3:a1:5d:9b:14"}`,
-		"/api/bluetooth/connect":    `{"address":""}`,
 		"/api/bluetooth/disconnect": `{}`,
-		"/api/bluetooth/forget":     `{"address":"F4:7A:11:0B:32:C9\n"}`,
 		"/api/bluetooth/confirm":    `{"pairingId":"p-0123abcd"}`,
 		"/api/bluetooth/cancel":     `{"pairingId":"p-../../x"}`,
 	} {

@@ -248,7 +248,7 @@ describe('a turn with the owner’s books open', () => {
     expect(marked(after)).toBe(true);
   });
 
-  it('becomes one when it reads a file on an answer that came into its thread after it started', async () => {
+  it('becomes one when it reads a file on such an answer, and then keeps a runner’s reports to kind and state', async () => {
     const late = await turn();
     const other = await turn({ root: late.root });
     await readBooks(other);
@@ -262,14 +262,6 @@ describe('a turn with the owner’s books open', () => {
     expect(read.isError, JSON.stringify(read.structuredContent)).not.toBe(true);
     expect(marked(read)).toBe(true);
     expect((await row(late)).finance).toBe(true);
-  });
-
-  it('keeps what a runner reports of its engine’s tools to kind and state once it is one', async () => {
-    const late = await turn();
-    const other = await turn({ root: late.root });
-    await readBooks(other);
-    await call(other, 'reply_in_thread', { messageId: late.root, text: FIGURE });
-    await call(late, 'read_conversation', { conversationId: CHAT, threadRootId: late.root, limit: 10 });
 
     // A runner that missed the switch still sends a refused web search with its query.
     const report: ActivityReport = {

@@ -3,9 +3,11 @@ package daemon_test
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,9 +58,8 @@ func TestClaimLookupLease(t *testing.T) {
 	calls := fc.LookupCount()
 	h.eventually("a renewal", func() bool { return fc.LookupCount() > calls }, detail)
 
-	// A restarted runtime starts without a lease; the manager hands it over again.
+	// A restarted runtime starts without a lease; the manager hands it over again (whether a probe saw it away or not).
 	w.Runtime.Crash()
-	time.Sleep(1500 * time.Millisecond) // away for a probe (every second)
 	if err := w.Runtime.Start(w.P.AdminSock); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +211,7 @@ func TestRetiredSelfInstalledAsksForNewKeys(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			var req string
-			h := startDaemon(t, map[string]any{"claimLookupRetrySec": 1}, func(w *testworld.World, fc *fakecontrol.Control, cfg *config.Config) {
+			h := newHarness(t, map[string]any{"claimLookupRetrySec": 1}, nil, func(w *testworld.World, fc *fakecontrol.Control, cfg *config.Config) {
 				w.Runtime.SetUnclaimed(c.unclaimed)
 				fc.Retired = true
 				req = filepath.Join(w.P.Dir, "reregister.json")
@@ -218,6 +219,11 @@ func TestRetiredSelfInstalledAsksForNewKeys(t *testing.T) {
 				os.WriteFile(filepath.Join(w.P.Dir, "identity", "device.json"),
 					[]byte(`{"deviceId":"dev-1","env":"dev","applianceRoute":"rt_dev-1","model":"`+c.model+`"}`), 0o644)
 			})
+			// The manager's refusals to register a retired box again are logged as errors that name it retired.
+			var refusals atomic.Int64
+			h.log = slog.New(countErrors{"retired", &refusals})
+			h.run()
+			t.Cleanup(func() { h.stop() })
 			if c.want {
 				h.eventually("re-registration request", func() bool { _, err := os.Stat(req); return err == nil }, func() string { return "none" })
 				var r daemon.ReregisterRequest
@@ -227,7 +233,11 @@ func TestRetiredSelfInstalledAsksForNewKeys(t *testing.T) {
 				}
 				return
 			}
-			time.Sleep(3 * time.Second)
+			// Wait for the manager's decision: a refusal, or for a claimed runtime no lease at all (so no claim.lookup
+			// that could learn it is retired).
+			h.eventually("the manager's decision", func() bool {
+				return refusals.Load() > 0 || (!c.unclaimed && leaseIs(h.w, "")())
+			}, leaseDetail(h.w, h.fc))
 			if _, err := os.Stat(req); err == nil {
 				t.Fatal("re-registration requested")
 			}

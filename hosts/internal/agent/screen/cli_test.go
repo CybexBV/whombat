@@ -23,8 +23,22 @@ func TestCLIHelp(t *testing.T) {
 			t.Fatalf("a step's help lacks its flags: %q", out.String())
 		}
 	}
+	for _, args := range [][]string{{"map"}, {"map", "snapshot", "--help"}} {
+		var out bytes.Buffer
+		if err := CLI(args, t.TempDir(), &out, log); err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
+		if !strings.Contains(out.String(), "map geocode") || !strings.Contains(out.String(), "--crop") {
+			t.Fatalf("%q printed %q", args, out.String())
+		}
+	}
 	var out bytes.Buffer
 	if err := CLI([]string{"paint"}, t.TempDir(), &out, log); err == nil || !strings.Contains(err.Error(), "unknown screen step") {
 		t.Fatalf("an unknown step: %v", err)
+	}
+	for _, bad := range [][]string{{"map", "snapshot", "--pin", "52.3"}, {"look", "--crop", "1,2,3"}} {
+		if err := CLI(bad, t.TempDir(), &out, log); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
 	}
 }

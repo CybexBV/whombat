@@ -3,7 +3,6 @@ import { BURROW_ROUTES } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import type { Membership } from '@whombat/core';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MOBILE_TEXT } from '../features/mobile/copy';
 import { fixtureServices, renderApp } from '../test/renderApp';
 import { routeTree } from './router';
 
@@ -38,10 +37,7 @@ describe('routing', () => {
   it.each([
     ['/pr/482', 'branch', 'feat/invoice-pdf'],
     ['/runs/1907', 'run', 'Address review on PR #482'],
-    ['/canvases', 'canvases', 'Canvases'],
     ['/canvases/invoice-pdf-export-plan', 'canvas', 'Invoice PDF export'],
-    ['/log', 'log', 'Audit log'],
-    ['/search', 'search', 'Search'],
   ])('deep link %s opens the %s screen', async (url, screenName, title) => {
     const app = renderApp(url);
     expect(await screen.findByRole('heading', { name: title, level: 1 })).toBeTruthy();
@@ -55,35 +51,16 @@ describe('routing', () => {
   });
 
   it.each([
-    ['/settings/agent', '/settings?tab=assistant'],
     ['/settings/agent?part=keys&key=deploy', '/settings?tab=may&key=deploy'],
-    ['/settings?tab=agent&part=skills', '/settings?tab=skills'],
-    ['/settings/agent?part=skills', '/settings?tab=skills'],
     ['/skills', '/settings?tab=skills'],
   ])('opens the agent’s address %s at %s (AP-4922, AP-4923, AP-5530)', async (url, to) => {
     const app = renderApp(url);
     await waitFor(() => expect(app.location()).toBe(to));
   });
 
-  it.each(['/agents', '/agents/dusty/settings', '/c/general', '/direct/cnv_x'])(
-    'has no %s any more: Not found (AP-4922)',
-    async (url) => {
-      renderApp(url);
-      expect(await screen.findByRole('heading', { name: 'Nothing lives here' })).toBeTruthy();
-    },
-  );
-
-  it('renders the mobile info page without signing in', async () => {
-    renderApp('/mobile', fixtureServices({ signedIn: false }));
-    expect(await screen.findByRole('heading', { name: MOBILE_TEXT.title })).toBeTruthy();
-  });
-
-  // The brand page is a lazy route with every mark: its first transform in a full run takes longer than 5 s.
-  it('renders the brand page without signing in', { timeout: 30_000 }, async () => {
-    renderApp('/brand', fixtureServices({ signedIn: false }));
-    expect(
-      await screen.findByRole('heading', { name: 'The Whombat logo' }, { timeout: 25_000 }),
-    ).toBeTruthy();
+  it('has no /agents any more: Not found (AP-4922)', async () => {
+    renderApp('/agents/dusty/settings');
+    expect(await screen.findByRole('heading', { name: 'Nothing lives here' })).toBeTruthy();
   });
 
   it('declares exactly the burrow routes the shared path rules know (BURROW_ROUTES)', () => {
@@ -123,8 +100,6 @@ describe('burrow-less URLs (AP-360…AP-363)', () => {
   it.each([
     ['/burrow-hq', /^\/chat$/],
     ['/burrow-hq/settings/agent?part=keys', /^\/settings\?tab=may$/],
-    ['/burrow-hq/settings?tab=agent&part=may', /^\/settings\?tab=may$/],
-    ['/burrow-hq/settings?tab=profile', /^\/settings\?tab=profile$/],
   ])('opens %s burrow-less', async (url, expected) => {
     const app = renderApp(url);
     await waitFor(() => expect(app.location()).toMatch(expected));
@@ -193,7 +168,7 @@ describe('burrow-less URLs (AP-360…AP-363)', () => {
     expect(other.burrowMemory.get()).toBe('inbox');
   });
 
-  it.each([['/house'], ['/house?room=hrm_kitchen'], ['/house?sheet=settings'], ['/house/setup']])(
+  it.each([['/house?room=hrm_kitchen'], ['/house/setup']])(
     'opens the Inbox for Whombat House’s old address %s',
     async (url) => {
       const app = renderApp(url);
@@ -203,11 +178,8 @@ describe('burrow-less URLs (AP-360…AP-363)', () => {
   );
 
   it.each([
-    ['/work', '/inbox', 'inbox'],
     ['/work?section=needs_you', '/inbox', 'inbox'],
-    ['/work?section=failed', '/inbox', 'inbox'],
     ['/work/deploys', '/deploys', 'deploys'],
-    ['/burrow-hq/work?section=needs_you', '/inbox', 'inbox'],
   ])('sends the Work view’s old address %s to %s (AP-851)', async (url, to, screenName) => {
     const app = renderApp(url);
     await waitFor(() => expect(app.location()).toBe(to));

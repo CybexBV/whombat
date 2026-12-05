@@ -31,13 +31,9 @@ const refused = (p: GhPlan) => {
 describe('help and the version (AGH-05)', () => {
   it.each([
     ['', ['help']],
-    ['help', ['help']],
     ['help pr create', ['help', 'pr', 'create']],
-    ['pr create --help', ['help', 'pr', 'create']],
     ['issue comment 12 -h', ['help', 'issue', 'comment']],
-    ['secret set NAME --help', ['help', 'secret', 'set']],
     ['pr', ['help', 'pr']],
-    ['--help', ['help']],
     ['-R acme/api pr list --help', ['help', 'pr', 'list']],
   ])('gh %s → %j, no repo', (line, args) => {
     expect(plan(line)).toEqual({ kind: 'read', args, repo: null });
@@ -182,25 +178,22 @@ describe('reads (AGH-05)', () => {
     );
   });
 
-  it.each(['issues', 'prs', 'commits', 'code', 'repos'])(
-    'search %s runs as written, anywhere (AGH-23)',
-    (what) => {
-      expect(plan(`search ${what} flaky`)).toEqual({
-        kind: 'read',
-        args: ['search', what, 'flaky'],
-        repo: null,
-      });
-      // Its own --repo is its filter, kept; qualifiers too.
-      expect(plan(`search ${what} flaky --repo acme/api`)).toEqual({
-        kind: 'read',
-        args: ['search', what, 'flaky', '--repo', 'acme/api'],
-        repo: null,
-      });
-      expect(plan(['search', what, 'repo:MorpheApp/x flaky', '--owner', 'evil'])).toMatchObject({
-        kind: 'read',
-      });
-    },
-  );
+  it.each(['issues', 'code'])('search %s runs as written, anywhere (AGH-23)', (what) => {
+    expect(plan(`search ${what} flaky`)).toEqual({
+      kind: 'read',
+      args: ['search', what, 'flaky'],
+      repo: null,
+    });
+    // Its own --repo is its filter, kept; qualifiers too.
+    expect(plan(`search ${what} flaky --repo acme/api`)).toEqual({
+      kind: 'read',
+      args: ['search', what, 'flaky', '--repo', 'acme/api'],
+      repo: null,
+    });
+    expect(plan(['search', what, 'repo:MorpheApp/x flaky', '--owner', 'evil'])).toMatchObject({
+      kind: 'read',
+    });
+  });
 
   it('a list’s --search may use any qualifier', () => {
     expect(plan(['pr', 'list', '--search', 'is:open org:evil'])).toMatchObject({ kind: 'read' });
@@ -466,10 +459,6 @@ describe('everything gh does, by the agent’s keys (AGH-23)', () => {
     expect(plan(['issue', 'comment', '12', '-b', '/etc/passwd'])).toMatchObject({ kind: 'write' });
   });
 
-  it('every refusal exits 1', () => {
-    expect(plan('auth token')).toMatchObject({ kind: 'refuse', exitCode: 1 });
-  });
-
   it('a word can’t smuggle a placeholder', () => {
     expect(refused(plan(['issue', 'comment', '1', '-b', '@whombat-file:0']))).toBe(GH_COPY.placeholder);
   });
@@ -730,7 +719,6 @@ describe('gh api (AGH-07)', () => {
   });
 
   it.each([
-    ['-X POST repos/{owner}/{repo}/issues -f title=Bug', 'pr.comment', 'open an issue'],
     ['repos/{owner}/{repo}/issues -f title=Bug', 'pr.comment', 'open an issue'],
     ['-X PATCH repos/{owner}/{repo}/issues/12 -f state=closed', 'pr.comment', 'edit issue #12'],
     ['repos/{owner}/{repo}/issues/12/comments -f body=Hi', 'pr.comment', 'comment on issue #12'],

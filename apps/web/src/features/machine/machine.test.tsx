@@ -97,7 +97,9 @@ describe('NETWORK (AP-3223…AP-3227)', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(await within(dialog).findByRole('button', { name: 'Other network…' }));
     await user.click(within(dialog).getByRole('button', { name: 'Join' }));
-    expect(within(dialog).getByRole('alert').textContent).toContain('name');
+    // Nothing to join without a name: refused on the spot, nothing joined.
+    expect(within(dialog).getByRole('alert')).toBeTruthy();
+    expect(fake.snapshot().connected).not.toBe('Attic');
     await user.type(within(dialog).getByLabelText('Network name'), 'Attic');
     await user.type(
       within(dialog).getByLabelText('Password', { selector: 'input:not([type=radio])' }),

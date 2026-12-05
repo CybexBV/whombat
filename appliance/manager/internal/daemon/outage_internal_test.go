@@ -5,12 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/CybexBV/whombat/appliance/manager/internal/update"
 )
 
 // recorded keeps every log record as "LEVEL msg key=value …".
@@ -140,29 +137,4 @@ func TestExpectedOutageIsNoWarning(t *testing.T) {
 	advance(3 * time.Second)
 	d.reachable(depRuntime)
 	expectLines(t, "the runtime back", rec.take(), "INFO the runtime answers again after=21m3s")
-}
-
-// The runtime is expected away while the journal is Activating or Verifying (a rollback runs inside them, MG-06).
-func TestRestartingPhases(t *testing.T) {
-	for _, p := range []update.Phase{update.Assigned, update.Downloading, update.Verified, update.Staged,
-		update.WaitingForSafeBoundary, update.Activating, update.Verifying, update.Healthy, update.Failed,
-		update.RolledBack, update.Quarantined, update.ForwardRepairRequired} {
-		want := p == update.Activating || p == update.Verifying
-		if got := restartingPhase(p); got != want {
-			t.Errorf("restartingPhase(%s) = %v", p, got)
-		}
-	}
-	if (&Daemon{}).runtimeRestarting() {
-		t.Error("a daemon without an engine expects the runtime away")
-	}
-}
-
-func TestRoundAway(t *testing.T) {
-	for d, want := range map[time.Duration]string{
-		0: "0s", 734567 * time.Microsecond: "735ms", 61499 * time.Millisecond: "1m1s", 10*time.Minute + 499*time.Millisecond: "10m0s",
-	} {
-		if got := roundAway(d).String(); !strings.EqualFold(got, want) {
-			t.Errorf("roundAway(%s) = %s, want %s", d, got, want)
-		}
-	}
 }

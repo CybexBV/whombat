@@ -365,6 +365,8 @@ async function untilDone(): Promise<Json> {
 describe('connections.discover (CS-14)', () => {
   let pveConnection = '';
   let grafanaConnection = '';
+  let portainerTls = '';
+  let custom = '';
   let firstStart = '';
 
   beforeAll(async () => {
@@ -381,6 +383,13 @@ describe('connections.discover (CS-14)', () => {
       fields: { url: 'http://192.168.77.12:3000' },
       secret: 'x',
     });
+    // A connection counts only for its own entry on that host, or a custom one on that port (CS-52): Unraid on
+    // Proxmox VE's address and port isn't Proxmox VE; Portainer on another port of its host is.
+    const shared = (catalogId: string, url: string) =>
+      insertConnection(t.services, { catalogId, burrowId: t.burrowId, fields: { url }, secret: 'x' });
+    await shared('unraid', 'https://192.168.77.10:8006');
+    portainerTls = await shared('portainer', 'https://192.168.77.11:9443');
+    custom = await shared('custom_api', 'http://192.168.77.20:8123');
   });
 
   it('checks the networks asked for', async () => {
@@ -429,7 +438,7 @@ describe('connections.discover (CS-14)', () => {
         host: '192.168.77.11',
         version: '2.33.1',
         certificate: null,
-        connectionIds: [],
+        connectionIds: [portainerTls],
         hidden: false,
         serverIds: [],
       },
@@ -449,7 +458,7 @@ describe('connections.discover (CS-14)', () => {
         host: '192.168.77.20',
         version: null,
         certificate: null,
-        connectionIds: [],
+        connectionIds: [custom],
         hidden: false,
         serverIds: [],
       },
@@ -498,95 +507,12 @@ describe('connections.discover (CS-14)', () => {
     expect(again.body.found).toHaveLength(6);
   });
 
-  it('rescans one at a time, keeping what was found until the new scan finishes', async () => {
-    const started = await discover({ rescan: true });
-    expect(started.body.state).toBe('scanning');
-    expect(started.body.startedAt).not.toBe(firstStart);
-    expect(started.body.found.map((f: Json) => f.catalogId)).toEqual([
-      'proxmox',
-      'portainer',
-      'grafana',
-      'homeassistant',
-      'server',
-      'device',
-    ]);
-    const twice = await discover({ rescan: true });
-    expect(twice.body).toMatchObject({ state: 'scanning', startedAt: started.body.startedAt });
-    const done = await untilDone();
-    expect(done.startedAt).toBe(started.body.startedAt);
-    expect(done.found).toHaveLength(6);
-  });
-
-  it('looks in a network asked for, and again on the next scans', async () => {
+  it('looks in a network asked for', async () => {
     const asked = await discover({ networks: ['192.168.90.0/24'] });
     expect(asked.body).toMatchObject({ state: 'scanning', networks: ['192.168.77.0/24', '192.168.90.0/24'] });
     expect(asked.body.progress.total).toBe((253 + 254) * DISCOVERY_PORTS.length);
     const done = await untilDone();
     expect(done.found.map((f: Json) => f.url)).toContain('https://192.168.90.7:8006');
-    const rescan = await discover({ rescan: true });
-    expect(rescan.body.networks).toEqual(['192.168.77.0/24', '192.168.90.0/24']);
-    await untilDone();
-  });
-
-  it('with the local network closed, looks only in the home network list, on its listed ports', async () => {
-    t.services.config.WHOMBAT_LOCAL_NETWORK = 'off';
-    try {
-      const listed = await call(
-        api.connections.allowNetwork,
-        { cidr: '192.168.77.0/24', port: 8006 },
-        'mara',
-      );
-      expect(listed.status).toBe(200);
-      const closed = await discover({ rescan: true });
-      // The asked network isn't on the list, so it isn't looked in.
-      expect(closed.body).toMatchObject({
-        state: 'scanning',
-        networks: ['192.168.77.0/24'],
-        progress: { total: 253 },
-      });
-      const done = await untilDone();
-      expect(done.found.map((f: Json) => `${f.catalogId} ${f.url}`)).toEqual([
-        'proxmox https://192.168.77.10:8006',
-      ]);
-      // A network asked for must lie inside the list now.
-      const outside = await discover({ networks: ['192.168.77.128/25', '192.168.91.0/24'] });
-      expect(outside.status).toBe(400);
-      expect(outside.body.error.fields).toEqual({
-        'networks.1': [
-          'With the local network closed, Whombat looks only in the home network list. Add this network there first.',
-        ],
-      });
-      const inside = await discover({ networks: ['192.168.77.128/25'] });
-      expect(inside.body).toMatchObject({
-        state: 'scanning',
-        networks: ['192.168.77.0/24', '192.168.77.128/25'],
-        progress: { total: 253 },
-      });
-      await untilDone();
-    } finally {
-      t.services.config.WHOMBAT_LOCAL_NETWORK = 'on';
-    }
-  });
-
-  it('counts a connection there only for its own entry on that host, or a custom one on that port (CS-52)', async () => {
-    const shared = (catalogId: string, url: string) =>
-      insertConnection(t.services, {
-        catalogId,
-        burrowId: t.burrowId,
-        fields: { url },
-        secret: 'x',
-      });
-    // Unraid on Proxmox VE's address and port isn't Proxmox VE; Portainer on another port of its host is.
-    const unraid = await shared('unraid', 'https://192.168.77.10:8006');
-    const portainerTls = await shared('portainer', 'https://192.168.77.11:9443');
-    const custom = await shared('custom_api', 'http://192.168.77.20:8123');
-    await discover({ rescan: true });
-    const done = await untilDone();
-    const ids = Object.fromEntries(done.found.map((f: Json) => [f.url, f.connectionIds]));
-    expect(ids['https://192.168.77.10:8006']).toEqual([pveConnection]);
-    expect(ids['http://192.168.77.11:9000']).toEqual([portainerTls]);
-    expect(ids['http://192.168.77.20:8123']).toEqual([custom]);
-    expect(unraid).not.toBe('');
   });
 
   it('hides a found service until it is shown again (CS-53)', async () => {
@@ -612,9 +538,21 @@ describe('connections.discover (CS-14)', () => {
     expect((await hideFound(grafana)).status).toBe(200);
     expect(await signed('connection.found_hidden')).toHaveLength(1);
 
-    // Kept across scans.
-    await discover({ rescan: true });
-    expect(flags(await untilDone())[grafana.url]).toBe(true);
+    // A rescan starts a new scan with the networks asked for before, keeps what was found until it finishes, and a
+    // second rescan meanwhile answers the running one. The hidden one stays hidden across scans.
+    const before = await discover();
+    const started = await discover({ rescan: true });
+    expect(started.body).toMatchObject({
+      state: 'scanning',
+      networks: ['192.168.77.0/24', '192.168.90.0/24'],
+    });
+    expect(started.body.startedAt).not.toBe(before.body.startedAt);
+    expect(started.body.found.map((f: Json) => f.url)).toEqual(before.body.found.map((f: Json) => f.url));
+    const twice = await discover({ rescan: true });
+    expect(twice.body).toMatchObject({ state: 'scanning', startedAt: started.body.startedAt });
+    const rescanned = await untilDone();
+    expect(rescanned.startedAt).toBe(started.body.startedAt);
+    expect(flags(rescanned)[grafana.url]).toBe(true);
 
     const shown = await hideFound({ ...grafana, hidden: false });
     expect(flags(shown.body)[grafana.url]).toBe(false);
@@ -629,5 +567,42 @@ describe('connections.discover (CS-14)', () => {
     expect((await signed('connection.found_hidden')).at(-1)).toBe(
       'Hid Device at modbus://192.168.77.42:502 from Found on your network',
     );
+  });
+
+  it('with the local network closed, looks only in the home network list, on its listed ports', async () => {
+    t.services.config.WHOMBAT_LOCAL_NETWORK = 'off';
+    try {
+      const listed = await call(
+        api.connections.allowNetwork,
+        { cidr: '192.168.77.0/24', port: 8006 },
+        'mara',
+      );
+      expect(listed.status).toBe(200);
+      const closed = await discover({ rescan: true });
+      // The asked network isn't on the list, so it isn't looked in.
+      expect(closed.body).toMatchObject({
+        state: 'scanning',
+        networks: ['192.168.77.0/24'],
+        progress: { total: 253 },
+      });
+      const done = await untilDone();
+      expect(done.found.map((f: Json) => `${f.catalogId} ${f.url}`)).toEqual([
+        'proxmox https://192.168.77.10:8006',
+      ]);
+      // A network asked for must lie inside the list now.
+      const outside = await discover({ networks: ['192.168.77.128/25', '192.168.91.0/24'] });
+      expect(outside.status).toBe(400);
+      expect(Object.keys(outside.body.error.fields)).toEqual(['networks.1']);
+      expect(outside.body.error.fields['networks.1'][0]).toContain('home network list');
+      const inside = await discover({ networks: ['192.168.77.128/25'] });
+      expect(inside.body).toMatchObject({
+        state: 'scanning',
+        networks: ['192.168.77.0/24', '192.168.77.128/25'],
+        progress: { total: 253 },
+      });
+      await untilDone();
+    } finally {
+      t.services.config.WHOMBAT_LOCAL_NETWORK = 'on';
+    }
   });
 });

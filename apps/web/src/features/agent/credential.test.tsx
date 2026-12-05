@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
@@ -44,10 +44,12 @@ describe('RUNS ON: the person’s own sign-in (CT-1503, OP-09; AP-5692)', () => 
       installed: { claude: '2.1.278' },
       signedIn: [{ provider: 'claude', authMode: 'subscription_cli' }],
     });
-    renderApp(MODEL, mockedServices(server(ai)));
+    const services = mockedServices(server(ai));
+    renderApp(MODEL, services);
     const runsOn = await screen.findByRole('region', { name: 'RUNS ON' });
     await within(runsOn).findByText(/Your own Claude sign-in/);
-    await new Promise((r) => setTimeout(r, 50));
+    // Every read is in, the sign-ins among them, so a notice would be up by now.
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
     expect(within(runsOn).queryByRole('status')).toBeNull();
   });
 });

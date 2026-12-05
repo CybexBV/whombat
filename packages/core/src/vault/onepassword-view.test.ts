@@ -4,7 +4,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BackupVaultEntryRecord } from '../backup/records.js';
-import { NeedsYouAction } from '../domain/home.js';
 import {
   ONEPASSWORD_WATCH_CHECKS,
   ONEPASSWORD_WORDS,
@@ -15,7 +14,6 @@ import {
   onePasswordHeldNames,
   onePasswordKeptLine,
   onePasswordRemovalsBody,
-  onePasswordSkipText,
   onePasswordStatusLines,
   onePasswordWaitingLine,
 } from './onepassword-view.js';
@@ -42,34 +40,22 @@ describe('what the person sees', () => {
     removals: null,
   });
 
-  it('says the counts, the last check and each reason in the spec’s words', () => {
+  it('says the counts and the last check', () => {
     expect(onePasswordKeptLine(view.kept)).toBe('12 logins and API tokens kept in step');
     expect(onePasswordKeptLine(1)).toBe('1 login or API token kept in step');
     expect(onePasswordCheckedLine(view.checkedAt, NOW, 'Europe/Amsterdam')).toBe('Last checked 3 min ago');
     expect(onePasswordCheckedLine(null, NOW, 'Europe/Amsterdam')).toBe('Not checked yet');
-    expect(onePasswordSkipText('no_website')).toBe('No website');
-    expect(onePasswordSkipText('vault_full')).toBe('Your Vault is full');
-    expect(onePasswordSkipText('ssh_key')).toBe('SSH keys stay in 1Password');
-    expect(onePasswordSkipText('unreachable')).toBe('Whombat may not reach this address');
-    expect(onePasswordSkipText('unreadable')).toBe('Whombat couldn’t read this item');
-    expect(ONEPASSWORD_WORDS.readOnly).toBe(
-      'This token can only read. Make one that can read and write the vault.',
-    );
-    expect(ONEPASSWORD_WORDS.disconnectKeep).toBe('Keep the entries in your Vault');
-    expect(ONEPASSWORD_WORDS.disconnectRemove).toBe('Remove them too');
   });
 
   it('says the waiting, failing, paused and read-only lines', () => {
     expect(onePasswordStatusLines(view, 'Europe/Amsterdam')).toEqual([]);
-    expect(onePasswordWaitingLine('2026-11-24T13:20:00.000Z', 'Europe/Amsterdam')).toBe(
-      'Waiting for 1Password’s limit. Next try at 14:20.',
-    );
     expect(
       onePasswordStatusLines(
         { ...view, outcome: 'waiting', nextTryAt: '2026-11-24T13:20:00.000Z' },
         'Europe/Amsterdam',
       ),
-    ).toEqual(['Waiting for 1Password’s limit. Next try at 14:20.']);
+    ).toEqual([onePasswordWaitingLine('2026-11-24T13:20:00.000Z', 'Europe/Amsterdam')]);
+    expect(onePasswordWaitingLine('2026-11-24T13:20:00.000Z', 'Europe/Amsterdam')).toContain('14:20');
     expect(onePasswordStatusLines({ ...view, outcome: 'failing', problem: null }, 'UTC')).toEqual([
       'Whombat can’t reach 1Password.',
     ]);
@@ -80,7 +66,7 @@ describe('what the person sees', () => {
     };
     expect(onePasswordStatusLines({ ...view, outcome: 'paused', removals, readOnly: true }, 'UTC')).toEqual([
       '1Password says 4 items are gone',
-      'This token can only read. Make one that can read and write the vault.',
+      ONEPASSWORD_WORDS.readOnly,
     ]);
     expect(onePasswordGoneTitle(1)).toBe('1Password says 1 item is gone');
     // The card names the entries: up to three, then how many more.
@@ -90,8 +76,6 @@ describe('what the person sees', () => {
     expect(onePasswordHeldNames(['Bank', 'Mail', 'Shop', 'Wiki', 'Git'])).toBe('Bank, Mail, Shop and 2 more');
     expect(onePasswordRemovalsBody(['Bank'])).toContain('Remove it here too');
     expect(onePasswordRemovalsBody(['Bank', 'Mail'])).toContain('Bank and Mail');
-    expect(ONEPASSWORD_WORDS.removeHere).toBe('Remove them here too');
-    expect(ONEPASSWORD_WORDS.keepHere).toBe('Keep them here');
   });
 
   it('says a synced entry’s line on its page', () => {
@@ -167,17 +151,5 @@ describe('the contracts it adds to', () => {
         .onepasswordItemId,
     ).toBe('fmx3tsd5v5bew74o3v2z2a7wf4');
     expect(BackupVaultEntryRecord.safeParse({ ...record, onepasswordItemId: '../x' }).success).toBe(false);
-  });
-
-  it('gives the guard’s card its two answers', () => {
-    expect(
-      NeedsYouAction.parse({
-        id: 'remove',
-        label: ONEPASSWORD_WORDS.removeHere,
-        style: 'primary',
-        kind: 'onepassword_removals',
-        removals: { answer: 'remove', token: 't1' },
-      }).removals,
-    ).toEqual({ answer: 'remove', token: 't1' });
   });
 });

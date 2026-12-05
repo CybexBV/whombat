@@ -37,16 +37,7 @@ describe('a pull request’s finished round (checksDue)', () => {
 });
 
 describe('what GitHub wakes the agent with', () => {
-  it('counts the results and names what failed, for the agent', () => {
-    expect(checksOutcome([{ name: 'lint', state: 'passed' }])).toBe('1 passed');
-    expect(
-      checksOutcome([
-        { name: 'lint', state: 'passed' },
-        { name: 'typecheck', state: 'passed' },
-        { name: 'unit · billing', state: 'passed' },
-        { name: 'build', state: 'failed' },
-      ]),
-    ).toBe('3 passed, 1 failed (build)');
+  it('counts the results and names what failed the way a person would, for the agent', () => {
     expect(
       checksOutcome([
         { name: 'docs', state: 'skipped' },
@@ -57,9 +48,6 @@ describe('what GitHub wakes the agent with', () => {
         { name: 'build', state: 'passed' },
       ]),
     ).toBe('1 passed, 4 failed (lint, unit, e2e and 1 more), 1 skipped');
-  });
-
-  it('names failing checks the way a person would', () => {
     const f = (...names: string[]) => names.map((name) => ({ name, state: 'failed' as const }));
     expect(failedNames([{ name: 'lint', state: 'passed' }])).toBe('');
     expect(failedNames(f('build'))).toBe('build');

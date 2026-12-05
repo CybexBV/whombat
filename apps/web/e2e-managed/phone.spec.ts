@@ -1,13 +1,10 @@
 /**
  * Signing a phone in by QR code (CT-190, AP-521…AP-528): Settings → Sign-in and security → Phone app, the QR code,
  * the fake phone scanning it and asking to be let in (`phoneScan` / `phoneReport`), the fingerprint check and “Let it
- * in”; forged reports never let anything in; `/auth/phone` in a browser. `PHONE_SHOTS=<dir>` also writes review
- * screenshots.
+ * in”; forged reports never let anything in; `/auth/phone` in a browser.
  */
 import { expect, type Page, test } from '@playwright/test';
 import { claimAndSaveKit, fake, fresh, signIn } from './support';
-
-const DIR = process.env.PHONE_SHOTS ?? '';
 
 async function toMobile(page: Page) {
   await fresh(page);
@@ -121,52 +118,3 @@ test('no APK published: a calm note', async ({ page }) => {
   );
   await expect(page.getByRole('link', { name: 'Download for Android' })).toHaveCount(0);
 });
-
-/* Review screenshots (not baselines) ------------------------------------------------------------------------ */
-
-for (const size of ['desktop', 'phone'] as const)
-  for (const theme of ['light', 'dark'] as const)
-    test(`review screenshots (${size}, ${theme})`, async ({ page }) => {
-      test.skip(!DIR, 'set PHONE_SHOTS=<dir> to write review screenshots');
-      test.setTimeout(120_000);
-      if (size === 'phone') await page.setViewportSize({ width: 390, height: 844 });
-      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-      const shot = (name: string) =>
-        page.screenshot({ path: `${DIR}/${size}-${theme}-${name}.png`, fullPage: size === 'phone' });
-      await toMobile(page);
-      await shot('1-qr');
-      await fake(page, 'phoneScan');
-      await expect(card(page).getByText('Your phone scanned the code')).toBeVisible();
-      await shot('2-scanned');
-      await fake(page, 'phoneReport');
-      await expect(page.getByTestId('phone-confirm')).toBeVisible();
-      await shot('3-confirm');
-      await page.getByRole('button', { name: 'Let it in' }).click();
-      await expect(page.getByTestId('phone-success')).toBeVisible();
-      await shot('4-success');
-      await page.getByRole('button', { name: 'Sign in another phone' }).click();
-      await expect(qr(page)).toBeVisible();
-      await fake(page, 'phoneScan');
-      await fake(page, 'phoneReport', undefined, { tamper: 'mac' });
-      await expect(card(page).getByText(/^That answer didn’t come/)).toBeVisible();
-      await expect(qr(page)).toBeVisible();
-      await shot('5-refused');
-      await fake(page, 'androidDownload', null);
-      await page.reload();
-      await expect(qr(page)).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByTestId('android-download')).toContainText('isn’t published here yet');
-      await shot('6-no-download');
-      await fake(page, 'controlDown', true);
-      await expect(card(page).getByText(/^Couldn’t reach Whombat’s service/)).toBeVisible({
-        timeout: 20_000,
-      });
-      await shot('7-error');
-      await fake(page, 'controlDown', false);
-      await fake(page, 'androidDownload', undefined);
-      await page.goto(
-        '/auth/phone#t=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&k=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8',
-      );
-      await expect(page.getByRole('heading', { name: 'Open this with the Whombat app' })).toBeVisible();
-      await expect(page.getByTestId('android-download')).toContainText('41 MB · Updates itself');
-      await shot('8-auth-phone');
-    });

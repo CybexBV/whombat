@@ -26,9 +26,7 @@ describe('a page at set times', () => {
     const cleared = set ? setPageShow(set, 1, null) : null;
     expect(cleared?.pages[1]).not.toHaveProperty('show');
     expect(setPageShow(layout, 1, null)).toBe(layout);
-  });
-
-  it('refuses a window without a day', () => {
+    // A window without a day is refused.
     expect(setPageShow(layout, 1, { from: '07:00', to: '09:00', days: [] })).toBeNull();
   });
 

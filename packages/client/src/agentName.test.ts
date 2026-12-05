@@ -19,9 +19,6 @@ describe('the agent (one-agent.md AP-4900)', () => {
     const unknown = agentWords(undefined);
     expect([unknown.name, unknown.Name]).toEqual(['your agent', 'Your agent']);
     expect(JSON.stringify({ ...unknown, renamed: null })).not.toContain('Whombat');
-  });
-
-  it('names the way of talking with the agent’s name', () => {
     expect(agentWords('Rex').talkLine).toContain('Rex');
   });
 });

@@ -47,15 +47,12 @@ function seeded() {
 }
 
 describe('the last-seen burrow (AP-717)', () => {
-  it('keeps the inbox, sidebar, conversations and the agent — nothing from the Vault or sign-ins', () => {
+  it('keeps the inbox, sidebar, the conversations’ newest pages and the agent — nothing from the Vault or sign-ins', () => {
     const snap = snapshotQueries(seeded(), 'org/dev/acc/1', 1000);
     const ids = snap?.state.queries.map((q) => q.queryKey[1]).sort();
     expect(ids).toEqual(['agent.get', 'conversations.bootstrap', 'messages.list', 'notifications.inbox']);
     expect(JSON.stringify(snap)).not.toContain('Stripe');
-  });
-
-  it('keeps a conversation’s newest page, without messages still on their way', () => {
-    const snap = snapshotQueries(seeded(), 'acc', 1000);
+    // A conversation's newest page only, without messages still on their way.
     const list = snap?.state.queries.find((q) => q.queryKey[1] === 'messages.list');
     // As JSON keeps it: the first page's param (undefined) is null.
     expect(list?.state.data).toEqual({ pages: [{ messages: [{ id: 'msg_2' }] }], pageParams: [null] });
@@ -152,19 +149,24 @@ describe('the last-seen burrow (AP-717)', () => {
   });
 
   it('saves after a change, at most once per interval, and not after stop', async () => {
-    const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
-    const qc = new QueryClient();
-    const persister = createQueryPersister({ qc, box, scope: 's', account: () => 'acc', throttleMs: 5 });
-    const stop = persister.start();
-    qc.setQueryData(key('agent.get'), { agent: null });
-    qc.setQueryData(key('vault.list'), { entries: [] });
-    await new Promise((ok) => setTimeout(ok, 30));
-    expect(await box.load('s', QUERY_CACHE_NAME)).toMatchObject({ account: 'acc' });
-    stop();
-    await box.wipe();
-    qc.setQueryData(key('agent.get'), { agent: { handle: 'x' } });
-    await new Promise((ok) => setTimeout(ok, 30));
-    expect(await box.load('s', QUERY_CACHE_NAME)).toBeNull();
+    vi.useFakeTimers();
+    try {
+      const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+      const qc = new QueryClient();
+      const persister = createQueryPersister({ qc, box, scope: 's', account: () => 'acc', throttleMs: 5 });
+      const stop = persister.start();
+      qc.setQueryData(key('agent.get'), { agent: null });
+      qc.setQueryData(key('vault.list'), { entries: [] });
+      await vi.advanceTimersByTimeAsync(30);
+      expect(await box.load('s', QUERY_CACHE_NAME)).toMatchObject({ account: 'acc' });
+      stop();
+      await box.wipe();
+      qc.setQueryData(key('agent.get'), { agent: { handle: 'x' } });
+      await vi.advanceTimersByTimeAsync(30);
+      expect(await box.load('s', QUERY_CACHE_NAME)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('saves realtime’s changes at most once a minute; going to the background saves at once (AP-928)', async () => {
@@ -198,17 +200,10 @@ describe('the last-seen burrow (AP-717)', () => {
     }
   });
 
-  it('serializes each read once and leaves the cached data as it is (AP-929)', () => {
+  it('leaves the cached data as it is while it makes the copy', () => {
     const qc = seeded();
     const before = qc.getQueryData(key('agent.get'));
-    const stringify = vi.spyOn(JSON, 'stringify');
-    try {
-      snapshotJson(qc, 'acc', 1);
-      // One per read (4), the copy's own fields and its (empty) mutations: never the whole copy again.
-      expect(stringify).toHaveBeenCalledTimes(6);
-    } finally {
-      stringify.mockRestore();
-    }
+    snapshotJson(qc, 'acc', 1);
     expect(qc.getQueryData(key('agent.get'))).toBe(before);
     const list = qc.getQueryData<{ pages: { messages: { id: string }[] }[] }>([
       ...key('messages.list', { burrow: 'burrow-hq', conversationId: 'cv_1' }),

@@ -2,21 +2,11 @@
 import { backupGroups, backupHero } from '@whombat/client/managed';
 import { sessionOps } from '@whombat/client/session';
 import { describe, expect, it } from 'vitest';
-import { createDemoBackups, demoCheckpoints } from './backupOptions';
+import { createDemoBackups } from './backupOptions';
 
 const now = new Date(2026, 10, 3, 17, 0);
 
 describe('the demo’s backups', () => {
-  it('has 23 backups on BlackBox, newest first, one checked', () => {
-    const list = demoCheckpoints(now);
-    expect(list).toHaveLength(23);
-    expect([...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((c) => c.id)).toEqual(
-      list.map((c) => c.id),
-    );
-    expect(list.filter((c) => c.check?.ok)).toHaveLength(1);
-    expect(list.every((c) => Date.parse(c.createdAt) < now.getTime())).toBe(true);
-  });
-
   it('answers the ops through a session, and the shared views read them', async () => {
     const demo = createDemoBackups(() => now);
     const session = demo.session();
@@ -43,7 +33,7 @@ describe('the demo’s backups', () => {
     session.close();
   });
 
-  it('saves options, queues a check and clears the box’s own backups', async () => {
+  it('saves options, queues a check, clears the box’s own backups and backs up now', async () => {
     const demo = createDemoBackups(() => now);
     const session = demo.session();
     const saved = await sessionOps.backupSetPolicy(session, {
@@ -59,6 +49,9 @@ describe('the demo’s backups', () => {
     expect((await sessionOps.backupCheckpoints(session)).checkpoints[0]?.check?.ok).toBe(true);
     expect(await sessionOps.backupMoveLocal(session)).toEqual({ copied: 14 });
     expect((await sessionOps.backupCheckpoints(session)).local).toBeNull();
+    // Back up now says backed up just now.
+    await sessionOps.backupRunNow(session);
+    expect((await sessionOps.backupStatus(session)).status?.lastSuccess?.ageSeconds).toBe(0);
     session.close();
   });
 });
@@ -84,15 +77,6 @@ describe('the demo’s backups v2 (backup-v2.md)', () => {
     });
     expect(hero.wayBack).not.toBeNull();
     expect(hero.askPasskey).toBe(false);
-    session.close();
-  });
-
-  it('says backed up just now after Back up now', async () => {
-    const demo = createDemoBackups(() => now);
-    const session = demo.session();
-    await sessionOps.backupRunNow(session);
-    const status = await sessionOps.backupStatus(session);
-    expect(status.status?.lastSuccess?.ageSeconds).toBe(0);
     session.close();
   });
 

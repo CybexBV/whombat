@@ -6,7 +6,7 @@ import { parseReferenceVatCsv } from './reference-vat-csv';
 const codes = (problems: { code: string; at: string | null }[]) => problems.map((p) => `${p.code} @ ${p.at}`);
 
 describe('CSV amounts in the books’ currency', () => {
-  it('reads yen as whole yen in every CSV the books take', () => {
+  it('reads yen as whole yen in every CSV the books take, and refuses a cent they don’t have', () => {
     const opening = parseOpeningBalanceCsv('code;debit;credit\n1100;1500;\n0500;;1500\n', 'JPY');
     expect(opening.totals).toEqual({ debit: 1500, credit: 1500 });
     const items = parseOpenItemsCsv(
@@ -19,11 +19,9 @@ describe('CSV amounts in the books’ currency', () => {
       'JPY',
     );
     expect(payroll.runs[0]?.totals).toEqual({ debit: 1500, credit: 1500 });
-  });
-
-  it('refuses a cent the currency doesn’t have', () => {
-    const opening = parseOpeningBalanceCsv('code;debit;credit\n1100;1500,50;\n0500;;1500,50\n', 'JPY');
-    expect(codes(opening.problems)).toEqual(['unreadable @ line 2', 'unreadable @ line 3']);
+    // A cent yen don't have is refused, never rounded.
+    const cents = parseOpeningBalanceCsv('code;debit;credit\n1100;1500,50;\n0500;;1500,50\n', 'JPY');
+    expect(codes(cents.problems)).toEqual(['unreadable @ line 2', 'unreadable @ line 3']);
   });
 
   it('reads three decimals for a currency that has them', () => {

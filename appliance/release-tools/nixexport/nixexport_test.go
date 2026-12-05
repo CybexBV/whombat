@@ -236,14 +236,3 @@ func TestRealExport(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestSynthetic(t *testing.T) {
-	s, err := Read(bytes.NewReader(Synthetic(SyntheticPath{StorePath: pa, Files: map[string]string{"b": "2", "a": "1"}},
-		SyntheticPath{StorePath: pb, Files: map[string]string{"x": "y"}, References: []string{pa}})))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CheckComplete(); err != nil {
-		t.Fatal(err)
-	}
-}

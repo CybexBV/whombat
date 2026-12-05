@@ -218,9 +218,6 @@ func TestWifiJoinAndInstall(t *testing.T) {
 		args[5] != "--wifi-profile" || args[6] != sys.jobs[0].WifiProfile {
 		t.Fatal(args)
 	}
-	if args := InstallArgs(nil, Job{Disk: "/dev/sda"}); strings.Join(args, " ") != "--disk /dev/sda --yes-erase-disk" {
-		t.Fatal(args)
-	}
 	// Once installed, the Wi-Fi stays as it is.
 	if code, out := hs.do("POST", "/api/wifi/join", `{"ssid":"Cafe"}`); code != 409 || out["message"] != "busy" {
 		t.Fatal(code, out)

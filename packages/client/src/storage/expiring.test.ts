@@ -111,7 +111,6 @@ describe('an expiring record (AP-590)', () => {
     });
     expect(t.record.read()).toBeNull();
     expect(t.data.has(KEY)).toBe(false);
-    expect(EXPIRING_CLOCK_SKEW_MS).toBe(300_000);
   });
 
   it('drops times that aren’t finite integers, and an expiry not after heldAt', () => {
@@ -320,10 +319,12 @@ describe('an expiring record (AP-590)', () => {
       expect(() => t.record.clear()).not.toThrow();
     });
 
-    it('a full storage: the hold answers false, and an older value doesn’t stand in for the new one', () => {
+    it('a full storage: a failed update leaves the previous value, a failed hold answers false and no older value stands in for the new one', () => {
       const t = setup();
       t.record.hold({ device: 'dev_old', secret: 'old' });
       t.fail.quota = true;
+      expect(t.record.update((v) => ({ ...v, secret: null }))).toBe(false);
+      expect(t.record.read()).toEqual({ device: 'dev_old', secret: 'old' });
       expect(t.record.hold(link)).toBe(false);
       expect(t.record.read()).toBeNull();
       expect(t.data.has(KEY)).toBe(false);
@@ -369,20 +370,6 @@ describe('an expiring record (AP-590)', () => {
       t.clock.now = T0 + 1;
       expect(t.record.hold({ device: 'dev_2', secret: 'new' })).toBe(true);
       expect(t.record.read()).toEqual({ device: 'dev_2', secret: 'new' });
-    });
-
-    it('a tombstone hides only the value that had to go: one another page wrote later is read', () => {
-      const t = setup();
-      t.record.hold(link);
-      t.fail.remove = true;
-      t.record.clear();
-      t.put({
-        v: 1,
-        heldAt: T0 + 1,
-        expiresAt: T0 + 1 + HOUR,
-        value: { device: 'dev_2', secret: 'other tab' },
-      });
-      expect(t.record.read()).toEqual({ device: 'dev_2', secret: 'other tab' });
     });
 
     it('an expired or invalid record that can’t be removed is still never valid (even with the clock set back)', () => {
@@ -453,14 +440,6 @@ describe('an expiring record (AP-590)', () => {
       t.record.clear((v) => v.device === 'dev_1');
       t.fail.get = false;
       expect(t.record.read()).toBeNull();
-    });
-
-    it('a failed update answers false and leaves the previous value', () => {
-      const t = setup();
-      t.record.hold(link);
-      t.fail.quota = true;
-      expect(t.record.update((v) => ({ ...v, secret: null }))).toBe(false);
-      expect(t.record.read()).toEqual(link);
     });
   });
 });

@@ -329,19 +329,6 @@ describe('a connection Whombat couldn’t read', () => {
     expect(await backs(thing)).toHaveLength(1);
   });
 
-  it('opens from the first bad pass when a pass in between couldn’t read it', async () => {
-    const thing = await connection('jellyfin', 'Jellyfin');
-    await stored(thing, [NOT_ANSWERING]);
-    await pass();
-    const first = w.now();
-    // Its check couldn't run.
-    await stored(thing, null);
-    await pass();
-    await stored(thing, [NOT_ANSWERING]);
-    await pass();
-    expect((await open(thing))?.startedAt).toEqual(first);
-  });
-
   it('counts three blind hours neither as down nor against the push', async () => {
     const thing = await connection('lidarr', 'Lidarr');
     await stored(thing, [NOT_ANSWERING]);

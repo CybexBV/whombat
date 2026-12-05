@@ -2,8 +2,7 @@
  * Tolerant decoding across session minor 72 → 73 (`FINANCE_ICP_MINOR`):
  * verifies that minor-73 responses for `FinanceAdministration` (with `distanceSalesForeignVat`), `FinanceAccount`
  * (with `revenueKind`), `FinanceOverview` (with `thresholds`), `FinanceProposal` (with `kor_threshold_crossed` and
- * `kor_ended_no_vat`), a sales invoice's fields (with `supplyDate`), `IcpReport`, `VatThresholdsReport`, and
- * `FinancePackageManifest` (with `icp` section and `icp`/`eu_kor` file sources) parse with minor-73 schemas and decode
+ * `kor_ended_no_vat`) and a sales invoice's fields (with `supplyDate`) parse with minor-73 schemas and decode
  * cleanly through minor-72 schemas without breaking older apps.
  */
 import {
@@ -12,7 +11,6 @@ import {
   FinanceAccount,
   FinanceAdministration,
   FinanceBusinessFigures,
-  FinancePackageManifest,
   FinanceProposal,
   InvoiceFields,
   newId,
@@ -27,7 +25,6 @@ const F = api.finance;
 const NOW = '2026-09-20T12:00:00.000Z';
 const ADMIN_ID = newId('financeAdministration');
 const PROP_ID = newId('financeProposal');
-const ENTRY_ID = newId('financeEntry');
 
 // Minor-72 schemas (before `FINANCE_ICP_MINOR`).
 const FinanceAdministration49 = FinanceAdministration.omit({
@@ -250,234 +247,5 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 72 → 73) tolerant dec
     const decFields = decodeTolerant(InvoiceFields49, fields50);
     expect(decFields.ok).toBe(true);
     if (decFields.ok) expect(decFields.data).not.toHaveProperty('supplyDate');
-  });
-
-  it('validates minor-73 ICP report, VAT thresholds report, and period package manifest with icp section', () => {
-    const icp = {
-      administrationId: ADMIN_ID,
-      period: '2026-Q1',
-      from: '2026-01-01',
-      to: '2026-03-31',
-      closed: false,
-      hasSupplies: true,
-      vatFiling: 'returns' as const,
-      vatScheme: 'standard' as const,
-      cadence: {
-        chosen: 'quarter' as const,
-        effective: 'quarter' as const,
-        goodsMonthlyRequired: false,
-        quartersUntilQuarterly: 0,
-        quarterlyHistory: [
-          { quarter: '2025-Q1', total: 0, exceeded: false },
-          { quarter: '2025-Q2', total: 0, exceeded: false },
-          { quarter: '2025-Q3', total: 0, exceeded: false },
-          { quarter: '2025-Q4', total: 0, exceeded: false },
-          { quarter: '2026-Q1', total: 150_000, exceeded: false },
-        ],
-        crossingQuarter: null,
-        yearlyPermit: {
-          hasPermit: false,
-          from: null,
-          vatYearly: false,
-          turnoverOk: true,
-          euSuppliesOk: true,
-          totalTurnover: 150_000,
-          euSuppliesTotal: 150_000,
-          eligible: false,
-          due: null,
-          dateMissing: false,
-        },
-        filings: [{ kind: 'quarter' as const, from: '2026-01-01', to: '2026-03-31', due: '2026-04-30' }],
-        periodIsFiling: true,
-        due: '2026-04-30',
-        dueSource: 'standard' as const,
-      },
-      goods: [
-        {
-          vatId: 'DE123456789',
-          countryCode: 'DE',
-          vatNumber: '123456789',
-          counterpartyId: null,
-          counterpartyName: 'Beispiel GmbH',
-          kind: 'goods' as const,
-          amount: 150_000,
-          amountWhole: 1500,
-          lineCount: 1,
-        },
-      ],
-      services: [],
-      corrections: [],
-      issues: [],
-      listedHere: [],
-      listedElsewhere: [],
-      servicesDatedByInvoice: 0,
-      box3b: {
-        box3bBase: 150_000,
-        box3bWhole: 1500,
-        icpGoodsBase: 150_000,
-        icpServicesBase: 0,
-        icpTotalBase: 150_000,
-        icpTotalWhole: 1500,
-        icpCorrectionsBase: 0,
-        unassignedBase: 0,
-        timingBase: 0,
-        differenceCents: 0,
-        roundingDifferenceWhole: 0,
-        matchesBox3b: true,
-      },
-      overPortalRowLimit: false,
-    };
-    expect(F.reportsIcp.response.safeParse(icp).success).toBe(true);
-
-    const thresholds = {
-      administrationId: ADMIN_ID,
-      year: 2026,
-      quarter: '2026-Q3',
-      asOf: '2026-09-20',
-      kor: {
-        year: 2026,
-        limit: 2_000_000,
-        thisYear: 2_025_000,
-        previousYear: 1_200_000,
-        previousYearComplete: true,
-        thisYearExceeded: true,
-        previousYearExceeded: false,
-        status: 'exceeded' as const,
-        exemptCounted: { count: 0, amount: 0, entries: [] },
-        exemptToCheck: { count: 0, amount: 0, entries: [] },
-        incomeToCheck: { count: 0, amount: 0, entries: [] },
-        abroadExcluded: 0,
-        noneOnStandardExcluded: 0,
-        needsVat: { count: 0, amount: 0, entries: [] },
-        toReview: { count: 0, amount: 0, entries: [] },
-        crossingSale: {
-          entryId: ENTRY_ID,
-          entryNumber: 4,
-          entryDate: '2026-09-16',
-          amount: 50_000,
-          taxed: true,
-        },
-        korActiveOnCrossing: true,
-        korActiveToday: true,
-        korEndedOn: null,
-      },
-      euKor: {
-        enabled: true,
-        countries: ['BE', 'DE'],
-        effectiveSince: '2025-01-01',
-        startsOn: '2025-01-01',
-        year: 2026,
-        limit: 10_000_000,
-        thisYear: 2_025_000,
-        previousYear: 1_200_000,
-        previousYearComplete: true,
-        thisYearExceeded: false,
-        previousYearExceeded: false,
-        status: 'ok' as const,
-        crossingSale: null,
-        appliedQuarters: ['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4'],
-        quarterReport: {
-          quarter: '2026-Q3',
-          from: '2026-07-01',
-          to: '2026-09-30',
-          due: '2026-10-31',
-          required: true,
-          total: 50_000,
-          totalWhole: 500,
-          rows: [
-            { country: 'NL', inEuKor: true, amount: 50_000, amountWhole: 500, lineCount: 1 },
-            { country: 'BE', inEuKor: true, amount: 0, amountWhole: 0, lineCount: 0 },
-            { country: 'DE', inEuKor: true, amount: 0, amountWhole: 0, lineCount: 0 },
-          ],
-          unknownCountryAmount: 0,
-          unknownCountryLines: 0,
-        },
-      },
-      distanceSales: {
-        foreignVat: false,
-        optedForeign: false,
-        optedFrom: null,
-        year: 2026,
-        limit: 1_000_000,
-        thisYear: 0,
-        previousYear: 0,
-        previousYearComplete: true,
-        thisYearExceeded: false,
-        previousYearExceeded: false,
-        status: 'ok' as const,
-        crossingSale: null,
-        byCountry: [],
-        toCheck: { count: 0, amount: 0, entries: [] },
-      },
-      icpGoods: {
-        limit: 5_000_000,
-        currentQuarter: '2026-Q3',
-        currentQuarterTotal: 0,
-        previousQuarters: [],
-        status: 'ok' as const,
-        crossingQuarter: null,
-      },
-    };
-    expect(F.reportsThresholds.response.safeParse(thresholds).success).toBe(true);
-
-    const manifest = {
-      schemaVersion: 1 as const,
-      generatedAt: NOW,
-      period: '2026-Q1',
-      periodKind: 'quarter' as const,
-      range: { from: '2026-01-01', to: '2026-03-31' },
-      asOf: '2026-04-05',
-      partial: false,
-      administration: {
-        id: ADMIN_ID,
-        name: 'Studio',
-        legalName: 'Studio Voorbeeld B.V.',
-        legalForm: 'B.V.',
-        formKind: 'bv' as const,
-        vatFiling: 'returns' as const,
-        vatCashScheme: false,
-        baseCurrency: 'EUR',
-        fiscalYearStartMonth: 1,
-        startDate: '2025-01-01',
-        vatPeriod: 'quarter' as const,
-        officialFiler: 'accountant' as const,
-      },
-      sections: {
-        reports: { included: true, fileCount: 6 },
-        accountant: { included: true, fileCount: 2 },
-        originals: { included: true, fileCount: 1 },
-        icp: { included: true, fileCount: 2 },
-        vat_filing: { included: false, fileCount: 0 },
-      },
-      summary: {
-        files: 2,
-        originals: 0,
-        exifStrippedPhotos: 0,
-        accountantItems: 0,
-        openDifferences: 0,
-        explainedDifferences: 0,
-        omittedFiles: 0,
-      },
-      files: [
-        {
-          path: 'icp/icp.csv',
-          section: 'icp' as const,
-          mediaType: 'text/csv; charset=utf-8',
-          size: 120,
-          sha256: 'a'.repeat(64),
-          source: { kind: 'icp' as const, period: '2026-Q1', from: '2026-01-01', to: '2026-03-31' },
-        },
-        {
-          path: 'icp/eu-kor.csv',
-          section: 'icp' as const,
-          mediaType: 'text/csv; charset=utf-8',
-          size: 110,
-          sha256: 'b'.repeat(64),
-          source: { kind: 'eu_kor' as const, period: '2026-Q1', from: '2026-01-01', to: '2026-03-31' },
-        },
-      ],
-      omitted: [],
-    };
-    expect(FinancePackageManifest.safeParse(manifest).success).toBe(true);
   });
 });

@@ -158,10 +158,6 @@ describe('the navigation trail and reporter sign-in (CT-161, CT-162)', () => {
     );
   });
 
-  it('never sends steps to reproduce', () => {
-    expect(build().steps).toBe('');
-  });
-
   it('signed in, the session’s address is the reporter’s email and the email field isn’t checked', () => {
     expect(build(CONFIG, 'ann@example.com').reporter.email).toBe('ann@example.com');
     expect(

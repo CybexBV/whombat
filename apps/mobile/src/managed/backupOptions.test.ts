@@ -42,16 +42,9 @@ const cp = (id: string, createdAt: Date, over: Partial<BackupCheckpoint> = {}): 
 });
 
 describe('the options draft (AP-6853)', () => {
-  it('round-trips the recommended policy', () => {
-    const draft = policyDraft(BACKUP_POLICY_DEFAULT);
-    expect(draft).toMatchObject({ frequency: '6h', keep: 'year', limitOn: false, weeklyCheck: true });
-    expect(draftInput(draft)).toEqual({
-      input: { frequency: '6h', keep: BACKUP_KEEP_YEAR, limitBytes: null, weeklyCheck: true },
-    });
-  });
-
-  it('reads 90 days, custom fields and the GB limit', () => {
+  it('reads the recommended policy, 90 days, custom fields and the GB limit', () => {
     const base = policyDraft(BACKUP_POLICY_DEFAULT);
+    expect(draftInput(base)).toMatchObject({ input: { keep: BACKUP_KEEP_YEAR, limitBytes: null } });
     expect(draftInput({ ...base, keep: 'days90' })).toMatchObject({ input: { keep: BACKUP_KEEP_90_DAYS } });
     const custom = { allDays: '3', dailyDays: '10', weeklyWeeks: '4', monthlyMonths: '6' };
     expect(draftInput({ ...base, keep: 'custom', custom })).toMatchObject({
@@ -59,6 +52,11 @@ describe('the options draft (AP-6853)', () => {
     });
     expect(draftInput({ ...base, limitOn: true, limitGb: '50' })).toMatchObject({
       input: { limitBytes: 50_000_000_000 },
+    });
+    // A policy with a limit starts at its GB.
+    expect(policyDraft({ ...BACKUP_POLICY_DEFAULT, limitBytes: 20e9 })).toMatchObject({
+      limitOn: true,
+      limitGb: '20',
     });
   });
 
@@ -68,13 +66,6 @@ describe('the options draft (AP-6853)', () => {
     expect(draftInput({ ...base, keep: 'custom', custom })).toHaveProperty('error');
     expect(draftInput({ ...base, limitOn: true, limitGb: '0.5' })).toHaveProperty('error');
     expect(draftInput({ ...base, limitOn: true, limitGb: 'ten' })).toHaveProperty('error');
-  });
-
-  it('starts a policy with a limit at its GB', () => {
-    expect(policyDraft({ ...BACKUP_POLICY_DEFAULT, limitBytes: 20e9 })).toMatchObject({
-      limitOn: true,
-      limitGb: '20',
-    });
   });
 });
 
@@ -147,33 +138,15 @@ describe('bringing a Whombat back (AP-6860…AP-6863)', () => {
     items: [],
   });
 
-  it('shows the screen for each phase', () => {
-    expect(restoreScreen(null)).toBe('working');
-    expect(restoreScreen(state('restoring'))).toBe('working');
+  it('shows the screen for each phase, and resumes where a restore stands; from the app only one that still waits', () => {
     expect(restoreScreen(state('none'))).toBe('working');
-    expect(restoreScreen(state('checking'))).toBe('almost');
-    expect(restoreScreen(state('failed'))).toBe('failed');
     expect(restoreScreen(state('released'))).toBe('done');
-  });
-
-  it('resumes where a restore stands; from the app only one that still waits', () => {
     expect(bringBackResume(null, false)).toBeNull();
     expect(bringBackResume(state('restoring'), true)).toBe('working');
     expect(bringBackResume(state('checking'), true)).toBe('almost');
     expect(bringBackResume(state('failed'), true)).toBe('failed');
     expect(bringBackResume(state('released'), false)).toBe('done');
     expect(bringBackResume(state('released'), true)).toBeNull();
-  });
-
-  it('prints the paper copy with its own words', () => {
-    const html = kitPrintHtml({
-      name: 'Home',
-      kitText: 'k',
-      qrPayload: null,
-      words: backupOptionsText('en').paper,
-    });
-    expect(html).toContain(backupOptionsText('en').paper.printTitle('Home'));
-    expect(html).not.toContain(backupOptionsText('en').kit.printTitle('Home'));
   });
 });
 

@@ -41,8 +41,8 @@ describe('ManagerClients.apply (review CLI-4)', () => {
         const file = join(dir, 'clients.json');
         const m = new ManagerClients(services, undefined, file);
         let rejected = 0;
-        // 120 durable writes under shared CI storage: 250 ms per round, not a latency contract.
-        for (let i = 0; i < 120; i++) {
+        // Overlaps show within a few dozen rounds; each round is two durable writes on shared CI storage.
+        for (let i = 0; i < 30; i++) {
           signal.throwIfAborted();
           const pushes = await Promise.allSettled([
             m.apply(status(`/persist/whombat/clients/claude/old/claude${'x'.repeat(i % 50)}`, 1)),

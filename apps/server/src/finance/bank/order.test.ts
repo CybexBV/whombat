@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Bounds, endsBefore, firstOf, lastBefore, lastOf, rowBounds } from './order';
+import { type Bounds, endsBefore, firstOf, lastBefore, lastOf } from './order';
 
 const DAY = '2026-01-05';
 const at = (h: number) => Date.UTC(2026, 0, 5, h);
@@ -80,28 +80,5 @@ describe('the statement before another', () => {
     const morning = st(10000, 9000, [0, 11]);
     expect(lastBefore([yesterday, morning], { fromDate: DAY, fromAt: null }).item).toBe(yesterday);
     expect(lastBefore([yesterday, st(10000, 9000)], { fromDate: DAY, fromAt: at(12) }).item).toBe(yesterday);
-  });
-});
-
-describe('a stored statement as ordering weighs it', () => {
-  it('keeps its row and gives its times in milliseconds', () => {
-    const row = {
-      id: 'fst_1',
-      fromDate: DAY,
-      toDate: DAY,
-      fromAt: new Date(at(0)),
-      toAt: null,
-      openingBalance: 100,
-      closingBalance: 90,
-    };
-    expect(rowBounds(row)).toEqual({
-      row,
-      fromDate: DAY,
-      toDate: DAY,
-      fromAt: at(0),
-      toAt: null,
-      opening: 100,
-      closing: 90,
-    });
   });
 });

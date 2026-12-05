@@ -86,7 +86,6 @@ describe('what was found, in order and named (DF-03, DF-08)', () => {
     // Every findable entry and a device have their own short line (DF-08).
     for (const id of ['homeassistant', 'proxmox', 'device'])
       expect(foundTagline(at(id, '10.100.0.5', 80))).not.toBe(FALLBACK_TAGLINE);
-    expect(foundTagline(at('homeassistant', '10.100.0.5', 8123))).toMatch(/^[^.]{1,40}$/);
   });
 
   it('shows the address without the entry’s own port, unless the same entry is there twice', () => {

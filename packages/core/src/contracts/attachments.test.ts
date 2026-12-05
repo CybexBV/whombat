@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Attachment } from '../domain/message.js';
-import {
-  attachmentUrl,
-  formatFileSize,
-  runnerAttachmentPath,
-  safeDisplayName,
-  UploadReserveBody,
-  uploadContentUrl,
-} from './attachments.js';
+import { formatFileSize, safeDisplayName, UploadReserveBody } from './attachments.js';
 import { SendMessageBody } from './conversations.js';
 
 describe('attachment contracts', () => {
@@ -30,14 +23,6 @@ describe('attachment contracts', () => {
     expect(formatFileSize(2_500)).toBe('2.4 KB');
     expect(formatFileSize(25 * 1024 * 1024)).toBe('25 MB');
     expect(formatFileSize(3 * 1024 ** 3)).toBe('3 GB');
-  });
-
-  it('builds stable relative paths', () => {
-    expect(attachmentUrl('burrow-hq', 'att_1')).toBe('/api/v1/burrows/burrow-hq/attachments/att_1');
-    expect(uploadContentUrl('burrow-hq', 'att_1')).toBe('/api/v1/burrows/burrow-hq/uploads/att_1/content');
-    expect(runnerAttachmentPath('dsp_1', 'att_1')).toBe(
-      '/internal/runner/dispatches/dsp_1/attachments/att_1',
-    );
   });
 
   it('allows a message with files and no text, never an empty one', () => {

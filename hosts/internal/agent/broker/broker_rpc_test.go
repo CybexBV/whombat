@@ -141,14 +141,15 @@ func TestSnapshotActions(t *testing.T) {
 	// A slow snapshot answers "timeout" when the RPC deadline nears and
 	// keeps the guest locked until the platform finishes.
 	d.block = make(chan struct{})
-	tctx, cancel := context.WithTimeout(ctx, 5500*time.Millisecond)
+	// The answer is due 5 s before the deadline, so this leaves it a tenth of a second.
+	tctx, cancel := context.WithTimeout(ctx, 5100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	r = b.Action(tctx, proto.ActionRequest{Platform: "incus", GuestID: "web", Action: proto.ActionSnapshotCreate, Args: map[string]string{"snapshot": "slow"}})
 	if r.Code != CodeTimeout || time.Since(start) > 3*time.Second {
 		t.Fatalf("slow create: %+v after %v", r, time.Since(start))
 	}
-	bctx, bcancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	bctx, bcancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	if r := b.Action(bctx, proto.ActionRequest{Platform: "incus", GuestID: "web", Action: proto.ActionPause}); r.Code != CodeBusy {
 		t.Fatalf("guest not locked during a snapshot: %+v", r)
 	}
@@ -190,7 +191,7 @@ func TestHostAction(t *testing.T) {
 	b := NewBroker(&agent.Config{}, func() *proto.Report { return nil }, nil)
 	ran := make(chan []string, 4)
 	b.hostRun = func(argv []string) error { ran <- argv; return nil }
-	b.hostDelay = 50 * time.Millisecond
+	b.hostDelay = 100 * time.Millisecond
 	// The commands a systemd host has, whatever this machine has (a test container has none).
 	b.hostCommands = func(action string) [][]string {
 		if action == proto.ActionHostShutdown {
@@ -204,10 +205,15 @@ func TestHostAction(t *testing.T) {
 	if r := b.Action(context.Background(), proto.ActionRequest{Platform: proto.PlatformHost, GuestID: HostID, Action: proto.ActionStart}); r.Code != CodeUnsupportedAction {
 		t.Fatalf("start host: %+v", r)
 	}
-	start := time.Now()
 	r := b.Action(context.Background(), proto.ActionRequest{Platform: proto.PlatformHost, GuestID: HostID, Action: proto.ActionHostReboot})
-	if !r.OK || r.State != "rebooting" || time.Since(start) > 40*time.Millisecond {
+	if !r.OK || r.State != "rebooting" {
 		t.Fatalf("reboot: %+v", r)
+	}
+	// The answer goes out before the command runs.
+	select {
+	case argv := <-ran:
+		t.Fatalf("ran %v before answering", argv)
+	default:
 	}
 	if r := b.Action(context.Background(), proto.ActionRequest{Platform: proto.PlatformHost, GuestID: HostID, Action: proto.ActionHostShutdown}); !r.OK || !r.Noop {
 		t.Fatalf("second request while pending: %+v", r)
@@ -232,20 +238,6 @@ func TestHostAction(t *testing.T) {
 	bare.hostCommands = func(string) [][]string { return nil }
 	if r := bare.Action(context.Background(), proto.ActionRequest{Platform: proto.PlatformHost, GuestID: HostID, Action: proto.ActionHostReboot}); r.Code != CodeUnsupportedAction || bare.hostPending != "" {
 		t.Fatalf("host without reboot tools: %+v", r)
-	}
-}
-
-func TestHostPowerCommands(t *testing.T) {
-	for _, a := range []string{proto.ActionHostReboot, proto.ActionHostShutdown} {
-		cmds := hostPowerCommands(a)
-		if len(cmds) == 0 {
-			t.Skip("no reboot tools here")
-		}
-		verb := map[string]string{proto.ActionHostReboot: "reboot", proto.ActionHostShutdown: "poweroff"}[a]
-		last := cmds[len(cmds)-1]
-		if !strings.HasSuffix(last[0], "/"+verb) && !(len(last) == 2 && last[1] == verb) {
-			t.Fatalf("%s: %v", a, cmds)
-		}
 	}
 }
 
@@ -446,8 +438,11 @@ func TestInspectDispatch(t *testing.T) {
 	if r.Code != "" || len(r.Ports) > 3 {
 		t.Fatalf("ports: %+v", r)
 	}
-	r = b.Inspect(ctx, proto.InspectRequest{Kind: proto.InspectProcesses, Platform: proto.PlatformHost, GuestID: HostID, Limit: 5})
-	if r.Code != "" || len(r.Processes) != 5 || !r.Truncated {
+	// The process view samples the CPU for a second; a view cut short says it took too long.
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	r = b.Inspect(done, proto.InspectRequest{Kind: proto.InspectProcesses, Platform: proto.PlatformHost, GuestID: HostID, Limit: 5})
+	if r.Code != CodeTimeout {
 		t.Fatalf("processes: %+v", r)
 	}
 	if rows, trunc := capRows([]int{1, 2, 3}, 0, 2, 10); len(rows) != 2 || !trunc {

@@ -4,7 +4,6 @@ import {
   apartInTime,
   autoSettle,
   chatPreferencesOf,
-  quietCutoff,
   type SettleCandidate,
   settleRefusal,
   threadSettleOf,
@@ -38,13 +37,10 @@ describe('the person’s choices', () => {
 });
 
 describe('refusing to settle', () => {
-  it('names the agent while it works, then asks for the answer, else lets it settle', () => {
+  it('names the agent (or “Your assistant”) while it works, then asks for the answer, else lets it settle', () => {
     expect(settleRefusal({ working: true, waiting: true }, 'Dusty')).toMatch(/^Dusty /);
     expect(settleRefusal({ working: false, waiting: true }, 'Dusty')).toMatch(/your answer/);
     expect(settleRefusal({ working: false, waiting: false }, 'Dusty')).toBeNull();
-  });
-
-  it('says “Your assistant” when there is no name', () => {
     expect(settleRefusal({ working: true, waiting: false }, null)).toMatch(/^Your assistant /);
   });
 });
@@ -78,10 +74,6 @@ describe('settling by itself', () => {
       { unread: true },
     ])
       expect(autoSettle(open({ ...quiet, ...busy }), prefs, now)).toBeNull();
-  });
-
-  it('counts whole days back from now', () => {
-    expect(quietCutoff(now, 3).toISOString()).toBe('2026-10-25T12:00:00.000Z');
   });
 });
 

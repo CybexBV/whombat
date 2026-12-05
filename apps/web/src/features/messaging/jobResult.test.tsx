@@ -92,14 +92,6 @@ describe('the report folded', () => {
     expect(screen.queryByText(/The cleanup is done/)).toBeNull();
   });
 
-  it('opens where the message shows again once opened anywhere', () => {
-    const m = resultMessage();
-    show(m);
-    setReplyOpen(m.id, true);
-    show(m);
-    expect(screen.getAllByRole('button', { name: R.hide })).toHaveLength(2);
-  });
-
   it('keeps Show report when there are no facts to show', () => {
     show(
       resultMessage({

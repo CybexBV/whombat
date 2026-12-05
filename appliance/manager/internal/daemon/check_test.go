@@ -33,17 +33,9 @@ func TestCheckTakesAnUpdateAtOnce(t *testing.T) {
 		t.Fatalf("check: %+v %v", res, err)
 	}
 	// Far inside the engine's idle hour: only the wake gets it there.
-	deadline := time.Now().Add(45 * time.Second)
-	for {
-		st, err := h.d.Engine.Load()
-		if err == nil && st.Phase == update.Healthy && st.Current.ReleaseID == testworld.RuntimeGood {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("not Healthy on %s 45 s after the check: %s", testworld.RuntimeGood, h.journal())
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	h.waitFor("Healthy on "+testworld.RuntimeGood+" after the check", func(st *update.State) bool {
+		return st.Phase == update.Healthy && st.Current.ReleaseID == testworld.RuntimeGood
+	})
 	if res, err := broker.Check(ctx, h.cfg.APISocket); err != nil || res.Result != "unchanged" || res.Decision != "" {
 		t.Fatalf("second check: %+v %v", res, err)
 	}

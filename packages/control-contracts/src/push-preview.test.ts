@@ -4,14 +4,11 @@ import { PushPreview, PushRequest } from './device/push.js';
 const base = { kind: 'message', ref: 'a'.repeat(22), handles: ['b'.repeat(30)], ttlS: 60 };
 
 describe('push previews (CT-286)', () => {
-  it('takes any script, curly quotes and emoji on one line', () => {
+  it('takes any script on one line; refuses newlines, tabs, invisible characters and over-long lines', () => {
     expect(
       PushPreview.safeParse({ title: 'Banjo · #général', body: '“Klaar” — PR #42 🎉 日本語' }).success,
     ).toBe(true);
     expect(PushPreview.safeParse({ title: 'Banjo', body: '' }).success).toBe(true);
-  });
-
-  it('refuses newlines, tabs, invisible characters and over-long lines', () => {
     expect(PushPreview.safeParse({ title: 'Banjo', body: 'a\nb' }).success).toBe(false);
     expect(PushPreview.safeParse({ title: 'Banjo', body: 'a\tb' }).success).toBe(false);
     expect(PushPreview.safeParse({ title: 'Banjo', body: 'a​b' }).success).toBe(false);

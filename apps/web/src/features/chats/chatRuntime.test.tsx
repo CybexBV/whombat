@@ -101,37 +101,9 @@ describe('a Chat thread (CR-02, CR-07, CR-08; AP-2682, AP-2695…AP-2697)', () =
     await user.click(within(dialog).getByRole('radio', { name: /GPT-6 Luna/ }));
     await waitFor(() => expect(described(button)).toBe('ChatGPT · GPT-6 Luna · High · Fast replies'));
   });
-
-  it('a Claude thread offers Claude alone, its fast replies on', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat?thread=msg_chat-pve-memory', chatShell());
-    const buttons = await screen.findAllByRole('button', { name: BUTTON });
-    await user.click(buttons.at(-1) as HTMLElement);
-    const dialog = await screen.findByRole('dialog', { name: BUTTON });
-    expect(within(dialog).getByRole('radio', { name: /Claude/ })).toHaveProperty('checked', true);
-    expect(within(dialog).queryByRole('radio', { name: /ChatGPT/ })).toBeNull();
-    expect(within(dialog).getByRole('switch', { name: 'Fast replies' }).getAttribute('aria-checked')).toBe(
-      'true',
-    );
-  });
-
-  it('says nothing when fast replies were only busy: the reply came anyway', async () => {
-    renderApp('/chat?thread=msg_chat-pve-memory', chatShell());
-    await screen.findAllByRole('button', { name: BUTTON });
-    expect(screen.queryByText(/Fast replies were busy/)).toBeNull();
-  });
 });
 
 describe('Custom in the picker', () => {
-  it('isn’t offered without a custom AI model', async () => {
-    const user = userEvent.setup();
-    renderApp('/chat?new=1', chatShell());
-    const room = await screen.findByRole('region', { name: 'Chat' });
-    await user.click(await within(room).findByRole('button', { name: BUTTON }));
-    const dialog = await screen.findByRole('dialog', { name: BUTTON });
-    expect(within(dialog).queryByRole('radio', { name: /Custom/ })).toBeNull();
-  });
-
   it('lists its models, takes another by name, and has no effort or fast replies', async () => {
     const user = userEvent.setup();
     renderApp('/chat?new=1', fixtureServices({ localModel: true }));

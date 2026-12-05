@@ -58,7 +58,9 @@ async function burrowOf(services: ReturnType<typeof world>['services']): Promise
   return slug;
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 50));
+/** Waits until no read is on its way, so a read that a page would have started has reached the box. */
+const idle = (services: ReturnType<typeof world>['services']) =>
+  vi.waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
 
 describe('warmBurrow', () => {
   it('asks the bootstrap, the sidebar’s reads and Chat’s rooms, then the room’s conversation and messages', async () => {
@@ -112,19 +114,20 @@ describe('warmBurrow', () => {
     const burrow = await burrowOf(services);
     warmBurrow(services, burrow, '/');
     await vi.waitFor(() => expect(asked.some((p) => p.includes('/messages'))).toBe(true));
-    await settle();
-    const count = asked.length;
+    await idle(services);
+    // Everything is cached by now, so count the asking itself rather than what reaches the box.
+    const ensure = vi.spyOn(services.queryClient, 'ensureQueryData');
     warmBurrow(services, burrow, '/chat');
-    await settle();
-    expect(asked.length).toBe(count);
+    expect(ensure).not.toHaveBeenCalled();
   });
 
   it('opens no room for a page that isn’t one', async () => {
     const { services, asked } = world();
     const burrow = await burrowOf(services);
     warmBurrow(services, burrow, '/settings');
-    await vi.waitFor(() => expect(asked.some((p) => p.endsWith('/chats'))).toBe(true));
-    await settle();
+    const chats = services.queries.endpoint(api.chats.list, { params: { burrow }, query: {} }).queryKey;
+    await vi.waitFor(() => expect(services.queryClient.getQueryState(chats)?.status).toBe('success'));
+    await idle(services);
     expect(asked.some((p) => p.includes('/messages') || p.includes('/conversations/'))).toBe(false);
   });
 });

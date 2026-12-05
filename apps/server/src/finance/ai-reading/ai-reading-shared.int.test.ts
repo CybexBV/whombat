@@ -852,36 +852,6 @@ describe('Finance shared-source AI reading and waiting tap', () => {
     expect(modelsDone.waiting).toEqual({ total: 0, unreadable: 0, noSupplier: 0, missingFields: 0 });
     expect(modelsDone.sharedBlocked).toEqual([]);
   });
-  it('leaves a business that stopped before the document’s known day out of the consent of a shared source', async () => {
-    const all = [adminAId, adminBId, adminCId].sort();
-    const scan = await mailed('shared-stopped.pdf', scannedPdf('shared-stopped'), all);
-    try {
-      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(all);
-      // A scan has no day read: it may be the stopped business's last invoice, so that business must agree too.
-      await db()
-        .update(financeAdministrations)
-        .set({ endedOn: '2025-12-31' })
-        .where(eq(financeAdministrations.id, adminCId));
-      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(all);
-      // Dated after it stopped, it can't be that business's.
-      await dateDossier(scan.id, '2026-02-10');
-      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(
-        [adminAId, adminBId].sort(),
-      );
-      await dateDossier(scan.id, '2025-12-31');
-      expect(await governingAdminIdsOf(db(), { id: scan.id, adminId: null })).toEqual(all);
-    } finally {
-      await db()
-        .update(financeAdministrations)
-        .set({ endedOn: null })
-        .where(eq(financeAdministrations.id, adminCId));
-      await db()
-        .update(financeDossiers)
-        .set({ setAsideAt: new Date() })
-        .where(eq(financeDossiers.id, scan.id));
-    }
-  });
-
   it('asks every business the mail folder serves today, also one added after the document came in', async () => {
     await setAiReading(adminAId, { enabled: true, ...LOCAL });
     await setAiReading(adminBId, { enabled: true, ...LOCAL });

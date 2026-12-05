@@ -40,25 +40,16 @@ async function runnerFor(bridge: HermesHomeBridge) {
 }
 
 describe('the Hermes-home bridge (HE-38)', () => {
-  it('hands steps to the runner’s worker and checks what comes back', async () => {
+  it('hands steps to the runner’s worker, says why one was refused, and moves a home’s archive in chunks both ways', async () => {
     const bridge = new HermesHomeBridge(5_000);
     await runnerFor(bridge);
-    const written = await bridge.call('memory.write', { file: 'user', entries: ['Mara'] });
-    expect(written.entries).toEqual(['Mara']);
-    expect((await bridge.call('memory.read', {})).user.entries).toEqual(['Mara']);
+    await bridge.call('memory.write', { file: 'memory', entries: ['Deploys from main'] });
     const refused = await bridge
-      .call('memory.write', { file: 'user', entries: ['x'], ifVersion: 'old' })
+      .call('memory.write', { file: 'memory', entries: ['x'], ifVersion: 'old' })
       .catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(HermesHomeCallError);
     expect((refused as HermesHomeCallError).code).toBe('conflict');
     expect(bridge.runnerSeen).toBe(true);
-    bridge.close();
-  });
-
-  it('moves a home’s archive in chunks both ways', async () => {
-    const bridge = new HermesHomeBridge(5_000);
-    await runnerFor(bridge);
-    await bridge.call('memory.write', { file: 'memory', entries: ['Deploys from main'] });
     const out = await exportHome(bridge, { kind: 'profile', home: 'person' });
     const bytes: Buffer[] = [];
     for await (const chunk of out.read()) bytes.push(chunk);

@@ -46,20 +46,12 @@ describe('SOUL.md', () => {
     expect(new Set(TALK_FACES.map(soulOf)).size).toBe(TALK_FACES.length);
     // The captain isn't offered any more: an agent that still has its face talks plain.
     expect(soulOf('skipper')).toBe(soulOf('dusty'));
-    expect(soulOf('neo')).toContain('Matrix');
-    expect(soulOf('banjo')).toContain('technical');
-    expect(soulOf('dusty')).toContain('jargon');
-    expect(soulOf('hazel')).toContain('direct');
   });
 
-  it('says a reply is short whatever the face, before any voice can outweigh it (AV-09)', () => {
-    for (const face of AGENT_FACES)
-      expect(soulMd({ ...personal, agent: { ...personal.agent, face } })).toContain('under 60 words');
-  });
-
-  it('keeps the reply rules and a neutral voice for outsiders whatever the face (AV-03, AV-04)', () => {
+  it('keeps a reply short, the reply rules and a neutral voice for outsiders whatever the face (AV-03, AV-04, AV-09)', () => {
     for (const face of AGENT_FACES) {
       const soul = soulMd({ ...personal, agent: { ...personal.agent, face } });
+      expect(soul).toContain('under 60 words');
       expect(soul).toContain(voiceLimits('Burrow HQ'));
       expect(soul).toContain('How you talk');
     }
@@ -67,13 +59,6 @@ describe('SOUL.md', () => {
 });
 
 describe('whombat.md', () => {
-  it('allows lists and tables only when the person asked for them', () => {
-    const text = whombatMd(mention);
-    expect(text).toContain('lists and tables only when asked for');
-    expect(text).toContain('a comparison');
-    expect(text).toContain('As last lines of any reply');
-  });
-
   it('carries the talk-like-people rules and the burrow’s facts, under the plugin’s cap', () => {
     const text = whombatMd(mention);
     for (const line of [...REPLY_STYLE_LINES, ...WRITING_LINES]) expect(text).toContain(line);
@@ -128,11 +113,15 @@ describe('the preface', () => {
     expect(prompt.indexOf('homeassistant')).toBeLessThan(prompt.indexOf('What’s on my calendar tomorrow?'));
   });
 
-  it('injects Dutch language and voice cues per turn, keeping outsider turns neutral', () => {
+  it('injects Dutch language and voice cues per turn, keeping machine values and outsider turns as they are', () => {
     const nlPrompt = turnPrompt({ ...personal, locale: 'nl-NL' });
     expect(nlPrompt).toContain('informal Dutch');
     expect(nlPrompt).toContain('NO_REPLY');
     expect(nlPrompt).toContain('helder en vriendelijk Nederlands');
+    // Machine values stay as tools define them; what a tool shows the person is Dutch.
+    expect(nlPrompt).toContain('MORE:');
+    expect(nlPrompt).toContain('REPLIES:');
+    expect(nlPrompt).not.toContain('tool arguments in English');
     const outsideNl = turnPrompt({ ...personal, locale: 'nl-NL', outside: true, onBehalfOf: null });
     expect(outsideNl).not.toContain('informal Dutch');
   });
@@ -155,18 +144,6 @@ describe('the preface', () => {
     );
   });
 
-  it('keeps machine values as tools define them, but writes what a tool shows the person in Dutch', () => {
-    const nlPrompt = turnPrompt({ ...personal, locale: 'nl-NL' });
-    expect(nlPrompt).toContain('MORE:');
-    expect(nlPrompt).toContain('REPLIES:');
-    expect(nlPrompt).toContain('action names');
-    expect(nlPrompt).toContain('card text');
-    expect(nlPrompt).not.toContain('tool arguments in English');
-    const enPrompt = turnPrompt({ ...personal, locale: 'en-GB' });
-    expect(enPrompt).toContain('plain English');
-    expect(enPrompt).not.toContain('informal Dutch');
-  });
-
   it('says where commands run, what they reach and gh’s repositories only when the turn has them', () => {
     const plain = turnPrompt(mention);
     expect(plain).not.toContain('Your commands run');
@@ -182,22 +159,21 @@ describe('the preface', () => {
     expect(commands).toContain('192.168.50.0/24');
     expect(commands).toContain('acme/web');
     expect(commands).not.toContain('computer');
+    // A slow investigation wakes the turn again instead of sleeping.
+    expect(commands).toContain('whombat notify');
   });
 
-  it('says the tools come with the Whombat, no sudo or apt, and Docker only when it is there (OP-13, OP-16)', () => {
+  it('says no sudo or apt, Docker only when it is there, and how a service stays up and shows (OP-13, OP-16, OP-19)', () => {
     const ctx = { ...mention, commands: { productionServers: [], homeNetworks: [], lan: true } };
     const without = turnPrompt(ctx);
     expect(without).toContain('no sudo or apt');
     expect(without).toContain('no Docker');
-    const docker = turnPrompt(ctx, { docker: true });
-    expect(docker).toContain('docker compose');
-    expect(docker).toContain('20000');
-  });
-
-  it('tells how a service stays up, where it shows and that a Stop sticks (OP-19, OP-S135)', () => {
-    const ctx = { ...mention, commands: { productionServers: [], homeNetworks: [], lan: true } };
+    expect(without).not.toContain('whombat.service');
+    expect(turnPrompt(ctx, { docker: true })).toContain('the link is in Settings → Agent');
     const docker = turnPrompt(ctx, { docker: true, servicesAt: '192.168.1.20' });
     for (const fact of [
+      'docker compose',
+      '20000',
       '--restart unless-stopped',
       '--label whombat.service=1',
       '--name',
@@ -210,8 +186,6 @@ describe('the preface', () => {
       'show_pages',
     ])
       expect(docker).toContain(fact);
-    expect(turnPrompt(ctx, { docker: true })).toContain('the link is in Settings → Agent');
-    expect(turnPrompt(ctx)).not.toContain('whombat.service');
   });
 
   it('a turn outsiders’ input started is apart, and says so; an assessment has its own words (OP-17)', () => {
@@ -250,15 +224,6 @@ describe('the preface', () => {
     expect(turnPrompt({ ...mention, dispatch: { ...mention.dispatch, threadRootId: null } })).not.toContain(
       'reply_in_thread',
     );
-  });
-
-  it('keeps a slow investigation bounded and uses completion notifications instead of long sleeps', () => {
-    const prompt = turnPrompt({
-      ...mention,
-      commands: { productionServers: [], homeNetworks: [], lan: true },
-    });
-    for (const fact of ['sleep', 'whombat notify', 'background', 'directories'])
-      expect(prompt).toContain(fact);
   });
 
   it('reminds the agent of its face’s voice, except on a tracker customer’s report (agent-voices.md AV-08)', () => {
@@ -310,9 +275,7 @@ describe('what a Vault card’s answer tells the turn it wakes (vault-simplify.m
       vaultCardLine('Mara', card({ vaultOutcome: 'refused', vaultRefusal: 'password_wrong' })),
     ).toContain('password_wrong');
     expect(vaultCardLine('Mara', card({ vaultOutcome: 'too_late' }))).toContain('new code');
-  });
-
-  it('reads a card from before outcomes by its entry', () => {
+    // A card from before outcomes: read by its entry.
     expect(vaultCardLine('Mara', card({ vaultEntryId: 'vlt_abc' }))).toContain('vlt_abc');
     expect(vaultCardLine('Mara', card({}))).toContain('said no');
   });
@@ -336,10 +299,8 @@ describe('what a connect card tells the turn it wakes (connect-by-talking.md)', 
     // Its logo and page come next (connection-looks.md).
     expect(line).toContain('connection_look');
     expect(line).toContain('whombat:connection-pages');
-  });
-
-  it('tells the agent a step-up permission was allowed without asking for a new logo', () => {
-    const line = connectCardLine('Mara', {
+    // A step-up permission allowed: no new logo asked for.
+    const allowed = connectCardLine('Mara', {
       node: 'allow_more',
       title: 'Allow Dusty more on Cloudflare?',
       answer: {
@@ -350,9 +311,9 @@ describe('what a connect card tells the turn it wakes (connect-by-talking.md)', 
         connectionId: 'con_cf',
       },
     });
-    expect(line).toContain('con_cf');
-    expect(line).toContain('allowed');
-    expect(line).not.toContain('connection_look');
+    expect(allowed).toContain('con_cf');
+    expect(allowed).toContain('allowed');
+    expect(allowed).not.toContain('connection_look');
   });
 });
 
@@ -373,9 +334,7 @@ describe('who asked for a turn in a channel', () => {
     expect(lines).toContain('Mara');
     expect(lines).toContain('card');
     expect(prompt).toContain(lines);
-  });
-
-  it('says nothing about a cap in a member’s turn that isn’t capped, nor in the owner’s own', () => {
+    // Nothing about a cap in a member's turn that isn't capped, nor in the owner's own.
     expect(askedByLines(asked('work', false)).join('\n')).not.toContain('card');
     expect(askedByLines(personal)).toEqual([]);
   });

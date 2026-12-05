@@ -114,7 +114,10 @@ describe('parseState', () => {
     expect(s).toEqual({ mode: 'console', now: '', claim: null, footer: '', desk: null });
   });
 
-  it('drops an unknown claim state and an empty burrow name', () => {
+  it('refuses what isn’t a state, and drops an unknown claim state and an empty burrow name', () => {
+    expect(parseState(null)).toBeNull();
+    expect(parseState([])).toBeNull();
+    expect(parseState({ mode: 'shell' })).toBeNull();
     const a = parseState({ mode: 'console', claim: { state: 'exploded' } });
     expect(a?.mode === 'console' && a.claim).toBeNull();
     const b = parseState({
@@ -172,12 +175,6 @@ describe('parseState', () => {
     expect(s.install.percent).toBe(100);
     expect(s.install.step).toBe('copy');
   });
-
-  it('refuses what isn’t a state', () => {
-    expect(parseState(null)).toBeNull();
-    expect(parseState([])).toBeNull();
-    expect(parseState({ mode: 'shell' })).toBeNull();
-  });
 });
 
 describe('the console alert (contracts 4.3, CG-400)', () => {
@@ -211,7 +208,7 @@ describe('the start problem (CG-409)', () => {
   const claim = (state: string, start: unknown) =>
     parseState({ mode: 'console', claim: { state, claimUrl: '', appUrl: '', start } });
 
-  it('passes a known problem on while starting', () => {
+  it('passes a known problem on while starting, and nothing else', () => {
     const s = claim('starting', { problem: 'release-missing', release: 'whombat-20261120.15' });
     expect(s?.mode === 'console' && s.claim?.start).toEqual({
       problem: 'release-missing',
@@ -219,9 +216,7 @@ describe('the start problem (CG-409)', () => {
     });
     const o = claim('starting', { problem: 'offline' });
     expect(o?.mode === 'console' && o.claim?.start).toEqual({ problem: 'offline', release: '' });
-  });
-
-  it('leaves it out on any other screen, or when it has no words for it', () => {
+    // Left out on any other screen, or when the page has no words for it.
     for (const [state, start] of [
       ['waiting', { problem: 'offline' }],
       ['claimed', { problem: 'failed' }],

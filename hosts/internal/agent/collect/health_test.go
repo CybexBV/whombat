@@ -29,17 +29,6 @@ func TestPressure(t *testing.T) {
 	}
 }
 
-// Steal is not usage: a VM whose hypervisor is busy is not busy itself.
-func TestCPUSteal(t *testing.T) {
-	prev, _ := parseCPULine([]byte("cpu  1000 0 500 8000 100 0 0 0 0 0\n"))
-	// +200 user, +100 system, +500 idle, +0 iowait, +200 steal = 1000.
-	cur, _ := parseCPULine([]byte("cpu  1200 0 600 8500 100 0 0 200 0 0\n"))
-	c := cpuPercents(prev, cur)
-	if c.StealPct != 20 || c.UsagePct != 30 {
-		t.Errorf("steal %v usage %v", c.StealPct, c.UsagePct)
-	}
-}
-
 func TestKernelVersions(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
@@ -134,22 +123,23 @@ func TestTimeSync(t *testing.T) {
 	if s, _, _ := parseChronyTracking([]byte("7F7F0101,,10,0.0,0,0,0,0,0,0,0,0,0,Not synchronised")); s {
 		t.Error("chrony unsynchronised")
 	}
-	// A sandbox that blocks adjtimex falls back to timesyncd's marker.
 	old := adjtimex
 	defer func() { adjtimex = old }()
-	adjtimex = func() (int, int32, int64, error) { return -1, 0, 0, syscall.EPERM }
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"run/systemd/timesync/synchronized": ""})
-	synced, offset, err := timeStatus(context.Background(), fsRoot(dir))
-	if _, lerr := lookPath("chronyc"); lerr == nil {
-		t.Skip("chronyc installed here; fallback order differs")
-	}
-	if err != nil || synced == nil || !*synced || offset != nil {
-		t.Errorf("fallback: %v %v %v", synced, offset, err)
-	}
 	adjtimex = func() (int, int32, int64, error) { return -1, 0, 0, errors.New("boom") }
 	if _, _, err := timeStatus(context.Background(), fsRoot(dir)); err == nil {
 		t.Error("other errors are reported")
+	}
+	// A sandbox that blocks adjtimex falls back to timesyncd's marker. The
+	// fallback asks chronyc first, so skip that check where it is installed.
+	if _, lerr := lookPath("chronyc"); lerr == nil {
+		return
+	}
+	adjtimex = func() (int, int32, int64, error) { return -1, 0, 0, syscall.EPERM }
+	synced, offset, err := timeStatus(context.Background(), fsRoot(dir))
+	if err != nil || synced == nil || !*synced || offset != nil {
+		t.Errorf("fallback: %v %v %v", synced, offset, err)
 	}
 }
 

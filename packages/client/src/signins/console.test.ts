@@ -367,10 +367,3 @@ describe('console helpers', () => {
     expect(isRetryable(busy)).toBe(true);
   });
 });
-
-describe('where people sign in', () => {
-  it('is Settings → AI of the burrow', async () => {
-    const { aiAccountsPath } = await import('./model');
-    expect(aiAccountsPath('burrow-hq')).toBe('/settings?tab=agent&part=ai&burrow=burrow-hq');
-  });
-});

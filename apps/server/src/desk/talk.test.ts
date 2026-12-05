@@ -958,7 +958,10 @@ describe('the conversation as the screen shows it (DK-63, DK-T15)', () => {
     expect(fit.earlier).toBe(8);
     expect(fit.messages[0]?.id).toBe('msg_0005');
     const small = fitSession(many.slice(0, 10), 0, 500);
+    // Too many bytes: the oldest go first, the newest stays.
+    expect(small.messages.length).toBeGreaterThan(0);
     expect(small.messages.length).toBeLessThan(10);
+    expect(small.messages.at(-1)?.id).toBe('msg_0009');
     expect(small.earlier).toBe(10 - small.messages.length);
   });
 

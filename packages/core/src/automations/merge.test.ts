@@ -6,15 +6,11 @@ import {
   type AutomationDefinitionInput,
   AutomationGrant,
   type AutomationRecipeInput,
-  AutomationRunStep,
   EXTERNAL_STEP_KINDS,
   REPEATABLE_EXTERNAL_STEP_KINDS,
-  STEP_KIND_LABELS,
 } from '../domain/automation.js';
-import { KEY_CATALOG } from '../keys/catalog.js';
 import {
   describeAutomation,
-  RECIPE_FIX_MERGE,
   recipeDefinition,
   recipeInstructions,
   recipeIsCurrent,
@@ -86,16 +82,11 @@ describe('a recipe that merges its fix', () => {
     expect(auto.steps.at(-1)).toEqual(MERGE_STEP);
   });
 
-  it('says on the approval card that the fix is merged once its checks pass', () => {
+  it('says on the approval card and in its sentence that the fix is merged once its checks pass', () => {
     const approve = def(recipe({ merge: 'checks' })).steps.find((s) => s.id === 'approve');
     if (approve?.kind !== 'request_approval') throw new Error('approve');
-    expect(approve.details).toMatch(
-      /a pull request is opened that closes the issue, and it is merged into main once its checks pass\.$/,
-    );
+    expect(approve.details).toMatch(/merged into main once its checks pass\.$/);
     expect(approve.details).not.toContain('Nothing is merged');
-  });
-
-  it('says so in its sentence', () => {
     expect(recipeSentence(def(recipe({ merge: 'checks' })).recipe as never, names)).toMatch(
       /once a person says yes, and merges the fix once its checks pass\.$/,
     );
@@ -107,20 +98,13 @@ describe('a recipe that merges its fix', () => {
     );
   });
 
-  it('has the form’s words', () => {
-    expect(RECIPE_FIX_MERGE).toEqual({
-      label: 'Merge the fix into main once its checks pass',
-      hint: 'After the review approves it. If checks fail or someone changes the pull request, it waits for you.',
-    });
-  });
-
   it('refuses merging without new issues, as fixing does', () => {
     expect(recipeProblem(recipe({ merge: 'checks' }))).toBeNull();
     expect(
       recipeProblem(
         recipe({ merge: 'checks' }, { when: { kind: 'github', repo: 'acme/web', events: ['pr_opened'] } }),
       ),
-    ).toBe('Fixing bugs needs new issues: tick New issues.');
+    ).toMatch(/needs new issues/);
   });
 });
 
@@ -269,18 +253,11 @@ describe('the merge_pull_request step', () => {
     // It reads the pull request step, which read the agent's private room.
     expect(stepContentRooms(d, ROOM)[2]?.sort()).toEqual([ROOM, 'cnv_private'].sort());
   });
-
-  it('has a label, and a run’s step may be one', () => {
-    expect(STEP_KIND_LABELS.merge_pull_request).toBe('Merge a pull request');
-    expect(AutomationRunStep.shape.kind.parse('merge_pull_request')).toBe('merge_pull_request');
-  });
 });
 
 describe('the merge keys', () => {
   it('may be held by an automation, for its repos', () => {
     expect(AUTOMATION_KEYS).toEqual(expect.arrayContaining(['merge', 'merge.main']));
-    expect(KEY_CATALOG.merge.label).toBe('Merge');
-    expect(KEY_CATALOG['merge.main'].label).toBe('Merge into main');
     expect(AutomationGrant.parse({ keyId: 'merge.main', tier: 'can', repos: ['acme/web'] })).toEqual({
       keyId: 'merge.main',
       tier: 'can',

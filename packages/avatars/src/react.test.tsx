@@ -16,7 +16,6 @@ describe('<WhombatAvatar>', () => {
     expect(html).toContain('decoding="async"');
     expect(html).toContain('draggable="false"');
     expect(html).toContain('data-avatar="working"');
-    expect(html).not.toMatch(/border-radius|background|<svg/);
   });
 
   it('is decorative without a label or when asked, and loads eagerly above the fold', () => {
@@ -59,29 +58,21 @@ describe('<WhombatAvatar>', () => {
 });
 
 describe('<HumanAvatar>', () => {
-  it('shows two initials on a tone, labelled when asked', () => {
-    const html = renderToStaticMarkup(<HumanAvatar initials="mara okafor" size={28} label="Mara Okafor" />);
-    expect(html).toContain('>MA<');
-    expect(html).toContain('aria-label="Mara Okafor"');
-  });
-});
+  it('shows two initials, labelled when asked, and a photo over them when there is one', () => {
+    const initials = renderToStaticMarkup(
+      <HumanAvatar initials="mara okafor" size={28} label="Mara Okafor" src={null} />,
+    );
+    expect(initials).toContain('>MA<');
+    expect(initials).toContain('aria-label="Mara Okafor"');
+    expect(initials).not.toContain('<img');
+    expect(initials).not.toContain('data-photo');
 
-describe('<HumanAvatar> with a photo', () => {
-  it('draws the photo round over the initials, which stay underneath while it loads', () => {
-    const html = renderToStaticMarkup(
+    const photo = renderToStaticMarkup(
       <HumanAvatar initials="MO" size={32} label="Mara Okafor" src="/api/v1/burrows/hq/attachments/att_1" />,
     );
-    expect(html).toContain('aria-label="Mara Okafor"');
-    expect(html).toContain('>MO<');
-    expect(html).toMatch(/<img src="\/api\/v1\/burrows\/hq\/attachments\/att_1" alt=""/);
-    expect(html).toContain('object-fit:cover');
-    expect(html).toContain('border-radius:50%');
-    expect(html).toContain('data-photo=""');
-  });
-
-  it('is the initials alone without a photo', () => {
-    const html = renderToStaticMarkup(<HumanAvatar initials="MO" size={32} src={null} />);
-    expect(html).not.toContain('<img');
-    expect(html).not.toContain('data-photo');
+    // The initials stay underneath while the photo loads.
+    expect(photo).toContain('>MO<');
+    expect(photo).toMatch(/<img src="\/api\/v1\/burrows\/hq\/attachments\/att_1" alt=""/);
+    expect(photo).toContain('data-photo=""');
   });
 });

@@ -103,7 +103,7 @@ describe('Asks you first in the demo world', () => {
 describe('Renaming in the demo world', () => {
   type Named = { id: string; name: string };
 
-  it('keeps a server’s name, says it everywhere and puts the id back for null', async () => {
+  it('keeps a server’s name, says it everywhere, puts the id back for null and refuses a name another has', async () => {
     const w = world();
     const saved: { name?: string | null } = await w.call(
       api.hosts.updateServer,
@@ -126,10 +126,7 @@ describe('Renaming in the demo world', () => {
     await w.call(api.hosts.updateServer, '/hosts/servers/thetitan', send('PATCH', { name: null }));
     const back: { server: { name?: string } } = await w.call(api.hosts.getServer, '/hosts/servers/thetitan');
     expect(back.server.name).toBeUndefined();
-  });
-
-  it('refuses a name another server goes by, on the name', async () => {
-    const w = world();
+    // A name another server goes by is refused, on the name.
     const res = await w.raw('/hosts/servers/thetitan', send('PATCH', { name: 'PVE-01' }));
     expect(res.status).toBe(409);
     const body = (await res.json()) as { error: { fields: { name?: string[] } } };

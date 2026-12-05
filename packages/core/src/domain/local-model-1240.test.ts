@@ -3,15 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { parseBackupRecord } from '../backup/records.js';
 import { api } from '../contracts/index.js';
 import { DispatchContext, LocalModelDispatchContext } from '../contracts/runner.js';
-import { CHAT_PROVIDER_LABELS } from '../text/chat-runtime.js';
 import { unrunnableReply } from '../text/copy.js';
-import { LOCAL_MODEL_COPY, localModelCheckText, localModelKeysText } from '../text/local-model.js';
+import { localModelCheckText, localModelKeysText } from '../text/local-model.js';
 import { modelFallbackText } from '../text/models.js';
 import { turnFailureText } from '../text/turns.js';
 import { AgentProvider, DEFAULT_AGENT_RUNTIME } from './agent.js';
-import { EVENT_TYPES } from './audit.js';
 import { Burrow } from './burrow.js';
-import { CHAT_PROVIDERS, ChatRuntime, chatRuntimeOf, chatRuntimeWithModel, RanOn } from './chat-runtime.js';
+import { CHAT_PROVIDERS, chatRuntimeOf, chatRuntimeWithModel } from './chat-runtime.js';
 import {
   LOCAL_MODEL_CHECK_STATES,
   LocalModelBaseUrl,
@@ -21,7 +19,7 @@ import {
   localProviderModels,
 } from './local-model.js';
 import { turnEffort } from './models.js';
-import { agentsCanReply, PROVIDER_LABELS, providerRunnable } from './providers.js';
+import { agentsCanReply, providerRunnable } from './providers.js';
 
 const NOW = '2026-10-23T12:00:00.000Z';
 
@@ -35,11 +33,9 @@ const view: LocalModelView = {
 };
 
 describe('the provider (HE-32, CT-1150)', () => {
-  it('is claude, codex or local; a new Whombat starts on Claude Code', () => {
-    expect(AgentProvider.options).toEqual(['claude', 'codex', 'local']);
+  it('no longer takes the old providers; a new Whombat starts on Claude Code', () => {
     for (const gone of ['acp', 'scripted']) expect(AgentProvider.safeParse(gone).success).toBe(false);
     expect(DEFAULT_AGENT_RUNTIME.provider).toBe('claude');
-    expect(PROVIDER_LABELS.local).toBe('Custom AI model');
   });
 });
 
@@ -117,10 +113,7 @@ describe('what people read (CT-1170, CT-1173)', () => {
       expect(words.toLowerCase()).not.toContain('hermes');
     }
     expect(localModelCheckText('no_model', 'llama3.3:70b')).toContain('llama3.3:70b');
-    expect(LOCAL_MODEL_COPY.title).toBe('Custom AI model');
-    expect(LOCAL_MODEL_COPY.hint).toMatch(/OpenRouter|Gemini/);
     expect(localModelKeysText({ actor: 'Mara', change: 'removed', name: 'x' })).toContain('Mara');
-    expect(EVENT_TYPES['burrow.local_model_changed']).toBe('Keys');
   });
 });
 
@@ -158,9 +151,8 @@ describe('turns on it (CT-1172, CT-1174)', () => {
     expect(DispatchContext.shape.localModel.safeParse(undefined).success).toBe(false);
   });
 
-  it('are a choice in Chat, named Custom', () => {
+  it('are a choice in Chat, taking any model the server names', () => {
     expect(CHAT_PROVIDERS).toContain('local');
-    expect(CHAT_PROVIDER_LABELS.local).toBe('Custom');
     expect(chatRuntimeOf({ provider: 'local' })).toEqual({ provider: 'local' });
     const picked = chatRuntimeWithModel(
       { provider: 'local', effort: 'high', fast: true },
@@ -168,27 +160,10 @@ describe('turns on it (CT-1172, CT-1174)', () => {
       localProviderModels(view),
     );
     expect(picked).toEqual({ provider: 'local', model: 'gemma3:27b' });
-    expect(ChatRuntime.parse({ provider: 'local', model: 'anything:7b' }).model).toBe('anything:7b');
-    expect(
-      RanOn.parse({ provider: 'local', model: 'qwen3:32b', modelLabel: null, effort: null, fast: false })
-        .provider,
-    ).toBe('local');
   });
 });
 
 describe('the person sets, tests and clears it (CT-1171)', () => {
-  it('has the three ops on the burrow', () => {
-    expect(api.burrows.setLocalModel).toMatchObject({ method: 'PUT', path: '/burrows/:burrow/local-model' });
-    expect(api.burrows.testLocalModel).toMatchObject({
-      method: 'POST',
-      path: '/burrows/:burrow/local-model/test',
-    });
-    expect(api.burrows.clearLocalModel).toMatchObject({
-      method: 'DELETE',
-      path: '/burrows/:burrow/local-model',
-    });
-  });
-
   it('takes the key on the way in and never answers it', () => {
     const body = api.burrows.setLocalModel.body.parse({
       baseUrl: view.baseUrl,

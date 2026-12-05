@@ -35,6 +35,10 @@ describe('signing in again with a new code (T3 Code, t3code.md)', () => {
     expect(needs?.needs).toBe(true);
     expect(needs?.line.startsWith('T3 Code')).toBe(true);
     expect(needs?.line).toContain('pairing code');
+    // The code is asked for before it is sent.
+    if (!again) throw new Error('t3code sign in again');
+    expect(codeProblemText(again, '  ')).toContain('Pairing code');
+    expect(codeProblemText(again, 'ABCD2345EFGH')).toBeNull();
   });
 
   it('leaves every other connection as it is: Replace token, sign in once, a sign-in elsewhere', () => {
@@ -50,13 +54,6 @@ describe('signing in again with a new code (T3 Code, t3code.md)', () => {
       m.kind === 'password' ? { ...m, account: { label: 'User', placeholder: '', help: '' } } : m,
     );
     expect(codeSignInOf({ ...t3, signIn: withAccount })).toBeNull();
-  });
-
-  it('asks for the code before it is sent', () => {
-    const again = codeSignInAgain(t3, { signIn: 'token', status: 'active' });
-    if (!again) throw new Error('t3code sign in again');
-    expect(codeProblemText(again, '  ')).toBe('Pairing code is needed.');
-    expect(codeProblemText(again, 'ABCD2345EFGH')).toBeNull();
   });
 
   it('never tells a T3 Code connection to replace its token', () => {
@@ -83,7 +80,7 @@ describe('a secret with its own name in the connect form', () => {
     expect(steps[0]?.values).toEqual([]);
   });
 
-  it('names the pairing code where the form says password', () => {
+  it('names the pairing code where the form says password, and when raising its level', () => {
     expect(httpWarning({ url: 'http://192.168.1.20:3773' }, 'password', pairing)).toContain(
       'the pairing code and Whombat’s key',
     );
@@ -106,9 +103,7 @@ describe('a secret with its own name in the connect form', () => {
     );
     expect(connectProblem(refused, undefined, pairing).message).toContain('pairing code');
     expect(connectProblem(refused, undefined, proxmox).message).toContain('password');
-  });
-
-  it('raises a T3 Code connection by signing it in again on its page', () => {
+    // Raising its level means signing it in again on its page.
     expect(raiseNote(t3)).toContain('pairing code');
     expect(raiseNote(entry('proxmox'))).not.toContain('pairing code');
   });

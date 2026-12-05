@@ -25,7 +25,7 @@ describe('vitest-dependents project scoping', () => {
     expect(projects).not.toContain('@whombat/core');
   });
 
-  it('scopes packages/avatars to UI dependents only, skipping server and runner', () => {
+  it('scopes packages/avatars to UI dependents, and adds an app touched beside it', () => {
     const projects = selectProjects(ROOT, ['packages/avatars/src/urls.ts']);
     expect(projects).not.toBeNull();
     expect(projects).toContain('@whombat/avatars');
@@ -33,6 +33,13 @@ describe('vitest-dependents project scoping', () => {
     expect(projects).toContain('@whombat/mobile');
     expect(projects).not.toContain('@whombat/server');
     expect(projects).not.toContain('@whombat/runner');
+
+    // An app touched beside the package joins with its own dependents.
+    const withApp = selectProjects(ROOT, ['packages/avatars/src/urls.ts', 'apps/server/src/app.ts']);
+    expect(withApp).toContain('@whombat/avatars');
+    expect(withApp).toContain('@whombat/web');
+    expect(withApp).toContain('@whombat/server');
+    expect(withApp).toContain('@whombat/cli');
   });
 
   it('catches undeclared relative cross-workspace imports (packages/digger importing packages/agent-runtime)', () => {
@@ -43,15 +50,6 @@ describe('vitest-dependents project scoping', () => {
     expect(projects).toContain('@whombat/runner');
     expect(projects).toContain('@whombat/server');
     expect(projects).toContain('notices');
-  });
-
-  it('includes additional touched apps alongside a shared package change', () => {
-    const projects = selectProjects(ROOT, ['packages/avatars/src/urls.ts', 'apps/server/src/app.ts']);
-    expect(projects).not.toBeNull();
-    expect(projects).toContain('@whombat/avatars');
-    expect(projects).toContain('@whombat/web');
-    expect(projects).toContain('@whombat/server');
-    expect(projects).toContain('@whombat/cli');
   });
 
   it('falls back to all projects when any file is outside workspace packages or list is empty', () => {

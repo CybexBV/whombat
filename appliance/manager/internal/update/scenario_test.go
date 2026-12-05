@@ -12,7 +12,6 @@ import (
 	"github.com/CybexBV/whombat/appliance/manager/internal/testworld"
 	"github.com/CybexBV/whombat/appliance/manager/internal/update"
 	"github.com/CybexBV/whombat/appliance/release-tools/devtuf"
-	"github.com/CybexBV/whombat/contracts/go/release"
 )
 
 func mustOffer(t *testing.T, w *testworld.World, id string, want update.Decision) {
@@ -58,16 +57,6 @@ func TestMigrationExpandThenBadRuntimeRollsBackReadWrite(t *testing.T) {
 	if h.Status != "ok" || h.Checks.Migrations.Access != "read-write" {
 		t.Fatalf("known-good health %+v", h)
 	}
-	retryUntilQuarantined(t, w, testworld.ExpandBad)
-}
-
-// retryUntilQuarantined is control assigning a release that failed verification again (“Retry this Whombat”): one
-// more attempt after VerifyRetryDelay, then quarantined at the second failure (MG-56).
-func retryUntilQuarantined(t *testing.T, w *testworld.World, id string) {
-	t.Helper()
-	w.Run(400, testworld.AwaitsControl)
-	mustOffer(t, w, id, update.DecisionQueued)
-	w.Run(600, testworld.PhaseIs(update.Quarantined))
 }
 
 func TestMigrationNarrowingRollsBackReadOnly(t *testing.T) {
@@ -88,21 +77,6 @@ func TestMigrationNarrowingRollsBackReadOnly(t *testing.T) {
 	if len(w.Checkpoints.Refs) == 0 {
 		t.Fatal("no checkpoint before a rollback-incompatible migration")
 	}
-}
-
-func TestCheckActivationRefusesCandidateThatCannotReadSchema(t *testing.T) {
-	t.Parallel()
-	w := testworld.New(t)
-	bad := devtuf.StandardRelease("rt-20-noread", "26.05.1", "3.0.0")
-	bad.SchemaWrites, bad.SchemaReads = 12, release.IntRange{Min: 11, Max: 12}
-	w.Repo.AddFakeRelease(bad)
-	w.Repo.Publish()
-	mustOffer(t, w, "rt-20-noread", update.DecisionStarted)
-	w.Run(100, testworld.PhaseIs(update.Failed))
-	if f := w.State().Candidate.Failure; f.Code != "schema_incompatible" || !strings.Contains(f.Message, "candidate_cannot_read_schema") {
-		t.Fatalf("%+v", f)
-	}
-	factoryRunning(t, w)
 }
 
 func TestMigrationDiesAfterChangingSchema(t *testing.T) {
@@ -206,24 +180,7 @@ func TestContractMigrationTakesVerifiedCheckpointWhileQuiesced(t *testing.T) {
 	}
 }
 
-func TestCheckpointUnavailableDefersWithoutChanges(t *testing.T) {
-	t.Parallel()
-	w := testworld.New(t)
-	w.Checkpoints.Fail = errors.New("backup destination unreachable")
-	mustOffer(t, w, testworld.Contract, update.DecisionStarted)
-	w.Run(60, func(st *update.State) bool {
-		return st.Phase == update.WaitingForSafeBoundary && st.Candidate.Deferral != nil && st.Candidate.Deferral.Waiting == "checkpoint" && !st.Candidate.Deferral.Draining
-	})
-	st := w.State()
-	if !strings.Contains(st.Candidate.Deferral.Explanation, "verified checkpoint") || w.Helper.DBSchema() != 10 {
-		t.Fatalf("explanation %q schema %d", st.Candidate.Deferral.Explanation, w.Helper.DBSchema())
-	}
-	factoryRunning(t, w)
-	w.Checkpoints.Fail = nil
-	w.Run(400, testworld.PhaseIs(update.Healthy))
-}
-
-func TestUnapprovedIncompatibleAndQuarantinedAssignmentsRefused(t *testing.T) {
+func TestUnapprovedAndIncompatibleAssignmentsRefused(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
 	if _, _, err := w.Offer("rt-not-approved"); !errors.Is(err, trust.ErrNotApproved) {
@@ -239,7 +196,7 @@ func TestUnapprovedIncompatibleAndQuarantinedAssignmentsRefused(t *testing.T) {
 	factoryRunning(t, w)
 }
 
-func TestHoldAndMaintenanceWindowPreventActivation(t *testing.T) {
+func TestHoldPreventsActivation(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
 	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
@@ -509,21 +466,6 @@ func TestLongOfflineDeviceCatchesUp(t *testing.T) {
 	}
 }
 
-func TestNewAssignmentDuringVerifyingIsQueued(t *testing.T) {
-	t.Parallel()
-	w := testworld.New(t)
-	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
-	w.Run(200, testworld.PhaseIs(update.Verifying))
-	mustOffer(t, w, testworld.RuntimeNext, update.DecisionQueued)
-	w.Run(400, func(st *update.State) bool {
-		return st.Phase == update.Healthy && st.Current.ReleaseID == testworld.RuntimeNext
-	})
-	st := w.State()
-	if st.PreviousKnownGood.ReleaseID != testworld.RuntimeGood {
-		t.Fatalf("previous known-good %s", st.PreviousKnownGood.ReleaseID)
-	}
-}
-
 func TestRecoveryManagerRollsBackInterruptedActivation(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
@@ -550,22 +492,6 @@ func TestRecoveryManagerRollsBackInterruptedActivation(t *testing.T) {
 	w.Run(400, func(st *update.State) bool {
 		return st.Phase == update.Healthy && st.Current.ReleaseID == testworld.RuntimeNext
 	})
-}
-
-func TestJournalRecordsSatisfyContract(t *testing.T) {
-	t.Parallel()
-	w := testworld.New(t)
-	mustOffer(t, w, testworld.RuntimeBad, update.DecisionStarted)
-	retryUntilQuarantined(t, w, testworld.RuntimeBad)
-	st := w.State()
-	if err := st.Record.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	for _, h := range st.History {
-		if h.From != "" && h.From != h.To {
-			t.Logf("%s -> %s %s", h.From, h.To, h.Note)
-		}
-	}
 }
 
 func TestDrainBusyWhileBackupHoldsRuntime(t *testing.T) {

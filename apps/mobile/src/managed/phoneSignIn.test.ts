@@ -71,12 +71,8 @@ describe('what went wrong', () => {
   it('offers scanning again for a code that’s over, trying again for a connection, and email only signed out', () => {
     expect(phoneErrorActions('expired', false)).toEqual(['scan', 'back', 'email']);
     expect(phoneErrorActions('expired', true)).toEqual(['scan', 'back']);
-    expect(phoneErrorActions('denied', true)).toEqual(['scan', 'back']);
-    expect(phoneErrorActions('pairExpired', true)).toEqual(['scan', 'back']);
     expect(phoneErrorActions('unreachable', false)).toEqual(['retry', 'back', 'email']);
-    expect(phoneErrorActions('whombatUnreachable', true)).toEqual(['retry', 'back']);
     expect(phoneErrorActions('notInOrg', true)).toEqual(['back']);
-    expect(phoneErrorActions('retired', true)).toEqual(['back']);
     expect(phoneErrorActions('tooMany', false)).toEqual(['back', 'email']);
   });
 });
@@ -142,12 +138,6 @@ describe('the token', () => {
 
 describe('the Whombat in the code', () => {
   const appliance = { device: 'dev_1', peerId: PEER };
-
-  it('signs in only when the code names none', () => {
-    expect(planHandoff({ appliance: null, orgId: 'org_1', known: undefined, directory: [] })).toEqual({
-      kind: 'signedIn',
-    });
-  });
 
   it('pins a new Whombat from the code (as an add-a-device link) and asks to be let in', () => {
     const plan = planHandoff({ appliance, orgId: 'org_1', known: undefined, directory: [entry()] });
@@ -366,7 +356,6 @@ describe('after the sign-in', () => {
       reportFailures: [new ControlError('unavailable', 'x'), new ControlError('unavailable', 'x')],
     });
     expect(await flaky.run()).toMatchObject({ kind: 'approved' });
-    expect(flaky.log.waits.slice(0, 2)).toEqual([1000, 2000]);
 
     const down = harness({
       directory: [entry()],

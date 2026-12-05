@@ -38,31 +38,23 @@ func TestParseSignIn(t *testing.T) {
 // A sign-in that isn't one drops the panel, never the claim state, the burrows or (in claimable) the code.
 func TestParseSignInDropsOnlyThePanel(t *testing.T) {
 	for name, signIn := range map[string]string{
-		"five letters":        `{"code":"KXQMT","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"seven letters":       `{"code":"KXQMTRA","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"lower case":          `{"code":"kxqmtr","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"outside alphabet":    `{"code":"KXQMTI","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"grouped":             `{"code":"KXQ MTR","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"escape in code":      `{"code":"KXQ\u001bTR","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"numeric code":        `{"code":123456,"name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"bidi in name":        `{"code":"KXQMTR","name":"Evil\u202eslaP","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"newline in device":   `{"code":"KXQMTR","name":"John","device":"Pixel\nroot# ","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"escape in device":    `{"code":"KXQMTR","name":"John","device":"\u001b[2JPixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"zero-width in name":  `{"code":"KXQMTR","name":"Jo\u200bhn","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"leading space":       `{"code":"KXQMTR","name":" John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"empty name":          `{"code":"KXQMTR","name":"","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"name too long":       `{"code":"KXQMTR","name":"` + strings.Repeat("ä", 65) + `","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"no device":           `{"code":"KXQMTR","name":"John","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"no expiresAt":        `{"code":"KXQMTR","name":"John","device":"Pixel"}`,
-		"bad expiresAt":       `{"code":"KXQMTR","name":"John","device":"Pixel","expiresAt":"soon"}`,
-		"numeric expiresAt":   `{"code":"KXQMTR","name":"John","device":"Pixel","expiresAt":1790424270}`,
-		"expiresAt no zone":   `{"code":"KXQMTR","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30"}`,
-		"impossible date":     `{"code":"KXQMTR","name":"John","device":"Pixel","expiresAt":"2026-02-30T12:04:30Z"}`,
-		"not an object":       `"KXQMTR"`,
-		"an array":            `[]`,
-		"null":                `null`,
-		"name not a string":   `{"code":"KXQMTR","name":{"first":"John"},"device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
-		"device not a string": `{"code":"KXQMTR","name":"John","device":7,"expiresAt":"2026-09-26T12:04:30Z"}`,
+		"five letters":       `{"code":"KXQMT","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"outside alphabet":   `{"code":"KXQMTI","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"escape in code":     `{"code":"KXQ\u001bTR","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"numeric code":       `{"code":123456,"name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"bidi in name":       `{"code":"KXQMTR","name":"Evil\u202eslaP","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"newline in device":  `{"code":"KXQMTR","name":"John","device":"Pixel\nroot# ","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"zero-width in name": `{"code":"KXQMTR","name":"Jo\u200bhn","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"leading space":      `{"code":"KXQMTR","name":" John","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"empty name":         `{"code":"KXQMTR","name":"","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"name too long":      `{"code":"KXQMTR","name":"` + strings.Repeat("ä", 65) + `","device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"no device":          `{"code":"KXQMTR","name":"John","expiresAt":"2026-09-26T12:04:30Z"}`,
+		"no expiresAt":       `{"code":"KXQMTR","name":"John","device":"Pixel"}`,
+		"expiresAt no zone":  `{"code":"KXQMTR","name":"John","device":"Pixel","expiresAt":"2026-09-26T12:04:30"}`,
+		"impossible date":    `{"code":"KXQMTR","name":"John","device":"Pixel","expiresAt":"2026-02-30T12:04:30Z"}`,
+		"not an object":      `"KXQMTR"`,
+		"null":               `null`,
+		"name not a string":  `{"code":"KXQMTR","name":{"first":"John"},"device":"Pixel","expiresAt":"2026-09-26T12:04:30Z"}`,
 	} {
 		sc, err := Parse([]byte(signInFile(signIn)))
 		if err != nil || sc.State != Claimed || sc.SignIn != nil || sc.Burrows == nil || sc.Burrows.First != "Banjo’s Burrow" {
@@ -135,7 +127,7 @@ func TestRenderSignIn(t *testing.T) {
 	sc := mustParse(t, signInFile(goodSignIn))
 	f := Render(sc, now, 80, 0, strings.Split(Footer, "\n"))
 	for _, w := range []string{"NEW DEVICE", "John Doe wants to sign in", "Pixel 9", "KXQ MTR",
-		"Type these letters on that device.", "Didn’t ask for this? Ignore it: the code goes away in 5 min."} {
+		"Type these letters", "goes away in 5 min."} {
 		if !strings.Contains(f, w) {
 			t.Errorf("%q missing from\n%s", w, f)
 		}

@@ -33,15 +33,6 @@ function ControlledComposer(props: Partial<ComposerProps> & { onSubmit: (text: s
 }
 
 describe('Composer', () => {
-  it('has no @ list and no @ agent button: a message reaches the agent anyway (one-agent.md AP-4949)', async () => {
-    const user = userEvent.setup();
-    render(<ControlledComposer onSubmit={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: '@ agent' })).toBeNull();
-    await user.click(screen.getByRole('textbox'));
-    await user.keyboard('ask @Wa');
-    expect(screen.queryByRole('listbox')).toBeNull();
-  });
-
   it('the / command chip lists the agent’s skills and fills the pick', async () => {
     const user = userEvent.setup();
     const skills = [

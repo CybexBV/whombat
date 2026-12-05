@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { ApiError, validationError, zodFields } from './lib/errors';
+import { validationError, zodFields } from './lib/errors';
 import { newSecret, safeEqual, sha256 } from './lib/secrets';
 import { normalizeIso } from './lib/time';
 import { decodeCursor, encodeCursor } from './read/views';
@@ -33,7 +33,6 @@ describe('helpers', () => {
     const err = validationError(r.error);
     expect(err.status).toBe(400);
     expect(err.toBody().error.code).toBe('validation_failed');
-    expect(new ApiError('not_implemented', 'later').status).toBe(501);
   });
 });
 

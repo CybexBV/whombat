@@ -21,15 +21,18 @@ describe('ModbusTcpClient', () => {
     return client;
   };
 
-  it('reads input and holding registers (FC4, FC3)', async () => {
-    const c = await open();
+  it('reads input and holding registers (FC4, FC3) with the unit id it was given', async () => {
+    const c = await open(255);
     const input = await c.readInputRegisters(0, 10);
     expect(decodeRegisters(input.slice(0, 1), 's16', { scale: 0.1 })).toBe(21);
     expect(input[1]).toBe(34);
     expect(decodeRegisters(input.slice(4, 6), 'f32')).toBeCloseTo(1.2, 5);
     expect(decodeRegisters(input.slice(7, 9), 'u32')).toBe(12_345);
     expect(await c.readHoldingRegisters(100, 2)).toEqual([200, 7]);
-    expect(fake.requests.map((r) => r.fc)).toEqual([4, 3]);
+    expect(fake.requests.map((r) => [r.fc, r.unitId])).toEqual([
+      [4, 255],
+      [3, 255],
+    ]);
   });
 
   it('reads coils and discrete inputs (FC1, FC2), bits packed LSB first', async () => {
@@ -85,7 +88,7 @@ describe('ModbusTcpClient', () => {
   });
 
   it('times out when the device stays silent, and the next request still works', async () => {
-    const c = await open(1, 150);
+    const c = await open(1, 50);
     fake.knobs.silent = true;
     await expect(c.readInputRegisters(0, 1)).rejects.toMatchObject({ reason: 'timeout' });
     fake.knobs.silent = false;
@@ -93,11 +96,12 @@ describe('ModbusTcpClient', () => {
   });
 
   it('drops a late answer to a request that timed out', async () => {
-    const c = await open(1, 100);
-    fake.knobs.delayMs = 200;
+    // The client's timer starts before the device's, so the late answer always comes after the timeout.
+    const c = await open(1, 20);
+    fake.knobs.delayMs = 40;
     await expect(c.readInputRegisters(0, 1)).rejects.toMatchObject({ reason: 'timeout' });
     fake.knobs.delayMs = 0;
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 40));
     // The late answer (tid 1) arrived meanwhile and was dropped; this one gets its own.
     expect(await c.readInputRegisters(2, 1)).toEqual([48]);
   });
@@ -110,12 +114,6 @@ describe('ModbusTcpClient', () => {
       c.readHoldingRegisters(101, 1),
     ]);
     expect([a, b, d]).toEqual([[210], [34], [7]]);
-  });
-
-  it('uses the unit id it was given', async () => {
-    const c = await open(255);
-    await c.readInputRegisters(0, 1);
-    expect(fake.requests[0]?.unitId).toBe(255);
   });
 
   it('refuses what Modbus can’t carry before sending', async () => {

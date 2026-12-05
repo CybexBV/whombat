@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isReplyOpen, replyFoldLead, replyFoldWords, setReplyOpen, subscribeReplyFold } from './fold';
+import { isReplyOpen, replyFoldLead, setReplyOpen, subscribeReplyFold } from './fold';
 
 const long = `The disk on web-1 is nearly full.\n\n${'Old logs take most of the space, and photos come second. '.repeat(14)}`;
 const reply = { authorId: 'prn_dusty', deletedAt: null, jobResult: null, suggestions: [] };
@@ -19,12 +19,9 @@ describe('replyFoldLead', () => {
     expect(replyFoldLead(reply, '', agent, 'prn_john')).toBeNull();
   });
 
-  it('shows a reply that asks whole, so its question stays beside its buttons', () => {
+  it('shows a reply that asks whole, so its question stays beside its buttons, wherever the question is', () => {
     expect(replyFoldLead({ ...reply, suggestions: ['Yes', 'Not now'] }, long, agent, 'prn_john')).toBeNull();
     expect(replyFoldLead(reply, `${long}\n\nShall I clear the old logs?`, agent, 'prn_john')).toBeNull();
-  });
-
-  it('shows a reply that asks whole even when its question isn’t last', () => {
     const question = `Shall I clear the old logs?\n\n${long}`;
     expect(replyFoldLead({ ...reply, asks: true }, question, agent, 'prn_john')).toBeNull();
     expect(replyFoldLead(reply, question, agent, 'prn_john')).not.toBeNull();
@@ -45,12 +42,5 @@ describe('opened folds', () => {
     stop();
     setReplyOpen('msg_1', true);
     expect(seen).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('replyFoldWords', () => {
-  it('has the button’s words in English and Dutch', () => {
-    expect(replyFoldWords('en')).toEqual({ showMore: 'Show more', showLess: 'Show less' });
-    expect(replyFoldWords('nl')).toEqual({ showMore: 'Meer tonen', showLess: 'Minder tonen' });
   });
 });

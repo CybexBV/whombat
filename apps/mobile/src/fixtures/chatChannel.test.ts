@@ -62,16 +62,11 @@ describe('Chat in the demo world (AP-2460)', () => {
     await s.raw(api.messages.thread, `/messages/${CHAT_ROOTS.memory}/thread`);
     await s.raw(api.messages.thread, `/messages/${CHAT_ROOTS.feature}/thread`);
     await s.raw(api.approvals.get, `/approvals/${ZFS_APPROVAL}`);
-  });
-
-  it('has Mara’s Chat and Feedback room as her rooms with the agent in the sidebar (OA-04, AP-4964)', async () => {
-    const s = setup();
-    const b = await s.client.request(api.conversations.bootstrap, { params: { burrow } });
-    if (b.status !== 'ok') throw new Error(b.status);
-    expect(b.data.sidebar.dms.map((d) => [d.id, d.link])).toEqual([
-      [DEFAULT_CHAT_ID, { type: 'dm' }],
-      [FEEDBACK_ROOM_ID, { type: 'dm', room: 'feedback' }],
-    ]);
+    // Tonight's server work isn't there unless asked for.
+    const threads = await s.raw(api.chats.threads, '/chats/threads');
+    expect((threads.data as { threads: ChatThread[] }).threads.map((t) => t.rootId)).not.toContain(
+      CHAT_ROOTS.tasks,
+    );
   });
 
   it('lists Chat and Feedback after the fresh start, each thread once with its replies counted', async () => {
@@ -168,6 +163,11 @@ describe('Chat in the demo world (AP-2460)', () => {
       CHAT_ROOTS.zonneplan,
       CHAT_ROOTS.nas,
     ]);
+    // Each thread has its newest reply for the inbox's second line; before the first reply there is none.
+    expect(openData.threads.find((t) => t.rootId === CHAT_ROOTS.plans)?.last).toMatchObject({
+      authorId: ASSISTANT_ID,
+    });
+    expect(openData.threads.find((t) => t.rootId === CHAT_ROOTS.firmware)?.last).toBeUndefined();
   });
 
   it('settles a thread and opens it again, refusing one Neo works on or one that waits (CS-03, CS-05)', async () => {
@@ -212,31 +212,30 @@ describe('Chat in the demo world (AP-2460)', () => {
     expect((thread.data as { root: Message }).root.settled).toBeNull();
   });
 
-  it('settles every finished thread at once, with one frame for the room (CS-09)', async () => {
+  it('settles only what Mara has read with Settle everything read, then every finished thread with one frame (CS-09, CIB-07)', async () => {
     const s = setup();
-    const res = await s.raw(api.chats.settleFinished, '/chats/settle', post({ room: 'chat' }));
-    // Backups, the plans page and the shop's login; not the firmware (Neo), pve-02, the heat pump or the feature
-    // request (Mara's answer).
-    expect((res.data as { settled: number }).settled).toBe(3);
-    expect(s.events.filter((e) => e.event.type === 'chat.settled').map((e) => e.event)).toEqual([
-      { type: 'chat.settled', conversationId: DEFAULT_CHAT_ID, room: 'chat', rootId: null, settled: null },
-    ]);
-  });
-
-  it('settles only what Mara has read with Settle everything read (CIB-07)', async () => {
-    const s = setup();
-    const res = await s.raw(
+    const read = await s.raw(
       api.chats.settleFinished,
       '/chats/settle',
       post({ room: 'chat', onlyRead: true }),
     );
     // The shop's login only: the backup news and the plans page are still new to her.
-    expect((res.data as { settled: number }).settled).toBe(1);
+    expect((read.data as { settled: number }).settled).toBe(1);
     const open = await s.raw(api.chats.threads, '/chats/threads?state=open');
     const ids = (open.data as { threads: ChatThread[] }).threads.map((t) => t.rootId);
     expect(ids).toContain(CHAT_ROOTS.backups);
-    expect(ids).toContain(CHAT_ROOTS.plans);
     expect(ids).not.toContain(CHAT_ROOTS.shop);
+    const res = await s.raw(api.chats.settleFinished, '/chats/settle', post({ room: 'chat' }));
+    // Backups and the plans page; not the firmware (Neo), pve-02, the heat pump or the feature request (Mara's
+    // answer).
+    expect((res.data as { settled: number }).settled).toBe(2);
+    expect(s.events.filter((e) => e.event.type === 'chat.settled').map((e) => e.event)).toContainEqual({
+      type: 'chat.settled',
+      conversationId: DEFAULT_CHAT_ID,
+      room: 'chat',
+      rootId: null,
+      settled: null,
+    });
   });
 
   it('lists what is new, reads a thread and marks it unread again (TU-04, CIB-06)', async () => {
@@ -270,27 +269,6 @@ describe('Chat in the demo world (AP-2460)', () => {
       post({}),
     );
     expect(firmware.data).toMatchObject({ unread: 0 });
-  });
-
-  it('gives each thread its newest reply for the inbox’s second line (CIB-03)', async () => {
-    const s = setup();
-    const open = await s.raw(api.chats.threads, '/chats/threads?state=open');
-    const threads = (open.data as { threads: ChatThread[] }).threads;
-    expect(threads.find((t) => t.rootId === CHAT_ROOTS.plans)?.last).toMatchObject({
-      authorId: ASSISTANT_ID,
-    });
-    // Before the first reply there is none: the row says the first message's author instead.
-    expect(threads.find((t) => t.rootId === CHAT_ROOTS.firmware)?.last).toBeUndefined();
-  });
-
-  it('keeps Profile’s CHAT switches (AP-6156)', async () => {
-    const s = setup();
-    const chat = { settleQuietDays: null, settleMerged: true };
-    const saved = await s.client.request(api.me.updatePreferences, { body: { chat } });
-    if (saved.status !== 'ok') throw new Error(saved.status);
-    const read = await s.client.request(api.me.getPreferences, {});
-    if (read.status !== 'ok') throw new Error(read.status);
-    expect(read.data.chat).toEqual(chat);
   });
 
   it('starts a thread from the composer: Neo thinks in it, then answers there', async () => {
@@ -416,6 +394,13 @@ describe('what answers in Chat, in the demo world (AP-2732)', () => {
     const thread = await s.raw(api.messages.thread, `/messages/${CHAT_ROOTS.memory}/thread`);
     const replies = (thread.data as { replies: Message[] }).replies;
     expect(replies.map((m) => m.ranOn?.provider ?? null)).toEqual(['claude', null, 'codex']);
+    // A choice made Neo's default reads as the default.
+    await s.client.request(api.agent.update, {
+      params: { burrow },
+      body: { runtime: { provider: 'codex', effort: 'high' } },
+    });
+    const view = await s.raw(api.chats.runtime, '/chats/runtime');
+    expect(view.data).toMatchObject({ default: { provider: 'codex', effort: 'high' } });
   });
 
   it('saves a thread’s choice, tells Mara’s devices, and the next reply runs on it', async () => {
@@ -453,16 +438,6 @@ describe('what answers in Chat, in the demo world (AP-2732)', () => {
       threadRootId: root.id,
       ranOn: { provider: 'codex', model: 'gpt-6-luna', fast: true },
     });
-  });
-
-  it('makes a choice Neo’s default', async () => {
-    const s = setup();
-    await s.client.request(api.agent.update, {
-      params: { burrow },
-      body: { runtime: { provider: 'codex', effort: 'high' } },
-    });
-    const view = await s.raw(api.chats.runtime, '/chats/runtime');
-    expect(view.data).toMatchObject({ default: { provider: 'codex', effort: 'high' } });
   });
 });
 
@@ -540,13 +515,5 @@ describe('tonight’s server work in the demo Chat (AP-4306)', () => {
       ['login', 'done'],
       ['code', 'open'],
     ]);
-  });
-
-  it('isn’t there unless asked for', async () => {
-    const s = setup();
-    const res = await s.raw(api.chats.threads, '/chats/threads');
-    expect((res.data as { threads: ChatThread[] }).threads.map((t) => t.rootId)).not.toContain(
-      CHAT_ROOTS.tasks,
-    );
   });
 });

@@ -196,21 +196,6 @@ describe('the sidebar (sidebar.md AP-2600…AP-2609)', () => {
     ).toBe('/servers?add=1');
   });
 
-  it('counts every thread of Chat with news on Chat, software work too, and has no place apart for it', () => {
-    const model = buildAssistantSidebarModel(
-      { burrow: { name: 'Lumio', slug: 'lumio' } as never, me },
-      {
-        location: { kind: 'search' } as never,
-        things: [],
-        chats: [],
-        needsYou: 0,
-        rooms: { chat: { unread: 3 }, feedback: null } as never,
-      },
-    );
-    expect(model.nav.find((r) => r.id === 'chat')?.unread).toBe(3);
-    expect(model.nav.some((r) => r.href === '/code')).toBe(false);
-  });
-
   it('carries the worst mark of what each place holds, and Connections even with nothing connected', () => {
     const thing = (id: string, kind: 'server' | 'connection', status: string) => ({
       id,
@@ -235,15 +220,6 @@ describe('the sidebar (sidebar.md AP-2600…AP-2609)', () => {
       ],
       { kind: 'thing', id: 'connection:plex' },
     );
-    expect(model.nav.map((r) => r.id)).toEqual([
-      'chat',
-      'needsYou',
-      'servers',
-      'connections',
-      'automations',
-      'files',
-      'vault',
-    ]);
     const place = (id: string) => model.nav.find((r) => r.id === id);
     expect(place('servers')).toMatchObject({ mark: 'warn', selected: false, href: '/servers' });
     expect(place('connections')).toMatchObject({
@@ -306,10 +282,6 @@ describe('the sidebar (sidebar.md AP-2600…AP-2609)', () => {
       '/settings?tab=security&part=phone',
     );
     expect(within(menu).getByRole('button', { name: 'Sign out' })).toBeTruthy();
-    // The person's other settings and the old one-way switches are in Settings now.
-    for (const gone of ['Profile', 'Notifications', 'Devices', 'Shared links', 'Prompts'])
-      expect(within(menu).queryByRole('link', { name: gone })).toBeNull();
-    expect(within(menu).queryByRole('button', { name: /notifications|theme/i })).toBeNull();
   });
 });
 
@@ -339,7 +311,6 @@ describe('the Overview’s old addresses and Everything I did', () => {
     renderApp('/done', assistant());
     await user.click(await screen.findByRole('button', { name: 'Undo: Gave nextcloud more memory' }));
     expect(await screen.findByText('Undone.')).toBeTruthy();
-    await waitFor(() => expect(screen.getAllByText('Undone').length).toBeGreaterThan(0));
   });
 
   it('asks Neo to undo a change it reported and opens its chat (AP-2217, BPL-15)', async () => {

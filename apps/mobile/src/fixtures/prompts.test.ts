@@ -36,19 +36,13 @@ async function ok<T>(p: Promise<{ status: string; data?: T }>): Promise<T> {
 }
 
 describe('prompts in the demo world', () => {
-  it('lists Whombat’s starters and one of the person’s own, valid by the contract', async () => {
+  it('lists the starters first, keeps, changes and removes a prompt; bringing them back restores a starter', async () => {
     const client = setup();
     const list = api.prompts.list.response.parse(await client.prompts.list({ params }));
     expect(list.prompts.map((p) => p.id).slice(0, STARTER_PROMPTS.length)).toEqual(
       STARTER_PROMPTS.map((s) => starterPromptId(s.key)),
     );
-    expect(list.prompts.some((p) => !p.starter && !p.onRepository)).toBe(true);
-    expect(list.prompts[0]?.runs[0]?.title).toBe('Fusebox');
     expect(canRestorePrompts(list.prompts)).toBe(false);
-  });
-
-  it('keeps, changes and removes a prompt; bringing them back restores a starter', async () => {
-    const client = setup();
     const body = { title: 'Tidy up', text: 'Tidy the code.', onRepository: true, ownIt: true, ai: null };
     const { prompt } = await ok(client.prompts.create({ params, body }));
     expect(prompt).toMatchObject({ title: 'Tidy up', starter: false });

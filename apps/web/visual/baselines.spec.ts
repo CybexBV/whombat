@@ -199,13 +199,29 @@ for (const theme of THEMES) {
     await expect(page).toHaveScreenshot(`onboarding-set-up-ai-${theme}.png`);
   });
 
-  test(`settings, Vault (${theme})`, async ({ page }) => {
+  test(`settings, Vault, then Add to Vault empty and as a login (${theme})`, async ({ page }) => {
     // A page of its own since AP-671 (the baseline keeps its name).
     await openVaultPage(page, theme);
     await page.getByText('Sign-in reached · Last used 09:12').waitFor();
     await page.getByRole('link', { name: 'See home network ranges' }).waitFor();
     await settle(page);
     await expect(page).toHaveScreenshot(`settings-vault-${theme}.png`);
+
+    await page.getByRole('button', { name: 'Add to Vault' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add to Vault' });
+    // One form for every kind (Add to Vault asks what a person knows; no Connection since VLT-30).
+    await dialog.getByLabel('Address').waitFor();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await settle(page);
+    await expect(page).toHaveScreenshot(`settings-vault-add-${theme}.png`);
+
+    // A username makes the form a website login (`guessTemplate`).
+    await dialog.getByLabel('What it’s for').fill('Shop');
+    await dialog.getByLabel('Address').fill('shop.example.com/login');
+    await dialog.getByLabel('Username').fill('mara@example.com');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await settle(page);
+    await expect(page).toHaveScreenshot(`settings-vault-add-login-${theme}.png`);
   });
 
   test(`settings, Vault, an open entry (${theme})`, async ({ page }) => {
@@ -226,30 +242,6 @@ for (const theme of THEMES) {
     });
     await settle(page);
     await expect(page).toHaveScreenshot(`settings-vault-entry-keys-${theme}.png`);
-  });
-
-  test(`settings, Add to Vault (${theme})`, async ({ page }) => {
-    await openVaultPage(page, theme);
-    await page.getByRole('button', { name: 'Add to Vault' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add to Vault' });
-    // One form for every kind (Add to Vault asks what a person knows; no Connection since VLT-30).
-    await dialog.getByLabel('Address').waitFor();
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await settle(page);
-    await expect(page).toHaveScreenshot(`settings-vault-add-${theme}.png`);
-  });
-
-  test(`settings, Add to Vault, Login (${theme})`, async ({ page }) => {
-    await openVaultPage(page, theme);
-    await page.getByRole('button', { name: 'Add to Vault' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add to Vault' });
-    // A username makes the form a website login (`guessTemplate`).
-    await dialog.getByLabel('What it’s for').fill('Shop');
-    await dialog.getByLabel('Address').fill('shop.example.com/login');
-    await dialog.getByLabel('Username').fill('mara@example.com');
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await settle(page);
-    await expect(page).toHaveScreenshot(`settings-vault-add-login-${theme}.png`);
   });
 
   test(`usage (${theme})`, async ({ page }) => {

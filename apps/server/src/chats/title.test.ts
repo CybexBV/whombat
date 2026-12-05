@@ -29,7 +29,7 @@ describe('task chat titles (ONE-06, CT-337)', () => {
   it('tells a turn in Chat whose room it is and what its thread is about (CHT-05)', () => {
     const topic = roomTopic('chat', 'Mara', { kind: 'server', id: 'srv_1', name: 'pve-02' });
     expect(topic).toContain('Mara');
-    expect(topic).toContain('This thread is about the server pve-02.');
+    expect(topic).toContain('pve-02');
     expect(topic).toContain('server:srv_1');
     expect(roomTopic('chat', 'Mara', null)).not.toContain('about the');
     expect(roomTopic('feedback', 'Mara', null)).toContain('report');

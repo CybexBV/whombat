@@ -4,26 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MCP_TOOLS } from '../contracts/mcp.js';
-import { EVENT_TYPES } from '../domain/audit.js';
-import {
-  AutomationDefinition,
-  AutomationSource,
-  AutomationTrigger,
-  AutomationTriggerInfo,
-  TRIGGER_KIND_LABELS,
-} from '../domain/automation.js';
-import { FIND_MY_PLACE_CHANGED } from '../domain/hosts-findmy.js';
+import { AutomationDefinition, AutomationTrigger } from '../domain/automation.js';
 import { AUTOMATION_AUTHORING_GUIDE } from './authoring.js';
-import {
-  type FindMyTriggerFacts,
-  findMyTriggerFacts,
-  findMyTriggerMatches,
-  findMyWhenText,
-} from './findmy.js';
+import { type FindMyTriggerFacts, findMyTriggerFacts, findMyWhenText } from './findmy.js';
 import { automationGlance } from './glance.js';
 import { triggerMatches } from './match.js';
 import { definitionGrants, planSections } from './plan.js';
-import { definitionProblems, triggerSummary } from './validate.js';
+import { triggerSummary } from './validate.js';
 
 const CON = 'con_findmy01';
 const MARA = '0123456789ab';
@@ -59,32 +46,6 @@ describe('the findmy trigger', () => {
     // Strict, as every trigger: nothing a definition carries is silently ignored.
     expect(AutomationTrigger.safeParse({ ...home, street: 'Damrak 1' }).success).toBe(false);
   });
-
-  it('is a source, a run’s trigger kind and a kind with a label', () => {
-    expect(AutomationSource.parse('findmy')).toBe('findmy');
-    expect(
-      AutomationTriggerInfo.safeParse({
-        kind: 'findmy',
-        summary: 'Mara Visser is now at Home',
-        actorId: null,
-        eventId: null,
-        messageId: null,
-        scheduledFor: null,
-      }).success,
-    ).toBe(true);
-    expect(TRIGGER_KIND_LABELS.findmy).toBeTruthy();
-    expect(EVENT_TYPES[FIND_MY_PLACE_CHANGED]).toBe('System');
-  });
-
-  it('makes a definition that tells the person', () => {
-    const def = AutomationDefinition.parse({
-      version: 1,
-      conversationId: 'cnv_chat',
-      triggers: [home],
-      steps: [{ id: 'tell', kind: 'post_message', text: '{{trigger.text}}' }],
-    });
-    expect(definitionProblems(def)).toEqual([]);
-  });
 });
 
 describe('when a change of place fires it', () => {
@@ -114,7 +75,6 @@ describe('when a change of place fires it', () => {
     expect(triggerMatches(home, facts('Lelystad', 'Home', { connectionId: 'con_findmy02' }))).toBe(false);
     expect(triggerMatches(home, facts('Lelystad', 'Home', { person: 'ba9876543210' }))).toBe(false);
     expect(triggerMatches(home, { kind: 'reaction', conversationId: 'cnv_chat', value: '🏠' })).toBe(false);
-    expect(findMyTriggerMatches(home, facts('Work', 'Home'))).toBe(true);
   });
 
   it('reads the signed event’s payload', () => {

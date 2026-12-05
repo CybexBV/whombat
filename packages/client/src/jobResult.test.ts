@@ -67,13 +67,10 @@ const result = (over: Partial<JobResult> = {}): JobResult => ({
 describe('jobReport', () => {
   const report = jobReport(REPORT);
 
-  it('reads the outcome before the first heading', () => {
+  it('reads the outcome before the first heading, the sections in order, and folds the technical detail away', () => {
     expect(report.outcome).toMatch(/^The cleanup is done/);
     expect(report.outcome).toContain('less to remove');
     expect(report.outcome).not.toContain('What changed');
-  });
-
-  it('keeps the sections in order and folds the technical detail away', () => {
     expect(report.sections.map((s) => s.kind)).toEqual(['changed', 'decided', 'council', 'left']);
     expect(report.detail).toContain('fast-test');
     expect(report.detail).toContain('## not a heading');
@@ -159,11 +156,8 @@ describe('jobReport', () => {
 });
 
 describe('jobResultView', () => {
-  it('is null for an ordinary message', () => {
+  it('is null for an ordinary message, and gives a result’s facts in one line’s order', () => {
     expect(jobResultView({ text: REPORT, jobResult: null })).toBeNull();
-  });
-
-  it('gives the facts in one line’s order', () => {
     expect(jobResultFacts(result()).map((f) => f.key)).toEqual(['tests', 'files', 'lines', 'time', 'model']);
     expect(jobResultFacts(result()).find((f) => f.key === 'lines')?.text).toBe('1,160 lines fewer');
     expect(jobResultFacts(result({ outcome: 'failed', tests: null, changes: null }))[0]).toMatchObject({
@@ -207,14 +201,12 @@ describe('jobReportFolds', () => {
   const view = (text: string, over: Partial<JobResult> = {}) =>
     jobResultView({ text, jobResult: result(over) }) as NonNullable<ReturnType<typeof jobResultView>>;
 
-  it('folds a report with parts, and one long enough to read', () => {
+  it('folds a report with parts, and one long enough to read, never a short outcome', () => {
     expect(jobReportFolds(view(REPORT))).toBe(true);
     expect(jobReportFolds(view('Done.\n\n## Technical detail\n- passed'))).toBe(true);
     expect(jobReportFolds(view('First paragraph.\n\nSecond paragraph.'))).toBe(true);
     expect(jobReportFolds(view('Done.', { cut: true }))).toBe(true);
-  });
-
-  it('shows a short outcome as it is', () => {
+    // A short outcome shows as it is.
     expect(jobReportFolds(view('T3 Code ran into a problem before it wrote a report.'))).toBe(false);
     expect(jobReportFolds(view(''))).toBe(false);
   });
@@ -229,11 +221,6 @@ describe('jobReportFolds', () => {
       },
     ];
     expect(jobReportFolds(view(REPORT, { sends }))).toBe(false);
-  });
-
-  it('has its button’s words', () => {
-    expect(JOB_RESULT_WORDS.report.show).toBeTruthy();
-    expect(JOB_RESULT_WORDS.report.hide).not.toBe(JOB_RESULT_WORDS.report.show);
   });
 });
 

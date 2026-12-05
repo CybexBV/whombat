@@ -84,39 +84,10 @@ describe('backup destinations (MD-17)', () => {
   });
 });
 
-describe('the backup service socket client', () => {
-  it('waits long enough for a disk destination to be formatted and mounted (≥ 180 s, BK-20)', () => {
+describe('the backup service socket client (backup-options.md)', () => {
+  it('waits out a slow answer, gives up on silence, takes a long list only when asked, and says when nothing answers', async () => {
+    // A disk destination is formatted and mounted before its answer: the default wait must cover that.
     expect(BACKUP_CALL_TIMEOUT_MS).toBeGreaterThanOrEqual(180_000);
-  });
-
-  it('waits out a slow answer within its timeout and gives up after it', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'wb-backup-sock-'));
-    const socket = join(dir, 'api.sock');
-    const server = createServer((req, res) => {
-      setTimeout(() => {
-        res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ method: req.method, path: req.url }));
-      }, 300);
-    });
-    await new Promise<void>((resolve) => server.listen(socket, resolve));
-    try {
-      expect(await new BackupSocketClient(socket, 2_000).call('PUT', '/v1/destination', {})).toEqual({
-        status: 200,
-        body: { method: 'PUT', path: '/v1/destination' },
-      });
-      await expect(new BackupSocketClient(socket, 100).call('PUT', '/v1/destination', {})).rejects.toThrow(
-        /timed out/,
-      );
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('the socket client’s limits (backup-options.md)', () => {
-  it('takes a list past 256 KiB when asked for one, keeps short reads short, and says when nothing answers', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'wb-backup-sock-'));
     const socket = join(dir, 'api.sock');
     // About 730 backups of 360 bytes: what broke the list before.
@@ -124,18 +95,28 @@ describe('the socket client’s limits (backup-options.md)', () => {
       checkpoints: Array.from({ length: 800 }, (_, i) => ({ id: `ck-${i}`, pad: 'x'.repeat(340) })),
     });
     const server = createServer((req, res) => {
-      if (req.url === '/slow') return void setTimeout(() => res.end('{}'), 1_000);
+      // Never answers: only the client's own limit ends the call.
+      if (req.url === '/silent') return;
       res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/destination')
+        return void setTimeout(() => res.end(JSON.stringify({ method: req.method, path: req.url })), 150);
       res.end(big);
     });
     await new Promise<void>((resolve) => server.listen(socket, resolve));
     try {
+      expect(await new BackupSocketClient(socket, 2_000).call('PUT', '/v1/destination', {})).toEqual({
+        status: 200,
+        body: { method: 'PUT', path: '/v1/destination' },
+      });
+      await expect(new BackupSocketClient(socket, 100).call('PUT', '/silent', {})).rejects.toThrow(
+        /timed out/,
+      );
       const client = new BackupSocketClient(socket);
       expect(big.length).toBeGreaterThan(256 * 1024);
       await expect(client.call('GET', '/v1/checkpoints')).rejects.toThrow(/too large/);
       const listed = await client.call('GET', '/v1/checkpoints', undefined, LIST);
       expect((listed.body as { checkpoints: unknown[] }).checkpoints).toHaveLength(800);
-      await expect(client.call('GET', '/slow', undefined, { deadlineMs: 50 })).rejects.toBeInstanceOf(
+      await expect(client.call('GET', '/silent', undefined, { deadlineMs: 50 })).rejects.toBeInstanceOf(
         BackupServiceDown,
       );
     } finally {

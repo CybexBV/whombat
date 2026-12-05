@@ -4,7 +4,6 @@ import { appVersionText, versionRows, versionText } from './version';
 describe('the version in Settings → This Whombat (SS-06, SS-30)', () => {
   it('reads the app version with its build number', () => {
     expect(appVersionText('0.36.0', 36000)).toBe('0.36.0 · build 36000');
-    expect(appVersionText('0.36.0', '36000')).toBe('0.36.0 · build 36000');
     expect(appVersionText('0.36.0', undefined)).toBe('0.36.0');
     expect(appVersionText(undefined, 36000)).toBeNull();
   });

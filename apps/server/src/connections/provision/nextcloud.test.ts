@@ -88,28 +88,26 @@ async function nextcloud(world: NextcloudWorld = {}) {
 }
 
 describe('Nextcloud (CS-23)', () => {
-  it('turns the password into an app password named after this Whombat, at either level', async () => {
-    for (const access of ['read', 'manage'] as const) {
-      const { stub, made } = await nextcloud();
-      const result = await provisionNextcloud(
-        stubInput(stub, 'nextcloud', { access, account: ' mara ', name: 'Whombat (Lumio)' }),
-      );
-      expect(result).toEqual({
-        fields: { username: 'mara' },
-        secret: APP_PASSWORD,
-        limited: false,
-        externalName: null,
-        note: null,
-      });
-      expect(made).toEqual([{ userAgent: 'Whombat (Lumio)' }]);
-      const [request] = stub.calls('GET /ocs/v2.php/core/getapppassword');
-      expect(request?.headers.accept).toBe('application/json');
-      expect(request?.headers.cookie).toBeUndefined();
-      // WebDAV first, once (SG-15c).
-      expect(stub.requests.map((r) => r.method)).toEqual(['PROPFIND', 'GET']);
-      expect(stub.calls('PROPFIND /remote.php/dav/')[0]?.body).toContain('current-user-principal');
-      await stub.close();
-    }
+  it('turns the password into an app password named after this Whombat', async () => {
+    // Nextcloud can't limit an app password, so the level changes nothing here.
+    const { stub, made } = await nextcloud();
+    const result = await provisionNextcloud(
+      stubInput(stub, 'nextcloud', { access: 'manage', account: ' mara ', name: 'Whombat (Lumio)' }),
+    );
+    expect(result).toEqual({
+      fields: { username: 'mara' },
+      secret: APP_PASSWORD,
+      limited: false,
+      externalName: null,
+      note: null,
+    });
+    expect(made).toEqual([{ userAgent: 'Whombat (Lumio)' }]);
+    const [request] = stub.calls('GET /ocs/v2.php/core/getapppassword');
+    expect(request?.headers.accept).toBe('application/json');
+    expect(request?.headers.cookie).toBeUndefined();
+    // WebDAV first, once (SG-15c).
+    expect(stub.requests.map((r) => r.method)).toEqual(['PROPFIND', 'GET']);
+    expect(stub.calls('PROPFIND /remote.php/dav/')[0]?.body).toContain('current-user-principal');
   });
 
   it('keeps an app password typed as the password, as old and new Nextclouds answer it (SG-15b)', async () => {
@@ -146,7 +144,7 @@ describe('Nextcloud (CS-23)', () => {
     const { stub } = await nextcloud({ twoStep: true });
     const stop = await expectStop(provisionNextcloud(stubInput(stub, 'nextcloud')), 'second_factor');
     expect(stop.method).toBe('nextcloud_login');
-    expect(stop.message).toBe('This account uses two-step sign-in. Sign in with Nextcloud instead.');
+    expect(stop.message).toContain('two-step');
     expect(stub.calls('GET /ocs/v2.php/core/getapppassword')).toHaveLength(0);
   });
 

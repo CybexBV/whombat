@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyTrafficPolicy,
+  bundledClaudeBinary,
   cliEnv,
   GatewayConfigError,
   processWorkdir,
@@ -155,7 +156,7 @@ describe('Claude environment, traffic policy, gateway validation, and workdir', 
     expect(existsSync(lock)).toBe(false);
   });
 
-  it('resolves explicit commands and upgrades past outdated PATH CLIs via install prefixes', () => {
+  it('resolves explicit commands and falls back to install prefixes for a missing or outdated PATH CLI', () => {
     const dir = makeTemp('digger-bin-');
     const oldBinDir = join(dir, 'old-path');
     const homeDir = join(dir, 'home');
@@ -174,8 +175,18 @@ describe('Claude environment, traffic policy, gateway validation, and workdir', 
     // Explicit command is never second-guessed.
     expect(resolveClaudeBinary(oldClaude, { PATH: oldBinDir, HOME: homeDir })).toEqual([oldClaude]);
 
+    // A bare `claude` missing from PATH is found in the usual install directories.
+    const emptyBinDir = join(dir, 'empty-path');
+    mkdirSync(emptyBinDir);
+    expect(resolveClaudeBinary('claude', { PATH: emptyBinDir, HOME: homeDir })).toEqual([newClaude]);
+
     // WHOMBAT_CLAUDE_PATH wins over default resolution.
     expect(resolveClaudeBinary(undefined, { WHOMBAT_CLAUDE_PATH: newClaude })).toEqual([newClaude]);
+
+    // With no bundled binary, an outdated `claude` on PATH gives way to a current one in an install directory.
+    if (bundledClaudeBinary() === null) {
+      expect(resolveClaudeBinary(undefined, { PATH: oldBinDir, HOME: homeDir })).toEqual([newClaude]);
+    }
   });
 
   it('creates a stable private workdir and refuses symlinks or unsafe parents', () => {

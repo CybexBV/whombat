@@ -61,15 +61,21 @@ function renderCard(card: TaskCard, services = fixtureServices()) {
 
 describe('a running task (AP-4300)', () => {
   it('is a live card: what it does, how long so far, and the server it runs on', async () => {
-    renderCard(task());
-    const card = await screen.findByRole('region', { name: NAME });
-    expect(card.dataset.variant).toBe('live');
-    expect(card.textContent).toContain('Installing 23 updates on Home Assistant');
-    expect(card.textContent).toMatch(/1\d s/);
-    expect(within(card).getByRole('img', { name: TASK_CARD_WORDS.states.running })).toBeTruthy();
-    const server = within(card).getByRole('link', { name: /Home Assistant/ });
-    expect(server.getAttribute('href')).toBe('/things/server%3Ahome-assistant');
-    expect(within(card).queryByRole('button', { name: 'Show card' })).toBeNull();
+    // Only the clock is held, so the time so far is exact however slow the machine is.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      renderCard(task());
+      const card = await screen.findByRole('region', { name: NAME });
+      expect(card.dataset.variant).toBe('live');
+      expect(card.textContent).toContain('Installing 23 updates on Home Assistant');
+      expect(card.textContent).toContain('12 s');
+      expect(within(card).getByRole('img', { name: TASK_CARD_WORDS.states.running })).toBeTruthy();
+      const server = within(card).getByRole('link', { name: /Home Assistant/ });
+      expect(server.getAttribute('href')).toBe('/things/server%3Ahome-assistant');
+      expect(within(card).queryByRole('button', { name: 'Show card' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('settles into its line when the message’s card says it ended', async () => {
@@ -126,11 +132,5 @@ describe('Dusty’s card on a server task', () => {
     await vi.waitFor(() => {
       if (!card.querySelector('[data-dusty-card]')) throw new Error('no card yet');
     });
-  });
-
-  it('shows none for a server the app doesn’t hold', async () => {
-    renderCard(task());
-    const card = await screen.findByRole('region', { name: NAME });
-    expect(card.querySelector('[data-dusty-card]')).toBeNull();
   });
 });

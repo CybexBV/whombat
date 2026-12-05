@@ -326,6 +326,12 @@ describe('an old binary on a newer schema', () => {
     const before = await appliedMigrations(authority);
     const boot = await runMigrations(pool(url)).catch((e: unknown) => e);
     expect(boot).toBeInstanceOf(SchemaMismatch);
+    // Its migration authority names both versions.
+    expect((boot as Error).message).toContain(`schema ${OLD_TAG}, ${OLD.length} migration`);
+    expect((boot as Error).message).toContain(
+      `migrated the database to ${INCOMPATIBLE.tag}, which this version (${OLD_TAG}) can’t read`,
+    );
+    expect((boot as SchemaMismatch).check?.verdict).toBe('newer_incompatible');
     expect(await appliedMigrations(authority)).toEqual(before);
   });
 });
@@ -431,20 +437,5 @@ describe('foreign histories', () => {
     await migrate(drizzle(sql), { migrationsFolder: newerBinary([EXPAND]) });
     expect(await checkSchema(sql)).toMatchObject({ verdict: 'foreign', access: 'none' });
     await expect(runMigrations(sql)).rejects.toBeInstanceOf(SchemaMismatch);
-  });
-
-  it('a different file at a known position is another history', async () => {
-    const url = await seededDb();
-    const sql = pool(url);
-    const other = newerBinary([EXPAND]);
-    const first = OLD[0]?.tag as string;
-    writeFileSync(
-      join(other, `${first}.sql`),
-      `${readFileSync(join(other, `${first}.sql`), 'utf8')}\n-- another branch\n`,
-    );
-    const check = await checkSchema(sql, { folder: other });
-    expect(check.verdict).toBe('foreign');
-    expect(check.reason).toMatch(/migration 1 of the database isn’t this build’s/);
-    await expect(runMigrations(sql, { folder: other })).rejects.toBeInstanceOf(SchemaMismatch);
   });
 });

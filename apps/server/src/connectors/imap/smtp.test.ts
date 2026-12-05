@@ -110,6 +110,6 @@ describe('SMTP over nodemailer (CM-22, CM-26)', () => {
     await new Promise<void>((resolve) => closed.close(() => resolve()));
     const unreachable = await failure(nodemailerSmtp.verify(options({ port })));
     expect(unreachable.reason).toBe('unreachable');
-    expect(unreachable.message).toBe(`Whombat couldn’t reach mail.home.test on port ${port}.`);
+    expect(unreachable.message).toContain(`mail.home.test on port ${port}`);
   });
 });

@@ -41,28 +41,23 @@ beforeAll(async () => {
 });
 
 describe('spend over a session', () => {
-  it('serves the overview: the burrow', async () => {
-    const answer = (await (
-      await m.client(mara)
-    ).request('spend.overview', { params: B })) as Out<SpendOverview>;
-    expect(answer.t).toBe('result');
-    expect(answer.output).toMatchObject({ totals: { week: { turns: 2, inputTokens: 4600 } } });
-  });
+  it('serves the burrow’s overview, the agent’s week and the turns per day', async () => {
+    const client = await m.client(mara);
+    const overview = (await client.request('spend.overview', { params: B })) as Out<SpendOverview>;
+    expect(overview.t).toBe('result');
+    expect(overview.output).toMatchObject({ totals: { week: { turns: 2, inputTokens: 4600 } } });
 
-  it('serves the agent’s week (one-agent.md OA-S36)', async () => {
-    const answer = (await (await m.client(mara)).request('spend.week', { params: B })) as Out<SpendAgentWeek>;
-    expect(answer.output).toMatchObject({ week: { turns: 2 } });
-  });
+    const week = (await client.request('spend.week', { params: B })) as Out<SpendAgentWeek>;
+    expect(week.output).toMatchObject({ week: { turns: 2 } });
 
-  it('serves the turns per day (BS-07)', async () => {
     // Both turns finished an hour ago: today, or yesterday just after midnight.
     const total = (d: SpendDaily | undefined) => ({
       turns: d?.days.reduce((n, day) => n + day.turns, 0),
       inputTokens: d?.days.reduce((n, day) => n + day.inputTokens, 0),
     });
-    const answer = (await (await m.client(mara)).request('spend.daily', { params: B })) as Out<SpendDaily>;
-    expect(answer.t).toBe('result');
-    expect(answer.output?.days).toHaveLength(30);
-    expect(total(answer.output)).toEqual({ turns: 2, inputTokens: 4600 });
+    const daily = (await client.request('spend.daily', { params: B })) as Out<SpendDaily>;
+    expect(daily.t).toBe('result');
+    expect(daily.output?.days).toHaveLength(30);
+    expect(total(daily.output)).toEqual({ turns: 2, inputTokens: 4600 });
   });
 });

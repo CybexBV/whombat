@@ -490,10 +490,6 @@ func TestInstallerErrorWords(t *testing.T) {
 			sb.write("/mock/curl", "#!/bin/sh\nexit 7\n", 0o755)
 			return nil
 		}, nil, "install.sh: cannot reach https://hub.example/download/whombat-agent-linux-amd64\n", false},
-		{"curl timeout", func(sb *installSandbox) []string {
-			sb.write("/mock/curl", "#!/bin/sh\nexit 28\n", 0o755)
-			return nil
-		}, nil, "install.sh: cannot reach https://hub.example/download/whombat-agent-linux-amd64\n", false},
 		{"curl other", func(sb *installSandbox) []string {
 			sb.write("/mock/curl", "#!/bin/sh\nexit 22\n", 0o755)
 			return nil
@@ -546,12 +542,13 @@ func TestInstallerOSLine(t *testing.T) {
 
 // Without a published checksum the installer refuses unless --sha256 is given.
 func TestInstallerRequiresChecksum(t *testing.T) {
-	var script bytes.Buffer
-	if err := installTmpl.Execute(&script, map[string]string{"Origin": "https://hub.example", "AgentURL": "wss://hub.example:8443",
-		"Pin": strings.Repeat("a", 64), "Unit": AgentUnit, "SumAMD64": "", "SumARM64": ""}); err != nil {
-		t.Fatal(err)
+	sb := newInstallSandbox(t, "systemd")
+	sb.writeScript(sb.pin, "")
+	out, errOut, err := sb.install(nil, "--token", "installer-test-token", "--download-base", sb.staged)
+	if err == nil || !strings.Contains(errOut, "no checksum") || strings.Contains(out, "whombat-agent: added") {
+		t.Fatalf("%v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 	}
-	if !strings.Contains(script.String(), "the hub publishes no checksum") {
-		t.Fatal("installer lacks the checksum requirement")
+	if _, err := os.Stat(sb.root + "/usr/local/bin/whombat-agent"); !os.IsNotExist(err) {
+		t.Fatal("installed without a checksum")
 	}
 }

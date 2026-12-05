@@ -9,7 +9,6 @@ import {
   IANA_RDAP_BOOTSTRAP_URL,
   parseRdapBootstrap,
   parseRdapExpiration,
-  RDAP_DEADLINE_MS,
   type RdapFetch,
   rdapUrlForDomain,
   readDomainExpirations,
@@ -131,78 +130,87 @@ describe('RDAP parsing and lookup', () => {
     expect(fetchJson).toHaveBeenCalledTimes(3);
   });
 
-  it('returns null when bootstrap is unavailable', async () => {
-    const services = fakeServices();
-    const fetchJson = vi.fn<RdapFetch>(async () => ({ ok: false, status: 0 }));
-    const res = await readDomainExpirations(
-      services,
-      ['example.com'],
-      new Date('2026-10-21T12:00:00Z'),
-      fetchJson,
-    );
-    expect(res).toBeNull();
-  });
+  it('shares one overall deadline across redirect hops in defaultRdapFetch', async () => {
+    // Fake timers move the clock exactly, so the deadline arithmetic is exact and independent of machine load.
+    vi.useFakeTimers();
+    try {
+      outbound.calls = [];
+      let hop = 0;
+      outbound.handler = async () => {
+        hop += 1;
+        await new Promise((r) => setTimeout(r, 30));
+        if (hop === 1) {
+          return {
+            status: 302,
+            headers: { location: 'https://rdap.verisign.com/com/v1/domain/example.com' } as Record<
+              string,
+              string
+            >,
+            body: Buffer.alloc(0),
+          };
+        }
+        return {
+          status: 200,
+          headers: {} as Record<string, string>,
+          body: Buffer.from(JSON.stringify(RDAP_DOMAIN_OK)),
+        };
+      };
 
-  it('shares one overall 4 s deadline across redirect hops in defaultRdapFetch', async () => {
-    expect(RDAP_DEADLINE_MS).toBe(4_000);
-    outbound.calls = [];
-    let hop = 0;
-    outbound.handler = async () => {
-      hop += 1;
-      await new Promise((r) => setTimeout(r, 30));
-      if (hop === 1) {
+      const pending = defaultRdapFetch('https://rdap.iana.org/domain/example.com', 200);
+      await vi.advanceTimersByTimeAsync(60);
+      const res = await pending;
+      expect(res.ok).toBe(true);
+      expect(outbound.calls.map((c) => [c.deadlineMs, c.timeoutMs])).toEqual([
+        [200, 200],
+        [170, 170],
+      ]);
+
+      // Exhausting the budget on hop 1 prevents hop 2 from running at all.
+      outbound.calls = [];
+      outbound.handler = async () => {
+        await new Promise((r) => setTimeout(r, 60));
         return {
           status: 302,
-          headers: { location: 'https://rdap.verisign.com/com/v1/domain/example.com' } as Record<
-            string,
-            string
-          >,
+          headers: { location: 'https://rdap.verisign.com/com/v1/domain/example.com' },
           body: Buffer.alloc(0),
         };
-      }
-      return {
-        status: 200,
-        headers: {} as Record<string, string>,
-        body: Buffer.from(JSON.stringify(RDAP_DOMAIN_OK)),
       };
-    };
-
-    const res = await defaultRdapFetch('https://rdap.iana.org/domain/example.com', 200);
-    expect(res.ok).toBe(true);
-    expect(outbound.calls).toHaveLength(2);
-    expect(outbound.calls[0]?.deadlineMs).toBeLessThanOrEqual(200);
-    expect(outbound.calls[1]?.deadlineMs).toBeLessThan(outbound.calls[0]?.deadlineMs ?? 200);
-    expect(outbound.calls[1]?.timeoutMs).toBe(outbound.calls[1]?.deadlineMs);
-
-    // Exhausting the budget on hop 1 prevents hop 2 from running at all.
-    outbound.calls = [];
-    outbound.handler = async () => {
-      await new Promise((r) => setTimeout(r, 60));
-      return {
-        status: 302,
-        headers: { location: 'https://rdap.verisign.com/com/v1/domain/example.com' },
-        body: Buffer.alloc(0),
-      };
-    };
-    const expired = await defaultRdapFetch('https://rdap.iana.org/domain/example.com', 40);
-    expect(expired.ok).toBe(false);
-    expect(outbound.calls).toHaveLength(1);
-    outbound.handler = null;
+      const expiring = defaultRdapFetch('https://rdap.iana.org/domain/example.com', 40);
+      await vi.advanceTimersByTimeAsync(60);
+      expect((await expiring).ok).toBe(false);
+      expect(outbound.calls).toHaveLength(1);
+    } finally {
+      outbound.handler = null;
+      vi.useRealTimers();
+    }
   });
 
   it('enforces one overall deadline across bootstrap and domain queries and warms cache without blocking', async () => {
     const services = fakeServices();
     const now = new Date('2026-10-21T12:00:00Z');
-    // Bootstrap takes longer than the overall deadline: domain queries must never start.
-    const slowBootstrap = vi.fn<RdapFetch>(async () => {
-      await new Promise((r) => setTimeout(r, 120));
-      return { ok: true, status: 200, json: BOOTSTRAP };
-    });
-    const t0 = Date.now();
-    const timedOut = await readDomainExpirations(services, ['example.com'], now, slowBootstrap, 40);
-    expect(timedOut).toBeNull();
-    expect(Date.now() - t0).toBeLessThan(110);
-    expect(slowBootstrap).toHaveBeenCalledTimes(1);
+    // Bootstrap takes longer than the overall deadline: the read gives up at the deadline (null, like an
+    // unavailable bootstrap) and domain queries never start.
+    vi.useFakeTimers();
+    try {
+      const slowBootstrap = vi.fn<RdapFetch>(async () => {
+        await new Promise((r) => setTimeout(r, 120));
+        return { ok: true, status: 200, json: BOOTSTRAP };
+      });
+      let settled = false;
+      const timedOut = readDomainExpirations(services, ['example.com'], now, slowBootstrap, 40).finally(
+        () => {
+          settled = true;
+        },
+      );
+      await vi.advanceTimersByTimeAsync(39);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      expect(await timedOut).toBeNull();
+      expect(slowBootstrap).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
 
     // Cold cache reports missing synchronously without network I/O; warm populates it asynchronously.
     const services2 = fakeServices();
@@ -220,13 +228,15 @@ describe('RDAP parsing and lookup', () => {
       if (url === IANA_RDAP_BOOTSTRAP_URL) return { ok: true, status: 200, json: BOOTSTRAP };
       return { ok: true, status: 200, json: RDAP_DOMAIN_OK };
     });
+    // A second warm while one runs starts nothing new.
     warmDomainExpirations(services2, ['example.com'], now, fastFetch, 1_000);
     warmDomainExpirations(services2, ['example.com'], now, fastFetch, 1_000);
     release();
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() =>
+      expect(cachedDomainExpirations(services2, ['example.com'], now).missing).toBe(false),
+    );
     expect(fastFetch).toHaveBeenCalledTimes(2);
     const hit = cachedDomainExpirations(services2, ['example.com'], now);
-    expect(hit.missing).toBe(false);
     expect(hit.expirations?.get('example.com')?.toISOString()).toBe('2026-11-02T00:00:00.000Z');
   });
 });

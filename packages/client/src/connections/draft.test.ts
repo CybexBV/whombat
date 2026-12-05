@@ -85,7 +85,7 @@ describe('the connect form’s draft (CS-50, PC-04)', () => {
     expect(ownsAuth(entry('homeassistant'), entry('homeassistant').signIn[0] as never)).toBe(false);
   });
 
-  it('sends sign in once’s login with the level, and a token with its secret and which one', () => {
+  it('sends sign in once’s login with the level, a token with its secret and which one, and no level for automations', () => {
     const proxmox = entry('proxmox');
     const [once, token] = signInChoices(proxmox);
     if (!once || !token) throw new Error('proxmox sign-ins');
@@ -111,14 +111,12 @@ describe('the connect form’s draft (CS-50, PC-04)', () => {
     );
     expect(tokenBody).toMatchObject({ signIn: 'token', method: 0, secret: 'abc', label: 'Lab' });
     expect(tokenBody).not.toHaveProperty('login');
-  });
-
-  it('sends no level for a connection only automations use', () => {
+    // No level for a connection only automations use.
     const tracker = entry('tracker');
-    const [token] = signInChoices(tracker);
-    if (!token) throw new Error('tracker sign-in');
+    const [trackerToken] = signInChoices(tracker);
+    if (!trackerToken) throw new Error('tracker sign-in');
     expect(
-      createBody(tracker, token, visibleFields(tracker, token), draft({ secret: 's' })),
+      createBody(tracker, trackerToken, visibleFields(tracker, trackerToken), draft({ secret: 's' })),
     ).not.toHaveProperty('access');
   });
 

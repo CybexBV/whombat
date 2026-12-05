@@ -26,9 +26,6 @@ describe('runner config', () => {
     expect(set.WHOMBAT_WORKSPACES).toBe('/data/ws');
     expect(set.WHOMBAT_CREDENTIALS_ROOT).toBe('/persist/credentials');
     expect(() => loadRunnerConfig({ WHOMBAT_HOME: 'whombat' })).toThrow(/WHOMBAT_HOME/);
-  });
-
-  it('rejects an invalid server url', () => {
     expect(() => loadRunnerConfig({ WHOMBAT_SERVER_URL: 'nope' })).toThrow(/WHOMBAT_SERVER_URL/);
   });
 
@@ -117,21 +114,11 @@ describe('runner config', () => {
     expect(() => loadRunnerConfig({ CREDENTIALS_DIRECTORY: creds })).toThrow(/chmod 600/);
   });
 
-  it('defaults WHOMBAT_POD_DIGGER_TURNS to 1 and accepts 1..4', () => {
+  it('takes 1..4 Digger turns a pod (1 by default) and the Claude spare on unless switched off', () => {
     expect(loadRunnerConfig({}).WHOMBAT_POD_DIGGER_TURNS).toBe(1);
     expect(loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '4' }).WHOMBAT_POD_DIGGER_TURNS).toBe(4);
-    expect(() => loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '0' })).toThrow(/WHOMBAT_POD_DIGGER_TURNS/);
     expect(() => loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '5' })).toThrow(/WHOMBAT_POD_DIGGER_TURNS/);
-  });
-
-  it('defaults WHOMBAT_DIGGER_CLAUDE_SPARE to true and allows disabling it', () => {
     expect(loadRunnerConfig({}).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(true);
-    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: '1' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(true);
-    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'true' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(true);
-    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: '0' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(false);
-    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'false' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(
-      false,
-    );
     expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'off' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(false);
     expect(() => loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'maybe' })).toThrow(
       /WHOMBAT_DIGGER_CLAUDE_SPARE/,

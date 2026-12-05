@@ -208,8 +208,9 @@ describe('pictures (SD-06, SD-S03)', () => {
   it('serves a picture fetched as the connection, kept for the next ask', async () => {
     const ref = refOf(shared, '/poster.png');
     const res = await overSession(maraAccount, shared, ref);
-    expect(res.meta).toMatchObject({ contentType: 'image/png' });
+    expect(res.meta).toMatchObject({ kind: 'download', contentType: 'image/png', size: POSTER.length });
     expect(res.bytes.equals(POSTER)).toBe(true);
+    expect(res.sent).toEqual([expect.objectContaining({ t: 'stream_done', size: POSTER.length })]);
     // Anyone of the burrow sees a shared connection's pictures; the second ask is the cache's.
     const again = await overSession(maraAccount, shared, ref);
     expect(again.bytes.equals(POSTER)).toBe(true);
@@ -266,16 +267,6 @@ async function overSession(accountId: string, connectionId: string, ref: string)
   await opened.run?.();
   return { meta: opened.meta, bytes: Buffer.concat(chunks), sent };
 }
-
-describe('pictures over the session (CT-1000)', () => {
-  it('streams the picture of the thing', async () => {
-    const ref = refOf(personal, '/poster.png');
-    const got = await overSession(maraAccount, personal, ref);
-    expect(got.meta).toMatchObject({ kind: 'download', contentType: 'image/png', size: POSTER.length });
-    expect(got.bytes.equals(POSTER)).toBe(true);
-    expect(got.sent).toEqual([expect.objectContaining({ t: 'stream_done', size: POSTER.length })]);
-  });
-});
 
 async function act(cookie: string, connectionId: string, body: Record<string, unknown>) {
   const res = await t.api.inject({
@@ -372,29 +363,29 @@ describe('buttons (SD-07, SD-08, SD-S04)', () => {
   });
 });
 
-describe('a button signs only as the connection it was checked on', () => {
-  /** The person pastes another token into the connection; returns what puts the first back. */
-  async function replaceToken() {
-    const [row] = await t.services.db
-      .select()
-      .from(catalogConnections)
-      .where(eq(catalogConnections.id, shared));
-    if (!row) throw new Error('no connection');
+/** The person pastes another token into the connection; returns what puts the first back. */
+async function replaceToken() {
+  const [row] = await t.services.db
+    .select()
+    .from(catalogConnections)
+    .where(eq(catalogConnections.id, shared));
+  if (!row) throw new Error('no connection');
+  await t.services.db
+    .update(catalogConnections)
+    .set({
+      secretEnc: sealConnectionSecret(t.services.custody, shared, 'secret', 'glsa_another_account'),
+      credentialVersion: row.credentialVersion + 1,
+    })
+    .where(eq(catalogConnections.id, shared));
+  return async () => {
     await t.services.db
       .update(catalogConnections)
-      .set({
-        secretEnc: sealConnectionSecret(t.services.custody, shared, 'secret', 'glsa_another_account'),
-        credentialVersion: row.credentialVersion + 1,
-      })
+      .set({ secretEnc: row.secretEnc, credentialVersion: row.credentialVersion })
       .where(eq(catalogConnections.id, shared));
-    return async () => {
-      await t.services.db
-        .update(catalogConnections)
-        .set({ secretEnc: row.secretEnc, credentialVersion: row.credentialVersion })
-        .where(eq(catalogConnections.id, shared));
-    };
-  }
+  };
+}
 
+describe('a button signs only as the connection it was checked on', () => {
   it('sends nothing when the token is replaced between the press and its request', async () => {
     const done = await act(mara, shared, { action: 'signed' });
     expect(done.status, JSON.stringify(done.body)).toBe(202);
@@ -473,27 +464,6 @@ describe('a button signs only as the connection it was checked on', () => {
 });
 
 describe('the assistant’s page action, bound from its card to its run', () => {
-  /** The person pastes another token into the connection; returns what puts the first back. */
-  async function replaceToken() {
-    const [row] = await t.services.db
-      .select()
-      .from(catalogConnections)
-      .where(eq(catalogConnections.id, shared));
-    if (!row) throw new Error('no connection');
-    await t.services.db
-      .update(catalogConnections)
-      .set({
-        secretEnc: sealConnectionSecret(t.services.custody, shared, 'secret', 'glsa_another_account'),
-        credentialVersion: row.credentialVersion + 1,
-      })
-      .where(eq(catalogConnections.id, shared));
-    return async () => {
-      await t.services.db
-        .update(catalogConnections)
-        .set({ secretEnc: row.secretEnc, credentialVersion: row.credentialVersion })
-        .where(eq(catalogConnections.id, shared));
-    };
-  }
   const input = (action: string) => ({
     params: { burrow: 'burrow-hq', thing: thingId('connection', shared) },
     body: { action },

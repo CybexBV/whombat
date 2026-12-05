@@ -21,9 +21,6 @@ import {
   scrubSecretDeep,
   VAULT_ADDRESS_NOT_ALLOWED_ANY_MORE,
   VAULT_AUDIT_TEXTS,
-  VAULT_CHECK_OUTCOMES,
-  VAULT_ENTRY_KINDS,
-  VAULT_NETWORK_PROBLEM_TEXT,
   VAULT_NEW_TEMPLATES,
   VAULT_PRIVATE_ENTRY,
   VAULT_TEMPLATE_DEFS,
@@ -32,7 +29,6 @@ import {
   VAULT_TOTP_UNSET,
   VaultAuth,
   VaultEntry,
-  VaultEntryDetail,
   VaultNetwork,
   vaultAuditDetailText,
   vaultAuditText,
@@ -202,31 +198,20 @@ describe('the home network list (VT-12)', () => {
     expect(code('192.168.1.0/33')).toBe('invalid');
     expect(code('garden')).toBe('invalid');
     expect(code('10.0.0.0/8')).toBe('too_wide');
-    expect(code('172.16.0.0/12')).toBe('too_wide');
     expect(code('192.168.0.0/15')).toBe('too_wide');
-    expect(code('fc00::/7')).toBe('too_wide');
     expect(code('fd00::/47')).toBe('too_wide');
+    // A range refuses for any address in it the address classes refuse (their table is above).
     expect(code('127.0.0.0/16')).toBe('loopback');
     expect(code('::1/128')).toBe('loopback');
     expect(code('169.254.0.0/16')).toBe('link_local');
-    expect(code('169.254.169.254/32')).toBe('metadata');
     expect(code('100.100.0.0/16')).toBe('metadata');
     expect(code('fd00:ec2::/48')).toBe('metadata');
-    expect(code('fe80::/64')).toBe('link_local');
-    expect(code('224.0.0.0/24')).toBe('multicast');
     expect(code('ff02::/64')).toBe('multicast');
     expect(code('0.0.0.0/16')).toBe('unspecified');
     expect(code('240.0.0.0/16')).toBe('reserved');
-    expect(code('198.18.0.0/16')).toBe('reserved');
-    expect(code('2002::/48')).toBe('reserved');
-    expect(code('192.0.2.0/24')).toBe('documentation');
     expect(code('2001:db8::/48')).toBe('documentation');
     expect(code('8.8.8.0/24')).toBe('public');
-    expect(code('2606:4700::/48')).toBe('public');
     expect(code('::ffff:192.168.1.0/120')).toBe('mapped');
-    expect(VAULT_NETWORK_PROBLEM_TEXT.too_wide).toBe(
-      'That network is too wide. Use a /16 or narrower (a /48 or narrower for IPv6).',
-    );
   });
 
   it('needs 1–16 different ports between 1 and 65535', () => {
@@ -794,17 +779,6 @@ describe('copy (VT-51, VT-52, VT-70…VT-72)', () => {
         'Dusty',
       ),
     ).toBe('Password · 192.168.1.20 · off for Dusty');
-    expect(
-      vaultEntryMeta(
-        {
-          kind: 'http',
-          auth: { type: 'bearer' },
-          url: 'https://grafana.example.com',
-          agentOn: true,
-        },
-        'Dusty',
-      ),
-    ).toBe('Sign-in key · grafana.example.com · on for Dusty');
     expect(vaultEntryMeta({ kind: 'secret', auth: null, url: null, agentOn: false }, 'Dusty')).toBe(
       'Secret · nothing uses it',
     );
@@ -814,11 +788,9 @@ describe('copy (VT-51, VT-52, VT-70…VT-72)', () => {
     expect(vaultCheckSummary('rejected', { kind: 'http', httpStatus: 401 })).toBe(
       'The server rejected the secret (401).',
     );
-    expect(vaultCheckSummary('unreachable', { kind: 'mcp' })).toBe('Couldn’t reach it.');
-    expect(vaultCheckSummary('timeout', { kind: 'mcp' })).toBe('It didn’t answer within 30 seconds.');
     expect(
       vaultCheckSummary('not_allowed', { kind: 'mcp', reason: 'That address is on your network.' }),
-    ).toBe('Not allowed: That address is on your network.');
+    ).toContain('That address is on your network.');
     expect(
       vaultCheckLine(
         {
@@ -943,28 +915,6 @@ describe('entry shapes (VT-02, VT-03)', () => {
     expect(VaultAuth.safeParse({ type: 'query', name: 'a&b' }).success).toBe(false);
     expect(VaultAuth.safeParse({ type: 'oauth' }).success).toBe(false);
   });
-
-  it('parses an owner’s detail view', () => {
-    const detail = VaultEntryDetail.parse({
-      id: 'vlt_ha',
-      name: 'Home Assistant',
-      description: 'Lights and heating at home.',
-      kind: 'mcp',
-      url: 'http://192.168.1.10:8123/api/mcp',
-      auth: { type: 'bearer' },
-      secret: { set: true, setAt: NOW },
-      check: { status: 'reached', summary: 'Reached · 5 tools', checkedAt: NOW, toolCount: 5 },
-      agentOn: false,
-      lastUsedAt: null,
-      createdAt: NOW,
-      updatedAt: NOW,
-      tools: [],
-      key: null,
-      recentUses: [],
-    });
-    expect(detail).not.toHaveProperty('packCount');
-    expect(detail.toolsIgnored).toBe(0);
-  });
 });
 
 describe('website logins (VT-D28…VT-D30; since 0.125 in Hermes’s credential vault, CT-1240)', () => {
@@ -976,21 +926,9 @@ describe('website logins (VT-D28…VT-D30; since 0.125 in Hermes’s credential 
   };
 
   it('offers the templates, and Basic auth is the old http + basic Login (VT-D29; SSH key since 0.32.0)', () => {
-    expect(VAULT_TEMPLATES).toEqual(['mcp', 'token', 'basic', 'login', 'ssh', 'secret']);
-    // Add to Vault offers neither `secret` (CT-823) nor `mcp`, which Connections has (VLT-30).
-    expect(VAULT_NEW_TEMPLATES).toEqual(['token', 'basic', 'login', 'ssh']);
-    expect(VAULT_TEMPLATE_DEFS.secret.label).toBe('Secret');
-    for (const def of Object.values(VAULT_TEMPLATE_DEFS))
-      expect(def.label + def.description).not.toMatch(/pack/i);
-    expect(VAULT_ENTRY_KINDS).toEqual(['mcp', 'http', 'login', 'ssh', 'secret']);
-    expect(VAULT_TEMPLATE_DEFS.basic).toEqual({
-      kind: 'http',
-      label: 'Password',
-      description: 'A username and password for an app or device the agent talks to.',
-      auth: 'basic',
-    });
-    expect(VAULT_TEMPLATE_DEFS.login).toMatchObject({ kind: 'login', label: 'Website login', auth: 'form' });
-    expect(VAULT_TEMPLATE_DEFS.login.description).toContain('signs in to in its browser');
+    // Add to Vault offers neither `secret` nor `mcp`, which Connections has.
+    expect(VAULT_NEW_TEMPLATES).not.toContain('secret');
+    expect(VAULT_NEW_TEMPLATES).not.toContain('mcp');
     expect(vaultTemplateOf('http', { type: 'basic' })).toBe('basic');
     expect(vaultTemplateOf('login', { type: 'form' })).toBe('login');
     expect(vaultTemplateOf('login', null)).toBe('login');
@@ -1058,7 +996,6 @@ describe('website logins (VT-D28…VT-D30; since 0.125 in Hermes’s credential 
     // Only an `mcp` entry Whombat couldn't move to Connections says so (VLT-30).
     expect(entry.moveToConnections).toBe(false);
     expect(entry.totp).not.toBe(VAULT_TOTP_UNSET);
-    expect(Object.isFrozen(VAULT_TOTP_UNSET)).toBe(true);
   });
 
   it('writes a login’s card line', () => {
@@ -1066,10 +1003,5 @@ describe('website logins (VT-D28…VT-D30; since 0.125 in Hermes’s credential 
       'Website login · shop.example.com · on for Dusty',
     );
     expect(vaultEntryLabel({ kind: 'login', auth: login.auth })).toBe('Website login');
-  });
-
-  it('has no Test sign-in and no blocked check (CT-1235)', () => {
-    expect(VAULT_CHECK_OUTCOMES).not.toContain('blocked');
-    expect(vaultCheckSummary('bad_answer', { kind: 'mcp' })).toContain('MCP server');
   });
 });

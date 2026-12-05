@@ -547,14 +547,11 @@ describe('a T3 Code council', () => {
       m ?? ''
     ] ?? null;
 
-  it('needs reviewers', () => {
+  it('sits the latest round Whombat’s brief names, and is no council without reviewers', () => {
     expect(t3Council({ title: 'Lead' }, [], () => null)).toBeNull();
     expect(
       t3Council({ title: 'Lead' }, [child('Review the diff', 'claudeAgent', 'claude-opus-5-5', 1)], words),
     ).toBeNull();
-  });
-
-  it('sits the latest round Whombat’s brief names', () => {
     const c = t3Council(
       { title: 'Lead' },
       [

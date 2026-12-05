@@ -66,16 +66,15 @@ describe('after a long downtime', () => {
     expect(await nextFireAt(id)).toBe('2026-11-30T10:05:00.000Z');
   });
 
-  it('a busy cron down for 30 days catches up in bounded time', async () => {
+  it('a busy cron down for 30 days catches up with one run, without walking every missed fire', async () => {
     w.setNow('2026-10-01T10:00:00.000Z');
     const id = await w.publish(scheduled({ kind: 'cron', expr: '*/5 * * * *' }, { missed: 'run_once' }), {
       name: 'Long down cron',
     });
     w.setNow('2026-10-31T10:02:30.000Z');
-    const started = performance.now();
+    // Walking all 8 640 missed fires took tens of seconds of CPU inside the burrow's transaction: the test's own
+    // timeout catches that, without a wall-clock bound a busy machine could break.
     await w.settle(1);
-    // Walking all 8 640 missed fires took tens of seconds of CPU inside the burrow's transaction.
-    expect(performance.now() - started).toBeLessThan(5000);
     expect(await fired(id)).toEqual(['2026-10-31T10:00:00.000Z']);
     expect(await nextFireAt(id)).toBe('2026-10-31T10:05:00.000Z');
   });
@@ -186,12 +185,13 @@ describe('robustness', () => {
     engine.options.lockCheckMs = 50;
     engine.start();
     await vi.waitFor(() => expect(engine.isActive).toBe(true), { timeout: 10_000 });
-    engine.options.recoverEveryMs = 50;
     await engine.tick();
+    // Any time at all since the last recovery is enough, so no real wait is needed: only a wall clock stepped back
+    // could hold it off now.
+    engine.options.recoverEveryMs = 0;
     const recover = vi.spyOn(w.services.approvals, 'recover');
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() - 86_400_000);
-    await new Promise((resolve) => setTimeout(resolve, 100));
     await engine.tick();
     expect(recover).toHaveBeenCalled();
     await engine.close();

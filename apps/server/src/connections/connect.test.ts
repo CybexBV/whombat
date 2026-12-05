@@ -11,7 +11,6 @@ import { type CheckOutcome, externalNameFrom, mcpAnswer, serviceChoices } from '
 import {
   CHALLENGE_TTL_MS,
   chooseServiceFields,
-  cleanFields,
   openChallenge,
   sealChallenge,
   withProvisionNote,
@@ -157,21 +156,12 @@ describe('what the service answered', () => {
   });
 });
 
-describe('small helpers', () => {
-  it('drops empty fields', () => {
-    expect(cleanFields({ url: ' http://ha.local:8123 ', username: '  ' })).toEqual({
-      url: 'http://ha.local:8123',
-    });
-  });
-
-  it('says what to reconnect and why', () => {
-    const text = repairText({ label: 'Todoist', reauthReason: 'token_invalid' });
-    expect(text).toContain('Todoist');
-    expect(text).toContain('stopped accepting my sign-in');
-    expect(text).toContain('Settings → Connections');
-    expect(repairText({ label: 'Home Assistant · home.lan', reauthReason: null })).toContain(
-      'took my access back',
-    );
+describe('the repair message', () => {
+  it('names the connection and words each reason its own way', () => {
+    const invalid = repairText({ label: 'Todoist', reauthReason: 'token_invalid' });
+    expect(invalid).toContain('Todoist');
+    expect(invalid).toContain('Settings → Connections');
+    expect(repairText({ label: 'Todoist', reauthReason: null })).not.toBe(invalid);
   });
 });
 
@@ -219,9 +209,7 @@ describe('sign in once (connections-setup.md CS-01, CS-08)', () => {
     expect(provisionUrl('https://pve.local:8006', 'https://pve.local:8006/other')).toBe(
       'https://pve.local:8006/other',
     );
-    expect(() => provisionUrl('https://pve.local:8006', 'https://pve.local:8007/x')).toThrow(
-      'Sign in once stays on the service’s own address.',
-    );
+    expect(() => provisionUrl('https://pve.local:8006', 'https://pve.local:8007/x')).toThrow(/own address/);
     expect(() => provisionUrl('https://pve.local:8006', 'not a url')).toThrow('Not a URL.');
   });
 });

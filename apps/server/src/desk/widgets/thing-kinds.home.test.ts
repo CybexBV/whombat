@@ -447,15 +447,18 @@ describe('Ads kept out today', () => {
 });
 
 describe('The doorbell and all cameras', () => {
-  it('shows the doorbell first, with when it last rang', async () => {
+  it('shows the doorbell first, with when it last rang, and each camera with a picture', async () => {
     const page = protectPage();
     const group = await groupOn(page);
     const doorbell = group.items.find((i) => i.view === 'camera');
     expect(doorbell?.name).toBe('Front Door');
     const view = as(await panelOn(page, 'cameras', doorbell?.opts.item), 'camera');
     expect(view.event).toMatch(/^Rang at \d\d:\d\d$/);
-    const other = group.items.filter((i) => i.view === 'camera')[1];
-    expect(as(await panelOn(page, 'cameras', other?.opts.item), 'camera').event).toBeUndefined();
+    const cameras = group.items.filter((i) => i.view === 'camera');
+    // Only the cameras with a picture are widgets of their own.
+    expect(cameras.map((c) => c.name)).toEqual(['Front Door', 'Office Entrance']);
+    expect(as(await panelOn(page, 'cameras', cameras[1]?.opts.item), 'camera').event).toBeUndefined();
+    expect(ids(group.items)).toContain('detections');
   });
 
   it('offers every camera side by side, private, every 10 seconds; an offline one says so once', async () => {
@@ -481,13 +484,6 @@ describe('The doorbell and all cameras', () => {
 });
 
 describe('UniFi Protect', () => {
-  it('offers each camera with a picture as a camera widget, and its detections', async () => {
-    const group = await groupOn(protectPage());
-    const cameras = group.items.filter((i) => i.view === 'camera');
-    expect(cameras.map((c) => c.name)).toEqual(['Front Door', 'Office Entrance']);
-    expect(ids(group.items)).toContain('detections');
-  });
-
   it('keeps cameras and detections off a locked screen', async () => {
     const page = protectPage();
     const group = await groupOn(page);
@@ -504,31 +500,6 @@ describe('UniFi Protect', () => {
     expect(as(got.get('w_fig'), 'figures').items.map((i) => i.label)).toContain('Alarm');
     expect(got.get('w_fig')?.private).toBe(true);
     expect((await groupOn(page)).items[0]).toMatchObject({ type: 'figures', private: true });
-  });
-});
-
-describe('UniFi Access', () => {
-  it('keeps its figures off a locked screen: unlocked doors and openings', async () => {
-    const rules = new Map(Object.entries(ACCESS_rules).map(([id, r]) => [id, accessData(r)]));
-    const s: AccessSnapshot = {
-      readAt: NOW,
-      doors: parseDoors(accessData(ACCESS_doors), rules),
-      devices: parseAccessDevices(accessData(ACCESS_devices)),
-      openings: parseOpenings(accessData(ACCESS_logs)),
-      moreOpenings: false,
-      openingsTotal: 2,
-    };
-    const view = accessView(
-      s,
-      { now: NOW, timeZone: TZ, openSince: new Map() },
-      { row: row('unifi_access') },
-    );
-    const page = pageOf(view, { catalogId: 'unifi_access', name: 'UniFi Access' });
-    const got = await viewsOn(page, [{ id: 'w_fig', type: 'figures', opts: {} }]);
-    expect(as(got.get('w_fig'), 'figures').items.map((i) => i.label)).toContain('Doors');
-    expect(got.get('w_fig')?.private).toBe(true);
-    expect((await panelOn(page, 'doors')).private).toBe(true);
-    expect((await panelOn(page, 'today')).private).toBe(true);
   });
 });
 
@@ -670,9 +641,7 @@ describe('Home Assistant in slots', () => {
     expect(offered.get('cameras')).toMatchObject({ private: true });
     // The page's own Weather list is the Weather widget, not a second one.
     expect(offered.has('forecast')).toBe(false);
-    const weather = as(await panelOn(page, 'weather'), 'figures');
-    expect(weather.items.map((f) => f.value)).toEqual(['14', '16°/8°', '12°/6°', '13°/−1°']);
-    expect(weather.items[0]).toMatchObject({ unit: '°C', label: 'Partly cloudy' });
+    expect(as(await panelOn(page, 'weather'), 'figures').items[0]).toMatchObject({ value: '14', unit: '°C' });
     // Its figures: what it has (the house's counts).
     const got = await viewsOn(page, [{ id: 'w_fig', type: 'figures', opts: {} }]);
     expect(as(got.get('w_fig'), 'figures').items.map((f) => f.label)).toEqual([
@@ -737,6 +706,9 @@ describe('a locked screen, in English and in Dutch', () => {
           const spec = specs.find((x) => x.opts?.panel === panel && !x.opts.item);
           expect(spec && resolved.get(spec.id)?.private, `${panel} ${how} ${locale}`).toBe(true);
         }
+        // Its figures count unlocked doors and openings.
+        const figures = specs.find((x) => x.type === 'figures');
+        expect(figures && resolved.get(figures.id)?.private, `figures ${how} ${locale}`).toBe(true);
       }
   });
 

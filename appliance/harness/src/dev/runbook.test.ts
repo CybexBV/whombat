@@ -59,12 +59,16 @@ describe('the releases runbook’s commit', () => {
     expect(git(cloud.top, 'worktree', 'list').split('\n')).toHaveLength(1);
   });
 
-  it('goes to origin’s main for the ops folder of a repository people work in, whatever is checked out', async () => {
+  it('goes to origin’s main for the ops folder of a repository people work in: a clean main fast-forwards, any other checkout is left as it is', async () => {
     const { top, ops } = repository('ops');
     const origin = mkdtempSync(join(tmpdir(), 'runbook-origin-'));
     git(origin, 'init', '-q', '--bare', '-b', 'main');
     git(top, 'remote', 'add', 'origin', origin);
     git(top, 'push', '-q', 'origin', 'main');
+    // On main without changes: the checkout follows.
+    expect(await commitRunbook({ ops, message: 'runbooks: z', change: add })).toBe('origin');
+    expect(git(top, 'log', '-1', '--format=%s')).toBe('runbooks: z');
+    expect(readFileSync(join(ops, RUNBOOK), 'utf8')).toBe('# Releases\none more\n');
     // Someone works there: another branch, with a change of their own.
     git(top, 'switch', '-q', '-c', 'work');
     writeFileSync(join(top, 'wip.txt'), 'wip\n');
@@ -74,23 +78,12 @@ describe('the releases runbook’s commit', () => {
       'origin',
     );
     expect(git(origin, 'log', '-1', '--format=%s', 'main')).toBe('runbooks: y');
-    expect(git(origin, 'show', `main:ops/${RUNBOOK}`)).toBe('# Releases\none more');
+    expect(git(origin, 'show', `main:ops/${RUNBOOK}`)).toBe('# Releases\none more\none more');
     // Their checkout is as they left it.
     expect(git(top, 'symbolic-ref', '--short', 'HEAD')).toBe('work');
     expect(git(top, 'status', '--porcelain')).toBe('A  wip.txt');
-    expect(readFileSync(join(ops, RUNBOOK), 'utf8')).toBe('# Releases\n');
-    expect(said.join()).toContain('left as it is (work, with changes)');
-    expect(git(top, 'worktree', 'list').split('\n')).toHaveLength(1);
-  });
-
-  it('fast-forwards a checkout that is on main without changes', async () => {
-    const { top, ops } = repository('ops');
-    const origin = mkdtempSync(join(tmpdir(), 'runbook-origin-'));
-    git(origin, 'init', '-q', '--bare', '-b', 'main');
-    git(top, 'remote', 'add', 'origin', origin);
-    git(top, 'push', '-q', 'origin', 'main');
-    await commitRunbook({ ops, message: 'runbooks: z', change: add });
-    expect(git(top, 'log', '-1', '--format=%s')).toBe('runbooks: z');
     expect(readFileSync(join(ops, RUNBOOK), 'utf8')).toBe('# Releases\none more\n');
+    expect(said.join()).toContain('left as it is');
+    expect(git(top, 'worktree', 'list').split('\n')).toHaveLength(1);
   });
 });

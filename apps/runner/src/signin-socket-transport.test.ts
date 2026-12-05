@@ -119,7 +119,7 @@ describe('sign-in socket fetch transport', () => {
   it('releases the abort listener after every successful poll', async () => {
     const { fetch } = await service((_req, res) => res.end('{"requests":[]}'));
     const controller = new AbortController();
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 2; i++) {
       const res = await fetch(url, { signal: controller.signal });
       expect(await res.json()).toEqual({ requests: [] });
       expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);

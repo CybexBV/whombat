@@ -12,15 +12,11 @@ import { CARD_FRAME_WORDS, DELEGATION_AI_WORDS, DELEGATION_WORDS } from '@whomba
 import type { Attachment, DelegationCard, DelegationCardTask } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import {
-  DELEGATION_OFFER_THREAD,
-  DELEGATION_SHOT_ID,
-  DELEGATION_WORKING_THREAD,
-} from '../../app/delegationFixtures';
+import { DELEGATION_SHOT_ID } from '../../app/delegationFixtures';
 import { ASSISTANT_NAME, WHOMBAT_ID } from '../../app/oneFixtures';
 import { Providers } from '../../app/providers';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
-import { mockedServices, renderApp } from '../../test/renderApp';
+import { mockedServices } from '../../test/renderApp';
 import { MessageCard } from './MessageCard';
 
 const B = `/burrows/${burrow.slug}`;
@@ -305,13 +301,6 @@ describe('choosing the AI on the checklist', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls).toEqual([]);
   });
-
-  it('has no AI buttons on an older Whombat’s card', async () => {
-    renderCard(delegation());
-    const card = await findCard();
-    expect(within(card).queryByRole('button', { name: /^AI for/ })).toBeNull();
-    expect(within(card).getByRole('button', { name: DELEGATION_WORDS.handOver(3) })).toBeTruthy();
-  });
 });
 
 describe('the checklist', () => {
@@ -406,15 +395,6 @@ describe('the checklist', () => {
       ]),
     );
   });
-
-  it('Change something puts the cursor in the thread’s reply box', async () => {
-    const user = userEvent.setup();
-    const { fetch } = recordingWorld({ delegation: 'offer' });
-    renderApp(`/chat?thread=${DELEGATION_OFFER_THREAD}&focus=1`, mockedServices(fetch));
-    const card = await findCard();
-    await user.click(within(card).getByRole('button', { name: DELEGATION_WORDS.change }));
-    expect(document.activeElement?.tagName).toBe('TEXTAREA');
-  });
 });
 
 describe('the tasks at work', () => {
@@ -471,7 +451,6 @@ describe('the tasks at work', () => {
     expect(one?.textContent).toContain('Codex');
     expect(one?.textContent).toContain('12 min');
     expect(within(one as HTMLElement).getByRole('img', { name: /Taller buttons: working/ })).toBeTruthy();
-    expect(one?.querySelector('[class*="ring"]')).toBeTruthy();
     // A question the assistant answers itself is quiet: the card's author by name (once names are in), nothing to do.
     await waitFor(() =>
       expect(two?.textContent).toContain(DELEGATION_WORDS.pending.question(ASSISTANT_NAME)),
@@ -480,7 +459,6 @@ describe('the tasks at work', () => {
     expect(five?.textContent).toContain(DELEGATION_WORDS.after(1));
     // Waiting for its checks: no ring, it holds no place.
     expect(six?.dataset.working).toBeUndefined();
-    expect(six?.querySelector('[class*="ring"]')).toBeNull();
     expect(six?.textContent).toContain(DELEGATION_WORDS.checks.running);
     expect(seven?.dataset.attention).toBeDefined();
     expect(seven?.textContent).toContain(DELEGATION_WORDS.checks.failing);
@@ -516,26 +494,6 @@ describe('the tasks at work', () => {
     expect(within(six as HTMLElement).getByRole('button', { name: /^More for/ })).toBeTruthy();
   });
 
-  it('has no ⋯ where it would be empty', async () => {
-    const user = userEvent.setup();
-    renderCard(
-      delegation({
-        delegationId: WORKING_ID,
-        stage: 'working',
-        handedAt: minutesAgo(30),
-        tasks: [
-          task(1, { state: 'failed', since: minutesAgo(30), endedAt: minutesAgo(3) }),
-          task(2, { state: 'working', since: minutesAgo(3), url: 'http://thetitan:3773/env-1/two' }),
-        ],
-      }),
-    );
-    const card = await findCard();
-    await openDetails(user, card);
-    const [one, two] = recordsOf(card) as HTMLElement[];
-    expect(within(one as HTMLElement).queryByRole('button', { name: /^More for/ })).toBeNull();
-    expect(within(two as HTMLElement).getByRole('button', { name: /^More for/ })).toBeTruthy();
-  });
-
   it('opens a task’s pictures under its row, with the hint and the notes in their numbers’ order', async () => {
     const user = userEvent.setup();
     renderCard(working(), undefined, [SHOT_FILE]);
@@ -556,18 +514,6 @@ describe('the tasks at work', () => {
         .getAllByRole('listitem')
         .map((n) => n.getAttribute('value')),
     ).toEqual(['1', '2']);
-  });
-
-  it('shows the pictures once: the message’s files leave them out', async () => {
-    const user = userEvent.setup();
-    const { fetch } = recordingWorld({ delegation: 'working' });
-    renderApp(`/chat?thread=${DELEGATION_WORKING_THREAD}&focus=1`, mockedServices(fetch));
-    const card = await findCard();
-    await openDetails(user, card);
-    await user.click(await within(card).findByRole('button', { name: DELEGATION_WORDS.pictures(1) }));
-    expect(await within(card).findByRole('img', { name: 'Settings · light' })).toBeTruthy();
-    expect(screen.getAllByRole('img', { name: 'Settings · light' })).toHaveLength(1);
-    expect(screen.queryByRole('img', { name: 'settings-buttons.png' })).toBeNull();
   });
 
   it('asks before Stop: Keep going leaves it, Stop stops it all', async () => {

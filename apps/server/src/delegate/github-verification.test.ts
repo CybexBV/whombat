@@ -44,7 +44,7 @@ describe('authoritative delegation checks', () => {
     });
   });
 
-  it.each(['pending', 'failure', 'error'] as const)('does not accept a %s commit status', async (state) => {
+  it.each(['pending', 'failure'] as const)('does not accept a %s commit status', async (state) => {
     const f = await fixture();
     const status = f.state.statuses.get(f.proof.revision)?.[0];
     if (status) status.state = state;

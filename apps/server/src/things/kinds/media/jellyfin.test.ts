@@ -8,7 +8,6 @@ import { slotProblems } from '../slots';
 import {
   JELLYFIN_ACTIONS,
   JELLYFIN_CHECKS,
-  JELLYFIN_KIND,
   type JellyfinInput,
   type JellyfinPlay,
   type JellyfinRest,
@@ -232,7 +231,6 @@ describe('Jellyfin page in slots', () => {
   });
 
   it('raises notices for failed tasks, pending restart, many conversions and long scans, all starting off', () => {
-    expect(JELLYFIN_KIND.checks).toBe(JELLYFIN_CHECKS);
     expect(JELLYFIN_CHECKS.every((c) => c.startsOn === false)).toBe(true);
     const failedTask = {
       id: 't-fail',

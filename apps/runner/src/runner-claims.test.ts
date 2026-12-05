@@ -7,7 +7,7 @@
 
 import { getEventListeners } from 'node:events';
 import type { AgentProvider as ProviderKind } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RunnerApi } from './api';
 import type { ProviderRegistry } from './registry';
 import { Runner, sleep } from './runner';
@@ -93,11 +93,12 @@ describe('a runner’s claims (SUB-53)', () => {
       const first = await until(() => api.claims[0]);
       expect(first.providers).toEqual(['claude']);
 
-      // A beat whose re-check changes nothing leaves the waiting claim alone.
+      // A beat whose re-check changes nothing leaves the waiting claim alone. The re-check runs after the beat;
+      // a change would end the claim before the next turn of the event loop.
       await runner.beat();
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setImmediate(r));
+      expect(first.signal?.aborted).toBe(false);
       expect(api.claims).toHaveLength(1);
-      expect(first.answered).toBe(false);
 
       // Codex became ready (the manager installed it): the old claim ends, a new one asks for both.
       reg.set(['claude', 'codex']);
@@ -123,15 +124,13 @@ describe('a runner’s claims (SUB-53)', () => {
     const calls: string[] = [];
     let away = true;
     const api = new (class extends Api {
-      override async claim() {
+      override async claim(body: Parameters<RunnerApi['claim']>[0], signal?: AbortSignal) {
         calls.push(away ? 'claim (refused)' : 'claim');
         if (away) {
           away = false;
           throw new Error('connect ECONNREFUSED');
         }
-        // A long poll that found nothing.
-        await new Promise((r) => setTimeout(r, 20));
-        return null;
+        return super.claim(body, signal);
       }
       override async heartbeat() {
         calls.push('heartbeat');
@@ -147,12 +146,16 @@ describe('a runner’s claims (SUB-53)', () => {
       waitMs: 10,
       heartbeatMs: 3_600_000,
     });
-    runner.start();
+    // The loop waits half a second after a failed claim: fake time instead of waiting it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      await until(() => (calls.filter((c) => c === 'claim').length >= 2 ? true : undefined), 5_000);
+      runner.start();
+      await vi.advanceTimersByTimeAsync(600);
       const refused = calls.indexOf('claim (refused)');
+      expect(refused).toBeGreaterThanOrEqual(0);
       expect(calls.slice(refused + 1, refused + 3)).toEqual(['heartbeat', 'claim']);
     } finally {
+      vi.useRealTimers();
       await runner.stop(1_000);
     }
   });

@@ -4,7 +4,7 @@
  * this device” (the directory's identity, pinned with `screen` only after the box's tag; a lying directory stops it).
  */
 import { expect, type Page, test } from '@playwright/test';
-import { claimFresh, fake, fresh, type ScreenPanel, screenPanel, signIn, startFresh } from './support';
+import { claimFresh, fake, fresh, type ScreenPanel, screenPanel, signIn } from './support';
 
 const REGISTRY = 'whombat:appliances:acc_mara';
 
@@ -126,69 +126,3 @@ test('Set up this device → Use its screen pins the identity with `screen` afte
   expect(await screenPanel(page, c.device)).toBeNull();
   expect(await pinOf(page, c.device)).toBeUndefined();
 });
-
-/** Where the review screenshots go (`MANAGED_SHOTS_DIR`, default the repository's `tmp/shots`). */
-const SHOTS = process.env.MANAGED_SHOTS_DIR ?? '../../tmp/shots';
-
-for (const theme of ['light', 'dark'] as const)
-  test(`screens: signing in at the box's screen beside the other ways in (${theme})`, async ({ page }) => {
-    test.skip(!process.env.MANAGED_SHOTS, 'set MANAGED_SHOTS=1 to write review screenshots');
-    await page.emulateMedia({ colorScheme: theme });
-    const shot = (name: string) => page.screenshot({ path: `${SHOTS}/screen-signin-${theme}-${name}.png` });
-    await fresh(page);
-    await fake(page, 'reset');
-    await page.reload();
-    await signIn(page);
-    await page.getByRole('button', { name: 'Claim a Whombat' }).click();
-    const letters = (await fake<Record<string, { letters: string } | null>>(page, 'consoles')).fresh?.letters;
-    await page.getByLabel('Enter the 4 letters from its screen').fill(letters as string);
-    await page.getByRole('checkbox', { name: 'I agree to the Whombat Appliance Terms' }).check();
-    await page.getByRole('button', { name: 'Claim it' }).click();
-    await startFresh(page);
-    await expect(page.getByRole('heading', { name: 'Connect your AI' })).toBeVisible({ timeout: 20_000 });
-    await shot('connect-ai-step-2-of-2');
-    await page.getByRole('button', { name: 'Skip for now' }).click();
-    await expect(inTheApp(page)).toBeVisible({ timeout: 20_000 });
-    const device = (await fake<Record<string, { device: string }>>(page, 'cards')).fresh?.device as string;
-    await page.goto('/settings?tab=backups');
-    await expect(page.getByRole('region', { name: 'RECOVERY KIT' })).toBeVisible();
-    await page.getByRole('region', { name: 'RECOVERY KIT' }).scrollIntoViewIfNeeded();
-    await shot('settings-no-kit');
-
-    // Pinned, not let in: “Let this device in” with the screen's row.
-    const state = await fake<{ appliances: Record<string, { endpoints: Record<string, unknown> }> }>(
-      page,
-      'state',
-    );
-    await fake(page, 'revokeEndpoint', device, Object.keys(state.appliances[device]?.endpoints ?? {})[0]);
-    await page.getByRole('button', { name: 'Set up this device again' }).click();
-    await expect(page.getByRole('heading', { name: 'Let this device in' })).toBeVisible({ timeout: 10_000 });
-    await shot('pair');
-    await page.getByRole('button', { name: 'Have a recovery kit? Use it instead' }).click();
-    await expect(page.getByRole('heading', { name: 'Use your recovery kit' })).toBeVisible();
-    await shot('recover');
-    await page.goBack();
-    await page.getByRole('button', { name: 'Use its screen' }).click();
-    await expect(page.getByRole('heading', { name: 'Use your Whombat’s screen' })).toBeVisible();
-    await shot('screen-start');
-    await page.getByRole('button', { name: 'Show a code' }).click();
-    await expect(page.getByRole('heading', { name: 'Type the code from its screen' })).toBeVisible();
-    await shot('screen-letters');
-    const panel = (await screenPanel(page, device)) as ScreenPanel;
-    await lettersField(page).fill(panel.letters.slice(0, 4));
-    await shot('screen-letters-typing');
-    await lettersField(page).fill(panel.letters === 'AAAAAA' ? 'BBBBBB' : 'AAAAAA');
-    await page.getByRole('button', { name: 'Let this device in' }).click();
-    await expect(page.getByText('now shows new letters', { exact: false })).toBeVisible();
-    await shot('screen-letters-wrong');
-    await fake(page, 'noScreen', device, true);
-    await page.getByRole('button', { name: 'Show a new code' }).click();
-    await expect(page.getByText('no screen to show a code on', { exact: false })).toBeVisible();
-    await shot('screen-stopped');
-
-    // Not pinned: “Set up this device” with the screen as a way.
-    await asNewBrowser(page);
-    await page.goto(`/appliances/${device}/setup`);
-    await expect(page.getByRole('heading', { name: 'Set up this device' })).toBeVisible();
-    await shot('setup');
-  });

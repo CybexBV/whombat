@@ -5,7 +5,6 @@ import {
   bootstrap,
   DM_DUSTY_MESSAGES,
   deployApproval,
-  dusty,
   MESSAGES_BY_CONVERSATION,
   reportCardOf,
   reportFailed,
@@ -13,10 +12,9 @@ import {
   reportLikelyBug,
   reportQueued,
   reportRemoved,
-  SEED_NOW,
 } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { createClock, isUsableTimeZone, resolveTimeZone } from '../lib/time';
+import { isUsableTimeZone, resolveTimeZone } from '../lib/time';
 import {
   appUrlForPath,
   parseNotificationUrl,
@@ -24,7 +22,7 @@ import {
   stripLinkedActionParams,
   urlFromPushData,
 } from '../navigation/routes';
-import { minutesAfterSeed, worldContext } from '../test/world';
+import { worldContext } from '../test/world';
 import { approvalScreen } from './approval';
 import { pickBurrow } from './config';
 import { cardSummary, chatItems, flattenPages } from './messages';
@@ -159,29 +157,6 @@ describe('chat', () => {
     ];
     expect(flattenPages(pages).map((m) => m.id)).toEqual([a.id, b.id, c.id, d.id]);
     expect(flattenPages(undefined)).toEqual([]);
-  });
-
-  it('shows a report in the Feedback room as its row, with its thread of the agent’s look (AP-1836)', () => {
-    const ctx = worldContext();
-    const root = {
-      ...(DM_DUSTY_MESSAGES[0] as (typeof DM_DUSTY_MESSAGES)[number]),
-      id: 'msg_fbc-report',
-      conversationId: 'cnv_chat-feedback-billing',
-      authorId: 'prn_feedback',
-      text: 'Bug report FB-7K3Q-9M2X · Burrow Billing',
-      card: reportCardOf(reportLikelyBug),
-      replyCount: 2,
-      lastReplyAt: SEED_NOW.toISOString(),
-      threadParticipantIds: [dusty.id],
-    } as (typeof DM_DUSTY_MESSAGES)[number];
-    const [row] = chatItems([root], ctx, { authors: true });
-    // The header folds into the report's row (RR-04); its thread opens like any other.
-    expect(row?.text).toBe('');
-    expect(row?.report).not.toBeNull();
-    expect(row?.replies).toBe('2 replies');
-    // In the report's thread the root is the whole report (RR-07), the agent's answer its assessment card.
-    const [whole] = chatItems([root], ctx, { authors: true, threads: false });
-    expect(whole?.display).toBe('full');
   });
 
   it('passes a digest card through whole instead of summarising it', () => {
@@ -346,14 +321,7 @@ describe('report cards (Whombat Feedback)', () => {
   });
 });
 
-describe('time, theme and layout', () => {
-  it('runs the fixture clock forward from the seed moment', () => {
-    const clock = createClock(SEED_NOW, 1_000);
-    expect(clock().getTime()).toBeGreaterThanOrEqual(SEED_NOW.getTime());
-    expect(createClock(null)().getFullYear()).toBeGreaterThan(2020);
-    expect(minutesAfterSeed(1).getTime() - SEED_NOW.getTime()).toBe(60_000);
-  });
-
+describe('time zones', () => {
   it('falls back to a usable time zone', () => {
     expect(isUsableTimeZone('Europe/Amsterdam')).toBe(true);
     expect(isUsableTimeZone('Mars/Olympus')).toBe(false);

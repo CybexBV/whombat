@@ -1,13 +1,9 @@
-import type {
-  FinanceAdministration,
-  FinanceAiModelChoice,
-  FinanceDossier,
-  FinanceTodoItem,
-} from '@whombat/core';
+import type { FinanceAiModelChoice, FinanceDossier, FinanceTodoItem } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   aiModelKey,
+  aiModelSourceKey,
   aiRouteNeedsAgreeing,
   canOfferReadWithAi,
   dossierSharedAiNotice,
@@ -111,6 +107,18 @@ describe('aiReadingModel', () => {
       values: { model: 'Qwen', host: 'models.example.com' },
     });
     expect(whereLineSpec('Qwen', null).key).toBe('fin.ai.where.unreachable');
+    // A model is named by where it runs: the own network only for a private address.
+    expect(aiModelSourceKey({ provider: 'local', where: MODELS[0]?.where ?? null })).toBe(
+      'fin.ai.provider.local',
+    );
+    expect(
+      aiModelSourceKey({
+        provider: 'local',
+        where: { kind: 'internet', label: 'Studio Ollama', host: 'models.example.com', id: 'x' },
+      }),
+    ).toBe('fin.ai.provider.internet');
+    expect(aiModelSourceKey({ provider: 'local', where: null })).toBe('fin.ai.provider.own');
+    expect(aiModelSourceKey({ provider: 'claude', where: null })).toBe('fin.ai.provider.claude');
   });
 
   it('keeps a saved model that is no longer listed, never the default in its place, and asks again when its place moved', () => {
@@ -128,6 +136,15 @@ describe('aiReadingModel', () => {
       'sonnet',
     );
     expect(offKept).toMatchObject({ model: 'qwen2.5-vl-7b', saved: true });
+    // Nothing saved: the box's default.
+    expect(
+      selectedAiModel(
+        { aiReading: { enabled: false, provider: null, model: null } },
+        MODELS,
+        'claude',
+        'sonnet',
+      )?.model,
+    ).toBe('sonnet');
 
     const local = MODELS[0]?.where ?? null;
     const agreed = { enabled: true, provider: 'local' as const, model: 'qwen2.5-vl-7b', where: local };
@@ -323,21 +340,6 @@ describe('aiReadingModel', () => {
     });
     expect(picked.form).toMatchObject({ currency: 'EUR', total: '60.50' });
     expect(picked.keys).toEqual(['shop']);
-  });
-
-  it('picks the saved model first, then the box default', () => {
-    const saved: Pick<FinanceAdministration, 'aiReading'> = {
-      aiReading: { enabled: true, provider: 'local', model: 'qwen2.5-vl-7b' },
-    };
-    expect(selectedAiModel(saved, MODELS, 'claude', 'sonnet')?.model).toBe('qwen2.5-vl-7b');
-    expect(
-      selectedAiModel(
-        { aiReading: { enabled: false, provider: null, model: null } },
-        MODELS,
-        'claude',
-        'sonnet',
-      )?.model,
-    ).toBe('sonnet');
   });
 
   it('prefills 1c receipt form from AI suggestions and marks every AI field without pre-checking deduct', () => {

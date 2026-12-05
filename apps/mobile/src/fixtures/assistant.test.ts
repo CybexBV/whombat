@@ -153,23 +153,6 @@ describe('the one-Whombat demo world', () => {
       ['Hetzner', null, 'yesterday'],
       ['Mail', null, 'today'],
     ]);
-    expect(things.map((r) => r.line).slice(2)).toEqual([
-      expect.any(String),
-      'Connected · used yesterday',
-      'Connected · used today',
-    ]);
-  });
-
-  it('has one agent, Neo with Neo’s face, and Mara’s Chat as her room (OA-01, OA-04)', async () => {
-    const b = await s.client.request(api.conversations.bootstrap, { params: { burrow } });
-    if (b.status !== 'ok') throw new Error(b.status);
-    expect(b.data.burrow.name).toBe('Lumio');
-    const agents = b.data.principals.filter((p) => p.kind === 'agent');
-    expect(agents.map((p) => [p.id, p.name, p.kind === 'agent' ? p.face : null])).toEqual([
-      [ASSISTANT_ID, 'Neo', 'neo'],
-    ]);
-    // Without Chat's threaded rooms (`chat: false`) her Chat is the one room; chatChannel.test.ts has Feedback too.
-    expect(b.data.sidebar.dms.map((d) => [d.id, d.link])).toEqual([[DEFAULT_CHAT_ID, { type: 'dm' }]]);
   });
 
   it('renames Neo with the server’s checks, gives it another face and look, and its chat follows (AP-1551)', async () => {

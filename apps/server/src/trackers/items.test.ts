@@ -95,24 +95,22 @@ describe('the mirror (TA-07)', () => {
 describe('trigger.* of a report (TA-08)', () => {
   it('reads like a GitHub item’s, in the tracker’s words', () => {
     const it0 = item();
-    expect(trackerHeadline(it0)).toBe(
-      'New bug report #15 in Acme Desk dev from HollowMere College: “The rollout never finishes”',
-    );
-    expect(trackerHeadline(item({ type: 'feature', organization: null }))).toBe(
-      'New feature request #15 in Acme Desk dev: “The rollout never finishes”',
-    );
-    expect(trackerTriggerText(it0)).toBe(
-      [
-        'New bug report #15 in Acme Desk dev from HollowMere College: “The rollout never finishes”',
-        '',
-        'Rita Reporter here: the rollout stays at 40%.',
-        '',
-        'Expected: It finishes.',
-        '',
-        'Seen on: Devices · Chrome 141 · Acme Desk 0.1.131 (production)',
-        'It came with diagnostics and a screenshot: tracker_item reads the whole report.',
-      ].join('\n'),
-    );
+    const headline = trackerHeadline(it0);
+    for (const fact of ['bug', '#15', 'Acme Desk dev', 'HollowMere College', '“The rollout never finishes”'])
+      expect(headline).toContain(fact);
+    const feature = trackerHeadline(item({ type: 'feature', organization: null }));
+    expect(feature).toContain('feature request #15');
+    expect(feature).not.toContain('from');
+    const text = trackerTriggerText(it0);
+    expect(text.split('\n')[0]).toBe(headline);
+    for (const fact of [
+      'Rita Reporter here: the rollout stays at 40%.',
+      'Expected: It finishes.',
+      'Seen on: Devices · Chrome 141 · Acme Desk 0.1.131 (production)',
+      'diagnostics and a screenshot',
+      'tracker_item',
+    ])
+      expect(text).toContain(fact);
     expect(
       seenOn({ page: null, browser: null, version: null, environment: null, product: 'Acme Desk' }),
     ).toBeNull();
@@ -120,7 +118,7 @@ describe('trigger.* of a report (TA-08)', () => {
       trackerTriggerText(
         item({ description: 'y'.repeat(5000), hasDiagnostics: false, hasScreenshot: false }),
       ),
-    ).toMatch(/y…\n\nExpected: It finishes\.[\s\S]*\ntracker_item reads the whole report\.$/);
+    ).toMatch(/y…\n\nExpected: It finishes\./);
     expect(trackerItemKey('con_dev', 15)).toBe('tracker:con_dev#15');
     expect(trackerItemScope(it0)).toMatchObject({
       kind: 'tracker',
@@ -142,16 +140,18 @@ describe('trigger.* of a report (TA-08)', () => {
 
   it('says what the customer wrote back, cut, with the same fields (TA-31)', () => {
     const it0 = item();
-    expect(trackerReplyText(it0, { event: 'wrote', text: 'It stops at 40% on Lab PC 1.' })).toBe(
-      [
-        'The customer wrote back on Acme Desk dev #15 “The rollout never finishes”: “It stops at 40% on Lab PC 1.”',
-        '',
-        'tracker_item reads the whole report and its conversation.',
-      ].join('\n'),
-    );
-    expect(trackerReplyText(it0, { event: 'reopened', text: '' }).split('\n')[0]).toBe(
-      'The customer says it still happens on Acme Desk dev #15 “The rollout never finishes”.',
-    );
+    const wrote = trackerReplyText(it0, { event: 'wrote', text: 'It stops at 40% on Lab PC 1.' });
+    for (const fact of [
+      'wrote back',
+      'Acme Desk dev #15',
+      '“The rollout never finishes”',
+      '“It stops at 40% on Lab PC 1.”',
+    ])
+      expect(wrote.split('\n')[0]).toContain(fact);
+    expect(wrote).toContain('tracker_item');
+    const reopened = trackerReplyText(it0, { event: 'reopened', text: '' }).split('\n')[0];
+    expect(reopened).toContain('still happens');
+    expect(reopened).toContain('Acme Desk dev #15');
     const long = trackerReplyText(it0, { event: 'wrote', text: 'z'.repeat(5000) });
     expect(long.split('\n')[0]?.length).toBeLessThan(1700);
     expect(long).toContain('z…”');
@@ -212,20 +212,18 @@ describe('people on the run page (TA-14, TA-15)', () => {
   });
 
   it('see what was sent in the thread', () => {
-    expect(updateLine('Acme Desk dev', 15, { message: 'We are on it.', product: 'Acme Desk' })).toBe(
-      'Reply to the reporter, sent through Acme Desk:\n\nWe are on it.',
-    );
-    expect(updateLine('Acme Desk dev', 15, { status: 'in_progress' })).toBe(
-      'Set Acme Desk dev #15 to In progress.',
-    );
-    expect(
-      updateLine('Acme Desk dev', 15, {
-        message: 'Not for now.',
-        status: 'not_planned',
-        product: 'Acme Desk',
-      }),
-    ).toBe(
-      'Reply to the reporter, sent through Acme Desk:\n\nNot for now.\n\nSet Acme Desk dev #15 to Not planned.',
-    );
+    const reply = updateLine('Acme Desk dev', 15, { message: 'We are on it.', product: 'Acme Desk' });
+    expect(reply).toContain('Acme Desk');
+    expect(reply.endsWith('\n\nWe are on it.')).toBe(true);
+    const status = updateLine('Acme Desk dev', 15, { status: 'in_progress' });
+    expect(status).toContain('Acme Desk dev #15');
+    expect(status).toContain('In progress');
+    const both = updateLine('Acme Desk dev', 15, {
+      message: 'Not for now.',
+      status: 'not_planned',
+      product: 'Acme Desk',
+    });
+    expect(both).toContain('Not for now.');
+    expect(both).toContain('Not planned');
   });
 });

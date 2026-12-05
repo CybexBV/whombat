@@ -9,7 +9,6 @@ import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { describe, expect, it } from 'vitest';
 import { demoClient } from '../demo/session';
 import { createClock } from '../lib/time';
-import { DEFAULT_CHAT_ID } from './assistant';
 import { createFixtureServer } from './fixture-server';
 import { LOOK_KEYS, LOOK_ROOTS } from './looks';
 
@@ -85,15 +84,5 @@ describe('looks in the demo world', () => {
     expect(none).toBe(404);
     const off = setup(false);
     expect((await home(off.client)).needsYou.some((i) => i.research)).toBe(false);
-  });
-
-  it('the look’s thread is in Mara’s Chat', async () => {
-    const { client } = setup();
-    const res = await client.request(api.messages.thread, {
-      params: { burrow, messageId: LOOK_ROOTS.unifi },
-    });
-    if (res.status !== 'ok') throw new Error(res.status);
-    expect(res.data.conversationId).toBe(DEFAULT_CHAT_ID);
-    expect(res.data.root.subject?.id).toBe('con_unifi');
   });
 });

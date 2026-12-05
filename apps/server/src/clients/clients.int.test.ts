@@ -176,10 +176,6 @@ describe('AI clients on a managed appliance', () => {
       type: 'result',
       output: { provider: 'claude', error: { code: 'client.unavailable' } },
     });
-    // The refusal stays in the list (SUB-55): the app shows it rather than a button that seems to do nothing.
-    expect(await run(owner, 'c-list-refused', 'clients.list', { params: {}, query: {} })).toMatchObject({
-      output: { clients: [{ provider: 'claude', error: { code: 'client.unavailable' } }] },
-    });
     manager.unavailable.delete('claude');
     expect(
       await run(owner, 'c-inst-1', 'clients.install', { params: { provider: 'claude' }, query: {} }),

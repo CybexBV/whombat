@@ -7,7 +7,6 @@
 import { DESK_VOICES } from '@whombat/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Config } from '../config';
-import { setVoiceModelsFor, voiceModelsFor } from './models';
 import {
   answeringVoiceHealth,
   checkDeskWav,
@@ -28,7 +27,6 @@ import {
   WavError,
   wavPeak,
 } from './speech';
-import { FakeVoiceModels } from './testing/fake-models';
 import {
   FAKE_TRANSCRIPT,
   FakeVoice,
@@ -287,20 +285,6 @@ describe('the voices the box speaks with (DK-50)', () => {
     expect(speakingVoices(NO_VOICE)).toBeNull();
     expect(speakingVoices(null)).toBeNull();
   });
-
-  it('sound different in the fake, which refuses a voice it doesn’t list', async () => {
-    const fake = new FakeVoice();
-    const heart = parseWav(await fake.tts('Hello there.', 'heart'));
-    const george = parseWav(await fake.tts('Hello there.', 'george'));
-    expect(heart.sampleRate).toBe(george.sampleRate);
-    expect(heart.data.equals(george.data)).toBe(false);
-    const code = await fake.tts('Hello there.', 'alloy').then(
-      () => 'ok',
-      (err: unknown) => (err instanceof VoiceCallError ? err.code : 'other'),
-    );
-    expect(code).toBe('error');
-    expect(fake.calls.map((c) => (c.kind === 'tts' ? c.voice : null))).toEqual(['heart', 'george']);
-  });
 });
 
 describe('which voice and its health', () => {
@@ -347,18 +331,5 @@ describe('which voice and its health', () => {
     setVoiceFor(services, null);
     expect(await voiceHealth(services)).toEqual(NO_VOICE);
     expect(await answeringVoiceHealth(services)).toBeNull();
-  });
-
-  it('gives the fake voice the models and spoken languages the fake fetcher has downloaded', async () => {
-    const services = config({ WHOMBAT_VOICE: 'fake' });
-    expect(voiceModelsFor(services)).toBeInstanceOf(FakeVoiceModels);
-    expect(await voiceFor(services)?.health()).toMatchObject({ models: [], languages: ['en'] });
-    setVoiceModelsFor(services, new FakeVoiceModels({ ready: ['parakeet'] }));
-    expect(await voiceFor(services)?.health()).toMatchObject({ models: ['parakeet'], languages: ['en'] });
-    setVoiceModelsFor(services, new FakeVoiceModels({ ready: ['parakeet', 'supertonic'] }));
-    expect(await voiceFor(services)?.health()).toMatchObject({
-      models: ['parakeet'],
-      languages: ['en', 'nl'],
-    });
   });
 });

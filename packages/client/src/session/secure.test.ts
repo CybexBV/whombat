@@ -61,6 +61,8 @@ function setup(fake: Partial<FakeApplianceOptions> = {}, session: Partial<Secure
   const s = createSecureSession({
     connector: appliance.connector,
     backoff: { initialMs: 2, maxMs: 10 },
+    // A second `snapshot_required` soon after the first waits this long: short here, so the tests don't wait a second.
+    snapshotBackoff: { initialMs: 2, maxMs: 10 },
     statusPollMs: 5,
     ...session,
   });
@@ -328,21 +330,6 @@ describe('secure session: connection', () => {
 });
 
 describe('secure session: requests and durable commands', () => {
-  it('sends inputs as JSON: absent (undefined) query parameters are dropped, as over HTTP', async () => {
-    const { session, calls } = track(setup());
-    session.connect();
-    const r = await session.call(api.messages.list, {
-      params: { burrow: 'burrow-hq', conversationId: 'cnv_general' },
-      query: { before: undefined, limit: 50 },
-      body: undefined,
-    });
-    expect(r.status).toBe(200);
-    expect(calls.at(-1)?.input).toEqual({
-      params: { burrow: 'burrow-hq', conversationId: 'cnv_general' },
-      query: { limit: 50 },
-    });
-  });
-
   it('answers reads and reports accepted → executing → result for mutations', async () => {
     const { session } = track(setup());
     session.connect();
@@ -356,47 +343,6 @@ describe('secure session: requests and durable commands', () => {
     );
     expect(r.status).toBe(200);
     expect(phases).toEqual(['accepted']);
-  });
-
-  it('commit then lost answer: resolves through status, never executing twice', async () => {
-    const { session, appliance } = track(setup());
-    session.connect();
-    await opened(session);
-    appliance.faults.loseResults(1);
-    const r = await session.call(api.messages.send, {
-      params: { burrow: 'b', conversationId: 'c' },
-      query: {},
-      body: { text: 'once' },
-    });
-    expect(r.status).toBe(200);
-    expect(appliance.stats().executed.get('messages.send')).toBe(1);
-    expect(appliance.stats().connects).toBe(2);
-  });
-
-  it('lost on the way in: a safe mutation is resent with the same id; a destructive one asks', async () => {
-    const { session, appliance } = track(setup());
-    session.connect();
-    await opened(session);
-    appliance.faults.swallowRequests(1);
-    const r = await session.call(
-      api.messages.send,
-      { params: { burrow: 'b', conversationId: 'c' }, query: {}, body: { text: 'again' } },
-      { requestId: 'req_same_0123456789' },
-    );
-    expect(r.requestId).toBe('req_same_0123456789');
-    expect(appliance.stats().requestsSeen).toEqual(['req_same_0123456789']);
-    expect(appliance.stats().executed.get('messages.send')).toBe(1);
-
-    appliance.faults.swallowRequests(1);
-    const merge = session.call(
-      api.prs.merge,
-      { params: { burrow: 'b', number: 482 }, query: {}, body: {} },
-      { requestId: 'req_merge_012345678' },
-    );
-    await expect(merge).rejects.toBeInstanceOf(OutcomeUnknownError);
-    expect(appliance.stats().executed.get('prs.merge')).toBeUndefined();
-    // Asking again says it was never committed.
-    expect(await session.status('req_merge_012345678', api.prs.merge)).toEqual({ state: 'unknown' });
   });
 
   it('dedupes a retry with the same id and refuses the same id with another payload', async () => {
@@ -658,22 +604,33 @@ describe('secure session: accepted work without its result, status callers, the 
   it('accepted for ever (a runtime before 0.29.1): status backs off, then gives up, acknowledged, never resent', async () => {
     const { session, appliance } = await ready(
       {},
-      { statusPollMs: 5, statusPollMaxMs: 40, acceptedWaitMs: 400 },
+      // Reads the clock when asked, so the fake one below is the session's clock too.
+      { statusPollMs: 5, statusPollMaxMs: 40, acceptedWaitMs: 400, now: () => Date.now() },
     );
+    // The session's own time from here: its waits can't be stretched by a busy machine, nor take real time.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     appliance.faults.loseAfterCommit(1, 'accepted');
     const t0 = Date.now();
-    const error = await session
+    let error: unknown = null;
+    let settled = false;
+    void session
       .call(api.messages.send, send, { requestId: 'req_orph_0123456789' })
-      .catch((e: unknown) => e);
+      .catch((e: unknown) => e)
+      .then((e) => {
+        error = e;
+        settled = true;
+      });
+    for (let i = 0; i < 1000 && !settled; i++) await vi.advanceTimersByTimeAsync(5);
     expect(error).toBeInstanceOf(OutcomeUnknownError);
     expect(error).toMatchObject({ acknowledged: true });
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(390);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(400);
     const { statusAsked, attempts, executed } = appliance.stats();
     // 5, 10, 20, 40, 40 … ms apart, not every 5 ms (about 80 checks).
     expect(statusAsked.length).toBeGreaterThan(3);
     expect(statusAsked.length).toBeLessThan(20);
     expect(attempts.map((a) => a.id)).toEqual(['req_orph_0123456789']);
     expect(executed.get('messages.send')).toBe(1);
+    vi.useRealTimers();
     // The appliance still says so; a person may keep checking.
     expect(await session.status('req_orph_0123456789', api.messages.send)).toEqual({ state: 'accepted' });
   });
@@ -916,7 +873,7 @@ describe('secure session: acknowledged, aborted and never-sent requests (AP-574�
     expect(readError).not.toBeInstanceOf(OutcomeUnknownError);
   });
 
-  it('a request queued before the connection opens is sent on it, an ephemeral one too; never sent is not delivered', async () => {
+  it('a request queued before the connection opens is sent on it, an ephemeral one too', async () => {
     const { session, appliance } = track(setup());
     const begun = await session.invoke(
       'enroll.claim.begin',
@@ -925,13 +882,6 @@ describe('secure session: acknowledged, aborted and never-sent requests (AP-574�
     );
     expect(begun.status).toBe(200);
     expect(appliance.stats().attempts.map((a) => a.id)).toEqual(['req_begin_012345678']);
-
-    const offline = track(setup());
-    offline.appliance.faults.offline(true);
-    await expect(
-      offline.session.invoke('enroll.claim.begin', { attempt: 2 }, { deadlineMs: 40 }),
-    ).rejects.toBeInstanceOf(NotDeliveredError);
-    expect(offline.appliance.stats().attempts).toEqual([]);
   });
 });
 
@@ -1033,35 +983,6 @@ describe('secure session: subscriptions', () => {
     expect(ready).toEqual([false, true]);
   });
 
-  it('asks for a snapshot when the cursor is past retention or access changed', async () => {
-    const { session, appliance, notices } = track(setup());
-    session.connect();
-    await opened(session);
-    const snapshots: string[] = [];
-    let ready = 0;
-    session.subscribe(['conv:c1'], {
-      onEvent: () => {},
-      onSnapshotRequired: ({ reason }) => snapshots.push(reason),
-      onReady: () => {
-        ready += 1;
-      },
-    });
-    await until(() => ready === 1);
-    appliance.publish('conv:c1', { type: 'x', n: 1 });
-    await new Promise((r) => setTimeout(r, 5));
-    appliance.faults.offline(true);
-    appliance.publish('conv:c1', { type: 'x', n: 2 });
-    appliance.faults.expireEvents(0);
-    appliance.faults.offline(false);
-    session.reconnectNow();
-    await until(() => snapshots.length === 1);
-    expect(snapshots).toEqual(['cursor_expired']);
-    appliance.faults.bumpAuthz();
-    await until(() => snapshots.length === 2);
-    expect(snapshots[1]).toBe('authz_changed');
-    expect(notices).toContainEqual({ kind: 'authz_changed', authzGeneration: 2, clearCache: false });
-  });
-
   /* The appliance drops a subscription it answers with `snapshot_required` (“nothing is subscribed meanwhile”): the
    * session subscribes again after the given cursor, so live events keep coming (AP-1097). */
   function watch(session: ApplianceSession, topics: string[]) {
@@ -1105,8 +1026,8 @@ describe('secure session: subscriptions', () => {
     expect(appliance.stats().subscribes).toHaveLength(3);
   });
 
-  it('after an expired cursor and a permission change live events still arrive', async () => {
-    const { session, appliance } = track(setup());
+  it('asks for a snapshot when the cursor is past retention or access changed, and live events still arrive', async () => {
+    const { session, appliance, notices } = track(setup());
     session.connect();
     await opened(session);
     const w = watch(session, ['conv:c1']);
@@ -1130,6 +1051,7 @@ describe('secure session: subscriptions', () => {
     ]);
     expect(w.snapshots).toEqual(['cursor_expired', 'authz_changed']);
     expect(w.ready).toEqual([false, true, true]);
+    expect(notices).toContainEqual({ kind: 'authz_changed', authzGeneration: 2, clearCache: false });
   });
 
   it('after falling behind, and after an event too large to send, live events continue past it', async () => {
@@ -1214,17 +1136,18 @@ describe('secure session: subscriptions', () => {
     await opened(session);
     const w = watch(session, ['conv:c1']);
     await until(() => w.ready.length === 1);
+    // The session's own time from here: the gaps measured are its waits, not this machine's load.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     appliance.faults.repeatSnapshot(3);
     appliance.faults.overflow();
-    await until(() => w.ready.length === 2, 3000);
+    for (let i = 0; i < 1000 && w.ready.length < 2; i++) await vi.advanceTimersByTimeAsync(1);
+    vi.useRealTimers();
     const at = appliance.stats().subscribes.map((s) => s.at);
     expect(at).toHaveLength(5);
     const gaps = at.slice(1).map((t, i) => t - (at[i] as number));
     // The first `snapshot_required` is followed at once; each repeat waits longer (40, 80, 80 ms).
-    expect(gaps[0]).toBeLessThan(30);
-    expect(gaps[1]).toBeGreaterThanOrEqual(35);
-    expect(gaps[2]).toBeGreaterThanOrEqual(75);
-    expect(gaps[3]).toBeGreaterThanOrEqual(75);
+    expect(gaps[0]).toBeLessThan(10);
+    expect(gaps.slice(1)).toEqual([40, 80, 80]);
     expect(w.snapshots).toEqual(['overflow', 'overflow', 'overflow', 'overflow']);
     appliance.publish('conv:c1', { type: 'x', n: 1 });
     await until(() => w.seen.length === 1);

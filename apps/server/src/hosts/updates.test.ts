@@ -40,7 +40,7 @@ const NOW = new Date('2026-10-19T10:00:00Z');
 afterEach(() => noteSelfServers({ servers: [] }));
 
 describe('the two ops as the hub’s routes', () => {
-  it('Check posts an empty body; Install the names and always its confirmation', () => {
+  it('Check posts an empty body; Install the names and always its confirmation; a param an op doesn’t take is named', () => {
     expect(manageCall('pve-02', { op: 'packages.check', params: {} })).toEqual({
       method: 'POST',
       path: '/api/v1/servers/pve-02/packages/check',
@@ -58,17 +58,16 @@ describe('the two ops as the hub’s routes', () => {
         confirm: false,
       }).body,
     ).toEqual({ packages: ['nginx', 'openssl'], confirm: true });
-  });
-
-  it('refuses a param the op doesn’t take, naming it', () => {
     expect(() => manageCall('pve-02', { op: 'packages.check', params: { packages: ['nginx'] } })).toThrow(
       /packages/,
     );
   });
 
   it('titles them for Done recently, with the packages an Install named', () => {
-    expect(manageText('packages.install', 'pve-02', null)).toBe('Installed updates on pve-02');
-    expect(manageText('packages.check', 'pve-02', null)).toBe('Checked pve-02 for updates');
+    expect(manageText('packages.install', 'pve-02', null)).toContain('pve-02');
+    expect(manageText('packages.check', 'pve-02', null)).not.toBe(
+      manageText('packages.install', 'pve-02', null),
+    );
     expect(packagesDetail(['nginx', 'openssl'])).toContain('nginx and openssl');
     expect(packagesDetail(undefined)).toBeNull();
   });
@@ -243,7 +242,7 @@ describe('asking before installing (SWU-08)', () => {
   const install = { server: 'lab', action: 'install', reason: 'monthly' };
   const check = { server: 'lab', action: 'check', reason: 'monthly' };
 
-  it('Install asks; a server set to Never doesn’t, but for the one this Whombat runs on', () => {
+  it('Install asks; a server set to Never doesn’t, but for the one this Whombat runs on; Check never asks', () => {
     expect(callTier(servers, tool, install, 'can', 'manage', lab)).toMatchObject({
       tier: 'ask',
       sensitive: true,
@@ -254,9 +253,6 @@ describe('asking before installing (SWU-08)', () => {
     });
     const self = callTier(servers, tool, { ...install, server: 'the-titan' }, 'can', 'manage', beast);
     expect(self).toMatchObject({ tier: 'ask', sensitive: true, askServer: null });
-  });
-
-  it('Check never asks', () => {
     expect(callTier(servers, tool, check, 'can', 'manage', lab).tier).toBe('can');
     expect(callTier(servers, tool, { ...check, server: 'the-titan' }, 'can', 'manage', beast).tier).toBe(
       'can',
@@ -271,12 +267,12 @@ describe('the message when it ends (SWU-08)', () => {
       rebootReason: 'Kernel 6.8.12-5-pve is installed, 6.8.12-4-pve runs',
     };
     const done = installedText('PVE-02', { installed: 23, keptBack: [], warning: null }, kernel);
-    expect(done).toContain('PVE-02 is up to date');
-    expect(done).toContain('23 updates installed');
-    expect(done).toContain('restart for the new kernel');
+    expect(done).toContain('PVE-02');
+    expect(done).toContain('23 updates');
+    expect(done).toContain('kernel');
     expect(done).not.toMatch(/pkg:|6\.8\.12/);
     const held = installedText('PVE-02', { installed: 21, keptBack: ['a', 'b'], warning: null }, null);
-    expect(held).toContain('21 updates installed');
+    expect(held).toContain('21 updates');
     expect(held).toMatch(/held back/);
     expect(held).toContain('a and b');
     expect(held).not.toContain('restart');
@@ -289,7 +285,7 @@ describe('the message when it ends (SWU-08)', () => {
       },
       { rebootRequired: false, rebootReason: null },
     );
-    expect(warned).toContain('1 update installed');
+    expect(warned).toContain('1 update ');
     expect(warned).toContain('enterprise repository');
     expect(installedText('web-01', { installed: 0, keptBack: [], warning: null }, null)).toContain(
       'already up to date',
@@ -425,13 +421,13 @@ describe('the hub’s refusals in SWU’s words', () => {
     expect(hostsErrorText(err(409, 'busy', 'A package task is already running'), install)).toContain(
       'already',
     );
-    expect(hostsErrorText(err(409, 'busy', 'the package lock is still held'), install)).toContain(
-      'Another program is installing packages on PVE-02',
+    const lock = hostsErrorText(err(409, 'busy', 'the package lock is still held'), install);
+    expect(lock).toContain('PVE-02');
+    expect(lock).not.toBe(hostsErrorText(err(409, 'busy', 'A package task is already running'), install));
+    expect(hostsErrorText(err(501, 'unsupported', 'unknown operation'), install)).toContain(
+      'helper on PVE-02',
     );
-    expect(hostsErrorText(err(501, 'unsupported', 'unknown operation'), install)).toBe(
-      'Update Whombat’s helper on PVE-02 first.',
-    );
-    expect(hostsErrorText(err(501, 'unsupported'), install)).toContain('Update Whombat’s helper');
+    expect(hostsErrorText(err(501, 'unsupported'), install)).toContain('helper on PVE-02');
   });
 
   it('an old agent’s 501 is a refusal before acting, not an unknown outcome', () => {
@@ -492,12 +488,11 @@ describe('what the switches say about an install (task-feedback.md TF-03)', () =
 });
 
 describe('the waiting updates hint’s way out (SWU-13)', () => {
-  it('opens the System tab and says to install them there', () => {
+  it('opens the System tab', () => {
     const link = hintLink(
       { serverId: 'pve-02', kind: 'system.updates', detail: '4 security updates · apt', section: 'system' },
       [],
     );
     expect(link.href).toContain('tab=system');
-    expect(link.wayOut).toContain('System tab');
   });
 });

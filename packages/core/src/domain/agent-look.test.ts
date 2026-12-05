@@ -18,19 +18,16 @@ describe('agent looks', () => {
     expect(AGENT_LOOKS[0]).toBe(DEFAULT_AGENT_LOOK);
     expect(new Set(AGENT_LOOK_CHARACTERS.map((c) => c.name.toLowerCase())).size).toBe(AGENT_LOOKS.length);
     expect(new Set(AGENT_LOOK_CHARACTERS.map((c) => c.accent)).size).toBe(AGENT_LOOKS.length);
-    for (const c of AGENT_LOOK_CHARACTERS) expect(c.name.toLowerCase()).toBe(c.look);
   });
 
-  it('reads a missing or unknown look as Dusty', () => {
+  it('reads a missing or unknown look as Dusty, also on an agent from an older or newer box', () => {
     expect(AgentLookRead.parse(undefined)).toBe('dusty');
     expect(AgentLookRead.parse('dragon')).toBe('dusty');
     expect(AgentLookRead.parse('penny')).toBe('penny');
     expect(agentLookOf(null)).toBe('dusty');
     expect(agentLookOf({ look: 'romy' })).toBe('romy');
     expect(agentLookOf({ look: 'dragon' as never })).toBe('dusty');
-  });
-
-  it('keeps an agent from an older box readable, and one from a newer box', () => {
+    // An agent from an older box (no look) or a newer one (a look this box doesn't know) still reads.
     const agent = {
       id: 'prn_dusty',
       burrowId: 'bur_home',

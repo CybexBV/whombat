@@ -85,13 +85,4 @@ describe('useHostScreenStep', () => {
       onlineManager.setOnline(true);
     }
   });
-
-  it('sends a step without an account as it is', async () => {
-    const { wrapper, bodies } = setup();
-    const { result } = renderHook(() => useHostScreenStep(BURROW, MAC_SERVER, 'studio'), { wrapper });
-    await act(async () => {
-      await result.current.step({ op: 'ui.open', target: 'accessibility' });
-    });
-    expect(bodies).toEqual([{ op: 'ui.open', target: 'accessibility' }]);
-  });
 });

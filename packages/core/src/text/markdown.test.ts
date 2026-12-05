@@ -174,12 +174,6 @@ describe('parseMessage', () => {
     });
   });
 
-  it('keeps a list together across blank lines', () => {
-    const blocks = parseMessage('- one\n\n- two\n\nafter');
-    expect(blocks.map((b) => b.type)).toEqual(['list', 'paragraph']);
-    expect((blocks[0] as Extract<Block, { type: 'list' }>).items).toHaveLength(2);
-  });
-
   it('handles long blank runs before list items, continuations and following paragraphs', () => {
     const gap = '\n'.repeat(16_000);
     expect(parseMessage(`- one${gap}  continued${gap}- two${gap}after`)).toEqual([

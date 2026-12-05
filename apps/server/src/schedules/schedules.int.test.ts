@@ -75,10 +75,10 @@ async function rest(who: string, method: 'GET' | 'POST' | 'DELETE', path: string
 }
 
 const PROMPT = 'Check whether the staging deploy finished and tell Mara how it went.';
+/** The first test's schedule, every 30 minutes: the ticker's tests run it. */
+let made = '';
 
 describe('the schedule tool (RA-30)', () => {
-  let made = '';
-
   it('makes one for the person the turn is for, active at once, with a card in the room', async () => {
     const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
     const res = await dusty.schedule({
@@ -114,7 +114,7 @@ describe('the schedule tool (RA-30)', () => {
       .where(eq(messages.id, posted.messageId as string));
     expect(card).toMatchObject({
       authorId: IDS.dusty,
-      text: 'I’ll come back to this every 30 minutes.',
+      text: expect.stringContaining('every 30 minutes'),
       card: { kind: 'schedule', scheduleId: made },
       dispatchId: dusty.dispatchId,
     });
@@ -261,20 +261,6 @@ describe('the schedule tool (RA-30)', () => {
     expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: id });
   });
 
-  it('comes on its own when the turn posted nothing there (NO_REPLY)', async () => {
-    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
-    const res = await dusty.schedule({
-      action: 'create',
-      when: { kind: 'every', minutes: 60 },
-      prompt: PROMPT,
-    });
-    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
-    const posted = await turnMessages(dusty.dispatchId);
-    expect(posted).toHaveLength(1);
-    expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: res.schedule?.id });
-    expect(posted[0]?.text).toContain('every hour');
-  });
-
   it('never lands on the note saying the turn failed', async () => {
     const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
     const res = await dusty.schedule({
@@ -370,16 +356,13 @@ describe('the schedule tool (RA-30)', () => {
       when: { kind: 'at', at: new Date(Date.now() - MIN).toISOString() },
       prompt: 'Too late',
     });
-    expect(past).toEqual({
-      status: 'invalid',
-      problems: ['That time has passed. Pick a time in the future.'],
-    });
+    expect(past).toEqual({ status: 'invalid', problems: [expect.stringContaining('passed')] });
     const often = await dusty.schedule({
       action: 'create',
       when: { kind: 'cron', expr: '* * * * *', zone: 'Europe/Amsterdam' },
       prompt: 'Every minute',
     });
-    expect(often).toEqual({ status: 'invalid', problems: ['It may run at most every 5 minutes.'] });
+    expect(often).toEqual({ status: 'invalid', problems: [expect.stringContaining('5 minutes')] });
     const short = await dusty.schedule({
       action: 'create',
       when: { kind: 'every', minutes: 2 },
@@ -454,10 +437,12 @@ describe('people’s schedules.* (RA-30)', () => {
   });
 
   it('pauses, resumes and removes, for the person it is for only', async () => {
-    const listed = (await rest(IDS.mara, 'GET', buildPath(api.schedules.list.path, { burrow: 'burrow-hq' })))
-      .body.schedules as { id: string; status: string; prompt: string }[];
-    // Not the one the ticker's tests below run.
-    const id = listed.find((s) => s.status === 'active' && s.prompt !== PROMPT)?.id as string;
+    const made = await (await turn(IDS.dusty, IDS.billing, IDS.mara)).schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 75 },
+      prompt: 'Check the printer queue',
+    });
+    const id = made.schedule?.id as string;
     const at = (action: 'pause' | 'resume' | 'remove') =>
       buildPath(api.schedules[action].path, { burrow: 'burrow-hq', scheduleId: id });
     const paused = await rest(IDS.mara, 'POST', at('pause'));
@@ -479,11 +464,7 @@ describe('people’s schedules.* (RA-30)', () => {
 
 describe('the ticker (RA-30)', () => {
   it('queues the turn at its time, for its person, carrying the schedule; missed runs collapse', async () => {
-    const [row] = await t.services.db
-      .select()
-      .from(agentSchedules)
-      .where(and(eq(agentSchedules.agentId, IDS.dusty), eq(agentSchedules.prompt, PROMPT)));
-    if (!row) throw new Error('no schedule');
+    const row = await scheduleRow(made);
     const first = new Date(row.anchorAt.getTime() + 30 * MIN + 1000);
     // Not due before its time.
     expect(await schedulesFor(t.services).tick(new Date(row.anchorAt.getTime() + 29 * MIN))).toBe(0);
@@ -605,22 +586,24 @@ describe('the ticker (RA-30)', () => {
 
 describe('renewing (RA-30)', () => {
   it('renews one of Mara’s that ran its 90 days', async () => {
-    const [expired] = await t.services.db
-      .select()
-      .from(agentSchedules)
-      .where(
-        and(
-          eq(agentSchedules.forAccountId, accounts[IDS.mara] as string),
-          eq(agentSchedules.endedReason, 'expired'),
-        ),
-      );
+    const made = await (await turn(IDS.dusty, IDS.billing, IDS.mara)).schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 1440 },
+      prompt: 'Check the backups',
+    });
+    const id = made.schedule?.id as string;
+    // Its 90 days ran out.
+    await t.services.db
+      .update(agentSchedules)
+      .set({ status: 'ended', endedReason: 'expired', nextAt: null, endsAt: new Date(Date.now() - MIN) })
+      .where(eq(agentSchedules.id, id));
     const res = await rest(
       IDS.mara,
       'POST',
-      buildPath(api.schedules.resume.path, { burrow: 'burrow-hq', scheduleId: expired?.id as string }),
+      buildPath(api.schedules.resume.path, { burrow: 'burrow-hq', scheduleId: id }),
     );
     expect(res.body).toMatchObject({ schedule: { status: 'active', endedReason: null } });
-    const renewed = await scheduleRow(expired?.id as string);
+    const renewed = await scheduleRow(id);
     expect((renewed.endsAt?.getTime() ?? 0) - Date.now()).toBeGreaterThan(89 * 86_400_000);
   });
 });

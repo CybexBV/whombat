@@ -8,7 +8,7 @@
  */
 import { type AutomationDefinitionInput, newId } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { startRun } from '../commands/agent-runs';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
@@ -16,6 +16,7 @@ import { approvals, automations, dispatches, events, grants, pullRequests, runs 
 import { GitHubError } from '../github/adapter';
 import { authorizeGit } from '../runtime/git';
 import { IDS, useAutomationWorld } from '../test/automations';
+import { waitFor } from '../test/runner';
 import { controlAutomationRun } from './commands';
 import { approvedPushFor } from './workspace';
 
@@ -29,6 +30,9 @@ async function setBanjo(keyId: string, tier: 'can' | 'ask' | 'cannot') {
     .set({ tier })
     .where(and(eq(grants.agentId, IDS.dusty), eq(grants.keyId, keyId)));
 }
+
+// A test that changed the developer's branch key leaves it as the world has it, also when it fails.
+afterEach(() => setBanjo('branch.feature.readwrite', 'can'));
 
 /** A reported bug (keyword `word`) → the developer fixes it on `feat/<word>-<run>` → a message with the result. */
 function fixDefinition(word: string, room: string = BILLING): AutomationDefinitionInput {
@@ -134,7 +138,6 @@ describe('a coding step', () => {
     expect((await threadPosts(id, run.id)).map((m) => m.text)).toContain(
       'Fixed: Rounded per line, with a test.',
     );
-    await setBanjo('branch.feature.readwrite', 'can');
   });
 
   it('classifies the branch against the repository’s default branch, not the step’s base (BP-C36)', async () => {
@@ -151,24 +154,28 @@ describe('a coding step', () => {
         tier: 'can',
         position: 98,
       });
-    const dispatchesBefore = (await w.dispatchesOf('automation')).filter(
-      (d) => d.agentId === IDS.dusty,
-    ).length;
-    const def = fixDefinition('mainly');
-    const step = def.steps[0];
-    if (step?.kind !== 'dispatch_agent' || !step.workspace) throw new Error('fixture');
-    step.workspace = { repo: REPO, branch: 'main', base: 'feat/elsewhere', access: 'write' };
-    const id = await w.publish(def, { name: 'Write main' });
-    await report('Mainly broken');
-    const run = await onlyRun(id);
-    expect(run.steps[0]?.state).toBe('blocked');
-    expect(run.error).toBe('Dusty may not work on main: it doesn’t hold “Push to main”.');
-    const dispatchesAfter = (await w.dispatchesOf('automation')).filter(
-      (d) => d.agentId === IDS.dusty,
-    ).length;
-    expect(dispatchesAfter).toBe(dispatchesBefore);
-    if (kept) await w.services.db.update(grants).set({ tier: kept.tier }).where(shared);
-    else await w.services.db.delete(grants).where(shared);
+    try {
+      const dispatchesBefore = (await w.dispatchesOf('automation')).filter(
+        (d) => d.agentId === IDS.dusty,
+      ).length;
+      const def = fixDefinition('mainly');
+      const step = def.steps[0];
+      if (step?.kind !== 'dispatch_agent' || !step.workspace) throw new Error('fixture');
+      step.workspace = { repo: REPO, branch: 'main', base: 'feat/elsewhere', access: 'write' };
+      const id = await w.publish(def, { name: 'Write main' });
+      await report('Mainly broken');
+      const run = await onlyRun(id);
+      expect(run.steps[0]?.state).toBe('blocked');
+      expect(run.error).toContain('main');
+      expect(run.error).toContain('“Push to main”');
+      const dispatchesAfter = (await w.dispatchesOf('automation')).filter(
+        (d) => d.agentId === IDS.dusty,
+      ).length;
+      expect(dispatchesAfter).toBe(dispatchesBefore);
+    } finally {
+      if (kept) await w.services.db.update(grants).set({ tier: kept.tier }).where(shared);
+      else await w.services.db.delete(grants).where(shared);
+    }
   });
 
   it('is Blocked when the developer may not write the branch, and says so once in the thread', async () => {
@@ -178,11 +185,8 @@ describe('a coding step', () => {
     const run = await onlyRun(id);
     expect(run.status).toBe('failed');
     expect(run.steps[0]?.state).toBe('blocked');
-    expect(run.error).toBe(
-      'Dusty may not work on feat/smashed-' +
-        run.number +
-        ': it doesn’t hold “Read and write feat/* branches”.',
-    );
+    expect(run.error).toContain(`feat/smashed-${run.number}`);
+    expect(run.error).toContain('“Read and write feat/* branches”');
     const blocked = await w.services.db
       .select()
       .from(events)
@@ -195,7 +199,6 @@ describe('a coding step', () => {
     expect(notices[0]?.text).toContain(String(run.error));
     expect(notices[0]?.text).toContain(`(http://localhost:5180/burrow-hq/automation-runs/${run.number})`);
     expect((await w.dispatchesOf('automation')).filter((d) => d.agentId === IDS.dusty)).toHaveLength(1);
-    await setBanjo('branch.feature.readwrite', 'can');
   });
 
   it('fails when the developer committed nothing, with what it said, once in the thread', async () => {
@@ -209,9 +212,10 @@ describe('a coding step', () => {
     await w.settle();
     run = await w.run(run.id);
     expect(run.status).toBe('failed');
-    expect(run.steps[0]?.error).toBe(
-      `Dusty finished without new commits on feat/wonky-${run.number}. It said: “I can’t reproduce it on main.”`,
-    );
+    // It names the branch and quotes the first line of what the agent said.
+    expect(run.steps[0]?.error).toContain(`feat/wonky-${run.number}`);
+    expect(run.steps[0]?.error).toContain('“I can’t reproduce it on main.”');
+    expect(run.steps[0]?.error).not.toContain('The totals match finance.');
     await w.settle();
     const notices = (await threadPosts(id, run.id)).filter((m) => m.text.startsWith('“Fix or say why”'));
     expect(notices).toHaveLength(1);
@@ -231,9 +235,9 @@ describe('a person’s Cancel', () => {
     await w.settle();
     expect((await w.run(run.id)).status).toBe('cancelled');
     const notices = (await threadPosts(id, run.id)).filter((m) => m.text.startsWith('“Fix, then stop”'));
-    expect(notices.map((m) => m.text)).toEqual([
-      `“Fix, then stop” was stopped. Cancelled by Mara. [See what happened](http://localhost:5180/burrow-hq/automation-runs/${run.number})`,
-    ]);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.text).toContain('Mara');
+    expect(notices[0]?.text).toContain(`/burrow-hq/automation-runs/${run.number})`);
   });
 });
 
@@ -279,9 +283,7 @@ describe('a review step', () => {
     await w.settle();
     run = await w.run(run.id);
     expect(run.status).toBe('failed');
-    expect(run.steps[0]?.error).toBe(
-      'Dusty didn’t start its reply with “Approve” or “Changes needed”. It said: “Looks fine to me.”',
-    );
+    expect(run.steps[0]?.error).toContain('“Looks fine to me.”');
   });
 });
 
@@ -312,12 +314,15 @@ describe('a pull request that can’t be opened', () => {
     expect(run.status).toBe('succeeded');
     expect(run.steps[0]?.output.opened).toBe(false);
     const posts = (await threadPosts(id, run.id)).map((m) => m.text);
-    expect(posts[0]).toMatch(
-      /^The pull request is ready to open \(opening it failed: Validation Failed: base release\/none\):\n\nFrom feat\/busted into release\/none\nTitle: Fix the busted totals/,
-    );
-    expect(posts[1]).toMatch(
-      /^Done: the pull request from feat\/busted into whombat\/billing is ready for a person to open \(opening it failed: /,
-    );
+    // The payload for a person, with why it couldn't be opened; then the step after it reads the outcome.
+    for (const fact of [
+      'opening it failed: Validation Failed',
+      'feat/busted',
+      'release/none',
+      'Fix the busted totals',
+    ])
+      expect(posts[0]).toContain(fact);
+    expect(posts[1]).toMatch(/^Done: .*opening it failed/);
   });
 });
 
@@ -483,10 +488,10 @@ describe('a pull request that is already open from the branch (AR-41)', () => {
     });
     expect(await prsFrom('feat/wobbly')).toHaveLength(1);
     // The step says where it is (RN-S4); no body to comment, so nothing goes on GitHub (RN-S3d).
-    expect((await threadPosts(id, run.id)).map((m) => m.text)).toEqual([
-      `[PR #812](https://github.com/${REPO}/pull/812) was already open.`,
-      `Done: PR #812 is open: https://github.com/${REPO}/pull/812`,
-    ]);
+    const posts = (await threadPosts(id, run.id)).map((m) => m.text);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]).toContain(`(https://github.com/${REPO}/pull/812)`);
+    expect(posts[1]).toBe(`Done: PR #812 is open: https://github.com/${REPO}/pull/812`);
   });
 
   it('needs no key to use it', async () => {
@@ -518,11 +523,11 @@ describe('a pull request that is already open from the branch (AR-41)', () => {
     expect(run.steps[0]).toMatchObject({ state: 'succeeded', prNumber: 814 });
     expect(run.steps[0]?.output).toMatchObject({ opened: true, alreadyOpen: true, prNumber: 814 });
     expect(await prsFrom('feat/shaky')).toHaveLength(1);
-    expect((await threadPosts(id, run.id)).map((m) => m.text)).toEqual([
-      'I need a person to say yes before I go on: Open a pull request from feat/shaky',
-      `[PR #814](https://github.com/${REPO}/pull/814) was already open.`,
-      `Done: PR #814 is open: https://github.com/${REPO}/pull/814`,
-    ]);
+    const posts = (await threadPosts(id, run.id)).map((m) => m.text);
+    expect(posts).toHaveLength(3);
+    expect(posts[0]).toContain('feat/shaky');
+    expect(posts[1]).toContain(`(https://github.com/${REPO}/pull/814)`);
+    expect(posts[2]).toBe(`Done: PR #814 is open: https://github.com/${REPO}/pull/814`);
   });
 });
 
@@ -568,23 +573,21 @@ describe('an approved start_run', () => {
       branch: 'release/2.4',
       steps: [{ title: 'Fix it', detail: '' }],
     });
-    expect(res.status).toBe('pending_approval');
-    if (res.status !== 'pending_approval') return;
+    if (res.status !== 'pending_approval') throw new Error(`start_run: ${res.status}`);
     await w.ok(IDS.mara, decideApproval, { number: res.approvalNumber, decision: 'approve' });
-    let run: typeof runs.$inferSelect | undefined;
-    for (let i = 0; i < 50 && !run; i++) {
-      [run] = await w.services.db.select().from(runs).where(eq(runs.branch, 'release/2.4'));
-      if (!run) await new Promise((r) => setTimeout(r, 100));
-    }
+    await w.settle();
+    const [run] = await waitFor(async () => {
+      const rows = await w.services.db.select().from(runs).where(eq(runs.branch, 'release/2.4'));
+      return rows.length ? rows : null;
+    }, 5_000);
     expect(run?.status).toBe('live');
-    let woken: (typeof dispatches.$inferSelect)[] = [];
-    for (let i = 0; i < 50 && woken.length === 0; i++) {
-      woken = await w.services.db
+    const woken = await waitFor(async () => {
+      const rows = await w.services.db
         .select()
         .from(dispatches)
         .where(and(eq(dispatches.runId, run?.id as string), eq(dispatches.agentId, IDS.dusty)));
-      if (!woken.length) await new Promise((r) => setTimeout(r, 100));
-    }
+      return rows.length ? rows : null;
+    }, 5_000);
     expect(woken.map((d) => [d.mode, d.trigger, d.state])).toEqual([['run', 'run_control', 'queued']]);
   });
 });

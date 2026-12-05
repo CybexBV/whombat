@@ -5,7 +5,7 @@
  * answers at once with the runner's setup instead of waiting a bridge timeout for nobody.
  */
 import type { CredentialMeta } from '@whombat/agent-runtime/providers';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { IDS } from '../../seed/test-world';
 import { useManagedRuntime } from '../../test/managed';
 import { providerLogins } from './service';
@@ -36,9 +36,9 @@ const codexMeta = (): CredentialMeta => ({
 describe('appliance.status’s sign-ins on an appliance (RA-DS50)', () => {
   it('no runner polling: the runner’s setup, at once', async () => {
     expect(m.t.services.config.WHOMBAT_CREDENTIALS_ROOT).toBeUndefined();
-    const started = Date.now();
+    // Nobody polls, so a read through the bridge would wait its 45 s timeout, past this test's own limit.
+    expect(providerLogins(m.t.services).bridge?.runnerSeen).toBe(false);
     const rows = await statusRows();
-    expect(Date.now() - started).toBeLessThan(10_000);
     expect(rows.length).toBeGreaterThan(0);
   });
 
@@ -60,7 +60,8 @@ describe('appliance.status’s sign-ins on an appliance (RA-DS50)', () => {
       }
     })();
     try {
-      await new Promise((r) => setTimeout(r, 50));
+      // The status asks the runner only once it has seen it poll.
+      await vi.waitFor(() => expect(bridge.runnerSeen).toBe(true), { interval: 5 });
       const rows = await statusRows();
       expect(lists).toContain('list');
       // The Codex row (its state is this test host's: no pinned Codex installed here).

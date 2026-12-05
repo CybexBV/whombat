@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestManagePerms(t *testing.T) {
 		t.Errorf("power only = %+v", p)
 	}
 	b, _ := json.Marshal(Perms(&ServerState{}, 1))
-	if !strings.Contains(string(b), `"manage":false,"agent_manage":false,"manage_reason":"Managing guests is turned off for this server"`) {
+	if !strings.Contains(string(b), `"manage":false,"agent_manage":false,"manage_reason":"`+ReasonHubManage+`"`) {
 		t.Errorf("json = %s", b)
 	}
 }
@@ -71,15 +72,16 @@ func TestPVEGuestHints(t *testing.T) {
 	st := pveState(now, guests, storages, job)
 	var got []string
 	for _, h := range BuildHints(st, now, "") {
-		got = append(got, h.Severity+" "+h.Kind+" "+h.Entity+": "+h.Title+" | "+h.Detail)
+		got = append(got, h.Severity+" "+h.Kind+" "+h.Entity+" "+fmt.Sprint(h.Params))
 	}
+	// Kinds, entities and the facts their words are made of.
 	want := []string{
-		"warning guest.backup_old pve: 2 machines need a backup | web (12 days), new (none)",
-		"info guest.no_backup_job pve: 2 machines aren’t in a backup plan | lab, ct",
-		"info guest.agent_down pve: 1 machine doesn’t report what’s inside | web",
-		"info guest.pending_changes pve: 2 machines need a restart to apply changes | web (2 changes), ct (1 change)",
-		"info guest.snapshot_old pve: 1 machine has snapshots older than 30 days | db (45 days)",
-		"info storage.overcommit storage:local-zfs: Storage “local-zfs” has promised more space than it has | Its machines may grow to 520 GB; it holds 400 GB (130%)",
+		"warning guest.backup_old pve map[agesDays:[12 ] backupStates:[old none] count:2 names:[web new]]",
+		"info guest.no_backup_job pve map[count:2 names:[lab ct]]",
+		"info guest.agent_down pve map[count:1 names:[web]]",
+		"info guest.pending_changes pve map[changeCounts:[2 1] count:2 names:[web ct]]",
+		"info guest.snapshot_old pve map[agesDays:[45] count:1 days:30 names:[db]]",
+		"info storage.overcommit storage:local-zfs map[name:local-zfs pct:130 provisionedGB:520 totalGB:400]",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("hints:\n%s", strings.Join(got, "\n"))
@@ -90,17 +92,6 @@ func TestPVEGuestHints(t *testing.T) {
 		}
 		if h.Code != h.Kind || len(h.Params) == 0 {
 			t.Errorf("hint without translation data: %+v", h)
-		}
-		if h.Kind == HintBackupOld {
-			if names, ok := h.Params["names"].([]string); !ok || strings.Join(names, ",") != "web,new" {
-				t.Errorf("backup names: %v", h.Params)
-			}
-			if states, ok := h.Params["backupStates"].([]string); !ok || strings.Join(states, ",") != "old,none" {
-				t.Errorf("backup states: %v", h.Params)
-			}
-			if ages, ok := h.Params["agesDays"].([]string); !ok || strings.Join(ages, ",") != "12," {
-				t.Errorf("backup ages: %v", h.Params)
-			}
 		}
 	}
 
@@ -121,7 +112,8 @@ func TestPVEGuestHints(t *testing.T) {
 	many = append(many, proto.Guest{ID: "x", Name: "x", Kind: "vm", State: "stopped", BackupJob: &yes,
 		LastBackup: &proto.BackupMark{Result: "error", At: now.Add(-time.Hour)}})
 	hs := BuildHints(pveState(now, many, nil, nil), now, "")
-	if len(hs) != 2 || hs[0].Detail != "x (failed)" || hs[1].Title != "7 machines aren’t in a backup plan" || hs[1].Detail != "a, b, c, d, e, …" {
+	if len(hs) != 2 || fmt.Sprint(hs[0].Params["backupStates"]) != "[failed]" || hs[1].Kind != HintNoBackupJob ||
+		hs[1].Params["count"] != 7 || fmt.Sprint(hs[1].Params["names"]) != "[a b c d e]" {
 		t.Errorf("hints = %+v", hs)
 	}
 	// Offline hosts have no hints.

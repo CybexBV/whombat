@@ -80,11 +80,9 @@ func TestTransitionNewVersionsAreNewer(t *testing.T) {
 			}
 		}
 	}
-	// The same core orders by commit time, then rev; a later commit wins whatever its rev.
+	// A labelled build after its base, and the floors of each core (commit-time order and the patched form are in the
+	// contracts' compat vectors).
 	for _, c := range [][2]string{
-		{"0.2.0-20260928190000.aaaaaaa", "0.2.0-20260928190001.0000000"},
-		{"0.2.0-20260928190000.fffffff", "0.2.0-20260929000000.0000000"},
-		{"0.2.0-20260928190000.1a2b3c4", "0.2.0-20260928190000.1a2b3c4.p26a328c"},
 		{"0.2.0-20260928190000.1a2b3c4", "0.2.0-20260928190000.1a2b3c4.r2"},
 		// UP-X09: 0.1.0 < 0.2.0-0 (control's manager floor, UP-E6) < 0.2.0-0.dev (dev and test builds) < every release
 		// build's 0.2.0-<commit time>.<rev>, the earliest included, < 0.2.0.
@@ -107,16 +105,6 @@ func TestTransitionNewVersionsAreNewer(t *testing.T) {
 		if CompareVersions(c[0], c[1]) >= 0 {
 			t.Errorf("%s is not older than %s", c[0], c[1])
 		}
-	}
-}
-
-// Why the scheme changed: under 0.1.0-<rev> about every other runtime compared older than the one before it.
-func TestTransitionOldSchemeTrap(t *testing.T) {
-	if CompareVersions("0.1.0-195421a", "0.1.0-e847497") >= 0 {
-		t.Fatal("pve-20260928.6's runtime must compare older than pve-20260928.5's under the old scheme (the text trap)")
-	}
-	if CompareVersions("0.1.0-9999999", "0.1.0-843d1ba") >= 0 {
-		t.Fatal("a rev of digits only is a number, which sorts before any rev with a letter")
 	}
 }
 

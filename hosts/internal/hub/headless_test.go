@@ -351,7 +351,7 @@ func TestHeadlessConsoleAndTokenRotation(t *testing.T) {
 }
 
 func TestHeadlessDiagnoseExecAndMigrate(t *testing.T) {
-	e := newEnv(t, nil)
+	e := newEnv(t, func(c *Config) { c.TaskPollInterval = 50 * time.Millisecond })
 	svc := e.service("ag_1|Whombat")
 	fa := e.enroll(svc, "basalt", "Lab")
 	fa.policy = proto.Policy{Console: true, Power: true, Diagnose: true, Manage: true}
@@ -544,10 +544,6 @@ down0	00000000	0101010A	0002	0	0	1	00000000	0	0	0
 	}
 	if got := defaultRouteIface(filepath.Join(t.TempDir(), "none")); got != "" {
 		t.Fatalf("missing table: %q", got)
-	}
-	// This machine: the per-process table answers like /proc/net/route.
-	if a, b := defaultRouteIface("/proc/self/net/route"), defaultRouteIface("/proc/net/route"); a != b {
-		t.Fatalf("/proc/self/net/route %q, /proc/net/route %q", a, b)
 	}
 	if routeTables[0] != "/proc/self/net/route" {
 		t.Fatal("the sandbox-visible table must come first")

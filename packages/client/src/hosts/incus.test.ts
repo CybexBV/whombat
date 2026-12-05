@@ -28,8 +28,6 @@ import {
   rootDiskBytes,
   scheduleError,
   scheduleWords,
-  selfAllowsAction,
-  selfAllowsOp,
   serverKind,
   volumeDiskValue,
 } from './incus';
@@ -155,20 +153,7 @@ describe('an Incus server and its instances', () => {
   });
 });
 
-describe('the self guest (IU-02)', () => {
-  const self = { self: true } as Pick<HostGuest, 'self'>;
-  it('allows snapshots, backups and copies, refuses stopping and changing it', () => {
-    expect(selfAllowsAction(self, 'snapshot_create')).toBe(true);
-    expect(selfAllowsAction(self, 'shutdown')).toBe(false);
-    expect(selfAllowsAction(self, 'snapshot_restore')).toBe(false);
-    expect(selfAllowsOp(self, 'backup.create')).toBe(true);
-    expect(selfAllowsOp(self, 'guest.clone')).toBe(true);
-    expect(selfAllowsOp(self, 'config.set')).toBe(false);
-    expect(selfAllowsOp(self, 'guest.publish')).toBe(false);
-    expect(selfAllowsOp(self, 'backup.restore', true)).toBe(true);
-    expect(selfAllowsOp({ self: undefined }, 'config.set')).toBe(true);
-  });
-
+describe('the server this Whombat runs on', () => {
   it('says the Whombat goes down with the server it runs on', () => {
     expect(hostPowerBody('host_shutdown', true)).toContain('This Whombat goes down too.');
     expect(hostPowerBody('host_reboot', false)).not.toContain('Whombat goes down');

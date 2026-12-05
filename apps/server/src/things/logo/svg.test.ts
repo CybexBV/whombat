@@ -286,9 +286,8 @@ describe('svgToLogo', () => {
       { length: 5000 },
       (_, i) => `<path class="c${i}" d="M${i % 90} 0h1v1h-1z"/>`,
     ).join('');
-    const started = performance.now();
+    // No clock here: a style sheet matched against every element over and over runs past the test's own timeout.
     const r = svgToLogo(svg(`<style>${rules}</style>${paths}`, 'viewBox="0 0 100 10"'));
-    expect(performance.now() - started).toBeLessThan(4000);
     expect(r.ok || r.problem === 'too_complex').toBe(true);
   });
 

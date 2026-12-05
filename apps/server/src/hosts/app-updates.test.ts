@@ -24,7 +24,6 @@ import {
   yesAllowsMajor,
   yesCovers,
 } from './tools-apps';
-import { serversTaskWords } from './words';
 
 const D = `sha256:${'e'.repeat(64)}`;
 
@@ -135,38 +134,8 @@ describe('the line when an app update ended', () => {
     expect(back).toContain('Immich 2.4');
     expect(back).toContain('2.3');
     expect(back).toContain('teruggezet');
-    const lines = [
-      { app: 'a', status: 'updated', from: '1', to: '2' },
-      { app: 'b', status: 'current' },
-      { app: 'c', status: 'held', from: '1.9', to: '2.0' },
-      { app: 'd', status: 'failed', reason: 'pull' },
-      { app: 'e', status: 'failed', reason: 'no_files' },
-      { app: 'f', status: 'failed', reason: 'no_cli' },
-      { app: 'g', status: 'failed', reason: 'gone' },
-      { app: 'h', status: 'failed', reason: 'back_failed', to: '2' },
-      { app: 'i', status: 'failed', reason: 'timeout' },
-      { app: 'j', status: 'failed' },
-      { app: 'k', status: 'failed', reason: 'changed' },
-      { app: 'l', status: 'failed', reason: 'interrupted' },
-    ];
-    for (const r of lines) {
-      const nl = appOutcomeLine(r, 'nas', 'nl-NL');
-      expect(nl).toContain(r.app);
-      expect(nl).not.toBe(appOutcomeLine(r, 'nas'));
-      expect(nl).not.toMatch(/\b(I|is updated|didn’t|couldn’t)\b/);
-    }
     const many = Array.from({ length: 6 }, (_, i) => ({ app: `app${i}`, status: 'current' }));
     expect(appsOutcomeText(many, 'nas', 'nl-NL')).toContain('En nog 2');
-  });
-
-  it('is followed with the apps’ outcome', () => {
-    const words = serversTaskWords(
-      'app_update',
-      { server: 'nas', apps: ['docker:immich_server'] },
-      { server: 'nas' },
-    );
-    expect(words?.after).toBe('apps');
-    expect(words?.server).toBe('nas');
   });
 });
 
@@ -180,11 +149,6 @@ describe('what Dusty reads and the card must say', () => {
       newVersion: '2.4.0',
     });
     expect(facts.asksFirst).toBeUndefined();
-    const db = appFacts(
-      guest('db', { image: 'postgres:16', app: app({ version: '16.4', newVersion: '17.1' }) }),
-      true,
-    );
-    expect(db.asksFirst).toEqual(['database', 'major']);
     const latest = appFacts(guest('web', { app: app({ newVersion: null }) }), true);
     expect(latest.newVersionKnown).toBe(false);
   });

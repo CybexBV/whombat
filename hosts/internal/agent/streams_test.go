@@ -392,20 +392,6 @@ func TestAssistantPolicy(t *testing.T) {
 	}
 }
 
-func TestAssistantWithoutDiagnostics(t *testing.T) {
-	h := newFakeHub(t)
-	cfg := enrollAgent(t, h)
-	tr := startRuntime(t, cfg, nil)
-	side := h.waitSide(t)
-	if r := rpc[proto.DiagnoseRequest, proto.DiagnoseResponse](t, side, proto.StreamDiagnose, proto.DiagnoseRequest{Check: "list"}); r.Code != CodeUnsupported {
-		t.Fatalf("diagnose: %+v", r)
-	}
-	setTOML(t, tr.rt, map[string]string{"host_shell": "true"})
-	if r := rpc[proto.ExecRequest, proto.ExecResponse](t, side, proto.StreamExec, proto.ExecRequest{Command: "true"}); r.Code != CodeUnsupported {
-		t.Fatalf("exec: %+v", r)
-	}
-}
-
 func TestExecBudget(t *testing.T) {
 	for in, want := range map[int]time.Duration{0: 150 * time.Second, 10: 40 * time.Second, 5000: 1830 * time.Second} {
 		if got := execBudget(in); got != want {
@@ -446,18 +432,6 @@ func TestSnapshotsNeedPowerOrManage(t *testing.T) {
 		if r := inspect(proto.InspectProcesses); r.Code != CodeRemoteControlDisabled {
 			t.Fatalf("processes with %s: %+v", sw, r)
 		}
-	}
-}
-
-// The report carries the broker's running package task and the last one.
-func TestReportHasPackageTask(t *testing.T) {
-	h := newFakeHub(t)
-	cfg := enrollAgent(t, h)
-	startRuntime(t, cfg, nil)
-	h.waitSide(t)
-	r := recv(t, h.reports, "report")
-	if s := r.System; s == nil || s.PackageTask == nil || s.PackageTask.ID != "pkg:00000000000000aa" || s.PackageLast == nil || s.PackageLast.Op != "check" {
-		t.Fatalf("system: %+v", r.System)
 	}
 }
 
@@ -541,9 +515,16 @@ func TestDiskUsagePolicy(t *testing.T) {
 			proto.DiskUsageRequest{Mount: mount})
 	}
 
-	// Without a DiskUsage runner wired, unsupported.
+	// Without the runners wired (an agent without diagnostics), unsupported.
 	if r := ask("/"); r.Code != CodeUnsupported {
 		t.Fatalf("without runner: %+v", r)
+	}
+	if r := rpc[proto.DiagnoseRequest, proto.DiagnoseResponse](t, side, proto.StreamDiagnose, proto.DiagnoseRequest{Check: "list"}); r.Code != CodeUnsupported {
+		t.Fatalf("diagnose: %+v", r)
+	}
+	setTOML(t, tr.rt, map[string]string{"host_shell": "true"})
+	if r := rpc[proto.ExecRequest, proto.ExecResponse](t, side, proto.StreamExec, proto.ExecRequest{Command: "true"}); r.Code != CodeUnsupported {
+		t.Fatalf("exec: %+v", r)
 	}
 
 	du := &fakeDiskUsage{}

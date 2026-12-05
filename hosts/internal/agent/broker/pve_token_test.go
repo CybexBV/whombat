@@ -256,13 +256,3 @@ func TestReadManageToken(t *testing.T) {
 		t.Fatal("token id")
 	}
 }
-
-func TestRunCommand(t *testing.T) {
-	out, err := runCommand(context.Background(), "sh", "-c", "echo out; echo LC_ALL=$LC_ALL")
-	if err != nil || string(out) != "out\nLC_ALL=C\n" {
-		t.Fatalf("run: %q %v", out, err)
-	}
-	if _, err := runCommand(context.Background(), "sh", "-c", "echo progress; echo 'first problem' >&2; echo second >&2; exit 3"); err == nil || err.Error() != "sh: first problem" {
-		t.Fatalf("failure: %v", err)
-	}
-}

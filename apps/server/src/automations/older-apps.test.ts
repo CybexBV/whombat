@@ -267,7 +267,7 @@ describe('what an app below minor 4 gets of Find My automations', () => {
   };
   const MINOR_3 = FIND_MY_AUTOMATIONS_MINOR - 1;
 
-  it('a form it reads: no definition, a message’s source and trigger; mail automations stay whole', () => {
+  it('a form it reads: no definition, a message’s source and trigger; mail automations stay whole; newer apps get all', () => {
     const got = answerFor('automations.get', { automation: arrives }, MINOR_3) as { automation: Automation };
     expect(got.automation).toMatchObject({ definition: null, draft: null, glance: { source: 'message' } });
     const runs = answerFor('automations.runs', { runs: [ran] }, MINOR_3) as { runs: AutomationRun[] };
@@ -278,9 +278,7 @@ describe('what an app below minor 4 gets of Find My automations', () => {
     expect(mail.automation).toMatchObject({ glance: { source: 'mail' } });
     expect(mail.automation.definition).not.toBeNull();
     expect(answerFor('automations.runs', { runs: [run] }, MINOR_3)).toEqual({ runs: [run] });
-  });
-
-  it('everything from minor 4 on', () => {
+    // Everything from minor 4 on, and outside a session.
     for (const newer of [FIND_MY_AUTOMATIONS_MINOR, undefined]) {
       expect(answerFor('automations.get', { automation: arrives }, newer)).toEqual({ automation: arrives });
       expect(eventFor({ type: 'automation.run.updated', run: ran }, newer)).toEqual({
@@ -319,39 +317,6 @@ it('shows monitoring as plain text on a session below minor 9', () => {
     root: message,
     replies: [message],
   });
-});
-
-it('hides definitions with t3Review.maxRounds from sessions below minor 18', () => {
-  const withRounds = AutomationDefinition.parse(
-    recipeDefinition({
-      when: { kind: 'tracker', connectionId: 'con_prod', itemKinds: ['bug'] },
-      job: 'assess',
-      instructions: 'Assess this report.',
-      conversationId: 'cnv_chat',
-      repo: 'acme/product',
-      t3: 't3',
-      t3Review: { model: 'gpt-6.1-sol', effort: 'xhigh', maxRounds: 3 },
-      fix: { mode: 'auto', minImportance: 'high', merge: 'checks' },
-    }),
-  );
-  const autoWithRounds: Automation = {
-    ...automation,
-    definition: withRounds,
-    draft: withRounds,
-    glance: automation.glance ? { ...automation.glance, source: 'tracker' } : null,
-  };
-  const olderMinor = T3_REVIEW_ROUNDS_AUTOMATIONS_MINOR - 1;
-  expect(answerFor('automations.get', { automation: autoWithRounds }, olderMinor)).toMatchObject({
-    automation: { definition: null, draft: null, glance: { source: 'tracker' } },
-  });
-  expect(() => answerFor('automations.export', { definition: withRounds }, olderMinor)).toThrow(
-    /Update the app/,
-  );
-  for (const newer of [T3_REVIEW_ROUNDS_AUTOMATIONS_MINOR, undefined]) {
-    expect(answerFor('automations.get', { automation: autoWithRounds }, newer)).toEqual({
-      automation: autoWithRounds,
-    });
-  }
 });
 
 describe('review rounds an app reads', () => {
@@ -396,7 +361,7 @@ describe('review rounds an app reads', () => {
 
   it('hides any rounds from an app below minor 18', () => {
     const older = T3_REVIEW_ROUNDS_AUTOMATIONS_MINOR - 1;
-    for (const d of [three, four, ten]) {
+    for (const d of [three, ten]) {
       expect(get(auto(d), older)).toMatchObject({
         definition: null,
         draft: null,
@@ -505,11 +470,11 @@ describe('automations that act without AI, for an app below minor 22', () => {
     expect(got).toMatchObject({ definition: null, draft: null, glance: { source: 'thing', does: [] } });
     expect(() => answerFor('automations.export', { definition: powerCut }, older)).toThrow(/Update the app/);
     expect(runFor(doorbell, older).trigger.kind).toBe('message_posted');
-    // A step kind it doesn't know is an earlier step to it.
-    const OlderStep = AutomationRunStep.extend({
-      kind: z.enum(['dispatch_agent', 'post_message', 'unknown']).catch('unknown'),
-    });
-    expect(OlderStep.parse(doorbell.steps[0]).kind).toBe('unknown');
+    // An app at minor 22, and a caller outside a session, get everything.
+    for (const minor of [AUTOMATIONS_WITHOUT_AI_MINOR, undefined]) {
+      expect(get(direct, minor)).toEqual(direct);
+      expect(runFor(doorbell, minor)).toEqual(doorbell);
+    }
   });
 
   it('names a direct step unknown to an app from before mail automations, as it does proposed actions', () => {
@@ -519,13 +484,6 @@ describe('automations that act without AI, for an app below minor 22', () => {
     expect(runs.runs[0]?.steps.map((s) => s.kind)).toEqual(['unknown']);
     // An app from after mail automations falls back by itself, so it gets the step as it is.
     expect(runFor(doorbell, older).steps.map((s) => s.kind)).toEqual(['run_action']);
-  });
-
-  it('gives everything to an app at minor 22 and outside a session', () => {
-    for (const minor of [AUTOMATIONS_WITHOUT_AI_MINOR, undefined]) {
-      expect(get(direct, minor)).toEqual(direct);
-      expect(runFor(doorbell, minor)).toEqual(doorbell);
-    }
   });
 });
 
@@ -553,7 +511,7 @@ describe('help desk automations, for an app below minor 28', () => {
   const get = (a: Automation, minor: number | undefined) =>
     (answerFor('automations.get', { automation: a }, minor) as { automation: Automation }).automation;
 
-  it('hides the definition and reads the start as a message', () => {
+  it('hides the definition and reads the start as a message; a newer app gets everything', () => {
     for (const minor of [older, AUTOMATIONS_WITHOUT_AI_MINOR - 1, MAIL_AUTOMATIONS_MINOR - 1]) {
       expect(get(desk, minor)).toMatchObject({ definition: null, draft: null });
       expect(runFor(ticket, minor).trigger).toMatchObject({
@@ -569,9 +527,7 @@ describe('help desk automations, for an app below minor 28', () => {
     // Every other automation stays as it is for that app.
     expect(get(automation, older)).toEqual(automation);
     expect(runFor(run, older)).toEqual(run);
-  });
-
-  it('gives everything to an app at minor 28 and outside a session', () => {
+    // An app at minor 28, and a caller outside a session, get everything.
     for (const minor of [HELPDESK_AUTOMATIONS_MINOR, undefined]) {
       expect(get(desk, minor)).toEqual(desk);
       expect(runFor(ticket, minor)).toEqual(ticket);

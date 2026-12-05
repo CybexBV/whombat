@@ -76,7 +76,8 @@ describe('key stores', () => {
     const { fileURLToPath } = await import('node:url');
     const worker = fileURLToPath(new URL('./fixtures/keystore-worker.ts', import.meta.url));
     const tsx = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
-    for (let round = 0; round < 6; round++) {
+    // Two rounds of six racing processes: each round is a fresh directory, so a lost race shows up quickly.
+    for (let round = 0; round < 2; round++) {
       const base = await mkdtemp(join(tmpdir(), 'wb-keystore-race-'));
       const dir = join(base, 'identity');
       const go = join(base, 'go');

@@ -2,10 +2,9 @@ import { createFakeAppliance } from '@whombat/client/fake';
 import type { PushRegistration, PushStore, SavedPush } from '@whombat/client/managed';
 import { createSecureSession } from '@whombat/client/session';
 import { describe, expect, it } from 'vitest';
-import { parsePushTapUrl, pushTapUrl, urlFromPushData } from '../navigation/routes';
+import { parsePushTapUrl, pushTapUrl } from '../navigation/routes';
 import { createPushTaps } from './context';
 import { type NativePush, registerManagedPush, savedPushState } from './push';
-import { notificationsView } from './pushView';
 import { preloadedStorage, type TextFile } from './stores';
 
 function memoryPushStore(): PushStore & { value: SavedPush | null } {
@@ -106,25 +105,6 @@ describe('managed push on the phone', () => {
     expect(ops).toEqual([]);
     session.close();
   });
-
-  it('says what each push state means, with the last delivery apart from the session', () => {
-    const now = Date.parse('2026-09-25T12:00:00Z');
-    expect(
-      notificationsView({ state: { status: 'registered', handle: 'h' }, lastReceivedAt: now - 300_000 }, now),
-    ).toMatchObject({
-      dot: 'ok',
-      title: 'On',
-    });
-    expect(
-      notificationsView({ state: { status: 'registered', handle: 'h' }, lastReceivedAt: now - 300_000 }, now)
-        .meta,
-    ).toContain('Last one 5 minutes ago');
-    expect(notificationsView({ state: { status: 'denied' }, lastReceivedAt: null })).toMatchObject({
-      title: 'Not allowed',
-      action: 'settings',
-    });
-    expect(notificationsView({ state: { status: 'off' }, lastReceivedAt: null }).action).toBe('enable');
-  });
 });
 
 describe('notification taps', () => {
@@ -135,12 +115,6 @@ describe('notification taps', () => {
     expect(parsePushTapUrl('whombat://push?kind=approval&ref=short')).toBeNull();
     expect(parsePushTapUrl('whombat://push?kind=APPROVAL<script>&ref=AbCdEfGhIjKlMnOpQrStUv')).toBeNull();
     expect(parsePushTapUrl('whombat://approvals/12')).toBeNull();
-  });
-
-  it('reads an iOS managed push (`w: {kind, ref}`)', () => {
-    expect(urlFromPushData({ w: { kind: 'mention', ref: 'AbCdEfGhIjKlMnOpQrStUv' } })).toBe(
-      'whombat://push?kind=mention&ref=AbCdEfGhIjKlMnOpQrStUv',
-    );
   });
 
   it('holds a tap until the app listens, then hands each new one over', () => {

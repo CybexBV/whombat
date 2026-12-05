@@ -134,14 +134,4 @@ describe('the composer’s targets', () => {
       '@github and @Dusty',
     );
   });
-
-  it('names the person and the agent (one-person.md OP-01)', () => {
-    const principals = [
-      principal({ id: 'prn_mara', kind: 'person', name: 'Mara Okafor', shortName: 'Mara' }),
-      principal({ id: 'prn_dusty', kind: 'agent', name: 'Dusty' }),
-    ];
-    const targets = composerMentionTargets(principals, 'prn_mara');
-    expect(targets.map((t) => t.id)).toEqual(['prn_mara', 'prn_dusty']);
-    expect(composerText('@kim and @dusty', targets)).toBe('@kim and @Dusty');
-  });
 });

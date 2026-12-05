@@ -177,6 +177,10 @@ describe('pull requests', () => {
       payload: { authors: 'Mara Okafor' },
     });
     expect(await lastEvent('branch.pushed', IDS.mara)).toBeUndefined();
+    // GitHub's signer is part of Whombat itself, never the agent.
+    const [signer] = await t.services.db.select().from(principals).where(eq(principals.id, system));
+    expect(signer).toMatchObject({ name: 'GitHub', kind: 'system' });
+    expect((await loadAgentRow(t.services.db, t.burrowId))?.name).not.toBe('GitHub');
     // The commit list still shows whose commit it is.
     const [commit] = await t.services.db.select().from(prCommits).where(eq(prCommits.sha, sha));
     expect(commit?.authorId).toBe(IDS.mara);
@@ -292,25 +296,6 @@ describe('pull requests', () => {
     });
     await fake.simulateClose({ repo: REPO, number, login: 'mara-gh', merged: false });
     await syncGitHub(t);
-  });
-
-  it('pushes by someone unknown are signed by GitHub, which stays off the roster', async () => {
-    const fake = fakeOf(t);
-    await fake.simulatePush({
-      repo: REPO,
-      branch: 'feat/credit-notes',
-      commits: [{ sha: `0c7ca7${'3'.repeat(34)}`, message: 'Drive-by fix', authorEmail: 'octo@example.com' }],
-    });
-    await syncGitHub(t);
-    const [system] = await t.services.db.select().from(principals).where(eq(principals.system, 'github'));
-    expect(system).toMatchObject({ name: 'GitHub', kind: 'system' });
-    expect((await lastEvent('branch.pushed', system?.id))?.text).toBe('Pushed 0c7ca7 to feat/credit-notes');
-    expect((await roomMessages(483)).at(-1)).toMatchObject({
-      authorId: system?.id,
-      card: { kind: 'commits' },
-    });
-    // GitHub's signer is part of Whombat itself (one-agent.md OA-17), never the agent.
-    expect((await loadAgentRow(t.services.db, t.burrowId))?.name).not.toBe('GitHub');
   });
 
   it('a PR the connection’s account opened on the commit Whombat pushed for an agent is the agent’s', async () => {
@@ -511,29 +496,6 @@ describe('reviews', () => {
     await syncGitHub(t);
     await syncGitHub(t);
     expect(await totals()).toEqual(before);
-  });
-
-  it('reviews from before the poller started watching a PR the burrow had are history, not news', async () => {
-    const fake = fakeOf(t);
-    const repo = fake.repos.get(REPO);
-    if (!repo) throw new Error('no fake repo');
-    const [cursor] = await t.services.db
-      .select()
-      .from(githubPollCursors)
-      .where(eq(githubPollCursors.repo, REPO));
-    expect(cursor?.knownPrs).toContain(482);
-    repo.reviews.push({
-      id: 99_001,
-      prNumber: 482,
-      state: 'approved',
-      author: 'joris-gh',
-      body: 'Old approval.',
-      submittedAt: new Date((cursor?.baselineAt.getTime() ?? 0) - 60_000).toISOString(),
-      comments: [],
-    });
-    const before = (await roomMessages(482)).length;
-    await syncGitHub(t);
-    expect((await roomMessages(482)).length).toBe(before);
   });
 });
 

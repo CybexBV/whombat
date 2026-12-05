@@ -219,13 +219,12 @@ describe('the words (design §7.5)', () => {
 });
 
 describe('the claim link typed on the page at the address', () => {
-  it('takes the six letters, in any case or as the whole address', () => {
+  it('takes the six letters, in any case or as the whole address, and refuses what can’t be one', () => {
     expect(claimSecretOfTyped('kxmprt')).toBe('kxmprt');
     expect(claimSecretOfTyped(' KXMPRT ')).toBe('kxmprt');
     expect(claimSecretOfTyped(`https://${HOST}/c/kxmprt`)).toBe('kxmprt');
     expect(claimSecretOfTyped(`${HOST}/c/kxmprt/`)).toBe('kxmprt');
-  });
-  it('refuses what can’t be one', () => {
+    // What can't be one.
     expect(claimSecretOfTyped('kxmpr')).toBeNull();
     expect(claimSecretOfTyped('kxmprtt')).toBeNull();
     // Letters the box never draws (its alphabet leaves out look-alikes).

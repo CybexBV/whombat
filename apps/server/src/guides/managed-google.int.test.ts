@@ -29,7 +29,7 @@ beforeAll(async () => {
 });
 
 describe('Google connect on a managed appliance (AG-14)', () => {
-  it('redirects to the hosted UI and finishes over the session, ', async () => {
+  it('redirects to the hosted UI and finishes over the session', async () => {
     const c = await m.client(mara);
     const status = (await c.request('connectors.status', { params: {} })) as Answer;
     expect(status.output?.google).toMatchObject({

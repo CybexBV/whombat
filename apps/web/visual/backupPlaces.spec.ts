@@ -18,12 +18,6 @@ async function open(page: Page, theme: 'light' | 'dark') {
 }
 
 for (const theme of THEMES) {
-  test(`ON YOUR NETWORK (${theme})`, async ({ page }) => {
-    const section = await open(page, theme);
-    await settle(page);
-    await expect(section).toHaveScreenshot(`places-${theme}.png`);
-  });
-
   test(`Back up here: the question and the wait (${theme})`, async ({ page }) => {
     const section = await open(page, theme);
     await section
@@ -41,8 +35,10 @@ for (const theme of THEMES) {
     await section.getByText('Done. Backups go to the-falcon now.').waitFor();
   });
 
-  test(`Where on DiskStation? (${theme})`, async ({ page }) => {
+  test(`ON YOUR NETWORK, then Where on DiskStation? (${theme})`, async ({ page }) => {
     const section = await open(page, theme);
+    await settle(page);
+    await expect(section).toHaveScreenshot(`places-${theme}.png`);
     await section
       .locator('[data-backup-place="connection:con_diskstation"]')
       .getByRole('button', { name: 'Back up here' })

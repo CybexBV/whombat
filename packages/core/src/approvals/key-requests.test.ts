@@ -77,15 +77,9 @@ describe('grant_key action', () => {
     expect(stored.title).toBe('Give Tinker “Browse the web”');
     expect(stored.matchesStored).toBe(true);
     expect(approvalCopy(a, names2).matchesStored).toBe(true);
-  });
-
-  it('shows the card with “Give Tinker …” as its primary button', () => {
-    const a = keyRequest();
+    // The card's primary button names the key.
     const v = approvalView(a, { names: names2, viewer: MARA, now: NOW, timeZone: TZ });
     expect(v.label).toBe('NEEDS A PERSON');
-    expect(v.title).toBe('Give Tinker “Browse the web”');
-    expect(v.question).toBe('Give Tinker “Browse the web”?');
-    expect(v.target).toBe('keys · Tinker');
     expect(v.actionNote).toBeNull();
     expect(v.cta).toBe('Give Tinker “Browse the web”');
     expect(v.mobileCta).toBe('Give “Browse the web”');

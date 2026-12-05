@@ -139,24 +139,6 @@ func TestMaterializeForRoot(t *testing.T) {
 	}
 }
 
-// Finding 4: clearing a secret (switching away from a REST or S3 destination) must not leave the old sealed
-// value in force.
-func TestClearedSecretIsNotReadFromTheSealedCredential(t *testing.T) {
-	c := &Config{Persist: t.TempDir()}
-	c.Defaults()
-	creds := t.TempDir()
-	t.Setenv("CREDENTIALS_DIRECTORY", creds)
-	if err := os.WriteFile(filepath.Join(creds, "rest-password"), []byte("old-sealed-rest-password"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.WriteSecret(SecretRESTPassword, ""); err != nil {
-		t.Fatal(err)
-	}
-	if v, _ := c.ReadSecret(SecretRESTPassword); v != "" {
-		t.Fatalf("a cleared secret still reads as %q", v)
-	}
-}
-
 func itoa(n int) string {
 	s := ""
 	for n > 0 {

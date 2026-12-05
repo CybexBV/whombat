@@ -105,17 +105,18 @@ describe('the box after a send that didn’t answer', () => {
 
   const failed = () => screen.queryByText(liveT('actionText.sendFailed'));
 
-  it('stays empty when the answer was lost (it may have arrived), without saying it failed', async () => {
+  it.each([
+    [
+      'the answer was lost (it may have arrived)',
+      new OutcomeUnknownError('messages.send', 'req_send_0123456789'),
+    ],
+    [
+      'it went through without its answer',
+      new OutcomeRedactedError('messages.send', 'req_send_0123456789', 'completed'),
+    ],
+  ])('stays empty when %s, without saying it failed', async (_, error) => {
     const { box } = await sendWith(async () => {
-      throw new OutcomeUnknownError('messages.send', 'req_send_0123456789');
-    });
-    expect(box.value).toBe('');
-    expect(failed()).toBeNull();
-  });
-
-  it('stays empty when it went through without its answer, without saying it failed', async () => {
-    const { box } = await sendWith(async () => {
-      throw new OutcomeRedactedError('messages.send', 'req_send_0123456789', 'completed');
+      throw error;
     });
     expect(box.value).toBe('');
     expect(failed()).toBeNull();
@@ -167,17 +168,10 @@ describe('the “New” divider (WX-07)', () => {
     expect(next?.id).toBe('msg_pr482-dusty-1122');
   });
 
-  it('isn’t there without a read marker', async () => {
+  it('isn’t there without a read marker; `/ command` is, as commands work here (WX-08)', async () => {
     renderApp(ROOM);
     await screen.findByRole('article', { name: 'Mara Okafor, 11:30' });
     expect(screen.queryByRole('separator', { name: 'New messages' })).toBeNull();
-  });
-});
-
-describe('`/ command` (WX-08)', () => {
-  it('shows in the branch room, where commands work', async () => {
-    renderApp(ROOM);
-    await screen.findByRole('textbox', { name: 'Comment on PR #482' });
     expect(screen.getByRole('button', { name: '/ command' })).toBeTruthy();
   });
 });
@@ -238,9 +232,7 @@ describe('Stop on the thinking line (WX-10)', () => {
     thinking(services);
     const line = (await screen.findByText(`${ASSISTANT_NAME} is thinking`)).closest('[role="status"]');
     const face = () => line?.querySelector('[data-avatar]');
-    expect(line?.hasAttribute('data-typing-face')).toBe(true);
     expect(face()?.getAttribute('data-avatar')).toBe('thinking');
-    expect(face()?.getAttribute('alt')).toBe('');
     const now = Date.now();
     act(() =>
       services.queryClient.setQueryData(queryKeys.agentNow('cnv_pr482'), [

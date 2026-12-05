@@ -77,9 +77,10 @@ function later() {
   return { set: (v: string) => set(v), value: () => within(value, 10_000, 'never got there') };
 }
 
-/** A crash surfaces a tick after the statement that caused it (nextWrite runs from setImmediate). */
+/** A crash surfaces a tick after the statement that caused it (nextWrite runs from setImmediate): a few turns of the
+ * event loop let it out, without waiting real time. */
 async function expectNoCrash() {
-  await sleep(100);
+  for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve));
   expect(crashes).toEqual([]);
 }
 
@@ -190,11 +191,11 @@ describe.each(transactions)('a session lost under $name', ({ begin }) => {
     expect(await outcome(tx)).toBe('CONNECTION_CLOSED');
     expect(await queued.value()).toBe('resolved');
     expect(await insert.value()).toBe('CONNECTION_CLOSED');
-    await sleep(100);
+    // The pool has one session: a query through it runs after anything the dead transaction could have sent on it.
+    await expectPoolWorks(pool);
     const rows = await tdb.sql<{ id: number }[]>`select id from lost_session_rows order by id`;
     expect(rows.map((r) => r.id)).toEqual([]);
     await expectNoCrash();
-    await expectPoolWorks(pool);
   });
 
   it('rejects cleanly when idle_in_transaction_session_timeout ends the transaction', async () => {

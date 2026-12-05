@@ -312,24 +312,6 @@ describe('runner.turnKeys (AC-30, AC-31, AC-33)', () => {
     expect(await keysFor((await liveDispatch(t, { person: null })).id)).toEqual(none);
   });
 
-  it('an entry switched off isn’t in the person’s turn; switching it on again keeps its variable (VLT-10)', async () => {
-    const before = await keyRow(basicId);
-    expect(before?.envName).toBeTruthy();
-    const taken = await ok(await t.commit(IDS.mara, takeVaultKey, { entryId: basicId }));
-    expect(taken.eventId).toBeTruthy();
-    expect(await keyRow(basicId)).toBeUndefined();
-    const d = await liveDispatch(t, { person: IDS.mara });
-    expect((await keysFor(d.id)).env.map((e) => e.name)).toEqual(['CLOUDFLARE_API_TOKEN']);
-    const given = await ok(await t.commit(IDS.mara, giveVaultKey, { entryId: basicId }));
-    expect(given.eventId).toBeTruthy();
-    const [event] = await t.services.db
-      .select()
-      .from(events)
-      .where(eq(events.id, String(given.eventId)));
-    expect(event?.type).toBe('vault.key.given');
-    expect(await keyRow(basicId)).toEqual(before);
-  });
-
   it('an MCP entry is Hermes’s server in the person’s turns only, with the tools left on (CT-1241)', async () => {
     const entryId = (
       await ok(
@@ -420,7 +402,7 @@ describe('DispatchContext.commands (OP-07, OP-S114)', () => {
 });
 
 describe('a turn gets exactly the entries switched on (VLT-10)', () => {
-  it('lists the switched-on entries, the rest as unheld, and follows give and take', async () => {
+  it('lists the switched-on entries, the rest as unheld, and follows give and take; giving back keeps the variable', async () => {
     const on = async () =>
       (
         await t.services.db
@@ -430,14 +412,27 @@ describe('a turn gets exactly the entries switched on (VLT-10)', () => {
       )
         .map((r) => r.id)
         .sort();
-    await ok(await t.commit(IDS.mara, takeVaultKey, { entryId: basicId }));
-    const built = await buildDispatchContext(t.services, await liveDispatch(t, { person: IDS.mara }));
+    const before = await keyRow(basicId);
+    expect(before?.envName).toBeTruthy();
+    const taken = await ok(await t.commit(IDS.mara, takeVaultKey, { entryId: basicId }));
+    expect(taken.eventId).toBeTruthy();
+    expect(await keyRow(basicId)).toBeUndefined();
+    // Neither the turn's keys nor its context hold it.
+    const turn = await liveDispatch(t, { person: IDS.mara });
+    expect((await keysFor(turn.id)).env.map((e) => e.name)).toEqual(['CLOUDFLARE_API_TOKEN']);
+    const built = await buildDispatchContext(t.services, turn);
     const held = (built.vault?.entries ?? []).map((e) => e.id).sort();
     expect(held).toEqual(await on());
     expect(held).toEqual(expect.arrayContaining([cfId, sshId]));
     expect(held).not.toContain(basicId);
     expect(built.vault?.unheld.map((e) => e.id)).toContain(basicId);
-    await ok(await t.commit(IDS.mara, giveVaultKey, { entryId: basicId }));
+    const given = await ok(await t.commit(IDS.mara, giveVaultKey, { entryId: basicId }));
+    const [event] = await t.services.db
+      .select()
+      .from(events)
+      .where(eq(events.id, String(given.eventId)));
+    expect(event?.type).toBe('vault.key.given');
+    expect(await keyRow(basicId)).toEqual(before);
     const again = await buildDispatchContext(t.services, await liveDispatch(t, { person: IDS.mara }));
     expect(again.vault?.entries.map((e) => e.id)).toContain(basicId);
     expect(again.vault?.unheld.map((e) => e.id)).not.toContain(basicId);

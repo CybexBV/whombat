@@ -133,13 +133,8 @@ describe('the assessor’s reply and card', () => {
     expect(report.assessment).toMatchObject({ conclusion: { bugVerdict: 'bug' }, decided: null });
   });
 
-  it('a bug report needs a verdict; hand_off needs an integration that builds fixes', async () => {
-    const c = await claimed();
-    const missing = await c.submit(assessmentInput({ bugVerdict: null }));
-    expect(missing.isError).toBe(true);
-    expect(JSON.stringify(missing.content)).toContain('bugVerdict');
-    await c.done();
-
+  // That a bug report needs a verdict is assessment.int.test.ts's.
+  it('hand_off needs an integration that builds fixes', async () => {
     const noFixes = await createIntegration(t, { name: 'No fixes' });
     const d = await claimed(noFixes.siteId, { description: 'No fixes here.' });
     const handOff = await d.submit(assessmentInput({ decision }));
@@ -177,6 +172,9 @@ describe('deciding (FB-32)', () => {
   it('a status option sets the status once, as the person, and the card shows who picked what', async () => {
     const row = await assessed();
     expect((await reportPermissions(t.services.db, row, { id: IDS.mara, kind: 'person' })).decide).toBe(true);
+    // Agents and options that don't exist are refused.
+    await expect(decide(row.id, 1, IDS.dusty)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(decide(row.id, 3)).rejects.toMatchObject({ code: 'validation_failed' });
     const res = await decide(row.id, 2);
     expect(res.status).toBe('ok');
     const after = await reportRow(row.id);
@@ -211,10 +209,7 @@ describe('deciding (FB-32)', () => {
     expect(now.length).toBe(before.length);
   });
 
-  it('agents, bad options and assessments without a decision are refused', async () => {
-    const row = await assessed();
-    await expect(decide(row.id, 1, IDS.dusty)).rejects.toMatchObject({ code: 'forbidden' });
-    await expect(decide(row.id, 3)).rejects.toMatchObject({ code: 'validation_failed' });
+  it('an assessment without a decision is refused', async () => {
     const plain = await assessed({ decision: null });
     await expect(decide(plain.id, 0)).rejects.toMatchObject({ code: 'conflict' });
   });

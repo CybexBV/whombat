@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_ERROR_CODES } from './errors.js';
-import {
-  CABLE_ERROR_CODES,
-  CABLE_ERROR_STATUS,
-  type HostNetwork,
-  HostNetworkOutput,
-  hostNetworkValid,
-  sameSubnet,
-} from './network.js';
-import { SESSION_OPERATIONS } from './operations.js';
+import { type HostNetwork, hostNetworkValid, sameSubnet } from './network.js';
 
 const base: HostNetwork = {
   online: true,
@@ -64,17 +55,5 @@ describe('Wi-Fi only (network-move.md)', () => {
     } as const;
     expect(hostNetworkValid({ ...base, cableChange })).toBe(false);
     expect(hostNetworkValid({ ...base, cableChange: { ...cableChange, failure: 'no_internet' } })).toBe(true);
-  });
-
-  it('registers host.cable.set and its refusals', () => {
-    expect(SESSION_OPERATIONS.has('host.cable.set')).toBe(true);
-    for (const code of CABLE_ERROR_CODES) {
-      expect(Object.keys(APP_ERROR_CODES)).toContain(code);
-      expect(CABLE_ERROR_STATUS[code]).toBeTruthy();
-    }
-  });
-
-  it('reads an older answer without the move', () => {
-    expect(HostNetworkOutput.parse({ network: base }).move).toBeUndefined();
   });
 });

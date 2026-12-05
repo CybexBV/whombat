@@ -51,10 +51,6 @@ describe('kit envelope', () => {
     expect(openKit('nonsense', prf, appliance)).toBeNull();
   });
 
-  it('refuses a short PRF output', () => {
-    expect(() => sealKit('x', new Uint8Array(16), appliance)).toThrow();
-  });
-
   it('base64url round-trips every length', () => {
     for (let n = 0; n < 40; n++) {
       const b = new Uint8Array(n).map((_, i) => (i * 37 + n) & 0xff);
@@ -89,7 +85,8 @@ describe('the backup key', () => {
     expect(openKitWithKey(VECTORS.envelope, fromBase64url(VECTORS.key) as Uint8Array, 'other')).toBeNull();
   });
 
-  it('refuses a key or a nonce of the wrong length', () => {
+  it('refuses a PRF output, a key or a nonce of the wrong length', () => {
+    expect(() => sealKit('x', new Uint8Array(16), appliance)).toThrow();
     expect(() => sealKitWithKey('x', new Uint8Array(16), appliance)).toThrow();
     expect(() => sealKitWithKey('x', kitKeyFromPrf(prf, appliance), appliance, new Uint8Array(12))).toThrow();
     expect(openKitWithKey(VECTORS.envelope, new Uint8Array(16), appliance)).toBeNull();

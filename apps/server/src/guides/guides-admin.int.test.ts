@@ -142,7 +142,7 @@ describe('the person sets Google up in chat', () => {
     });
     expect(desktop.body.error).toMatchObject({
       details: { code: 'invalid_values' },
-      fields: { clientJson: ['This is a Desktop app client. Create one of type Web application.'] },
+      fields: { clientJson: [expect.stringContaining('Desktop app client')] },
     });
     expect(JSON.stringify([missing.body, desktop.body])).not.toContain(SECRET);
     expect((await lastCard(mara)).card.state).toBe('open');

@@ -358,7 +358,6 @@ describe('what an outsiders’ run may propose: only listed, create-only actions
       });
     expect(invoice({ set_permissions: { view: { users: [99] } } })).toContain('“set_permissions”');
     expect(invoice({ share: { email: 'someone@example.com' } })).toContain('“share”');
-    expect(invoice({ delete: { id: 1 } })).toContain('“delete”');
     expect(invoice({ delete: [1, 2, 3] })).toContain('“delete”');
     expect(invoice({ delete_ids: [1] })).toContain('“delete_ids”');
     expect(invoice({ payments_attributes: [{ price: '1' }] })).toContain('isn’t part of this action');
@@ -388,8 +387,8 @@ describe('what an outsiders’ run may propose: only listed, create-only actions
         upload: { field: 'document', attachmentId: ATT },
       }),
     ).toContain('query');
-    expect(refusal('todoist', { content: 'x', allow_empty: true }, adapter('tasks_add'))).toBe(
-      'todoist: “allow_empty” isn’t part of this action.',
+    expect(refusal('todoist', { content: 'x', allow_empty: true }, adapter('tasks_add'))).toContain(
+      '“allow_empty”',
     );
     expect(
       refusal('moneybird', {

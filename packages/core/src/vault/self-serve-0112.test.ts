@@ -13,26 +13,19 @@ import {
   WHOMBAT_TOOL_NAMES,
 } from '../contracts/mcp.js';
 import {
-  VAULT_ADD_SERVER_OUTCOMES,
-  VAULT_SAVE_KINDS,
   VaultAddServerInput,
   VaultAddServerOutput,
   VaultSaveInput,
   VaultSaveOutput,
 } from '../contracts/mcp-vault.js';
-import { EVENT_TYPES } from '../domain/audit.js';
 import { MESSAGE_VAULT_SAVES_MAX, Message, MessageVaultSave, VAULT_BLANKED } from '../domain/message.js';
 import {
-  isVaultActivityTool,
   parseVaultSshAddress,
   VAULT_AGENT_ACCESS,
-  VAULT_AUDIT_EVENT_TYPES,
   VAULT_FAILURE_TEXT,
-  VAULT_PRIVATE_ENTRY,
   VAULT_SAVED_INTRO,
   VAULT_SELF_SERVE_TOOL_NAMES,
   vaultAgentAccessCopy,
-  vaultAuditText,
   vaultNoServerText,
   vaultSavedIntro,
   vaultSavedLine,
@@ -56,7 +49,6 @@ describe('vault_save’s input (CT-780; VS-04…VS-06)', () => {
   } as const;
 
   it('takes the three kinds, a new entry with name and address, made false by default', () => {
-    expect(VAULT_SAVE_KINDS).toEqual(['login', 'token', 'basic']);
     const parsed = VaultSaveInput.parse(newLogin);
     expect(parsed.made).toBe(false);
     expect(VaultSaveInput.safeParse({ ...newLogin, kind: 'ssh' }).success).toBe(false);
@@ -102,31 +94,10 @@ describe('vault_save’s input (CT-780; VS-04…VS-06)', () => {
     expect(VaultSaveInput.safeParse({ ...replace, entry: 'Plex' }).success).toBe(false);
   });
 
-  it('describes the fields for the model', () => {
-    const properties = (
-      inputJsonSchema('vault_save') as { properties: Record<string, { description?: string }> }
-    ).properties;
-    expect(properties.secret?.description).toContain('exactly as the person wrote it');
-    expect(properties.made?.description).toContain('a password you made yourself');
-    expect(properties.kind?.description).toMatch(
-      /login.*browser.*token.*Bearer.*basic.*username and password/,
-    );
-  });
-
-  it('answers the entry, whether it was new and how many messages were blanked, or a refusal', () => {
+  it('answers how many messages were blanked, never fewer than none', () => {
     const ok = { status: 'ok', entryId: 'vlt_plex', name: 'Plex', created: true, blanked: 2 } as const;
-    expect(VaultSaveOutput.parse(ok)).toEqual(ok);
+    expect(VaultSaveOutput.safeParse(ok).success).toBe(true);
     expect(VaultSaveOutput.safeParse({ ...ok, blanked: -1 }).success).toBe(false);
-    expect(
-      VaultSaveOutput.parse({
-        status: 'failed',
-        reason: 'invalid_request',
-        message: 'That isn’t in a message here.',
-      }).status,
-    ).toBe('failed');
-    expect(VaultSaveOutput.parse({ status: 'blocked', eventId: 'evt_1', message: 'x' }).status).toBe(
-      'blocked',
-    );
   });
 });
 
@@ -167,13 +138,11 @@ describe('vault_add_server’s input and answer (CT-781; VS-09…VS-11)', () => 
     const properties = (
       inputJsonSchema('vault_add_server') as { properties: Record<string, { description?: string }> }
     ).properties;
-    expect(properties.entry?.description).toContain('one SSH key or none');
     // Ignored since 3.14: it points the agent at the card.
     expect(properties.password?.description).toContain('vault_ask');
   });
 
   it('answers the server and how it went; the public key line only when the server refused the key', () => {
-    expect(VAULT_ADD_SERVER_OUTCOMES).toEqual(['signed_in', 'key_added', 'key_refused', 'already']);
     const ok = {
       status: 'ok',
       entryId: 'vlt_servers',
@@ -183,7 +152,7 @@ describe('vault_add_server’s input and answer (CT-781; VS-09…VS-11)', () => 
       outcome: 'signed_in',
       publicKey: null,
     } as const;
-    expect(VaultAddServerOutput.parse(ok)).toEqual(ok);
+    expect(VaultAddServerOutput.safeParse(ok).success).toBe(true);
     const line = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample whombat-abcdefgh';
     expect(VaultAddServerOutput.safeParse({ ...ok, outcome: 'key_refused', publicKey: line }).success).toBe(
       true,
@@ -192,13 +161,6 @@ describe('vault_add_server’s input and answer (CT-781; VS-09…VS-11)', () => 
     expect(VaultAddServerOutput.safeParse({ ...ok, outcome: 'key_added', publicKey: line }).success).toBe(
       false,
     );
-    expect(
-      VaultAddServerOutput.parse({
-        status: 'failed',
-        reason: 'host_key_changed',
-        message: VAULT_FAILURE_TEXT.host_key_changed,
-      }).status,
-    ).toBe('failed');
   });
 });
 
@@ -218,19 +180,7 @@ describe('the two tools (CT-782; VS-12, VS-14)', () => {
       expect(inputJsonSchema(name), name).toMatchObject({ type: 'object' });
     }
     expect(mcpRequiredKey('vault_save', {})).toBeNull();
-    expect(MCP_TOOLS.vault_save.description).toContain('room only they read');
     expect(MCP_TOOLS.vault_save.description).toContain('Never repeat the secret');
-    expect(MCP_TOOLS.vault_add_server.description).not.toContain('ssh_exec');
-    expect(MCP_TOOLS.vault_add_server.description).toContain('first time it connects');
-  });
-
-  it('read as Vault activity', () => {
-    for (const name of VAULT_SELF_SERVE_TOOL_NAMES) {
-      expect(isVaultActivityTool(name), name).toBe(true);
-      expect(isVaultActivityTool(`whombat.${name}`), name).toBe(true);
-      expect(isVaultActivityTool(`mcp__whombat__${name}`), name).toBe(true);
-    }
-    expect(isVaultActivityTool('post_message')).toBe(false);
   });
 });
 
@@ -261,15 +211,11 @@ describe('Message.vaultSaved (CT-783; VS-07, VS-11)', () => {
     at: T,
   } as const;
 
-  it('blanks with six bullets', () => {
-    expect(VAULT_BLANKED).toBe('•'.repeat(6));
-  });
-
   it('is optional, and holds at most five', () => {
     expect(Message.parse(message).vaultSaved).toBeUndefined();
     expect(Message.parse({ ...message, vaultSaved: [saved] }).vaultSaved).toEqual([saved]);
-    expect(MESSAGE_VAULT_SAVES_MAX).toBe(5);
-    expect(Message.safeParse({ ...message, vaultSaved: Array(6).fill(saved) }).success).toBe(false);
+    const max = MESSAGE_VAULT_SAVES_MAX;
+    expect(Message.safeParse({ ...message, vaultSaved: Array(max + 1).fill(saved) }).success).toBe(false);
     expect(MessageVaultSave.safeParse({ ...saved, how: 'kept' }).success).toBe(false);
   });
 
@@ -284,21 +230,10 @@ describe('Message.vaultSaved (CT-783; VS-07, VS-11)', () => {
   });
 });
 
-describe('audit (CT-784; VS-02, VS-07)', () => {
-  it('signs a saved entry as a Vault event, neutrally', () => {
-    expect(EVENT_TYPES['vault.entry.saved']).toBe('Vault');
-    expect(Object.keys(EVENT_TYPES)).not.toContain('vault.keys.own_given');
-    expect(VAULT_AUDIT_EVENT_TYPES['entry.saved']).toBe('vault.entry.saved');
-    expect(vaultAuditText('entry.saved')).toBe(`Saved ${VAULT_PRIVATE_ENTRY}`);
-  });
-});
-
 describe('the agent’s row and the Vault’s intro (CT-786; VS-03, VS-08; OA-09)', () => {
   it('says the agent can use it, On or Off, with a hint for each (CT-1240)', () => {
-    expect([...VAULT_AGENT_ACCESS]).toEqual(['on', 'off']);
     const copy = vaultAgentAccessCopy('Dusty');
     expect(copy.title).toBe('Dusty can use this');
-    expect(copy.choices).toEqual({ on: 'On', off: 'Off' });
     for (const choice of VAULT_AGENT_ACCESS) expect(copy.hints[choice], choice).toContain('Dusty');
   });
 

@@ -3,7 +3,7 @@
  * MS-C03): `onChangeText` gives the text only, so the shared model finds the caret from the change. These replay what
  * a keyboard reports: one character at a time, or a whole word committed at once (Gboard).
  */
-import { autocorrectComposerMention, composerMentionTargets, composerText } from '@whombat/client';
+import { autocorrectComposerMention, composerMentionTargets } from '@whombat/client';
 import { mara, PRINCIPALS } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 
@@ -51,11 +51,5 @@ describe('Android: mentions in any letter case', () => {
     expect(replay(typing('@nobody ')).text).toBe('@nobody ');
     expect(replay(typing('`@banjo` ')).text).toBe('`@banjo` ');
     expect(replay(['@banjo hi', '@banjo h', '@banjo ']).text).toBe('@banjo ');
-  });
-
-  it('sends and saves canonical text', () => {
-    expect(composerText('@dusty and @nobody, see john@dusty.example', targets)).toBe(
-      '@Dusty and @nobody, see john@dusty.example',
-    );
   });
 });

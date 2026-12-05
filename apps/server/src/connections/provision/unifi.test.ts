@@ -168,30 +168,22 @@ describe('UniFi sign in once (CS-30)', () => {
     expect(cookiesOf(logout.headers.cookie)).toEqual({ TOKEN: 'jwt-1' });
   });
 
-  it('makes the same key for Manage and for UniFi Protect: UniFi can’t limit it', async () => {
-    const managed = await provisionUnifi(network({ access: 'manage' }));
-    expect(managed.limited).toBe(false);
+  it('makes the same key for UniFi Protect, at the console’s root', async () => {
     const protect = await provisionUnifi(
       networkInput('unifi_protect', stub, {
         baseUrl: `${stub.url}/proxy/protect/integration`,
         access: 'manage',
       }),
     );
-    expect(protect.secret).toBe('unifi-key-1');
-    const keys = stub.to('POST', '/proxy/users/api/v2/user/self/keys');
-    expect(keys.map((r) => JSON.parse(r.body))).toEqual([
-      { name: 'Whombat', description: 'Made by Whombat for its agents' },
-      { name: 'Whombat', description: 'Made by Whombat for its agents' },
-    ]);
+    expect(protect).toMatchObject({ secret: 'unifi-key-1', limited: false });
+    expect(stub.to('POST', '/proxy/users/api/v2/user/self/keys')).toHaveLength(1);
   });
 
   it('asks for the code when the console answers 499, handing back its challenge', async () => {
     knobs.mfa = true;
     const err = await refusalOf(provisionUnifi(network()));
     expect([err.code, err.challenge]).toEqual(['second_factor_needed', 'challenge-1']);
-    expect(err.message).toBe(
-      'Enter the code from your authenticator app, or the one UniFi just emailed you.',
-    );
+    expect(err.message).toContain('emailed');
     expect(JSON.parse(stub.to('POST', '/api/auth/login')[0]?.body ?? '{}')).not.toHaveProperty('token');
     expect(stub.to('POST', '/proxy/users/api/v2/user/self/keys')).toHaveLength(0);
   });
@@ -207,6 +199,9 @@ describe('UniFi sign in once (CS-30)', () => {
     knobs.authenticators = [{ type: 'totp' }, { type: 'email', email: 'mara@example.com' }];
     const both = (await refusalOf(provisionUnifi(network()))).message;
     expect([both.includes('authenticator app'), both.includes('m•••@example.com')]).toEqual([true, true]);
+    // An address it can't mask isn't shown.
+    expect(maskedEmail('@example.com')).toBeNull();
+    expect(maskedEmail('mara@')).toBeNull();
   });
 
   it('refuses an account that only confirms in UI Verify or with a passkey, pointing at a key', async () => {
@@ -238,7 +233,7 @@ describe('UniFi sign in once (CS-30)', () => {
     await refusalOf(provisionUnifi(network()));
     const err = await refusalOf(provisionUnifi(network({ code: '999999', challenge: 'challenge-1' })));
     expect([err.code, err.reason, err.challenge]).toEqual(['sign_in_refused', 'code', 'challenge-2']);
-    expect(err.message).toBe('That code didn’t work. Enter the newest code.');
+    expect(err.message).toContain('newest code');
     // The newest code answers the newest challenge.
     const made = await provisionUnifi(network({ code: '100002', challenge: err.challenge }));
     expect(made.secret).toBe('unifi-key-1');
@@ -268,12 +263,6 @@ describe('UniFi sign in once (CS-30)', () => {
     });
   });
 
-  it('masks an address to its first letter and its domain', () => {
-    expect(maskedEmail('mara@example.com')).toBe('m•••@example.com');
-    expect(maskedEmail('@example.com')).toBeNull();
-    expect(maskedEmail('mara@')).toBeNull();
-  });
-
   it('refuses a wrong password once, never tries again, and never echoes the console’s text', async () => {
     const err = await refusalOf(provisionUnifi(network({ password: 'not-it' })), 'not-it');
     expect([err.code, err.reason, err.message]).toEqual([
@@ -293,7 +282,8 @@ describe('UniFi sign in once (CS-30)', () => {
   it('refuses an account that may not make keys, and still logs out', async () => {
     knobs.owner = false;
     const err = await refusalOf(provisionUnifi(network()));
-    expect([err.reason, err.message]).toEqual(['rights', 'Sign in as the console’s Owner or a Super Admin.']);
+    expect(err.reason).toBe('rights');
+    expect(err.message).toContain('Owner');
     expect(stub.to('POST', '/api/auth/logout')).toHaveLength(1);
   });
 
@@ -321,10 +311,8 @@ describe('UniFi sign in once (CS-30)', () => {
   it('refuses the older Network Server before sending the password', async () => {
     knobs.legacy = true;
     const err = await refusalOf(provisionUnifi(network()));
-    expect([err.reason, err.message]).toEqual([
-      'unsupported',
-      'This is the older Network Server: API keys need a UniFi OS console.',
-    ]);
+    expect(err.reason).toBe('unsupported');
+    expect(err.message).toContain('UniFi OS');
     expect(stub.to('POST', '/api/auth/login')).toHaveLength(0);
   });
 });

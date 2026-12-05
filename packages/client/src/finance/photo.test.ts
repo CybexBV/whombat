@@ -153,17 +153,6 @@ describe('photo metadata', () => {
     expect(stripPhotoMetadata(broken)).toBe(broken);
   });
 
-  it('sends a photo cleaned and a PDF untouched', async () => {
-    const photo = Object.assign(new Blob([jpeg(6) as BlobPart], { type: 'image/jpeg' }), { name: 'bon.jpg' });
-    const source = await financeFileSource(photo);
-    expect(source.name).toBe('bon.jpg');
-    expect(text(await source.read(0, source.size))).not.toContain('GPS');
-    const pdf = Object.assign(new Blob([Uint8Array.from(ascii('%PDF-1.7'))], { type: 'application/pdf' }), {
-      name: 'bon.pdf',
-    });
-    expect((await financeFileSource(pdf)).size).toBe(8);
-  });
-
   it('tells which files may be a receipt', () => {
     expect(financePhotoType('IMG_0001.HEIC', '')).toBe('heic');
     expect(financePhotoType('bon.jpeg', '')).toBe('jpeg');
@@ -250,12 +239,17 @@ describe('every picture by its contents', () => {
     expect(riffSize).toBe(clean.length - 8);
   });
 
-  it('cleans a photo without a name’s ending or type, and names it by what it is', async () => {
+  it('sends a photo cleaned, named by what it is when its name doesn’t say, and a PDF untouched', async () => {
     const source = await financeFileSource(named(jpeg(6), 'scan'));
     expect(source).toMatchObject({ name: 'scan.jpg', type: 'image/jpeg' });
     expect(text(await source.read(0, source.size))).not.toContain('GPS');
     const sent = await financeFileSource(named(webp(), 'bon.webp', 'image/webp'));
+    expect(sent.name).toBe('bon.webp');
     expect(text(await sent.read(0, sent.size))).not.toContain('xmpmeta');
+    // A PDF goes untouched.
+    expect(
+      (await financeFileSource(named(Uint8Array.from(ascii('%PDF-1.7')), 'bon.pdf', 'application/pdf'))).size,
+    ).toBe(8);
   });
 
   it('draws any other picture again as JPEG, and refuses one it can’t draw', async () => {

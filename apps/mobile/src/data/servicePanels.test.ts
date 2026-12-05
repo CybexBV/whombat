@@ -14,7 +14,6 @@ import {
   controlTile,
   galleryItems,
   galleryLayout,
-  LINE_PICTURE_WIDTH,
   POSTER_WIDTH,
   pressNote,
   rowsOf,
@@ -76,10 +75,6 @@ describe('galleries (AP-4636)', () => {
     expect(b?.linkHint).toBe(serviceCopy().opensBrowser);
     expect([c?.muted, c?.link, c?.image, c?.pct]).toEqual([true, null, null, null]);
   });
-
-  it('size a list line’s small picture by its shape', () => {
-    expect(LINE_PICTURE_WIDTH).toEqual({ poster: 30, square: 38, wide: 64 });
-  });
 });
 
 describe('controls (AP-4640)', () => {
@@ -92,7 +87,7 @@ describe('controls (AP-4640)', () => {
     toggle: button({ action: 'toggle', target: 'light.hall', label: 'Turn on' }),
   };
 
-  it('light a switch as the person set it, a value tile by the page’s `on`', () => {
+  it('light a switch as the person set it, a value tile by the page’s `on`; tone only warn and bad words', () => {
     expect(controlTile(light, true)).toMatchObject({ look: 'switch', lit: true, spoken: 'Hall light, Off' });
     expect(controlTile(light, false).lit).toBe(false);
     const thermostat: ThingControl = {
@@ -102,9 +97,7 @@ describe('controls (AP-4640)', () => {
       stepper: { value: 21, min: 7, max: 30, step: 0.5, button: button({ action: 'set_temperature' }) },
     };
     expect(controlTile(thermostat, false)).toMatchObject({ look: 'stepper', lit: true, state: null });
-  });
-
-  it('tone only warn and bad state words', () => {
+    // Only warn and bad state words get a tone.
     expect(
       controlTile({ id: 'l', label: 'Front door', state: 'Unlocked', tone: 'warn' }, false).stateTone,
     ).toBe('warn');

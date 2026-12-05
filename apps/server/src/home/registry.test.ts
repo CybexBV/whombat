@@ -88,11 +88,9 @@ describe('Home registry sources', () => {
     registerNeedsYouSource('broken', async () => {
       throw new TypeError('boom');
     });
-    registerNeedsYouSource(
-      'slow',
-      () => new Promise((resolve) => setTimeout(() => resolve([item('late')]), 200)),
-    );
-    const { items, failures } = await collectNeedsYou(ctx, 50);
+    // Never answers: only the collector's deadline ends it, so the test waits for nothing else.
+    registerNeedsYouSource('slow', () => new Promise(() => {}));
+    const { items, failures } = await collectNeedsYou(ctx, 20);
     expect(items.map((i) => i.id).sort()).toEqual(['b-1', 'b-2', 'prn_mara-1']);
     expect(failures).toEqual(
       expect.arrayContaining([

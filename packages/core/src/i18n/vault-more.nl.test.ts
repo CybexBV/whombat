@@ -4,14 +4,8 @@ import {
   parseVaultUrl,
   VAULT_ASK_TEXT,
   VAULT_FAILURE_TEXT,
-  VAULT_KEYS_COPY,
   VAULT_NETWORK_PROBLEM_TEXT,
-  VAULT_SSH_COPY,
   VAULT_SSH_FIELD_TEXT,
-  VAULT_SSH_KEY_PROBLEM_TEXT,
-  VAULT_SSH_KEY_TYPE_LABELS,
-  VAULT_SSH_PRODUCTION_COPY,
-  VAULT_URL_PROBLEM_TEXT,
   type VaultSshServer,
   type VaultUse,
   vaultAskCard,
@@ -54,19 +48,6 @@ const server = (check: Partial<VaultSshServer['check']>): Pick<VaultSshServer, '
 });
 
 describe('vault word tables in a locale', () => {
-  it('keeps every English constant equal to its function in English', () => {
-    expect(VAULT_KEYS_COPY).toEqual(vaultKeysCopy('en'));
-    expect(VAULT_SSH_COPY).toEqual(vaultSshCopy('en'));
-    expect(VAULT_SSH_KEY_TYPE_LABELS).toEqual(vaultSshKeyTypeLabels('en'));
-    expect(VAULT_SSH_PRODUCTION_COPY).toEqual(vaultSshProductionCopy('en'));
-    expect(VAULT_SSH_FIELD_TEXT).toEqual(vaultSshFieldText());
-    expect(VAULT_SSH_KEY_PROBLEM_TEXT).toEqual(vaultSshKeyProblemText(null));
-    expect(VAULT_NETWORK_PROBLEM_TEXT).toEqual(vaultNetworkProblemText('en'));
-    expect(VAULT_URL_PROBLEM_TEXT).toEqual(vaultUrlProblemText('en'));
-    expect(VAULT_ASK_TEXT.save).toBe(vaultAskText('en').save);
-    expect(VAULT_ASK_TEXT.ways.key_once('Dusty')).toBe(vaultAskText().ways.key_once('Dusty'));
-  });
-
   it('keeps the English that is filled in', () => {
     expect(VAULT_SSH_FIELD_TEXT.name).toContain('1–40 letters');
     expect(VAULT_NETWORK_PROBLEM_TEXT.ports).toContain('1–16 different ports');
@@ -120,7 +101,7 @@ describe('vault lines in a locale', () => {
     expect(vaultSshTrustQuestion(s, false)).toBe('Is web-1 the server at web1.example.com:2222?');
     const copy = vaultSshTrustCopy({ algorithm: 'ssh-ed25519', fingerprint: 'SHA256:abc' }, 'nl');
     expect(copy.action).toBe('Ja, vertrouwen');
-    expect(copy.text).toContain('ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub op de server.');
+    expect(copy.text).toContain('ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub');
   });
 
   it('names a key’s servers and the rotate notice in Dutch', () => {

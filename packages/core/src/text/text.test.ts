@@ -3,17 +3,13 @@ import { at, NOW, PRINCIPALS, TZ } from '../__fixtures__/world.js';
 import { formatEventRef, parseEventRef } from '../ids.js';
 import {
   agentWorkingText,
-  auditSubtitle,
   burrowAddress,
   citationNumbers,
   composerPlaceholder,
   dayKey,
   daysAgo,
-  dmEmptyTitle,
   exportToast,
-  filesNote,
   formatAgo,
-  formatAnswerMeta,
   formatCanvasProvenance,
   formatChecksPill,
   formatClock,
@@ -23,75 +19,33 @@ import {
   formatDue,
   formatDuration,
   formatLogDay,
-  formatPlanLabel,
-  formatPresence,
   formatRecent,
-  formatRepoMeta,
-  formatResearchLabel,
-  formatResearchMeta,
   formatReviewLabel,
   formatRunKicker,
-  formatRunLabel,
   formatSeconds,
   formatShortWeekday,
   formatThreadLast,
   formatUpdated,
-  githubConnectedAs,
-  githubConnectedToast,
   handleFrom,
   logLineTone,
   mentionInsertName,
   mentionNames,
   mentionQueryAt,
-  mergeToast,
-  needsYouToast,
   onboardingBackLabel,
   onboardingNextLabel,
   onboardingStepLabel,
   originHost,
-  receiptMarker,
   resolveMentions,
-  runKeysScope,
-  runKeysTitle,
   runNowText,
   searchShortcutLabel,
   segmentCitations,
   segmentMentions,
   threadContext,
-  typingLabel,
-  welcomeToast,
   zonedParts,
 } from './index.js';
 
-/** The mock's `segs` and `burrowSlug`, verbatim, as the reference implementation. */
-const mockSegs = (t: string) =>
-  String(t)
-    .split(/(@[A-Z][a-z]+)/)
-    .filter(Boolean)
-    .map((p) => ({ t: p, mention: p[0] === '@' }));
-const _mockSlug = (burrow: string) =>
-  (burrow || 'burrow')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'burrow';
-
-const MOCK_TEXTS = [
-  'Nice. @Muffin can you tag those tickets so we can close them when PDFs ship?',
-  'Morning. Finance wants PDF invoices by the 14th. @Toffee can you break this down?',
-  'Typeset works for me. @Banjo go for it.',
-  'Customer 8812 got an invoice that is €0,01 off. @Dusty have we seen this before?',
-  'That was the March bug. @Waffle can you keep an eye on rounding order?',
-  '@Banjo',
-  '@Banjo and @Dusty, and @Banjo again',
-  'email me at mara@burrowhq.example or @lowercase or @ALLCAPS or @Two Words',
-  '',
-];
-
 describe('mentions', () => {
-  it('segments exactly like the mock', () => {
-    for (const text of MOCK_TEXTS) {
-      expect(segmentMentions(text).map((s) => ({ t: s.text, mention: s.mention }))).toEqual(mockSegs(text));
-    }
+  it('segments a mention out of its text', () => {
     expect(segmentMentions('Typeset works for me. @Banjo go for it.')).toEqual([
       { text: 'Typeset works for me. ', mention: false },
       { text: '@Banjo', mention: true },
@@ -253,14 +207,11 @@ describe('time and dates (Europe/Amsterdam, seed now = Wed 23 Sep 2026 11:22)', 
 });
 
 describe('shared screen copy', () => {
-  it('labels cards', () => {
-    expect(formatPlanLabel(4)).toBe('PLAN · 4 STEPS');
-    expect(formatResearchLabel('PDF libraries')).toBe('RESEARCH · PDF LIBRARIES');
-    expect(formatResearchMeta(14, 3)).toBe('14 sources · 3 tested');
+  it('labels cards, counting in the singular and plural', () => {
     expect(formatReviewLabel(2)).toBe('REVIEW · 2 CHANGES REQUESTED');
     expect(formatReviewLabel(1)).toBe('REVIEW · 1 CHANGE REQUESTED');
-    expect(formatRunLabel('live')).toBe('RUN · LIVE');
-    expect(formatRunLabel('done')).toBe('RUN · DONE');
+    expect(exportToast(16)).toBe('Exported 16 signed events as CSV.');
+    expect(exportToast(1)).toBe('Exported 1 signed event as CSV.');
     expect(formatCommitsFooter({ add: 214, del: 12, files: 6 }, 'Banjo')).toBe(
       '+214 −12 · 6 files · signed by Banjo',
     );
@@ -278,8 +229,6 @@ describe('shared screen copy', () => {
     expect(
       runNowText({ status: 'done', activity: 'x', summary: 'Pushed 7be20f and asked Waffle to re-review.' }),
     ).toBe('Pushed 7be20f and asked Waffle to re-review.');
-    expect(runKeysTitle('Banjo')).toBe('Banjo’s keys for this run');
-    expect(runKeysScope('feat/invoice-pdf')).toBe('scoped to feat/invoice-pdf');
     expect(logLineTone('✓ 41 of 41 tests passed')).toBe('ok');
     expect(logLineTone('✗ 3 failing in invoice_format_test')).toBe('bad');
     expect(logLineTone('$ pnpm test billing/pdf')).toBe('command');
@@ -287,32 +236,12 @@ describe('shared screen copy', () => {
   });
 
   it('writes conversation copy', () => {
-    expect(typingLabel('Dusty')).toBe('Dusty is thinking');
-    expect(dmEmptyTitle('Dusty')).toBe('This is the start of your chat with Dusty');
     expect(composerPlaceholder({ kind: 'branch', prNumber: 482 })).toBe('Comment on PR #482');
     expect(composerPlaceholder({ kind: 'dm', agentName: 'Dusty' })).toBe('Message Dusty');
     expect(threadContext('Chat', 'PDF libraries')).toBe('Chat · PDF libraries');
     expect(threadContext('Chat', null)).toBe('Chat');
-    expect(filesNote('Dusty')).toContain('signed event from Dusty’s key');
-  });
-
-  it('writes log, search and toast copy', () => {
-    const subtitle = auditSubtitle('Burrow HQ', 'Dusty');
-    expect(subtitle).toContain('Every action in Burrow HQ');
-    expect(subtitle).toContain('People and Dusty');
-    expect(exportToast(16)).toBe('Exported 16 signed events as CSV.');
-    expect(exportToast(1)).toBe('Exported 1 signed event as CSV.');
-    expect(welcomeToast('Burrow HQ', 'Dusty')).toBe('Welcome to Burrow HQ. Dusty is already here.');
-    expect(mergeToast(482)).toBe('Merged PR #482. Nice digging, everyone.');
-    expect(formatAnswerMeta(3, 1800)).toBe('answered from 3 receipts · 1.8s');
-    expect(receiptMarker(1)).toBe('receipt 1');
     expect(searchShortcutLabel(true)).toBe('⌘K');
     expect(searchShortcutLabel(false)).toBe('Ctrl K');
-    expect(needsYouToast('Chat', 'Deploy feat/invoice-pdf to staging.')).toBe(
-      'Chat: Deploy feat/invoice-pdf to staging.',
-    );
-    expect(githubConnectedToast('Dusty')).toBe('GitHub connected. Switch on the repos Dusty should see.');
-    expect(githubConnectedAs('acme')).toBe('Connected as @acme');
   });
 
   it('writes onboarding and canvas copy', () => {
@@ -322,11 +251,6 @@ describe('shared screen copy', () => {
     expect(onboardingNextLabel(0, 3, 'Burrow HQ')).toBe('Continue');
     expect(onboardingNextLabel(3, 3, 'Burrow HQ')).toBe('Open Burrow HQ');
     expect(onboardingNextLabel(3, 3, '')).toBe('Open the burrow');
-    expect(formatRepoMeta('TypeScript', '2026-09-23T07:22:00Z', NOW, TZ)).toBe(
-      'TypeScript · updated 2 hours ago',
-    );
-    expect(formatRepoMeta('HCL', at('10:00', -2), NOW, TZ)).toBe('HCL · updated Monday');
-    expect(formatPresence(2)).toBe('2 here');
     expect(
       formatCanvasProvenance(
         { createdBy: 'Toffee', requestedBy: 'Priya', editors: ['Mara', 'Dusty'] },

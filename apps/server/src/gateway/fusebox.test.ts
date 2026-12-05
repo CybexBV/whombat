@@ -309,11 +309,7 @@ describe('every subscription Fusebox lists', () => {
     ]);
     expect(subs[2]?.windows.map((w) => [w.label, w.usedPct])).toEqual([['Credits', 40]]);
     expect(subs[0]?.key).toBe(gatewayAccountKey('con_1', 'meta-a.json'));
-  });
-
-  it('takes the status from disabled and the faults, as the pools’ accounts do', () => {
-    const off = mapFuseboxOtherSubscriptions('con_1', [{ ...meta, disabled: true }], [], NOW);
-    expect(off[0]?.status).toBe('off');
+    // Its status comes from the faults as the pools' accounts' does, with the fault's until.
     const used = mapFuseboxOtherSubscriptions(
       'con_1',
       [meta],
@@ -415,20 +411,12 @@ describe('every subscription Fusebox lists', () => {
     expect(watched({ state: 'ok', read_at: at(1), revoked: true })).toBe('revoked');
   });
 
-  it('names each tool and its mark as Fusebox’s dashboard does', () => {
-    expect(['claude', 'codex', 'meta', 'xai', 'antigravity'].map(fuseboxToolName)).toEqual([
-      'Claude',
-      'ChatGPT',
-      'Meta',
-      'Grok',
-      'Antigravity',
-    ]);
-    expect(['claude', 'codex', 'meta', 'antigravity'].map(fuseboxProviderMark)).toEqual([
-      'claude',
-      'openai',
-      'meta',
-      'antigravity',
-    ]);
+  it('names a tool Whombat doesn’t know by its id, and gives no mark for an id a screen can’t use', () => {
+    expect(fuseboxToolName('codex')).toBe('ChatGPT');
+    expect(fuseboxToolName('devin')).toBe('Devin');
+    expect(fuseboxProviderMark('codex')).toBe('openai');
+    expect(fuseboxProviderMark('devin')).toBe('devin');
+    expect(fuseboxProviderMark('Not a mark!')).toBeUndefined();
   });
 });
 
@@ -440,8 +428,12 @@ describe('Whombat’s named client (AIG-02, AIG-03)', () => {
   ];
   const ours = { id: 'whombat-lumio-bv', label: 'Whombat · Lumio BV', key: 'wbgw_new' };
 
-  it('replaces its own entry in place and leaves every other one as read', () => {
+  it('replaces its own entry in place or adds it at the end, takes only its own out, and leaves the rest as read', () => {
     expect(withWhombatClient(others, ours)).toEqual([others[0], ours, others[2]]);
+    expect(withWhombatClient([others[0]], ours)).toEqual([others[0], ours]);
+    expect(withWhombatClient([], ours)).toEqual([ours]);
+    expect(withoutClient(others, 'whombat-lumio-bv')).toEqual([others[0], others[2]]);
+    expect(withoutClient(others, 'nobody')).toEqual(others);
   });
 
   it('keeps what the person set on its entry (a model map, models, limits) but not an expiry already past', () => {
@@ -468,16 +460,6 @@ describe('Whombat’s named client (AIG-02, AIG-03)', () => {
       unknown
     >[];
     expect(ahead[0]?.expires).toBe('2026-10-10');
-  });
-
-  it('adds it at the end when it isn’t there', () => {
-    expect(withWhombatClient([others[0]], ours)).toEqual([others[0], ours]);
-    expect(withWhombatClient([], ours)).toEqual([ours]);
-  });
-
-  it('takes only its own entry out', () => {
-    expect(withoutClient(others, 'whombat-lumio-bv')).toEqual([others[0], others[2]]);
-    expect(withoutClient(others, 'nobody')).toEqual(others);
   });
 
   it('reads the settings answer and tells an open Fusebox (no keys, no named clients)', () => {

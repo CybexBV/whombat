@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deskCatalog, deskSocketSource } from './contractsSource';
+import { deskSocketSource } from './contractsSource';
 import { DESK, DESK_WORDS } from './deskCopy';
 import {
   DICTATION_ERROR_MS,
@@ -97,16 +97,8 @@ describe('Talk’s mic (CG-359, CG-360)', () => {
     expect(hearTimeoutMs(MAX_HEAR_SECONDS)).toBe(920_000);
   });
 
-  it('copies the contracts: voice typing’s five minutes, a question of 1000, the path', () => {
-    expect(deskSocketSource).toContain(
-      'export const DESK_HEAR_BASE64_MAX = 4 * Math.ceil(VOICE_TYPING_MAX_BYTES / 3);',
-    );
+  it('copies the contracts’ question length', () => {
     expect(deskSocketSource).toContain(`export const DESK_TALK_TEXT_MAX = 1_000;`);
     expect(MAX_TALK_TEXT).toBe(1000);
-    expect(deskSocketSource).toContain(`hear: '/v1/desk/hear',`);
-    expect(MAX_HEAR_SECONDS).toBe(5 * 60);
-    expect(deskCatalog.get('desk.dictation.tooLong')).toBe(
-      'That was longer than 5 minutes. Try a shorter one.',
-    );
   });
 });

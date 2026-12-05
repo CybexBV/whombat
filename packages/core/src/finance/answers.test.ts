@@ -3,7 +3,6 @@ import {
   BANK_ANSWER_SPECS,
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
-  DUTCH_TAX_OFFICE_IBANS,
   defaultPayrollPeriod,
   documentFitsBankLine,
   extractTaxPaymentReference,
@@ -14,7 +13,6 @@ import {
   orderBankAnswers,
   payrollMonthChoices,
   payrollMonthRange,
-  previousVatPeriod,
   suspenseAnswerFor,
   vatAnswerPeriodChoices,
   vpbFiscalYearChoices,
@@ -22,9 +20,6 @@ import {
 
 describe('Dutch tax office IBANs', () => {
   it('recognizes the Rabobank and earlier ING Belastingdienst IBANs and excludes dividend tax', () => {
-    expect(DUTCH_TAX_OFFICE_IBANS).toContain('NL04RABO0200112244');
-    expect(DUTCH_TAX_OFFICE_IBANS).toContain('NL86INGB0002445588');
-    expect(DUTCH_TAX_OFFICE_IBANS).toContain('NL36INGB0003445588');
     expect(isTaxOfficeIban('NL04 RABO 0200 1122 44')).toBe(true);
     expect(isTaxOfficeIban('nl86ingb0002445588')).toBe(true);
     expect(isTaxOfficeIban('NL36INGB0003445588')).toBe(true);
@@ -247,9 +242,6 @@ describe('orderBankAnswers', () => {
 
 describe('period pickers', () => {
   it('computes VAT periods, VPB fiscal years and payroll months cleanly', () => {
-    expect(previousVatPeriod('2026-Q1')).toBe('2025-Q4');
-    expect(previousVatPeriod('2026-01')).toBe('2025-12');
-    expect(previousVatPeriod('2026')).toBe('2025');
     expect(lastEndedVatPeriod('2026-04-15', 'quarter')).toBe('2026-Q1');
     expect(vatAnswerPeriodChoices('2026-04-15', 'quarter', '2026-01-01')).toContain('2025-Q4');
 

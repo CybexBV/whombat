@@ -187,7 +187,7 @@ describe('a thread in Chat (CHT-02, CHT-06)', () => {
     expect((await message(fresh.messageId)).threadRootId).toBeNull();
   });
 
-  it('a connection subject is checked and named by the connection; an unknown one is refused', async () => {
+  it('names a connection or device subject by the burrow’s own record, and refuses an unknown connection, device or server', async () => {
     const [shared] = await t.services.db
       .insert(catalogConnections)
       .values({
@@ -210,15 +210,12 @@ describe('a thread in Chat (CHT-02, CHT-06)', () => {
     await expect(start('Hi', { kind: 'connection', id: 'con_nope', name: 'Nope' })).rejects.toMatchObject({
       code: 'not_found',
     });
-  });
-
-  it('a device subject is named by the burrow’s device; an unknown server or device is refused', async () => {
-    const { messageId } = await start('Is the garage door shut?', {
+    const device = await start('Is the garage door shut?', {
       kind: 'device',
       id: 'dev_2',
       name: 'Made up',
     });
-    expect((await message(messageId)).subjectName).toBe('Garage');
+    expect((await message(device.messageId)).subjectName).toBe('Garage');
     await expect(start('Hi', { kind: 'device', id: 'dev_nope', name: 'Nope' })).rejects.toMatchObject({
       code: 'not_found',
       message: 'Device not found.',
@@ -277,7 +274,7 @@ describe('a thread in Chat (CHT-02, CHT-06)', () => {
     expect(ctx.window).toEqual([]);
     expect(ctx.thread?.replies).toEqual([]);
     expect(ctx.conversation.topic).toContain('Mara');
-    expect(ctx.conversation.topic).toContain('This thread is about the server pve-02.');
+    expect(ctx.conversation.topic).toContain('pve-02');
     // An ask of that turn lands in its thread (RC-14, CA-01): the card is in Mara's Chat, under her message.
     const asked = await runInDispatchScope(
       { dispatchId: dispatch.id, agentId: mine.agentId, onBehalfOfAccountId: dispatch.onBehalfOfAccountId },

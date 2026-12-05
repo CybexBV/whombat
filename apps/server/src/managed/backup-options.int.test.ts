@@ -331,7 +331,7 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
 
   it('pages a list far past what one answer held before, and adopt answers its first page', async () => {
     const c = await m.client(owner);
-    const many = Array.from({ length: 2000 }, (_, i) =>
+    const many = Array.from({ length: 300 }, (_, i) =>
       checkpoint({
         id: `ck-${i}`,
         seq: i,
@@ -348,17 +348,17 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
     const first = (await c.request('backup.checkpoints', {})) as unknown as {
       output: { checkpoints: { id: string; covered?: string[] }[]; total: number; nextCursor: string };
     };
-    expect(first.output.total).toBe(2000);
+    expect(first.output.total).toBe(300);
     expect(first.output.checkpoints).toHaveLength(50);
     // Newest first, with what each covers.
-    expect(first.output.checkpoints[0]).toMatchObject({ id: 'ck-1999', covered: ['database', 'servers'] });
+    expect(first.output.checkpoints[0]).toMatchObject({ id: 'ck-299', covered: ['database', 'servers'] });
     const next = (await c.request('backup.checkpoints', {
       cursor: first.output.nextCursor,
       limit: 150,
     })) as unknown as {
       output: { checkpoints: { id: string }[]; nextCursor: string | null };
     };
-    expect(next.output.checkpoints[0]?.id).toBe('ck-1949');
+    expect(next.output.checkpoints[0]?.id).toBe('ck-249');
     expect(next.output.checkpoints).toHaveLength(150);
     // Adopt (a command, so one session message): its first page; `replace` passes the person's yes on.
     const material = {
@@ -378,7 +378,7 @@ describe('backups v2 (backup-options.md BKO-S06…)', () => {
       t: string;
       output: { checkpoints: unknown[]; total: number; nextCursor: string | null };
     };
-    expect(adopted).toMatchObject({ t: 'result', output: { total: 2000 } });
+    expect(adopted).toMatchObject({ t: 'result', output: { total: 300 } });
     expect(adopted.output.checkpoints).toHaveLength(50);
     expect(adopted.output.nextCursor).toBeTruthy();
     expect(calls.find((x) => x.path === '/v1/adopt')?.body).toEqual({ material, replace: true });

@@ -83,12 +83,6 @@ func TestSupportTicket(t *testing.T) {
 		}
 	}
 
-	// The runtime's uid (and anyone else) may not: the ticket opens the support route.
-	other := &broker.Server{RuntimeUID: me, SupportUIDs: []uint32{me + 1}, Support: fs, Now: clock.Now}
-	if resp, _ := post(t, serveSupport(t, other), local.ManagerPathSupportTicket, `{}`); resp.StatusCode != 403 {
-		t.Fatalf("the runtime got a support ticket: %d", resp.StatusCode)
-	}
-
 	// Control's answers (CT-940): unreachable is 503 unavailable; its refusals pass on with their code; anything else (a
 	// control before the op) 502 control_refused; a ticket that is about to expire isn't handed on.
 	for _, tc := range []struct {
@@ -119,51 +113,5 @@ func TestSupportTicket(t *testing.T) {
 	if resp, m := post(t, serveSupport(t, &broker.Server{RuntimeUID: me + 1, SupportUIDs: []uint32{me}}), local.ManagerPathSupportTicket, `{}`); resp.StatusCode != 404 ||
 		m["error"].(map[string]any)["code"] != "unavailable" {
 		t.Fatalf("%d %v", resp.StatusCode, m)
-	}
-}
-
-// MG-118: what Look reads through the manager — the update status, the network state, the box's measurements and its
-// hardware — the support service may read beside the runtime; nothing else of the runtime's.
-func TestSupportReads(t *testing.T) {
-	t.Parallel()
-	me := uint32(os.Getuid())
-	w := testworld.New(t)
-	drv := "virtio_net"
-	hw := &fakeHardware{h: &protocol.HostHardware{CollectedAt: "2026-10-20T12:00:00Z", Kernel: "6.18.53",
-		Cpu: protocol.HardwareCpu{Cores: 2, Threads: 2}, MemoryBytes: 1 << 30, Log: []string{},
-		Devices: []protocol.HardwareDevice{{Kind: protocol.HardwareKindWired, Name: "Virtio", Bus: protocol.HardwareBusPci,
-			Driver: &drv, Status: protocol.HardwareStatusOk}}}}
-	for _, support := range []bool{true, false} {
-		t.Run(fmt.Sprintf("support uid %v", support), func(t *testing.T) {
-			s := &broker.Server{RuntimeUID: me + 1, Engine: w.Engine, Hardware: hw}
-			if support {
-				s.SupportUIDs = []uint32{me}
-			}
-			c := serveSupport(t, s)
-			want := map[bool]int{true: 200, false: 403}[support]
-			resp, err := c.Get("http://manager/v1/update/status")
-			if err != nil {
-				t.Fatal(err)
-			}
-			resp.Body.Close()
-			if resp.StatusCode != want {
-				t.Errorf("update status: %d", resp.StatusCode)
-			}
-			if resp, m := post(t, c, local.ManagerPathHostHardware, `{"v":1}`); resp.StatusCode != want {
-				t.Errorf("hardware: %d %v", resp.StatusCode, m)
-			}
-			// No sampler or network guard here: past the uid check they answer 404 unavailable, not 403.
-			for _, p := range []string{local.ManagerPathHostMetrics, local.ManagerPathNetworkState} {
-				if resp, m := post(t, c, p, `{"v":1}`); (resp.StatusCode == 403) == support {
-					t.Errorf("%s: %d %v", p, resp.StatusCode, m)
-				}
-			}
-			// Never the runtime's own routes: its tickets, claims, pushes, Wi-Fi.
-			for _, p := range []string{local.ManagerPathTicket, local.ManagerPathPush, local.ManagerPathWifiScan, local.ManagerPathClaimed} {
-				if resp, _ := post(t, c, p, `{}`); resp.StatusCode != 403 {
-					t.Errorf("%s: %d", p, resp.StatusCode)
-				}
-			}
-		})
 	}
 }

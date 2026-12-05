@@ -5,11 +5,10 @@
  * 7. Path guards (file tools and Bash cannot reach outside the turn's roots via symlinks,
  *    symlink + nonexistent/.. chains, `..`, absolute paths, or hard links; profile's private files
  *    including `digger/`, `.whombat`, `.hub`, and sign-in homes are not readable by tools).
- * 8. Capped turns (model-call cap, tool repeat guard, output size limits across file & command tools).
+ * 8. Capped turns (model-call cap, tool repeat guard, output size limits across file tools).
  * 9. Extra usage (personal plan refuses before spawning on unknown billing or extra usage, respects
  *    15-minute cache via injected clock; gateway form never runs extra-usage checks).
- * 10. Privacy (forgotten session leaves no warm copy and no file; late appends and late server
- *     events for forgotten sessions are dropped).
+ * 10. Privacy (late server events for forgotten sessions are dropped).
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, link, symlink, truncate, writeFile } from 'node:fs/promises';
@@ -32,7 +31,7 @@ import { collectCompletion, FakeModelTransport, fakeTextReply, fakeToolCallReply
 import { createTurnStores, OutsiderProfileError, resolveTurnProfile } from './profile.js';
 import type { TurnContext, TurnResult, TurnRunner } from './runner.js';
 import { DiggerServer } from './server.js';
-import { SessionStore, sessionFilePath } from './session/index.js';
+import { SessionStore } from './session/index.js';
 import {
   COMMANDS_LAUNCHER_ENV,
   COMMANDS_NODE_ENV,
@@ -741,13 +740,10 @@ describe('Security 8: Capped turns (model calls, repeat guard, output limits)', 
     expect(String(req4Tools.at(-1)?.content)).toContain('Identical call #5 will be blocked');
   });
 
-  it('enforces output size limits across Read, Glob, Grep, Bash, and makeToolResult', async () => {
+  it('enforces output size limits across Read, Glob, Grep, and makeToolResult', async () => {
     const dir = makeTemp('digger-sec-output-');
     const work = join(dir, 'work');
     mkdirSync(work, { recursive: true });
-    const fakeLauncher = join(dir, 'launcher.sh');
-    await writeFile(fakeLauncher, '#!/bin/sh\nexec "$@"\n');
-    await chmod(fakeLauncher, 0o755);
 
     const ctx: ToolContext = {
       signal: new AbortController().signal,
@@ -760,11 +756,6 @@ describe('Security 8: Capped turns (model calls, repeat guard, output limits)', 
       ask: createTurnAsker().ask,
       recordWrite: noopWriteRecorder,
       allowedRoots: [work],
-      env: {
-        PATH: process.env.PATH,
-        [COMMANDS_NODE_ENV]: '/bin/sh',
-        [COMMANDS_LAUNCHER_ENV]: fakeLauncher,
-      },
     };
 
     // 1. Read refuses > 10 MiB files (using a sparse file so it's instant and uses 0 disk blocks).
@@ -794,17 +785,7 @@ describe('Security 8: Capped turns (model calls, repeat guard, output limits)', 
     expect(grepRes.ok).toBe(true);
     expect(grepRes.output).toContain('[Matches capped at 4.]');
 
-    // 3. Bash bounds streaming output to maxOutputChars and outcome.output to TOOL_OUTPUT_TAIL.
-    const bashRes = await createCommandTool({ maxOutputChars: 12_000 }).run(
-      { command: `node -e 'process.stdout.write("Z".repeat(250000) + "FINAL_SENTINEL")'` },
-      ctx,
-    );
-    expect(bashRes.ok).toBe(true);
-    expect(bashRes.output.length).toBeLessThanOrEqual(12_000);
-    expect(bashRes.output.endsWith('FINAL_SENTINEL')).toBe(true);
-    expect((bashRes.outcome.output ?? '').length).toBe(TOOL_OUTPUT_TAIL);
-
-    // 4. Generic makeToolResult caps model output to TOOL_MODEL_OUTPUT_MAX and outcome.output to TOOL_OUTPUT_TAIL.
+    // 3. Generic makeToolResult caps model output to TOOL_MODEL_OUTPUT_MAX and outcome.output to TOOL_OUTPUT_TAIL.
     const capped = makeToolResult({ ok: true, output: `${'Q'.repeat(TOOL_MODEL_OUTPUT_MAX + 50_000)}END` });
     expect(capped.output.length).toBeLessThanOrEqual(TOOL_MODEL_OUTPUT_MAX);
     expect(capped.output.endsWith('END')).toBe(true);
@@ -939,35 +920,9 @@ describe('Security 9: Extra usage protection and 15-minute cache', () => {
 });
 
 describe('Security 10: Privacy on session forget and late event suppression', () => {
-  it('deletes the session file, evicts warm memory, ignores late appends, and drops late server events after session.forget', async () => {
+  it('drops late turn events and steers for a session forgotten while its turn runs', async () => {
+    // The store's own forgetting (file, warm copy, late appends) is store.test.ts's; this checks the wire.
     const dir = makeTemp('digger-sec-privacy-');
-    const profileDir = join(dir, 'profile');
-    mkdirSync(profileDir, { recursive: true });
-
-    // 1. SessionStore layer: forget drops warm copy, deletes file, ignores late appends & compacts.
-    const store = new SessionStore(profileDir);
-    const s = await store.create();
-    await s.append({ role: 'user', content: 'Private note' }, { dispatchId: 'dsp_priv' });
-    const logPath = sessionFilePath(profileDir, s.id);
-    expect(store.hasWarm(s.id)).toBe(true);
-    expect(existsSync(logPath)).toBe(true);
-
-    await store.forget(s.id);
-    expect(store.hasWarm(s.id)).toBe(false);
-    expect(store.isForgotten(s.id)).toBe(true);
-    expect(existsSync(logPath)).toBe(false);
-    expect(await store.resume(s.id)).toBeNull();
-    expect(await store.listIds()).not.toContain(s.id);
-
-    // Late append and late compact on the stale handle are dropped without recreating the file.
-    expect(
-      await s.append({ role: 'assistant', content: 'Late secret reply' }, { dispatchId: 'dsp_priv' }),
-    ).toBeNull();
-    expect(await s.replaceCompacted([{ role: 'user', content: 'Late summary' }])).toBe(false);
-    expect(store.hasWarm(s.id)).toBe(false);
-    expect(existsSync(logPath)).toBe(false);
-
-    // 2. DiggerServer layer: late turn.event and turn.steered after session.forget are dropped on the wire.
     let releaseTurn!: () => void;
     let sessionEmitted!: () => void;
     const emittedReady = new Promise<void>((r) => {

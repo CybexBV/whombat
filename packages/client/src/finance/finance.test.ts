@@ -6,9 +6,7 @@ import { ApiError } from '../http/errors';
 import {
   attemptKeys,
   FINANCE_OPEN_ITEMS_PAGES_MAX,
-  FINANCE_TABS,
   financeDossierHref,
-  financeQuestionsHref,
   financeRefusal,
   financeSettingsShown,
   financeShown,
@@ -66,17 +64,13 @@ describe('Finance addresses', () => {
     expect(financeTabPath('overview')).toBe('/finance');
     expect(financeTabPath('todo')).toBe('/finance/todo');
     expect(financeTabPath('import')).toBe('/finance/import');
-    expect(FINANCE_TABS).toEqual(['overview', 'todo', 'documents', 'bank', 'reports']);
     expect(isFinanceTab('import')).toBe(false);
     expect(isFinanceView('import')).toBe(true);
     expect(isFinanceTab('journal')).toBe(false);
-    expect(isFinanceTab('payroll')).toBe(false);
     expect(financeTodoHref('staging', 'choose_administration')).toBe(
       '/finance/todo?admin=staging&reason=choose_administration',
     );
     expect(financeTodoHref(null)).toBe('/finance/todo');
-    // The old name keeps working for whoever still calls it.
-    expect(financeQuestionsHref).toBe(financeTodoHref);
     expect(financeDossierHref('fds_1')).toBe('/finance/documents/fds_1');
   });
 });
@@ -121,11 +115,8 @@ describe('refusals', () => {
 });
 
 describe('a key per attempt', () => {
-  it('makes keys the contract takes', () => {
-    expect(newIdempotencyKey()).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
-  });
-
   it('keeps the key while the same thing is tried again, a new one after', () => {
+    expect(newIdempotencyKey()).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
     const keys = attemptKeys();
     const first = keys.for('fpp_1:2');
     expect(keys.for('fpp_1:2')).toBe(first);

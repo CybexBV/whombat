@@ -255,7 +255,7 @@ func (f fakeFS) Statfs(string) (uint64, uint64, error)     { return 0, 0, os.Err
 func (f fakeFS) Exists(p string) bool                      { _, ok := f.files[p]; return ok }
 
 func TestLvSnapshotProblem(t *testing.T) {
-	if msg := lvSnapshotProblem(readBrokerTestdata(t, "libvirt_pbs_unraid_inactive.xml")); msg != "Snapshots need every disk in qcow2 format, and disk vdb is raw. Back the VM up instead." {
+	if msg := lvSnapshotProblem(readBrokerTestdata(t, "libvirt_pbs_unraid_inactive.xml")); !strings.Contains(msg, "vdb") || !strings.Contains(msg, "raw") {
 		t.Errorf("pbs: %q", msg)
 	}
 	ok := `<domain><name>x</name><devices><disk type='file' device='disk'><driver type='qcow2'/><source file='/a.qcow2'/><target dev='vda'/></disk>

@@ -418,9 +418,7 @@ describe.skipIf(!hasBackend)('git through Whombat, end to end (RA-DS72, RA-DS73)
     );
     try {
       const unconnected = await helper('https://github.com/acme/web.git', s.socket);
-      expect(unconnected.stderr).toContain(
-        'whombat: Nobody has connected GitHub on this Whombat yet. Connect it once in Settings → Connections → GitHub (every agent then uses it).',
-      );
+      expect(unconnected.stderr).toContain('whombat: Nobody has connected GitHub');
     } finally {
       refuse = null;
     }

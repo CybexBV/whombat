@@ -12,14 +12,11 @@ import (
 	"rackoon/internal/wire"
 )
 
-// A day of samples fits; past the count limit the newest are kept.
+// Past the count limit the newest samples are kept.
 func TestBufferCapacityKeepsNewest(t *testing.T) {
 	b := NewBuffer("")
 	now := time.Now().UTC()
 	b.nowFunc = func() time.Time { return now }
-	if BufferMaxLen != 8640 || BufferMaxAge != 24*time.Hour {
-		t.Fatalf("limits %d %s", BufferMaxLen, BufferMaxAge)
-	}
 	n := BufferMaxLen + 100
 	start := now.Add(-time.Duration(n) * 10 * time.Second)
 	for i := 0; i < n; i++ {

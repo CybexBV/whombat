@@ -518,7 +518,8 @@ describe('golden path: a reported bug with a screenshot, through “Suspected bu
     await ok('mara', 'POST', `/conversations/${IDS.general}/messages`, {
       text: 'Something is broken, a bug!',
     });
-    await new Promise((r) => setTimeout(r, 1500));
+    // A pass of the engine reads the message's event: it would have started a run by the time it ends.
+    await services.automations.tick();
     const runs = await services.db
       .select()
       .from(automationRuns)

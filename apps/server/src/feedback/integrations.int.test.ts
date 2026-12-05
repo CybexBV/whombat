@@ -8,14 +8,7 @@ import { api, buildPath, type FeedbackIntegration, type FeedbackReport } from '@
 import { and, count, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { verifyBurrowChain } from '../audit/verify';
-import {
-  attachments,
-  conversations,
-  events,
-  feedbackReports,
-  messages,
-  principals,
-} from '../db/schema/index';
+import { attachments, events, feedbackReports, messages, principals } from '../db/schema/index';
 import { attachmentOf, filed, IDS, integrationSettings, submission } from '../test/feedback';
 import { makePng } from '../test/files';
 import { useTestServer } from '../test/harness';
@@ -50,17 +43,7 @@ beforeAll(async () => {
 });
 
 describe('configuration authority (FB-18)', () => {
-  it('reports go to the saver’s own Feedback room, with the agent in it', async () => {
-    const res = await t.commit(IDS.mara, createFeedbackIntegration, integrationSettings({ name: 'Where' }));
-    if (res.status !== 'ok') throw new Error(res.status);
-    expect(res.result.chat).toEqual({ id: res.result.conversationId });
-    const [room] = await t.services.db
-      .select({ kind: conversations.kind })
-      .from(conversations)
-      .where(eq(conversations.id, res.result.conversationId));
-    expect(room?.kind).toBe('dm');
-  });
-
+  // That reports go to the saver's own Feedback room with the agent is chat.int.test.ts's.
   it('an agent on a local model is saved, and the health says it can’t assess (one-agent.md OA-S31)', async () => {
     const [before] = await t.services.db
       .select({ runtime: principals.runtime })
@@ -228,25 +211,6 @@ describe('REST: integrations are the person’s (FB-17)', () => {
     expect(after?.assessmentState).toBe('queued');
     await t.commit(IDS.mara, setFeedbackIntake, { integrationId: live.id, enabled: false });
   });
-
-  it('retry and handoff answer like the other report endpoints (the workflow: assessment/handoff tests)', async () => {
-    const [row] = await t.services.db
-      .select()
-      .from(feedbackReports)
-      .where(eq(feedbackReports.assessmentState, 'queued'))
-      .limit(1);
-    for (const ep of [api.feedback.retryAssessment, api.feedback.requestHandoff]) {
-      const post = (cookie: string) =>
-        t.api.inject({
-          method: 'POST',
-          url: url(ep, { id: row?.id ?? 'fbr_x' }),
-          headers: { cookie },
-          payload: {},
-        });
-      // Not failed / not assessed yet: a conflict, never a silent success.
-      expect((await post(cookies.mara)).statusCode).toBe(409);
-    }
-  });
 });
 
 describe('REST: a report is for the person whose Feedback room it is in', () => {
@@ -295,6 +259,17 @@ describe('REST: a report is for the person whose Feedback room it is in', () => 
       result: null,
     });
     expect(report.attempts).toEqual([]);
+    // Retry and handoff on a report not failed or assessed yet: a conflict, never a silent success (the workflow
+    // itself is the assessment and handoff tests').
+    for (const ep of [api.feedback.retryAssessment, api.feedback.requestHandoff]) {
+      const res = await t.api.inject({
+        method: 'POST',
+        url: url(ep, { id: report.id }),
+        headers: { cookie: cookies.mara },
+        payload: {},
+      });
+      expect(res.statusCode).toBe(409);
+    }
   });
 
   it('they change the status; the card follows', async () => {

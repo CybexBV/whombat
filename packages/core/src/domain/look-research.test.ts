@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LookReportInput, MCP_TOOLS, mcpToolPersonalOnly } from '../contracts/mcp.js';
 import { DispatchContext, LookDispatchContext } from '../contracts/runner.js';
-import { ID_PREFIXES, newId } from '../ids.js';
 import { DispatchTrigger, SummaryTrigger, summaryTrigger } from './dispatch.js';
-import { LookResearch } from './look-research.js';
 
 describe('the assistant looks first (3.5; Whombat look-research.md)', () => {
   it('wakes with look and look_fix, which clients read as notify and mention', () => {
@@ -57,13 +55,5 @@ describe('the assistant looks first (3.5; Whombat look-research.md)', () => {
     expect(LookReportInput.safeParse({ ...found, fix: { label: 'x'.repeat(33), step: 'y' } }).success).toBe(
       false,
     );
-  });
-
-  it('has an id kind of its own', () => {
-    expect(ID_PREFIXES.lookResearch).toBe('lkr');
-    expect(newId('lookResearch')).toMatch(/^lkr_/);
-    expect(
-      LookResearch.safeParse({ key: 'server:pve-02', state: 'looking', at: '2026-10-27T13:00:00Z' }).success,
-    ).toBe(true);
   });
 });

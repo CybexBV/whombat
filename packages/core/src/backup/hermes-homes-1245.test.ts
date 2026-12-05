@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import {
   BACKUP_COUNTED_TYPES,
   BACKUP_FORMAT,
-  BACKUP_SCHEMA_VERSION,
   backupRecordCount,
   parseBackupFileManifest,
   parseBackupRecord,
@@ -16,12 +15,7 @@ import {
 const sha = (c: string) => c.repeat(64).slice(0, 64);
 
 describe('Hermes homes in a backup file (CT-1245)', () => {
-  it('is schema version 9 (3.0: one person, CT-1512; minor 24: members and channels; minor 26: channel access; Finance)', () => {
-    expect(BACKUP_SCHEMA_VERSION).toBe(9);
-  });
-
-  it('never uses 10 or 11 again: Whombat House’s files had them, so the next version is 12', () => {
-    expect(BACKUP_SCHEMA_VERSION === 9 || BACKUP_SCHEMA_VERSION >= 12).toBe(true);
+  it('reads a version 4 file, and never 10 or 11: Whombat House’s files had them', () => {
     const manifest = (schemaVersion: number) => ({
       format: BACKUP_FORMAT,
       schemaVersion,
@@ -44,6 +38,9 @@ describe('Hermes homes in a backup file (CT-1245)', () => {
         expect((e as { code?: string }).code).toBe('newer_format');
       }
     }
+    // An old file from before Hermes homes still reads.
+    const old = { ...manifest(4), categories: [{ id: 'memories', count: 3, bytes: 10 }], notes: undefined };
+    expect(parseBackupFileManifest(old).schemaVersion).toBe(4);
   });
 
   it('holds a home each for the person and the outside turns, and the skills, counted by home and by skill', () => {
@@ -78,29 +75,5 @@ describe('Hermes homes in a backup file (CT-1245)', () => {
       parseBackupRecord('memories', { type: 'agent_notes', text, updatedAt: '2026-10-23T10:00:00Z' }).ok;
     expect(notes('x'.repeat(1500))).toBe(true);
     expect(notes('x'.repeat(1501))).toBe(false);
-  });
-
-  it('reads a version 4 file and refuses a newer one', () => {
-    const manifest = (schemaVersion: number) => ({
-      format: BACKUP_FORMAT,
-      schemaVersion,
-      createdAt: '2026-10-23T10:00:00Z',
-      timeZone: 'Europe/Amsterdam',
-      whombatVersion: '0.141.0',
-      source: { burrowId: 'bur_lumio', name: 'Lumio BV', slug: 'lumio-bv' },
-      madeBy: { name: 'Mara Oost', email: 'mara@lumio.example' },
-      categories: [{ id: 'memories', count: 3, bytes: 10 }],
-      includesSecrets: false,
-    });
-    const code = (v: unknown) => {
-      try {
-        parseBackupFileManifest(v);
-        return 'ok';
-      } catch (e) {
-        return (e as { code?: string }).code;
-      }
-    };
-    expect(code(manifest(BACKUP_SCHEMA_VERSION + 1))).toBe('newer_format');
-    expect(code(manifest(4))).toBe('ok');
   });
 });

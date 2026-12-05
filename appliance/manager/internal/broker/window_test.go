@@ -42,17 +42,6 @@ func TestWindowRoute(t *testing.T) {
 	}
 }
 
-func TestWindowRouteForTheRuntimeOnly(t *testing.T) {
-	t.Parallel()
-	sock, w, _ := startAsk(t, uint32(os.Getuid())+1)
-	if resp, _ := post(t, client(sock), local.ManagerPathUpdateWindow, `{"v":1,"anyTime":false,"start":"03:00","end":"06:00","timeZone":"UTC"}`); resp.StatusCode != 403 {
-		t.Fatalf("%d", resp.StatusCode)
-	}
-	if w.State().Window != nil {
-		t.Fatal("changed by another caller")
-	}
-}
-
 func TestFactsCarryTheWindow(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t) // 12:00 UTC

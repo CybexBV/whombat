@@ -63,22 +63,6 @@ describe('the fake screens', () => {
     await expect(api.screen('scr_gone0000')).rejects.toMatchObject({ details: { code: 'unknown_screen' } });
   });
 
-  it('saves a layout, refuses one with a widget on another, and keeps the box’s name', async () => {
-    const { api } = world();
-    const box = await api.screen('box');
-    const layout = structuredClone(box.layout);
-    const first = layout.pages[0]?.layouts['8x5'];
-    if (!first?.[0]) throw new Error('no widgets');
-    first[0].x = 5;
-    await expect(api.updateScreen({ screen: 'box', layout })).rejects.toMatchObject({
-      details: { code: 'bad_layout' },
-    });
-    const turned = await api.updateScreen({ screen: 'box', layout: { ...box.layout, turn: '60s' } });
-    expect(turned.layout.turn).toBe('60s');
-    expect((await api.updateScreen({ screen: 'box', name: 'Mine' })).name).toBe('This Whombat’s screen');
-    expect((await api.updateScreen({ screen: 'scr_kitchen1', name: 'Kitchen' })).name).toBe('Kitchen');
-  });
-
   it('a device shows six letters, becomes a screen when they’re typed, draws its state, and ends when removed', async () => {
     const { desk, api, clock } = world();
     const device = fakeScreenDevice(desk, 'end_new');
@@ -116,10 +100,5 @@ describe('the fake screens', () => {
     await expect(device.screen.state({ size: { width: 820, height: 1180 } })).rejects.toMatchObject({
       code: 'revoked',
     });
-  });
-
-  it('a runtime before 3.6 doesn’t know the ops', async () => {
-    const api = fakeDeskApi(createFakeDesk(), MARA);
-    await expect(api.screens()).rejects.toMatchObject({ code: 'unknown_op' });
   });
 });

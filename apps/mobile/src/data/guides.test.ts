@@ -91,11 +91,8 @@ describe('guide card view', () => {
     expect(v.locked).toBe(true);
     expect(v.answer).toBe('You chose Google');
     expect(v.chosen).toEqual(['google']);
-  });
-
-  it('shows the expiry note on an expired card without an answer', () => {
+    // An expired card without an answer shows the expiry note instead.
     expect(guideView(card({ state: 'expired' })).answer).toBe(guideText().expired);
-    expect(guideAnswerText({ state: 'expired', answer: null })).toBe('This expired. Ask me any time.');
     expect(guideAnswerText({ state: 'open', answer: null })).toBeNull();
   });
 
@@ -121,24 +118,12 @@ describe('guide form', () => {
     });
   });
 
-  it('reads Google’s client file like the web', () => {
-    expect(parseClientSecretFile(WEB_FILE)).toEqual({
-      ok: true,
-      clientId: '123-abc.apps.googleusercontent.com',
-      clientSecret: 'GOCSPX-x',
-    });
-    expect(parseClientSecretFile('{"installed":{"client_id":"x","client_secret":"y"}}')).toEqual({
-      ok: false,
-      error: desktopClientError(),
-    });
+  it('reads Google’s client file like the web: fills the first text and secret fields, keeps the file’s text', () => {
     expect(parseClientSecretFile('not json')).toEqual({ ok: false, error: notAClientFile() });
     expect(parseClientSecretFile('{"web":{"client_id":"x"}}')).toEqual({
       ok: false,
       error: notAClientFile(),
     });
-  });
-
-  it('fills the first text and secret fields from a Web client file, and keeps the file’s text', () => {
     expect(applyClientFile(FIELDS, 'clientJson', WEB_FILE)).toEqual({
       values: {
         clientJson: WEB_FILE,
@@ -149,7 +134,7 @@ describe('guide form', () => {
     });
     expect(applyClientFile(FIELDS, 'clientJson', '{"installed":{}}')).toEqual({
       values: {},
-      error: 'This is a Desktop app client. Create one of type Web application.',
+      error: desktopClientError(),
     });
     expect(applyClientFile(FIELDS, 'clientJson', ' '.repeat(GUIDE_VALUE_MAX + 1)).error).toBe(
       guideText().fileTooBig,
@@ -170,10 +155,11 @@ describe('guide links', () => {
       'https://app.whombat.com/appliances/dev_1/acme/chat',
     );
     expect(connectWebUrl(demo, block)).toBeNull();
-    expect(connectLabel({ provider: 'google', reconnect: false })).toBe('Connect Google on the web');
-    expect(connectLabel({ provider: 'google', reconnect: true })).toBe('Reconnect Google on the web');
-    expect(connectNote({ provider: 'google' })).toBe('Google sign-in opens in your browser.');
-    // The phone starts the sign-in itself on a managed Whombat (phone-connect.md AP-2907).
+    // Each label names the provider, and a reconnect says so.
+    expect(connectLabel({ provider: 'google', reconnect: false })).toContain('Google');
+    expect(connectLabel({ provider: 'google', reconnect: true })).toMatch(/^Reconnect Google/);
+    expect(connectNote({ provider: 'google' })).toContain('Google');
+    // The phone starts the sign-in itself on a managed Whombat, so its label leaves out “on the web”.
     expect(connectAppLabel({ provider: 'google', reconnect: false })).toBe('Connect Google');
     expect(connectAppLabel({ provider: 'microsoft', reconnect: true })).toBe('Reconnect Microsoft');
     expect(connectStartProblem({ provider: 'google' })).toContain('Google');

@@ -67,12 +67,13 @@ describe('a run turn whose checkout can’t be made (RA-DS54)', () => {
   it('is refused with what is missing, where it is fixed, then Try again — one period, no scratch folder', async () => {
     const refused = await prepareCwd(runTurn(), options(refusingApi)).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(TurnRefusal);
-    expect(refused).toMatchObject({
-      code: 'checkout',
-      // The run's number would make it longer than the failure card's sentence: the run card names the run.
-      refusal:
-        'I couldn’t check out acme/whombat-website. Nobody has connected GitHub on this Whombat yet. Connect it once in Settings → Connections → GitHub (every agent then uses it), then choose Try again.',
-    });
+    expect(refused).toMatchObject({ code: 'checkout' });
+    const refusal = (refused as TurnRefusal).refusal;
+    expect(refusal).toMatch(/^I couldn’t check out acme\/whombat-website\. /);
+    expect(refusal).toContain(NOBODY.replace(/\.$/, ''));
+    expect(refusal).toMatch(/, then choose Try again\.$/);
+    // The run's number would make it longer than the failure card's sentence: the run card names the run.
+    expect(refusal).not.toContain('run #');
     expect((refused as TurnRefusal).refusal).not.toMatch(/\.\./);
     expect((refused as TurnRefusal).refusal.length).toBeLessThanOrEqual(TURN_FAILURE_REASON_MAX);
     // Nothing was prepared for a turn that doesn't run: no scratch folder, not even the runner's scratch space.

@@ -118,6 +118,9 @@ describe('asking for development', () => {
       approverIds: [IDS.mara],
     });
     expect(approval.whatHappens.join(' ')).toContain('and whether it may merge');
+    // The card never quotes the assessor's own revision text; it says the commit is unverified.
+    expect(approval.whatHappens.join('\n')).not.toContain('“main”');
+    expect(approval.whatHappens.join('\n')).toContain('(unverified)');
     const [card] = await t.services.db
       .select()
       .from(messages)
@@ -163,8 +166,7 @@ describe('asking for development', () => {
     expect(message?.text).toMatch(/^Dusty, please\b/);
     expect(message?.text).toContain(report.reference);
     expect(approval.whatHappens).toContain(handoffMessageText('Dusty', report.reference));
-    // One plain line: the report's reference, no approval number or instructions.
-    expect(message?.text).toContain(report.reference);
+    // One plain line: no approval number or instructions.
     expect(message?.text).not.toMatch(/approval #|@Dusty/);
     expect(message?.provenance).toBe('feedback_handoff');
     expect(handoff).toMatchObject({
@@ -179,8 +181,14 @@ describe('asking for development', () => {
 });
 
 describe('what the approver sees is what the agent gets (review-3 NEW-5, NEW-6)', () => {
-  it('shows the whole note, collapsed to one line, and the agent gets exactly that note', async () => {
+  it('refuses a note longer than the card can show; shows the whole note, and the agent gets exactly that', async () => {
     const report = await assessed('Note on the card.');
+    await expect(
+      t.commit(IDS.mara, requestHandoff, {
+        reportId: report.id,
+        note: 'x'.repeat(FEEDBACK_HANDOFF_NOTE_MAX + 1),
+      }),
+    ).rejects.toMatchObject({ code: 'validation_failed' });
     const words = 'Please check the rounding of VAT per line,\n\n   then the totals.';
     const long = `${words} ${'x'.repeat(FEEDBACK_HANDOFF_NOTE_MAX - words.length - 1)}`;
     expect(long.length).toBe(FEEDBACK_HANDOFF_NOTE_MAX);
@@ -193,29 +201,6 @@ describe('what the approver sees is what the agent gets (review-3 NEW-5, NEW-6)'
     for (const line of approval.whatHappens) expect(line.length).toBeLessThanOrEqual(280);
     // … and that's the note the agent's context carries (the executed command's input).
     expect(approval.command?.input.note).toBe(note);
-  });
-
-  it('refuses a note longer than the card can show', async () => {
-    const report = await assessed('Too long a note.');
-    await expect(
-      t.commit(IDS.mara, requestHandoff, {
-        reportId: report.id,
-        note: 'x'.repeat(FEEDBACK_HANDOFF_NOTE_MAX + 1),
-      }),
-    ).rejects.toMatchObject({ code: 'validation_failed' });
-  });
-
-  it('never quotes the assessor’s own revision text on the card', async () => {
-    const report = await assessed('Unverified revision.');
-    const { approvalId } = await ask(report.id);
-    const approval = await approvalRow(approvalId);
-    // The fake runner reported no export: the binding keeps the assessor's word, marked unverified …
-    expect(approval.actionBinding).toMatchObject({ commitSha: 'main', commitVerified: false });
-    // … but the card doesn't show it.
-    expect(approval.whatHappens).toContain(
-      'The assessment read whombat/billing: commit not reported by the runner (unverified).',
-    );
-    expect(approval.whatHappens.join('\n')).not.toContain('“main”');
   });
 });
 
@@ -246,7 +231,7 @@ describe('an approved handoff re-checks before it runs', () => {
     const error = await refused(async (reportId) => {
       await t.commit(IDS.mara, redactFeedbackReport, { reportId });
     });
-    expect(error).toBe('The report’s content was removed.');
+    expect(error).toContain('content was removed');
   });
 
   it('the assessment changed', async () => {
@@ -262,7 +247,7 @@ describe('an approved handoff re-checks before it runs', () => {
         })
         .where(eq(feedbackReports.id, reportId));
     });
-    expect(error).toBe('The assessment changed since development was asked for.');
+    expect(error).toContain('assessment changed');
   });
 
   it('the repository switched off', async () => {

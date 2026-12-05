@@ -53,7 +53,15 @@ func TestSmartATAHealth(t *testing.T) {
 }
 
 func TestSmartNVMeHealth(t *testing.T) {
-	ok, _ := parseSmartctl(readTestdata(t, "smart_nvme.json"), "nvme")
+	ok, err := parseSmartctl(readTestdata(t, "smart_nvme.json"), "nvme")
+	// exit_status 4 (a self-test log read failed) must not fail the parse.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok.Model != "Samsung SSD 9100 PRO 4TB" || ok.Serial != "NVMESER0001" || *ok.Wear != 2 || *ok.Written != 98900147*512000 ||
+		*ok.TempC != 30 || *ok.POH != 496 || !*ok.Passed || *ok.Uncorr != 0 || ok.Realloc != nil || ok.Pending != nil {
+		t.Errorf("nvme: %+v", ok)
+	}
 	if *ok.CritWarning != 0 || *ok.Spare != 100 || *ok.SpareThr != 10 || *ok.MediaErrors != 0 || *ok.ErrorLog != 0 || *ok.Unsafe != 0 || ok.SelfTest != nil {
 		t.Errorf("healthy nvme: %+v", ok)
 	}

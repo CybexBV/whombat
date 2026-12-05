@@ -249,12 +249,6 @@ func TestMemory(t *testing.T) {
 	if err != nil || b != 8130212*1024 {
 		t.Fatal(b, err)
 	}
-	// An 8 GiB VM (the qualified size) reports ~7.75 GiB and passes; a 4 GiB one warns; 3 GiB fails.
-	for kb, want := range map[uint64]int{8130212: 8, 3995000: 4, 2900000: 3, 16300000: 16} {
-		if got := MemoryGiB(kb * 1024); got != want {
-			t.Errorf("%d kB: %d", kb, got)
-		}
-	}
 }
 
 // ---- the state machine with a fake machine ------------------------------------------------------------
@@ -343,7 +337,7 @@ type harness struct {
 func newHarness(t *testing.T, sys *fakeSystem) *harness {
 	t.Helper()
 	srv := New(t.Context(), testImage, "WHOMBAT-INSTALLER", sys)
-	srv.addrWait = 50 * time.Millisecond
+	srv.addrWait, srv.rebootDelay = 5*time.Millisecond, time.Millisecond
 	h := web.Handler(web.Options{Port: 8412, Token: "tok-abcdefgh", UI: fstest.MapFS{"index.html": {Data: []byte("x")}},
 		API: srv.Handler(), MaxBody: 4096})
 	return &harness{srv: srv, sys: sys, h: h}

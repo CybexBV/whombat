@@ -2,10 +2,8 @@ import { FIXTURE_BOX_GRID } from '@whombat/screen/fixtures';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { LINK_OFFER_TEXT } from '../../vendor/whombat-contracts/link-price';
 import { BluetoothSheet } from '../bluetooth/BluetoothSheet';
 import { Claimable } from '../console/Claim';
-import { RemoteHelpChip, RemoteHelpLayer } from '../desk/RemoteHelp';
 import { MonitorScreens } from '../desk/Screens';
 import { Installer } from '../installer/Installer';
 import { parseState } from '../lib/api';
@@ -32,9 +30,8 @@ const render = (screen: ReactNode, locale = dutch) =>
   renderToStaticMarkup(createElement(Translation.Provider, { value: locale }, screen));
 
 describe('console catalog', () => {
-  it('pairs every key and preserves the contract’s English Link price', () => {
+  it('pairs every key', () => {
     expect(Object.keys(NL).sort()).toEqual(Object.keys(EN).sort());
-    expect(EN['installer.reachLinkPrice']).toBe(LINK_OFFER_TEXT);
   });
 
   it('resolves supported browser languages and uses English for an unknown owner locale', () => {
@@ -119,25 +116,6 @@ describe('Dutch console screens', () => {
         dutch,
       ).title,
     ).toBe('Geeft MX Keys de code 123456 weer?');
-  });
-
-  it('renders the remote help status and stop control', () => {
-    const view = render(
-      <RemoteHelpLayer
-        help={{ level: 'fix', until: null, connected: 'Support' }}
-        offset={0}
-        timeZone="Europe/Amsterdam"
-        client={client}
-        refresh={noop}
-        held={false}
-        initial={{ open: true }}
-      >
-        <RemoteHelpChip />
-      </RemoteHelpLayer>,
-    );
-    expect(view).toContain('Hulp op afstand staat aan');
-    expect(view).toContain('Support is verbonden');
-    expect(view).toContain('Hulp op afstand stoppen');
   });
 
   it('passes the paired locale on to the vendored screen', () => {

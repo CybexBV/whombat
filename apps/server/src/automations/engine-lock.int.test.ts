@@ -48,8 +48,8 @@ describe('the automations engine’s lock (CS-11)', () => {
       await t.services.sql`select pg_terminate_backend(${holder})`;
       await expect.poll(() => a.isActive, { timeout: 2_000, interval: 5 }).toBe(false);
       await expect.poll(() => b.isActive, { timeout: 5_000, interval: 5 }).toBe(true);
-      // A tries again, and stays passive while B holds the lock.
-      await new Promise((resolve) => setTimeout(resolve, 900));
+      // A tries again (every 30 ms), and stays passive while B holds the lock.
+      await new Promise((resolve) => setTimeout(resolve, 300));
     } finally {
       clearInterval(sampler);
     }

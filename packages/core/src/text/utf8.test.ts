@@ -16,21 +16,18 @@ function dropPlaintext(bytes: Uint8Array): Uint8Array {
 const BOM = [0xef, 0xbb, 0xbf];
 
 describe('strict UTF-8 in core', () => {
-  it('reports where malformed bytes fail', () => {
-    for (const c of UTF8_VALID) expect(decodeUtf8(c.bytes), c.name).toBe(c.text);
-    for (const c of UTF8_INVALID) expect(decodeUtf8(c.bytes), c.name).toEqual({ offset: c.offset });
-  });
-
   it('decodes every valid case to its text', () => {
     for (const c of UTF8_VALID) {
+      expect(decodeUtf8(c.bytes), c.name).toBe(c.text);
       expect(decodeUtf8OrNull(c.bytes), c.name).toBe(c.text);
       expect(backupUtf8Decode(c.bytes), c.name).toBe(c.text);
       expect(decodeDropPlaintext(dropPlaintext(c.bytes)), c.name).toBe(c.text);
     }
   });
 
-  it('refuses every malformed case', () => {
+  it('refuses every malformed case, saying where it fails', () => {
     for (const c of UTF8_INVALID) {
+      expect(decodeUtf8(c.bytes), c.name).toEqual({ offset: c.offset });
       expect(decodeUtf8OrNull(c.bytes), c.name).toBeNull();
       expect(backupUtf8Decode(c.bytes), c.name).toBeNull();
       expect(() => decodeDropPlaintext(dropPlaintext(c.bytes)), c.name).toThrow(FeedbackDropError);

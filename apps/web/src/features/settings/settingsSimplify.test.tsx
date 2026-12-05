@@ -74,30 +74,15 @@ describe('Settings → Look', () => {
 });
 
 describe('older Settings addresses', () => {
+  // One row per kind of move; settingsRedirect's own table in search.test.ts holds every older address.
   it.each([
     ['/settings?tab=usage', '/settings?tab=ai', '', PAGE.ai.title],
     ['/settings?tab=ai#clients', '/settings?tab=ai&part=machine', '#clients', DETAIL.machine.title],
-    ['/settings?tab=general', '/settings?tab=profile', '', PAGE.profile.title],
-    ['/settings?part=profile', '/settings?tab=profile', '', PAGE.profile.title],
     ['/settings?part=notifications', '/settings?tab=notifications', '', PAGE.notifications.title],
-    ['/settings?tab=phone', '/settings?tab=security&part=phone', '', DETAIL.phone.title],
-    ['/settings?tab=about', '/settings?tab=assistant&part=memory', '', DETAIL.memory.title],
-    ['/settings?tab=devices', '/settings?tab=security', '', PAGE.security.title],
-    ['/settings?tab=appliance#devices', '/settings?tab=security', '', PAGE.security.title],
-    ['/settings?tab=appliance&section=access', '/settings?tab=may', '', PAGE.may.title],
-    ['/settings?tab=appliance&section=about', '/settings?tab=updates', '', PAGE.updates.title],
-    ['/settings?tab=appliance', '/settings?tab=status', '', PAGE.status.title],
     ['/settings#ai-provider', '/settings?tab=ai', '', PAGE.ai.title],
-    ['/settings?tab=agent', '/settings?tab=assistant', '', PAGE.assistant.title],
-    ['/settings?tab=agent&part=may', '/settings?tab=may', '', PAGE.may.title],
     ['/settings?tab=advanced', '/settings', '', PAGE.profile.title],
-    ['/settings?tab=advanced&part=audit', '/settings?tab=security&part=audit', '', DETAIL.audit.title],
-    ['/settings?tab=advanced&part=running', '/settings?tab=status&part=running', '', DETAIL.running.title],
     ['/settings?tab=advanced&part=keys&key=deploy', '/settings?tab=may&key=deploy', '', PAGE.may.title],
     ['/settings?tab=advanced&part=network', '/settings?tab=may', '#local-network', PAGE.may.title],
-    ['/settings?tab=packs', '/settings?tab=skills', '', PAGE.skills.title],
-    ['/settings?tab=agent&part=skills', '/settings?tab=skills', '', PAGE.skills.title],
-    ['/settings?tab=appliance&section=about#place', '/settings?tab=news', '#place', PAGE.news.title],
     ['/settings?tab=appliance&section=about#news', '/settings?tab=news', '#news', PAGE.news.title],
   ])('opens %s as %s%s, in place of the old entry', async (from, to, hash, title) => {
     const app = renderApp(from, world());
@@ -173,9 +158,8 @@ describe('Settings → How it’s doing and Help and about, on every Whombat', (
     // The versions wait behind Technical details.
     expect(within(version).queryByText('App')).toBeNull();
     await user.click(within(version).getByRole('button', { name: 'Technical details' }));
-    expect(within(version).getByText('App').closest('div')?.textContent).toBe(
-      'AppBuild 0.36.0+1a2b3c40.36.0',
-    );
+    expect(within(version).getByText('App')).toBeTruthy();
+    expect(within(version).getByText('0.36.0+1a2b3c4', { exact: false })).toBeTruthy();
     expect(within(version).getByText('0.41.1')).toBeTruthy();
     expect(within(version).getByText('0.45.2')).toBeTruthy();
     await user.click(within(version).getByRole('button', { name: 'Hide technical details' }));

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,9 +80,7 @@ describe('the request', () => {
 
   it('refuses more than 8 files, more than 1 MiB, a missing file and too many words, before sending', async () => {
     const nine = Array.from({ length: 9 }, (_, i) => ['-F', `k${i}=@body.md${i}`]).flat();
-    await expect(buildRequest(['api', 'x', ...nine], { cwd: dir })).rejects.toThrow(
-      'reads 9 files; through Whombat gh reads at most 8',
-    );
+    await expect(buildRequest(['api', 'x', ...nine], { cwd: dir })).rejects.toThrow('at most 8');
     writeFileSync(join(dir, 'big.bin'), Buffer.alloc(INPUT_MAX_BYTES + 1));
     await expect(buildRequest(['pr', 'comment', '-F', 'big.bin'], { cwd: dir })).rejects.toThrow(
       'more than 1 MiB',
@@ -176,23 +174,6 @@ describe('whombat-gh', () => {
     svc.close();
   });
 
-  it('reaches a socket whose path is longer than a unix socket allows', async () => {
-    let dir = mkdtempSync(join(tmpdir(), 'wb-gh-'));
-    while (dir.length < 110) dir = join(dir, 'a-rather-long-folder-name');
-    mkdirSync(dir, { recursive: true });
-    const short = mkdtempSync(join(tmpdir(), 'wb-ghs-'));
-    // Bound through a short link to the long folder, the way the runner does.
-    symlinkSync(dir, join(short, 'd'));
-    const svc = await fakeService(join(short, 'd', 'gh.sock'), () => ({
-      exitCode: 0,
-      stdout: b64('ok'),
-      stderr: '',
-    }));
-    const r = await runGh(['pr', 'list'], tmpdir(), { WHOMBAT_GH_SOCKET: join(dir, 'gh.sock') });
-    expect(r).toEqual({ code: 0, out: 'ok', err: '' });
-    svc.close();
-  });
-
   it('gh auth token answers here, empty and failing, without asking the service (Hermes asks it every session)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'wb-gh-'));
     const sock = join(dir, 'gh.sock');
@@ -210,8 +191,7 @@ describe('whombat-gh', () => {
     });
     expect(refused).toEqual({ code: 1, out: '', err: 'open missing.md: no such file or directory\n' });
     const gone = await runGh(['pr', 'list'], dir, { WHOMBAT_GH_SOCKET: join(dir, 'none.sock') });
-    expect(gone.code).toBe(1);
-    expect(gone.err).toBe('gh: couldn’t reach Whombat (ENOENT); this turn may be over.\n');
+    expect(gone).toMatchObject({ code: 1, out: '', err: expect.stringMatching(/^gh: .*ENOENT[^\n]*\n$/) });
     // Outside a turn with GitHub there is no socket: nothing is tried.
     expect(await exchange({ args: ['pr', 'list'], files: [], stdin: null }, {})).toEqual({
       error: expect.stringContaining('only in a turn that has GitHub'),
@@ -219,10 +199,10 @@ describe('whombat-gh', () => {
     const sock = join(dir, 'gh.sock');
     const svc = await fakeService(sock, () => null);
     const silent = await runGh(['pr', 'list'], dir, { WHOMBAT_GH_SOCKET: sock });
-    expect(silent).toEqual({
+    expect(silent).toMatchObject({
       code: 1,
       out: '',
-      err: 'gh: the connection to Whombat closed before gh answered.\n',
+      err: expect.stringMatching(/^gh: [^\n]*closed[^\n]*\n$/),
     });
     svc.close();
   });

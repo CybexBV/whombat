@@ -216,7 +216,9 @@ func TestCheckResultFreshnessCorrectsBothClockDirections(t *testing.T) {
 	}
 }
 
-func TestHeartbeatFirstDeadlineStartsAtKindChange(t *testing.T) {
+// A heartbeat check's first deadline starts when it becomes one, and again
+// when it is switched back on, never at a ping from long before.
+func TestHeartbeatDeadlineStartsAtKindChangeAndResume(t *testing.T) {
 	start := time.Now().UTC().Truncate(time.Second)
 	var clock atomic.Pointer[time.Time]
 	clock.Store(&start)
@@ -226,36 +228,27 @@ func TestHeartbeatFirstDeadlineStartsAtKindChange(t *testing.T) {
 	admin.json(http.MethodPost, "/api/v1/checks", map[string]any{
 		"name": "Website", "kind": "http", "target": "https://example.com", "runner": "basalt",
 	}, 201, &check)
-	editAt := start.Add(24 * time.Hour)
-	clock.Store(&editAt)
 	path := "/api/v1/checks/" + check.ID
-	admin.json(http.MethodPatch, path, map[string]any{"kind": "heartbeat", "interval_s": 60, "grace_s": 15}, 200, &check)
-	status := func(elapsed time.Duration, want string) {
+	deadlines := func(from time.Time) {
 		t.Helper()
-		at := editAt.Add(elapsed)
-		clock.Store(&at)
-		e.h.heartbeatChecks(context.Background())
-		admin.json(http.MethodGet, path, nil, 200, &check)
-		if check.Status != want {
-			t.Fatalf("after %s: status %s, want %s", elapsed, check.Status, want)
+		for _, tc := range []struct {
+			elapsed time.Duration
+			want    string
+		}{{0, "pending"}, {75 * time.Second, "pending"}, {76 * time.Second, "down"}} {
+			at := from.Add(tc.elapsed)
+			clock.Store(&at)
+			e.h.heartbeatChecks(context.Background())
+			admin.json(http.MethodGet, path, nil, http.StatusOK, &check)
+			if check.Status != tc.want {
+				t.Fatalf("after %s: status %s, want %s", tc.elapsed, check.Status, tc.want)
+			}
 		}
 	}
-	status(0, "pending")
-	status(75*time.Second, "pending")
-	status(76*time.Second, "down")
-}
+	editAt := start.Add(24 * time.Hour)
+	clock.Store(&editAt)
+	admin.json(http.MethodPatch, path, map[string]any{"kind": "heartbeat", "interval_s": 60, "grace_s": 15}, 200, &check)
+	deadlines(editAt)
 
-func TestResumedHeartbeatGetsFullDeadline(t *testing.T) {
-	start := time.Now().UTC().Truncate(time.Second)
-	var clock atomic.Pointer[time.Time]
-	clock.Store(&start)
-	e, admin := adminEnv(t, func(c *Config) {
-		c.Now = func() time.Time { return *clock.Load() }
-	})
-	var check checkJSON
-	admin.json(http.MethodPost, "/api/v1/checks", map[string]any{
-		"name": "Backup", "kind": "heartbeat", "interval_s": 60, "grace_s": 15,
-	}, http.StatusCreated, &check)
 	if check.PingURL == nil {
 		t.Fatal("missing ping URL")
 	}
@@ -264,25 +257,13 @@ func TestResumedHeartbeatGetsFullDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	if code, _, _ := admin.req(http.MethodGet, ping.Path, nil, nil); code != http.StatusOK {
-		t.Fatalf("first ping: HTTP %d", code)
+		t.Fatalf("ping: HTTP %d", code)
 	}
-	path := "/api/v1/checks/" + check.ID
 	admin.json(http.MethodPatch, path, map[string]any{"enabled": false}, http.StatusOK, &check)
-	resumed := start.Add(24 * time.Hour)
+	resumed := editAt.Add(24 * time.Hour)
 	clock.Store(&resumed)
 	admin.json(http.MethodPatch, path, map[string]any{"enabled": true}, http.StatusOK, &check)
-	for _, tc := range []struct {
-		elapsed time.Duration
-		want    string
-	}{{0, "pending"}, {75 * time.Second, "pending"}, {76 * time.Second, "down"}} {
-		at := resumed.Add(tc.elapsed)
-		clock.Store(&at)
-		e.h.heartbeatChecks(context.Background())
-		admin.json(http.MethodGet, path, nil, http.StatusOK, &check)
-		if check.Status != tc.want {
-			t.Fatalf("after %s: status %s, want %s", tc.elapsed, check.Status, tc.want)
-		}
-	}
+	deadlines(resumed)
 }
 
 func TestAddressLookupAcceptsIPv6OnlyOnExistingRunners(t *testing.T) {

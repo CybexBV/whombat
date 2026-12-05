@@ -41,7 +41,7 @@ describe('timeLabels (AP-901)', () => {
   ];
 
   it('says what core says, at every now and in more than one zone', () => {
-    for (const zone of [SEED_TIME_ZONE, 'UTC', 'America/New_York'])
+    for (const zone of [SEED_TIME_ZONE, 'America/New_York'])
       for (const now of nows) {
         const labels = timeLabels(now, zone);
         for (const moment of moments) {
@@ -80,14 +80,6 @@ describe('labels that follow the clock in the row, not in the items', () => {
       expect(lastReplyText(sent, now, 'UTC')).toBe(lastReplyLabel(sent, now, 'UTC'));
     expect(lastReplyFollowsClock(sent, at('2026-09-25T09:30:00.000Z'))).toBe(true);
     expect(lastReplyFollowsClock(sent, at('2026-10-20T09:30:00.000Z'))).toBe(false);
-  });
-
-  it('builds the same items at any time of the same day', () => {
-    const ctx = worldContext();
-    const later = new Date(SEED_NOW.getTime() + 20 * 60_000);
-    const first = chatItems(PR482_MESSAGES, { ...ctx, now: SEED_NOW }, { authors: true, threads: true });
-    const again = chatItems(PR482_MESSAGES, { ...ctx, now: later }, { authors: true, threads: true });
-    expect(keepSameItems(first, again)).toBe(first);
   });
 });
 

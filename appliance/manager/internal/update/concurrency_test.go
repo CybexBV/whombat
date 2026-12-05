@@ -93,6 +93,9 @@ func TestAssignmentDuringAStepIsKept(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if st := w.State(); st.PreviousKnownGood.ReleaseID != testworld.RuntimeGood {
+		t.Fatalf("previous known-good %s", st.PreviousKnownGood.ReleaseID)
+	}
 }
 
 // SR-11: the step that promotes the candidate to known-good, and an assignment queued meanwhile: both are kept.
@@ -265,8 +268,8 @@ func TestStepsThatKeepLosingBackOff(t *testing.T) {
 	}
 }
 
-// SR-13: a hold and an assignment arriving while the activation step has switched the runtime are kept with that
-// step's save: the step is not dropped, so the runtime is not activated a second time.
+// SR-13: a hold, the owner's “Ask before updating” and an assignment arriving while the activation step has switched
+// the runtime are kept with that step's save: the step is not dropped, so the runtime is not activated a second time.
 func TestActivationStepKeptOverAHold(t *testing.T) {
 	t.Parallel()
 	w := testworld.New(t)
@@ -283,13 +286,14 @@ func TestActivationStepKeptOverAHold(t *testing.T) {
 	if err := w.Engine.SetHold(true); err != nil {
 		t.Fatal(err)
 	}
+	askFirst(t, w, true)
 	close(release)
 	if err := <-run; err != nil {
 		t.Fatal(err)
 	}
 	st := w.State()
-	if !st.Hold || st.Pending == nil || st.Phase != update.Verifying {
-		t.Fatalf("phase %s hold %v pending %v", st.Phase, st.Hold, st.Pending != nil)
+	if !st.Hold || !st.AskFirst || st.Pending == nil || st.Phase != update.Verifying {
+		t.Fatalf("phase %s hold %v ask %v pending %v", st.Phase, st.Hold, st.AskFirst, st.Pending != nil)
 	}
 	if ev := w.Helper.Events(); len(ev) != events {
 		t.Fatalf("the activation ran again: %q", ev[events:])

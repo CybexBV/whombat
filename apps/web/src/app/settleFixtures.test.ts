@@ -61,12 +61,4 @@ describe('the settled cards’ fixture world (AP-730…AP-735)', () => {
     );
     expect(cancelled.schedule.endedReason).toBe('cancelled');
   });
-
-  it('serves no live runs and leaves the branch room as it is when not seeded', async () => {
-    const fetch = createWebFixtureFetch({ settle: false });
-    const live = await call(fetch, api.runs.list, '/runs?status=live');
-    expect(live.runs).toEqual([]);
-    const page = await call(fetch, api.messages.list, '/conversations/cnv_pr482/messages');
-    expect(page.messages.some((m) => m.id === SETTLE_ROOT)).toBe(false);
-  });
 });

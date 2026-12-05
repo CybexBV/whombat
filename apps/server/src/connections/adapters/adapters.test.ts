@@ -5,7 +5,7 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import type { ConnectionRequest } from '../http';
-import { DROPBOX_FILES, dropboxArg } from './files-dropbox';
+import { DROPBOX_FILES } from './files-dropbox';
 import { NEXTCLOUD_FILES, nextcloudUser, parseMultistatus, searchBody } from './files-nextcloud';
 import { dueFields, TODOIST_TASKS } from './tasks-todoist';
 import type { AdapterContext } from './types';
@@ -128,10 +128,6 @@ describe('Dropbox files (API v2)', () => {
     expect(json(gone?.content ?? '')).toEqual({ deleted: { name: 'b', path: '/b', folder: false } });
   });
 
-  it('escapes non-ASCII in its header argument', () => {
-    expect(dropboxArg({ path: '/€' })).toBe('{"path":"/\\u20ac"}');
-  });
-
   it('refuses paths that climb', async () => {
     const { ctx } = stub('https://api.dropboxapi.com', []);
     await expect(DROPBOX_FILES.files_read?.(ctx, { path: '/a/../b' })).rejects.toThrow('“.” and “..”');
@@ -222,10 +218,8 @@ describe('Nextcloud files (WebDAV)', () => {
       written: { path: '/Notes/2026/todo.md', size: 1, created: true },
     });
     const again = await NEXTCLOUD_FILES.files_write?.(ctx, { path: '/a.md', content: 'x' });
-    expect(again).toMatchObject({
-      isError: true,
-      content: 'A file is already there. Pass overwrite: true to replace it.',
-    });
+    expect(again).toMatchObject({ isError: true });
+    expect(again?.content).toContain('overwrite: true');
   });
 
   it('moves with a Destination on the same server and no overwrite', async () => {

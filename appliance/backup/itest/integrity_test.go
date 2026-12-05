@@ -226,9 +226,6 @@ func TestCorruptedPackIsDetected(t *testing.T) {
 		return nil
 	})
 	flipByte(t, biggest, size/2)
-	structural, errS := repo.Check(ctx, "")
-	t.Logf("structure-only check after pack corruption: err=%v", errS)
-	_ = structural
 	if _, err := repo.Check(ctx, "all"); err == nil {
 		t.Fatal("check --read-data passed with a corrupted pack")
 	} else {

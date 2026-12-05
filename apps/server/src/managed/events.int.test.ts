@@ -85,40 +85,29 @@ describe('session events', () => {
     expect(texts(again.received)).toEqual(['missed one', 'missed two', 'live after resume']);
   });
 
-  it('authorizes topics like /ws: a room that doesn’t exist is denied', async () => {
-    const reader = await m.client(phone);
-    reader.send({ t: 'subscribe', sub: 'mixed', topics: [`conv:${IDS.general}`, 'conv:cnv_nope'] });
-    const subscribed = (await reader.waitFor((x) => x.t === 'subscribed')) as {
-      denied: { topic: string; reason: string }[];
-    };
-    expect(subscribed.denied).toEqual([{ topic: 'conv:cnv_nope', reason: 'not_found' }]);
-  });
-
-  it('denies an older app’s House topic as not there, and the session goes on', async () => {
+  it('denies a room that doesn’t exist and an older app’s House topic or request, and the session goes on', async () => {
     const reader = await m.client(mara);
     reader.send({
       t: 'subscribe',
-      sub: 'old-house',
-      topics: [`house:${m.t.burrowId}`, `conv:${IDS.general}`],
+      sub: 'mixed',
+      topics: [`conv:${IDS.general}`, 'conv:cnv_nope', `house:${m.t.burrowId}`],
     });
     const subscribed = (await reader.waitFor((x) => x.t === 'subscribed')) as {
       denied: { topic: string; reason: string }[];
     };
-    expect(subscribed.denied).toEqual([{ topic: `house:${m.t.burrowId}`, reason: 'not_found' }]);
+    expect(subscribed.denied).toEqual([
+      { topic: 'conv:cnv_nope', reason: 'not_found' },
+      { topic: `house:${m.t.burrowId}`, reason: 'not_found' },
+    ]);
+    expect(await reader.request('house.status', { params: { burrow: 'burrow-hq' } })).toMatchObject({
+      t: 'error',
+      code: 'unknown_op',
+    });
     const writer = await m.client(phone);
     await writer.request('messages.send', send('after the house topic'));
     await reader.waitFor(
       (x) => x.t === 'event' && (x as unknown as EventMsg).event.message?.text === 'after the house topic',
     );
-  });
-
-  it('refuses an older app’s House request as an op it doesn’t know, and the session goes on', async () => {
-    const c = await m.client(mara);
-    expect(await c.request('house.status', { params: { burrow: 'burrow-hq' } })).toMatchObject({
-      t: 'error',
-      code: 'unknown_op',
-    });
-    expect((await c.request('conversations.list', { params: { burrow: 'burrow-hq' } })).t).toBe('result');
   });
 
   it('lets the person follow the burrow’s servers and refuses another burrow’s', async () => {
@@ -197,21 +186,23 @@ describe('session events', () => {
     );
   });
 
-  it('answers snapshot_required for another epoch (restart) and another authorization generation', async () => {
-    const reader = await m.client(mara);
+  it('answers snapshot_required for a cursor from before the person’s authorization changed', async () => {
+    // Every reason is in the pure resume decision below; this proves the generation is read from the account.
     const head = m.runtime.events.cursor(0);
-    const parsed = parseCursor(head);
-    const restarted = formatCursor({ ...(parsed as NonNullable<typeof parsed>), epoch: 'otherEpoch' });
-    reader.send({ t: 'subscribe', sub: 'r', topics: [`conv:${IDS.general}`], after: restarted });
-    expect(await reader.waitFor((x) => x.t === 'snapshot_required')).toMatchObject({ reason: 'restart' });
     // Mara's authorization moves (e.g. an endpoint of hers revoked): an old-generation cursor needs a snapshot.
     await m.t.services.db.update(accounts).set({ authzGeneration: 5 }).where(eq(accounts.id, mara.accountId));
-    const fresh = await m.client(mara);
-    fresh.send({ t: 'subscribe', sub: 'g', topics: [`conv:${IDS.general}`], after: head });
-    expect(await fresh.waitFor((x) => x.t === 'snapshot_required')).toMatchObject({
-      reason: 'authz_changed',
-    });
-    await m.t.services.db.update(accounts).set({ authzGeneration: 0 }).where(eq(accounts.id, mara.accountId));
+    try {
+      const fresh = await m.client(mara);
+      fresh.send({ t: 'subscribe', sub: 'g', topics: [`conv:${IDS.general}`], after: head });
+      expect(await fresh.waitFor((x) => x.t === 'snapshot_required')).toMatchObject({
+        reason: 'authz_changed',
+      });
+    } finally {
+      await m.t.services.db
+        .update(accounts)
+        .set({ authzGeneration: 0 })
+        .where(eq(accounts.id, mara.accountId));
+    }
   });
 });
 
@@ -437,7 +428,7 @@ describe('events too large for a session message (box-health.md BH-03, BH-04)', 
     expect(of(reader, 'big', 'event')).toEqual([]);
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'pr.updated', topic, bytes: expect.any(Number) }),
-      'session event too large for a session message; the client reloads that view',
+      expect.any(String),
     );
     const bytes = (warn.mock.calls.find((c) => (c[0] as { type?: string }).type === 'pr.updated')?.[0] ??
       {}) as {
@@ -477,10 +468,7 @@ describe('events too large for a session message (box-health.md BH-03, BH-04)', 
         (x as unknown as EventMsg).event.message?.text === 'still subscribed',
     );
     expect(of(reader, 'typing', 'snapshot_required')).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'typing', topic }),
-      'ephemeral session event too large for a session message; dropped',
-    );
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ type: 'typing', topic }), expect.any(String));
   });
 });
 

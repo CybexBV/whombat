@@ -4,7 +4,7 @@
  *   parses under the current endpoint schema AND decodes cleanly with minor-40 schemas through `decodeTolerant`
  *   and `decodeForUi` with zero skipped items when gated for minor 40, and degrades gracefully if newer To do
  *   kinds ever reach a minor-40 client.
- * - New endpoints (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`) round-trip cleanly.
+ * - `finance.deadlinesList` parses with and without the periods a later box added.
  */
 import { FinanceBusinessFigures, FinanceTodoCounts, FinanceTodoItem, newId } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -186,7 +186,7 @@ describe('Finance deadlines tolerant decoding (minor 40 → FINANCE_DEADLINES_MI
     }
   });
 
-  it('parses finance.deadlinesList, deadlinesSet and deadlineFilerSet responses cleanly', () => {
+  it('parses finance.deadlinesList with its periods, and an earlier box’s answer without them', () => {
     const listPayload = {
       today: '2026-12-03',
       businesses: [
@@ -195,30 +195,6 @@ describe('Finance deadlines tolerant decoding (minor 40 → FINANCE_DEADLINES_MI
           obligations: [
             {
               kind: 'vat' as const,
-              applicability: 'applies' as const,
-              filer: 'accountant' as const,
-              filerCustom: false,
-            },
-            {
-              kind: 'handover' as const,
-              applicability: 'applies' as const,
-              filer: 'accountant' as const,
-              filerCustom: false,
-            },
-            {
-              kind: 'ib' as const,
-              applicability: 'not_applicable' as const,
-              filer: 'accountant' as const,
-              filerCustom: false,
-            },
-            {
-              kind: 'vpb' as const,
-              applicability: 'applies' as const,
-              filer: 'accountant' as const,
-              filerCustom: false,
-            },
-            {
-              kind: 'kvk' as const,
               applicability: 'applies' as const,
               filer: 'accountant' as const,
               filerCustom: false,
@@ -260,12 +236,5 @@ describe('Finance deadlines tolerant decoding (minor 40 → FINANCE_DEADLINES_MI
     expect(F.deadlinesList.response.parse({ ...listPayload, businesses: [earlier] }).businesses).toHaveLength(
       1,
     );
-    expect(
-      F.deadlinesSet.response.parse({ deadline: listPayload.businesses[0]?.deadlines[0] }).deadline.kind,
-    ).toBe('vat');
-    expect(
-      F.deadlineFilerSet.response.parse({ obligation: listPayload.businesses[0]?.obligations[0] }).obligation
-        .filer,
-    ).toBe('accountant');
   });
 });

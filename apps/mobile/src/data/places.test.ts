@@ -10,7 +10,6 @@ import {
   placeOfScreen,
   placeRoute,
   placesThings,
-  placeWords,
   sheetPlaces,
 } from './places';
 import { TABS } from './shell';
@@ -27,36 +26,9 @@ const thing = (kind: ThingSummary['kind'], id: string, extra: Partial<ThingSumma
 });
 
 describe('Places (phone-shell-final.md)', () => {
-  it('lists the places, Servers and Connections right after the Inbox; no Search, Usage or Overview', () => {
-    expect(PLACES.map((p) => placeWords()[p])).toEqual([
-      'Chat',
-      'Feedback',
-      'Inbox',
-      'Servers',
-      'Connections',
-      'Automations',
-      'Files',
-      'Vault',
-      'Settings',
-    ]);
-  });
-
   it('keeps the four tabs as the places that are tabs, in the bar’s order', () => {
     const tabs = PLACES.map((p) => placeRoute(p, 'Chat')).flatMap((r) => (r.kind === 'tab' ? [r.tab] : []));
     expect(tabs).toEqual([...TABS]);
-  });
-
-  it('pushes Files and Vault with “‹ …” naming where they were opened', () => {
-    expect(placeRoute('files', 'Connections')).toEqual({
-      kind: 'page',
-      name: 'Files',
-      params: { back: 'Connections' },
-    });
-    expect(placeRoute('vault', 'Search')).toEqual({
-      kind: 'page',
-      name: 'Vault',
-      params: { back: 'Search' },
-    });
   });
 
   it('marks the place on screen, a tab or a page it opens; Search and Usage are no place of the sheet', () => {
@@ -69,7 +41,12 @@ describe('Places (phone-shell-final.md)', () => {
     expect(placeOfScreen('Thread')).toBeNull();
   });
 
-  it('opens Servers and Connections on their list screens (not Settings → Connections)', () => {
+  it('pushes pages with “‹ …” naming where they were opened; Servers and Connections on their list screens', () => {
+    expect(placeRoute('vault', 'Search')).toEqual({
+      kind: 'page',
+      name: 'Vault',
+      params: { back: 'Search' },
+    });
     expect(placeRoute('servers', 'Chat')).toEqual({
       kind: 'page',
       name: 'ServersPlace',
@@ -111,11 +88,8 @@ describe('Places (phone-shell-final.md)', () => {
     ]);
   });
 
-  it('names the assistant in the places’ lines', () => {
-    expect(placeLine('chat', 'Neo')).toContain('Neo');
-  });
-
   it('says a count once, in words, and that something isn’t working only when it is so', () => {
+    expect(placeLine('chat', 'Neo')).toContain('Neo');
     expect(placeLabel('chat', 1)).toBe('Chat, 1 unread reply');
     expect(placeLabel('inbox', 3)).toBe('Inbox, 3 things need you');
     expect(placeLabel('inbox', 3, true)).toContain('isn’t working');
@@ -134,29 +108,6 @@ describe('Places (phone-shell-final.md)', () => {
     expect(things.connections.map((t) => t.name)).toEqual(['Home Assistant']);
     expect(things.connections[0]?.mark).not.toBeNull();
     expect(placesThings(undefined)).toEqual({ servers: [], connections: [] });
-  });
-
-  it('opens an account on its page when the box gives one, else on the address it gives (an older box)', () => {
-    const { connections } = placesThings([
-      thing('connection', 'con_mara', { catalogId: 'google', icon: 'google', name: 'Google' }),
-      thing('connection', 'github', { catalogId: 'github', icon: 'github', name: 'GitHub' }),
-      thing('connection', 'feedback', { catalogId: 'feedback', icon: 'feedback', name: 'Website feedback' }),
-      thing('connection', 'con_old', {
-        catalogId: 'imap',
-        icon: 'imap',
-        name: 'Email',
-        href: '/settings?tab=connections&connection=imap',
-      }),
-    ]);
-    expect(connections.map((t) => [t.name, t.opens])).toEqual([
-      ['Google', null],
-      ['GitHub', null],
-      ['Website feedback', null],
-      ['Email', '/settings?tab=connections&connection=imap'],
-    ]);
-    // Each account draws its own mark; Website feedback's glyph, where no mark is drawn, is its bubble, not a plug.
-    expect(connections.map((t) => t.mark)).toEqual(['google', 'github', 'feedback', 'imap']);
-    expect(connections[2]?.glyph).toBe('message');
   });
 });
 

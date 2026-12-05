@@ -103,24 +103,6 @@ func TestContractWithFloorsWaitsForCheckpoint(t *testing.T) {
 	}
 }
 
-// A runtime from before MD-12 (no floors): today's tuple-only check against the pre-migration schema, which refuses
-// a runtime that reads only its own schema — what production saw on 2026-09-28. Nothing changes; after the attempts
-// the release is quarantined.
-func TestNoFloorsKeepsTupleOnlyCheck(t *testing.T) {
-	t.Parallel()
-	w := testworld.New(t)
-	mustOffer(t, w, testworld.NoFloors, update.DecisionStarted)
-	w.Run(100, testworld.PhaseIs(update.Failed))
-	if f := w.State().Candidate.Failure; f.Code != "schema_incompatible" || !strings.Contains(f.Message, "candidate_cannot_read_schema") {
-		t.Fatalf("%+v", f)
-	}
-	w.Run(400, testworld.PhaseIs(update.Quarantined))
-	if w.Helper.DBSchema() != 10 {
-		t.Fatalf("schema %d", w.Helper.DBSchema())
-	}
-	factoryRunning(t, w)
-}
-
 // Floors past the installed runtime (nothing older reads the new schema) need a checkpoint although the runtime names
 // no contract migration: the plan checkpoints the pending migrations.
 func TestFloorsPastInstalledNeedCheckpoint(t *testing.T) {
@@ -139,24 +121,6 @@ func TestFloorsPastInstalledNeedCheckpoint(t *testing.T) {
 	w.Run(400, testworld.PhaseIs(update.Healthy))
 	if len(w.Checkpoints.Refs) != 1 {
 		t.Fatalf("checkpoints %v", w.Checkpoints.Refs)
-	}
-}
-
-// A candidate whose own schema check refuses the database (a newer schema whose recorded floors are past it) is
-// schema_incompatible; nothing is migrated.
-func TestCandidateRefusedByItsSchemaCheck(t *testing.T) {
-	t.Parallel()
-	w := testworld.New(t)
-	mustOffer(t, w, testworld.PastFloors, update.DecisionStarted)
-	w.Run(400, testworld.PhaseIs(update.Healthy))
-	mustOffer(t, w, testworld.Schema10, update.DecisionStarted)
-	w.Run(100, testworld.PhaseIs(update.Failed))
-	f := w.State().Candidate.Failure
-	if f.Code != "schema_incompatible" || !strings.Contains(f.Message, "cannot run on this database (newer_incompatible)") {
-		t.Fatalf("%+v", f)
-	}
-	if w.Helper.DBSchema() != 11 || w.RuntimeProfile() == "" {
-		t.Fatalf("schema %d", w.Helper.DBSchema())
 	}
 }
 

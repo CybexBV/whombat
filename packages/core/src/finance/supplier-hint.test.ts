@@ -265,8 +265,6 @@ describe('supplierHint: the mail', () => {
     const none = (senders: string[], fileNames: string[] = []) =>
       supplierHint(doc({ administrationId: null, senders, fileNames }), world());
     expect(none(['someone@gmail.com'])).toBeNull();
-    expect(none(['someone@hotmail.nl'])).toBeNull();
-    expect(none(['facturen@moneybird.nl'])).toBeNull();
     expect(none(['invoice+statements@stripe.com'])).toBeNull();
     expect(none(['john@paperclip.example'])).toBeNull();
     expect(

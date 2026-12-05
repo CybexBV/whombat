@@ -5,7 +5,12 @@
  */
 import { createClient, mailApi, tailscaleApi } from '@whombat/client';
 import { joinWithLink, readLocalLink } from '@whombat/client/managed';
-import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
+import {
+  type ApplianceSession,
+  createSecureSession,
+  type SessionInfo,
+  sessionOps,
+} from '@whombat/client/session';
 import { DEVICE_LINK } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { ApplianceStatusOutput } from '@whombat/protocol/session';
@@ -42,11 +47,17 @@ function session(b: ReturnType<typeof box>, channel: 'app' | 'enroll') {
   return s;
 }
 
+/** Waits for the session's own state change to open, instead of polling it. */
 async function opened(s: ApplianceSession) {
-  for (let i = 0; i < 200 && s.state().status !== 'open'; i++) await new Promise((r) => setTimeout(r, 5));
-  const st = s.state();
-  if (st.status !== 'open') throw new Error(`not open: ${st.status}`);
-  return st.info;
+  const now = s.state();
+  if (now.status === 'open') return now.info;
+  return new Promise<SessionInfo>((resolve) => {
+    const off = s.onState((st) => {
+      if (st.status !== 'open') return;
+      off();
+      resolve(st.info);
+    });
+  });
 }
 
 describe('the community demo box', () => {

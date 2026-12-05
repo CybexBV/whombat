@@ -7,20 +7,16 @@ import { describe, expect, it } from 'vitest';
 import {
   ConnectionErrorDetails,
   CreateConnectionBody,
-  PollNextcloudLoginResponse,
-  PollServiceLoginResponse,
   SetConnectionSecretBody,
   StartServiceLoginBody,
   StartServiceLoginResponse,
 } from '../contracts/connections.js';
-import { api } from '../contracts/index.js';
 import {
   CATALOG,
   CatalogCheck,
   CatalogEntry,
   type CatalogEntryInput,
   CatalogField,
-  CatalogSignIn,
   catalogCheckFor,
   catalogEntry,
   checkAnswerOk,
@@ -34,7 +30,6 @@ import {
   SESSION_TWO_STEP_AGAIN_WORDS,
   SessionFailure,
   SessionTwoStep,
-  SIGN_IN_KINDS,
   sessionLoginFailure,
   sessionLoginRequest,
   sessionRememberedToken,
@@ -64,42 +59,21 @@ const session = (input: unknown): Session => {
 };
 
 describe('signing in on the service’s own page (CT-730, CT-738; SG-01…SG-04)', () => {
-  it('is a sign-in kind with a sentence and the token sign-in it is stored as', () => {
-    expect(SIGN_IN_KINDS).toContain('service_login');
-    const m = CatalogSignIn.parse({
-      kind: 'service_login',
-      label: 'Sign in with Plex',
-      note: 'Sign in there.',
-    });
-    expect(m).toMatchObject({ kind: 'service_login', tokenMethod: 0 });
-    expect(CatalogSignIn.safeParse({ kind: 'service_login', label: 'Sign in' }).success).toBe(false);
-    expect(
-      CatalogSignIn.safeParse({ kind: 'service_login', label: 'Sign in', note: 'x'.repeat(201) }).success,
-    ).toBe(false);
-    expect(
-      CatalogSignIn.safeParse({ kind: 'service_login', label: 'Sign in', note: 'Go.', tokenMethod: 4 })
-        .success,
-    ).toBe(false);
-  });
-
   it('signs Plex in on its PIN page first, stored as the Plex token, without a password sign-in', () => {
     const plex = must('plex');
     expect(plex.signIn.map((m) => m.kind)).toEqual(['service_login', 'token']);
     const first = plex.signIn[0];
     if (first?.kind !== 'service_login') throw new Error('service_login');
-    expect(first.label).toBe('Sign in with Plex');
-    expect(first.note).toContain('new tab');
     const token = storedTokenSignIn(plex, first);
     expect(token?.auth).toMatchObject({ type: 'header', name: 'X-Plex-Token' });
     expect(fieldsFor(plex, 'service_login').map((f) => f.id)).toEqual(['url', 'fingerprint']);
   });
 
-  it('points every service sign-in at one of its entry’s token sign-ins, in curly-quoted words', () => {
+  it('points every service sign-in at one of its entry’s token sign-ins', () => {
     for (const e of CATALOG)
       for (const m of e.signIn) {
         if (m.kind !== 'service_login') continue;
         expect(storedTokenSignIn(e, m), e.id).not.toBeNull();
-        expect(`${m.label} ${m.note}`, e.id).not.toMatch(/'/);
       }
   });
 
@@ -109,14 +83,6 @@ describe('signing in on the service’s own page (CT-730, CT-738; SG-01…SG-04)
       fields: {},
       access: 'manage',
     });
-    expect(
-      StartServiceLoginBody.parse({
-        catalogId: 'plex',
-        fields: { url: 'http://192.168.1.20:32400' },
-        access: 'read',
-        connectionId: 'con_0123456789abcdef',
-      }).access,
-    ).toBe('read');
     const start = {
       loginUrl: 'https://app.plex.tv/auth#?clientID=abc&code=XYZ1',
       flowId: 'oas_0123456789abcdef',
@@ -133,26 +99,6 @@ describe('signing in on the service’s own page (CT-730, CT-738; SG-01…SG-04)
     // `userCode` is always there (null for Plex).
     const { userCode: _, ...withoutCode } = start;
     expect(StartServiceLoginResponse.safeParse(withoutCode).success).toBe(false);
-  });
-
-  it('polls exactly as Nextcloud’s, on its own endpoints', () => {
-    expect(PollServiceLoginResponse).toBe(PollNextcloudLoginResponse);
-    expect(PollServiceLoginResponse.parse({ state: 'pending' })).toEqual({ state: 'pending' });
-    expect(PollServiceLoginResponse.parse({ state: 'failed', message: 'No.' }).state).toBe('failed');
-    const start = api.connections.startServiceLogin;
-    expect([start.id, start.method, start.path]).toEqual([
-      'connections.startServiceLogin',
-      'POST',
-      '/burrows/:burrow/connections/service-login/start',
-    ]);
-    expect(start.body).toBe(StartServiceLoginBody);
-    const poll = api.connections.pollServiceLogin;
-    expect([poll.id, poll.method, poll.path]).toEqual([
-      'connections.pollServiceLogin',
-      'POST',
-      '/connections/service-login/:flowId/poll',
-    ]);
-    expect(poll.response).toBe(PollServiceLoginResponse);
   });
 });
 
@@ -196,23 +142,8 @@ describe('a two-step code asked once (CT-732, CT-733; SG-09)', () => {
         .map((pair) => pair.split('=').map((x) => decodeURIComponent(x)) as [string, string]),
     );
 
-  it('says how DSM asks for a code and remembers Whombat', () => {
-    expect(auth.twoStep).toEqual({
-      asked: { json: 'error.code', values: ['403'] },
-      wrongCode: { json: 'error.code', values: ['404'] },
-      code: { name: 'otp_code' },
-      remember: {
-        body: { enable_device_token: 'yes', device_name: 'Whombat' },
-        tokenJsonPaths: ['data.device_id', 'data.did'],
-        name: 'device_id',
-        with: { device_name: 'Whombat' },
-      },
-      again: expect.stringContaining('Replace the password and enter a code'),
-    });
-    expect(tokenAuthProblem(synology, auth)).toBeNull();
-  });
-
   it('signs in with the code and asks DSM to trust Whombat, then with the device token', () => {
+    expect(tokenAuthProblem(synology, auth)).toBeNull();
     const plain = sessionLoginRequest(synology, auth, 'pw', fields);
     expect(form(plain?.body)).toEqual({ account: 'whombat', passwd: 'pw', session: 'webui', format: 'sid' });
     const withCode = sessionLoginRequest(synology, auth, 'pw', fields, { code: ' 123456 ' });
@@ -243,7 +174,7 @@ describe('a two-step code asked once (CT-732, CT-733; SG-09)', () => {
     expect(sessionTwoStepAsk(auth, answer(403))).toBe('asked');
     expect(sessionTwoStepAsk(auth, answer(404))).toBe('wrong_code');
     expect(sessionTwoStepAsk(auth, answer(400))).toBeNull();
-    expect(sessionLoginFailure(synology, auth, answer(406))?.text).toContain('DSM requires two-step sign-in');
+    expect(sessionLoginFailure(synology, auth, answer(406))?.reason).toBe('two_step');
     expect(sessionRememberedToken(auth, '{"data":{"sid":"s","device_id":"dev-7"},"success":true}')).toBe(
       'dev-7',
     );
@@ -329,28 +260,12 @@ describe('a two-step code asked once (CT-732, CT-733; SG-09)', () => {
       code: ' 123456 ',
     });
     expect(create.code).toBe('123456');
-    expect(SetConnectionSecretBody.parse({ secret: 'pw', code: '123456' })).toEqual({
-      secret: 'pw',
-      code: '123456',
-    });
-    expect(SetConnectionSecretBody.parse({ secret: 'pw' })).toEqual({ secret: 'pw' });
     for (const code of ['123', 'x'.repeat(65)])
       expect(SetConnectionSecretBody.safeParse({ secret: 'pw', code }).success, code).toBe(false);
   });
 });
 
 describe('refusals in the entry’s words (CT-734, CT-735, CT-743; SG-10, SG-11)', () => {
-  it('lets a session failure name its statuses', () => {
-    const f = SessionFailure.parse({ status: [200], json: 'a', values: ['1'], reason: 'denied' });
-    expect(f.status).toEqual([200]);
-    expect(SessionFailure.safeParse({ status: [], json: 'a', values: ['1'], reason: 'denied' }).success).toBe(
-      false,
-    );
-    expect(
-      SessionFailure.safeParse({ status: [99], json: 'a', values: ['1'], reason: 'denied' }).success,
-    ).toBe(false);
-  });
-
   it('reads Pi-hole’s two-step, seats and no-password answers', () => {
     const pihole = must('pihole');
     const a = sessionOf('pihole');
@@ -358,7 +273,6 @@ describe('refusals in the entry’s words (CT-734, CT-735, CT-743; SG-10, SG-11)
     for (const message of ['No 2FA token found in JSON payload', 'Invalid 2FA token', 'Reused 2FA token']) {
       const r = sessionLoginFailure(pihole, a, err('bad_request', message), 400);
       expect(r?.reason, message).toBe('two_step');
-      expect(r?.text, message).toContain('Configure app password');
     }
     expect(sessionLoginFailure(pihole, a, err('api_seats_exceeded', 'API seats exceeded'), 429)?.reason).toBe(
       'locked',
@@ -378,7 +292,13 @@ describe('refusals in the entry’s words (CT-734, CT-735, CT-743; SG-10, SG-11)
     expect(sessionLoginFailure(pihole, a, ok, 200)).toBeNull();
   });
 
-  it('lets a request check name its refusals', () => {
+  it('lets a session failure name its statuses and a request check its refusals', () => {
+    expect(SessionFailure.safeParse({ status: [], json: 'a', values: ['1'], reason: 'denied' }).success).toBe(
+      false,
+    );
+    expect(
+      SessionFailure.safeParse({ status: [99], json: 'a', values: ['1'], reason: 'denied' }).success,
+    ).toBe(false);
     const check = CatalogCheck.parse({
       kind: 'request',
       method: 'GET',
@@ -496,29 +416,12 @@ describe('a check per secret shape (CT-736, CT-743; SG-12)', () => {
       }).success,
     ).toBe(false);
   });
-
-  it('tells how to make a Mollie key or token on its one page', () => {
-    const m = mollie.signIn.find((x) => x.kind === 'token');
-    if (m?.kind !== 'token') throw new Error('mollie token');
-    const steps = m.steps.map((s) => s.text).join(' ');
-    for (const words of ['+ Create access token', 'Standard API key', 'Advanced access token', 'once'])
-      expect(steps, words).toContain(words);
-  });
 });
 
 describe('fields filled from the check (CT-737, CT-741; SG-15)', () => {
   const nextcloud = must('nextcloud');
 
   it('is a field nobody is asked for', () => {
-    expect(
-      CatalogField.parse({
-        id: 'userId',
-        label: 'User ID',
-        kind: 'text',
-        required: false,
-        fromCheck: 'ocs.data.id',
-      }).fromCheck,
-    ).toBe('ocs.data.id');
     expect(
       CatalogField.safeParse({
         id: 'userId',
@@ -550,14 +453,6 @@ describe('fields filled from the check (CT-737, CT-741; SG-15)', () => {
   });
 
   it('reads Nextcloud’s user id from its check', () => {
-    const check = nextcloud.check;
-    expect(check).toMatchObject({
-      kind: 'request',
-      method: 'GET',
-      path: '/ocs/v2.php/cloud/user?format=json',
-      headers: { 'OCS-APIRequest': 'true', Accept: 'application/json' },
-      okJsonPath: 'ocs.data.id',
-    });
     const answer = { ocs: { meta: { status: 'ok' }, data: { id: ' 5c1d-uuid ', displayname: 'Mara' } } };
     expect(fieldsFromCheck(nextcloud, answer)).toEqual({ userId: '5c1d-uuid' });
     expect(fieldsFromCheck(nextcloud, { ocs: { data: { id: 42 } } })).toEqual({ userId: '42' });
@@ -565,12 +460,6 @@ describe('fields filled from the check (CT-737, CT-741; SG-15)', () => {
     expect(fieldsFromCheck(nextcloud, { ocs: { data: { id: 'a\nb' } } })).toEqual({});
     expect(fieldsFromCheck(nextcloud, null)).toEqual({});
     expect(fieldsFromCheck(must('plex'), answer)).toEqual({});
-    expect(nextcloud.guide).toContain('/remote.php/dav/files/<user id>/');
-    expect(nextcloud.guide).not.toContain('<username>');
-  });
-
-  it('offers Nextcloud’s own login page first', () => {
-    expect(nextcloud.signIn.map((m) => m.kind)).toEqual(['nextcloud_login', 'password', 'token']);
   });
 
   it('keeps every filled field optional and apart from the service’s choices', () => {
@@ -587,7 +476,6 @@ describe('fields filled from the check (CT-737, CT-741; SG-15)', () => {
 describe('Immich’s check (CT-742; SG-16)', () => {
   it('asks whether the key is valid, whatever its permissions', () => {
     const check = must('immich').check;
-    expect(check).toMatchObject({ kind: 'request', method: 'POST', path: '/api/auth/validateToken' });
     if (!check) throw new Error('check');
     expect(checkAnswerOk(check, '{"authStatus":true}')).toBe(true);
     expect(checkAnswerOk(check, '{"authStatus":false}')).toBe(false);

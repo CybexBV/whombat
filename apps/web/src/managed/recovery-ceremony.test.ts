@@ -1,7 +1,7 @@
 /**
  * The recovery ceremony of `@whombat/client/managed` (AP-41; here because it reads the vectors with Node): the statement a kit signs for `recovery.enroll`, checked against the contract's
- * own schema and strict verifier, and the contracts' canonical-JSON and Ed25519 vectors
- * (the bytes a recovery key signs are the statement's canonical JSON). With the kit no longer the only way back
+ * own schema and strict verifier (the contracts' canonical-JSON and Ed25519 vectors themselves run in
+ * contracts/conformance). With the kit no longer the only way back
  * (BX-01), the screen sign-in's exchange is checked here against the release's fixed runs too (CT-621).
  */
 import { readFileSync } from 'node:fs';
@@ -26,9 +26,7 @@ import {
   verifyEd25519Strict,
 } from '@whombat/core/audit';
 import {
-  DiagnosticBundle,
   diagnosticBundleBytes,
-  diagnosticBundleProblems,
   RECOVERY_ENROLL_PURPOSE,
   RecoveryStatement,
   recoverySigningBytes,
@@ -40,30 +38,11 @@ import { describe, expect, it } from 'vitest';
 const vectors = (name: string) =>
   JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts/vectors', name), 'utf8'));
 const session = vectors('session.json');
-const signed = vectors('signed.json');
 const cpace = vectors('cpace.json');
 
 const APPLIANCE = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
 const ENDPOINT = '12D3KooWNrPX9JcmH7DQVJDVr2AXRBHGLAE2Bowcs2hFgaBStMDa';
 const key = deriveSeedKeypair('recovery-test', 'whombat-app');
-
-describe('the contract vectors the signature rests on', () => {
-  it('canonical JSON is the contract’s', () => {
-    for (const v of signed.canonical as { value: unknown; canonical: string }[])
-      expect(canonicalJson(v.value)).toBe(v.canonical);
-  });
-  it('Ed25519 verification is the contract’s strict one', () => {
-    for (const v of signed.ed25519 as {
-      publicKey: string;
-      message: string;
-      signature: string;
-      expect: boolean;
-    }[])
-      expect(
-        verifyEd25519Strict(hexToBytes(v.signature), hexToBytes(v.message), hexToBytes(v.publicKey)),
-      ).toBe(v.expect);
-  });
-});
 
 describe('recovery.enroll request', () => {
   const now = new Date('2026-09-25T20:00:00.000Z');
@@ -198,14 +177,6 @@ describe('diagnostic bundles against the contract vectors (CT-52)', () => {
       const changed = bytes.slice();
       changed.set([(changed.at(-2) ?? 0) ^ 1], changed.length - 2);
       expect(() => checkDownload(summary, changed)).toThrow(DiagnosticsIntegrityError);
-    }
-  });
-  it('the structured view parses exactly the valid vectors (the others are shown raw)', () => {
-    for (const v of vectors) {
-      const ok =
-        DiagnosticBundle.safeParse(v.bundle).success &&
-        diagnosticBundleProblems(v.bundle as never).length === 0;
-      expect([v.name, ok]).toEqual([v.name, v.valid]);
     }
   });
 });

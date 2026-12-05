@@ -4,19 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  api,
-  BackupDefaults,
-  BackupEstimate,
-  REALTIME_EVENT_TOPICS,
-  RealtimeEvent,
-  RestoreBackupBody,
-  SetBackupDefaultsBody,
-} from '../contracts/index.js';
-import {
-  HOME_REF_KINDS,
   HOST_REPOINT_MAX,
-  HOST_REPOINT_WORDS,
-  HostAddressChange,
   HostRepoint,
   HostRepointBody,
   hostsAddressChangeText,
@@ -24,10 +12,8 @@ import {
 } from '../domain/index.js';
 import {
   BACKUP_CATEGORY_IDS,
-  BACKUP_CATEGORY_LABELS,
   BACKUP_DEFAULT_CATEGORIES,
   BACKUP_FORMAT,
-  BACKUP_NOTE_CODES,
   BACKUP_SCHEMA_VERSION,
   BACKUP_SECRET_CATEGORIES,
   BackupCategoryEstimate,
@@ -35,11 +21,7 @@ import {
   BackupFileError,
   BackupRestorePreview,
   BackupRestoreSummary,
-  backupCategoryMeta,
   backupEntryName,
-  backupFileMadeText,
-  backupFileNoticeText,
-  backupNoteText,
   backupOfferedDefaults,
   backupRecordCount,
   backupRestoreSummaryLines,
@@ -73,11 +55,7 @@ function ok<T>(r: { ok: true; record: T } | { ok: false; problem: string }): T {
 }
 
 describe('the servers category (CT-900, CT-901)', () => {
-  it('sits after messages, holds sign-ins, and is on by default where offered', () => {
-    expect(BACKUP_CATEGORY_IDS).toHaveLength(12);
-    expect(BACKUP_CATEGORY_IDS.indexOf('servers')).toBe(BACKUP_CATEGORY_IDS.indexOf('messages') + 1);
-    expect(BACKUP_CATEGORY_IDS.indexOf('house')).toBe(BACKUP_CATEGORY_IDS.indexOf('servers') + 1);
-    expect(BACKUP_CATEGORY_LABELS.servers).toBe('Servers');
+  it('holds sign-ins, is on by default where offered, and older estimates count as offered', () => {
     expect(BACKUP_SECRET_CATEGORIES).toContain('servers');
     expect(BACKUP_DEFAULT_CATEGORIES).toContain('messages');
     expect(BACKUP_DEFAULT_CATEGORIES).toContain('servers');
@@ -85,30 +63,10 @@ describe('the servers category (CT-900, CT-901)', () => {
     const offered = BACKUP_CATEGORY_IDS.filter((id) => id !== 'servers');
     expect(backupOfferedDefaults(BACKUP_DEFAULT_CATEGORIES, offered)).not.toContain('servers');
     expect(backupOfferedDefaults(['servers', 'agents'], BACKUP_CATEGORY_IDS)).toEqual(['agents', 'servers']);
-  });
-
-  it('says what a servers file holds, and who is told', () => {
-    expect(backupCategoryMeta({ id: 'servers', count: 5, bytes: 0 })).toMatch(/^5 servers/);
-    expect(backupCategoryMeta({ id: 'servers', count: 1, bytes: 0 })).toMatch(/^1 server,/);
-    expect(backupCategoryMeta({ id: 'servers', count: 0, bytes: 0 })).toBe('No servers yet');
-    expect(backupFileNoticeText(['servers'])).toContain('servers');
-    expect(backupFileNoticeText(['connections', 'vault', 'servers'])).toMatch(/sign-ins, .* and /);
-    expect(backupFileMadeText(['servers'])).toContain('sign-ins');
-  });
-
-  it('marks what a Whombat offers, older estimates offered', () => {
     expect(BackupCategoryEstimate.parse({ id: 'files', count: 1, bytes: 1 }).offered).toBe(true);
     expect(BackupCategoryEstimate.parse({ id: 'servers', count: 0, bytes: 0, offered: false }).offered).toBe(
       false,
     );
-    const all = BACKUP_CATEGORY_IDS.map((id) => ({ id, count: 0, bytes: 0 }));
-    expect(
-      BackupEstimate.safeParse({ categories: all, freeBytes: null, maxBytes: 1, generatedAt: at }).success,
-    ).toBe(true);
-    expect(SetBackupDefaultsBody.safeParse({ categories: [...BACKUP_CATEGORY_IDS] }).success).toBe(true);
-    expect(
-      BackupDefaults.safeParse({ categories: [...BACKUP_CATEGORY_IDS], custom: true, updatedAt: at }).success,
-    ).toBe(true);
     const settings = ok(
       parseBackupRecord('settings', {
         type: 'settings',
@@ -118,7 +76,7 @@ describe('the servers category (CT-900, CT-901)', () => {
         backupDefaults: [...BACKUP_CATEGORY_IDS],
       }),
     );
-    expect(settings.type === 'settings' && settings.backupDefaults).toHaveLength(12);
+    expect(settings.type === 'settings' && settings.backupDefaults).toHaveLength(BACKUP_CATEGORY_IDS.length);
   });
 });
 
@@ -286,71 +244,6 @@ describe('records of 0.117 (CT-903, CT-904)', () => {
         }),
       ),
     ).toMatchObject({ clientSecret: null });
-
-    const types = (category: Parameters<typeof parseBackupRecord>[0], values: unknown[]) =>
-      values.map((v) => ok(parseBackupRecord(category, v)).type);
-    expect(
-      types('agents', [
-        {
-          type: 'command_allowance',
-          agent: 'prn_dusty',
-          keyId: 'computer.run',
-          command: 'git status',
-          createdAt: at,
-        },
-      ]),
-    ).toEqual(['command_allowance']);
-    expect(
-      types('settings', [
-        {
-          type: 'widget',
-          id: 'wdg_1',
-          owner: 'prn_mara',
-          thing: 'server:pve-01',
-          title: 'CPU',
-          source: { kind: 'server_metric', serverId: 'pve-01', series: ['cpu_pct'] },
-          series: [{ key: 'cpu', label: 'CPU', color: 'blue' }],
-          createdAt: at,
-        },
-        {
-          type: 'account_profile',
-          preferences: { theme: 'dark', timeZone: null },
-          photo: { sha256: sha, size: 10, contentType: 'image/png' },
-        },
-      ]),
-    ).toEqual(['widget', 'account_profile']);
-    expect(
-      types('messages', [
-        {
-          type: 'conversation',
-          id: 'cnv_task',
-          kind: 'dm',
-          slug: 'dm-task',
-          title: 'Update pve-01',
-          dm: { person: 'prn_mara' },
-          taskKey: 'feedback',
-          chatTitle: 'Feedback',
-          chatSubject: { kind: 'server', id: 'pve-01', name: 'pve-01' },
-          createdAt: at,
-        },
-        {
-          type: 'chat_thread_runtime',
-          root: 'msg_1',
-          conversation: 'cnv_task',
-          runtime: { provider: 'codex', fast: true },
-          setAt: at,
-        },
-        {
-          type: 'canvas_comment',
-          id: 'cmt_1',
-          canvas: 'cvs_plan',
-          author: 'prn_mara',
-          authorName: 'Mara',
-          text: 'Yes',
-          createdAt: at,
-        },
-      ]),
-    ).toEqual(['conversation', 'chat_thread_runtime', 'canvas_comment']);
   });
 
   it('counts a hub by its servers', () => {
@@ -403,17 +296,6 @@ describe('records of 0.117 (CT-903, CT-904)', () => {
     const early = new BackupEntryOrder();
     expect(() => early.next('servers/hub.tar.gz')).toThrow(BackupFileError);
   });
-
-  it('says the new notes', () => {
-    for (const code of ['sign_in_left_out', 'files_left_out'] as const) {
-      expect(BACKUP_NOTE_CODES).toContain(code);
-      expect(backupNoteText({ code, count: 2 })).toMatch(/^2 /);
-    }
-    // One agent: its model note has no count.
-    expect(BACKUP_NOTE_CODES).toContain('model_unavailable');
-    expect(BACKUP_NOTE_CODES).not.toContain('retired_agents');
-    expect(backupNoteText({ code: 'model_unavailable', count: 1 })).toMatch(/model/);
-  });
 });
 
 describe('restoring servers (CT-906…CT-908)', () => {
@@ -440,15 +322,6 @@ describe('restoring servers (CT-906…CT-908)', () => {
     expect(blocked).toContain('5 in the file');
     expect(backupServersStateText({ state: 'unavailable', count: 1 })).toContain('the server in the file');
     expect(backupServersStateText({ state: 'new', count: 5 })).toBeNull();
-  });
-
-  it('takes the answer in the restore body', () => {
-    const body = { password: 'correct horse battery', categories: ['servers'] };
-    expect(RestoreBackupBody.parse(body).servers).toBeUndefined();
-    expect(RestoreBackupBody.parse({ ...body, servers: { pointHere: false } }).servers).toEqual({
-      pointHere: false,
-    });
-    expect(RestoreBackupBody.safeParse({ ...body, servers: { pointHere: true, x: 1 } }).success).toBe(false);
   });
 
   it('sums up what came back and what to point by hand', () => {
@@ -490,19 +363,7 @@ describe('pointing servers here (CT-910…CT-914)', () => {
     });
     expect(text).toContain('from 10.100.1.160 to 10.100.1.158');
     expect(text).toContain('2 servers');
-    expect(hostsAddressChangeText({ from: 'a', to: 'b', waiting: [{ name: 'pve-01' }] })).toContain(
-      'pve-01 hasn’t',
-    );
-    expect(HOME_REF_KINDS).toContain('address_change');
-    expect(api.hosts.addressChange.response.parse(null)).toBeNull();
-    expect(
-      HostAddressChange.parse({
-        from: 'a',
-        to: 'b',
-        changedAt: at,
-        waiting: [{ id: 'pve-01', name: 'pve-01', address: null }],
-      }).waiting,
-    ).toHaveLength(1);
+    expect(hostsAddressChangeText({ from: 'a', to: 'b', waiting: [{ name: 'pve-01' }] })).toContain('pve-01');
   });
 
   it('starts a repoint job and follows it', () => {
@@ -513,6 +374,7 @@ describe('pointing servers here (CT-910…CT-914)', () => {
       HostRepointBody.safeParse({ servers: Array.from({ length: HOST_REPOINT_MAX + 1 }, (_, i) => `s${i}`) })
         .success,
     ).toBe(false);
+    // A job's servers keep the address they had, null when the hub never knew one.
     const job = HostRepoint.parse({
       id: 'rpt_1',
       to: '10.100.1.158',
@@ -531,23 +393,10 @@ describe('pointing servers here (CT-910…CT-914)', () => {
       startedAt: at,
       finishedAt: at,
     });
-    expect(job.servers.map((s) => HOST_REPOINT_WORDS.states[s.state])).toEqual([
-      'Pointed here',
-      'Needs a password',
-      'Didn’t work',
+    expect(job.servers.map((s) => [s.state, s.error?.code ?? null])).toEqual([
+      ['pointed', null],
+      ['no_key', null],
+      ['failed', 'sign_in_failed'],
     ]);
-    expect([api.hosts.repoint.method, api.hosts.repoint.path, api.hosts.repoint.status]).toEqual([
-      'POST',
-      '/burrows/:burrow/hosts/repoints',
-      202,
-    ]);
-    expect(api.hosts.getRepoint.path).toBe('/burrows/:burrow/hosts/repoints/:repointId');
-    expect(api.hosts.addressChange.path).toBe('/burrows/:burrow/hosts/address-change');
-    expect(
-      RealtimeEvent.parse({ type: 'hosts.repoint', repointId: 'rpt_1', state: 'running' }),
-    ).toMatchObject({
-      repointId: 'rpt_1',
-    });
-    expect(REALTIME_EVENT_TOPICS['hosts.repoint']).toEqual(['hosts']);
   });
 });

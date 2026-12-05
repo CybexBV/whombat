@@ -101,7 +101,7 @@ describe('Home now', () => {
     expect(p.items[1]).toMatchObject({ title: 'Shed', right: 'Unlocked since 21:40', tone: 'warn' });
   });
 
-  it('isn’t there for a house with nothing to show', () => {
+  it('isn’t there for a house with nothing to show, nor are the house’s other panels', () => {
     const empty = house(HA_houseEmpty);
     expect(homeNowPanel(empty, NOW, TZ)).toBeNull();
     expect(
@@ -161,10 +161,6 @@ describe('Rooms', () => {
     expect(p.items[2]?.tone).toBeUndefined();
     // The garden isn't inside.
     expect(p.meta).toBe('Inside 18 °C · outside 14 °C');
-  });
-
-  it('isn’t there without temperature or humidity in an area', () => {
-    expect(roomsPanel(house(HA_houseEmpty), layout(), null)).toBeNull();
   });
 });
 

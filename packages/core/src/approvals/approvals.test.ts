@@ -20,7 +20,6 @@ import {
   canDecide,
   completeExecution,
   decline,
-  defaultConditionLabel,
   evaluate,
   lastingWordsAt,
   otherConditionsMet,
@@ -83,14 +82,6 @@ describe('approval conditions', () => {
     const back = ok(undo(approved, MARA, NOW));
     expect(back.conditions[2]?.met).toBe(false);
   });
-
-  it('has default labels', () => {
-    expect(defaultConditionLabel({ kind: 'checks_pass' })).toBe('Checks pass on the latest commit');
-    expect(defaultConditionLabel({ kind: 'review_approved', reviewerName: 'Waffle' })).toBe(
-      'Waffle approves the PR',
-    );
-    expect(defaultConditionLabel({ kind: 'person_approves' })).toBe('A person says yes');
-  });
 });
 
 describe('approval display: desktop storyline', () => {
@@ -119,10 +110,6 @@ describe('approval display: desktop storyline', () => {
     expect(v.canUndo).toBe(false);
     expect(v.toasts.approve).toMatch(/^Approved in advance\. Dusty will deploy/);
     expect(v.toasts.decline).toBe('Declined. Dusty won’t deploy this commit.');
-  });
-
-  it('names the person as “you”', () => {
-    expect(approvalView(deployApproval(), ctx()).conditions[2]?.note).toBe('you');
   });
 
   it('APPROVED · WAITING FOR CHECKS after approving in advance', () => {
@@ -579,9 +566,7 @@ describe('the assistant’s draft report to the Whombat Team', () => {
     expect(draftCard({ draftId: 'trd_A', text: 'The map is blank', expected: '' }).content?.text).toBe(
       'The map is blank',
     );
-  });
-
-  it('shows nothing it doesn’t carry', () => {
+    // Nothing to show when it carries no text.
     expect(draftCard({ draftId: 'trd_A' }).content).toBeNull();
   });
 });

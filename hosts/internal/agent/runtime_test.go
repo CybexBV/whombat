@@ -157,6 +157,10 @@ func TestConnectReportPing(t *testing.T) {
 	if r2.Agent.Version != "test" || r2.Agent.RSSBytes == 0 || r2.Agent.StartedAt.IsZero() {
 		t.Fatalf("agent info: %+v", r2.Agent)
 	}
+	// The broker's running package task and the last one ride along.
+	if s := r2.System; s == nil || s.PackageTask == nil || s.PackageTask.ID != "pkg:00000000000000aa" || s.PackageLast == nil || s.PackageLast.Op != "check" {
+		t.Fatalf("system: %+v", r2.System)
+	}
 	if tr.rt.Inventory() == nil {
 		t.Fatal("inventory not set")
 	}
@@ -186,13 +190,7 @@ func TestBackfillAfterReconnect(t *testing.T) {
 	tr := startRuntime(t, cfg, nil)
 
 	// Collect while offline.
-	deadline := time.Now().Add(5 * time.Second)
-	for tr.rt.buf.Len() < 12 {
-		if time.Now().After(deadline) {
-			t.Fatal("samples were not buffered while offline")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitUntil(t, "samples buffered while offline", func() bool { return tr.rt.buf.Len() >= 12 })
 	h.refuse.Store(false) // hub back
 
 	hello := recv(t, h.hellos, "hello")
@@ -548,13 +546,7 @@ func TestConsoleRelay(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("session did not end after the hub closed the stream")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for tr.rt.ConsoleCount() != 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("console slot not released")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitUntil(t, "the console slot released", func() bool { return tr.rt.ConsoleCount() == 0 })
 }
 
 func TestConsoleLimit(t *testing.T) {
@@ -617,24 +609,17 @@ func TestCertificateRenewal(t *testing.T) {
 	if len(hello.CSR) == 0 {
 		t.Fatal("expected a CSR in hello")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	waitUntil(t, "the renewed certificate written", func() bool {
 		c, err := LoadCertFile(cfg.CertPath())
-		if err == nil && c.NotAfter.After(old.NotAfter.Add(24*time.Hour)) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("renewed certificate not written")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return err == nil && c.NotAfter.After(old.NotAfter.Add(24*time.Hour))
+	})
 }
 
 // A connection that outlives the start of the renewal window reconnects so
 // the handshake renews the certificate.
 func TestRenewalOnLongConnection(t *testing.T) {
 	h := newFakeHub(t)
-	h.certLife = RenewBefore + 3*time.Second // X.509 times have one-second precision
+	h.certLife = RenewBefore + 2*time.Second // X.509 times have one-second precision
 	cfg := enrollAgent(t, h)
 	startRuntime(t, cfg, func(rt *Runtime) { rt.RenewJitter = 0 })
 	if hello := recv(t, h.hellos, "hello"); len(hello.CSR) != 0 {
@@ -707,7 +692,7 @@ func TestSelfStats(t *testing.T) {
 		t.Fatal("rss is 0")
 	}
 	x := 0
-	for end := time.Now().Add(150 * time.Millisecond); time.Now().Before(end); {
+	for end := time.Now().Add(30 * time.Millisecond); time.Now().Before(end); {
 		x++
 	}
 	_ = x

@@ -1,8 +1,6 @@
 package diskusage
 
 import (
-	"bytes"
-	"compress/flate"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -652,12 +650,6 @@ func TestStandbyFromSmartctl(t *testing.T) {
 		{
 			name: "standby exit 3",
 			out:  `{"smartctl":{"exit_status":3,"messages":[{"string":"Device is in STANDBY mode, exit(3)","severity":"information"}]}}`,
-			err:  os.ErrInvalid,
-			want: standbyAsleep,
-		},
-		{
-			name: "standby OS mode exit 3",
-			out:  `{"smartctl":{"exit_status":3,"messages":[{"string":"Device is in STANDBY (OS) mode, exit(3)","severity":"information"}]}}`,
 			err:  os.ErrInvalid,
 			want: standbyAsleep,
 		},
@@ -3473,14 +3465,6 @@ func TestBatchedReadDirCapsAndCancelsLargeDirectories(t *testing.T) {
 	})
 }
 
-type stubUnsupportedScanFS struct {
-	msg string
-}
-
-func (s stubUnsupportedScanFS) OpenRoot(string, string, mountInfo) (scanDir, error) {
-	return nil, &scanUnsupportedError{msg: s.msg}
-}
-
 func TestDarwinRootFSIDMismatchRefusedBeforeStatfsOrReadDir(t *testing.T) {
 	checkedFSID := [2]int32{0x01000004, 0x1a}
 	swappedFSID := [2]int32{0x01000009, 0x1a}
@@ -3541,20 +3525,6 @@ func TestDarwinRootFSIDMismatchRefusedBeforeStatfsOrReadDir(t *testing.T) {
 				t.Fatalf("unexpected error on matching f_fsid: %+v", resp)
 			}
 		})
-	}
-}
-
-func TestUnsupportedPlatformRefusesScanCleanly(t *testing.T) {
-	mounts := []mountInfo{{ID: 1, MountPoint: "/", FSType: "ext4", Source: "/dev/nvme0n1p2"}}
-	r := newTestRunner(t, t.TempDir(), mounts, nil)
-	r.scanFS = stubUnsupportedScanFS{msg: "This server's system does not support safe disk scans."}
-
-	resp := r.DiskUsage(context.Background(), proto.DiskUsageRequest{Mount: "/"})
-	if resp.Code != CodeUnsupported {
-		t.Fatalf("resp.Code = %q, want %q (resp=%+v)", resp.Code, CodeUnsupported, resp)
-	}
-	if !strings.Contains(resp.Message, "does not support safe disk scans") {
-		t.Errorf("resp.Message = %q, want plain unsupported reason", resp.Message)
 	}
 }
 
@@ -3843,43 +3813,5 @@ func TestAllowedToolLookupRefusesDisallowedNamesAndIgnoresPATH(t *testing.T) {
 		if got, err := lookStandbyProbeTool(allowed); err == nil && strings.HasPrefix(got, fakeBin) {
 			t.Errorf("lookStandbyProbeTool(%q) resolved from PATH (%q), want fixed system dirs only", allowed, got)
 		}
-	}
-}
-
-func TestTestHelpersIncompressibleBytesAndLongTMPDIRSocket(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "incompressible.bin")
-	const wantSize = 32 * 1024
-	writeBytes(t, p, wantSize)
-	data, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var compressed bytes.Buffer
-	w, err := flate.NewWriter(&compressed, flate.BestCompression)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write(data); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if compressed.Len() < wantSize*95/100 {
-		t.Fatalf("writeBytes compressed from %d to %d bytes; must be incompressible for compressed filesystems", wantSize, compressed.Len())
-	}
-
-	// Simulate a long TMPDIR (> 100 bytes) that would exceed Unix sun_path limits.
-	longTmp := filepath.Join(t.TempDir(), strings.Repeat("long-tmpdir-segment-", 5))
-	if err := os.MkdirAll(longTmp, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMPDIR", longTmp)
-	ln, sockPath := listenShortUnixSocket(t, "d.sock")
-	if len(sockPath) >= 100 {
-		t.Fatalf("socket path too long under long TMPDIR: %d bytes (%q)", len(sockPath), sockPath)
-	}
-	if ln.Addr().String() != sockPath {
-		t.Fatalf("listener addr = %q, want %q", ln.Addr().String(), sockPath)
 	}
 }

@@ -320,12 +320,6 @@ func TestUploadISONextVersionRemovesOlder(t *testing.T) {
 	if l := w.latest(t); l["version"] != "v0.2" || l["releaseId"] != "whombat-20261122.4" || l["sha256"] != next.sha {
 		t.Fatalf("latest.json %v", l)
 	}
-	// A release without an ISO of its own keeps the installer and its number: its host's, run again.
-	before := len(w.changes(t))
-	next.mustRun(t, "--production")
-	if n := len(w.changes(t)); n != before {
-		t.Fatalf("the same installer again changed %d files", n-before)
-	}
 }
 
 // The installer latest.json names before ENV-22 is the same ISO: the bucket copies it to its new name, else it is

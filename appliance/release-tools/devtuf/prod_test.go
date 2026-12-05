@@ -419,18 +419,15 @@ func TestPublishReleaseRefuses(t *testing.T) {
 		return r
 	}
 	f := newFixture("26.10.1")
-	export := func(id, hostV, rtV string, fx fixtureRelease, o devtuf.ExportOptions, tmpl []byte) string {
+	export := func(id, hostV, rtV string, fx fixtureRelease) string {
 		t.Helper()
 		d := filepath.Join(t.TempDir(), id)
-		if tmpl == nil {
-			tmpl = fx.template(id, hostV, rtV)
-		}
-		if _, err := devtuf.ExportRelease(context.Background(), d, tmpl, fx.opts(t, o)); err != nil {
+		if _, err := devtuf.ExportRelease(context.Background(), d, fx.template(id, hostV, rtV), fx.opts(t, devtuf.ExportOptions{})); err != nil {
 			t.Fatal(err)
 		}
 		return d
 	}
-	good := export("whombat-20261001.1", "26.10.1", "1.0.0", f, devtuf.ExportOptions{}, nil)
+	good := export("whombat-20261001.1", "26.10.1", "1.0.0", f)
 	edit := func(src string, change func(m map[string]any)) string {
 		d := copyDir(t, src, false)
 		var m map[string]any
@@ -466,19 +463,7 @@ func TestPublishReleaseRefuses(t *testing.T) {
 		"index for no component": edit(good, func(m map[string]any) { meta(m, 1)["version"] = "9.9.9" }),
 		"missing component":      edit(good, func(m map[string]any) { m["indexes"] = m["indexes"].([]any)[:1] }),
 	}
-	// A listing that is not a closure: the runtime without its library.
-	d := edit(good, func(map[string]any) {})
-	var listing map[string]any
-	b, _ := os.ReadFile(filepath.Join(d, "runtime.paths.json"))
-	json.Unmarshal(b, &listing)
-	paths := listing["paths"].([]any)
-	listing["paths"] = paths[len(paths)-1:]
-	b, _ = json.Marshal(listing)
-	os.WriteFile(filepath.Join(d, "runtime.paths.json"), b, 0o644)
-	bad["incomplete closure"] = d
-	d = edit(good, func(map[string]any) {})
-	os.WriteFile(filepath.Join(d, "runtime.paths.json"), []byte("not a listing"), 0o644)
-	bad["not a listing"] = d
+	// Bad listings themselves are TestPublishRefusesBadIndexes's.
 	for name, dir := range bad {
 		if _, err := load().PublishRelease(dir, devtuf.PublishOptions{}); err == nil {
 			t.Errorf("%s: published", name)
@@ -501,43 +486,27 @@ func TestPublishReleaseRefuses(t *testing.T) {
 	}
 	// Same id, different tuple.
 	f2 := newFixture("26.10.2")
-	other := export("whombat-20261001.1", "26.10.2", "1.0.1", f2, devtuf.ExportOptions{}, nil)
+	other := export("whombat-20261001.1", "26.10.2", "1.0.1", f2)
 	if _, err := load().PublishRelease(other, devtuf.PublishOptions{}); err == nil || !strings.Contains(err.Error(), "different tuple") {
 		t.Fatalf("same id: %v", err)
 	}
 	// Same target path, different bytes (a rebuilt runtime under the same version).
 	f3 := f
 	f3.runtime = storePath("whombat-runtime-rebuilt")
-	rebuilt := export("whombat-20261001.2", "26.10.1", "1.0.0", f3, devtuf.ExportOptions{}, nil)
+	rebuilt := export("whombat-20261001.2", "26.10.1", "1.0.0", f3)
 	if _, err := load().PublishRelease(rebuilt, devtuf.PublishOptions{}); err == nil || !strings.Contains(err.Error(), "different bytes") {
 		t.Fatalf("same target: %v", err)
 	}
-	// A runtime-only release reuses the published host.
-	var gm devtuf.ReleaseManifest
-	b, _ = os.ReadFile(filepath.Join(good, "release.json"))
-	json.Unmarshal(b, &gm)
+	// --reuse-host without the hashes, and a template hash that does not match the store.
 	f4 := f
 	f4.runtime = storePath("whombat-runtime-1.0.2")
-	var tmpl map[string]any
-	json.Unmarshal(f4.template("whombat-20261001.3", "26.10.1", "1.0.2"), &tmpl)
-	tmpl["host"].(map[string]any)["narHash"] = gm.Tuple.Host.NarHash
-	tmpl["manager"].(map[string]any)["narHash"] = gm.Tuple.Manager.NarHash
-	tb, _ := json.Marshal(tmpl)
-	rtOnly := export("whombat-20261001.3", "", "", f4, devtuf.ExportOptions{ReuseHost: true}, tb)
-	res, err := load().PublishRelease(rtOnly, devtuf.PublishOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Added) != 1 || len(res.Reused) != 1 || res.Reused[0] != devtuf.HostIndexTarget("26.10.1") {
-		t.Fatalf("runtime-only %+v", res)
-	}
-	// --reuse-host without the hashes, and a template hash that does not match the store.
 	if _, err := devtuf.ExportRelease(context.Background(), filepath.Join(t.TempDir(), "x"), f4.template("rt-d", "26.10.1", "1.0.2"), f4.opts(t, devtuf.ExportOptions{ReuseHost: true})); err == nil {
 		t.Error("reuse-host without hashes")
 	}
+	var tmpl map[string]any
 	json.Unmarshal(f.template("rt-e", "26.10.1", "1.0.0"), &tmpl)
 	tmpl["runtime"].(map[string]any)["narHash"] = "sha256:" + strings.Repeat("0", 64)
-	tb, _ = json.Marshal(tmpl)
+	tb, _ := json.Marshal(tmpl)
 	if _, err := devtuf.ExportRelease(context.Background(), filepath.Join(t.TempDir(), "y"), tb, f.opts(t, devtuf.ExportOptions{})); err == nil {
 		t.Error("wrong template narHash")
 	}

@@ -18,7 +18,7 @@ const MAY = '/settings?tab=may';
 const T = permissionsText(ASSISTANT_NAME);
 const K = keptSitesText(ASSISTANT_NAME);
 
-/** The fixture world with servers, recording every write; `risky` sets a server to Ask me first. */
+/** The fixture world with servers, recording every write. */
 function world() {
   const inner = createWebFixtureFetch({ hosts: true });
   const calls: { method: string; path: string; body: unknown }[] = [];
@@ -35,15 +35,7 @@ function world() {
     }
     return inner(req);
   });
-  const risky = (server: string) =>
-    inner(
-      new Request(`http://whombat.test/api/v1${B}/hosts/servers/${server}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ asksFirst: 'risky' }),
-      }),
-    );
-  return { fetch, calls, risky };
+  return { fetch, calls };
 }
 
 describe('Settings → the assistant → What it may do', () => {

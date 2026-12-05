@@ -107,20 +107,16 @@ describe('which whombat-cloud commits a release runs against', () => {
   ];
   const legacy = { control: 'e'.repeat(40), relay: 'f'.repeat(40) };
 
-  it('is the newest record up to the candidate that deployed the part', () => {
+  it('is the newest record up to the candidate that deployed the part, else what the old flow last pinned, or what --cloud names', () => {
     expect(cloudCommits({ given: null, records, upTo: '0.284.2', legacy })).toEqual({
       control: C,
       relay: legacy.relay,
     });
     expect(cloudCommits({ given: null, records, upTo: '0.284.3', legacy })).toEqual({ control: R, relay: R });
     expect(cloudCommits({ given: null, records, upTo: null, legacy })).toEqual({ control: R, relay: R });
-  });
-
-  it('is what the old flow last pinned while no record deployed the part', () => {
+    // No record deployed the part yet.
     expect(cloudCommits({ given: null, records, upTo: '0.284.0', legacy })).toEqual(legacy);
-  });
-
-  it('is the commit --cloud names, for both', () => {
+    // --cloud names one commit for both.
     expect(cloudCommits({ given: A, records, upTo: '0.284.3', legacy })).toEqual({ control: A, relay: A });
   });
 

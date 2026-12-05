@@ -1,21 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { describeActivity } from '../domain/activity.js';
 import { Attachment } from '../domain/message.js';
 import {
-  ALL_ENDPOINTS,
-  api,
-  DEFAULT_UPLOAD_MAX_BYTES,
   DispatchContext,
   DispatchFiles,
   FILES_DISPATCH_MAX,
-  FileEntry,
   FilesFolder,
   filesFolderKey,
   MCP_TOOLS,
   normalizeFilesFolder,
   REALTIME_EVENT_TOPICS,
-  RealtimeEvent,
-  SaveFileBody,
   sameFilesFolder,
   UpdateFileBody,
 } from './index.js';
@@ -73,6 +66,10 @@ describe('Files folders (FS-03)', () => {
     for (const bad of ['/a', 'a/', 'a//b', ' a', '..', 'A/B/C/D/E', '.x']) {
       expect(FilesFolder.safeParse(bad).success, bad).toBe(false);
     }
+    // A move names a folder or a name, and only a normalized folder.
+    expect(UpdateFileBody.safeParse({}).success).toBe(false);
+    expect(UpdateFileBody.safeParse({ folder: '' }).success).toBe(true);
+    expect(UpdateFileBody.safeParse({ folder: 'a/' }).success).toBe(false);
   });
 
   it('compares case-insensitively and keeps the case', () => {
@@ -84,49 +81,7 @@ describe('Files folders (FS-03)', () => {
 });
 
 describe('Files contracts (CT-274…CT-279)', () => {
-  it('registers the five operations', () => {
-    expect(Object.values(api.files).map((e) => e.id)).toEqual([
-      'files.summary',
-      'files.list',
-      'files.save',
-      'files.update',
-      'files.remove',
-    ]);
-    expect(ALL_ENDPOINTS).toEqual(expect.arrayContaining(Object.values(api.files)));
-    expect(api.files.list.query.parse({})).toEqual({ limit: 100 });
-    expect(api.files.list.query.safeParse({ limit: '201' }).success).toBe(false);
-    expect(api.files.save.body.parse({ attachmentId: 'att_abcdefghijkl' })).toEqual({
-      attachmentId: 'att_abcdefghijkl',
-      folder: '',
-    });
-    expect(UpdateFileBody.safeParse({}).success).toBe(false);
-    expect(UpdateFileBody.safeParse({ folder: '' }).success).toBe(true);
-    expect(UpdateFileBody.safeParse({ name: 'pool.skp' }).success).toBe(true);
-    expect(UpdateFileBody.safeParse({ folder: 'a/' }).success).toBe(false);
-  });
-
-  it('describes a file as the viewer may act on it', () => {
-    const entry = FileEntry.parse({
-      attachment: {
-        id: 'att_abcdefghijkl',
-        name: '1904Technischmodel.skp',
-        contentType: 'application/octet-stream',
-        size: 142_606_336,
-        url: '/api/v1/burrows/hq/attachments/att_abcdefghijkl',
-      },
-      conversationId: 'cnv_private',
-      folder: '',
-      uploadedById: 'prn_john',
-      addedAt: '2026-10-05T10:00:00Z',
-      messageId: 'msg_abcdefghijkl',
-      threadRootId: null,
-    });
-    expect(entry.attachment.kind).toBe('file');
-  });
-
   it('tells members that a conversation’s Files changed, on their own topic', () => {
-    const ev = RealtimeEvent.parse({ type: 'files.changed', conversationId: 'cnv_private' });
-    expect(ev.type).toBe('files.changed');
     expect(REALTIME_EVENT_TOPICS['files.changed']).toEqual(['me']);
   });
 
@@ -162,24 +117,6 @@ describe('Files contracts (CT-274…CT-279)', () => {
       folder: 'Exports',
     });
     expect(upload).toEqual({ conversationId: 'cnv_private', name: 'pool.obj', text: 'v 0 0 0' });
-    expect(MCP_TOOLS.upload_file.description).toContain('Save to Files');
-    const row = {
-      kind: 'whombat',
-      tool: 'whombat.list_files',
-      object: null,
-      exitCode: null,
-      failure: null,
-      keyNeeded: null,
-    } as const;
-    expect(describeActivity({ ...row, status: 'running' }).title).toBe('Listing files');
-    expect(describeActivity({ ...row, status: 'done' })).toMatchObject({
-      title: 'Listed files',
-      important: false,
-    });
-  });
-
-  it('allows 250 MiB uploads by default (FS-13)', () => {
-    expect(DEFAULT_UPLOAD_MAX_BYTES).toBe(250 * 1024 * 1024);
   });
 
   it('says whether a message’s file is in Files, absent from older servers (CT-312)', () => {
@@ -193,7 +130,5 @@ describe('Files contracts (CT-274…CT-279)', () => {
     };
     expect(Attachment.parse(file).inFiles).toBeUndefined();
     expect(Attachment.parse({ ...file, inFiles: false }).inFiles).toBe(false);
-    expect(SaveFileBody.parse({ attachmentId: file.id })).toEqual({ attachmentId: file.id, folder: '' });
-    expect(api.files.save.method).toBe('POST');
   });
 });

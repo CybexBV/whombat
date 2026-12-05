@@ -71,14 +71,10 @@ describe('read endpoints validate against their contract response schema', () =>
     expect(rows.length).toBeGreaterThan(0);
   });
 
-  it('search.query', async () => {
+  it('search.query, and search.ask answers the seeded query and returns a none status for anything else', async () => {
     const fetchFn = createFixtureFetch();
     const body = await getJson(fetchFn, '/burrows/burrow-hq/search?q=rounding+order+VAT+invoices');
     expect(() => endpoint('search.query').response.parse(body)).not.toThrow();
-  });
-
-  it('search.ask answers the seeded query and returns a none status for anything else', async () => {
-    const fetchFn = createFixtureFetch();
     const asked = await fetchFn(`${BASE}/burrows/burrow-hq/search/answers`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -139,14 +135,10 @@ describe('read endpoints validate against their contract response schema', () =>
     expect(missing.status).toBe(404);
   });
 
-  it('canvases.get', async () => {
+  it('canvases, work.needsYou and deployments', async () => {
     const fetchFn = createFixtureFetch();
-    const body = await getJson(fetchFn, '/burrows/burrow-hq/canvases/invoice-pdf-export-plan');
-    expect(() => endpoint('canvases.get').response.parse(body)).not.toThrow();
-  });
-
-  it('canvases.content, work.needsYou and deployments (contracts 0.55)', async () => {
-    const fetchFn = createFixtureFetch();
+    const canvas = await getJson(fetchFn, '/burrows/burrow-hq/canvases/invoice-pdf-export-plan');
+    expect(() => endpoint('canvases.get').response.parse(canvas)).not.toThrow();
     const content = await getJson(fetchFn, '/burrows/burrow-hq/canvases/invoice-pdf-export-plan/content');
     expect(endpoint('canvases.content').response.parse(content)).toMatchObject({
       markdown: expect.stringContaining('# Invoice PDF export'),
@@ -167,14 +159,6 @@ describe('read endpoints validate against their contract response schema', () =>
       ['api', 'dpl_api-prod-2'],
       ['web', 'dpl_web-prod-1'],
     ]);
-  });
-});
-
-describe('unimplemented endpoints 404', () => {
-  it('runs.log is out of scope', async () => {
-    const fetchFn = createFixtureFetch();
-    const res = await fetchFn(`${BASE}/burrows/burrow-hq/runs/1907/log`);
-    expect(res.status).toBe(404);
   });
 });
 
@@ -501,19 +485,7 @@ describe('FixtureFetchOptions (TODO 16.4: forcing quiet loading/error states)', 
 
     const ok = await getJson(fetchFn, '/burrows/burrow-hq/bootstrap');
     expect(() => endpoint('conversations.bootstrap').response.parse(ok)).not.toThrow();
-  });
-
-  it('failing is a fixed set: a retry of the same endpoint keeps failing', async () => {
-    const fetchFn = createFixtureFetch({ failing: new Set(['audit.list']) });
-    const first = await fetchFn(`${BASE}/burrows/burrow-hq/audit`);
-    const second = await fetchFn(`${BASE}/burrows/burrow-hq/audit`);
-    expect(first.status).toBe(500);
-    expect(second.status).toBe(500);
-  });
-
-  it('with no options, behaves exactly like createFixtureFetch() (no latency, nothing failing)', async () => {
-    const fetchFn = createFixtureFetch({});
-    const res = await fetchFn(`${BASE}/burrows/burrow-hq/agent`);
-    expect(res.status).toBe(200);
+    // A fixed set: asking again keeps failing.
+    expect((await fetchFn(`${BASE}/burrows/burrow-hq/agent`)).status).toBe(500);
   });
 });

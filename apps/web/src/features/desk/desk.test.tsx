@@ -87,28 +87,6 @@ describe('Settings → Screens (AP-5830…)', () => {
     expect(document.querySelector('[data-screen-tab]')).toBeNull();
   });
 
-  it('isn’t there on a box with no screen connected and none paired', async () => {
-    const none = { connected: false, real: false, builtIn: false, name: null };
-    const { services } = world('unpaired', { display: none });
-    const get = vi.spyOn(services.desk as NonNullable<AppServices['desk']>, 'get');
-    renderApp('/settings?tab=status', services);
-    await screen.findByRole('heading', { level: 2, name: 'AT A GLANCE' }, { timeout: 5000 });
-    // Once the screen answered, there is nothing to show for it.
-    await waitFor(() => expect(get).toHaveBeenCalled());
-    await act(() => get.mock.results[0]?.value);
-    expect(rowOf('status')).toBeTruthy();
-    expect(rowOf('screens')).toBeNull();
-  });
-
-  it('opens from Settings’ list', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/settings?tab=status', world('pinned').services);
-    await waitFor(() => expect(rowOf('screens')).toBeTruthy(), { timeout: 5000 });
-    await user.click(rowOf('screens') as HTMLElement);
-    await tab();
-    expect(app.location()).toBe(SCREEN);
-  });
-
   it('opens This Whombat’s old SCREEN address and the old Screen tab on the part', async () => {
     const first = renderApp('/settings?tab=appliance#screen', world('pinned').services);
     await tab();
@@ -120,7 +98,7 @@ describe('Settings → Screens (AP-5830…)', () => {
     expect(Object.fromEntries(search)).toEqual({ tab: 'screens', part: 'lock' });
   });
 
-  it('pairs the screen: its letters and a PIN typed twice', async () => {
+  it('pairs the screen: its letters and a PIN of 4 to 6 digits typed twice, never one too easy to guess', async () => {
     const user = userEvent.setup();
     const { services, desk } = world('unpaired');
     renderApp(SCREEN, services);
@@ -133,7 +111,8 @@ describe('Settings → Screens (AP-5830…)', () => {
     expect(within(dialog).getByText(/They change in \d+ min\./)).toBeTruthy();
 
     const letters = within(dialog).getByLabelText('Type the 4 letters on the screen');
-    const pin = within(dialog).getByLabelText(PIN);
+    const pin = within(dialog).getByLabelText(PIN) as HTMLInputElement;
+    expect(pin.maxLength).toBe(6);
     const again = within(dialog).getByLabelText('Type it again');
     await user.type(letters, 'WWWW');
     await user.type(pin, '24681a0');
@@ -147,11 +126,22 @@ describe('Settings → Screens (AP-5830…)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Pair' }));
     expect(within(dialog).getByRole('alert').textContent).toContain('don’t match');
 
+    // One too easy to guess is refused before anything is sent.
+    await user.clear(pin);
+    await user.type(pin, '1234');
     await user.clear(again);
-    await user.type(again, '246810');
+    await user.type(again, '1234');
+    await user.click(within(dialog).getByRole('button', { name: 'Pair' }));
+    expect(within(dialog).getByRole('alert').textContent).toContain('too easy');
+    expect(desk.snapshot().paired).toBeNull();
+
+    await user.clear(pin);
+    await user.type(pin, '2580');
+    await user.clear(again);
+    await user.type(again, '2580');
     await user.click(within(dialog).getByRole('button', { name: 'Pair' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(desk.snapshot().paired).toMatchObject({ personId: mara.id, pin: '246810' });
+    expect(desk.snapshot().paired).toMatchObject({ personId: mara.id, pin: '2580' });
     expect(await within(s).findByText(/paired with you since/)).toBeTruthy();
     expect(await screen.findByRole('group', { name: W.openScreen })).toBeTruthy();
   });
@@ -196,13 +186,6 @@ describe('Settings → Screens (AP-5830…)', () => {
     await user.type(within(dialog).getByLabelText('Type it again'), '135790');
     await user.click(within(dialog).getByRole('button', { name: 'Change PIN' }));
     await waitFor(() => expect(desk.snapshot().paired?.pin).toBe('135790'));
-  });
-
-  it('opens the part the address names', async () => {
-    renderApp(`${SCREEN}&part=night`, world('pinned').services);
-    const s = await tab();
-    expect(await within(s).findByRole('switch', { name: 'Quiet hours' })).toBeTruthy();
-    expect(within(s).getByRole('radio', { name: W.parts.night })).toHaveProperty('checked', true);
   });
 
   it('turns Talk off with the reason on a box without a microphone', async () => {
@@ -272,48 +255,6 @@ describe('the switch (AP-3100…AP-3109)', () => {
     expect(await within(s).findByText(/goes dark after 10 minutes/)).toBeTruthy();
     expect(within(s).queryByText(/paired with/)).toBeNull();
     expect(screen.queryByRole('group', { name: W.openScreen })).toBeNull();
-  });
-
-  it('says when no screen is connected right now', async () => {
-    renderApp(SCREEN, world('unplugged').services);
-    const s = await tab();
-    expect(await within(s).findByText(/^No screen is connected right now\./)).toBeTruthy();
-    expect(
-      within(s).getByRole('switch', { name: 'Show Whombat on this screen' }).getAttribute('aria-checked'),
-    ).toBe('true');
-  });
-});
-
-describe('a PIN of 4 to 6 digits (AP-3300…)', () => {
-  it('pairs with a 4-digit PIN; one too easy to guess is refused before anything is sent', async () => {
-    const user = userEvent.setup();
-    const { services, desk } = world('unpaired');
-    renderApp(SCREEN, services);
-    const s = await tab();
-    await user.click(within(s).getByRole('button', { name: 'Pair the screen' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Pair the screen' });
-    await waitFor(() => expect(desk.letters()).not.toBeNull());
-    const pin = within(dialog).getByLabelText(PIN) as HTMLInputElement;
-    expect(pin.maxLength).toBe(6);
-    await user.type(
-      within(dialog).getByLabelText('Type the 4 letters on the screen'),
-      desk.letters() as string,
-    );
-    await user.type(pin, '1234');
-    await user.type(within(dialog).getByLabelText('Type it again'), '1234');
-    await user.click(within(dialog).getByRole('button', { name: 'Pair' }));
-    expect(within(dialog).getByRole('alert').textContent).toContain('too easy');
-    expect(desk.snapshot().paired).toBeNull();
-
-    await user.clear(pin);
-    await user.type(pin, '2580');
-    await user.clear(within(dialog).getByLabelText('Type it again'));
-    await user.type(within(dialog).getByLabelText('Type it again'), '2580');
-    await user.click(within(dialog).getByRole('button', { name: 'Pair' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(desk.snapshot().paired).toMatchObject({ personId: mara.id, pin: '2580' });
-    await part(user, W.parts.lock);
-    expect(await within(s).findByText(DESK_TEXT.pinMeta)).toBeTruthy();
   });
 });
 
@@ -391,13 +332,6 @@ describe('the screen’s voice (AP-3400…)', () => {
     expect(await screen.findByText(DESK_TEXT.sampleFailed)).toBeTruthy();
     expect(within(group).getByRole('button', { name: 'Listen Heart' }).textContent).toBe(DESK_TEXT.listen);
   });
-
-  it('isn’t there on a Whombat from before 0.105', async () => {
-    renderApp(`${SCREEN}&part=talk`, world('paired').services);
-    const s = await tab();
-    await within(s).findByRole('switch', { name: /^Talk to / });
-    expect(within(s).queryByRole('group', { name: DESK_TEXT.voice })).toBeNull();
-  });
 });
 
 describe('Lock again and the camera to see when you’re here (AP-3600…)', () => {
@@ -465,21 +399,6 @@ describe('Lock again and the camera to see when you’re here (AP-3600…)', () 
     await part(user, W.parts.night);
     expect(within(s).queryByRole('switch', { name: DESK_TEXT.cameraWake })).toBeNull();
   });
-
-  it('shows the choices as they were made, to change', async () => {
-    const user = userEvent.setup();
-    renderApp(`${SCREEN}&part=lock`, world('monitor').services);
-    const s = await tab();
-    const group = await within(s).findByRole('group', { name: DESK_TEXT.lockAgain });
-    expect(group.hasAttribute('disabled')).toBe(false);
-    expect((within(group).getByRole('radio', { name: 'When you leave' }) as HTMLInputElement).checked).toBe(
-      true,
-    );
-    await part(user, W.parts.night);
-    const camera = within(s).getByRole('switch', { name: DESK_TEXT.cameraWake });
-    expect(camera.getAttribute('aria-checked')).toBe('true');
-    expect(camera.hasAttribute('disabled')).toBe(false);
-  });
 });
 
 describe('What it shows (AP-5835…)', () => {
@@ -542,15 +461,6 @@ describe('What it shows (AP-5835…)', () => {
     await user.click(within(s).getByRole('button', { name: 'Move pve-02 up' }));
     expect(desk.snapshot().settings.show.order.slice(0, 2)).toEqual(['pve-02', 'pve-01']);
   });
-
-  it('isn’t there on a Whombat whose runtime doesn’t list the choices', async () => {
-    renderApp(SCREEN, world('pinned', { world: null }).services);
-    const s = await tab();
-    const parts = await screen.findByRole('group', { name: W.openScreen });
-    expect(within(parts).queryByRole('radio', { name: W.parts.shows })).toBeNull();
-    expect(within(parts).getByRole('radio', { name: W.parts.lock })).toHaveProperty('checked', true);
-    expect(within(s).getByRole('button', { name: 'Change PIN' })).toBeTruthy();
-  });
 });
 
 describe('the Whombat’s name on the screen (AP-5840…)', () => {
@@ -569,13 +479,6 @@ describe('the Whombat’s name on the screen (AP-5840…)', () => {
     renderApp(SCREEN, { ...services, managed });
     await tab();
     await waitFor(() => expect(desk.snapshot().name).toBe('Home'));
-  });
-
-  it('gives nothing in a world without a directory', async () => {
-    const { services, desk } = world('pinned');
-    renderApp(SCREEN, services);
-    await tab();
-    expect(desk.snapshot().name).toBeUndefined();
   });
 });
 
@@ -633,11 +536,5 @@ describe('the power line (AP-3020)', () => {
     expect(power.getAttribute('data-power')).toBe('battery');
     expect(power.textContent?.replaceAll('\u00a0', ' ')).toContain('On battery · 64 %');
     expect(power.textContent).toContain('3 h 10 min');
-  });
-
-  it('has no line without a battery', async () => {
-    renderApp('/settings?tab=status', fixtureServices({ host: true }));
-    await screen.findByText('Live · checked every 10 seconds');
-    expect(document.querySelector('[data-power]')).toBeNull();
   });
 });

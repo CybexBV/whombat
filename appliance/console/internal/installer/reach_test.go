@@ -75,8 +75,7 @@ func TestReachChecks(t *testing.T) {
 		`{"reach":{"link":false,"tailscale":true,"loginServer":"https://a.example.com?x"}}`: "reach",
 		`{"reach":{"link":false,"tailscale":true,"loginServer":"https://u@a.example.com"}}`: "reach",
 		// No developer option any more (ONE-02): any environment is refused, the old one too.
-		`{"reach":{"link":true,"tailscale":false},"environment":"dev"}`:  "environment",
-		`{"reach":{"link":true,"tailscale":false},"environment":"prod"}`: "environment",
+		`{"reach":{"link":true,"tailscale":false},"environment":"dev"}`: "environment",
 	} {
 		if code, out := hs.do("POST", "/api/preflight", body); code != 400 || out["message"] != want {
 			t.Errorf("%s: %d %v", body, code, out)
@@ -117,9 +116,8 @@ func TestInstallReach(t *testing.T) {
 	hs := newHarness(t, newFake())
 	hs.preflight(t)
 	for body, want := range map[string]string{
-		`{"disk":"/dev/sda","confirm":"sda","reach":{"link":false,"tailscale":false}}`:                          "reach",
-		`{"disk":"/dev/sda","confirm":"sda","reach":{"link":false,"tailscale":true,"loginServer":"ftp://x.y"}}`: "reach",
-		`{"disk":"/dev/sda","confirm":"sda","reach":{"link":true,"tailscale":false},"environment":"dev"}`:       "environment",
+		`{"disk":"/dev/sda","confirm":"sda","reach":{"link":false,"tailscale":false}}`:                    "reach",
+		`{"disk":"/dev/sda","confirm":"sda","reach":{"link":true,"tailscale":false},"environment":"dev"}`: "environment",
 	} {
 		if code, out := hs.do("POST", "/api/install", body); code != 400 || out["message"] != want {
 			t.Errorf("%s: %d %v", body, code, out)

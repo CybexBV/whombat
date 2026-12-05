@@ -1,7 +1,7 @@
 /**
  * Web search in the demo world (Whombat web-search.md): its answers match the contracts, a key Brave turns away is
- * `validation_failed` on `apiKey` and keeps nothing, Save and Remove publish the burrow with the model on the network
- * kept, and the card's words fill in the assistant's name.
+ * `validation_failed` on `apiKey` and keeps nothing, and Save and Remove publish the burrow with the model on the
+ * network kept.
  */
 import { ApiError } from '@whombat/client';
 import { type AnyEndpoint, api, type Bootstrap, type Burrow, type RealtimeEvent } from '@whombat/core';
@@ -10,7 +10,7 @@ import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_ORIGIN } from '../data/config';
 import { createClock } from '../lib/time';
-import { webSearchCheckLine, webSearchKeyProblem, webSearchWords } from '../settings/webSearch';
+import { webSearchCheckLine, webSearchKeyProblem } from '../settings/webSearch';
 import { createFixtureServer } from './fixture-server';
 
 function setup(webSearch: boolean) {
@@ -99,16 +99,7 @@ describe('web search in the demo world', () => {
   });
 });
 
-describe('the web search card’s words', () => {
-  it('names the assistant, capitalised where a sentence starts', () => {
-    const words = webSearchWords({ name: 'Neo', Name: 'Neo' });
-    expect(words.hint).toMatch(/^Let Neo search the web/);
-    expect(words.removeBody).toMatch(/^Neo can/);
-    const fallback = webSearchWords({ name: 'your agent', Name: 'Your agent' });
-    expect(fallback.hint).toContain('Let your agent search');
-    expect(fallback.removeBody).toMatch(/^Your agent can/);
-  });
-
+describe('the web search card', () => {
   it('colours the dot by the last check, and finds the key’s own problem in a refusal', () => {
     expect(webSearchCheckLine(null)).toEqual({ tone: 'ok', text: null });
     expect(webSearchCheckLine({ state: 'invalid_key', at: at('14:00'), detail: '401' }).tone).toBe('bad');

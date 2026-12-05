@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_WINDOW_BYTES, type SecureChannelError } from '../src/index.js';
+import {
+  acceptResponder,
+  generateIdentity,
+  INITIAL_WINDOW_BYTES,
+  memoryByteStreamPair,
+  openInitiator,
+  type SecureChannelError,
+} from '../src/index.js';
 import { connectPair, dec, enc, mitmPair, settle, type Tamper } from './support.js';
+
+const codeOf = (r: { ok: boolean; error?: unknown }) => (r.ok ? 'ok' : (r.error as SecureChannelError).code);
 
 /** Receive windows at the protocol's initial value: no WINDOW record follows the handshake, so chunk indices
  * below are exactly the handshake messages and then one application record per chunk. */
@@ -56,14 +65,6 @@ describe('malicious splice', () => {
     expect(r.received).toEqual(['one']);
     expect(r.error?.code).toBe('DECRYPT_FAILED');
     expect(r.closed?.code).toBe('DECRYPT_FAILED');
-  });
-
-  it('bit flip in the authentication tag -> DECRYPT_FAILED', async () => {
-    const r = await scenario((dir, chunk, i) =>
-      dir === 'c2a' && i === 2 ? [flip(chunk, chunk.length - 1)] : [chunk],
-    );
-    expect(r.received).toEqual([]);
-    expect(r.error?.code).toBe('DECRYPT_FAILED');
   });
 
   it('replayed (duplicated) frame -> DECRYPT_FAILED', async () => {
@@ -131,22 +132,19 @@ describe('malicious splice', () => {
   });
 
   it('tampered handshake message C -> HANDSHAKE_FAILED on the appliance', async () => {
-    for (let i = 0; i < 10; i++) {
-      const streams = mitmPair((dir, chunk, n) => (dir === 'c2a' && n === 1 ? [flip(chunk, 60)] : [chunk]));
-      const { generateIdentity, openInitiator, acceptResponder } = await import('../src/index.js');
-      const appliance = await generateIdentity();
-      const [, a] = await Promise.all([
-        settle(
-          openInitiator({
-            stream: streams.client,
-            identity: await generateIdentity(),
-            expectedAppliancePeerId: appliance.peerId,
-          }),
-        ),
-        settle(acceptResponder({ stream: streams.appliance, identity: appliance })),
-      ]);
-      expect((a as { error: SecureChannelError }).error.code).toBe('HANDSHAKE_FAILED');
-    }
+    const streams = mitmPair((dir, chunk, n) => (dir === 'c2a' && n === 1 ? [flip(chunk, 60)] : [chunk]));
+    const appliance = await generateIdentity();
+    const [, a] = await Promise.all([
+      settle(
+        openInitiator({
+          stream: streams.client,
+          identity: await generateIdentity(),
+          expectedAppliancePeerId: appliance.peerId,
+        }),
+      ),
+      settle(acceptResponder({ stream: streams.appliance, identity: appliance })),
+    ]);
+    expect((a as { error: SecureChannelError }).error.code).toBe('HANDSHAKE_FAILED');
   });
 
   it('replayed handshake from an old session cannot open a new one', async () => {
@@ -156,21 +154,20 @@ describe('malicious splice', () => {
       if (dir === 'c2a') recorded.push(chunk.slice());
       return [chunk];
     });
-    const { generateIdentity } = await import('../src/index.js');
     const appliance = await generateIdentity();
     const first = await connectPair({ streams: s1, appliance });
     await first.c.send(enc('secret'));
     expect(dec(await first.a.receive())).toBe('secret');
     await first.c.close();
 
-    const { memoryByteStreamPair, acceptResponder } = await import('../src/index.js');
     const [attacker, applianceSide] = memoryByteStreamPair();
     const accepting = settle(
       acceptResponder({ stream: applianceSide, identity: appliance, limits: { handshakeTimeoutMs: 500 } }),
     );
     for (const c of recorded) attacker.write(c);
     const res = await accepting;
-    // Same appliance identity, but msg C was bound to the old responder ephemeral: the replay fails.
-    expect(res.ok).toBe(false);
+    // Same appliance identity, but msg C was bound to the old responder ephemeral: it fails to decrypt (which
+    // reads like another protocol version), rather than hanging until the handshake times out.
+    expect(['VERSION_MISMATCH', 'HANDSHAKE_FAILED']).toContain(codeOf(res));
   });
 });

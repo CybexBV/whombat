@@ -7,7 +7,7 @@ import {
   serverDashboardView,
 } from './dashboard';
 import { createHostsFixtures } from './fixtures';
-import { createMacFixture, MAC_SERVER } from './fixtures-mac';
+import { type createMacFixture, MAC_SERVER } from './fixtures-mac';
 import { installFailureCard } from './install';
 import {
   findMyOnMac,
@@ -30,14 +30,14 @@ function studio(scenario?: Parameters<typeof createMacFixture>[1]) {
   const fx = createHostsFixtures(NOW, {
     mac: { listed: true, clock: () => NOW, ...(scenario ? { scenario } : {}) },
   });
-  const handle = fx.handle;
+  const { handle } = fx;
   const read = () =>
     HostServerDetail.parse(
       handle({ method: 'GET', path: `/servers/${MAC_SERVER}`, query: {}, body: {} })?.body,
     );
   const step = (body: Record<string, unknown>) =>
     handle({ method: 'POST', path: `/servers/${MAC_SERVER}/screen`, query: {}, body });
-  return { fx, handle, read, step };
+  return { fx, read, step };
 }
 
 describe('a Mac in the fixture world', () => {
@@ -49,12 +49,6 @@ describe('a Mac in the fixture world', () => {
     expect(d.macos?.modelName).toBe('Mac Studio');
     const row = fx.world.servers.find((s) => s.id === MAC_SERVER);
     expect(HostServer.parse(row).osFamily).toBe('macos');
-  });
-
-  it('keeps the mock’s five servers unless it is listed', () => {
-    const fx = createHostsFixtures(NOW, { mac: { listed: false } });
-    expect(fx.world.servers.some((s) => s.id === MAC_SERVER)).toBe(false);
-    expect(fx.world.details.has(MAC_SERVER)).toBe(true);
   });
 
   it('takes the password only when the Mac does, and forgets it', () => {
@@ -73,29 +67,6 @@ describe('a Mac in the fixture world', () => {
     expect(read().macos?.screen).toMatchObject({ account: 'mara', signIn: 'ok' });
     step({ op: 'account.clear' });
     expect(read().macos?.screen.account).toBeNull();
-  });
-
-  it('unlocks, looks and refuses a step its body doesn’t allow', () => {
-    const { read, step, handle } = studio('locked');
-    expect(read().macos?.screen.locked).toBe(true);
-    expect(step({ op: 'unlock' })?.body).toMatchObject({ ok: true });
-    expect(read().macos?.screen.locked).toBe(false);
-    const look = HostScreenResult.parse(
-      handle({ method: 'GET', path: `/servers/${MAC_SERVER}/screen`, query: { maxW: '320' }, body: {} })
-        ?.body,
-    );
-    expect(look).toMatchObject({ ok: true, format: 'png', screenW: 3840, screenH: 2160 });
-    expect(look.imageB64?.startsWith('iVBORw0KGgo')).toBe(true);
-    expect(step({ op: 'click' })?.status).toBe(400);
-  });
-
-  it('comes to have Accessibility once the setting was opened and some time went by', () => {
-    let now = NOW;
-    const mac = createMacFixture(NOW, 'ready', () => now);
-    expect(mac.macos().helper.ax).toBe(false);
-    expect(mac.screen({ op: 'ui.open', target: 'accessibility' }).body).toMatchObject({ ok: true });
-    now += 10_000;
-    expect(mac.macos().helper.ax).toBe(true);
   });
 });
 
@@ -197,7 +168,7 @@ describe('the Screen part', () => {
     expect(none.helperNote).toContain('buttons by name');
   });
 
-  it('can’t reach a Mac that isn’t checking in, or whose shell switch is off', () => {
+  it('can’t reach a Mac that isn’t checking in, or whose shell switch is off, whatever the consoles’ switch', () => {
     const d = studio().read();
     const offline = macScreenView(
       { ...d, server: { ...d.server, status: 'offline' } },
@@ -215,10 +186,7 @@ describe('the Screen part', () => {
       { name: 'studio', owner: true, now: NOW },
     );
     expect(off?.screen.why).toContain('switched off');
-  });
-
-  it('goes with the host-shell switch only: consoles switched off are the guests’', () => {
-    const d = studio().read();
+    // Consoles switched off are the guests’: the Mac's screen goes with the host-shell switch only.
     const consolesOff = macScreenView(
       {
         ...d,

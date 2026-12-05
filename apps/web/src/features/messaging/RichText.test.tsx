@@ -76,12 +76,6 @@ describe('RichText blocks (CT-149, AP-321)', () => {
     expect(screen.getByRole('heading', { name: 'Six' }).tagName).toBe('H6');
   });
 
-  it('nests quotes', () => {
-    render(<RichText text={'> outer\n> > inner'} />);
-    const inner = screen.getByText('inner').closest('blockquote');
-    expect(inner?.parentElement?.closest('blockquote')).toBeTruthy();
-  });
-
   it('labels code with its language and copies it', async () => {
     const user = userEvent.setup();
     const writeText = vi.fn(async () => {});

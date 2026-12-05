@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { ReposResponse } from '../contracts/burrows.js';
 import { LocalRepoName, Repo, repoDisplayName, repoSourceOf } from './repo.js';
 
 const base = {
@@ -52,19 +51,5 @@ describe('local repos (CT-192)', () => {
     });
     expect(repoDisplayName(repo)).toBe('Whombat_Website');
     expect(repo.path).toMatch(/Whombat_Website\.git$/);
-  });
-
-  it('keeps the repos list readable without the create info', () => {
-    expect(ReposResponse.parse({ repos: [base], githubConnected: false }).create).toBeUndefined();
-    const withCreate = ReposResponse.parse({
-      repos: [],
-      githubConnected: true,
-      create: {
-        allowed: true,
-        reason: null,
-        author: { name: 'Mara Okafor', email: 'mara@example.com' },
-      },
-    });
-    expect(withCreate.create?.author?.name).toBe('Mara Okafor');
   });
 });

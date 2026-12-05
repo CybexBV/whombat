@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytesToBase64, IMAGE_MAX_PIXELS, imageHeader, screenshotAcceptable } from './images';
+import { bytesToBase64, imageHeader, screenshotAcceptable } from './images';
 
 function png(width: number, height: number): Uint8Array<ArrayBuffer> {
   const b = new Uint8Array(33);
@@ -65,7 +65,8 @@ describe('screenshotAcceptable', () => {
     expect(screenshotAcceptable(png(10, 10), 'image/png', 32)).toBe(false);
     expect(screenshotAcceptable(png(8193, 10), 'image/png', 1024)).toBe(false);
     expect(screenshotAcceptable(png(10, 8193), 'image/png', 1024)).toBe(false);
-    expect(screenshotAcceptable(png(8000, 2001), 'image/png', 1024)).toBe(8000 * 2001 <= IMAGE_MAX_PIXELS);
+    // Each side is within the limit, but 16,008,000 pixels is over the total.
+    expect(screenshotAcceptable(png(8000, 2001), 'image/png', 1024)).toBe(false);
     expect(screenshotAcceptable(png(0, 10), 'image/png', 1024)).toBe(false);
     expect(screenshotAcceptable(jpeg(10, 0), 'image/jpeg', 1024)).toBe(false);
   });

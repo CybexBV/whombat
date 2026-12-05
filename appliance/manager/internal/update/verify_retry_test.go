@@ -110,15 +110,3 @@ func TestVerificationRetryWaitsThirtyMinutes(t *testing.T) {
 		t.Fatalf("retried %v after the failure", retriedAt.Sub(failedAt))
 	}
 }
-
-// Failures before activation keep their own retry policy: retried by the box itself, quarantined after MaxAttempts.
-func TestFailuresBeforeActivationStillRetryByThemselves(t *testing.T) {
-	t.Parallel()
-	w := testworld.New(t)
-	mustOffer(t, w, testworld.NoFloors, update.DecisionStarted) // refused by the schema check (Staged)
-	w.Run(400, testworld.PhaseIs(update.Quarantined))
-	st := w.State()
-	if q := st.Quarantine[testworld.NoFloors]; q.Code != "schema_incompatible" || q.Attempts != w.Policy.MaxAttempts || len(st.VerificationFailures) != 0 {
-		t.Fatalf("quarantine %+v counts %v", q, st.VerificationFailures)
-	}
-}

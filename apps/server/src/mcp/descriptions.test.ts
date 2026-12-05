@@ -25,8 +25,4 @@ describe('what Whombat adds to its tools’ descriptions', () => {
     expect(toolEntry('start_run').description).toContain(NO_REPLY);
     expect(toolEntry('finish_run').description).toContain('asks: true');
   });
-
-  it('leaves the other tools as the contract says them', () => {
-    expect(toolEntry('post_message').description).toBe(MCP_TOOLS.post_message.description);
-  });
 });

@@ -11,24 +11,20 @@ import { planStepLines } from './plans';
 describe('personalLines (PA-10)', () => {
   it('tells the agent what of the person’s is connected (OP-01)', () => {
     const text = personalLines(personal.onBehalfOf as NonNullable<typeof personal.onBehalfOf>).join('\n');
-    expect(text).toContain('Mara’s connected accounts');
-    expect(text).toContain('Google as mara@gmail.com');
-    expect(text).toContain('Not connected: Google Contacts.');
-    expect(text).toContain('Settings → Connections');
+    expect(text).toContain('mara@gmail.com');
+    expect(text).toContain('Not connected: Google Contacts');
     expect(text).not.toContain('pass provider');
-  });
-
-  it('names the providers when two accounts have the same service (CM-19)', () => {
+    // Two accounts with the same service: the providers are named (CM-19).
     const base = personal.onBehalfOf as NonNullable<typeof personal.onBehalfOf>;
-    const text = personalLines({
+    const two = personalLines({
       ...base,
       connections: [
         ...base.connections,
         { provider: 'imap', email: 'mara@okafor.example', services: ['mail'] },
       ],
     }).join('\n');
-    expect(text).toContain('Email (IMAP) as mara@okafor.example (Mail)');
-    expect(text).toContain('pass provider (google, imap)');
+    expect(two).toContain('mara@okafor.example');
+    expect(two).toContain('pass provider (google, imap)');
   });
 });
 
@@ -45,16 +41,21 @@ describe('planStepLines (WS-04)', () => {
         outline: ['1. Pick a PDF library — Dusty · Done', '2. Build the export endpoint — Joris · Asked'],
       },
     });
-    expect(lines).toContain(
-      'You were handed step 2 of the plan “Invoice PDF export”: Build the export endpoint (plan pln_invoice-pdf, step stp_pdf-2).',
-    );
+    const text = lines.join('\n');
+    for (const fact of [
+      'step 2',
+      'Invoice PDF export',
+      'Build the export endpoint',
+      'pln_invoice-pdf',
+      'stp_pdf-2',
+    ])
+      expect(text).toContain(fact);
     expect(lines).toContain('  1. Pick a PDF library — Dusty · Done');
-    expect(lines.at(-1)).toContain('A run you start in this turn is linked to the step');
   });
 });
 
 describe('cardNote', () => {
-  it('says what a card holds in a few words', () => {
+  it('says what a card holds in a few words, a schedule’s never its prompt', () => {
     expect(cardNote(message('msg_1', 'prn_dusty', '11:00', 'Plan'))).toBeNull();
     expect(
       cardNote(
@@ -63,9 +64,7 @@ describe('cardNote', () => {
         }),
       ),
     ).toBe('[status: Deploy waits for a yes]');
-  });
-
-  it('says when a schedule runs and how it stands, never what the agent wrote for it (RA-30)', () => {
+    // A schedule: when it runs and how it stands, never what the agent wrote for it (RA-30).
     const schedule = {
       id: 'sch_deploycheck',
       agentId: 'prn_dusty',

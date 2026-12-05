@@ -463,7 +463,7 @@ describe('a document Whombat can’t place', () => {
       href: '/finance/todo?admin=staging&reason=choose_administration',
       actions: [{ id: 'open', kind: 'open' }],
     });
-    expect(items[0]?.title).toContain('2');
+    expect(items[0]?.title).toMatch(/\b2\b/);
     const said = JSON.stringify(items);
     for (const secret of ['Bolt', 'BO-100', '1.428', '1428', 'Voorbeeld']) expect(said).not.toContain(secret);
     const questions = await call('GET', '/questions?staging=true&reason=choose_administration');
@@ -527,7 +527,7 @@ describe('a document Whombat can’t place', () => {
     await t.services.background.settle();
     expect(ready.flat()).toContain(first.id);
     const items = (await inbox()).filter((i) => i.id === 'finance:staging:choose_administration');
-    expect(items[0]?.title).toContain('1');
+    expect(items[0]?.title).toMatch(/\b1\b/);
   });
 
   it('refuses a change made against an older version, with the dossier as it is now', async () => {

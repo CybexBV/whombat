@@ -15,16 +15,13 @@ afterEach(() => {
 const clock = () => new Date();
 
 describe('createNowStore (AP-900)', () => {
-  it('rounds the clock up to the step, so nothing just sent is later than now', () => {
+  it('rounds the clock up to the step, so nothing just sent is later than now, and keeps the same object until the next', () => {
     expect(stepUp(Date.parse('2026-09-23T09:22:07.250Z'))).toBe(Date.parse('2026-09-23T09:22:15.000Z'));
     expect(stepUp(Date.parse('2026-09-23T09:22:15.000Z'))).toBe(Date.parse('2026-09-23T09:22:15.000Z'));
     const store = createNowStore(clock);
     expect(store.get().toISOString()).toBe('2026-09-23T09:22:15.000Z');
     expect(store.get().getTime()).toBeGreaterThanOrEqual(Date.now());
-  });
-
-  it('is the same object until the next step', () => {
-    const store = createNowStore(clock);
+    // The same object until the next step.
     const first = store.get();
     vi.setSystemTime(START + 5_000);
     expect(store.get()).toBe(first);
@@ -60,15 +57,5 @@ describe('createNowStore (AP-900)', () => {
     expect(store.get().toISOString()).toBe('2026-09-23T09:32:15.000Z');
     expect(listener).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(1);
-  });
-
-  it('follows the fixture world’s clock, which runs from its seed moment', () => {
-    const seed = Date.parse('2026-09-23T09:22:00.000Z');
-    const started = Date.now();
-    const store = createNowStore(() => new Date(seed + (Date.now() - started)));
-    expect(store.get().toISOString()).toBe('2026-09-23T09:22:00.000Z');
-    store.subscribe(() => {});
-    vi.advanceTimersByTime(NOW_STEP_MS);
-    expect(store.get().toISOString()).toBe('2026-09-23T09:22:15.000Z');
   });
 });

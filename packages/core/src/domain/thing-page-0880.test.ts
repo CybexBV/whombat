@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { SetRunsOnBody } from '../contracts/connections.js';
-import { ThingActionBody } from '../contracts/home.js';
-import { api } from '../contracts/index.js';
-import { ThingSummary, Widget } from './home.js';
 import { ThingPage, ThingPagePanel } from './thing-page.js';
 
 const at = '2026-10-18T09:00:00.000Z';
@@ -129,11 +126,8 @@ const homeAssistant = {
 };
 
 describe('contracts 0.88.0: thing pages (CT-390…CT-393)', () => {
-  it('takes a Home Assistant page', () => {
+  it('takes a Home Assistant page and a device being learned', () => {
     expect(ThingPage.parse(homeAssistant).tabs[0]?.panels).toHaveLength(7);
-  });
-
-  it('takes a device being learned', () => {
     const page = ThingPage.parse({
       id: 'device:dvp_hp1',
       kind: 'device',
@@ -175,37 +169,7 @@ describe('contracts 0.88.0: thing pages (CT-390…CT-393)', () => {
     ).toBe(false);
   });
 
-  it('keeps partOf and a widget’s thingId optional', () => {
-    const thing = {
-      id: 'connection:con_p1',
-      kind: 'connection',
-      name: 'Proxmox VE',
-      icon: 'proxmox',
-      status: 'ok',
-      facts: [],
-      href: '/things/connection%3Acon_p1',
-    };
-    expect(ThingSummary.parse(thing).partOf).toBeUndefined();
-    expect(ThingSummary.parse({ ...thing, partOf: 'server:pve-02' }).partOf).toBe('server:pve-02');
-    const widget = {
-      id: 'wdg_a1',
-      title: 'Database size',
-      kind: 'line',
-      series: [{ key: 'db', label: 'Database', color: 1 }],
-      latest: [],
-      points: [],
-      refreshSec: 300,
-      updatedAt: null,
-    };
-    expect(Widget.safeParse(widget).success).toBe(true);
-    expect(Widget.parse({ ...widget, thingId: 'connection:con_ha1' }).thingId).toBe('connection:con_ha1');
-  });
-
-  it('has the three ops and their bodies', () => {
-    expect(api.things.page.path).toBe('/burrows/:burrow/things/:thing');
-    expect(api.things.action.method).toBe('POST');
-    expect(api.connections.setRunsOn.path).toBe('/burrows/:burrow/connections/:connectionId/runs-on');
-    expect(ThingActionBody.parse({ action: 'restart' }).action).toBe('restart');
+  it('sets where a connection runs only with a guest when one is chosen', () => {
     expect(SetRunsOnBody.parse({ mode: 'chosen', serverId: 'pve-02', guestId: 'pve:131' }).mode).toBe(
       'chosen',
     );

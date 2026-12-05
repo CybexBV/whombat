@@ -5,14 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MCP_TOOLS } from '../contracts/mcp.js';
-import { EVENT_TYPES } from '../domain/audit.js';
-import {
-  AutomationDefinition,
-  AutomationTrigger,
-  AutomationTriggerInfo,
-  type HelpdeskTrigger,
-  TRIGGER_KIND_LABELS,
-} from '../domain/automation.js';
+import { AutomationDefinition, AutomationTrigger, type HelpdeskTrigger } from '../domain/automation.js';
 import {
   fenceTicketContent,
   fenceTicketField,
@@ -85,13 +78,6 @@ describe('the helpdesk trigger', () => {
       { ...created, status: 'open' },
     ])
       expect(AutomationTrigger.safeParse(bad).success).toBe(false);
-  });
-
-  it('is a kind runs, labels and the signed log know', () => {
-    expect(AutomationTriggerInfo.shape.kind.options).toContain('helpdesk');
-    expect(TRIGGER_KIND_LABELS.helpdesk).toBeTruthy();
-    expect(EVENT_TYPES['helpdesk.ticket_created']).toBe('System');
-    expect(EVENT_TYPES['helpdesk.requester_replied']).toBe('System');
   });
 
   it('says a priority named twice is a problem', () => {

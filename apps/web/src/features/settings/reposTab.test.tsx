@@ -69,26 +69,14 @@ describe('New repository', () => {
       name: 'Whombat_Website',
       description: 'The public website.',
     });
-  });
 
-  it('refuses a name the burrow already has before asking the Whombat', async () => {
-    const user = userEvent.setup();
-    const w = world();
-    renderApp('/connections?connection=github', w.services);
-    await user.click(await screen.findByRole('button', { name: 'New repository' }));
-    let dialog = await screen.findByRole('dialog', { name: 'New repository' });
-    await user.type(within(dialog).getByLabelText('Name'), 'site');
-    await user.click(within(dialog).getByRole('button', { name: 'Create repository' }));
-    await screen.findByText(/^Created site\. \S+ can work in it now\.$/);
-
+    // A name the burrow has now, in another case, is refused before asking the Whombat.
     await user.click(screen.getByRole('button', { name: 'New repository' }));
-    dialog = await screen.findByRole('dialog', { name: 'New repository' });
-    await user.type(within(dialog).getByLabelText('Name'), 'SITE');
-    expect(within(dialog).getByRole('alert').textContent).toBe(
-      'This Whombat already has a repository called SITE.',
-    );
+    const again = await screen.findByRole('dialog', { name: 'New repository' });
+    await user.type(within(again).getByLabelText('Name'), 'WHOMBAT_WEBSITE');
+    expect(within(again).getByRole('alert').textContent).toContain('already has a repository');
     expect(
-      (within(dialog).getByRole('button', { name: 'Create repository' }) as HTMLButtonElement).disabled,
+      (within(again).getByRole('button', { name: 'Create repository' }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 });

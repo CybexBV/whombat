@@ -359,7 +359,7 @@ describe('reach and Link', () => {
 });
 
 describe('the update channel', () => {
-  it('reads it, and a switch to production says it stays on a newer release; signed by the owner', async () => {
+  it('reads it, a switch to production says it stays on a newer release, signed; a manager that can’t choose says so', async () => {
     expect(await op('updates.channel.get')).toEqual(
       expect.objectContaining({ type: 'result', output: { channel: 'development' } }),
     );
@@ -372,9 +372,7 @@ describe('the update channel', () => {
       byAccountId: mara.account?.id,
       channel: 'production',
     });
-  });
-
-  it('a manager that can’t choose answers update_channel_unavailable', async () => {
+    // A manager that can't choose answers update_channel_unavailable.
     m.manager.channel = null;
     expect(await op('updates.channel.get')).toMatchObject({
       type: 'error',

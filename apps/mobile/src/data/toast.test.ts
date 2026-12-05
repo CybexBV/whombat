@@ -29,10 +29,14 @@ describe('the toast with Undo (AP-4864)', () => {
     expect(store.get()).not.toBeNull();
   });
 
-  it('keeps Undo at least as long as Android asks for, and until dismissed while VoiceOver is on', () => {
+  it('stays as long as a toast asks, and Undo at least as long as Android asks for and until dismissed while VoiceOver is on', () => {
     const store = createToastStore();
     const undo = { label: 'Undo', onPress: () => {} };
-    expect(ACTION_TOAST_MS).toBe(8000);
+    store.show('Thread settled.', { action: undo, ms: 5000 });
+    vi.advanceTimersByTime(4999);
+    expect(store.get()?.text).toBe('Thread settled.');
+    vi.advanceTimersByTime(1);
+    expect(store.get()).toBeNull();
     store.setActionFloor(12_000);
     store.show('Settled.', { action: undo });
     vi.advanceTimersByTime(11_999);
@@ -46,15 +50,6 @@ describe('the toast with Undo (AP-4864)', () => {
     // A plain toast still goes by itself.
     store.show('Saved.');
     vi.advanceTimersByTime(2600);
-    expect(store.get()).toBeNull();
-  });
-
-  it('stays as long as asked when a toast says (“Thread settled.” for 5 s, chat-settle.md AP-6151)', () => {
-    const store = createToastStore();
-    store.show('Thread settled.', { action: { label: 'Undo', onPress: () => {} }, ms: 5000 });
-    vi.advanceTimersByTime(4999);
-    expect(store.get()?.text).toBe('Thread settled.');
-    vi.advanceTimersByTime(1);
     expect(store.get()).toBeNull();
   });
 

@@ -8,7 +8,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { backupOptionsText, earlierPlacesLine } from '@whombat/client/managed';
+import { backupOptionsText, earlierPlacesLine, offsiteText } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
@@ -34,6 +34,8 @@ describe('Backups', () => {
     expect(within(card).getByText(T.wayBack.ready)).toBeTruthy();
     expect(card.querySelector('[data-backup-passkey]')).toBeNull();
     expect(within(card).queryByRole('button', { name: /to fix it$/ })).toBeNull();
+    // No line about older backups on another place when there were none.
+    expect(list().querySelector('[data-backup-earlier]')).toBeNull();
   });
 
   it('says “Backed up just now” once Back up now made the backup', async () => {
@@ -139,16 +141,12 @@ describe('Backups', () => {
     expect(line?.textContent).toBe(earlierPlacesLine(earlierPlaces));
   });
 
-  it('says nothing about other places when there were none', async () => {
-    renderApp(PATH, fixtureServices());
-    await hero();
-    expect(list().querySelector('[data-backup-earlier]')).toBeNull();
-  });
-
   it('shows what it showed before on a box from before', async () => {
     renderApp(PATH, fixtureServices({ backupOptions: false }));
     await screen.findByRole('heading', { name: 'On your network' }, { timeout: 5000 });
     expect(document.querySelector('[data-backup-hero]')).toBeNull();
     expect(document.querySelector('[data-backup-list]')).toBeNull();
+    // Nor a copy somewhere else.
+    expect(screen.queryByRole('region', { name: offsiteText().title })).toBeNull();
   });
 });

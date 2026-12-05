@@ -6,9 +6,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { agreeToTerms, type Console, claimFresh, consoles, fake, fresh, signIn, skipToApp } from './support';
 
-/** Where the review screenshots go (`MANAGED_SHOTS_DIR`, default the repository's `tmp/shots`). */
-const SHOTS = process.env.MANAGED_SHOTS_DIR ?? '../../tmp/shots';
-
 const switcher = (page: Page) => page.locator('[data-whombat-switcher]');
 
 /** The spare box, found on this network from the list's Claim; ends in its app. */
@@ -46,7 +43,6 @@ test('All Whombats: one Chat and one Inbox of every Whombat, and the name switch
   await expect(rows.first()).toBeVisible({ timeout: 30_000 });
   // Each row says its Whombat.
   await expect(page.locator('[data-screen="chat"] [data-whombat-tag]').first()).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/all-whombats-chat.png` });
 
   // A row opens its thread beside the list, on its Whombat.
   await rows.first().click();
@@ -54,25 +50,21 @@ test('All Whombats: one Chat and one Inbox of every Whombat, and the name switch
   await expect(
     page.getByRole('complementary', { name: 'Thread' }).locator('[data-whombat-tag]'),
   ).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/all-whombats-thread.png` });
 
   // A new chat asks who answers.
   await page.locator('[data-new-chat-button]').click();
   await expect(page.locator('[data-who-answers]')).toBeVisible({ timeout: 20_000 });
   await page.locator('[data-who-answers]').click();
-  await page.screenshot({ path: `${SHOTS}/all-whombats-new-chat.png` });
   await page.keyboard.press('Escape');
 
   // The Inbox of both.
   await sidebar.locator('[data-nav="needsYou"]').click();
   await expect(page).toHaveURL(/\/all\/inbox$/);
   await expect(page.locator('[data-screen="inbox"]')).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/all-whombats-inbox.png` });
 
   // The name's menu: All Whombats first and ticked, then each Whombat.
   await switcher(page).click();
   await expect(page.locator('[data-whombat="all"]')).toHaveAttribute('aria-current', 'true');
-  await page.screenshot({ path: `${SHOTS}/all-whombats-menu.png` });
 
   // Choosing one opens it: its own app, its name at the top.
   await page.locator(`[data-whombat="${hq.device}"]`).click();
@@ -80,16 +72,9 @@ test('All Whombats: one Chat and one Inbox of every Whombat, and the name switch
   await expect(switcher(page)).toBeVisible({ timeout: 20_000 });
   await switcher(page).click();
   await expect(page.locator(`[data-whombat="${hq.device}"]`)).toHaveAttribute('aria-current', 'true');
-  await page.screenshot({ path: `${SHOTS}/all-whombats-box-menu.png` });
 
   // And back to All Whombats from there.
   await page.locator('[data-whombat="all"]').click();
   await expect(page.locator('[data-all-whombats-sidebar]')).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/\/all$/);
-
-  // The same in the dark.
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await rows.first().click();
-  await expect(page.getByRole('complementary', { name: 'Thread' })).toBeVisible({ timeout: 20_000 });
-  await page.screenshot({ path: `${SHOTS}/all-whombats-thread-dark.png` });
 });

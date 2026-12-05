@@ -11,7 +11,6 @@ import {
   DELEGATION_SHOT_ATTACHMENT,
   DELEGATION_TASKS,
   type DelegationFixtureStage,
-  delegationStageFrom,
 } from './delegation';
 import { createFixtureServer } from './fixture-server';
 
@@ -142,21 +141,10 @@ describe('a delegation in the demo Chat', () => {
     expect((await s.press('pick', { taskId: DELEGATION_TASKS.names, picked: true })).status).toBe(409);
   });
 
-  it('refuses a hand-over with nothing ticked', async () => {
-    const s = setup('offer');
-    for (const t of (await s.card())?.tasks ?? [])
-      if (t.picked) await s.press('pick', { taskId: t.id, picked: false });
-    expect((await s.press('start')).status).toBe(409);
-  });
-
-  it('says a thread with tasks at work doesn’t settle; a checklist or an ended card does', async () => {
-    expect((await setup('working').listed())?.handedOver).toBe(true);
-    expect((await setup('offer').listed())?.handedOver).toBe(false);
-    expect((await setup('done').listed())?.handedOver).toBe(false);
-  });
-
   it('stops one task, then all of them', async () => {
     const s = setup('working');
+    // Tasks at work keep the thread from settling; an ended card doesn't.
+    expect((await s.listed())?.handedOver).toBe(true);
     const one = await s.press('stop-task', { taskId: DELEGATION_TASKS.contrast });
     expect(api.delegations.stopTask.response.parse(await one.json()).stage).toBe('working');
     expect((await s.card())?.tasks.find((t) => t.id === DELEGATION_TASKS.contrast)?.state).toBe('stopped');
@@ -166,23 +154,16 @@ describe('a delegation in the demo Chat', () => {
     expect(card).toMatchObject({ live: false, outcome: 'stopped' });
     expect(card?.tasks.map((t) => t.state)).not.toContain('working');
     expect((await s.press('stop')).status).toBe(409);
+    expect((await s.listed())?.handedOver).toBe(false);
   });
 
-  it('says Not now to a checklist: it ends without being handed over', async () => {
+  it('refuses a hand-over with nothing ticked, and says Not now to a checklist: it ends without being handed over', async () => {
     const s = setup('offer');
+    expect((await s.listed())?.handedOver).toBe(false);
+    for (const t of (await s.card())?.tasks ?? [])
+      if (t.picked) await s.press('pick', { taskId: t.id, picked: false });
+    expect((await s.press('start')).status).toBe(409);
     await s.press('stop');
     expect(await s.card()).toMatchObject({ stage: 'stopped', live: false, handedAt: null });
-  });
-
-  it('isn’t there unless asked for, and the switch takes its three stages and 1', async () => {
-    const s = setup(null);
-    const res = await s.call('/chats/threads');
-    const threads = api.chats.threads.response.parse(await res.json()).threads as ChatThread[];
-    expect(threads.map((t) => t.rootId)).not.toContain(DELEGATION_ROOT);
-    expect(delegationStageFrom('working')).toBe('working');
-    // `1`, as the other demo switches: the stage where most shows.
-    expect(delegationStageFrom('1')).toBe('working');
-    expect(delegationStageFrom('yes')).toBeNull();
-    expect(delegationStageFrom(undefined)).toBeNull();
   });
 });

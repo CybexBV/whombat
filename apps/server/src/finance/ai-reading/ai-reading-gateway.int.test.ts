@@ -404,7 +404,7 @@ describe('a Finance read through the AI gateway', () => {
         await waitFor(
           async () => {
             const waiting = await t.services.db.execute(
-              sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+              sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike '%vault_networks%'`,
             );
             return waiting.length > 0;
           },

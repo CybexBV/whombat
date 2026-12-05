@@ -545,10 +545,10 @@ func TestPVEContent(t *testing.T) {
 		t.Fatalf("download: %+v %v", r, ch)
 	}
 	f.reset()
+	// The URL rules are TestCheckDownloadURL's; a few here show the download
+	// goes through them.
 	for name, req := range map[string]proto.ManageRequest{
 		"ftp":            {Storage: "local", Content: "iso", URL: "ftp://example.org/x.iso", Filename: "x.iso"},
-		"file":           {Storage: "local", Content: "iso", URL: "file:///etc/shadow", Filename: "x.iso"},
-		"credentials":    {Storage: "local", Content: "iso", URL: "https://user:pw@example.org/x.iso", Filename: "x.iso"},
 		"no host":        {Storage: "local", Content: "iso", URL: "https:///x.iso", Filename: "x.iso"},
 		"wrong ext":      {Storage: "local", Content: "iso", URL: "https://example.org/x.iso", Filename: "x.exe"},
 		"slash":          {Storage: "local", Content: "iso", URL: "https://example.org/x.iso", Filename: "../x.iso"},
@@ -615,9 +615,9 @@ func TestPVEContentDelete(t *testing.T) {
 		{"local:vztmpl/debian-13.0.0-amd64-netinst.iso", proto.CodeNotFound},         // listed as iso, not vztmpl
 		{"local:import/debian-13-standard_13.1-2_amd64.tar.zst", proto.CodeNotFound}, // listed as vztmpl
 	}
+	f := newFakePVE(t)
+	m := newTestManage(t, f)
 	for _, tc := range cases {
-		f := newFakePVE(t)
-		m := newTestManage(t, f)
 		rec := &cmdRecorder{}
 		m.run = rec.run
 		r := manageOp(t, m, nil, proto.ManageRequest{Op: proto.OpContentDelete, Volume: tc.vol})
@@ -636,8 +636,6 @@ func TestPVEContentDelete(t *testing.T) {
 	}
 
 	// PVE's error comes through.
-	f := newFakePVE(t)
-	m := newTestManage(t, f)
 	rec := &cmdRecorder{err: errors.New("pvesm: unable to remove volume 'local:iso/debian-13.0.0-amd64-netinst.iso' - in use by VM 100")}
 	m.run = rec.run
 	r := manageOp(t, m, nil, proto.ManageRequest{Op: proto.OpContentDelete, Volume: "local:iso/debian-13.0.0-amd64-netinst.iso"})

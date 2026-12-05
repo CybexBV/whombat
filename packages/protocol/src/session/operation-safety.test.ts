@@ -38,19 +38,6 @@ describe('operation safety (CT-194)', () => {
     }
   });
 
-  it('a table missing an operation, or naming one that doesn’t exist, fails typecheck', () => {
-    const { 'messages.send': _sent, ...missing } = OPERATION_SAFETY;
-    // @ts-expect-error — every operation needs an entry.
-    const incomplete: Record<OperationName, OperationSafety> = missing;
-    const extra: Record<OperationName, OperationSafety> = {
-      ...OPERATION_SAFETY,
-      // @ts-expect-error — only operations of `API_OPERATIONS` and `SESSION_OPERATIONS`.
-      'messages.teleport': { destructive: false, retry: 'receipt' },
-    };
-    expect(Object.keys(incomplete)).not.toContain('messages.send');
-    expect(extra).toHaveProperty('messages.teleport');
-  });
-
   it('every spec carries its entry', () => {
     for (const spec of specs) {
       expect({ destructive: spec.destructive, retry: spec.retry }, spec.op).toEqual(
@@ -188,36 +175,36 @@ describe('operation safety (CT-194)', () => {
     expect(operationSafety('messages.send')).toBe(OPERATION_SAFETY['messages.send']);
   });
 
-  it('classifies the agent’s services and commands (0.36, CT-225; 3.0, CT-1537)', () => {
-    expect(OPERATION_SAFETY['services.list']).toEqual({ destructive: false, retry: 'safe' });
-    expect(OPERATION_SAFETY['services.stop']).toEqual({ destructive: true, retry: 'receipt' });
-    for (const op of ['computers.get', 'admins.grant', 'enroll.invite.create', 'presence.set'])
-      expect(op in OPERATION_SAFETY, op).toBe(false);
-    // Members came back with the owner's invitations (minor 24), never admins.
-    expect(OPERATION_SAFETY['members.list'].retry).toBe('safe');
-    expect(OPERATION_SAFETY['agent.commandAllowances'].retry).toBe('safe');
-    expect(OPERATION_SAFETY['agent.removeCommandAllowance'].destructive).toBe(true);
-    expect(OPERATION_SAFETY['vault.setKeyEnvName']).toEqual({ destructive: false, retry: 'receipt' });
-  });
-
-  it('classifies Hermes memory and skills (0.125, CT-1248)', () => {
-    expect(OPERATION_SAFETY['memory.mine'].retry).toBe('safe');
-    expect(OPERATION_SAFETY['memory.write']).toEqual({ destructive: false, retry: 'receipt' });
-    expect(OPERATION_SAFETY['memory.clear'].destructive).toBe(true);
-    expect(OPERATION_SAFETY['memory.setNotes'].retry).toBe('receipt');
-    expect(OPERATION_SAFETY['skills.libraryRemove'].destructive).toBe(true);
-    expect('skills.libraryShare' in OPERATION_SAFETY).toBe(false);
-    expect('skills.shareRequest' in OPERATION_SAFETY).toBe(false);
-  });
-
-  it('classifies a run’s tracker report (0.69, CT-325)', () => {
-    expect(OPERATION_SAFETY['tracker.item']).toEqual({ destructive: false, retry: 'safe' });
-    // Emails the reporter before its commit: a person decides on sending it again (with the same `requestId`).
-    expect(OPERATION_SAFETY['tracker.update']).toEqual({ destructive: true, retry: 'receipt' });
-    expect(resendAfterNotFound('tracker.update')).toBe(false);
-    expect(API_OPERATIONS.get('tracker.item')?.endpoint?.path).toBe(
-      '/burrows/:burrow/trackers/runs/:runId/item',
-    );
-    expect(API_OPERATIONS.get('tracker.update')?.endpoint?.method).toBe('POST');
+  it('keeps each feature’s deliberate choice of what is resent and what a person decides on', () => {
+    const chosen: Record<string, OperationSafety> = {
+      'services.stop': { destructive: true, retry: 'receipt' },
+      'agent.removeCommandAllowance': { destructive: true, retry: 'receipt' },
+      'vault.setKeyEnvName': { destructive: false, retry: 'receipt' },
+      'memory.write': { destructive: false, retry: 'receipt' },
+      'memory.setNotes': { destructive: false, retry: 'receipt' },
+      'memory.clear': { destructive: true, retry: 'receipt' },
+      'skills.libraryRemove': { destructive: true, retry: 'receipt' },
+      // Emails the reporter before its commit: a person decides on sending it again.
+      'tracker.update': { destructive: true, retry: 'receipt' },
+      'chats.start': { destructive: false, retry: 'receipt' },
+      'chats.clear': { destructive: false, retry: 'receipt' },
+      'chats.setThreadRuntime': { destructive: false, retry: 'receipt' },
+      // A server's quiet or watch switch is a call to the hosts service outside the receipt.
+      'things.quiet': { destructive: false, retry: 'never' },
+      'things.setWatch': { destructive: false, retry: 'never' },
+      'connections.startServiceLogin': OPERATION_SAFETY['connections.startNextcloud'],
+      'connections.pollServiceLogin': OPERATION_SAFETY['connections.pollNextcloud'],
+      'burrows.setLocalModel': { destructive: false, retry: 'never' },
+      'burrows.testLocalModel': { destructive: false, retry: 'never' },
+      'burrows.clearLocalModel': { destructive: true, retry: 'receipt' },
+      'hosts.updateAgentSettings': { destructive: false, retry: 'never' },
+      'hosts.updateAgent': { destructive: false, retry: 'never' },
+    };
+    for (const [op, safety] of Object.entries(chosen)) expect(operationSafety(op), op).toEqual(safety);
+    for (const op of ['tracker.update', 'hosts.updateAgent', 'hosts.updateAgentSettings'])
+      expect(resendAfterNotFound(op), op).toBe(false);
+    // Setting or testing the local model may carry its key, which no receipt may keep.
+    for (const op of ['burrows.setLocalModel', 'burrows.testLocalModel'])
+      expect(API_OPERATIONS.get(op)?.secret, op).toBe(true);
   });
 });

@@ -491,7 +491,7 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     ]);
   });
 
-  it('sees code after strings that look like comments, and none inside strings', () => {
+  it('sees code after strings that look like comments or divisions, and none inside strings', () => {
     const text = [
       "const headers = { Accept: '*/*' };",
       'await db.update(t).set({ a: 1 });',
@@ -513,15 +513,13 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
       [8, 'update'],
       [9, 'insert'],
     ]);
-  });
-
-  it('sees a write after a division that follows a string, a template or a regular expression', () => {
-    const text = [
+    // A division after a string, a template or a regular expression starts no regular expression.
+    const division = [
       "return 'x' / 2; db.update(t);",
       'return `x` / 2; db.delete(t);',
       'return /x/ / 2; db.insert(t);',
     ].join('\n');
-    expect(directWrites(text).map((f) => [f.line, f.method])).toEqual([
+    expect(directWrites(division).map((f) => [f.line, f.method])).toEqual([
       [1, 'update'],
       [2, 'delete'],
       [3, 'insert'],
@@ -566,6 +564,30 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
       [2, 'tx', 'execute'],
       [9, 'tx', 'insert'],
       [11, 'pool', 'delete'],
+    ]);
+    // The helper's body is found past its return type, an inline object type too.
+    const typed = [
+      'async function a(tx: Tx | Db): Promise<{ ok: boolean }> {',
+      '  await tx.delete(t);',
+      '}',
+      'function b(tx: Db): { ok: boolean } {',
+      '  tx.update(t);',
+      '  return { ok: true };',
+      '}',
+      'const c = (tx: Db): { n: number }[] => tx.insert(t);',
+      "function d(tx: Db): 'a' | { b: [number, string] } | (() => void) {",
+      '  tx.execute(sql`delete from t`);',
+      '}',
+      'function e(tx: Db): tx is Db { return tx.delete(t); }',
+      'interface F { g(tx: Db): { ok: boolean }; }',
+      'function h(tx: Tx) { return tx.delete(t); }',
+    ].join('\n');
+    expect(poolParamWrites(typed, codeOnly(typed)).map((f) => [f.line, f.method])).toEqual([
+      [2, 'delete'],
+      [5, 'update'],
+      [8, 'insert'],
+      [10, 'execute'],
+      [12, 'delete'],
     ]);
   });
 
@@ -629,32 +651,6 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     expect(rawWrites(helper).map((f) => [f.line, f.via, f.method])).toEqual([
       [2, 'sql', 'reserve'],
       [4, 'sql', 'template'],
-    ]);
-  });
-
-  it('finds a helper’s body past a return type, an inline object type too', () => {
-    const text = [
-      'async function a(tx: Tx | Db): Promise<{ ok: boolean }> {',
-      '  await tx.delete(t);',
-      '}',
-      'function b(tx: Db): { ok: boolean } {',
-      '  tx.update(t);',
-      '  return { ok: true };',
-      '}',
-      'const c = (tx: Db): { n: number }[] => tx.insert(t);',
-      "function d(tx: Db): 'a' | { b: [number, string] } | (() => void) {",
-      '  tx.execute(sql`delete from t`);',
-      '}',
-      'function e(tx: Db): tx is Db { return tx.delete(t); }',
-      'interface F { g(tx: Db): { ok: boolean }; }',
-      'function h(tx: Tx) { return tx.delete(t); }',
-    ].join('\n');
-    expect(poolParamWrites(text, codeOnly(text)).map((f) => [f.line, f.method])).toEqual([
-      [2, 'delete'],
-      [5, 'update'],
-      [8, 'insert'],
-      [10, 'execute'],
-      [12, 'delete'],
     ]);
   });
 

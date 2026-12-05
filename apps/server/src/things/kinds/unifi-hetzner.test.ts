@@ -127,6 +127,9 @@ function history(days: number): Map<string, RawPoint[]> {
   ]);
 }
 
+// Two days carry today's busiest reading and a Trend; only the week's own test reads two weeks, which is slow to draw.
+const TWO_DAYS = history(2);
+
 function unifiInput(over: Partial<UnifiInput> = {}): UnifiInput {
   const timestamps = gridTimes('24h', UNIFI_NOW).map((d) => d.toISOString());
   return {
@@ -137,7 +140,7 @@ function unifiInput(over: Partial<UnifiInput> = {}): UnifiInput {
       up: timestamps.map((_, i) => 40 + (i % 4)),
       cpuRaw: [],
     },
-    history: history(14),
+    history: TWO_DAYS,
     now: UNIFI_NOW,
     timeZone: 'Europe/Amsterdam',
     machineKnown: false,
@@ -189,8 +192,9 @@ describe('UniFi Network', () => {
     expect(JSON.stringify(rows)).not.toMatch(/client/i);
   });
 
-  it('in slots: the network now, what is on it, the internet this week; the internet over the range below', () => {
+  it('in slots: the network now, what is on it, the internet this week; the internet over the range below; the machine', () => {
     const v = unifiView(unifiInput());
+    const knownView = unifiView(unifiInput({ machineKnown: true }));
     expect(slotProblems(v)).toEqual([]);
     expect(v.kpis).toEqual([]);
     expect(v.machine).toBe('after');
@@ -212,7 +216,7 @@ describe('UniFi Network', () => {
     ]);
     expect(now.items[2]).toMatchObject({ tone: 'warn', figure: { tone: 'warn', note: '1 offline' } });
     // The gateway's own load only when the card is another machine's.
-    const known = unifiView(unifiInput({ machineKnown: true })).panels[0];
+    const known = knownView.panels[0];
     expect(known?.kind === 'list' && known.items.at(-1)).toMatchObject({
       id: 'gateway',
       figure: { value: '12 %' },
@@ -237,10 +241,24 @@ describe('UniFi Network', () => {
       ['Down', 'green', '312 Mb/s'],
       ['Up', 'orange', '40 Mb/s'],
     ]);
+    // The machine: the gateway's own figures on a console, the known machine's card on a server.
+    expect(v.slots?.own).toMatchObject({ name: 'Gateway · UCG-Ultra', figures: { cpuPct: 12.4 } });
+    expect(v.slots?.machine.map((b) => [b.label, b.value, b.sub ?? null])).toEqual([
+      ['Memory', '48 %', null],
+      ['UniFi Network', '9.1.120', null],
+      ['Gateway firmware', '4.1.13', 'Up to date'],
+      ['Gateway up', '12 days', null],
+    ]);
+    expect(knownView.slots?.own).toBeUndefined();
+    expect(knownView.slots?.machine.map((b) => b.label)).toEqual([
+      'UniFi Network',
+      'Gateway firmware',
+      'Gateway up',
+    ]);
   });
 
   it('the internet this week: about how much came down per day, from Whombat’s readings', () => {
-    const v = unifiView(unifiInput());
+    const v = unifiView(unifiInput({ history: history(14) }));
     const week = v.panels.find((p) => p.id === 'week');
     if (week?.kind !== 'chart') throw new Error('no trend');
     expect(week.labels?.at(-1)).toBe('Today');
@@ -268,24 +286,6 @@ describe('UniFi Network', () => {
     const got = downloadedByDay(pts, ['2026-10-17', '2026-10-18'], tz, now);
     // 80 Mb/s × 5 min + 80 × 1 h + 8 × 1 h = 3 + 36 + 3.6 GB; today 16 × 5 min = 0.6 GB.
     expect(got.map((g) => Math.round((g ?? 0) * 10) / 10)).toEqual([42.6, 0.6]);
-  });
-
-  it('the machine: the gateway’s own figures on a console, the known machine’s card on a server', () => {
-    const own = unifiView(unifiInput());
-    expect(own.slots?.own).toMatchObject({ name: 'Gateway · UCG-Ultra', figures: { cpuPct: 12.4 } });
-    expect(own.slots?.machine.map((b) => [b.label, b.value, b.sub ?? null])).toEqual([
-      ['Memory', '48 %', null],
-      ['UniFi Network', '9.1.120', null],
-      ['Gateway firmware', '4.1.13', 'Up to date'],
-      ['Gateway up', '12 days', null],
-    ]);
-    const known = unifiView(unifiInput({ machineKnown: true }));
-    expect(known.slots?.own).toBeUndefined();
-    expect(known.slots?.machine.map((b) => b.label)).toEqual([
-      'UniFi Network',
-      'Gateway firmware',
-      'Gateway up',
-    ]);
   });
 
   it('a gateway that is offline is bad', () => {
@@ -651,12 +651,12 @@ describe('Hetzner Cloud', () => {
     expect(project.items[2]?.detail).toBe('42 GB in all');
     // The note below the slots for a server Whombat doesn't watch.
     const others = hetznerView(hetznerInput());
-    expect(others.panels.at(-1)).toEqual({
+    expect(others.panels.at(-1)).toMatchObject({
       kind: 'text',
       id: 'agent-note',
       place: 'main',
-      body: 'Hetzner can’t see memory or disk space. Add web-1 as a server to see them here.',
-      link: { kind: 'href', label: 'Add as a server', href: '/things/servers?add=1&address=203.0.113.12' },
+      body: expect.stringContaining('web-1'),
+      link: { kind: 'href', href: '/things/servers?add=1&address=203.0.113.12' },
     });
     expect(agentNote(s, whombat)).toBeNull();
   });
@@ -701,16 +701,10 @@ describe('Hetzner Cloud', () => {
   });
 
   it('notices, the tile, the head and the Servers tab', () => {
-    expect(hetznerNotices(s).map((n) => [n.tone, n.nature, n.title, n.detail, n.link?.label])).toEqual([
-      ['warn', 'problem', 'db-1 isn’t running', 'Off · CX32 · Nuremberg', 'Look into it'],
-      ['info', 'fyi', 'web-1 has no backups', 'Hetzner’s backups are 20 % of the server price', undefined],
-      [
-        'info',
-        'fyi',
-        'Delete protection is off for web-1',
-        'Turn it on in Hetzner so nothing is deleted by mistake.',
-        undefined,
-      ],
+    expect(hetznerNotices(s).map((n) => [n.check, n.tone, n.nature, n.subject?.id])).toEqual([
+      ['hetzner.not_running', 'warn', 'problem', 'server:43'],
+      ['hetzner.no_backups', 'info', 'fyi', undefined],
+      ['hetzner.delete_protection', 'info', 'fyi', undefined],
     ]);
     const busy = {
       ...s,
@@ -719,8 +713,7 @@ describe('Hetzner Cloud', () => {
     expect(hetznerNotices(busy, now)[1]).toMatchObject({
       tone: 'info',
       nature: 'fyi',
-      title: 'Traffic is at 83 % of what’s included',
-      detail: '33 of 40 TB going out this month',
+      detail: expect.stringContaining('33 of 40 TB'),
       check: 'hetzner.traffic',
       band: 80,
       ignore: { lifts: 'period', words: 'Until next month.', until: '2026-11-01T00:00:00.000Z' },

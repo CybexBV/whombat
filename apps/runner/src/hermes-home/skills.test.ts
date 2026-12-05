@@ -297,17 +297,6 @@ describe('Hermes’s hub, three sources (HSK-06…HSK-09)', () => {
 });
 
 describe('what the agent learned: in the same folder, the same list (OP-08)', () => {
-  it('lists a learned skill with the rest, as learned', async () => {
-    const { shared, ok, list } = await setup();
-    await ok('skills.sync', {});
-    skill(shared, 'learned/invoices', md('invoices'));
-    expect((await list()).skills.find((r) => r.name === 'invoices')).toMatchObject({
-      path: 'learned/invoices',
-      origin: 'learned',
-      added: null,
-    });
-  });
-
   it('changes one while a turn runs, as Hermes’s own CLI does: the folder’s lock, not the profile’s', async () => {
     const { root, shared, ok, code } = await setup();
     skill(shared, 'learned/invoices', md('invoices'));

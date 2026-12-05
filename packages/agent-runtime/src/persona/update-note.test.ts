@@ -25,7 +25,7 @@ const note = DispatchContext.parse({
 });
 
 describe('an update note’s request', () => {
-  it('carries what changed and what’s new as data, and ends with update_note', () => {
+  it('carries what changed and what’s new as data, ends with update_note, and says nothing to any other turn', () => {
     const text = updateNoteTurnLines(note).join('\n');
     expect(text).toContain('[[what changed on the box');
     expect(text).toContain('0.23.4 → 0.23.5');
@@ -34,9 +34,6 @@ describe('an update note’s request', () => {
     expect(text).toContain('Keep a copy of your backups');
     expect(text).toContain('update_note');
     expect(turnPrompt(note)).toContain('[[what’s new since the earlier update');
-  });
-
-  it('says nothing to any other turn', () => {
     expect(updateNoteTurnLines(mention)).toEqual([]);
   });
 });

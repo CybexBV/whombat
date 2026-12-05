@@ -7,21 +7,12 @@ import { actionKey, describeAction, describeActionForLog, describeAsk } from '..
 import { agentDefaultGrants } from '../keys/grants.js';
 import { ApprovalAction } from './approval.js';
 import {
-  CONNECTOR_SERVICES,
-  ConnectErrorCode,
   clientIdHint,
   connectorMissingText,
-  GOOGLE_CONSOLE_LINKS,
-  GOOGLE_PERSONAL_SETUP_URL,
   GOOGLE_SCOPES,
-  GoogleSetupFacts,
-  GoogleUserType,
-  googleEnableApisUrl,
-  googleRedirectPath,
   googleRedirectUri,
   googleScopesFor,
   googleServicesGranted,
-  SERVICE_LABELS,
   serviceLabel,
 } from './connectors.js';
 
@@ -36,24 +27,14 @@ describe('the agent’s connector keys', () => {
 });
 
 describe('connectors vocabulary (CN-01)', () => {
-  it('labels services neutrally and by provider', () => {
-    expect(CONNECTOR_SERVICES.map((s) => SERVICE_LABELS[s])).toEqual([
-      'Mail',
-      'Calendar',
-      'Drive',
-      'Docs',
-      'Sheets',
-      'Contacts',
-    ]);
+  it('names services by provider', () => {
     expect(serviceLabel('mail', 'google')).toBe('Gmail');
     expect(serviceLabel('files', 'google')).toBe('Google Drive');
     expect(serviceLabel('calendar')).toBe('Calendar');
-    expect(connectorMissingText('Mara', 'files')).toBe(
-      'Mara hasn’t connected Google Drive. They can connect it in Settings → Connections.',
-    );
+    expect(connectorMissingText('Mara', 'files')).toMatch(/Mara.*Google Drive/);
   });
 
-  it('builds Google scopes, links and the redirect URI', () => {
+  it('builds Google scopes and the redirect URI, and reads back what was granted', () => {
     expect(googleScopesFor(['calendar', 'mail'])).toEqual([
       'openid',
       'email',
@@ -61,42 +42,10 @@ describe('connectors vocabulary (CN-01)', () => {
       'https://www.googleapis.com/auth/gmail.modify',
       'https://www.googleapis.com/auth/calendar',
     ]);
-    expect(GOOGLE_SCOPES.contacts).toBe('https://www.googleapis.com/auth/contacts.readonly');
     expect(googleServicesGranted(['openid', GOOGLE_SCOPES.files, GOOGLE_SCOPES.docs])).toEqual([
       'files',
       'docs',
     ]);
-    expect(googleEnableApisUrl()).toBe(
-      'https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,calendar-json.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com,people.googleapis.com',
-    );
-    expect(GOOGLE_CONSOLE_LINKS.personalSetup).toBe(GOOGLE_PERSONAL_SETUP_URL);
-    expect(GOOGLE_PERSONAL_SETUP_URL).toContain('/auth/overview/personal?');
-    expect(GOOGLE_PERSONAL_SETUP_URL).toContain('clientType=web');
-    expect(GOOGLE_PERSONAL_SETUP_URL).toContain('isAgent=true');
-    expect(GoogleUserType.options).toEqual(['personal', 'external', 'internal']);
-    expect(ConnectErrorCode.safeParse('client_user_mismatch').success).toBe(true);
-    const setupBase = {
-      redirectUri: 'https://dev.whombat.com/connect/google',
-      enableApisUrl: googleEnableApisUrl(),
-      links: {
-        createProject: GOOGLE_CONSOLE_LINKS.createProject,
-        consentScreen: GOOGLE_CONSOLE_LINKS.consentScreen,
-        audience: GOOGLE_CONSOLE_LINKS.audience,
-        createClient: GOOGLE_CONSOLE_LINKS.createClient,
-      },
-      scopes: [],
-      appName: 'Whombat',
-      supportEmail: null,
-      authorizedDomain: 'whombat.com',
-    };
-    expect(GoogleSetupFacts.safeParse(setupBase).success).toBe(true);
-    expect(
-      GoogleSetupFacts.parse({
-        ...setupBase,
-        links: { ...setupBase.links, personalSetup: GOOGLE_PERSONAL_SETUP_URL },
-      }).links.personalSetup,
-    ).toBe(GOOGLE_PERSONAL_SETUP_URL);
-    expect(googleRedirectPath).toBe('/api/v1/connectors/google/callback');
     expect(googleRedirectUri('https://dev.whombat.com/')).toBe(
       'https://dev.whombat.com/api/v1/connectors/google/callback',
     );

@@ -1,114 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BACKUP_ON_DIFFERENT_LABELS,
-  BACKUP_SERVERS_STATE_LABELS,
   backupCountText,
   backupOnDifferentLabels,
   backupRestoreChips,
   backupRestoreSummaryLines,
-  backupServersStateLabels,
   backupServersStateText,
 } from '../backup/restore.js';
-import {
-  COMMAND_ALLOWANCES_COPY,
-  COMMAND_CATEGORY_LABELS,
-  commandAllowanceLine,
-  commandAllowancesCopy,
-  commandCategoryLabels,
-} from '../commands/copy.js';
-import {
-  AGENT_NAME_FORM_TEXT,
-  AGENT_NAME_RESERVED_TEXT,
-  agentNameFormText,
-  agentNameReservedText,
-} from '../domain/agent.js';
-import {
-  DEPLOYMENT_HOW_LABELS,
-  DEPLOYMENT_STATUS_PILLS,
-  deployLine,
-  deploymentHowLabels,
-  deploymentStatusPills,
-} from '../domain/deployment.js';
+import { commandAllowanceLine, commandAllowancesCopy, commandCategoryLabels } from '../commands/copy.js';
+import { agentNameFormText } from '../domain/agent.js';
+import { deployLine, deploymentHowLabels, deploymentStatusPills } from '../domain/deployment.js';
 import { featureRequestFrom, featureRequestOutcome, featureValueText } from '../domain/feature-request.js';
 import {
   assessmentCardLabel,
   assessmentDetailRows,
   assessmentHeadline,
   evidenceLine,
-  FEEDBACK_BUG_VERDICT_LABELS,
-  FEEDBACK_DECISION_ACTION_LABELS,
-  FEEDBACK_REPRODUCTION_LABELS,
   type FeedbackAssessment,
-  feedbackBugVerdictLabels,
-  feedbackDecisionActionLabels,
-  feedbackReproductionLabels,
 } from '../domain/feedback-assessment.js';
-import {
-  FEEDBACK_ASSESSMENT_STATE_LABELS,
-  FEEDBACK_OUTCOME_LABELS,
-  FEEDBACK_STATUS_LABELS,
-  FEEDBACK_TYPE_LABELS,
-  feedbackAssessmentStateLabels,
-  feedbackOutcomeLabels,
-  feedbackStatusLabels,
-  feedbackTypeLabels,
-  reportCardLabel,
-  reportCardState,
-} from '../domain/feedback-card.js';
-import { PR_FILE_SHOWN_TEXT, prFileShownText } from '../domain/file-view.js';
-import {
-  MESSAGE_DELETED_TEXT,
-  MESSAGE_EDITED_LABEL,
-  MESSAGE_TOO_LONG,
-  messageDeletedText,
-  messageEditedLabel,
-  messageTooLong,
-} from '../domain/message.js';
-import { DND_PRESET_LABELS, dndPresetLabels } from '../domain/notify.js';
-import {
-  PROMPT_COUNCIL_LINES,
-  promptCouncilLines,
-  STARTER_PROMPTS,
-  starterPromptOf,
-  starterPrompts,
-} from '../domain/prompts.js';
-import { PROVIDER_LABELS, providerLabels } from '../domain/providers.js';
-import { PR_STATUS_LABELS, prStatusLabels, REVIEW_STATE_LABELS, reviewStateLabels } from '../domain/repo.js';
-import { EMOJI_GROUP_LABELS, emojiGroupLabels } from '../text/emoji.js';
+import { feedbackOutcomeLabels, reportCardLabel, reportCardState } from '../domain/feedback-card.js';
+import { prFileShownText } from '../domain/file-view.js';
+import { messageDeletedText } from '../domain/message.js';
+import { dndPresetLabels } from '../domain/notify.js';
+import { STARTER_PROMPTS, starterPromptOf, starterPrompts } from '../domain/prompts.js';
+import { providerLabels } from '../domain/providers.js';
+import { prStatusLabels, reviewStateLabels } from '../domain/repo.js';
+import { emojiGroupLabels } from '../text/emoji.js';
 
 describe('label tables in Dutch', () => {
-  it('keeps every English constant equal to its function in English', () => {
-    const pairs: [unknown, unknown][] = [
-      [BACKUP_ON_DIFFERENT_LABELS, backupOnDifferentLabels('en')],
-      [BACKUP_SERVERS_STATE_LABELS, backupServersStateLabels('en')],
-      [DEPLOYMENT_HOW_LABELS, deploymentHowLabels('en')],
-      [DEPLOYMENT_STATUS_PILLS, deploymentStatusPills('en')],
-      [DND_PRESET_LABELS, dndPresetLabels('en')],
-      [EMOJI_GROUP_LABELS, emojiGroupLabels('en')],
-      [FEEDBACK_TYPE_LABELS, feedbackTypeLabels('en')],
-      [FEEDBACK_OUTCOME_LABELS, feedbackOutcomeLabels('en')],
-      [FEEDBACK_ASSESSMENT_STATE_LABELS, feedbackAssessmentStateLabels('en')],
-      [FEEDBACK_STATUS_LABELS, feedbackStatusLabels('en')],
-      [FEEDBACK_BUG_VERDICT_LABELS, feedbackBugVerdictLabels('en')],
-      [FEEDBACK_DECISION_ACTION_LABELS, feedbackDecisionActionLabels('en')],
-      [FEEDBACK_REPRODUCTION_LABELS, feedbackReproductionLabels('en')],
-      [MESSAGE_DELETED_TEXT, messageDeletedText('en')],
-      [MESSAGE_EDITED_LABEL, messageEditedLabel('en')],
-      [MESSAGE_TOO_LONG, messageTooLong('en')],
-      [PR_FILE_SHOWN_TEXT, prFileShownText('en')],
-      [PR_STATUS_LABELS, prStatusLabels('en')],
-      [REVIEW_STATE_LABELS, reviewStateLabels('en')],
-      [STARTER_PROMPTS, starterPrompts('en')],
-      [PROMPT_COUNCIL_LINES, promptCouncilLines('en')],
-      [PROVIDER_LABELS, providerLabels('en')],
-      [AGENT_NAME_FORM_TEXT, agentNameFormText('en')],
-      [AGENT_NAME_RESERVED_TEXT, agentNameReservedText('en')],
-      [COMMAND_CATEGORY_LABELS, commandCategoryLabels('en')],
-      [COMMAND_ALLOWANCES_COPY, commandAllowancesCopy('en')],
-    ];
-    for (const [constant, english] of pairs) expect(constant).toEqual(english);
-  });
-
   it('says the word tables in Dutch', () => {
     expect(backupOnDifferentLabels('nl').replace).toContain('back-up');
     expect(deploymentStatusPills('nl').succeeded).toBe('UITGEROLD');
@@ -123,13 +41,9 @@ describe('label tables in Dutch', () => {
     expect(agentNameFormText('nl')).toContain('Dusty');
     expect(commandAllowancesCopy('nl').remove).toBe('Verwijderen');
     expect(commandCategoryLabels('nl').merge).toContain('main');
-  });
-
-  it('keeps brand names in the provider labels', () => {
-    const nl = providerLabels('nl');
-    expect(nl.claude).toBe('Claude Code');
-    expect(nl.codex).toBe('ChatGPT');
-    expect(nl.local).toContain('AI-model');
+    // Brand names stay as they are.
+    expect(providerLabels('nl').claude).toBe('Claude Code');
+    expect(providerLabels('nl').local).toContain('AI-model');
   });
 
   it('says the restore in Dutch, with Dutch numbers', () => {

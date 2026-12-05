@@ -18,22 +18,15 @@ describe('the development stand-in’s Tailscale (HE-S236)', () => {
     expect(ts.on({}).loginUrl).toBe('https://login.tailscale.com/a/whombatdev');
   });
 
-  it('answers the manager’s Tailscale paths with that state, and no certificate', () => {
+  it('answers the manager’s Tailscale paths with that state, and no certificate; and has no own address', () => {
     const ts = new StandInTailscale(() => 0);
     expect(standInAnswer('/v1/tailscale/on', {}, ts)).toMatchObject({
       status: 200,
       body: { tailscale: { state: 'needs_sign_in' } },
     });
     expect(standInAnswer('/v1/tailscale/cert', {}, ts)).toMatchObject({ status: 409 });
-  });
-});
-
-describe('the development stand-in’s own address (own-address.md)', () => {
-  it('has none, so a development box stays outside A3 and draws no label', () => {
-    expect(standInAnswer('/v1/own-address/state')).toEqual({
-      status: 200,
-      body: { v: 1, enabled: false, acme: { state: 'idle' } },
-    });
+    // A development box stays outside the own-address flow and draws no label.
+    expect(standInAnswer('/v1/own-address/state')).toMatchObject({ status: 200, body: { enabled: false } });
     expect(standInAnswer('/v1/own-address/register', { v: 1, label: 'maple-otter-river' })).toMatchObject({
       status: 404,
     });

@@ -142,17 +142,17 @@ describe('approval live activity', () => {
       target: business,
       whatHappens: [`It moves to ${business}’s books.`],
     });
-    for (const [locale, words] of [
-      ['en-GB', 'A Finance step waits for your OK'],
-      ['nl-NL', 'Een stap in Financiën wacht op je goedkeuring'],
-    ] as const) {
+    const titles = (['en-GB', 'nl-NL'] as const).map((locale) => {
       const live = approvalLiveActivity(card, 'Dusty', locale);
-      expect(live.display.title).toBe(words);
+      const words = live.display.title;
       expect(live.activity).toMatchObject({ kind: 'approval', question: words });
       const push = liveActivityPush(live, 'start', 'burrow-hq', locale);
       expect(push.body).toBe(words);
       expect(JSON.stringify(push)).not.toContain('Voorbeeld');
-    }
+      return words;
+    });
+    expect(titles[0]).toContain('Finance');
+    expect(titles[1]).toContain('Financiën');
     // Any other custom card keeps its own question.
     const other = deployApproval({
       action: { type: 'custom', params: { name: 'Tidy the canvas', keyId: 'canvas.write', data: {} } },

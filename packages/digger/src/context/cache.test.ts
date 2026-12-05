@@ -320,8 +320,16 @@ describe('planModelRequestCache', () => {
     expect(cache.positions?.some((p) => p.target === 'tools')).toBe(false);
   });
 
-  it('still marks the tools when the system prompt is one piece', () => {
+  it('still marks the tools when the system prompt is one piece, and no message on a one-shot request', () => {
     const { cache } = planModelRequestCache({ system: 'One prompt', tools, messages });
     expect(cache.positions?.map((p) => p.target)).toEqual(['system', 'tools', 'message', 'message']);
+
+    const oneShot = planModelRequestCache({
+      system: 'Summary prompt',
+      messages: [{ role: 'user', content: 'Summarize this' }],
+      oneShot: true,
+    }).cache;
+    expect(oneShot.oneShot).toBe(true);
+    expect(oneShot.positions?.some((p) => p.target === 'message')).toBe(false);
   });
 });

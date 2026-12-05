@@ -1,6 +1,6 @@
 import { HostServer } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
-import { amountOf, cpuLine, cpuName, litSegments, serverOsLine, serverTiles } from './tiles';
+import { amountOf, cpuLine, cpuName, litSegments, serverOsLine, serverReportAt, serverTiles } from './tiles';
 
 /** Spaces as typed (the figures keep a number and its unit together with a no-break space). */
 const plain = (s: string | undefined) => s?.replace(/\u00a0/g, ' ');
@@ -128,8 +128,7 @@ describe('a server’s card (CN-12, CN-13)', () => {
 });
 
 describe('a server page’s reading time', () => {
-  it('is the page’s moment less the agent’s last report, unknown without one', async () => {
-    const { serverReportAt } = await import('./tiles');
+  it('is the page’s moment less the agent’s last report, unknown without one', () => {
     const at = serverReportAt({ asOf: '2026-09-23T12:05:00.000Z', server: { agent: { lastSyncSAgo: 120 } } });
     expect(at).toBe('2026-09-23T12:03:00.000Z');
     expect(

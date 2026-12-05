@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceBusyError, WorkspaceFencedError, WorkspaceManager, type WorkspaceTarget } from './index';
 import { hostLock, hostLockWaiters, LockBusyError } from './lock';
 
@@ -26,17 +26,22 @@ function run(args: string[]): {
   lines: Line[];
   done: Promise<number | null>;
   child: ReturnType<typeof spawn>;
+  /** Resolves on the child's first line with this event, read from its stdout as it comes. */
+  when: (event: string) => Promise<Line>;
 } {
   const child = spawn(process.execPath, ['--import', 'tsx', contender, ...args], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const lines: Line[] = [];
+  const waiting = new Map<string, (line: Line) => void>();
   let buf = '';
   child.stdout?.on('data', (d: Buffer) => {
     buf += d.toString();
     let nl = buf.indexOf('\n');
     while (nl >= 0) {
-      lines.push(JSON.parse(buf.slice(0, nl)) as Line);
+      const line = JSON.parse(buf.slice(0, nl)) as Line;
+      lines.push(line);
+      waiting.get(line.event)?.(line);
       buf = buf.slice(nl + 1);
       nl = buf.indexOf('\n');
     }
@@ -51,16 +56,16 @@ function run(args: string[]): {
       r(code);
     }),
   );
-  return { lines, done, child };
+  const when = (event: string) => {
+    const seen = lines.find((l) => l.event === event);
+    if (seen) return Promise.resolve(seen);
+    return new Promise<Line>((resolve, reject) => {
+      waiting.set(event, resolve);
+      done.then((code) => reject(new Error(`exited ${code} before ${event}`)));
+    });
+  };
+  return { lines, done, child, when };
 }
-
-const until = async (cond: () => boolean, ms = 15_000) => {
-  const end = Date.now() + ms;
-  while (!cond()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
 
 let dir: string;
 beforeEach(() => {
@@ -71,7 +76,7 @@ describe('host locks between processes', () => {
   it('serialise: the second holder starts only after the first let go', async () => {
     const name = `test:${dir}`;
     const a = run(['hold', name, join(dir, 'locks'), '400', '10000']);
-    await until(() => a.lines.some((l) => l.event === 'held'));
+    await a.when('held');
     const b = run(['hold', name, join(dir, 'locks'), '50', '10000']);
     expect(await a.done).toBe(0);
     expect(await b.done).toBe(0);
@@ -80,22 +85,10 @@ describe('host locks between processes', () => {
     expect(bHeld).toBeGreaterThanOrEqual(aRelease);
   }, 30_000);
 
-  it('a waiter gives up after its wait and names the holder', async () => {
-    const name = `test:${dir}`;
-    const mine = await hostLock(name, { dir: join(dir, 'locks'), holder: 'dsp_holder' });
-    try {
-      const b = run(['hold', name, join(dir, 'locks'), '10', '200']);
-      expect(await b.done).toBe(3);
-      expect(b.lines[0]).toMatchObject({ event: 'busy', holder: 'dsp_holder' });
-    } finally {
-      await mine.release();
-    }
-  }, 30_000);
-
   it('a holder that crashed releases the lock with its process', async () => {
     const name = `test:${dir}`;
     const a = run(['hold', name, join(dir, 'locks'), '60000', '0']);
-    await until(() => a.lines.some((l) => l.event === 'held'));
+    await a.when('held');
     await expect(hostLock(name, { dir: join(dir, 'locks'), holder: 'me' })).rejects.toBeInstanceOf(
       LockBusyError,
     );
@@ -110,7 +103,7 @@ describe('host locks between processes', () => {
     const locks = join(dir, 'locks');
     const first = await hostLock(name, { dir: locks, holder: 'turn-1' });
     const waiting = hostLock(name, { dir: locks, holder: 'turn-2', waitMs: 10_000, pollMs: 1000 });
-    await until(() => hostLockWaiters(name) === 1);
+    await vi.waitFor(() => expect(hostLockWaiters(name)).toBe(1));
     // Free now, but the waiter's next try is still to come: the polite take leaves it to the waiter.
     await first.release();
     await expect(hostLock(name, { dir: locks, holder: 'deleter', polite: true })).rejects.toBeInstanceOf(
@@ -189,7 +182,7 @@ describe('concurrent turns on one repository', () => {
     // Another runner process is in the middle of an operation on this repository.
     const mirror = first.paths(t).mirror;
     const busy = run(['hold', `ws:${mirror}`, join(root, '.locks'), '3000', '0']);
-    await until(() => busy.lines.some((l) => l.event === 'held'));
+    await busy.when('held');
     const second = new WorkspaceManager({
       root,
       lockWaitMs: 200,

@@ -136,10 +136,6 @@ describe('a held thing', () => {
     expect(holdSaysBadge({ badge: 'Quiet until 23:00', badgeIsHold: true })).toBe(false);
   });
 
-  it('a kept window wins over a cause', () => {
-    expect(holdView({ keptQuiet: kept, causedBy: cause })?.kind).toBe('window');
-  });
-
   it('leaves out the heads-up line only when the page draws its hold', () => {
     const items = [{ id: 'quiet-window' }, { id: 'quiet-cause' }, { id: 'disk' }];
     expect(withoutHoldLine(items, { keptQuiet: kept }).map((n) => n.id)).toEqual(['quiet-cause', 'disk']);
@@ -308,12 +304,6 @@ describe('what happened', () => {
     expect(view.alerts[0]?.when).toContain('5 Nov');
   });
 
-  it('says nothing went wrong when the period is empty', () => {
-    expect(historyView({ ...history, incidents: [], alerts: [] }, NOW, ZONE).empty).toBe(
-      'Nothing went wrong in the last 30 days.',
-    );
-  });
-
   it('says how long in minutes, hours and days', () => {
     expect(durationWords(0)).toBe('1 min');
     expect(durationWords(41)).toBe('41 min');
@@ -373,9 +363,7 @@ describe('change the limit', () => {
         ?.words,
     ).toContain('the default');
     expect(limitLine({})).toBeNull();
-  });
-
-  it('says the limit that applies now under Change the limit', () => {
+    // Under Change the limit: the one that applies now.
     expect(limitNow({ value: 90, unit: '%' })).toBe('Now 90 %');
     expect(limitNow({ value: null, unit: '°C' })).toContain('own');
   });

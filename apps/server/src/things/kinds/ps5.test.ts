@@ -4,7 +4,7 @@ import type { Ps5Snapshot } from '../../connections/ps5-api';
 import { genericChecksFor, genericNotices } from '../panels';
 import { checkStartsOn } from '../quiet/defaults';
 import { KIND_MODULES } from './index';
-import { PS5_KIND, ps5Notices, ps5UnavailableView, ps5View } from './ps5';
+import { ps5Notices, ps5UnavailableView, ps5View } from './ps5';
 import { slotProblems } from './slots';
 
 const snapshot: Ps5Snapshot = {
@@ -227,18 +227,7 @@ describe('PS5 dashboard', () => {
       'ref:/api/v1/games/icon?title_id=PPSA00001&v=3-f75e',
     );
     const text = JSON.stringify(view);
-    for (const fact of [
-      'kstuff-lite v1.10 → v1.11',
-      'Uploaded by hand',
-      'Didn’t start',
-      'Last start finished',
-      'PS5-103',
-      'Firmware 10.01',
-      'Installer · run by Whombat on 8 Nov',
-      'Updated by Whombat on 8 Nov · started again since',
-      'From its file name',
-      'v1.11 available',
-    ])
+    for (const fact of ['kstuff-lite v1.10 → v1.11', 'PS5-103', 'Firmware 10.01', 'v1.11 available', '8 Nov'])
       expect(text).toContain(fact);
     expect(text).not.toContain('Not reported');
     expect(ps5Notices(s).map((n) => [n.check, n.nature])).toEqual([
@@ -262,6 +251,5 @@ describe('PS5 dashboard', () => {
       null,
     ])
       expect(slotProblems(ps5UnavailableView(seen))).toEqual([]);
-    expect(PS5_KIND.unanswered).toBeDefined();
   });
 });

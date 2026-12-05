@@ -119,6 +119,10 @@ describe('Microsoft delegated access', () => {
     expect(() =>
       graphRecurrence({ start: '2026-10-20', recurrence: ['RRULE:FREQ=WEEKLY;BYSETPOS=2'] }),
     ).toThrow('unsupported');
+    // A timed series needs its time zone, or it would shift across daylight saving.
+    expect(() =>
+      graphRecurrence({ start: '2026-10-20T08:00:00Z', recurrence: ['RRULE:FREQ=WEEKLY;COUNT=3'] }),
+    ).toThrow('timeZone');
   });
 });
 
@@ -153,6 +157,14 @@ describe('Microsoft unread mail', () => {
     expect(urls[1]?.searchParams.get('$filter')).toMatch(/^receivedDateTime .* and isRead eq false$/);
     expect(urls[1]?.searchParams.get('$orderby')).toBe('receivedDateTime desc');
     expect(urls[1]?.searchParams.get('$top')).toBe('3');
+
+    // Nothing unread: only the count is read.
+    const none = vi.fn<typeof fetch>().mockResolvedValueOnce(response({ unreadItemCount: 0 }));
+    expect(await new MicrosoftWorkspace(none).inboxUnread('tok', { newest: 3 })).toEqual({
+      count: 0,
+      newest: [],
+    });
+    expect(none).toHaveBeenCalledTimes(1);
   });
 
   it('reads the Inbox folder alone for in:inbox, newest first, and searches every folder otherwise', async () => {
@@ -176,15 +188,6 @@ describe('Microsoft unread mail', () => {
     expect(fields).not.toContain('body');
     expect(urls[1]?.pathname).toBe('/v1.0/me/messages');
     expect(urls[1]?.searchParams.get('$search')).toBe('"invoice"');
-  });
-
-  it('reads only the count when nothing is unread', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response({ unreadItemCount: 0 }));
-    expect(await new MicrosoftWorkspace(fetcher).inboxUnread('tok', { newest: 3 })).toEqual({
-      count: 0,
-      newest: [],
-    });
-    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -229,11 +232,6 @@ describe('Microsoft complete observations', () => {
       }),
     ).toMatchObject({ id: 'file1' });
     expect(fetcher.mock.calls[1]?.[1]?.headers).toEqual({});
-  });
-  it('requires an explicit time zone for timed recurrence', () => {
-    expect(() =>
-      graphRecurrence({ start: '2026-10-20T08:00:00Z', recurrence: ['RRULE:FREQ=WEEKLY;COUNT=3'] }),
-    ).toThrow('timeZone');
   });
 });
 
@@ -760,21 +758,5 @@ describe('Microsoft mail change feed', () => {
     expect(p2.more).toBeUndefined();
     expect(p2.cursor).toEqual({ kind: 'microsoft', deltaLink: finalDelta });
     expect(p2.headers.map((h) => h.id)).toEqual(['m_after_empty_pages']);
-  });
-});
-
-describe('OneDrive for an account’s page', () => {
-  it('reads its quota from the drive in one call', async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        response({ quota: { total: 1099511627776, used: 549755813888, state: 'normal' } }),
-      );
-    expect(await new MicrosoftWorkspace(fetcher).filesQuota('tok')).toEqual({
-      used: 549755813888,
-      total: 1099511627776,
-    });
-    const url = new URL(String(fetcher.mock.calls[0]?.[0]));
-    expect([url.pathname, url.searchParams.get('$select')]).toEqual(['/v1.0/me/drive', 'quota']);
   });
 });

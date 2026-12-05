@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileViewLines, looksBinary, PR_FILE_LINE_MAX, PrFileView, splitFileLines } from './file-view.js';
+import { fileViewLines, looksBinary, PR_FILE_LINE_MAX, splitFileLines } from './file-view.js';
 
 const show = (base: string | null, head: string | null) =>
   fileViewLines(base, head).map(
@@ -78,21 +78,10 @@ describe('the file view (CT-241)', () => {
     expect(lines[3000]).toEqual({ kind: 'add', old: null, new: 1, text: 'b0' });
   });
 
-  it('cuts long lines and parses as a view', () => {
+  it('cuts long lines', () => {
     const [line] = fileViewLines(null, 'x'.repeat(PR_FILE_LINE_MAX + 50));
     expect(line?.text).toHaveLength(PR_FILE_LINE_MAX + 1);
     expect(line?.text.endsWith('…')).toBe(true);
-    const view = {
-      path: 'a.ts',
-      status: 'added',
-      shown: 'text',
-      add: 1,
-      del: 0,
-      lines: [line],
-      baseSha: null,
-      headSha: 'e9f114',
-    };
-    expect(PrFileView.parse(view)).toEqual(view);
   });
 
   it('calls bytes with a NUL binary', () => {

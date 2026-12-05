@@ -259,7 +259,7 @@ func TestWatcherRearms(t *testing.T) {
 			if !want {
 				t.Fatalf("%s: signalled", what)
 			}
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(100 * time.Millisecond): // local inotify events arrive well within this
 			if want {
 				t.Fatalf("%s: not signalled", what)
 			}

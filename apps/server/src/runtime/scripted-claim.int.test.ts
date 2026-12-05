@@ -81,18 +81,13 @@ describe('a scripted Hermes and the sign-in (HE-46)', () => {
     expect(await claimedCredential('rnr_scripted')).toBeNull();
   });
 
-  it('gets the sign-in as always when the server doesn’t allow it', async () => {
+  it('gets the sign-in as always for a real Hermes, or when the server doesn’t allow it', async () => {
+    await beat('rnr_real', '0.22.5');
+    expect(t.services.runtime.scriptedRunner('rnr_real')).toBe(false);
+    expect(await claimedCredential('rnr_real')).toMatchObject({ provider: 'claude' });
     t.services.config.WHOMBAT_ALLOW_SCRIPTED = false;
     await beat('rnr_scripted-off', '0.22.5 (scripted)');
     expect(t.services.runtime.scriptedRunner('rnr_scripted-off')).toBe(false);
     expect(await claimedCredential('rnr_scripted-off')).toMatchObject({ provider: 'claude' });
-  });
-
-  it('never treats a real Hermes so', async () => {
-    await beat('rnr_real', '0.22.5');
-    expect(t.services.runtime.scriptedRunner('rnr_real')).toBe(false);
-    expect(await claimedCredential('rnr_real')).toMatchObject({
-      provider: 'claude',
-    });
   });
 });

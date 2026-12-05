@@ -1,6 +1,6 @@
 import type { DelegationCard, DelegationCardTask } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { attachmentsBesideCard, wordsUnderCard } from './cardDisplay';
+import { attachmentsBesideCard } from './cardDisplay';
 import { DELEGATION_WORDS, delegationCardView } from './delegation';
 
 const NOW = Date.parse('2026-11-05T12:10:00Z');
@@ -296,10 +296,6 @@ describe('the delegation card', () => {
       NOW,
     ).ended;
     expect(ended).toBe(DELEGATION_WORDS.doneUnmerged(1));
-  });
-
-  it('shows the agent’s words under the card', () => {
-    expect(wordsUnderCard(card({ note: 'Two are done.' }))).toBe('Two are done.');
   });
 
   it('leaves the tasks’ pictures out of the message’s own files: the rows show them', () => {

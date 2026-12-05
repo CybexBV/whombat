@@ -11,7 +11,7 @@ const lanClaim = `{"v":1,"state":"claimable","code":"KXQM","url":"http://192.0.2
 // New letters asked for at the box (Whombat whombat-link.md): the screen says how to ask, and for how long the
 // letters it got stay.
 func TestRenderNewLetters(t *testing.T) {
-	rotates, press, stay := "The code changes after a wrong try.", "Press N for new letters.", "These letters stay for"
+	rotates, press, stay := "after a wrong try", "N for new letters", "letters stay for"
 	for name, c := range map[string]struct {
 		file       string
 		has, hasnt []string
@@ -30,7 +30,7 @@ func TestRenderNewLetters(t *testing.T) {
 		// Asked for: they stay 10 minutes from 12:00, and can be asked for again.
 		"asked for": {
 			file:  lanClaim + `,"newLetters":true,"lettersUntil":"2026-09-26T12:10:00Z"}`,
-			has:   []string{"KXQM", "These letters stay for 10 min.", press},
+			has:   []string{"KXQM", "stay for 10 min", press},
 			hasnt: []string{rotates},
 		},
 		// A time already past (the file is a moment old): the usual line.
@@ -41,12 +41,12 @@ func TestRenderNewLetters(t *testing.T) {
 		},
 		"the wait": {
 			file:  `{"v":1,"state":"backoff","url":"http://192.0.2.10:4480/","retryAt":"2026-09-26T12:04:00Z","newLetters":true}`,
-			has:   []string{"Too many wrong codes. Try again in 4 min.", "Or press N for new letters now."},
+			has:   []string{"Try again in 4 min", press},
 			hasnt: []string{"KXQM"},
 		},
 		"the wait, not offered": {
 			file:  `{"v":1,"state":"backoff","url":"http://192.0.2.10:4480/","retryAt":"2026-09-26T12:04:00Z"}`,
-			has:   []string{"Too many wrong codes. Try again in 4 min."},
+			has:   []string{"Try again in 4 min"},
 			hasnt: []string{"press N"},
 		},
 	} {
@@ -86,7 +86,7 @@ func TestParseNewLetters(t *testing.T) {
 // Only the N key, alone: a pasted word or an escape sequence that holds an n asks for nothing.
 func TestAsksNewLetters(t *testing.T) {
 	for keys, want := range map[string]bool{
-		"n": true, "N": true, "": false, "m": false, "nn": false, "no": false, "\x1b[n": false, "\r": false,
+		"n": true, "N": true, "": false, "nn": false, "\x1b[n": false,
 	} {
 		if got := AsksNewLetters([]byte(keys)); got != want {
 			t.Errorf("%q: %v, want %v", keys, got, want)
@@ -97,8 +97,7 @@ func TestAsksNewLetters(t *testing.T) {
 // A box with only an IPv6 address on its network: the app can't take that, so the screen says an IPv4 address is
 // another way, under the line that names Whombat Link and Tailscale.
 func TestRenderIPv6Only(t *testing.T) {
-	noAddress := "The code appears once this Whombat has a secure address: Whombat Link or Tailscale."
-	ipv4 := "If it also gets an IPv4 address, the code appears here and you can claim it in the Whombat app."
+	noAddress, ipv4 := "secure address", "IPv4 address"
 	for name, c := range map[string]struct {
 		file       string
 		has, hasnt []string
@@ -112,7 +111,7 @@ func TestRenderIPv6Only(t *testing.T) {
 		"IPv6 only, Tailscale sign-in": {
 			file: `{"v":1,"state":"claimable","code":"KXQM","url":"http://[2001:db8::5]:4480/"` +
 				`,"reach":{"tailscale":{"loginUrl":"https://login.tailscale.com/a/abc123"}}}`,
-			has:   []string{"After you sign in to Tailscale and turn on HTTPS, the code appears here.", ipv4},
+			has:   []string{"sign in to Tailscale and turn on HTTPS", ipv4},
 			hasnt: []string{"KXQM", "Whombat Link or Tailscale"},
 		},
 		"a name, not an address": {
@@ -141,7 +140,7 @@ func TestRenderIPv6Only(t *testing.T) {
 		"IPv6 only, no address to name, Tailscale sign-in": {
 			file: `{"v":1,"state":"waiting","url":"http://0.0.0.0/","ipv6Only":true` +
 				`,"reach":{"tailscale":{"loginUrl":"https://login.tailscale.com/a/abc123"}}}`,
-			has:   []string{"After you sign in to Tailscale and turn on HTTPS, the code appears here.", ipv4},
+			has:   []string{"sign in to Tailscale and turn on HTTPS", ipv4},
 			hasnt: []string{"Check the network cable.", "Whombat Link or Tailscale"},
 		},
 		// With an address the app can take, or one to open, there is a way in to show: nothing about IPv6.
@@ -198,7 +197,7 @@ func TestRenderNoAddressAtAll(t *testing.T) {
 		},
 		"claimed": {
 			file:  `{"v":1,"state":"claimed","url":"http://0.0.0.0/"}`,
-			has:   []string{"This Whombat is set up.", "Use it in the Whombat app on this network."},
+			has:   []string{"This Whombat is set up.", "Whombat app on this network"},
 			hasnt: []string{"0.0.0.0", "localhost", "Open "},
 		},
 	} {

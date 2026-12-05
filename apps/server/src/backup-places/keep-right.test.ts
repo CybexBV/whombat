@@ -13,61 +13,58 @@ const NOW = new Date('2026-11-04T12:00:00Z');
 const handed = (keep: PlaceKeep, windows: boolean, at = '2026-11-04T11:00:00Z') => ({ keep, windows, at });
 
 describe('when the cleanup is handed the keep again', () => {
-  it('when it never was, or was handed other windows or another limit', () => {
-    expect(cleanupDue({ want: YEAR, handed: null, report: null, now: NOW })).toEqual({ due: true });
-    expect(
-      cleanupDue({ want: { ...YEAR, limitBytes: 5e10 }, handed: handed(YEAR, true), report: null, now: NOW })
-        .due,
-    ).toBe(true);
-    expect(
-      cleanupDue({ want: { ...YEAR, weeklyWeeks: 4 }, handed: handed(YEAR, true), report: null, now: NOW })
-        .due,
-    ).toBe(true);
-    // The same keep, taken: nothing to do.
-    expect(
-      cleanupDue({ want: YEAR, handed: handed(YEAR, true), report: { set: true, keep: YEAR }, now: NOW }),
-    ).toEqual({
-      due: false,
-    });
-  });
-
-  it('when the place says it has none, or keeps something else', () => {
-    expect(
-      cleanupDue({ want: YEAR, handed: handed(YEAR, true), report: { set: false, keep: null }, now: NOW }),
-    ).toEqual({
-      due: true,
-      windows: false,
-    });
-    expect(
-      cleanupDue({
+  const dayLater = new Date(NOW.getTime() + 24 * 3_600_000);
+  const old = handed(YEAR, false);
+  it.each([
+    ['never handed', { want: YEAR, handed: null, report: null, now: NOW }, { due: true }],
+    [
+      'handed another limit',
+      { want: { ...YEAR, limitBytes: 5e10 }, handed: handed(YEAR, true), report: null, now: NOW },
+      { due: true },
+    ],
+    [
+      'handed other windows',
+      { want: { ...YEAR, weeklyWeeks: 4 }, handed: handed(YEAR, true), report: null, now: NOW },
+      { due: true },
+    ],
+    [
+      'the same keep, taken',
+      { want: YEAR, handed: handed(YEAR, true), report: { set: true, keep: YEAR }, now: NOW },
+      { due: false },
+    ],
+    [
+      'the place says it has none',
+      { want: YEAR, handed: handed(YEAR, true), report: { set: false, keep: null }, now: NOW },
+      { due: true, windows: false },
+    ],
+    [
+      'the place keeps something else',
+      {
         want: YEAR,
         handed: handed(YEAR, true),
         report: { set: true, keep: { ...YEAR, allDays: 90 } },
         now: NOW,
-      }),
-    ).toEqual({ due: true, windows: true });
-  });
-
-  it('an older helper: once a day, and with the windows as soon as it reports them (it was updated)', () => {
-    const old = handed(YEAR, false);
-    expect(cleanupDue({ want: YEAR, handed: old, report: { set: true, keep: null }, now: NOW }).due).toBe(
-      false,
-    );
-    const dayLater = new Date(NOW.getTime() + 24 * 3_600_000);
-    expect(cleanupDue({ want: YEAR, handed: old, report: { set: true, keep: null }, now: dayLater })).toEqual(
-      {
-        due: true,
-        windows: false,
       },
-    );
-    expect(
-      cleanupDue({
-        want: YEAR,
-        handed: old,
-        report: { set: true, keep: { ...YEAR, allDays: 365 } },
-        now: NOW,
-      }),
-    ).toEqual({ due: true, windows: true });
+      { due: true, windows: true },
+    ],
+    // An older helper: once a day, and with the windows as soon as it reports them (it was updated).
+    [
+      'an older helper, the same day',
+      { want: YEAR, handed: old, report: { set: true, keep: null }, now: NOW },
+      { due: false },
+    ],
+    [
+      'an older helper, a day later',
+      { want: YEAR, handed: old, report: { set: true, keep: null }, now: dayLater },
+      { due: true, windows: false },
+    ],
+    [
+      'an older helper, updated',
+      { want: YEAR, handed: old, report: { set: true, keep: { ...YEAR, allDays: 365 } }, now: NOW },
+      { due: true, windows: true },
+    ],
+  ] as const)('%s', (_, input, expected) => {
+    expect(cleanupDue(input)).toEqual(expected);
   });
 });
 

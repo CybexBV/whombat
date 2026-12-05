@@ -215,7 +215,7 @@ describe('Pi-hole’s Teleporter file compared', () => {
   };
   const content = (bytes: Buffer) => piholeSummary({ ...read, files: teleporterFiles(bytes) })[CONTENT_KEY];
 
-  it('reads the files of a zip, deflated or stored', () => {
+  it('reads the files of a zip, deflated or stored, and never calls a file it couldn’t read the same as another', () => {
     const files = zipFiles(zip({ 'a.txt': 'one', 'dir/': '', 'b.bin': Buffer.from([0, 1, 2]) }, true));
     expect([...(files?.keys() ?? [])]).toEqual(['a.txt', 'b.bin']);
     expect(
@@ -224,6 +224,8 @@ describe('Pi-hole’s Teleporter file compared', () => {
         ?.toString(),
     ).toBe('one'.repeat(100));
     expect(zipFiles(Buffer.from('<html>error</html>'))).toBeNull();
+    expect(teleporterFiles(Buffer.from('PK not really a zip'))).toBeNull();
+    expect(piholeSummary({ ...read, files: null })[CONTENT_KEY]).toBeUndefined();
   });
 
   it('keeps a new copy when a file in it changed that Pi-hole’s API doesn’t show', () => {
@@ -249,11 +251,6 @@ describe('Pi-hole’s Teleporter file compared', () => {
         }),
       ),
     ).toBe(a);
-  });
-
-  it('never calls a file it couldn’t read the same as another', () => {
-    expect(teleporterFiles(Buffer.from('PK not really a zip'))).toBeNull();
-    expect(piholeSummary({ ...read, files: null })[CONTENT_KEY]).toBeUndefined();
   });
 });
 
@@ -346,7 +343,7 @@ describe('a summary’s hashes', () => {
 });
 
 describe('secret fields', () => {
-  it('leaves out credentials, auth values, DSNs, webhooks, sessions and seeds, not their harmless neighbours', () => {
+  it('leaves out credentials, auth values, DSNs, webhooks, sessions, seeds, SNMP communities, bind passwords and shared keys, not their harmless neighbours', () => {
     for (const name of [
       'credentials',
       'aws_credential',
@@ -366,6 +363,12 @@ describe('secret fields', () => {
       'seed',
       'otp_seed',
       'seed_phrase',
+      'community',
+      'rocommunity',
+      'ldap_bindpw',
+      'tls',
+      'sharedkey',
+      'shared_key',
     ])
       expect(SECRET_FIELD.test(name), name).toBe(true);
     for (const name of [
@@ -382,6 +385,8 @@ describe('secret fields', () => {
       'speed',
       'seeders',
       'hostname',
+      'tls_type',
+      'syslocation',
     ])
       expect(SECRET_FIELD.test(name), name).toBe(false);
   });
@@ -422,7 +427,6 @@ describe('a summary’s keys', () => {
         { [CONTENT_KEY]: 'b', [k('filter', 'u1')]: 'x' },
       ),
     ).toEqual([]);
-    expect(items({ [CONTENT_KEY]: 'a', [k('filter', 'u1')]: 'x' })).toHaveLength(1);
   });
 });
 
@@ -431,24 +435,6 @@ describe('cleaning', () => {
     expect(cleaned({ a: 1, password: 'x', nested: { api_key: 'k', ok: true, privkey: 'p' } })).toEqual({
       a: 1,
       nested: { ok: true },
-    });
-  });
-
-  it('drops SNMP communities, LDAP bind passwords, TLS and shared keys', () => {
-    for (const field of [
-      'community',
-      'rocommunity',
-      'ldap_bindpw',
-      'bindpw',
-      'tls',
-      'sharedkey',
-      'shared_key',
-    ])
-      expect(cleaned({ [field]: 'secret-value', name: 'x' }), field).toEqual({ name: 'x' });
-    // Their neighbours that aren't secrets stay.
-    expect(cleaned({ tls_type: 'auth', syslocation: 'attic' })).toEqual({
-      tls_type: 'auth',
-      syslocation: 'attic',
     });
   });
 });

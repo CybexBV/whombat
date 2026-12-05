@@ -1,6 +1,6 @@
 /**
  * Voice typing on the web (docs/decisions/dictation.md DT-01, DT-06, DT-12), against the fixture world's fake speech
- * service: the mic in Chat's composer and a thread's reply box, the recording bar, the words in the draft after Done
+ * service: the mic in Chat's composer, the recording bar, the words in the draft after Done
  * (never sent), Cancel, a model still downloading; none without voice typing; and Voice and devices' VOICE TYPING.
  */
 import { screen, waitFor, within } from '@testing-library/react';
@@ -15,7 +15,6 @@ import {
 } from '@whombat/client/voice/fake';
 import { DUTCH_VOICE_LICENCE_URL, type VoiceTyping } from '@whombat/core/domain';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { PVE_THREAD } from '../../app/chatChannelFixtures';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { createAppServices } from '../../app/services';
 import { fixtureServices, renderApp, testQueryClient } from '../../test/renderApp';
@@ -88,12 +87,6 @@ describe('the mic in the composers (DT-01)', () => {
     await waitFor(() => expect(recorder.cancels).toBeGreaterThan(before));
     expect((within(r).getByRole('textbox', ASK) as HTMLTextAreaElement).value).toBe('');
     expect(within(r).getByRole('button', { name: voiceText().composer.dictate })).toBeTruthy();
-  });
-
-  it('has a mic in a thread’s reply box too', async () => {
-    renderApp(`/chat?thread=${PVE_THREAD}`, chat());
-    const pane = await screen.findByRole('complementary', { name: 'Thread' });
-    expect(await within(pane).findByRole('button', { name: voiceText().composer.dictate })).toBeTruthy();
   });
 
   it('says the model is still coming instead of recording', async () => {

@@ -188,44 +188,17 @@ describe('the file view of a repository kept on this Whombat', () => {
       baseSha: main,
     });
   }, 60_000);
-
-  it('a removed file', async () => {
-    const start = git(base, '--git-dir', origin, 'rev-parse', 'main');
-    push('feat/no-app', [{ 'src/app.ts': null }]);
-    const n = await openLocal('feat/no-app', 'Remove the app');
-    expect(await view(n, LOCAL, 'src/app.ts')).toMatchObject({
-      status: 'deleted',
-      shown: 'text',
-      add: 0,
-      del: 1,
-      lines: [{ kind: 'del', old: 1, new: null, text: 'export const app = 1;' }],
-      baseSha: start,
-    });
-  }, 60_000);
 });
 
 describe('the file view of a GitHub repository', () => {
-  it('a seeded pull request’s files, made up to show their +add −del', async () => {
-    expect(await view(482, GITHUB, 'billing/pdf/format.ts')).toMatchObject({
-      status: 'modified',
-      shown: 'text',
-      add: 34,
-      del: 9,
-      headSha: 'e9f114',
-    });
-    expect(await view(482, GITHUB, 'billing/pdf/render.ts')).toMatchObject({
-      status: 'added',
-      add: 128,
-      del: 0,
-    });
-    // `repo` is optional, as for prs.get.
+  it('takes `repo` as optional, as prs.get does', async () => {
     const plain = await t.api.inject({
       method: 'GET',
       url: '/api/v1/burrows/burrow-hq/prs/482/file?path=billing%2Fapi%2Finvoices.ts',
       headers: { cookie },
     });
     expect(plain.statusCode, plain.body).toBe(200);
-    expect(plain.json()).toMatchObject({ add: 22, del: 1 });
+    expect(plain.json()).toMatchObject({ path: 'billing/api/invoices.ts' });
   });
 
   it('reads both versions from GitHub: the merge base and the head; once in main, the first commit’s parent', async () => {

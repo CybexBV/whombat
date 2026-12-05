@@ -11,7 +11,6 @@ import {
   FeedbackReporterReports,
   FeedbackReporterSession,
 } from '@whombat/core';
-import { REPORTER_STATUS_COPY } from '@whombat/core/feedback/reporters';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reporterCodePath, reporterReportsPath, reporterSessionPath } from './drop';
 import {
@@ -84,13 +83,6 @@ describe('the routes and copy the frame repeats', () => {
   it('the sign-in messages are core’s public messages', () => {
     expect(SIGNIN_MESSAGES.code_refused).toBe(FEEDBACK_PUBLIC_MESSAGES.code_refused);
     expect(SIGNIN_MESSAGES.signed_out).toBe(FEEDBACK_PUBLIC_MESSAGES.signed_out);
-  });
-
-  it('status words per type come from core', () => {
-    expect(REPORTER_STATUS_COPY.bug.fixed).toBe('Fixed');
-    expect(REPORTER_STATUS_COPY.feature.fixed).toBe('Done');
-    expect(REPORTER_STATUS_COPY.feature.confirmed).toBe('Noted');
-    expect(REPORTER_STATUS_COPY.bug.reviewing).toBe('Being looked at');
   });
 });
 

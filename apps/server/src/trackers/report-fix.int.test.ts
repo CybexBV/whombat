@@ -252,9 +252,10 @@ describe('the fix for a report (RN-S4, RN-S5)', () => {
     expect(now.status).toBe('succeeded');
     const [pr] = await w.services.db.select().from(pullRequests).where(eq(pullRequests.branch, branch));
     const link = `[PR #${pr?.number}](${pr?.url})`;
-    expect((await thread(run.id)).filter((t) => t.includes(link))).toEqual([
-      `Opened ${link}. Acme Desk isn’t told about it; you can set #${report.number}’s status on the run page.`,
-    ]);
+    const opened = (await thread(run.id)).filter((t) => t.includes(link));
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toContain('Acme Desk isn’t told');
+    expect(opened[0]).toContain(`#${report.number}`);
 
     const posts = tracker.posts.length;
     await w.services.github.poller.pollNow({ burrowId: w.burrowId });
@@ -270,8 +271,10 @@ describe('the fix for a report (RN-S4, RN-S5)', () => {
       await w.services.tracker.followFixesNow();
     };
     await follow();
-    const merged = `${link} was merged. If the customer should hear, set Acme Desk #${report.number} to “Fixed, waiting for a release” on the run page.`;
-    expect((await thread(run.id)).filter((t) => t.includes('was merged'))).toEqual([merged]);
+    const merged = (await thread(run.id)).filter((t) => t.includes('was merged'));
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toContain(link);
+    expect(merged[0]).toContain(`set Acme Desk #${report.number}`);
     expect(step(await w.run(run.id), 'pr').output).toMatchObject({
       mergedNotice: true,
       branchCleanup: { outcome: 'deleted' },
@@ -291,9 +294,11 @@ describe('the fix for a report (RN-S4, RN-S5)', () => {
       source_dirty: false,
     };
     await follow();
-    expect(await thread(run.id)).toContain(
-      `The fix is live on ${HOST} (Acme Desk 0.1.176). The customer wasn’t told: this automation doesn’t reply to customers, so tell them on the run page.`,
-    );
+    expect(
+      (await thread(run.id)).some(
+        (t) => t.includes(`live on ${HOST} (Acme Desk 0.1.176)`) && t.includes('doesn’t reply to customers'),
+      ),
+    ).toBe(true);
     expect(tracker.posts.slice(posts)).toEqual([]);
     await w.ok(IDS.mara, deleteAutomation, { automationId: id });
   });
@@ -390,9 +395,7 @@ describe('the fix for a report (RN-S4, RN-S5)', () => {
     const told = String(step(now, 'fix').output.instructions);
     expect(told).toContain('try 2 of 2');
     expect(told).toContain('add a test for empty exports');
-    expect(await thread(run.id)).toContain(
-      'The review asked for changes, so the fix is being worked on again (try 2 of 2).',
-    );
+    expect((await thread(run.id)).some((t) => t.includes('again (try 2 of 2)'))).toBe(true);
     w.advance(60_000);
     await w.fakePush(REPO, branch, 'Test empty exports');
     await w.fakeAgentReply(step(now, 'fix').dispatchId as string, 'Exports keep the final row, with a test.');

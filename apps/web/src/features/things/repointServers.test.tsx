@@ -21,7 +21,7 @@ describe('Point them here (AP-4417)', () => {
     const list = within(dialog).getByRole('list', { name: 'Point them here' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(3);
     await user.click(within(dialog).getByRole('button', { name: 'Point them here' }));
-    // The job walks server by server (done on its second read in the fixture world; read every 2 s).
+    // The job walks server by server (done on its second read in the fixture world; tests read it every 20 ms).
     await within(dialog).findByText(/Pointed 2 servers here/, undefined, { timeout: 20_000 });
     expect(within(dialog).getAllByText(/Pointed here/).length).toBeGreaterThanOrEqual(2);
     expect(within(dialog).getByText(/Needs a password/)).toBeTruthy();

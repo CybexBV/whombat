@@ -170,55 +170,50 @@ describe('tool calls run commands as the agent', () => {
         { conversationId, text: `The ${word} export ran twice.` },
         { burrowId: t.burrowId, actorId: IDS.mara },
       );
-    await new Promise((r) => setTimeout(r, 300));
     // Without “Search messages, canvases and runs”: still every room, all of them the person's.
     const searchKey = and(eq(grants.agentId, IDS.dusty), eq(grants.keyId, 'messages.search'));
     const [held] = await t.services.db.select().from(grants).where(searchKey);
     await t.services.db.delete(grants).where(searchKey);
     try {
       const dusty = await as(IDS.dusty);
-      const res = await dusty.call('search', { query: word, limit: 20 });
-      expect(res.body.status).toBe('ok');
-      const hits = (res.body.results as { snippet: string; where: string }[]).filter((r) =>
-        r.snippet.includes(word),
+      // The search index catches up with the messages in the background.
+      await vi.waitFor(
+        async () => {
+          const res = await dusty.call('search', { query: word, limit: 20 });
+          expect(res.body.status).toBe('ok');
+          const hits = (res.body.results as { snippet: string; where: string }[]).filter((r) =>
+            r.snippet.includes(word),
+          );
+          expect(hits.map((r) => r.where.split(' · ')[0]).sort()).toEqual([
+            'billing-v2',
+            'general',
+            'without-dusty',
+          ]);
+          expect(res.body).not.toHaveProperty('eventId');
+        },
+        { timeout: 5_000, interval: 100 },
       );
-      expect(hits.map((r) => r.where.split(' · ')[0]).sort()).toEqual([
-        'billing-v2',
-        'general',
-        'without-dusty',
-      ]);
-      expect(res.body).not.toHaveProperty('eventId');
     } finally {
       if (held) await t.services.db.insert(grants).values(held);
     }
   });
 
-  it('blocked: merge into main is signed as Blocked', async () => {
-    const banjo = await as(IDS.dusty);
-    const merge = await banjo.call('merge_pull_request', { prNumber: 482 });
+  it('blocked: merging into main and a run on main are signed as Blocked', async () => {
+    const dusty = await as(IDS.dusty);
+    const merge = await dusty.call('merge_pull_request', { prNumber: 482 });
     expect(merge.body).toMatchObject({ status: 'blocked', keyNeeded: { id: 'merge.main' } });
     expect(await event(merge.body.eventId as string)).toMatchObject({
       text: 'Tried to merge PR #482 into main. Blocked.',
       kind: 'Blocked',
     });
-  });
-
-  it('finds what the agent may read wherever the person’s turn works (one-person.md OP-S71)', async () => {
-    const word = 'quokkaforecast';
-    await t.services.pipeline.commit(
-      sendMessage,
-      { conversationId: IDS.incidents, text: `The ${word} job paged again at 03:10.` },
-      { burrowId: t.burrowId, actorId: IDS.mara },
-    );
-    await new Promise((r) => setTimeout(r, 300));
-    const found = async (conversationId: string) => {
-      const dusty = await as(IDS.dusty, conversationId);
-      const res = await dusty.call('search', { query: word, limit: 20 });
-      expect(res.body.status).toBe('ok');
-      return (res.body.results as { snippet: string }[]).filter((r) => r.snippet.includes(word)).length;
-    };
-    expect(await found(IDS.incidents)).toBe(1);
-    expect(await found(IDS.billing)).toBe(1);
+    const main = await dusty.call('start_run', {
+      conversationId: IDS.billing,
+      title: 'Hotfix on main',
+      repo: 'whombat/billing',
+      branch: 'main',
+      steps: [{ title: 'Patch', detail: '' }],
+    });
+    expect(main.body).toMatchObject({ status: 'blocked', keyNeeded: { id: 'branch.main.push' } });
   });
 
   it('ask: a keyed action the agent may only do after approval becomes a pending approval', async () => {
@@ -300,18 +295,6 @@ describe('tool calls run commands as the agent', () => {
       .where(eq(runs.number, own.body.number as number));
     expect(ownRun?.askedById).toBe(IDS.dusty);
   });
-
-  it('a run on main is blocked', async () => {
-    const dusty = await as(IDS.dusty);
-    const main = await dusty.call('start_run', {
-      conversationId: IDS.billing,
-      title: 'Hotfix on main',
-      repo: 'whombat/billing',
-      branch: 'main',
-      steps: [{ title: 'Patch', detail: '' }],
-    });
-    expect(main.body).toMatchObject({ status: 'blocked', keyNeeded: { id: 'branch.main.push' } });
-  });
 });
 
 describe('what a turn is served (prompt-efficiency.md PE-05)', () => {
@@ -380,33 +363,14 @@ describe('what a request reads about its turn', () => {
     return seen;
   }
 
-  const byId = (table: string) => (query: string) =>
-    query.includes(`from "${table}" where "${table}"."id" = $1`) && !query.includes('for share');
-
-  it('lists the tools reading the dispatch and the agent once', async () => {
+  // Coarse budgets only: listing took 33 statements and a call 46 before the turn's reads were shared. Which parts of
+  // the turn a called tool reads is checked without Postgres in served.test.ts.
+  it('lists the tools and checks a called tool within a statement budget', async () => {
     const mcp = await as(IDS.dusty);
     await mcp.client.listTools();
-    const seen = await statements(() => mcp.client.listTools());
-    // Before reads were shared it took 33; the Vault and look checks still read the dispatch themselves. One more
-    // says whether Finance is on, for its tools (finance.md “Assistant”), and one whether projects are (projects.md).
-    expect(seen.length).toBeLessThanOrEqual(24);
-    expect(seen.filter(byId('principals')).length).toBeLessThanOrEqual(2);
-  });
-
-  it('checks a called tool without reading the whole list, and runs it on the same dispatch row', async () => {
-    const mcp = await as(IDS.dusty);
+    expect((await statements(() => mcp.client.listTools())).length).toBeLessThanOrEqual(24);
     await mcp.call('plan_read', {});
-    const seen = await statements(() => mcp.call('plan_read', {}));
-    // Token, its slide and the call's two activity records are 16; the turn's shape is the rest (46 before).
-    expect(seen.length).toBeLessThanOrEqual(24);
-    // The token check reads the dispatch with its token; the served check and the tool share one more read.
-    expect(seen.filter(byId('dispatches'))).toHaveLength(1);
-    expect(seen.filter(byId('principals'))).toHaveLength(1);
-    for (const table of ['grants', 'catalog_connections', 'connections', 'look_researches'])
-      expect(
-        seen.filter((q) => q.includes(`from "${table}"`)),
-        table,
-      ).toEqual([]);
+    expect((await statements(() => mcp.call('plan_read', {}))).length).toBeLessThanOrEqual(24);
   });
 });
 

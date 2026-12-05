@@ -179,13 +179,6 @@ describe('evaluateSchema: what a binary may do on a database', () => {
     expect(check.reason).toMatch(/whose compatibility wasn’t recorded/);
   });
 
-  it('another history is foreign', () => {
-    const b = binaryUpTo(4);
-    const state = stateOf(b);
-    state.applied[1] = { hash: 'other', createdAt: state.applied[1]?.createdAt as number };
-    expect(evaluateSchema(state, b)).toMatchObject({ verdict: 'foreign', access: 'none' });
-  });
-
   it('an unfinished backfill of a known migration counts as not migrated for that binary', () => {
     const extra = { [T(3)]: { class: 'backfill' as const, readers: T(2), writers: T(3), backfill: 'fill' } };
     const b = resolveCompat(manifest(4, extra), ids(4));
@@ -266,7 +259,7 @@ describe('the target schema and its floors (MD-12): what a rollback after migrat
     const b = binaryUpTo(4);
     const state = stateOf(b);
     state.applied[1] = { hash: 'other', createdAt: state.applied[1]?.createdAt as number };
-    expect(evaluateSchema(state, b).target).toBeNull();
+    expect(evaluateSchema(state, b)).toMatchObject({ verdict: 'foreign', access: 'none', target: null });
   });
 
   it('the shipped compat.json: one baseline after the chain it replaced, its own floors; a new database takes it without a checkpoint', () => {

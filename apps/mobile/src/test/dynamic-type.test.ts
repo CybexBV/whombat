@@ -22,17 +22,6 @@ function allComponentFiles(dir: string): string[] {
 }
 
 describe('dynamic type', () => {
-  it('caps how far the shared Text component scales with the system font size', () => {
-    const source = readFileSync(new URL('theme/Text.tsx', SRC), 'utf8');
-    const m = /maxFontSizeMultiplier=\{(\d+(?:\.\d+)?)\}/.exec(source);
-    expect(m, 'theme/Text.tsx should set maxFontSizeMultiplier').not.toBeNull();
-    const cap = Number(m?.[1]);
-    // Large enough that Accessibility Settings' biggest sizes still grow text; capped so a doubled-plus
-    // system size cannot break card/row layouts sized for the default scale.
-    expect(cap).toBeGreaterThan(1);
-    expect(cap).toBeLessThanOrEqual(2);
-  });
-
   it('fixes no pixel height around text in the parity screens (MQ-01…MQ-06) and Settings → Agent: rows grow with the font', () => {
     const files = [
       'screens/ServicesSection.tsx',

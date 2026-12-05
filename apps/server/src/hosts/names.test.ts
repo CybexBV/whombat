@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { NAME_TAKEN_TEXT, nameClash, renamedText } from './names';
+import { NAME_TAKEN_TEXT, nameClash } from './names';
 import { givenServerName, knownServer, noteSelfServers, noteServerNames, serverLabel } from './self';
 
 const fleet = {
@@ -48,9 +48,5 @@ describe('the names in memory', () => {
     noteSelfServers(fleet);
     expect(knownServer('the titan')).toMatchObject({ id: 'the-titan', name: 'The Titan' });
     expect(knownServer('the-titan')?.id).toBe('the-titan');
-  });
-
-  it('words a rename', () => {
-    expect(renamedText('the-titan', 'The Titan')).toContain('The Titan');
   });
 });

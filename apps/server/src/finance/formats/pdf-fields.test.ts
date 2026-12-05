@@ -243,17 +243,15 @@ describe('amounts in a currency with other decimals', () => {
     const dinars = guessPdfFields(['Invoice INV-9\nSubtotal KWD 12.500\nTotal due KWD 1,012.500']);
     expect(dinars.fields).toMatchObject({ currency: 'KWD', totalNet: 12500, totalGross: 1012500 });
   });
-
-  it('doesn’t read the end of a date as a whole amount', () => {
-    const guess = guessPdfFields(['Invoice INV-10\nTotal due JPY 2,000 by 2027-01-31']);
-    expect(guess.fields.totalGross).toBe(2000);
-  });
 });
 
 describe('what the guess leaves alone', () => {
   it('doesn’t read a date or part of a longer number as money', () => {
     const guess = guessPdfFields(['Factuur 2026.0012\nTotaal € 50,00 voldaan op 12.05.2026']);
     expect(guess.fields.totalGross).toBe(5000);
+    // Nor the end of a date as a whole amount in a currency without decimals.
+    const yen = guessPdfFields(['Invoice INV-10\nTotal due JPY 2,000 by 2027-01-31']);
+    expect(yen.fields.totalGross).toBe(2000);
   });
 
   it('gives a debited account to the buyer and a word inside the label its owner', () => {

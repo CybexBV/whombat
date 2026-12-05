@@ -24,7 +24,6 @@ import {
   type Filing,
   filed,
   fileReport,
-  GIF,
   HTML,
   IDS,
   makeJpeg,
@@ -32,7 +31,6 @@ import {
   pngClaiming,
   pngWithMetadata,
   SITE_ORIGIN,
-  SVG,
   submission,
 } from '../test/feedback';
 import { makePng } from '../test/files';
@@ -250,19 +248,22 @@ describe('screenshots are PNG or JPEG, decoded and re-encoded (FB-08)', () => {
   const refused = (bytes: Buffer, type: 'image/png' | 'image/jpeg', name = 'shot.png') =>
     fileReport(t, site, submission({ attachments: [attachmentOf(bytes, type, name)] }));
 
-  it.each([
-    ['SVG', SVG, 'image/png'],
-    ['HTML', HTML, 'image/png'],
-    ['GIF', GIF, 'image/png'],
-    ['a truncated PNG', makePng(64, 64).subarray(0, 60), 'image/png'],
-    ['a PNG whose header claims 30000×30000', pngClaiming(makePng(1, 1), 30_000, 30_000), 'image/png'],
-    ['a PNG over 16 megapixels', pngClaiming(makePng(1, 1), 8000, 8000), 'image/png'],
-    ['a JPEG saved as .png', makeJpeg(8, 8), 'image/png'],
-    ['a truncated JPEG', makeJpeg(64, 64).subarray(0, 200), 'image/jpeg'],
-  ] as const)('%s is refused', async (_what, bytes, type) => {
+  // The image pipeline's own refusals (SVG, GIF, bomb headers, a JPEG declared PNG) are covered by its unit tests;
+  // these prove the filing path refuses through it and keeps nothing.
+  it('HTML, a PNG over 16 megapixels and a truncated JPEG are refused', async () => {
     const before = await counts();
-    const res = await refused(bytes, type);
-    expect(res).toEqual({ outcome: 'refused', code: 'unsupported_attachment', fields: ['attachments.0'] });
+    for (const [what, bytes, type] of [
+      ['HTML', HTML, 'image/png'],
+      ['a PNG over 16 megapixels', pngClaiming(makePng(1, 1), 8000, 8000), 'image/png'],
+      ['a truncated JPEG', makeJpeg(64, 64).subarray(0, 200), 'image/jpeg'],
+    ] as const) {
+      const res = await refused(bytes, type);
+      expect(res, what).toEqual({
+        outcome: 'refused',
+        code: 'unsupported_attachment',
+        fields: ['attachments.0'],
+      });
+    }
     expect((await counts()).reports).toBe(before.reports);
   });
 
@@ -278,28 +279,6 @@ describe('screenshots are PNG or JPEG, decoded and re-encoded (FB-08)', () => {
       submission({ attachments: [attachmentOf(big, 'image/png')] }),
     );
     expect(res).toMatchObject({ outcome: 'refused', code: 'too_large' });
-  });
-
-  it('non-canonical base64 is invalid', async () => {
-    const res = await fileReport(
-      t,
-      site,
-      submission({ attachments: [{ name: 'a.png', contentType: 'image/png', data: 'iVBO$$$$' }] }),
-    );
-    expect(res).toEqual({ outcome: 'refused', code: 'invalid', fields: ['attachments.0.data'] });
-  });
-});
-
-describe('limits (FB-12)', () => {
-  it('the durable daily cap refuses the next report', async () => {
-    const capped = await createIntegration(t, {
-      name: 'Capped',
-      limits: { reportsPerDay: 1, reportsPerHour: 1000, perSourcePerHour: 100 },
-    });
-    expect((await fileReport(t, capped.siteId, submission())).outcome).toBe('filed');
-    const res = await fileReport(t, capped.siteId, submission());
-    // Fixed (FB-F07): when the window frees up would reveal when the oldest report arrived.
-    expect(res).toEqual({ outcome: 'refused', code: 'rate_limited', retryAfter: 3600 });
   });
 });
 

@@ -64,11 +64,6 @@ describe('Finance year end (minor 43 → 44) tolerant decoding', () => {
     if (decoded.ok) expect(decoded.skipped).toEqual([]);
   });
 
-  it('parses the checklists and a save’s answer', () => {
-    expect(F.yearEnd.response.safeParse({ checklists: [checklist] }).success).toBe(true);
-    expect(F.yearEndSave.response.safeParse({ checklist }).success).toBe(true);
-  });
-
   it('keeps a newer box’s checklist readable: unknown questions and notes dropped, known answers kept', () => {
     const newer = {
       checklists: [

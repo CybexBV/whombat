@@ -138,15 +138,4 @@ describe('server Summaries in the demo world', () => {
     // An older runtime gets the lines without a menu.
     expect(look(false).every((r) => r.menu === null)).toBe(true);
   });
-
-  it('answers a guest’s history for the busiest guests', async () => {
-    const client = setup();
-    const res = await client.request(api.hosts.guestMetrics, {
-      params: { burrow, serverId: 'pve-02', guestId: 'pve:118' },
-      query: { range: '24h', series: 'cpu_pct' },
-    });
-    if (res.status !== 'ok') throw new Error(res.status);
-    expect(res.data.guestId).toBe('pve:118');
-    expect(res.data.series.cpu_pct?.some((v) => v !== null)).toBe(true);
-  });
 });

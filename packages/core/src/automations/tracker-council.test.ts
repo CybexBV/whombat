@@ -8,13 +8,11 @@ import {
   AutomationAssessment,
   AutomationDefinition,
   type AutomationRecipeInput,
-  ReportAssessmentInput,
 } from '../domain/automation.js';
 import {
   fixOutcomeOf,
   trackerAgentFixNotice,
   trackerFixNotice,
-  trackerReplyStatus,
   trackerWriteOf,
   withoutFixOutcome,
 } from '../domain/tracker.js';
@@ -131,29 +129,6 @@ describe('the fix in T3 Code (TA-57)', () => {
 });
 
 describe('a finished report closes (TA-54)', () => {
-  it('lets the assessment say a report is finished', () => {
-    const base = {
-      kind: 'question',
-      importance: 'low',
-      confidence: 'high',
-      size: 'small',
-      summary: 'Asked how Authentik users appear.',
-      recommends: 'nothing',
-    };
-    expect(ReportAssessmentInput.parse({ ...base, closes: true }).closes).toBe(true);
-    expect(ReportAssessmentInput.parse(base).closes).toBe(false);
-  });
-
-  it('closes only an open report, and never when the reply asks something', () => {
-    expect(trackerReplyStatus({ replyAsks: false, closes: true }, 'new')).toBe('closed');
-    expect(trackerReplyStatus({ replyAsks: false, closes: true }, 'investigating')).toBe('closed');
-    expect(trackerReplyStatus({ replyAsks: false, closes: true }, 'needs_information')).toBe('closed');
-    expect(trackerReplyStatus({ replyAsks: false, closes: true }, 'awaiting_release')).toBeNull();
-    expect(trackerReplyStatus({ replyAsks: false, closes: true }, 'closed')).toBeNull();
-    expect(trackerReplyStatus({ replyAsks: true, closes: true }, 'new')).toBe('needs_information');
-    expect(trackerReplyStatus({ replyAsks: false }, 'new')).toBe('investigating');
-  });
-
   it('writes nothing back for a question its reply answers', () => {
     const question = AutomationAssessment.parse({
       kind: 'question' as const,

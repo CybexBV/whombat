@@ -63,45 +63,46 @@ function section(text: string): { lines: string[]; json: unknown } {
 }
 
 describe('the recovery kit’s backup section, per destination kind (kit version 3, AP-265)', () => {
-  it('REST: the destination, its user and password', () => {
-    const text = kitText(kit, REST, 'acc_mara');
+  it.each([
+    [
+      'REST: the destination, its user and password',
+      REST,
+      [
+        'Destination: rest:https://backup.example.com/whombat/',
+        'Destination user: wb',
+        'Destination password: rest-secret',
+        'Repository password: rp-0123456789ab',
+        'Repository: repo_4f2a · generation 2',
+        'Manifest key: ed25519:bWFuaWZlc3Qta2V5LWZha2U=',
+      ],
+    ],
+    [
+      'S3: the access key, the secret key and the region',
+      S3,
+      [
+        'Destination: s3:https://s3.eu-central-1.amazonaws.com/burrow-backups/whombat',
+        'S3 access key: AKIAFAKE0123',
+        'S3 secret key: fake/secret+key',
+        'S3 region: eu-central-1',
+      ],
+    ],
+    [
+      'SFTP: the user, the pinned host key and the box’s private key as its PEM block',
+      SFTP,
+      [
+        'SFTP user: whombat',
+        'SFTP host key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOnasHostKey0123456789',
+        `SFTP private key:\n${PEM}\n`,
+      ],
+    ],
+    ['a disk: the destination, nothing else to reach it', DISK, ['Destination: disk:']],
+  ] as const)('%s', (_, backup, lines) => {
+    const text = kitText(kit, backup, 'acc_mara');
     expect(text).toContain(`Kit version: ${KIT_VERSION}`);
-    expect(KIT_VERSION).toBe(3);
-    for (const line of [
-      'Destination: rest:https://backup.example.com/whombat/',
-      'Destination user: wb',
-      'Destination password: rest-secret',
-      'Repository password: rp-0123456789ab',
-      'Repository: repo_4f2a · generation 2',
-      'Manifest key: ed25519:bWFuaWZlc3Qta2V5LWZha2U=',
-    ])
-      expect(text).toContain(line);
-    expect(section(text).json).toEqual(REST);
-  });
-
-  it('S3: the access key, the secret key and the region', () => {
-    const text = kitText(kit, S3, 'acc_mara');
-    expect(text).toContain('Destination: s3:https://s3.eu-central-1.amazonaws.com/burrow-backups/whombat');
-    expect(text).toContain('S3 access key: AKIAFAKE0123');
-    expect(text).toContain('S3 secret key: fake/secret+key');
-    expect(text).toContain('S3 region: eu-central-1');
-    expect(section(text).json).toEqual(S3);
-  });
-
-  it('SFTP: the user, the pinned host key and the box’s private key as its PEM block', () => {
-    const text = kitText(kit, SFTP, 'acc_mara');
-    expect(text).toContain('SFTP user: whombat');
-    expect(text).toContain('SFTP host key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOnasHostKey0123456789');
-    expect(text).toContain(`SFTP private key:\n${PEM}\n`);
-    // The appliance's `whombat-backup -kit` reads the section itself, head included.
-    expect(section(text).json).toEqual(SFTP);
-  });
-
-  it('a disk: the destination, nothing else to reach it', () => {
-    const text = kitText(kit, DISK, 'acc_mara');
-    expect(text).toContain('Destination: disk:');
-    expect(text).not.toMatch(/S3 |SFTP |Destination user/);
-    expect(section(text).json).toEqual(DISK);
+    for (const line of lines) expect(text).toContain(line);
+    if (backup === DISK) expect(text).not.toMatch(/S3 |SFTP |Destination user/);
+    // The appliance's `whombat-backup -kit` reads the section itself, the SFTP head included.
+    expect(section(text).json).toEqual(backup);
   });
 
   it('every kind reads back as a checksummed kit that names the identity', () => {
@@ -165,16 +166,11 @@ describe('the kit’s backup section from the appliance (AP-265)', () => {
     return session;
   }
 
-  it('carries every member it knows, head included', async () => {
+  it('carries every member it knows, head included; an unknown member or a missing need is a gap', async () => {
     expect(await loadKitBackup(answering(200, SFTP))).toEqual(SFTP);
-  });
-
-  it('a member this app doesn’t know: not written at all, and said so', async () => {
+    // A member this app doesn't know: not written at all, and said so.
     const newer = { ...SFTP, sftpJumpHost: 'bastion.burrowhq.example' };
     expect(await loadKitBackup(answering(200, newer))).toEqual({ gap: 'newer_app' });
-  });
-
-  it('an S3 or SFTP section without what it needs is incomplete', async () => {
     const { s3SecretAccessKey: _, ...noSecret } = S3;
     expect(await loadKitBackup(answering(200, noSecret))).toEqual({ gap: 'incomplete' });
   });

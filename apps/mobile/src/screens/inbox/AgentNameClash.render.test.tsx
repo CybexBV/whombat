@@ -65,19 +65,13 @@ describe('Two agents with one name', () => {
     await screen.unmount();
   });
 
-  it('asks nothing of a member, nor when the names differ; only Pick a name where the phone can’t remember', async () => {
+  it('asks nothing of a member; only Pick a name where the phone can’t remember', async () => {
     world.owner = false;
     const member = await renderOnPhone(<AgentNameClash />);
     expect(member.texts()).not.toContain(TITLE);
     await member.unmount();
 
     world.owner = true;
-    world.boxes = [world.boxes[0] as KnownAgentOf, { device: 'wb-lab', name: 'Lab', assistantName: 'Penny' }];
-    const different = await renderOnPhone(<AgentNameClash />);
-    expect(different.texts()).not.toContain(TITLE);
-    await different.unmount();
-
-    world.boxes = [world.boxes[0] as KnownAgentOf, { device: 'wb-lab', name: 'Lab', assistantName: 'Dusty' }];
     world.keep = false;
     const noKeep = await renderOnPhone(<AgentNameClash />);
     expect(noKeep.texts()).toContain(TITLE);

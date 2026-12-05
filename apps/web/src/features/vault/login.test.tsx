@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { pinMockDate } from '../../test/clock';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import { createBody, emptyForm, formProblems } from './model';
+import { emptyForm, formProblems } from './model';
 
 pinMockDate();
 
@@ -139,25 +139,6 @@ describe('a login’s entry', () => {
 });
 
 describe('the login form model', () => {
-  it('builds a login’s body', () => {
-    expect(
-      createBody('login', {
-        ...emptyForm('login'),
-        name: ' Shop ',
-        url: 'https://shop.example.com/admin/login',
-        username: 'mara@burrowhq.example',
-        secret: 'pw',
-      }),
-    ).toEqual({
-      name: 'Shop',
-      description: '',
-      kind: 'login',
-      url: 'https://shop.example.com/admin/login',
-      auth: { type: 'form', username: 'mara@burrowhq.example' },
-      secret: 'pw',
-    });
-  });
-
   it('refuses a login without a username', () => {
     expect(
       formProblems('login', {

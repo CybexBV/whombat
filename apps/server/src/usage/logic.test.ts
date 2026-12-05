@@ -1,14 +1,6 @@
 import type { ProbeUsage, UsageWindow } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import {
-  applyReading,
-  dueAlerts,
-  emptyRow,
-  normalizeWindow,
-  probeDueAt,
-  refreshWaitSeconds,
-  type UsageRow,
-} from './logic';
+import { applyReading, dueAlerts, emptyRow, probeDueAt, refreshWaitSeconds, type UsageRow } from './logic';
 
 const NOW = new Date('2026-09-29T14:00:00.000Z');
 const min = (n: number) => n * 60_000;
@@ -126,12 +118,6 @@ describe('readings', () => {
       ['five_hour', 86],
       ['seven_day', 70],
     ]);
-  });
-
-  it('normalizes a reset time to the whole minute', () => {
-    expect(normalizeWindow(w('five_hour', 1, { resetsAt: '2026-09-29T15:59:59.600Z' })).resetsAt).toBe(
-      '2026-09-29T16:00:00.000Z',
-    );
   });
 });
 

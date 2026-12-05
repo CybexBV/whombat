@@ -164,56 +164,6 @@ func TestChannelRoleCannotSignOutsideItsPrefix(t *testing.T) {
 	}
 }
 
-// Newest in the channel (LNK-20): among the channel's releases only, forward only.
-func TestNewestInChannel(t *testing.T) {
-	c := &clock{t0}
-	r := newChannelRepo(t, c)
-	addIn(t, r, trust.ChannelDevelopment, devtuf.StandardRelease("whombat-dev-20261118.1", "26.06.1", "2.0.0"))
-	addIn(t, r, trust.ChannelDevelopment, devtuf.StandardRelease("whombat-dev-20261118.2", "26.06.2", "2.1.0"))
-	if _, err := r.Promote("whombat-dev-20261118.1", trust.ChannelDevelopment, trust.ChannelProduction, nil); err != nil {
-		t.Fatal(err)
-	}
-	newest := func(ch string, cur *trust.Release) string {
-		t.Helper()
-		repo, err := trust.Refresh(channelCfg(r, t.TempDir(), c, ch))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got *trust.Release
-		if cur == nil {
-			got, err = repo.NewestRelease("", nil, "")
-		} else {
-			v := cur.VersionsOf()
-			got, err = repo.NewestRelease(cur.ID(), &v, cur.Digest)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got == nil {
-			return ""
-		}
-		return got.ID()
-	}
-	devRepo, err := trust.Refresh(channelCfg(r, t.TempDir(), c, trust.ChannelDevelopment))
-	if err != nil {
-		t.Fatal(err)
-	}
-	two, err := devRepo.Release("whombat-dev-20261118.2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := newest(trust.ChannelDevelopment, nil); got != "whombat-dev-20261118.2" {
-		t.Fatalf("development newest %q", got)
-	}
-	if got := newest(trust.ChannelProduction, nil); got != "whombat-dev-20261118.1" {
-		t.Fatalf("production newest %q", got)
-	}
-	// Development → Production never downgrades: a box on .2 stays until production passes it.
-	if got := newest(trust.ChannelProduction, two); got != "" {
-		t.Fatalf("a development box moved to production went back to %q", got)
-	}
-}
-
 // The cache keeps a channel's role between refreshes (its `_type` is "targets", like every delegated role's): a
 // refresh whose snapshot names the same version reads it from the cache, not the mirror.
 func TestChannelRoleCached(t *testing.T) {

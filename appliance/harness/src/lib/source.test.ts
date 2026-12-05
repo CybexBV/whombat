@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   applianceIn,
   archives,
@@ -18,8 +18,9 @@ import {
 } from './source.ts';
 
 // The same cases as release/source_test.go, which tries release/lib/source.sh.
+// One folder for the whole file: the repositories have names of their own and no test changes another's.
 const roots: string[] = [];
-afterEach(() => {
+afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -50,8 +51,13 @@ const APPLIANCE = { 'flake.nix': '{ }\n', 'nix/profiles/prod.nix': '{ }\n', 'rel
 const inFolder = (files: Record<string, string>) =>
   Object.fromEntries(Object.entries(files).map(([path, text]) => [`appliance/${path}`, text]));
 
-/** The old appliance repository, and Whombat: first without the appliance, then with it as a folder. */
-function world() {
+/** The old appliance repository, and Whombat: first without the appliance, then with it as a folder. Made once. */
+let made: ReturnType<typeof makeWorld> | undefined;
+const world = () => {
+  made ??= makeWorld();
+  return made;
+};
+function makeWorld() {
   const old = repository('whombat-appliance', APPLIANCE);
   const whombat = repository(
     'whombat',

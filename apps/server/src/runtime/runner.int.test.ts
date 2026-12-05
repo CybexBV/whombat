@@ -70,6 +70,27 @@ async function dispatchRow(id: string) {
   return row;
 }
 
+/** The runner holding `id` went quiet: its lease ran out a while ago. */
+async function expireLease(id: string) {
+  await t.services.db
+    .update(dispatches)
+    .set({ leaseExpiresAt: new Date(Date.now() - 1000) })
+    .where(eq(dispatches.id, id));
+}
+
+/** Sweeps until the dispatch is in `state` (this sweep or the background sweeper moves it). */
+function sweptTo(id: string, state: string) {
+  return waitFor(
+    async () => {
+      await t.services.runtime.sweep();
+      const row = await dispatchRow(id);
+      return row.state === state ? row : null;
+    },
+    10_000,
+    `the expired lease to leave it ${state}`,
+  );
+}
+
 async function say(actorId: string, conversationId: string, text: string, threadRootId?: string) {
   const res = await t.commit(actorId, sendMessage, {
     conversationId,
@@ -455,88 +476,73 @@ describe('failures, retries and leases', () => {
 
   it('requeues a dispatch whose lease expired (runner gone) and fails it after the retry', async () => {
     await drain();
-    Object.assign(t.services.runtime.options, { leaseMs: 30 });
-    try {
-      await say(IDS.mara, IDS.incidents, '@Dusty are you there?');
-      const ctx = await claim();
-      if (!ctx) throw new Error('no claim');
-      // Sweep until the lease has run out: this sweep or the background sweeper requeues it.
-      const swept = async (state: string) => {
-        await t.services.runtime.sweep();
-        const row = await dispatchRow(ctx.dispatch.id);
-        return row.state === state ? row : null;
-      };
-      const requeued = await waitFor(() => swept('queued'), 10_000, 'the expired lease to requeue it');
-      expect(requeued).toMatchObject({ error: 'lease_expired', runnerId: null });
-      const again = await claim(500);
-      expect(again?.dispatch.id).toBe(ctx.dispatch.id);
-      const failed = await waitFor(() => swept('failed'), 10_000, 'the second expiry to fail it');
-      expect(failed).toMatchObject({ error: 'lease_expired' });
-    } finally {
-      Object.assign(t.services.runtime.options, { leaseMs: 60_000 });
-    }
+    await say(IDS.mara, IDS.incidents, '@Dusty are you there?');
+    const ctx = await claim();
+    if (!ctx) throw new Error('no claim');
+    await expireLease(ctx.dispatch.id);
+    const requeued = await sweptTo(ctx.dispatch.id, 'queued');
+    expect(requeued).toMatchObject({ error: 'lease_expired', runnerId: null });
+    const again = await claim(500);
+    expect(again?.dispatch.id).toBe(ctx.dispatch.id);
+    await expireLease(ctx.dispatch.id);
+    const failed = await sweptTo(ctx.dispatch.id, 'failed');
+    expect(failed).toMatchObject({ error: 'lease_expired' });
   });
 
   it('a runner that lost its lease can neither cancel, fail, finish nor renew the dispatch', async () => {
     await drain();
-    Object.assign(t.services.runtime.options, { leaseMs: 30 });
     const url = (id: string, what: string) => `/internal/runner/dispatches/${id}/${what}`;
-    try {
-      await say(IDS.mara, IDS.incidents, '@Dusty did the backup run?');
-      const first = await claim();
-      if (!first) throw new Error('no claim');
-      // The lease a runner holds: which runner, which claim.
-      const stale = { runnerId: RUNNER, attempt: 1 };
-      // The runner goes quiet (laptop sleep); its lease expires and the dispatch is requeued.
-      await new Promise((r) => setTimeout(r, 60));
-      expect(await t.services.runtime.sweep()).toBe(1);
-      Object.assign(t.services.runtime.options, { leaseMs: 60_000 });
+    await say(IDS.mara, IDS.incidents, '@Dusty did the backup run?');
+    const first = await claim();
+    if (!first) throw new Error('no claim');
+    // The lease a runner holds: which runner, which claim.
+    const stale = { runnerId: RUNNER, attempt: 1 };
+    // The runner goes quiet (laptop sleep); its lease expires and the dispatch is requeued.
+    await expireLease(first.dispatch.id);
+    await sweptTo(first.dispatch.id, 'queued');
 
-      // It wakes up: progress tells it to stop, and its "cancelled" changes nothing.
-      expect(await progress(first.dispatch.id, stale)).toEqual({ cancel: true, reason: 'cancelled' });
-      const cancelled = await post(url(first.dispatch.id, 'complete'), { outcome: 'cancelled', ...stale });
-      expect(await dispatchRow(first.dispatch.id)).toMatchObject({ state: 'queued', runnerId: null });
-      expect(cancelled.statusCode).toBe(409);
-      expect(first.dispatch).toMatchObject({ runnerId: RUNNER, attempts: 1 });
+    // It wakes up: progress tells it to stop, and its "cancelled" changes nothing.
+    expect(await progress(first.dispatch.id, stale)).toEqual({ cancel: true, reason: 'cancelled' });
+    const cancelled = await post(url(first.dispatch.id, 'complete'), { outcome: 'cancelled', ...stale });
+    expect(await dispatchRow(first.dispatch.id)).toMatchObject({ state: 'queued', runnerId: null });
+    expect(cancelled.statusCode).toBe(409);
+    expect(first.dispatch).toMatchObject({ runnerId: RUNNER, attempts: 1 });
 
-      // Another runner claims it; the stale runner can neither renew that lease nor fail the dispatch.
-      const other = await post('/internal/runner/claim', {
-        runnerId: 'rnr_other',
-        providers: ['claude'],
-        waitMs: 500,
-      });
-      const second = runnerApi.claim.response.parse(other.json()).dispatch;
-      expect(second?.dispatch).toMatchObject({ id: first.dispatch.id, runnerId: 'rnr_other', attempts: 2 });
-      const leased = await dispatchRow(first.dispatch.id);
-      expect(await progress(first.dispatch.id, stale)).toEqual({ cancel: true, reason: 'cancelled' });
-      const failed = await post(url(first.dispatch.id, 'complete'), {
-        outcome: 'failed',
-        error: 'claude exited with code 1',
-        ...stale,
-      });
-      expect(failed.statusCode).toBe(409);
-      const creds = await post(url(first.dispatch.id, 'git-credentials'), {
-        repo: 'whombat/billing',
-        branch: 'feat/invoice-pdf',
-        operation: 'fetch',
-        ...stale,
-      });
-      expect(creds.statusCode).toBe(409);
-      expect(await dispatchRow(first.dispatch.id)).toMatchObject({
-        state: 'claimed',
-        runnerId: 'rnr_other',
-        attempts: 2,
-        leaseExpiresAt: leased.leaseExpiresAt,
-      });
+    // Another runner claims it; the stale runner can neither renew that lease nor fail the dispatch.
+    const other = await post('/internal/runner/claim', {
+      runnerId: 'rnr_other',
+      providers: ['claude'],
+      waitMs: 500,
+    });
+    const second = runnerApi.claim.response.parse(other.json()).dispatch;
+    expect(second?.dispatch).toMatchObject({ id: first.dispatch.id, runnerId: 'rnr_other', attempts: 2 });
+    const leased = await dispatchRow(first.dispatch.id);
+    expect(await progress(first.dispatch.id, stale)).toEqual({ cancel: true, reason: 'cancelled' });
+    const failed = await post(url(first.dispatch.id, 'complete'), {
+      outcome: 'failed',
+      error: 'claude exited with code 1',
+      ...stale,
+    });
+    expect(failed.statusCode).toBe(409);
+    const creds = await post(url(first.dispatch.id, 'git-credentials'), {
+      repo: 'whombat/billing',
+      branch: 'feat/invoice-pdf',
+      operation: 'fetch',
+      ...stale,
+    });
+    expect(creds.statusCode).toBe(409);
+    expect(await dispatchRow(first.dispatch.id)).toMatchObject({
+      state: 'claimed',
+      runnerId: 'rnr_other',
+      attempts: 2,
+      leaseExpiresAt: leased.leaseExpiresAt,
+    });
 
-      // The runner holding the lease finishes it.
-      const current = { runnerId: 'rnr_other', attempt: 2 };
-      expect(await progress(first.dispatch.id, current)).toEqual({ cancel: false, reason: null });
-      await complete(first.dispatch.id, { outcome: 'done', ...current });
-      expect(await dispatchRow(first.dispatch.id)).toMatchObject({ state: 'done' });
-    } finally {
-      Object.assign(t.services.runtime.options, { leaseMs: 60_000 });
-    }
+    // The runner holding the lease finishes it.
+    const current = { runnerId: 'rnr_other', attempt: 2 };
+    expect(await progress(first.dispatch.id, current)).toEqual({ cancel: false, reason: null });
+    await complete(first.dispatch.id, { outcome: 'done', ...current });
+    expect(await dispatchRow(first.dispatch.id)).toMatchObject({ state: 'done' });
   });
 
   it('heartbeats renew leases and list dispatches the runner must drop', async () => {
@@ -544,8 +550,12 @@ describe('failures, retries and leases', () => {
     await say(IDS.mara, IDS.billing, '@Dusty can you update the plan?');
     const ctx = await claim();
     if (!ctx) throw new Error('no claim');
-    const before = (await dispatchRow(ctx.dispatch.id)).leaseExpiresAt?.getTime() ?? 0;
-    await new Promise((r) => setTimeout(r, 5));
+    // A lease close to its end, so the renewal is visibly later.
+    const before = Date.now() + 1000;
+    await t.services.db
+      .update(dispatches)
+      .set({ leaseExpiresAt: new Date(before) })
+      .where(eq(dispatches.id, ctx.dispatch.id));
     const res = await post('/internal/runner/heartbeat', {
       runnerId: RUNNER,
       active: [ctx.dispatch.id, 'dsp_unknown'],

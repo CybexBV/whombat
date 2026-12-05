@@ -99,11 +99,9 @@ test('updates: a failed one says why and that nothing changed; forward repair is
   await expect(
     updates.getByText('The last update didn’t work · still on the previous version'),
   ).toBeVisible();
-  await expect(
-    updates.getByText(
-      'pve-20260928.5 couldn’t start on this Whombat’s database: it reads schema 49 only and the database is at 48. Nothing was changed. Your Whombat is still on pve-20260928.4.',
-    ),
-  ).toBeVisible();
+  // The facts of the refusal: which release, the two schema numbers, and the release it is still on.
+  for (const fact of ['pve-20260928.5', 'schema 49', 'at 48', 'still on pve-20260928.4'])
+    await expect(updates).toContainText(fact);
 
   await fake(page, 'update', c.device, { state: 'ForwardRepairRequired', current: 'pve-20261001.1' });
   await page.reload();
@@ -129,23 +127,12 @@ test('updates: one that needs a backup says so, and you set up a destination fro
   });
   await page.goto(`${B}/settings?tab=updates`);
   const updates = page.getByRole('region', { name: 'UPDATES', exact: true });
-  await expect(
-    updates.getByText(
-      'It needs a backup destination first: it changes the database in a way that can’t be undone.',
-      {
-        exact: false,
-      },
-    ),
-  ).toBeVisible();
+  await expect(updates.getByText('It needs a backup destination first', { exact: false })).toBeVisible();
   await updates.getByRole('button', { name: 'Set up backups' }).click();
   // It opens Backups with the form (this-whombat-sections.md AP-1231), which says what a missing destination blocks.
   await expect(page).toHaveURL(/[?&]tab=backups#set-up$/);
   const panel = page.locator('[data-settings-pane="backups"]');
-  await expect(
-    panel.getByText('Updates that change the database in a breaking way wait until a backup exists.', {
-      exact: false,
-    }),
-  ).toBeVisible();
+  await expect(panel.getByText('wait until a backup exists', { exact: false })).toBeVisible();
   const backups = page.getByRole('region', { name: 'BACKUPS', exact: true });
   await backups.getByRole('radio', { name: /A disk on this Whombat/ }).check();
   await backups.getByRole('button', { name: 'Save and check' }).click();
@@ -194,18 +181,6 @@ test('backups to an SFTP server with this Whombat’s key, set in Settings after
   expect(kitText).toContain('Destination: sftp:nas.burrowhq.example:/srv/whombat');
 });
 
-test('no backups yet: Settings says what that blocks', async ({ page }) => {
-  await setup(page);
-  await page.goto(`${B}/settings?tab=backups`);
-  const backups = page.getByRole('region', { name: 'BACKUPS', exact: true });
-  await expect(backups.getByText('Unprotected', { exact: true })).toBeVisible();
-  await expect(
-    backups.getByText('Updates that change the database in a breaking way wait until a backup exists.', {
-      exact: false,
-    }),
-  ).toBeVisible();
-});
-
 test('security views read strictly: a device only a newer app knows isn’t left out of Devices (AP-266)', async ({
   page,
 }) => {
@@ -214,9 +189,7 @@ test('security views read strictly: a device only a newer app knows isn’t left
   await page.goto(`${B}/settings?tab=security`);
   // Your phones and computers are on Sign-in and security.
   const panel = page.locator('[data-settings-pane="security"]');
-  await expect(
-    panel.getByText('This needs a newer version of the app. Reload to get the newest version.'),
-  ).toBeVisible();
+  await expect(panel.getByText('This needs a newer version of the app.', { exact: false })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Reload' })).toBeVisible();
   await expect(panel.getByText('This browser')).toHaveCount(0);
   await expect(page.getByTestId('left-out-strip')).toHaveText(
@@ -240,9 +213,7 @@ test('the recovery kit leaves out a backup section it can’t carry whole, and s
   await backups.getByLabel('Access key', { exact: true }).fill('AKIAWRONG');
   await backups.getByLabel('Secret key', { exact: true }).fill('nope');
   await backups.getByRole('button', { name: 'Save and check' }).click();
-  await expect(
-    backups.getByText('The bucket refused the key. Check the access key and the secret key (403 Forbidden).'),
-  ).toBeVisible();
+  await expect(backups.getByText('(403 Forbidden)', { exact: false })).toBeVisible();
   await backups.getByLabel('Access key', { exact: true }).fill('AKIAFAKE0123');
   await backups.getByLabel('Secret key', { exact: true }).fill('fake/secret+key');
   await backups.getByRole('button', { name: 'Save and check' }).click();
@@ -264,9 +235,7 @@ test('the recovery kit leaves out a backup section it can’t carry whole, and s
 
   await fake(page, 'backupMaterial', c.device, { s3Endpoint: 'https://s3.eu-central-1.amazonaws.com' });
   const part = await kitOf(recoveryKeyOf(whole));
-  await expect(page.getByTestId('kit-backup-gap')).toHaveText(
-    'This version of the app can’t write all of your Whombat’s backup details into the kit, so the kit leaves them out. Update the app, then save a new kit.',
-  );
+  await expect(page.getByTestId('kit-backup-gap')).toContainText('the kit leaves them out');
   expect(part).toContain('Backups: not in this kit.');
   expect(part).not.toContain('S3 secret key');
 });

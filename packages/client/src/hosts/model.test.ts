@@ -56,11 +56,8 @@ describe('the fixture world', () => {
 describe('Home’s Servers card', () => {
   const fleet = HostFleet.parse(get('/fleet')?.body);
 
-  it('says the mock’s line', () => {
+  it('counts what runs, puts problems first and reads as the mock', () => {
     expect(fleetLine(fleet.servers)).toBe('5 online · 66 of 133 running');
-  });
-
-  it('puts problems first and reads as the mock', () => {
     const rows = serverRows(fleet.servers);
     expect(rows.map((r) => r.name)).toEqual(['blackbox', 'pve-02', 'pve-01', 'the-falcon', 'thetitan']);
     const pve02 = rows[1];
@@ -194,9 +191,7 @@ describe('guestKind (less-is-more.md AP-1755)', () => {
     expect(guestKindMatches({ platform: 'docker', kind: 'container' }, 'incus')).toBe(false);
     expect(guestKindMatches({ platform: 'incus', kind: 'container' }, 'lxc')).toBe(true);
     expect(guestKindMatches({ platform: 'libvirt', kind: 'vm' }, 'kvm')).toBe(true);
-  });
-
-  it('takes whole kind words only, so half a name doesn’t list every guest of a kind', () => {
+    // Whole kind words only, so half a name doesn't list every guest of a kind.
     expect(guestKindMatches({ platform: 'pve', kind: 'vm', vmid: 118 }, 'pro')).toBe(false);
     expect(guestKindMatches({ platform: 'incus', kind: 'container' }, 'con')).toBe(false);
     expect(guestKindMatches({ platform: 'incus', kind: 'vm' }, 'incus vm')).toBe(true);

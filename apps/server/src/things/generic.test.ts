@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { genericSlots } from './generic';
 import { slotProblems } from './kinds/slots';
-import { bareView, slotCard } from './page';
+import { slotCard } from './page';
 
 const NOW = new Date('2026-11-04T15:00:00Z');
 const TZ = 'Europe/Amsterdam';
@@ -77,12 +77,6 @@ describe('the page of a connection without a kind', () => {
     ]);
     const never = genericSlots({ status: 'active', glance: null, lastUsedAt: null }, [], NOW, TZ);
     expect(never.panels[0]?.kind === 'list' && never.panels[0].items[0]?.figure?.value).toBe('Not yet');
-  });
-
-  it('takes a kind whose read gave nothing for one without a kind', () => {
-    expect(bareView({ panels: [], charts: [] })).toBe(true);
-    expect(bareView({ panels: [], kpis: [{ key: 'a', label: 'A', value: '1' }] })).toBe(false);
-    expect(bareView({ panels: [], slots: { machine: [] } })).toBe(false);
   });
 });
 

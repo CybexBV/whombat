@@ -8,7 +8,6 @@ import { crc32 } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EOCD_SIG, readZipEntries } from '../../test/zip';
 import {
-  alreadyCompressed,
   mayNeedZip64,
   streamZip,
   toDosDateTime,
@@ -165,7 +164,9 @@ describe('zip-stream', () => {
     const parsed = readZipEntries(zip);
     expect(parsed.size).toBe(COUNT);
     expect(parsed.get('f/65535.txt')?.bytes.toString()).toBe('65535');
-    const count = await checkWithReaders(zip, 'many');
+    // Java's streaming reader goes entry by entry, which the mixed archive above already checks: the end records are
+    // what this one is about, and reading 65,536 entries through it costs seconds.
+    const count = await checkWithReaders(zip, 'many', false);
     if (count !== null) expect(count).toBe(COUNT);
   }, 60_000);
 
@@ -215,16 +216,6 @@ describe('zip-stream', () => {
         ]),
       ),
     ).rejects.toThrow(/Duplicate/);
-  });
-
-  it('knows which formats are compressed already', () => {
-    expect(alreadyCompressed('application/pdf')).toBe(true);
-    expect(alreadyCompressed('image/jpeg')).toBe(true);
-    expect(alreadyCompressed('image/png')).toBe(true);
-    expect(alreadyCompressed('image/webp')).toBe(true);
-    expect(alreadyCompressed('text/csv; charset=utf-8')).toBe(false);
-    expect(alreadyCompressed('application/json')).toBe(false);
-    expect(alreadyCompressed('application/xml')).toBe(false);
   });
 
   it('packs MS-DOS dates, in the box’s time zone when given', () => {

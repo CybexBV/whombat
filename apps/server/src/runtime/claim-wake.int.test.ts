@@ -9,12 +9,14 @@ import { sendMessage } from '../commands/messages';
 import { dispatches } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
-import { DEFAULT_RUNTIME_OPTIONS } from './service';
 
 const t = useTestServer({ seed: true });
 const RUNNER = 'rnr_wake';
 
-const claim = () => t.services.runtime.claim({ runnerId: RUNNER, providers: ['claude'], waitMs: 4_000 });
+const WAIT_MS = 4_000;
+/** Well before the claim's own end, when it finds the turn by itself: only a wake gets it there. */
+const AT_ONCE_MS = 3_000;
+const claim = () => t.services.runtime.claim({ runnerId: RUNNER, providers: ['claude'], waitMs: WAIT_MS });
 
 async function mention(text: string): Promise<string> {
   const res = await t.commit(IDS.mara, sendMessage, { conversationId: IDS.incidents, text });
@@ -25,19 +27,16 @@ async function mention(text: string): Promise<string> {
 }
 
 describe('the claim long-poll is woken, not polled (SV-03)', () => {
-  it('re-checks only every 5 seconds on its own', () => {
-    expect(t.services.runtime.options.pollMs).toBe(DEFAULT_RUNTIME_OPTIONS.pollMs);
-    expect(DEFAULT_RUNTIME_OPTIONS.pollMs).toBe(5_000);
-  });
-
   it('hands a waiting runner a new turn at once', async () => {
+    // The default re-check doesn't come round within the wait, so a turn found in time was woken for.
+    expect(t.services.runtime.options.pollMs).toBeGreaterThan(WAIT_MS);
     const waiting = claim();
     await new Promise((resolve) => setTimeout(resolve, 100));
     const started = performance.now();
     const id = await mention('@Dusty is 8812 settled?');
     const ctx = await waiting;
     expect(ctx?.dispatch.id).toBe(id);
-    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(performance.now() - started).toBeLessThan(AT_ONCE_MS);
   });
 
   it('hands it the next turn of the same agent and room as soon as the one before ends', async () => {
@@ -56,6 +55,6 @@ describe('the claim long-poll is woken, not polled (SV-03)', () => {
     });
     const ctx = await waiting;
     expect(ctx?.dispatch.id).toBe(second);
-    expect(performance.now() - ended).toBeLessThan(1_500);
+    expect(performance.now() - ended).toBeLessThan(AT_ONCE_MS);
   }, 15_000);
 });

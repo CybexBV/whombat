@@ -57,12 +57,9 @@ describe('the own-address word list', () => {
     expect(file).toContain('CC BY 4.0');
   });
 
-  it('fits the label shape the relay and the manager check', () => {
-    for (const w of OWN_ADDRESS_WORDS) expect(OWN_ADDRESS_LABEL_RE.test(`${w}-${w}-${w}`), w).toBe(true);
-  });
-
-  it('core’s name shape is the protocol’s label shape', () => {
+  it('fits the label shape the relay and the manager check, which core’s name shape copies', () => {
     expect(OWN_ADDRESS_NAME_RE.source).toBe(OWN_ADDRESS_LABEL_RE.source);
+    for (const w of OWN_ADDRESS_WORDS) expect(OWN_ADDRESS_LABEL_RE.test(`${w}-${w}-${w}`), w).toBe(true);
   });
 });
 

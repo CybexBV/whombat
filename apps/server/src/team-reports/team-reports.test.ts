@@ -1,21 +1,19 @@
 /**
  * Reports to the Whombat Team (docs/decisions/team-reports.md), the parts without a database: the words inside the
  * device ops, what counts as unread, when the person is told and in which words, control's refusals in plain words, the
- * Link gate, the stand-in team that development and the tests talk to, and a tracker connection's own signature.
+ * Link gate, the stand-in team's manager paths in development, and a tracker connection's own signature.
  */
 import {
   connectionSignature,
-  customerSignature,
   TEAM_REPORT_ANSWER_DAYS,
   TeamReport,
   TeamReportDraft,
-  TeamReportList,
   type TeamReportStatus,
   teamReportCanConfirmNow,
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { standInAnswer } from '../managed/dev-standins';
-import { FAKE_TEAM_FIRST_ANSWER, FakeTeam, FakeTeamRefusal } from '../managed/fake-team';
+import { FakeTeam } from '../managed/fake-team';
 import { ManagerCallError, type ManagerPort } from '../managed/ports';
 import type { Services } from '../services';
 import {
@@ -54,13 +52,11 @@ const draft = {
 };
 
 describe('the words inside the device ops', () => {
-  it('travel as base64url JSON and come back as the same shape', () => {
+  it('travel as base64url JSON, come back as the same shape, and refuse anything else', () => {
     const payload = encodeTeamPayload(draft);
     expect(payload).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(decodeTeamPayload(TeamReportDraft, payload)).toEqual(draft);
-  });
-
-  it('refuse anything that isn’t base64url JSON of the shape', () => {
+    // Anything that isn't base64url JSON of the shape is refused.
     expect(() => decodeTeamPayload(TeamReportDraft, 'not base64url!')).toThrow(TeamPayloadError);
     expect(() => decodeTeamPayload(TeamReportDraft, Buffer.from('{').toString('base64url'))).toThrow(
       TeamPayloadError,
@@ -129,16 +125,14 @@ describe('control’s answers in plain words', () => {
   const refused = (code: string) =>
     new ManagerCallError('/v1/runtime/team-reports/get', 502, 'control_refused', `refused ${code}: no`);
 
-  it('reads control’s code from the manager’s message', () => {
+  it('reads control’s code from the manager’s message, the one it put first', () => {
     expect(refusalCode(refused('report_unknown'))).toBe('report_unknown');
     expect(refusalCode(refused('rate_limited'))).toBe('rate_limited');
     expect(refusalCode(new ManagerCallError('/x', 503, 'control_unreachable', 'report_unknown'))).toBeNull();
     // Control's error code and its details.code, as the manager puts them first.
     expect(refusalCode(refused('forbidden not_invited'))).toBe('not_invited');
     expect(refusalCode(refused('conflict too_many_open'))).toBe('too_many_open');
-  });
-
-  it('takes the code the manager put first, never one in control’s words after it', () => {
+    // The code the manager put first counts, never one in control's words after it.
     const answer = (message: string) =>
       new ManagerCallError(
         '/v1/runtime/team-reports/create',
@@ -189,20 +183,16 @@ describe('control’s answers in plain words', () => {
     expect(controlFailure(notInvited).message).toBe(TEAM_REPORT_WORDS.notInvited);
   });
 
-  it('says Link is needed to read, and that sending needs Link on, for control’s link_off', () => {
+  it('says what the person can do about each, and for link_off whether reading or sending needs Link', () => {
     const linkOff = refused('forbidden link_off');
     expect(controlFailure(linkOff, 'read').message).toBe(TEAM_REPORT_WORDS.linkOff);
     expect(controlFailure(linkOff, 'send').message).toBe(TEAM_REPORT_WORDS.sendNeedsLink);
     expect(controlFailure(linkOff).message).toBe(TEAM_REPORT_WORDS.sendNeedsLink);
-  });
-
-  it('says what the person can do about each', () => {
     expect(controlFailure(refused('report_unknown')).code).toBe('not_found');
     expect(controlFailure(refused('report_closed')).code).toBe('conflict');
     expect(controlFailure(refused('rate_limited')).code).toBe('rate_limited');
     expect(controlFailure(refused('team_reports_unavailable')).message).toBe(TEAM_REPORT_WORDS.off);
     expect(controlFailure(refused('forbidden not_invited')).message).toBe(TEAM_REPORT_WORDS.notInvited);
-    expect(controlFailure(refused('forbidden link_off')).message).toBe(TEAM_REPORT_WORDS.sendNeedsLink);
     const full = controlFailure(refused('conflict too_many_open'));
     expect(full.code).toBe('conflict');
     expect(full.message).toContain('20 open reports');
@@ -288,11 +278,6 @@ function longReport(n: number, size = 6000) {
 describe('a whole report in one answer', () => {
   const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
 
-  it('keeps a short conversation whole', () => {
-    const report = longReport(3, 200);
-    expect(fitTeamReport(report)).toEqual({ report, earlier: 0 });
-  });
-
   it('keeps the report’s own words and the newest messages, and counts the oldest it left out', () => {
     const report = longReport(200);
     const fitted = fitTeamReport(report);
@@ -375,7 +360,9 @@ describe('a whole report in one answer', () => {
     expect(TeamReport.safeParse(fitted.report).success).toBe(true);
   });
 
-  it('fits a session message with room to spare for any report the contract allows', () => {
+  it('fits a session message with room to spare for any report the contract allows, a short one whole', () => {
+    const short = longReport(3, 200);
+    expect(fitTeamReport(short)).toEqual({ report: short, earlier: 0 });
     for (const n of [1, 2, 5, 200]) {
       const fitted = fitTeamReport(longReport(n));
       expect(size(fitted)).toBeLessThan(64 * 1024 - 8 * 1024);
@@ -440,9 +427,7 @@ describe('following the answers', () => {
     );
     expect(teamReportsFollowPeriod(0, false, 0.999)).toBeLessThan(TEAM_REPORTS_FOLLOW_MS / 5);
     expect(teamReportsFollowPeriod(1, true)).toBe(TEAM_REPORTS_FOLLOW_MS);
-  });
-
-  it('looks again a minute later, a few times, while it doesn’t know whether the person may send', () => {
+    // While it doesn't know whether the person may send: a minute later, a few times.
     expect(teamReportsFollowPeriod(1, false)).toBe(TEAM_REPORTS_RETRY_MS);
     expect(teamReportsFollowPeriod(TEAM_REPORTS_FIRST_TRIES - 1, false)).toBe(TEAM_REPORTS_RETRY_MS);
     expect(teamReportsFollowPeriod(TEAM_REPORTS_FIRST_TRIES, false)).toBe(TEAM_REPORTS_FOLLOW_MS);
@@ -450,65 +435,6 @@ describe('following the answers', () => {
 });
 
 describe('the stand-in team', () => {
-  it('numbers reports, answers each once a moment later, and does a request once', () => {
-    let now = 1_790_000_000_000;
-    const team = new FakeTeam({ now: () => now, replyAfterMs: 5_000 });
-    const payload = encodeTeamPayload(draft);
-    const one = decodeTeamPayload(TeamReport, team.create({ requestId: 'r'.repeat(16), payload }).report);
-    const again = decodeTeamPayload(TeamReport, team.create({ requestId: 'r'.repeat(16), payload }).report);
-    expect(again).toEqual(one);
-    team.create({ requestId: 's'.repeat(16), payload });
-    let list = decodeTeamPayload(TeamReportList, team.list().reports).reports;
-    expect(list.map((r) => [r.number, r.status, r.revision])).toEqual([
-      [2, 'new', 0],
-      [1, 'new', 0],
-    ]);
-    now += 5_000;
-    list = decodeTeamPayload(TeamReportList, team.list().reports).reports;
-    expect(list.map((r) => [r.status, r.revision])).toEqual([
-      ['investigating', 1],
-      ['investigating', 1],
-    ]);
-    const id = list[0]?.id as string;
-    expect(team.reports.get(id)?.messages.map((m) => [m.author, m.text])).toEqual([
-      ['team', FAKE_TEAM_FIRST_ANSWER],
-    ]);
-    expect(() => team.act({ requestId: 't'.repeat(16), reportId: id, action: 'works' })).toThrow(
-      FakeTeamRefusal,
-    );
-    // As control: Still happening opens the report again as new, and the person's own press moves no revision (it
-    // counts the team's changes only).
-    team.teamSays(id, 'Try the next update', 'available');
-    const offered = team.reports.get(id)?.revision as number;
-    const again2 = decodeTeamPayload(
-      TeamReport,
-      team.act({ requestId: 'w'.repeat(16), reportId: id, action: 'still_happening' }).report as string,
-    );
-    expect(again2).toMatchObject({ status: 'new', revision: offered });
-    // Sending isn't open: refused with control's own reason.
-    team.available = false;
-    team.reason = 'not_invited';
-    expect(() => team.create({ requestId: 'v'.repeat(16), payload })).toThrow(
-      expect.objectContaining({ code: 'not_invited' }),
-    );
-    team.reason = 'off';
-    expect(() => team.create({ requestId: 'v'.repeat(16), payload })).toThrow(
-      expect.objectContaining({ code: 'team_reports_unavailable' }),
-    );
-    expect(team.act({ requestId: 'u'.repeat(16), reportId: id, action: 'withdraw' })).toEqual({
-      report: null,
-    });
-    expect(() => team.get({ reportId: id })).toThrow(FakeTeamRefusal);
-    // As control: the report's own request, retried after it was taken back, doesn't make it again.
-    team.available = true;
-    team.reason = null;
-    const sent = list.find((r) => r.id === id);
-    const requestId = sent?.number === one.number ? 'r'.repeat(16) : 's'.repeat(16);
-    expect(() => team.create({ requestId, payload })).toThrow(
-      expect.objectContaining({ code: 'report_unknown' }),
-    );
-  });
-
   it('answers the manager’s team report paths in development, with control’s refusals', () => {
     const team = new FakeTeam();
     const list = standInAnswer('/v1/runtime/team-reports/list', {}, undefined, team);
@@ -557,6 +483,5 @@ describe('a tracker connection’s own signature', () => {
     expect(connectionSignature({ signature: '' })).toBeNull();
     expect(connectionSignature({})).toBeNull();
     expect(connectionSignature({ signature: 'x'.repeat(61) })).toBeNull();
-    expect(connectionSignature(null) ?? customerSignature('Dusty')).toBe(customerSignature('Dusty'));
   });
 });

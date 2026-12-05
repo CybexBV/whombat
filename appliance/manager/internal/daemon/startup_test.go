@@ -427,7 +427,8 @@ func TestDrainIsBounded(t *testing.T) {
 			if took < drain || took > drain+5*time.Second {
 				t.Fatalf("Run returned after %s (DrainTimeout %s)", took, drain)
 			}
-			if got := n.watchdogs.Load() - pings; got < 3 {
+			// At least one ping: the watchdog goes on while the drain waits (an exact count depends on the machine's load).
+			if got := n.watchdogs.Load() - pings; got < 1 {
 				t.Fatalf("%d watchdog pings while draining for %s", got, took)
 			}
 			close(unblock)

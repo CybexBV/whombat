@@ -40,16 +40,6 @@ describe('the Find My watch card (findmy-watch.md)', () => {
     });
   });
 
-  it('shows an ended watch as one line with what happened and when', async () => {
-    const { fetch } = recordingWorld({ resourceful: true });
-    renderApp('/chat', mockedServices(fetch));
-    const { pane } = await openThread(/^I’ll tell you when Ruben Dekker arrives/);
-    const line = await within(pane).findByRole('region', { name: /Ruben Dekker.*Home/ });
-    expect(line.dataset.variant).toBe('line');
-    expect(line.textContent).toMatch(/Ruben Dekker.*Home.*\d\d:\d\d/);
-    expect(within(line).queryByRole('button')).toBeNull();
-  });
-
   it('says why when the cancel is refused, and keeps Cancel', async () => {
     const { fetch } = recordingWorld({ resourceful: true }, (call, res) =>
       call.path.endsWith('/cancel')

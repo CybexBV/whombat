@@ -16,8 +16,6 @@ import {
   REQUESTS_READ,
   requestState,
   SEERR_ACTIONS,
-  SEERR_CHECKS,
-  SEERR_KIND,
   type SeerrInput,
   type SeerrRequest,
   type SeerrSnapshot,
@@ -179,13 +177,13 @@ describe('the page (SD-21)', () => {
     // A title Seerr hasn't told yet: plain words, no picture.
     expect(waiting[1]?.title).toBe('A movie');
     expect(waiting[1]?.image).toBeUndefined();
-  });
-
-  it('names who asked, and when', () => {
-    const pending = gallery(seerrView(input(snapshot()), ctx).panels, 'pending');
-    expect(pending[0]?.person?.name).toBe('Ben');
-    expect(pending[0]?.person?.note).toMatch(/^asked .+ ago$/);
-    expect(pending[0]?.sub).toBe('Film · 2026');
+    // Who asked, and when, with how many wait and how old.
+    expect(waiting[0]?.person?.name).toBe('Ben');
+    expect(waiting[0]?.person?.note).toMatch(/^asked .+ ago$/);
+    expect(waiting[0]?.sub).toBe('Film · 2026');
+    const p = panel(view.panels, 'pending');
+    expect(p).toMatchObject({ kind: 'gallery', look: 'rows' });
+    expect(p?.kind === 'gallery' && p.meta).toMatch(/^2 requests · oldest /);
   });
 
   it('shows a download’s progress and who asked, and links it to SABnzbd’s page (SD-10)', () => {
@@ -302,16 +300,6 @@ describe('in slots (service-slots.md)', () => {
       'progress',
       'failed',
       'issues',
-    ]);
-  });
-
-  it('shows what waits as rows with Approve and Decline, how many and how old', () => {
-    const p = panel(view().panels, 'pending');
-    expect(p).toMatchObject({ kind: 'gallery', look: 'rows', title: 'Waiting for you' });
-    expect(p?.kind === 'gallery' && p.meta).toMatch(/^2 requests · oldest /);
-    expect(gallery(view().panels, 'pending')[0]?.actions?.map((b) => b.action)).toEqual([
-      'approve',
-      'decline',
     ]);
   });
 
@@ -503,10 +491,5 @@ describe('quiet notices (quiet-notices.md QN-01…QN-04, QN-11)', () => {
       'overseerr.failed',
       'overseerr.issues',
     ]);
-  });
-
-  it('lists every check it can raise', () => {
-    expect(SEERR_KIND.checks).toBe(SEERR_CHECKS);
-    expect(SEERR_CHECKS.every((c) => c.check.startsWith('overseerr.'))).toBe(true);
   });
 });

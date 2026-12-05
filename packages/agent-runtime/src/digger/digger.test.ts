@@ -37,7 +37,6 @@ import { claudeModelsFrom } from '../models';
 import { languageLines, turnPrompt } from '../persona/prompt';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { personal } from '../testing/contexts';
-import { resolveDiggerPodConfig } from './entry';
 import { forgetDiggerSessionOverSocket } from './forget';
 import { DiggerProvider } from './provider';
 
@@ -292,7 +291,7 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     expect(seen[0]?.languageInPrompt).toBeUndefined();
   });
 
-  it('carries Finance’s short list over the wire, so Digger closes its own tools once the books come into view', async () => {
+  it('carries the turn’s Finance and reply-language facts over the wire', async () => {
     const seen: DiggerTurnStart[] = [];
     const server = await startServer({
       async run(start, ctx) {
@@ -311,6 +310,7 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     await collect(provider.runTurn(makeInput(dir, { context: makeCtx() }), new AbortController().signal));
     const start = seen[0];
     if (!start) throw new Error('Digger got no turn');
+    expect(start.financeTurn).toBeUndefined();
     expect(start.policy.privateTools).toMatchObject({ refused: FINANCE_TURN_REFUSED });
     // Digger's own policy as it reads the start it was sent: open until the mark, then Finance's list only.
     const policy = parseToolPolicy(start.policy, { hermesHome: hermesPersonProfile(join(dir, 'hermes')) });
@@ -331,52 +331,19 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     expect(await policy.evaluate('mcp__whombat__finance_overview', {}, at)).toMatchObject({
       action: 'allow',
     });
-  });
 
-  it('tells Digger over the wire when a turn has the books open from its start', async () => {
-    const seen: DiggerTurnStart[] = [];
-    const server = await startServer({
-      async run(start, ctx) {
-        seen.push(start);
-        const { sessionId } = ctx.sessions.create();
-        ctx.emit({ type: 'session', sessionId });
-        ctx.emit({ type: 'final', text: DIGGER_SKELETON_REPLY });
-        return { stopReason: 'end_turn' };
-      },
-    });
-    const provider = new DiggerProvider({
-      kind: 'claude',
-      root: join(dir, 'hermes'),
-      connect: directConnect(server.socketPath),
-    });
+    // A turn with the books open from its start says so.
     const books = makeCtx();
     books.financeTurn = true;
     await collect(provider.runTurn(makeInput(dir, { context: books }), new AbortController().signal));
-    await collect(provider.runTurn(makeInput(dir, { context: makeCtx() }), new AbortController().signal));
-    expect(seen.map((s) => s.financeTurn)).toEqual([true, undefined]);
-  });
+    expect(seen[1]?.financeTurn).toBe(true);
 
-  it('tells Digger when the prompt already carries the reply-language lines', async () => {
-    const seen: DiggerTurnStart[] = [];
-    const server = await startServer({
-      async run(start, ctx) {
-        seen.push(start);
-        const { sessionId } = ctx.sessions.create();
-        ctx.emit({ type: 'session', sessionId });
-        ctx.emit({ type: 'final', text: DIGGER_SKELETON_REPLY });
-        return { stopReason: 'end_turn' };
-      },
-    });
-    const provider = new DiggerProvider({
-      kind: 'claude',
-      root: join(dir, 'hermes'),
-      connect: directConnect(server.socketPath),
-    });
+    // A prompt that already carries the reply-language lines says so, so Digger doesn't add them again.
     const ctx = makeCtx();
     ctx.replyLanguage = 'nl';
     const prompt = `${languageLines(ctx).join('\n')}\n\nHallo Digger`;
     await collect(provider.runTurn(makeInput(dir, { context: ctx, prompt }), new AbortController().signal));
-    expect(seen[0]).toMatchObject({ replyLanguage: 'nl', languageInPrompt: true });
+    expect(seen[2]).toMatchObject({ replyLanguage: 'nl', languageInPrompt: true });
   });
 
   it('maps own-plan credential home, handles steering, keyed asks, cancel and session forget', async () => {
@@ -503,14 +470,6 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     const outsideCtx = makeCtx();
     outsideCtx.outside = true;
     expect(await digger.podNeeds(makeInput(dir, { context: outsideCtx }))).toBeNull();
-  });
-
-  it('resolves the development entry point in a repository checkout', () => {
-    const cfg = resolveDiggerPodConfig({});
-    expect(cfg).not.toBeNull();
-    expect(cfg?.bundled).toBe(false);
-    expect(cfg?.entry).toMatch(/packages\/digger\/src\/main\.ts$/);
-    expect(cfg?.args).toContain('--import');
   });
 
   it('builds every pilot and parity DiggerRoute variant and validates each through Digger’s route chooser', async () => {

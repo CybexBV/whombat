@@ -2,8 +2,8 @@
  * The poller's adaptive cadence and heads without check runs, end to end against FakeGitHub with a clock the test steps
  * (docs/decisions/polling.md PL-01, PL-02): a repo is fast while an agent's run, push, deploy or pull request checks are
  * live there, active while a person is, idle otherwise; only due repos are read; a push token, a run going live and a
- * person coming back wake it; an hour of polling per state (the requests the decision records); the checks wake's
- * latency on the fast cadence against the old fixed 30 s; and a head without checks that is handled after a minute,
+ * person coming back wake it; an hour of polling idle and active (the requests the decision records); the checks wake's
+ * latency on the fast cadence; and a head without checks that is handled after a minute,
  * read for checks on the idle rhythm only, and still wakes the run when CI starts late.
  */
 import { topics } from '@whombat/core';
@@ -40,8 +40,7 @@ const PRESENCE_KEY = 'poll-cadence-test';
 let now = Date.now();
 const clock = () => new Date(now);
 // The account's own repositories aren't read here (owned-repos.ts, connect.int.test.ts): only the repos' reads count.
-const newPoller = (cadences?: { fast: number; active: number; idle: number }) =>
-  new GitHubPoller(t.services, t.services.github, { clock, cadences, ownedEveryMs: 0 });
+const newPoller = () => new GitHubPoller(t.services, t.services.github, { clock, ownedEveryMs: 0 });
 
 beforeAll(async () => {
   await linkLogin(t, 'mara-gh', IDS.mara);
@@ -317,7 +316,8 @@ describe('an hour of polling (PL-01; numbers in docs/decisions/polling.md)', () 
 
   // 11 requests each with five PRs in polling.md, plus the repository's own read (agent-repos.md AGR-15): a 304 GitHub
   // doesn't count while the repository keeps its name and settings, so the counted ones stay 11 a refresh.
-  it('idle: every 3 minutes; active: every 30 s; fast: every 10 s — 12 requests each with five PRs', async () => {
+  // The fast cadence and the old fixed 30 s are the same arithmetic (poll-cadence.test.ts) at many more polls.
+  it('idle: every 3 minutes; active: every 30 s — 12 requests each with five PRs', async () => {
     const hour = 3600_000;
     const open = await t.services.db
       .select()
@@ -340,26 +340,9 @@ describe('an hour of polling (PL-01; numbers in docs/decisions/polling.md)', () 
     expect(busy.polls).toBe(120);
     expect(busy.reads).toBe(120 * 12);
 
-    await run1907(true);
-    const fast = newPoller();
-    await fast.pollNow();
-    const live = await simulate(fast, hour);
-    await run1907(false);
-    expect(live.polls).toBe(360);
-    expect(live.reads).toBe(360 * 12);
-
-    // Before PL-01: every 30 s whatever happens, a refresh every 10 minutes.
-    const fixed = newPoller({ fast: 30_000, active: 30_000, idle: 30_000 });
-    await fixed.pollNow();
-    const before = await simulate(fixed, hour);
-    expect(before.polls).toBe(120);
-    expect(before.reads).toBe(120 * 12);
-
     // Only answers other than 304 count against the rate limit: the refreshes, here.
     expect(quiet.counted).toBe(5 * 11);
     expect(busy.counted).toBe(2 * 11);
-    expect(live.counted).toBe(2 * 11);
-    expect(before.counted).toBe(6 * 11);
   });
 });
 
@@ -386,16 +369,10 @@ describe('the checks wake’s latency (PL-01, HW-01)', () => {
     return now - finishedAt;
   }
 
-  it('is two fast polls at most (≤ 20 s), against two 30 s polls before (≤ 60 s)', async () => {
+  it('is two fast polls at most (≤ 20 s)', async () => {
     const after = await latency(newPoller(), 'feat/latency-fast');
     expect(after).toBeGreaterThan(10_000);
     expect(after).toBeLessThanOrEqual(20_000);
-    const before = await latency(
-      newPoller({ fast: 30_000, active: 30_000, idle: 30_000 }),
-      'feat/latency-30s',
-    );
-    expect(before).toBeGreaterThan(30_000);
-    expect(before).toBeLessThanOrEqual(60_000);
   });
 });
 

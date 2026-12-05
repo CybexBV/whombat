@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { onePasskeyText, onePasskeyWords, passkeySetupWords } from '../managed/one-passkey';
-import { ownAddressDay, ownAddressRenameErrorText, ownNameLine, ownNameText } from '../managed/own-name';
+import { ownAddressDay, ownAddressRenameErrorText, ownNameLine } from '../managed/own-name';
 import {
   type RemoteHelpVisit,
   remoteHelpCard,
@@ -64,8 +64,8 @@ describe('remote help in Dutch', () => {
   });
 });
 
-describe('one passkey in Dutch', () => {
-  it('words the steps and the result', () => {
+describe('one passkey and the own name in Dutch', () => {
+  it('words the steps, the result, the name check, a refusal and the day', () => {
     expect(passkeySetupWords('create', 'nl')).toContain('wachtwoordbeheerder');
     expect(onePasskeyText('nl').removed(['Oud'])).toContain('“Oud”');
     const said = onePasskeyWords(
@@ -79,12 +79,7 @@ describe('one passkey in Dutch', () => {
     );
     expect(said).toContain('Nog te controleren: Kantoor');
     expect(said).toContain('online');
-  });
-});
-
-describe('own name in Dutch', () => {
-  it('words the check, a refusal and the day', () => {
-    expect(ownNameText('nl').randomExample).toBe(ownNameText('en').randomExample);
+    // The own name: the check, a refusal and the day.
     expect(
       ownNameLine({ kind: 'done', name: 'thuis', verdict: 'free', host: null }, 'whombat.app', 'nl')?.text,
     ).toBe('thuis.whombat.app is vrij.');

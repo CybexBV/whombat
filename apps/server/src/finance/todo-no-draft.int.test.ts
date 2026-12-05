@@ -10,13 +10,12 @@ import type { FinanceTodoList } from '@whombat/core/contracts';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_NO_DRAFT_REASON_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { financeAccounts, financeDossiers } from '../db/schema/index';
-import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { IDS } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
-import { financeDraftDossiers, readyDossierNoDraftReasons } from './booking/dossiers';
-import { bookingChart } from './booking/facts';
+import { financeDraftDossiers } from './booking/dossiers';
 import { financeApproveProposal, financeRejectProposal, financeReverseEntry } from './commands/booking';
 import { financeClosePeriod } from './commands/periods';
 
@@ -292,64 +291,5 @@ describe('To do ready-without-draft reasons', () => {
     );
     const row = todo.items.find((i) => i.key === `d:${lateReceipt}`);
     expect(row?.noDraftReason).toEqual({ code: 'missing_role', role: 'vat_receivable' });
-  });
-
-  it('caches bookingChart once per business in readyDossierNoDraftReasons', async () => {
-    const adminA = (
-      await apiCall('finance.administrationsCreate', {
-        body: adminBody('NoDraftCacheA', {
-          vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
-        }),
-      })
-    ).administration.id as string;
-    const adminB = (
-      await apiCall('finance.administrationsCreate', {
-        body: adminBody('NoDraftCacheB', {
-          chart: 'empty',
-          vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
-        }),
-      })
-    ).administration.id as string;
-
-    const a1 = await seedDossier({
-      adminId: adminA,
-      issueDate: '2026-05-01',
-      invoiceNumber: 'CA-1',
-      net: 1000,
-      vat: 210,
-      vatRate: '21',
-    });
-    const a2 = await seedDossier({
-      adminId: adminA,
-      issueDate: '2026-05-02',
-      invoiceNumber: 'CA-2',
-      net: 2000,
-      vat: 420,
-      vatRate: '21',
-    });
-    const a3 = await seedDossier({
-      adminId: adminA,
-      issueDate: '2026-05-03',
-      invoiceNumber: 'CA-3',
-      net: 3000,
-      vat: 630,
-      vatRate: '21',
-    });
-    const b1 = await seedDossier({
-      adminId: adminB,
-      issueDate: '2026-05-04',
-      invoiceNumber: 'CB-1',
-      net: 4000,
-      vat: 840,
-      vatRate: '21',
-    });
-
-    const loadChart = vi.fn(bookingChart);
-    const reasons = await readyDossierNoDraftReasons(db(), TEST_BURROW_ID, [a1, a2, a3, b1], { loadChart });
-    expect(loadChart).toHaveBeenCalledTimes(2);
-    expect(reasons.get(a1)).toEqual({ code: 'drafting' });
-    expect(reasons.get(a2)).toEqual({ code: 'drafting' });
-    expect(reasons.get(a3)).toEqual({ code: 'drafting' });
-    expect(reasons.get(b1)).toEqual({ code: 'missing_role', role: 'payables' });
   });
 });

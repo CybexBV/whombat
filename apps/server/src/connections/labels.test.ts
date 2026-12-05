@@ -3,7 +3,7 @@
  */
 import { catalogEntry } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { answeredChange, changeTitle, genericChangeTitle, prepareConnectionChange } from './changes';
+import { answeredChange, changeTitle, prepareConnectionChange } from './changes';
 import { automaticLabel, nameWithoutAddress } from './labels';
 
 const ha = catalogEntry('homeassistant');
@@ -28,10 +28,6 @@ describe('names in a change’s words', () => {
     expect(nameWithoutAddress('Home Assistant · 10.100.0.5:8123', ha ?? null, fields)).toBe('Home Assistant');
     expect(nameWithoutAddress('Kitchen', ha ?? null, fields)).toBe('Kitchen');
     expect(nameWithoutAddress('Home Assistant · ha.lan', ha ?? null, fields)).toBe('Home Assistant · ha.lan');
-  });
-
-  it('the generic title names the connection', () => {
-    expect(genericChangeTitle('request', 'Home Assistant')).toBe('Changed something in Home Assistant');
   });
 });
 

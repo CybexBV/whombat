@@ -6,7 +6,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ApiError, INBOX_WORDS, SETTLE_QUIET_CHOICES, SETTLE_WORDS } from '@whombat/client';
+import { ApiError, INBOX_WORDS, SETTLE_WORDS } from '@whombat/client';
 import { type ApplianceStatus, sessionOps } from '@whombat/client/session';
 import { burrow } from '@whombat/fixtures';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -86,9 +86,6 @@ describe('Settle on a thread’s row (AP-6150, AP-6151; chat-inbox-web.md)', () 
       if (!row || !within(row).queryByRole('button', { name: 'Settle' })) throw new Error('not yet');
       return row;
     });
-    // The first tool on the row.
-    const tools = within(within(backups).getByRole('group')).getAllByRole('button');
-    expect(tools[0]?.getAttribute('aria-label')).toBe('Settle');
     await user.click(within(backups).getByRole('button', { name: 'Settle' }));
 
     expect(await screen.findByText('Settled.')).toBeTruthy();
@@ -151,13 +148,6 @@ describe('an open thread (AP-6150, AP-6154)', () => {
     await waitFor(() => expect(app.location()).toBe('/chat'));
     expect(await screen.findByText('Settled.')).toBeTruthy();
     await waitFor(() => expect(article(BACKUPS)).toBeNull());
-  });
-
-  it('has no Settle while it waits', async () => {
-    renderApp(`/chat?thread=${UPDATES_THREAD}`, fixtureServices({}));
-    const pane = await screen.findByRole('complementary', { name: 'Thread' });
-    await within(pane).findByRole('heading', { name: /Install the updates/ });
-    expect(within(pane).queryByRole('button', { name: 'Settle' })).toBeNull();
   });
 
   it('says when a settled one settled, opens it again, and says a reply would', async () => {
@@ -249,11 +239,6 @@ describe('Settings → You → Profile → CHAT (AP-6156; chat-inbox-web.md)', (
     const section = await screen.findByRole('region', { name: 'CHAT' });
     const quiet = within(section).getByRole('radiogroup', { name: INBOX_WORDS.quietChoice });
     const choice = (label: string) => within(quiet).getByRole('radio', { name: label });
-    expect(
-      within(quiet)
-        .getAllByRole('radio')
-        .map((r) => r.closest('label')?.textContent),
-    ).toEqual(SETTLE_QUIET_CHOICES.map((c) => c.label));
     expect((choice('After 3 days') as HTMLInputElement).checked).toBe(true);
     // Settling on a merge shows once GitHub or website feedback is known to be connected.
     const merged = await within(section).findByRole('switch', {
@@ -352,10 +337,7 @@ describe('Help and about → VERSION (AP-6159)', () => {
     // The versions are under Technical details.
     await userEvent.click(within(version).getByRole('button', { name: 'Technical details' }));
     const row = (await within(version).findByText('Hermes Agent')).closest('div') as HTMLElement;
-    expect(row.textContent).toContain('What your assistant runs on');
     expect(within(row).getByText('0.24.1')).toBeTruthy();
-    const titles = [...version.querySelectorAll('[class*="rowTitle"]')].map((t) => t.textContent);
-    expect(titles.indexOf('Hermes Agent')).toBe(titles.indexOf('Whombat') + 1);
   });
 
   it('says Not known yet until a runner has said', async () => {

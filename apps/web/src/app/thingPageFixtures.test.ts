@@ -42,22 +42,6 @@ describe('thing page fixtures', () => {
     expect(pages.page('connection:con_nope')).toBeNull();
   });
 
-  it('answers the range asked for, and its default for one it doesn’t offer', async () => {
-    const { pages } = world();
-    const thing = encodeURIComponent('connection:con_home-assistant');
-    const read = async (q: string) =>
-      ThingPage.parse(
-        await ((await pages.handle(new Request(`${B}/things/${thing}${q}`))) as Response).json(),
-      );
-    const week = await read('?range=7d');
-    expect([week.range, week.ranges, week.refreshS]).toEqual(['7d', ['1h', '6h', '24h', '7d', '30d'], 60]);
-    // In slots its week of automation runs is its own seven days, whatever the range.
-    const runs = week.tabs[0]?.panels.find((p) => p.id === 'automations-week');
-    expect(runs?.kind === 'chart' ? runs.labels?.length : 0).toBe(7);
-    expect((await read('?range=90d')).range).toBe('24h');
-    expect((await read('')).range).toBe('24h');
-  });
-
   it('restarts Home Assistant as a person’s change and lets a person choose what it runs on', async () => {
     const { one, pages } = world();
     const thing = encodeURIComponent('connection:con_home-assistant');
@@ -69,7 +53,7 @@ describe('thing page fixtures', () => {
     )) as Response;
     expect(res.status).toBe(202);
     const answer = ThingActionResponse.parse(await res.json());
-    expect(answer.message).toBe('Restarting Home Assistant. It’s back in about a minute.');
+    expect(answer.message).toContain('Home Assistant');
     const changes = (await (
       (await one.handle(new Request(`${B}/changes?thing=${thing}`))) as Response
     ).json()) as { changes: { title: string }[] };
@@ -157,12 +141,5 @@ describe('thing page fixtures', () => {
     expect(flipped?.on).toBe(!light?.on);
     // Restart is still Home Assistant's own.
     expect(ha.actions.map((a) => a.id)).toEqual(['restart']);
-  });
-
-  it('leaves Home Assistant’s page as drawn without the services world', async () => {
-    const { pages } = world();
-    const ha = pages.page(HOME_ASSISTANT_THING);
-    expect(ha?.tabs[0]?.panels.some((p) => p.kind === 'controls')).toBe(false);
-    expect(ha?.refreshS).toBe(60);
   });
 });

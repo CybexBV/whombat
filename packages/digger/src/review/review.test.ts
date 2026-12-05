@@ -223,14 +223,6 @@ describe('Review triggers and cadence', () => {
       ),
     ).toMatchObject({ shouldRun: false, reason: 'no_tools_available' });
   });
-
-  it('computes Hermes input-token budget defaults and overrides accurately', () => {
-    expect(resolveReviewInputTokenBudget({})).toBe(120_000);
-    expect(resolveReviewInputTokenBudget({ contextWindow: 200_000 })).toBe(150_000);
-    expect(resolveReviewInputTokenBudget({ contextWindow: 1_000_000 })).toBe(600_000);
-    expect(resolveReviewInputTokenBudget({ maxInputTokens: 50_000 })).toBe(50_000);
-    expect(resolveReviewInputTokenBudget({ maxInputTokens: 0 })).toBeNull();
-  });
 });
 
 describe('runPostTurnReview tool isolation, prompts, read-before-write, and budgets', () => {
@@ -646,6 +638,7 @@ describe('review keeps the prompt cache and sizes its budget from the model', ()
     expect(resolveReviewInputTokenBudget({ model: 'gpt-5.5' })).toBe(120_000);
     expect(resolveReviewInputTokenBudget({ model: 'sonnet', contextWindow: 200_000 })).toBe(150_000);
     expect(resolveReviewInputTokenBudget({ model: 'sonnet', maxInputTokens: 0 })).toBeNull();
+    expect(resolveReviewInputTokenBudget({ model: 'sonnet', maxInputTokens: 50_000 })).toBe(50_000);
   });
 
   it('has room on a long chat to list, read and save a skill', async () => {

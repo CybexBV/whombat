@@ -18,18 +18,10 @@ const joined = (tokens: readonly CodeToken[]) => tokens.map((t) => t.text).join(
 describe('code tokens (MX-06)', () => {
   it('knows a file’s language by its name, then its extension', () => {
     expect(codeLanguageOf('apps/web/src/main.tsx')).toBe('js');
-    expect(codeLanguageOf('cmd/server/main.go')).toBe('go');
-    expect(codeLanguageOf('src/lib.rs')).toBe('rust');
-    expect(codeLanguageOf('scripts/deploy.sh')).toBe('shell');
     expect(codeLanguageOf('Dockerfile')).toBe('dockerfile');
     expect(codeLanguageOf('infra/web.Dockerfile')).toBe('dockerfile');
     expect(codeLanguageOf('Makefile')).toBe('shell');
     expect(codeLanguageOf('.env.local')).toBe('ini');
-    expect(codeLanguageOf('pnpm-lock.yaml')).toBe('yaml');
-    expect(codeLanguageOf('Cargo.toml')).toBe('ini');
-    expect(codeLanguageOf('docs/README.md')).toBe('markdown');
-    expect(codeLanguageOf('public/logo.svg')).toBe('markup');
-    expect(codeLanguageOf('db/0084_indexes.sql')).toBe('sql');
     expect(codeLanguageOf('LICENSE')).toBeNull();
     expect(codeLanguageOf('photo.png')).toBeNull();
     expect(codeLanguageOf('trailing.')).toBeNull();

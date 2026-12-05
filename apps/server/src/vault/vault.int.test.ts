@@ -11,7 +11,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { burrows, events, vaultEntries, vaultTools } from '../db/schema/index';
 import { useTestServer } from '../test/harness';
-import { HA_TOKEN, HOSTS, useVaultWorld } from './testing/world';
+import { HA_TOKEN, useVaultWorld } from './testing/world';
 
 const NETWORKS_FILE = join(tmpdir(), `whombat-vault-networks-${process.pid}-${Date.now()}.json`);
 // The local network closed (`off`): only the home network list opens private addresses, unless a case opens it.
@@ -46,25 +46,9 @@ describe('the home network list (VT-12, VT-59)', () => {
     expect(JSON.stringify(signed)).not.toContain('192.168.77.0');
   });
 
-  it('refuses every never-listable range, too-wide networks and duplicates', async () => {
-    for (const cidr of [
-      '127.0.0.0/8',
-      '127.0.0.1',
-      '169.254.0.0/16',
-      '169.254.169.254',
-      '100.100.0.0/16',
-      '10.0.0.0/8',
-      '8.8.8.0/24',
-      '224.0.0.0/24',
-      '0.0.0.0',
-      '192.0.2.0/24',
-      '::1',
-      'fe80::/64',
-      'fd00:ec2::/48',
-      'fc00::/6',
-      '::ffff:192.168.1.0/120',
-      'not a network',
-    ]) {
+  it('refuses a never-listable range, a bad port and a duplicate', async () => {
+    // Core's own tests hold each range's rule; here one refused range and one that isn't a network reach the route.
+    for (const cidr of ['169.254.169.254', 'not a network']) {
       const res = await w.call(api.vaultNetworks.add, {}, { cidr, ports: [443] }, 'mara');
       expect(res.status, cidr).toBe(400);
     }
@@ -210,13 +194,9 @@ describe('entries (VT-01…VT-04, VT-13)', () => {
         },
       },
     });
+    // Core's own tests hold the rule for each kind of address; these two prove the server's lookup feeds it.
     const cases: [string, string][] = [
-      ['http://public.example/v1', 'http_public'],
       [`http://loop.home.test:${w.api.port}`, 'never'],
-      [`http://meta.home.test:${w.api.port}`, 'never'],
-      [`http://mixed.example:${w.api.port}`, 'mixed'],
-      [`http://127.0.0.1:${w.api.port}`, 'never'],
-      [`http://[::1]:${w.api.port}`, 'never'],
       ['https://nowhere.invalid', 'unresolved'],
     ];
     for (const [url, problem] of cases) {
@@ -399,6 +379,5 @@ describe('removing (VT-06)', () => {
       .from(events)
       .where(eq(events.id, String(removed.body.eventId)));
     expect(event?.text).toBe('Removed a private Vault entry');
-    expect(HOSTS['ha.home.test']).toEqual(['192.168.77.10']);
   });
 });

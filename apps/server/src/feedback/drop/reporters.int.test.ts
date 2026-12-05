@@ -3,7 +3,7 @@
  * a drop marks the report verified only when the sealed address matches its digest; every change of such a report is
  * published to control through the manager in batches, flags cleared only when the row didn't change meanwhile;
  * removed content is a removal; an unsupported manager or control is backed off and retried; a site control holds
- * again gets all its reporters' entries again; the card carries the switches.
+ * again gets all its reporters' entries again.
  */
 import type { FeedbackIntegration } from '@whombat/core';
 import { sealDropEnvelope } from '@whombat/core/feedback/drop';
@@ -75,12 +75,6 @@ beforeAll(async () => {
 afterEach(() => {
   control().mode = 'ok';
   control().reportersMode = 'ok';
-});
-
-describe('the card (FR-03)', () => {
-  it('carries the trail and reporter sign-in switches', () => {
-    expect(control().cards.get(site)?.card.config).toMatchObject({ trail: true, reporters: true });
-  });
 });
 
 describe('control’s attestation (FR-09)', () => {
@@ -294,8 +288,8 @@ describe('a fresh process (FR-12, FR-19)', () => {
     try {
       fresh.start();
       await vi.waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
-      // With the backoff cut short a second attempt would follow within the debounce.
-      await new Promise((r) => setTimeout(r, 300));
+      // With the backoff cut short a second attempt would follow within the 10 ms debounce.
+      await new Promise((r) => setTimeout(r, 100));
       expect(calls).toHaveLength(1);
     } finally {
       await fresh.close();

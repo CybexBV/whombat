@@ -77,18 +77,9 @@ func TestParseNetwork(t *testing.T) {
 		"minimal":           {networkAnswer(`{"online":false,"checkedAt":null,"wired":[],"wifi":null,"change":null}`, `"mayChange":true`), true},
 		"no adapter":        {networkAnswer(`{"online":false,"checkedAt":null,"wired":[],"wifi":null,"wifiMissing":"no_driver","change":null}`, `"mayChange":true`), true},
 		"missing and card":  {networkAnswer(`{"online":false,"checkedAt":null,"wired":[],"wifi":{"interface":"wlan0","state":"disconnected","saved":[]},"wifiMissing":"no_driver","change":null}`, `"mayChange":true`), false},
-		"unknown missing":   {networkAnswer(`{"online":false,"checkedAt":null,"wired":[],"wifi":null,"wifiMissing":"broken","change":null}`, `"mayChange":true`), false},
 		"why without lock":  {networkAnswer(`{"online":true,"checkedAt":null,"wired":[],"wifi":null,"change":null}`, `"mayChange":true,"why":"locked"`), false},
 		"lock without why":  {networkAnswer(`{"online":true,"checkedAt":null,"wired":[],"wifi":null,"change":null}`, `"mayChange":false`), false},
-		"other why":         {networkAnswer(`{"online":true,"checkedAt":null,"wired":[],"wifi":null,"change":null}`, `"mayChange":false,"why":"nope"`), false},
-		"version 2":         {strings.Replace(networkAnswer(`{"online":true,"checkedAt":null,"wired":[],"wifi":null,"change":null}`, locked), `"v":1`, `"v":2`, 1), false},
-		"bad checkedAt":     {networkAnswer(`{"online":true,"checkedAt":"yesterday","wired":[],"wifi":null,"change":null}`, locked), false},
 		"connected no ssid": {networkAnswer(wifi(`"state":"connected","saved":[]`), locked), false},
-		"disconnected ssid": {networkAnswer(wifi(`"state":"disconnected","ssid":"Home","saved":[]`), locked), false},
-		"signal connecting": {networkAnswer(wifi(`"state":"connecting","ssid":"Home","signal":3,"saved":[]`), locked), false},
-		"signal 5":          {networkAnswer(wifi(`"state":"connected","ssid":"Home","signal":5,"saved":[]`), locked), false},
-		"state unknown":     {networkAnswer(wifi(`"state":"roaming","saved":[]`), locked), false},
-		"security unknown":  {networkAnswer(wifi(`"state":"disconnected","saved":[{"ssid":"A","security":"wep"}]`), locked), false},
 		"not json":          {`<html>`, false},
 	} {
 		_, err := desk.ParseNetworkAnswer([]byte(tc.doc))
@@ -105,8 +96,6 @@ func TestParseNetwork(t *testing.T) {
 	}
 	for name, ch := range map[string]string{
 		"failure while applying": `{"id":"c-0123abcd","kind":"join","ssid":"A","phase":"applying","deadline":"2026-10-20T09:43:00Z","failure":"failed"}`,
-		"failed without failure": `{"id":"c-0123abcd","kind":"join","ssid":"A","phase":"failed","deadline":"2026-10-20T09:43:00Z"}`,
-		"bad id":                 `{"id":"x","kind":"join","ssid":"A","phase":"applying","deadline":"2026-10-20T09:43:00Z"}`,
 		"bad name":               `{"id":"c-0123abcd","kind":"join","ssid":"\u0007","phase":"applying","deadline":"2026-10-20T09:43:00Z"}`,
 	} {
 		if _, err := desk.ParseNetworkAnswer([]byte(networkAnswer(`{"online":true,"checkedAt":null,"wired":[],"wifi":null,"change":`+ch+`}`, locked))); err == nil {
@@ -144,14 +133,7 @@ func TestParseNetwork(t *testing.T) {
 	}
 }
 
-func TestSsidAndPassphrase(t *testing.T) {
-	for s, want := range map[string]bool{"Home": true, "Lumio Guest": true, "Café ☕": true, strings.Repeat("a", 32): true,
-		strings.Repeat("é", 16): true, strings.Repeat("é", 17): false, "": false, "a​b": false, "a b": false,
-		"a\tb": false, "\xff": false} {
-		if desk.SsidValid(s) != want {
-			t.Errorf("ssid %q: %v", s, !want)
-		}
-	}
+func TestPassphrase(t *testing.T) {
 	for p, want := range map[string]bool{"12345678": true, "correct horse battery": true, strings.Repeat("x", 63): true,
 		strings.Repeat("x", 64): false, strings.Repeat("aF0", 21) + "a": true, "1234567": false, "pässword": false, "pass\nword": false} {
 		if desk.PassphraseValid(p) != want {

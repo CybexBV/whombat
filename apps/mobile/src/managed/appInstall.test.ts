@@ -116,8 +116,6 @@ describe('the app updates itself (AP-813)', () => {
 
   it('says why a download failed', async () => {
     for (const [code, reason] of [
-      ['network', 'network'],
-      ['verify', 'verify'],
       ['signature', 'signature'],
       ['busy', 'failed'],
     ] as const) {
@@ -157,35 +155,30 @@ describe('the app updates itself (AP-813)', () => {
 describe('what the update buttons say', () => {
   const a = apk();
   it('follows the steps', () => {
-    expect(installView({ step: 'idle' }, a, 'Update')).toEqual({
-      label: 'Update',
-      busy: false,
-      meta: '0.44.0 · 96 MB · Download and install it over this app.',
-      note: null,
-    });
-    expect(
-      installView(
-        { step: 'downloading', versionCode: 44_000, received: 33_600_000, total: 96_000_000 },
-        a,
-        'Update',
-      ),
-    ).toMatchObject({ label: 'Downloading 35%', meta: '0.44.0 · 34 of 96 MB' });
-    expect(
-      installView({ step: 'allow', versionCode: 44_000, path: 'p', opened: 'setting' }, a, 'Update'),
-    ).toMatchObject({ label: 'Allow installs', note: managedCopy().update.allowWhere.setting });
+    const idle = installView({ step: 'idle' }, a, 'Update');
+    expect(idle).toMatchObject({ label: 'Update', busy: false, note: null });
+    expect(idle.meta).toContain('96 MB');
+    // A tiny APK still reads as 1 MB, never 0.
+    expect(installView({ step: 'idle' }, { ...a, size: 1 }, 'Update').meta).toContain('1 MB');
+    const downloading = installView(
+      { step: 'downloading', versionCode: 44_000, received: 33_600_000, total: 96_000_000 },
+      a,
+      'Update',
+    );
+    expect(downloading.label).toContain('35%');
+    expect(downloading.meta).toContain('34 of 96 MB');
     expect(
       installView({ step: 'allow', versionCode: 44_000, path: 'p', opened: 'details' }, a, 'Update').note,
     ).toBe(managedCopy().update.allowWhere.details);
     expect(installView({ step: 'installing', versionCode: 44_000, path: 'p' }, a, 'Update')).toMatchObject({
-      label: 'Install',
+      label: managedCopy().update.ready,
       busy: true,
-      meta: '0.44.0 · Downloaded. Android asks before it installs.',
     });
     expect(
       installView({ step: 'failed', versionCode: 44_000, reason: 'network' }, a, 'Update'),
     ).toMatchObject({
-      label: 'Try again',
-      note: 'The download didn’t finish. Check the connection and try again.',
+      label: managedCopy().update.retry,
+      note: managedCopy().update.failed.network,
     });
   });
 

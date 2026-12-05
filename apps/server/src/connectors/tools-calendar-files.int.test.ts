@@ -116,15 +116,13 @@ describe('calendar', () => {
     expect(state().events.some((e) => e.summary === 'Invoice review')).toBe(false);
     const done = await approve(asked.body.approvalId as string);
     expect(done).toMatchObject({
-      title: 'Send a calendar invite for “Invoice review” to 1 person',
+      title: expect.stringContaining('Invoice review'),
       target: 'Google Calendar · Invoice review',
-      whatHappens: [
-        'Add “Invoice review” to the calendar and email 1 guest',
-        'When: 2 Oct 14:00–14:30',
-        'Guests: priya@northwind.example',
-      ],
       execution: { state: 'succeeded' },
     });
+    // The card says when it is and who gets the email, in the meeting's own time zone.
+    const shown = done?.whatHappens.join('\n') ?? '';
+    for (const fact of ['2 Oct 14:00–14:30', 'priya@northwind.example']) expect(shown).toContain(fact);
     const event = state().events.find((e) => e.summary === 'Invoice review');
     expect(event?.meetUrl).toMatch(/^https:\/\/meet\.google\.com\//);
     expect(state().calendarMail.at(-1)).toMatchObject({
@@ -255,11 +253,10 @@ describe('files, docs and sheets', () => {
       .select()
       .from(approvals)
       .where(eq(approvals.id, share.body.approvalId as string));
-    expect(pending).toMatchObject({
-      title: 'Share “Q3 plan” with joris@example.org',
-      target: 'Google Drive · Q3 plan',
-      whatHappens: ['Share “Q3 plan” with joris@example.org as an editor'],
-    });
+    expect(pending).toMatchObject({ target: 'Google Drive · Q3 plan' });
+    // The address as Google will use it, and the rights it gets.
+    for (const fact of ['Q3 plan', 'joris@example.org', 'editor'])
+      expect(pending?.whatHappens.join(' ')).toContain(fact);
     expect(state().files.find((f) => f.file.id === 'file_q3plan')?.permissions).toEqual([]);
     await approve(share.body.approvalId as string);
     expect(state().files.find((f) => f.file.id === 'file_q3plan')?.permissions).toEqual([
@@ -303,9 +300,7 @@ describe('files, docs and sheets', () => {
 
   it('a missing file is a clear not-found, before anything is asked', async () => {
     const res = await mcp.call('files_trash', { fileId: 'file_nope' });
-    expect(res.body).toMatchObject({
-      error: { code: 'not_found', message: 'Google Drive has nothing with that id.' },
-    });
+    expect(res.body).toMatchObject({ error: { code: 'not_found' } });
   });
 });
 

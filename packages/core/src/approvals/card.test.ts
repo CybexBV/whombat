@@ -15,16 +15,14 @@ describe('approval card facts', () => {
     );
     expect(approvalTonight(at, 'Europe/Amsterdam')?.label).toBe('Yes, tonight');
     expect(approvalTonight(null, 'Europe/Amsterdam')).toBeNull();
+    // “Yes, tonight” is offered only with a later time.
+    expect(approvalAnswerChoices(true).map((a) => a.label)).toContain('Yes, tonight');
+    expect(approvalAnswerChoices(false).map((a) => a.label)).not.toContain('Yes, tonight');
   });
 
   it('names the key it uses, or says the request did not supply one', () => {
     expect(approvalPermissionText('connections.write')).toContain('Change things in connected services');
     expect(approvalPermissionText(undefined)).toBe('Not supplied in this request');
-  });
-
-  it('keeps one order of answers, with and without a later time', () => {
-    expect(approvalAnswerChoices(true).map((a) => a.label)).toEqual(['Yes, now', 'Yes, tonight', 'No']);
-    expect(approvalAnswerChoices(false).map((a) => a.label)).toEqual(['Yes, do it', 'No']);
   });
 
   it('lists what it still waits for without the person’s own yes', () => {

@@ -43,7 +43,7 @@ describe('the direct listener’s limits per address', () => {
     expect(guard.stats.lockouts).toBe(1);
   });
 
-  it('bounds handshakes at once per address and overall', () => {
+  it('bounds handshakes at once and sockets, per address and overall', () => {
     const guard = new DirectGuard({ handshakesPerPeer: 2, handshakes: 3 });
     expect(guard.beginHandshake('10.0.0.5')).toBe(true);
     expect(guard.beginHandshake('10.0.0.5')).toBe(true);
@@ -53,17 +53,15 @@ describe('the direct listener’s limits per address', () => {
     guard.endHandshake('10.0.0.5');
     expect(guard.beginHandshake('10.0.0.7')).toBe(true);
     expect(guard.inFlightHandshakes).toBe(3);
-  });
 
-  it('bounds sockets per address and overall', () => {
-    const guard = new DirectGuard({ socketsPerPeer: 1, sockets: 2 });
-    expect(guard.openSocket('10.0.0.5')).toBe(true);
-    expect(guard.openSocket('10.0.0.5')).toBe(false);
-    expect(guard.openSocket('10.0.0.6')).toBe(true);
-    expect(guard.openSocket('10.0.0.7')).toBe(false);
-    guard.closeSocket('10.0.0.5');
-    expect(guard.openSocket('10.0.0.7')).toBe(true);
-    expect(guard.openSockets).toBe(2);
+    const sockets = new DirectGuard({ socketsPerPeer: 1, sockets: 2 });
+    expect(sockets.openSocket('10.0.0.5')).toBe(true);
+    expect(sockets.openSocket('10.0.0.5')).toBe(false);
+    expect(sockets.openSocket('10.0.0.6')).toBe(true);
+    expect(sockets.openSocket('10.0.0.7')).toBe(false);
+    sockets.closeSocket('10.0.0.5');
+    expect(sockets.openSocket('10.0.0.7')).toBe(true);
+    expect(sockets.openSockets).toBe(2);
   });
 
   it('remembers a bounded number of addresses, forgetting idle ones first', () => {

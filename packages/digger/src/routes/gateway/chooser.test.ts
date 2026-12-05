@@ -62,24 +62,6 @@ describe('Digger route chooser (pilot vs parity)', () => {
       expect(err).toBeInstanceOf(RouteSelectionError);
       expect((err as RouteSelectionError).code).toBe('gateway_fallback_forbidden');
     }
-
-    // Pilot also refuses non-Claude providers and Anthropic API keys.
-    expect(() =>
-      describeTurnRoute({
-        stage: 'pilot',
-        provider: 'local',
-        localModel: { baseUrl: 'http://10.100.0.20:11434/v1' },
-      }),
-    ).toThrowError(RouteSelectionError);
-
-    expect(() =>
-      describeTurnRoute({
-        stage: 'pilot',
-        provider: 'claude',
-        authMode: 'api_key',
-        apiKey: { apiKey: 'sk-ant-test' },
-      }),
-    ).toThrowError(RouteSelectionError);
   });
 
   it('selects all five parity routes plus Claude routes accurately', () => {

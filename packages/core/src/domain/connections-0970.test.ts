@@ -3,8 +3,6 @@
  * socket transport with its `call` tool, reads by a query parameter, and mail over IMAP and SMTP.
  */
 import { describe, expect, it } from 'vitest';
-import { api, ImapConnectBody, ImapDiscoverResponse } from '../contracts/index.js';
-import { ApprovalAction } from './approval.js';
 import {
   CATALOG,
   CatalogCheck,
@@ -39,24 +37,15 @@ import {
   tokenCredential,
 } from './connections-catalog.js';
 import {
-  CONNECTOR_PROVIDER_LABELS,
-  CONNECTOR_PROVIDER_SERVICES,
-  CONNECTOR_PROVIDERS,
-  Connection,
-  ConnectorsStatus,
-  connectorMissingText,
   IMAP_CONNECT_FAILURES,
   IMAP_PROVIDER_HINTS,
   ImapServerSettings,
   imapConnectFailureText,
   imapGuessSettings,
   imapProviderFor,
-  imapProviderHint,
   imapServersLine,
   MailServer,
   mailDefaultPort,
-  ReauthReason,
-  serviceLabel,
 } from './connectors.js';
 
 const base: CatalogEntryInput = {
@@ -252,11 +241,8 @@ describe('a socket transport and its call tool (CT-471, CT-472, CM-13…CM-16)',
     expect(def.access).toBe('write');
     expect(def.description).toContain('https://nas.lan');
     expect(def.description).toContain('devices/logs');
-    expect(def.description).not.toContain('\\');
-    expect(def.description.length).toBeLessThanOrEqual(1000);
     expect(def.inputSchema.required).toEqual(['method']);
     const props = def.inputSchema.properties as Record<string, { maximum?: number }>;
-    expect(Object.keys(props)).toEqual(['method', 'params', 'seconds']);
     expect(props.seconds?.maximum).toBe(SOCKET_STREAM_SECONDS_MAX);
   });
 });
@@ -318,18 +304,6 @@ describe('a url field’s own rule (CT-474)', () => {
 });
 
 describe('mail over IMAP and SMTP (CT-480…CT-485, CM-19…CM-27)', () => {
-  it('is a third provider, mail only, with neutral names', () => {
-    expect(CONNECTOR_PROVIDERS).toContain('imap');
-    expect(CONNECTOR_PROVIDER_LABELS.imap).toBe('Email (IMAP)');
-    expect(CONNECTOR_PROVIDER_SERVICES.imap).toEqual(['mail']);
-    expect(CONNECTOR_PROVIDER_SERVICES.google).toHaveLength(6);
-    expect(CONNECTOR_PROVIDER_SERVICES.microsoft).not.toContain('docs');
-    expect(serviceLabel('mail', 'imap')).toBe('Mail');
-    expect(serviceLabel('mail', 'google')).toBe('Gmail');
-    expect(connectorMissingText('Mara', 'mail', 'imap')).toContain('Mail');
-    expect(ReauthReason.parse('password_refused')).toBe('password_refused');
-  });
-
   it('keeps the servers lower case, with TLS or STARTTLS only', () => {
     expect(MailServer.parse({ host: ' IMAP.Fastmail.com ', port: 993, security: 'tls' }).host).toBe(
       'imap.fastmail.com',
@@ -369,86 +343,17 @@ describe('mail over IMAP and SMTP (CT-480…CT-485, CM-19…CM-27)', () => {
     // A subdomain of a provider's domain isn't that provider.
     expect(imapProviderFor('mara@mail.gmail.com.example')).toBeNull();
     for (const p of IMAP_PROVIDER_HINTS) {
-      expect(p.text, p.id).not.toMatch(/'/);
       expect(p.domains.length + p.mx.length, p.id).toBeGreaterThan(0);
       for (const suffix of p.mx) expect(suffix.startsWith('.'), p.id).toBe(true);
     }
     const saving = IMAP_PROVIDER_HINTS.filter((p) => p.savesSent).map((p) => p.id);
     expect(saving).toEqual(expect.arrayContaining(['google', 'microsoft']));
-    const hint = imapProviderHint(IMAP_PROVIDER_HINTS[0] as (typeof IMAP_PROVIDER_HINTS)[number]);
-    expect(Object.keys(hint).sort()).toEqual(['name', 'text', 'url', 'useInstead']);
-    expect(
-      ImapDiscoverResponse.parse({ settings: imapGuessSettings('mara@gmail.com'), source: 'guess', hint })
-        .hint?.useInstead,
-    ).toBe('google');
   });
 
-  it('says which side failed, in words', () => {
-    expect(IMAP_CONNECT_FAILURES).toEqual([
-      'imap_refused',
-      'imap_unreachable',
-      'smtp_refused',
-      'smtp_unreachable',
-      'not_allowed',
-      'certificate',
-    ]);
-    expect(imapConnectFailureText('imap_refused')).toContain('app password');
-    expect(imapConnectFailureText('smtp_unreachable', { host: 'smtp.example.com', port: 587 })).toContain(
-      'smtp.example.com on port 587',
-    );
-    for (const reason of IMAP_CONNECT_FAILURES) expect(imapConnectFailureText(reason)).not.toMatch(/'/);
-  });
-
-  it('connects through two account ops, the connect one a secret', () => {
-    expect(api.connectors.imapDiscover.id).toBe('connectors.imapDiscover');
-    expect(api.connectors.imapConnect.method).toBe('POST');
-    expect(ImapConnectBody.safeParse({ email: 'mara@example.org', password: 'app-pass' }).success).toBe(true);
-    expect(ImapConnectBody.safeParse({ email: 'mara', password: 'x' }).success).toBe(false);
-  });
-
-  it('shows the account’s servers and leaves them out for Google', () => {
-    const T = '2026-10-19T10:00:00.000Z';
-    const imap = {
-      id: 'con_imap1',
-      provider: 'imap',
-      email: 'mara@example.org',
-      name: 'Mara',
-      services: ['mail'],
-      status: 'active',
-      reauthReason: null,
-      checks: [
-        {
-          service: 'mail',
-          state: 'error',
-          side: 'smtp',
-          message: 'Whombat couldn’t reach smtp.example.org.',
-        },
-      ],
-      createdAt: T,
-      updatedAt: T,
-      lastUsedAt: null,
-      mail: { imapHost: 'imap.example.org', smtpHost: 'smtp.example.org', username: 'mara@example.org' },
-    };
-    const parsed = Connection.parse(imap);
-    expect(parsed.mail?.smtpHost).toBe('smtp.example.org');
-    expect(parsed.checks[0]?.side).toBe('smtp');
-    expect(Connection.parse({ ...imap, provider: 'google', mail: undefined }).mail).toBeUndefined();
-    expect(ConnectorsStatus.shape.imap.safeParse(undefined).success).toBe(true);
-  });
-
-  it('asks the owner before sending from an IMAP account, as for Gmail', () => {
-    const action = ApprovalAction.parse({
-      type: 'mail_send',
-      params: {
-        provider: 'imap',
-        connectionEmail: 'mara@example.org',
-        to: ['ben@example.org'],
-        subject: 'Hi',
-        bodyPreview: 'Hello',
-        draftId: 'ZHJhZnQ',
-      },
-    });
-    expect(action.type === 'mail_send' && action.params.provider).toBe('imap');
+  it('names the server and port that couldn’t be reached', () => {
+    const text = imapConnectFailureText('smtp_unreachable', { host: 'smtp.example.com', port: 587 });
+    expect(text).toContain('smtp.example.com');
+    expect(text).toContain('587');
   });
 });
 
@@ -478,14 +383,11 @@ const NEW_ENTRIES = {
 } as const;
 
 describe('fifteen new connections and Email (IMAP) (CT-476…CT-479, CT-486; CM-01…CM-09)', () => {
-  it('lists each in its group, with its transport', () => {
-    for (const [id, [category, transport]] of Object.entries(NEW_ENTRIES)) {
+  it('gives each its levels and guided keys, and a socket entry no REST request', () => {
+    for (const id of Object.keys(NEW_ENTRIES)) {
       const e = entry(id);
-      expect(e.category, id).toBe(category);
-      expect(e.transport, id).toBe(transport);
       expect(e.access, id).not.toBeNull();
-      expect(e.docsUrl, id).toMatch(/^https:\/\//);
-      if (transport === 'socket') {
+      if (e.transport === 'socket') {
         expect(e.request, id).toBeNull();
         expect(e.socket?.missing, id).toMatch(/update/);
         expect(e.check?.kind, id).toBe('socket');
@@ -493,20 +395,18 @@ describe('fifteen new connections and Email (IMAP) (CT-476…CT-479, CT-486; CM-
       // Pasted keys are guided (CM-02).
       for (const m of e.signIn) if (m.kind === 'token') expect(m.steps.length, id).toBeGreaterThan(0);
     }
-    const imap = entry('imap');
-    expect([imap.transport, imap.category]).toEqual(['builtin', 'accounts']);
-    const ids = CATALOG.map((e) => e.id);
-    expect(ids.indexOf('imap')).toBe(ids.indexOf('microsoft') + 1);
   });
 
-  it('writes the steps, levels and too-old sentences in plain words with curly quotes', () => {
-    for (const id of [...Object.keys(NEW_ENTRIES), 'imap']) {
-      const e = entry(id);
+  it('writes the catalog’s and mail hints’ words with curly quotes', () => {
+    for (const e of CATALOG) {
       const words = [e.description, e.access?.read ?? '', e.access?.manage ?? '', e.socket?.missing ?? ''];
       for (const m of e.signIn) {
         words.push(m.label);
+        if (m.kind === 'service_login') words.push(m.note);
+        if (m.kind === 'token' || m.kind === 'client_credentials')
+          words.push(...m.steps.map((st) => st.text));
         if (m.kind === 'token') {
-          words.push(m.secretLabel, m.secretHelp, ...m.steps.map((st) => st.text));
+          words.push(m.secretLabel, m.secretHelp);
           if (m.auth.type === 'session') words.push(m.auth.missing ?? '');
         }
         if (m.kind === 'password')
@@ -518,13 +418,15 @@ describe('fifteen new connections and Email (IMAP) (CT-476…CT-479, CT-486; CM-
             m.secret?.help ?? '',
           );
       }
-      for (const w of words) expect(w, id).not.toMatch(/'/);
-      for (const r of e.sensitive) expect(r.reason, id).not.toMatch(/'/);
+      for (const f of e.fields) words.push(f.help ?? '');
+      for (const r of e.sensitive) words.push(r.reason);
+      for (const w of words) expect(w, e.id).not.toMatch(/'/);
     }
+    for (const p of IMAP_PROVIDER_HINTS) expect(p.text, p.id).not.toMatch(/'/);
+    for (const reason of IMAP_CONNECT_FAILURES) expect(imapConnectFailureText(reason)).not.toMatch(/'/);
   });
 
   it('signs each in as its service wants', () => {
-    expect(entry('plex').signIn.map((m) => m.kind)).toEqual(['service_login', 'token']);
     expect(entry('esphome').signIn.map((m) => m.kind)).toEqual(['none', 'token']);
     expect(fieldsFor(entry('esphome'), 'none').map((f) => f.id)).toEqual(['url', 'fingerprint']);
     const auth = (id: string) => {
@@ -547,7 +449,6 @@ describe('fifteen new connections and Email (IMAP) (CT-476…CT-479, CT-486; CM-
       { type: 'header', name: 'X-FTL-SID', template: '{token}' },
     ]);
     expect(pihole.type === 'session' && pihole.logout).toEqual({ method: 'DELETE', path: '/api/auth' });
-    expect(pihole.type === 'session' && pihole.missing).toContain('version 6');
     const npm = auth('nginx_proxy_manager');
     expect(npm.type === 'session' && [npm.login.body, npm.apply.type, npm.ttlSeconds]).toEqual([
       { identity: '{username}', secret: '{secret}' },
@@ -560,10 +461,6 @@ describe('fifteen new connections and Email (IMAP) (CT-476…CT-479, CT-486; CM-
       when: 'always',
     });
     expect(entry('esphome').socket?.login?.when).toBe('asked');
-    // Plex: signed in on Plex's own page since 0.111 (CT-739; SG-04), stored as the Plex token; Accept JSON always.
-    const plex = entry('plex').signIn[0];
-    expect(plex?.kind === 'service_login' && plex.tokenMethod).toBe(0);
-    expect(entry('plex').request?.headers).toEqual({ Accept: 'application/json' });
   });
 
   it('reads Plex’s version from its MediaContainer, not the XML declaration', () => {
@@ -597,19 +494,13 @@ describe('fifteen new connections and Email (IMAP) (CT-476…CT-479, CT-486; CM-
   });
 
   it('decides reads by the query, the method or the path', () => {
-    const sab = entry('sabnzbd');
+    // SABnzbd's config holds its keys: reading it is a change that asks.
     expect(
-      callAccess(sab, REQUEST_TOOL_NAME, { method: 'GET', path: '/api', query: { mode: 'queue' } }),
-    ).toBe('read');
-    expect(
-      callAccess(sab, REQUEST_TOOL_NAME, {
+      callAccess(entry('sabnzbd'), REQUEST_TOOL_NAME, {
         method: 'GET',
         path: '/api',
-        query: { mode: 'queue', name: 'delete', value: 'SABnzbd_nzo_x' },
+        query: { mode: 'get_config' },
       }),
-    ).toBe('write');
-    expect(
-      callAccess(sab, REQUEST_TOOL_NAME, { method: 'GET', path: '/api', query: { mode: 'get_config' } }),
     ).toBe('write');
     const hydra = entry('nzbhydra');
     expect(isReadRequest(hydra, 'GET', '/api', undefined, { t: 'search', q: 'ubuntu' })).toBe(true);

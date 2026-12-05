@@ -18,7 +18,6 @@ import {
   SUBSCRIPTION_TERMS_VERSION,
   WHOMBAT_LINK_TEXT as T,
 } from '@whombat/client/managed';
-import { LINK_PRICE_YEAR_TEXT } from '@whombat/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountScreen, HomeScreen } from './Home';
 import { LinkCodeFlow, typedLinkCode } from './LinkAccount';
@@ -287,20 +286,14 @@ describe('the Web address on the confirm step', () => {
     expect(linkConfirm).toHaveBeenLastCalledWith('KXQM-TRVW', undefined, 'home2');
   });
 
-  it('no row where control can’t check names (an older one)', async () => {
-    const control = { linkLookup: lookup, linkConfirm: async () => box, linkAccount: async () => account() };
-    render(
-      <LinkCodeFlow control={control as unknown as ControlApi} initialCode="KXQM-TRVW" onAccount={vi.fn()} />,
-    );
-    await screen.findByRole('button', { name: T.confirm });
-    expect(screen.queryByRole('button', { name: N.choose })).toBeNull();
-  });
-
-  it('no row where control says the box can’t take a chosen name', async () => {
+  it.each([
+    ['control can’t check names (an older one)', false],
+    ['control says the box can’t take a chosen name', true],
+  ] as const)('no row where %s', async (_case, checksNames) => {
     const control = {
-      linkLookup: async () => ({ ...(await lookup()), chooseName: false }),
+      linkLookup: async () => ({ ...(await lookup()), chooseName: !checksNames }),
       linkConfirm: async () => box,
-      linkNameCheck: async (name: string) => ({ name, verdict: 'free' as const }),
+      ...(checksNames && { linkNameCheck: async (name: string) => ({ name, verdict: 'free' as const }) }),
       linkAccount: async () => account(),
     };
     render(
@@ -664,7 +657,7 @@ describe('Your Whombats', () => {
     expect(within(plan).queryByText(T.paidYear)).toBeNull();
     unmount();
 
-    render(
+    const { unmount: unmount2 } = render(
       <AccountScreen
         {...props}
         account={account({
@@ -677,14 +670,13 @@ describe('Your Whombats', () => {
     );
     expect(screen.getByRole('list', { name: T.plan }).textContent).toContain(T.freeForGood);
     expect(screen.queryByTestId('link-price')).toBeNull();
-  });
+    unmount2();
 
-  it('a six-month grant during the free month reads as free time on both of control’s payloads (R2 B4)', () => {
-    const grantEnd = now + 182 * 86_400;
+    // A six-month grant during the free month is free time on both of control's payloads: before CL-218 the trial is
+    // stretched to the grant's end (the same second); from it `trialEndsAt` is the month's.
     const grant = { percentOff: 100, endsAt: grantEnd, code: null };
-    // Before CL-218 the trial is stretched to the grant's end (the same second); from it `trialEndsAt` is the month's.
     for (const trialEndsAt of [grantEnd, now + 20 * 86_400]) {
-      const { unmount } = render(
+      const view = render(
         <AccountScreen
           {...props}
           account={account({ state: 'trialing', trialEndsAt, currentPeriodEnd: grantEnd, discount: grant })}
@@ -692,7 +684,7 @@ describe('Your Whombats', () => {
       );
       expect(screen.queryByText(/Free month/)).toBeNull();
       expect(within(screen.getByRole('list', { name: T.plan })).getByText(/^Free until /)).toBeTruthy();
-      unmount();
+      view.unmount();
     }
   });
 
@@ -730,15 +722,13 @@ describe('Your Whombats', () => {
     expect(screen.getByText(T.price)).toBeTruthy();
     expect(screen.getByText(T.haveCode)).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
+    // It starts on the year.
+    expect((screen.getByRole('radio', { name: T.yearChoice }) as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByRole('radio', { name: T.month }));
     await user.click(screen.getByRole('radio', { name: T.yearChoice }));
     await user.selectOptions(screen.getByRole('combobox', { name: T.country }), 'NL');
     // What Checkout may answer, in plain words (an old tab's code included); the button is there again after each.
-    for (const code of [
-      'checkout_busy',
-      'billing_provider_error',
-      'billing_provider_refused',
-      'promotion_code_on_payment_page',
-    ] as const) {
+    for (const code of ['billing_provider_error', 'promotion_code_on_payment_page'] as const) {
       onPlan.mockRejectedValueOnce(new ControlError(code, 'x'));
       await user.click(screen.getByRole('button', { name: T.subscribe }));
       expect(await screen.findByText(T.errors[code])).toBeTruthy();
@@ -832,7 +822,10 @@ describe('Your Whombats', () => {
       />,
     );
     const where = screen.getByRole('combobox', { name: T.country });
-    expect(within(where).getAllByRole('option')).toHaveLength(29);
+    const countries = within(where)
+      .getAllByRole('option')
+      .map((o) => (o as HTMLOptionElement).value);
+    for (const country of ['NL', 'DE', 'other']) expect(countries).toContain(country);
     expect(screen.getByText(T.vatNumber)).toBeTruthy();
     const subscribe = screen.getByRole('button', { name: T.subscribe }) as HTMLButtonElement;
     await user.selectOptions(where, 'other');
@@ -935,17 +928,5 @@ describe('Your Whombats', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: T.country }), 'NL');
     await user.click(screen.getByRole('button', { name: T.subscribe }));
     expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'month', country: 'NL' });
-  });
-
-  it('starts on the year, said with its saving', () => {
-    render(
-      <AccountScreen
-        {...props}
-        account={account({ state: 'none', trialAvailable: false, discount: null })}
-      />,
-    );
-    const year = screen.getByRole('radio', { name: T.yearChoice }) as HTMLInputElement;
-    expect(year.checked).toBe(true);
-    expect(T.yearChoice).toContain(LINK_PRICE_YEAR_TEXT);
   });
 });

@@ -25,13 +25,10 @@ describe('the voice player', () => {
     expect(() => voicePlayerHtml('"><script>alert(1)</script>')).toThrow();
   });
 
-  it('hears only what the page says', () => {
+  it('plays without a tap in the page, goes nowhere, and hears only what the page says', () => {
     expect(['playing', 'ended', 'error'].map(voicePlayerEvent)).toEqual(['playing', 'ended', 'error']);
     expect(voicePlayerEvent('ended ')).toBeNull();
     expect(voicePlayerEvent({ type: 'ended' })).toBeNull();
-  });
-
-  it('plays without a tap in the page, and goes nowhere', () => {
     expect(VOICE_PLAYER_WEBVIEW_PROPS.mediaPlaybackRequiresUserAction).toBe(false);
     expect(VOICE_PLAYER_WEBVIEW_PROPS.allowFileAccess).toBe(false);
     expect(VOICE_PLAYER_WEBVIEW_PROPS.domStorageEnabled).toBe(false);

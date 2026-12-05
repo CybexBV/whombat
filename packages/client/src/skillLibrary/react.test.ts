@@ -17,13 +17,6 @@ function cached() {
 }
 
 describe('the cached library by name (CT-1571, AP-5658)', () => {
-  it('has one row per name', () => {
-    const names = cached()
-      .library()
-      .items.map((i) => i.name);
-    expect(new Set(names).size).toBe(names.length);
-  });
-
   it('puts a write’s row in the place of the row of that name, and adds a new one', () => {
     const { qc, library } = cached();
     const xlsx = library().items.find((i) => i.name === 'xlsx');

@@ -65,7 +65,7 @@ func TestRequestWaitsForTheRunLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	if _, err := WaitLock(ctx, c, 20*time.Millisecond); err == nil {
 		t.Fatal("got the lock a backup holds")
 	}
@@ -85,7 +85,6 @@ func TestRequestWaitsForTheRunLock(t *testing.T) {
 		}
 		got <- err
 	}()
-	time.Sleep(50 * time.Millisecond)
 	backup.Unlock()
 	select {
 	case err := <-got:

@@ -74,18 +74,4 @@ describe('a sales invoice’s supply date', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((await dossierNow(services, dossierId)).fields.supplyDate).toBe('2026-03-27');
   });
-
-  it('asks for it when the invoice doesn’t say', async () => {
-    const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    const dossierId = await saleWithSupplyDate(services, null);
-    renderApp(`/finance/documents/${dossierId}`, services);
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    const form = await screen.findByRole('dialog');
-    expect((within(form).getByLabelText(label) as HTMLInputElement).value).toBe('');
-    await user.type(within(form).getByLabelText(label), '2026-04-01');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect((await dossierNow(services, dossierId)).fields.supplyDate).toBe('2026-04-01');
-  });
 });

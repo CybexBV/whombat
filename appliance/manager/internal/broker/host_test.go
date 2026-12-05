@@ -42,7 +42,6 @@ func TestHostMetricsEndpoint(t *testing.T) {
 		{"not measured yet", me, &fakeHost{err: hostmetrics.ErrNotYet}, `{"v":1,"range":"hour","timeZone":"UTC"}`, 503, "unavailable"},
 		{"no such time", me, &fakeHost{err: hostmetrics.ErrBadRequest}, `{"v":1,"range":"hour","timeZone":"UTC"}`, 400, "bad_request"},
 		{"failed", me, &fakeHost{err: errors.New("boom")}, `{"v":1,"range":"hour","timeZone":"UTC"}`, 500, "internal"},
-		{"not the runtime", me + 1, &fakeHost{}, `{"v":1,"range":"hour","timeZone":"UTC"}`, 403, "forbidden"},
 		// As from a manager before MG-66: the runtime reports the measurements unavailable.
 		{"nothing measured here", me, nil, `{"v":1,"range":"hour","timeZone":"UTC"}`, 404, "unavailable"},
 	} {

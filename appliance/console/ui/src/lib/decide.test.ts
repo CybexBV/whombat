@@ -39,12 +39,9 @@ describe('the answer to a decision (DK-61, DK-62, CG-193)', () => {
 });
 
 describe('a decision’s scope (0.116, TF-14, CG-281)', () => {
-  it('knows the contracts’ scopes and their rules', () => {
+  it('knows the contracts’ scopes', () => {
     expect(deskSocketSource).toContain('export const DESK_DECIDE_SCOPES = COMMAND_SCOPES;');
     expect(DECIDE_SCOPES).toEqual(['once', ...constList(deskSocketSource, 'DESK_CHOICE_SCOPES')]);
-    expect(deskSocketSource).toContain(
-      "return ask.approveWithPin === true || (request.scope !== undefined && request.scope !== 'once');",
-    );
   });
 
   it('needs the PIN for every wider choice and a risky approve, never for Deny or Not now', () => {

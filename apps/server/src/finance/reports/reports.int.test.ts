@@ -480,26 +480,21 @@ describe('a trial balance it won’t give', () => {
     });
   });
 
-  it('refuses sums past what a number holds to the cent, rather than round them', async () => {
+  it('refuses a trial balance’s and a VAT return’s sums past what a number holds to the cent, rather than round them', async () => {
     const id = await bareBusiness('Big');
-    // Each entry is exact on its own; together the cash account's debits pass 2^53 cents.
-    for (const day of ['2027-02-01', '2027-02-02'])
-      await postTo(id, day, [line('1000', 5_000_000_000_000_001, 0), line('0500', 0, 5_000_000_000_000_001)]);
-    const res = await trial(id, '2027-01-01', '2027-12-31');
-    expect(res.statusCode).toBe(413);
-    expect(res.json().error.details.code).toBe('too_large');
-  });
-
-  it('refuses a VAT return past what a number holds to the cent, rather than fail', async () => {
-    const id = await bareBusiness('Bigger');
+    // Each entry is exact on its own; together the cash account's debits and the box's turnover pass 2^53 cents.
     for (const day of ['2027-02-01', '2027-02-02'])
       await postTo(id, day, [
         line('1000', 5_000_000_000_000_001, 0),
         line('8900', 0, 5_000_000_000_000_001, vat('nl_zero', 5_000_000_000_000_001)),
       ]);
-    const res = await call('GET', `/reports/vat?administrationId=${id}&period=2027-Q1`);
-    expect(res.statusCode).toBe(413);
-    expect(res.json().error.details.code).toBe('too_large');
+    for (const res of [
+      await trial(id, '2027-01-01', '2027-12-31'),
+      await call('GET', `/reports/vat?administrationId=${id}&period=2027-Q1`),
+    ]) {
+      expect(res.statusCode, res.body).toBe(413);
+      expect(res.json().error.details.code).toBe('too_large');
+    }
   });
 });
 

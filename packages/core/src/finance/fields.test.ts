@@ -37,10 +37,14 @@ describe('normalizers', () => {
       for (const [from, to] of UNICODE_ONLY_UPPER_CASE) out = out.split(from).join(to);
       return out.replace(/[a-z]/g, (c) => c.toUpperCase()).replace(/[^A-Z0-9]/g, '');
     };
+    // Only letters, marks, numbers and symbols can turn into a Latin letter or digit; skipping the rest (mostly
+    // unassigned code points) makes the scan several times faster.
+    const candidate = /[\p{L}\p{M}\p{N}\p{S}]/u;
     const differ: string[] = [];
     for (let cp = 0x80; cp <= 0x10ffff; cp += 1) {
       if (cp >= 0xd800 && cp <= 0xdfff) continue;
       const c = String.fromCodePoint(cp);
+      if (!candidate.test(c)) continue;
       if (ascii(c) !== (normalizeInvoiceNumber(c) ?? '')) differ.push(c);
     }
     expect(differ).toEqual([]);

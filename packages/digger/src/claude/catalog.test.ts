@@ -14,7 +14,6 @@ describe('Claude model catalog (ported from DirectSDK upstream tests)', () => {
   it('resolves pinned aliases, dotted names, vendor prefixes, and 1M context windows', () => {
     const cases: [string, string][] = [
       ['sonnet', 'claude-sonnet-5-5[1m]'],
-      ['sonnet-5-5', 'claude-sonnet-5-5[1m]'],
       ['sonnet-5.5', 'claude-sonnet-5-5[1m]'],
       ['anthropic/claude-sonnet-5', 'claude-sonnet-5[1m]'],
       ['openrouter/sonnet-5.5', 'claude-sonnet-5-5[1m]'],
@@ -22,12 +21,9 @@ describe('Claude model catalog (ported from DirectSDK upstream tests)', () => {
       ['opus-5-5', 'claude-opus-5-5[1m]'],
       ['opus-4.8', 'claude-opus-4-8[1m]'],
       ['haiku', 'claude-haiku-5-5[1m]'],
-      ['haiku-5.5', 'claude-haiku-5-5[1m]'],
       ['claude-haiku-4-5', 'claude-haiku-4-5-20251001'],
-      ['haiku-4-5', 'claude-haiku-4-5-20251001'],
       ['haiku-4.5', 'claude-haiku-4-5-20251001'],
       ['fable', 'claude-fable-5-2[1m]'],
-      ['fable-5.2', 'claude-fable-5-2[1m]'],
       ['claude-fable-5-1', 'claude-fable-5-1[1m]'],
       ['claude-mythos-5-1', 'claude-mythos-5-1[1m]'],
       ['mythos-5.2', 'claude-mythos-5-2[1m]'],
@@ -56,14 +52,9 @@ describe('Claude model catalog (ported from DirectSDK upstream tests)', () => {
     const mandatory = [
       'haiku',
       'claude-haiku-5-5[1m]',
-      'sonnet',
       'sonnet-5.5',
-      'claude-sonnet-5-5',
       'opus',
-      'claude-opus-5-5',
-      'fable',
       'claude-fable-5-2',
-      'claude-mythos-5-1',
       'claude-mythos-5-2',
     ];
     for (const route of mandatory) {

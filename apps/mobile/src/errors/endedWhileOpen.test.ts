@@ -71,7 +71,7 @@ describe('the app ended while it was open', () => {
     );
   });
 
-  it('isn’t a second note when the app’s own error was noted in that run', () => {
+  it('isn’t a second note when the app’s own error was noted in that run, but is when iOS’s report of an earlier ending arrived then', () => {
     const mark: OpenMark = {
       build,
       since: t(0).toISOString(),
@@ -84,17 +84,6 @@ describe('the app ended while it was open', () => {
     // An error of an earlier run, or one the app went on after, explains nothing.
     expect(noteOfLeftover(mark, [fatalAt(t(-3600))])).not.toBeNull();
     expect(noteOfLeftover(mark, [{ ...fatalAt(t(41)), kind: 'page' }])).not.toBeNull();
-  });
-
-  it('is still noted when iOS’s report of an earlier ending arrived during that run', () => {
-    const mark: OpenMark = {
-      build,
-      since: t(0).toISOString(),
-      seen: t(40).toISOString(),
-      route: 'Chat',
-      memoryWarning: false,
-      inactiveSince: null,
-    };
     // Noted with the time they arrived, and still waiting to be sent (the phone was offline).
     const late = notesOfPayload(
       JSON.stringify({
@@ -110,16 +99,13 @@ describe('the app ended while it was open', () => {
     expect(noteOfLeftover(mark, earlier ? [{ ...earlier, at: t(5).toISOString() }] : [])).not.toBeNull();
   });
 
-  it('is taken once: the next start after it finds nothing', () => {
+  it('is taken once, and a damaged or foreign file is nothing', () => {
     const file = memoryFile();
     createOpenMarker(file, build).active(t(0));
     const next = createOpenMarker(file, build);
     expect(next.leftover()).not.toBeNull();
     expect(next.leftover()).toBeNull();
-  });
-
-  it('reads a damaged or foreign file as nothing', () => {
-    const file = memoryFile();
+    // A damaged or foreign file reads as nothing.
     file.text = '{nope';
     expect(createOpenMarker(file, build).leftover()).toBeNull();
     file.text = JSON.stringify({ since: 'yesterday', seen: 'today' });

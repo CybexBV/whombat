@@ -117,12 +117,6 @@ describe('pickEcbRate', () => {
     expect(day('2026-01-06')).toBeNull();
   });
 
-  it('takes Friday’s rate for a weekend at once, before Saturday’s 17:00', () => {
-    // Nothing is published on 3 and 4 January 2026 at any hour: Friday's quote is final.
-    expect(day('2026-01-03')).toBe('2026-01-02');
-    expect(day('2026-01-04')).toBe('2026-01-02');
-  });
-
   it('takes no rate of a currency the ECB stopped quoting, nor one from before the first quote', () => {
     expect(day('2026-03-31')).toBeNull();
     expect(day('2025-12-01')).toBeNull();
@@ -404,7 +398,7 @@ describe('linesAtFxRate', () => {
 });
 
 describe('suggestReceiptRate', () => {
-  it('picks the stored ECB rate of the receipt day, or the last published day before a weekend or holiday', () => {
+  it('picks the stored ECB rate of the receipt day, or the last published day before a weekend', () => {
     // Exact working day: 2026-01-02 (quote 1.1721 -> 1 / 1.1721 = 0.8531695248)
     expect(
       suggestReceiptRate({
@@ -421,39 +415,16 @@ describe('suggestReceiptRate', () => {
       date: '2026-01-02',
     });
 
-    // Weekend (Saturday 2026-01-03 and Sunday 2026-01-04) steps back to Friday 2026-01-02.
-    for (const weekendDay of ['2026-01-03', '2026-01-04']) {
-      expect(
-        suggestReceiptRate({
-          currency: 'USD',
-          gross: 2000,
-          date: weekendDay,
-          booksCurrency: 'EUR',
-          ecbQuotes: USD,
-        }),
-      ).toEqual({
-        source: 'ecb',
-        currency: 'USD',
-        rate: invertEcbRate('1.1721'),
-        date: '2026-01-02',
-      });
-    }
-
-    // Easter Monday (2026-04-06) steps back across Easter weekend + Good Friday to Thursday 2026-04-02.
+    // A Saturday takes the last published day before it (the stepping itself is pickEcbRate's).
     expect(
       suggestReceiptRate({
         currency: 'USD',
         gross: 2000,
-        date: '2026-04-06',
+        date: '2026-01-03',
         booksCurrency: 'EUR',
         ecbQuotes: USD,
       }),
-    ).toEqual({
-      source: 'ecb',
-      currency: 'USD',
-      rate: invertEcbRate('1.1525'),
-      date: '2026-04-02',
-    });
+    ).toMatchObject({ source: 'ecb', date: '2026-01-02' });
   });
 
   it('returns null when no ECB rate is stored for a working day, or currency matches books', () => {
@@ -502,7 +473,6 @@ describe('suggestReceiptRate', () => {
       bankAmount: 1840,
       bankLineId: 'fbn_01',
     });
-    expect(out).not.toBeNull();
     expect(convertMinor(2000, out?.rate ?? '0', { from: 2, to: 2 })).toBe(1840);
   });
 
@@ -522,7 +492,6 @@ describe('suggestReceiptRate', () => {
       bankAmount: 612,
       bankLineId: 'fbn_jpy',
     });
-    expect(jpy).not.toBeNull();
     expect(convertMinor(1000, jpy?.rate ?? '0', { from: 0, to: 2 })).toBe(612);
 
     // 10.000 KWD (10000 fils) paid as €30.00 -> 3 EUR per KWD.

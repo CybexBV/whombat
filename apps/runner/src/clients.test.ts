@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkClientPath, clientCommandSync, resolveClient } from '@whombat/agent-runtime/providers';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { RunnerClients } from './clients';
 
 // Plain path segments only: the contract's executable paths refuse a dotted segment (so not under ~/.cache).
@@ -16,6 +16,8 @@ const dir = mkdtempSync(join(/(^|\/)\./.test(tmpdir()) ? '/tmp' : tmpdir(), 'wb-
 const exe = join(dir, 'claude-bundle');
 writeFileSync(exe, 'the tested claude', { mode: 0o755 });
 const sha = createHash('sha256').update('the tested claude').digest('hex');
+// It may sit outside the run's own temporary folder, which is removed for it.
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function clientsFile(clients: unknown[]): string {
   const path = join(dir, `clients-${Math.random().toString(36).slice(2)}.json`);

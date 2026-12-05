@@ -53,20 +53,27 @@ async function addDevice(page: Page) {
 }
 
 for (const theme of THEMES) {
-  test(`NETWORK, laptop (${theme})`, async ({ page }) => {
+  // One page load per machine shows both of its Overview sections.
+  test(`NETWORK and BLUETOOTH, laptop (${theme})`, async ({ page }) => {
     await open(page, theme, 'z13', 'overview');
     const section = page.locator('section[data-network]');
     await section.getByText('Wi-Fi · Home · Strong signal').waitFor();
+    const bluetooth = page.locator('section[data-bluetooth]');
+    await bluetooth.getByText('Connected · Battery 80 %').waitFor();
     await settle(page);
     await expect(section).toHaveScreenshot(`network-laptop-${theme}.png`);
+    await expect(bluetooth).toHaveScreenshot(`bluetooth-laptop-${theme}.png`);
   });
 
-  test(`NETWORK, no driver (${theme})`, async ({ page }) => {
+  test(`NETWORK and BLUETOOTH, no driver (${theme})`, async ({ page }) => {
     await open(page, theme, 'nodriver', 'overview');
     const section = page.locator('section[data-network]');
     await section.getByText('This Wi-Fi card has no driver yet.').waitFor();
+    const bluetooth = page.locator('section[data-bluetooth]');
+    await bluetooth.getByText('Bluetooth is switched off.').waitFor();
     await settle(page);
     await expect(section).toHaveScreenshot(`network-no-driver-${theme}.png`);
+    await expect(bluetooth).toHaveScreenshot(`bluetooth-off-${theme}.png`);
   });
 
   test(`Join a Wi-Fi network (${theme})`, async ({ page }) => {
@@ -127,22 +134,6 @@ for (const theme of THEMES) {
     await section.getByText('This Bluetooth adapter is switched off.').waitFor();
     await settle(page);
     await expect(section).toHaveScreenshot(`hardware-no-driver-${theme}.png`);
-  });
-
-  test(`BLUETOOTH, laptop (${theme})`, async ({ page }) => {
-    await open(page, theme, 'z13', 'overview');
-    const section = page.locator('section[data-bluetooth]');
-    await section.getByText('Connected · Battery 80 %').waitFor();
-    await settle(page);
-    await expect(section).toHaveScreenshot(`bluetooth-laptop-${theme}.png`);
-  });
-
-  test(`BLUETOOTH, switched off (${theme})`, async ({ page }) => {
-    await open(page, theme, 'nodriver', 'overview');
-    const section = page.locator('section[data-bluetooth]');
-    await section.getByText('Bluetooth is switched off.').waitFor();
-    await settle(page);
-    await expect(section).toHaveScreenshot(`bluetooth-off-${theme}.png`);
   });
 
   test(`Add a device: looking, pairing, ready (${theme})`, async ({ page }) => {

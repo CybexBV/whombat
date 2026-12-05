@@ -7,7 +7,6 @@
  *  B. the runner protocol: no beat → the token lapses after 30 minutes; beats keep it past an hour; an MCP call alone
  *     keeps it too; never past the cap; a finished dispatch's token stops at once, and a lapsed one is never revived.
  */
-import { setTimeout as sleep } from 'node:timers/promises';
 import { type AgentProvider, BASIC_CAPABILITIES, type TurnEvent } from '@whombat/agent-runtime';
 import { DispatchContext, runnerApi } from '@whombat/core';
 import { createRunnerApi, type ProviderRegistry, Runner, testPolicy } from '@whombat/runner';
@@ -57,11 +56,22 @@ describe('A · the real runner', () => {
     kind: 'claude',
     available: async () => ({ ok: true, version: 'slow' }),
     capabilities: () => BASIC_CAPABILITIES,
-    async *runTurn(): AsyncIterable<TurnEvent> {
+    async *runTurn(input): AsyncIterable<TurnEvent> {
       for (let i = 0; i < 8; i++) {
         offset += 10 * MIN;
-        // Real time for the runner's beats (every 30 ms) to reach the server at the new time.
-        await sleep(150);
+        // Until one of the runner's beats reached the server at the new time and slid the token from there.
+        await waitFor(
+          async () => {
+            const [row] = await t.services.db
+              .select({ expires: dispatches.tokenExpiresAt })
+              .from(dispatches)
+              .where(eq(dispatches.id, input.context.dispatch.id));
+            const slid = t.services.clock().getTime() + AGENT_TOKEN_TTL_MS - 5 * MIN;
+            return (row?.expires?.getTime() ?? 0) > slid;
+          },
+          10_000,
+          'a beat at the new time',
+        );
         yield { type: 'thinking' };
       }
       yield { type: 'final', text: 'Finished after eighty minutes.' };

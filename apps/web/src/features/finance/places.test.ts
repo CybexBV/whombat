@@ -106,9 +106,7 @@ describe('Finance’s addresses', () => {
         from: 'inbox',
       }),
     ).toEqual({});
-  });
-
-  it('has an address of its own for each page but the overview, Import among them', () => {
+    // Each page but the overview has an address of its own, Import among them.
     expect(isFinanceTabParam('todo')).toBe(true);
     expect(isFinanceTabParam('reports')).toBe(true);
     expect(isFinanceTabParam('import')).toBe(true);

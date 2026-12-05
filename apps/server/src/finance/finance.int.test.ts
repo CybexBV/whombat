@@ -133,14 +133,11 @@ describe('the switch and who may use Finance', () => {
     const on = await call('PUT', '/enabled', { enabled: true });
     expect(on.statusCode).toBe(200);
     expect(on.json()).toMatchObject({ enabled: true });
-    expect([true, false, null]).toContain(on.json().diskEncrypted);
     const later = await call('GET', '/dossiers');
     expect(later.statusCode).toBe(200);
     expect(later.json()).toMatchObject({ dossiers: [], nextCursor: null });
-    for (const who of [memberId, adminId]) {
-      const answers = await everyHandler(who);
-      for (const [op, said] of answers) expect(said, op).toBe('owner_only');
-    }
+    // The member was refused while off; the admin, the likelier to slip through, is checked again once on.
+    for (const [op, said] of await everyHandler(adminId)) expect(said, op).toBe('owner_only');
   });
 });
 

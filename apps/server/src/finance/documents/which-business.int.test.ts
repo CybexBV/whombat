@@ -324,7 +324,7 @@ describe('“Which business?” in groups', () => {
     const group = groupOf(await groups(), ids[0] as string);
     await expect(
       answerGroup(group, { to: 'business', administrationId: newId('financeAdministration') }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: 'not_found' });
     for (const id of ids) expect((await dossier(id)).adminId).toBeNull();
   });
 });
@@ -366,54 +366,52 @@ describe('a drafted invoice called private, not an invoice or a copy', () => {
   const draftStatus = async (id: string) =>
     (await db().select().from(financeProposals).where(eq(financeProposals.id, id)))[0]?.status;
 
-  it('Private lets Whombat’s own draft go and takes it out of the business it was routed to', async () => {
+  it('Private, Not an invoice and Duplicate let Whombat’s own draft go; Private takes it out of its business', async () => {
     const { id, draft } = await drafted('HH-1');
     expect((await dossier(id)).status).toBe('proposed');
     const answer = await act(id, { action: 'private' });
     expect(answer.dossier).toMatchObject({ status: 'not_invoice', administrationId: null, private: true });
     expect(await draftStatus(draft.id)).toBe('superseded');
-  });
 
-  it('Not an invoice and Duplicate let it go too', async () => {
     const first = await drafted('HH-2');
     expect((await act(first.id, { action: 'not_invoice' })).dossier.status).toBe('not_invoice');
     expect(await draftStatus(first.draft.id)).toBe('superseded');
 
     const original = await drafted('HH-3');
     const copy = await drafted('HH-4');
-    const answer = await act(copy.id, { action: 'duplicate', of: original.id });
-    expect(answer.dossier).toMatchObject({ status: 'duplicate', duplicateOf: original.id });
+    const copied = await act(copy.id, { action: 'duplicate', of: original.id });
+    expect(copied.dossier).toMatchObject({ status: 'duplicate', duplicateOf: original.id });
     expect(await draftStatus(copy.draft.id)).toBe('superseded');
     expect(await draftStatus(original.draft.id)).toBe('draft');
   });
 
-  it('still asks to reject a draft someone made first, and changes nothing', async () => {
-    const { id, draft } = await drafted('HH-5');
-    await db().update(financeProposals).set({ madeBy: 'person' }).where(eq(financeProposals.id, draft.id));
-    for (const action of ['private', 'not_invoice'])
-      await expect(act(id, { action })).rejects.toMatchObject({ extra: { details: { code: 'has_draft' } } });
-    const row = await dossier(id);
-    expect(row).toMatchObject({ status: 'proposed', adminId: holding, privateAt: null });
-    expect(await draftStatus(draft.id)).toBe('draft');
-  });
-
-  it('asks to reject Whombat’s draft once the owner changed it, as one of theirs', async () => {
-    const original = await drafted('HH-6');
-    const { id, draft } = await drafted('HH-7');
+  it('still asks to reject a draft someone made, or Whombat’s once the owner changed it, and changes nothing', async () => {
+    const original = await drafted('HH-5');
+    const made = await drafted('HH-6');
+    await db()
+      .update(financeProposals)
+      .set({ madeBy: 'person' })
+      .where(eq(financeProposals.id, made.draft.id));
+    const changed = await drafted('HH-7');
     await apiCall('finance.proposalsUpdate', {
-      params: { proposalId: draft.id },
-      body: { expectedVersion: draft.version, entryDate: '2026-04-02' },
+      params: { proposalId: changed.draft.id },
+      body: { expectedVersion: changed.draft.version, entryDate: '2026-04-02' },
     });
-    const [changed] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
-    expect(changed).toMatchObject({ status: 'draft', edited: true });
-    for (const body of [
-      { action: 'private' },
-      { action: 'not_invoice' },
-      { action: 'duplicate', of: original.id },
-    ])
-      await expect(act(id, body)).rejects.toMatchObject({ extra: { details: { code: 'has_draft' } } });
-    expect(await dossier(id)).toMatchObject({ status: 'proposed', adminId: holding, privateAt: null });
-    expect(await draftStatus(draft.id)).toBe('draft');
+    const [edited] = await db()
+      .select()
+      .from(financeProposals)
+      .where(eq(financeProposals.id, changed.draft.id));
+    expect(edited).toMatchObject({ status: 'draft', edited: true });
+    for (const { id, draft } of [made, changed]) {
+      for (const body of [
+        { action: 'private' },
+        { action: 'not_invoice' },
+        { action: 'duplicate', of: original.id },
+      ])
+        await expect(act(id, body)).rejects.toMatchObject({ extra: { details: { code: 'has_draft' } } });
+      expect(await dossier(id)).toMatchObject({ status: 'proposed', adminId: holding, privateAt: null });
+      expect(await draftStatus(draft.id)).toBe('draft');
+    }
   });
 });
 

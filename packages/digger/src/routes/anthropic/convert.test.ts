@@ -74,85 +74,84 @@ describe('prompt-cache marks on merged history', () => {
     expect(marks[1]?.text).toBe('And now the next step');
   });
 
-  it('marks the block a breakpoint names when its message stands on its own', () => {
-    const messages: ModelMessage[] = [
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: '   ' },
-          { type: 'text', text: 'The stable part' },
-          { type: 'text', text: 'Today’s note' },
-        ],
-      },
-      {
-        role: 'assistant',
-        content: [
-          { type: 'text', text: 'First half' },
-          { type: 'text', text: 'Second half' },
-        ],
-      },
-      { role: 'user', content: 'Next' },
-    ];
-    const params = buildAnthropicParams({
-      model: 'claude-opus-5-5',
-      messages,
-      cache: {
-        positions: [
-          // The blank first block is dropped, so the named block moved up one; the mark follows it.
-          { target: 'message', messageIndex: 0, blockIndex: 1 },
-          { target: 'message', messageIndex: 1, blockIndex: 0 },
-        ],
-      },
-    });
-    expect(markedBlocks(params.messages).map((b) => b.text)).toEqual(['The stable part', 'First half']);
-  });
+  it('follows a breakpoint to its block when the converter drops blank blocks or merges messages', () => {
+    const mark = (messages: ModelMessage[], positions: { messageIndex: number; blockIndex?: number }[]) =>
+      markedBlocks(
+        buildAnthropicParams({
+          model: 'claude-opus-5-5',
+          messages,
+          cache: { positions: positions.map((p) => ({ target: 'message' as const, ...p })) },
+        }).messages,
+      ).map((b) => b.text);
 
-  it('marks the end of a merged message, or of a message whose named block was dropped', () => {
-    const messages: ModelMessage[] = [
-      { role: 'user', content: 'Before' },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: 'Merged first' },
-          { type: 'text', text: 'Merged last' },
+    // The blank first block is dropped, so the named block moved up one; the mark follows it.
+    expect(
+      mark(
+        [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: '   ' },
+              { type: 'text', text: 'The stable part' },
+              { type: 'text', text: 'Today’s note' },
+            ],
+          },
+          {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'First half' },
+              { type: 'text', text: 'Second half' },
+            ],
+          },
+          { role: 'user', content: 'Next' },
         ],
-      },
-      { role: 'assistant', content: 'Reply' },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: 'Kept' },
-          { type: 'text', text: '  ' },
+        [
+          { messageIndex: 0, blockIndex: 1 },
+          { messageIndex: 1, blockIndex: 0 },
         ],
-      },
-    ];
-    const params = buildAnthropicParams({
-      model: 'claude-opus-5-5',
-      messages,
-      cache: {
-        positions: [
-          { target: 'message', messageIndex: 1, blockIndex: 0 },
-          { target: 'message', messageIndex: 3, blockIndex: 1 },
-        ],
-      },
-    });
-    expect(markedBlocks(params.messages).map((b) => b.text)).toEqual(['Merged last', 'Kept']);
-  });
+      ),
+    ).toEqual(['The stable part', 'First half']);
 
-  it('marks the latest block before a message that converted to nothing', () => {
-    const messages: ModelMessage[] = [
-      { role: 'user', content: 'Hello' },
-      { role: 'assistant', content: 'Hi there' },
-      { role: 'assistant', content: '   ' },
-    ];
-    const params = buildAnthropicParams({
-      model: 'claude-opus-5-5',
-      messages,
-      cache: { positions: [{ target: 'message', messageIndex: 2 }] },
-    });
+    // A message merged into the one before marks the merged message's end; a dropped named block marks its
+    // message's end.
+    expect(
+      mark(
+        [
+          { role: 'user', content: 'Before' },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Merged first' },
+              { type: 'text', text: 'Merged last' },
+            ],
+          },
+          { role: 'assistant', content: 'Reply' },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Kept' },
+              { type: 'text', text: '  ' },
+            ],
+          },
+        ],
+        [
+          { messageIndex: 1, blockIndex: 0 },
+          { messageIndex: 3, blockIndex: 1 },
+        ],
+      ),
+    ).toEqual(['Merged last', 'Kept']);
 
-    const marks = markedBlocks(params.messages);
-    expect(marks.map((b) => b.text)).toEqual(['Hi there']);
+    // A message that converted to nothing marks the latest block before it.
+    expect(
+      mark(
+        [
+          { role: 'user', content: 'Hello' },
+          { role: 'assistant', content: 'Hi there' },
+          { role: 'assistant', content: '   ' },
+        ],
+        [{ messageIndex: 2 }],
+      ),
+    ).toEqual(['Hi there']);
   });
 });
 

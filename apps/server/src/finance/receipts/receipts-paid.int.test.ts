@@ -4,9 +4,9 @@
  * account open on it cover it without a gap; *Later* waits past what the statements cover and the question comes back
  * after the next one, or on its day once every account closed; an answer is read again under the write lock; own money
  * follows the business's form; an unedited own-money draft goes when its account closes; the cash box's role waits for
- * this release's own marker and reuses `Kas` only as the chart editor would; fuel of a closed month keeps its VAT; and a
- * chart change a receipt makes is recorded like any other. Needs Postgres: statements, bank lines, open items, put-offs
- * and drafts are rows the question and its answers read together.
+ * this release's own marker and reuses `Kas` only as the chart editor would; and fuel of a closed month keeps its VAT.
+ * Needs Postgres: statements, bank lines, open items, put-offs and drafts are rows the question and its answers read
+ * together.
  */
 import { newId, type VatCode } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
@@ -343,35 +343,6 @@ describe('the cash box', () => {
       .from(financeAccounts)
       .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'cash')));
     expect(cashAccounts).toHaveLength(1);
-  });
-
-  it('records an account a receipt adds as a chart change', async () => {
-    await db()
-      .update(financeAccounts)
-      .set({ name: 'Diverse kosten' })
-      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.code, '4410')));
-    const before = (await call('GET', `/administrations/${w.adminId}`)).json().administration.version;
-    await typeReceipt(
-      typed({
-        shop: 'Eetcafe Voorbeeld',
-        date: '2026-02-20',
-        total: 6050,
-        vat: { kind: 'amounts', parts: [{ rate: '9', vat: 500 }] },
-        bought: 'food_drink',
-        horeca: true,
-      }),
-    );
-    const after = (await call('GET', `/administrations/${w.adminId}`)).json().administration.version;
-    expect(after).toBe(before + 1);
-    const [added] = await db()
-      .select()
-      .from(financeAccounts)
-      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.name, 'Representatiekosten')));
-    const history = await db()
-      .select()
-      .from(financeAdminChanges)
-      .where(eq(financeAdminChanges.adminId, w.adminId));
-    expect(history.some((h) => h.version === after && `accounts.${added?.code}` in h.changed)).toBe(true);
   });
 });
 

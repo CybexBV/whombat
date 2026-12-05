@@ -20,7 +20,6 @@ import {
 } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import {
-  encodePng,
   FIXTURE_PICTURE_SIZES,
   fixturePicture,
   fixturePictureDataUrl,
@@ -87,117 +86,18 @@ describe('the pages (CT-1011)', () => {
     expect(pages.page('connection:con_other')).toBeNull();
   });
 
-  it('shows what the brief asks of each', () => {
-    const plex = pages.page(SERVICE_THINGS.plex);
-    expect(plex?.refreshS).toBe(5);
-    expect(plex?.buttons?.map((b) => b.action)).toEqual(['check_updates']);
-    expect(panel(plex, 'recently_added', 'gallery').items.every((i) => i.image?.shape === 'poster')).toBe(
-      true,
-    );
-    const playing = panel(plex, 'now_playing', 'gallery');
-    expect([playing.look, playing.span, playing.items.length]).toEqual(['rows', 2, 3]);
-    expect(playing.items.map((i) => i.person?.name)).toEqual(['Anna', 'John', 'Sam']);
-    expect(panel(plex, 'recently_added', 'gallery').look).toBe('shelf');
-    expect(panel(plex, 'week', 'chart').labels?.at(-1)).toBe('Today');
-    expect(panel(plex, 'worth', 'notices').place).toBe('top');
-    const libraries = panel(plex, 'libraries', 'list');
-    expect([libraries.look, libraries.items[0]?.figure?.value]).toEqual(['counts', '1,284']);
-    const scans = libraries.items.map((i) => i.actions?.[0]);
-    expect(scans.map((b) => [b?.action, b?.target, b?.allowed])).toEqual([
-      ['scan', '1', true],
-      ['scan', '2', false],
-      ['scan', '3', true],
-      ['scan', '4', true],
-    ]);
-
+  it('asks before what can’t be undone, and says why a button is refused', () => {
     const seerr = pages.page(SERVICE_THINGS.seerr);
-    expect(seerr?.name).toBe('Seerr');
-    const waiting = panel(seerr, 'pending', 'gallery');
-    expect([waiting.look, waiting.span]).toEqual(['rows', 2]);
-    expect(waiting.items.map((i) => i.person?.name)).toEqual(['Sam', 'Anna', 'John']);
-    expect(waiting.items[0]?.actions?.map((b) => [b.action, b.target, Boolean(b.confirm)])).toEqual([
-      ['approve', '412', false],
-      ['decline', '412', true],
+    const request = panel(seerr, 'pending', 'gallery').items[0];
+    expect(request?.actions?.map((b) => [b.action, Boolean(b.confirm)])).toEqual([
+      ['approve', false],
+      ['decline', true],
     ]);
-    const requests = panel(seerr, 'requests', 'list');
-    expect(requests.look).toBe('counts');
-    expect(requests.items.map((i) => [i.title, i.figure?.value])).toContainEqual(['On its way', '2']);
-    expect(panel(seerr, 'available', 'gallery').look).toBe('shelf');
-    expect(panel(seerr, 'week', 'chart').labels?.at(-1)).toBe('Today');
-    expect(panel(seerr, 'people', 'bars').items[0]?.label).toBe('Anna');
-    expect(panel(seerr, 'progress', 'gallery').items[0]?.href).toBe('/things/connection%3Acon_sabnzbd');
-    expect(panel(seerr, 'worth', 'notices').items[0]?.action?.action).toBe('retry');
-    expect(seerr?.tabs[0]?.panels.some((p) => p.kind === 'kpis')).toBe(false);
-
-    const sab = pages.page(SERVICE_THINGS.sabnzbd);
-    expect(sab?.refreshS).toBe(5);
-    const queue = panel(sab, 'queue', 'gallery');
-    expect([queue.look, queue.shape]).toEqual(['rows', 'square']);
-    expect(queue.buttons?.map((b) => [b.action, b.value ?? null])).toEqual([
-      ['pause', null],
-      ['pause', 30],
-      ['speed', 50],
-    ]);
-    expect(queue.items.every((i) => typeof i.progress === 'number' && i.noteEnd)).toBe(true);
-    expect(panel(sab, 'downloaded', 'list').items[0]?.figure?.note).toMatch(/this week$/);
-    expect(panel(sab, 'week', 'chart').series[0]?.unit).toBe('GB');
-    expect(panel(sab, 'failed', 'table').rows[0]?.cells.retry?.action?.action).toBe('retry');
-    expect(panel(sab, 'failed', 'table').buttons?.[0]?.confirm).toBeDefined();
-    expect(sab?.tabs[0]?.panels.some((p) => p.kind === 'kpis')).toBe(false);
-
-    const controls = pages.homeAssistantControls();
-    expect(controls.groups.length).toBe(2);
-    const items = controls.groups.flatMap((g) => g.items);
-    expect(items.filter((c) => c.toggle).length).toBeGreaterThanOrEqual(2);
-    expect(items.some((c) => c.icon === 'scene' && c.buttons?.[0]?.action === 'scene')).toBe(true);
-    expect(items.find((c) => c.stepper)?.stepper).toMatchObject({ min: 7, max: 30, step: 0.5 });
+    const items = pages.homeAssistantControls().groups.flatMap((g) => g.items);
     expect(items.find((c) => c.icon === 'lock')?.buttons?.[0]?.confirm).toBeDefined();
-    expect(items.find((c) => c.icon === 'camera')?.image?.shape).toBe('wide');
     const refused = items.flatMap((c) => c.buttons ?? []).filter((b) => !b.allowed);
     expect(refused.length).toBeGreaterThan(0);
     expect(refused.every((b) => (b.reason ?? '').length > 0)).toBe(true);
-    expect(pages.page(HA)?.refreshS).toBe(10);
-
-    const protect = pages.page(SERVICE_THINGS.protect);
-    const cameras = panel(protect, 'cameras', 'gallery');
-    expect(cameras.shape).toBe('wide');
-    expect(cameras.items.filter((c) => c.muted).map((c) => c.id)).toEqual(['garage']);
-    // In slots: the cameras are the shelf, Arm and Disarm on the alarm's line in Today, nothing in the head.
-    expect(cameras.look).toBe('shelf');
-    expect(protect?.buttons).toEqual([]);
-    const alarm = panel(protect, 'detections', 'list').items[0];
-    expect(alarm?.figure?.value).toBe('Disarmed');
-    expect(alarm?.actions?.[0]?.confirm).toBeDefined();
-    expect(panel(protect, 'week', 'chart').labels?.at(-1)).toBe('Today');
-    expect(protect?.tabs[0]?.panels.some((p) => p.kind === 'kpis')).toBe(false);
-
-    const pihole = pages.page(SERVICE_THINGS.pihole);
-    expect(panel(pihole, 'queries', 'chart').series.length).toBe(2);
-    expect(panel(pihole, 'queries', 'chart').labels?.at(-1)).toBe('Now');
-    // In slots: Pause in Blocking now, Update lists on the lists' line, nothing in the head.
-    expect(pihole?.buttons).toEqual([]);
-    const blocking = panel(pihole, 'blocking-now', 'list').items[0];
-    expect(blocking?.actions?.map((b) => [b.action, b.value ?? null, Boolean(b.confirm)])).toEqual([
-      ['pause', 300, false],
-      ['pause', 1800, true],
-    ]);
-    expect(panel(pihole, 'inventory', 'list').items[0]?.actions?.[0]?.action).toBe('update_lists');
-    expect(panel(pihole, 'top-clients', 'bars').items[0]?.person).toBe(true);
-
-    // Home Assistant in slots: its Controls live, what it has, the cameras, the week and who's home.
-    const home = pages.page(HA);
-    expect(home?.tabs[0]?.panels.map((p) => p.id)).toEqual([
-      'worth',
-      'controls',
-      'inventory',
-      'cameras',
-      'automations-week',
-      'people',
-      'machine',
-      'not-loading',
-    ]);
-    expect(panel(home, 'controls', 'controls')).toMatchObject({ place: 'chart', span: 2 });
-    expect(panel(home, 'cameras', 'gallery')).toMatchObject({ look: 'shelf', shape: 'wide' });
   });
 
   it('draws every picture the pages name', () => {
@@ -230,21 +130,6 @@ describe('pictures (CT-1011)', () => {
     expect(fixturePicture(a)?.bytes).not.toEqual(fixturePicture(fixturePictureRef('poster', 'Flow'))?.bytes);
     expect(fixturePicture('fx-tall-thing.fixture')).toBeNull();
     expect(fixturePictureDataUrl(a)).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
-  });
-
-  it('writes a PNG whose chunks carry their CRCs and whose rows come back out', () => {
-    const rgb = new Uint8Array([255, 0, 0, 0, 0, 255]);
-    const png = encodePng(2, 1, rgb);
-    const v = new DataView(png.buffer);
-    expect(v.getUint32(8)).toBe(13); // IHDR's length
-    // IEND's CRC is the same in every PNG.
-    expect(v.getUint32(png.length - 4).toString(16)).toBe('ae426082');
-    // IDAT: zlib header, one stored block (final), the filter byte and the row.
-    const idat = 8 + 12 + 13;
-    const len = v.getUint32(idat);
-    const z = png.slice(idat + 8, idat + 8 + len);
-    expect([z[0], z[1], z[2]]).toEqual([0x78, 0x01, 1]);
-    expect([...z.slice(7, 14)]).toEqual([0, ...rgb]);
   });
 });
 

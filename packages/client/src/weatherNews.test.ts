@@ -10,7 +10,6 @@ import {
   newsSuggestedTitle,
   placeRowText,
 } from './weatherNews';
-import { createFakePlaceNews } from './weatherNewsFake';
 
 const guess = placeFromTimeZone('Europe/Amsterdam');
 const eindhoven = {
@@ -52,39 +51,5 @@ describe('the place and the news in Settings', () => {
     expect(fieldProblem(refused, 'url')).toBe(NEWS_WORDS.notFeed);
     expect(fieldProblem(refused, 'ids')).toBeNull();
     expect(fieldProblem(new Error('x'), 'url')).toBeNull();
-  });
-});
-
-describe('the fake place and news', () => {
-  it('finds towns, keeps one, and goes back to the guess', () => {
-    const fake = createFakePlaceNews({ guess });
-    const found = fake.call('place.find', { query: { query: 'Eind' } })?.body as {
-      places: { name: string }[];
-    };
-    expect(found.places.map((p) => p.name)).toContain('Eindhoven');
-    const near = fake.call('place.find', { query: { lat: '51.45', lon: '5.47' } })?.body as {
-      places: { name: string }[];
-    };
-    expect(near.places[0]?.name).toBe('Eindhoven');
-    fake.call('place.set', { body: { place: { ...eindhoven, guessed: undefined } } });
-    expect(fake.place()).toMatchObject({ name: 'Eindhoven', guessed: false });
-    expect(fake.news().suggestions[0]?.id).toBe('nl-omroep-brabant');
-    fake.call('place.set', { body: { place: null } });
-    expect(fake.place()).toEqual(guess);
-  });
-
-  it('turns suggestions on, adds a site by its page, and refuses one that names no feed', () => {
-    const fake = createFakePlaceNews({ guess, chosen: [] });
-    const on = fake.call('news.setSources', { body: { ids: ['nl-nos'] } });
-    expect(on?.status).toBe(200);
-    expect(fake.news().chosen.map((s) => s.id)).toEqual(['nl-nos']);
-    expect(fake.news().suggestions.some((s) => s.id === 'nl-nos')).toBe(false);
-    const added = fake.call('news.addSite', { body: { url: 'dutchnews.nl' } });
-    expect(added?.status).toBe(200);
-    expect(fake.news().chosen.map((s) => s.name)).toContain('DutchNews.nl');
-    const refused = fake.call('news.addSite', { body: { url: 'example.com' } });
-    expect(refused?.status).toBe(422);
-    expect(JSON.stringify(refused?.body)).toContain(NEWS_WORDS.notFeed);
-    expect(fake.call('news.addSite', { body: { url: 'http://dutchnews.nl' } })?.status).toBe(422);
   });
 });

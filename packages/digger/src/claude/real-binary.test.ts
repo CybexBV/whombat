@@ -72,6 +72,21 @@ function isolatedClaudeCommand(dir: string, binary: string): string[] {
   return ['unshare', '-rm', wrapper, binary];
 }
 
+/** Our processes whose environment names `home` as HOME: a test's Claude Code and whatever it started. */
+function processesWithHome(home: string): number[] {
+  const out: number[] = [];
+  for (const entry of readdirSync('/proc')) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      if (readFileSync(`/proc/${entry}/environ`, 'utf8').split('\0').includes(`HOME=${home}`))
+        out.push(Number(entry));
+    } catch {
+      // Gone already, or not ours to read.
+    }
+  }
+  return out;
+}
+
 /** Waits for a JSON file to appear and parse cleanly using event-driven fs.watch (no blind sleep). */
 async function waitForJsonFile<T>(filePath: string, timeoutMs = 15_000): Promise<T> {
   const tryRead = (): T | null => {
@@ -698,6 +713,7 @@ describe.skipIf(!hasBinary || !canIsolate)(
       const hangGate = new Promise<void>((r) => {
         releaseHang = r;
       });
+      let onInFlight = (): void => {};
       const hangingPeer = http.createServer((req, res) => {
         req.resume();
         const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -706,7 +722,8 @@ describe.skipIf(!hasBinary || !canIsolate)(
           res.end();
           return;
         }
-        // Hold response open until aborted.
+        // The call is in flight now: note its processes, press Stop, and hold the response open.
+        onInFlight();
         void hangGate.then(() => {
           if (!res.destroyed) res.end();
         });
@@ -715,8 +732,14 @@ describe.skipIf(!hasBinary || !canIsolate)(
       const port = (hangingPeer.address() as { port: number }).port;
 
       try {
-        let childPid: number | null = null;
         const ac = new AbortController();
+        // The call's processes are the ones running with this test's home: the probe above already ended.
+        const earlier = new Set(processesWithHome(dir));
+        let inFlight: number[] = [];
+        onInFlight = () => {
+          inFlight = processesWithHome(dir).filter((pid) => !earlier.has(pid));
+          ac.abort();
+        };
         const client = new ClaudeModelTransport({
           mode: 'gateway',
           gatewayBaseUrl: `http://127.0.0.1:${port}/ai-gateway/claude`,
@@ -725,9 +748,7 @@ describe.skipIf(!hasBinary || !canIsolate)(
           env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir },
           tmpRoot: dir,
           timeoutMs: 20_000,
-          onMetrics: (m) => {
-            childPid = m.childPid;
-          },
+          spare: false,
         });
 
         let sawCancel = false;
@@ -737,20 +758,13 @@ describe.skipIf(!hasBinary || !canIsolate)(
           messages: [{ role: 'user', content: 'Wait forever' }],
           signal: ac.signal,
         });
-        const cancelTimer = setTimeout(() => ac.abort(), 350);
-        cancelTimer.unref?.();
-        try {
-          for await (const ev of stream) {
-            if (ev.type === 'error' && ev.error.code === 'cancelled') sawCancel = true;
-          }
-        } finally {
-          clearTimeout(cancelTimer);
+        for await (const ev of stream) {
+          if (ev.type === 'error' && ev.error.code === 'cancelled') sawCancel = true;
         }
 
         expect(sawCancel).toBe(true);
-        if (childPid !== null) {
-          expect(liveTreePids(childPid).filter((p) => p !== process.pid)).toEqual([]);
-        }
+        expect(inFlight.length).toBeGreaterThan(0);
+        expect(inFlight.filter((pid) => isPidAlive(pid))).toEqual([]);
       } finally {
         releaseHang();
         await new Promise<void>((r) => hangingPeer.close(() => r()));

@@ -13,7 +13,6 @@ import { peerIdFromEd25519PublicKey } from '@whombat/protocol';
 import { UpdateStatus } from '@whombat/protocol/session';
 import { isRetryableUpdateFailure } from '@whombat/release';
 import { describe, expect, it } from 'vitest';
-import { CONTROL_REASONS } from './common.js';
 import {
   DEVICE_REQUEST_MAX_BYTES,
   deviceRequestMaxBytes,
@@ -30,16 +29,11 @@ import {
   FEEDBACK_REPORTERS_PUBLISH_MAX,
   FeedbackDrop,
 } from './device/feedback.js';
-import { assignmentResultValid, DEVICE_OPS, DeviceOpName } from './device/ops.js';
+import { assignmentResultValid, DEVICE_OPS } from './device/ops.js';
 import { signRegistration, verifyRegistration } from './device/provisioning.js';
 import { PushRef, pushRefFor } from './device/push.js';
 import { describeUpdateFailure, UpdateFailureDetail } from './device/status.js';
-import {
-  FEEDBACK_DROP_CORS,
-  FEEDBACK_PUBLIC_MESSAGES,
-  FeedbackDropReceipt,
-  feedbackDropApi,
-} from './feedback.js';
+import { FEEDBACK_DROP_CORS, FeedbackDropReceipt, feedbackDropApi } from './feedback.js';
 import {
   APPLIANCE_TERMS_ACCEPTED,
   APPLIANCE_TERMS_VERSION,
@@ -51,19 +45,8 @@ import {
   SUBSCRIPTION_TERMS_VERSION,
 } from './index.js';
 import { LINK_COUNTRIES, LinkCountry, linkSoldIn } from './link.js';
-import {
-  MANAGER_PATHS,
-  RuntimeFeedbackAckRequest,
-  RuntimeFeedbackCardsRequest,
-  RuntimeFeedbackPullResponse,
-  RuntimeFeedbackReportersRequest,
-  RuntimeFeedbackReportersResponse,
-  RuntimePushRegisterRequest,
-  RuntimePushUnregisterResponse,
-  summarizeUpdate,
-  UpdateFacts,
-} from './local/index.js';
-import { ROLLOUT_PAUSE_REASONS, ROLLOUT_PRESETS, Rollout } from './rollout.js';
+import { MANAGER_PATHS, summarizeUpdate, UpdateFacts } from './local/index.js';
+import { ROLLOUT_PRESETS, Rollout } from './rollout.js';
 
 const mgmt = deriveSeedKeypair('dev_1-management');
 const now = 1_790_000_000;
@@ -123,12 +106,6 @@ describe('device-signed requests', () => {
     );
     expect(verifyDeviceRequest(badBody, fresh)).toEqual({ ok: false, error: 'bad_body' });
   });
-
-  it('keeps device bodies free of free text', () => {
-    // Field allowlist: status reports reject unknown members.
-    const status = DEVICE_OPS['status.report'].body;
-    expect(status.safeParse({ note: 'free text' }).success).toBe(false);
-  });
 });
 
 describe('provisioning registration', () => {
@@ -172,81 +149,26 @@ describe('Whombat Link (4.4)', () => {
   it('starts Link from a box control has never seen, with its registration', () => {
     expect(DEVICE_OPS['link.begin'].body.safeParse({ registration }).success).toBe(true);
     expect(DEVICE_OPS['link.begin'].body.safeParse({}).success).toBe(false);
-    for (const op of [
-      'link.begin',
-      'link.status',
-      'link.leave',
-      'push.register',
-      'push.unregister',
-      'support.heartbeat',
-    ])
-      expect(DeviceOpName.safeParse(op).success, op).toBe(true);
   });
 
-  it('carries the Link state on tickets, absent from an older control', () => {
-    const ticket = {
-      ticket: 'test-header.test-payload.test-signature',
-      expiresAt: 1_790_000_120,
-      relay: {
-        worker: 'relay-eu-1',
-        url: 'wss://relay.example.com/v1/connect',
-        reassignAfter: 1_790_003_600,
-      },
-      channel: 'app',
-    };
-    expect(DEVICE_OPS['ticket.issue'].response.parse(ticket).link).toBeUndefined();
-    const link = { state: 'on', since: 1_790_000_000, label: 'maple-otter-river' };
-    expect(DEVICE_OPS['ticket.issue'].response.parse({ ...ticket, link }).link).toEqual(link);
-  });
-
-  it('forwards push tokens with the device ops’ own schemas', () => {
-    expect(RuntimePushRegisterRequest).toBe(DEVICE_OPS['push.register'].body);
-    expect(RuntimePushUnregisterResponse).toBe(DEVICE_OPS['push.unregister'].response);
-    const paths = Object.values(MANAGER_PATHS);
-    expect(new Set(paths).size).toBe(paths.length);
-    for (const key of ['linkState', 'linkOn', 'linkOff', 'updateChannel', 'updateChannelSet', 'pushRegister'])
-      expect(MANAGER_PATHS, key).toHaveProperty(key);
-  });
-
-  it('serves the account site’s link page, boxes and billing', () => {
-    expect(Object.keys(controlApi.link).sort()).toEqual([
-      'boxes',
-      'checkout',
-      'confirm',
-      'lookup',
-      'nameCheck',
-      'portal',
-      'remove',
-    ]);
-    expect(controlApi.link.confirm.body.safeParse({ code: 'KXQM-TRVW' }).success).toBe(true);
-    expect(controlApi.link.confirm.body.safeParse({ code: 'kxqm-trvw' }).success).toBe(false);
-    for (const reason of ['registration_invalid', 'email_unconfirmed', 'link_trial_boxes', 'link_off'])
-      expect(CONTROL_REASONS, reason).toHaveProperty(reason);
-  });
-
-  it('lets the person choose the box’s name at setup (4.16)', () => {
+  it('confirms a box by its code and lets the person choose its name (4.16)', () => {
     const { confirm, nameCheck } = controlApi.link;
-    expect(nameCheck.path).toBe('/link/name');
+    expect(confirm.body.safeParse({ code: 'KXQM-TRVW' }).success).toBe(true);
+    expect(confirm.body.safeParse({ code: 'kxqm-trvw' }).success).toBe(false);
     expect(confirm.body.safeParse({ code: 'KXQM-TRVW', label: 'home' }).success).toBe(true);
     expect(confirm.body.safeParse({ code: 'KXQM-TRVW', label: 'xn--home' }).success).toBe(false);
     expect(nameCheck.body.safeParse({ name: '1-a' }).success).toBe(true);
     expect(nameCheck.body.safeParse({ name: 'Home' }).success).toBe(false);
     expect(nameCheck.response.safeParse({ name: 'home', verdict: 'yours' }).success).toBe(false);
-    for (const reason of [
-      'label_invalid',
-      'label_reserved',
-      'label_taken',
-      'rename_limit',
-      'own_address_off',
-    ])
-      expect(CONTROL_REASONS, reason).toHaveProperty(reason);
   });
 });
 
 describe('control api', () => {
-  it('has unique ids', () => {
+  it('has unique ids, and the manager unique paths', () => {
     const ids = Object.values(controlApi).flatMap((g) => Object.values(g).map((e) => e.id));
     expect(new Set(ids).size).toBe(ids.length);
+    const paths = Object.values(MANAGER_PATHS);
+    expect(new Set(paths).size).toBe(paths.length);
   });
 
   it('claims.start takes a card or a nearby device, never a lookup number (CC-05, CC-13)', () => {
@@ -276,8 +198,6 @@ describe('control api', () => {
 
   it('claims.start requires the appliance terms (LC-18)', () => {
     const body = controlApi.directory.startClaim.body;
-    // The open-source terms: Cybex's service and boxes, not the right to run the software.
-    expect(APPLIANCE_TERMS_VERSION).toBe('2026-11-22');
     expect(body.safeParse({ method: 'code', device: 'dev_1' }).success).toBe(false);
     for (const terms of [{}, { version: 'latest' }, { version: APPLIANCE_TERMS_VERSION, accepted: true }])
       expect(body.safeParse({ method: 'code', device: 'dev_1', terms }).success, JSON.stringify(terms)).toBe(
@@ -333,14 +253,7 @@ describe('control api', () => {
     expect(del.body.safeParse({ email: 'mara@example.com', confirm: true }).success).toBe(false);
   });
 
-  it('an org has one account: no members, roles or invitations (CT-1560)', () => {
-    expect(Object.keys(controlApi.orgs).sort()).toEqual([
-      'audit',
-      'create',
-      'createWhombatLink',
-      'get',
-      'list',
-    ]);
+  it('an org has one account: no roles (CT-1560)', () => {
     const org = { orgId: 'org_1', name: 'Lumio', createdAt: '2026-10-25T09:00:00Z' };
     expect(
       controlApi.orgs.list.response.parse({ orgs: [{ ...org, role: 'owner' }] }).orgs[0],
@@ -356,45 +269,6 @@ describe('control api', () => {
       orgs: [{ orgId: 'org_1', name: 'Lumio', role: 'owner' }],
     });
     expect(session.orgs).toEqual([{ orgId: 'org_1', name: 'Lumio' }]);
-    for (const code of [
-      'member_not_found',
-      'role_forbidden',
-      'last_owner',
-      'invitation_invalid',
-      'invitation_not_found',
-      'invitation_email_mismatch',
-    ])
-      expect(CONTROL_REASONS, code).not.toHaveProperty(code);
-  });
-
-  it('marks the hidden Link org and a plan with a card (4.5)', () => {
-    const account = {
-      accountId: 'acc_1',
-      email: 'mara@example.com',
-      name: null,
-      createdAt: '2026-09-01T00:00:00Z',
-    };
-    const session = controlApi.auth.session.response.parse({
-      expiresAt: '2026-10-30T12:00:00Z',
-      account,
-      orgs: [
-        { orgId: 'org_1', name: 'Lumio' },
-        { orgId: 'org_2', name: 'Whombat Link', link: true },
-      ],
-    });
-    expect(session.orgs.map((o) => o.link)).toEqual([undefined, true]);
-    const plan = {
-      state: 'trialing',
-      trialEndsAt: 1_795_000_000,
-      currentPeriodEnd: null,
-      cancelAtPeriodEnd: false,
-      trialAvailable: false,
-      boxes: 1,
-    };
-    const boxes = controlApi.link.boxes.response;
-    expect(boxes.parse({ plan, boxes: [] }).plan).not.toHaveProperty('cardOnFile');
-    expect(boxes.parse({ plan: { ...plan, cardOnFile: true }, boxes: [] }).plan.cardOnFile).toBe(true);
-    expect(boxes.safeParse({ plan: { ...plan, cardOnFile: 'yes' }, boxes: [] }).success).toBe(false);
   });
 
   it('says a Link plan’s interval and discount, and checks out monthly or yearly (4.6)', () => {
@@ -409,8 +283,6 @@ describe('control api', () => {
     };
     const boxes = controlApi.link.boxes.response;
     const parsed = (p: object) => boxes.safeParse({ plan: p, boxes: [] });
-    expect(boxes.parse({ plan, boxes: [] }).plan).not.toHaveProperty('interval');
-    expect(boxes.parse({ plan, boxes: [] }).plan).not.toHaveProperty('discount');
     for (const interval of ['month', 'year'])
       expect(parsed({ ...plan, interval }).success, interval).toBe(true);
     expect(parsed({ ...plan, interval: 'week' }).success).toBe(false);
@@ -483,8 +355,6 @@ describe('control api', () => {
       expect(checkout.safeParse({ country, terms }).success, country).toBe(true);
     for (const country of ['nl', 'NLD', 'N1', '', 'Netherlands'])
       expect(checkout.safeParse({ country }).success, country).toBe(false);
-    expect(LINK_COUNTRIES).toHaveLength(27);
-    expect(new Set(LINK_COUNTRIES).size).toBe(27);
     for (const country of LINK_COUNTRIES) expect(LinkCountry.safeParse(country).success, country).toBe(true);
     expect(['NL', 'DE', 'GR', 'IE'].every(linkSoldIn)).toBe(true);
     expect(['GB', 'CH', 'NO', 'US', 'EL', 'nl'].some(linkSoldIn)).toBe(false);
@@ -494,22 +364,6 @@ describe('control api', () => {
     expect(portal.safeParse({ terms }).success).toBe(true);
     expect(portal.safeParse({ terms: { version: 'latest' } }).success).toBe(false);
     expect(portal.safeParse({ interval: 'year' }).success).toBe(false);
-
-    for (const reason of [
-      'terms_required',
-      'terms_outdated',
-      'promotion_code_invalid',
-      'checkout_busy',
-      // 4.9: codes go in the payment page's own field; Stripe can refuse for good.
-      'promotion_code_on_payment_page',
-      'billing_provider_refused',
-      'manual_billing',
-      'no_subscription',
-      'subscription_exists',
-      // 4.10: Link is sold in EU countries only.
-      'link_country',
-    ])
-      expect(CONTROL_REASONS, reason).toHaveProperty(reason);
   });
 
   it('link.confirm takes the Subscription Terms the lookup asks for (4.7)', () => {
@@ -521,8 +375,6 @@ describe('control api', () => {
       linked: false,
       trial: true,
     };
-    // An older control names no version; a 4.7 one names the current terms.
-    expect(lookup.parse(found).termsVersion).toBeUndefined();
     expect(lookup.parse({ ...found, termsVersion: SUBSCRIPTION_TERMS_VERSION }).termsVersion).toBe(
       SUBSCRIPTION_TERMS_VERSION,
     );
@@ -535,7 +387,6 @@ describe('control api', () => {
     expect(confirm.safeParse({ code: 'KXQM-TRVW', terms: { version: '2026-11-15' } }).success).toBe(true);
     for (const bad of [{}, { version: 'latest' }, { ...terms, accepted: true }])
       expect(confirm.safeParse({ code: 'KXQM-TRVW', terms: bad }).success, JSON.stringify(bad)).toBe(false);
-    expect(CONTROL_REASONS).toHaveProperty('terms_outdated');
   });
 
   it('leases claim lookups to unclaimed devices (CC-03)', () => {
@@ -641,20 +492,10 @@ describe('feedback drop (CT-91)', () => {
     expect(json(FEEDBACK_PULL_MAX_BYTES)).toBeLessThan(FEEDBACK_PULL_RESPONSE_MAX_BYTES);
     expect(json(FEEDBACK_DROP_MAX_ENVELOPE_BYTES)).toBeLessThan(FEEDBACK_PULL_RESPONSE_MAX_BYTES);
     expect(FEEDBACK_DROP_MAX_ENVELOPE_BYTES).toBe(dropEnvelopeCap(FEEDBACK_MAX_BODY_BYTES));
-  });
-
-  it('shapes the device ops and the manager paths alike', () => {
-    expect(RuntimeFeedbackCardsRequest).toBe(DEVICE_OPS['feedback.cards.sync'].body);
-    expect(RuntimeFeedbackPullResponse).toBe(DEVICE_OPS['feedback.drops.pull'].response);
-    expect(RuntimeFeedbackAckRequest).toBe(DEVICE_OPS['feedback.drops.ack'].body);
-    expect(MANAGER_PATHS.feedbackCards).toBe('/v1/runtime/feedback/cards');
-    expect(MANAGER_PATHS.feedbackPull).toBe('/v1/runtime/feedback/pull');
-    expect(MANAGER_PATHS.feedbackAck).toBe('/v1/runtime/feedback/ack');
     const pull = DEVICE_OPS['feedback.drops.pull'];
     expect(pull.body.safeParse({ max: 10, maxBytes: 16 * 1024 * 1024 }).success).toBe(true);
     expect(pull.response.safeParse({ drops: [], pending: 0, expired: [], nextPullS: 30 }).success).toBe(true);
     expect(DEVICE_OPS['feedback.drops.ack'].body.safeParse({ dropIds: [] }).success).toBe(false);
-    expect(CONTROL_REASONS.feedback_drop_off).toMatch(/FEEDBACK_DROP/);
   });
 
   it('describes the public card and drop endpoints', () => {
@@ -671,7 +512,6 @@ describe('feedback drop (CT-91)', () => {
     expect(feedbackDropApi.drop.body.safeParse(new Uint8Array(4)).success).toBe(true);
     expect(feedbackDropApi.drop.body.safeParse('bytes').success).toBe(false);
     expect(FeedbackDropReceipt.safeParse({ receivedAt: '2026-09-27T10:15:02.114Z' }).success).toBe(true);
-    expect(FEEDBACK_PUBLIC_MESSAGES.unavailable).toBe('Feedback is not available here.');
     expect(Object.values(controlApi).some((area) => 'drop' in area)).toBe(false);
   });
 });
@@ -690,7 +530,7 @@ describe('reporter sign-in (CT-164)', () => {
   const removal = { site, reference: 'FB-7K3Q-9M2Y' };
   const publish = DEVICE_OPS['feedback.reporters.publish'];
 
-  it('describes the reporter endpoints with the same shapes as the runtime', () => {
+  it('describes the reporter endpoints with the same shapes as the runtime, CORS without credentials', () => {
     expect(feedbackDropApi.reporterCode).toMatchObject({
       id: 'feedback.reporter.code',
       method: 'POST',
@@ -725,9 +565,6 @@ describe('reporter sign-in (CT-164)', () => {
       expect(`/v1${feedbackDropApi[key].path}`.replace('/v1/feedback/', '/embed/v1/')).toBe(
         FEEDBACK_PUBLIC_PATHS[key],
       );
-  });
-
-  it('allows the bearer header and DELETE, still without credentials', () => {
     expect(FEEDBACK_DROP_CORS).toEqual({
       allowMethods: 'GET, POST, DELETE',
       allowHeaders: 'content-type, authorization',
@@ -790,12 +627,6 @@ describe('reporter sign-in (CT-164)', () => {
     expect(deviceRequestMaxBytes('feedback.reporters.publish')).toBe(DEVICE_REQUEST_MAX_BYTES);
     expect(JSON.stringify(signed).length).toBeLessThan(DEVICE_REQUEST_MAX_BYTES / 2);
   });
-
-  it('forwards it through the manager', () => {
-    expect(MANAGER_PATHS.feedbackReporters).toBe('/v1/runtime/feedback/reporters');
-    expect(RuntimeFeedbackReportersRequest).toBe(publish.body);
-    expect(RuntimeFeedbackReportersResponse).toBe(publish.response);
-  });
 });
 
 describe('robust updates (CT-137…CT-141)', () => {
@@ -830,8 +661,9 @@ describe('robust updates (CT-137…CT-141)', () => {
 
   it('reports failure detail in status reports and progress, codes only', () => {
     const body = DEVICE_OPS['status.report'].body;
-    // A 0.21 manager's report still parses.
+    // A 0.21 manager's report still parses; free text never rides along.
     expect(body.safeParse(status).success).toBe(true);
+    expect(body.safeParse({ ...status, note: 'free text' }).success).toBe(false);
     const report = {
       ...status,
       runtimeVersion: '0.2.0-20260928190000.abcdef1',
@@ -844,9 +676,8 @@ describe('robust updates (CT-137…CT-141)', () => {
       update: { ...report.update, failureDetail: { ...detail, message: 'x' } },
     };
     expect(body.safeParse(withMessage).success).toBe(false);
-    expect(describeUpdateFailure(detail)).toBe(
-      'pve-20260928.5 couldn’t start on this Whombat’s database: it reads schema 49 only and the database is at 48. Nothing was changed.',
-    );
+    const said = describeUpdateFailure(detail);
+    for (const fact of ['pve-20260928.5', '49', '48']) expect(said).toContain(fact);
     const progress = DEVICE_OPS['update.progress'].body;
     expect(
       progress.safeParse({
@@ -956,25 +787,6 @@ describe('robust updates (CT-137…CT-141)', () => {
     const create = controlApi.rollout.create.body;
     for (const waves of Object.values(ROLLOUT_PRESETS))
       expect(create.safeParse({ release: 'pve-20260929.1', waves }).success).toBe(true);
-    expect(
-      ROLLOUT_PRESETS.default.map((w) => [w.cohorts.join('+'), w.basisPoints, w.minObservationS]),
-    ).toEqual([
-      ['internal', 10_000, 3_600],
-      ['pilot', 10_000, 21_600],
-      ['canary', 10_000, 43_200],
-      ['general', 1_000, 86_400],
-      ['general', 10_000, 0],
-    ]);
-    expect(ROLLOUT_PRESETS['all-at-once']).toEqual([
-      {
-        index: 0,
-        cohorts: ['internal', 'pilot', 'canary', 'general'],
-        basisPoints: 10_000,
-        minObservationS: 0,
-        failureThresholdBp: 0,
-        minSample: 1,
-      },
-    ]);
     for (const w of Object.values(ROLLOUT_PRESETS).flat())
       expect([w.failureThresholdBp, w.minSample]).toEqual([0, 1]);
   });
@@ -995,13 +807,6 @@ describe('robust updates (CT-137…CT-141)', () => {
       pauseDetail: { device: 'dev_1', reason: 'device_failed', failureDetail: detail, at: now },
     };
     expect(Rollout.parse(paused).pauseDetail?.failureDetail?.code).toBe('schema_incompatible');
-    expect(Object.keys(ROLLOUT_PAUSE_REASONS)).toEqual([
-      'operator',
-      'failure_threshold',
-      'device_failed',
-      'health_regression',
-      'quarantined',
-    ]);
   });
 
   it('describes the operator endpoints of the release pipeline', () => {

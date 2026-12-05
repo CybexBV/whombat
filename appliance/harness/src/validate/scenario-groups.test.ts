@@ -90,6 +90,7 @@ describe('busyPorts (IN-131)', () => {
     await new Promise<void>((ok) => server.listen(0, '127.0.0.1', () => ok()));
     const taken = (server.address() as AddressInfo).port;
     setTimeout(() => server.close(), 30);
-    expect(await busyPorts({ CONTROL_ADMIN_PORT: String(taken) }, { tries: 5, waitMs: 50 })).toEqual([]);
+    // Many short tries: it answers as soon as the port is free, and a slow machine still has a second to close it.
+    expect(await busyPorts({ CONTROL_ADMIN_PORT: String(taken) }, { tries: 20, waitMs: 50 })).toEqual([]);
   });
 });

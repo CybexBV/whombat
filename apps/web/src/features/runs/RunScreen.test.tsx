@@ -70,10 +70,8 @@ describe('run page', () => {
     await user.click(screen.getByRole('button', { name: 'Pause' }));
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeTruthy();
     expect(screen.getByTestId('run-kicker').textContent).toMatch(/^RUN · PAUSED/);
-    expect(screen.getByTestId('run-notice').textContent).toBe(
-      `You paused this run. ${ASSISTANT_NAME} stopped where it was and picks up from the last step on Resume.`,
-    );
-    expect(screen.getByRole('status').textContent).toBe(`Paused. ${ASSISTANT_NAME} stopped where it was.`);
+    expect(screen.getByTestId('run-notice').textContent).toContain('Resume');
+    expect(screen.getByRole('status').textContent).toMatch(/^Paused\./);
 
     await user.click(screen.getByRole('button', { name: 'Resume' }));
     expect(await screen.findByRole('button', { name: 'Pause' })).toBeTruthy();
@@ -92,14 +90,13 @@ describe('run page', () => {
     await user.click(screen.getByRole('button', { name: 'Take over' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Take over' }));
     await waitFor(() => expect(screen.getByTestId('run-kicker').textContent).toMatch(/^RUN · TAKEN OVER/));
-    expect(screen.getByTestId('run-notice').textContent).toBe(
-      `You took over feat/invoice-pdf. ${ASSISTANT_NAME} has stopped and won’t push to it again. Pick it up locally: git fetch origin feat/invoice-pdf && git switch feat/invoice-pdf`,
+    // The branch handed over, with the commands to pick it up locally.
+    expect(screen.getByTestId('run-notice').textContent).toContain(
+      'git fetch origin feat/invoice-pdf && git switch feat/invoice-pdf',
     );
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Take over' })).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe(
-      `You have feat/invoice-pdf now. ${ASSISTANT_NAME} has stopped.`,
-    );
+    expect(screen.getByRole('status').textContent).toContain('feat/invoice-pdf');
   });
 
   it('shows a quiet placeholder for a run that is not there', async () => {

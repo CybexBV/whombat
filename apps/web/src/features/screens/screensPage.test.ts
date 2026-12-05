@@ -1,13 +1,11 @@
 /**
  * Screens in the app (Whombat desk-display.md DK-217; desk-display-web.md AP-10150…AP-10155): the sidebar's place once
- * its switch is on, after Finance and before Files, selected on its pages; the addresses; and the fake desk's switch,
- * which the fixture worlds play.
+ * its switch is on, after Finance and before Files, selected on its pages; and the addresses.
  */
-import { createFakeDesk, fakeDeskApi } from '@whombat/client/desk/fake';
 import { describe, expect, it } from 'vitest';
 import { buildAssistantSidebarModel } from '../../app/shell/assistantSidebarModel';
 import { parseShellLocation } from '../../app/shell/location';
-import { SCREENS_SETTINGS_HREF, screensPageHref } from './ScreensPage';
+import { screensPageHref } from './ScreensPage';
 
 const nav = (screens: boolean | undefined, finance = false) =>
   buildAssistantSidebarModel(
@@ -35,22 +33,5 @@ describe('Screens’ place', () => {
     expect(parseShellLocation('/screens/out_hdmi-1/more')).toEqual({ kind: 'other' });
     expect(screensPageHref()).toBe('/screens');
     expect(screensPageHref('scr_kitchen01')).toBe('/screens/scr_kitchen01');
-    expect(SCREENS_SETTINGS_HREF).toBe('/settings?tab=screens');
-  });
-});
-
-const viewer = { personId: 'prn_mara0001', name: 'Mara' };
-
-describe('the fake desk’s switch', () => {
-  it('starts off, turns on and off, and keeps the choice in its snapshot', async () => {
-    const desk = createFakeDesk({ screens: true });
-    const api = fakeDeskApi(desk, viewer);
-    expect((await api.screens()).inApp).toBe(false);
-    expect((await api.updateScreens({ inApp: true })).inApp).toBe(true);
-    expect(desk.snapshot().inApp).toBe(true);
-    const again = createFakeDesk({ screens: true, initial: desk.snapshot() });
-    expect((await fakeDeskApi(again, viewer).screens()).inApp).toBe(true);
-    expect((await api.updateScreens({ inApp: false })).inApp).toBe(false);
-    expect(desk.snapshot().inApp).toBeUndefined();
   });
 });

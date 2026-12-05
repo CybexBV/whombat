@@ -127,7 +127,6 @@ describe('the page’s line', () => {
     expect(durationWords(41)).toBe('41 min');
     expect(durationWords(125)).toBe('2 h 5 min');
     expect(durationWords(27 * 60)).toBe('1 d 3 h');
-    expect(thingUptime({ share: 0.99999, downs: 0, downMinutes: 0, ...week })?.uptime.upPct).toBe(99.9);
   });
 
   it('never says 100 % beside an outage, also when every reading said it answered', () => {

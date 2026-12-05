@@ -6,7 +6,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { useTestServer } from '../../test/harness';
 import { providerLogins } from './service';
 
@@ -26,36 +26,34 @@ const post = (path: string, body: unknown, signal?: AbortSignal) =>
   });
 
 describe('runner long polls', () => {
-  it('a sign-in poll is held for its wait, then leaves no waiter behind', async () => {
+  it('a sign-in poll and a claim poll are each held for their wait, and leave no waiter behind', async () => {
     const bridge = providerLogins(t.services).bridge;
     expect(bridge).not.toBeNull();
-    const started = Date.now();
-    const res = await post('/signin/poll', { waitMs: 600 });
+    let started = Date.now();
+    const res = await post('/signin/poll', { waitMs: 300 });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ requests: [] });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(550);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
     expect(bridge?.waiting).toBe(0);
+
+    started = Date.now();
+    const claim = await post('/claim', { runnerId: 'rnr_longpoll', providers: ['claude'], waitMs: 300 });
+    expect(claim.status).toBe(200);
+    expect(await claim.json()).toEqual({ dispatch: null });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
   });
 
-  it('a poll the runner hangs up on ends at once, and many in a row leave nothing behind', async () => {
+  it('a poll the runner hangs up on ends at once, and several in a row leave nothing behind', async () => {
     const bridge = providerLogins(t.services).bridge;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 3; i++) {
       const ac = new AbortController();
       const pending = post('/signin/poll', { waitMs: 20_000 }, ac.signal).catch(() => null);
-      await new Promise((r) => setTimeout(r, 20));
+      // Hang up only once the server holds the poll, so the hang-up is the thing that ends it.
+      await vi.waitFor(() => expect(bridge?.waiting).toBeGreaterThan(0), { interval: 5 });
       ac.abort();
       await pending;
+      // The server sees each hang-up shortly after.
+      await vi.waitFor(() => expect(bridge?.waiting).toBe(0), { interval: 5 });
     }
-    // The server sees each hang-up shortly after.
-    for (let i = 0; i < 50 && (bridge?.waiting ?? 0) > 0; i++) await new Promise((r) => setTimeout(r, 20));
-    expect(bridge?.waiting).toBe(0);
-  });
-
-  it('a claim long poll with no work is held for its wait', async () => {
-    const started = Date.now();
-    const res = await post('/claim', { runnerId: 'rnr_longpoll', providers: ['claude'], waitMs: 1_500 });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ dispatch: null });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
   });
 });

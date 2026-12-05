@@ -65,14 +65,6 @@ describe('the pull request', () => {
   });
 });
 
-describe('the receipt’s time', () => {
-  it('says a stage’s time in seconds, minutes or hours', () => {
-    expect(stageTime(40_000)).toBe('40s');
-    expect(stageTime(6 * 60_000)).toBe('6m');
-    expect(stageTime(65 * 60_000)).toBe('1h 05m');
-  });
-});
-
 describe('the plan, the changes and the checks', () => {
   it('lists T3 Code’s plan, open while it works', () => {
     const plan = jobPlan(job('editing'));
@@ -150,6 +142,11 @@ describe('the receipt', () => {
     ]);
     expect(jobReceipt(job('checks'))).toBeNull();
     expect(jobReceipt(job('merged', { outcome: 'failed' }))?.tone).toBe('bad');
+    expect([stageTime(40_000), stageTime(6 * 60_000), stageTime(65 * 60_000)]).toEqual([
+      '40s',
+      '6m',
+      '1h 05m',
+    ]);
   });
 });
 
@@ -163,26 +160,18 @@ describe("where an ended job's parts go", () => {
   ];
   const ended = { state: 'ended' as const, endedAt: '2026-11-13T12:47:02Z' };
 
-  it('stays under the last message from before it ended once the chat went on', () => {
+  it('stay under the last message from before it ended once the chat went on, else at the thread’s end', () => {
     expect(jobPartsAfter(ended, rows)).toBe('msg_it_works');
-  });
-
-  it("is the thread's last while nobody wrote after it ended", () => {
+    // Nobody wrote after it ended, it still works, or the box gave no end time: the thread's last.
     expect(jobPartsAfter(ended, rows.slice(0, 4))).toBeNull();
-  });
-
-  it("is the thread's last while the job works", () => {
     expect(jobPartsAfter({ state: 'working', endedAt: null }, rows)).toBeNull();
     expect(jobPartsAfter({ state: 'checks', endedAt: null }, rows)).toBeNull();
-  });
-
-  it("is the thread's last when the box gave no end time", () => {
     expect(jobPartsAfter({ state: 'ended', endedAt: null }, rows)).toBeNull();
   });
 });
 
 describe('the answer', () => {
-  it('is the ended job’s whole answer, folded under its receipt', () => {
+  it('is the ended job’s whole answer, folded under its receipt, unless the receipt says it all', () => {
     const a = jobAnswer(job('merged'));
     expect(a?.text).toContain('**What changed**');
     expect(a?.cut).toBe(false);
@@ -190,15 +179,11 @@ describe('the answer', () => {
     expect(jobAnswer(job('checks', { answer: 'Waiting for the checks.' }))).toBeNull();
     expect(jobAnswer(job('merged', { answer: null }))).toBeNull();
     expect(jobAnswer(job('merged', { answer: undefined }))).toBeNull();
-  });
-
-  it('isn’t offered when the receipt’s line already says all of it', () => {
+    // Not offered when the receipt's line already says all of it.
     const said = job('merged').receipt?.summary as string;
     expect(jobAnswer(job('merged', { answer: `${said}\n` }))).toBeNull();
     expect(jobAnswer(job('merged', { answer: `${said} And more.` }))?.text).toContain('And more.');
-  });
-
-  it('says when the rest is in T3 Code', () => {
+    // A cut answer says the rest is in T3 Code.
     const long = job('merged', { answer: 'x'.repeat(HANDOFF_ANSWER_MAX), url: 'http://t3.test/env/thread' });
     expect(jobAnswer(long)).toMatchObject({ cut: true, url: 'http://t3.test/env/thread' });
   });
@@ -220,9 +205,7 @@ describe('notifications', () => {
     expect(jobNotice(job('reading'), job('editing'))).toBeNull();
     expect(jobNotice(job('editing'), job('question'))).toBeNull();
     expect(jobNotice(job('merged'), job('merged'))).toBeNull();
-  });
-
-  it('names the job without the assistant in front', () => {
+    // The job is named without the assistant in front.
     expect(jobTitle({ title: 'Dusty - Fix it' })).toBe('Fix it');
     expect(jobTitle({ title: 'Fix it - now' })).toBe('Fix it - now');
   });

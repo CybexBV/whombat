@@ -17,10 +17,10 @@ test.beforeEach(async ({ page }) => {
 const account = (page: Page) => page.getByRole('heading', { name: 'Account' });
 /** The home: the account's Whombats, or how to add the first. */
 const home = (page: Page) => page.getByRole('heading', { name: /^(Your Whombats?|Add your Whombat)$/ });
-/** The Subscription Terms, ticked before a Whombat joins. */
 /** Where the person lives, before Checkout: an EU country, as Link is sold only there. */
 const liveIn = (page: Page, country = 'NL') =>
   page.getByRole('combobox', { name: 'Where you live' }).selectOption(country);
+/** The Subscription Terms, ticked before a Whombat joins. */
 const agree = (page: Page) =>
   page.getByRole('checkbox', { name: 'I agree to the Whombat Subscription Terms' }).check();
 

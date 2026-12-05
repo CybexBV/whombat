@@ -165,12 +165,16 @@ const PARITY_FILES = [
   'screens/connect/FoundOnNetwork.tsx',
   'screens/connect/ConnectionChanges.tsx',
   'ui/radioCards.tsx',
+  // The assistant's Name and look: its head, the name with its ideas, Look, then the way of talking.
+  'screens/agent/NameAndFacePart.tsx',
+  'screens/agent/LookPicker.tsx',
+  'screens/agent/NameIdeas.tsx',
 ];
 
 describe('TalkBack/VoiceOver reading order', () => {
-  it('keeps the parity screens free of layout-order overrides', () => {
+  it('keeps the approval, DM, Vault and Chat flows and the parity screens free of layout-order overrides', () => {
     const offenders: string[] = [];
-    for (const file of PARITY_FILES) {
+    for (const file of [...FLOW_FILES, ...PARITY_FILES]) {
       const source = readFileSync(new URL(file, SRC), 'utf8');
       for (const pattern of ORDER_BREAKING_PATTERNS) {
         if (pattern.test(source)) offenders.push(`${file}: ${pattern}`);
@@ -179,91 +183,40 @@ describe('TalkBack/VoiceOver reading order', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('reads the floating “New messages ↓” pill after the list and before the composer, where it shows (MX-01)', () => {
-    // The pill floats (`ui/jumpPill.tsx` is absolutely positioned over the list's bottom edge), so it lives outside the
-    // chat files above; in ChatView's tree it comes right after the list and before the outbox rows and the composer.
-    const source = readFileSync(new URL('screens/ChatView.tsx', SRC), 'utf8');
-    const list = source.indexOf('<FlatList');
-    const pill = source.indexOf('<NewMessagesPill');
-    const composer = source.indexOf('<Composer');
-    expect(list).toBeGreaterThan(0);
-    expect(pill).toBeGreaterThan(list);
-    expect(composer).toBeGreaterThan(pill);
-    const pillFile = readFileSync(new URL('ui/jumpPill.tsx', SRC), 'utf8');
-    expect(pillFile).toMatch(/position:\s*'absolute'/);
-    expect(pillFile).not.toMatch(/zIndex|row-reverse/);
+  it('reads what floats after what it floats over: the “New messages ↓” pill, the toast’s Undo, New chat', () => {
+    const floats = (file: string) => {
+      const source = readFileSync(new URL(file, SRC), 'utf8');
+      expect(source, file).toMatch(/position:\s*'absolute'/);
+      expect(source, file).not.toMatch(/zIndex|row-reverse/);
+    };
+    // The pill floats over the list's bottom edge: after the list, before the outbox rows and the composer.
+    floats('ui/jumpPill.tsx');
+    const chat = readFileSync(new URL('screens/ChatView.tsx', SRC), 'utf8');
+    expect(chat.indexOf('<FlatList')).toBeGreaterThan(0);
+    expect(chat.indexOf('<NewMessagesPill')).toBeGreaterThan(chat.indexOf('<FlatList'));
+    expect(chat.indexOf('<Composer')).toBeGreaterThan(chat.indexOf('<NewMessagesPill'));
+    // The toast floats over every screen: after the stack, so its Undo comes after the screen whose line it took back.
+    floats('ui/Toast.tsx');
+    const root = readFileSync(new URL('navigation/RootNavigator.tsx', SRC), 'utf8');
+    expect(root.lastIndexOf('</Stack.Navigator>')).toBeGreaterThan(0);
+    expect(root.indexOf('<ToastHost')).toBeGreaterThan(root.lastIndexOf('</Stack.Navigator>'));
+    // The round New chat button sits over the list's corner: the threads come first.
+    floats('ui/newChatButton.tsx');
+    const inbox = readFileSync(new URL('screens/ChatInbox.tsx', SRC), 'utf8');
+    expect(inbox.indexOf('<NewChatButton')).toBeGreaterThan(inbox.indexOf('<FlatList'));
   });
 
-  it('reads the floating toast after the screens, so its Undo comes after what it is about (AP-4864)', () => {
-    // The toast floats over the bottom of every screen (`ui/Toast.tsx` is absolutely positioned); in the navigator's tree
-    // it comes after the stack, so TalkBack reaches it after the screen whose line it took back.
-    const source = readFileSync(new URL('navigation/RootNavigator.tsx', SRC), 'utf8');
-    const stack = source.lastIndexOf('</Stack.Navigator>');
-    const toast = source.indexOf('<ToastHost');
-    expect(stack).toBeGreaterThan(0);
-    expect(toast).toBeGreaterThan(stack);
-    const toastFile = readFileSync(new URL('ui/Toast.tsx', SRC), 'utf8');
-    expect(toastFile).toMatch(/position:\s*'absolute'/);
-    expect(toastFile).not.toMatch(/zIndex|row-reverse/);
-  });
-
-  it('reads a screen’s tiles row by row, left to right, as they are drawn over the cells (AP-6013)', () => {
+  it('reads a screen’s tiles in the page’s order, as they are drawn over the cells', () => {
     // The tiles sit over the cells (`position: 'absolute'`), so their order in the tree is the page's widgets' order,
-    // which `draftPage` sorts by row then column; the cells under them are hidden from TalkBack, and nothing is raised.
+    // which the draft sorts by row then column; the cells under them are hidden from TalkBack, and nothing is raised.
     const grid = readFileSync(new URL('settings/screens/TileGrid.tsx', SRC), 'utf8');
     expect(grid).not.toMatch(/zIndex|row-reverse/);
     expect(grid).toMatch(/importantForAccessibility="no-hide-descendants"/);
     expect(grid.indexOf('{children}')).toBeGreaterThan(grid.indexOf('{empty}'));
-    const draft = readFileSync(new URL('settings/screens/draft.ts', SRC), 'utf8');
-    expect(draft).toMatch(/sort\(\(a, b\) => a\.y - b\.y \|\| a\.x - b\.x\)/);
     // Add a screen reads top to bottom; its one overlay is the six letters' field over its boxes, which TalkBack doesn't
     // read: one field, “The six letters”.
     const add = readFileSync(new URL('settings/screens/AddScreenSheet.tsx', SRC), 'utf8');
     expect(add.match(/position:\s*'absolute'/g)).toHaveLength(1);
     expect(add).not.toMatch(/zIndex|row-reverse/);
-  });
-
-  it('reads Name and look top to bottom, with nothing laid over it', () => {
-    const source = readFileSync(new URL('screens/agent/NameAndFacePart.tsx', SRC), 'utf8');
-    expect(source).not.toMatch(/position:\s*'absolute'|zIndex|row-reverse/);
-    // The page's head (its name, with Dusty) first, then the name's field, then the way of talking.
-    const head = source.indexOf('{before}');
-    const name = source.indexOf('<TextInput');
-    expect(head).toBeGreaterThan(0);
-    expect(name).toBeGreaterThan(head);
-    expect(name).toBeLessThan(source.indexOf('<TalkPicker'));
-    // The name's ideas under it, then Look, then the way of talking.
-    expect(source.indexOf('<NameIdeas')).toBeGreaterThan(name);
-    expect(source.indexOf('<LookPicker')).toBeGreaterThan(source.indexOf('<NameIdeas'));
-    expect(source.indexOf('<LookPicker')).toBeLessThan(source.indexOf('<TalkPicker'));
-    for (const part of ['screens/agent/LookPicker.tsx', 'screens/agent/NameIdeas.tsx'])
-      expect(readFileSync(new URL(part, SRC), 'utf8')).not.toMatch(
-        /position:\s*'absolute'|zIndex|row-reverse/,
-      );
-    // The ways of talking: only the picked tile's tick sits over its corner, after the tile's name in the tree.
-    const picker = readFileSync(new URL('screens/agent/TalkPicker.tsx', SRC), 'utf8');
-    expect(picker).not.toMatch(/zIndex|row-reverse/);
-    expect(picker.indexOf("position: 'absolute'")).toBeGreaterThan(picker.indexOf('{c.name}'));
-  });
-
-  it('reads New chat after the list it floats over (AP-9380)', () => {
-    // The round button sits over the list's corner (`position: 'absolute'`); in the tree it comes after the list, so a
-    // screen reader reaches the threads first and nothing is raised over them.
-    const button = readFileSync(new URL('ui/newChatButton.tsx', SRC), 'utf8');
-    expect(button).toMatch(/position:\s*'absolute'/);
-    expect(button).not.toMatch(/zIndex|row-reverse/);
-    const inbox = readFileSync(new URL('screens/ChatInbox.tsx', SRC), 'utf8');
-    expect(inbox.indexOf('<NewChatButton')).toBeGreaterThan(inbox.indexOf('<FlatList'));
-  });
-
-  it('keeps the approval, DM, Vault and Chat flows free of layout-order overrides', () => {
-    const offenders: string[] = [];
-    for (const file of FLOW_FILES) {
-      const source = readFileSync(new URL(file, SRC), 'utf8');
-      for (const pattern of ORDER_BREAKING_PATTERNS) {
-        if (pattern.test(source)) offenders.push(`${file}: ${pattern}`);
-      }
-    }
-    expect(offenders).toEqual([]);
   });
 });

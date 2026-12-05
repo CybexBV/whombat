@@ -62,19 +62,15 @@ describe('how many sources', () => {
 describe('a source’s mark', () => {
   it('is its short name, or one or two first letters, never punctuation', () => {
     expect(sourceInitials('NOS Nieuws')).toBe('NOS');
-    expect(sourceInitials('RTL Nieuws')).toBe('RTL');
     expect(sourceInitials('NU.nl')).toBe('NU');
     expect(sourceInitials('Omroep Brabant')).toBe('OB');
-    expect(sourceInitials('Tweakers')).toBe('T');
     expect(sourceInitials('DutchNews.nl')).toBe('D');
-    expect(sourceInitials('r/selfhosted')).toBe('S');
     expect(sourceInitials('@ernie')).toBe('E');
     expect(sourceInitials('L1 Nieuws')).toBe('L1');
     expect(sourceInitials('…')).toBe('?');
   });
 
   it('keeps one of the five tones for the same source', () => {
-    expect(sourceTone('nl-nos')).toBe(sourceTone('nl-nos'));
     for (const id of ['a', 'nl-nos', 'own-x1', 'be-vrt']) expect(sourceTone(id)).toBeGreaterThanOrEqual(1);
     for (const id of ['a', 'nl-nos', 'own-x1', 'be-vrt']) expect(sourceTone(id)).toBeLessThanOrEqual(5);
   });

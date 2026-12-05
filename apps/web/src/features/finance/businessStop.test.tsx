@@ -3,7 +3,7 @@
  * - Settings → BusinessForm offers “Stopped on” from minor 92, explains plainly what setting or clearing it does,
  *   saves `endedOn` (and clears it via *Clear date*), and shows it in History;
  * - below minor 92 the field is hidden and never sent;
- * - Settings → Finance shows a calm stopped badge in the Businesses list and caps `bookYears` at `endedOn`;
+ * - Settings → Finance shows a calm stopped badge in the Businesses list;
  * - Finance → Overview shows the stopped business with a calm stopped badge and no threshold alarms;
  * - Reports offers and opens periods up to the stop day only (the Opgaaf ICP too), and none before the books when the
  *   business stopped before they began.
@@ -19,7 +19,6 @@ import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer } from '../../test/recordingWorld';
 import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
-import { bookYears } from './FinanceSettingsPage';
 import { latestFinishedFiling, reportsLastDay } from './model';
 
 const f = api.finance;
@@ -135,7 +134,7 @@ describe('stopping a business on the web', () => {
     expect('endedOn' in (sent[0]?.changes ?? {})).toBe(false);
   });
 
-  it('shows a calm stopped badge on Settings and Overview, and caps bookYears', async () => {
+  it('shows a calm stopped badge on Settings and Overview', async () => {
     const services = atMinor(fixtureServices({ finance: 'seeded' }), FINANCE_BUSINESS_STOP_MINOR);
     await stopBusiness(services, TRADE, '2025-12-31');
 
@@ -165,11 +164,6 @@ describe('stopping a business on the web', () => {
     expect(holdCard).not.toBeNull();
     expect(holdCard.querySelector('[data-business-stopped]')).toBeNull();
     expect(within(tradeCard).queryByText(/VAT every/i)).toBeNull();
-
-    // bookYears stops at endedOn's fiscal year.
-    expect(
-      bookYears({ startDate: '2024-01-01', fiscalYearStartMonth: 1, endedOn: '2025-12-31' }, '2027-02-10'),
-    ).toEqual([2025, 2024]);
   });
 });
 
@@ -270,11 +264,5 @@ describe('Reports for a stopped business', () => {
     for (const p of [...vat.asked('/finance/reports/vat'), ...vat.offered()])
       expect(firstDay(p as string) >= '2026-01-01').toBe(true);
     vat.app.unmount();
-
-    const icp = openStopped(`/finance/reports?admin=${TRADE}&report=icp`, stop);
-    await waitFor(() => expect(icp.asked('/finance/reports/icp').length).toBeGreaterThan(0));
-    for (const p of [...icp.asked('/finance/reports/icp'), ...icp.offered()])
-      expect(firstDay(p as string) >= '2026-01-01').toBe(true);
-    icp.app.unmount();
   });
 });

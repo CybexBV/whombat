@@ -31,7 +31,6 @@ import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import { lookReasonText, readyNoteText } from './lookWords';
 import { chooseVatLines, draftRows, rowsWithAmount, rowsWithVat } from './model';
 
 pinMockDate();
@@ -355,7 +354,8 @@ describe('Overview and Reports dated VAT scheme display', () => {
       return el;
     });
     const tile = sub.closest('[data-finance-tile="vat"]') as HTMLElement;
-    expect(tile.textContent).toMatch(/[−-]/);
+    // VAT owed back: −€21.
+    expect(tile.textContent).toMatch(/−€21(?![\d.,])/);
     expect(sub.textContent).toContain(EN_FINANCE['fin.fig.vatKorIncidental']);
     expect(sub.textContent).not.toContain(EN_FINANCE['fin.fig.vatCashNote']);
     expect(tile.querySelector('[data-vat-incoming-waiting]')).toBeNull();
@@ -484,30 +484,7 @@ describe('Overview and Reports dated VAT scheme display', () => {
   });
 });
 
-describe('VAT scheme pure helpers: lookWords and noInputVat draft editing', () => {
-  const t = (key: string) => {
-    const val = (EN_FINANCE as Record<string, unknown>)[key];
-    return typeof val === 'string' ? val : key;
-  };
-
-  it('renders plain copy for all new look reasons and incidental_vat_return ready note', () => {
-    expect(lookReasonText({ code: 'vat_sale_in_no_returns', vatScheme: 'kor' }, t)).toContain('KOR');
-    expect(lookReasonText({ code: 'vat_sale_in_no_returns', vatScheme: 'exempt' }, t)).toContain('exempt');
-    expect(lookReasonText({ code: 'vat_eu_goods_threshold', vatScheme: 'kor' }, t)).toContain('€10,000');
-    expect(lookReasonText({ code: 'vat_gross_in_returns' }, t)).toBe(
-      EN_FINANCE['fin.look.vat_gross_in_returns'],
-    );
-    expect(
-      lookReasonText({ code: 'vat_credit_note_scheme', vatScheme: 'kor', why: 'booked_with_vat' }, t),
-    ).toContain('split VAT');
-    expect(
-      lookReasonText({ code: 'vat_credit_note_scheme', vatScheme: 'kor', why: 'unknown_invoice' }, t),
-    ).toContain('credit note');
-    expect(
-      readyNoteText({ code: 'incidental_vat_return', vatScheme: 'kor', kind: 'reverse_charge' }, t),
-    ).toContain('incidental');
-  });
-
+describe('VAT scheme pure helpers: noInputVat draft editing', () => {
   it('adds, recalculates, and removes non-deductible VAT cost + VAT due rows when editing reverse charge with noInputVat', () => {
     const accounts: FinanceAccount[] = [
       {

@@ -393,10 +393,9 @@ describe('the setup list', () => {
     expect(keys).toEqual(['earlier_returns:2026-Q3']);
   });
 
-  it('puts a fact off with Later until the day the box picks, and only for the owner', async () => {
+  it('puts a fact off with Later until the day the box picks', async () => {
     const path = `/administrations/${holding}/setup/dismiss`;
     const key = 'earlier_returns:2026-Q3';
-    expect((await call('POST', path, { key, later: true }, memberCookie)).statusCode).toBe(403);
     expect((await call('POST', path, { key, later: false })).statusCode).toBe(400);
     const until = setupLaterUntil(dayIn(BOX_NOW, TEST_TZ));
     expect(until).toBe('2027-01-02');

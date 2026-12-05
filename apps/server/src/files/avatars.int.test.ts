@@ -53,16 +53,8 @@ describe('PUT /me/avatar', () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
     const refused = await setAvatar(cookie.mara as string, svg.toString('base64'));
     expect(refused.statusCode).toBe(400);
-    expect(refused.json().error).toMatchObject({
-      code: 'bad_request',
-      message: 'Choose a JPEG, PNG or WebP photo.',
-      details: { reason: 'type' },
-    });
-    const garbage = await setAvatar(
-      cookie.mara as string,
-      Buffer.from('not a photo at all').toString('base64'),
-    );
-    expect(garbage.json().error.details).toEqual({ reason: 'type' });
+    // Each reason is checkAvatar's unit test; here the route answers with it.
+    expect(refused.json().error).toMatchObject({ code: 'bad_request', details: { reason: 'type' } });
     expect((await setAvatar(cookie.mara as string, 'not base64!')).statusCode).toBe(400);
     // Just over the limit decoded (the contract's length cap lets this through), and far over (the cap refuses).
     const big = Buffer.concat([makePng(64, 64), Buffer.alloc(AVATAR_MAX_BYTES)]).subarray(
@@ -72,11 +64,6 @@ describe('PUT /me/avatar', () => {
     const tooBig = await setAvatar(cookie.mara as string, big.toString('base64'));
     expect(tooBig.json().error).toMatchObject({ details: { reason: 'too_big' } });
     expect((await setAvatar(cookie.mara as string, 'A'.repeat(60_000))).statusCode).toBe(400);
-    const small = await setAvatar(cookie.mara as string, makePng(16, 16).toString('base64'));
-    expect(small.json().error).toMatchObject({
-      message: 'That photo is too small. Choose one at least 32 × 32 pixels.',
-      details: { reason: 'too_small' },
-    });
     const row = await principal(IDS.mara);
     expect(row?.avatarAttachmentId).toBeNull();
     expect(await photoEvents(IDS.mara)).toHaveLength(0);

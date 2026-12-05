@@ -52,14 +52,6 @@ test('an account with an organization from before Link lands on the home; its li
   await expect(page.getByRole('heading', { name: 'Add your Whombat' })).toBeVisible();
 });
 
-test('/waitlist and /signup signed out are the sign-in page', async ({ page }) => {
-  for (const path of ['/waitlist', '/signup']) {
-    await page.goto(path);
-    await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Join the waitlist' })).toHaveCount(0);
-  }
-});
-
 test('opening a sign-in link uses nothing until Sign in is tapped (mail scanners open links too)', async ({
   page,
 }) => {
@@ -72,18 +64,15 @@ test('opening a sign-in link uses nothing until Sign in is tapped (mail scanners
   expect(await fake<number>(page, 'verifyCalls')).toBe(0);
 });
 
-test('a used or broken link says so instead of looping back to sign-in, with a way to ask again', async ({
+test('a used or broken link says so instead of looping back to sign-in, with a way to ask again; no token is the sign-in page', async ({
   page,
 }) => {
+  await page.goto('/auth/verify');
+  await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
   await openSignInLink(page, '/auth/verify#token=x');
   await expect(page.getByText('That sign-in link doesn’t work any more.')).toBeVisible();
   await page.getByRole('button', { name: 'Ask for a new link' }).click();
   await expect(page.getByLabel('Email')).toBeVisible();
-});
-
-test('a link without a token is just the sign-in page', async ({ page }) => {
-  await page.goto('/auth/verify');
-  await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 });
 
 test('first run in one page: verify → straight to the Whombat found on this network', async ({ page }) => {

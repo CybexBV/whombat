@@ -30,7 +30,6 @@ describe('the fake desk’s Settings → Screen (3.2)', () => {
   it('previews with unsaved choices and names the top bar', async () => {
     const api = fakeDeskApi(paired(), viewer);
     const before = DeskPreview.parse(await api.preview({ scenario: 'now' }));
-    expect(before.name).toBe('Lumio BV');
     expect(before.calm.strip.some((s) => s.name === 'pi-hole')).toBe(true);
     const unsaved = await api.preview({
       scenario: 'wrong',

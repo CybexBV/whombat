@@ -38,16 +38,14 @@ const task = (server: string, id: string, logStart = 0) =>
     actor: operator,
   });
 
-/** Waits for the task's `task.finished` (the fake emits it when the task ends) and gives its status. */
+/** Waits for the task to end and gives it; a task that never ends fails the test instead of hanging it. */
 async function ended(server: string, id: string): Promise<Json> {
-  await new Promise<void>((resolve) => {
-    const check = async () => {
-      if ((await task(server, id)).status !== 'running') resolve();
-      else setTimeout(check, 5);
-    };
-    void check();
-  });
-  return task(server, id);
+  for (let i = 0; i < 200; i++) {
+    const t = await task(server, id);
+    if (t.status !== 'running') return t;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`task ${id} didn't end`);
 }
 
 async function refusal(p: Promise<unknown>): Promise<HostsError> {

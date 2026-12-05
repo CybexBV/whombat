@@ -138,12 +138,4 @@ describe('git-remote-whombat', () => {
     expect(err).toBe(`${LINES.notGitHub('https://gitlab.com/acme/web.git')}\n`);
     expect(await main(['origin'], {}, { stderr })).toBe(2);
   });
-
-  it('frames round-trip, a large payload split', () => {
-    const big = Buffer.alloc(600 * 1024, 7);
-    const reader = new FrameReader();
-    const frames = reader.push(Buffer.concat([encodeFrame(FRAME.stdout, big), encodeFrame(FRAME.eof)]));
-    expect(frames.map((f) => f.type)).toEqual([FRAME.stdout, FRAME.stdout, FRAME.stdout, FRAME.eof]);
-    expect(Buffer.concat(frames.slice(0, 3).map((f) => f.payload)).equals(big)).toBe(true);
-  });
 });

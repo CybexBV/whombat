@@ -1,6 +1,5 @@
 /** A one-time watch's pace and rule as the server applies them (docs/decisions/findmy-watch.md). Made-up names. */
 import { describe, expect, it } from 'vitest';
-import { FindMyBackground } from './findmy-background';
 import { leavesPlace, paceWithWatch, watchHappened } from './findmy-watch';
 
 describe('paceWithWatch', () => {
@@ -27,24 +26,6 @@ describe('paceWithWatch', () => {
       everyMinutes: 15,
       automation: null,
     });
-  });
-
-  it('tells the page why the Mac reads this often', async () => {
-    const bg = new FindMyBackground({
-      now: () => 0,
-      plans: async () => [
-        {
-          connectionId: 'con_1',
-          serverId: 'studio',
-          label: 'Studio',
-          pace: { everyMinutes: 5, automation: null, watching: 'Noor Visser' },
-        },
-      ],
-      read: async () => null,
-    });
-    await bg.tick();
-    await bg.settled();
-    expect(bg.about('studio')).toEqual({ everyMinutes: 5, automation: null, watching: 'Noor Visser' });
   });
 });
 

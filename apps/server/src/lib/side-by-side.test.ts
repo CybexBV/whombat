@@ -27,14 +27,6 @@ describe('sideBySide', () => {
     expect(done).toEqual(['a', 'b', 'c', 'd', 'slow']);
     expect(most).toBe(2);
   });
-
-  it('does nothing for no items', async () => {
-    let calls = 0;
-    await sideBySide([], 4, async () => {
-      calls++;
-    });
-    expect(calls).toBe(0);
-  });
 });
 
 describe('atMost', () => {

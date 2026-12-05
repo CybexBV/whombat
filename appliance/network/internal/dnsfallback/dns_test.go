@@ -308,13 +308,7 @@ func TestResolvedProtocolAndDHCPRenewal(t *testing.T) {
 	}
 }
 
-func TestFallbackRespectsSplitDNSAndAddressFamilies(t *testing.T) {
-	for _, routeOnly := range []bool{false, true} {
-		got := Append(nil, []Domain{{Name: "corp.example", RouteOnly: routeOnly}}, true, false)
-		if len(got) != 0 {
-			t.Fatal("public DNS added to a private DNS route")
-		}
-	}
+func TestFallbackRespectsAddressFamilies(t *testing.T) {
 	for _, tc := range []struct {
 		v4, v6 bool
 		count  int

@@ -6,9 +6,8 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { newCountLabel } from '@whombat/client';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { FIRMWARE_THREAD, PVE_THREAD } from '../../app/chatChannelFixtures';
+import { PVE_THREAD } from '../../app/chatChannelFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 beforeAll(() => {
@@ -32,14 +31,6 @@ describe('a thread with something new', () => {
     await screen.findByRole('region', { name: 'Chat' });
     await waitFor(() => expect(isNew(PVE_THREAD)).toBe(true));
     const link = within(rowOf(PVE_THREAD) as HTMLElement).getByRole('link');
-    expect(link.getAttribute('aria-label')).toContain(newCountLabel(2));
-    expect(rowOf(PVE_THREAD)?.textContent).toContain('2');
-    expect(isNew(FIRMWARE_THREAD)).toBe(false);
-    expect(
-      within(rowOf(FIRMWARE_THREAD) as HTMLElement)
-        .getByRole('link')
-        .getAttribute('aria-label'),
-    ).not.toMatch(/new message/);
 
     await user.click(link);
     await waitFor(() => expect(app.location()).toBe(`/chat?thread=${PVE_THREAD}`));

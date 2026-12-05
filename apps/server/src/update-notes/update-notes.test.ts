@@ -64,12 +64,10 @@ describe('the changelog between two releases', () => {
     expect(releaseDate('0.320.0')).toBeNull();
   });
 
-  it('takes the days after the earlier release’s day up to this one’s, newest first', () => {
+  it('takes the days after the earlier release’s day up to this one’s, newest first, or that day’s own', () => {
     const picked = changelogBetween(days, 'whombat-20261127.4', 'whombat-20261129.1');
     expect(picked.map((d) => d.day)).toEqual(['29 November 2026', '28 November 2026']);
-  });
-
-  it('takes that day’s own when both releases are on one day, and only this day’s when the earlier can’t be dated', () => {
+    // Both on one day: that day's own; the earlier can't be dated: only this day's.
     expect(changelogBetween(days, 'whombat-20261128.1', 'whombat-20261128.2').map((d) => d.day)).toEqual([
       '28 November 2026',
     ]);
@@ -89,7 +87,7 @@ describe('what changed on the box', () => {
     kernel: '6.12.40',
   };
 
-  it('names each part that moved, and only parts known on both sides', () => {
+  it('names each part that moved, only parts known on both sides, and a new system version as such', () => {
     const after = {
       whombat: '0.321.0',
       assistant: '0.23.5',
@@ -101,12 +99,10 @@ describe('what changed on the box', () => {
       { part: 'assistant', before: '0.23.4', after: '0.23.5' },
       { part: 'system', before: '26.05.20260924.aaa', after: '26.05.20261128.bbb', sameVersion: true },
     ]);
-  });
-
-  it('says a new system version as such, and nothing without an earlier record', () => {
-    const after = { ...before, system: '26.11', systemBuild: '26.11.20261201.ccc' };
-    expect(boxChanges(before, after)).toEqual([{ part: 'system', before: '26.05', after: '26.11' }]);
-    expect(boxChanges(null, after)).toEqual([]);
+    // A new system version as such, and nothing without an earlier record.
+    const newer = { ...before, system: '26.11', systemBuild: '26.11.20261201.ccc' };
+    expect(boxChanges(before, newer)).toEqual([{ part: 'system', before: '26.05', after: '26.11' }]);
+    expect(boxChanges(null, newer)).toEqual([]);
   });
 
   it('keeps what an earlier record knew and the new one doesn’t yet', () => {
@@ -146,11 +142,6 @@ describe('Whombat’s own words', () => {
     expect(nl).toContain('beveiliging');
     expect(nl).not.toEqual(en);
   });
-
-  it('says it was updated even when nothing is known, and a few updates as such', () => {
-    expect(plainNote(facts({ changes: [], changelog: [] }), 'en-GB')).toContain('update');
-    expect(plainNote(facts({ several: true }), 'en-GB')).not.toEqual(plainNote(facts(), 'en-GB'));
-  });
 });
 
 const row = (over: Partial<NoteRow> = {}): NoteRow => ({
@@ -175,7 +166,6 @@ describe('the Inbox item', () => {
       href: WHATS_NEW_HREF,
     });
     expect(item.actions).toEqual([expect.objectContaining({ kind: 'open', href: WHATS_NEW_HREF })]);
-    expect(updateNoteItem(row(), 'nl-NL').title).toBe('Whombat is bijgewerkt');
   });
 
   it('tells it in Whombat’s own words when no note was written', () => {

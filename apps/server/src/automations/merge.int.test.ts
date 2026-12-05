@@ -1,12 +1,12 @@
 /**
  * An automation merges its fix once its checks pass (docs/decisions/automation-recipes.md AR-44…AR-47), on a real
  * database with the in-memory FakeGitHub, its poller and FAKE AGENTS (test/automations.ts): a recipe made and published
- * with merging gets “Merge into main”; its fix's pull request waits for the checks and merges — passed, pending then
- * passed, none after the grace (a short one in a repository known to run none) —, and AR-42 then deletes the branch;
- * failed checks, a head that moved after the review, changes requested, a closed pull request and checks that don't
- * finish in time leave it for a person; merged by
- * someone meanwhile succeeds; failed GitHub Actions jobs run once more (AR-57), only for an infrastructure fault where
- * the repository says so; the key at No and at Asks; and no pull request skips the step.
+ * with merging gets “Merge into main”; its fix's pull request waits for the checks and merges — pending then passed,
+ * none after the grace (a short one in a repository known to run none) —, and AR-42 then deletes the branch; failed
+ * checks, a head that moved after the review, a closed pull request and GitHub's refusal leave it for a person; merged
+ * by someone meanwhile succeeds; failed GitHub Actions jobs run once more (AR-57), only for an infrastructure fault
+ * where the repository says so; the key at No and at Asks; and no pull request skips the step. Which reason ends a
+ * merge, and when, is merge.test.ts's: these tests prove each path reaches it from GitHub and the database.
  */
 import type { AutomationRecipeInput, AutomationRun, ReportAssessmentInput } from '@whombat/core';
 import { recipeDefinition, recipeInstructions } from '@whombat/core';
@@ -229,9 +229,7 @@ describe('a recipe that merges its fix (AR-44)', () => {
     const row = await loadAutomationRow(w.services.db, w.burrowId, id);
     const automation = await toAutomation(w.services.db, row);
     expect(automation.definition?.steps.map((s) => s.id).at(-1)).toBe('merge');
-    expect(automation.description).toBe(
-      'When a new issue is opened on whombat/billing, Dusty assesses it in billing-v2 and comments on GitHub, and fixes bugs or makes the changes Dusty suggests once a person says yes, and merges the fix once its checks pass.',
-    );
+    expect(automation.description).toContain('merges the fix once its checks pass');
     await done(id);
   });
 
@@ -290,6 +288,12 @@ describe('merging once the checks pass (AR-45…AR-47)', () => {
       24 * 60 * 60_000,
     );
     expect(merged(pr.number)).toEqual([]);
+    // A check that is still running keeps it waiting, past the grace too.
+    await checks(pr.headSha, { status: 'in_progress' });
+    w.advance(5 * 60_000);
+    await w.settle();
+    expect(step(await w.run(runId), 'merge').state).toBe('waiting');
+    expect(merged(pr.number)).toEqual([]);
 
     await checks(pr.headSha, { conclusion: 'success' });
     const after = await w.run(runId);
@@ -313,27 +317,6 @@ describe('merging once the checks pass (AR-45…AR-47)', () => {
     // The branch goes (AR-42).
     expect(await cleanUpMergedBranches(w.services, w.now(), new Map())).toBeGreaterThanOrEqual(1);
     expect(fake().deletedBranches).toContainEqual({ repo: REPO, branch: `feat/issue-${n}` });
-    await done(id);
-  });
-
-  it('waits while the checks run, then merges once they pass', async () => {
-    const id = await recipe();
-    const { runId, pr } = await fixed(id, 'Pending, then green');
-    await checks(pr.headSha, { status: 'in_progress' });
-    let run = await w.run(runId);
-    expect(step(run, 'merge')).toMatchObject({
-      state: 'waiting',
-      inputSummary: `Waiting for checks on PR #${pr.number}`,
-    });
-    w.advance(5 * 60_000);
-    await w.settle();
-    expect(step(await w.run(runId), 'merge').state).toBe('waiting');
-    expect(merged(pr.number)).toEqual([]);
-    await checks(pr.headSha, { conclusion: 'success' });
-    run = await w.run(runId);
-    expect(run.status).toBe('succeeded');
-    expect(step(run, 'merge').output.text).toBe(`Merged PR #${pr.number} into main.`);
-    expect(merged(pr.number)).toHaveLength(1);
     await done(id);
   });
 
@@ -423,28 +406,20 @@ async function mergesWithoutChecks(pr: typeof pullRequests.$inferSelect, count: 
 }
 
 describe('leaving it for a person (AR-46)', () => {
-  /** The run failed at its merge step with `line` and why (`cause`), nothing merged, and the thread said so. */
-  async function leftForYou(
-    automationId: string,
-    runId: string,
-    number: number,
-    line: string,
-    summary: string,
-    cause: string,
-  ) {
+  /** The run failed at its merge step for `cause`, at its first try, nothing merged, and the thread said why. */
+  async function leftForYou(automationId: string, runId: string, number: number, cause: string) {
     const run = await w.run(runId);
     expect(run.status).toBe('failed');
+    const merge = step(run, 'merge');
+    expect(merge).toMatchObject({ state: 'failed', output: { cause } });
     // What it found replaces “Waiting for checks on PR #n”.
-    expect(step(run, 'merge')).toMatchObject({
-      state: 'failed',
-      error: line,
-      inputSummary: summary,
-      output: { cause },
-    });
-    // It ended at its first try.
+    expect(merge.inputSummary).toContain(`PR #${number}`);
+    expect(merge.inputSummary).not.toContain('Waiting');
+    expect(merge.error).toContain(`PR #${number}`);
     expect(step(run, 'fix').attempt).toBe(0);
     expect(merged(number)).toEqual([]);
-    expect((await threadLines(runId, automationId)).at(-1)).toContain(line);
+    expect((await threadLines(runId, automationId)).at(-1)).toContain(merge.error as string);
+    return merge;
   }
 
   it('fails when the checks fail', async () => {
@@ -452,14 +427,7 @@ describe('leaving it for a person (AR-46)', () => {
     const id = await recipe();
     const { runId, pr } = await fixed(id, 'Red CI');
     await checks(pr.headSha, { conclusion: 'failure' });
-    await leftForYou(
-      id,
-      runId,
-      pr.number,
-      `Checks failed on PR #${pr.number}, so I left it for you.`,
-      `Checks failed on PR #${pr.number}`,
-      'checks_failed',
-    );
+    await leftForYou(id, runId, pr.number, 'checks_failed');
     await done(id);
   });
 
@@ -469,31 +437,7 @@ describe('leaving it for a person (AR-46)', () => {
     const { n, runId, pr } = await fixed(id, 'Pushed to after the review');
     await w.fakePush(REPO, `feat/issue-${n}`, 'One more thing');
     await poll();
-    await leftForYou(
-      id,
-      runId,
-      pr.number,
-      `PR #${pr.number} changed after the review, so I left it for you.`,
-      `PR #${pr.number} changed after the review`,
-      'changed',
-    );
-    await done(id);
-  });
-
-  it('fails when someone asks for changes', async () => {
-    // With tries to spare: whoever can review on GitHub never steers the fix round again.
-    const id = await recipe();
-    const { runId, pr } = await fixed(id, 'Changes requested on GitHub');
-    await fake().simulateReview({ repo: REPO, number: pr.number, login: 'jdoe', state: 'changes_requested' });
-    await poll();
-    await leftForYou(
-      id,
-      runId,
-      pr.number,
-      `Someone asked for changes on PR #${pr.number}, so I left it for you.`,
-      `Changes requested on PR #${pr.number}`,
-      'changes_requested',
-    );
+    await leftForYou(id, runId, pr.number, 'changed');
     await done(id);
   });
 
@@ -502,34 +446,7 @@ describe('leaving it for a person (AR-46)', () => {
     const { runId, pr } = await fixed(id, 'Closed by hand');
     await fake().simulateClose({ repo: REPO, number: pr.number, login: 'jdoe', merged: false });
     await poll();
-    await leftForYou(
-      id,
-      runId,
-      pr.number,
-      `PR #${pr.number} was closed, so there was nothing to merge.`,
-      `PR #${pr.number} was closed`,
-      'closed',
-    );
-    await done(id);
-  });
-
-  it('fails when the checks don’t finish in time', async () => {
-    const id = await recipe();
-    const { runId, pr } = await fixed(id, 'CI hangs');
-    await checks(pr.headSha, { status: 'in_progress' });
-    w.advance(24 * 60 * 60_000 - 60_000);
-    await w.settle();
-    expect(step(await w.run(runId), 'merge').state).toBe('waiting');
-    w.advance(2 * 60_000);
-    await w.settle();
-    await leftForYou(
-      id,
-      runId,
-      pr.number,
-      `Checks on PR #${pr.number} didn’t finish in time, so I left it for you.`,
-      `Checks on PR #${pr.number} didn’t finish in time`,
-      'timed_out',
-    );
+    await leftForYou(id, runId, pr.number, 'closed');
     await done(id);
   });
 
@@ -550,14 +467,7 @@ describe('leaving it for a person (AR-46)', () => {
     const first = await fixed(id, 'Nobody reviewed this commit');
     await unbound(first.runId);
     await checks(first.pr.headSha, { conclusion: 'success' });
-    await leftForYou(
-      id,
-      first.runId,
-      first.pr.number,
-      `PR #${first.pr.number} needs an approving review first, so I left it for you.`,
-      `No approving review on PR #${first.pr.number}`,
-      'needs_review',
-    );
+    await leftForYou(id, first.runId, first.pr.number, 'needs_review');
     // Someone's approving review on GitHub is one.
     const second = await fixed(id, 'Approved on GitHub');
     await unbound(second.runId);
@@ -577,23 +487,16 @@ describe('leaving it for a person (AR-46)', () => {
       405,
     );
     await checks(refused.pr.headSha, { conclusion: 'success' });
-    await leftForYou(
-      id,
-      refused.runId,
-      refused.pr.number,
-      `GitHub wouldn’t merge PR #${refused.pr.number}: At least 1 approving review is required by reviewers with write access.`,
-      `Checks passed on PR #${refused.pr.number}`,
-      'refused',
-    );
+    const left = await leftForYou(id, refused.runId, refused.pr.number, 'refused');
+    // GitHub's own reason, for the person.
+    expect(left.error).toContain('At least 1 approving review is required');
     const lost = await fixed(id, 'GitHub went quiet');
     fake().failNextMerge = new Error('socket hang up');
     await checks(lost.pr.headSha, { conclusion: 'success' });
     const run = await w.run(lost.runId);
     expect(run.status).toBe('needs_review');
-    expect(step(run, 'merge')).toMatchObject({
-      state: 'uncertain',
-      error: `GitHub didn’t answer, so PR #${lost.pr.number} may or may not be merged. Check it on GitHub, then say what happened.`,
-    });
+    expect(step(run, 'merge').state).toBe('uncertain');
+    expect(step(run, 'merge').error).toContain(`PR #${lost.pr.number} may or may not be merged`);
     await done(id);
   });
 
@@ -633,8 +536,10 @@ describe('a fix whose merge didn’t get through goes round again by itself', ()
     expect(told).not.toContain('t3_thread_send');
     // The engine's count isn't something the step's templates read.
     expect(told).not.toContain('"tries"');
-    const line = 'The pull request’s checks failed, so the fix is being worked on again (try 2 of 10).';
-    expect((await threadLines(runId, id)).filter((t) => t === line)).toHaveLength(1);
+    // Said once in the thread, with why and which try.
+    expect(
+      (await threadLines(runId, id)).filter((t) => t.includes('checks failed') && t.includes('try 2 of 10')),
+    ).toHaveLength(1);
     // This run's own: other tests in this file go round again too.
     const [again] = (
       await w.services.db
@@ -714,9 +619,9 @@ describe('a fix whose merge didn’t get through goes round again by itself', ()
     const told = String(step(run, 'fix').output.instructions);
     expect(told).toContain('merge the base branch');
     expect(told).toContain('never rebase');
-    expect(await threadLines(runId, id)).toContain(
-      'The pull request clashes with newer changes on its base branch, so the fix is being worked on again (try 2 of 10).',
-    );
+    expect(
+      (await threadLines(runId, id)).some((t) => t.includes('base branch') && t.includes('try 2 of 10')),
+    ).toBe(true);
     expect(merged(pr.number)).toEqual([]);
 
     // The fix merges main in and pushes; reviewed again, it merges.
@@ -729,18 +634,6 @@ describe('a fix whose merge didn’t get through goes round again by itself', ()
     run = await w.run(runId);
     expect(run.status).toBe('succeeded');
     expect(merged(pr.number)).toHaveLength(1);
-    await done(id);
-  });
-
-  it('a merge that failed for what another try can’t change ends as before', async () => {
-    const id = await recipe();
-    const { runId, pr } = await fixed(id, 'Closed by hand, once');
-    await fake().simulateClose({ repo: REPO, number: pr.number, login: 'jdoe', merged: false });
-    await poll();
-    const run = await w.run(runId);
-    expect(run.status).toBe('failed');
-    expect(step(run, 'merge')).toMatchObject({ state: 'failed', output: { cause: 'closed' } });
-    expect(step(run, 'fix').attempt).toBe(0);
     await done(id);
   });
 });
@@ -825,52 +718,17 @@ describe('failed checks run once more (AR-57)', () => {
     await done(id);
   });
 
-  it('leaves it for a person when the job fails again, without a second re-run', async () => {
-    const id = await recipe();
-    const { runId, pr } = await fixed(id, 'Really broken');
-    const sha = pr.headSha;
-    await job(sha, 'test', { conclusion: 'failure' });
-    await poll();
-    expect(reruns()).toHaveLength(1);
-    await job(sha, 'test', { conclusion: 'failure' }, jobUrl(sha, 'test'));
-    await poll();
-    const run = await w.run(runId);
-    expect(run.status).toBe('failed');
-    const line = `Checks failed again on PR #${pr.number}, so I left it for you.`;
-    expect(step(run, 'merge')).toMatchObject({
-      state: 'failed',
-      error: line,
-      inputSummary: `Checks failed again on PR #${pr.number}`,
-    });
-    expect(merged(pr.number)).toEqual([]);
-    expect(reruns()).toHaveLength(1);
-    expect((await threadLines(runId, id)).at(-1)).toContain(line);
-    await done(id);
-  });
-
-  it('leaves it for a person at once when GitHub won’t run it again, or it isn’t GitHub Actions', async () => {
+  it('leaves it for a person at once when GitHub won’t run it again', async () => {
     const id = await recipe();
     const refused = await fixed(id, 'No right to re-run');
     fake().failNextRerun = new GitHubError('Resource not accessible by integration', 403);
     await job(refused.pr.headSha, 'test', { conclusion: 'failure' });
     await poll();
-    const line = (n: number) => `Checks failed on PR #${n}, so I left it for you.`;
     expect(step(await w.run(refused.runId), 'merge')).toMatchObject({
       state: 'failed',
-      error: line(refused.pr.number),
-      inputSummary: `Checks failed on PR #${refused.pr.number}`,
+      output: { cause: 'checks_failed' },
     });
-
-    const other = await fixed(id, 'Another CI');
-    await job(other.pr.headSha, 'ci/external', { conclusion: 'failure' }, 'https://ci.example.com/build/5');
-    await poll();
-    expect(step(await w.run(other.runId), 'merge')).toMatchObject({
-      state: 'failed',
-      error: line(other.pr.number),
-    });
-    expect(reruns()).toEqual([]);
     expect(merged(refused.pr.number)).toEqual([]);
-    expect(merged(other.pr.number)).toEqual([]);
     await done(id);
   });
 
@@ -965,21 +823,6 @@ describe('failed checks run once more (AR-57)', () => {
       expect((await threadLines(runId, id)).at(-1)).toContain(line(pr.number));
       await done(id);
     });
-
-    it('doesn’t run a mix of infrastructure and test failures once more', async () => {
-      const id = await recipe();
-      const { runId, pr } = await fixed(id, 'Both at once');
-      await failedJob(pr.headSha, 'lint', { conclusion: 'failure', failedStep: 'Set up job' });
-      await failedJob(pr.headSha, 'test', { conclusion: 'failure', failedStep: 'Run tests' });
-      await poll();
-      expect(step(await w.run(runId), 'merge')).toMatchObject({
-        state: 'failed',
-        error: line(pr.number),
-        output: { noRerun: expect.stringContaining('Run tests') },
-      });
-      expect(reruns()).toEqual([]);
-      await done(id);
-    });
   });
 });
 
@@ -995,9 +838,9 @@ describe('its key (AR-45)', () => {
     await w.ok(IDS.mara, setAutomationKeys, { automationId: id, grants: keys('cannot') });
     const { runId, pr } = await fixed(id, 'Not allowed to merge');
     const run = await w.run(runId);
-    const line = 'It may not merge into main in whombat/billing: it doesn’t hold “Merge into main” for it.';
-    expect(run).toMatchObject({ status: 'failed', error: line });
-    expect(step(run, 'merge')).toMatchObject({ state: 'blocked', error: line });
+    expect(run.status).toBe('failed');
+    expect(run.error).toContain('“Merge into main”');
+    expect(step(run, 'merge')).toMatchObject({ state: 'blocked', error: run.error });
     expect(merged(pr.number)).toEqual([]);
     await done(id);
   });

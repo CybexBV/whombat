@@ -7,6 +7,7 @@ import {
   parsePhoneSignInLink,
   phoneHandoffMac,
 } from '@whombat/client/managed';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MobilePage } from './MobilePage';
 import { appLink, PhoneLinkPage, PublicMobilePage, takePhoneLink } from './PhoneLinkPage';
@@ -76,13 +77,18 @@ function world(options: { phoneFingerprint?: string; forge?: boolean } = {}) {
   };
 }
 
-function renderPage(deps: PhoneSignInDeps | null, download: AndroidDownload | null = APK) {
+function renderPage(
+  deps: PhoneSignInDeps | null,
+  download: AndroidDownload | null = APK,
+  devices?: ReactNode,
+) {
   return render(
     <MobilePage
       signIn={deps}
       whombatName="Burrow HQ"
       loadDownload={() => Promise.resolve(download)}
       back={<a href="/">Back</a>}
+      devices={devices}
     />,
   );
 }
@@ -113,10 +119,10 @@ describe('the Mobile app page (AP-521…AP-525)', () => {
     expect(w.control.createPhoneHandoff).toHaveBeenCalledTimes(1);
   });
 
-  it('scanned → confirm → “Let it in” approves with the looked-up fingerprint', async () => {
+  it('scanned → confirm → “Let it in” approves with the looked-up fingerprint, then leads to Devices', async () => {
     const w = world();
     const probe = withLinkProbe(w.deps);
-    renderPage(probe.deps);
+    renderPage(probe.deps, APK, <a href="/settings?part=devices">See your devices</a>);
     await screen.findByRole('img', { name: /QR code/ });
     w.scan();
     await tick();
@@ -140,9 +146,11 @@ describe('the Mobile app page (AP-521…AP-525)', () => {
     expect(await screen.findByRole('heading', { name: 'Pixel 9 is in' })).toBeTruthy();
     expect(w.approve).toHaveBeenCalledTimes(1);
     expect(w.approve).toHaveBeenCalledWith({ code: '1234-5678', approve: true, fingerprint: FP });
+    // A phone that's in leads to Devices, where it can be removed.
+    expect(screen.getByRole('link', { name: 'See your devices' })).toBeTruthy();
   });
 
-  it('a report with a wrong MAC is never looked up or approved', async () => {
+  it('a report with a wrong MAC is never looked up or approved, and the refusal heads the new code', async () => {
     const w = world({ forge: true });
     const probe = withLinkProbe(w.deps);
     renderPage(probe.deps);
@@ -153,6 +161,10 @@ describe('the Mobile app page (AP-521…AP-525)', () => {
     await waitFor(() => expect(w.control.createPhoneHandoff).toHaveBeenCalledTimes(2));
     expect(w.lookup).not.toHaveBeenCalled();
     expect(w.approve).not.toHaveBeenCalled();
+    await screen.findByRole('img', { name: /QR code/ });
+    const card = screen.getByTestId('phone-signin');
+    const notice = within(card).getByText(/^That answer didn’t come from the phone/);
+    expect(card.firstElementChild?.contains(notice)).toBe(true);
   });
 
   it('a Whombat that names another device than the phone reported is never approved', async () => {
@@ -244,44 +256,6 @@ describe('the Mobile app page (AP-521…AP-525)', () => {
       .setup({ advanceTimers: vi.advanceTimersByTime })
       .click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('img', { name: /QR code/ })).toBeTruthy();
-  });
-
-  it('a refused answer heads the card, over the new code', async () => {
-    const w = world({ forge: true });
-    const probe = withLinkProbe(w.deps);
-    renderPage(probe.deps);
-    await screen.findByRole('img', { name: /QR code/ });
-    w.report(probe.key());
-    await tick();
-    await screen.findAllByText(/^That answer didn’t come from the phone/);
-    await screen.findByRole('img', { name: /QR code/ });
-    const card = screen.getByTestId('phone-signin');
-    const notice = within(card).getByText(/^That answer didn’t come from the phone/);
-    expect(card.firstElementChild?.contains(notice)).toBe(true);
-  });
-
-  it('a phone that’s in leads to Devices, where it can be removed', async () => {
-    const w = world();
-    const probe = withLinkProbe(w.deps);
-    render(
-      <MobilePage
-        signIn={probe.deps}
-        whombatName="Burrow HQ"
-        loadDownload={() => Promise.resolve(APK)}
-        back={null}
-        devices={<a href="/settings?part=devices">See your devices</a>}
-      />,
-    );
-    await screen.findByRole('img', { name: /QR code/ });
-    w.scan();
-    await tick();
-    w.report(probe.key());
-    await tick();
-    await userEvent
-      .setup({ advanceTimers: vi.advanceTimersByTime })
-      .click(await screen.findByRole('button', { name: 'Let it in' }));
-    expect(await screen.findByRole('heading', { name: 'Pixel 9 is in' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'See your devices' })).toBeTruthy();
   });
 });
 

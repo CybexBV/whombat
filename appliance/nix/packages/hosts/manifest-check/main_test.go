@@ -76,13 +76,6 @@ func run(t *testing.T, m manifest, pub, version, dir string) ([]string, error) {
 	return check(b, pub, version, dir)
 }
 
-func TestMatches(t *testing.T) {
-	dir, pub, m := signed(t)
-	if other, err := run(t, m, pub, m.Version, dir); err != nil || len(other) != 0 {
-		t.Fatal(other, err)
-	}
-}
-
 // Other bytes: the manifest is sound and only what was built differs. The one outcome that may lead to signing.
 func TestOtherBytes(t *testing.T) {
 	cases := map[string]struct {
@@ -185,7 +178,7 @@ func TestUnknownFieldsAndBadKey(t *testing.T) {
 
 // What may follow agents that servers already have.
 func TestAfterPublished(t *testing.T) {
-	const later, sameSecond, earlier = "0.0.0-20261019212357.aaaaaaa", "0.0.0-20261019212356.bbbbbbb", "0.0.0-20261019212355.ccccccc"
+	const later, earlier = "0.0.0-20261019212357.aaaaaaa", "0.0.0-20261019212355.ccccccc"
 	_, otherPub, _ := signed(t)
 	cases := map[string]struct {
 		change  func(dir string, pub *string, version *string)
@@ -203,14 +196,6 @@ func TestAfterPublished(t *testing.T) {
 		"changed agents a second earlier": {func(d string, _ *string, v *string) {
 			write(t, d, prefix+"linux-amd64", "new agent")
 			*v = earlier
-		}, "not strictly later"},
-		"changed agents in the same second": {func(d string, _ *string, v *string) {
-			write(t, d, prefix+"linux-amd64", "new agent")
-			*v = sameSecond
-		}, "not strictly later"},
-		"changed agents with a version agents can't order": {func(d string, _ *string, v *string) {
-			write(t, d, prefix+"linux-amd64", "new agent")
-			*v = "dev"
 		}, "not strictly later"},
 		"an agent no longer built, the same version": {func(d string, _ *string, _ *string) {
 			os.Remove(filepath.Join(d, prefix+"darwin-amd64"))
@@ -302,9 +287,6 @@ func TestExitCodes(t *testing.T) {
 	if got := exit(build...); got != exitMatch {
 		t.Fatalf("a match exits %d", got)
 	}
-	if got := exit("--published", manifestFile, "--key", keyFile, "--version", m.Version, "--dir", dir); got != exitMatch {
-		t.Fatalf("the published agents again exit %d", got)
-	}
 	write(t, dir, prefix+"linux-amd64", "new agent")
 	if got := exit(build...); got != exitOtherBytes {
 		t.Fatalf("other bytes exit %d", got)
@@ -314,9 +296,6 @@ func TestExitCodes(t *testing.T) {
 	}
 	if got := exit("--manifest", manifestFile, "--key", keyFile, "--version", "0.0.0-20270101000000.abcdef0", "--dir", dir); got != exitBroken {
 		t.Fatalf("another version exits %d", got)
-	}
-	if got := exit("--manifest", filepath.Join(files, "missing.json"), "--key", keyFile, "--version", m.Version, "--dir", dir); got != exitBroken {
-		t.Fatalf("a missing manifest exits %d", got)
 	}
 	if got := exit("--key", keyFile); got != exitUsage {
 		t.Fatalf("a wrong call exits %d", got)

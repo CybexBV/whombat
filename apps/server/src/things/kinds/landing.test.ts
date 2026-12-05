@@ -24,12 +24,9 @@ describe('where a connection opens', () => {
     expect(missing).toEqual([]);
   });
 
-  it('opens Google, Microsoft 365, Email, GitHub and Website feedback on their account page', () => {
-    expect(Object.keys(ACCOUNT_LANDINGS).sort()).toEqual([...ACCOUNT_PAGE_IDS].sort());
-    for (const id of ACCOUNT_PAGE_IDS) expect(KIND_MODULES[id]).toBeUndefined();
-  });
-
   it('names no entry that has a kind or an account page after all, or that is gone', () => {
+    // An account opens on its account page, never on a kind's page as well.
+    for (const id of ACCOUNT_PAGE_IDS) expect(KIND_MODULES[id]).toBeUndefined();
     const ids = new Set(CATALOG.map((e) => e.id));
     expect(
       Object.keys(ELSEWHERE).filter(

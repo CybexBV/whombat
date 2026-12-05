@@ -74,6 +74,8 @@ describe('a plan card’s head', () => {
     expect(f).toMatchObject({ mark: 'working', word: 'Neo is working', title: 'Invoice PDF export' });
     expect(f.sentence).toContain('build the export endpoint');
     expect(planFocus(plan([step(1, 'active')]))?.kind).toBe('active');
+    // A name's capitals stay in the sentence.
+    expect(planFrame(plan([step(1, 'active', { title: 'PDF library' })]), 'Neo').sentence).toContain('PDF');
   });
 
   it('names the step that waits for the person, with its own note', () => {
@@ -91,10 +93,6 @@ describe('a plan card’s head', () => {
       sentence: null,
     });
     expect(planFrame(plan([step(1, 'queued')]), 'Neo').mark).toBe('queued');
-  });
-
-  it('keeps a name’s capitals in its sentence', () => {
-    expect(planFrame(plan([step(1, 'active', { title: 'PDF library' })]), 'Neo').sentence).toContain('PDF');
   });
 });
 
@@ -299,7 +297,8 @@ describe('an offered list that changed', () => {
     } as unknown as Parameters<typeof delegationFrame>[0];
     const f = delegationFrame(card);
     expect(f.at).toBe('2026-11-09T07:37:00Z');
-    expect(f.changed).toBe('Changed: took off “A search box” · moved “One line per item” to the top.');
+    expect(f.changed).toContain('took off “A search box”');
+    expect(f.changed).toContain('moved “One line per item”');
     expect(f.label).toContain('took off');
     expect(delegationFrame({ ...card, changed: null }).changed).toBeNull();
     // A copy of it as it was asks nothing: it says what was ticked.

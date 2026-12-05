@@ -2,7 +2,6 @@ import type { BackupOffsite } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import {
   betterProtection,
-  haAgentName,
   haProtection,
   provenProtection,
   synologyProtection,
@@ -27,7 +26,6 @@ describe('Home Assistant’s backups', () => {
     expect(haProtection([{ at: d('2026-11-27T03:00:00Z'), elsewhere: [] }])?.state).toBe('local');
     expect(haProtection([])?.state).toBe('none');
     expect(haProtection(null)).toBeUndefined();
-    expect(haAgentName('google_drive.abc')).toBe('Google Drive');
   });
 });
 
@@ -78,6 +76,11 @@ describe('a NAS’s own backups', () => {
     const ok = { state: 'copied' as const, lastAt: '2026-11-27T00:00:00Z', where: 'To B2' };
     expect(provenProtection(ok)).toBe(ok);
     expect(provenProtection(null)).toBeNull();
+    // The better of a service's own facts and its machine's wins.
+    const own = { state: 'local' as const, lastAt: '2026-11-27T00:00:00Z', where: null };
+    const machine = { state: 'copied' as const, lastAt: '2026-11-26T00:00:00Z', where: 'pbs-01' };
+    expect(betterProtection(own, machine)).toBe(machine);
+    expect(betterProtection(null, own)).toBe(own);
   });
   it('TrueNAS replication is copied, snapshots alone stay on it', () => {
     expect(
@@ -91,12 +94,6 @@ describe('a NAS’s own backups', () => {
         ?.state,
     ).toBe('local');
     expect(truenasProtection([])?.state).toBe('none');
-  });
-  it('the better of a service’s own facts and its machine’s wins', () => {
-    const own = { state: 'local' as const, lastAt: '2026-11-27T00:00:00Z', where: null };
-    const machine = { state: 'copied' as const, lastAt: '2026-11-26T00:00:00Z', where: 'pbs-01' };
-    expect(betterProtection(own, machine)).toBe(machine);
-    expect(betterProtection(null, own)).toBe(own);
   });
 });
 
@@ -145,14 +142,11 @@ describe('the off-site copy of this Whombat’s backups', () => {
     nextTryAt: null,
     lastClearedAt: null,
   };
-  it('names the storage and the last copy the bucket confirmed', () => {
+  it('names the storage and the last copy the bucket confirmed, and says when copying there fails', () => {
     expect(offsiteOf(offsite)).toEqual({ name: 'Backblaze B2', lastAt: '2026-11-28T03:10:00Z' });
     expect(offsiteOf({ ...offsite, provider: 's3' })?.name).toBe('bk');
-  });
-  it('has no last copy until the bucket’s own list showed one', () => {
+    // No last copy until the bucket's own list showed one.
     expect(offsiteOf({ ...offsite, newestInCopyAt: null })?.lastAt).toBeNull();
-  });
-  it('says when copying there fails', () => {
     const failing = offsiteOf({
       ...offsite,
       state: 'failing',
@@ -160,10 +154,8 @@ describe('the off-site copy of this Whombat’s backups', () => {
       lastFailure: { at: '2026-11-28T09:00:00Z', step: 'keys' },
     });
     expect(failing).toMatchObject({ failedAt: '2026-11-28T09:00:00Z', lastAt: '2026-11-28T03:10:00Z' });
-  });
-  it('is absent without a second place, or when the box can’t say', () => {
+    // Without a second place, or when the box can't say.
     expect(offsiteOf(null)).toBeNull();
-    expect(offsiteOf(undefined)).toBeNull();
   });
 });
 

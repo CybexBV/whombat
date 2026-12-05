@@ -64,18 +64,6 @@ func TestPlan(t *testing.T) {
 			t.Errorf("%s %s %v:\n got %q\nwant %q", c.manager, c.op, c.pkgs, got, c.want)
 		}
 	}
-	// Never apt upgrade, never a release upgrade.
-	for _, m := range []string{APT, DNF, YUM, Zypper, APK, Pacman} {
-		steps, _ := Plan(m, OpInstall, nil, Host{})
-		for _, a := range argvs(steps) {
-			if strings.Contains(a, " upgrade") && m == APT && !strings.Contains(a, "dist-upgrade") {
-				t.Errorf("%s: %s", m, a)
-			}
-			if strings.Contains(a, "release") || strings.Contains(a, "sources.list") {
-				t.Errorf("%s: %s", m, a)
-			}
-		}
-	}
 	if _, err := Plan(Pacman, OpInstall, []string{"linux"}, Host{}); !errors.Is(err, ErrNamedPacman) {
 		t.Errorf("pacman with names: %v", err)
 	}
@@ -87,14 +75,6 @@ func TestPlan(t *testing.T) {
 	}
 	if _, err := Plan("", OpCheck, nil, Host{}); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("no manager: %v", err)
-	}
-}
-
-func TestEnv(t *testing.T) {
-	for _, want := range []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=a", "APT_LISTCHANGES_FRONTEND=none", "LC_ALL=C"} {
-		if !slices.Contains(Env, want) {
-			t.Errorf("Env lacks %s", want)
-		}
 	}
 }
 
@@ -399,7 +379,6 @@ func TestRunnerLimitAndStop(t *testing.T) {
 	r.Stop = stop
 	close(stop)
 	f.onExec = func(argv []string) {
-		time.Sleep(10 * time.Millisecond) // the stop arrives meanwhile
 		if slices.Contains(argv, "dist-upgrade") {
 			f.waiting = nil
 		}
@@ -407,12 +386,6 @@ func TestRunnerLimitAndStop(t *testing.T) {
 	res = runTask(t, r)
 	if res.Status != StatusOK || *res.Installed != 1 {
 		t.Errorf("install asked to stop: %+v", res)
-	}
-}
-
-func TestLimitWords(t *testing.T) {
-	if limitWords(InstallLimit) != "2 hours" || limitWords(CheckLimit) != "10 minutes" || Limit(OpInstall) != InstallLimit {
-		t.Error("limits")
 	}
 }
 

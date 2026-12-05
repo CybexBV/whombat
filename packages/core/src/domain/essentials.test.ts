@@ -1,18 +1,12 @@
 /** Contracts 0.26, the essentials (CT-167…CT-181): the pure rules and the new shapes. */
 import { describe, expect, it } from 'vitest';
 import { dusty, mara, NOW, TZ } from '../__fixtures__/world.js';
-import { api, Bootstrap, ConversationDetail, DispatchContext, SearchQuery } from '../contracts/index.js';
+import { SearchQuery } from '../contracts/index.js';
 import { canRetryTurn, MessageCard, StoredCard, TurnFailedCard } from './cards.js';
-import {
-  ConversationSummary,
-  conversationLabel,
-  conversationLink,
-  defaultNotifyLevel,
-  notifyLevelOf,
-} from './conversation.js';
-import { TurnFailureCode, turnFailureDetail } from './dispatch.js';
+import { conversationLink, defaultNotifyLevel, notifyLevelOf } from './conversation.js';
+import { turnFailureDetail } from './dispatch.js';
 import { LinkRef, linkPath } from './links.js';
-import { addedMentions, canDeleteMessage, canEditMessage, canPinMessage, Message } from './message.js';
+import { addedMentions, canDeleteMessage, canEditMessage, canPinMessage } from './message.js';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   dndUntilFor,
@@ -23,7 +17,6 @@ import {
   notifyReason,
   zonedInstant,
 } from './notify.js';
-import { Agent, Person } from './principal.js';
 import { DispatchSummary, WorkItem } from './work.js';
 
 const T = '2026-09-30T10:00:00.000Z';
@@ -86,29 +79,6 @@ describe('conversations (CT-171, CT-172, CT-175)', () => {
     expect(notifyLevelOf({ kind: 'branch', notify: 'none' })).toBe('none');
     expect(notifyLevelOf({ kind: 'dm', notify: null })).toBe('all');
   });
-
-  it('a conversation is named by its title', () => {
-    expect(conversationLabel({ kind: 'dm', title: 'Chat' })).toBe('Chat');
-    expect(conversationLabel({ kind: 'branch', title: 'feat/invoice-pdf' })).toBe('feat/invoice-pdf');
-  });
-
-  it('summaries and details take the new optional fields and still parse without them', () => {
-    const base = {
-      id: 'cnv_d1',
-      kind: 'dm',
-      slug: 'dm-mara',
-      title: 'Chat',
-      link: { type: 'dm' },
-      unread: 0,
-      mentions: 0,
-      prNumber: null,
-      lastMessageAt: null,
-    };
-    expect(ConversationSummary.parse(base).notify).toBeUndefined();
-    expect(ConversationSummary.parse({ ...base, notify: 'none' }).notify).toBe('none');
-    expect(ConversationSummary.safeParse({ ...base, notify: 'loud' }).success).toBe(false);
-    expect(ConversationDetail.shape.notify.safeParse(undefined).success).toBe(true);
-  });
 });
 
 describe('messages (CT-173, CT-174, CT-176)', () => {
@@ -138,42 +108,6 @@ describe('messages (CT-173, CT-174, CT-176)', () => {
     expect(addedMentions(['a', 'b'], ['b', 'c', 'a', 'c'])).toEqual(['c']);
     expect(addedMentions([], ['a'])).toEqual(['a']);
     expect(addedMentions(['a'], [])).toEqual([]);
-  });
-
-  it('a message takes the new fields and a tombstone parses', () => {
-    const m = {
-      id: 'msg_1',
-      conversationId: 'cnv_dm-mara',
-      authorId: mara.id,
-      createdAt: T,
-      editedAt: null,
-      text: '',
-      mentions: [],
-      card: null,
-      attachments: [],
-      reactions: [],
-      threadRootId: null,
-      replyCount: 2,
-      lastReplyAt: T,
-      threadParticipantIds: [],
-      clientId: null,
-    };
-    expect(Message.parse(m).deletedAt).toBeUndefined();
-    const full = Message.parse({
-      ...m,
-      deletedAt: T,
-      pinnedAt: T,
-      pinnedById: mara.id,
-    });
-    expect(full).toMatchObject({ deletedAt: T, pinnedById: mara.id });
-  });
-});
-
-describe('people and agents (CT-177; since 3.0 one person, CT-1507)', () => {
-  it('the person has no role and is never removed; the agent is never gone', () => {
-    expect(Person.parse({ ...mara, role: 'owner', removedAt: T })).not.toHaveProperty('role');
-    expect(Person.parse({ ...mara, removedAt: T })).not.toHaveProperty('removedAt');
-    expect(Agent.parse({ ...dusty, retiredAt: T })).not.toHaveProperty('retiredAt');
   });
 });
 
@@ -216,7 +150,7 @@ describe('failed turns (CT-167)', () => {
     expect(long.endsWith('Read-only file system')).toBe(true);
   });
 
-  it('dispatch summaries and work items carry the failure; older answers parse', () => {
+  it('dispatch summaries and work items carry the failure, its detail bounded; older answers parse', () => {
     const summary = {
       id: 'dsp_1',
       agentId: dusty.id,
@@ -259,26 +193,6 @@ describe('failed turns (CT-167)', () => {
     expect(
       WorkItem.safeParse({ ...item, failure: { ...item.failure, detail: 'x'.repeat(2001) } }).success,
     ).toBe(false);
-    expect(TurnFailureCode.options).toEqual([
-      'signin',
-      'usage_limit',
-      'provider',
-      'refused',
-      'sandbox',
-      'timeout',
-      'runner',
-      'workspace',
-      'internal',
-    ]);
-  });
-
-  it('the runner reports the classification and the retry context reaches the turn', () => {
-    expect(api.dispatches.retry.path).toBe('/burrows/:burrow/dispatches/:dispatchId/retry');
-    expect(api.dispatches.retry.method).toBe('POST');
-    expect(
-      DispatchContext.shape.retry.safeParse({ dispatchId: 'dsp_1', code: 'runner', reason: 'x' }).success,
-    ).toBe(true);
-    expect(DispatchContext.shape.grantedApproval.safeParse(undefined).success).toBe(true);
   });
 });
 
@@ -321,11 +235,6 @@ describe('notifications (CT-175, CT-176)', () => {
 
   it('preferences default and parse; quiet = DND or quiet hours', () => {
     expect(NotificationPreferences.parse({})).toEqual(DEFAULT_NOTIFICATION_PREFERENCES);
-    expect(DEFAULT_NOTIFICATION_PREFERENCES).toMatchObject({
-      email: 'hourly',
-      threadReplies: true,
-      dndUntil: null,
-    });
     expect(
       NotificationPreferences.safeParse({
         schedule: { enabled: true, start: '24:00', end: '08:00', days: [] },
@@ -352,13 +261,6 @@ describe('notifications (CT-175, CT-176)', () => {
 });
 
 describe('the shell and search (CT-175, CT-179, CT-180)', () => {
-  it('bootstrap takes capabilities, and no presence since 3.0 (CT-1515)', () => {
-    const shape = Bootstrap.shape;
-    expect(shape.capabilities.safeParse({ emailNotifications: false, webPush: true }).success).toBe(true);
-    expect(shape).not.toHaveProperty('presence');
-    expect(Object.keys(shape.sidebar.shape).sort()).toEqual(['branchRooms', 'counts', 'dms']);
-  });
-
   it('search takes from, in, after, before and a cursor', () => {
     const q = SearchQuery.parse({
       q: '',

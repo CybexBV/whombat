@@ -7,7 +7,6 @@ import {
   type ActivityListData,
   applyActivity,
   applyPlan,
-  invalidateWork,
   reduceActivityList,
   reducePlanList,
 } from './supervision';
@@ -29,17 +28,15 @@ describe('reduceActivityList (WS-12)', () => {
   it('upserts by id and keeps one row per action', () => {
     const list = reduceActivityList(reduceActivityList([], running), failed);
     expect(list.map((a) => [a.id, a.status])).toEqual([['act_1', 'failed']]);
+    // The server’s later update of the same report (interrupted, same seq) wins.
+    const interrupted = activity({ status: 'interrupted', updatedAt: t(5) });
+    expect(reduceActivityList([running], interrupted)[0]?.status).toBe('interrupted');
   });
 
   it('ignores duplicates and older reports', () => {
     const list = reduceActivityList([], failed);
     expect(reduceActivityList(list, failed)).toBe(list);
     expect(reduceActivityList(list, running)).toBe(list);
-  });
-
-  it('takes the server’s later update of the same report (interrupted, same seq)', () => {
-    const interrupted = activity({ status: 'interrupted', updatedAt: t(5) });
-    expect(reduceActivityList([running], interrupted)[0]?.status).toBe('interrupted');
   });
 
   it('orders rows oldest first whatever order they arrive in', () => {
@@ -120,13 +117,5 @@ describe('applyActivity', () => {
       'act_1',
       'act_9',
     ]);
-  });
-});
-
-describe('invalidateWork', () => {
-  it('does nothing without a Work view in the cache', () => {
-    const qc = new QueryClient();
-    invalidateWork(qc);
-    expect(qc.getQueryCache().getAll()).toEqual([]);
   });
 });

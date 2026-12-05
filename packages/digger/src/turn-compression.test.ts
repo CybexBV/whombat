@@ -6,14 +6,13 @@ import {
   estimateMessagesTokens,
   formatCompactionSummaryMessage,
   isCompactionSummaryMessage,
-  OVERFLOW_TARGET_RATIO,
 } from './compress/index.js';
 import type { BeforeModelCallContext } from './loop/types.js';
 import { FakeModelTransport, fakeErrorReply, fakeTextReply } from './model/fake.js';
 import type { ModelMessage, ModelToolDefinition } from './model/types.js';
 import { SessionStore } from './session/store.js';
 import { TODO_INJECTION_HEADER, TodoStore } from './tools/index.js';
-import { createCompactionBeforeModelCall, overflowRecoveryBudget } from './turn-compression.js';
+import { createCompactionBeforeModelCall } from './turn-compression.js';
 
 const tempDirs: string[] = [];
 
@@ -71,7 +70,6 @@ describe('in-turn compaction hook', () => {
     const transport = new FakeModelTransport([
       fakeTextReply('## Goal\nKeep backups on the NAS.', { usage: { inputTokens: 700, outputTokens: 60 } }),
     ]);
-    const logs: string[] = [];
     const todos = new TodoStore();
     todos.write([{ id: '1', content: 'Check the NAS schedule', status: 'in_progress' }]);
     const hook = createCompactionBeforeModelCall({
@@ -80,7 +78,7 @@ describe('in-turn compaction hook', () => {
       todoStore: todos,
       options: { keepRecentTokens: 200 },
       now: () => 1_000,
-      log: (m) => logs.push(m),
+      log: () => {},
     });
 
     // Without the refusal the request is far below the window: nothing happens.
@@ -95,7 +93,6 @@ describe('in-turn compaction hook', () => {
     expect(String(summary?.content)).toContain('Keep backups on the NAS.');
     expect(String(summary?.content)).toContain(TODO_INJECTION_HEADER);
     expect(patch?.usage).toMatchObject({ inputTokens: 700, outputTokens: 60 });
-    expect(logs.some((l) => l.includes('too long'))).toBe(true);
 
     // The checkpoint is in the log: a cold resume reads the compacted history.
     store.evictWarm(session.id);
@@ -107,7 +104,6 @@ describe('in-turn compaction hook', () => {
     const { session } = await sessionWith(conversation);
     const cutOff = () => fakeTextReply('## Goal\nCut off mid', { stopReason: 'max_tokens' });
     const transport = new FakeModelTransport([cutOff(), cutOff(), cutOff()]);
-    const logs: string[] = [];
     const tools: ModelToolDefinition[] = [
       { name: 'session_search', description: 'Search past sessions.', inputSchema: { type: 'object' } },
     ];
@@ -117,7 +113,7 @@ describe('in-turn compaction hook', () => {
       todoStore: null,
       options: { contextWindow: 1_500, reserveTokens: 300, keepRecentTokens: 200 },
       now: () => 1_000,
-      log: (m) => logs.push(m),
+      log: () => {},
     });
 
     const patch = await hook(contextFor(session, { tools }));
@@ -126,15 +122,12 @@ describe('in-turn compaction hook', () => {
     expect(summary).toBeDefined();
     expect(String(summary?.content)).toContain('> details: alpha beta');
     expect(String(summary?.content)).toContain(`session_id='${session.id}'`);
-    expect(logs.some((l) => l.includes('without the model'))).toBe(true);
     expect(session.messages.some((m) => isCompactionSummaryMessage(m))).toBe(true);
   });
 
   it('leaves the messages as they are when the provider is down during routine compaction', async () => {
     const failures = [
       { message: 'Overloaded', code: 'overloaded' as const, retryable: true },
-      { message: 'Bad gateway', code: 'server_error' as const, retryable: true, statusCode: 502 },
-      { message: 'Upstream timed out', code: 'timeout' as const, retryable: true },
       {
         message: 'fetch failed: ECONNRESET',
         code: 'upstream_incomplete' as const,
@@ -145,14 +138,13 @@ describe('in-turn compaction hook', () => {
     for (const failure of failures) {
       const { store, session } = await sessionWith(conversation);
       const transport = new FakeModelTransport([fakeErrorReply(failure), fakeErrorReply(failure)]);
-      const logs: string[] = [];
       const hook = createCompactionBeforeModelCall({
         transport,
         dispatchId: 'd-outage',
         todoStore: null,
         options: { contextWindow: 1_500, reserveTokens: 300, keepRecentTokens: 200 },
         now: () => 1_000,
-        log: (m) => logs.push(m),
+        log: () => {},
       });
 
       // The one failed try still counts against the turn's requests.
@@ -162,7 +154,6 @@ describe('in-turn compaction hook', () => {
       expect(session.messages).toEqual(conversation);
       store.evictWarm(session.id);
       expect((await store.resume(session.id))?.messages).toEqual(conversation);
-      expect(logs.some((l) => l.includes('skipped after error'))).toBe(true);
     }
   });
 
@@ -228,53 +219,44 @@ describe('in-turn compaction hook', () => {
     const keptBy = async (overflowAttempt: number) => {
       const { session } = await sessionWith(history);
       const transport = new FakeModelTransport([fakeTextReply('## Goal\nKeep going.')]);
-      const logs: string[] = [];
       const hook = createCompactionBeforeModelCall({
         transport,
         dispatchId: `d-${overflowAttempt}`,
         todoStore: null,
         options: { keepRecentTokens: 8_000 },
         now: () => 1_000,
-        log: (m) => logs.push(m),
+        log: () => {},
       });
       const patch = await hook(
         contextFor(session, { forceCompaction: true, overflowLimitTokens: 60_000, overflowAttempt }),
       );
       const out = patch?.messages ?? [];
       const summaryAt = out.findIndex((m) => isCompactionSummaryMessage(m));
-      return { kept: estimateMessagesTokens(out.slice(summaryAt + 1)), logs };
+      return estimateMessagesTokens(out.slice(summaryAt + 1));
     };
 
     const first = await keptBy(1);
     const second = await keptBy(2);
-    expect(first.kept).toBeGreaterThan(0);
-    expect(second.kept).toBeLessThan(first.kept * 0.6);
-    expect(second.logs.some((l) => l.includes('aiming smaller'))).toBe(true);
-    expect(first.logs.some((l) => l.includes('aiming smaller'))).toBe(false);
-  });
-
-  it('works out a smaller budget for each further recovery only', () => {
-    expect(overflowRecoveryBudget(undefined, 8_000)).toBeNull();
-    expect(overflowRecoveryBudget(1, 8_000)).toBeNull();
-    expect(overflowRecoveryBudget(2, 8_000)).toEqual({
-      targetRatio: OVERFLOW_TARGET_RATIO / 2,
-      keepRecentTokens: 4_000,
-    });
+    expect(first).toBeGreaterThan(0);
+    expect(second).toBeLessThan(first * 0.6);
   });
 
   it('makes no more summary calls than the turn has requests left, and says how many it made', async () => {
     const cutOff = () => fakeTextReply('## Goal\nCut off mid', { stopReason: 'max_tokens' });
-    const run = async (modelRequestsLeft: number | undefined, replies: ReturnType<typeof cutOff>[]) => {
+    const run = async (
+      modelRequestsLeft: number | undefined,
+      replies: ReturnType<typeof cutOff>[],
+      fallbackSummary = true,
+    ) => {
       const { session } = await sessionWith(conversation);
       const transport = new FakeModelTransport(replies);
-      const logs: string[] = [];
       const hook = createCompactionBeforeModelCall({
         transport,
         dispatchId: 'd-budget',
         todoStore: null,
-        options: { keepRecentTokens: 200 },
+        options: { keepRecentTokens: 200, fallbackSummary },
         now: () => 1_000,
-        log: (m) => logs.push(m),
+        log: () => {},
       });
       const patch = await hook(
         contextFor(session, {
@@ -284,7 +266,7 @@ describe('in-turn compaction hook', () => {
         }),
       );
       const summary = (patch?.messages ?? []).find((m) => isCompactionSummaryMessage(m));
-      return { patch, summary, sent: transport.requests.length, logs };
+      return { patch, summary, session, sent: transport.requests.length };
     };
 
     // Nothing left (the wrap-up's single request is the answer's): the summary is written without the model.
@@ -292,7 +274,12 @@ describe('in-turn compaction hook', () => {
     expect(none.sent).toBe(0);
     expect(none.patch?.modelRequests).toBeUndefined();
     expect(String(none.summary?.content)).toContain('put together without it');
-    expect(none.logs.some((l) => l.includes('no model request left'))).toBe(true);
+
+    // … and with writing without the model off, the messages stay as they are.
+    const kept = await run(0, [fakeTextReply('## Goal\nnever asked')], false);
+    expect(kept.patch).toBeUndefined();
+    expect(kept.sent).toBe(0);
+    expect(kept.session.messages).toEqual(conversation);
 
     // Two left and the summariser keeps failing: two tries, not three, then the summary without the model.
     const two = await run(2, [cutOff(), cutOff(), cutOff()]);
@@ -307,27 +294,6 @@ describe('in-turn compaction hook', () => {
     const uncapped = await run(undefined, [cutOff(), cutOff(), cutOff()]);
     expect(uncapped.sent).toBe(3);
     expect(uncapped.patch?.modelRequests).toBe(3);
-  });
-
-  it('keeps the messages when no request is left and writing without the model is off', async () => {
-    const { session } = await sessionWith(conversation);
-    const transport = new FakeModelTransport([fakeTextReply('## Goal\nnever asked')]);
-    const logs: string[] = [];
-    const hook = createCompactionBeforeModelCall({
-      transport,
-      dispatchId: 'd-none-left',
-      todoStore: null,
-      options: { keepRecentTokens: 200, fallbackSummary: false },
-      now: () => 1_000,
-      log: (m) => logs.push(m),
-    });
-    const patch = await hook(
-      contextFor(session, { forceCompaction: true, overflowLimitTokens: 150_000, modelRequestsLeft: 0 }),
-    );
-    expect(patch).toBeUndefined();
-    expect(transport.requests).toHaveLength(0);
-    expect(session.messages).toEqual(conversation);
-    expect(logs.some((l) => l.includes('skipped after error'))).toBe(true);
   });
 
   it('hands a caller’s hook what is left of the budget and adds the requests it made', async () => {

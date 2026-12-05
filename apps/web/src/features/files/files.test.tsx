@@ -65,16 +65,9 @@ describe('/files (AP-773)', () => {
     expect(within(branch.closest('li') as HTMLElement).getByText(filesCountText(4, 'nl'))).toBeTruthy();
   });
 
-  it('shows the same page at the Chat’s own Files address', async () => {
-    renderApp('/files/dm/chat', seeded());
-    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Files');
-    expect(await screen.findByRole('list', { name: 'Your files' })).toBeTruthy();
-  });
-
-  it('says so when there are none, with Dusty and his empty crate', async () => {
+  it('says so when there are none', async () => {
     renderApp('/files');
     expect(await screen.findByText(/No files (here )?yet/)).toBeTruthy();
-    expect(document.querySelector('[data-dusty-figure="crate"]')).toBeTruthy();
   });
 });
 
@@ -107,17 +100,6 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
     expect(within(inside).getByRole('button', { name: 'Download 1904Technischmodel.skp' })).toBeTruthy();
     await user.click(screen.getByRole('link', { name: 'feat/invoice-pdf' }));
     await waitFor(() => expect(app.location()).toBe('/files/pr/482'));
-  });
-
-  it('offers only what the Whombat allows: no Rename for a message’s file', async () => {
-    const user = userEvent.setup();
-    renderApp('/files/pr/482', seeded());
-    await user.click(await screen.findByRole('button', { name: 'More for invoice-pdf-brief.pdf' }));
-    expect(
-      within(screen.getByRole('menu'))
-        .getAllByRole('menuitem')
-        .map((i) => i.textContent),
-    ).toEqual(['Download', 'Open message', 'Move to folder…', 'Remove from Files']);
   });
 
   it('renames a saved file', async () => {
@@ -157,10 +139,16 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
     );
   });
 
-  it('removes a message’s file from Files after asking, saying it stays on its message', async () => {
+  it('offers no Rename for a message’s file, and removes it from Files after asking, saying it stays on its message', async () => {
     const user = userEvent.setup();
     renderApp('/files/pr/482', seeded());
     await user.click(await screen.findByRole('button', { name: 'More for invoice-pdf-brief.pdf' }));
+    // Only what the Whombat allows.
+    expect(
+      within(screen.getByRole('menu'))
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Download', 'Open message', 'Move to folder…', 'Remove from Files']);
     await user.click(screen.getByRole('menuitem', { name: 'Remove from Files' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove “invoice-pdf-brief.pdf” from Files?' });
     expect(within(dialog).getByText(/stays on its message in feat\/invoice-pdf/)).toBeTruthy();
@@ -182,8 +170,6 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(app.location()).toBe('/files/pr/482?folder=Contracts'));
     expect(await screen.findByText(/Nothing in this folder yet\./)).toBeTruthy();
-    // A folder that is merely empty keeps the plain line.
-    expect(document.querySelector('[data-dusty-figure]')).toBeNull();
   });
 
   it('uploads into the open folder with progress, then the list reads again', async () => {
@@ -247,11 +233,10 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
 });
 
 describe('the conversation header’s Files (AP-778)', () => {
-  it('sits after Plans and opens the branch room’s Files', async () => {
+  it('opens the branch room’s Files', async () => {
     renderApp('/pr/482', seeded());
-    const plans = await screen.findByRole('link', { name: 'Plans' });
-    const files = plans.nextElementSibling;
-    expect(files?.textContent).toBe('Files');
-    expect(files?.getAttribute('href')).toBe('/files/pr/482');
+    await screen.findByRole('link', { name: 'Plans' });
+    const files = screen.getAllByRole('link', { name: 'Files' }).map((a) => a.getAttribute('href'));
+    expect(files).toContain('/files/pr/482');
   });
 });

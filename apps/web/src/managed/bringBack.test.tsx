@@ -51,7 +51,12 @@ function setup(
   backupOptions: FakeBackupOptionsOptions = {},
   props: Partial<BringBackProps> = {},
 ) {
-  const backups = createFakeBackupOptions({ restoreStageMs: 40, protectedAtStart: false, ...backupOptions });
+  const backups = createFakeBackupOptions({
+    restoreStageMs: 40,
+    momentMs: 50,
+    protectedAtStart: false,
+    ...backupOptions,
+  });
   const handle: FakeHandler = async (op, input) =>
     (await backups.call(op, input)) ??
     (op === 'backup.places'
@@ -225,6 +230,10 @@ describe('the pure parts', () => {
     expect(stepOfRestore({ phase: 'restoring' })).toBe('working');
     expect(stepOfRestore({ phase: 'checking' })).toBe('almost');
     expect(stepOfRestore({ phase: 'failed' })).toBe('failed');
+    // From the app, only a restore under way is resumed.
+    expect(stepOfRestoreLater({ phase: 'released' })).toBeNull();
+    expect(stepOfRestoreLater({ phase: 'failed' })).toBe('failed');
+    expect(stepOfRestoreLater({ phase: 'checking' })).toBe('almost');
   });
 
   it('reads the old Whombat’s name from a kit file', () => {
@@ -240,12 +249,6 @@ describe('the pure parts', () => {
     expect(rows.map((r) => r.newest)).toEqual([true, false]);
     expect(rows[0]?.meta).toMatch(/checked: it restores$/);
     expect(rows[1]?.meta).toMatch(/Before the update to 0\.198$/);
-  });
-
-  it('from the app, resumes only a restore under way', () => {
-    expect(stepOfRestoreLater({ phase: 'released' })).toBeNull();
-    expect(stepOfRestoreLater({ phase: 'failed' })).toBe('failed');
-    expect(stepOfRestoreLater({ phase: 'checking' })).toBe('almost');
   });
 
   it('moves the steps past the check while the runtime is away', () => {

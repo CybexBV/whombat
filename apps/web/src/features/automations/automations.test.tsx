@@ -24,39 +24,34 @@ describe('fixing the bugs it finds (AP-986…AP-993)', () => {
         name: 'Assessment: Bug · high importance · fairly sure · small fix · suggests a change',
       }),
     ).toBeTruthy();
-    expect(
-      screen.getByText('The cart total floors cents instead of rounding them, so €19.995 shows as €19.99.'),
-    ).toBeTruthy();
+    expect(screen.getAllByText(/€19\.995 shows as €19\.99/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Review request #31' })).toBeTruthy();
+    // Why a person decides; still running, so nothing folds.
+    expect(screen.getByText(/^Yes, a person decides: .*isn’t sure enough/)).toBeTruthy();
+    expect(screen.getByText(/bug of high importance/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /more steps skipped$/ })).toBeNull();
     first.unmount();
     renderApp('/automation-runs/43', mockedServices(recordingWorld({ automations: true }).fetch));
-    expect(
-      await screen.findByText(`No: everything checks out, so ${ASSISTANT_NAME} fixes it on its own.`),
-    ).toBeTruthy();
+    expect(await screen.findByText(/fixes it on its own/)).toBeTruthy();
     expect(screen.getByText('Opened pull request #215.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'The pull request on GitHub' }).getAttribute('href')).toBe(
       'https://github.com/whombat/web/pull/215',
     );
+    // The merge it made once the checks passed.
+    const done = screen.getByText('Merge the fix').closest('li') as HTMLElement;
+    expect(within(done).getByText('Merged PR #215 into main.')).toBeTruthy();
+    expect(within(done).getByText(/^DONE/)).toBeTruthy();
   });
 });
 
 describe('merging the fix once its checks pass (AP-1042…AP-1047)', () => {
-  it('a run shows the merge waiting for checks, and the one it merged', async () => {
-    const first = renderApp(
-      '/automation-runs/47',
-      mockedServices(recordingWorld({ automations: true }).fetch),
-    );
+  it('a run shows the merge waiting for checks', async () => {
+    renderApp('/automation-runs/47', mockedServices(recordingWorld({ automations: true }).fetch));
     const steps = await screen.findByRole('list', { name: 'Steps' });
     const merge = (await within(steps).findByText('Merge the fix')).closest('li') as HTMLElement;
     expect(within(merge).getByText('Waiting for checks on PR #216')).toBeTruthy();
     expect(within(merge).getByText(/^WAITING/)).toBeTruthy();
     expect(within(merge).getByRole('link', { name: 'PR #216' })).toBeTruthy();
-    first.unmount();
-
-    renderApp('/automation-runs/43', mockedServices(recordingWorld({ automations: true }).fetch));
-    const done = (await screen.findByText('Merge the fix')).closest('li') as HTMLElement;
-    expect(within(done).getByText('Merged PR #215 into main.')).toBeTruthy();
-    expect(within(done).getByText(/^DONE/)).toBeTruthy();
   });
 });
 
@@ -68,9 +63,7 @@ describe('plain words (AP-1002…AP-1006)', () => {
       await screen.findByRole('list', { name: 'Assessment: Not a bug · low importance · fairly sure' }),
     ).toBeTruthy();
     // The check's story instead of its rule and a Yes/No line; the rule one click away.
-    expect(
-      screen.getByText(`No: ${ASSISTANT_NAME} says it’s not a bug and recommends no change.`),
-    ).toBeTruthy();
+    expect(screen.getByText(/says it’s not a bug/)).toBeTruthy();
     expect(screen.queryByText('No: it stopped here.')).toBeNull();
     const rule = screen.getByRole('button', { name: 'Show the rule' });
     const expression = screen.getByText(
@@ -93,18 +86,6 @@ describe('plain words (AP-1002…AP-1006)', () => {
     expect(details.open).toBe(false);
     expect(within(details).getByText('Technical details')).toBeTruthy();
     expect(details.textContent).toContain('pnpm test cart checkout');
-  });
-
-  it('a run of a waiting fix says why a person decides', async () => {
-    renderApp('/automation-runs/44', mockedServices(recordingWorld({ automations: true }).fetch));
-    expect(
-      await screen.findByText(
-        `Yes, a person decides: ${ASSISTANT_NAME} isn’t sure enough and someone is assigned to it.`,
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText(`Yes: ${ASSISTANT_NAME} says it’s a bug of high importance.`)).toBeTruthy();
-    // Still running: nothing folds.
-    expect(screen.queryByRole('button', { name: /more steps skipped$/ })).toBeNull();
   });
 });
 
@@ -133,7 +114,7 @@ describe('a deleted automation (AP-976, AP-977)', () => {
 });
 
 describe('tracker reports', () => {
-  it('a run shows its report, what it wrote back, and sends the reporter a reply', async () => {
+  it('a run shows its report, what it wrote back, where its fix is, and sends the reporter a reply', async () => {
     const user = userEvent.setup();
     const { fetch, calls } = recordingWorld({ automations: true });
     renderApp('/automation-runs/46', mockedServices(fetch));
@@ -147,6 +128,14 @@ describe('tracker reports', () => {
     expect(screen.getByText('Wrote to Acme Desk dev #15: Likely bug · high priority.')).toBeTruthy();
     // The tracker named in its driver's words.
     expect(screen.getByText(/^Acme Desk emails the reporter/)).toBeTruthy();
+    // Where its fix is, the pull request a link.
+    expect(screen.getByText('FIX')).toBeTruthy();
+    const fix = document.querySelector('[data-tracker-fix]') as HTMLElement;
+    expect(fix.textContent).toContain('PR #52 merged');
+    expect(fix.textContent).toContain('waiting for production');
+    expect(within(fix).getByRole('link', { name: 'PR #52' }).getAttribute('href')).toBe(
+      'https://github.com/whombat/web/pull/52',
+    );
 
     await user.click(screen.getByRole('button', { name: 'Reply to the reporter…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Reply to the reporter' });
@@ -162,7 +151,7 @@ describe('tracker reports', () => {
     const sent = calls.find((c) => c.path === `${B}/trackers/runs/arn_46/item`);
     expect(sent?.body).toMatchObject({ message: 'Thanks, Anna. We found it.', status: 'in_progress' });
     expect((sent?.body as { requestId?: string } | undefined)?.requestId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await screen.findByText('Sent to the reporter, and set to In progress.')).toBeTruthy();
+    expect(await screen.findByText(/set to In progress/)).toBeTruthy();
     expect(screen.getByText('Thanks, Anna. We found it.')).toBeTruthy();
   });
 });
@@ -176,11 +165,7 @@ describe('what the agent suggests (AP-1050…AP-1056)', () => {
     });
     expect(within(line).getByText('Suggests a change')).toBeTruthy();
     expect(screen.getByText(`Yes: ${ASSISTANT_NAME} suggests a change.`)).toBeTruthy();
-    expect(
-      screen.getByText(
-        `Yes, a person decides: ${ASSISTANT_NAME} suggests a change, and only bugs of high importance or more are fixed without asking.`,
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(/^Yes, a person decides: .*suggests a change/)).toBeTruthy();
     const approve = screen.getByText('Approve it').closest('li') as HTMLElement;
     expect(
       within(approve).getByText('Suggested change for #214: Let us filter invoices by status'),
@@ -194,45 +179,22 @@ describe('what the agent suggests (AP-1050…AP-1056)', () => {
     expect(rule.textContent?.length).toBeGreaterThan(300);
   });
 
-  it('run #49: a customer’s bug below the threshold that the agent suggests fixing', async () => {
+  it('run #49: a customer’s bug below the threshold that the agent suggests fixing, and the reply it sent', async () => {
     renderApp('/automation-runs/49', mockedServices(recordingWorld({ automations: true }).fetch));
     expect(await screen.findByRole('heading', { name: '#17 · Diagnostics are hard to read' })).toBeTruthy();
     expect(screen.getByText('Wrote to Acme Desk dev #17: Likely bug · normal priority.')).toBeTruthy();
-    expect(
-      screen.getByText(`Yes: ${ASSISTANT_NAME} suggests fixing this bug of medium importance.`),
-    ).toBeTruthy();
+    expect(screen.getByText(/suggests fixing this bug of medium importance/)).toBeTruthy();
     // The card is named by the change, not the customer's words.
     expect(screen.getByText('Fix Acme Desk dev #17: Show Diagnostics newest first')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Review request #33' })).toBeTruthy();
-  });
-});
-
-describe('replying to a tracker’s customers', () => {
-  it('run #49 says what it sent the customer, signed, and the status it set', async () => {
-    renderApp('/automation-runs/49', mockedServices(recordingWorld({ automations: true }).fetch));
-    expect(
-      await screen.findByText('Replied to the customer and set Acme Desk dev #17 to “Investigating”.'),
-    ).toBeTruthy();
+    // What it sent the customer, signed, and the status it set; the report's conversation has it as the tracker shows
+    // it: from the team, in its words.
+    expect(screen.getByText(/set Acme Desk dev #17 to “Investigating”/)).toBeTruthy();
     const sent = document.querySelector('[data-step-reply]');
     expect(sent?.textContent?.startsWith('Thanks for letting us know. ')).toBe(true);
     expect(sent?.textContent?.endsWith(`\n\n${AGENT_SIGNATURE}`)).toBe(true);
-    // The report's conversation has it as the tracker shows it: from the team, in its words.
-    expect(await screen.findByRole('heading', { name: '#17 · Diagnostics are hard to read' })).toBeTruthy();
     expect(await screen.findAllByText(new RegExp(AGENT_SIGNATURE))).toHaveLength(2);
     expect(screen.getByText('Acme team')).toBeTruthy();
-  });
-
-  it('run #46’s report says where its fix is, the pull request a link', async () => {
-    renderApp('/automation-runs/46', mockedServices(recordingWorld({ automations: true }).fetch));
-    expect(await screen.findByRole('heading', { name: '#15 · The rollout never finishes' })).toBeTruthy();
-    expect(screen.getByText('FIX')).toBeTruthy();
-    const fix = document.querySelector('[data-tracker-fix]') as HTMLElement;
-    expect(fix.textContent).toBe(
-      'PR #52 merged · live on dev.desk.acme.example (Acme Desk 0.1.176) · waiting for production',
-    );
-    expect(within(fix).getByRole('link', { name: 'PR #52' }).getAttribute('href')).toBe(
-      'https://github.com/whombat/web/pull/52',
-    );
   });
 });
 

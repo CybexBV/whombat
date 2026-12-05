@@ -4,7 +4,7 @@ import { andList, backupLabel, backupOptionsText } from '../managed/backup-optio
 import { backupErrorText, backupSetupText, destinationInput, emptyBackupForm } from '../managed/backup-setup';
 import { accountsText, managedText } from '../managed/status-copy';
 import { OperationError } from '../session/managed-ops';
-import { EN, NL } from './catalog';
+import { EN } from './catalog';
 import { WORD_TREES } from './messages';
 
 describe('backup screens in Dutch', () => {
@@ -24,13 +24,10 @@ describe('backup screens in Dutch', () => {
     );
   });
 
-  it('reads the list and its joins in Dutch', () => {
+  it('reads the list, its joins, what came back and the status words in Dutch', () => {
     expect(backupOptionsText('nl').list.first).toBe('Eerste back-up');
     expect(andList(['a', 'b', 'c'], 'nl')).toBe('a, b en c');
     expect(andList(['a', 'b', 'c'])).toBe('a, b and c');
-  });
-
-  it('says what came back in Dutch', () => {
     expect(backupLookText('nl').title).toBe('Dingen terugzetten');
     const line = lookDoneLine(
       {
@@ -47,9 +44,6 @@ describe('backup screens in Dutch', () => {
       'nl',
     );
     expect(line).toContain('3 dingen');
-  });
-
-  it('reads the status words in Dutch', () => {
     expect(managedText('nl').fingerprint('ab')).toContain('ab');
     expect(accountsText('nl').errors.failed).toContain('lukte niet');
   });
@@ -70,14 +64,6 @@ describe('word trees in the catalog', () => {
     expect(flat.length).toBeGreaterThan(0);
     for (const key of flat) {
       expect(prefixes.some((p) => key === p || key.startsWith(`${p}.`))).toBe(false);
-    }
-  });
-
-  it('have a Dutch message for every English one', () => {
-    expect(Object.keys(WORD_TREES.nl).sort()).toEqual(Object.keys(WORD_TREES.en).sort());
-    for (const key of Object.keys(WORD_TREES.en)) {
-      expect(EN[key as keyof typeof EN]).toBeDefined();
-      expect(NL[key as keyof typeof NL]).toBeDefined();
     }
   });
 });

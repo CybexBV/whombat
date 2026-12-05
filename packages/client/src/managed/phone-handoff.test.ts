@@ -67,18 +67,10 @@ describe('phone sign-in by QR code (AP-520)', () => {
 
   it('matches a fixed vector (both apps compute the same bytes)', () => {
     const key = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
+    // The key is bytes 0…31 in base64url, as Node's `Buffer.toString('base64url')` writes them.
     // HMAC-SHA256(bytes 0…31, "whombat-phone-handoff/1\nph_vector1\n0000-0001\n0000-0000-0001"), from Node's crypto.
     expect(phoneHandoffMac(key, 'ph_vector1', '0000-0001', '0000-0000-0001')).toBe(
       'lzJLf7cr589MtF7fhg3uyWlig_zi_lqKROLkOHsdudM',
     );
-  });
-});
-
-describe('base64url of the key', () => {
-  it('decodes what Node encodes', () => {
-    // Bytes 0…31 in base64url, as Node's `Buffer.toString('base64url')` writes them.
-    const key = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
-    const mac = phoneHandoffMac(key, 'ph_vector1', '0000-0001', '0000-0000-0001');
-    expect(mac).toBe('lzJLf7cr589MtF7fhg3uyWlig_zi_lqKROLkOHsdudM');
   });
 });

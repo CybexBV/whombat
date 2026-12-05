@@ -83,6 +83,13 @@ func writeBackupEntries(t *testing.T, entries map[string][]byte) []byte {
 	return buf.Bytes()
 }
 
+// shortRestoreStop lets an accepted restore stop the hub at once: the
+// test's client has its answer before it looks for the stop.
+func shortRestoreStop(t *testing.T) {
+	restoreStopDelay = 10 * time.Millisecond
+	t.Cleanup(func() { restoreStopDelay = 500 * time.Millisecond })
+}
+
 func hubInfo(t *testing.T, svc *client) map[string]any {
 	t.Helper()
 	var hub map[string]any
@@ -91,6 +98,7 @@ func hubInfo(t *testing.T, svc *client) map[string]any {
 }
 
 func TestRestoreThroughTheAPI(t *testing.T) {
+	shortRestoreStop(t)
 	ctx := context.Background()
 	// The hub the backup comes from: two servers, its agents at .160.
 	src := newEnv(t, func(c *Config) { c.AgentURL = "wss://10.100.1.160:8443" })
@@ -224,50 +232,13 @@ func TestRestoreThroughTheAPI(t *testing.T) {
 	}
 }
 
-func TestStagedRestoreThatFails(t *testing.T) {
-	dir := t.TempDir()
-	tweak := func(c *Config) { c.DataDir, c.ServiceTokenFile = dir, filepath.Join(dir, "service-token") }
-	e := newEnv(t, tweak)
-	e.enroll(e.service("pe_1|John"), "granite", "")
-	pin := e.h.CAPin()
-	e.stop()
-	if err := os.WriteFile(filepath.Join(dir, stagedRestoreFile), []byte("not a backup"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e2 := newEnv(t, tweak)
-	if e2.h.CAPin() != pin {
-		t.Fatal("the CA changed")
-	}
-	if _, err := e2.h.store.GetServer(context.Background(), "granite"); err != nil {
-		t.Fatal("the data from before is gone")
-	}
-	if m, _ := filepath.Glob(filepath.Join(dir, "restore-failed-*.tar.gz")); len(m) != 1 {
-		t.Fatalf("failed file %v", m)
-	}
-	if _, err := os.Stat(filepath.Join(dir, stagedRestoreFile)); !os.IsNotExist(err) {
-		t.Error("the staged file is still there")
-	}
-	re, _ := hubInfo(t, e2.service("pe_1|John"))["restore_error"].(map[string]any)
-	if re["code"] != "bad_backup" || re["at"] == nil {
-		t.Fatalf("restore_error = %v", re)
-	}
-	if recs := e2.audit("hub.restore_failed"); len(recs) != 1 || recs[0].Code != "bad_backup" {
-		t.Errorf("audit %s", fmtRecs(recs))
-	}
-	// It stays known across a restart.
-	e2.stop()
-	e3 := newEnv(t, tweak)
-	if hubInfo(t, e3.service("pe_1|John"))["restore_error"] == nil {
-		t.Error("restore_error forgotten at the next start")
-	}
-}
-
 // TestPlainTarBackup: the box's checkpoints take a plain tar (hub.tar,
 // which restic can dedup): it holds the same files with the same modes as
 // the gzipped download, the API stages it as restore-staged.tar and the
 // next start applies it; zeros after its end are a tar's padding, anything
 // else is refused.
 func TestPlainTarBackup(t *testing.T) {
+	shortRestoreStop(t)
 	ctx := context.Background()
 	src := newEnv(t, func(c *Config) { c.AgentURL = "wss://10.100.1.160:8443" })
 	ssvc := src.service("pe_1|John")
@@ -356,8 +327,9 @@ func exists(p string) bool {
 
 // TestStagedNames: the appliance may stage a backup as restore-staged.tar
 // or .tar.gz, whatever it holds; with both there the newer is applied and
-// the older dropped, and a plain tar that fails is kept as
-// restore-failed-<time>.tar.
+// the older dropped. A staged backup that fails leaves the data from before,
+// is kept as restore-failed-<time>.tar, and the failure is told through
+// GET /hub and the audit log, also after the next start.
 func TestStagedNames(t *testing.T) {
 	ctx := context.Background()
 	src := newEnv(t, nil)
@@ -395,8 +367,26 @@ func TestStagedNames(t *testing.T) {
 	if e3.h.CAPin() != src.h.CAPin() {
 		t.Fatal("a broken staged backup changed the hub")
 	}
+	if _, err := e3.h.store.GetServer(ctx, "granite"); err != nil {
+		t.Fatal("the data from before is gone")
+	}
 	if m, _ := filepath.Glob(filepath.Join(dir, "restore-failed-*.tar")); len(m) != 1 {
 		t.Errorf("failed files %v", m)
+	}
+	if exists(filepath.Join(dir, stagedRestoreTar)) {
+		t.Error("the staged file is still there")
+	}
+	re, _ := hubInfo(t, e3.service("pe_1|John"))["restore_error"].(map[string]any)
+	if re["code"] != "bad_backup" || re["at"] == nil {
+		t.Fatalf("restore_error = %v", re)
+	}
+	if recs := e3.audit("hub.restore_failed"); len(recs) != 1 || recs[0].Code != "bad_backup" {
+		t.Errorf("audit %s", fmtRecs(recs))
+	}
+	e3.stop()
+	e4 := newEnv(t, tweak)
+	if hubInfo(t, e4.service("pe_1|John"))["restore_error"] == nil {
+		t.Error("restore_error forgotten at the next start")
 	}
 }
 

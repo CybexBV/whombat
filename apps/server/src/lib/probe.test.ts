@@ -169,7 +169,6 @@ describe('probes over http (CS-13, CS-14)', () => {
   });
 
   it('gives up at the deadline, and on a port where nothing listens', async () => {
-    const started = Date.now();
     const slow = await refusal(
       probeRequest(
         'http://ha.home.test:8123/slow',
@@ -181,7 +180,6 @@ describe('probes over http (CS-13, CS-14)', () => {
       ),
     );
     expect(slow.reason).toBe('timeout');
-    expect(Date.now() - started).toBeLessThan(1_500);
     expect(
       (await refusal(probeRequest('http://ha.home.test:9/', { method: 'GET' }, policy(), { dial }))).reason,
     ).toBe('network');

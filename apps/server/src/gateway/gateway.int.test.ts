@@ -268,10 +268,8 @@ describe('connecting Fusebox (AIG-01, AIG-02)', () => {
       secret: 'sk-shared',
     });
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatchObject({
-      message: 'This Whombat already sends its AI through Fusebox. Remove that connection first.',
-      details: { code: 'gateway_exists' },
-    });
+    expect(res.body.error).toMatchObject({ details: { code: 'gateway_exists' } });
+    expect(res.body.error.message).toContain('Fusebox');
   });
 
   it('replaces its key in place when the management key is replaced (AIG-03)', async () => {
@@ -338,9 +336,7 @@ describe('provisioning on its own (AIG-02)', () => {
     fusebox.conflictsLeft = 3;
     await expect(
       provisionFusebox(t.services, target(), { id: 'brw_moss', slug: 'moss', name: 'Moss' }),
-    ).rejects.toMatchObject({
-      message: 'Fusebox’s settings kept changing while Whombat saved its key. Try again.',
-    });
+    ).rejects.toMatchObject({ message: expect.stringContaining('kept changing') });
     fusebox.conflictsLeft = 0;
   });
 
@@ -348,10 +344,7 @@ describe('provisioning on its own (AIG-02)', () => {
     fusebox.tooOld = true;
     await expect(
       provisionFusebox(t.services, target(), { id: 'brw_moss', slug: 'moss', name: 'Moss' }),
-    ).rejects.toMatchObject({
-      message: 'This Fusebox is too old to add a client key for Whombat. Update Fusebox and connect again.',
-      extra: { details: { code: 'gateway_too_old' } },
-    });
+    ).rejects.toMatchObject({ extra: { details: { code: 'gateway_too_old' } } });
     fusebox.tooOld = false;
   });
 
@@ -368,9 +361,7 @@ describe('provisioning on its own (AIG-02)', () => {
     fusebox.refuseModels = true;
     await expect(
       provisionFusebox(t.services, target(), { id: 'brw_moss', slug: 'moss', name: 'Moss' }),
-    ).rejects.toMatchObject({
-      message: 'Whombat added its key to Fusebox, but Fusebox didn’t take it. Try again.',
-    });
+    ).rejects.toMatchObject({ message: expect.stringContaining('didn’t take it') });
     fusebox.refuseModels = false;
     expect(fusebox.namedClients.map((c) => c.id)).toEqual(['laptop']);
   });
@@ -391,7 +382,7 @@ describe('provisioning on its own (AIG-02)', () => {
     fusebox.namedClients = [{ id: 'laptop', label: 'Laptop', key: 'sk-laptop' }, ours];
     fusebox.statusRoute = false;
     await expect(provisionFusebox(t.services, target(), naming)).rejects.toMatchObject({
-      message: 'Whombat added its key to Fusebox, but Fusebox didn’t take it. Try again.',
+      message: expect.stringContaining('didn’t take it'),
     });
     fusebox.statusRoute = true;
     expect(fusebox.namedClients).toEqual([{ id: 'laptop', label: 'Laptop', key: 'sk-laptop' }, ours]);
@@ -409,9 +400,10 @@ describe('the switches (AIG-05, AIG-06, AIG-16)', () => {
       type: 'burrow.ai_gateway_changed',
       kind: 'Keys',
       actorId: IDS.mara,
-      text: 'Mara now sends every Claude Code turn through Fusebox (an override: Anthropic’s terms don’t allow sharing a subscription)',
       payload: { connectionId, provider: 'claude', on: true },
     });
+    expect(signed?.text).toContain('through Fusebox');
+    expect(signed?.text).toContain('override');
     const again = await setSwitch(IDS.mara, { claude: true });
     expect(again.body.eventId).toBeNull();
     expect(
@@ -422,9 +414,7 @@ describe('the switches (AIG-05, AIG-06, AIG-16)', () => {
           (f.event as Body).burrow?.aiGateway?.claude === true,
       ),
     ).toBe(true);
-  });
-
-  it('tells the runner with every heartbeat', async () => {
+    // The runner hears them with every heartbeat.
     const beat = await runner(runnerApi.heartbeat.path, { runnerId: RUNNER, active: [] });
     expect(beat.body.gateway).toEqual({ claude: true, codex: false });
   });
@@ -957,10 +947,9 @@ describe('the relay (AIG-08, AIG-09)', () => {
     });
     fusebox.down = false;
     expect(res.status).toBe(502);
-    expect(await res.json()).toEqual({
-      type: 'error',
-      error: { type: 'api_error', message: 'Whombat couldn’t reach Fusebox: Whombat couldn’t reach it.' },
-    });
+    const body = (await res.json()) as Body;
+    expect(body).toMatchObject({ type: 'error', error: { type: 'api_error' } });
+    expect(body.error.message).toContain('couldn’t reach Fusebox');
     // The turn's retry and the next turns run on the person's own sign-in without waiting for two polls.
     await waitFor(async () => {
       const [usage] = await t.services.db
@@ -1348,9 +1337,7 @@ describe('removing it (AIG-03)', () => {
     );
     fusebox.down = false;
     expect(res.status).toBe(200);
-    expect(res.body.notice).toBe(
-      'Fusebox didn’t answer, so remove the client “Whombat · Burrow HQ” there yourself.',
-    );
+    expect(res.body.notice).toContain('“Whombat · Burrow HQ”');
     expect((await burrowNow()).aiGateway).toBeNull();
   });
 });

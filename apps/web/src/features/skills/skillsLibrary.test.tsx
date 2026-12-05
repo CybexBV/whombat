@@ -39,16 +39,6 @@ describe('Skills is a page of Settings: Skills and prompts (HSK-12; AP-5530)', (
     expect(screen.getByRole('heading', { level: 1, name: 'Skills and prompts' })).toBeTruthy();
     expect(document.querySelector('[data-settings-row="skills"]')?.getAttribute('aria-current')).toBe('page');
   });
-
-  it('has no Skills detail on the assistant’s page', async () => {
-    renderApp('/settings?tab=assistant', assistant());
-    await waitFor(() => expect(document.querySelector('[data-settings-detail="memory"]')).toBeTruthy(), {
-      timeout: 5000,
-    });
-    expect(document.querySelector('[data-settings-detail="skills"]')).toBeNull();
-    const pane = document.querySelector('[data-settings-pane="assistant"]') as HTMLElement;
-    expect(within(pane).queryByRole('region', { name: /^Skills · \d+$/ })).toBeNull();
-  });
 });
 
 describe('the list (HSK-10…HSK-13; AP-5531…AP-5535)', () => {
@@ -216,7 +206,7 @@ describe('Add skills: Hermes’s hub (HSK-06…HSK-09; AP-5542…AP-5549)', () =
     await waitFor(() => expect(row(list, 'openhue')).toBeTruthy());
   });
 
-  it('shows a blocked skill’s findings and Hermes’s reason, with no way to add it', async () => {
+  it('shows a blocked skill’s findings and Hermes’s reason, and a taken name, with no way to add either', async () => {
     const { user, dialog } = await openHub();
     await user.click(
       within(result(dialog, 'skills-sh/someone/agent-tricks/clipboard-sync')).getByRole('button', {
@@ -229,10 +219,8 @@ describe('Add skills: Hermes’s hub (HSK-06…HSK-09; AP-5542…AP-5549)', () =
     expect(within(dialog).queryByRole('button', { name: 'Add' })).toBeNull();
     await user.click(within(dialog).getAllByRole('button', { name: 'Back' })[0] as HTMLElement);
     expect(await within(dialog).findByRole('list', { name: 'Skills found' })).toBeTruthy();
-  });
 
-  it('says why a skill whose name is taken can’t be added', async () => {
-    const { user, dialog } = await openHub();
+    // A skill whose name is taken can't be added either, and says why.
     await user.click(
       within(result(dialog, 'anthropics/skills/skills/pdf')).getByRole('button', { name: /^pdf/ }),
     );

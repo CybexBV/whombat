@@ -37,6 +37,10 @@ describe('editing', () => {
     renderApp(ROOM, seeded());
     const row = await maraRow();
     expect(within(row).getByText('(edited)')).toBeTruthy();
+    // Links open in the message's text, with no card under it.
+    const links = within(row).getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('href'))).toContain('https://typeset.dev/docs/templates');
+    expect(row.querySelector('[data-link-preview]')).toBeNull();
 
     await user.click(within(await openMenu(user, row)).getByRole('menuitem', { name: 'Edit message' }));
     const editor = within(row).getByRole('textbox', { name: 'Edit message' });
@@ -59,21 +63,6 @@ describe('editing', () => {
     expect(within(newest).queryByRole('textbox', { name: 'Edit message' })).toBeNull();
     expect(newest.textContent).not.toContain('Maybe.');
     expect(within(row).getByText('The review is on Friday now.')).toBeTruthy();
-  });
-
-  it('offers no edit on the agent’s message, but you may delete it', async () => {
-    const user = userEvent.setup();
-    renderApp(ROOM, seeded());
-    const agent = await agentRow();
-    await user.click(
-      within(agent).getByRole('button', { name: `More actions for ${ASSISTANT_NAME}’s message` }),
-    );
-    const menu = await screen.findByRole('menu', { name: 'Message actions' });
-    const items = within(menu)
-      .getAllByRole('menuitem')
-      .map((i) => i.textContent);
-    expect(items).toContain('Delete message');
-    expect(items).not.toContain('Edit message');
   });
 });
 
@@ -132,6 +121,8 @@ describe('deleting', () => {
       within(agent).getByRole('button', { name: `More actions for ${ASSISTANT_NAME}’s message` }),
     );
     const menu = await screen.findByRole('menu', { name: 'Message actions' });
+    // No edit on the agent's message.
+    expect(within(menu).queryByRole('menuitem', { name: 'Edit message' })).toBeNull();
     await user.click(within(menu).getByRole('menuitem', { name: 'Delete message' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete this message?' });
     expect(within(dialog).getByText(new RegExp(`You’re removing ${ASSISTANT_NAME}’s message`))).toBeTruthy();
@@ -340,15 +331,5 @@ describe('reply in thread', () => {
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
     const box = within(pane).getByRole('textbox', { name: 'Reply in thread' });
     await waitFor(() => expect(document.activeElement).toBe(box));
-  });
-});
-
-describe('links', () => {
-  it('are opened in the message’s text, with no card under it', async () => {
-    renderApp(ROOM, seeded());
-    const row = await maraRow();
-    const links = within(row).getAllByRole('link');
-    expect(links.map((a) => a.getAttribute('href'))).toContain('https://typeset.dev/docs/templates');
-    expect(row.querySelector('[data-link-preview]')).toBeNull();
   });
 });

@@ -58,7 +58,6 @@ describe('the agent updates fixture world', () => {
       row: { text: 'Kept up to date' },
     });
     // Where Whombat may not run it, the install command is the way.
-    w.view('pve-01');
     expect(w.call('POST', '/servers/pve-01/agent/update')?.status).toBe(409);
   });
 

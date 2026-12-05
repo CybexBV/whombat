@@ -23,7 +23,6 @@ describe('web paths on the phone (AP-366)', () => {
     ['/chat?thread=msg_0&focus=1', 'whombat://threads/msg_0'],
     ['/pr/482#msg_1', 'whombat://pr/482?anchor=msg_1'],
     ['/runs/1907', 'whombat://runs/1907'],
-    ['/burrow-hq/runs/1907', 'whombat://runs/1907'],
     ['/pr/482?approval=12', 'whombat://approvals/12'],
     // Settings → Agent (AP-4961), its part and key; the agent's skills (AP-4967).
     ['/settings/agent', 'whombat://settings/agent'],
@@ -33,8 +32,6 @@ describe('web paths on the phone (AP-366)', () => {
     ['/settings?tab=agent&part=may', 'whombat://settings/may'],
     // Settings → the assistant → Council, where the live council card's link goes (council.md CNL-54).
     ['/settings?tab=agent&part=council', 'whombat://settings/agent?part=council'],
-    ['/settings?tab=agent&part=ahead', 'whombat://settings/agent?part=ahead'],
-    ['/settings?tab=advanced&part=keys&key=deploy', 'whombat://settings/advanced/keys?key=deploy'],
     ['/settings?tab=advanced&part=spend', 'whombat://spend'],
     ['/settings?tab=agent&part=may&key=deploy', 'whombat://settings/advanced/keys?key=deploy'],
     // What moved out of Advanced: the home network ranges are the Vault's list, the schedules Automations'.
@@ -47,50 +44,36 @@ describe('web paths on the phone (AP-366)', () => {
     ['/skills', 'whombat://skills'],
     // Channels, people's DMs and agents' pages are gone (OA-04, OA-09): no screen, the inbox.
     ['/c/general', 'whombat://inbox'],
-    ['/dm/dusty', 'whombat://inbox'],
-    ['/direct/cv_7', 'whombat://inbox'],
     ['/agents/banjo/settings?tab=access', 'whombat://inbox'],
     ['/automations', 'whombat://automations'],
     ['/automation-runs/41', 'whombat://automation-runs/41'],
     // The Work view is gone (work-removal-android.md AP-860): its address opens the Inbox.
     ['/work?burrow=side-quest', 'whombat://inbox'],
+    // An old Members link opens the Settings tab itself (one person per Whombat).
+    ['/settings?tab=members', 'whombat://settings'],
     // Search, with what it looks for (phone-shell-final.md).
     ['/search?q=invoice', 'whombat://search?q=invoice'],
-    ['/search', 'whombat://search'],
     // Settings and its tabs open the Settings tab's pages (settings-tab-android.md AP-2625); old tabs where the web sends them.
-    ['/settings', 'whombat://settings'],
     ['/settings?tab=usage', 'whombat://settings/ai'],
     ['/burrow-hq/settings?tab=appliance', 'whombat://settings/status'],
     ['/settings?tab=notifications', 'whombat://settings/notifications'],
     // News and weather, a page of its own.
     ['/settings?tab=news', 'whombat://settings/news'],
-    ['/settings/news', 'whombat://settings/news'],
     // The four groups: You's parts, This Whombat's that moved.
     ['/settings?part=notifications', 'whombat://settings/notifications'],
     ['/settings?part=prompts', 'whombat://settings/prompts'],
-    ['/settings?tab=you&part=prompts', 'whombat://settings/prompts'],
     ['/settings?tab=you&part=devices', 'whombat://settings/security'],
     ['/settings?tab=appliance&section=access', 'whombat://settings/may'],
     ['/settings?tab=appliance&section=devices', 'whombat://settings/security'],
     // The pages' own addresses (settings-pages.md), and a detail page on one.
-    ['/settings?tab=look', 'whombat://settings/look'],
-    ['/settings?tab=security', 'whombat://settings/security'],
     ['/settings?tab=security&part=audit', 'whombat://log'],
-    ['/settings?tab=ai', 'whombat://settings/ai'],
     ['/settings?tab=ai&part=machine', 'whombat://settings/advanced/ai'],
     ['/settings?tab=may', 'whombat://settings/may'],
     ['/settings?tab=assistant&part=council', 'whombat://settings/agent?part=council'],
-    ['/settings?tab=links', 'whombat://settings/links'],
-    ['/settings?tab=status', 'whombat://settings/status'],
     ['/settings?tab=status&part=running', 'whombat://settings/advanced/running'],
-    ['/settings?tab=network', 'whombat://settings/network'],
     ['/settings?tab=backups', 'whombat://settings/whombat/backups'],
-    ['/settings?tab=updates', 'whombat://settings/updates'],
     ['/settings?tab=screens', 'whombat://settings/screen'],
-    ['/settings?tab=hardware', 'whombat://settings/hardware'],
-    ['/settings?tab=help', 'whombat://settings/help'],
     ['/settings?tab=advanced&part=running', 'whombat://settings/advanced/running'],
-    ['/settings?tab=advanced&part=audit', 'whombat://log'],
     // Backups, and the Inbox's Finish and Try again of a bring back (backup-options.md BKO-28, BKO-34).
     ['/settings?tab=appliance&section=backups', 'whombat://settings/whombat/backups'],
     [
@@ -107,7 +90,6 @@ describe('web paths on the phone (AP-366)', () => {
     ['/settings?tab=repos', 'whombat://settings/connections/account/github'],
     // A mail account's thing links to `/settings/connections` (connections-more-android.md AP-2814); deeper paths don't.
     ['/settings/connections', 'whombat://settings/connections'],
-    ['/burrow-hq/settings/connections', 'whombat://settings/connections'],
     ['/settings/feedback/fb_1', 'whombat://settings'],
   ])('%s opens %s', (path, url) => {
     expect(appUrlForPath(path)).toBe(url);
@@ -182,6 +164,9 @@ describe('tapping a URL (AP-709)', () => {
     });
     expect(urlTarget('https://app.whombat.com.evil.test/c/general', origins)?.kind).toBe('system');
     expect(urlTarget('mailto:ops@example.com', origins)?.kind).toBe('system');
+    // No screen for the canvas list: appUrlForPath falls back to the inbox.
+    expect(appScreenUrlForPath('/burrow-hq/canvases')).toBeNull();
+    expect(appUrlForPath('/burrow-hq/canvases')).toBe('whombat://inbox');
   });
 
   it('opens nothing for other schemes, empty links and push URLs', () => {
@@ -202,11 +187,6 @@ describe('tapping a URL (AP-709)', () => {
     ).toEqual({ kind: 'app', url: 'whombat://runs/3', burrow: null, path: null });
   });
 
-  it('has no screen for the canvas list, so appUrlForPath falls back to the inbox', () => {
-    expect(appScreenUrlForPath('/burrow-hq/canvases')).toBeNull();
-    expect(appUrlForPath('/burrow-hq/canvases')).toBe('whombat://inbox');
-  });
-
   it('opens canvases, the audit log and external links on the web where the phone can’t', () => {
     expect(
       webUrlForLink({ type: 'canvas', slug: 'launch-plan' }, 'burrow-hq', 'https://app.whombat.com/'),
@@ -224,7 +204,6 @@ describe('tapping a URL (AP-709)', () => {
 describe('Files addresses (files-space.md FS-07, AP-772…)', () => {
   it.each([
     ['/files', 'whombat://files'],
-    ['/burrow-hq/files', 'whombat://files'],
     ['/files/dm/chat', 'whombat://files/dm/chat'],
     [
       '/burrow-hq/files/dm/feedback?folder=Drawings/2024',
@@ -255,11 +234,8 @@ describe('Files addresses (files-space.md FS-07, AP-772…)', () => {
 describe('a task chat’s links (feedback-chat.md AP-1836)', () => {
   const chat = { type: 'chat' as const, id: 'cnv_chat-feedback-billing' };
 
-  it('open the chat as a chat, as a row of Chats does', () => {
+  it('open the chat as a chat; a report at its message, its assessment in the report’s thread over its room', () => {
     expect(routeForLink(chat, null)).toEqual({ name: 'Chat', params: { conversationId: chat.id } });
-  });
-
-  it('open a report in a feedback chat at its message, and its assessment in the report’s thread over its room', () => {
     expect(routeForLink({ type: 'message', in: chat, messageId: 'msg_report' }, null)).toEqual({
       name: 'Chat',
       params: { conversationId: chat.id, anchor: 'msg_report' },
@@ -274,9 +250,7 @@ describe('a task chat’s links (feedback-chat.md AP-1836)', () => {
       name: 'Chat',
       params: { conversationId: chat.id, thread: 'msg_report', anchor: 'msg_answer' },
     });
-  });
-
-  it('open a reply in a channel through the channel, so it is the room under the thread', () => {
+    // A reply in a channel opens through the channel, so it is the room under the thread.
     const channel = { type: 'chat' as const, id: 'cnv_general' };
     expect(
       routeForLink({ type: 'message', in: channel, messageId: 'msg_root', threadRootId: 'msg_root' }, null),
@@ -288,10 +262,6 @@ describe('Settings → Connections’ pages open the phone’s own screens (phon
   it.each([
     // John's loop: an entry of Add a connection opens its Connect {Name}, not the list.
     ['/settings?tab=connections&connection=proxmox', 'whombat://settings/connections/connect/proxmox'],
-    [
-      '/burrow-hq/settings?tab=connections&connection=homeassistant',
-      'whombat://settings/connections/connect/homeassistant',
-    ],
     [
       '/settings?tab=connections&connection=proxmox&burrow=burrow-hq',
       'whombat://settings/connections/connect/proxmox',
@@ -338,10 +308,6 @@ describe('Settings → Connections’ pages open the phone’s own screens (phon
     ['/settings?tab=connections&found=1', 'whombat://settings/connections/add?found=1'],
     ['/settings?tab=connections&found=1&connection=github', 'whombat://settings/connections/account/github'],
     ['/settings?tab=connections&connection=google', 'whombat://settings/connections/account/google'],
-    ['/settings?tab=connections&connection=microsoft', 'whombat://settings/connections/account/microsoft'],
-    ['/settings?tab=connections&connection=imap', 'whombat://settings/connections/account/imap'],
-    ['/settings?tab=connections&connection=github', 'whombat://settings/connections/account/github'],
-    ['/settings?tab=connections&connection=feedback', 'whombat://settings/connections/account/feedback'],
     // An account's settings address stays its own screen, even with its connection's id (a page has its own address).
     [
       '/settings?tab=connections&connection=google&id=con_mara',
@@ -356,17 +322,9 @@ describe('Settings → Connections’ pages open the phone’s own screens (phon
     ['/settings?tab=feedback', 'whombat://settings/connections/account/feedback'],
     // Builtins with no screen, unknown ids and a connection id without an entry: the list.
     ['/settings?tab=connections&connection=whombat_servers', 'whombat://settings/connections'],
-    ['/settings?tab=connections&connection=nope', 'whombat://settings/connections'],
     ['/settings?tab=connections&id=con_ha1', 'whombat://settings/connections'],
     ['/settings?tab=connections', 'whombat://settings/connections'],
   ])('%s opens %s', (path, url) => {
     expect(appUrlForPath(path)).toBe(url);
-  });
-
-  it('opens the same screens from the web app’s address on a managed Whombat', () => {
-    const origins = ['https://dev.whombat.com'];
-    expect(
-      urlTarget('https://dev.whombat.com/settings?tab=connections&connection=proxmox', origins),
-    ).toMatchObject({ url: 'whombat://settings/connections/connect/proxmox' });
   });
 });

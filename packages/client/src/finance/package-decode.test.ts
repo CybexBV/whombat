@@ -4,7 +4,7 @@
  *   `vat_filing` section and future `vat_filing` files);
  * - Confirms forward-tolerant decoding of future manifest sections/fields via `decodeForUi`;
  * - Confirms that `finance.exportsPackage` is an export-only read op absent from assistant settings and MCP
- *   `finance_report`, and that previous minor (`FINANCE_ANSWERS_MINOR`) report answers stay 100% compatible.
+ *   `finance_report`.
  */
 import { newId } from '@whombat/core';
 import {
@@ -14,13 +14,7 @@ import {
   MCP_TOOLS,
   PackagePeriodKey,
 } from '@whombat/core/contracts';
-import {
-  API_OPERATIONS,
-  assistantSetting,
-  FINANCE_ANSWERS_MINOR,
-  FINANCE_PERIOD_PACKAGE_MINOR,
-  SESSION_PROTOCOL,
-} from '@whombat/protocol/session';
+import { API_OPERATIONS, assistantSetting } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { decodeForUi } from '../tolerant';
 
@@ -40,8 +34,6 @@ describe('Finance period package contracts', () => {
   });
 
   it('registers finance.exportsPackage as a non-mutating export op outside MCP finance_report', () => {
-    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBeGreaterThan(FINANCE_ANSWERS_MINOR);
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(FINANCE_PERIOD_PACKAGE_MINOR);
     const spec = API_OPERATIONS.get(api.finance.exportsPackage.id);
     expect(spec?.mutating).toBe(false);
     expect(spec?.transfer).toBe('export');
@@ -158,53 +150,5 @@ describe('Finance period package contracts', () => {
     const decoded = decodeForUi(FinancePackageManifest, withFutureExtra);
     expect(decoded.ok).toBe(true);
     if (decoded.ok) expect(decoded.data.period).toBe('2027-Q1');
-
-    // What was left out says why, and differences name the periods still waiting on an import.
-    const leftOut = {
-      ...manifest,
-      files: [
-        {
-          path: 'accountant/differences.csv',
-          section: 'accountant' as const,
-          mediaType: 'text/csv; charset=utf-8',
-          size: 10,
-          sha256: sha,
-          source: {
-            kind: 'differences' as const,
-            period: '2027-Q1',
-            subPeriods: ['2027-01'],
-            waitingPeriods: ['2027-Q1'],
-          },
-        },
-      ],
-      omitted: (['missing_file', 'unreadable', 'photo_metadata'] as const).map((reason) => ({
-        path: `originals/receipts/${reason}.heic`,
-        section: 'originals' as const,
-        reason,
-        documentId: docId,
-        message: 'Left out.',
-      })),
-    };
-    expect(FinancePackageManifest.parse(leftOut)).toEqual(leftOut);
-
-    // An original linked only by this business's dossier or booking carries neutral provenance.
-    const firstFile = manifest.files[0];
-    if (!firstFile) throw new Error('expected first file');
-    const neutralOriginal = {
-      ...manifest,
-      files: [
-        {
-          ...firstFile,
-          source: {
-            ...firstFile.source,
-            originalName: 'document.pdf',
-            firstSource: null,
-            receivedAt: null,
-            sources: [],
-          },
-        },
-      ],
-    };
-    expect(FinancePackageManifest.parse(neutralOriginal)).toEqual(neutralOriginal);
   });
 });

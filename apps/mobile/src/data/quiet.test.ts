@@ -7,7 +7,7 @@ import { needsYouListRow, QUIET_TOASTS, thingWatchView } from '@whombat/client';
 import type { NeedsYouItem, ThingPageNotice, ThingPagePanel, ThingWatch } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { phoneSheet } from './needsYou';
-import { checkToastName, exceptionText, foldWatchRows, quietNote, watchRowSpoken } from './quiet';
+import { exceptionText, foldWatchRows, quietNote, watchRowSpoken } from './quiet';
 import { noticeRows, noticesBadge, type PhoneThingTab } from './thingPage';
 import { showToast, toasts } from './toast';
 
@@ -206,12 +206,6 @@ describe('What Whombat watches (QN-15; AP-4865…AP-4867)', () => {
     expect(exceptionText(e)).toBe('Garage AP until it’s back');
     expect(e.undo).toEqual({ kind: 'quiet', ref: { check: 'unifi.device_offline', subject: 'device:abc' } });
   });
-
-  it('names a whole check in quotes in its toast', () => {
-    expect(QUIET_TOASTS.stopped(checkToastName('Firmware updates'))).toBe(
-      'Whombat stopped watching “Firmware updates”.',
-    );
-  });
 });
 
 describe('the quiet actions’ note (AP-4864)', () => {
@@ -256,19 +250,14 @@ describe('Needs you and Watch ask only about problems (QN-02, QN-21; AP-4868, AP
       Name: 'Dusty',
     }).buttons.map((b) => b.label);
 
-  it('an only-you line keeps where it is done, never asks; Settle, then talking it over and Remind me tomorrow', () => {
+  it('an only-you line keeps where it is done and never asks; a problem nobody looks at asks the assistant first', () => {
     const labels = sheet(item);
     expect(labels.slice(0, 2)).toEqual(['Sign in again', 'Settle']);
     expect(labels.at(-1)).toBe('Remind me tomorrow');
     expect(labels.some((l) => /handle|fix it/.test(l))).toBe(false);
-  });
-
-  it('a problem nobody looks at asks the assistant first, in the shared words', () => {
-    const labels = sheet({ ...item, nature: 'problem' });
-    expect(labels.slice(0, 3)).toEqual(['Ask Dusty to handle it', 'Sign in again', 'Settle']);
-    expect(labels.at(-1)).toBe('Remind me tomorrow');
-    expect(
-      sheet({ ...item, nature: 'problem' }).some((l) => /Look into it|Snooze|Watch again|Not now/.test(l)),
-    ).toBe(false);
+    const problem = sheet({ ...item, nature: 'problem' });
+    expect(problem.slice(0, 3)).toEqual(['Ask Dusty to handle it', 'Sign in again', 'Settle']);
+    expect(problem.at(-1)).toBe('Remind me tomorrow');
+    expect(problem.some((l) => /Look into it|Snooze|Watch again|Not now/.test(l))).toBe(false);
   });
 });

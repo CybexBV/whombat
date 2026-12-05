@@ -46,23 +46,20 @@ function worker(url = '/sw.js') {
 }
 
 describe('the web push worker', () => {
-  it('has exactly the shared words per kind', () => {
+  it('has exactly the shared words per kind, in English and Dutch', () => {
+    // The worker can't import the shared package, so its copies are read from its source.
     const { source } = worker();
-    const block = source.slice(source.indexOf('const GENERIC_TEXT'), source.indexOf('};') + 2);
-    const words = Object.fromEntries(
-      [...block.matchAll(/(\w+): '([^']+)'/g)].map((m) => [m[1] as string, m[2] as string]),
-    );
-    expect(words).toEqual(pushText());
-  });
-
-  it('has exactly the shared Dutch words per kind', () => {
-    const { source } = worker();
-    const start = source.indexOf('const GENERIC_TEXT_NL');
-    const block = source.slice(start, source.indexOf('};', start) + 2);
-    const words = Object.fromEntries(
-      [...block.matchAll(/(\w+): '([^']+)'/g)].map((m) => [m[1] as string, m[2] as string]),
-    );
-    expect(words).toEqual(pushText('nl-NL'));
+    for (const [name, words] of [
+      ['GENERIC_TEXT', pushText()],
+      ['GENERIC_TEXT_NL', pushText('nl-NL')],
+    ] as const) {
+      const start = source.indexOf(`const ${name} `);
+      const block = source.slice(start, source.indexOf('};', start) + 2);
+      const found = Object.fromEntries(
+        [...block.matchAll(/(\w+): '([^']+)'/g)].map((m) => [m[1] as string, m[2] as string]),
+      );
+      expect(found, name).toEqual(words);
+    }
   });
 
   it('shows a managed push’s preview under its tag, quietly replacing the one before', async () => {
@@ -124,7 +121,14 @@ describe('a push without a preview', () => {
     it(`never shows the managed push’s preview (${language})`, async () => {
       const w = worker(url);
       await w.push({ ...secret, kind: 'message', ref: 'r1', preview: false });
-      expect(w.shown.map((s) => [s.title, s.options.body])).toEqual([['Whombat', lines.message]]);
+      await w.push({ ...secret, kind: 'approval', ref: 'r2', generic: true });
+      // Control's fixed English text from before the flag counts as no preview too.
+      await w.push({ title: 'Whombat', body: 'Whombat needs you', kind: 'run', ref: 'r3' });
+      expect(w.shown.map((s) => [s.title, s.options.body])).toEqual([
+        ['Whombat', lines.message],
+        ['Whombat', lines.approval],
+        ['Whombat', lines.run],
+      ]);
       expect(JSON.stringify(w.shown)).not.toContain('Salaries');
     });
 

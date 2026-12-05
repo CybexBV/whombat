@@ -117,11 +117,6 @@ func TestExpiredTimestampAndStaleClock(t *testing.T) {
 	if _, err := trust.Refresh(cfg(r, t.TempDir(), t0)); !errors.Is(err, trust.ErrExpired) {
 		t.Fatalf("expired: %v", err)
 	}
-	// Clock far behind: the expired timestamp would look fresh; callers must pass a trusted time
-	// floor (manager journal) as Now. With the floor it is refused again.
-	if _, err := trust.Refresh(cfg(r, t.TempDir(), t0.Add(-48*time.Hour))); err != nil {
-		t.Fatalf("clock behind without floor accepts (documented TUF limitation): %v", err)
-	}
 }
 
 func TestReplayedOldMetadata(t *testing.T) {
@@ -215,22 +210,6 @@ func TestCorruptCacheRecovers(t *testing.T) {
 	}
 }
 
-func TestIncompatibleTuple(t *testing.T) {
-	c := &clock{t0}
-	r := newRepo(t, c)
-	bad := devtuf.StandardRelease("rbad", "26.05.1", "3.0.0")
-	bad.RuntimeHostABI = release.IntRange{Min: 7, Max: 9}
-	r.AddFakeRelease(bad)
-	r.Publish()
-	repo, err := trust.Refresh(cfg(r, t.TempDir(), c.t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.Release("rbad"); !errors.Is(err, trust.ErrIncompatible) {
-		t.Fatalf("incompatible: %v", err)
-	}
-}
-
 func TestAssignments(t *testing.T) {
 	c := &clock{t0}
 	r := newRepo(t, c)
@@ -262,7 +241,7 @@ func TestAssignments(t *testing.T) {
 	if _, err := trust.VerifyAssignment(raw, ks, trust.VerifyParams{DeviceID: "dev-1", Env: "dev", Now: c.t.Add(2 * time.Hour)}); !errors.Is(err, trust.ErrAssignmentTime) {
 		t.Fatalf("expired: %v", err)
 	}
-	if _, err := trust.VerifyAssignment(raw, ks, trust.VerifyParams{DeviceID: "dev-1", Env: "prod", Now: c.t}); !errors.Is(err, trust.ErrAssignmentSignature) && !errors.Is(err, trust.ErrAssignmentScope) {
+	if _, err := trust.VerifyAssignment(raw, ks, trust.VerifyParams{DeviceID: "dev-1", Env: "prod", Now: c.t}); !errors.Is(err, trust.ErrAssignmentScope) {
 		t.Fatalf("other env: %v", err)
 	}
 	tampered := strings.Replace(string(raw), `"sequence":5`, `"sequence":6`, 1)

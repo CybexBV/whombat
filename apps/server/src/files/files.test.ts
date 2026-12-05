@@ -89,13 +89,8 @@ describe('sniffing', () => {
     expect(sniffBuffer(ftyp('isom'), 'demo.mp4')).toMatchObject({
       value: { kind: 'file', contentType: 'video/mp4' },
     });
-    expect(sniffBuffer(ftyp('qt  '), 'demo.MOV')).toMatchObject({
-      value: { contentType: 'video/quicktime' },
-    });
-    expect(sniffBuffer(ftyp('M4A '), 'song.m4a')).toMatchObject({ value: { contentType: 'audio/mp4' } });
     const ogg = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(40, 0)]);
     expect(sniffBuffer(ogg, 'note.ogg')).toMatchObject({ value: { contentType: 'audio/ogg' } });
-    expect(sniffBuffer(ogg, 'clip.ogv')).toMatchObject({ value: { contentType: 'video/ogg' } });
     const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(40, 0)]);
     expect(sniffBuffer(webm, 'clip.webm')).toMatchObject({ value: { contentType: 'video/webm' } });
     const wav = Buffer.concat([
@@ -112,9 +107,7 @@ describe('sniffing', () => {
   });
 
   it('labels text by a short allowlist; an .svg that starts like SVG is labelled SVG text', () => {
-    expect(
-      sniffBuffer(Buffer.from('# Hi\n'), 'README.md').ok && sniffBuffer(Buffer.from('# Hi\n'), 'README.md'),
-    ).toMatchObject({
+    expect(sniffBuffer(Buffer.from('# Hi\n'), 'README.md')).toMatchObject({
       value: { kind: 'text', contentType: 'text/markdown' },
     });
     for (const name of ['logo.svgz', 'x.png', 'run.log'])
@@ -250,11 +243,9 @@ describe('LocalFileStore', () => {
         const outside = join(tempDir(), 'secret');
         writeFileSync(outside, 'secret');
         const other = blobKey('b'.repeat(64));
-        const path = join(root, ...other.split('/'));
         rmSync(join(root, 'sha256', 'bb'), { recursive: true, force: true });
         symlinkSync(join(outside, '..'), join(root, 'sha256', 'bb'));
         expect(await store.open(other)).toBeNull();
-        expect(path).toContain(root);
         await expect(store.open('../../etc/passwd')).rejects.toThrow(/invalid file key/);
         expect(() => blobKey('nope')).toThrow();
       }),

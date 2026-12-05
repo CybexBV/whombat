@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type TrackerDriver, TrackerFailure, type TrackerItem } from './driver';
-import { bindDriver, DRIVER_TIMEOUTS, wordsOfDriver } from './drivers';
+import { bindDriver, DRIVER_TIMEOUTS } from './drivers';
 import { AccessRefused, SourceProblem, TrackerConflict, TrackerNotFound, TrackerRefusal } from './errors';
 
 const CONN = { id: 'con_acme', label: 'Acme dev', baseUrl: 'https://acme.test', token: 'secret' };
@@ -186,9 +186,5 @@ describe('a bound driver', () => {
     expect(bindDriver(driver({ prLine: () => '  Acme ticket: #12  ' }), CONN).prLine(12)).toBe(
       'Acme ticket: #12',
     );
-  });
-
-  it('names an unknown tracker plainly when no driver is there', () => {
-    expect(wordsOfDriver(null)).toEqual({ product: 'the tracker', team: 'the team' });
   });
 });

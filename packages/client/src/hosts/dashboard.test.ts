@@ -8,7 +8,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import { figureCharts, placePanels } from '../home/thingPage';
 import {
-  DASHBOARD_RANGE_WORDS,
   dashboardGuests,
   parseDashboardRange,
   SERVER_DASHBOARD_PHONE_RANGES,
@@ -117,37 +116,44 @@ describe('a server’s Summary for every kind (DS-09, AP-2007)', () => {
     ]);
   });
 
-  for (const id of DASHBOARD_FIXTURE_IDS)
-    for (const range of SERVER_DASHBOARD_RANGES)
-      it(`${id} over ${range}: valid panels, filled chart rows, links to tabs that exist`, () => {
-        const panels = build(id, range);
-        for (const p of panels) {
-          const r = ThingPagePanelSchema.safeParse(p);
-          expect(r.success, `${p.id}: ${JSON.stringify(r.error?.issues.slice(0, 2))}`).toBe(true);
-        }
-        expect(new Set(panels.map((p) => p.id)).size).toBe(panels.length);
-        const placed = placePanels(panels);
-        for (const row of placed.chart) expect(row.reduce((a, c) => a + c.span, 0)).toBe(3);
-        const kpis = panel(panels, 'figures', 'kpis');
-        expect(kpis.items.length).toBeGreaterThanOrEqual(3);
-        const tabs = serverDashboardTabs(serverDashboardKind(fx[id].detail));
-        for (const l of links(panels)) {
-          if (l.kind === 'tab') expect(tabs, l.label).toContain(l.tab);
-          if (l.kind === 'href') expect(HomeHref.safeParse(l.href).success, l.href).toBe(true);
-          expect(l.label.length).toBeLessThanOrEqual(30);
-        }
-        // Every chart sits behind a figure (connections-page.md CN-05, CT-449): none is a card of its own.
-        expect(
-          figureCharts(panels)
-            .panels.filter((p) => p.kind === 'chart')
-            .map((p) => p.id),
-        ).toEqual([]);
-        for (const k of kpis.items)
-          if (k.link?.kind === 'tab') expect(tabs, k.link.label).toContain(k.link.tab);
-        const chart = panel(panels, 'cpu', 'chart');
-        expect(chart.timestamps.length).toBeGreaterThan(0);
-        expect(chart.series[0]?.values.length).toBe(chart.timestamps.length);
-      });
+  // Every kind over 24 hours, and every range on one server: the kind decides the panels, the range only the series.
+  const cases: [DashboardFixtureId, HostSeriesRange][] = [
+    ...DASHBOARD_FIXTURE_IDS.map((id): [DashboardFixtureId, HostSeriesRange] => [id, '24h']),
+    ...SERVER_DASHBOARD_RANGES.filter((r) => r !== '24h').map((r): [DashboardFixtureId, HostSeriesRange] => [
+      'pve-02',
+      r,
+    ]),
+  ];
+  for (const [id, range] of cases)
+    it(`${id} over ${range}: valid panels, filled chart rows, links to tabs that exist`, () => {
+      const panels = build(id, range);
+      for (const p of panels) {
+        const r = ThingPagePanelSchema.safeParse(p);
+        expect(r.success, `${p.id}: ${JSON.stringify(r.error?.issues.slice(0, 2))}`).toBe(true);
+      }
+      expect(new Set(panels.map((p) => p.id)).size).toBe(panels.length);
+      const placed = placePanels(panels);
+      for (const row of placed.chart) expect(row.reduce((a, c) => a + c.span, 0)).toBe(3);
+      const kpis = panel(panels, 'figures', 'kpis');
+      expect(kpis.items.length).toBeGreaterThanOrEqual(3);
+      const tabs = serverDashboardTabs(serverDashboardKind(fx[id].detail));
+      for (const l of links(panels)) {
+        if (l.kind === 'tab') expect(tabs, l.label).toContain(l.tab);
+        if (l.kind === 'href') expect(HomeHref.safeParse(l.href).success, l.href).toBe(true);
+        expect(l.label.length).toBeLessThanOrEqual(30);
+      }
+      // Every chart sits behind a figure (connections-page.md CN-05, CT-449): none is a card of its own.
+      expect(
+        figureCharts(panels)
+          .panels.filter((p) => p.kind === 'chart')
+          .map((p) => p.id),
+      ).toEqual([]);
+      for (const k of kpis.items)
+        if (k.link?.kind === 'tab') expect(tabs, k.link.label).toContain(k.link.tab);
+      const chart = panel(panels, 'cpu', 'chart');
+      expect(chart.timestamps.length).toBeGreaterThan(0);
+      expect(chart.series[0]?.values.length).toBe(chart.timestamps.length);
+    });
 
   it('pve-02 (Proxmox VE): figures in words, two chart rows, busiest machines, backups; the rest in details', () => {
     const panels = build('pve-02');
@@ -671,9 +677,6 @@ describe('ranges, series and links', () => {
     expect(parseDashboardRange('7d')).toBe('7d');
     expect(parseDashboardRange('2y')).toBe('24h');
     expect(parseDashboardRange('90d', SERVER_DASHBOARD_PHONE_RANGES)).toBe('24h');
-    expect(SERVER_DASHBOARD_RANGES.map((r) => DASHBOARD_RANGE_WORDS[r]).join(' · ')).toBe(
-      '1h · 6h · 24h · 7d · 30d · 90d',
-    );
   });
 
   it('asks for the base series, every sensor and up to eight volumes', () => {

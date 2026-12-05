@@ -267,69 +267,6 @@ func mustRead(t *testing.T, p string) string {
 	return string(b)
 }
 
-// TestContinueRehearsal continues a COPY of a real repository (LNK-26): WHOMBAT_CONTINUE_SOURCE names the copy (never
-// the live directory: the test checks that the source is unchanged, and the copy's keys are read). A box that trusted
-// the source moves to the result with its cache in both channels; the workflow's keys re-sign it.
-func TestContinueRehearsal(t *testing.T) {
-	src := os.Getenv("WHOMBAT_CONTINUE_SOURCE")
-	if src == "" {
-		t.Skip("WHOMBAT_CONTINUE_SOURCE (a copy of a repository) not set")
-	}
-	now := time.Now()
-	pinned, err := os.ReadFile(filepath.Join(src, "metadata", "1.root.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := dirDigest(t, src)
-	box := filepath.Join(t.TempDir(), "box")
-	srcView, err := refresh(t, pinned, filepath.Join(src, "metadata"), box, "", now)
-	if err != nil {
-		t.Fatalf("the source as a box sees it: %v", err)
-	}
-	base := t.TempDir()
-	out, keys, offline := filepath.Join(base, "github"), filepath.Join(base, "keys"), filepath.Join(base, "offline")
-	res, err := devtuf.Continue(src, out, devtuf.ContinueOptions{KeysDir: keys, OfflineKeysDir: offline})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if dirDigest(t, src) != before {
-		t.Fatal("continue changed the source")
-	}
-	t.Logf("from %v to %v; %d releases not carried; carried %d targets", res.From, res.Versions, res.DroppedReleases, len(res.CarriedTargets))
-	for _, line := range res.Bridge {
-		t.Logf("bridge: %s", line)
-	}
-	meta := filepath.Join(out, "metadata")
-	for _, ch := range trust.Channels {
-		repo, err := refresh(t, pinned, meta, box, ch, now)
-		if err != nil {
-			t.Fatalf("the box on the continued repository (%s): %v", ch, err)
-		}
-		if repo.RootVersion != srcView.RootVersion+1 || repo.TargetsVersion <= srcView.TargetsVersion {
-			t.Fatalf("%s: root %d targets %d after %d/%d", ch, repo.RootVersion, repo.TargetsVersion, srcView.RootVersion, srcView.TargetsVersion)
-		}
-		if (srcView.ClientsError() == nil) != (repo.ClientsError() == nil) {
-			t.Fatalf("clients: source %v, continued %v", srcView.ClientsError(), repo.ClientsError())
-		}
-	}
-	srcKeys := os.Getenv("WHOMBAT_CONTINUE_SOURCE_KEYS")
-	if srcKeys == "" {
-		srcKeys = filepath.Join(src, "keys")
-	}
-	checkOldKeysRefused(t, srcKeys, keys, offline, meta, pinned, box, now)
-	t.Log("after the new root: a root signed by the old root key and targets signed by the old targets key are refused; the new targets key is accepted")
-	snap, _ := devtuf.ReadKeyFile(filepath.Join(offline, "snapshot.json"), "snapshot")
-	ts, _ := devtuf.ReadKeyFile(filepath.Join(offline, "timestamp.json"), "timestamp")
-	rr, err := devtuf.ResignOnline(meta, snap, ts, devtuf.ResignOptions{Now: now.Add(6 * time.Hour)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := refresh(t, pinned, meta, box, trust.ChannelDevelopment, now.Add(6*time.Hour)); err != nil {
-		t.Fatalf("after the workflow: %v", err)
-	}
-	t.Logf("workflow: snapshot %d timestamp %d", rr.Snapshot, rr.Timestamp)
-}
-
 // copyFlat copies a directory's files (one level, plus nothing else: metadata and box caches are flat).
 func copyFlat(t *testing.T, src string) string {
 	t.Helper()

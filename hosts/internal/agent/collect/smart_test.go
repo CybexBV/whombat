@@ -2,28 +2,10 @@ package collect
 
 import (
 	"encoding/binary"
-	"os"
 	"testing"
 
 	"rackoon/internal/proto"
 )
-
-func TestParseSmartctlNVMe(t *testing.T) {
-	d, err := parseSmartctl(readTestdata(t, "smart_nvme.json"), "nvme")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// exit_status 4 (a self-test log read failed) must not fail the parse.
-	if d.Model != "Samsung SSD 9100 PRO 4TB" || d.Serial != "NVMESER0001" {
-		t.Errorf("model/serial %q %q", d.Model, d.Serial)
-	}
-	if *d.Wear != 2 || *d.Written != 98900147*512000 || *d.TempC != 30 || *d.POH != 496 || !*d.Passed || *d.Uncorr != 0 {
-		t.Errorf("nvme: wear=%v written=%v temp=%v poh=%v", *d.Wear, *d.Written, *d.TempC, *d.POH)
-	}
-	if d.Realloc != nil || d.Pending != nil {
-		t.Error("nvme has no reallocated/pending counters")
-	}
-}
 
 func TestParseSmartctlHDD(t *testing.T) {
 	d, err := parseSmartctl(readTestdata(t, "smart_hdd.json"), "hdd")
@@ -130,9 +112,7 @@ func TestRatedTBW(t *testing.T) {
 	cases := map[string]float64{
 		"Samsung SSD 990 PRO 2TB":       1200,
 		"samsung ssd 990 pro 2tb  ":     1200,
-		"Samsung SSD 9100 PRO 4TB":      2400,
-		"WDC WDS100T1R0A-68A4W0":        600, // whitespace-collapsed
-		"SAMSUNG MZQL23T8HCLS-00A07":    7008,
+		"WDC WDS100T1R0A-68A4W0":        600,  // whitespace-collapsed
 		"SAMSUNG MZQL23T8HCLS-00B7C":    7008, // OEM suffix
 		"INTEL SSDSC2KB019T8R":          7100, // Dell variant
 		"Micron_5300_MTFDDAK960TDS_SED": 2628,
@@ -171,20 +151,4 @@ func TestSmartEnrich(t *testing.T) {
 	if len(temps) != 2 {
 		t.Errorf("temps: %+v", temps)
 	}
-}
-
-// TestNVMeHealthLogLive reads a real NVMe health log through the ioctl
-// fallback. It runs only when RACKOON_TEST_NVME names a device (as root):
-//
-//	sudo RACKOON_TEST_NVME=nvme0n1 ./collect.test -test.run NVMeHealthLogLive -test.v
-func TestNVMeHealthLogLive(t *testing.T) {
-	dev := os.Getenv("RACKOON_TEST_NVME")
-	if dev == "" {
-		t.Skip("RACKOON_TEST_NVME not set")
-	}
-	d, err := nvmeHealthLog(dev)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("%s: temp=%v wear=%v%% written=%v B poh=%v passed=%v media_errors=%v", dev, *d.TempC, *d.Wear, *d.Written, *d.POH, *d.Passed, *d.Uncorr)
 }

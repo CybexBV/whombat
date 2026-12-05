@@ -14,13 +14,11 @@ import {
 } from './merge';
 
 describe('settings titles', () => {
-  it('names the fields Whombat knows', () => {
+  it('names the fields Whombat knows, and counts the rest', () => {
     expect(settingsTitle(['name', 'description'], 'pve-01')).toBe('Changed the name and notes of pve-01');
     expect(settingsTitle(['location'], 'pve-01')).toBe('Changed the location of pve-01');
     expect(settingsTitle(['memory', 'cores', 'onboot'], 'web on pve-02')).toContain('memory, cores and');
-  });
-
-  it('counts fields it can’t name, or too many to name', () => {
+    // Fields it can't name, or too many to name, are counted.
     expect(settingsTitle(['net0', 'name', 'scsi1', 'tags'], 'pve-01')).toBe('Changed 4 settings of pve-01');
     expect(settingsTitle(['net0'], 'web on pve-02')).toBe('Changed a setting of web on pve-02');
     expect(settingsTitle(['name', 'description', 'memory', 'cores'], 'x')).toBe('Changed 4 settings of x');

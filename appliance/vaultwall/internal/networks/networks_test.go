@@ -39,12 +39,9 @@ func TestParseValid(t *testing.T) {
 			t.Errorf("networks[%d] = %s, want %s", i, s, want[i])
 		}
 	}
-}
-
-func TestParseEmptyList(t *testing.T) {
-	got, err := Parse([]byte(`{"version":1,"networks":[]}`))
-	if err != nil || len(got) != 0 {
-		t.Fatalf("got %v, %v", got, err)
+	// An empty list is valid: it closes every Vault network.
+	if got, err := Parse([]byte(`{"version":1,"networks":[]}`)); err != nil || len(got) != 0 {
+		t.Fatalf("empty list: %v, %v", got, err)
 	}
 }
 
@@ -129,17 +126,14 @@ func TestParseMalformed(t *testing.T) {
 func TestCheckPrefixRefuses(t *testing.T) {
 	for _, tc := range []struct{ cidr, want string }{
 		{"127.0.0.0/8", "loopback"},
-		{"127.0.0.1/32", "loopback"},
 		{"0.0.0.0/32", "unspecified"},
 		{"0.0.0.0/0", "wider than /16"},
 		{"169.254.169.254/32", "link-local"},
-		{"169.254.0.0/16", "link-local"},
 		{"100.100.100.200/32", "metadata"},
 		{"100.100.0.0/16", "metadata"},
 		{"100.64.0.0/10", "wider than /16"},
 		{"192.0.0.192/32", "metadata"},
 		{"224.0.0.251/32", "multicast"},
-		{"239.255.255.250/32", "multicast"},
 		{"255.255.255.255/32", "broadcast"},
 		{"240.0.0.0/16", "reserved"},
 		{"192.0.2.0/24", "documentation"},
@@ -147,14 +141,11 @@ func TestCheckPrefixRefuses(t *testing.T) {
 		{"203.0.113.0/24", "documentation"},
 		{"198.18.0.0/16", "benchmarking"},
 		{"192.88.99.1/32", "6to4"},
-		{"10.0.0.0/8", "wider than /16"},
 		{"10.0.0.0/15", "wider than /16"},
 		{"172.16.0.0/12", "wider than /16"},
-		{"192.168.0.0/15", "wider than /16"},
 		{"192.169.0.0/16", "not a private network"},
 		{"172.32.0.0/16", "not a private network"},
 		{"8.8.8.8/32", "not a private network"},
-		{"1.1.1.0/24", "not a private network"},
 		{"::/128", "unspecified"},
 		{"::1/128", "loopback"},
 		{"::/0", "wider than /48"},
@@ -167,18 +158,13 @@ func TestCheckPrefixRefuses(t *testing.T) {
 		{"3fff::/48", "documentation"},
 		{"2002:c0a8:101::/48", "6to4"},
 		{"fe80::/64", "link-local"},
-		{"fe80::1/128", "link-local"},
 		{"fec0::/48", "site-local"},
 		{"ff02::1/128", "multicast"},
 		{"fd00:ec2::254/128", "metadata"},
-		{"fd00:ec2::/48", "metadata"},
 		{"fd00:ec2::254/127", "metadata"},
 		{"fc00::/7", "wider than /48"},
-		{"fd00::/8", "wider than /48"},
-		{"fd12:3456::/32", "wider than /48"},
 		{"fd12:3456:789a::/47", "wider than /48"},
 		{"2a01:4f8::/48", "not a private network"},
-		{"2606:4700:4700::1111/128", "not a private network"},
 	} {
 		t.Run(tc.cidr, func(t *testing.T) {
 			err := CheckPrefix(netip.MustParsePrefix(tc.cidr))

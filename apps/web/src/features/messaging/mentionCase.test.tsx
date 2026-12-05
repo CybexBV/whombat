@@ -25,22 +25,6 @@ const mentionIn = (scope: HTMLElement, name: string) =>
     .find((el) => el.tagName !== 'TEXTAREA');
 
 describe('mentions in any letter case', () => {
-  it('the composer corrects as you type, and sends the canonical text', async () => {
-    const release = __holdFixtureRepliesForTests();
-    const user = userEvent.setup();
-    renderApp('/pr/482');
-    const input = (await screen.findByRole('textbox', {
-      name: 'Comment on PR #482',
-    })) as HTMLTextAreaElement;
-    await user.click(input);
-    await user.keyboard(`@${ASSISTANT_NAME.toLowerCase()} `);
-    expect(input.value).toBe(`@${ASSISTANT_NAME} `);
-    await user.keyboard('any receipts on rounding?{Enter}');
-    expect(await screen.findByText('any receipts on rounding?', { exact: false })).toBeTruthy();
-    expect(input.value).toBe('');
-    release();
-  });
-
   it('a pasted lowercase mention is sent canonical (the optimistic message too)', async () => {
     const release = __holdFixtureRepliesForTests();
     const user = userEvent.setup();

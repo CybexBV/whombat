@@ -75,6 +75,7 @@ describe('the create form for a VM', () => {
       net0: 'virtio,bridge=vmbr0,tag=20,firewall=1',
       agent: '1',
     });
+    expect(vmCreateParams({ ...vmDefaults(choices), name: 'a', onboot: true }).set.onboot).toBe('1');
   });
 
   it('takes the Windows preset: OVMF with an EFI disk, q35 and a TPM', () => {
@@ -89,6 +90,10 @@ describe('the create form for a VM', () => {
       efidisk0: 'local-zfs:1,efitype=4m,pre-enrolled-keys=1',
       tpmstate0: 'local-zfs:1,version=v2.0',
     });
+    // q35 only with OVMF.
+    const plain = vmDefaults(choices);
+    expect(vmCreateParams({ ...plain, name: 'a' }).set.machine).toBeUndefined();
+    expect(withBios(withBios(plain, 'ovmf'), 'seabios').machine).toBe('i440fx');
   });
 
   it('picks a Windows ISO for Windows, not the driver disc', () => {
@@ -102,28 +107,15 @@ describe('the create form for a VM', () => {
     expect(preferredIso(isos, 'l26', '')).toBe('');
   });
 
-  it('sets q35 only with OVMF', () => {
-    const f = vmDefaults(choices);
-    expect(vmCreateParams({ ...f, name: 'a' }).set.machine).toBeUndefined();
-    expect(withBios(f, 'ovmf').machine).toBe('q35');
-    expect(withBios(withBios(f, 'ovmf'), 'seabios').machine).toBe('i440fx');
-  });
-
-  it('checks its fields', () => {
+  it('checks its fields and puts the platform’s errors on them', () => {
     const e = vmErrors({ ...vmDefaults(choices), name: 'bad name', vmid: '7', vlan: '5000', sockets: '0' });
     expect(Object.keys(e).filter((k) => e[k as keyof typeof e])).toEqual(['vmid', 'name', 'sockets', 'vlan']);
     expect(hasErrors(vmErrors({ ...vmDefaults(choices), name: 'web-03.lab' }))).toBe(false);
-  });
-
-  it('puts the platform’s errors on their fields', () => {
+    // The platform's errors go on their fields.
     expect(createFieldErrors({ scsi0: 'no space', net0: 'bad bridge', foo: 'x' }, VM_ERROR_FIELDS)).toEqual({
       storage: 'no space',
       bridge: 'bad bridge',
     });
-  });
-
-  it('starts on boot when asked', () => {
-    expect(vmCreateParams({ ...vmDefaults(choices), name: 'a', onboot: true }).set.onboot).toBe('1');
   });
 });
 

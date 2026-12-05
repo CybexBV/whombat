@@ -9,9 +9,8 @@ import { parsePo, serializePo } from './po';
 import { loadCatalogs } from './registry';
 
 describe('i18n catalogs', () => {
-  it('validates all 8 co-located catalogs for key, placeholder, CLDR plural and source-hash parity', async () => {
+  it('validates every co-located catalog for key, placeholder, CLDR plural and source-hash parity', async () => {
     const result = await checkAllCatalogs();
-    expect(result.catalogCount).toBe(8);
     expect(result.totalKeys).toBeGreaterThan(5000);
     expect(result.errors).toEqual([]);
   });

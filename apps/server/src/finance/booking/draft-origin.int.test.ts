@@ -526,17 +526,7 @@ describe('VAT correction copy keeps origin only when original posted unedited at
     expect(copy.edited).toBe(false);
   });
 
-  it('drops origin when original was edited before posting', async () => {
-    const copy = await postBankFee('Bankkosten bewerkt', async (id, version) => {
-      const res = await ok(owner, 'finance.proposalsUpdate', {
-        params: { ...B, proposalId: id },
-        body: { expectedVersion: version, entryDate: '2027-03-16' },
-      });
-      return (res.proposal as { version: number }).version;
-    });
-    expect(copy.origin).toBeNull();
-  });
-
+  // Every save bumps the version, so a description-only change is the narrowest edit that must drop the origin.
   it('drops origin when original had its version bumped before posting (description change alone)', async () => {
     const copy = await postBankFee('Bankkosten notitie', async (id, version) => {
       const res = await ok(owner, 'finance.proposalsUpdate', {

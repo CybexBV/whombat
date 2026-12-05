@@ -95,7 +95,7 @@ describe('Name and look', () => {
     await screen.unmount();
   });
 
-  it('suggests names none of the other Whombats’ agents has, and a tap only fills the field', async () => {
+  it('suggests names none of the other Whombats’ agents has (a tap only fills the field), and says quietly when the typed name is one of theirs', async () => {
     const screen = await drawPart();
     const ideas = screen.buttons().filter((b) => b.label && !b.label.includes('.') && b.label !== 'Save');
     const names = ideas.map((b) => b.label);
@@ -107,16 +107,11 @@ describe('Name and look', () => {
     await ideas[0]?.press();
     expect(screen.all('TextInput')[0]?.props.value).toBe(names[0]);
     expect(names[0]).not.toBe(before);
-    await screen.unmount();
-  });
-
-  it('says quietly when the typed name is another Whombat’s agent’s, and Save still works', async () => {
-    const screen = await drawPart();
-    const field = screen.all('TextInput')[0];
+    // Another Whombat’s agent’s name typed: a quiet line, and Save still works.
     await act(async () => {
-      field?.props.onChangeText('Penny');
+      screen.all('TextInput')[0]?.props.onChangeText('Penny');
     });
-    expect(screen.texts()).toContain('Home already has a Penny.');
+    expect(screen.texts().some((t) => t.includes('Home') && t.includes('Penny'))).toBe(true);
     expect(screen.buttons().find((b) => b.label === 'Save')?.disabled).toBe(false);
     await screen.unmount();
   });

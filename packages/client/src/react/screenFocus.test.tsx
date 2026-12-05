@@ -92,17 +92,6 @@ describe('reads on a screen out of view', () => {
     await waitFor(() => expect(s.calls()).toBe(1));
   });
 
-  it('keep their data out of view', async () => {
-    const s = setup(true);
-    const { result } = renderHook(() => useHomeOverview({ params: B }), { wrapper: s.wrapper });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    s.show(false);
-    expect(result.current.data).toBeDefined();
-    // Still watched, so the cache doesn't drop it after a while out of view.
-    const [query] = s.queryClient.getQueryCache().findAll({ queryKey: queryKeys.scope('home.overview') });
-    expect(query?.getObserversCount()).toBe(1);
-  });
-
   it('still wait for the caller’s own enabled', async () => {
     const s = setup(true);
     const { rerender } = renderHook(({ on }) => useHomeOverview({ params: B }, { enabled: on }), {

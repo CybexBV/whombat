@@ -3,11 +3,12 @@
  * long poll on it, and what Hermes hears — a saved login (its password fetched as every login's), a code once, or a
  * decline when the wait runs out. Never a value in a log.
  */
+import { mkdtempSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LoginAskWaitReply } from '@whombat/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LOGIN_ASK_DECLINED,
   LOGIN_ASK_TIMED_OUT,
@@ -67,7 +68,7 @@ describe('Hermes’s asks (VLT-45)', () => {
     const logs: string[] = [];
     const logins = await TurnLogins.open(
       {
-        tmpRoot: join(tmpdir(), 'wb-login-asks-test'),
+        tmpRoot: mkdtempSync(join(tmpdir(), 'wb-login-asks-')),
         log: (_l, m) => logs.push(m),
         fetchSecret: async (id) => ({ password: `pw-of-${id}-Secret`, otp: null }),
         ask,
@@ -176,7 +177,7 @@ describe('Hermes’s asks (VLT-45)', () => {
     const ask = loginAsker({ api: fake.api, dispatchId: 'd', lease, log: () => {}, pollMs: 20 });
     const { logins } = await service(ask);
     const pending = send(logins.socket, { ask: 'login', origin: 'https://github.com' }).catch(() => ({}));
-    while (!fake.waits.length) await new Promise((r) => setTimeout(r, 5));
+    await vi.waitFor(() => expect(fake.waits.length).toBeGreaterThan(0));
     await logins.close();
     // Hermes's plugin hears nothing back, which it takes as declined.
     expect(await pending).toEqual({});

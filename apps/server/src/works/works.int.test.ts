@@ -118,20 +118,11 @@ async function pass(at: Date) {
 }
 
 describe('does Paperless really work?', () => {
-  it('offers the test on the page, not watched and not run', async () => {
-    const c = card(await page());
-    expect(c.buttons?.map((b) => [b.action, b.allowed])).toEqual([
-      [WORKS_RUN, true],
-      [WORKS_WATCH, true],
-    ]);
-    expect(c.items[0]?.tone).toBe('info');
-    expect(await runs()).toHaveLength(0);
-    // Nothing runs until the person turns it on.
+  it('Run now on a Look-only connection opens the newest document and keeps only the result', async () => {
+    // On the page and not run; nothing runs until the person asks or turns it on.
+    expect(card(await page()).items[0]?.tone).toBe('info');
     await pass(minutes(1));
     expect(await runs()).toHaveLength(0);
-  });
-
-  it('Run now on a Look-only connection opens the newest document and keeps only the result', async () => {
     const answer = await press(WORKS_RUN);
     expect(answer.message).toContain('It works');
     expect(answer.changeId).toBeUndefined();

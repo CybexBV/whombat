@@ -15,7 +15,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { decodeTolerant } from './tolerant.js';
-import { FINANCE_GUARDS_MINOR, FINANCE_NUMBERLESS_MINOR } from './version.js';
 
 /** Pre-A1b (minor 36) DraftLookReason union without `pending_twin`. */
 const DraftLookReasonMinor36 = z.discriminatedUnion('code', [
@@ -75,11 +74,6 @@ const OpenItemsReportMinor36 = z.object({
 });
 
 describe('finance release A1b tolerant decoding against minor 36 schemas', () => {
-  it('pins FINANCE_NUMBERLESS_MINOR to 38 above FINANCE_GUARDS_MINOR (36)', () => {
-    expect(FINANCE_GUARDS_MINOR).toBe(36);
-    expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
-  });
-
   it('drops unknown `pending_twin` look reasons tolerantly on a minor 36 client while keeping known reasons', () => {
     const payload = {
       reasons: [{ code: 'draft_outdated' }, { code: 'pending_twin', twinDossierId: 'fds_twin0001' }],

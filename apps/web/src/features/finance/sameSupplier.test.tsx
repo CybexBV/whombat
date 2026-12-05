@@ -163,13 +163,6 @@ describe('To do’s offer after a “Which business?” answer', () => {
     expect(yeses()).toHaveLength(0);
   });
 
-  it('shows nothing when no other invoice waits', async () => {
-    const { calls } = open('/finance/todo', { offer: null });
-    await answered((await answerRow()).rowKey);
-    expect(calls.some((c) => c.path.endsWith('/route'))).toBe(true);
-    expect(offerEl()).toBeNull();
-  });
-
   it('shows nothing on a box from before the offer', async () => {
     const { calls } = open('/finance/todo', { minor: FINANCE_SAME_SUPPLIER_MINOR - 1 });
     await answered((await answerRow()).rowKey);

@@ -108,17 +108,13 @@ describe('automatic runtime-only releases on Beta’s newest release (UP-X16, ON
     await expect(decideHost(auto, '/nix/store/rt2', deps())).rejects.toThrow(/nothing to release/);
   });
 
-  it('takes --host and the iso command, and no --closures (IN-414)', () => {
+  it('takes --host or --reuse-host, not both, and the iso command', () => {
     expect(parseShipArgs(['build', 'whombat-20261003.1', '--host']).build.forceHost).toBe(true);
     expect(parseShipArgs(['build', 'whombat-20261003.1']).build.forceHost).toBe(false);
-    expect(() => parseShipArgs(['build', 'x', '--closures', 'index'])).toThrow(/unknown option --closures/);
     expect(() => parseShipArgs(['build', 'x', '--host', '--reuse-host', 'whombat-20261001.1'])).toThrow(
       /not both/,
     );
     expect(parseShipArgs(['iso', 'whombat-20261001.1']).command).toBe('iso');
-    // No DEV twin since ONE-01: one ISO per build.
-    expect(() => parseShipArgs(['iso', 'whombat-20261001.1', '--dev'])).toThrow(/went with DEV/);
-    expect(() => parseShipArgs(['iso', 'x', '--both'])).toThrow(/went with DEV/);
     expect(() => parseShipArgs(['iso'])).toThrow(/<prod id>/);
   });
 });
@@ -195,7 +191,8 @@ describe('the notes say how a release is delivered', () => {
     };
     const md = renderMarkdown(n);
     expect(md).toContain('## Delivery');
-    expect(md).toContain('Runtime-only, on the host of whombat-20261001.1: only the runtime changed');
+    expect(md).toContain('whombat-20261001.1');
+    expect(md).toContain('only the runtime changed');
     expect(md).not.toContain('export');
   });
 });

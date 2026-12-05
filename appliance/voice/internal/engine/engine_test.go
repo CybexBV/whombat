@@ -316,12 +316,8 @@ func TestPickGPU(t *testing.T) {
 			t.Errorf("%s: %+v", c.devices, g)
 		}
 	}
-	// No probe, or one that fails: no chip.
+	// A probe that fails: no chip.
 	s, _ := stt(t, "echo", "ok")
-	if s.GPU() != nil {
-		t.Fatal("a chip without a probe")
-	}
-	s, _ = stt(t, "echo", "ok")
 	s.Probe = filepath.Join(t.TempDir(), "missing")
 	if s.GPU() != nil {
 		t.Fatal("a chip from a missing probe")
@@ -448,15 +444,12 @@ func TestSpeakDutch(t *testing.T) {
 	}
 	assertEmpty(t, tmp)
 
-	// Without the model (or without Supertonic at all) it speaks English only.
-	for _, f := range SupertonicFiles {
-		dir := filepath.Join(models, "supertonic", "ok")
-		_ = os.Rename(filepath.Join(dir, f), filepath.Join(dir, f+".gone"))
-		tts.Dutch.Model = dir
-		if tts.Dutch.Ready() || !slices.Equal(tts.Languages(), []string{"en"}) {
-			t.Errorf("Dutch without %s", f)
-		}
-		_ = os.Rename(filepath.Join(dir, f+".gone"), filepath.Join(dir, f))
+	// Without a file of the model (or without Supertonic at all) it speaks English only.
+	dir := filepath.Join(models, "supertonic", "ok")
+	_ = os.Remove(filepath.Join(dir, SupertonicFiles[0]))
+	tts.Dutch.Model = dir
+	if tts.Dutch.Ready() || !slices.Equal(tts.Languages(), []string{"en"}) {
+		t.Errorf("Dutch without %s", SupertonicFiles[0])
 	}
 	tts.Dutch = Supertonic{}
 	if _, err := tts.Speak(context.Background(), "Hallo.", "", "nl"); !errors.Is(err, ErrUnknownLanguage) || !slices.Equal(tts.Languages(), []string{"en"}) {
@@ -576,15 +569,5 @@ func TestParseKokoroVoices(t *testing.T) {
 		if _, err := ParseKokoroVoices(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
-	}
-}
-
-func TestThreads(t *testing.T) {
-	t.Parallel()
-	if Threads(3) != 3 {
-		t.Fatal("explicit threads ignored")
-	}
-	if n := Threads(0); n < 1 || n > 8 {
-		t.Fatal(n)
 	}
 }

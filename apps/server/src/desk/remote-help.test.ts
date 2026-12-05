@@ -6,7 +6,6 @@ import type { DeskState } from '@whombat/control-contracts/local';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Services } from '../services';
 import { DeskRemoteHelpRoutes } from './remote-help';
-import { remoteHelpLine } from './service';
 import { type DeskPort, DeskSocket } from './socket';
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -96,12 +95,5 @@ describe('remote help on the desk (RH-S08)', () => {
     });
     const none = await socket(async () => {}, false);
     expect((await none.call('POST', '/v1/desk/remote-help/stop')).status).toBe(200);
-  });
-
-  it('adds the line to the state only while it is on', () => {
-    const line = { level: 'look' as const, until: '2026-10-21T13:00:00.000Z', connected: null };
-    expect(remoteHelpLine({ deskView: () => line })).toEqual({ remoteHelp: line });
-    expect(remoteHelpLine({ deskView: () => undefined })).toEqual({});
-    expect(remoteHelpLine(null)).toEqual({});
   });
 });

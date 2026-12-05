@@ -138,10 +138,9 @@ describe('work.overview', () => {
       .set({ updatedAt: new Date(Date.now() - 6 * 60_000) })
       .where(eq(activities.dispatchId, id));
     o = await overview();
-    expect(find(o, `dispatch:${id}`)?.health).toMatchObject({
-      state: 'quiet',
-      text: 'Working quietly · last step 6 min ago',
-    });
+    const quiet = find(o, `dispatch:${id}`)?.health;
+    expect(quiet?.state).toBe('quiet');
+    expect(quiet?.text).toContain('6 min');
 
     // No heartbeat for longer than the lease: stalled (the sweep then retries or fails it).
     await t.services.db
@@ -149,10 +148,9 @@ describe('work.overview', () => {
       .set({ heartbeatAt: new Date(Date.now() - 3 * 60_000) })
       .where(eq(dispatches.id, id));
     o = await overview();
-    expect(find(o, `dispatch:${id}`)?.health).toMatchObject({
-      state: 'stalled',
-      text: 'No word from the runner for 3 min',
-    });
+    const stalled = find(o, `dispatch:${id}`)?.health;
+    expect(stalled?.state).toBe('stalled');
+    expect(stalled?.text).toContain('3 min');
 
     // A second turn of the same agent here waits for the first.
     const next = await ask(IDS.billing, '@Dusty and then the footer');
@@ -160,7 +158,7 @@ describe('work.overview', () => {
     expect(find(o, `dispatch:${next}`)).toMatchObject({
       section: 'queued',
       status: { text: 'QUEUED' },
-      detail: 'After Dusty’s current turn here.',
+      detail: expect.stringContaining('Dusty'),
     });
     // The agent on a provider no runner has (a later message of Mara's here joins her queued turn).
     await t.services.db

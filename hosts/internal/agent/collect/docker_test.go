@@ -107,9 +107,8 @@ func TestDockerCollector(t *testing.T) {
 	if web.NetRxBps == nil || *web.NetRxBps != 1000 {
 		t.Errorf("web rx = %v, want 1000 B/s", web.NetRxBps)
 	}
-	var st dockerStats
-	json.Unmarshal([]byte(statsTmpl), &st)
-	if web.MemUsedBytes == nil || *web.MemUsedBytes != st.memUsed() || web.MemLimitBytes == nil || *web.MemLimitBytes != st.MemoryStats.Limit {
+	// cgroup v2: usage minus inactive_file.
+	if web.MemUsedBytes == nil || *web.MemUsedBytes != 621629440-37937152 || web.MemLimitBytes == nil || *web.MemLimitBytes != 1610612736 {
 		t.Errorf("web mem: %v / %v", web.MemUsedBytes, web.MemLimitBytes)
 	}
 	if web.StartedAt == nil || web.FinishedAt != nil || strings.Join(web.Console.Protocols, ",") != "shell,logs" || web.Console.Default != "shell" {
@@ -132,11 +131,8 @@ func TestDockerStatsHelpers(t *testing.T) {
 	if err := json.Unmarshal(readTestdata(t, "docker_stats.json"), &st); err != nil {
 		t.Fatal(err)
 	}
-	if st.memUsed() != st.MemoryStats.Usage-st.MemoryStats.Stats["inactive_file"] {
-		t.Errorf("memUsed %d", st.memUsed())
-	}
-	rd, wr := st.blkio()
-	if rd == 0 && wr == 0 && len(st.BlkioStats.IOServiceBytesRecursive) > 0 {
+	// Reads summed over both devices.
+	if rd, wr := st.blkio(); rd != 1799290880+1763266560 || wr != 0 {
 		t.Errorf("blkio %d %d", rd, wr)
 	}
 	v1 := dockerStats{}
@@ -162,9 +158,8 @@ func TestDockerStateAndEvents(t *testing.T) {
 		t.Errorf("health from status text: %q", e.health())
 	}
 	for action, want := range map[string]string{
-		"start": proto.StateRunning, "die": proto.StateStopped, "destroy": proto.StateStopped,
-		"health_status: unhealthy": proto.StateUnhealthy, "health_status: healthy": proto.StateRunning,
-		"exec_start: sh": "", "attach": "", "kill": "", "pause": proto.StatePaused, "unpause": proto.StateRunning,
+		"destroy": proto.StateStopped, "health_status: unhealthy": proto.StateUnhealthy,
+		"health_status: healthy": proto.StateRunning, "kill": "", "pause": proto.StatePaused, "unpause": proto.StateRunning,
 	} {
 		if got, _ := dockerEventState(action); got != want {
 			t.Errorf("dockerEventState(%q) = %q, want %q", action, got, want)

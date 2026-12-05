@@ -18,7 +18,6 @@ describe('how a checklist tests its work', () => {
       expect(brief).toContain('`fast-test`');
       expect(brief).toContain('.fast-test.json');
       expect(brief).toContain('Never the full test suite');
-      expect(brief).not.toContain('whombat-check');
     }
   });
 

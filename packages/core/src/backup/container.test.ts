@@ -134,8 +134,8 @@ describe('backup container (CT-335)', () => {
     let plainIn = 0;
     let plainOut = 0;
     let first = true;
-    // 4 000 pieces ≈ 12 MiB in 12 000 chunks; neither side ever holds more than one chunk.
-    for (let i = 0; i < 4000; i++) {
+    // 400 pieces ≈ 1.2 MiB in 1 200 chunks, fed through as they come; enough to prove the framing over many chunks.
+    for (let i = 0; i < 400; i++) {
       for (let out of enc.push(piece)) {
         if (first) {
           out = out.subarray(BACKUP_HEADER_BYTES);

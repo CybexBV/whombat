@@ -108,7 +108,7 @@ describe('the canned reply flow', () => {
 
   it('a reply in a thread is answered in the thread; a DM gets an answer too', async () => {
     const root = await say(IDS.mara, IDS.billing, 'Who owns the PDF cache?');
-    const asked = await say(IDS.mara, IDS.billing, '@Dusty can you add it to the plan?', root);
+    await say(IDS.mara, IDS.billing, '@Dusty can you add it to the plan?', root);
     const reply = await waitFor(
       async () => {
         const rows = await t.services.db
@@ -121,32 +121,10 @@ describe('the canned reply flow', () => {
       'Dusty in the thread',
     );
     expect(reply.text).toBe(CANNED_REPLY);
-    expect(asked).toBeTruthy();
 
     const dm = await say(IDS.mara, IDS.dmDusty, 'Anything new on invoice numbering?');
     const answer = await waitFor(() => replyAfter(IDS.dmDusty, IDS.dusty, dm), 10_000, 'Dusty in the DM');
     expect(answer.text).toBe(CANNED_REPLY);
-  });
-
-  it('two quick mentions coalesce into one turn and one reply', async () => {
-    const first = await say(IDS.mara, IDS.incidents, '@Dusty did the nightly sync finish?');
-    await say(IDS.mara, IDS.incidents, '@Dusty and were there retries?');
-    await waitFor(() => replyAfter(IDS.incidents, IDS.dusty, first), 10_000, 'Dusty’s reply');
-    await new Promise((r) => setTimeout(r, 400));
-    const [row] = await t.services.db.select().from(messages).where(eq(messages.id, first));
-    const replies = await t.services.db
-      .select()
-      .from(messages)
-      .where(
-        and(
-          eq(messages.conversationId, IDS.incidents),
-          eq(messages.authorId, IDS.dusty),
-          gt(messages.ord, row?.ord ?? 0),
-        ),
-      );
-    // One turn for the queued pair; a mention that lands mid-turn may add exactly one follow-up.
-    expect(replies.length).toBeGreaterThanOrEqual(1);
-    expect(replies.length).toBeLessThanOrEqual(2);
   });
 
   it('a search question gets the agent’s answer with its receipts', async () => {

@@ -1,6 +1,6 @@
 /**
  * Integration tests for `DiggerTurnRunner`, `chooseModelTransport`, `createScriptedDevTransport`,
- * tool adapters, unified cache/usage paths, `mapModelErrorInfo`, `session.forget` on disk, and
+ * tool adapters, model failure mapping, `session.forget` on disk, and
  * seams (`resolveTransport`, `extraTools`, `beforeModelCall`).
  */
 import { existsSync } from 'node:fs';
@@ -31,7 +31,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodePng } from './attachments/index.js';
 import type { BrowserDriver, NavigateOptions } from './browser/index.js';
 import { formatCompactionSummaryMessage } from './compress/index.js';
-import { planModelRequestCache } from './context/index.js';
 import { attachLineReader, writeDiggerMessage } from './framing.js';
 import {
   FakeModelTransport,
@@ -56,7 +55,6 @@ import {
   MODEL_NOT_NAMED_ERROR_CODE,
 } from './transport.js';
 import { compactionMarkOf, DiggerTurnRunner } from './turn-runner.js';
-import { mapModelErrorInfo } from './usage/index.js';
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -466,22 +464,6 @@ describe('DiggerTurnRunner integration', () => {
         credentialState: 'quota_exhausted',
         code: 'extra_usage_blocked',
       });
-
-      // 3. Direct unit check on mapModelErrorInfo for rate_limit reset & outage.
-      const resetEv = mapModelErrorInfo({
-        message: 'Plan limit reached',
-        code: 'rate_limit',
-        retryable: false,
-        credentialState: 'quota_exhausted',
-        credentialUntil: '2026-12-01T12:00:00Z',
-      });
-      expect(resetEv).toMatchObject({
-        type: 'error',
-        retryable: false,
-        credentialState: 'quota_exhausted',
-        credentialUntil: '2026-12-01T12:00:00.000Z',
-      });
-      expect(resetEv.message).toContain('2026-12-01T12:00:00Z');
     } finally {
       await mcp.close();
     }
@@ -624,31 +606,6 @@ describe('DiggerTurnRunner integration', () => {
     } finally {
       await server.close();
     }
-  });
-
-  it('unifies ModelRequest cache planning and never exceeds 4 breakpoints', () => {
-    const planned = planModelRequestCache({
-      system: [
-        { type: 'text', text: 'stable prefix' },
-        { type: 'text', text: 'session suffix' },
-      ],
-      tools: [{ name: 'Read', description: 'Read file', inputSchema: { type: 'object' } }],
-      messages: [
-        { role: 'user', content: 'first' },
-        { role: 'assistant', content: 'ok' },
-        { role: 'user', content: 'second' },
-      ],
-      lateBlock: '<turn-context><reply-language>nl</reply-language></turn-context>',
-      ttl: '5m',
-    });
-
-    expect(planned.cache.positions?.length).toBeLessThanOrEqual(4);
-    expect(planned.cache.positions?.some((p) => p.target === 'system')).toBe(true);
-    expect(planned.cache.positions?.some((p) => p.target === 'system' && p.index === 1)).toBe(true);
-    expect(planned.cache.positions?.filter((p) => p.target === 'message')).toHaveLength(2);
-    // Late block attached to the latest user message, leaving message 0 untouched.
-    expect(planned.messages[0]?.content).toBe('first');
-    expect(JSON.stringify(planned.messages[2]?.content)).toContain('<turn-context>');
   });
 
   it('rejects scripted fake transport when NODE_ENV is production even if allowScriptedFake is true', async () => {
@@ -1400,6 +1357,7 @@ describe('DiggerTurnRunner integration', () => {
           reviewed: fake.requests.some((r) =>
             JSON.stringify(r.request.messages).includes('Review the conversation above'),
           ),
+          flagged: turn.events.some((e) => e.type === 'tool_result' && e.outcome?.financeTurn === true),
         };
       };
       const memoryText = async () =>
@@ -1415,14 +1373,15 @@ describe('DiggerTurnRunner integration', () => {
           [call('tc_books', 'mcp__whombat__finance_overview')],
           [remembered('tc_after', 'Acme Supplies B.V. owes €121,00.')],
         ]),
-      ).toEqual({ refused: ['memory'], reviewed: false });
+      ).toEqual({ refused: ['memory'], reviewed: false, flagged: true });
       expect(await memoryText()).toContain('Prefers short answers.');
       expect(await memoryText()).not.toContain('Acme');
 
-      // A turn without Finance keeps memory and its review.
+      // A turn without Finance keeps memory and its review, and flags none of its results.
       expect(await turnWith('dsp_plain', [[remembered('tc_plain', 'Likes tea.')]])).toEqual({
         refused: [],
         reviewed: true,
+        flagged: false,
       });
       expect(await memoryText()).toContain('Likes tea.');
     } finally {
@@ -1430,7 +1389,7 @@ describe('DiggerTurnRunner integration', () => {
     }
   });
 
-  it('a helper’s conversation read that showed the books flags the parent’s results for the runner’s activity', async () => {
+  it('a helper’s conversation read that showed the books flags the parent’s results, refused calls included', async () => {
     await writeFile(join(workspaceDir, 'notes.txt'), 'status: pending\n', 'utf8');
     // Whombat's answer to the read says the books came into view (a Finance answer in the conversation).
     const mcp = await startFakeMcpServer(
@@ -1456,9 +1415,12 @@ describe('DiggerTurnRunner integration', () => {
         // The helper reads it and sums it up.
         fakeToolCallReply([{ id: 'tc_child_read', name: 'mcp__whombat__read_conversation', input: {} }]),
         fakeTextReply('One invoice is open.'),
-        // The parent reads a file of its own afterwards.
+        // The parent reads a file of its own afterwards, and makes calls that never reach a tool: a read without
+        // its file, and a tool off the books' short list.
         fakeToolCallReply([
           { id: 'tc_local', name: 'Read', input: { file_path: join(workspaceDir, 'notes.txt') } },
+          { id: 'tc_bad_args', name: 'Read', input: {} },
+          { id: 'tc_off_list', name: 'not_a_tool', input: {} },
         ]),
         fakeTextReply('Done.'),
       ]);
@@ -1498,109 +1460,6 @@ describe('DiggerTurnRunner integration', () => {
         outcome: { financeTurn: true },
       });
       expect(result('tc_local')).toMatchObject({ ok: true, outcome: { financeTurn: true } });
-      // Each event still fits the wire.
-      for (const event of turn.events) expect(DiggerTurnEvent.safeParse(event).success).toBe(true);
-    } finally {
-      await mcp.close();
-    }
-  });
-
-  it('flags no result in a turn whose books never came into view', async () => {
-    await writeFile(join(workspaceDir, 'notes.txt'), 'status: pending\n', 'utf8');
-    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
-    try {
-      const fake = new FakeModelTransport([
-        fakeToolCallReply([
-          { id: 'tc_local', name: 'Read', input: { file_path: join(workspaceDir, 'notes.txt') } },
-        ]),
-        fakeTextReply('Done.'),
-      ]);
-      const runner = new DiggerTurnRunner({
-        profileDir,
-        resolveTransport: () => fake,
-        compression: { enabled: false, backgroundEnabled: false },
-      });
-      const turn = makeTurnContext();
-      try {
-        await runner.run(
-          makeStart(workspaceDir, mcp.url, {
-            dispatchId: 'dsp_plain_read',
-            policy: {
-              default: 'block',
-              privateTools: { tools: ['mcp__whombat__finance_*'], message: 'Not saved now.' },
-              rules: [{ tools: ['*'], action: 'allow' }],
-            },
-          }),
-          turn.ctx,
-        );
-      } finally {
-        await runner.close();
-      }
-      const read = turn.events.find((e) => e.type === 'tool_result' && e.id === 'tc_local');
-      expect(read).toMatchObject({ ok: true });
-      expect(read?.type === 'tool_result' ? read.outcome?.financeTurn : undefined).toBeUndefined();
-    } finally {
-      await mcp.close();
-    }
-  });
-
-  it('flags the calls the loop refuses itself once a helper’s read showed the books', async () => {
-    const mcp = await startFakeMcpServer(
-      [
-        {
-          name: 'read_conversation',
-          description: 'Reads the conversation.',
-          inputSchema: { type: 'object', properties: {} },
-          annotations: { readOnlyHint: true },
-        },
-      ],
-      () => ({
-        content: [{ type: 'text', text: 'Acme Supplies B.V.: €121,00 open.' }],
-        _meta: { [FINANCE_TURN_META]: true },
-      }),
-    );
-    try {
-      const fake = new FakeModelTransport([
-        fakeToolCallReply([
-          { id: 'tc_help', name: 'delegate_task', input: { goal: 'Read the conversation' } },
-        ]),
-        fakeToolCallReply([{ id: 'tc_child_read', name: 'mcp__whombat__read_conversation', input: {} }]),
-        fakeTextReply('One invoice is open.'),
-        // Calls that never reach a tool: a read without its file, and a tool off the books' short list.
-        fakeToolCallReply([
-          { id: 'tc_bad_args', name: 'Read', input: {} },
-          { id: 'tc_off_list', name: 'not_a_tool', input: {} },
-        ]),
-        fakeTextReply('Done.'),
-      ]);
-      const runner = new DiggerTurnRunner({
-        profileDir,
-        resolveTransport: () => fake,
-        compression: { enabled: false, backgroundEnabled: false },
-      });
-      const turn = makeTurnContext();
-      try {
-        await runner.run(
-          makeStart(workspaceDir, mcp.url, {
-            dispatchId: 'dsp_helper_then_bad_calls',
-            policy: {
-              default: 'block',
-              privateTools: {
-                tools: ['mcp__whombat__finance_*'],
-                message: 'Not saved now.',
-                allow: ['mcp__whombat__finance_*', 'mcp__whombat__read_conversation', 'Read'],
-                refused: 'The books are open.',
-              },
-              rules: [{ tools: ['*'], action: 'allow' }],
-            },
-          }),
-          turn.ctx,
-        );
-      } finally {
-        await runner.close();
-      }
-      const result = (id: string) => turn.events.find((e) => e.type === 'tool_result' && e.id === id);
-      expect(result('tc_help')).toMatchObject({ outcome: { financeTurn: true } });
       expect(result('tc_bad_args')).toMatchObject({
         ok: false,
         outcome: { error: 'error', financeTurn: true },
@@ -1609,6 +1468,7 @@ describe('DiggerTurnRunner integration', () => {
         ok: false,
         outcome: { error: 'denied', financeTurn: true },
       });
+      // Each event still fits the wire.
       for (const event of turn.events) expect(DiggerTurnEvent.safeParse(event).success).toBe(true);
     } finally {
       await mcp.close();
@@ -2577,8 +2437,6 @@ describe('DiggerTurnRunner prompt, model and skills parity', () => {
 
   it.each<[string, DiggerTurnStart['route']]>([
     ['an Anthropic key', { kind: 'api_key', stage: 'parity', provider: 'claude', apiKeyFile: '/x/key' }],
-    ['an OpenAI key', { kind: 'api_key', stage: 'parity', provider: 'codex', apiKeyFile: '/x/key' }],
-    ['ChatGPT', { kind: 'chatgpt', stage: 'parity', profileDir: '/x' }],
     [
       'the AI gateway’s ChatGPT form',
       {

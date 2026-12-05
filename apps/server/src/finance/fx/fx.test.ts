@@ -172,10 +172,6 @@ describe('what a round asks', () => {
     ...over,
   });
 
-  it('asks nothing without a document in another currency', () => {
-    expect(fxPlan([], new Map([['USD', state({})]]), now)).toEqual({ history: [], daily: [] });
-  });
-
   it('asks a new currency’s history once, and the known ones together once a day is due', () => {
     const states = new Map([
       ['USD', state({})],

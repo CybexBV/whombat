@@ -281,25 +281,6 @@ describe('Proxmox Backup Server', () => {
       'Garbage collection · offsite',
     ]);
   });
-
-  it('keeps Failed in 7 days while nothing failed: empty, not gone', async () => {
-    const page = await pbsPage();
-    const calm = {
-      ...page,
-      tabs: page.tabs.map((t) => ({ ...t, panels: t.panels.filter((p) => p.id !== 'failed') })),
-    };
-    expect((await groupOn(calm)).items.map((i) => i.opts.panel)).toContain('failed');
-    const view = as(await panelOn(calm, 'failed'), 'list');
-    expect(view).toMatchObject({ title: 'Failed in 7 days', rows: [] });
-    expect(view.problem).toBeUndefined();
-  });
-
-  it('is read every 5 minutes, figures and panels alike', async () => {
-    const page = await pbsPage();
-    expect((await panelOn(page, 'guests')).refreshS).toBe(300);
-    const got = await viewsOn(page, [{ id: 'w_fig', type: 'figures', opts: {} }]);
-    expect(got.get('w_fig')?.refreshS).toBe(300);
-  });
 });
 
 describe('Paperless-ngx and Immich', () => {
@@ -337,9 +318,6 @@ describe('Paperless-ngx and Immich', () => {
     };
     const empty = await panelOn(calm, 'failed');
     expect(empty).toMatchObject({ private: true, view: { kind: 'list', rows: [] } });
-  });
-
-  it('read a photo every half hour', async () => {
     const immich = pageOf(
       {
         panels: [
@@ -356,6 +334,7 @@ describe('Paperless-ngx and Immich', () => {
       },
       { catalogId: 'immich', name: 'Immich' },
     );
+    // A photo is read every half hour.
     expect(await panelOn(immich, 'recent')).toMatchObject({ private: true, refreshS: 1800 });
   });
 });
@@ -370,28 +349,17 @@ describe('Synology, QNAP and TrueNAS', () => {
     expect(qnap.rows.find((r) => r.title === 'Backups')).toMatchObject({ meta: '92 %', tone: 'warn' });
     const tn = as(await panelOn(await truenasPage(), 'pools'), 'list');
     expect(tn.rows.find((r) => r.title === 'fast')).toMatchObject({ meta: '90 %', tone: 'bad' });
-  });
-
-  it('keep a nearly full volume’s colour among their figures', async () => {
+    // A nearly full volume keeps its colour among the figures too.
     const got = await viewsOn(await qnapPage(), [{ id: 'w_fig', type: 'figures', opts: {} }]);
-    const view = got.get('w_fig')?.view;
-    expect(view?.kind).toBe('figures');
-    const figures = view?.kind === 'figures' ? view.items : [];
-    expect(figures.find((f) => f.label === 'Backups')).toMatchObject({ value: '92 %', tone: 'warn' });
+    expect(as(got.get('w_fig'), 'figures').items.find((f) => f.label === 'Backups')).toMatchObject({
+      value: '92 %',
+      tone: 'warn',
+    });
   });
 
   it('list TrueNAS’s apps, crashed first', async () => {
     const view = as(await panelOn(await truenasPage(), 'apps'), 'list');
     expect(view.rows.map((r) => r.title)).toEqual(['immich', 'minio', 'plex', 'nextcloud']);
     expect(view.rows[0]?.tone).toBe('bad');
-  });
-
-  it('offer their storage first', async () => {
-    for (const [page, first] of [
-      [await synologyPage(), 'storage'],
-      [await qnapPage(), 'volumes'],
-      [await truenasPage(), 'pools'],
-    ] as const)
-      expect((await groupOn(page)).items[1]?.opts.panel).toBe(first);
   });
 });

@@ -249,7 +249,6 @@ describe('Nextcloud’s lines as Whombat watches them (quiet-notices.md QN-01…
 
   it('gives every line its check, kind of line and how an Ignore ends; the checks list them all', () => {
     const checks = new Set(NEXTCLOUD_CHECKS.map((c) => c.check));
-    expect(NEXTCLOUD_KIND.checks).toBe(NEXTCLOUD_CHECKS);
     const all = [
       ...lines(snap(updates(3))),
       ...lines(snap(info({ freeBytes: 1e9 }))),

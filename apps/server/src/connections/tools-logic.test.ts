@@ -34,17 +34,12 @@ const def = (name: string, access: 'read' | 'write' = 'read', description = name
 
 describe('what an agent hears while a yes is pending (task-feedback.md TF-05, TF-12, TF-S10)', () => {
   it('promises a card and a wake at a task’s end, a wake with the result, or Whombat’s own words', () => {
-    const task = pendingApprovalText(null, 'task');
-    expect(task).toContain('when it ends');
-    expect(task).toContain('card');
-    expect(task).toContain('woken');
-    expect(pendingApprovalText(null, 'wake')).toContain('woken with its result');
-    const said = pendingApprovalText(null, 'said');
-    expect(said).not.toContain('woken');
-    expect(said).toContain('Whombat says');
+    // One fact per kind: a task promises a card, a plain call a wake, and Whombat's own words no wake at all.
+    expect(pendingApprovalText(null, 'task')).toContain('card');
+    expect(pendingApprovalText(null, 'wake')).toContain('woken');
+    expect(pendingApprovalText(null, 'said')).not.toContain('woken');
     // The person by name.
-    expect(pendingApprovalText('Mara', 'task')).toMatch(/^Mara has /);
-    expect(pendingApprovalText('Mara', 'wake')).toContain('woken');
+    expect(pendingApprovalText('Mara', 'task')).toMatch(/^Mara /);
   });
 
   it('knows which from the connection’s words', () => {
@@ -447,13 +442,11 @@ describe('a call that leaves out a required argument', () => {
     inputSchema: { type: 'object', required: ['server', 'command', 'reason'] },
   };
 
-  it('is refused before anything is asked, naming what is missing', () => {
+  it('is refused before anything is asked, naming what is missing; a complete call goes through', () => {
     const text = missingArgsText(command, { server: 'the-falcon', command: 'systemctl status x' });
     expect(text).toMatch(/^reason: server_command /);
     expect(missingArgsText(command, { command: 'uptime', reason: '  ' })).toMatch(/^server, reason: /);
-  });
-
-  it('lets a complete call through', () => {
+    // A complete call goes through.
     expect(missingArgsText(command, { server: 'the-falcon', command: 'uptime', reason: 'load' })).toBeNull();
     expect(missingArgsText({ ...command, inputSchema: null }, {})).toBeNull();
   });

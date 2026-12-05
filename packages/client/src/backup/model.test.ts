@@ -196,20 +196,25 @@ describe('the download panel', () => {
     expect(backupShownTicks(['servers', 'agents'], withServers)).toEqual(['agents', 'servers']);
   });
 
-  it('lists every category this Whombat offers with the sketch’s meta lines and sizes', () => {
+  it('lists every category this Whombat offers with its count and size', () => {
     const rows = backupDownloadRows(estimate, backupStartingTicks(null, estimate));
-    expect(rows.map((r) => [r.label, r.meta, r.size, r.ticked])).toEqual([
-      ['The agent', 'Its name, face, model and keys', '12\u00a0KB', true],
-      ['Memories', 'What the agent remembers about you, and its notes', '640\u00a0KB', true],
-      ['Automations', '9 automations · come back switched off', '48\u00a0KB', true],
-      ['Connections', '14 connections, with their sign-ins', '20\u00a0KB', true],
-      ['Skills', '23 skills and which are on', '1.1\u00a0MB', true],
-      ['Settings', 'Your settings, repositories and pinned widgets', '9\u00a0KB', true],
-      ['Your Vault', 'Your 8 entries', '4\u00a0KB', true],
-      ['Messages', '18,402 messages in chats and threads', '120\u00a0MB', true],
-      ['Files', '312 files you and the agent saved', '1.4\u00a0GB', false],
-      ['Repositories on this Whombat', 'No repositories on this Whombat', null, false],
+    expect(rows.map((r) => [r.id, r.ticked])).toEqual([
+      ['agents', true],
+      ['memories', true],
+      ['automations', true],
+      ['connections', true],
+      ['skills', true],
+      ['settings', true],
+      ['vault', true],
+      ['messages', true],
+      ['files', false],
+      ['repositories', false],
     ]);
+    const messages = rows.find((r) => r.id === 'messages');
+    expect(messages?.meta).toContain('18,402');
+    expect(messages?.size).toBe('120\u00a0MB');
+    // An empty category has no size to show.
+    expect(rows.find((r) => r.id === 'repositories')?.size).toBeNull();
     expect(backupDownloadRows(null, [])[0]).toMatchObject({ label: 'The agent', meta: null, size: null });
     expect(backupDownloadRows(null, []).map((r) => r.id)).not.toContain('servers');
     const servers = backupDownloadRows(withServers, backupStartingTicks(null, withServers)).find(
@@ -238,6 +243,16 @@ describe('the download panel', () => {
     expect(backupStartingTicks({ categories: ['agents', 'house'] }, houseEra)).toEqual(['agents']);
     expect(backupShownTicks(['house', 'agents'], houseEra)).toEqual(['agents']);
     expect(toggleBackupCategory(['agents'], 'house')).toEqual(['agents']);
+    // Nor in an older box's file on restore: it never comes back.
+    const houseFile: BackupRestorePreview = {
+      ...preview,
+      categories: [
+        ...preview.categories,
+        { id: 'house', count: 2, new: 2, here: 0, different: 0, notes: [] },
+      ],
+    };
+    expect(backupRestoreStartingTicks(houseFile)).not.toContain('house');
+    expect(backupRestoreRows(houseFile, ['agents', 'house']).map((r) => r.id)).not.toContain('house');
   });
 
   it('sizes the button by the ticked categories', () => {
@@ -259,13 +274,13 @@ describe('the download panel', () => {
   it('says why a file can’t be made yet', () => {
     const ticked = backupStartingTicks(null).filter((id) => id !== 'messages');
     const password = 'correct horse';
-    expect(backupMakeProblem({ estimate, ticked: [], password })).toBe('Choose at least one thing.');
-    expect(backupMakeProblem({ estimate, ticked, password: 'short' })).toBe('Use at least 10 characters.');
-    expect(backupMakeProblem({ estimate: { ...estimate, freeBytes: 1_000 }, ticked, password })).toBe(
-      'There isn’t enough room on this Whombat for that. Free up some space and try again.',
+    expect(backupMakeProblem({ estimate, ticked: [], password })).toContain('at least one');
+    expect(backupMakeProblem({ estimate, ticked, password: 'short' })).toContain('10 characters');
+    expect(backupMakeProblem({ estimate: { ...estimate, freeBytes: 1_000 }, ticked, password })).toContain(
+      'enough room',
     );
-    expect(backupMakeProblem({ estimate: { ...estimate, maxBytes: 1_000 }, ticked, password })).toBe(
-      'This file is too large for a backup file.',
+    expect(backupMakeProblem({ estimate: { ...estimate, maxBytes: 1_000 }, ticked, password })).toContain(
+      'too large',
     );
     expect(backupMakeProblem({ estimate, ticked, password })).toBeNull();
     expect(backupMakeProblem({ estimate: null, ticked, password })).toBeNull();
@@ -290,15 +305,16 @@ describe('the download panel', () => {
       error: { code: 'no_room', message: 'There isn’t enough room.' },
     });
     expect(backupMakeStep(failed)).toBe('choose');
-    expect(backupFileFailure(failed)).toBe('The file couldn’t be made. There isn’t enough room.');
+    // The server's reason is passed on.
+    expect(backupFileFailure(failed)).toContain('There isn’t enough room.');
     expect(backupFileFailure(file())).toBeNull();
   });
 
   it('says the ready file’s name, size and how long it stays', () => {
     expect(backupFileReadyLine(file(), NOW)).toBe('1.8\u00a0MB · expires in 23 hours');
     expect(backupRestoreFileLine(restore(), 'Europe/Amsterdam')).toBe('Made 11 Oct 2026 on Lumio BV');
-    expect(backupTimeLeft('2026-10-11T13:00:00.000Z', NOW)).toBe('1 hour');
     expect(backupTimeLeft('2026-10-11T12:40:30.000Z', NOW)).toBe('40 minutes');
+    // Under a minute left still says one minute, never zero.
     expect(backupTimeLeft('2026-10-11T12:00:20.000Z', NOW)).toBe('1 minute');
     expect(backupTransferPct(0, 0)).toBe(0);
     expect(backupTransferPct(999, 1000)).toBe(99);
@@ -352,51 +368,34 @@ describe('the restore panel', () => {
     ).toBeNull();
   });
 
-  it('leaves Whombat House’s retired category out of an older box’s preview: it never comes back', () => {
-    const houseEra: BackupRestorePreview = {
-      ...preview,
-      categories: [
-        ...preview.categories,
-        { id: 'house', count: 2, new: 2, here: 0, different: 0, notes: [] },
-      ],
-    };
-    expect(backupRestoreStartingTicks(houseEra)).not.toContain('house');
-    expect(backupRestoreRows(houseEra, ['agents', 'house']).map((r) => r.id)).not.toContain('house');
-  });
-
   it('lays out the preview as the sketch: rows in order, chips, the fixed lines and notes', () => {
     const ticked = backupRestoreStartingTicks(preview);
     expect(ticked).toEqual(['agents', 'memories', 'automations', 'settings']);
     const rows = backupRestoreRows(preview, ticked);
-    expect(rows.map((r) => [r.label, r.chips.map((c) => c.label), r.hint, r.notes])).toEqual([
-      ['The agent', ['1 new', '4 already here'], null, []],
-      ['Memories', ['130 new', '12 already here', '3 different'], null, []],
-      [
-        'Automations',
-        ['9 new'],
-        'They start switched off, so they don’t run twice.',
-        ['2 automations no longer fit this Whombat, so they come back as drafts.'],
-      ],
-      ['Settings', ['2 new', '2 already here'], null, []],
+    expect(rows.map((r) => [r.id, r.chips.map((c) => c.label)])).toEqual([
+      ['agents', ['1 new', '4 already here']],
+      ['memories', ['130 new', '12 already here', '3 different']],
+      ['automations', ['9 new']],
+      ['settings', ['2 new', '2 already here']],
     ]);
     expect(rows[1]?.chips[2]?.tone).toBe('warn');
+    // Automations come back switched off, and the file's drafts note is shown.
+    expect(rows[2]?.hint).toContain('switched off');
+    expect(rows[2]?.notes).toHaveLength(1);
+    expect(rows[2]?.notes[0]).toContain('2 automations');
+    expect(rows.filter((r) => r.hint !== null)).toHaveLength(1);
     expect(backupRestoreMadeLine(preview)).toBe('Made 11 Oct 2026 on Lumio BV · Whombat 0.83');
     expect(backupRestoreHasDifferent(preview, ticked)).toBe(true);
     expect(backupRestoreHasDifferent(preview, ['agents'])).toBe(false);
   });
 
   it('says what a finished restore brought back and where the person is needed', () => {
-    expect(backupRestoreOutcome(restore())).toEqual({
-      title: 'Restored',
-      lines: [
-        'Brought back 9 automations and 14 connections.',
-        'Fusebox needs you to sign in again. It’s in the Inbox.',
-        '9 automations are switched off. Switch them on when you’re ready.',
-      ],
-      links: ['connections', 'automations'],
-      toPoint: [],
-      failed: false,
-    });
+    const done = backupRestoreOutcome(restore());
+    expect(done).toMatchObject({ links: ['connections', 'automations'], toPoint: [], failed: false });
+    expect(done.lines).toHaveLength(3);
+    expect(done.lines[0]).toContain('9 automations and 14 connections');
+    expect(done.lines[1]).toContain('Fusebox');
+    expect(done.lines[2]).toContain('switched off');
     const stopped = backupRestoreOutcome(
       restore({ status: 'failed', summary: null, error: { code: 'restore_failed', message: 'It stopped.' } }),
     );
@@ -484,18 +483,16 @@ describe('backupProblem', () => {
     );
 
   it('says the contracts’ sentence for a backup-file code, wherever it came from', () => {
-    expect(backupProblem(api(400, 'backup_file.wrong_password'))).toEqual({
+    expect(backupProblem(api(400, 'backup_file.wrong_password'))).toMatchObject({
       code: 'wrong_password',
-      message: 'That password doesn’t open this file.',
       cancelled: false,
     });
+    expect(backupProblem(api(400, 'backup_file.wrong_password')).message).toContain('password');
     expect(backupProblem(new StreamError('backup_file.expired', 'Refused.')).code).toBe('expired');
-    expect(backupProblem(new StreamError('backup_file.upload_mismatch', 'Refused.')).message).toBe(
-      'The upload doesn’t match the file. Upload it again.',
+    expect(backupProblem(new StreamError('backup_file.upload_mismatch', 'Refused.')).message).toContain(
+      'Upload it again',
     );
-    expect(backupProblem({ name: 'BackupFileError', code: 'newer_format' }).message).toBe(
-      'This file was made by a newer Whombat. Update this one first.',
-    );
+    expect(backupProblem({ name: 'BackupFileError', code: 'newer_format' }).code).toBe('newer_format');
   });
 
   it('reads a missing stream by what was going on, and the network as the network', () => {

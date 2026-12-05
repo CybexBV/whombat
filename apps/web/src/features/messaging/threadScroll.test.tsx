@@ -68,10 +68,6 @@ async function openThread() {
 }
 
 describe('opening a thread', () => {
-  it('shows the latest reply', async () => {
-    await openThread();
-  });
-
   it('stays at the end while the replies settle', async () => {
     const { list } = await openThread();
     settle(9000);

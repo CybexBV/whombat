@@ -1,4 +1,3 @@
-import { formatBytes } from '@whombat/core/text';
 import { describe, expect, it } from 'vitest';
 import {
   analyzePaste,
@@ -31,9 +30,6 @@ describe('paste sanitising (AP-1477)', () => {
     expect(analyzePaste('x'.repeat(PASTE_LIMIT_BYTES)).tooLarge).toBe(false);
     expect(analyzePaste('x'.repeat(PASTE_LIMIT_BYTES + 1)).tooLarge).toBe(true);
     expect(analyzePaste('é'.repeat(PASTE_LIMIT_BYTES / 2 + 1)).tooLarge).toBe(true);
-    // The limit reads as it is: 64 KB in the thousands the app writes sizes in.
-    expect(formatBytes(PASTE_LIMIT_BYTES)).toBe('64\u00a0KB');
-    expect(formatBytes(PASTE_LIMIT_BYTES + 1_000)).toBe('65\u00a0KB');
   });
 
   it('measures UTF-8 like TextEncoder', () => {

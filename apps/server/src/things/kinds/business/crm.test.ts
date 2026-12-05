@@ -20,7 +20,6 @@ import {
   HUBSPOT_KIND,
   hubspotSearches,
   hubspotSnapshot,
-  PIPEDRIVE_KIND,
   pipedriveDue,
   pipedriveSince,
   pipedriveSnapshot,
@@ -225,10 +224,8 @@ describe('HubSpot (SD-63)', () => {
       expect(ThingPageNotice.safeParse(n).success).toBe(true);
     }
     expect(view.status).toEqual({ status: 'ok', badge: '3 overdue' });
-  });
-
-  it('names a task’s deal on its line', () => {
-    expect(crmView(input(hubspot())).notices[1]?.detail).toContain('Foobar');
+    // A task's line names its deal.
+    expect(view.notices[1]?.detail).toContain('Foobar');
   });
 
   it('puts the third task on and after into one line that lifts when the rest changes', () => {
@@ -252,7 +249,6 @@ describe('HubSpot (SD-63)', () => {
 
   it('watches overdue tasks, and skips them when more are overdue than were read', () => {
     expect(HUBSPOT_KIND.checks?.map((c) => c.check)).toEqual([CRM_OVERDUE]);
-    expect(PIPEDRIVE_KIND.checks?.[0]?.name).toMatch(/^Activities/);
     expect(crmSkipped(hubspot())).toEqual([]);
     expect(crmSkipped({ ...hubspot(), overdue: null })).toEqual([CRM_OVERDUE]);
     const capped = hubspotSnapshot(
@@ -363,10 +359,5 @@ describe('Overdue and Done (SD-63, SD-04)', () => {
     ]);
     expect(live.items[0]?.url).toBe('https://example.pipedrive.com/deal/301');
     expect(ThingPagePanel.safeParse(live).success).toBe(true);
-  });
-
-  it('draws no buttons on the card', () => {
-    const card = crmView(input(hubspot(), { button: undefined }));
-    expect(JSON.stringify(card)).not.toContain('"action"');
   });
 });

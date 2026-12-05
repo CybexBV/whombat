@@ -474,8 +474,8 @@ describe('mail automation safety restrictions', () => {
   });
 
   it('formats missing attachments for both the fenced prompt and the run page', () => {
-    expect(missingAttachmentsText([{ name: 'huge.pdf', reason: 'too_large' }])).toBe(
-      'Attachment didn’t come along: “huge.pdf” (too large).',
+    expect(missingAttachmentsText([{ name: 'huge.pdf', reason: 'too_large' }])).toContain(
+      '“huge.pdf” (too large)',
     );
     expect(
       missingAttachmentsText([

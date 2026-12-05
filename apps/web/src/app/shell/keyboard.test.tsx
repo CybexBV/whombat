@@ -8,7 +8,7 @@ async function ready() {
 }
 
 describe('global keyboard', () => {
-  it('opens search with Ctrl K and ⌘K, and Esc goes back to where it was opened', async () => {
+  it('opens search with Ctrl K and ⌘K, Esc goes back to where it was opened, and Settings with Ctrl , and ⌘,', async () => {
     const user = userEvent.setup();
     const app = renderApp('/chat');
     await ready();
@@ -17,15 +17,9 @@ describe('global keyboard', () => {
     await waitFor(() => expect(app.location()).toBe('/search'));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(app.location()).toBe('/chat'));
-
     await user.keyboard('{Meta>}k{/Meta}');
     await waitFor(() => expect(app.location()).toBe('/search'));
-  });
 
-  it('opens Settings with Ctrl , and ⌘,', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/inbox');
-    await ready();
     await user.keyboard('{Control>},{/Control}');
     await waitFor(() => expect(app.location()).toBe('/settings'));
     await user.click(screen.getByRole('link', { name: 'Chat' }));
@@ -42,16 +36,5 @@ describe('global keyboard', () => {
     input.blur();
     await user.keyboard('{Control>}k{/Control}');
     expect(document.activeElement).toBe(input);
-  });
-
-  it('steps to the person’s rooms with Alt+↑/↓: from elsewhere into Chat, wrapping around', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/inbox');
-    await ready();
-    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
-    await waitFor(() => expect(app.location()).toBe('/chat'));
-    // Chat is this world's one room: it wraps onto itself.
-    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
-    await waitFor(() => expect(app.location()).toBe('/chat'));
   });
 });

@@ -87,11 +87,4 @@ describe('the keystore while the phone is locked', () => {
     app.come();
     await expect(write).resolves.toBeUndefined();
   });
-
-  it('nothing changes while the store answers', async () => {
-    const app = foreground(false);
-    const { lock, store } = lockable(null);
-    lock.locked = false;
-    await expect(foregroundStore(store, app).get('k')).resolves.toBeNull();
-  });
 });

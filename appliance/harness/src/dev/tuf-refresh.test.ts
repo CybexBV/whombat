@@ -52,16 +52,14 @@ describe('the dev TUF timestamp refresher (IN-224)', () => {
     for (const d of made) rmSync(d, { recursive: true, force: true });
   });
 
-  it('re-signs an expired timestamp at once', () => {
+  it('re-signs an expired or unreadable timestamp, or one with 18 h or less left, at once', () => {
     expect(plan({ version: 84, expires: Date.parse('2026-10-07T13:02:00Z') }, now)).toEqual({
       due: true,
       why: 'expired',
       waitMs: 0,
     });
     expect(plan(null, now)).toEqual({ due: true, why: 'unreadable', waitMs: 0 });
-  });
-
-  it('re-signs one with 18 h or less left (6 h old) at once', () => {
+    // One with 18 h or less left (6 h old) too.
     expect(plan({ version: 85, expires: now + 17 * H }, now)).toEqual({
       due: true,
       why: 'window',

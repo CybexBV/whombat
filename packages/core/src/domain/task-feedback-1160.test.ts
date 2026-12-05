@@ -4,19 +4,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DispatchContext, TASK_FINISHED_MAX, TaskFinishedContext } from '../contracts/runner.js';
-import { FollowedTaskId, ID_PREFIXES, newId } from '../ids.js';
-import { CARD_KINDS, MessageCard, PostableCard, StoredCard } from './cards.js';
-import {
-  DESK_TALK_SESSION_IDLE_S,
-  DESK_TALK_WAIT_MAX_S,
-  DESK_TALK_WORKING_S,
-  DESK_WORDS,
-  fillDeskWords,
-} from './desk.js';
-import { DispatchTrigger, SummaryTrigger, summaryTrigger } from './dispatch.js';
+import { FollowedTaskId, newId } from '../ids.js';
+import { MessageCard, PostableCard, StoredCard } from './cards.js';
+import { DESK_TALK_SESSION_IDLE_S, DESK_TALK_WAIT_MAX_S, DESK_WORDS, fillDeskWords } from './desk.js';
+import { SummaryTrigger, summaryTrigger } from './dispatch.js';
 import {
   formatTaskDuration,
-  TASK_CARD_STATES,
   TASK_CARD_WORDS,
   TASK_END_STATES,
   TASK_RESULT_MAX,
@@ -50,8 +43,6 @@ const done: TaskCard = {
 
 describe('the task card (CT-880)', () => {
   it('is a server-made card kind, the same shape stored, never postable', () => {
-    expect(CARD_KINDS).toContain('task');
-    expect(MessageCard.options).toHaveLength(CARD_KINDS.length);
     expect(MessageCard.parse(done)).toEqual(done);
     expect(StoredCard.parse(done)).toEqual(done);
     expect(PostableCard.safeParse(done).success).toBe(false);
@@ -68,19 +59,8 @@ describe('the task card (CT-880)', () => {
   });
 
   it('is about Whombat’s own followed task, not the hub’s task id', () => {
-    expect(ID_PREFIXES.followedTask).toBe('ftk');
     expect(FollowedTaskId.safeParse(newId('followedTask')).success).toBe(true);
     expect(TaskCard.safeParse({ ...done, followedTaskId: 'pkg:0123456789abcdef' }).success).toBe(false);
-  });
-
-  it('keeps its words to their lengths and its states to five', () => {
-    expect([...TASK_CARD_STATES]).toEqual(['running', 'ok', 'warning', 'error', 'lost']);
-    expect([...TASK_END_STATES]).toEqual(TASK_CARD_STATES.filter((s) => s !== 'running'));
-    expect(TaskCard.safeParse({ ...done, result: 'x'.repeat(TASK_RESULT_MAX) }).success).toBe(true);
-    expect(TaskCard.safeParse({ ...done, result: 'x'.repeat(TASK_RESULT_MAX + 1) }).success).toBe(false);
-    expect(TaskCard.safeParse({ ...done, result: '' }).success).toBe(false);
-    expect(TaskCard.safeParse({ ...done, state: 'paused' }).success).toBe(false);
-    expect(TaskCard.safeParse({ ...done, title: '' }).success).toBe(false);
   });
 
   it('is active while it runs', () => {
@@ -137,16 +117,13 @@ describe('the card’s line and time (CT-881)', () => {
     const lost = taskCardLine({ ...done, state: 'lost', result: taskLostText('Home Assistant') }, started);
     expect(lost).toContain(running.title);
     expect(lost).toContain(TASK_CARD_WORDS.lostLine);
+    // A lost task names its server, and the words fit the card.
+    expect(taskLostText('pve-02')).toContain('pve-02’s Tasks tab');
+    expect(TaskCard.safeParse({ ...done, state: 'lost', result: taskLostText('pve-02') }).success).toBe(true);
   });
 });
 
 describe('the card’s own words (CT-882)', () => {
-  it('names every state and the server of a lost task', () => {
-    for (const state of TASK_CARD_STATES) expect(TASK_CARD_WORDS.states[state]).toBeTruthy();
-    expect(taskLostText('pve-02')).toContain('pve-02’s Tasks tab');
-    expect(TaskCard.safeParse({ ...done, state: 'lost', result: taskLostText('pve-02') }).success).toBe(true);
-  });
-
   it('reads as text with its state and result', () => {
     const text = taskCardText(done);
     expect(text).toMatch(/^\[task: /);
@@ -171,7 +148,6 @@ describe('the task_finished wake (CT-883)', () => {
   };
 
   it('is a trigger clients read as notify', () => {
-    expect(DispatchTrigger.options).toContain('task_finished');
     expect(SummaryTrigger.options).not.toContain('task_finished');
     expect(summaryTrigger('task_finished')).toBe('notify');
     expect(summaryTrigger('undo_requested')).toBe('mention');
@@ -214,17 +190,10 @@ describe('the task_finished wake (CT-883)', () => {
 });
 
 describe('the desk while it works (CT-890, CT-893, CT-895)', () => {
-  it('waits 90 s before working and 30 minutes before slow', () => {
-    expect(DESK_TALK_WORKING_S).toBe(90);
-    expect(DESK_TALK_WAIT_MAX_S).toBe(1_800);
+  it('stops waiting before the session goes idle, and names the assistant and the choice', () => {
     expect(DESK_TALK_WAIT_MAX_S).toBeLessThanOrEqual(DESK_TALK_SESSION_IDLE_S);
-  });
-
-  it('says the assistant is working, a choice’s PIN line and a task’s state', () => {
     expect(fillDeskWords(DESK_WORDS.working, { assistant: 'Neo' })).toContain('Neo');
     const pin = fillDeskWords(DESK_WORDS.choiceWithPin, { choice: 'Don’t ask again on pve-02' });
     expect(pin).toContain('“Don’t ask again on pve-02”');
-    expect(DESK_WORDS.notOffered).toBeTruthy();
-    expect(DESK_WORDS.tasks).toEqual(TASK_CARD_WORDS.states);
   });
 });

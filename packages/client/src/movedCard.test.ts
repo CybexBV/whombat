@@ -9,7 +9,7 @@ const tasks = (id: string) => ({ kind: 'delegation', delegationId: id }) as unkn
 describe('movedCardLink', () => {
   const intro: Row = { id: 'm1', card: null, movedCard: { kind: 'delegation', id: 'dlg_a' } };
 
-  it('points at the newest message that holds the card now', () => {
+  it('points at the newest message that holds the card now, named by its kind', () => {
     const thread: Row[] = [
       intro,
       { id: 'm2', card: council('cnl_a'), movedCard: null },
@@ -17,9 +17,7 @@ describe('movedCardLink', () => {
       { id: 'm4', card: tasks('dlg_a'), movedCard: null },
     ];
     expect(movedCardLink(intro, thread)).toEqual({ label: MOVED_CARD_WORDS.link.delegation, targetId: 'm4' });
-  });
-
-  it('names a council’s card by its own words', () => {
+    // A council’s card is named by its own words.
     const left: Row = { id: 'm1', card: null, movedCard: { kind: 'council', id: 'cnl_a' } };
     const link = movedCardLink(left, [left, { id: 'm2', card: council('cnl_a'), movedCard: null }]);
     expect(link?.targetId).toBe('m2');
@@ -54,6 +52,9 @@ describe('earlierCardLine', () => {
       ],
     } as unknown as Message['card'];
     expect(earlierCardLine({ earlierCard: live })).toBe('Council · earlier version · 2 of 3 answered');
+    // Nothing when the message keeps no earlier card.
+    expect(earlierCardLine({ earlierCard: null })).toBeNull();
+    expect(earlierCardLine({})).toBeNull();
   });
 
   it('names the council when the thread holds more than one', () => {
@@ -74,11 +75,6 @@ describe('earlierCardLine', () => {
         { card: copy, earlierCard: null },
       ]),
     ).toBe('Council · Review the new Inbox tasks · earlier version · 1 of 1 answered');
-  });
-
-  it('is null when the message keeps no earlier card', () => {
-    expect(earlierCardLine({ earlierCard: null })).toBeNull();
-    expect(earlierCardLine({})).toBeNull();
   });
 });
 

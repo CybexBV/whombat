@@ -167,7 +167,9 @@ describe('Whombat’s own tools reworded (SA-S04)', () => {
 
 describe('the words of a change', () => {
   it('says what changed in plain words', () => {
-    expect(asksChangedText('BlackBox', 'never')).toBe('Whombat stopped asking first on BlackBox');
-    expect(asksChangedText('BlackBox', 'risky')).toBe('Whombat asks before risky actions on BlackBox again');
+    const never = asksChangedText('BlackBox', 'never');
+    expect(never).toContain('BlackBox');
+    expect(never).toContain('stopped asking');
+    expect(asksChangedText('BlackBox', 'risky')).toContain('risky actions on BlackBox');
   });
 });

@@ -1172,38 +1172,26 @@ describe('a bank line’s draft books the statement as it is', () => {
     expect(posted.statusCode, posted.body).toBe(200);
   });
 
-  it('asks for the VAT of money from the bank booked on a VAT account', async () => {
+  it('asks for the VAT of money from the bank booked on a VAT account, knowing the bank line by its proposal', async () => {
     // The tax office pays back VAT: booked on the input VAT account without a code, it would lower 5b unseen.
     const { bankLineId, proposal } = await proposed(5000, 'Teruggaaf');
-    const onBank = { bankLineId };
-    const bare = await change(proposal.id, proposal.version, [
-      line('1100', 5000, 0, onBank),
-      line('1520', 0, 5000),
-    ]);
-    expect(bare.problems).toEqual(['vat_review']);
-    expect((await approve(proposal.id, bare.version)).json().error.details).toMatchObject({
-      code: 'proposal_problems',
-    });
-    const settled = await change(proposal.id, bare.version, [
-      line('1100', 5000, 0, onBank),
-      line('1520', 0, 5000, { vatCode: 'none' }),
-    ]);
-    expect(settled.problems).toEqual([]);
-    expect((await approve(proposal.id, settled.version)).statusCode).toBe(200);
-  });
-
-  it('knows a bank line’s booking by its proposal when the lines carry no link', async () => {
     // Lines as the owner's editor or the assistant writes them: no bank line on any of them.
-    const { bankLineId, proposal } = await proposed(4000, 'Teruggaaf zonder koppeling');
-    const bare = await change(proposal.id, proposal.version, [line('1100', 4000, 0), line('1520', 0, 4000)]);
+    const bare = await change(proposal.id, proposal.version, [line('1100', 5000, 0), line('1520', 0, 5000)]);
     expect(bare.problems).toEqual(['vat_review']);
     // The line on the statement's bank account is stamped with the bank line it books.
     expect(bare.lines.map((l) => [l.accountCode, l.bankLineId])).toEqual([
       ['1100', bankLineId],
       ['1520', null],
     ]);
-    const refused = await approve(proposal.id, bare.version);
-    expect(refused.json().error.details).toMatchObject({ code: 'proposal_problems' });
+    expect((await approve(proposal.id, bare.version)).json().error.details).toMatchObject({
+      code: 'proposal_problems',
+    });
+    const settled = await change(proposal.id, bare.version, [
+      line('1100', 5000, 0, { bankLineId }),
+      line('1520', 0, 5000, { vatCode: 'none' }),
+    ]);
+    expect(settled.problems).toEqual([]);
+    expect((await approve(proposal.id, settled.version)).statusCode).toBe(200);
   });
 
   it('keeps Whombat’s guess when the assistant changes the draft, until it chooses an account', async () => {
@@ -1374,32 +1362,12 @@ describe('open items', () => {
     ]);
   });
 
-  it('refuses sums past what a number holds to the cent, rather than round them', async () => {
+  it('refuses sums past what a number holds to the cent in open items and in a payment, rather than round them', async () => {
     const huge = (
       await call('POST', '/administrations', {
         ...ADMINISTRATION,
         name: 'Huge',
         legalName: 'Huge Example B.V.',
-      })
-    ).json().administration.id as string;
-    const ref = { counterpartyId: acme, itemRef: itemRefFor(acme, '99') };
-    for (const n of ['H-1', 'H-2'])
-      await postItem(
-        n,
-        [line('4220', 5_000_000_000_000_001, 0), line('1600', 0, 5_000_000_000_000_001, ref)],
-        huge,
-      );
-    const open = await call('GET', `/reports/open-items?administrationId=${huge}&at=2027-12-31`);
-    expect(open.statusCode, open.body).toBe(413);
-    expect(open.json().error.details.code).toBe('too_large');
-  });
-
-  it('refuses to post a payment against an item past what a number holds to the cent', async () => {
-    const huge = (
-      await call('POST', '/administrations', {
-        ...ADMINISTRATION,
-        name: 'Huger',
-        legalName: 'Huger Example B.V.',
       })
     ).json().administration.id as string;
     // Two invoices on one item, an odd sum past the exact range: a rounded sum would look like any other.
@@ -1414,6 +1382,10 @@ describe('open items', () => {
       [line('4220', 5_000_000_000_000_002, 0), line('1600', 0, 5_000_000_000_000_002, ref)],
       huge,
     );
+    const open = await call('GET', `/reports/open-items?administrationId=${huge}&at=2027-12-31`);
+    expect(open.statusCode, open.body).toBe(413);
+    expect(open.json().error.details.code).toBe('too_large');
+
     const made = await call('POST', '/proposals', {
       administrationId: huge,
       kind: 'bank',

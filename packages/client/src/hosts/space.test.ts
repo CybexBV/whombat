@@ -56,8 +56,20 @@ describe('spaceUse', () => {
     expect(use?.totalGb).toBe(1130);
   });
 
-  it('says nothing when no machine or app reports its disk', () => {
+  it('says nothing when no machine or app reports its disk, and leaves temporary machines out', () => {
     expect(spaceUse({ guests: [guest('a', 'plex', 'docker', 0)], volumes: [] })).toBeNull();
+    expect(spaceUse({ guests: [guest('c', 'ci-job-12', 'docker', 50)], volumes: [] })).toBeNull();
+  });
+
+  it('folds the rest after eight into “N more”, and says no rest over several volumes', () => {
+    const many = Array.from({ length: 11 }, (_, i) => guest(`a${i}`, `app${i}`, 'docker', 100 - i));
+    const use = spaceUse({
+      guests: many,
+      volumes: [volume('a', 2000, 4000, null), volume('b', 100, 400, null)],
+    });
+    expect(use?.parts).toHaveLength(9);
+    expect(use?.parts.at(-1)?.label).toBe('3 more apps');
+    expect(use?.parts.some((p) => p.kind === 'rest')).toBe(false);
   });
 
   it('replaces Everything else with a recent breakdown and records when it was measured', () => {

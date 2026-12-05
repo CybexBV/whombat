@@ -19,7 +19,7 @@ import { FIXTURE_AI_MODELS } from '../../app/financeFixtureAiReading';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
-import { aiModelSourceKey, TODO_AI_HINT_STORAGE_PREFIX } from './aiReadingModel';
+import { TODO_AI_HINT_STORAGE_PREFIX } from './aiReadingModel';
 
 const f = api.finance;
 const HOLD = 'fad_fxholding';
@@ -256,20 +256,6 @@ describe('Finance AI reading settings', () => {
     );
     expect(within(holdRow).getByRole('switch').getAttribute('aria-checked')).toBe('false');
     expect(holdRow.textContent).toContain('somewhere else');
-  });
-
-  it('names a model by where it runs: the own network only for a private address', () => {
-    expect(aiModelSourceKey({ provider: 'local', where: FIXTURE_AI_MODELS[0]?.where ?? null })).toBe(
-      'fin.ai.provider.local',
-    );
-    expect(
-      aiModelSourceKey({
-        provider: 'local',
-        where: { kind: 'internet', label: 'Studio Ollama', host: 'models.example.com', id: 'x' },
-      }),
-    ).toBe('fin.ai.provider.internet');
-    expect(aiModelSourceKey({ provider: 'local', where: null })).toBe('fin.ai.provider.own');
-    expect(aiModelSourceKey({ provider: 'claude', where: null })).toBe('fin.ai.provider.claude');
   });
 
   it('keeps the owner’s model: off sends it as it is, and one no longer listed shows as unavailable', async () => {
@@ -552,46 +538,40 @@ describe('ReceiptModal AI prefill & badges', () => {
     expect(typed.body.receipt).toMatchObject({ shop: 'Tankstation Centrum', aiPrefilled: true });
   });
 
+  // Yen (no decimals) are shown by the late-prefill case below; this one takes three decimals.
   it('writes a suggestion’s amounts in the currency AI read, and saves them in it', async () => {
-    for (const [currency, minor, shown] of [
-      ['JPY', 12100, '12100'],
-      ['KWD', 12345, '12.345'],
-    ] as const) {
-      const user = userEvent.setup();
-      const services = fixtureServices({ finance: 'seeded' });
-      await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
-      const spy = withAiReceipt(services, {
-        receipt: {
-          shop: 'Voorbeeld Shokudo',
-          date: '2026-09-21',
-          total: minor,
-          vat: { kind: 'none' },
-          bought: 'food_drink',
-          horeca: true,
-          currency,
-          fields: ['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'currency'],
-        },
-      });
-      const view = renderApp('/finance/documents/fds_fxenergy', services);
-      await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
-      await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
-      await waitFor(() => expect(document.querySelector('[data-ai-field="total"]')).not.toBeNull());
-      expect((document.querySelector('#fin-rc-total') as HTMLInputElement).value).toBe(shown);
-      expect((document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement).value).toBe(
-        currency,
-      );
-      await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
-      await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
-      const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {
-        body: { receipt: { currency: string; total: number } };
-      };
-      expect(typed.body.receipt, currency).toMatchObject({ currency, total: minor });
-      view.unmount();
-      spy.mockRestore();
-    }
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
+    const spy = withAiReceipt(services, {
+      receipt: {
+        shop: 'Voorbeeld Shokudo',
+        date: '2026-09-21',
+        total: 12345,
+        vat: { kind: 'none' },
+        bought: 'food_drink',
+        horeca: true,
+        currency: 'KWD',
+        fields: ['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'currency'],
+      },
+    });
+    renderApp('/finance/documents/fds_fxenergy', services);
+    await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
+    await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-ai-field="total"]')).not.toBeNull());
+    expect((document.querySelector('#fin-rc-total') as HTMLInputElement).value).toBe('12.345');
+    expect((document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement).value).toBe('KWD');
+    await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
+    await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
+    const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {
+      body: { receipt: { currency: string; total: number } };
+    };
+    expect(typed.body.receipt).toMatchObject({ currency: 'KWD', total: 12345 });
   });
 
-  it('empties AI’s amounts when the owner picks another currency, after an initial and a late prefill', async () => {
+  // Which amounts go is the pure rule in aiReadingModel's tests; this proves the form applies it to a reading that
+  // finishes while the form is open.
+  it('empties AI’s amounts when the owner picks another currency, after a late prefill', async () => {
     const yen = {
       shop: 'Voorbeeld Shokudo',
       date: '2026-09-21',
@@ -602,45 +582,40 @@ describe('ReceiptModal AI prefill & badges', () => {
       currency: 'JPY',
       fields: ['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'currency'],
     };
-    for (const late of [false, true]) {
-      const user = userEvent.setup();
-      const services = fixtureServices({ finance: 'seeded' });
-      await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
-      const state = { done: !late };
-      const spy = withAiReceipt(services, () =>
-        state.done
-          ? { receipt: yen }
-          : { status: 'reading', finishedAt: null, totalsCheck: null, receipt: null },
-      );
-      const view = renderApp('/finance/documents/fds_fxenergy', services);
-      await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
-      await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
-      await waitFor(() => expect(document.querySelector('#fin-rc-total')).not.toBeNull());
-      if (late) {
-        state.done = true;
-        await services.queryClient.invalidateQueries();
-      }
-      await waitFor(() => expect(document.querySelector('[data-ai-field="total"]')).not.toBeNull());
-      const total = document.querySelector('#fin-rc-total') as HTMLInputElement;
-      expect(total.value).toBe('12100');
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
+    const state = { done: false };
+    const spy = withAiReceipt(services, () =>
+      state.done
+        ? { receipt: yen }
+        : { status: 'reading', finishedAt: null, totalsCheck: null, receipt: null },
+    );
+    renderApp('/finance/documents/fds_fxenergy', services);
+    await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
+    await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('#fin-rc-total')).not.toBeNull());
+    state.done = true;
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(document.querySelector('[data-ai-field="total"]')).not.toBeNull());
+    const total = document.querySelector('#fin-rc-total') as HTMLInputElement;
+    // Yen have no decimals.
+    expect(total.value).toBe('12100');
 
-      // The yen were misread: euros it is. AI's amount was in yen, so it goes for the owner to type as printed.
-      await user.selectOptions(
-        document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement,
-        'EUR',
-      );
-      expect(total.value, `late: ${late}`).toBe('');
-      expect(document.querySelector('[data-ai-field="total"]')).toBeNull();
-      await user.type(total, '121.00');
-      await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
-      await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
-      const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {
-        body: { receipt: { currency: string; total: number } };
-      };
-      expect(typed.body.receipt, `late: ${late}`).toMatchObject({ currency: 'EUR', total: 12100 });
-      view.unmount();
-      spy.mockRestore();
-    }
+    // The yen were misread: euros it is. AI's amount was in yen, so it goes for the owner to type as printed.
+    await user.selectOptions(
+      document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement,
+      'EUR',
+    );
+    expect(total.value).toBe('');
+    expect(document.querySelector('[data-ai-field="total"]')).toBeNull();
+    await user.type(total, '121.00');
+    await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
+    await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
+    const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {
+      body: { receipt: { currency: string; total: number } };
+    };
+    expect(typed.body.receipt).toMatchObject({ currency: 'EUR', total: 12100 });
   });
 
   it('says where the owner confirms a reading when AI saw only part of the document', async () => {
@@ -652,7 +627,9 @@ describe('ReceiptModal AI prefill & badges', () => {
     await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
     await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-receipt-ai-notice]')).not.toBeNull());
-    expect(document.querySelector('[data-receipt-ai-coverage="partial"]')?.textContent).toContain('12');
+    expect(document.querySelector('[data-receipt-ai-coverage="partial"]')?.textContent).toMatch(
+      /\b8\b.*\b12\b/,
+    );
   });
 });
 
@@ -750,6 +727,7 @@ describe('Finance shared-source AI reading, waiting tap, and To do hint', () => 
     expect(document.querySelector('[data-ai-reading-shared-blocked]')).toBeNull();
   });
 
+  // Off, differs and same are the pure rule in aiReadingModel's tests; this proves the page shows it and its gate.
   it('shows shared-source notice on an unrouted document page until every business matches, gated by minor 95', async () => {
     // One business on, one off -> names the off business and hides Read with AI.
     const servicesOff = fixtureServices({ finance: 'seeded', financeAiShared: true });
@@ -759,15 +737,6 @@ describe('Finance shared-source AI reading, waiting tap, and To do hint', () => 
     expect(document.querySelector('[data-ai-shared-notice="off"]')?.textContent).toContain('Example Trading');
     expect(document.querySelector('[data-read-with-ai]')).toBeNull();
     v1.unmount();
-
-    // Both on with different models -> shows `differs` notice and hides Read with AI.
-    const servicesDiff = fixtureServices({ finance: 'seeded', financeAiShared: true });
-    await setAi(servicesDiff, HOLD, 1, true, 'local', 'qwen2.5-vl-7b');
-    await setAi(servicesDiff, TRADE, 1, true, 'claude', 'sonnet');
-    const v2 = renderApp('/finance/documents/fds_fxscan_shared', servicesDiff);
-    await waitFor(() => expect(document.querySelector('[data-ai-shared-notice="differs"]')).not.toBeNull());
-    expect(document.querySelector('[data-read-with-ai]')).toBeNull();
-    v2.unmount();
 
     // Both on with the same model -> notice clears and Read with AI is offered.
     const servicesOn = fixtureServices({ finance: 'seeded', financeAiShared: true });

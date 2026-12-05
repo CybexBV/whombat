@@ -1,7 +1,7 @@
 /** The reaction picker's model and recent list (docs/decisions/essentials-messages.md AP-444). */
 import { EMOJI_GROUPS, RECENT_EMOJI_MAX } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EMOJI_COLUMNS, emojiLabel, emojiSections, groupIcon, moveInGrid } from './emojiModel';
+import { emojiLabel, emojiSections, moveInGrid } from './emojiModel';
 import {
   __resetRecentEmojiForTests,
   parseRecentEmoji,
@@ -23,6 +23,7 @@ describe('emojiSections', () => {
     // A recent reaction that isn't in core's list is named by itself.
     expect(sections[0]?.emoji[1]?.name).toBe('finally');
     expect(emojiSections('', []).map((s) => s.id)).toEqual([...EMOJI_GROUPS]);
+    expect(emojiLabel({ name: 'thumbs up' }, true)).toBe('thumbs up, yours');
   });
 
   it('shows search results alone, or nothing when none match', () => {
@@ -31,26 +32,17 @@ describe('emojiSections', () => {
     expect(results[0]?.emoji[0]?.char).toBe('🎉');
     expect(emojiSections('zzqqxx', [])).toEqual([]);
   });
-
-  it('gives each group a button face and labels emoji by name', () => {
-    for (const g of EMOJI_GROUPS) expect(groupIcon(g)).not.toBe('');
-    expect(emojiLabel({ name: 'thumbs up' })).toBe('thumbs up');
-    expect(emojiLabel({ name: 'thumbs up' }, true)).toBe('thumbs up, yours');
-  });
 });
 
 describe('moveInGrid', () => {
   // Two sections: 10 emoji (a row of 8 and a row of 2), then 3.
   const sections = [{ emoji: Array.from({ length: 10 }) }, { emoji: Array.from({ length: 3 }) }] as never;
 
-  it('walks left and right across sections', () => {
+  it('walks across sections, keeps the column down and up, and Home / End go to the ends', () => {
     expect(moveInGrid(sections, { section: 0, index: 9 }, 'ArrowRight')).toEqual({ section: 1, index: 0 });
     expect(moveInGrid(sections, { section: 1, index: 0 }, 'ArrowLeft')).toEqual({ section: 0, index: 9 });
     expect(moveInGrid(sections, { section: 1, index: 2 }, 'ArrowRight')).toEqual({ section: 1, index: 2 });
     expect(moveInGrid(sections, { section: 0, index: 0 }, 'ArrowLeft')).toEqual({ section: 0, index: 0 });
-  });
-
-  it('keeps the column going down and up, clamped to short rows', () => {
     expect(moveInGrid(sections, { section: 0, index: 1 }, 'ArrowDown')).toEqual({ section: 0, index: 9 });
     // From the first row over a short last row: its last emoji.
     expect(moveInGrid(sections, { section: 0, index: 5 }, 'ArrowDown')).toEqual({ section: 0, index: 9 });
@@ -61,14 +53,11 @@ describe('moveInGrid', () => {
     expect(moveInGrid(sections, { section: 1, index: 1 }, 'ArrowUp')).toEqual({ section: 0, index: 9 });
     expect(moveInGrid(sections, { section: 1, index: 2 }, 'ArrowUp')).toEqual({ section: 0, index: 9 });
     expect(moveInGrid(sections, { section: 0, index: 9 }, 'ArrowUp')).toEqual({ section: 0, index: 1 });
-  });
-
-  it('leaves the grid upwards from the first row, and Home / End go to the ends', () => {
+    // Up from the first row leaves the grid.
     expect(moveInGrid(sections, { section: 0, index: 3 }, 'ArrowUp')).toBeNull();
     expect(moveInGrid(sections, { section: 1, index: 1 }, 'Home')).toEqual({ section: 0, index: 0 });
     expect(moveInGrid(sections, { section: 0, index: 1 }, 'End')).toEqual({ section: 1, index: 2 });
     expect(moveInGrid([], { section: 0, index: 0 }, 'ArrowDown')).toBeNull();
-    expect(EMOJI_COLUMNS).toBe(8);
   });
 });
 

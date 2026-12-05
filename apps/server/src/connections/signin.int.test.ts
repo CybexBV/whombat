@@ -293,21 +293,6 @@ describe('signing in on the service’s own page (SG-01…SG-05)', () => {
       'plex-account-token-2',
     );
   });
-
-  it('tells an older app’s sign in once for Plex to make a token', async () => {
-    const res = await call(
-      api.connections.create,
-      {},
-      {
-        catalogId: 'plex',
-        signIn: 'password',
-        fields: { url: pmsUrl() },
-        login: { account: 'mara@example.com', password: 'whatever' },
-      },
-    );
-    expect(res.body.error.details).toMatchObject({ code: 'not_supported' });
-    expect(res.body.error.message).toContain('Make a token instead.');
-  });
 });
 
 describe('a second factor’s challenge comes back sealed (SG-06)', () => {

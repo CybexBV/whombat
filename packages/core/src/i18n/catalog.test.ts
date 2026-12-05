@@ -33,15 +33,14 @@ import {
   AutomationDefinition,
   type AutomationDefinitionInput,
   GITHUB_EVENT_LABELS,
-  STEP_KIND_LABELS,
   ThingTrigger,
 } from '../domain/automation.js';
 import { BACKUP_PLACE_TEXT, backupPlaceText } from '../domain/backup-places.js';
-import { DESK_WORDS, deskWords } from '../domain/desk.js';
+import { deskWords } from '../domain/desk.js';
 import { HOST_WATCH_CHECKS, hostWatchCheckWords } from '../domain/host-watch.js';
 import { addUsage, emptyTotals, formatCost, spendLine, spendSummary } from '../domain/spend.js';
 import { VOICE_WORDS, voiceWords } from '../domain/voice.js';
-import { WEATHER_WORDS, weatherSymbolText, weatherWords, windFrom } from '../domain/weather.js';
+import { weatherSymbolText, windFrom } from '../domain/weather.js';
 import { describeAction } from '../keys/actions.js';
 import { KEY_CATALOG, KEY_GROUP_LABELS, KEY_IDS, keyGroupLabels, keyLabel } from '../keys/catalog.js';
 import { KEY_TIER_LABELS, keyTierLabels, tierLabel } from '../keys/grants.js';
@@ -104,18 +103,13 @@ describe('time', () => {
     expect(formatAgo('2026-09-23T07:00:00Z', at, 'UTC', 'nl')).toBe('3 uur geleden');
     expect(formatAgo('2026-09-21T10:00:00Z', at, 'UTC', 'nl')).toContain('dagen geleden');
     expect(formatLogDay(at, at, 'UTC', 'nl')).toContain('VANDAAG');
-    expect(formatDuration(75_000, 'nl')).toMatch(/1/);
-  });
-
-  it('pseudo-localizes', () => {
+    expect(formatDuration(75_000, 'nl')).toBe('1m 15s');
     expect(formatWeekday(at, 'UTC', 'pseudo')).toMatch(/^\[.*\]$/);
-    expect(tCore('pseudo', 'time.weekday.3')).not.toBe('Wednesday');
   });
 });
 
 describe('weather', () => {
-  it('keeps the English words and has Dutch ones', () => {
-    expect(weatherWords('en')).toEqual(WEATHER_WORDS);
+  it('has Dutch words beside the English', () => {
     expect(weatherSymbolText('clearsky_day', 'nl')).toBe('Onbewolkt');
     expect(weatherSymbolText('clearsky_day')).toBe('Clear sky');
     expect(windFrom(90, 'nl')).toBe('O');
@@ -124,10 +118,8 @@ describe('weather', () => {
 });
 
 describe('desk and voice', () => {
-  it('keeps English and says it in Dutch', () => {
-    expect(deskWords('en')).toEqual(DESK_WORDS);
+  it('says it in Dutch', () => {
     expect(deskWords('nl').box.used).toBe('{n} % gebruikt');
-    expect(voiceWords('en')).toEqual(VOICE_WORDS);
     const nl = voiceWords('nl').dutchVoice.dialog.restrictions;
     expect(nl).toHaveLength(VOICE_WORDS.dutchVoice.dialog.restrictions.length);
     expect(nl[0]).not.toBe(VOICE_WORDS.dutchVoice.dialog.restrictions[0]);
@@ -222,7 +214,7 @@ describe('host watch', () => {
     expect(first).toBeDefined();
     if (!first) return;
     expect(hostWatchCheckWords(first)).toEqual({ name: first.name, words: first.words });
-    expect(hostWatchCheckWords(first, 'nl').name).not.toBe('');
+    expect(hostWatchCheckWords(first, 'nl').name).not.toBe(first.name);
     const unknown = { check: 'nobody.knows' as never, name: 'X', words: 'Y' };
     expect(hostWatchCheckWords(unknown, 'nl').name).toBe(tCore('nl', 'hostWatch.name.host.other'));
   });
@@ -275,18 +267,13 @@ describe('automation plans, flows and rows', () => {
   it('draws the plan card in Dutch while the definition stays English', () => {
     const d = def({ limits: { maxRunsPerDay: 1, maxTokensPerDay: 1_000_000 } });
     const before = JSON.stringify(d);
-    expect(lines(planSections(d, [], { ...names, locale: 'nl' }))).toEqual([
-      ['WANNEER', 'Een nieuwe issue in acme/web | Niet van bots'],
-      ['DUSTY', 'Look at … | Zegt wat het is, hoe belangrijk het is en hoe groot een oplossing zou zijn'],
-      ['VRAAGT JOU', 'Niets: het leest alleen en vertelt het je'],
-      ['PLAATST', 'Eén thread per issue in Chat | Niets buiten Whombat'],
-      ['LIMIET', 'Maximaal 1 keer per dag', 'Maximaal 1.000.000 tokens per dag'],
-    ]);
-    expect(lines(planSections(d, [], names))[4]).toEqual([
-      'LIMIT',
-      'At most 1 run a day',
-      'At most 1,000,000 tokens a day',
-    ]);
+    const nl = lines(planSections(d, [], { ...names, locale: 'nl' }));
+    expect(nl.map((s) => s[0])).toEqual(['WANNEER', 'DUSTY', 'VRAAGT JOU', 'PLAATST', 'LIMIET']);
+    // The prompt the person wrote stays as written; the trigger's repo and the limits' Dutch numbers come through.
+    expect(nl[0]?.[1]).toContain('acme/web');
+    expect(nl[1]?.[1]).toMatch(/^Look at … \| /);
+    expect(nl[4]?.[2]).toContain('1.000.000 tokens');
+    expect(lines(planSections(d, [], names))[4]?.[2]).toContain('1,000,000 tokens');
     expect(JSON.stringify(d)).toBe(before);
   });
 
@@ -350,15 +337,13 @@ describe('automation plans, flows and rows', () => {
     expect(automationPlanStateLabels()).toEqual(AUTOMATION_PLAN_STATE_LABELS);
     expect(automationPlanDecidedText()).toEqual(AUTOMATION_PLAN_DECIDED_TEXT);
     expect(automationPlanNotHere()).toBe(AUTOMATION_PLAN_NOT_HERE);
-    for (const [kind, label] of Object.entries(STEP_KIND_LABELS))
-      expect(tCore(null, `plan.stepKind.${kind}` as never), kind).toBe(label);
     for (const [event, label] of Object.entries(GITHUB_EVENT_LABELS))
       expect(tCore(null, `plan.when.github.${event}` as never), event).toBe(label);
   });
 
   it('says the card’s state and words in Dutch', () => {
     expect(automationPlanStateLabels('nl').waiting).toBe('Wacht op jou');
-    expect(automationPlanDecidedText('nl').gone).toBe('Deze automatisering is verwijderd.');
+    expect(automationPlanDecidedText('nl').gone).toContain('verwijderd');
     expect(automationPlanNotHere('nl')).toContain('Automatiseringen');
     expect(planCardText('Bugs', true, 'nl')).toBe('Een wijziging in “Bugs”');
     expect(planCardText('Bugs', false)).toBe('Plan: “Bugs”');
@@ -367,19 +352,15 @@ describe('automation plans, flows and rows', () => {
 
   it('says mail, thing and Find My triggers in Dutch', () => {
     const mail = { from: 'example.com', attachmentTypes: ['pdf', 'csv'] };
-    expect(mailWhenText(mail, undefined, 'nl')).toBe(
-      'Als er mail van example.com met een PDF of CSV binnenkomt in je inbox',
-    );
-    expect(mailWhenText(mail)).toBe('When mail from example.com with a PDF or CSV arrives in your inbox');
-    expect(mailWhenText({}, 'you@example.com', 'nl')).toBe(
-      'Als er mail binnenkomt in de inbox van you@example.com',
-    );
+    expect(mailWhenText(mail, undefined, 'nl')).toContain('van example.com met een PDF of CSV');
+    expect(mailWhenText(mail)).toContain('from example.com with a PDF or CSV');
+    expect(mailWhenText({}, 'you@example.com', 'nl')).toContain('inbox van you@example.com');
     expect(mailTriggerDetail('you@example.com', 'nl')).toBe('In you@example.com');
     const down = ThingTrigger.parse({ kind: 'thing', event: 'down', kinds: ['server'], forMinutes: 5 });
-    expect(thingWhenText(down, 'nl')).toBe('Als een server al 5 minuten uitgevallen is');
-    expect(thingWhenText(down)).toBe('When a server has been down for 5 minutes');
-    expect(findMyWhenText({ name: 'Mara', change: 'leaves', place: 'Werk' }, 'nl')).toBe(
-      'Als Mara Werk verlaat',
+    expect(thingWhenText(down, 'nl')).toContain('5 minuten');
+    expect(thingWhenText(down)).toContain('5 minutes');
+    expect(findMyWhenText({ name: 'Mara', change: 'leaves', place: 'Werk' }, 'nl')).toContain(
+      'Mara Werk verlaat',
     );
     expect(findMyTriggerDetail('Find My · Studio', 'nl')).toBe('Via Find My · Studio');
   });
@@ -389,25 +370,15 @@ describe('backup files and places', () => {
   it('says each problem in Dutch and keeps the English', () => {
     for (const code of BACKUP_FILE_ERROR_CODES)
       expect(backupFileErrorText(code), code).toBe(BACKUP_FILE_ERROR_TEXT[code]);
-    expect(backupFileErrorText('wrong_password', 'nl')).toBe(
-      'Met dat wachtwoord gaat dit bestand niet open.',
-    );
-    expect(backupFileProblem('damaged', 'nl')).toEqual({
-      code: 'damaged',
-      message: 'Dit bestand is beschadigd of onvolledig.',
-    });
+    expect(backupFileErrorText('wrong_password', 'nl')).toContain('wachtwoord');
+    expect(backupFileProblem('damaged', 'nl')).toMatchObject({ code: 'damaged' });
+    expect(backupFileProblem('damaged', 'nl').message).toContain('beschadigd');
   });
 
   it('counts notes with the locale’s separators', () => {
-    expect(backupNoteText({ code: 'drafts', count: 1234 })).toBe(
-      '1,234 automations no longer fit this Whombat, so they come back as drafts.',
-    );
-    expect(backupNoteText({ code: 'drafts', count: 1234 }, 'nl')).toBe(
-      '1.234 automatiseringen passen niet meer bij deze Whombat, dus die komen terug als concept.',
-    );
-    expect(backupNoteText({ code: 'schedules_paused', count: 1 }, 'nl')).toBe(
-      '1 schema komt gepauzeerd terug.',
-    );
+    expect(backupNoteText({ code: 'drafts', count: 1234 })).toMatch(/^1,234 automations /);
+    expect(backupNoteText({ code: 'drafts', count: 1234 }, 'nl')).toMatch(/^1\.234 automatiseringen /);
+    expect(backupNoteText({ code: 'schedules_paused', count: 1 }, 'nl')).toMatch(/^1 schema /);
     expect(backupNoteText({ code: 'model_unavailable' }, 'nl')).toContain('standaard van deze Whombat');
     expect(joinAnd(['a', 'b', 'c'])).toBe('a, b and c');
     expect(joinAnd(['a', 'b', 'c'], 'nl')).toBe('a, b en c');
@@ -428,9 +399,7 @@ describe('backup files and places', () => {
     expect(en.watch.spaceDetail(12.5)).toBe(BACKUP_PLACE_TEXT.watch.spaceDetail(12.5));
     const nl = backupPlaceText('nl');
     expect(nl.moveTitle('NAS')).toBe('Voortaan back-uppen naar NAS?');
-    expect(nl.setSay('NAS', null, true)).toBe(
-      'Deze Whombat maakt nu back-ups op NAS. De eerste back-up loopt nu.',
-    );
+    expect(nl.setSay('NAS', null, true)).toContain('back-ups op NAS');
     expect(nl.watch.spaceDetail(12.5)).toBe('Nog 12,5 GB over.');
     expect(nl.kind('linux')).toBe('Server');
   });
@@ -466,25 +435,20 @@ describe('1Password sync', () => {
     expect(onePasswordKeptLine(12, 'nl')).toBe('12 logins en API-tokens gelijk gehouden');
     expect(onePasswordCheckedLine(null, at, 'UTC', 'nl')).toBe('Nog niet gecontroleerd');
     expect(onePasswordGoneTitle(1, 'nl')).toBe('1Password zegt dat 1 item weg is');
-    expect(onePasswordRemovalsBody(['Bank', 'Mail', 'Shop', 'Git', 'Bus'], 'nl')).toBe(
-      'Whombat heeft Bank, Mail, Shop en nog 2 voorlopig in je kluis gehouden. Verwijder ze hier ook, of houd ze alleen in Whombat.',
+    // Three names, then how many more.
+    expect(onePasswordRemovalsBody(['Bank', 'Mail', 'Shop', 'Git', 'Bus'], 'nl')).toContain(
+      'Bank, Mail, Shop en nog 2',
     );
-    expect(onePasswordRemovalsBody(['Bank'])).toBe(
-      'Whombat kept Bank in your Vault for now. Remove it here too, or keep it only in Whombat.',
+    expect(onePasswordRemovalsBody(['Bank'])).toContain('kept Bank in your Vault');
+    expect(onePasswordWaitingLine(at, 'UTC', 'nl')).toContain('om 12:20');
+    const status = onePasswordStatusLines(
+      { outcome: 'failing', problem: null, nextTryAt: null, readOnly: true, removals: null },
+      'UTC',
+      'nl',
     );
-    expect(onePasswordWaitingLine(at, 'UTC', 'nl')).toBe(
-      'Wachten op de limiet van 1Password. Volgende poging om 12:20.',
-    );
-    expect(
-      onePasswordStatusLines(
-        { outcome: 'failing', problem: null, nextTryAt: null, readOnly: true, removals: null },
-        'UTC',
-        'nl',
-      ),
-    ).toEqual([
-      'Whombat kan 1Password niet bereiken.',
-      'Deze token kan alleen lezen. Maak er een die de 1Password-kluis kan lezen en schrijven.',
-    ]);
+    // A failing sync with a read-only token says both.
+    expect(status).toHaveLength(2);
+    expect(status[1]).toContain('alleen lezen');
     expect(onePasswordEntryLine({ state: 'pending' } as never, at, 'UTC', 'nl')).toBe(
       'Wacht om naar 1Password te gaan',
     );

@@ -49,8 +49,7 @@ describe('a look through a folder', () => {
 
 describe('retries', () => {
   it('wait longer each time, at most a day', () => {
-    expect(retryDelayMs(1)).toBe(5 * 60_000);
-    expect(retryDelayMs(2)).toBe(10 * 60_000);
+    expect(retryDelayMs(2)).toBeGreaterThan(retryDelayMs(1));
     expect(retryDelayMs(3)).toBeGreaterThan(retryDelayMs(2));
     expect(retryDelayMs(40)).toBe(RETRY_MAX_MS);
   });

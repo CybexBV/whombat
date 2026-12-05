@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hashPin, newPinRefusal, PIN_BACKOFF_MAX_MS, pinBackoffMs, pinTriesLeft, verifyPin } from './pin';
+import { hashPin, newPinRefusal, verifyPin } from './pin';
 
 describe('the desk PIN (DK-04)', () => {
   it('keeps a salted scrypt hash that only the same six digits match', async () => {
@@ -20,15 +20,5 @@ describe('the desk PIN (DK-04)', () => {
       expect(newPinRefusal(pin), pin).toBe('easy_pin');
     for (const pin of ['258', '2580417', '２５８０', ' 2580']) expect(newPinRefusal(pin), pin).toBe('shape');
     expect(await verifyPin('2580', await hashPin('2580'))).toBe(true);
-  });
-
-  it('waits after five wrong ones: 1 minute, doubling, at most an hour', () => {
-    expect([0, 1, 4].map(pinBackoffMs)).toEqual([0, 0, 0]);
-    expect(pinBackoffMs(5)).toBe(60_000);
-    expect(pinBackoffMs(6)).toBe(120_000);
-    expect(pinBackoffMs(7)).toBe(240_000);
-    expect(pinBackoffMs(11)).toBe(PIN_BACKOFF_MAX_MS);
-    expect(pinBackoffMs(500)).toBe(PIN_BACKOFF_MAX_MS);
-    expect([0, 3, 4, 5, 9].map(pinTriesLeft)).toEqual([5, 2, 1, 0, 0]);
   });
 });

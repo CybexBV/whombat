@@ -47,7 +47,7 @@ func TestClaimWindowRequiredOnlyWhereItCanBeOpened(t *testing.T) {
 		t.Fatal("a box claimed on its own pages loses the setting")
 	}
 	registered := &Daemon{Cfg: &config.Config{ClaimWindowRequired: true}, Log: log, registeredAtControl: true}
-	if registered.claimWindowRequired() || registered.claimWindowRequired() {
+	if registered.claimWindowRequired() {
 		t.Fatal("a box control registered requires a claim window nothing can open")
 	}
 	if (&Daemon{Cfg: &config.Config{}, Log: log}).claimWindowRequired() {

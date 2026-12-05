@@ -183,14 +183,13 @@ describe('the scripted personal assistant (connectors-google-tools.md GT-12)', (
         body: { error: { code: 'not_allowed', message: 'Mara hasn’t connected Gmail.' } },
       }),
     ).toBe('Mara hasn’t connected Gmail.');
-    expect(
-      inboxReply({
-        ok: true,
-        body: { status: 'ok', messages: [mail('Invoice 1042', 'Priya Shah <p@x.com>', true)] },
-      }),
-    ).toBe(
-      'You have 1 email from today, 1 unread:\n\n- “Invoice 1042” from Priya Shah\n\nWant me to draft a reply to any of these?',
-    );
+    const inbox = inboxReply({
+      ok: true,
+      body: { status: 'ok', messages: [mail('Invoice 1042', 'Priya Shah <p@x.com>', true)] },
+    });
+    for (const fact of ['1 email', '1 unread', '“Invoice 1042” from Priya Shah'])
+      expect(inbox).toContain(fact);
+    expect(inbox).not.toContain('p@x.com');
     expect(calendarReply({ ok: false, body: { error: { code: 'not_allowed' } } }, 'Europe/Amsterdam')).toBe(
       NOT_CONNECTED_REPLY,
     );

@@ -13,6 +13,15 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+function hasOpenssl(): boolean {
+  try {
+    execFileSync('openssl', ['version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const SUMS = Buffer.from(`${'a'.repeat(64)}  whombat-0.1.0-linux-x64.tar.gz\n`);
 
 describe('release signatures', () => {
@@ -41,14 +50,7 @@ describe('release signatures', () => {
     expect(() => readReleaseKey(join(dir, 'rsa.pem'))).toThrow(/isn’t an Ed25519 key/);
   });
 
-  it('is what OpenSSL verifies (the documented check before a first install)', () => {
-    let openssl = true;
-    try {
-      execFileSync('openssl', ['version'], { stdio: 'ignore' });
-    } catch {
-      openssl = false;
-    }
-    if (!openssl) return;
+  it.skipIf(!hasOpenssl())('is what OpenSSL verifies (the documented check before a first install)', () => {
     const k = generateReleaseKey();
     writeFileSync(join(dir, 'SHA256SUMS'), SUMS);
     writeFileSync(join(dir, 'SHA256SUMS.sig'), signSums(SUMS, k.privatePem));

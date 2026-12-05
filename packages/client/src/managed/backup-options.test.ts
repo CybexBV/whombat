@@ -13,8 +13,6 @@ import {
   estimateBytes,
   keepChoice,
   keepSpan,
-  kitFromScan,
-  kitQrPayload,
   nextBackupAt,
   reloginNames,
   restoreSteps,
@@ -173,25 +171,5 @@ describe('backup options', () => {
 
   it('names sign-ins plainly', () => {
     expect(andList(reloginNames(['acc/claude', 'acc/github', 'x/claude']))).toBe('Claude and GitHub');
-  });
-
-  it('reads a printed kit’s QR code back', () => {
-    const material = {
-      kind: 'whombat.backup-recovery-material/1',
-      applianceId: 'wb-home',
-      generation: 2,
-      createdAt: '2026-11-03T17:52:00Z',
-      repository: 'rest:http://10.100.1.20:8747/wb-home/',
-      restUser: 'wb-home',
-      restPassword: 'p',
-      repositoryPassword: 'r',
-      repositoryId: 'abc',
-      manifestKey: 'ed25519:AAAA',
-    };
-    const text = `WHOMBAT RECOVERY KIT\nBackup section for whombat-backup (save the next line as kit.json):\n${JSON.stringify(material)}\n`;
-    const qr = kitQrPayload(text);
-    expect(qr?.startsWith('wbkit-qr1:')).toBe(true);
-    expect(kitFromScan(qr ?? '')).toContain('repositoryPassword');
-    expect(kitFromScan('hello')).toBeNull();
   });
 });

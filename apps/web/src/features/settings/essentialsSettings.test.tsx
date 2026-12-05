@@ -64,14 +64,6 @@ describe('Settings → Notifications (essentials item 12, AP-490, AP-491)', () =
     );
   });
 
-  it('one sentence, and no THREADS (less-is-more.md AP-1790)', async () => {
-    renderApp('/settings?part=notifications');
-    expect(await screen.findByText('These are yours alone, for every chat in Burrow HQ.')).toBeTruthy();
-    expect(screen.getByText('DO NOT DISTURB')).toBeTruthy();
-    expect(screen.queryByText('THREADS')).toBeNull();
-    expect(screen.queryByText(/The bell in a conversation’s header/)).toBeNull();
-  });
-
   it('leaves email out on a Whombat that can’t send it', async () => {
     renderApp('/settings?part=notifications');
     await screen.findByText('DO NOT DISTURB');

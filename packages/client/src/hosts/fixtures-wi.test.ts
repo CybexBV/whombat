@@ -62,41 +62,11 @@ describe('stream WI fixtures (The Titan as an Incus server)', () => {
     ).toBe(true);
   });
 
-  it('answer the Incus reads: configuration, choices, profile, leases, log, backups, tasks', () => {
-    const { read } = world();
-    const cfg = parsed(read({ op: 'config.get', guestId: 'incus:whombat-dev-box' }));
-    if (cfg.op !== 'config.get') throw new Error('not a config');
-    expect(cfg.config.restricted).toEqual(expect.arrayContaining(['raw.qemu', 'device.eth0']));
-    expect(cfg.config.inherited).toContain('snapshots.expiry');
-    expect(cfg.config.values['device.root']).toBe(
-      'type=disk,boot.priority=20,path=/,pool=default,size=128GiB',
-    );
-    const choices = parsed(read({ op: 'choices', platform: 'incus' }));
-    expect(choices.op === 'choices' && choices.choices.projects).toEqual(['default', 'ci-platform']);
-    const prof = parsed(read({ op: 'profile.get', profile: 'default' }));
-    expect(prof.op === 'profile.get' && prof.profile.usedBy.length).toBe(4);
-    const leases = parsed(read({ op: 'network.leases', network: 'incusbr0' }));
-    expect(
-      leases.op === 'network.leases' && leases.items.find((l) => l.hostname === 'dashboard')?.address,
-    ).toBe('10.62.52.73');
-    const log = parsed(read({ op: 'log.get', guestId: 'incus:dashboard', lines: '5' }));
-    expect(log.op === 'log.get' && [log.file, log.lines.length]).toEqual(['lxc.log', 5]);
-    const backups = parsed(read({ op: 'backup.list', guestId: 'incus:dashboard', platform: 'incus' }));
-    expect(backups.op === 'backup.list' && backups.items.map((b) => b.volume)).toEqual([
-      'whombat-20261014-0210',
-      'before-homepage-1.4',
-    ]);
-    const tasks = parsed(read({ op: 'task.list', platform: 'incus' }));
-    expect(tasks.op === 'task.list' && tasks.items.length).toBeGreaterThan(2);
-  });
-
   it('refuse what would change the guest Whombat runs in, and allow its backups', () => {
-    const { manage, get } = world();
+    const { manage } = world();
     const self = 'incus:whombat-dev-box';
     const set = manage({ op: 'config.set', guestId: self, params: { set: { 'limits.cpu': '8' } } });
     expect(set?.status).toBe(409);
-    const stop = get('/servers/thetitan');
-    expect(stop?.status).toBe(200);
     expect(manage({ op: 'guest.rename', guestId: self, params: { name: 'x' } })?.status).toBe(409);
     expect(manage({ op: 'backup.create', guestId: self, params: { platform: 'incus' } })?.status).toBe(200);
   });

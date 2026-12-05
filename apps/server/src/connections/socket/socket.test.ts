@@ -3,7 +3,7 @@
  * destination policy (pinned addresses, a pinned certificate), the two dialects (TrueNAS's JSON-RPC, ESPHome's Device
  * Builder), signing in as the spec says, streams bounded by their seconds, one socket per call.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OutboundError } from '../../lib/outbound';
 import { SocketUpgradeRefused } from './channel';
 import { SocketProtocolError, SocketSignInRefused } from './dialect';
@@ -59,8 +59,7 @@ function target(spec: SocketSpec, server: FakeSocketServer, extra: Partial<Socke
 
 /** Waits until the fake has no socket open (the client closed its one). */
 async function allClosed(server: FakeSocketServer): Promise<void> {
-  for (let i = 0; i < 100 && server.open() > 0; i++) await new Promise((r) => setTimeout(r, 10));
-  expect(server.open()).toBe(0);
+  await vi.waitFor(() => expect(server.open()).toBe(0), { interval: 5 });
 }
 
 describe('TrueNAS over JSON-RPC (CM-05, CM-13)', () => {
@@ -148,13 +147,12 @@ describe('TrueNAS over JSON-RPC (CM-05, CM-13)', () => {
 
   it('gives up at the call’s deadline when nothing answers', async () => {
     fake = await fakeTrueNas({ apiKey: KEY, methods: { 'core.hang': () => new Promise(() => {}) } });
-    const started = Date.now();
     const err = await runOnSocket(
       target(TRUENAS, fake, { login: { secret: KEY, fields: {} }, deadlineMs: 300 }),
       { method: 'core.hang' },
     ).catch((e: unknown) => e);
+    // A call that ignored its deadline would hang until the test's own timeout instead of answering here.
     expect((err as OutboundError).reason).toBe('timeout');
-    expect(Date.now() - started).toBeLessThan(2000);
     await allClosed(fake);
   });
 });

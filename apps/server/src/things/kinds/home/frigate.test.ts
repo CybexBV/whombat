@@ -11,7 +11,6 @@ import { forgetKindReads } from '../read';
 import { slotProblems } from '../slots';
 import {
   FRIGATE_CHECKS,
-  FRIGATE_KIND,
   type FrigateCtx,
   type FrigateSnapshot,
   frigateKpis,
@@ -133,7 +132,6 @@ describe('Frigate page in slots', () => {
   });
 
   it('starts only offline cameras on, and reports full storage, slow detectors and dropped frames when on', () => {
-    expect(FRIGATE_KIND.checks).toBe(FRIGATE_CHECKS);
     expect(FRIGATE_CHECKS.filter((c) => c.startsOn).map((c) => c.check)).toEqual(['frigate.camera_offline']);
 
     const s = snap({

@@ -149,33 +149,47 @@ func TestStoreCollectedAtMostOncePerUpdate(t *testing.T) {
 	}
 }
 
-// slowCollect makes the store collection take a while.
+// slowCollect holds the store collection until the test lets it go.
 type slowCollect struct {
 	update.Helper
-	delay time.Duration
+	release <-chan struct{}
 }
 
 func (s slowCollect) Do(ctx context.Context, req proto.Request) (*proto.Result, error) {
 	if req.Op == proto.OpCollectGarbage {
-		time.Sleep(s.delay)
+		select {
+		case <-s.release:
+		case <-time.After(time.Minute): // no heartbeats came: the count below says so
+		}
 	}
 	return s.Helper.Do(ctx, req)
 }
 
 // The engine loop is the watchdog's heartbeat (MG-16): while the step waits for the collection it keeps beating, and
-// stops when the collection returns.
+// stops when the collection returns. The collection returns only after three beats, so no timing is involved.
 func TestStoreCollectionKeepsTheWatchdogFed(t *testing.T) {
+	t.Parallel()
 	w := testworld.New(t)
-	var beats atomic.Int64
-	w.Engine.Helper = slowCollect{Helper: w.Engine.Helper, delay: 300 * time.Millisecond}
-	w.Engine.Heartbeat, w.Engine.HeartbeatEvery = func() { beats.Add(1) }, 10*time.Millisecond
+	var beats, late atomic.Int64
+	var returned atomic.Bool
+	release := make(chan struct{})
+	w.Engine.Helper = slowCollect{Helper: w.Engine.Helper, release: release}
+	w.Engine.Heartbeat = func() {
+		if returned.Load() {
+			late.Add(1)
+		}
+		if beats.Add(1) == 3 {
+			close(release)
+		}
+	}
+	w.Engine.HeartbeatEvery = time.Millisecond
 	install(t, w, testworld.RuntimeGood)
-	n := beats.Load()
-	if n < 3 {
+	returned.Store(true)
+	if n := beats.Load(); n < 3 {
 		t.Fatalf("%d heartbeats while collecting", n)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if beats.Load() != n {
-		t.Fatal("heartbeats after the collection returned")
+	idle(t, w, time.Hour)
+	if n := late.Load(); n != 0 {
+		t.Fatalf("%d heartbeats after the collection returned", n)
 	}
 }

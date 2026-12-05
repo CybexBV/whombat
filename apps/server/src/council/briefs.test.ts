@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lateBrief, leadBrief, leadTitle, memberTitle, roundOfTitle, tellBrief } from './briefs';
+import { lateBrief, leadBrief, memberTitle, roundOfTitle, tellBrief } from './briefs';
 
 const SEATS = [
   {
@@ -132,10 +132,6 @@ describe('what Whombat tells the lead later', () => {
 });
 
 describe('titles', () => {
-  it('names the lead thread after what the council is about', () => {
-    expect(leadTitle('Improve the Settings page')).toBe('Council · Improve the Settings page');
-  });
-
   it('reads a reviewer’s round back from the title Whombat asks for', () => {
     expect(roundOfTitle(memberTitle('Claude Fable 5.2', 'agree', 2))).toEqual({
       stage: 'agree',

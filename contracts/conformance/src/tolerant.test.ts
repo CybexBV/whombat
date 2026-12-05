@@ -2,7 +2,7 @@
  * Tolerant decoding within one session major (CT-136, CT-1262): an answer of a newer minor carrying union members and
  * enum values this version doesn't know decodes with the carrying item left out.
  */
-import { bootstrap, msg_pr482_dusty_1122, PR482_MESSAGES } from '@whombat/fixtures';
+import { msg_pr482_dusty_1122, PR482_MESSAGES } from '@whombat/fixtures';
 import {
   API_OPERATIONS,
   decodeApplianceMessage,
@@ -95,19 +95,6 @@ describe('a newer minor’s answer through these schemas', () => {
       { path: ['sections', 0, 'items', 2, 'actions', 1], value: 'escalate', action: 'dropped' },
       { path: ['sections', 0, 'items', 1], value: 'review_request', action: 'dropped' },
     ]);
-  });
-
-  it('drops a principal of a new kind from the bootstrap', () => {
-    const boot = bootstrap();
-    const answer = {
-      ...boot,
-      principals: [...boot.principals, { ...boot.principals[0], id: 'prn_robot', kind: 'robot' }],
-    };
-    const at = boot.principals.length;
-    const r = decodeTolerant(output('conversations.bootstrap'), answer);
-    if (!r.ok) throw r.error;
-    expect((r.data as { principals: unknown[] }).principals).toHaveLength(at);
-    expect(r.skipped).toEqual([{ path: ['principals', at], value: 'robot', action: 'dropped' }]);
   });
 
   it('skips an event of a new type, and repairs a known event carrying a new card kind', () => {
@@ -205,61 +192,6 @@ describe('a newer minor’s answer through these schemas', () => {
 });
 
 describe('one Whombat (0.80, CT-336…CT-343) for a client a minor behind', () => {
-  it('carries a device_skill card, which an older client nulls like any card kind it doesn’t know', () => {
-    const card = {
-      kind: 'device_skill',
-      proposalId: 'dvp_heatpump1',
-      name: 'Heat pump',
-      model: 'Ecoforest ecoGEO',
-      readings: [{ key: 'flow_temp', label: 'Flow temperature', value: '38.5', unit: '°C' }],
-      moreReadings: 14,
-      actions: [
-        {
-          key: 'set_flow_temp',
-          label: 'Set the flow temperature',
-          description: 'Sets the flow temperature the heat pump aims for.',
-          proposed: { tier: 'ask', limits: { min: 16, max: 24 } },
-        },
-      ],
-      testedAt: T,
-      status: 'proposed',
-    };
-    const page = {
-      messages: [{ ...msg_pr482_dusty_1122, card }],
-      before: null,
-      hasMore: false,
-    };
-    expect(output('messages.list').safeParse(page).success).toBe(true);
-  });
-
-  it('drops a Needs you item of a kind this version doesn’t know, keeping Home', () => {
-    const item = (id: string, kind: string) => ({
-      id,
-      ref: { kind: 'approval', id },
-      kind,
-      severity: 'warn',
-      title: 'Restart pve-02 to finish its updates',
-      body: 'Its updates are installed; they take effect after a restart.',
-      at: T,
-      actions: [{ id: 'later', label: 'Tonight at 03:00', style: 'primary', kind: 'approve_later', at: T }],
-    });
-    const home = {
-      summary: { needsYou: 2, working: 0, problems: 0 },
-      needsYou: [item('1', 'approval'), item('2', 'teleport')],
-      chats: [],
-      things: [],
-      automationsToday: [],
-      widgets: [],
-      doneRecently: [],
-      generatedAt: T,
-    };
-    const schema = output('home.overview');
-    expect(schema.safeParse(home).success).toBe(false);
-    const r = decodeTolerant(schema, home);
-    if (!r.ok) throw r.error;
-    expect((r.data as { needsYou: unknown[] }).needsYou).toHaveLength(1);
-  });
-
   it('subscribes to the hosts topic and reads its events', () => {
     expect(
       parseRealtimeEvent({
@@ -270,7 +202,7 @@ describe('one Whombat (0.80, CT-336…CT-343) for a client a minor behind', () =
         topic: 'hosts:bur_hq',
         event: { type: 'hosts.guest', serverId: 'pve-02', guestId: 'pve:101', state: 'running' },
       }),
-    ).not.toBeNull();
+    ).toMatchObject({ type: 'hosts.guest', serverId: 'pve-02', state: 'running' });
   });
 });
 

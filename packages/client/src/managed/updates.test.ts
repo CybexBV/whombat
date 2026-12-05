@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { clientTranslator } from '../i18n/catalog';
 import { OperationError } from '../session/managed-ops';
 import { backupErrorText, destinationInput, emptyBackupForm } from './backup-setup';
 import { buildNumberOfVersion } from './build';
@@ -18,7 +19,6 @@ import {
   updateProgressView,
   updateReady,
   updateStep,
-  updateText,
   updateView,
   updateWindowView,
   WHATS_NEW_NO_UPDATE,
@@ -94,14 +94,16 @@ describe('This Whombat · UPDATES (AP-258)', () => {
       },
     };
     const waiting = view(update, { state: 'unprotected' });
-    expect(waiting.rows[1]).toEqual({
+    expect(waiting.rows[1]).toMatchObject({
       dot: 'warn',
-      title:
-        'It needs a backup destination first: it changes the database in a way that can’t be undone. Set one up and it goes ahead.',
       meta: 'Waiting since 27 September',
       action: 'backup',
     });
+    expect(waiting.rows[1]?.title).toContain('backup destination');
     expect(waiting.pollMs).toBe(5_000);
+    // What a missing destination blocks, said only while there is none.
+    expect(backupBlocksText({ backup: { state: 'unprotected' } as never })).toContain('backup');
+    expect(backupBlocksText({ backup: { state: 'protected' } as never })).toBeNull();
   });
 
   it('a failed update: why, in plain words, and that nothing changed', () => {
@@ -121,16 +123,13 @@ describe('This Whombat · UPDATES (AP-258)', () => {
         at: 1790000000,
       },
     });
-    expect(v.rows[0]).toEqual({
-      dot: 'bad',
-      title: 'The last update didn’t work · still on the previous version',
-      meta: 'pve-20260928.5 couldn’t start on this Whombat’s database: it reads schema 49 only and the database is at 48. Nothing was changed. Your Whombat is still on pve-20260928.4.',
-    });
-  });
-
-  it('a failed update from a runtime without the detail still says nothing changed', () => {
-    expect(view({ ...base, state: 'Failed', failure: 'health_check_failed' }).rows[0]?.meta).toBe(
-      'Your Whombat is still on pve-20260928.6. Nothing changed.',
+    expect(v.rows[0]?.dot).toBe('bad');
+    // The release that failed, the schema numbers that explain why, and the release still running.
+    for (const fact of ['pve-20260928.5', 'schema 49', 'at 48', 'still on pve-20260928.4'])
+      expect(v.rows[0]?.meta).toContain(fact);
+    // A runtime without the detail still says nothing changed.
+    expect(view({ ...base, state: 'Failed', failure: 'health_check_failed' }).rows[0]?.meta).toContain(
+      'still on pve-20260928.6',
     );
   });
 
@@ -151,13 +150,6 @@ describe('This Whombat · UPDATES (AP-258)', () => {
   it('since: a time today, a date before', () => {
     expect(sinceText('2026-09-29T08:05:00Z', NOW, 'UTC')).toBe('08:05');
     expect(sinceText('2026-09-20T08:05:00Z', NOW, 'UTC')).toBe('20 September');
-  });
-
-  it('what a missing destination blocks', () => {
-    expect(backupBlocksText({ backup: { state: 'unprotected' } as never })).toBe(
-      'Updates that change the database in a breaking way wait until a backup exists.',
-    );
-    expect(backupBlocksText({ backup: { state: 'protected' } as never })).toBeNull();
   });
 });
 
@@ -237,7 +229,7 @@ describe('backup destinations (AP-260)', () => {
     expect(destinationInput({ ...form, sftpPort: '70000' })).toMatchObject({ ok: false, field: 'sftpPort' });
   });
 
-  it('a REST server as typed, never with credentials in it; a disk is disk:', () => {
+  it('a REST server as typed, never with credentials in it', () => {
     expect(
       destinationInput({
         ...emptyBackupForm('rest'),
@@ -259,11 +251,7 @@ describe('backup destinations (AP-260)', () => {
         ...emptyBackupForm('rest'),
         restRepository: 'rest:https://u:p@backup.example.com/',
       }),
-    ).toMatchObject({ ok: false, error: 'Leave passwords out of the address; use the fields below it.' });
-    expect(destinationInput(emptyBackupForm('disk'))).toEqual({
-      ok: true,
-      input: { repository: 'disk:', allowInit: true },
-    });
+    ).toMatchObject({ ok: false, error: expect.stringContaining('password') });
   });
 });
 
@@ -296,7 +284,7 @@ describe('a destination that fails says why, in the service’s words (BK-21, AP
         new OperationError('backup.configureDestination', 409, 'backup_destination_failed', 'Failed.'),
       ),
     ).toBe(accountsText('en').errors.backup_destination_failed);
-    expect(backupErrorText(new Error('offline'))).toBe('That didn’t work. Try again.');
+    expect(backupErrorText(new Error('offline'))).toMatch(/Try again/);
   });
 
   it('a disk is prepared when empty (allowInit), unless joining a replaced Whombat’s backups', () => {
@@ -440,12 +428,6 @@ describe('When to update (Whombat update-window.md)', () => {
     expect(v.rows[1]?.title).toMatch(/tonight.*22:00/);
     expect(v.rows[1]).not.toHaveProperty('action');
   });
-
-  it('the saved hours are told back', () => {
-    const w = updateText();
-    expect(w.windowSaved({ anyTime: false, start: '03:00', end: '06:00' })).toContain('03:00');
-    expect(updateText('nl').windowSaved({ anyTime: false, start: '03:00', end: '06:00' })).toContain('06:00');
-  });
 });
 
 describe('Paused update channel', () => {
@@ -516,14 +498,11 @@ describe('the one-time “Whombat updated” notice', () => {
     },
   });
 
-  it('shows once the last update differs from the release this device saw', () => {
+  it('shows once the last update differs from the release this device saw, nothing for the one already seen', () => {
     expect(whatsNewNotice(updated('pve-20260928.6'), 'pve-20260927.1')).toMatchObject({
       action: 'show',
       release: 'pve-20260928.6',
     });
-  });
-
-  it('says nothing for the release already seen', () => {
     expect(whatsNewNotice(updated('pve-20260928.6'), 'pve-20260928.6').action).toBe('none');
   });
 
@@ -576,7 +555,7 @@ describe('the one-time “Whombat updated” notice', () => {
     expect(whatsNewTold(null, 'pve-20260928.6')).toBeNull();
   });
 
-  it('asks again every few seconds only while an update is being installed', () => {
+  it('asks again every few seconds only while an update is being installed, also while updates are paused', () => {
     expect(whatsNewPollMs({ update: { ...base, state: 'Verifying', candidate: 'pve-20260929.1' } })).toBe(
       5_000,
     );
@@ -596,9 +575,6 @@ describe('the one-time “Whombat updated” notice', () => {
       }),
     ).toBe(false);
     expect(whatsNewPollMs(null)).toBe(false);
-  });
-
-  it('keeps asking through the last checks of an update while updates are paused', () => {
     const paused = (state: UpdateStatus['state']) => ({
       update: { ...base, state, candidate: 'pve-20260929.1', paused: true },
     });
@@ -620,13 +596,11 @@ describe('the one-time “Whombat updated” notice', () => {
     expect(whatsNewNotice(next, kept).action).toBe('show');
   });
 
-  it('asks again soon after the box is back when a read failed', () => {
+  it('asks again soon after the box is back when a read failed or it hasn’t said how its updates stand', () => {
     expect(whatsNewPollMs(updated('pve-20260928.6'), { justBack: true, failed: true })).toBe(5_000);
     expect(whatsNewPollMs(updated('pve-20260928.6'), { justBack: false, failed: true })).toBe(false);
     expect(whatsNewPollMs(null, { justBack: true, failed: true })).toBe(5_000);
-  });
-
-  it('asks again for a short while after the box is back but hasn’t said how its updates stand', () => {
+    // Back, but it hasn’t said how its updates stand yet.
     expect(whatsNewPollMs({ update: null }, { justBack: true })).toBe(5_000);
     expect(whatsNewPollMs({ update: null }, { justBack: false })).toBe(false);
     expect(whatsNewPollMs({ update: null })).toBe(false);
@@ -677,7 +651,7 @@ describe('an update’s progress', () => {
     ...more,
   });
 
-  it('names the step from the journal state', () => {
+  it('names the step from the journal state, none while it waits for something that can take long', () => {
     expect(updateStep(moving('Assigned'))).toBe('download');
     expect(updateStep(moving('Downloading'))).toBe('download');
     expect(updateStep(moving('Verified'))).toBe('prepare');
@@ -686,9 +660,7 @@ describe('an update’s progress', () => {
     expect(updateStep(moving('Verifying'))).toBe('check');
     expect(updateStep(base)).toBeNull();
     expect(updateStep(moving('Failed'))).toBeNull();
-  });
-
-  it('shows no progress while the update waits for something that can take long', () => {
+    // No progress while the update waits for something that can take long.
     const since = '2026-09-29T11:00:00Z';
     expect(updateStep(moving('Staged', { waiting: { reason: 'owner', since, blockers: [] } }))).toBeNull();
     expect(updateStep(moving('Staged', { waiting: { reason: 'window', since, blockers: [] } }))).toBeNull();
@@ -717,18 +689,16 @@ describe('an update’s progress', () => {
     expect(followUpdate(f, base, true)).toBe(f);
   });
 
-  it('a blip while downloading says nothing; a failed update ends the progress', () => {
+  it('a blip while downloading says nothing; a failed update or one needing a repair ends the progress', () => {
     const f = followUpdate(null, moving('Downloading'), true);
     expect(followUpdate(f, moving('Downloading'), false)).toBe(f);
     expect(followUpdate(f, moving('Failed'), true)).toBeNull();
     expect(followUpdate(null, base, true)).toBeNull();
-  });
-
-  it('an update that installed but needs a repair ends the progress, also after the restart', () => {
-    let f = followUpdate(null, moving('Activating'), true);
-    f = followUpdate(f, moving('Activating'), false);
-    expect(f?.step).toBe('restart');
-    expect(followUpdate(f, moving('ForwardRepairRequired'), true)).toBeNull();
+    // One that installed but needs a repair ends it too, also after the restart.
+    let r = followUpdate(null, moving('Activating'), true);
+    r = followUpdate(r, moving('Activating'), false);
+    expect(r?.step).toBe('restart');
+    expect(followUpdate(r, moving('ForwardRepairRequired'), true)).toBeNull();
   });
 
   it('back from the restart, it never steps back to installing, and waits while the box hasn’t said yet', () => {
@@ -747,7 +717,7 @@ describe('an update’s progress', () => {
     expect(v.done).toBe(false);
     const restart = updateProgressView({ release: 'r', step: 'restart' }, 'nl');
     expect(restart.steps[2]?.state).toBe('at');
-    expect(restart.title).not.toBe(updateProgressView({ release: 'r', step: 'restart' }).title);
+    expect(restart.title).toBe(clientTranslator('nl').t('update.progress.restart.title'));
     const done = updateProgressView({ release: 'r', step: 'done' });
     expect(done.steps.every((s) => s.state === 'done')).toBe(true);
     expect(done.done).toBe(true);

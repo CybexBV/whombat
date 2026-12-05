@@ -22,11 +22,8 @@ describe('prompts after /', () => {
     expect(promptsFor(prompts, 'zzz')).toEqual([]);
   });
 
-  it('reads a title as a slug without its apostrophe', () => {
+  it('reads a title as a slug without its apostrophe, and cuts a preview to the first line', () => {
     expect(promptSlug('Find what’s broken')).toBe('find-whats-broken');
-  });
-
-  it('cuts a preview to the first line', () => {
     expect(promptPreview('One line.\n\nMore.')).toBe('One line.');
     expect(promptPreview('x'.repeat(200), 20)).toHaveLength(20);
   });
@@ -48,9 +45,7 @@ describe('the projects a prompt can run on', () => {
   it('puts those it ran on first, the latest at the top, then the rest by title', () => {
     expect(promptProjectRows(prompt, projects).map((p) => p.id)).toEqual(['p3', 'p1', 'p2']);
     expect(promptProjectRows(null, projects).map((p) => p.id)).toEqual(['p2', 'p3', 'p1']);
-  });
-
-  it('searches titles and folders', () => {
+    // Searching matches titles and folders.
     expect(promptProjectRows(prompt, projects, 'FUSE').map((p) => p.id)).toEqual(['p2']);
     expect(promptProjectRows(prompt, projects, 'code/whom').map((p) => p.id)).toEqual(['p1']);
   });

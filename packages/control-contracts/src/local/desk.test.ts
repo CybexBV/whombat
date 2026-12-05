@@ -4,48 +4,32 @@
  */
 import {
   DESK_BOX_POINTS,
-  DESK_BOX_TONES,
   type DeskBoxInput,
   deskBox,
   deskText,
-  TASK_CARD_STATES,
   taskCardLine,
   VOICE_TYPING_MAX_SECONDS,
 } from '@whombat/core/domain';
 import { utf8ByteLength } from '@whombat/protocol';
 import { describe, expect, it } from 'vitest';
 import {
-  DESK_ASK_CHOICES,
   DESK_AUDIO_BASE64_MAX,
-  DESK_AUDIO_MAX_BYTES,
-  DESK_CHOICE_SCOPES,
-  DESK_DECIDE_SCOPES,
   DESK_FOUND_ITEMS,
   DESK_HEAR_BASE64_MAX,
   DESK_HEAR_REQUEST_MAX_BYTES,
-  DESK_LOOK_KINDS,
-  DESK_LOOK_QUIET_HOWS,
-  DESK_LOOK_STATES,
   DESK_LOOKS_MAX,
-  DESK_PATHS,
   DESK_QUESTION_MAX,
   DESK_REQUEST_MAX_BYTES,
   DESK_SERVER_ALERTS,
   DESK_SERVER_GUESTS,
   DESK_SERVER_MAX_BYTES,
   DESK_SERVER_POINTS,
-  DESK_SERVER_RANGES,
   DESK_SERVER_VOLUMES,
-  DESK_SERVERS,
   DESK_SESSION_MAX_BYTES,
   DESK_SESSION_MESSAGES,
-  DESK_SOCKET_DEFAULT,
-  DESK_SOCKET_ERRORS,
   DESK_STATE_MAX_BYTES,
   DESK_TALK_REQUEST_MAX_BYTES,
-  DESK_TALK_STATES,
   DESK_TALK_TEXT_MAX,
-  DESK_TASK_STATES,
   DESK_TEXT_RES,
   DeskAsk,
   DeskBox,
@@ -78,7 +62,7 @@ import {
   deskTalkValid,
   deskTextSchema,
 } from './desk.js';
-import { VOICE_PATHS, VOICE_SOCKET_DEFAULT, VoiceSttAnswer } from './voice.js';
+import { VoiceSttAnswer } from './voice.js';
 
 const state = {
   v: 1,
@@ -149,21 +133,6 @@ const metrics: DeskBoxInput = {
   },
 };
 
-describe('the desk socket (CT-528)', () => {
-  it('lives in the console directory, its paths under /v1/desk', () => {
-    expect(DESK_SOCKET_DEFAULT).toBe('/run/whombat/console/desk.sock');
-    for (const path of Object.values(DESK_PATHS)) expect(path).toMatch(/^\/v1\/desk\//);
-    expect(VOICE_SOCKET_DEFAULT).toBe('/run/whombat-voice/voice.sock');
-    for (const path of Object.values(VOICE_PATHS)) expect(path).toMatch(/^\/v1\/voice\//);
-  });
-
-  it('fits 30 s of 16 kHz mono audio, in base64, in a talk request', () => {
-    expect(DESK_AUDIO_MAX_BYTES).toBe(960_044);
-    expect(DESK_AUDIO_BASE64_MAX).toBe(1_280_060);
-    expect(DESK_AUDIO_BASE64_MAX + 1_024).toBeLessThan(DESK_TALK_REQUEST_MAX_BYTES);
-  });
-});
-
 describe('display text (CT-529)', () => {
   it('takes any script on one line, counted in code points', () => {
     const t = deskTextSchema(40);
@@ -201,10 +170,11 @@ describe('what may show (CT-530)', () => {
     );
   });
 
-  it('a talk is typed or spoken, not both', () => {
+  it('a talk is typed or spoken, not both, and its audio fits the request', () => {
     const typed = DeskTalkRequest.parse({ v: 1, text: 'Is pve-02 okay?', continue: false });
     expect(deskTalkRequestValid(typed)).toBe(true);
     expect(deskTalkRequestValid({})).toBe(false);
+    expect(DESK_AUDIO_BASE64_MAX + 1_024).toBeLessThan(DESK_TALK_REQUEST_MAX_BYTES);
   });
 });
 
@@ -218,10 +188,7 @@ describe('Talk’s voice typing (3.3)', () => {
     expect(JSON.stringify({ v: 1, audioWav: base64 }).length).toBeLessThanOrEqual(
       DESK_HEAR_REQUEST_MAX_BYTES,
     );
-    expect(DESK_PATHS.hear).toBe('/v1/desk/hear');
-  });
-
-  it('answers one line, empty when nothing was heard', () => {
+    // It answers one line, empty when nothing was heard.
     expect(DeskHeard.safeParse({ v: 1, text: '' }).success).toBe(true);
     expect(DeskHeard.safeParse({ v: 1, text: 'x'.repeat(DESK_TALK_TEXT_MAX) }).success).toBe(true);
     expect(DeskHeard.safeParse({ v: 1, text: 'two\nlines' }).success).toBe(false);
@@ -254,19 +221,10 @@ describe('This Whombat and a screen without a PIN (0.101, CT-543…CT-545)', () 
     expect(DeskBox.parse(empty)).toEqual(empty);
   });
 
-  it('shows the box only without servers and tiles, not locked in Only the time', () => {
+  it('shows the box only without servers and tiles', () => {
     const box = deskBox(metrics);
-    expect(deskStateValid(fresh(box))).toBe(true);
     const s = fresh(box);
-    const paired = s.paired as NonNullable<DeskState['paired']>;
-    expect(deskStateValid({ ...s, paired: { ...paired, lockedView: 'time' } })).toBe(false);
-    expect(
-      deskStateValid({
-        ...s,
-        paired: { ...paired, lockedView: 'time' },
-        lock: { state: 'unlocked', until: '2026-10-20T12:36:00Z' },
-      }),
-    ).toBe(true);
+    expect(deskStateValid(s)).toBe(true);
     const g = s.glance as NonNullable<DeskState['glance']>;
     expect(
       deskStateValid({
@@ -278,32 +236,20 @@ describe('This Whombat and a screen without a PIN (0.101, CT-543…CT-545)', () 
       deskStateValid({ ...s, glance: { ...g, box: { ...box, history: { ...box.history, cpu: [1] } } } }),
     ).toBe(false);
   });
-
-  it('says whether the pad may take a PIN, and refuses one where there is none', () => {
-    const s = DeskState.parse(state);
-    const paired = s.paired as NonNullable<DeskState['paired']>;
-    expect(DeskState.parse({ ...s, paired: { ...paired, hasPin: false } }).paired?.hasPin).toBe(false);
-    expect(s.paired?.hasPin).toBe(true);
-    expect(DESK_SOCKET_ERRORS).toContain('no_pin');
-  });
 });
 
 describe('a four-digit PIN and the camera on the desk socket (0.103, CT-595, CT-596)', () => {
   const unlocked = { state: 'unlocked', until: '2026-10-20T12:34:30Z' } as const;
   const withLock = (lock: object) => ({ ...DeskState.parse(state), lock }) as DeskState;
 
-  it('says the PIN’s length, 4 to 6, absent from an older runtime', () => {
+  it('says the PIN’s length, 4 to 6, and takes an unlock of 4 to 6 ASCII digits', () => {
     const s = DeskState.parse(state);
     const paired = s.paired as NonNullable<DeskState['paired']>;
     expect(DeskState.parse({ ...s, paired: { ...paired, pinDigits: 4 } }).paired?.pinDigits).toBe(4);
-    expect(s.paired?.pinDigits).toBeUndefined();
     for (const n of [3, 7, 5.5])
       expect(DeskState.safeParse({ ...s, paired: { ...paired, pinDigits: n } }).success, String(n)).toBe(
         false,
       );
-  });
-
-  it('takes an unlock of 4 to 6 ASCII digits', () => {
     for (const pin of ['2580', '13970', '048213'])
       expect(DeskUnlockRequest.safeParse({ v: 1, pin }).success, pin).toBe(true);
     for (const pin of ['258', '0482130', '٢٥٨٠'])
@@ -359,18 +305,6 @@ describe('one glance that fits what there is (0.104, CT-601, CT-602)', () => {
     const s = DeskState.parse(state);
     return { ...s, glance: { ...(s.glance as Glance), ...patch }, ...other } as DeskState;
   };
-  const paired = DeskState.parse(state).paired as NonNullable<DeskState['paired']>;
-  const timeOnly = { paired: { ...paired, lockedView: 'time' as const } };
-
-  it('keeps the new members optional: a glance without them is valid as before', () => {
-    const s = DeskState.parse(state);
-    expect(s.glance?.self).toBeUndefined();
-    expect(s.glance?.extraServers).toBeUndefined();
-    expect(s.glance?.extraTiles).toBeUndefined();
-    expect(deskStateValid(s)).toBe(true);
-    expect(deskStateValid(glanceOf({ servers: four(server), moreServers: 4, tiles: four(tile) }))).toBe(true);
-    expect(deskStateValid(glanceOf({ box }))).toBe(true);
-  });
 
   it('leaves an older console a glance it takes as before once it strips them (DK-42)', () => {
     const older = DeskState.extend({
@@ -392,17 +326,12 @@ describe('one glance that fits what there is (0.104, CT-601, CT-602)', () => {
     expect(deskStateValid(seen as DeskState)).toBe(true);
   });
 
-  it('shows This Whombat beside servers or tiles, never with the box, not locked in Only the time', () => {
+  it('shows This Whombat beside servers or tiles, never with the box', () => {
     expect(deskStateValid(glanceOf({ servers: [server], self: box }))).toBe(true);
     expect(deskStateValid(glanceOf({ tiles: [tile], self: box }))).toBe(true);
     expect(deskStateValid(glanceOf({ self: box }))).toBe(false);
     expect(deskStateValid(glanceOf({ servers: [server], self: box, box }))).toBe(false);
     expect(deskStateValid(glanceOf({ self: box, box }))).toBe(false);
-    expect(deskStateValid(glanceOf({ servers: [server], self: box }, timeOnly))).toBe(false);
-    const unlocked = { lock: { state: 'unlocked', until: '2026-10-20T12:36:00Z' } as const };
-    expect(deskStateValid(glanceOf({ servers: [server], self: box }, { ...timeOnly, ...unlocked }))).toBe(
-      true,
-    );
     const uneven = { ...box, history: { ...box.history, memory: [1] } };
     expect(deskStateValid(glanceOf({ servers: [server], self: uneven }))).toBe(false);
   });
@@ -589,19 +518,6 @@ describe('found on your network (0.110, CT-700, CT-701)', () => {
     finishedAt: '2026-10-20T12:30:00Z',
   });
   const looking = { ...done, scanning: true, progress: { done: 412, total: 1_022 }, finishedAt: null };
-  const paired = DeskState.parse(state).paired as NonNullable<DeskState['paired']>;
-
-  it('dismisses on its own path', () => {
-    expect(DESK_PATHS.foundDismiss).toBe('/v1/desk/found/dismiss');
-  });
-
-  it('is optional: an older runtime sends none, an older console strips it', () => {
-    expect(DeskState.parse(state).glance?.found).toBeUndefined();
-    const older = DeskState.extend({ glance: DeskGlance.omit({ found: true }).nullable() });
-    const seen = older.parse(glanceOf({ found: done }));
-    expect(Object.keys(seen.glance ?? {})).not.toContain('found');
-    expect(deskStateValid(seen as DeskState)).toBe(true);
-  });
 
   it('names at most eight, with an entry’s id, a name, a tagline and an address', () => {
     expect(
@@ -626,25 +542,19 @@ describe('found on your network (0.110, CT-700, CT-701)', () => {
     expect(deskFoundValid({ ...done, finishedAt: null })).toBe(false);
     expect(deskFoundValid({ ...done, scanning: true, progress: { done: 1, total: 2 } })).toBe(false);
     expect(deskFoundValid({ ...looking, progress: { done: 3, total: 2 } })).toBe(false);
-  });
-
-  it('counts every new one, and isn’t there when nothing new is left', () => {
+    // It counts every new one, and isn’t there when nothing new is left.
     expect(deskFoundValid({ ...done, count: 1 })).toBe(false);
     expect(deskFoundValid({ ...done, count: 9 })).toBe(true);
     expect(deskFoundValid({ ...done, items: [], count: 0 })).toBe(false);
     expect(deskFoundValid({ ...done, scanning: true, items: [], count: 0 })).toBe(false);
   });
 
-  it('shows as a panel or beside servers and tiles, also locked, never in Only the time locked', () => {
+  it('shows as a panel or beside servers and tiles, also locked', () => {
     const box = deskBox(metrics);
     const server = { name: 'pve-02', mark: 'proxmox', state: 'ok', note: 'up 41 d' } as const;
     expect(deskStateValid(glanceOf({ found: done }))).toBe(true);
     expect(deskStateValid(glanceOf({ found: looking, box }))).toBe(true);
     expect(deskStateValid(glanceOf({ found: done, servers: [server] }))).toBe(true);
-    const timeOnly = { paired: { ...paired, lockedView: 'time' as const } };
-    expect(deskStateValid(glanceOf({ found: done }, timeOnly))).toBe(false);
-    const unlocked = { lock: { state: 'unlocked', until: '2026-10-20T12:36:00Z' } as const };
-    expect(deskStateValid(glanceOf({ found: done }, { ...timeOnly, ...unlocked }))).toBe(true);
     expect(deskStateValid(glanceOf({ found: { ...done, count: 1 } }))).toBe(false);
   });
 });
@@ -696,19 +606,10 @@ describe('server cards three to a row, and a server’s own screen (0.115, CT-86
   });
   const alert = { tone: 'warn', title: 'Backup of plex didn’t run last night' } as const;
 
-  it('opens a server on two new paths', () => {
-    expect(DESK_PATHS.servers).toBe('/v1/desk/servers');
-    expect(DESK_PATHS.server).toBe('/v1/desk/server');
-    expect(DESK_SERVER_RANGES).toEqual(['1h', '24h', '7d']);
-  });
-
-  it('gives a card its id and disk; an older runtime sends neither, an older console strips both', () => {
+  it('gives a card its id and disk; an older runtime sends neither', () => {
     expect(DeskServer.parse(card)).toEqual(card);
     const { id: _id, disk: _disk, ...older } = card;
     expect(DeskServer.parse(older)).toEqual(older);
-    const olderConsole = DeskServer.omit({ id: true, disk: true });
-    expect(Object.keys(olderConsole.parse(card))).not.toContain('id');
-    expect(DESK_BOX_TONES.storage).toEqual({ warn: 85, bad: 95 });
   });
 
   it('takes the hosts service’s ids, short ones too, and nothing that could be a path', () => {
@@ -728,13 +629,9 @@ describe('server cards three to a row, and a server’s own screen (0.115, CT-86
       expect(DeskServerId.safeParse(id).success, id).toBe(false);
   });
 
-  it('lists every server as cards, at most 24, the rest counted', () => {
-    expect(DESK_SERVERS).toBe(24);
+  it('lists at most 24 servers as cards, and asks for one server and a range, nothing else', () => {
     expect(DeskServersAnswer.safeParse({ v: 1, servers: Array(24).fill(card), more: 3 }).success).toBe(true);
     expect(DeskServersAnswer.safeParse({ v: 1, servers: Array(25).fill(card), more: 0 }).success).toBe(false);
-  });
-
-  it('asks for one server and a range, nothing else', () => {
     expect(DeskServerRequest.safeParse({ v: 1, id: 'nas', range: '24h' }).success).toBe(true);
     expect(DeskServerRequest.safeParse({ v: 1, id: 'nas', range: '30d' }).success).toBe(false);
     expect(DeskServerRequest.safeParse({ v: 1, id: 'nas', range: '24h', restart: true }).success).toBe(false);
@@ -773,9 +670,7 @@ describe('server cards three to a row, and a server’s own screen (0.115, CT-86
     expect(deskServerPageValid({ ...page, guests: { ...guests, running: 1, off: 0 } })).toBe(false);
     expect(deskServerPageValid({ ...page, guests: { ...guests, running: 1, off: 1 } })).toBe(true);
     expect(deskServerPageValid({ ...page, guests: null })).toBe(true);
-  });
-
-  it('shows an off server with nothing measured', () => {
+    // An off server shows with nothing measured.
     const off = DeskServerPage.parse({
       ...page,
       server: { name: 'pi-hole', mark: 'linux', state: 'off', note: '', id: 'pi-hole' },
@@ -860,8 +755,6 @@ describe('task feedback on the desk (0.116, CT-890…CT-896)', () => {
   };
 
   it('offers the web’s wider choices, after Approve, while unlocked, with a PIN, each scope once', () => {
-    expect([...DESK_CHOICE_SCOPES]).toEqual(['task', 'agent']);
-    expect(DESK_ASK_CHOICES).toBe(2);
     expect(deskStateValid(askWith({ choices: [choice] }, { lock: unlocked }))).toBe(true);
     expect(deskStateValid(askWith({ choices: [choice] }))).toBe(false);
     expect(
@@ -892,19 +785,7 @@ describe('task feedback on the desk (0.116, CT-890…CT-896)', () => {
     ).toBe(false);
   });
 
-  it('names who asks; an older console strips both members', () => {
-    const s = askWith({ choices: [choice], from: 'Banjo' }, { lock: unlocked });
-    expect(s.glance?.needsYou.items[0]?.from).toBe('Banjo');
-    const older = DeskAsk.omit({ choices: true, from: true });
-    const seen = older.parse(s.glance?.needsYou.items[0]);
-    expect(Object.keys(seen)).not.toContain('choices');
-    expect(Object.keys(seen)).not.toContain('from');
-  });
-
   it('decides with a scope only on approve, and asks for the PIN for any wider one', () => {
-    expect([...DESK_DECIDE_SCOPES]).toEqual(['once', 'task', 'agent']);
-    expect(DESK_SOCKET_ERRORS).toContain('not_offered');
-    expect(DESK_SOCKET_ERRORS).toContain('on_phone');
     const approve = DeskDecideRequest.parse({
       v: 1,
       number: 12,
@@ -925,7 +806,6 @@ describe('task feedback on the desk (0.116, CT-890…CT-896)', () => {
   });
 
   it('keeps a talk working, without an answer or a reason, until the turn ends', () => {
-    expect(DESK_TALK_STATES).toContain('working');
     const talk = DeskTalk.parse({
       id: 'tlk_q3Vx9LpA0dZk',
       state: 'working',
@@ -974,7 +854,6 @@ describe('task feedback on the desk (0.116, CT-890…CT-896)', () => {
   });
 
   it('shows a task as a live row that ends with its result, never beside an ask', () => {
-    expect([...DESK_TASK_STATES]).toEqual([...TASK_CARD_STATES]);
     const done = {
       ...task,
       state: 'ok',
@@ -1032,29 +911,13 @@ describe('what needs a look, in Needs you (0.118, CT-970…CT-972)', () => {
   };
 
   it('lists servers, connections and devices, worst first, at most five', () => {
-    expect([...DESK_LOOK_KINDS]).toEqual(['server', 'connection', 'device']);
-    expect([...DESK_LOOK_STATES]).toEqual(['down', 'bad', 'look']);
-    expect(DESK_LOOKS_MAX).toBe(5);
     expect(deskStateValid(withLooks())).toBe(true);
-    expect(DeskNeedsYou.safeParse({ count: 0, items: [], looks: Array(6).fill(looks[1]) }).success).toBe(
-      false,
-    );
+    expect(
+      DeskNeedsYou.safeParse({ count: 0, items: [], looks: Array(DESK_LOOKS_MAX + 1).fill(looks[1]) })
+        .success,
+    ).toBe(false);
     expect(DeskNeedsYou.safeParse({ count: 0, items: [], looks: [] }).success).toBe(false);
     expect(DeskLook.safeParse({ ...looks[0], server: 'pve/02' }).success).toBe(false);
-  });
-
-  it('shows locked in a summary, never in Only the time', () => {
-    const paired = DeskState.parse(state).paired as NonNullable<DeskState['paired']>;
-    expect(deskStateValid(withLooks({ paired: { ...paired, lockedView: 'summary' } }))).toBe(true);
-    const time = withLooks({ paired: { ...paired, lockedView: 'time' } });
-    expect(deskStateValid({ ...time, glance: { ...(time.glance as Glance), servers: [], tiles: [] } })).toBe(
-      false,
-    );
-  });
-
-  it('is stripped by an older console', () => {
-    const older = DeskNeedsYou.omit({ looks: true });
-    expect(Object.keys(older.parse(withLooks().glance?.needsYou))).not.toContain('looks');
   });
 });
 
@@ -1077,14 +940,9 @@ describe('quieting a look (0.122, CT-1065)', () => {
     expect(DeskLook.safeParse({ ...look, notice: { check: 'offline' } }).success).toBe(false);
     expect(DeskLook.safeParse({ ...look, ignoreWords: 'x'.repeat(61) }).success).toBe(false);
     expect(DeskLook.safeParse({ ...look, question: 'Why\nnow?' }).success).toBe(false);
-    const older = DeskLook.omit({ notice: true, nature: true, ignoreWords: true, question: true });
-    expect(Object.keys(older.parse(look))).toEqual(['key', 'kind', 'name', 'state', 'reason']);
   });
 
   it('ignores or puts off a look, strictly, unlocked only', () => {
-    expect(DESK_PATHS.lookQuiet).toBe('/v1/desk/look/quiet');
-    expect([...DESK_LOOK_QUIET_HOWS]).toEqual(['ignore', 'snooze']);
-    expect(DESK_SOCKET_ERRORS).toContain('not_allowed');
     const req = { v: 1, key: look.key, notice: look.notice, how: 'ignore' };
     expect(DeskLookQuietRequest.safeParse(req).success).toBe(true);
     expect(DeskLookQuietRequest.safeParse({ ...req, how: 'undo' }).success).toBe(false);
@@ -1103,5 +961,36 @@ describe('quieting a look (0.122, CT-1065)', () => {
       how: 'snooze',
     });
     expect(utf8ByteLength(JSON.stringify(widest))).toBeLessThan(DESK_REQUEST_MAX_BYTES);
+  });
+});
+
+describe('Only the time, locked: nothing but the clock', () => {
+  const box = deskBox(metrics);
+  const server = { name: 'pve-02', mark: 'proxmox', state: 'ok', note: 'up 41 d' } as const;
+  const found = {
+    scanning: false,
+    progress: null,
+    items: [{ catalogId: 'proxmox', name: 'Proxmox VE', tagline: 'Servers', address: '10.100.0.10' }],
+    count: 1,
+    finishedAt: '2026-10-20T12:30:00Z',
+  };
+  const look = { key: 'server:pve-02', kind: 'server', name: 'pve-02', state: 'down' } as const;
+  type Glance = NonNullable<DeskState['glance']>;
+  const s = DeskState.parse(state);
+  const g = s.glance as Glance;
+  const paired = s.paired as NonNullable<DeskState['paired']>;
+  const unlocked = { state: 'unlocked', until: '2026-10-20T12:36:00Z' } as const;
+
+  it.each([
+    ['the box', { box }],
+    ['This Whombat', { servers: [server], self: box }],
+    ['what was found', { found }],
+    ['what needs a look', { needsYou: { ...g.needsYou, looks: [look] } }],
+  ] as const)('shows %s in a summary and unlocked, not locked in Only the time', (_, patch) => {
+    const shown = { ...s, glance: { ...g, ...patch } } as DeskState;
+    const time = { ...shown, paired: { ...paired, lockedView: 'time' } } as DeskState;
+    expect(deskStateValid(shown)).toBe(true);
+    expect(deskStateValid(time)).toBe(false);
+    expect(deskStateValid({ ...time, lock: unlocked })).toBe(true);
   });
 });

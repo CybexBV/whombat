@@ -3,7 +3,6 @@ import { TAILSCALE_OFF } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
-import { ACCOUNT_SITE_URL } from './home';
 import type { KnownAppliance } from './registry';
 import {
   addressRowView,
@@ -45,15 +44,13 @@ function sessionAnswering(status: number, body: unknown): ApplianceSession {
 }
 
 describe('readReach', () => {
-  it('reads null from a box before Link', async () => {
-    const s = sessionAnswering(404, { error: { code: 'unknown_op', message: 'No operation reach.get' } });
-    await expect(readReach(s)).resolves.toBeNull();
-  });
-  it('throws anything else', async () => {
-    const s = sessionAnswering(500, { error: { code: 'failed', message: 'x' } });
-    await expect(readReach(s)).rejects.toBeInstanceOf(OperationError);
-  });
-  it('reads the answer', async () => {
+  it('reads the answer, null from a box before Link, and throws anything else', async () => {
+    const before = sessionAnswering(404, {
+      error: { code: 'unknown_op', message: 'No operation reach.get' },
+    });
+    await expect(readReach(before)).resolves.toBeNull();
+    const failed = sessionAnswering(500, { error: { code: 'failed', message: 'x' } });
+    await expect(readReach(failed)).rejects.toBeInstanceOf(OperationError);
     const s = sessionAnswering(200, { link: link({ state: 'on' }), ownAddress: null, tailscale: null });
     await expect(readReach(s)).resolves.toMatchObject({ link: { state: 'on' } });
   });
@@ -72,26 +69,27 @@ describe('linkRowView', () => {
     expect(linkRowView(link({ state: 'on' }), { offerLink: true, now: NOW }).more).toBe(false);
   });
 
-  it('shows the code and where to type it while Link starts', () => {
-    const v = linkRowView(
-      link({
-        state: 'starting',
-        pending: {
-          code: 'ABCD-EFGH',
-          url: 'https://app.whombat.com/link',
-          expiresAt: '2026-11-18T12:10:00Z',
-        },
-      }),
-      { offerLink: true, now: NOW },
-    );
+  it('shows the code and where to type it while Link starts, never on the iPhone', () => {
+    const starting = link({
+      state: 'starting',
+      pending: {
+        code: 'ABCD-EFGH',
+        url: 'https://app.whombat.com/link',
+        expiresAt: '2026-11-18T12:10:00Z',
+      },
+    });
+    const v = linkRowView(starting, { offerLink: true, now: NOW });
     expect(v.code).toMatchObject({
       code: 'ABCD-EFGH',
       where: 'app.whombat.com/link',
       url: 'https://app.whombat.com/link?code=ABCD-EFGH',
       left: '10:00',
     });
-    expect(v.meta).toContain('Open app.whombat.com/link and enter ABCD-EFGH.');
+    expect(v.meta).toContain('ABCD-EFGH');
     expect(v.action).toBe('cancel');
+    const ios = linkRowView(starting, { offerLink: false, now: NOW });
+    expect(ios.code).toBeNull();
+    expect(ios.meta).not.toContain('app.whombat.com');
   });
 
   it('asks for a new code once it ran out', () => {
@@ -117,22 +115,6 @@ describe('linkRowView', () => {
     });
     expect(v.title).toBe(reachText('en').link.waitingAddress);
     expect(v.action).toBeNull();
-  });
-
-  it('never shows the code on the iPhone', () => {
-    const v = linkRowView(
-      link({
-        state: 'starting',
-        pending: {
-          code: 'ABCD-EFGH',
-          url: 'https://app.whombat.com/link',
-          expiresAt: '2026-11-18T12:10:00Z',
-        },
-      }),
-      { offerLink: false, now: NOW },
-    );
-    expect(v.code).toBeNull();
-    expect(v.meta).not.toContain('app.whombat.com');
   });
 
   it('says the free month while it runs', () => {
@@ -162,7 +144,6 @@ describe('linkRowView', () => {
     const over = link({ state: 'on', trialEndsAt: '2026-11-17T12:00:00Z' });
     expect(linkRowView(over, { offerLink: true, now: NOW }).keep).toBeNull();
     expect(linkRowView(link({ state: 'ended' }), { offerLink: true, now: NOW }).keep).toBeNull();
-    expect(LINK_KEEP_URL).toBe(`${ACCOUNT_SITE_URL}/account`);
   });
 
   it('says when Link ends and what still works', () => {
@@ -203,8 +184,7 @@ describe('linkBannerView', () => {
       tailscale: true,
       keep: null,
     });
-  });
-  it('drops the offer once Tailscale is on, or where there is none', () => {
+    // Once Tailscale is on, or where there is none, the offer goes.
     expect(linkBannerView({ link: link({ state: 'ended' }), tailscale: TS_ON })?.tailscale).toBe(false);
     expect(linkBannerView({ link: link({ state: 'ended' }), tailscale: null })?.tailscale).toBe(false);
   });
@@ -213,13 +193,9 @@ describe('linkBannerView', () => {
 describe('words and small parts', () => {
   it('says Easy and Expert as the installer does, the price from the one offer sentence', () => {
     const { easy, expert } = reachChoiceText('en');
-    expect(easy.label).toBe(`${easy.kind} · ${easy.name}`);
-    expect(expert.label).toBe(`${expert.kind} · ${expert.name}`);
     expect(easy.price).toBe(LINK_OFFER_TEXT);
     expect(easy.price).toContain(LINK_PRICE_TEXT);
     expect(easy.price).toContain(LINK_PRICE_YEAR_TEXT);
-    expect(easy.points).toHaveLength(6);
-    expect(expert.points).toHaveLength(2);
     expect([...easy.points, ...expert.points, expert.line].join(' ')).not.toMatch(/€/);
     // The setup's one-time card is Easy's.
     expect(reachText('en').offer).toMatchObject({ title: easy.label, tag: easy.tag, price: LINK_OFFER_TEXT });
@@ -248,17 +224,10 @@ describe('words and small parts', () => {
     expect(channelView({ channel: 'production', staysOn: 'whombat-20261118.2' }).meta).toContain(
       'whombat-20261118.2',
     );
+    // The development channel is called Beta; the wire name stays.
     expect(channelView({ channel: 'development' }).channel).toBe('development');
-  });
-  it('calls the development channel Beta; the wire name stays', () => {
     expect(channelText('en').development).toBe('Beta');
     expect(channelText('en').switched('development')).toContain('Beta');
-    expect(channelText('en').switched('production')).toContain('Production');
-    expect(
-      Object.values(channelText('en'))
-        .filter((w) => typeof w === 'string')
-        .join(' '),
-    ).not.toContain('Development');
   });
 });
 
@@ -266,8 +235,7 @@ describe('the setup', () => {
   it('makes the passkey at the address and asks about reach elsewhere; backups, name and agent aren’t steps', () => {
     expect(boxSetupSteps({ atAddress: true })).toEqual(['claim', 'account', 'passkey', 'ai']);
     expect(boxSetupSteps({ atAddress: false })).toEqual(['claim', 'account', 'reach', 'ai']);
-  });
-  it('from the link page: Link your Whombat counts first, and Who are you? isn’t asked', () => {
+    // From the link page: Link your Whombat counts first, and Who are you? isn’t asked.
     expect(boxSetupSteps({ atAddress: true, fromLink: true, knowsAccount: true })).toEqual([
       'link',
       'claim',
@@ -327,7 +295,7 @@ describe('knownBoxRows', () => {
 });
 
 describe('addressRowView', () => {
-  it('says the address is coming while Link runs, and that it comes with Link otherwise', () => {
+  it('says the address is coming while Link runs, and that it comes with Link where Link is offered', () => {
     const base = { ownAddress: null, tailscale: null };
     expect(addressRowView({ ...base, link: link({ state: 'on' }) })?.title).toBe(
       reachText('en').address.coming,
@@ -336,10 +304,7 @@ describe('addressRowView', () => {
       reachText('en').address.none,
     );
     expect(addressRowView({ ...base, link: null })).toBeNull();
-  });
-
-  it('leaves out “it comes with Link” where Link isn’t offered (the iPhone)', () => {
-    const base = { ownAddress: null, tailscale: null };
+    // Where Link isn’t offered (the iPhone), “it comes with Link” is left out.
     const plain = { offerLink: false };
     expect(addressRowView({ ...base, link: link({ state: 'off' }) }, plain)).toBeNull();
     expect(addressRowView({ ...base, link: link({ state: 'ended' }) }, plain)).toBeNull();

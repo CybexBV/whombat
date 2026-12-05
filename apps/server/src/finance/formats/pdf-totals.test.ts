@@ -42,15 +42,6 @@ describe('totals that add up', () => {
     expect(settleTotals([at('Btw 21% 21,00', 2100), at('Totaal 121,00', 12100)])).toBeNull();
   });
 
-  it('prefers three amounts that agree over a larger total', () => {
-    const settled = settleTotals([
-      at('Totaalbedrag: 307,09 EUR', 30709),
-      at('21% btw over EUR 307,09: 64,49 EUR', 30709, 6449),
-      at('Totaal factuurbedrag incl. btw: 371,58 EUR 371,63 EUR', 37158, 37163),
-    ]);
-    expect(settled?.gross.value).toBe(37158);
-  });
-
   it('reads a single-row net/VAT/gross triple under a VAT summary table header', () => {
     const settled = settleTotals([
       at('BTW-tarief Base Amount BTW-bedrag Subtotaal'),

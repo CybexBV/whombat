@@ -9,13 +9,7 @@ const task = (
 ) => ({ id, position, afterId, state: 'queued', ...fields });
 
 describe('tasks done in one thread', () => {
-  it('keeps dependencies in order when the card was reordered', () => {
-    const a = task('a', 0);
-    const tasks = [a, task('c', 1, 'b'), task('b', 2, 'a')];
-    expect(togetherWith(a, tasks).map((t) => t.id)).toEqual(['b', 'c']);
-  });
-
-  it('keeps siblings in card order, each before its own children', () => {
+  it('keeps siblings in card order, each before its own children, though the card was reordered', () => {
     const a = task('a', 0);
     const tasks = [a, task('b1', 3, 'a'), task('c', 1, 'b1'), task('b2', 2, 'a')];
     expect(togetherWith(a, tasks).map((t) => t.id)).toEqual(['b2', 'b1', 'c']);

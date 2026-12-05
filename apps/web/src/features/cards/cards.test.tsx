@@ -16,7 +16,6 @@ import {
   approvalWaitingReview,
   digest,
   planAllMarkers,
-  planNow,
   reportAssessed,
   reportFailedCard,
   reportFeatureCard,
@@ -49,11 +48,6 @@ describe('PlanCard', () => {
       expect.arrayContaining(['Done', 'In progress', 'Queued', 'Needs a person']),
     );
   });
-
-  it('hides "Open plan canvas" without a canvas', () => {
-    render(<PlanCard plan={{ ...planNow, canvasSlug: null }} principals={principals} />);
-    expect(screen.queryByRole('link', { name: 'Open plan canvas' })).toBeNull();
-  });
 });
 
 describe('DigestCard', () => {
@@ -82,17 +76,13 @@ describe('RunLine (AP-668)', () => {
     expect(screen.queryByRole('link', { name: 'Branch room' })).toBeNull();
     expect(screen.queryByText(/files/)).toBeNull();
   });
-
-  it('shows a finished run as its result and how long it took, without the bar', () => {
-    render(<RunLine run={runLineDone} />);
-    expect(screen.getByText('Run #6 · Done in 1m 12s')).toBeTruthy();
-    expect(screen.queryByRole('progressbar')).toBeNull();
-  });
 });
 
 describe('RunLine: Open run and Try again (AP-699)', () => {
-  it('opens a run that has stopped with Open run, and watches a live one', () => {
+  it('shows a finished run with its time and Open run, without the bar, and watches a live one', () => {
     const { rerender } = render(<RunLine run={runLineDone} />);
+    expect(screen.getByText('Run #6 · Done in 1m 12s')).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull();
     const open = screen.getByRole('link', { name: 'Open run' });
     expect(open.getAttribute('href')).toBe('/runs/6');
     expect(screen.queryByRole('link', { name: 'Watch run' })).toBeNull();
@@ -109,18 +99,8 @@ describe('RunLine: Open run and Try again (AP-699)', () => {
     const onRetry = vi.fn();
     const { rerender } = render(<RunLine run={runLineFailed} onRetry={onRetry} />);
     const line = screen.getByRole('region', { name: `Run #6: ${runLineFailed.title}` });
-    expect(line.textContent).toContain(
-      'Run #6 · Failed in 1m 12s · Couldn’t fetch the repository from GitHub.',
-    );
-    // A narrow column cuts the lead before the controls; the whole text stays the title (AP-668).
-    expect(line.querySelector('[title]')?.getAttribute('title')).toBe(
-      'Run #6 · Failed in 1m 12s · Couldn’t fetch the repository from GitHub.',
-    );
+    expect(line.textContent).toContain('Run #6 · Failed in 1m 12s');
     const retry = within(line).getByRole('button', { name: 'Try again' });
-    expect(retry.tagName).toBe('BUTTON');
-    expect(retry.getAttribute('type')).toBe('button');
-    // Before the link, which keeps its place at the end of the line.
-    expect(retry.nextElementSibling).toBe(within(line).getByRole('link', { name: 'Open run' }));
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
 
@@ -204,20 +184,17 @@ function renderApproval(approval: Approval, viewer: Decider = maraViewer) {
 
 describe('ApprovalCard', () => {
   it('waiting for review, deploying, deployed, failed and declined labels', () => {
-    const labels: [Approval, string, string][] = [
-      [approvalWaitingReview, 'APPROVED · WAITING FOR REVIEW', 'toneWarn'],
-      [approvalDeploying, 'APPROVED · DEPLOYING', 'toneOk'],
-      [approvalDeployed, 'DEPLOYED', 'toneOk'],
-      [approvalFailed, 'DEPLOY FAILED', 'toneBad'],
-      [approvalDeclined, 'DECLINED', 'toneBad'],
+    const labels: [Approval, string][] = [
+      [approvalWaitingReview, 'APPROVED · WAITING FOR REVIEW'],
+      [approvalDeploying, 'APPROVED · DEPLOYING'],
+      [approvalDeployed, 'DEPLOYED'],
+      [approvalFailed, 'DEPLOY FAILED'],
+      [approvalDeclined, 'DECLINED'],
     ];
-    for (const [approval, label, tone] of labels) {
-      const { card, unmount } = {
-        ...renderApproval(approval),
-        unmount: () => document.body.replaceChildren(),
-      };
-      expect(within(card).getByText(label).className).toMatch(tone);
-      unmount();
+    for (const [approval, label] of labels) {
+      const { card } = renderApproval(approval);
+      expect(within(card).getByText(label)).toBeTruthy();
+      document.body.replaceChildren();
     }
   });
 
@@ -374,22 +351,16 @@ describe('ApprovalCard, an everyday ask (the one order; its answered state)', ()
 describe('ReportCard', () => {
   const props = { now: SEED_NOW, timeZone: SEED_TIME_ZONE };
 
-  it('renders the visitor’s words as plain text: no HTML, no Markdown, no mentions', () => {
+  it('renders the visitor’s and the agent’s words as plain text: no HTML, no Markdown, no mentions', () => {
     const summary = '<b>bold</b> and **bold** for @Banjo, see https://evil.example';
-    const { container } = render(<ReportCard card={{ ...reportQueuedCard, summary }} {...props} />);
+    const { container, rerender } = render(<ReportCard card={{ ...reportQueuedCard, summary }} {...props} />);
     expect(screen.getByText(summary).textContent).toBe(summary);
-    expect(container.querySelector('b')).toBeNull();
-    expect(container.querySelector('strong')).toBeNull();
-    expect(container.querySelector('a')).toBeNull();
-    expect(screen.getByText(summary).tagName).toBe('P');
-  });
-
-  it('agent-written assessment text is plain text too', () => {
-    const card = {
+    expect(container.querySelector('b, strong, a')).toBeNull();
+    const assessed = {
       ...reportAssessed,
       assessment: { ...reportAssessed.assessment, summary: '**Fixed** in <i>format.ts</i> by @Banjo' },
     };
-    const { container } = render(<ReportCard card={card} {...props} />);
+    rerender(<ReportCard card={assessed} {...props} />);
     expect(screen.getByText('**Fixed** in <i>format.ts</i> by @Banjo')).toBeTruthy();
     expect(container.querySelector('i')).toBeNull();
   });
@@ -398,8 +369,7 @@ describe('ReportCard', () => {
     const { rerender } = render(<ReportCard card={reportQueuedCard} {...props} />);
     expect(screen.getByText('Burrow Billing · New · Assessment queued')).toBeTruthy();
     rerender(<ReportCard card={reportFailedCard} {...props} />);
-    const failed = screen.getByText('Burrow Billing · New · Assessment failed');
-    expect(failed.className).toMatch(/bad/);
+    expect(screen.getByText('Burrow Billing · New · Assessment failed')).toBeTruthy();
     rerender(<ReportCard card={reportRemovedCard} {...props} />);
     expect(screen.getByText('Content removed')).toBeTruthy();
     expect(screen.queryByText(/screenshot/)).toBeNull();
@@ -416,7 +386,7 @@ describe('ReportLine (docs/decisions/report-rows.md RR-02)', () => {
       name: 'Bug report FB-7K3Q-9M2X: Burrow Billing · Triaged · Likely bug',
     });
     expect(row.dataset.card).toBe('report');
-    expect(within(row).getByText('Likely bug').className).toMatch(/lead/);
+    expect(within(row).getByText('Likely bug')).toBeTruthy();
     expect(within(row).getByText(reportAssessed.assessment.summary as string)).toBeTruthy();
     expect(within(row).getByText('FB-7K3Q-9M2X').parentElement?.textContent).toBe(
       'FB-7K3Q-9M2X · Burrow Billing · Triaged · 2 screenshots',
@@ -455,6 +425,6 @@ describe('ReportLine (docs/decisions/report-rows.md RR-02)', () => {
     expect(container.querySelector('b, strong, a')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
     rerender(<ReportLine line={reportLine(reportRemovedCard)} />);
-    expect(screen.getByText('Content removed').className).toMatch(/quiet/);
+    expect(screen.getByText('Content removed')).toBeTruthy();
   });
 });

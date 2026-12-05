@@ -15,7 +15,7 @@ import {
 } from '@whombat/agent-runtime/providers';
 import type { DispatchContext } from '@whombat/core/contracts';
 import { and, eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { updateAgent } from '../../commands/agents';
 import { sendMessage } from '../../commands/messages';
 import { dispatches, principals } from '../../db/schema/index';
@@ -114,7 +114,7 @@ const ctxOf = (row: typeof dispatches.$inferSelect, authorId: string | null) =>
   }) as unknown as DispatchContext;
 
 describe('the person’s sign-in (one-person.md OP-S09)', () => {
-  it('records the person who asked', async () => {
+  it('records the person who asked, and work for nobody runs on the person’s sign-in too', async () => {
     await commit(IDS.mara, sendMessage, {
       conversationId: IDS.general,
       text: '@Dusty can you look at the VAT?',
@@ -125,9 +125,8 @@ describe('the person’s sign-in (one-person.md OP-S09)', () => {
     const credential = await dispatchCredential(m.t.services, ctxOf(forMara as never, IDS.mara));
     expect(credential).toEqual({ v: 1, provider: 'codex', authMode: 'api_key' });
     await m.t.services.db.delete(dispatches).where(eq(dispatches.agentId, agentId));
-  });
 
-  it('work for nobody runs on the person’s sign-in too', async () => {
+    // Work for nobody runs on the person's sign-in too.
     const [row] = await m.t.services.db
       .insert(dispatches)
       .values({
@@ -244,18 +243,19 @@ describe('the Claude sign-in console (CT-71)', () => {
       expect.objectContaining({ provider: 'claude', authMode: 'subscription_cli' }),
     );
     expect(list.consoles).toContainEqual(expect.objectContaining({ consoleId: id, state: 'completed' }));
-    // The sign-in is audited, without anything typed.
     // The sign-in is audited (right after the exit report), without anything typed.
-    let claude: { payload: unknown } | undefined;
-    for (let n = 0; n < 40 && !claude; n++) {
-      const events = await m.t.services
-        .sql`select type, payload from appliance_events where type = 'provider.signed_in'`;
-      claude = events.find((e) => (e.payload as { authMode?: string }).authMode === 'subscription_cli') as
-        | { payload: unknown }
-        | undefined;
-      if (!claude) await new Promise((r) => setTimeout(r, 50));
-    }
-    expect(claude).toBeTruthy();
+    const claude = await vi.waitFor(
+      async () => {
+        const events = await m.t.services
+          .sql`select type, payload from appliance_events where type = 'provider.signed_in'`;
+        const found = events.find(
+          (e) => (e.payload as { authMode?: string }).authMode === 'subscription_cli',
+        );
+        expect(found).toBeTruthy();
+        return found;
+      },
+      { timeout: 2_000, interval: 25 },
+    );
     expect(JSON.stringify(claude)).not.toContain('good');
   });
 

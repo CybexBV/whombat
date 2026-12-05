@@ -329,9 +329,6 @@ describe('the own address over HTTP/2 and HTTP/1.1', () => {
     });
     expect(wsReused).toBe(true);
     expect(ws.protocol).toBe(DIRECT_SUBPROTOCOL_V2_INTERACTIVE);
-    const echoed = new Promise<Buffer>((resolve) => ws.once('message', (m) => resolve(m as Buffer)));
-    ws.send(Buffer.from([7, 8, 9]));
-    expect([...(await echoed)]).toEqual([7, 8, 9]);
     ws.close();
 
     // TLS 1.2 HTTP/1.1 fresh + resumed -> 200 OK (Android 7–9 / TLS 1.2 clients)

@@ -239,21 +239,10 @@ describe('every connection and device has a page (CP-06, CP-10, CP-13)', () => {
   });
 });
 
-describe('the range (DS-03, DS-17)', () => {
-  it('offers the range when a chart on the page follows it, and keeps it in the address', async () => {
-    const user = userEvent.setup();
-    // UniFi's Internet below the slots follows the range.
-    const app = renderApp('/things/connection%3Acon_unifi', world());
-    const range = await screen.findByRole('group', { name: 'Range' }, { timeout: 12_000 });
-    expect((within(range).getByRole('radio', { name: '24h' }) as HTMLInputElement).checked).toBe(true);
-    await user.click(within(range).getByRole('radio', { name: '7d' }));
-    await waitFor(() => expect(app.location()).toContain('range=7d'));
-  });
-});
-
 describe('a connection’s page in slots (docs/decisions/service-slots.md)', () => {
-  it('shows UniFi’s network now and what is on it, the internet below them, and no row of figures', async () => {
-    renderApp('/things/connection%3Acon_unifi', world());
+  it('shows UniFi’s network now and what is on it, the internet below them following the range, and no row of figures', async () => {
+    const user = userEvent.setup();
+    const app = renderApp('/things/connection%3Acon_unifi', world());
     expect(
       await screen.findByRole('heading', { level: 2, name: 'The network now' }, { timeout: 12_000 }),
     ).toBeTruthy();
@@ -266,5 +255,10 @@ describe('a connection’s page in slots (docs/decisions/service-slots.md)', () 
         .getByRole('link', { name: 'Connections' })
         .getAttribute('href'),
     ).toBe('/connected');
+    // The Internet chart follows the range: the page offers it and keeps it in the address.
+    const range = await screen.findByRole('group', { name: 'Range' }, { timeout: 12_000 });
+    expect((within(range).getByRole('radio', { name: '24h' }) as HTMLInputElement).checked).toBe(true);
+    await user.click(within(range).getByRole('radio', { name: '7d' }));
+    await waitFor(() => expect(app.location()).toContain('range=7d'));
   });
 });

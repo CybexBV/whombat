@@ -107,19 +107,6 @@ func TestChannelTakesTheNewestOfItsChannel(t *testing.T) {
 	w := testworld.New(t)
 	w.SetChannel("development")
 	ctx := context.Background()
-	publishIn := func(channel string, f devtuf.FakeRelease) {
-		t.Helper()
-		if err := w.Repo.InChannel(channel); err != nil {
-			t.Fatal(err)
-		}
-		defer w.Repo.InChannel("")
-		if _, err := w.Repo.AddFakeRelease(f); err != nil {
-			t.Fatal(err)
-		}
-		if err := w.Repo.Publish(); err != nil {
-			t.Fatal(err)
-		}
-	}
 	offer := func(want update.Decision, wantRelease string) {
 		t.Helper()
 		repo := w.Refresh()
@@ -131,15 +118,15 @@ func TestChannelTakesTheNewestOfItsChannel(t *testing.T) {
 			t.Fatalf("offered %+v, want %q", o, wantRelease)
 		}
 	}
-	publishIn("production", devtuf.StandardRelease("whombat-dev-20261118.9", "26.05.1", "9.0.0"))
-	publishIn("development", devtuf.StandardRelease("whombat-dev-20261118.1", "26.05.1", "1.1.0"))
+	publishIn(t, w, "production", devtuf.StandardRelease("whombat-dev-20261118.9", "26.05.1", "9.0.0"))
+	publishIn(t, w, "development", devtuf.StandardRelease("whombat-dev-20261118.1", "26.05.1", "1.1.0"))
 	targets := w.Refresh().TargetsVersion
 	offer(update.DecisionStarted, "whombat-dev-20261118.1")
 	w.Run(300, testworld.PhaseIs(update.Healthy))
 	if st := w.State(); st.Current.ReleaseID != "whombat-dev-20261118.1" {
 		t.Fatalf("current %s", st.Current.ReleaseID)
 	}
-	publishIn("development", devtuf.StandardRelease("whombat-dev-20261118.2", "26.05.1", "1.2.0"))
+	publishIn(t, w, "development", devtuf.StandardRelease("whombat-dev-20261118.2", "26.05.1", "1.2.0"))
 	if w.Refresh().TargetsVersion != targets {
 		t.Fatal("the top-level targets changed")
 	}

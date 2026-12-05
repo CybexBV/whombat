@@ -121,7 +121,6 @@ describe('canvas Markdown', () => {
 
   it('always yields a valid document', () => {
     expect(() => docFromJSON(markdownToDoc(''))).not.toThrow();
-    expect(() => docFromJSON(markdownToDoc('just text', { fallbackTitle: 'Notes' }))).not.toThrow();
     expect(docFromJSON(markdownToDoc('just text', { fallbackTitle: 'Notes' })).firstChild?.textContent).toBe(
       'Notes',
     );

@@ -10,7 +10,7 @@ import {
   newOnePasswordItem,
   ONEPASSWORD_GUARD_MAX_REMOVALS,
   ONEPASSWORD_LIMIT_WAIT_MAX_MS,
-  ONEPASSWORD_SYNC_FIELDS,
+  type ONEPASSWORD_SYNC_FIELDS,
   type OnePasswordDigests,
   OnePasswordItem,
   type OnePasswordProjection,
@@ -230,9 +230,8 @@ describe('comparing by meaning', () => {
     ).toEqual(['secret', 'totp']);
   });
 
-  it('gives an absent username or key the empty text and keeps every field in order', () => {
+  it('gives an absent username or key the empty text', () => {
     const c = onePasswordCanonical(projectionOf(apiCredential()));
-    expect(Object.keys(c)).toEqual([...ONEPASSWORD_SYNC_FIELDS]);
     expect(c.username).toBe('');
     expect(c.totp).toBe('');
     expect(c.url).toBe('https://api.example.com');

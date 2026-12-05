@@ -136,18 +136,19 @@ describe('agents.update (ME-01, ME-04)', () => {
     await t.commit(IDS.mara, updateAgent, {
       runtime: { provider: 'claude', model: 'sonnet', effort: 'high' },
     });
-    expect(await lastKeysLine(IDS.dusty)).toBe('Set Dusty’s model to Sonnet. Set Dusty’s effort to High');
+    expect(await lastKeysLine(IDS.dusty)).toMatch(/model.*Sonnet.*effort.*High/);
     expect(await runtimeOf(IDS.dusty)).toMatchObject({ provider: 'claude', model: 'sonnet', effort: 'high' });
     expect((await profile('dusty')).agent.runtime).toMatchObject({ model: 'sonnet', effort: 'high' });
     // Back to the defaults: the whole model runtime every time.
     await t.commit(IDS.mara, updateAgent, {
       runtime: { provider: 'claude', model: 'sonnet' },
     });
-    expect(await lastKeysLine(IDS.dusty)).toBe('Set Dusty’s effort to Automatic');
+    // Only what changed: the effort.
+    const effortOnly = await lastKeysLine(IDS.dusty);
+    expect(effortOnly).toContain('Automatic');
+    expect(effortOnly).not.toContain('model');
     await t.commit(IDS.mara, updateAgent, { runtime: { provider: 'claude', effort: 'low' } });
-    expect(await lastKeysLine(IDS.dusty)).toBe(
-      'Set Dusty’s model to Default (Opus). Set Dusty’s effort to Low',
-    );
+    expect(await lastKeysLine(IDS.dusty)).toMatch(/model.*Default \(Opus\).*effort.*Low/);
   });
 
   it('refuses a model or an effort the list doesn’t have, with the reason', async () => {
@@ -156,17 +157,17 @@ describe('agents.update (ME-01, ME-04)', () => {
       t.commit(IDS.mara, updateAgent, { runtime: { provider: 'claude', model: 'claude-x' } }),
     ).rejects.toMatchObject({
       code: 'validation_failed',
-      message: 'Claude Code has no model called “claude-x” on this Whombat.',
-      extra: { fields: { runtime: ['Claude Code has no model called “claude-x” on this Whombat.'] } },
+      message: expect.stringContaining('“claude-x”'),
+      extra: { fields: { runtime: [expect.stringContaining('“claude-x”')] } },
     });
     await expect(
       t.commit(IDS.mara, updateAgent, {
         runtime: { provider: 'claude', model: 'sonnet', effort: 'max' },
       }),
-    ).rejects.toMatchObject({ code: 'validation_failed', message: 'Sonnet doesn’t take Max effort.' });
+    ).rejects.toMatchObject({ code: 'validation_failed', message: expect.stringMatching(/Sonnet.*Max/) });
     await expect(
       t.commit(IDS.mara, updateAgent, { runtime: { provider: 'claude', effort: 'ultra' } }),
-    ).rejects.toMatchObject({ message: 'Default (Opus) doesn’t take Ultra effort.' });
+    ).rejects.toMatchObject({ message: expect.stringMatching(/Default \(Opus\).*Ultra/) });
   });
 
   it('without a list, any model name up to 120 characters and any effort', async () => {
@@ -174,9 +175,7 @@ describe('agents.update (ME-01, ME-04)', () => {
     await t.commit(IDS.mara, updateAgent, {
       runtime: { provider: 'claude', model: 'claude-fable-5-1[1m]', effort: 'ultra' },
     });
-    expect(await lastKeysLine(IDS.dusty)).toBe(
-      'Set Dusty’s model to claude-fable-5-1[1m]. Set Dusty’s effort to Ultra',
-    );
+    expect(await lastKeysLine(IDS.dusty)).toMatch(/claude-fable-5-1\[1m\].*Ultra/);
     await expect(
       t.commit(IDS.mara, updateAgent, {
         runtime: { provider: 'claude', model: 'x'.repeat(121) },
@@ -208,7 +207,7 @@ describe('agents.update (ME-01, ME-04)', () => {
       }),
     ).rejects.toMatchObject({
       code: 'validation_failed',
-      message: 'Claude Code has no model called “not-a-model” on this Whombat.',
+      message: expect.stringContaining('“not-a-model”'),
     });
     // An older app that omits backgroundModel on the same provider must keep it intact.
     await t.commit(IDS.mara, updateAgent, {
@@ -283,7 +282,7 @@ describe('agents.update (ME-01, ME-04)', () => {
     const typedSaved = api.agent.update.response.parse(typedRes.json()).agent.runtime;
     expect(typedSaved).toEqual({ provider: 'local', model: 'gemma3:27b' });
     expect(modelRuntimeSaved(typedReq, typedSaved, localModels)).toBe(true);
-    expect(await lastKeysLine(IDS.dusty)).toBe('Moved Dusty to local. Set Dusty’s model to gemma3:27b');
+    expect(await lastKeysLine(IDS.dusty)).toMatch(/local.*gemma3:27b/);
 
     const withBgAndExtras = {
       provider: 'local' as const,

@@ -37,11 +37,8 @@ describe('retried tests', () => {
     ]);
   });
 
-  it('says nothing when no test needed a retry', () => {
+  it('names each retried test with its project and file, and says nothing without one', () => {
     expect(retriedReport([])).toBe('');
-  });
-
-  it('names each retried test with its project and file', () => {
     const report = retriedReport([
       { project: '@whombat/web', file: 'apps/web/src/a.test.tsx', name: 'opens', retries: 1 },
       { project: '', file: 'b.test.ts', name: 'closes', retries: 2 },
@@ -84,11 +81,11 @@ describe('the history folder', () => {
           run(process.execPath, ['--input-type=module', '-e', script, dir, String(w), String(keep)]),
         ),
       );
+    // Both folders fill at the same time: they share nothing, and it halves the wait for the child processes.
     const all = folder();
-    await writers(all, 1000);
-    expect(new Set(runs(all)).size).toBe(120);
     const capped = folder();
-    await writers(capped, 50);
+    await Promise.all([writers(all, 1000), writers(capped, 50)]);
+    expect(new Set(runs(all)).size).toBe(120);
     expect(runs(capped)).toHaveLength(50);
   });
 

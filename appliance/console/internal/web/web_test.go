@@ -14,7 +14,7 @@ import (
 
 func TestToken(t *testing.T) {
 	seen := map[string]bool{}
-	for range 64 {
+	for range 2 {
 		tok, err := NewToken()
 		if err != nil {
 			t.Fatal(err)

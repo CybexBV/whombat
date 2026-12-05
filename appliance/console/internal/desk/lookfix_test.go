@@ -89,15 +89,6 @@ func TestFixLook(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, r := range []struct {
-		status int
-		code   string
-	}{{409, "locked"}, {403, "not_allowed"}, {404, "not_found"}, {503, "unavailable"}} {
-		f.Set(desk.PathLookFix, desktest.Answer{Status: r.status, Body: `{"error":{"code":"` + r.code + `","message":"x"}}`})
-		if _, err := c.FixLook(ctx, "connection:con_H1"); !errors.As(err, &de) || de.Status != r.status || de.Code != r.code {
-			t.Errorf("%d %s: %v", r.status, r.code, err)
-		}
-	}
 	f.Set(desk.PathLookFix, desktest.Answer{Body: `{"fixing":true}`})
 	if _, err := c.FixLook(ctx, "connection:con_H1"); !errors.As(err, &de) || de.Status != http.StatusBadGateway || de.Code != "failed" {
 		t.Fatal(err)

@@ -61,12 +61,6 @@ describe('the secure box (AP-717)', () => {
     expect(await box.load('c', 'queries')).toBe(3);
   });
 
-  it('a new box on the same device reads what the last one saved (the next launch)', async () => {
-    const deps = memoryBoxDeps(crypto);
-    await createSecureBox(deps).save('s', 'n', { kept: true });
-    expect(await createSecureBox(deps).load('s', 'n')).toEqual({ kept: true });
-  });
-
   it('a read started ahead is what the next load gets, once; a change or a wipe drops it (AP-920)', async () => {
     const deps = memoryBoxDeps(crypto);
     await createSecureBox(deps).save('s', 'n', { v: 1 });

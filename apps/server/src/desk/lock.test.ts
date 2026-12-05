@@ -81,6 +81,8 @@ describe('the lock (DK-04)', () => {
     l.unlock(0);
     expect(l.view(1, 60_000).state).toBe('unlocked');
     l.ask(1);
+    // An unlock that stays until Lock doesn't outlive a reset either (paired again, unpaired).
+    l.unlock(1, true);
     l.reset();
     expect(l.view(2, null)).toEqual({ state: 'locked' });
     expect(l.request(2)).toBeNull();
@@ -133,12 +135,5 @@ describe('an unlock that stays until Lock (DK-74, DK-S71)', () => {
     expect(l.stay(true, UNLOCK_IDLE_MS)).toBe(false);
     expect(l.stays).toBe(false);
     expect(l.unlocked(UNLOCK_IDLE_MS + 1)).toBe(false);
-  });
-
-  it('starts locked again after a reset (paired again, unpaired)', () => {
-    const l = new DeskLock();
-    l.unlock(0, true);
-    l.reset();
-    expect(l.view(1, null)).toEqual({ state: 'locked' });
   });
 });

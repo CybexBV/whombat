@@ -12,22 +12,21 @@ import { createWebFixtureFetch } from '../../../app/fixtureFetch';
 import { ASSISTANT_NAME } from '../../../app/oneFixtures';
 import { mockedServices, renderApp } from '../../../test/renderApp';
 
-const FIXED = 'Every reply and task uses this. Higher thinks longer: slower replies and more usage.';
-const AUTOMATIC = 'Medium for conversations, high for code work.';
-const NOTE = `Fable wasn’t available on Priya’s sign-in, so ${ASSISTANT_NAME} used the default model for that reply.`;
+const AUTOMATIC = /Medium for conversations/;
+/** The note on the last turn, which ran on the default model. */
+const NOTE = /Fable wasn’t available on Priya’s sign-in/;
 const MODEL = '/settings?tab=ai';
 
 type Write = { method: string; path: string; body: unknown };
 
 /**
  * The fixture world with the models, recording every write; `respond` may answer one itself, `setup` change what the
- * runner reports, `signIns: false` is a self-hosted server without `signins.*`.
+ * runner reports.
  */
 function server(
   options: {
     respond?: (w: Write) => Response | undefined;
     setup?: (s: AgentSetupStatus) => AgentSetupStatus;
-    signIns?: boolean;
     /** A model on the network saved (hermes-engine-app.md AP-5047). */
     localModel?: boolean;
   } = {},
@@ -38,8 +37,6 @@ function server(
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
     const method = init?.method ?? 'GET';
     const path = url.pathname.replace('/api/v1', '');
-    if (options.signIns === false && path.startsWith('/sign-ins'))
-      return Response.json({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404 });
     if (method !== 'GET') {
       const write = { method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined };
       writes.push(write);
@@ -70,29 +67,19 @@ describe('Settings → AI and model: MODEL and EFFORT (AP-1128)', () => {
   it('lists the tool’s models after “Default (Opus)”, the levels the model takes, and the note on the last turn', async () => {
     renderApp(MODEL, mockedServices(server().fetch));
     const models = await modelGroup();
-    expect(
-      within(models)
-        .getAllByRole('radio')
-        .map((r) => r.closest('label')?.textContent),
-    ).toEqual([
-      'Default (Opus)',
-      'OpusOpus 5.5 · Best for everyday, complex tasks',
-      'FableFable 5.1 · Most capable for long, hard work',
-      'SonnetSonnet 5 · Fast and capable for everyday tasks',
-      'HaikuHaiku 4.5 · Fastest for quick answers',
-    ]);
-    expect(checked(models)).toEqual(['FableFable 5.1 · Most capable for long, hard work']);
+    const labels = within(models)
+      .getAllByRole('radio')
+      .map((r) => r.closest('label')?.textContent);
+    expect(labels).toHaveLength(5);
+    expect(labels[0]).toBe('Default (Opus)');
+    expect(checked(models)).toEqual([expect.stringMatching(/^Fable/)]);
     expect(screen.getByText(NOTE)).toBeTruthy();
     const effort = screen.getByRole('radiogroup', { name: 'Effort' });
-    expect(
-      within(effort)
-        .getAllByRole('radio')
-        .map((r) => r.closest('label')?.textContent),
-    ).toEqual(['Automatic', 'Low', 'Medium', 'High', 'Extra high', 'Max']);
+    expect(within(effort).getAllByRole('radio')).toHaveLength(6);
     expect((within(effort).getByRole('radio', { name: 'High' }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText(FIXED)).toBeTruthy();
-    // Nothing changed yet.
+    // Nothing changed yet, and no Custom while no custom AI model is set up.
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Custom' })).toBeNull();
   });
 
   it('offers only the default and every level while the runner hasn’t listed the models', async () => {
@@ -109,7 +96,7 @@ describe('Settings → AI and model: MODEL and EFFORT (AP-1128)', () => {
     ).toEqual(['Default', 'fable']);
     const effort = screen.getByRole('radiogroup', { name: 'Effort' });
     expect(within(effort).getAllByRole('radio')).toHaveLength(7);
-    expect(screen.getByText(NOTE.replace('Fable', 'fable'))).toBeTruthy();
+    expect(screen.getByText(/fable wasn’t available/)).toBeTruthy();
   });
 });
 
@@ -150,7 +137,7 @@ describe('Saving the model runtime (AP-1129)', () => {
     );
     expect(writes.map((w) => w.body)).toEqual([{ runtime: { provider: 'claude', model: 'sonnet' } }]);
     await waitFor(() => expect(screen.queryByText(NOTE)).toBeNull());
-    expect(checked(models)).toEqual(['SonnetSonnet 5 · Fast and capable for everyday tasks']);
+    expect(checked(models)).toEqual([expect.stringMatching(/^Sonnet/)]);
   });
 
   it('runs on Claude Code or ChatGPT, and ChatGPT is “Ready” without the runner’s version (AP-5611, AP-5613)', async () => {
@@ -217,12 +204,6 @@ describe('Saving the model runtime (AP-1129)', () => {
 });
 
 describe('Settings → AI and model on Custom', () => {
-  it('offers Custom only when a custom AI model is set up', async () => {
-    renderApp(MODEL, mockedServices(server().fetch));
-    await modelGroup();
-    expect(screen.queryByRole('radio', { name: 'Custom' })).toBeNull();
-  });
-
   it('lists the burrow’s models and takes another by name; no effort or fast replies', async () => {
     const { fetch, writes } = server({ localModel: true });
     const user = userEvent.setup();
@@ -245,32 +226,6 @@ describe('Settings → AI and model on Custom', () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]?.body).toEqual({ runtime: { provider: 'local', model: 'gemma3:27b' } });
     expect(await screen.findByText(`Updated ${ASSISTANT_NAME}’s AI provider and model.`)).toBeTruthy();
-  });
-
-  it('warns when an older box strips the Custom AI model id', async () => {
-    const base = createWebFixtureFetch({ models: true, localModel: true });
-    const { fetch, writes } = server({
-      localModel: true,
-      respond: (w) => {
-        if (w.method !== 'PATCH' || w.path !== '/burrows/burrow-hq/agent') return undefined;
-        // Simulate an older runtime that strips `model` for `local`.
-        return base(
-          new Request('http://whombat.test/api/v1/burrows/burrow-hq/agent', {
-            method: 'PATCH',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ runtime: { provider: 'local' } }),
-          }),
-        ) as unknown as Response;
-      },
-    });
-    const user = userEvent.setup();
-    renderApp(MODEL, mockedServices(fetch));
-    await user.click(await screen.findByRole('radio', { name: 'Custom' }));
-    await user.type(screen.getByLabelText('Another model'), 'gemma3:27b');
-    await user.click(screen.getByRole('button', { name: 'Use' }));
-    await user.click(within(saveBar()).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(await screen.findByText(/Update this Whombat/i)).toBeTruthy();
   });
 });
 

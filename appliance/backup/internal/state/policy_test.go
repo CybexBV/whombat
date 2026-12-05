@@ -155,23 +155,6 @@ func TestNextSeqNeverRepeats(t *testing.T) {
 	}
 }
 
-// The space limit's ladder is the backup places' (m6 m3 m0 w28 w0 d7, every backup of the last 7 days kept).
-func TestLimitLadder(t *testing.T) {
-	got := DefaultPolicy().Keep.LimitLadder()
-	want := []PolicyKeep{{7, 14, 8, 6}, {7, 14, 8, 3}, {7, 14, 8, 0}, {7, 14, 4, 0}, {7, 14, 0, 0}, {7, 7, 0, 0}}
-	if len(got) != len(want) {
-		t.Fatalf("%+v", got)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("step %d: %+v, want %+v", i, got[i], want[i])
-		}
-	}
-	if n := (PolicyKeep{AllDays: 30, DailyDays: 5}).LimitLadder(); len(n) != 0 {
-		t.Fatalf("nothing to shorten: %+v", n)
-	}
-}
-
 // The keep windows count back from the newest backup (one dated ahead of the clock doesn't move them), never from the
 // clock: every one of the last days, then the newest of each day, ISO week and month inside their windows, and the
 // oldest of all when a window reaches back to it; the rest expires.

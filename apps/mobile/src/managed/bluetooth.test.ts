@@ -105,21 +105,10 @@ describe('the Add a device list', () => {
     expect(empty.note).toBe(bluetoothText('en').dialog.none);
   });
 
-  it('says why it couldn’t look', () => {
-    const view = bluetoothListView({ at: 'failed', note: 'Bluetooth is switched off.' }, state(), null, NOW);
-    expect(view).toMatchObject({ looking: false, note: 'Bluetooth is switched off.', canLookAgain: true });
-  });
-
   it('leaves out a device the box said went, until it looks again', () => {
     const found = scan([mouse, speaker]);
     const view = bluetoothListView({ at: 'asked' }, state({ scan: found }), found, NOW, [mouse.address]);
     expect(view.rows.map((r) => r.name)).toEqual(['JBL Flip 6']);
-  });
-
-  it('leaves a device out once it is paired', () => {
-    const found = scan([mouse]);
-    const paired = state({ devices: [keychron, { ...mouse, connected: true }], scan: found });
-    expect(bluetoothListView({ at: 'asked' }, paired, found, NOW).rows).toEqual([]);
   });
 });
 

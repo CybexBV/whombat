@@ -19,6 +19,7 @@ func TestKeep(t *testing.T) {
 		{"Bluetooth: hci0: Failed to load firmware file (-2)", 3, true},
 		{"sof-audio-pci-intel-lnl 0000:00:1f.3: SOF firmware and/or topology file not found.", 3, true},
 		{"i915 0000:00:02.0: [drm] Failed to load DMC firmware i915/adlp_dmc.bin. Disabling runtime power management.", 6, true},
+		{"rtw89_8852be 0000:02:00.0: failed to early request firmware: -2", 6, true},
 		// A driver's failed probe, and no driver.
 		{"mt7921e 0000:01:00.0: probe with driver mt7921e failed with error -110", 4, true},
 		{"snd_hda_intel 0000:c4:00.1: no codecs found!", 3, true},
@@ -34,6 +35,7 @@ func TestKeep(t *testing.T) {
 		{"[Firmware Bug]: TSC ADJUST: CPU0: -2147483648 force to 0", 4, false},
 		{"integrity: Problem loading X.509 certificate -65", 3, false},
 		// Loaded firmware is no failure; a serial number is never kept.
+		{"amdgpu 0000:c5:00.0: amdgpu: Loaded firmware", 6, false},
 		{"mt7925e 0000:c3:00.0: WM Firmware Version: ____000000, Build Time: 20250304155526", 6, false},
 		{"usb 3-5: SerialNumber: 0123456789", 3, false},
 		{"", 3, false},
@@ -41,20 +43,6 @@ func TestKeep(t *testing.T) {
 	for _, c := range cases {
 		if got := Keep(c.msg, c.prio); got != c.want {
 			t.Errorf("Keep(%q, %d) = %v", c.msg, c.prio, got)
-		}
-	}
-}
-
-func TestFirmwareFailure(t *testing.T) {
-	for msg, want := range map[string]bool{
-		"bluetooth hci0: Direct firmware load for mediatek/BT_RAM_CODE_MT7925_1_1_hdr.bin failed with error -2": true,
-		"rtw89_8852be 0000:02:00.0: failed to early request firmware: -2":                                       true,
-		"amdgpu 0000:c5:00.0: amdgpu: Loaded firmware":                                                          false,
-		"[Firmware Bug]: the BIOS has corrupted hw-PMU resources (MSR 38d is 330)":                              false,
-		"usb 1-3: new full-speed USB device number 2 using xhci_hcd":                                            false,
-	} {
-		if got := FirmwareFailure(msg); got != want {
-			t.Errorf("FirmwareFailure(%q) = %v", msg, got)
 		}
 	}
 }

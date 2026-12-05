@@ -670,7 +670,7 @@ describe('in the owner’s own turn', () => {
 });
 
 describe('anywhere else', () => {
-  it('a turn a member asked for, or a channel’s: not served, and refused when called', async () => {
+  it('a turn a member asked for, a channel’s, a branch room’s, or one Whombat or the assistant woke by itself: not served, and refused when called', async () => {
     const member = await addTestMember(t, 'Noor', 'talk', IDS.mara);
     const asked = await turn(CHAT, { askedById: member });
     const capped = await turn(CHAT, { capped: true });
@@ -685,9 +685,6 @@ describe('anywhere else', () => {
       expect(res.isError).toBe(true);
       expect(['forbidden', 'not_allowed']).toContain(res.body.error?.code);
     }
-  });
-
-  it('a branch room, or a turn Whombat or the assistant woke by itself: not served, and refused when called', async () => {
     await refused(await turn(IDS.general, { trigger: 'mention' }));
     for (const trigger of ['schedule', 'notify', 'task_finished'] as const)
       await refused(await turn(CHAT, { trigger }));
@@ -885,10 +882,7 @@ describe('anywhere else', () => {
     await expect(t.commit(IDS.dusty, financeSetEnabled, { enabled: false })).rejects.toThrow();
     await t.commit(IDS.mara, financeSetEnabled, { enabled: false });
     try {
-      const mine = await turn();
-      const list = await served(mine);
-      for (const name of FINANCE_TOOL_NAMES) expect(list, name).not.toContain(name);
-      expect((await call(mine, 'finance_overview', {})).isError).toBe(true);
+      await refused(await turn());
     } finally {
       await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }

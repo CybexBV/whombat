@@ -3,15 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { draftAfterSend, sendWasLost } from './unsentDraft';
 
 describe('a message that didn’t go', () => {
-  it('comes back into an empty box when the Whombat refused it', () => {
+  it('comes back when the Whombat refused it or the send failed, above what was typed since', () => {
     expect(draftAfterSend({ result: { status: 'blocked' } }, 'Restart the NAS', '')).toBe('Restart the NAS');
-  });
-
-  it('comes back when the send failed outright', () => {
     expect(draftAfterSend({ error: new Error('boom') }, 'Restart the NAS', '  ')).toBe('Restart the NAS');
-  });
-
-  it('goes above what was typed since, which stays', () => {
     expect(draftAfterSend({ error: new Error('boom') }, 'first', 'second')).toBe('first\n\nsecond');
   });
 

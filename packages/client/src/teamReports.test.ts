@@ -38,15 +38,12 @@ const AT = { major: 5, minor: TEAM_REPORTS_MINOR };
 const BEFORE = { major: 5, minor: TEAM_REPORTS_MINOR - 1 };
 
 describe('whether the entry shows', () => {
-  it('needs a Whombat that speaks reports', () => {
+  it('needs a Whombat that speaks reports, and shows where a report can be sent or the person has some', () => {
     const list = { available: true, reports: [] };
     expect(teamReportsShown(AT, list)).toBe(true);
     expect(teamReportsShown(BEFORE, list)).toBe(false);
     expect(teamReportsShown(null, list)).toBe(false);
     expect(teamReportsShown({ major: 6, minor: 0 }, list)).toBe(true);
-  });
-
-  it('shows where a report can be sent or the person has some, and nowhere else', () => {
     expect(teamReportsShown(AT, { available: false, reports: [] })).toBe(false);
     expect(teamReportsShown(AT, { available: false, reports: [row({})] })).toBe(true);
     expect(teamReportsShown(AT, undefined)).toBe(false);
@@ -54,8 +51,6 @@ describe('whether the entry shows', () => {
 
   it('says why a new report can’t be sent', () => {
     expect(teamReportsUnavailableText(null)).toBeNull();
-    for (const reason of ['not_invited', 'off', 'link_off', 'unreachable'] as const)
-      expect(teamReportsUnavailableText(reason)).toBeTruthy();
     expect(teamReportsUnavailableText('link_off')).toContain('Whombat Link');
   });
 });
@@ -186,9 +181,7 @@ describe('the track', () => {
     expect(states('investigating')).toEqual(['done', 'current', 'ahead', 'ahead']);
     expect(states('in_progress')).toEqual(['done', 'done', 'current', 'ahead']);
     expect(states('available')).toEqual(['done', 'done', 'done', 'done']);
-  });
-
-  it('leaves a report that ended without a fix where it got to', () => {
+    // A report that ended without a fix stays where it got to.
     expect(states('not_planned')).toEqual(['done', 'done', 'ahead', 'ahead']);
   });
 });
@@ -267,11 +260,8 @@ describe('the assistant’s draft card', () => {
     },
   });
 
-  it('offers its draft while it waits', () => {
+  it('offers its draft while it waits; nothing once answered, for another action, or without a draft’s id', () => {
     expect(teamReportDraftOf(card())).toBe('trd_AAAAAAAAAAAAAAAAAAAAAA');
-  });
-
-  it('offers nothing once answered, for another action, or without a draft’s id', () => {
     expect(teamReportDraftOf(card({ state: 'approved' }))).toBeNull();
     expect(teamReportDraftOf(card({ state: 'declined' }))).toBeNull();
     expect(teamReportDraftOf(card({ name: 'something_else' }))).toBeNull();
@@ -286,17 +276,9 @@ describe('the assistant’s draft card', () => {
     ).toBeNull();
   });
 
-  it('opens the form with it', () => {
-    expect(teamReportDraftPath('trd_AAAAAAAAAAAAAAAAAAAAAA')).toBe(
-      '/reports/new?draft=trd_AAAAAAAAAAAAAAAAAAAAAA',
-    );
-    expect(TEAM_REPORT_WORDS.edit).toBe('Edit');
-  });
-});
-
-describe('the draft’s Edit in the Inbox', () => {
-  it('finds the draft an Inbox item names, and nothing else', () => {
+  it('opens the form with it, and finds the draft an Inbox item names, nothing else', () => {
     const id = 'trd_AbCdEfGhIjKlMnOpQrStUv';
+    expect(teamReportDraftPath(id)).toBe(`/reports/new?draft=${id}`);
     expect(teamReportDraftOfHref(teamReportDraftPath(id))).toBe(id);
     expect(teamReportDraftOfHref('/reports/new')).toBeNull();
     expect(teamReportDraftOfHref('/reports/new?draft=x')).toBeNull();

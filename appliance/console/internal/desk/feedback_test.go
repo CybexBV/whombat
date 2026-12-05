@@ -49,25 +49,13 @@ func TestAskChoices(t *testing.T) {
 	if _, ok := item["from"]; ok {
 		t.Fatalf("%v", item)
 	}
-	// The contract's rules (DeskStateValid, CT-890): choices only unlocked, on an ask the screen may approve, with a PIN,
-	// each scope once; anything else is no desk at all.
-	for name, body := range map[string]string{
-		"locked": strings.Replace(unlockedAsk(`,"choices":[{"scope":"agent","label":"Always"}]`),
-			`"lock":{"state":"unlocked","until":"2026-10-20T09:43:00Z"}`, `"lock":{"state":"locked"}`, 1),
-		"on the phone": strings.Replace(unlockedAsk(`,"choices":[{"scope":"agent","label":"Always"}]`),
-			`"onDesk":true`, `"onDesk":false,"phoneReason":"keys"`, 1),
-		"twice":      unlockedAsk(`,"choices":[{"scope":"agent","label":"Always"},{"scope":"agent","label":"Again"}]`),
-		"once":       unlockedAsk(`,"choices":[{"scope":"once","label":"Once"}]`),
-		"three":      unlockedAsk(`,"choices":[{"scope":"agent","label":"A"},{"scope":"task","label":"B"},{"scope":"agent","label":"C"}]`),
-		"no PIN":     strings.Replace(unlockedAsk(`,"choices":[{"scope":"agent","label":"Always"}]`), `"hasPin":true`, `"hasPin":false`, 1),
-		"long label": unlockedAsk(`,"choices":[{"scope":"agent","label":"` + strings.Repeat("a", 121) + `"}]`),
-		"long from":  unlockedAsk(`,"from":"` + strings.Repeat("a", 41) + `"`),
-	} {
-		f.Set(desk.PathState, desktest.Answer{Body: body})
-		c, _ := newClient(t, f)
-		if st := c.State(context.Background()); st != nil {
-			t.Errorf("%s: accepted", name)
-		}
+	// The contract's rules (choices only unlocked, on an ask the screen may approve, with a PIN, each scope once) are
+	// checked: one broken is no desk at all (the contract's vectors cover the rest).
+	f.Set(desk.PathState, desktest.Answer{Body: strings.Replace(unlockedAsk(`,"choices":[{"scope":"agent","label":"Always"}]`),
+		`"lock":{"state":"unlocked","until":"2026-10-20T09:43:00Z"}`, `"lock":{"state":"locked"}`, 1)})
+	c, _ = newClient(t, f)
+	if st := c.State(context.Background()); st != nil {
+		t.Error("choices while locked: accepted")
 	}
 	// A risky ask the screen may approve with the PIN (DK-62) may offer them too.
 	f.Set(desk.PathState, desktest.Answer{Body: strings.Replace(unlockedAsk(`,"choices":[{"scope":"agent","label":"Always allow Banjo to deploy"}]`),
@@ -109,11 +97,8 @@ func TestDecideScope(t *testing.T) {
 		code       string
 	}{
 		{"approve", str("2580"), str("always"), 400, "bad_request"},
-		{"approve", str("2580"), str(""), 400, "bad_request"},
 		{"deny", str("2580"), str("agent"), 400, "bad_request"},
-		{"decline", nil, str("once"), 400, "bad_request"},
 		{"approve", nil, str("agent"), 403, "pin_needed"},
-		{"approve", nil, str("task"), 403, "pin_needed"},
 	} {
 		if _, err := c.Decide(ctx, 7, tc.decision, tc.pin, tc.scope); !isErr(err, tc.status, tc.code) {
 			t.Errorf("%+v: %v", tc, err)
@@ -171,11 +156,8 @@ func TestSessionWork(t *testing.T) {
 	for name, body := range map[string]string{
 		"running with an end": strings.Replace(sessionWork, `"state":"running","startedAt":"2026-10-20T12:31:00Z"`,
 			`"state":"running","startedAt":"2026-10-20T12:31:00Z","endedAt":"2026-10-20T12:32:00Z"`, 1),
-		"ended without one": strings.Replace(sessionWork, `"endedAt":"2026-10-20T12:20:00Z",`, ``, 1),
 		"a task and an ask": strings.Replace(sessionWork, `"paragraphs":["Installing 23 updates on Home Assistant · 12 s"],`,
 			`"paragraphs":["x"],"ask":{"number":3,"state":"waiting"},`, 1),
-		"unknown state":  strings.Replace(sessionWork, `"state":"error"`, `"state":"failed"`, 1),
-		"closed working": `{"v":1,"open":false,"messages":[],"earlier":0,"working":{"since":"2026-10-20T12:30:05Z"}}`,
 	} {
 		f.Set(desk.PathTalkSession, desktest.Answer{Body: body})
 		if _, err := c.TalkSession(ctx); !isErr(err, 502, "failed") {

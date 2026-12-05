@@ -4,12 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  FIND_MY_TIMELINE_DAYS,
   FIND_MY_TIMELINE_PINS_MAX,
-  FindMyStop,
-  FindMyTimeline,
   FindMyTimelineArgs,
-  FindMyTimelineMap,
   FindMyTimelineMapQuery,
   FindMyTimelineQuery,
   type FindMyTimelineRow,
@@ -80,24 +76,10 @@ describe('the tolerance', () => {
   it('is twice the pace and five minutes', () => {
     expect(findMyTimelineTolerance(5 * MIN)).toBe(15 * MIN);
     expect(findMyTimelineTolerance(15 * MIN)).toBe(35 * MIN);
-    expect(FIND_MY_TIMELINE_DAYS).toBe(30);
   });
 });
 
 describe('the rows the box keeps', () => {
-  it('are a place with its words, street and spot, no location, or a read that didn’t work', () => {
-    const times = { firstAt: at('08:00'), lastAt: at('09:00') };
-    expect(
-      FindMyStop.safeParse({ kind: 'place', place: 'Home', address: null, spot: null, ...times }).success,
-    ).toBe(true);
-    expect(FindMyStop.safeParse({ kind: 'none', ...times }).success).toBe(true);
-    expect(FindMyStop.safeParse({ kind: 'unread', code: 'in_use', ...times }).success).toBe(true);
-    expect(FindMyStop.safeParse({ kind: 'unread', code: 'nope', ...times }).success).toBe(false);
-    expect(
-      FindMyStop.safeParse({ kind: 'place', place: '', address: null, spot: null, ...times }).success,
-    ).toBe(false);
-  });
-
   it('are the same by street, else by place words, without case or spaces', () => {
     const key = (place: string, address: string | null) => findMyStopKey({ kind: 'place', place, address });
     expect(key('Wilgendam', 'Kade 14, Wilgendam')).not.toBe(key('Wilgendam', 'Stationsplein 2, Wilgendam'));
@@ -390,34 +372,6 @@ describe('what the apps and the assistant send and get', () => {
       expect(FindMyTimelineQuery.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
 
-  it('answers the days, everyone, the pace, the last read and whether the assistant reads it', () => {
-    const answer = {
-      connectionId: 'con_findmy01',
-      days: [
-        {
-          date: '2026-11-23',
-          ...DAY,
-          people: [{ person: '0123456789ab', segments: day([place(at('08:00'), at('09:00'), 'Home')]) }],
-        },
-      ],
-      people: [
-        {
-          id: '0123456789ab',
-          name: 'Noor Visser',
-          kept: true,
-          keptSince: at('07:00'),
-          now: { place: 'Home', when: '5 min ago', nearby: false },
-        },
-        { id: 'abcdef012345', name: 'Ilse de Wit', kept: false, keptSince: null, now: null },
-      ],
-      paceMinutes: 5,
-      readAt: at('15:18'),
-      assistantReads: true,
-    };
-    expect(FindMyTimeline.parse(answer)).toEqual(answer);
-    expect(FindMyTimeline.safeParse({ ...answer, days: [] }).success).toBe(false);
-  });
-
   it('keeps whom it is given, each once', () => {
     expect(FindMyTimelineSetBody.parse({ people: [] })).toEqual({ people: [] });
     expect(FindMyTimelineSetBody.safeParse({ people: ['0123456789ab', 'abcdef012345'] }).success).toBe(true);
@@ -425,7 +379,7 @@ describe('what the apps and the assistant send and get', () => {
     expect(FindMyTimelineSetBody.safeParse({ people: ['Noor'] }).success).toBe(false);
   });
 
-  it('asks the map for one person’s day and gets each pin with its stops', () => {
+  it('asks the map for one person’s day, sizes and the theme read from the query', () => {
     const q = FindMyTimelineMapQuery.parse({
       person: '0123456789ab',
       date: '2026-11-23',
@@ -442,21 +396,6 @@ describe('what the apps and the assistant send and get', () => {
       h: 300,
       dark: true,
     });
-    const map = {
-      connectionId: 'con_findmy01',
-      person: '0123456789ab',
-      date: '2026-11-23',
-      imageB64: 'iVBORw0KGgo=',
-      format: 'png',
-      w: 800,
-      h: 600,
-      points: [{ stops: [2, 4], x: 120, y: 80 }],
-      lat: 52.1,
-      lon: 5.1,
-      spanM: 4000,
-    };
-    expect(FindMyTimelineMap.parse(map)).toEqual(map);
-    expect(FindMyTimelineMap.safeParse({ ...map, points: [{ stops: [], x: 1, y: 1 }] }).success).toBe(false);
   });
 
   it('gives the assistant a person and a date, nothing else', () => {

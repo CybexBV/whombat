@@ -32,13 +32,10 @@ const SERVER = ask({
 });
 
 describe('the sign-in card', () => {
-  it('is a secret card with its ask', () => {
+  it('carries its ask, and lists the three ways, the key put on first, with the assistant by name', () => {
     const card = vaultAskCard('Dusty', SERVER, null);
     expect(vaultAskOf(card)?.kind).toBe('server');
     expect(vaultAskOf({ guide: 'email', vaultAsk: undefined })).toBeNull();
-  });
-
-  it('lists the three ways, the key put on first, with the assistant by name', () => {
     const ways = vaultAskWays('Dusty');
     expect(ways.map((w) => w.id)).toEqual(['key_once', 'keep_password', 'own_key']);
     expect(ways[0]?.label).toContain('Dusty');

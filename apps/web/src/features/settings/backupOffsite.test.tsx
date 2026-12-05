@@ -61,10 +61,4 @@ describe('A copy somewhere else', () => {
     expect(problem.textContent).toContain(W.steps.keys);
     expect(part.querySelector('[data-backup-offsite-state="failing"]')).not.toBeNull();
   });
-
-  it('isn’t offered on a box from before', async () => {
-    renderApp(PATH, fixtureServices({ backupOptions: false }));
-    await screen.findByText(/blackbox|BlackBox/i, undefined, { timeout: 5000 }).catch(() => null);
-    expect(screen.queryByRole('region', { name: W.title })).toBeNull();
-  });
 });

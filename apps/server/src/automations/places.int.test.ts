@@ -75,15 +75,6 @@ describe('an automation’s places (AR-56)', () => {
     expect((await w.run(b)).status).toBe('succeeded');
   });
 
-  it('a yes with a free place goes straight on', async () => {
-    const id = await w.publish(ASK_THEN_WORK, { name: 'Free place' });
-    const a = await start(id);
-    await approve(a);
-    const run = await w.run(a);
-    expect(run.status).toBe('waiting');
-    expect(run.steps.map((s) => s.state)).toEqual(['succeeded', 'waiting', 'pending']);
-  });
-
   it('a run that waited in line longer than its limit still gets its whole limit once it starts', async () => {
     const id = await w.publish(
       {

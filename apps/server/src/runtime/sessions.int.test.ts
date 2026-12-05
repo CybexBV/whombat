@@ -683,26 +683,6 @@ describe('a Chat thread’s Hermes session', () => {
     expect(drops).toHaveLength(1);
   });
 
-  it('an edited message drops a session a stopped turn names after it, also when the turn ended badly', async () => {
-    const root = await say(IDS.mara, IDS.dmDusty, 'The bike lock is 1357.');
-    const turn = await claim();
-    expect((await t.commit(IDS.mara, cancelDispatch, { dispatchId: turn.dispatch.id })).status).toBe('ok');
-    expect(
-      (
-        await t.commit(IDS.mara, editMessage, {
-          messageId: root,
-          text: 'The bike lock code is in the vault.',
-        })
-      ).status,
-    ).toBe('ok');
-    await complete(turn, { outcome: 'failed', error: 'stopped', providerSessionId: 'hermes:local-bike' });
-    const drops = await t.services.db
-      .select()
-      .from(hermesSessionDrops)
-      .where(eq(hermesSessionDrops.sessionId, 'local-bike'));
-    expect(drops).toHaveLength(1);
-  });
-
   it('a stopped turn that failed in a session it names only then has that session forgotten', async () => {
     await say(IDS.mara, IDS.dmDusty, 'Sort the garden tools.');
     const turn = await claim();

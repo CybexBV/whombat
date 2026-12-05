@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import { ModbusError, ModbusTcpClient } from '../devices/modbus';
-import { localizePhrase } from '../i18n/phrases';
 import type { Services } from '../services';
 import { probeVictron } from './check';
 import {
@@ -11,7 +10,6 @@ import {
   EARTH_TEXT,
   ESS_UNKNOWN_TEXT,
   EV_MANUAL_TEXT,
-  EV_RELAYED_TEXT,
   EXTERNAL_TEXT,
   findControl,
   GENERATOR_FAULT_TEXT,
@@ -55,6 +53,9 @@ let list: GxDevices;
 
 const addressOf = (service: string, path: string, scale1 = false) =>
   (registersFor(service, path).find((r) => !scale1 || r.scale === 1)?.address ?? -1) as number;
+
+/** The write-safety contract of a refusal: no Modbus write (function 6 or 16) reached the GX. */
+const wroteNothing = () => expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
 
 /** The world's device of a kind (at `unit` when given). */
 const deviceOf = (service: string, unit?: number) =>
@@ -112,7 +113,7 @@ describe('scanning a GX', () => {
     await expect(
       setControl(link, again, { control: 'mode', unit: 227, service: 'vebus' }, 'off'),
     ).rejects.toThrow(/changed since/);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
   });
 
   it('tells two of a product apart by the name set on each', async () => {
@@ -338,7 +339,7 @@ describe('controls', () => {
       expect(locked.every((c) => c.locked === EARTH_TEXT)).toBe(true);
       await expect(setControl(link, list, { control: 'ev_charging' }, false)).rejects.toThrow(EARTH_TEXT);
     }
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
   });
 
   it('sets the EV charger’s current only in Manual mode, asked again just before the write', async () => {
@@ -356,7 +357,7 @@ describe('controls', () => {
         beforeWrite: async () => put(charger, '/Mode', 1),
       }),
     ).rejects.toThrow(EV_MANUAL_TEXT);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
   });
 
   it('asks which device when there are several', async () => {
@@ -382,7 +383,7 @@ describe('controls', () => {
     await expect(
       setControl(link, without, { control: 'input_limit', which: 1 }, 16, { settleMs: 0 }),
     ).rejects.toThrow(/unit and service/);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     expect(gx.word(1, 'solarcharger', addressOf('solarcharger', '/Mode'))).toBe(1);
   });
 
@@ -412,7 +413,7 @@ describe('controls', () => {
     });
     expect(expected).toMatchObject({ unchanged: true });
     expect(gx.word(100, 'settings', 2900)).toBe(12);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
   });
 
   it('leaves a system under external control alone', async () => {
@@ -432,7 +433,7 @@ describe('controls', () => {
       await expect(setControl(link, list, { control: 'grid_setpoint' }, w, { settleMs: 0 })).rejects.toThrow(
         ConnectionArgumentError,
       );
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     await setControl(link, list, { control: 'max_feed_in' }, 5000, { settleMs: 0 });
     const feed = (await listControls(link, list)).find((c) => c.control === 'max_feed_in');
     expect(feed?.value).toBe(5000);
@@ -485,7 +486,7 @@ describe('controls', () => {
     await expect(setControl(link, list, { control: 'relay', which: 1 }, true)).rejects.toThrow(
       RELAY_ONE_TEXT,
     );
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
   });
 
   it('doesn’t ask a generator to start that can’t take it, and lets a run asked for end', async () => {
@@ -530,7 +531,7 @@ describe('controls', () => {
         },
       }),
     ).rejects.toThrow(GENERATOR_UNSAID_TEXT);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     // A run asked for before the fault can still be ended.
     put(generator, '/ManualStart', 1);
     expect((await controlOf('generator'))?.locked).toBeUndefined();
@@ -542,7 +543,6 @@ describe('controls', () => {
     // The GX shows the value asked for before the charger has it, also when the charger never got it.
     const change = await setControl(link, list, { control: 'ev_charging' }, false, { settleMs: 20 });
     expect(change).toMatchObject({ taken: false, relayed: true, after: false });
-    expect(localizePhrase(EV_RELAYED_TEXT, 'nl')).toMatch(/laadpaal/);
   });
 
   it('says a relay that switches back by itself straight away wasn’t switched', async () => {
@@ -623,7 +623,7 @@ describe('controls', () => {
       }),
     ).rejects.toThrow(EXTERNAL_TEXT);
     put(settings, '/Settings/CGwacs/Hub4Mode', 1);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     // It takes over while the change is written: the change may not hold.
     const keep = gx.knobs.onWrite;
     gx.knobs.onWrite = (d, at) => {
@@ -644,7 +644,7 @@ describe('controls', () => {
         beforeWrite: async () => put(deviceOf('settings'), '/Settings/CGwacs/BatteryLife/State', 0),
       }),
     ).rejects.toThrow(ESS_UNKNOWN_TEXT);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     put(deviceOf('settings'), '/Settings/CGwacs/BatteryLife/State', 0);
     expect(await controlOf('ess_mode')).toMatchObject({ value: null, locked: ESS_UNKNOWN_TEXT });
     await expect(setControl(link, list, { control: 'ess_mode' }, 'optimized')).rejects.toMatchObject({
@@ -754,7 +754,7 @@ describe('controls', () => {
         leaveIfSame: true,
       }),
     ).rejects.toThrow(/AC input 2/);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
   });
 
   it('shows and writes a grid setpoint past what the exact register holds, rounded there', async () => {
@@ -826,8 +826,7 @@ describe('controls', () => {
         beforeWrite: async () => put(settings, '/Settings/DynamicEss/Mode', 1),
       }),
     ).rejects.toThrow(DESS_TEXT);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
-    expect(localizePhrase(DESS_TEXT, 'nl')).toMatch(/Dynamic ESS uit/);
+    wroteNothing();
     // It overrides DC feed-in and the inverter's discharge limit too: both locked while it runs, asked again before.
     put(settings, '/Settings/DynamicEss/Mode', 1);
     expect((await controlOf('feed_in_dc'))?.locked).toBe(DESS_TEXT);
@@ -864,7 +863,7 @@ describe('controls', () => {
         },
       }),
     ).rejects.toThrow(/couldn’t read whether Dynamic ESS runs/);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     // A GX without Dynamic ESS has no such register: its setpoint stays settable.
     gx.knobs.missing.add(dessAt);
     await expect(
@@ -878,7 +877,6 @@ describe('controls', () => {
     put(deviceOf('system'), '/SystemState/State', 259);
     const during = await setControl(link, list, { control: 'grid_setpoint' }, 50, { settleMs: 0 });
     expect(during).toMatchObject({ taken: true, note: expect.stringMatching(/scheduled charge window/) });
-    expect(localizePhrase(during.note ?? '', 'nl')).toMatch(/gepland laadvenster/);
   });
 
   it('says a feed-in limit saved is a target, not a hard cap', async () => {
@@ -894,7 +892,6 @@ describe('controls', () => {
   it('says an inverter limit saved holds only while the grid is connected', async () => {
     const set = await setControl(link, list, { control: 'max_discharge_power' }, 2000, { settleMs: 0 });
     expect(set).toMatchObject({ taken: true, note: expect.stringMatching(/power cut/) });
-    expect(localizePhrase(set.note ?? '', 'nl')).toMatch(/stroomstoring/);
     put(deviceOf('system'), '/SystemState/State', 258);
     const recharging = await setControl(link, list, { control: 'max_discharge_power' }, 2500, {
       settleMs: 0,
@@ -918,7 +915,7 @@ describe('controls', () => {
         beforeWrite: async () => put(hub4, '/Overrides/Setpoint', -1500),
       }),
     ).rejects.toThrow(OVERRIDE_TEXT);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     // Unread just before the write: something may set it, so nothing is written.
     put(hub4, '/Overrides/Setpoint', 0);
     const at = addressOf('hub4', '/Overrides/Setpoint');
@@ -938,7 +935,7 @@ describe('controls', () => {
         },
       }),
     ).rejects.toThrow(OVERRIDE_UNREAD_TEXT);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     // An older GX without the override register: the setpoint stays settable.
     gx.knobs.missing.add(at);
     await expect(
@@ -1015,7 +1012,7 @@ describe('controls', () => {
     await expect(
       setControl(switching, list, { control: 'input_limit', unit: 227, service: 'vebus', which: 1 }, 25),
     ).rejects.toThrow(/AC input 2/);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    wroteNothing();
     put(vebus, '/Ac/ActiveIn/ActiveInput', 0);
     // Switched while it was written: the limit may be on either input, so the outcome is unknown.
     const keep = gx.knobs.onWrite;

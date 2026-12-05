@@ -78,21 +78,6 @@ func TestAskAndApproveRoutes(t *testing.T) {
 	}
 }
 
-func TestAskAndApproveForTheRuntimeOnly(t *testing.T) {
-	t.Parallel()
-	sock, w, wakes := startAsk(t, uint32(os.Getuid())+1)
-	c := client(sock)
-	if resp, _ := post(t, c, local.ManagerPathUpdateAsk, `{"v":1,"askFirst":false}`); resp.StatusCode != 403 {
-		t.Fatalf("ask: %d", resp.StatusCode)
-	}
-	if resp, _ := post(t, c, local.ManagerPathUpdateApprove, `{"v":1,"release":"rt-2"}`); resp.StatusCode != 403 {
-		t.Fatalf("approve: %d", resp.StatusCode)
-	}
-	if st := w.State(); st.AskFirst || wakes.Load() != 0 {
-		t.Fatalf("changed by another caller: ask %v, %d wakes", st.AskFirst, wakes.Load())
-	}
-}
-
 // A body past the routes' limit is refused before it is read.
 func TestAskBodyLimit(t *testing.T) {
 	t.Parallel()

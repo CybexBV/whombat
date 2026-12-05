@@ -12,8 +12,8 @@ import (
 	"github.com/CybexBV/whombat/contracts/go/local"
 )
 
-// TestRun: the sampler's loop on fake roots answers within about a second of its start, the disks are read beside
-// it, and stopping writes the open minute.
+// TestRun: the sampler's loop on fake roots answers after its first sample, the disks are read beside it, and
+// stopping writes the open minute.
 func TestRun(t *testing.T) {
 	proc, sys, dir := t.TempDir(), t.TempDir(), t.TempDir()
 	tree(t, proc, map[string]string{"stat": "cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1\n", "meminfo": "MemTotal: 8000 kB\nMemAvailable: 2000 kB\n",
@@ -25,7 +25,8 @@ func TestRun(t *testing.T) {
 	go func() { s.Run(ctx); close(done) }()
 	req := &local.HostMetricsRequest{V: 1, Range: "hour", TimeZone: "Europe/Amsterdam"}
 	var res *local.HostMetricsResponse
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	// The first sample comes a second after the start; the long deadline is only room for a busy machine.
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		r, err := s.Metrics(req)
 		if err == nil && r.Metrics.Disks.Data.TotalBytes > 0 {
 			res = r
@@ -35,7 +36,7 @@ func TestRun(t *testing.T) {
 	cancel()
 	<-done
 	if res == nil {
-		t.Fatal("no answer within 5 s of the start")
+		t.Fatal("no answer within 30 s of the start")
 	}
 	if err := res.Validate(); err != nil || res.Metrics.Now.MemoryUsedBytes != 6000*1024 || res.Metrics.Disks.Data.Parts != nil {
 		t.Fatalf("%v %+v", err, res.Metrics)

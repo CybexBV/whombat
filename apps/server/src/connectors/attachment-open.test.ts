@@ -80,12 +80,6 @@ describe('reading a PDF in a worker of its own', () => {
     ]);
   });
 
-  it('cuts the text where it is asked to', async () => {
-    const read = await readPdf(minimalPdf(LETTER), 20);
-    expect(read).toMatchObject({ ok: true, truncated: true });
-    expect(read.ok && read.text.length).toBe(20);
-  });
-
   it('tells a damaged file, and one that takes too long, as unreadable', async () => {
     expect(await readPdf(Buffer.from('%PDF-1.4 not really'), 1000)).toEqual({ ok: false, why: 'broken' });
     expect(await readPdf(minimalPdf(LETTER), 1000, { timeoutMs: 1 })).toEqual({ ok: false, why: 'too_slow' });

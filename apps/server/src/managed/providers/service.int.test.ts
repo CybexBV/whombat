@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { accounts, applianceEvents, principals } from '../../db/schema/index';
 import { IDS } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
+import { waitFor } from '../../test/runner';
 import { verifyApplianceChain } from '../audit';
 import type { SessionPrincipal } from '../trust';
 import { type ProviderLoginService, providerLogins } from './service';
@@ -77,13 +78,7 @@ const mara = () => who.mara as SessionPrincipal;
 const acc = (p: SessionPrincipal) => p.account?.id as string;
 const events = () => t.services.db.select().from(applianceEvents).orderBy(applianceEvents.seq);
 
-const until = async (check: () => boolean | Promise<boolean>, ms = 5000) => {
-  const end = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
+const until = (check: () => boolean | Promise<boolean>, ms = 5000) => waitFor(check, ms);
 
 describe('key entry', () => {
   it('Codex API key: stored only in the account’s home, checked for free, audited without the key', async () => {
@@ -195,7 +190,7 @@ describe('device code (ChatGPT through Hermes, HN-03)', () => {
 });
 
 describe('device code (GitHub)', () => {
-  it('relays the code to the browser, completes when approved, and knows the login', async () => {
+  it('relays the code to the browser, completes when approved and knows the login; reports expiry and cancellation', async () => {
     const started = await svc.start(mara(), { provider: 'github', authMode: 'device' });
     expect(started).toMatchObject({
       state: 'awaiting_user',
@@ -206,12 +201,11 @@ describe('device code (GitHub)', () => {
     await until(() => svc.status(mara(), { loginId: started.loginId }).state === 'completed');
     const gh = (await svc.list(mara())).signIns.find((s) => s.provider === 'github');
     expect(gh).toMatchObject({ authMode: 'device', login: 'octo', state: 'ready' });
-  });
 
-  it('reports expiry and cancellation', async () => {
+    // An expired and a cancelled code after it.
     const a = await svc.start(mara(), { provider: 'github', authMode: 'device' });
-    const staging = readdirSync(root).find((n) => n.startsWith('.staging-github'));
-    writeFileSync(join(root, staging as string, '.fake-device'), 'expire');
+    const again = readdirSync(root).find((n) => n.startsWith('.staging-github'));
+    writeFileSync(join(root, again as string, '.fake-device'), 'expire');
     await until(() => svc.status(mara(), { loginId: a.loginId }).state === 'expired');
     const b = await svc.start(mara(), { provider: 'github', authMode: 'device' });
     expect(svc.cancel(mara(), { loginId: b.loginId }).state).toBe('cancelled');

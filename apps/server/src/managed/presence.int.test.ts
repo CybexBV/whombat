@@ -17,10 +17,8 @@ beforeAll(async () => {
 });
 
 const state = () => presenceFor(m.t.services).stateOf(IDS.mara);
-const until = async (want: string) => {
-  for (let i = 0; i < 100 && state() !== want; i++) await new Promise((r) => setTimeout(r, 20));
-  return state();
-};
+const until = (want: string) =>
+  vi.waitFor(() => expect(state()).toBe(want), { timeout: 2_000, interval: 10 });
 
 describe('a managed session’s presence', () => {
   it('is active while it follows the burrow, offline once it closes', async () => {
@@ -28,9 +26,9 @@ describe('a managed session’s presence', () => {
     const session = await m.client(mara);
     session.send({ t: 'subscribe', sub: 'b', topics: [`burrow:${TEST_BURROW_ID}`, `me:${IDS.mara}`] });
     await session.waitFor((x) => x.t === 'subscribed');
-    expect(await until('active')).toBe('active');
+    await until('active');
     session.close();
-    expect(await until('offline')).toBe('offline');
+    await until('offline');
   });
 
   it('counts a member following their own topic as at a screen; an app that says what it shows isn’t held by the minute', async () => {
@@ -40,9 +38,7 @@ describe('a managed session’s presence', () => {
     session.send({ t: 'subscribe', sub: 'mine', topics: [`me:${noor}`] });
     await session.waitFor((x) => x.t === 'subscribed');
     const tracker = presenceFor(m.t.services);
-    for (let i = 0; i < 100 && tracker.stateOf(noor) !== 'active'; i++)
-      await new Promise((r) => setTimeout(r, 20));
-    expect(tracker.stateOf(noor)).toBe('active');
+    await vi.waitFor(() => expect(tracker.stateOf(noor)).toBe('active'), { timeout: 2_000, interval: 10 });
     // This app speaks the current minor and says what it has on screen (`viewing.set`): only that holds a push.
     expect(tracker.activeWithin(noor, PUSH_HOLD_ACTIVE_MS)).toBe(false);
     session.close();
@@ -57,13 +53,14 @@ describe('a managed session’s presence', () => {
       const connect = vi.spyOn(presenceFor(m.t.services), 'connect');
       const session = await m.client(mara);
       const topics = [`burrow:${TEST_BURROW_ID}`, `me:${IDS.mara}`, `conv:${IDS.general}`];
-      const calls = async (n: number) => {
-        for (let i = 0; i < 100 && connect.mock.calls.length < n; i++)
-          await new Promise((r) => setTimeout(r, 20));
-        return connect.mock.calls.length;
-      };
+      const calls = (n: number) =>
+        vi.waitFor(() => expect(connect.mock.calls.length).toBeGreaterThanOrEqual(n), {
+          timeout: 2_000,
+          interval: 10,
+        });
       session.send({ t: 'subscribe', sub: 'all', topics });
-      expect(await calls(1)).toBe(1);
+      await calls(1);
+      expect(connect).toHaveBeenCalledTimes(1);
       // A job's list of hand-overs grew past what one session message holds: the box drops the subscription.
       m.t.services.bus.publish({
         topic: `conv:${IDS.general}`,
@@ -78,12 +75,12 @@ describe('a managed session’s presence', () => {
       await session.waitFor((x) => session.received.indexOf(x) >= before && x.t === 'subscribed');
       // The person opening another view still counts, and only that: the subscribe before it didn't.
       session.send({ t: 'subscribe', sub: 'all', topics: [...topics, `conv:${IDS.incidents}`] });
-      expect(await calls(2)).toBe(2);
+      await calls(2);
       session.send({ t: 'ping', n: 1 });
       await session.waitFor((x) => x.t === 'pong');
       expect(connect).toHaveBeenCalledTimes(2);
       session.close();
-      expect(await until('offline')).toBe('offline');
+      await until('offline');
     });
   });
 });

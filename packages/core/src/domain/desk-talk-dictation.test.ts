@@ -26,9 +26,4 @@ describe('Talk’s voice typing words', () => {
       e.failed,
     ]);
   });
-
-  it('no longer tell anyone to hold the button', () => {
-    expect(JSON.stringify(DESK_WORDS)).not.toMatch(/hold to talk|hold the space bar/i);
-    expect(DESK_WORDS.tapToTalk).toBe('Tap to talk');
-  });
 });

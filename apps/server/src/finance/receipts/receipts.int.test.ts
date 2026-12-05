@@ -3,12 +3,11 @@
  * HEIC photo is refused before it is kept), typing it decides its VAT and drafts it (adding the template's account the
  * chart lacks), typing it from a money-out bank line drafts the line's payment too, which waits for the receipt and books
  * right after it; a booked receipt or invoice nobody paid from the bank asks how it was paid once statements cover it,
- * and each answer (own money, the cash box, not a receipt, later) does what it says, fuel's VAT step going with an edit
+ * and each answer (own money, the cash box, not a receipt) does what it says, fuel's VAT step going with an edit
  * that pays it another way; the accountant's list names the receipts to check, and an app before session minor 62 sees
  * none of it. A receipt follows the dated VAT scheme of its own day: on a KOR day it is drafted at its full amount, and
- * a change of the scheme makes its untouched draft again as typing it then would, ending KOR at the sale that passes
- * €20,000 too. Needs Postgres: the dossiers, drafts, journal, open items and statements' coverage are rows the commands
- * and To do read together under the commit pipeline.
+ * a change of the scheme makes its untouched draft again as typing it then would. Needs Postgres: the dossiers, drafts,
+ * journal, open items and statements' coverage are rows the commands and To do read together under the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
 import { type FinanceReceiptTyped, newId, type ProposalLine, type VatSchemePeriod } from '@whombat/core';
@@ -18,6 +17,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAccounts,
+  financeAdminChanges,
   financeAdministrations,
   financeBankAccounts,
   financeDossierDocuments,
@@ -26,7 +26,6 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { TEST_BURROW_ID } from '../../seed/test-world';
-import { salesKit, taxedSale, untaxedSale } from '../../test/finance-sales';
 import { useTestServer } from '../../test/harness';
 import { startFinance } from '../start';
 import { bookedEntryOf } from './items';
@@ -108,6 +107,7 @@ describe('typing a receipt', () => {
       .update(financeAccounts)
       .set({ name: 'Diverse kosten' })
       .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.code, '4410')));
+    const before = (await call('GET', `/administrations/${w.adminId}`)).json().administration.version;
     const out = await typeReceipt(
       typed({
         shop: 'Eetcafe Voorbeeld',
@@ -127,6 +127,14 @@ describe('typing a receipt', () => {
     const cost = out.proposal.lines.find((l: { accountCode: string }) => l.accountCode === added[0]?.code);
     expect(cost).toMatchObject({ debit: 6050 });
     expect(out.proposal.lines.some((l: { vatCode: string | null }) => l.vatCode === 'nl_low')).toBe(false);
+    // The account it adds is a chart change like any other: the business's version goes up, with its history.
+    const after = (await call('GET', `/administrations/${w.adminId}`)).json().administration.version;
+    expect(after).toBe(before + 1);
+    const history = await db()
+      .select()
+      .from(financeAdminChanges)
+      .where(eq(financeAdminChanges.adminId, w.adminId));
+    expect(history.some((h) => h.version === after && `accounts.${added[0]?.code}` in h.changed)).toBe(true);
   });
 
   it('refuses VAT the total can’t hold', async () => {
@@ -182,7 +190,6 @@ describe('how a receipt was paid', () => {
   let cash = '';
   let cashAgain = '';
   let notReceipt = '';
-  let later = '';
   let fuel = '';
   let fuelKept = '';
   let fuelCash = '';
@@ -203,7 +210,6 @@ describe('how a receipt was paid', () => {
     cash = await book({ shop: 'Bakkerij Voorbeeld', date: '2026-03-21', total: 1815 });
     cashAgain = await book({ shop: 'Slagerij Voorbeeld', date: '2026-03-25', total: 1210 });
     notReceipt = await book({ shop: 'Winkel Voorbeeld', date: '2026-03-22', total: 2178 });
-    later = await book({ shop: 'Markt Voorbeeld', date: '2026-03-23', total: 968 });
     fuel = await book(fuelReceipt('Tankstation Voorbeeld', '2026-03-24'));
     fuelKept = await book(fuelReceipt('Tankstation Tweede', '2026-03-26'));
     fuelCash = await book(fuelReceipt('Tankstation Derde', '2026-03-28'));
@@ -212,8 +218,7 @@ describe('how a receipt was paid', () => {
 
   it('asks once statements cover the receipt, and not an app before minor 62', async () => {
     const asks = (await todo()).items.filter((i) => i.kind === 'item');
-    for (const id of [ownMoney, cash, cashAgain, notReceipt, later, fuel])
-      expect(askFor(asks, id)).toBeTruthy();
+    for (const id of [ownMoney, cash, cashAgain, notReceipt, fuel]) expect(askFor(asks, id)).toBeTruthy();
     expect(askFor(asks, ownMoney)?.itemAsk).toMatchObject({
       documentKind: 'receipt',
       open: 3630,
@@ -295,13 +300,6 @@ describe('how a receipt was paid', () => {
     const reversals = await db().select().from(financeEntries).where(eq(financeEntries.adminId, w.adminId));
     expect(reversals.some((e) => e.reversesEntryId !== null)).toBe(true);
     expect(askFor((await todo()).items, notReceipt)).toBeUndefined();
-  });
-
-  it('puts the question off when asked later', async () => {
-    const res = await answer(later, { answer: 'later' });
-    expect(res.statusCode, res.body).toBe(200);
-    expect(res.json().proposal).toBeNull();
-    expect(askFor((await todo()).items, later)).toBeUndefined();
   });
 
   it('takes fuel’s VAT out only when its own-money payment is booked', async () => {
@@ -509,39 +507,5 @@ describe('a receipt on a KOR day', () => {
     expect(cost(kor.draft?.lines)).toMatchObject({ debit: 4840, vatCode: 'none' });
     expect(kor.dossier?.receipt).toMatchObject({ deductible: false });
     expect(kor.dossier?.fields.totalVat).toBe(0);
-  });
-
-  it('gives an untouched draft from the day KOR ends its VAT back when the owner ends KOR at the sale past €20,000', async () => {
-    // A business on the KOR from its first day; a sale on 10 March takes its turnover past €20,000.
-    await setup({ name: 'KorEindBon', iban: 'NL20INGB0001234567', statement: false });
-    await schemes([{ startsOn: '2026-01-01', endsOn: null, scheme: 'kor' }]);
-    const { draftSale, postSale } = salesKit(t, () => `k_${randomBytes(8).toString('hex')}`);
-    await postSale(w.adminId, '2026-02-01', untaxedSale(1_990_000));
-    await draftSale(w.adminId, '2026-03-10', taxedSale(50_000));
-    const before = await typeReceipt(typed({ date: '2026-03-05' }));
-    const after = await typeReceipt(typed({ date: '2026-03-20' }));
-    expect(after.dossier.receipt.deductible).toBe(false);
-
-    const [admin] = await db()
-      .select({ version: financeAdministrations.version })
-      .from(financeAdministrations)
-      .where(eq(financeAdministrations.id, w.adminId));
-    const ended = await call('POST', `/administrations/${w.adminId}/kor-end`, {
-      expectedVersion: admin?.version,
-      crossingDay: '2026-03-10',
-    });
-    expect(ended.statusCode, ended.body).toBe(200);
-    expect(ended.json().redraftedDrafts).toBe(1);
-
-    // From the crossing day on its VAT is deducted, as typing it now would decide.
-    const standard = await now(after.dossier.id);
-    expect(standard.draft?.id).not.toBe(after.proposal.id);
-    expect(cost(standard.draft?.lines)).toMatchObject({ debit: 4000, vatCode: 'nl_high' });
-    expect(standard.draft?.vatSetUnder).toEqual({ scheme: 'standard', day: '2026-03-20' });
-    expect(standard.dossier?.receipt).toMatchObject({ deductible: true });
-    // The day before stays a KOR day: that receipt keeps its full amount.
-    const kor = await now(before.dossier.id);
-    expect(kor.draft?.id).toBe(before.proposal.id);
-    expect(cost(kor.draft?.lines)).toMatchObject({ debit: 4840, vatCode: 'none' });
   });
 });

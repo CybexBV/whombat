@@ -16,11 +16,6 @@ const wrapped = (adj: number | undefined, dir: string) =>
   });
 
 describe('the task wrapper (MP-02)', () => {
-  it('a turn’s CLI goes before Whombat (-900) and after the agent’s commands (500)', () => {
-    expect(TASK_OOM_SCORE_ADJ).toBe(-500);
-    expect(taskWrapperScript()).toContain('-lt -500 ] && echo -500 > /proc/self/oom_score_adj');
-  });
-
   it('joins the cgroup, raises a lower score and leaves a higher one, then execs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'wb-cgroup-'));
     const up = Math.min(1000, own + 50);
@@ -32,6 +27,8 @@ describe('the task wrapper (MP-02)', () => {
     // Lowering would need privilege: the wrapper doesn't try, and says nothing.
     const kept = wrapped(own - 50, dir);
     expect([kept.status, kept.stdout.trim(), kept.stderr]).toEqual([0, String(own), '']);
+    // By default a turn's CLI goes before Whombat (-900) and after the agent's commands (500).
+    expect(TASK_OOM_SCORE_ADJ).toBe(-500);
     if (own >= TASK_OOM_SCORE_ADJ) expect(wrapped(undefined, dir).stdout.trim()).toBe(String(own));
   });
 

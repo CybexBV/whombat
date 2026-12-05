@@ -9,8 +9,6 @@ import { agreeToTerms, type Console, claimFresh, consoles, fake, fresh, signIn, 
 
 const NOTICE = 'Burrow HQ was retired. It can’t be opened any more.';
 const NONE_IN_USE = 'No Whombats in use. Plug in another one, then claim it with the code on its screen.';
-/** Where the review screenshots go (`MANAGED_SHOTS_DIR`, default the repository's `tmp/shots`). */
-const SHOTS = process.env.MANAGED_SHOTS_DIR ?? '../../tmp/shots';
 
 async function setup(page: Page) {
   await fresh(page);
@@ -133,37 +131,3 @@ test('a real network loss still says “You’re offline” and comes back', asy
   await expect(offline).toHaveCount(0, { timeout: 15_000 });
   await expect(page).not.toHaveURL(/\/appliances$/);
 });
-
-for (const theme of ['light', 'dark'] as const)
-  test(`screens: the list with a retired Whombat (${theme})`, async ({ page }) => {
-    test.skip(!process.env.MANAGED_SHOTS, 'set MANAGED_SHOTS=1 to write review screenshots');
-    await page.emulateMedia({ colorScheme: theme });
-    const shot = (name: string) => page.screenshot({ path: `${SHOTS}/retired-${theme}-${name}.png` });
-    const c = await setup(page);
-    await fake(page, 'nearby', []);
-    await fake(page, 'retire', c.device);
-    await page.goto('/');
-    await expect(page.getByTestId('appliances-notice')).toHaveText(NOTICE);
-    await shot('list-notice');
-    await page.goto('/');
-    await expect(row(page, 'Burrow HQ')).toContainText('Retired');
-    await shot('list');
-    await fake(page, 'nearby', ['spare']);
-    await page.reload();
-    await expect(page.getByRole('heading', { name: 'We found a Whombat on your network' })).toBeVisible();
-    await shot('claim-new');
-    await claimFound(page, 'spare');
-    await page.goto('/appliances');
-    await expect(page.getByRole('button', { name: 'Open New Whombat' })).toBeVisible();
-    await shot('list-new-and-retired');
-    await page.goto('/');
-    await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
-    const spare = (await fake<Record<string, { device: string }>>(page, 'cards')).spare?.device as string;
-    await fake(page, 'release', spare);
-    await fake(page, 'dropConnections', spare);
-    await page
-      .getByRole('status')
-      .filter({ hasText: 'isn’t in your organization right now' })
-      .waitFor({ timeout: 15_000 });
-    await shot('unlisted-strip');
-  });

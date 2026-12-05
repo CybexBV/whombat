@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { paths } from '../lib/paths.ts';
-import { HOSTS_AGENT_ARCHS, hostsArgs, hostsPaths } from './services.ts';
+import { hostsArgs, hostsPaths } from './services.ts';
 
 describe('the hosts service in the dev environment (NX-155)', () => {
   const host = process.env.WB_MGD_HOSTS_AGENT_HOST;
@@ -29,7 +29,6 @@ describe('the hosts service in the dev environment (NX-155)', () => {
       '--service-token-file',
       p.tokenFile,
     ]);
-    expect(HOSTS_AGENT_ARCHS).toEqual(['amd64', 'arm64']);
   });
 
   it('binds the agents’ listener to one address when asked', () => {

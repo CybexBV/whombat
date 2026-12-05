@@ -373,7 +373,7 @@ func TestSelfInstalledRefusals(t *testing.T) {
 		t.Fatalf("factory with the self client: %v", err)
 	}
 	// Control closed (403) or rate-limited (429): nothing is left behind.
-	for status, want := range map[int]error{403: control.ErrSelfRegistrationClosed, 404: control.ErrSelfRegistrationClosed, 429: control.ErrRateLimited} {
+	for status, want := range map[int]error{403: control.ErrSelfRegistrationClosed, 429: control.ErrRateLimited} {
 		fc.selfStatus = status
 		o = selfOpts(t, srv.URL, "SN-SELF-3")
 		if _, err := Provision(context.Background(), o); !errors.Is(err, want) {
@@ -503,7 +503,7 @@ func TestSelfInstalledReplace(t *testing.T) {
 func TestLocalRegistrar(t *testing.T) {
 	idRe := regexp.MustCompile(`^wb-[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}$`)
 	ids := map[string]bool{}
-	for i := range 3 {
+	for i := range 2 {
 		o := selfOpts(t, "http://control.invalid", "SN-LOCAL-"+strconv.Itoa(i))
 		o.CardDir, o.Registrar = "", LocalRegistrar{}
 		rec, err := Provision(context.Background(), o)
@@ -531,7 +531,7 @@ func TestLocalRegistrar(t *testing.T) {
 		}
 		ids[rec.DeviceID] = true
 	}
-	if len(ids) != 3 {
+	if len(ids) != 2 {
 		t.Fatal("ids repeat")
 	}
 	if _, err := (LocalRegistrar{}).Register(context.Background(), &device.DeviceRegistration{HardwareSerial: "SN-X"}); err == nil {

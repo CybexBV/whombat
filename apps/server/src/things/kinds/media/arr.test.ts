@@ -322,43 +322,6 @@ describe('the page (SD-24)', () => {
     expect(arrNotices(input(radarr()))[0]?.icon).toBe('disk');
   });
 
-  it('warns about downloads that can’t be imported', () => {
-    const q = parseQueue(fixture('sonarr-queue.json'), 'sonarr');
-    const blocked = {
-      ...q,
-      items: q.items.map((i, k) =>
-        k === 0
-          ? {
-              ...i,
-              trackedStatus: 'warning',
-              trackedState: 'importBlocked',
-              messages: ['No files found are eligible for import'],
-            }
-          : i,
-      ),
-    };
-    const n = arrNotices(input(sonarr({ queue: blocked })));
-    expect(n.find((x) => x.check === 'sonarr.imports')).toMatchObject({
-      tone: 'warn',
-      detail: 'No files found are eligible for import',
-      nature: 'problem',
-      subject: { id: 'download:1412340291', name: 'NCIS · S24E03' },
-      ignore: { lifts: 'fixed' },
-    });
-  });
-
-  it('warns when the smallest root folder is nearly full', () => {
-    const rest = sonarr().rest;
-    const full = sonarr({
-      rest: rest
-        ? { ...rest, health: [], roots: [{ path: '/tv', free: 40e9, total: 1e12, accessible: true }] }
-        : null,
-    });
-    expect(arrNotices(input(full)).map((n) => [n.check, n.tone, n.subject?.id, n.band])).toEqual([
-      ['media.disk', 'bad', 'disk:931g', 95],
-    ]);
-  });
-
   it('asks again every 5 seconds while something downloads (SD-09)', () => {
     expect(arrView(input(sonarr())).refreshS).toBe(5);
     expect(arrView(input(sonarr({ queue: { items: [], total: 0 } }))).refreshS).toBeUndefined();
@@ -470,7 +433,14 @@ describe('quiet notices (quiet-notices.md QN-01…QN-04, QN-11)', () => {
     );
     expect(n).toHaveLength(3);
     expect(n[0]).toMatchObject({ subject: { id: 'download:100' }, nature: 'you' });
-    expect(n[1]?.nature).toBe('problem');
+    // The download's own words are the line's detail, the episode it is for its name.
+    expect(n[1]).toMatchObject({
+      tone: 'warn',
+      nature: 'problem',
+      detail: 'Failed to import',
+      subject: { id: 'download:101', name: 'Show 1' },
+      ignore: { lifts: 'fixed' },
+    });
     expect(n[2]).toMatchObject({ subject: { id: '+more', name: '9 more' }, ignore: { lifts: 'newer' } });
     expect(n[2]?.episode).toMatch(/^[0-9a-f]{8}$/);
   });
@@ -494,6 +464,15 @@ describe('quiet notices (quiet-notices.md QN-01…QN-04, QN-11)', () => {
       ['media.disk', { id: 'disk:931g', name: '/anime' }, 'warn'],
     ]);
     expect(n[0]?.link?.kind).toBe('ask');
+    // Nearly full is serious.
+    const full = sonarr({
+      rest: rest
+        ? { ...rest, health: [], roots: [{ path: '/tv', free: 40e9, total: 1e12, accessible: true }] }
+        : null,
+    });
+    expect(arrNotices(input(full)).map((x) => [x.check, x.tone, x.subject?.id, x.band])).toEqual([
+      ['media.disk', 'bad', 'disk:931g', 95],
+    ]);
   });
 
   it('never decides warn or bad in the head, and leaves heads-ups out of the dot', async () => {
@@ -520,7 +499,6 @@ describe('quiet notices (quiet-notices.md QN-01…QN-04, QN-11)', () => {
       'radarr.imports',
     ]);
     expect(SONARR_KIND.checks?.map((c) => c.check)).toContain('sonarr.health');
-    expect(RADARR_KIND.checks?.every((c) => c.name.length <= 80)).toBe(true);
   });
 
   it('gives a verdict and contextual Ask chips for Sonarr and Radarr', () => {

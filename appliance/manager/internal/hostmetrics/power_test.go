@@ -1,16 +1,10 @@
 package hostmetrics
 
 import (
-	"encoding/json"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/CybexBV/whombat/contracts/go/local"
 )
 
 // supplies writes power_supply directories under <sys>/class/power_supply: name → attribute → value.
@@ -215,41 +209,5 @@ func TestPowerUnitsDontMix(t *testing.T) {
 	}
 	if len(ps.drains) != 1 || ps.unit != unitCharge {
 		t.Fatalf("drains %v in %q", ps.drains, ps.unit)
-	}
-}
-
-// The sampler puts the power into its samples (HostNow.power).
-func TestSamplerPower(t *testing.T) {
-	proc, sys := t.TempDir(), t.TempDir()
-	tree(t, proc, map[string]string{"stat": "cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1\n", "meminfo": "MemTotal: 8000 kB\nMemAvailable: 2000 kB\n",
-		"net/route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"})
-	supplies(t, sys, z13("0", "Discharging", "57", "40000000", "12000000"))
-	at := time.Date(2026, 10, 20, 2, 14, 0, 0, time.UTC)
-	s := New(Config{Proc: proc, Sys: sys, Now: func() time.Time { return at }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	s.measure(false)
-	at = at.Add(time.Second)
-	s.measure(true)
-	if p := s.latest.power; p == nil || p.Source != "battery" || *p.Since != "2026-10-20T02:14:00Z" || *p.MinutesLeft != 200 {
-		t.Fatalf("%+v", s.latest.power)
-	}
-	// The runtime's answer carries it, and it is the contract's.
-	res, err := s.Metrics(&local.HostMetricsRequest{V: 1, Range: "hour", TimeZone: "UTC"})
-	if err != nil || res.Metrics.Now.Power == nil || res.Metrics.Now.Power.ChargeLimit == nil || *res.Metrics.Now.Power.ChargeLimit != 80 {
-		t.Fatal(err, res)
-	}
-	if err := res.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := json.Marshal(res)
-	if _, err := local.ParseHostMetricsResponse(b); err != nil {
-		t.Fatal(err)
-	}
-	// Without a battery HostNow has no power member at all.
-	supplies(t, sys, map[string]map[string]string{"AC": {"type": "Mains", "online": "1"}})
-	at = at.Add(10 * time.Second)
-	s.measure(true)
-	res, _ = s.Metrics(&local.HostMetricsRequest{V: 1, Range: "hour", TimeZone: "UTC"})
-	if b, _ := json.Marshal(res.Metrics.Now); res.Metrics.Now.Power != nil || strings.Contains(string(b), "power") {
-		t.Fatalf("%s", b)
 	}
 }

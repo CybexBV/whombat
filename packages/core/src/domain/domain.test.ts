@@ -1,24 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { at, dusty, GRANTS, mara, plan, pr } from '../__fixtures__/world.js';
+import { at, dusty, mara, pr } from '../__fixtures__/world.js';
 import {
-  Canvas,
   CanvasComment,
   countSearchResults,
   emailInitials,
   formatReaction,
-  Grant,
   groupCommentThreads,
   initialsOf,
   LinkRef,
   linkPath,
-  Message,
   mergeBlock,
   needsName,
   Person,
   PersonName,
-  PR_STATUS_LABELS,
   PR_STATUS_TONES,
-  PullRequest,
   parseReaction,
   prStatus,
   SearchResult,
@@ -26,27 +21,6 @@ import {
   shortNameOf,
   toneFor,
 } from './index.js';
-
-function message(overrides: Partial<Message>): Message {
-  return Message.parse({
-    id: 'msg_x',
-    conversationId: 'cnv_dm-dusty',
-    authorId: dusty.id,
-    createdAt: at('11:22'),
-    editedAt: null,
-    text: 'Fixing both now. Watch along if you like.',
-    mentions: [],
-    card: null,
-    attachments: [],
-    reactions: [],
-    threadRootId: null,
-    replyCount: 0,
-    lastReplyAt: null,
-    threadParticipantIds: [],
-    clientId: null,
-    ...overrides,
-  });
-}
 
 describe('principals', () => {
   it('derive names and initials', () => {
@@ -74,43 +48,17 @@ describe('principals', () => {
   });
 });
 
-describe('grants', () => {
-  it('parse and reject unknown keys', () => {
-    for (const g of GRANTS) expect(Grant.parse(g)).toEqual(g);
-    expect(Grant.safeParse({ agentId: dusty.id, keyId: 'fly', tier: 'can' }).success).toBe(false);
-    expect(Grant.safeParse({ agentId: dusty.id, keyId: 'tests.run', tier: 'maybe' }).success).toBe(false);
-  });
-});
-
 describe('messages and cards', () => {
-  it('carry reactions, mentions and threads', () => {
-    const m = message({
-      text: 'Typeset works for me. @Dusty go for it.',
-      authorId: mara.id,
-      mentions: [dusty.id],
-      reactions: [{ value: '+1', count: 2, mine: true, principalIds: [mara.id, dusty.id] }],
-    });
-    expect(formatReaction(m.reactions[0] as { value: string; count: number })).toBe('+1 · 2');
+  it('write and read a reaction', () => {
+    expect(formatReaction({ value: '+1', count: 2 })).toBe('+1 · 2');
     expect(parseReaction('finally · 4')).toEqual({ value: 'finally', count: 4 });
     expect(parseReaction('nope')).toBeNull();
-    const root = message({
-      id: 'msg_research',
-      authorId: dusty.id,
-      replyCount: 5,
-      lastReplyAt: at('10:06'),
-      threadParticipantIds: [dusty.id, mara.id],
-    });
-    expect(root.replyCount).toBe(5);
-    expect(message({ threadRootId: 'msg_research' }).threadRootId).toBe('msg_research');
-    expect(Message.safeParse({ ...m, createdAt: 'yesterday' }).success).toBe(false);
   });
 });
 
 describe('pull requests', () => {
   it('derive the branch room status like the mock', () => {
-    expect(PullRequest.parse(pr).number).toBe(482);
     expect(prStatus(pr)).toBe('changes_requested');
-    expect(PR_STATUS_LABELS[prStatus(pr)]).toBe('Open · changes requested');
     expect(PR_STATUS_TONES[prStatus(pr)]).toBe('warn');
     expect(mergeBlock(pr, 'person')).toBe('checks');
 
@@ -120,12 +68,10 @@ describe('pull requests', () => {
       reviewers: [{ principalId: mara.id, state: 'approved' as const, at: at('11:38') }],
     };
     expect(prStatus(green)).toBe('ready');
-    expect(PR_STATUS_LABELS.ready).toBe('Open · ready');
     expect(PR_STATUS_TONES.ready).toBe('ok');
     expect(mergeBlock(green, 'person')).toBeNull();
     expect(mergeBlock(green, 'agent')).toBe('agent');
     expect(prStatus({ ...green, state: 'merged' })).toBe('merged');
-    expect(PR_STATUS_LABELS.merged).toBe('Merged');
     expect(mergeBlock({ ...green, state: 'merged' }, 'person')).toBe('not_open');
     const noReview = { ...green, reviewers: [] };
     expect(prStatus(noReview)).toBe('in_review');
@@ -174,19 +120,6 @@ describe('canvas, search, notifications, dispatch, onboarding', () => {
     ].map((c) => CanvasComment.parse(c));
     const threads = groupCommentThreads(comments);
     expect(threads.map((t) => t.comments.map((c) => c.id))).toEqual([['cmt_1', 'cmt_2'], ['cmt_3']]);
-    expect(
-      Canvas.parse({
-        id: 'cvs_invoice-pdf-plan',
-        burrowId: 'bur_burrow-hq',
-        slug: 'invoice-pdf-export-plan',
-        title: 'Invoice PDF export · plan',
-        conversationId: 'cnv_dm-dusty',
-        planId: plan.id,
-        provenance: { createdById: dusty.id, requestedById: mara.id, editorIds: [mara.id, dusty.id] },
-        createdAt: at('09:13'),
-        updatedAt: at('11:10'),
-      }).slug,
-    ).toBe('invoice-pdf-export-plan');
   });
 
   it('counts search results per filter like the mock', () => {

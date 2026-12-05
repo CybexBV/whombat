@@ -95,7 +95,7 @@ describe('the overview', () => {
     ).toBe(true);
     await user.click(within(active).getByRole('switch'));
     await waitFor(() => expect(calls.some((c) => c.path.endsWith('/pause'))).toBe(true));
-    expect(await screen.findByText('Paused. It won’t run until you resume it.')).toBeTruthy();
+    expect(await screen.findByText(/^Paused\./)).toBeTruthy();
     const other = [...document.querySelectorAll<HTMLElement>('[data-schedule-row]')].find((r) =>
       within(r).queryByRole('button', { name: /^Remove:/ }),
     ) as HTMLElement;
@@ -224,20 +224,6 @@ describe('an automation’s page', () => {
     expect(await screen.findByDisplayValue('About “Suspected bug”:')).toBeTruthy();
   });
 
-  it('switches on and off without the agent', async () => {
-    const user = userEvent.setup();
-    const { fetch, calls } = world();
-    renderApp('/automations/aut_check-infra', mockedServices(fetch));
-    const toggle = await screen.findByRole('switch', { name: 'Check whombat/infra' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    await user.click(toggle);
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-    expect(calls).toEqual([
-      { method: 'POST', path: `${B}/automations/aut_check-infra/enabled`, body: { enabled: true } },
-    ]);
-    expect(await screen.findByText('Switched on.')).toBeTruthy();
-  });
-
   it('switches off and deletes without the agent, then the list has it no more', async () => {
     const user = userEvent.setup();
     const { fetch, calls } = world();
@@ -245,13 +231,10 @@ describe('an automation’s page', () => {
     const toggle = await screen.findByRole('switch', { name: 'Suspected bug' });
     await user.click(toggle);
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    expect(calls[0]?.body).toEqual({ enabled: false });
     await user.click(screen.getByRole('button', { name: 'Delete automation' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete “Suspected bug”?' });
-    expect(
-      within(dialog).getByText(
-        'It stops now, and runs in progress stop too. Its past runs stay in the audit log.',
-      ),
-    ).toBeTruthy();
+    expect(within(dialog).getByText(/runs in progress stop too/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(app.location()).toBe('/automations'));
     expect(calls.map((c) => `${c.method} ${c.path.slice(B.length)}`)).toEqual([

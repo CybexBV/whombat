@@ -24,50 +24,11 @@ func TestCPUPercents(t *testing.T) {
 	if z := cpuPercents(cur, cur); z.UsagePct != 0 {
 		t.Errorf("no delta: %v", z)
 	}
-}
-
-func TestProcStatTestdata(t *testing.T) {
-	c, ok := parseCPULine(readTestdata(t, "proc_stat"))
-	if !ok || c.total() == 0 || c.idle == 0 {
-		t.Fatalf("proc_stat: %+v %v", c, ok)
-	}
-}
-
-func TestMemoryFromMeminfo(t *testing.T) {
-	m := parseMeminfo(readTestdata(t, "meminfo"))
-	mem := memoryFromMeminfo(m)
-	if mem.TotalBytes != m["MemTotal"] || mem.TotalBytes == 0 {
-		t.Fatalf("total %d", mem.TotalBytes)
-	}
-	if mem.UsedBytes != m["MemTotal"]-m["MemAvailable"] {
-		t.Errorf("used = %d, want total-available", mem.UsedBytes)
-	}
-	if mem.CachedBytes != m["Buffers"]+m["Cached"]+m["SReclaimable"] {
-		t.Errorf("cached = %d", mem.CachedBytes)
-	}
-	if mem.SwapUsedBytes != m["SwapTotal"]-m["SwapFree"] {
-		t.Errorf("swap used = %d", mem.SwapUsedBytes)
-	}
-	// kB values are converted to bytes.
-	if m["MemTotal"]%1024 != 0 {
-		t.Errorf("MemTotal not in bytes: %d", m["MemTotal"])
-	}
-}
-
-func TestParseARCSize(t *testing.T) {
-	v, ok := parseARCSize(readTestdata(t, "arcstats"))
-	if !ok || v < 1<<30 {
-		t.Errorf("arc size %d %v", v, ok)
-	}
-	if _, ok := parseARCSize([]byte("name type data\nhits 4 1\n")); ok {
-		t.Error("no size line should report !ok")
-	}
-}
-
-func TestParseLoadavg(t *testing.T) {
-	l := parseLoadavg("6.33 9.06 7.64 2/7043 423223\n")
-	if l != [3]float64{6.33, 9.06, 7.64} {
-		t.Errorf("%v", l)
+	// Steal is not usage: a VM whose hypervisor is busy is not busy itself.
+	// +200 user, +100 system, +500 idle, +0 iowait, +200 steal = 1000.
+	stolen, _ := parseCPULine([]byte("cpu  1200 0 600 8500 100 0 0 200 0 0\n"))
+	if s := cpuPercents(prev, stolen); s.StealPct != 20 || s.UsagePct != 30 {
+		t.Errorf("steal %v usage %v", s.StealPct, s.UsagePct)
 	}
 }
 
@@ -80,10 +41,25 @@ func TestCPUMemCollectorFakeRoot(t *testing.T) {
 		"proc/spl/kstat/zfs/arcstats": string(readTestdata(t, "arcstats")),
 	})
 	c := newCPUMemCollector(fsRoot(dir))
+	// A previous sample skips the first run's short measuring wait.
+	c.prev, c.havePrev = parseCPULine(readTestdata(t, "proc_stat"))
 	if err := c.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if c.mem.ZFSARCBytes == nil || c.mem.TotalBytes == 0 || c.cpu.Load[0] == 0 {
-		t.Errorf("mem %+v cpu %+v", c.mem, c.cpu)
+	// meminfo is in kB: used is total minus available, cached counts
+	// buffers, page cache and reclaimable slab.
+	m := c.mem
+	if m.TotalBytes != 201937465344 || m.UsedBytes != 124032114688 || m.CachedBytes != 109048573952 ||
+		m.SwapTotalBytes != 34325131264 || m.SwapUsedBytes != 32389091328 {
+		t.Errorf("mem %+v", m)
+	}
+	if m.ZFSARCBytes == nil || *m.ZFSARCBytes != 28365936232 {
+		t.Errorf("arc %v", m.ZFSARCBytes)
+	}
+	if c.cpu.Load != [3]float64{4.68, 8.30, 7.44} {
+		t.Errorf("load %v", c.cpu.Load)
+	}
+	if _, ok := parseARCSize([]byte("name type data\nhits 4 1\n")); ok {
+		t.Error("no size line should report !ok")
 	}
 }

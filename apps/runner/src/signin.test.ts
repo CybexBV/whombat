@@ -118,10 +118,8 @@ describe('SignInWorker consoles', { timeout: CONSOLE_TEST_MS }, () => {
     const fetchImpl = (async (url: URL | string, init?: RequestInit) => {
       const path = new URL(String(url)).pathname;
       if (path !== '/internal/runner/signin/console') return new Response('{}', { status: 404 });
+      // Checked by the test after the run (`reportsKeptTheContract`): a throw here would only make the worker retry.
       const body = JSON.parse(String(init?.body)) as { events: ConsoleSignInEvent[] };
-      expect(body.events.length).toBeGreaterThan(0);
-      expect(body.events.length).toBeLessThanOrEqual(64);
-      for (const e of body.events) ConsoleSignInEvent.parse(e);
       attempts.push(body.events);
       const res = answer(body.events, attempts.length);
       if (res.ok) accepted.push(...body.events);
@@ -153,7 +151,15 @@ describe('SignInWorker consoles', { timeout: CONSOLE_TEST_MS }, () => {
       }
     };
     const exitOf = (id: string) => accepted.find((e) => e.consoleId === id && e.kind === 'exit');
-    return { worker, accepted, attempts, logs, text, until, exitOf };
+    /** Every report had between 1 and 64 events, each the contract's. */
+    const reportsKeptTheContract = () => {
+      for (const events of attempts) {
+        expect(events.length).toBeGreaterThan(0);
+        expect(events.length).toBeLessThanOrEqual(CONSOLE_EVENTS_PER_POST);
+        for (const e of events) ConsoleSignInEvent.parse(e);
+      }
+    };
+    return { worker, accepted, attempts, logs, text, until, exitOf, reportsKeptTheContract };
   }
 
   const start = (consoleId: string) => ({
@@ -228,6 +234,7 @@ describe('SignInWorker consoles', { timeout: CONSOLE_TEST_MS }, () => {
       state: 'completed',
       error: null,
     });
+    s.reportsKeptTheContract();
     // The failures were logged without their content.
     expect(s.logs.length).toBeGreaterThanOrEqual(2);
     for (const line of s.logs) expect(line).not.toMatch(/claude\.ai|Paste|size|good/);
@@ -240,6 +247,7 @@ describe('SignInWorker consoles', { timeout: CONSOLE_TEST_MS }, () => {
     expect(await s.worker.handle(start('pcn_worker02'))).toEqual({ ok: true });
     await s.until(() => s.exitOf('pcn_worker02'));
     expect(s.exitOf('pcn_worker02')).toMatchObject({ state: 'cancelled' });
+    s.reportsKeptTheContract();
     expect(
       await s.worker.handle({
         id: 'r5',

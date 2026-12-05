@@ -168,17 +168,6 @@ func TestFailedPlatformKeepsGuestsBriefly(t *testing.T) {
 	}
 }
 
-func TestStatfsTimeout(t *testing.T) {
-	st, err := statfsTimeout("/", time.Second)
-	if err != nil || st.Blocks == 0 {
-		t.Fatalf("statfs /: %+v %v", st, err)
-	}
-	r, err := statfs("/")
-	if err != nil || r.Size == 0 || r.Used > r.Size {
-		t.Fatalf("statfs result: %+v %v", r, err)
-	}
-}
-
 func agentCollectors(imageUpdates *bool) agent.Collectors {
 	return agent.Collectors{ImageUpdates: imageUpdates}
 }

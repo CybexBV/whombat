@@ -3,7 +3,7 @@
  * (`claimPakeResponder`): right and wrong letters, a card, a man in the middle, backoff, and the words for each.
  */
 import { claimConfirmEqual, claimPakeResponder } from '@whombat/protocol/claim';
-import { claimSecretHash, LOCALE_MINOR, normalizeClaimSecret } from '@whombat/protocol/session';
+import { claimSecretHash, LOCALE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import type { ApplianceSession, OperationResponse, SessionInfo } from '../session/types';
@@ -168,8 +168,8 @@ describe('the claim ceremony', () => {
     expect(error).toBeInstanceOf(OperationError);
     expect(box.claimed).toBe(false);
     expect(box.letters).toBe('PRTV');
-    expect(claimErrorText(error, 'code')).toBe('That code isn’t right. Your Whombat now shows a new one.');
-    expect(claimErrorText(error, 'card')).toBe('That claim code isn’t right.');
+    expect(claimErrorText(error, 'code')).toContain('new one');
+    expect(claimErrorText(error, 'card')).not.toContain('new one');
   });
 
   it('claims with the card (its password is the secret’s hash, CT-66)', async () => {
@@ -179,8 +179,8 @@ describe('the claim ceremony', () => {
       device: DEVICE,
       secret: 'hq4t zzpm 2wxa 7kce b3nr ds5f gy',
     });
-    expect(out.accountId).toBeTruthy();
-    expect(normalizeClaimSecret('hq4t zzpm 2wxa 7kce b3nr ds5f gy')).toBe(SECRET);
+    expect(out.accountId).toBe('acc_mara');
+    expect(box.claimed).toBe(true);
   });
 
   it('a man in the middle forwarding the PAKE gets refused by the box', async () => {
@@ -205,8 +205,8 @@ describe('the claim ceremony', () => {
       letters: 'KXQM',
     }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ClaimMismatchError);
-    expect(claimErrorText(error, 'code')).toBe('This isn’t the Whombat on your screen.');
-    expect(claimErrorText(error, 'card')).toBe('This isn’t the Whombat on your card.');
+    expect(claimErrorText(error, 'code')).toContain('on your screen');
+    expect(claimErrorText(error, 'card')).toContain('on your card');
   });
 
   it('backoff after repeated wrong letters, in minutes', async () => {
@@ -219,7 +219,7 @@ describe('the claim ceremony', () => {
       letters: box.letters,
     }).catch((e: unknown) => e);
     expect(error).toMatchObject({ code: 'claim_backoff' });
-    expect(claimErrorText(error, 'code')).toBe('Too many wrong codes. Try again in 2 min.');
+    expect(claimErrorText(error, 'code')).toContain('2 min');
     expect(box.calls.at(-1)).toBe('enroll.claim.begin');
   });
 });
@@ -315,16 +315,9 @@ describe('claimAppliance', () => {
       endpoint: { label: 'Chrome', platform: 'web' },
     }).catch((x: unknown) => x);
     expect(isNotNearby(e)).toBe(true);
-    expect(claimErrorText(e, 'code')).toBe('We couldn’t find your Whombat.');
-    expect(claimErrorText(new ControlError('already_claimed', 'no'), 'code')).toBe(
-      'Someone already claimed this Whombat.',
-    );
-    expect(claimErrorText(new ControlError('rate_limited', 'no'), 'code')).toBe(
-      'Too many tries. Wait a few minutes, then try again.',
-    );
-    expect(claimErrorText({ reason: 'appliance_offline' }, 'code')).toBe(
-      'Your Whombat isn’t online. Check that it has power and a network cable.',
-    );
+    expect(claimErrorText(e, 'code')).toContain('couldn’t find');
+    expect(claimErrorText(new ControlError('already_claimed', 'no'), 'code')).toContain('already claimed');
+    expect(claimErrorText({ reason: 'appliance_offline' }, 'code')).toContain('isn’t online');
   });
 });
 

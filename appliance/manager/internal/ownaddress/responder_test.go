@@ -135,7 +135,17 @@ func TestResponderClosesTheNinthConnection(t *testing.T) {
 			c.Close()
 		}
 	}()
-	time.Sleep(100 * time.Millisecond) // let the eight be accepted
+	// Wait until the eight hold their slots, not a fixed time, so a slow machine doesn't serve the ninth first.
+	r.init()
+	waitSlots := func(n int) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); len(r.slots) != n; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d slots held, want %d", len(r.slots), n)
+			}
+		}
+	}
+	waitSlots(8)
 	c, err := net.Dial("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +158,7 @@ func TestResponderClosesTheNinthConnection(t *testing.T) {
 	// Once one is let go, a new one is served again.
 	held[0].Close()
 	held = held[1:]
-	time.Sleep(100 * time.Millisecond)
+	waitSlots(7)
 	if _, err := hello(t, path, testHost, []string{acme.ALPNProto}); err != nil {
 		t.Fatalf("after a slot freed: %v", err)
 	}

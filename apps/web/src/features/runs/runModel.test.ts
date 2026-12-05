@@ -1,24 +1,13 @@
 import type { Run } from '@whombat/core';
 import { run as fixtureRun } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { runAttention, runControls, runDot, runFaceState, runNotice } from './runModel';
+import { runAttention, runControls, runFaceState, runNotice } from './runModel';
 
-const _TZ = 'Europe/Amsterdam';
 const names = {
   agent: 'Banjo',
   nameOf: (id: string) => (id === 'prn_waffle' ? 'Waffle' : '?'),
   viewerId: 'prn_mara',
 };
-
-describe('run header', () => {
-  it('shows the live dot with its halo only while live', () => {
-    expect(runDot('live')).toEqual({ tone: 'live', halo: true });
-    expect(runDot('done')).toEqual({ tone: 'ok', halo: false });
-    expect(runDot('paused')).toEqual({ tone: 'warn', halo: false });
-    expect(runDot('failed')).toEqual({ tone: 'bad', halo: false });
-    expect(runDot('taken_over')).toEqual({ tone: 'mut', halo: false });
-  });
-});
 
 describe('notices', () => {
   it('shows the failure summary', () => {

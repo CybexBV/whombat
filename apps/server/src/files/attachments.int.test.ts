@@ -6,7 +6,7 @@
  */
 import { api, buildPath } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { attachments, events } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { createServices } from '../services';
@@ -21,7 +21,6 @@ const auth: Record<string, Record<string, string>> = {};
 
 beforeAll(async () => {
   auth.mara = { cookie: (await sessionFor(t.services, IDS.mara)).cookie };
-  auth.maraMobile = { authorization: (await sessionFor(t.services, IDS.mara)).bearer };
 });
 
 const sendPath = (conversationId: string) =>
@@ -134,17 +133,6 @@ describe('what can be attached', () => {
     expect(twice.json().error.message).toBe('That file is on a message already.');
     expect((await send(mara, IDS.general, { text: '   ' })).statusCode).toBe(400);
   });
-
-  it('a phone uploads as its account, like any device', async () => {
-    const att = await upload(
-      t.api,
-      auth.maraMobile as Record<string, string>,
-      IDS.general,
-      'm.txt',
-      Buffer.from('from the phone'),
-    );
-    expect(att.kind).toBe('text');
-  });
 });
 
 describe('bytes that are refused or downgraded', () => {
@@ -186,18 +174,12 @@ describe('bytes that are refused or downgraded', () => {
     expect(row?.state).toBe('reserved');
   });
 
+  // Which images are damaged or bombs is the sniffer's unit test; this is the upload refusing through it.
   it('refuses a damaged PNG', async () => {
     const bytes = Buffer.concat([makePng(4, 4).subarray(0, 8), Buffer.from('not a header at all, sorry')]);
     await expect(upload(t.api, mara(), IDS.general, 'broken.png', bytes, 'image/png')).rejects.toThrow(
       /put 400/,
     );
-  });
-
-  it('refuses an image with absurd dimensions (decompression bomb)', async () => {
-    const png = makePng(1, 1);
-    png.writeUInt32BE(50_000, 16);
-    png.writeUInt32BE(50_000, 20);
-    await expect(upload(t.api, mara(), IDS.general, 'bomb.png', png, 'image/png')).rejects.toThrow(/put 400/);
   });
 
   it('serves HTML and SVG dressed up as images as text downloads', async () => {
@@ -233,8 +215,10 @@ describe('cleanup', () => {
     expect(await t.services.files.store.size(key)).toBe(bytes.length);
     const pathB = `${api.uploads.discard.base}${buildPath(api.uploads.discard.path, { burrow: BURROW, attachmentId: b.id })}`;
     expect((await t.api.inject({ method: 'DELETE', url: pathB, headers: mara })).statusCode).toBe(200);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(await t.services.files.store.size(key)).toBeNull();
+    await vi.waitFor(async () => expect(await t.services.files.store.size(key)).toBeNull(), {
+      timeout: 5000,
+      interval: 10,
+    });
   });
 
   it('the sweep removes uploads never sent after the window, keeps sent ones, and is idempotent', async () => {

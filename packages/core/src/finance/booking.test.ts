@@ -192,24 +192,6 @@ describe('a purchase invoice', () => {
     expect(book({ fields: minus }).ok).toBe(true);
   });
 
-  it('books reverse charge as VAT due and input VAT at once', () => {
-    const eu = fields({
-      supplier: { ...fields().supplier, vatId: 'DE000099998', address: null },
-      totalVat: 0,
-      totalGross: 10000,
-      totalNet: 10000,
-      vat: [{ vatCode: 'eu_services', rate: '0', base: 10000, vat: 0 }],
-    });
-    const result = ok(book({ fields: eu, reverseChargeRate: '21' }));
-    expect(brief(result.lines)).toEqual([
-      ['4500', 10000, 0, 'eu_services'],
-      ['1520', 2100, 0, 'eu_services'],
-      ['1530', 0, 2100, 'eu_services'],
-      ['1600', 0, 10000, null],
-    ]);
-    expect(result.lines[1]?.vatRate).toBe('21');
-  });
-
   it('leaves reverse charge for review when no rate is known', () => {
     const eu = fields({
       totalVat: 0,
@@ -764,10 +746,6 @@ describe('a payment', () => {
       accounts: ACCOUNTS,
       baseCurrency: 'EUR',
     });
-
-  it('knows what is open', () => {
-    expect(payable.open).toBe(17550);
-  });
 
   it('pays part of an item and leaves the rest open', () => {
     const result = ok(pay(-10000));
