@@ -1,7 +1,7 @@
 # Whombat House (HOU)
 
 The owner asked on 3 December 2026 for Whombat to replace Home Assistant fully: every integration Whombat's own, Home
-Assistant only a bridge while a house moves over. The plan is [docs/house/plan.md](../house/plan.md); the visual
+Assistant only a bridge while a house moves over. The plan is [docs/archive/house/plan.md](../../archive/house/plan.md); the visual
 reference is `docs/design-handoff/house/house.html`. The council reviewed it in three rounds before the build.
 
 Rows that change a decision in force name it; its own file is marked when the milestone that changes it lands.

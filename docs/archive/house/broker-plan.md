@@ -3,7 +3,7 @@
 Status: draft of 3 December 2026, the first part of milestone 8 in [plan.md](plan.md) (“The order to build in”, item
 8). It carries out HOU-38: no secret ships in the box, a public client where the maker offers one, otherwise a broker in
 control with Cybex's registration, and the person's own app registration on boxes without Link. Its choices are
-HOU-480…HOU-499 in [house-broker.md](../decisions/house-broker.md). What each cloud maker allows is in
+HOU-480…HOU-499 in [house-broker.md](../../decisions/archive/house-broker.md). What each cloud maker allows is in
 [cloud-makers.md](cloud-makers.md).
 
 Control is in a private repository. This plan says what control does and the shapes the box and control share; the

@@ -1,6 +1,6 @@
 # Whombat House: UniFi Protect inside House (HOU-840…HOU-848)
 
-Decisions for UniFi Protect live state, events, capabilities, and moving Home Assistant `unifiprotect` devices onto the server's Protect engine (`docs/house/plan.md`, HOU-24, HOU-400).
+Decisions for UniFi Protect live state, events, capabilities, and moving Home Assistant `unifiprotect` devices onto the server's Protect engine (`docs/archive/house/plan.md`, HOU-24, HOU-400).
 
 | # | Decision | Why |
 |---|---|---|

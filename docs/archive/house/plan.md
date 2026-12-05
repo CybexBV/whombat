@@ -1,7 +1,7 @@
 # Whombat House (plan)
 
 Status: accepted 3 December 2026 after three council rounds. Its choices are recorded in
-`docs/decisions/house.md` (HOU-01…) and summed up in `DECISIONS.md`. The visual reference is
+`docs/decisions/archive/house.md` (HOU-01…) and summed up in `DECISIONS.md`. The visual reference is
 `docs/design-handoff/house/house.html` (a made-up household: Sam the owner, Anna, Mara, Tijn, and Noor who may only
 look); its Step switch shows what the first milestone builds (`#sam-1`) next to where House ends up (`#sam`).
 

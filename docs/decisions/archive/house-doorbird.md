@@ -1,6 +1,6 @@
 # DoorBird door stations (`HOU-280`…`HOU-289`)
 
-Decisions for the native DoorBird integration (`apps/house/src/integrations/doorbird/`), built from Bird Home Automation’s DoorBird LAN-2-LAN API documentation (rev 0.36). Plan: [docs/house/plan.md](../house/plan.md); core house decisions: [house.md](house.md).
+Decisions for the native DoorBird integration (`apps/house/src/integrations/doorbird/`), built from Bird Home Automation’s DoorBird LAN-2-LAN API documentation (rev 0.36). Plan: [docs/archive/house/plan.md](../../archive/house/plan.md); core house decisions: [house.md](house.md).
 
 | # | Decision | Why |
 |---|---|---|

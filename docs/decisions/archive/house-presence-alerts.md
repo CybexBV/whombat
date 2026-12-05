@@ -1,6 +1,6 @@
 # Whombat House: presence, house alerts, and camera stills (HOU-320…)
 
-Design decisions for milestone 3 Part B of Whombat House ([docs/house/plan.md](../house/plan.md), [house.md](house.md)):
+Design decisions for milestone 3 Part B of Whombat House ([docs/archive/house/plan.md](../../archive/house/plan.md), [house.md](house.md)):
 Home/Away/Unknown presence, house alerts in What Whombat watches with pushes, and camera stills (`house.image`).
 
 ## Presence

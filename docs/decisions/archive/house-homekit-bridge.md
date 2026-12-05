@@ -1,8 +1,8 @@
 # Whombat House — Apple Home bridge (HOU-420…HOU-439, HOU-600…HOU-619)
 
 Choices for Whombat's Apple Home bridge (`apps/house/src/homekit/`), built on `hap-nodejs` (Apache-2.0) as milestone 7's
-first part. Plan: [docs/house/plan.md](../house/plan.md) ("Moving a device off Home Assistant", "Integrations");
-accepted house decisions: [docs/decisions/house.md](house.md) (HOU-36, HOU-41).
+first part. Plan: [docs/archive/house/plan.md](../../archive/house/plan.md) ("Moving a device off Home Assistant", "Integrations");
+accepted house decisions: [docs/decisions/archive/house.md](house.md) (HOU-36, HOU-41).
 
 | # | Decision | Why |
 |---|---|---|
@@ -30,7 +30,7 @@ accepted house decisions: [docs/decisions/house.md](house.md) (HOU-36, HOU-41).
 ## Running the bridge for a house (HOU-600…HOU-619)
 
 How the house service runs the bridge and how the server feeds it and acts for it. Architecture:
-[docs/architecture/house.md](../architecture/house.md) ("Apple Home bridge").
+`docs/architecture/house.md` ("Apple Home bridge"), deleted with House (git keeps it).
 
 | # | Decision | Why |
 |---|---|---|

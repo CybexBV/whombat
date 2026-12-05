@@ -1,8 +1,8 @@
 # Whombat House: the sign-in broker (HOU-480…HOU-499)
 
-What [the broker plan](../house/broker-plan.md) left open and the first part of milestone 8 decided on 3 December 2026,
+What [the broker plan](../../archive/house/broker-plan.md) left open and the first part of milestone 8 decided on 3 December 2026,
 carrying out HOU-38 in [house.md](house.md). What each cloud maker allows is in
-[cloud-makers.md](../house/cloud-makers.md).
+[cloud-makers.md](../../archive/house/cloud-makers.md).
 
 ## Who may use it
 

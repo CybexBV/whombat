@@ -1,7 +1,7 @@
 # Whombat House history, energy and Home Assistant statistics (HOU-530…HOU-549)
 
 Design choices for step E3: the house's own history of its readings, its energy figures, and importing Home Assistant's
-long-term statistics (`docs/house/plan.md` step 6, HOU-53). How it works today: `docs/architecture/house.md`, History.
+long-term statistics (`docs/archive/house/plan.md` step 6, HOU-53). How it works today: `docs/architecture/house.md`, History.
 
 | # | Decision | Why |
 |---|---|---|

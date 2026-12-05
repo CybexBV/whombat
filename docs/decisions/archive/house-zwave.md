@@ -1,7 +1,7 @@
 # Whombat House: Z-Wave integration (`HOU-520`…`HOU-529`)
 
 Decisions made while building the native Z-Wave integration (`apps/house/src/integrations/zwave/`). Parent plan:
-[docs/house/plan.md](../house/plan.md); core house decisions: [docs/decisions/house.md](./house.md).
+[docs/archive/house/plan.md](../../archive/house/plan.md); core house decisions: [docs/decisions/archive/house.md](./house.md).
 
 ## Decisions
 

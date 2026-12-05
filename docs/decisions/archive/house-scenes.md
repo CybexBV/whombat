@@ -1,6 +1,6 @@
 # Whombat House — Scenes and Dusty’s house tools (HOU-300…HOU-319)
 
-Decisions made while building milestone 3 Part A of [Whombat House](../house/plan.md): Whombat scenes, each room’s
+Decisions made while building milestone 3 Part A of [Whombat House](../../archive/house/plan.md): Whombat scenes, each room’s
 built-in All off, and Dusty’s house tools. Accepted parent choices live in [house.md](house.md) (HOU-14, HOU-16,
 HOU-19, HOU-45, HOU-46).
 

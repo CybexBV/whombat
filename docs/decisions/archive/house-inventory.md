@@ -1,6 +1,6 @@
 # Whombat House inventory (HOU-120…HOU-139)
 
-Design choices for milestone 2: the inventory of the house's Home Assistant (`docs/house/plan.md`, HOU-25, HOU-52).
+Design choices for milestone 2: the inventory of the house's Home Assistant (`docs/archive/house/plan.md`, HOU-25, HOU-52).
 
 | # | Decision | Why |
 |---|---|---|

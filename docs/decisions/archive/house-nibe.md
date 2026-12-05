@@ -1,7 +1,7 @@
 # Whombat House: Nibe heat pumps (HOU-250…HOU-259)
 
 Design choices for the native Nibe heat pump integration (`apps/house/src/integrations/nibe/`), following
-[docs/house/plan.md](../house/plan.md) and [docs/decisions/house.md](house.md).
+[docs/archive/house/plan.md](../../archive/house/plan.md) and [docs/decisions/archive/house.md](house.md).
 
 | # | Decision | Why |
 |---|---|---|

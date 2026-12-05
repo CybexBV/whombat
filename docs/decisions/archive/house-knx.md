@@ -1,7 +1,7 @@
 # Whombat House: KNX integration (`HOU-240`…`HOU-249`)
 
 Decisions for the native KNX integration (`apps/house/src/integrations/knx/`), built against the KNX Association
-KNXnet/IP and Datapoint Type specifications for Whombat House ([plan](../house/plan.md), [house.md](house.md)).
+KNXnet/IP and Datapoint Type specifications for Whombat House ([plan](../../archive/house/plan.md), [house.md](house.md)).
 
 ## Decisions
 

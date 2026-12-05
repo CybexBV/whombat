@@ -1,6 +1,6 @@
 # Whombat House: energy meter picks (HOU-810…HOU-819)
 
-Whombat owns each house's energy meter picks keyed by Whombat capability id (`docs/house/plan.md`, step 4 of switching
+Whombat owns each house's energy meter picks keyed by Whombat capability id (`docs/archive/house/plan.md`, step 4 of switching
 Home Assistant off). Builds on `house-history.md` (HOU-536, HOU-537) and `house-moving.md` (HOU-400).
 
 Session protocol minor: `HOUSE_ENERGY_PICKS_MINOR` (79). Migration: `0103_house_without_ha`.

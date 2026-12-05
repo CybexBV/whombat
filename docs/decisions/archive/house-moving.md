@@ -1,6 +1,6 @@
 # Whombat House: moving a device off Home Assistant (HOU-400…HOU-419, HOU-690…HOU-699, HOU-710…HOU-713, HOU-747)
 
-Decisions for moving devices from the Home Assistant bridge onto Whombat's own native integrations (`docs/house/plan.md`, HOU-22, HOU-41, HOU-127).
+Decisions for moving devices from the Home Assistant bridge onto Whombat's own native integrations (`docs/archive/house/plan.md`, HOU-22, HOU-41, HOU-127).
 
 | # | Decision | Why |
 |---|---|---|

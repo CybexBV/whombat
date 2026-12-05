@@ -3,7 +3,7 @@
 Checked on 3 December 2026 from each maker's own developer pages, as the start of milestone 8 ([plan.md](plan.md),
 HOU-38). Where a maker's pages are behind a sign-in, the check says what it rests on. Each maker is checked again
 against its current pages when its integration is built. How the sign-ins work is in
-[broker-plan.md](broker-plan.md); the decisions are in [house-broker.md](../decisions/house-broker.md).
+[broker-plan.md](broker-plan.md); the decisions are in [house-broker.md](../../decisions/archive/house-broker.md).
 
 ## The verdicts
 

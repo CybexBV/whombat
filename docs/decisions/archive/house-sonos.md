@@ -1,7 +1,7 @@
 # Whombat House — Sonos speakers (HOU-260…HOU-269)
 
 Native local UPnP/SOAP and GENA integration for Sonos speakers (`apps/house/src/integrations/sonos/`).
-Plan: [docs/house/plan.md](../house/plan.md); core House decisions: [docs/decisions/house.md](house.md).
+Plan: [docs/archive/house/plan.md](../../archive/house/plan.md); core House decisions: [docs/decisions/archive/house.md](house.md).
 
 ## Decisions
 

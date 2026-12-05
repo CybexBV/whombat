@@ -1,6 +1,6 @@
 # Whombat House: Matter controller integration (`HOU-500`–`HOU-509`)
 
-Decisions for the native Matter controller integration (`apps/house/src/integrations/matter/`). Plan: [docs/house/plan.md](../house/plan.md) (milestone 10); shared House decisions: [house.md](house.md).
+Decisions for the native Matter controller integration (`apps/house/src/integrations/matter/`). Plan: [docs/archive/house/plan.md](../../archive/house/plan.md) (milestone 10); shared House decisions: [house.md](house.md).
 
 ## Decisions
 
