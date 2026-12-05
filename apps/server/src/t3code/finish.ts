@@ -63,6 +63,18 @@ export function useFinishOverridesForTests(services: Services, opts: FinishCheck
   else overrides.delete(services);
 }
 
+/** The commit this box runs and its update channel, through the tests' seams when set (projects read them too). */
+export function buildFacts(services: Services): {
+  buildSha: string | null;
+  channel: () => Promise<'development' | 'production' | null>;
+} {
+  const opts = overrides.get(services) ?? {};
+  return {
+    buildSha: opts.buildSha ? opts.buildSha() : buildInfo().gitSha,
+    channel: () => (opts.channel ? opts.channel() : updateChannelOf(services)),
+  };
+}
+
 /** Tests: reset the remembered start time for `services` to simulate a process restart. */
 export function resetFinishBootForTests(services: Services, at?: number): void {
   if (at === undefined) bootTimes.delete(services);

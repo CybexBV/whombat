@@ -1,0 +1,19 @@
+# Projects (PRJ)
+
+John, 2026-12-05: Whombat (Dusty) runs a large project from start to end: it interviews the person, the person approves
+a roadmap of milestones, and Whombat runs each milestone through T3 Code by itself (design, contract, backend,
+frontend, optimisation), logging small decisions, putting big technical ones to a council the roadmap names, and
+bundling product choices for the person. Production stays the person's. The spec (v5) went through four council
+reviews the same day; this file holds what was decided while building it. Everything sits behind an off-by-default
+switch: with it off, nothing in Whombat behaves differently.
+
+| # | Decision | Why |
+|---|---|---|
+| PRJ-01 | **A project is a record tied to one plan.** `projects` keeps the goal, the brief, what is out of scope, the repository and T3 Code project, the roadmap's fingerprint and the person's approval, the milestones, decisions, questions, launches and the nudge count; its plan's steps are its milestones (at most 30), and the plan's format doesn't change. One project per thread of the person's Chat, for the person (never a member). | The plan card already shows steps to the person; the project's own facts need a place nothing else writes. |
+| PRJ-02 | **A milestone's state comes only from the record.** A project's plan is changed only by the project's own code (`roadmap: 'project'` on `savePlan`): the agent's plan tools and canvas edits are refused, and the code that follows a step's linked work (runs, approvals, turns) leaves it alone. | The spec's decision 2: nothing may mark a milestone done but the project, which checked it. |
+| PRJ-03 | **Whombat starts a project's threads, not a turn.** Each launch's request id comes from the record (project, milestone, stage, attempt, kind) and is written with the exact call before it goes out; the thread is kept as soon as T3 Code gives it. Every watcher pass sends a launch still without an answer again with the same id and call, which T3 Code answers with the thread it already started; a launch whose sign-in was renewed since is lost, never resent, and the project pauses. Never matched by title; no “may not have started” message. | The spec's decision 3. T3 Code keeps an id per sign-in (factory.md FAC-03), so the same id on the same sign-in finds the thread or starts it once. |
+| PRJ-04 | **A project's threads have no ordinary watch.** The launch record is their tag: they get no `t3_watches` row, so no ordinary wake, settle, seven-day lapse, thirty-day removal, seven-day pull request read or finish-line limit applies, and one event wakes the agent once, as the project's. The agent's own sends, interrupts, settles and answers to those threads are refused. | One event must wake the agent once; and every time limit of an ordinary job ends a long project early. |
+| PRJ-05 | **One lead at a time per project**, in code: a lead launch is refused while another lead of the project is sent or started. | One milestone at a time; two leads would land against each other. |
+| PRJ-06 | **Followed until the project ends.** After Whombat let a milestone land, it checks at most every three minutes that the approved commit is in the default branch's newest commit, then that this box's build contains it (Whombat's own repository, a box not on Production). Nothing gives up after a day or a week; the launches stay until the project goes. | The spec's time-limit exemptions: a project runs for weeks. |
+| PRJ-07 | **Logs carry ids, states and codes only**, never a project's words (its title, brief, questions or briefs to T3 Code). | A project's words are the person's plans. |
+| PRJ-08 | **Sensitive by default in Whombat's own repository**: migrations, the protocol and contract packages, the agent's keys and the Vault, Finance, and the commit pipeline (`WHOMBAT_SENSITIVE`). The list only grows without the person's yes. | The spec's definition of sensitive. |

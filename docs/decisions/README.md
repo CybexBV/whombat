@@ -272,6 +272,8 @@ them. How the split was made: `docs.md`.
 - `factory.md` — the build factory: T3 Code does the work and Whombat is the foreman: a launch never starts twice, a
   finish line per job (pull request, landed, Beta) checked by Whombat itself, a big plan waits for the person, the
   council rule in the brief, and the person's own scheduled checks.
+- `projects.md` — projects Whombat runs from interview to Beta through T3 Code: the record tied to a plan, launches
+  from the record, one lead at a time, milestones followed until the project ends, behind an off switch.
 - `delegation-recovery.md` — retrying independent GitHub verification without another review, narrow handling of plan
   restrictions, cleanup of completed T3 threads, and separate implementation, merge and deployment evidence.
 - `one-chat.md` — one Chat: software work stays in Chat (Code removed), a thread row's work line, live cards' steps and
