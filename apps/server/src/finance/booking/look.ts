@@ -103,6 +103,7 @@ import {
 } from './match';
 import { purchasePairHolds } from './pairs';
 import {
+  documentLetsDraftPost,
   type ItemSide,
   itemReservationKey,
   PENDING_PROPOSAL_STATUSES,
@@ -868,6 +869,7 @@ async function readLookSnapshot(
               eq(financeProposals.burrowId, burrowId),
               inArray(financeProposals.adminId, adminIds),
               inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
+              documentLetsDraftPost(),
               ...(narrow && itemRefList.length > 0 && paysItemAdmins.length === 0
                 ? [
                     sql`exists (select 1 from jsonb_array_elements(${financeProposals.lines}) l where l->>'itemRef' in (${sql.join(
