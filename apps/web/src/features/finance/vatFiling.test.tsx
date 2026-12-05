@@ -354,6 +354,31 @@ describe('a purchase invoice that arrived after its period', () => {
     expect(arrivalCard(asked, false)).toBe('ask');
     expect(arrivalCard(asked, true)).toBe('none');
     expect(arrivalCard({ ...asked, state: 'late' }, true)).toBe('said');
+    expect(arrivalCard({ ...asked, state: 'looking_up' }, false)).toBe('lookup');
+    expect(arrivalCard({ ...asked, state: 'looking_up' }, true)).toBe('none');
+  });
+
+  it('says Finance still looks up a mail’s day in the mailbox, and asks nothing meanwhile', async () => {
+    open('/finance/documents/fds_fxenergy');
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-dossier-arrival="looking_up"]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    expect(card.querySelector('[data-dossier-arrival-lookup]')).toBeTruthy();
+    expect(card.querySelector('form')).toBeNull();
+    expect(card.querySelector('[data-dossier-arrival-change]')).toBeNull();
+  });
+
+  it('asks with no day filled in when the mailbox couldn’t say when the mail came', async () => {
+    open('/finance/documents/fds_fxdup');
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-dossier-arrival="ask"]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    expect(card.querySelector('[data-dossier-arrival-unknown]')).toBeTruthy();
+    expect(card.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe('');
   });
 
   it('says the accountant places the VAT of one that arrived in the next fiscal year', () => {

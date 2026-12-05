@@ -1358,8 +1358,11 @@ export const FinanceTodoItem = z.object({
     .array(z.object({ id: FinanceProposalId, version: z.number().int().min(1), description: Text(200) }))
     .max(20)
     .optional(),
-  /** `arrival`: the draft waits for the day its document arrived, asked on its page (from FINANCE_VAT_FILED_MINOR). */
-  waitsOn: z.enum(['arrival']).optional(),
+  /**
+   * `arrival`: the draft waits for the day its document arrived, asked on its page (from FINANCE_VAT_FILED_MINOR);
+   * `arrival_lookup`: Finance still looks up in the mailbox when its mail came in (from FINANCE_ARRIVAL_LOOKUP_MINOR).
+   */
+  waitsOn: z.enum(['arrival', 'arrival_lookup']).optional(),
   /** Why a `ready` dossier in To do has no draft booking yet (from FINANCE_NO_DRAFT_REASON_MINOR). */
   noDraftReason: FinanceNoDraftReason.optional(),
   /** On a ready invoice draft or a payment: the pair `finance.bookPair` books in one tap (from FINANCE_PAYMENT_PAIRS_MINOR). */

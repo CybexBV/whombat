@@ -440,6 +440,32 @@ describe('a To do row', () => {
     expect(waiting.actions).toEqual([{ kind: 'open', target: { dossierId: 'fds_1' } }]);
   });
 
+  it('says Finance still looks up when a mailed document came in, asking the owner nothing', () => {
+    const waiting = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        dossier,
+        proposal: {
+          id: 'fpp_a',
+          version: 1,
+          administrationId: 'fad_hold',
+          invoiceNumber: '2027-0412',
+          madeBy: 'rule',
+          lines: [],
+          problems: [],
+          entryDate: '2027-07-02',
+          description: 'Acme',
+          refuses: true,
+        } as unknown as FinanceProposal,
+        waitsOn: 'arrival_lookup',
+      }),
+      ctx,
+    );
+    expect(waiting.line).toBe('fin.todo.arrivalLookup');
+    expect(waiting.actions).toEqual([{ kind: 'open', target: { dossierId: 'fds_1' } }]);
+  });
+
   it('holds a draft the double check names with its two answers, even beside a problem', () => {
     const pair: SamePurchaseReason = {
       code: 'same_purchase',

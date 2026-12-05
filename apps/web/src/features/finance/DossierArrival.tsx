@@ -1,10 +1,12 @@
 /**
  * A purchase invoice's page: the day it reached the business, which decides the VAT return its VAT goes in
  * (docs/architecture/finance.md, “VAT return: filed, settled, paid”). When only the day Whombat stored it says when it
- * came in, and that was after its VAT period ended, the page asks, with that day filled in: until the owner says it,
- * its draft waits (To do says so). So does a draft that waits on a day already known, which the answer dates again.
- * Once known, it says the day and where it goes in the books (on its invoice date when it arrived in the next fiscal
- * year), and the owner can change it while it isn't booked. Once booked nothing asks. A box at session minor 72.
+ * came in, and that was after its VAT period ended, the page asks, with the day an upload was stored filled in (nothing
+ * for a mail whose own date the mailbox couldn't give): until the owner says it, its draft waits (To do says so). So
+ * does a draft that waits on a day already known, which the answer dates again. While Finance still looks up in the
+ * mailbox when its mail came in, the page says so and asks nothing. Once known, it says the day and where it goes in
+ * the books (on its invoice date when it arrived in the next fiscal year), and the owner can change it while it isn't
+ * booked. Once booked nothing asks. A box at session minor 72.
  */
 import { useFinanceChange, useFinanceDossierArrival } from '@whombat/client/finance/react';
 import type { FinanceDossierArrival } from '@whombat/core';
@@ -20,14 +22,16 @@ import css from './VatFiling.module.css';
 
 /**
  * What the card shows: nothing for an invoice that came in within its own period (unless the owner gave the day) or a
- * booked one whose day nobody gave, the question while the owner is asked and the document isn't booked, else the day.
+ * booked one whose day nobody gave, the question while the owner is asked and the document isn't booked, that Finance
+ * still looks it up while it does, else the day.
  */
 export function arrivalCard(
   a: Pick<FinanceDossierArrival, 'applies' | 'state' | 'byOwner'>,
   booked: boolean,
-): 'none' | 'ask' | 'said' {
+): 'none' | 'ask' | 'lookup' | 'said' {
   if (!a.applies || a.state === 'unknown' || (a.state === 'on_time' && !a.byOwner)) return 'none';
   if (a.state === 'ask') return booked ? 'none' : 'ask';
+  if (a.state === 'looking_up') return booked ? 'none' : 'lookup';
   return 'said';
 }
 
@@ -68,7 +72,7 @@ export function DossierArrival({
         <div>
           <h3>{t('fin.arr.title')}</h3>
         </div>
-        {!asking && !booked ? (
+        {!asking && !booked && card !== 'lookup' ? (
           <div className={fin.chRight}>
             <button
               type="button"
@@ -86,11 +90,16 @@ export function DossierArrival({
           burrow={burrow}
           dossierId={dossierId}
           issueDate={issueDate}
-          start={a.arrivedOn ?? a.suggested ?? today()}
+          start={a.arrivedOn ?? a.suggested ?? ''}
           stored={a.suggested}
+          asked={card === 'ask'}
           fmt={fmt}
           onDone={() => setEditing(false)}
         />
+      ) : card === 'lookup' ? (
+        <p className={cx(fin.txt, css.pad)} data-dossier-arrival-lookup="">
+          {t('fin.arr.lookup')}
+        </p>
       ) : (
         <p className={cx(fin.txt, css.pad)}>
           {a.state === 'late' && a.arrivedOn && a.bookingDay
@@ -110,14 +119,18 @@ function ArrivalForm({
   issueDate,
   start,
   stored,
+  asked,
   fmt,
   onDone,
 }: {
   burrow: string;
   dossierId: string;
   issueDate: string | null;
+  /** The day filled in: the one known, else the one offered; empty when nothing says when it came. */
   start: string;
   stored: string | null;
+  /** Whombat asks (rather than the owner changing a day they gave). */
+  asked: boolean;
   fmt: FinanceFormat;
   onDone: () => void;
 }) {
@@ -134,7 +147,13 @@ function ArrivalForm({
   };
   return (
     <form onSubmit={submit} className={cx(css.pad, css.asks)} data-dossier-arrival-form="">
-      {stored ? <p className={fin.txt}>{t('fin.arr.ask', { stored: fmt.dayShort(stored) })}</p> : null}
+      {stored ? (
+        <p className={fin.txt}>{t('fin.arr.ask', { stored: fmt.dayShort(stored) })}</p>
+      ) : asked ? (
+        <p className={fin.txt} data-dossier-arrival-unknown="">
+          {t('fin.arr.askUnknown')}
+        </p>
+      ) : null}
       <div className={cx(fin.form, fin.flush)}>
         <div className={fin.fld}>
           <label htmlFor="fin-arrived-on">{t('fin.arr.day')}</label>

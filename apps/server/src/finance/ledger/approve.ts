@@ -34,13 +34,12 @@ import { liveTwins } from '../documents/twins';
 import { draftCreditItem } from '../fx/credit-check';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
-import { arrivalWaits } from '../vat-filing/late';
+import { arrivalRefuses, arrivalWaits } from '../vat-filing/late';
 import { afterVatBooksChanged, checkVatSettlementFits } from '../vat-filing/refresh';
 import { vatHoldForApproval } from '../vat-schemes';
 import {
   filterLookReasonsForMinor,
   type ProposalRow,
-  readsFinanceVatFiled,
   readsFinanceVatScheme,
   toFinanceProposal,
 } from '../views';
@@ -401,24 +400,31 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
 /**
  * A draft dated by the rule for a purchase books on the day its document arrived says (`vat-filing/arrival.ts`), also
  * after new words or lines. One dated on a day the rule no longer gives (made before the rule, or before the day was
- * known) is refused until the owner says when it arrived, which dates it again, or dates it themselves. One drafted while the owner is still asked waits for
- * the answer, except from an app that can't ask it: there it books on the day the rule gives for the day it was stored.
+ * known) is refused until the owner says when it arrived, which dates it again, or dates it themselves. One whose
+ * mail's own date Finance still looks up waits until it has, from any app. One drafted while the owner is still asked
+ * waits for the answer, except from an app that can't ask it: there it books on the day the rule gives meanwhile.
  */
 async function checkArrival(db: Reader, row: ProposalRow, protocolMinor: number | undefined): Promise<void> {
   if (!row.dossierId || !ruleDated(row)) return;
   const wait = (await arrivalWaits(db, [row])).get(row.id);
+  if (!arrivalRefuses(wait, protocolMinor)) return;
   if (wait === 'stale')
     throw financeError(
       'not_ready',
       'This invoice goes in the VAT return of the day it reached you, and its booking has another day. Say when it arrived on its page, or change the booking’s date yourself.',
       { reason: 'arrival_day' },
     );
-  if (wait === 'ask' && readsFinanceVatFiled(protocolMinor))
+  if (wait === 'lookup')
     throw financeError(
       'not_ready',
-      'Say when this invoice reached you first, on its page: its VAT goes in the return of that day.',
-      { reason: 'arrival' },
+      'Finance is still looking up in your mailbox when this invoice reached you. Try again in a few minutes.',
+      { reason: 'arrival_lookup' },
     );
+  throw financeError(
+    'not_ready',
+    'Say when this invoice reached you first, on its page: its VAT goes in the return of that day.',
+    { reason: 'arrival' },
+  );
 }
 
 /**

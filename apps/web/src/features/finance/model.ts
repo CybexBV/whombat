@@ -1161,6 +1161,7 @@ export type RefusalKey =
   | 'fin.err.invoice_not_booked'
   | 'fin.err.arrival'
   | 'fin.err.arrival_day'
+  | 'fin.err.arrival_lookup'
   | 'fin.err.same_supplier_changed'
   | 'fin.err.vat_settlement_codes'
   | 'fin.err.vat_settlement_amounts'
@@ -1189,6 +1190,8 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   ...Object.fromEntries(RECEIPT_REFUSALS.map((reason) => [reason, `fin.err.${reason}` as const])),
   arrival: 'fin.err.arrival',
   arrival_day: 'fin.err.arrival_day',
+  // Finance still looks up in the mailbox when the invoice's mail came in.
+  arrival_lookup: 'fin.err.arrival_lookup',
   // The invoice a same-supplier offer came from changed since: answer it again for a fresh offer.
   same_supplier_changed: 'fin.err.same_supplier_changed',
   vat_settlement_codes: 'fin.err.vat_settlement_codes',
