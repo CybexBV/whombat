@@ -75,6 +75,7 @@ import { withProblems } from './booking/proposals';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { toFinanceQuestion } from './documents/views';
+import { businessGroupsOf, readsBusinessGroups, toBusinessGroups } from './documents/which-business';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
 import { loadItemAsks } from './receipts/asks';
@@ -789,15 +790,26 @@ export async function financeTodo(
           (query.only === 'deadlines' && i.kind === 'deadline')),
     );
     const page = todoPage(shown, query.cursor, query.limit);
+    // “Which business?” in groups, on the first page of everything or of the choices, where staging's questions show.
+    const groups =
+      readsBusinessGroups(protocolMinor) &&
+      !query.cursor &&
+      !query.administrationId &&
+      !query.only &&
+      (!query.group || query.group === 'choice') &&
+      (!query.reason || query.reason === 'choose_administration')
+        ? await businessGroupsOf(snapshot, burrowId)
+        : null;
     // A payment and the one invoice it pays: read only when the page has a row that can show one.
     const pairsWanted =
       readsFinancePaymentPairs(protocolMinor) &&
-      page.items.some(
-        (i) =>
-          i.kind === 'bank_line' ||
-          (i.kind === 'draft' && i.group === 'ready') ||
-          (i.questionId !== null && reasonOf.get(i.questionId) === 'choose_administration'),
-      );
+      ((groups?.length ?? 0) > 0 ||
+        page.items.some(
+          (i) =>
+            i.kind === 'bank_line' ||
+            (i.kind === 'draft' && i.group === 'ready') ||
+            (i.questionId !== null && reasonOf.get(i.questionId) === 'choose_administration'),
+        ));
     const pairs = pairsWanted
       ? await loadTodoPairs(snapshot, burrowId, gathered.complete, TODO_SCAN)
       : NO_PAIRS;
@@ -852,6 +864,7 @@ export async function financeTodo(
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
       ...(links !== undefined ? { bankLinks: links } : {}),
+      ...(groups ? { businessGroups: toBusinessGroups(groups, pairs.paymentOfDossier) } : {}),
     };
   });
 }

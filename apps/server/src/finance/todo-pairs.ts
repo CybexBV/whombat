@@ -662,3 +662,16 @@ export async function pairOfLine(db: Reader, burrowId: string, line: BankLineRow
   if (!world?.lines.some((l) => l.id === line.id)) return null;
   return findTodoPairs(world).ofLine.get(line.id) ?? null;
 }
+
+/**
+ * The one waiting payment of a document, weighed as To do weighs it (over the whole Whombat): what a document's page
+ * names as evidence of whose invoice it is. Null when nothing pairs with it, or the read was cut at its limit.
+ */
+export async function paymentOfDossier(
+  db: Reader,
+  burrowId: string,
+  dossierId: string,
+): Promise<DossierPayment | null> {
+  const world = await readPairWorld(db, burrowId, PAIR_SCAN);
+  return world ? (findTodoPairs(world).paymentOfDossier.get(dossierId) ?? null) : null;
+}

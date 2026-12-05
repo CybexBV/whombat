@@ -105,11 +105,6 @@ function refuseBooked(row: DossierRow): void {
 
 const HAS_DRAFT = 'This invoice has a booking draft. Reject the draft first.';
 
-function refuseBooking(row: DossierRow): void {
-  refuseBooked(row);
-  if (row.status === 'proposed') throw financeError('has_draft', HAS_DRAFT);
-}
-
 /**
  * A change to a dossier that may hold a draft booking: the draft must not outlive it, or it would post what the dossier
  * no longer is, in the business it may have left. A draft Whombat made by itself is superseded here, in the same
@@ -147,7 +142,12 @@ function boughtKind(kind: string): boolean {
 }
 
 /** Marks suppliers as having sent the owner a private invoice, or takes the mark off. */
-async function markPrivate(tx: Tx, ctx: ApplyContext, ids: readonly string[], on: boolean): Promise<void> {
+export async function markPrivate(
+  tx: Tx,
+  ctx: ApplyContext,
+  ids: readonly string[],
+  on: boolean,
+): Promise<void> {
   if (ids.length === 0) return;
   await tx
     .update(financeCounterparties)
@@ -482,10 +482,12 @@ export const financeRouteDossier = financeCommand({
 });
 
 /**
- * *Private* for one invoice, locked at its version: for none of the businesses, put aside. The owner's own answer to it
- * also marks its supplier (`markSupplier`), so the supplier's next invoices by mail that name none of them are left
- * alone (`leave-alone.ts`). The same answer given to the supplier's other invoices at once doesn't: it puts those aside
- * and nothing more, so it never marks the supplier again after the owner took that back.
+ * *Private* for one invoice, locked at its version: for none of the businesses, put aside, and out of the business it
+ * was in (a household bill routed to a business by its address). Whombat's own draft of it goes in the same change; a
+ * draft someone made waits until they reject it. The owner's own answer to it also marks its supplier
+ * (`markSupplier`), so the supplier's next invoices by mail that name none of them are left alone (`leave-alone.ts`).
+ * The same answer given to the supplier's other invoices at once doesn't: it puts those aside and nothing more, so it
+ * never marks the supplier again after the owner took that back.
  */
 export async function putAsidePrivate(
   tx: Tx,
@@ -494,7 +496,7 @@ export async function putAsidePrivate(
   ownerId: string,
   { markSupplier }: { markSupplier: boolean },
 ) {
-  refuseBooking(row);
+  await letDraftGo(tx, ctx, row, ownerId);
   if (markSupplier && row.counterpartyId && boughtKind(row.kind))
     await markPrivate(tx, ctx, [row.counterpartyId], true);
   const saved = await saveDossier(
@@ -502,6 +504,7 @@ export async function putAsidePrivate(
     ctx,
     {
       ...row,
+      adminId: null,
       version: row.version + 1,
       status: 'not_invoice',
       duplicateOf: null,
@@ -619,7 +622,8 @@ export const financeActOnDossier = financeCommand({
         );
       }
       case 'not_invoice': {
-        refuseBooking(row);
+        // Whombat's own draft goes with it; one someone made waits until they reject it.
+        await letDraftGo(tx, ctx, row, ownerId);
         // Set aside, a receipt lets the bank line it was added to go.
         const saved = await save(
           { ...bumped, status: 'not_invoice', duplicateOf: null, receipt: withoutLine(row.receipt) },
@@ -633,7 +637,7 @@ export const financeActOnDossier = financeCommand({
       case 'private':
         return putAsidePrivate(tx, ctx, row, ownerId, { markSupplier: true });
       case 'duplicate': {
-        refuseBooking(row);
+        await letDraftGo(tx, ctx, row, ownerId);
         if (input.of === row.id) throw financeError('not_ready', 'A dossier can’t be a duplicate of itself.');
         const [of] = await tx
           .select({
