@@ -44,11 +44,9 @@ export function isDateBeforeStart(issueDate: string | null | undefined, startDat
   return typeof issueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(issueDate) && issueDate < startDate;
 }
 
-const VALID_BEFORE_START_DATE = (startDate: string) =>
-  and(
-    sql`${financeDossiers.fields}->>'issueDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`,
-    sql`${financeDossiers.fields}->>'issueDate' < ${startDate}`,
-  );
+/** SQL: the dossier's invoice date is a day before `startDate`; false when it has none (`isDateBeforeStart`). */
+export const datedBeforeStartSql = (startDate: string) =>
+  sql`coalesce((${financeDossiers.fields}->>'issueDate') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' and (${financeDossiers.fields}->>'issueDate') < ${startDate}, false)`;
 
 /** SQL predicate: the dossier has a live proposal that is NOT an untouched rule-made draft (stays untouched). */
 const HAS_PROTECTED_PROPOSAL = sql`exists (
@@ -84,7 +82,7 @@ export const financeSetAsideBeforeStart = financeCommand({
       eq(financeDossiers.burrowId, ctx.burrow.id),
       eq(financeDossiers.adminId, admin.id),
       inArray(financeDossiers.status, [...BEFORE_START_WAITING_STATUSES]),
-      VALID_BEFORE_START_DATE(admin.startDate),
+      datedBeforeStartSql(admin.startDate),
       isNull(financeDossiers.setAsideAt),
       isNull(financeDossiers.beforeStartAt),
     );

@@ -209,7 +209,7 @@ async function filingBlocks(
   };
   const [spans, documents] = await Promise.all([
     bankStatementSpans(db, admin.id),
-    unbookedDocumentCount(db, admin.id, period, dating),
+    unbookedDocumentCount(db, admin, period, dating),
   ]);
   const blocks: VatFilingBlock[] = [];
   const days = statementDays(admin, period);

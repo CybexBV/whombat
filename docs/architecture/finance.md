@@ -3014,7 +3014,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   booked yet whose booking day falls in the period (`documents.ts`: their draft's day, or the rule's when they have
   none or the draft waits on the day they arrived: the invoice date, the day a late purchase arrived, the arrival of
   one without an invoice date; not booked, a duplicate, not an invoice, set aside or private; one whose arrival the
-  owner still gives counts while its days may fall in the period), lines the return waits on, and the accounts the
+  owner still gives counts while its days may fall in the period; one dated before the business's `startDate` never
+  counts, also with a draft someone made, as it can't be booked in these books), lines the return waits on, and the accounts the
   settlement needs. Statements cover days as the Bank tab orders them (`bank/order.ts`): overlapping or nested
   statements together, by the bank's times and then balances; two of one day whose times show one ending before the
   other starts follow each other and must meet by balance, also on the period's first and last day; days between two are quiet when the second opens at the
