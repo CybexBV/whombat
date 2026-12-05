@@ -748,6 +748,7 @@ async function failTry(
       ready: null,
       landTold: null,
       landedReport: null,
+      landingOk: null,
       tell: null,
       told: null,
     },
@@ -832,6 +833,7 @@ export function restarted(m: ProjectMilestone): ProjectMilestone {
       ready: null,
       landTold: null,
       landedReport: null,
+      landingOk: null,
       tell: null,
       told: null,
       earlyOk: null,
@@ -1240,6 +1242,8 @@ export const landedChecked = defineCommand({
     projectId: Id,
     stepId: Id,
     landed: Commit,
+    /** The commit that brought the work to the default branch, as read there (the lead's line may name another). */
+    checked: Commit.optional(),
     ok: z.boolean(),
     /** Whether it changes what the box runs; only then must it reach Beta to be finished. */
     runtime: z.boolean().default(true),
@@ -1260,7 +1264,7 @@ export const landedChecked = defineCommand({
       ...m,
       state: input.runtime ? 'landed' : 'done',
       runtime: input.runtime,
-      landedCommit: landed,
+      landedCommit: input.checked?.toLowerCase() ?? landed,
       landedAt: ctx.at,
     };
     await finishIfDone(tx, ctx, await saveOne(tx, ctx, project, next));

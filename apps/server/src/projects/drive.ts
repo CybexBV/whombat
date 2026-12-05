@@ -34,7 +34,7 @@ import {
   startMilestone,
 } from './commands';
 import { councilsPending } from './councils';
-import { followLanding, runGate } from './gate';
+import { followLanding, landingOnMain, runGate } from './gate';
 import { launchProjectThread, projectCommit, stillWorking } from './launch';
 import { leadReportOf, loadProject, milestoneOf, sensitiveOf, stageDone } from './record';
 import { roadmapApproved } from './roadmap';
@@ -101,16 +101,19 @@ export function leadBrief(
   ].join('\n');
 }
 
-/** The default branch's newest commit when it holds `commit`, else null. */
-async function landedHead(services: Services, project: ProjectRow, commit: string): Promise<string | null> {
+/** The commit that brought `commit` to the default branch, else null. */
+async function landedHead(
+  services: Services,
+  project: ProjectRow,
+  commit: string,
+  mainSeen: string | null,
+): Promise<string | null> {
   const adapter = services.github.adapter;
   const repo = project.repo;
   if (!adapter || !repo) return null;
   return githubScope.run({ burrowId: project.burrowId }, async () => {
     const [head] = await adapter.listCommits(repo, { limit: 1 });
-    if (!head) return null;
-    const status = await adapter.compareStatus(repo, commit, head.sha);
-    return status === 'ahead' || status === 'identical' ? head.sha : null;
+    return head ? landingOnMain(adapter, repo, commit, head.sha, mainSeen) : null;
   });
 }
 
@@ -159,7 +162,8 @@ async function readLead(
   // Told to land, it didn't say what landed: when the default branch holds the approved commit, it landed all the
   // same, and what landed is checked rather than the work done again.
   if (report.kind === 'none' && m.state === 'landing' && m.approvedCommit) {
-    const head = await landedHead(services, project, m.approvedCommit);
+    const seen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
+    const head = await landedHead(services, project, m.approvedCommit, seen);
     if (head) report = { kind: 'landed', commit: head };
   }
   // GitHub answers some reads only for the full id, so a short one is kept as GitHub has it.

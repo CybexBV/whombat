@@ -685,6 +685,38 @@ describe('landing', () => {
     expect(r.milestones[0]).toMatchObject({ state: 'landed', landedCommit: later });
   });
 
+  it('checks what the landing merged, also when the lead names the approved commit as what landed', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const commit = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-8',
+      parent: await mainHead(),
+      files: ['apps/web/src/report.tsx'],
+    });
+    await handOn(projectId, thread, commit);
+    await projectsPass(t.services);
+    // The landing's tests failed, so a fix nobody checked went on top before it merged.
+    const fix = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-8',
+      parent: commit,
+      files: ['apps/server/src/keys/extra.ts'],
+    });
+    await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merge the project branch',
+      parent: await mainHead(),
+      merge: fix,
+      files: [],
+    });
+    t3.finish(thread, `${LANDED_MARK} ${commit}]`);
+    await projectsPass(t.services);
+    expect(await row(projectId)).toMatchObject({ state: 'paused', pausedWhy: 'landed_differs' });
+  });
+
   it('counts a commit GitHub doesn’t have as a failed try, and tells the same lead to push it', async () => {
     const { projectId } = await approvedProject();
     await projectsPass(t.services);

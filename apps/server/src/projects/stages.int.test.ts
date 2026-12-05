@@ -29,7 +29,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { createProject } from './commands';
+import { createProject, pauseProject, resumeProject } from './commands';
 import { newMilestone } from './record';
 import { projectsPass } from './sweep';
 
@@ -449,6 +449,32 @@ describe('a roadmap approved again', () => {
     const { m } = await milestone(projectId);
     expect(m).toMatchObject({ state: 'gate', approvedCommit: null });
     expect(m.handoffs.ready).toBe(ready);
+  });
+});
+
+describe('paused before Go ahead', () => {
+  it('runs once the person lets it go on, when they approved the roadmap while it was paused', async () => {
+    const { projectId, planId, stepId } = await aProject({ state: 'queued' });
+    await db()
+      .update(projects)
+      .set({
+        state: 'roadmap',
+        approval: null,
+        ask: {
+          kind: 'roadmap',
+          stepId,
+          fingerprint: 'fp',
+          commit: null,
+          at: t.services.clock().toISOString(),
+        },
+      })
+      .where(eq(projects.id, projectId));
+    expect((await t.commit(IDS.mara, pauseProject, { projectId, why: 'person' })).status).toBe('ok');
+    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
+    expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+    expect((await milestone(projectId)).project.state).toBe('running');
+    await projectsPass(t.services);
+    expect(await thread(projectId, 'lead')).toBeTruthy();
   });
 });
 

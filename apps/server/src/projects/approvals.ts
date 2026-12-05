@@ -58,6 +58,8 @@ export async function projectGoAhead(
     if (!project.fingerprint || ask.fingerprint !== project.fingerprint) throw conflict(ROADMAP_CHANGED);
     set.approval = { fingerprint: project.fingerprint, at: ctx.at, by: ctx.actor.id };
     if (project.state === 'roadmap') set.state = 'running';
+    // Approved while paused: it goes on running once the person lets it, not back to waiting for this Go ahead.
+    if (project.state === 'paused' && project.pausedFrom === 'roadmap') set.pausedFrom = 'running';
     // A milestone Cancel stopped starts again where it was, under the new approval; one whose lead wasn't told to land
     // yet goes through the gate again, as the roadmap now says (its sensitive files, its councils).
     milestones = milestones.map((m) =>

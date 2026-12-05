@@ -161,7 +161,13 @@ export async function followLanding(
     // is followed, not checked again.
     const accepted = m.handoffs.landingOk === landed;
     if (accepted && !onMain) return;
-    const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, landed, approved, mainSeen) : null;
+    // What landed is read from the default branch, not taken from the lead's line: a line naming the approved commit
+    // itself would otherwise skip whatever the landing added on top of it.
+    const checked =
+      onMain && sameSha(landed, approved)
+        ? ((await landingOnMain(gh.adapter, gh.repo, approved, head.sha, mainSeen)) ?? landed)
+        : landed;
+    const before = onMain ? await landedAsApproved(gh.adapter, gh.repo, checked, approved, mainSeen) : null;
     // What the milestone changed decides whether it must reach Beta: only Whombat's own runtime files do. When the
     // default branch held the approved commit before the landing (it got there early), what it changed is unknown.
     const early = before !== null && contains(await gh.adapter.compareStatus(gh.repo, approved, before));
@@ -169,7 +175,7 @@ export async function followLanding(
     const runtime = isOwnRepository(gh.repo) && affectsRuntime(own?.files ?? null, own?.truncated ?? true);
     await services.pipeline.commit(
       landedChecked,
-      { projectId: project.id, stepId: m.stepId, landed, ok: before !== null || accepted, runtime },
+      { projectId: project.id, stepId: m.stepId, landed, checked, ok: before !== null || accepted, runtime },
       projectCommit(project),
     );
   });
@@ -177,6 +183,32 @@ export async function followLanding(
 
 /** Most commits between the approved one and what landed that the check reads: more means it isn't a landing. */
 const LANDING_DEPTH = 50;
+
+/**
+ * The commit that brought `approved` to the default branch: from its newest commit back along first parents, the
+ * oldest that holds both it and what Whombat last saw there (the landing merge, or the pushed branch's tip). Null when
+ * the default branch doesn't hold it, or it is further back than a landing goes.
+ */
+export async function landingOnMain(
+  adapter: GitHubAdapter,
+  repo: string,
+  approved: string,
+  head: string,
+  mainSeen: string | null,
+): Promise<string | null> {
+  const holds = async (base: string, sha: string) =>
+    sameSha(base, sha) || contains(await adapter.compareStatus(repo, base, sha));
+  const both = async (sha: string) =>
+    (await holds(approved, sha)) && (!mainSeen || (await holds(mainSeen, sha)));
+  if (!(await both(head))) return null;
+  let at = head;
+  for (let n = 0; n < LANDING_DEPTH; n++) {
+    const first = (await adapter.commitParents(repo, at))?.[0];
+    if (!first || !(await both(first))) return at;
+    at = first;
+  }
+  return null;
+}
 
 /**
  * Whether `landed` holds `approved` with nothing else of its own; then the default branch as it was just before the
