@@ -12555,3 +12555,18 @@ minor: new session operations, device ops, manager paths and control endpoints; 
   session); `Passkey.rpId` and `KitEnvelope.rpId` optional (`whombat.app` on a kit your own passkey locks, so the
   touch that brings it back asks under that RP ID), and so are `PlaceKitRecord.rpId` (`@whombat/core/backup`, last in
   the file so other files keep their bytes) and `BackupFoundKit.rpId`.
+
+## CT-1811…CT-1813 House without Home Assistant — contracts 4.21.0 (2026-12-05)
+
+Whombat House runs on its own after an import from Home Assistant, and both can run side by side meanwhile (Whombat
+house-switch-off.md, house-wall-screens.md, house-alarm.md). A minor: optional fields and one more ref prefix, nothing
+taken away; the session goes from minor 25 to 85, every step optional for older apps.
+
+- **CT-1811** A desk widget may name the house: `DESK_WIDGET_REF_RE` takes `house:` (`DESK_HOUSE_REF` =
+  `house:home`), and figures and panels may name it (`deskWidgetSpecProblem`). The console page draws them like any
+  other figures or panel; a page before 4.21 leaves a widget with that ref out.
+- **CT-1812** `PushRequest` (device push) and the runtime's push take an optional `urgent: true` for a household safety
+  alert (time-sensitive on iOS, high priority on Android's urgent channel). A control before 4.21 refuses it (strict:
+  400 `validation_failed`), and the box sends the push again as an ordinary one.
+- **CT-1813** Also since 4.20.0: `UpdateFacts.rollout` (a `window` wait only the rollout's start holds), key ids that
+  never find an inherited value in either language, and a link code that folds only `a–z`.
