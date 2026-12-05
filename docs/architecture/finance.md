@@ -969,13 +969,20 @@ It never sends, marks, moves or labels anything.
 - **The day stored mail came in** (`mail/received-days.ts`). The intake keeps each message's own date with the
   documents it stores (`source_ref.receivedAt`); mail stored before it did has none. A round at the start and with
   Finance's hourly rounds, on each box with Finance on, takes up to 1,000 such source rows a box whose mail source is
-  still there and on, on an active connection with mail (`mailDayToLookUp`; any other is left as it is), asks the
-  mailbox for each message's header (`folderMessage`) signed by Finance's mail signer, and stores the dates 25 messages
-  a command (`finance_mail_dated`, event `finance.mail_dated` with counts only). Copies under one Message-ID take one
-  day, from a copy that has one already without asking. A message that went, left its folder or has no date is marked
-  `receivedAtMissing` and isn't asked again. The mailbox is waited for as the intake does; a rate limit, a sign-in that
-  went or three failures in a row end the round for that mailbox, and the next round goes on. The same command dates
-  Whombat's own drafts of those documents again, as the owner's answer does (`draftFollowsArrival`).
+  still there and on and still reads the folder the row was stored from, on an active connection with mail
+  (`mailDayToLookUp`; any other is left as it is: a source the owner pointed at another folder keeps its id, and its
+  earlier folder isn't read), asks the mailbox for each message's header (`folderMessage`) signed by Finance's mail
+  signer, and stores the dates 25 messages a command (`finance_mail_dated`, event `finance.mail_dated` with counts
+  only). The owner may change a source while a round goes: each place is checked against `mailDayToLookUp` again right
+  before its mailbox is asked, and the command dates only rows that still pass it. Copies under one Message-ID take
+  one day, from a copy that has one already without asking. A message that went, left its folder or has no date is
+  marked `receivedAtMissing` and isn't asked again, once every place it was stored from answered; one with a place
+  that couldn't be asked this round (its mailbox busy or signed out, its folder no longer read) waits for the next.
+  The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
+  round for that mailbox, and the next round goes on. The same command dates Whombat's own drafts of those documents
+  again, as the owner's answer does (`draftFollowsArrival`). A dossier's documents carry the mail's own date
+  (`mailedAt`, the earliest of its mail source rows', null while none is known), which the document page's header
+  shows as the day it came in; without it the header says the day Whombat saved it.
 
 Looks ahead leaves out mail Finance takes when it sweeps the inbox, before any triage list, matter or check is made
 (`mail/exclusion.ts`). Mail in a Finance source's own label or folder is left out whole. With the inbox or all

@@ -5,6 +5,7 @@
  * posts: the settlement stays a draft, unpaid. Each business's first purchase invoice arrived after its quarter: its page
  * asks the day it arrived until the owner says it. Holding's energy bill came by mail before Finance kept the mailbox's
  * date, which it still looks up; its possible copy's mail is gone from the mailbox, so its page asks with no day filled in.
+ * Neither mail's own date is known, so their pages say the day Whombat saved them.
  */
 import type {
   FinanceDossierArrival,
@@ -36,6 +37,10 @@ const roleCode = (world: World, adminId: string, role: string) =>
   world.accounts.find((a) => a.administrationId === adminId && a.role === role);
 
 export function createVatFilingFixture(world: World) {
+  for (const id of [LOOKING_UP, MAIL_GONE]) {
+    const document = world.dossiers.find((d) => d.id === id)?.documents[0]?.document;
+    if (document) document.mailedAt = null;
+  }
   const filed = new Map<string, VatFilingRecord>();
   const arrived = new Map<string, string>();
   const assessments = new Map<string, FinanceTaxAssessment[]>();

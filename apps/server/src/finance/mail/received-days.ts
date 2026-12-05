@@ -8,7 +8,10 @@
  *
  * Every copy stored under the same Message-ID takes the same day, from a copy that has one already without asking. A
  * message that went, left its folder or has no date is marked as asked, so nobody asks again and the owner is asked
- * instead. A source whose mail source or connection went, is paused or signed out is left as it is (`mailDayToLookUp`).
+ * instead; that takes an answer from every place it was stored from, so one a mailbox couldn't be asked about this round
+ * waits for the next. A source whose mail source or connection went, is paused or signed out, or that reads another
+ * folder now, is left as it is (`mailDayToLookUp`): each place is checked again right before its mailbox is asked, as
+ * the owner may change the source while a round goes, and the command keeps no answer for a row that stopped passing.
  * The mailbox is asked one message at a time, waiting while it says it is busy as the intake does; one that keeps
  * saying so ends this round for that mailbox, and the next round goes on.
  */
@@ -63,10 +66,18 @@ interface PendingRow {
   rfcMessageId: string | null;
 }
 
+/** One place a message was stored from: its connection's folder, the message there, and the rows stored from it. */
+interface Place {
+  connectionId: string;
+  folderId: string;
+  messageId: string;
+  rows: number[];
+}
+
 /** One message (every copy of it under the same Message-ID): its rows, and where the mailbox can be asked. */
 interface Message {
   rows: number[];
-  asks: { connectionId: string; folderId: string; messageId: string }[];
+  asks: Place[];
   /** The day another copy has already. */
   known: string | null;
 }
@@ -184,12 +195,19 @@ async function messagesOf(
     const key = r.rfcMessageId ? `rfc:${r.rfcMessageId}` : `mail:${r.connectionId}:${r.messageId ?? r.id}`;
     const message = out.get(key) ?? { rows: [], asks: [], known: null };
     message.rows.push(r.id);
-    if (
-      r.folderId &&
-      r.messageId &&
-      !message.asks.some((a) => a.connectionId === r.connectionId && a.messageId === r.messageId)
-    )
-      message.asks.push({ connectionId: r.connectionId, folderId: r.folderId, messageId: r.messageId });
+    if (r.folderId && r.messageId) {
+      const place = message.asks.find(
+        (a) => a.connectionId === r.connectionId && a.folderId === r.folderId && a.messageId === r.messageId,
+      );
+      if (place) place.rows.push(r.id);
+      else
+        message.asks.push({
+          connectionId: r.connectionId,
+          folderId: r.folderId,
+          messageId: r.messageId,
+          rows: [r.id],
+        });
+    }
     out.set(key, message);
   }
   const rfcIds = [...new Set(rows.flatMap((r) => (r.rfcMessageId ? [r.rfcMessageId] : [])))];
@@ -217,8 +235,9 @@ async function messagesOf(
 }
 
 /**
- * Asks the mailbox for a message's date, each place it was stored from in turn: the date (ISO), null when none could
- * say (gone, out of its folder, no date), or undefined when the mailbox couldn't be asked this round.
+ * Asks the mailbox for a message's date, each place it was stored from in turn: the date (ISO), null when every place
+ * was asked and none could say (gone, out of its folder, no date), or undefined when a place couldn't be asked this
+ * round (its mailbox busy or signed out, or its folder no longer one Finance reads): only every place's answer marks it.
  */
 async function askMailbox(
   services: Services,
@@ -230,9 +249,18 @@ async function askMailbox(
   // A row that names no message can't be asked: nothing will say its day.
   if (message.asks.length === 0) return null;
   let asked = false;
+  let skipped = false;
   for (const at of message.asks) {
+    // The owner may have taken this folder out of Finance, paused its source or signed out since the round began.
+    if (!(await stillLookedUp(services, at.rows))) {
+      skipped = true;
+      continue;
+    }
     const mailbox = await mailboxFor(services, at.connectionId, mailboxes);
-    if (!mailbox || mailbox.done) continue;
+    if (!mailbox || mailbox.done) {
+      skipped = true;
+      continue;
+    }
     try {
       const header = await ask(services, mailbox, options, () =>
         mailbox.reader.folderMessage(mailbox.token, at.folderId, at.messageId),
@@ -257,7 +285,17 @@ async function askMailbox(
       return undefined;
     }
   }
-  return asked ? null : undefined;
+  return asked && !skipped ? null : undefined;
+}
+
+/** Whether Finance still looks up the day of any of these source rows: their folder still read, on, signed in. */
+async function stillLookedUp(services: Services, rowIds: readonly number[]): Promise<boolean> {
+  const [row] = await services.db
+    .select({ id: financeDocumentSources.id })
+    .from(financeDocumentSources)
+    .where(and(inArray(financeDocumentSources.id, [...rowIds]), mailDayToLookUp()))
+    .limit(1);
+  return row !== undefined;
 }
 
 /** The mailbox of a connection, signed in once per round; null when it can't be read now. */

@@ -483,7 +483,9 @@ export const FINANCE_AI_SHARED_MAIL_MINOR = 93;
  * Session protocol minor (major 5) for a purchase whose mail's own date Finance still looks up in the mailbox (mail
  * stored before Finance kept that date): `finance.dossierArrival` answers `looking_up` and To do's `waitsOn`
  * `arrival_lookup`, and an owner asked when such a document arrived gets no day filled in (`suggested` null). Below it
- * the state is `unknown`, the draft waits in To do without `waitsOn`, and `suggested` is the day Whombat stored it.
+ * the state is `unknown`, the draft waits in To do without `waitsOn`, and `suggested` is the day Whombat stored it. A
+ * box at this minor sends a dossier's documents with the mail's own date (`mailedAt`, null while unknown) at every
+ * minor, as an older app drops what it doesn't know; an app reading an older box gets none and shows the stored day.
  */
 export const FINANCE_ARRIVAL_LOOKUP_MINOR = 94;
 

@@ -334,8 +334,15 @@ export const FinanceDocument = z.object({
   name: Text(255),
   /** Where it came from first; every later source is kept too. */
   source: z.enum(['upload', 'mail', 'import']),
+  /** When Whombat stored it. */
   receivedAt: z.string(),
   pageCount: z.number().int().min(0).nullable(),
+  /**
+   * When the mail it came in reached the mailbox, as the mailbox dates it (the earliest of its mails): null while Finance
+   * doesn't know it (stored before Finance kept that date, still looked up or not found) or it came in no mail. Sent with
+   * a dossier's documents; absent from an older box and elsewhere.
+   */
+  mailedAt: z.string().nullable().optional(),
 });
 export type FinanceDocument = z.infer<typeof FinanceDocument>;
 

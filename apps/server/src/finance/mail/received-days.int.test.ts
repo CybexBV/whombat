@@ -3,8 +3,9 @@
  * Finance stored before it kept each message's date waits for the round, which asks the fake Gmail, stores the day
  * through the commit pipeline and dates Whombat's own drafts again; until then nothing asks the owner or suggests the
  * day it was stored. A message gone from its folder falls back to asking, copies under one Message-ID take one day, a
- * paused source is left alone and a busy mailbox waits for the next round. Needs Postgres: the round reads source rows
- * by their mail source and connection, and every answer is a commit.
+ * paused source or a folder the owner took out of Finance is left alone, and a busy or signed-out mailbox waits for the
+ * next round. Needs Postgres: the round reads source rows by their mail source and connection, and every answer is a
+ * commit.
  */
 import { googleScopesFor, newId } from '@whombat/core';
 import { FINANCE_ARRIVAL_LOOKUP_MINOR, FINANCE_RATES_BEFORE_START_MINOR } from '@whombat/protocol/session';
@@ -14,6 +15,7 @@ import { storeGoogleConnection } from '../../connectors/store';
 import { GoogleApiError } from '../../connectors/types';
 import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
 import {
+  accounts,
   events,
   financeAdministrations,
   financeDocumentSources,
@@ -28,6 +30,7 @@ import { draftDossier, line, MINOR, vat, vatFilingKit } from '../../test/finance
 import { useTestServer } from '../../test/harness';
 import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
 import { financeApproveProposal, financeUpdateProposal } from '../commands/booking';
+import { financeMailSourceUpsert } from '../commands/mail';
 import { financeSetEnabled } from '../commands/settings';
 import { dateStoredMail } from './received-days';
 
@@ -69,12 +72,12 @@ afterEach(() => {
 });
 
 /** A mail source of the owner's mailbox, as the owner adds one. */
-async function mailSource(folderId: string, enabled: boolean): Promise<string> {
+async function mailSource(folderId: string, enabled: boolean, connection = connectionId): Promise<string> {
   const id = newId('financeMailSource');
   await db().insert(financeMailSources).values({
     id,
     burrowId: TEST_BURROW_ID,
-    connectionId,
+    connectionId: connection,
     provider: 'google',
     folderId,
     folderName: folderId,
@@ -110,7 +113,7 @@ async function storedMail(
   admin: string,
   issueDate: string,
   message: string,
-  more: { rfc?: string; source?: string; receivedAt?: string } = {},
+  more: { rfc?: string; source?: string; receivedAt?: string; connection?: string; folder?: string } = {},
 ) {
   const dossierId = await purchaseDossier(admin, issueDate, STORED);
   const [link] = await db()
@@ -128,9 +131,9 @@ async function storedMail(
       source: 'mail',
       sourceRef: {
         mailSourceId: more.source ?? sourceId,
-        connectionId,
+        connectionId: more.connection ?? connectionId,
         provider: 'google',
-        folderId: label,
+        folderId: more.folder ?? label,
         messageId: message,
         rfcMessageId: more.rfc ?? `<${message}@example.com>`,
         sender: 'billing@example.com',
@@ -195,6 +198,12 @@ async function todoRow(admin: string, proposalId: string, minor = LOOKUP) {
 const arrival = (dossierId: string, minor = LOOKUP) =>
   apiCall('finance.dossierArrival', { query: { dossierId } }, minor);
 
+/** The mail's own date the document's page shows (`mailedAt` of its first document). */
+async function mailedAt(dossierId: string) {
+  const answer = await apiCall('finance.dossiersGet', { params: { dossierId } });
+  return answer.dossier.documents[0]?.document.mailedAt;
+}
+
 async function approveAt(proposalId: string, minor = LOOKUP) {
   const [p] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
   return t.commit(IDS.mara, financeApproveProposal, {
@@ -212,6 +221,39 @@ const refusedFor = (reason: string) => ({
 /** One round, without waiting on a busy mailbox. */
 const round = () => dateStoredMail(t.services, undefined, { busyWaitsMs: [], sleep: async () => {} });
 
+/** The owner points a mail source at another folder of the same mailbox, as Settings → Finance → Mail does. */
+async function moveSource(id: string, admin: string, folderId: string) {
+  const out = await t.commit(IDS.mara, financeMailSourceUpsert, {
+    id,
+    connectionId,
+    folderId,
+    folderName: folderId,
+    administrationIds: [admin],
+    activeFrom: '2025-01-01',
+    enabled: true,
+    provider: 'google',
+  });
+  if (out.status !== 'ok') throw new Error(JSON.stringify(out));
+}
+
+/** A second Gmail connection of the box, on another account, reading `folderId` of the same fake mailbox. */
+async function secondMailbox(folderId: string) {
+  const accountId = newId('account');
+  await db().insert(accounts).values({ id: accountId, email: 'second@example.com' });
+  const conn = await storeGoogleConnection(t.services, {
+    accountId,
+    requested: ['mail'],
+    tokens: {
+      accessToken: FAKE_ACCESS_TOKEN,
+      refreshToken: FAKE_REFRESH_TOKEN,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      scopes: googleScopesFor(['mail']),
+    },
+    user: { sub: 'sub-second', email: 'second@example.com', name: 'Second' },
+  });
+  return { accountId, connectionId: conn.id, sourceId: await mailSource(folderId, true, conn.id) };
+}
+
 describe('the day stored mail came in', () => {
   it('waits for the mailbox, then dates a Q1 invoice the earlier runtime put in Q4 back in Q1', async () => {
     const { admin } = await covered('Mailbox Q1 BV');
@@ -226,6 +268,7 @@ describe('the day stored mail came in', () => {
 
     // Until the mailbox says, nothing asks the owner or offers the day it was stored, and it doesn't book.
     expect(await arrival(dossierId)).toMatchObject({ state: 'looking_up', suggested: null, arrivedOn: null });
+    expect(await mailedAt(dossierId)).toBeNull();
     expect(await todoRow(admin, draftId)).toMatchObject({ group: 'look', waitsOn: 'arrival_lookup' });
     const older = await todoRow(admin, draftId, MINOR);
     expect(older).toMatchObject({ group: 'look' });
@@ -241,6 +284,8 @@ describe('the day stored mail came in', () => {
     expect(await round()).toMatchObject({ dated: 1, missing: 0, redrafted: 1, failed: 0 });
     expect(await refOf(documentId)).toMatchObject({ receivedAt: '2025-02-12T10:00:00.000Z' });
     expect(await arrival(dossierId)).toMatchObject({ state: 'on_time', arrivedOn: '2025-02-12' });
+    // The page dates the mail by the mailbox's day, not the day Whombat stored it.
+    expect(await mailedAt(dossierId)).toBe('2025-02-12T10:00:00.000Z');
     const live = await liveDraft(dossierId);
     expect(live.entryDate).toBe('2025-02-10');
     await placeLines(live.id);
@@ -425,5 +470,80 @@ describe('the day stored mail came in', () => {
     expect(await refOf(busy.documentId)).toMatchObject({ receivedAt: '2025-07-08T09:00:00.000Z' });
     expect(await refOf(held.documentId)).not.toHaveProperty('receivedAt');
     expect(await refOf(held.documentId)).not.toHaveProperty('receivedAtMissing');
+  });
+
+  it('never asks a folder the owner took out of Finance, nor keeps an answer from one', async () => {
+    const { admin } = await covered('Mailbox moved BV');
+    const before = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills before');
+    const after = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills after');
+    const early = await mailSource(before, true);
+    deliver('early', '2025-08-04T09:00:00Z', [before]);
+    const moved = await storedMail(admin, '2025-08-01', 'early', { source: early, folder: before });
+    expect(await arrival(moved.dossierId)).toMatchObject({ state: 'looking_up' });
+
+    // The owner points the same source at another folder: its earlier folder's mail isn't looked up any more.
+    await moveSource(early, admin, after);
+    expect(await arrival(moved.dossierId)).toMatchObject({ state: 'ask', suggested: null });
+    const asks = vi.spyOn(fake, 'folderMessage');
+    expect(await round()).toMatchObject({ dated: 0, missing: 0, failed: 0 });
+    expect(asks).not.toHaveBeenCalled();
+    expect(await refOf(moved.documentId)).not.toHaveProperty('receivedAt');
+    expect(await refOf(moved.documentId)).not.toHaveProperty('receivedAtMissing');
+    asks.mockRestore();
+
+    // While a round goes: the owner moves both sources after the mailbox answered for the first message. Its answer
+    // isn't kept, and the second message's folder isn't asked.
+    const first = await mailSource(before, true);
+    const second = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills second');
+    const other = await mailSource(second, true);
+    deliver('during-1', '2025-08-05T09:00:00Z', [before]);
+    deliver('during-2', '2025-08-06T09:00:00Z', [second]);
+    const one = await storedMail(admin, '2025-08-01', 'during-1', { source: first, folder: before });
+    const two = await storedMail(admin, '2025-08-01', 'during-2', { source: other, folder: second });
+    const ask = fake.folderMessage.bind(fake);
+    const asked = vi.spyOn(fake, 'folderMessage').mockImplementation(async (token, folderId, messageId) => {
+      const header = await ask(token, folderId, messageId);
+      await moveSource(first, admin, fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills elsewhere'));
+      await moveSource(other, admin, fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills elsewhere too'));
+      return header;
+    });
+    expect(await round()).toMatchObject({ dated: 0, missing: 0, failed: 0 });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked.mock.calls[0]?.[2]).toBe('during-1');
+    expect(await refOf(one.documentId)).not.toHaveProperty('receivedAt');
+    expect(await refOf(two.documentId)).not.toHaveProperty('receivedAt');
+    expect(await refOf(two.documentId)).not.toHaveProperty('receivedAtMissing');
+  });
+
+  it('marks a message stored through two mailboxes missing only once both were asked', async () => {
+    const { admin } = await covered('Mailbox twice BV');
+    const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Shared bills');
+    const second = await secondMailbox(theirs);
+    // Only the second mailbox's folder has it: the first answers that it isn't there.
+    deliver('twice', '2025-09-02T09:00:00Z', [theirs]);
+    const mine = await storedMail(admin, '2025-09-01', 'twice', { rfc: '<twice@example.com>' });
+    const shared = await storedMail(admin, '2025-09-01', 'twice', {
+      rfc: '<twice@example.com>',
+      source: second.sourceId,
+      connection: second.connectionId,
+      folder: theirs,
+    });
+
+    // The second mailbox can't be signed in to this round: nothing is marked, and it is still looked up.
+    const tokens = t.services.google.tokens;
+    const signIn = tokens.accessFor.bind(tokens);
+    vi.spyOn(tokens, 'accessFor').mockImplementation((accountId, ...rest) =>
+      accountId === second.accountId ? Promise.reject(new Error('signed out')) : signIn(accountId, ...rest),
+    );
+    expect(await round()).toMatchObject({ dated: 0, missing: 0 });
+    expect(await refOf(mine.documentId)).not.toHaveProperty('receivedAtMissing');
+    expect(await refOf(shared.documentId)).not.toHaveProperty('receivedAtMissing');
+    expect(await arrival(mine.dossierId)).toMatchObject({ state: 'looking_up' });
+    vi.restoreAllMocks();
+
+    // Signed in again, it gives the day both copies take.
+    expect(await round()).toMatchObject({ dated: 2, missing: 0 });
+    expect(await refOf(mine.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
+    expect(await refOf(shared.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
   });
 });

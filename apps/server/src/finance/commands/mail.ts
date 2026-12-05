@@ -33,7 +33,7 @@ import { cursorJson, IntakeCursorSchema, readCursor, startScan } from '../mail/c
 import { requireFinanceMailSigner } from '../mail/principal';
 import { type MailSourceRow, ownerMailConnection } from '../mail/sources';
 import { financeCommand, publishFinanceChanged } from '../module';
-import { LATE_DOSSIER_KINDS } from '../vat-filing/arrival';
+import { LATE_DOSSIER_KINDS, mailDayToLookUp } from '../vat-filing/arrival';
 import { draftFollowsArrival } from '../vat-filing/follow';
 
 /** The first instant of `day` on the box's clock. */
@@ -410,7 +410,9 @@ export const MAIL_DATED_MAX = 25;
  * The days mail Finance stored without them came in, as the mailbox gives them now (`../mail/received-days.ts`): each
  * item's source rows (one message, and every copy of it stored under the same Message-ID) take the mailbox's date, or,
  * with `receivedAt` null, are marked as asked so nobody asks again (the message went, left the folder or has no date).
- * A row someone or something dated meanwhile keeps its day. Whombat's own drafts of the documents whose day changed
+ * A row someone or something dated meanwhile keeps its day, and one Finance no longer looks up (its folder taken out of
+ * Finance, its source paused or gone, its connection signed out since the mailbox was asked) is left as it is, so an
+ * answer from a folder the owner took out is never kept. Whombat's own drafts of the documents whose day changed
  * follow the day the rule gives now (`draftFollowsArrival`). Events carry counts only.
  */
 export const financeMailDated = financeCommand({
@@ -443,9 +445,7 @@ export const financeMailDated = financeCommand({
           and(
             eq(financeDocumentSources.burrowId, ctx.burrow.id),
             inArray(financeDocumentSources.id, item.sourceRowIds),
-            eq(financeDocumentSources.source, 'mail'),
-            sql`${ref}->>'receivedAt' is null`,
-            sql`${ref}->>'receivedAtMissing' is null`,
+            mailDayToLookUp(),
           ),
         )
         .returning({ documentId: financeDocumentSources.documentId });

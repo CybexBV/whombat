@@ -356,7 +356,9 @@ export function DossierScreen({
               ) : null}
             </div>
           </div>
-          <p className={fin.sub}>{subLine(dossier, admin, fmt)}</p>
+          <p className={fin.sub} data-dossier-subline="">
+            {subLine(dossier, admin, fmt)}
+          </p>
         </div>
         {stale ? (
           <Notice warn>
@@ -682,7 +684,11 @@ export function DossierScreen({
   );
 }
 
-/** “Purchase invoice · Voorbeeld Holding B.V. · e-invoice and PDF · came in by mail, 9 Apr”. */
+/**
+ * “Purchase invoice · Voorbeeld Holding B.V. · e-invoice and PDF · came in by mail, 9 Apr”. A mail is dated by the
+ * mailbox's own date; while the box doesn't know it (still looked up, or not found) the line says the day Whombat saved
+ * it instead, which may be long after the mail came. An older box sends no mail date: the stored day, as before.
+ */
 function subLine(d: FinanceDossier, admin: FinanceAdministration | null, fmt: FinanceFormat): string {
   const { t } = fmt;
   const first = d.documents[0]?.document;
@@ -691,7 +697,9 @@ function subLine(d: FinanceDossier, admin: FinanceAdministration | null, fmt: Fi
     d.documents.some((x) => x.document.mediaType === 'application/pdf');
   const came = first
     ? first.source === 'mail'
-      ? t('fin.dos.byMail', { date: fmt.dayShort(first.receivedAt) })
+      ? first.mailedAt === null
+        ? t('fin.dos.byMailSaved', { date: fmt.dayShort(first.receivedAt) })
+        : t('fin.dos.byMail', { date: fmt.dayShort(first.mailedAt ?? first.receivedAt) })
       : first.source === 'import'
         ? t('fin.dos.byImport', { date: fmt.dayShort(first.receivedAt) })
         : t('fin.dos.byYou', { date: fmt.dayShort(first.receivedAt) })

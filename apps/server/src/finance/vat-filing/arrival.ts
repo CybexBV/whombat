@@ -76,8 +76,9 @@ export interface ArrivalFacts {
 
 /**
  * A mail's source row whose own date Finance looks up again: stored without it, not yet found missing, and still read
- * from a mail source that is on, through the same connection, signed in. One whose source or connection went, or is
- * paused or signed out, is left as it is: nothing can say its day now.
+ * from a mail source that is on, through the same connection and the same folder, signed in. One whose source or
+ * connection went, is paused or signed out, or whose source now reads another folder, is left as it is: nothing can say
+ * its day now, and a folder the owner took out of Finance isn't read.
  */
 export function mailDayToLookUp(): SQL {
   const ref = financeDocumentSources.sourceRef;
@@ -90,6 +91,7 @@ export function mailDayToLookUp(): SQL {
       where ${financeMailSources.id} = ${ref}->>'mailSourceId'
         and ${financeMailSources.burrowId} = ${financeDocumentSources.burrowId}
         and ${financeMailSources.connectionId} = ${ref}->>'connectionId'
+        and ${financeMailSources.folderId} = ${ref}->>'folderId'
         and ${financeMailSources.enabled}
         and ${connections.status} = 'active'
         and 'mail' = any(${connections.services})
