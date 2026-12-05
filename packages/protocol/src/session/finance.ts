@@ -64,6 +64,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.aiReadingSet',
   'finance.dossiersReadWithAi',
   'finance.receiptDropEarly',
+  'finance.setupDismiss',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Finance's secret ops: every change (see the header). */

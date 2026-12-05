@@ -202,6 +202,41 @@ describe('placeTodo', () => {
     ]);
   });
 
+  it('counts a payment under its invoice while that invoice waits in To do, and lists it once it doesn’t', () => {
+    const waiting = facts({
+      questions: [question('q1', { reason: 'amounts_mismatch', dossierId: 'dAsked' })],
+      dossiers: [
+        dossier('dAsked', { checksOk: false }),
+        dossier('dChecked'),
+        dossier('dDrafted', { status: 'ready' }),
+        dossier('dBooked', { status: 'booked' }),
+      ],
+      drafts: [draft('pInvoice', { dossierId: 'dDrafted' })],
+      bankLines: [line('toAsked'), line('toChecked'), line('toChecked2'), line('toDrafted'), line('toBooked')],
+      relatedDossierOf: new Map([
+        ['toAsked', 'dAsked'],
+        ['toChecked', 'dChecked'],
+        ['toChecked2', 'dChecked'],
+        ['toDrafted', 'dDrafted'],
+        ['toBooked', 'dBooked'],
+      ]),
+      paymentsUnderInvoice: true,
+    });
+    const out = placeTodo(waiting).items;
+    expect(out.map((i) => [i.key, i.paymentsHere ?? 0])).toEqual([
+      ['p:pInvoice', 1],
+      ['d:dChecked', 2],
+      ['q:q1', 1],
+      // A booked invoice has no item of its own: its payment is listed, pointing to it.
+      ['b:toBooked', 0],
+    ]);
+    expect(out.find((i) => i.key === 'b:toBooked')?.relatedDossierId).toBe('dBooked');
+    // Without the option (an older app) every payment keeps its own row.
+    const older = placeTodo({ ...waiting, paymentsUnderInvoice: false }).items;
+    expect(older.filter((i) => i.kind === 'bank_line')).toHaveLength(5);
+    expect(older.every((i) => i.paymentsHere === undefined)).toBe(true);
+  });
+
   it('shows a ready dossier without a draft and a difference as a look', () => {
     expect(
       placed(

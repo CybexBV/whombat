@@ -223,6 +223,7 @@ export const SECRET_OPS = [
   'finance.receiptType',
   'finance.referenceSetVat',
   'finance.setEnabled',
+  'finance.setupDismiss',
   'finance.taxAssessmentSet',
   'finance.vatFile',
   'finance.vatFilingUndo',

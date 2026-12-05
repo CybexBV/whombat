@@ -165,14 +165,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`FINANCE_NO_DRAFT_REASON_MINOR`), omitted below it;
  * minor 86 (`FINANCE_PAYMENT_PAIRS_MINOR`) is a payment and the one invoice it pays booked in one tap:
  * `finance.bookPair`, and To do's `pair` and `paidFrom`; minor 87 (`SCREENS_IN_APP_MINOR`) is *Screens in the app*:
- * `desk.screens.update` and `inApp` on `desk.screens`.
+ * `desk.screens.update` and `inApp` on `desk.screens`; minor 91 (`FINANCE_TODO_SETUP_MINOR`) is To do starting with
+ * what the next VAT return needs: its `setup` list and `finance.setupDismiss`, `vatLines`, the `period` filter, a
+ * payment waiting under its invoice (`paymentsHere`) and the overview bank's `withoutStatements`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
  */
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 87 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 91 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -414,6 +416,15 @@ export const FINANCE_PAYMENT_PAIRS_MINOR = 86;
  * out, so an older app offers neither the switch nor the page.
  */
 export const SCREENS_IN_APP_MINOR = 87;
+
+/**
+ * Session protocol minor (major 5) for To do that starts with what the next VAT return needs: on its first page the
+ * setup list of each business (`setup`, left out for good with `finance.setupDismiss`) and the next return's line
+ * (`vatLines`); the `period` filter; a payment that only waits for its invoice counted on the invoice's row
+ * (`paymentsHere`) instead of a row of its own; and the overview bank's accounts without statements
+ * (`withoutStatements`). Below it all are left out and every payment keeps its own row.
+ */
+export const FINANCE_TODO_SETUP_MINOR = 91;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

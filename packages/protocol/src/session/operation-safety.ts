@@ -998,6 +998,8 @@ const TABLE = {
   'finance.bankPayItems': READ,
   'finance.bankPayItem': NEVER,
   'finance.bookPair': NEVER,
+  // Leaves a setup fact out of To do for good (session minor 91).
+  'finance.setupDismiss': NEVER,
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,
   'finance.receiptType': NEVER,

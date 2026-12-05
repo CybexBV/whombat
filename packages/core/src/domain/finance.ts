@@ -1366,6 +1366,8 @@ export const FinanceTodoItem = z.object({
   pair: FinanceTodoPair.optional(),
   /** `choose_administration`: the one payment of it, in a business's bank account (from FINANCE_PAYMENT_PAIRS_MINOR). */
   paidFrom: z.object({ administrationId: FinanceAdministrationId, bankLine: FinanceBankLine }).optional(),
+  /** An invoice's: its payments that wait in To do under this row instead of their own (from FINANCE_TODO_SETUP_MINOR). */
+  paymentsHere: z.number().int().min(1).optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 
@@ -1439,6 +1441,8 @@ export const FinanceBusinessFigures = z.object({
       accounts: z.number().int().min(0),
       /** What the latest statements leave unexplained after the one before (a statement is missing); null if none. */
       unexplained: MinorAmount.nullable(),
+      /** Of `accounts`, those without any statement yet (from FINANCE_TODO_SETUP_MINOR). */
+      withoutStatements: z.number().int().min(0).optional(),
     })
     .nullable(),
   /** Revenue minus expenses from the fiscal year's first day through today (or through the books' last entry). */
