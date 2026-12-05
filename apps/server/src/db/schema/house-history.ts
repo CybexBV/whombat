@@ -1,22 +1,10 @@
 /**
- * Whombat House history, energy statistics, and resumable Home Assistant statistics imports:
- * - `house_history_hourly`: permanent hourly statistics per capability (`mean`/`min`/`max` for measurements;
- *   `sum`/`state`/`change` for totals), storing canonical units and `origin` (`whombat` | `ha_import`).
- * - `house_history_short`: 5-minute short-term statistics pruned past 10 days.
- * - `house_history_imports`: resumable per-source Home Assistant long-term statistics import jobs.
+ * Whombat House's history tables: hourly and 5-minute statistics, Home Assistant statistics imports, and history to
+ * forget.
  *
- * - `house_history_forget`: capabilities whose history housekeeping deletes, in batches.
- *
- * Written by the commit pipeline (starting an import) or in bounded batches through `transactAccount` (the recorder's
- * flushes and the import's pages). Live device state stays in each engine; only rolled-up buckets are stored.
+ * Whombat House is gone: nothing reads or writes these tables any more. They stay, untyped, with their migrations so
+ * drizzle-kit still knows them, until a later release drops them.
  */
-import type {
-  HouseHistoryImportError,
-  HouseHistoryImportSensorState,
-  HouseHistoryImportState,
-  HouseHistoryStatKind,
-  HouseHistoryStoredOrigin,
-} from '@whombat/core';
 import { doublePrecision, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import { ts } from './common';
 import { houseDevices, houseSources, houses } from './house';
@@ -30,7 +18,7 @@ export const houseHistoryHourly = pgTable(
     // read and delete goes by capability, and a row is about 11% smaller without it.
     capabilityId: text('capability_id').notNull(),
     bucketStart: ts('bucket_start').notNull(),
-    statKind: text('stat_kind').$type<HouseHistoryStatKind>().notNull(),
+    statKind: text('stat_kind').notNull(),
     unit: text('unit').notNull(),
     mean: doublePrecision('mean'),
     min: doublePrecision('min'),
@@ -41,7 +29,7 @@ export const houseHistoryHourly = pgTable(
     samples: integer('samples').notNull().default(1),
     /** Milliseconds of the hour a known value covered (the weight of `mean` when merging). */
     coveredMs: integer('covered_ms').notNull().default(0),
-    origin: text('origin').$type<HouseHistoryStoredOrigin>().notNull().default('whombat'),
+    origin: text('origin').notNull().default('whombat'),
     updatedAt: ts('updated_at').notNull(),
   },
   (t) => [primaryKey({ name: 'house_history_hourly_pk', columns: [t.capabilityId, t.bucketStart] })],
@@ -55,7 +43,7 @@ export const houseHistoryShort = pgTable(
     // read and delete goes by capability, and a row is about 11% smaller without it.
     capabilityId: text('capability_id').notNull(),
     bucketStart: ts('bucket_start').notNull(),
-    statKind: text('stat_kind').$type<HouseHistoryStatKind>().notNull(),
+    statKind: text('stat_kind').notNull(),
     unit: text('unit').notNull(),
     mean: doublePrecision('mean'),
     min: doublePrecision('min'),
@@ -90,13 +78,13 @@ export const houseHistoryImports = pgTable(
     deviceId: text('device_id')
       .notNull()
       .references(() => houseDevices.id, { onDelete: 'cascade' }),
-    state: text('state').$type<HouseHistoryImportState>().notNull().default('pending'),
-    mappings: jsonb('mappings').$type<HouseHistoryImportSensorState[]>().notNull().default([]),
+    state: text('state').notNull().default('pending'),
+    mappings: jsonb('mappings').notNull().default([]),
     importedHours: integer('imported_hours').notNull().default(0),
     skippedOverlapHours: integer('skipped_overlap_hours').notNull().default(0),
     /** Runs that stopped on a passing error (Home Assistant away); a job fails for good after a few. */
     attempts: integer('attempts').notNull().default(0),
-    errorCode: text('error_code').$type<HouseHistoryImportError>(),
+    errorCode: text('error_code'),
     errorDetail: text('error_detail'),
     /** For a device that moved off Home Assistant: when it moved (the part of that hour before it comes over too). */
     moveAt: ts('move_at'),

@@ -62,7 +62,13 @@ import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { bankLinkNeeds, readsBankLink } from './bank-link/views';
 import { computeBankAnswerFlags } from './booking/answers-read';
 import { readyDossierNoDraftReasons } from './booking/dossiers';
-import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
+import {
+  counterpartyIdOfRef,
+  dayBlockedReason,
+  type OpenItemRow,
+  openItems,
+  postingBounds,
+} from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
@@ -275,6 +281,10 @@ async function gather(db: Reader, burrowId: string, query: TodoQuery) {
     draftRows,
     lineRows: [...currentLineRows.map((r) => r.line), ...preStartLineRows.map((r) => r.line)],
     differences: differenceRows,
+    /** Whether every read was whole, none cut at the scan's limit: the rows' pairs are offered only then. */
+    complete: [questions, dossierRows, draftRows, currentLineRows, preStartLineRows, differenceRows].every(
+      (rows) => rows.length < TODO_SCAN,
+    ),
   };
 }
 
@@ -318,19 +328,40 @@ interface PairPlan {
 
 /**
  * The pair a row offers: on a ready invoice draft, its one waiting payment; on a payment, its one invoice, booked
- * already or with a ready draft that leaves exactly what the payment settles.
+ * already or with a ready draft that leaves exactly what the payment settles. A draft whose item has money open in the
+ * books already (a credit note on an invoice, a second copy), or that another draft takes from too (a credit note's or
+ * a payment's draft waiting on the same invoice), leaves more or less than its own amount: no pair.
  */
 function planPair(
   place: TodoPlace,
-  ctx: { pairs: TodoPairs; readyDraftOf: ReadonlyMap<string, string> },
+  ctx: {
+    pairs: TodoPairs;
+    readyDraftOf: ReadonlyMap<string, string>;
+    allOpenItems: readonly Pick<OpenItemRow, 'administrationId' | 'itemRef' | 'open'>[];
+  },
   dossierOf: ReadonlyMap<string, DossierFacts>,
   draftOf: ReadonlyMap<string, FinanceProposal>,
+  draftsOnItem: ReadonlyMap<string, number>,
 ): PairPlan | null {
+  const openInBooks = (draft: FinanceProposal) =>
+    draft.lines.some(
+      (l) =>
+        l.itemRef !== null &&
+        ((draftsOnItem.get(`${draft.administrationId}:${l.itemRef}`) ?? 0) > 1 ||
+          ctx.allOpenItems.some(
+            (i) => i.administrationId === draft.administrationId && i.itemRef === l.itemRef && i.open !== 0,
+          )),
+    );
   const withDraft = (dossierId: string, proposalId: string | undefined): PairPlan | null => {
     const pay = ctx.pairs.paymentOfDossier.get(dossierId);
     const draft = proposalId ? draftOf.get(proposalId) : undefined;
     const dossier = dossierOf.get(dossierId);
     if (!pay || !draft || !dossier || !draftSettledBy(draft, dossier.kind, pay.amount)) return null;
+    if (openInBooks(draft)) return null;
+    // A draft whose item was put under another party than its document's pays that party: the pair weighed the document's.
+    const onItem = draft.lines.find((l) => l.itemRef !== null);
+    const itemParty = onItem?.counterpartyId ?? counterpartyIdOfRef(onItem?.itemRef);
+    if (dossier.counterpartyId && itemParty !== dossier.counterpartyId) return null;
     return {
       bankLineId: pay.bankLineId,
       dossierId,
@@ -768,21 +799,7 @@ export async function financeTodo(
           (i.questionId !== null && reasonOf.get(i.questionId) === 'choose_administration'),
       );
     const pairs = pairsWanted
-      ? await loadTodoPairs(
-          snapshot,
-          burrowId,
-          query,
-          {
-            lines: toBookRows,
-            dossiers: gathered.dossiers,
-            items: allOpenItems,
-            reservations: lookSnap?.reservations,
-            ownAccounts,
-            bounds: boundsByAdmin,
-            askedLineIds: new Set(gathered.questions.flatMap((q) => (q.bankLineId ? [q.bankLineId] : []))),
-          },
-          TODO_SCAN,
-        )
+      ? await loadTodoPairs(snapshot, burrowId, gathered.complete, TODO_SCAN)
       : NO_PAIRS;
     // An invoice's draft that *Book* books as it is: the one a pair with its payment books first.
     const readyDraftOf = new Map(
@@ -873,6 +890,14 @@ async function fill(
   const dossierOf = new Map(gathered.dossiers.map((d) => [d.id, d]));
   const questionOf = new Map(gathered.questions.map((q) => [q.id, q]));
   const draftOf = new Map(drafts.map((p) => [p.id, p]));
+  // How many drafts take from each item, by business and item: an invoice's draft shares its item with a credit note's.
+  const draftsOnItem = new Map<string, number>();
+  for (const d of drafts) {
+    for (const ref of new Set(d.lines.flatMap((l) => (l.itemRef ? [l.itemRef] : [])))) {
+      const k = `${d.administrationId}:${ref}`;
+      draftsOnItem.set(k, (draftsOnItem.get(k) ?? 0) + 1);
+    }
+  }
   const differenceOf = new Map(gathered.differences.map((d) => [d.id, d]));
   const linesByAmount = byAmount(toBookViews, (l) => amountKey(l.administrationId, l.amount, l.currency));
   // A dossier's payment that waits, for a dossier and a question about one; a line's invoice was found while placing.
@@ -897,7 +922,7 @@ async function fill(
   const pairPlans = new Map<string, PairPlan>();
   const paidFrom = new Map<string, { administrationId: string; bankLineId: string }>();
   for (const place of places) {
-    const plan = planPair(place, ctx, dossierOf, draftOf);
+    const plan = planPair(place, ctx, dossierOf, draftOf, draftsOnItem);
     if (plan) pairPlans.set(place.key, plan);
     const question = place.questionId ? questionOf.get(place.questionId) : undefined;
     const pay =
@@ -952,6 +977,11 @@ async function fill(
           : [],
       )
     : [];
+  // What To do read of own accounts covers its own businesses only: a payment “Which business?” shows from another
+  // business reads that business's itself.
+  const ownRead = pageLineRows.every((l) => ctx.allAdminIds.includes(l.adminId))
+    ? ctx.ownAccounts
+    : undefined;
   const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows, noDraftByDossier] =
     await Promise.all([
       dossierSummaries(db, burrowId, [...dossierIds], { receipts: readsFinanceReceipts(protocolMinor) }),
@@ -969,13 +999,13 @@ async function fill(
         : new Map(),
       paysItem && pageLineRows.length > 0
         ? computeCanPaysItem(db, burrowId, pageLineRows, {
-            ownAccounts: ctx.ownAccounts,
+            ownAccounts: ownRead,
             boundsByAdmin: ctx.boundsByAdmin,
           })
         : null,
       answersOn && pageLineRows.length > 0
         ? computeBankAnswerFlags(db, burrowId, pageLineRows, {
-            ownAccounts: ctx.ownAccounts,
+            ownAccounts: ownRead,
             boundsByAdmin: ctx.boundsByAdmin,
           })
         : null,

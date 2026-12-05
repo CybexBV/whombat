@@ -1,6 +1,6 @@
 /**
- * Shared automation primitives used by both `@whombat/core/domain/automation` and
- * `@whombat/core/house/automations/model` without creating a circular dependency.
+ * Automation primitives (ids, the time-change policy, a step's common fields) kept apart from
+ * `domain/automation.ts` so modules it imports can use them without a circular import.
  */
 import { z } from 'zod';
 

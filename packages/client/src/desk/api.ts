@@ -58,6 +58,8 @@ export interface DeskApi {
    */
   /** Every screen, the box's own first, and whether another can be added. */
   screens(): Promise<DeskScreensList>;
+  /** *Screens in the app* on or off (a box with `inApp` in `screens()`): the list as it is after. */
+  updateScreens(input: { inApp: boolean }): Promise<DeskScreensList>;
   /** One screen with its layout and its choices; `unknown_screen` once it's gone. */
   screen(id: string): Promise<DeskScreenDetail>;
   /** Its name (not the box's), pop-ups, layout (whole; `bad_layout`) or *What’s going on* / *Servers* choices. */
@@ -91,6 +93,7 @@ export function deskApi(session: ApplianceSession): DeskApi {
     tryOnScreen: (input) => sessionOps.deskTryOnScreen(session, input),
     setName: (name) => sessionOps.deskSetName(session, name),
     screens: () => sessionOps.deskScreens(session),
+    updateScreens: (input) => sessionOps.deskScreensUpdate(session, input),
     screen: (id) => sessionOps.deskScreenGet(session, id),
     updateScreen: (input) => sessionOps.deskScreenUpdate(session, input),
     screenViews: (input) => sessionOps.deskScreenViews(session, input),

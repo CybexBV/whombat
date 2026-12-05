@@ -239,7 +239,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   in the apps, the dialog where none of theirs works (`stepUpPasskeysHere`). On Look and fix support also reaches the
   runtime's root socket (`managed/root-socket.ts`, `root.sock` beside the admin socket, 0600: only root and the
   runtime's user), to try a change the person's way and read what came of it: Finance's mailbox test runs, listed with
-  their settings, started again and one file of a run read again, and a setting the person asked support to change
+  their settings, started again and one file of a run read again, Finance's To do as the person's newest app reads it
+  (`finance/todo-root.ts`, reads only, refused as `finance_off` while Finance is off), and a setting the person asked support to change
   (a new Finance business, a business's addresses and whether its address decides, the mail folders Finance reads),
   saved as the person through the commit pipeline; and the screens' Software page, put on the box's screen and given
   its build feed through the desk's own operations as the person (`desk/software-root.ts`).
@@ -266,7 +267,7 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   screen reads it) — Home's widgets, the connections' and devices' through `ThingWidgets`), kept at each widget's pace
   and read again in the background so the glance never
   waits, trimmed by the lock; the console gets them in `DeskGlance.grid` and `outputs`, pictures through the socket's
-  `image`, and Settings edits them with `desk.screens`, `desk.screen.*` and `desk.widgets`.
+  `image`, and Settings edits them with `desk.screens`, `desk.screen.*` and `desk.widgets`. *Screens in the app* (`desk.screens.update`, kept in `burrows.screens_in_app`, told as `desk.screens`' `inApp`) puts Screens in the apps' menu: the web's `/screens` draws a screen as it shows now, its views read with `desk.screen.views` every 10 s ([desk-display.md](../decisions/desk-display.md) DK-217).
   Pairing and discovery read the person's eligible places in one relational query, choosing the claimer's person
   before requiring their account, agent and default Chat.
   *Done today* and *Welcome back* list the tasks the agent finished in its own words (`report_done`, one per thread in
@@ -280,16 +281,18 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (`desk/widgets/accounts.ts`, views in `account-views.ts`; [desk-display-server.md](../decisions/desk-display-server.md)): *Today* and *Next
   meeting* from today's calendar, *Unread mail* from the inbox's own unread count (`inboxUnread`), read with the screen's
   person's own token, and *Pull requests* and *Waiting for review* from the GitHub mirror's tables.
-  The house (`house:home`) has widgets of its own too (`desk/widgets/house.ts`): *Home now*, *Favourites*, *Rooms* and
-  *Cameras* from House over every engine, read-only, with the person's House rights; an app below
-  `HOUSE_WALL_SCREENS_MINOR` doesn't see them and keeps them when it saves (`desk/widgets/older-apps.ts`;
-  [house-wall-screens.md](../decisions/house-wall-screens.md)).
+  A `house:` ref is still valid in a layout: nothing makes or draws such a widget, a save keeps it, and an app below
+  minor 78 doesn't see it (`desk/widgets/older-apps.ts`; [house-removed.md](../decisions/house-removed.md)).
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
   minute late), counted per minute in the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or
-  a T3 lead thread whose helpers name their round, or say “council”); and a build feed (`DeskBuildFeed`) read through an API connection
-  the widget names. Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
+  a T3 lead thread whose helpers name their round, or say “council”), from its threads at work and its 60 latest, each
+  list read 20 threads a page (`t3code/list-pages.ts`) so a reviewer that answered keeps its seat; and a build feed (`DeskBuildFeed`) read through an API connection
+  the widget names. The feed says where each change is on its way (`changes`: checked, joining main, in a release, out),
+  the day's numbers (`today`) and last night's full check (`night`); the runtime names each change after the T3 Code
+  thread on its branch, reading the branch of each listed thread and keeping it half an hour, and calls the tests, the
+  land and the newest event by those names (`software-changes.ts`). Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
   untouched): Claude's and ChatGPT's from the gateway poller's accounts, Gemini's from the Antigravity accounts in
   Fusebox's list (read once a minute). The runtime shares each maker's coding tokens equally among the work that moved in the last minute
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
@@ -299,10 +302,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (the widget's choice, else those the build feed's jobs name and the one T3 Code runs on; `software-machines.ts`)
   with their processor, memory, disk and 1-hour history, and compares each read with the one before for the newest
   event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCanvas`, `FlowsCouncil`,
-  `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 GPU-native stage with a top live pulse strip, three AI model
+  `FlowsWay`, `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 GPU-native stage with a top live pulse strip, three AI model
   cards with smooth sparklines and combined weekly bars on the left, a 60 fps HiDPI `<canvas>` token river streaming
   left-to-right into T3 Code threads, a dedicated Whombat card and a split Council Chamber in the middle, builds with
-  ETAs and release/app tiles on the right, and two full-width server cards with radial gauges, 1-hour oscilloscopes
+  each change on its way on three stops, the next release, the apps and the day's safety net on the right (with a
+  “How it works” panel over the page; a feed without `changes` gets the tests, land and CI cards), and two full-width server cards with radial gauges, 1-hour oscilloscopes
   and 3-column workloads across the bottom, falling back to static paths under reduced motion or while editing.
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity

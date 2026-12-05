@@ -6,8 +6,6 @@
 import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_ACTIONS } from './en-actions';
 import { EN_FINANCE } from './en-finance';
-import { EN_HOUSE } from './en-house';
-import { EN_HOUSE_HISTORY } from './en-house-history';
 import { EN_MEMBERS } from './en-members';
 import { EN_SERVERS } from './en-servers';
 import { EN_VAULT } from './en-vault';
@@ -1661,6 +1659,12 @@ export const EN = {
   'screenMode.next': 'Next',
   'screenMode.removed': 'This device isn’t a screen any more.',
   'screenMode.page': 'Page {name}',
+  // The apps' Screens page (desk-display.md DK-217)
+  'screensPage.title': 'Screens',
+  'screensPage.which': 'Which screen',
+  'screensPage.settings': 'Settings',
+  'screensPage.reading': 'Reading what it shows…',
+  'screensPage.couldntRead': 'Couldn’t read the screens. It tries again in a moment.',
   // Settings, sharing and team reports
   'agentsNetwork.label': 'LOCAL NETWORK',
   'agentsNetwork.failed': 'That didn’t save. Try again in a moment.',
@@ -3153,6 +3157,4 @@ export const EN = {
   ...EN_VAULT,
   ...EN_ACTIONS,
   ...EN_FINANCE,
-  ...EN_HOUSE,
-  ...EN_HOUSE_HISTORY,
 } as const satisfies MessageCatalog;

@@ -11,8 +11,9 @@
  * - Middle column: T3 Code coding threads (adapting row height cleanly from 0 to 6 threads), dedicated Whombat (Dusty)
  *   card right below T3 Code, horizontal split Council Chamber with painted burrow wall and elders, and calm Done Today
  *   list when quiet.
- * - Right column (Ship): Testing & Building pipeline cards with machine tags, luminous progress bars and live ETAs,
- *   twin Beta/Production channel tiles, and twin Android/iPhone app cards.
+ * - Right column (On its way): each change named after its thread on three stops (check, join, release), the next
+ *   Whombat release with Beta and Production, the phone apps and the day's safety net; “How it works” explains it over
+ *   the page. A builds feed without changes gets the older Testing & Building pipeline cards.
  * - Full-width bottom band: wide side-by-side server cards (The Dragon & The Beast) with radial CPU/Memory gauges,
  *   wide 1-hour live oscilloscopes and 3-column active workloads strip.
  */
@@ -23,6 +24,7 @@ import { Council } from './FlowsCouncil';
 import { Machines } from './FlowsMachines';
 import { MakerMark, Note } from './FlowsParts';
 import { Ship, ShipLabel, shipFailed } from './FlowsShip';
+import { HowItWorks, ThreadChip, threadChanges, Way, WayLabel } from './FlowsWay';
 import f from './flows.module.css';
 import {
   CODE_W,
@@ -68,6 +70,7 @@ import {
 } from './flowsText';
 import { cx, Face, keyed, Mark, useEnv, useScreenWords } from './parts';
 import type { DeskFlowDone, DeskFlowMaker, DeskFlowMakerId, DeskFlowsView, DeskFlowThread } from './types';
+import { type ChangeLook, wayAlert } from './wayText';
 import { agoText, clockText, fillWords, screenNumberText } from './words';
 
 const WHOMBAT = 'Whombat';
@@ -87,6 +90,7 @@ export const FlowsView = memo(function FlowsView({
 
   const [spotlight, setSpotlight] = useState<Spotlight>(null);
   const [canvasReady, setCanvasReady] = useState(false);
+  const [how, setHow] = useState(false);
 
   const now = Number.isFinite(parse(v.at)) ? parse(v.at) : Date.now();
 
@@ -95,6 +99,20 @@ export const FlowsView = memo(function FlowsView({
     if (!spotlight) return;
     if (spotlight.type === 'thread' && !v.threads.some((t) => t.id === spotlight.id)) setSpotlight(null);
   }, [spotlight, v.threads]);
+
+  // “How it works” closes with Escape, and isn't there while the page is edited.
+  useEffect(() => {
+    if (!how) return;
+    if (env.editing) {
+      setHow(false);
+      return;
+    }
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHow(false);
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [how, env.editing]);
 
   // Mark GPU canvas active on mount (client-only) so SSR/reduced-motion/editing keep static SVG guide paths visible.
   useEffect(() => {
@@ -157,7 +175,16 @@ export const FlowsView = memo(function FlowsView({
   const flowingCount = MAKERS.filter((id) => streams.some((s) => s.who === id)).length;
   const noThreads = v.threads.length === 0;
   const hasMakers = v.makers.length > 0;
-  const failedBuild = shipFailed(v.ship);
+  // With the changes on their way, only what needs people is red: a problem a check caught is amber.
+  const way = v.ship?.changes ? v.ship : undefined;
+  const failedBuild = way ? wayAlert(way) : shipFailed(v.ship);
+  const chips = useMemo(
+    () =>
+      way
+        ? threadChanges(way, fw, { now, timeZone: env.timeZone, locale: env.locale })
+        : new Map<string, ChangeLook>(),
+    [way, fw, now, env.timeZone, env.locale],
+  );
   const busy = v.threads.some((t) => t.state !== 'waiting') || !!v.council || totalRate >= 0.5;
 
   const toggleSpotlight = (next: Exclude<Spotlight, null>) => {
@@ -223,6 +250,7 @@ export const FlowsView = memo(function FlowsView({
           measured={measured}
           busy={busy}
           failed={failedBuild}
+          calmFailures={!!way}
           words={words}
           now={now}
           locale={env.locale}
@@ -292,6 +320,7 @@ export const FlowsView = memo(function FlowsView({
               inflow={inflowOf(`row:${thread.id}`)}
               dim={dimState ? !dimState.activeTargets.has(`row:${thread.id}`) : false}
               locked={v.locked === true}
+              change={chips.get(thread.id)}
               onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'thread', id: thread.id })}
               words={words}
               now={now}
@@ -351,9 +380,29 @@ export const FlowsView = memo(function FlowsView({
           />
         )}
 
-        {/* 4. Right column: Testing & Building (Ship) */}
-        <ShipLabel v={v} words={fw} down={down.has('builds')} />
-        {missing.has('builds') && !v.ship ? (
+        {/* 4. Right column: the changes on their way, or Testing & Building from an older builds feed */}
+        {way ? (
+          <WayLabel
+            ship={way}
+            words={fw}
+            down={down.has('builds')}
+            onHow={env.editing ? undefined : () => setHow(true)}
+          />
+        ) : (
+          <ShipLabel v={v} words={fw} down={down.has('builds')} />
+        )}
+        {way ? (
+          <Way
+            ship={way}
+            threads={v.threads}
+            words={words}
+            now={now}
+            at={v.at}
+            still={env.editing}
+            locale={env.locale}
+            timeZone={env.timeZone}
+          />
+        ) : missing.has('builds') && !v.ship ? (
           <Note
             text={fw.missing.builds}
             style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: UPPER_H }}
@@ -389,6 +438,7 @@ export const FlowsView = memo(function FlowsView({
           still={env.editing}
           className={f.flowCanvas}
         />
+        {how && <HowItWorks v={v} words={fw} onClose={() => setHow(false)} />}
       </div>
     </div>
   );
@@ -428,6 +478,7 @@ function PulseStrip({
   measured,
   busy,
   failed,
+  calmFailures,
   words,
   now,
   locale,
@@ -437,6 +488,8 @@ function PulseStrip({
   measured: boolean;
   busy: boolean;
   failed: boolean;
+  /** A failed check is a problem caught in time: amber, not red. */
+  calmFailures: boolean;
   words: Words;
   now: number;
   locale: string | undefined;
@@ -450,8 +503,9 @@ function PulseStrip({
       ? fw.justNow
       : fillWords(fw.ago, { ago: agoText(at, now, locale) })
     : '';
-  const nText = news ? newsText(news, fw) : '';
-  const newsTone = news?.kind === 'failed' ? 'bad' : news?.kind === 'waits' ? 'warn' : 'ok';
+  const nText = news ? newsText(news, fw, locale) : '';
+  const newsTone =
+    news?.kind === 'failed' ? (calmFailures ? 'warn' : 'bad') : news?.kind === 'waits' ? 'warn' : 'ok';
 
   const rateOf = (id: DeskFlowMakerId) => v.makers.find((m) => m.id === id)?.rate ?? 0;
   const denom = Math.max(1, totalRate);
@@ -606,6 +660,7 @@ function ThreadRow({
   inflow,
   dim,
   locked,
+  change,
   onSelect,
   words,
   now,
@@ -619,6 +674,8 @@ function ThreadRow({
   inflow: readonly Flow[];
   dim: boolean;
   locked: boolean;
+  /** How the change it works on is getting on, when the builds say. */
+  change?: ChangeLook | undefined;
   onSelect?: (() => void) | undefined;
   words: Words;
   now: number;
@@ -684,7 +741,7 @@ function ThreadRow({
             ))}
           </span>
         )}
-        {t.step && <span className={f.step}>{t.step}</span>}
+        {change ? <ThreadChip look={change} /> : t.step && <span className={f.step}>{t.step}</span>}
       </div>
     </div>
   );

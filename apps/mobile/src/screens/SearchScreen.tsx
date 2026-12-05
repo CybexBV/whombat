@@ -11,7 +11,6 @@ import { StackActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { FigureName } from '@whombat/avatars/figures';
 import { threadRows } from '@whombat/client';
-import { useHouseStatus } from '@whombat/client/house/status';
 import { useChatRooms, useChatThreads, useHomeOverview, useHostInfo } from '@whombat/client/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
@@ -76,7 +75,6 @@ export function SearchScreen({ navigation, route }: Props) {
     enabled: !!rooms.feedback?.id,
   });
   const overview = useHomeOverview({ params: { burrow: slug } });
-  const house = useHouseStatus(slug).shown;
   const servers = useServerFacts();
   const pages = useSettingsPagesHere();
   // Running is a page where the Whombat runs the assistant's services.
@@ -99,10 +97,9 @@ export function SearchScreen({ navigation, route }: Props) {
         assistant: words.Name,
         servers,
         feedback: !!rooms.feedback,
-        house,
         locale: rawLocale,
       }),
-    [threads, overview.data?.things, settings, words.Name, servers, rooms.feedback, house, rawLocale],
+    [threads, overview.data?.things, settings, words.Name, servers, rooms.feedback, rawLocale],
   );
   const loading = !rooms.known || chat.isLoading || feedback.isLoading || overview.isLoading;
   const failed =

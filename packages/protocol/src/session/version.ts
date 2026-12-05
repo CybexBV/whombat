@@ -19,35 +19,6 @@ export const ProtocolVersion = z.object({
 export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
 
 /**
- * Session protocol minor (major 5) for moving Home Assistant's alarm panel onto Whombat's alarm: the alarm settings'
- * `trial` (arms, watches and tells, never sounds a siren) and `haPanels`, `alarmPanels` on `house.haAutomations.read`,
- * and `house.haAutomations.alarmPanel` (owner only). Below it the settings leave both out and a save keeps them.
- */
-export const HOUSE_ALARM_MOVE_MINOR = 82;
-
-/**
- * Session protocol minor (major 5) for Home or Away from a phone that may be locked: `house.presence.reporter.set`
- * registers a presence-only key for this device and house, and a session opened with that key (welcome channel
- * `presence`) may only send `house.presence.set`, which then answers with the house's circle too. Older boxes have
- * no such op: the phone reports with its own key while it is unlocked.
- */
-export const HOUSE_PHONE_PRESENCE_MINOR = 83;
-
-/**
- * Session protocol minor (major 5) of room screens that show the owner's doors, whole-house scenes and calendar and open
- * a picked door without a PIN, camera stills from any House engine, and House's own desk widgets (`house:` refs, which
- * a box leaves out of an older app's screens). Whombat house-wall-screens.md.
- */
-export const HOUSE_WALL_SCREENS_MINOR = 78;
-
-/**
- * Session protocol minor (major 5) with Whombat House without Home Assistant: `house.ha.needs`, `house.ha.pause` and
- * `house.ha.remove` (owner only), a House source's `paused` and `retired`, and a removed Home Assistant's kept source in
- * the settings' sources. Apps below it get `not_found` from these ops and never see a kept source.
- */
-export const HOUSE_SWITCH_OFF_MINOR = 76;
-
-/**
  * This package's session protocol version: major 5 since contracts 4.0 (Whombat report-trackers.md): one tracker's
  * operations, kinds and tools became every report tracker's (`tracker.item`, `tracker.update`, `tracker.decide`, the
  * `tracker` trigger and steps, `tracker_item` and `tracker_read`), and the feedback's connected-system source went
@@ -165,48 +136,23 @@ export const HOUSE_SWITCH_OFF_MINOR = 76;
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is a business
- * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
- * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 43
+ * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 43
  * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
  * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Finance's year-end
  * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`); minor 45 is the ECB's reference rates
- * for invoices in another currency; minor 46 is Whombat House for members (`house.permissions.set`, `house.changed`,
- * member allowlist for House ops, and the `house` backup category; apps below minor 46 get no House for members and no
- * `house` category in backup lists); minor 47 is the owner's Home Assistant inventory (`house.inventory.*`, owner
- * only); minor 48 adds Whombat scenes (`house.scenes`, `house.scene.set`, `house.scene.remove`, `house.scene.run`,
- * per-room All off, and room scene lists); minor 49 adds Whombat House presence (`house.presence`,
- * `house.presence.set`, `spot`, `people`), house alerts (`alerts`, `coldWatch`, `house_alert` pushes and `HouseLink`),
- * and camera stills (`house.image` via export stream); minor 50 adds Whombat House room screens (`house.roomScreens.*`,
- * `screen.house.*`, `welcome.screenKind`, room-screen enrollment via `enroll.display.status`, and read-only room-scoped
- * `house` subscriptions); minor 51 adds House setup preview (`house.preview`), initial `deviceClasses` on
- * `house.setup`, and Beaufort wind force (`windBft`) on outside weather; minor 52 is overdue sales invoices and tax, KVK and
+ * for invoices in another currency; minor 52 is overdue sales invoices and tax, KVK and
  * accountant-handover dates (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do
  * `overdue_invoice` and `deadline` items, `only=overdue|deadlines`, and Overview's `nextDeadline` and
  * `overdueSalesCount`);
- * minor 53 is Whombat House's native house service setup (`house.native.*` ops and the `house-setup-file` upload
- * target for large setup file imports; owner only); minor 54 is the streamed period package for the accountant
- * (`finance.exportsPackage`); minor 55 is Whombat House's alarm mode (`house.alarm.get`, `house.alarm.set`,
- * `arm_night`); minor 56 is moving Home Assistant automations, scripts, scenes and helpers into Whombat
- * (`house.haAutomations.*`, owner only); minor 57 is moving devices off Home Assistant (`house.move.*` ops, `moveOffer`
- * on device detail and inventory, and `kind: 'house'` automation triggers and steps; owner only); minor 58 is Whombat
- * House's Apple Home bridge (`house.appleHome*` ops; owner only); minor 59 is House history, energy figures, and
- * importing Home Assistant's long-term hourly statistics (`house.history`, `house.energy`, `house.history.import`,
- * `house.history.imports`); minor 60 wires house automations into Whombat's one Automations list
- * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
- * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is dated VAT schemes
+ * minor 54 is the streamed period package for the accountant (`finance.exportsPackage`); minor 61 is dated VAT schemes
  * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting;
- * minor 62 is Finance's receipts with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 63 lets members
- * list and run the scenes they may use (`house.scenes`, `house.scene.run`); minor 64 shows when a house automation
- * can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may
- * turn one on; minor 65 is Finance's bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`,
+ * minor 62 is Finance's receipts with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 65 is Finance's bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`,
  * `finance.bankLinkRemove`, `finance.bankLinkAccountRemove` and To do's `bankLinks`); minor 66 is a business
  * recognised by its full legal name alone (the routing rule `buyer_legal_name`);
  * minor 67 is re-matching payments after their invoice is booked and the double check on costs
  * (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason, refusal and list items, and the cost
  * answers' names in a draft's origin); minor 68 is the cost answers *Receipt lost* and *No receipt for this kind*
- * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 extends house automations with light white levels, trigger ids and
- * `trigger` conditions, calendar `months` on time checks, live reading `parts` on notify steps, and `source` on
- * `set_media`; minor 70 is the screens' Software page (the `software` widget and its `flows` view); minor
+ * (`FINANCE_COST_ANSWERS_MINOR`); minor 70 is the screens' Software page (the `software` widget and its `flows` view); minor
  * 71 is opt-in per-business AI reading for receipt photos and unreadable PDFs (`FINANCE_AI_READING_MINOR`); minor 72 is a VAT return
  * marked filed, its settlement and payment, and *Set aside* (`finance.vatFiling`, `finance.vatFile`,
  * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
@@ -217,73 +163,25 @@ export const HOUSE_SWITCH_OFF_MINOR = 76;
  * (`FINANCE_SAME_SUPPLIER_MINOR`: `finance.dossiersSameSupplier` and `sameSupplier` on a dossier's answer); minor
  * 75 adds optional `noDraftReason` on Finance's To do items for a `ready` dossier without a draft
  * (`FINANCE_NO_DRAFT_REASON_MINOR`), omitted below it;
- * minor 76 (`HOUSE_SWITCH_OFF_MINOR`) is House without Home Assistant: what still needs it (`house.ha.needs`), pausing
- * it (`house.ha.pause`), removing it safely (`house.ha.remove`), a source's `paused` and `retired`, and the inventory's
- * device left partly in Home Assistant by a move;
- * minor 77 is Whombat House wiring (`HOUSE_WIRING_MINOR`: lock actions moved out of imported Home Assistant scenes into
- * automation steps, `scene_locks_to_steps` and `scene_locks_not_allowed`);
- * minor 78 (`HOUSE_WALL_SCREENS_MINOR`) is room screens with the owner's doors, whole-house scenes and calendar, a
- * door opened from the screen without a PIN (`screen.house.door`), camera stills from any House engine, and House's
- * own desk widgets (`house:` refs);
- * minor 79 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
- * `house.energy.candidates`, `house.energy.picks.set`; owner only);
- * minor 80 (`HOUSE_HEATING_MOVES_MINOR`) adds Move all matched (`scope: 'matched'`, `stayingDevices`), Nibe coil
- * matching with owner confirmation (`coil_address`, `owner_confirm`, `owner_confirmation_required`, `ownerConfirm`),
- * NibeGW guided gateway handover (`handover`, `gatewayPreviousTarget`), and `house.native.configure` (Nibe read-only
- * side-by-side relay and KNX setpoint-shift step calibration);
- * minor 81 is UniFi Protect inside House (`HOUSE_PROTECT_MINOR`: live Protect state and events, `smart_detection`
- * capability name key, and moving Home Assistant's `unifiprotect` devices onto the Protect engine with
- * `nativeIntegration: 'unifi_protect'`);
- * minor 82 moves Home Assistant's alarm panel onto Whombat's alarm (`HOUSE_ALARM_MOVE_MINOR`: the alarm's `trial` and
- * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`);
- * minor 83 is Home or Away from a locked phone: `house.presence.reporter.set` registers a presence-only key, whose
- * sessions (the welcome's `presence` channel) may only report Home or Away (`HOUSE_PHONE_PRESENCE_MINOR`);
- * minor 84 (`HOUSE_IMPORT_LEFTOVERS_MINOR`) adds trigger-device alert parts (`trigger_device`), button event kinds
- * (`lastEventKind`, `eventTypes`), additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
- * dynamic `input_datetime` time bounds), sequence plain-words `summaries` on `house.automations.sequences`, and `or`
- * group `checks` in `HouseHaSummaryCondition`;
- * minor 85 (`HOUSE_SETUP_FIRST_MINOR`) makes House setup native-first: `house.preview` lists running native
- * integrations (`nativeSources`) and their rooms first and marks catalog connections (Home Assistant, Victron,
- * Protect) as optional imports (`selected: false`), while older sessions keep the previous catalog-only preview;
  * minor 86 (`FINANCE_PAYMENT_PAIRS_MINOR`) is a payment and the one invoice it pays booked in one tap:
- * `finance.bookPair`, and To do's `pair` and `paidFrom`.
+ * `finance.bookPair`, and To do's `pair` and `paidFrom`; minor 87 (`SCREENS_IN_APP_MINOR`) is *Screens in the app*:
+ * `desk.screens.update` and `inApp` on `desk.screens`; minor 88 (`UNIFIED_APP_MINOR`) is the unified
+ * `app.whombat.com` entry point and Whombat purpose/accent identity (`burrows.setPurpose`, `Burrow.purpose`/`accent`,
+ * `app.whombat.com` door/passkey origins).
+ *
+ * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
+ * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
+ * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
  */
-export const HOUSE_WIRING_MINOR = 77;
-
-export const HOUSE_ENERGY_PICKS_MINOR = 79;
-
-/**
- * Session protocol minor (major 5) for heating and moving tools: Move all matched (`scope: 'matched'`,
- * `stayingDevices`), Nibe coil-address matching with owner confirmation (`ownerConfirm`, `coil_address`,
- * `owner_confirm`, `owner_confirmation_required`), NibeGW guided handover (`handover`, `gatewayPreviousTarget`), and
- * live native instance settings (`house.native.configure`, plus `protocol`, `gatewayHost` and `relay` on
- * `HouseNativeInstanceSummary`). Older sessions omit these fields and do not offer `scope: 'matched'` or Nibe relay.
- */
-export const HOUSE_HEATING_MOVES_MINOR = 80;
-
-/**
- * Session protocol minor (major 5) extending house automations and Home Assistant migration with trigger-device alert
- * parts, button event kinds, additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
- * dynamic time-window helper bounds), plain-words sequence `summaries`, and expanded `or` group summary `checks`.
- */
-export const HOUSE_IMPORT_LEFTOVERS_MINOR = 84;
-
-/**
- * Session protocol minor (major 5) for native-first House setup: `house.preview` includes `nativeSources` and tags
- * native rooms and groups with `nativeInstanceId`, and marks catalog connections (Home Assistant, Victron, Protect) as
- * optional imports (`selected: false`). Older sessions omit `nativeSources` and keep catalog sources selected.
- */
-export const HOUSE_SETUP_FIRST_MINOR = 85;
-
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` entry point and Whombat purpose/accent identity
  * (`burrows.setPurpose`, `Burrow.purpose`/`accent`, `app.whombat.com` door/passkey origins). Older boxes stay usable
  * without purpose metadata and keep working on their own pages.
  */
-export const UNIFIED_APP_MINOR = 87;
+export const UNIFIED_APP_MINOR = 88;
 
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 87 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 88 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -392,13 +290,6 @@ export const FINANCE_ANSWERS_MINOR = 40;
 export const FINANCE_ADDRESS_MATCH_MINOR = 41;
 
 /**
- * Session protocol minor (major 5) with Whombat House for the owner (`house.*` API ops, `house.watch`, and the
- * ephemeral `house` realtime topic). Older apps below this minor receive no House and keep the Home Assistant
- * connection page's Controls.
- */
-export const HOUSE_MINOR = 42;
-
-/**
  * Session protocol minor (major 5) for Finance eenmanszaak support: the `nl_eenmanszaak` chart template, the
  * `private_withdrawals` and `private_deposits` equity account roles (gated by the rollback release gate), and
  * *Money to you* / *Money from you* (`money_to_you`, `money_from_you`) quick answers on bank lines. Below it the
@@ -413,45 +304,6 @@ export const FINANCE_EENMANSZAAK_MINOR = 43;
 export const FINANCE_YEAR_END_MINOR = 44;
 
 /**
- * Session protocol minor (major 5) with Whombat House for members (`house.permissions.set`, `house.changed`,
- * member allowlist for House reads/actions/For you/watch, and the `house` backup category). Apps below this
- * minor receive no House for members and no `house` category in backup lists.
- */
-export const HOUSE_MEMBERS_MINOR = 46;
-
-/**
- * Session protocol minor (major 5) with the owner's Home Assistant inventory (`house.inventory.*`).
- * Older apps below this minor get `not_found` from inventory ops.
- */
-export const HOUSE_INVENTORY_MINOR = 47;
-
-/**
- * Session protocol minor (major 5) with Whombat scenes (`house.scenes`, `house.scene.set`, `house.scene.remove`,
- * `house.scene.run`, per-room built-in All off, and `HouseRoomDetail.scenes`). Apps below this minor omit room
- * scenes and receive `not_found` for the scene operations.
- */
-export const HOUSE_SCENES_MINOR = 48;
-
-/**
- * Session protocol minor (major 5) for Whombat House presence (`house.presence`, `house.presence.set`,
- * `spot`, `people`), house alerts (`alerts`, `coldWatch`, `HouseLink`), and camera stills (`house.image` over export
- * stream). Older sessions below this minor omit the new optional fields and receive `/house` external links on push tap.
- */
-export const HOUSE_PRESENCE_ALERTS_MINOR = 49;
-
-/**
- * Session protocol minor (major 5) with Whombat House room screens (`house.roomScreens.*`, `screen.house.*`,
- * `welcome.screenKind`, and read-only room-scoped `house` subscriptions).
- */
-export const HOUSE_ROOM_SCREENS_MINOR = 50;
-
-/**
- * Session protocol minor (major 5) adding House setup preview (`house.preview`), initial `deviceClasses` on
- * `house.setup`, and optional Beaufort wind force (`windBft`) on the House summary's outside weather.
- */
-export const HOUSE_SETUP_PREVIEW_MINOR = 51;
-
-/**
  * Session protocol minor (major 5) for Finance overdue sales invoices and tax, KVK and accountant-handover dates:
  * `finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do `overdue_invoice` and `deadline`
  * items with `only=overdue|deadlines`, Overview's `nextDeadline` and `overdueSalesCount`, and Inbox items
@@ -461,58 +313,10 @@ export const HOUSE_SETUP_PREVIEW_MINOR = 51;
 export const FINANCE_DEADLINES_MINOR = 52;
 
 /**
- * Session protocol minor (major 5) with Whombat House's native integration setup
- * (`house.native.found`, `house.native.setupBegin`, `house.native.setupContinue`, `house.native.setupCancel`,
- * `house.native.instances`, `house.native.instanceRemove`, `house.native.deviceRemove`, and the `house-setup-file`
- * upload target).
- */
-export const HOUSE_NATIVE_MINOR = 53;
-
-/**
  * Session protocol minor (major 5) for Finance's streamed period package for the accountant (`finance.exportsPackage`,
  * ZIP export stream per quarter or year). Below it the web hides the period package action and the op is absent.
  */
 export const FINANCE_PERIOD_PACKAGE_MINOR = 54;
-
-/**
- * Session protocol minor (major 5) for Whombat House alarm mode (`house.alarm.get`, `house.alarm.set`,
- * and `arm_night` on `house.door`). Older apps below this minor do not receive alarm settings ops.
- */
-export const HOUSE_ALARM_MINOR = 55;
-
-/**
- * Session protocol minor (major 5) with moving Home Assistant automations, scripts, scenes and helpers into Whombat
- * (`house.haAutomations.*`, owner only). Older apps below this minor get `not_found`.
- */
-export const HOUSE_HA_AUTOMATIONS_MINOR = 56;
-
-/**
- * Session protocol minor (major 5) with moving devices off Home Assistant (`house.move.*` ops, `moveOffer` on device
- * detail/inventory, and `kind: 'house'` automation triggers and steps). Older apps below this minor get `not_found`
- * from move ops and do not receive `kind: 'house'` automation definitions.
- */
-export const HOUSE_MOVING_MINOR = 57;
-
-/**
- * Session protocol minor (major 5) with Whombat House's Apple Home bridge (`house.appleHome`, `house.appleHome.set`,
- * `house.appleHome.devices`, `house.appleHome.fromHa`, `house.appleHome.unpair`, `house.appleHome.reset`; owner only).
- * Apps below it get `not_found` from these ops.
- */
-export const HOUSE_APPLE_HOME_MINOR = 58;
-
-/**
- * Session protocol minor (major 5) with Whombat House history, energy figures, and Home Assistant long-term statistics
- * import (`house.history`, `house.energy`, `house.history.import`, `house.history.imports`). Older apps below this
- * minor get `not_found` from those ops.
- */
-export const HOUSE_HISTORY_MINOR = 59;
-
-/**
- * Session protocol minor (major 5) with wired house automations (`AutomationDefinition.house`,
- * `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for helpers, sequences,
- * presence and house automation watch checks). Older apps below this minor do not receive house definitions.
- */
-export const HOUSE_AUTOMATIONS_MINOR = 60;
 
 /**
  * Session protocol minor (major 5) for Finance dated VAT schemes (`standard`, `kor`, `exempt`), gross drafting for KOR
@@ -531,18 +335,6 @@ export const FINANCE_VAT_SCHEME_MINOR = 61;
  * none of them.
  */
 export const FINANCE_RECEIPTS_MINOR = 62;
-
-/**
- * Session protocol minor (major 5) at which members may list and run the scenes they may use (`house.scenes`,
- * `house.scene.run`). Members never change or delete a scene; an older member app gets `not_found` from both.
- */
-export const HOUSE_MEMBER_SCENES_MINOR = 63;
-
-/**
- * Session protocol minor (major 5) whose apps say when a house automation can turn an alarm off
- * (`Automation.house.canDisarm`, also through a sequence it runs). Apps below it can't turn one on: they wouldn't say so.
- */
-export const HOUSE_ALARM_AUTOMATIONS_MINOR = 64;
 
 /**
  * Session protocol minor (major 5) whose box links the owner's bank through their own read-only Ponto integration
@@ -575,13 +367,6 @@ export const FINANCE_REMATCH_MINOR = 67;
 export const FINANCE_COST_ANSWERS_MINOR = 68;
 
 /**
- * Session protocol minor (major 5) extending house automations with light `white` levels, trigger ids and `trigger`
- * conditions, `months` on time checks, live reading `parts` on notify steps, and `source` on `set_media`. Older apps
- * below this minor do not receive house definitions using these additions.
- */
-export const HOUSE_AUTOMATIONS_EXTENDED_MINOR = 69;
-
-/**
  * Session protocol minor (major 5) for Finance's opt-in per-business AI reading of receipt photos and unreadable PDFs:
  * `finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`, `finance.receiptDropEarly`,
  * `FinanceAdministration.aiReading`, `FinanceDossier.aiRead`, `FieldEvidence.source` `'ai'`, and `confirmAi` on
@@ -609,14 +394,6 @@ export const FINANCE_VAT_FILED_MINOR = 72;
 export const FINANCE_ICP_MINOR = 73;
 
 /**
- * Session protocol minor (major 5) for UniFi Protect inside House: live Protect state and event capabilities
- * (including `smart_detection` `nameKey`) and moving Home Assistant's `unifiprotect` devices onto the server's
- * Protect engine (`nativeIntegration: 'unifi_protect'`). Older sessions below this minor omit Protect move offers,
- * matches, and records, and strip `smart_detection` `nameKey`.
- */
-export const HOUSE_PROTECT_MINOR = 81;
-
-/**
  * Session protocol minor (major 5) for the same answer for a supplier's other invoices: after the owner's answer to
  * “Which business?” for something bought, a dossier's answer carries the box's offer for the other invoices from that
  * supplier that still wait for it (`sameSupplier`: supplier, answer, the invoices counted), and
@@ -639,6 +416,13 @@ export const FINANCE_NO_DRAFT_REASON_MINOR = 75;
  * the web offers nothing new.
  */
 export const FINANCE_PAYMENT_PAIRS_MINOR = 86;
+
+/**
+ * Session protocol minor (major 5) for *Screens in the app*: `desk.screens` says whether the Whombat's apps show their
+ * screens on a page of their own (`inApp`), and `desk.screens.update` turns that on or off. Below it `inApp` is left
+ * out, so an older app offers neither the switch nor the page.
+ */
+export const SCREENS_IN_APP_MINOR = 87;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

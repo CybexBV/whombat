@@ -1,0 +1,79 @@
+/**
+ * A project's councils (docs/decisions/projects.md): the roadmap names the big technical decisions each milestone puts
+ * to a council, and approving it was the person's ask for them. In the project's own wake a council starts only as one
+ * of those, for the milestone at work, not started before and within the day's two; it is then linked to its milestone,
+ * and no council time-out ends it while the project runs. Outside projects a council is the person's word, as always.
+ */
+import { projectsOn } from '@whombat/core';
+import { eq, isNull } from 'drizzle-orm';
+import { z } from 'zod';
+import { defineCommand } from '../commit/types';
+import type { Db } from '../db/client';
+import { burrows, projects } from '../db/schema/index';
+import { forbidden, notFound } from '../lib/errors';
+import { AT_WORK, DAY_CAPS, dayOf, milestoneOf, spendDay } from './record';
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The roadmap-named council a project's wake may start now, or why not. */
+export async function projectCouncilFor(
+  db: Db,
+  input: { burrowId: string; projectId: string | null; title: string; at: string },
+): Promise<{ ok: true; projectId: string; stepId: string } | { ok: false; message: string }> {
+  const [burrow] = await db
+    .select({ projects: burrows.projects })
+    .from(burrows)
+    .where(eq(burrows.id, input.burrowId));
+  const [project] = input.projectId
+    ? await db.select().from(projects).where(eq(projects.id, input.projectId))
+    : [];
+  if (!project || project.burrowId !== input.burrowId || project.state !== 'running' || !projectsOn(burrow))
+    return { ok: false, message: 'A project’s wake starts a council only while its project runs.' };
+  const m = project.milestones.find((x) => AT_WORK.includes(x.state));
+  const named = m?.councils.filter((c) => !c.councilId) ?? [];
+  if (!m || !named.some((c) => same(c.title, input.title)))
+    return {
+      ok: false,
+      message: named.length
+        ? `Here a council starts only as one the roadmap names for the step at work, by its title: ${named.map((c) => `“${c.title}”`).join(', ')}.`
+        : 'The step at work names no council still to sit: none starts here.',
+    };
+  if (dayOf(project, input.at).councils >= DAY_CAPS.councils)
+    return { ok: false, message: 'This project sat its two councils today: this one waits for tomorrow.' };
+  return { ok: true, projectId: project.id, stepId: m.stepId };
+}
+
+/** Links a council that started to the roadmap's entry it is, and counts it in the day's two. */
+export const councilLinked = defineCommand({
+  name: 'project.council_linked',
+  schema: z.object({
+    projectId: z.string().min(1).max(64),
+    stepId: z.string().min(1).max(64),
+    title: z.string().min(1).max(200),
+    councilId: z.string().min(1).max(64),
+  }),
+  async apply(tx, ctx, input): Promise<{ linked: boolean }> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat runs a project.');
+    const [project] = await tx.select().from(projects).where(eq(projects.id, input.projectId)).for('update');
+    if (!project || project.burrowId !== ctx.burrow.id) throw notFound('Project');
+    const m = milestoneOf(project, input.stepId);
+    const at = m?.councils.findIndex((c) => !c.councilId && same(c.title, input.title)) ?? -1;
+    const day = spendDay(project, ctx.at, 'councils');
+    if (!m || at < 0 || !day) return { linked: false };
+    const councils = m.councils.map((c, i) => (i === at ? { ...c, councilId: input.councilId } : c));
+    const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? { ...m, councils } : x));
+    await tx.update(projects).set({ milestones, day, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+    return { linked: true };
+  },
+});
+
+/** The councils linked to a project that hasn't ended: no council time-out applies to them. */
+export async function projectCouncilIds(db: Db): Promise<string[]> {
+  const rows = await db
+    .select({ milestones: projects.milestones })
+    .from(projects)
+    .where(isNull(projects.endedAt));
+  return rows.flatMap((r) =>
+    r.milestones.flatMap((m) => m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []))),
+  );
+}

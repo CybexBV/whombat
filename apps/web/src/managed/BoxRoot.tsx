@@ -533,14 +533,14 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
         name={known.name}
         onOpenApp={async () => {
           const s = sessionRef.current;
-          if (!s || s.state().status !== 'open') return null;
+          if (s?.state().status !== 'open') return null;
           const link = await sessionOps.linkCreate(s).then(
             (l) => l.link,
             () => null,
           );
           if (!link) return null;
           const parsed = readLocalLink(link);
-          if (!parsed || parsed.kind !== 'device' || parsed.appliance !== known.peerId) return null;
+          if (parsed?.kind !== 'device' || parsed.appliance !== known.peerId) return null;
           try {
             const u = new URL(link);
             return `${ACCOUNT_SITE_URL}${u.pathname}${u.hash}`;

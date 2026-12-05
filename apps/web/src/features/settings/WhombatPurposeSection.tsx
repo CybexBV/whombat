@@ -13,7 +13,7 @@ import unifiedStyles from '../unified/unified.module.css';
 import { WhombatPill } from '../unified/WhombatPill';
 import styles from './SettingsScreen.module.css';
 
-/** Settings → Help and about → Purpose and colour (owners, protocol minor >= 87). */
+/** Settings → Help and about → Purpose and colour (owners, protocol minor >= 88). */
 export function WhombatPurposeSection({ burrow }: { burrow: string }) {
   const ids = useId();
   const { locale } = useWebI18n();

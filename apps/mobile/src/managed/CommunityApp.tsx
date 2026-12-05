@@ -31,7 +31,6 @@ import { DustyMoment } from '../avatars/DustyMoment';
 import { isInviteLink } from '../data/invite';
 import { useI18n } from '../i18n';
 import { clearDepartingStatusWidget, switchActiveAppliance } from '../live/statusWidget';
-import { forgetPresence } from '../presence/runtime';
 import { UpdateRow } from '../settings/UpdateCard';
 import { Button, Loading } from '../ui/primitives';
 import { ApplianceRoot } from './ApplianceRoot';
@@ -40,7 +39,6 @@ import {
   type BoxAddress,
   boxAddressOrigin,
   COMMUNITY_ORG,
-  COMMUNITY_REGISTRY,
   communityRecord,
   linkAddresses,
   onLocalNetwork,
@@ -212,7 +210,6 @@ export function CommunityApp(props: CommunityAppProps) {
       <ApplianceRoot
         key={`${active.device}|${keyPair.peerId}`}
         community
-        presenceRegistry={COMMUNITY_REGISTRY}
         env={env}
         orgId={COMMUNITY_ORG}
         orgName={null}
@@ -242,7 +239,6 @@ export function CommunityApp(props: CommunityAppProps) {
         onForget={() => {
           registry.remove(active.device);
           void WhombatLive.clearStatusWidget(active.device).catch(() => {});
-          void forgetPresence(active.device).catch(() => {});
           join();
         }}
         onGone={() => leave()}
@@ -282,7 +278,6 @@ export function CommunityApp(props: CommunityAppProps) {
           // A removed phone's key stays removed: a new key, and a new link from another of your devices (AP-39).
           forgetEnrollments(registry);
           registry.setLastUsed(null);
-          void forgetPresence().catch(() => {});
           void WhombatLive.clearStatusWidget().catch(() => {});
           await props.rekey();
           void WhombatLive.clearStatusWidget().catch(() => {});

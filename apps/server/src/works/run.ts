@@ -8,7 +8,6 @@ import { externalEffect } from '../commit/scope';
 import { signedConnectionFetch } from '../connections/http';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { ServiceTestRunRow } from '../db/schema/index';
-import { refuseIfPausedHa } from '../house/ha-paused';
 import type { Services } from '../services';
 import { KIND_DEADLINE_MS, KIND_MAX_BYTES } from '../things/kinds/read';
 import { urlOf } from '../things/kinds/storage/net';
@@ -95,8 +94,6 @@ export async function runServiceTest(
   opts: { by: ServiceTestBy; now?: Date; fetch?: TestFetch },
 ): Promise<ServiceTestRunRow | null> {
   if (!hasServiceTest(row.catalogId)) return null;
-  // Paused in House: the test isn't run, and whoever asked hears why.
-  await refuseIfPausedHa(services, row);
   const at = opts.now ?? services.clock();
   const started = Date.now();
   const result = await testOnce(row.catalogId, opts.fetch ?? connectionFetch(services, row), row, at);

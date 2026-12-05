@@ -125,6 +125,7 @@ export const BOX_SETTINGS = {
   'burrows.setPurpose': never('appliance.about', 'Set what this Whombat is for and pick its accent colour'),
   'burrows.setAiGateway': ask('advanced.ai', 'Send the AI through the AI gateway, or stop'),
   'burrows.setDiggerAllTurns': change('advanced.ai', 'Use Digger to run the assistant, or switch back'),
+  'burrows.setProjects': change('advanced.ai', 'Let Whombat run projects through T3 Code, or stop'),
   'burrows.setDiggerNewChats': change('advanced.ai', 'Use Digger for new private chats only, or switch off'),
   'burrows.setLocalModel': never(
     'advanced.ai',
@@ -170,6 +171,7 @@ export const BOX_SETTINGS = {
   'desk.screen.update': change('appliance.screen', 'Change what a screen shows'),
   'desk.screen.views': read('appliance.screen', 'Read the views a screen can show'),
   'desk.screens': read('appliance.screen', 'Read the screens and what they show'),
+  'desk.screens.update': change('appliance.screen', 'Show the screens in the app, or stop'),
   'desk.setName': change('appliance.screen', 'Rename the box’s screen'),
   'desk.setPin': never('appliance.screen', 'Set the screen’s PIN'),
   'desk.setScreen': ask('appliance.screen', 'Switch the box’s screen on or off'),

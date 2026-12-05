@@ -5,7 +5,6 @@ import {
   type NavigationProp,
   useNavigation,
 } from '@react-navigation/native';
-import { readRememberedHouseStatus } from '@whombat/client/house/status';
 import { WHATS_NEW_PATH } from '@whombat/client/managed';
 import type { LinkRef } from '@whombat/core';
 import { useCallback } from 'react';
@@ -109,10 +108,7 @@ export function useOpenLink(): (link: LinkRef, back?: string) => boolean {
   const openUrl = useOpenUrl();
   return useCallback(
     (link: LinkRef, back?: string) => {
-      const route = routeForLink(link, currentBootstrap().sidebar, back, {
-        deployments: true,
-        house: readRememberedHouseStatus(slug)?.exists === true,
-      });
+      const route = routeForLink(link, currentBootstrap().sidebar, back, { deployments: true });
       if (route && (route.name !== 'Canvas' || true)) {
         navigateTo(navigation, route);
         return true;

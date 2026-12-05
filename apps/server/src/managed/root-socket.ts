@@ -27,6 +27,9 @@
  *                                               `{connectionId, folderId, administrationIds, activeFrom, enabled?}`,
  *                                               checked with the provider and saved through the commit pipeline as the
  *                                               owner; the intake starts reading it right away
+ *   GET  /finance/todo                          To do as the owner's newest app reads it, with its own query
+ *                                               (`administrationId`, `staging`, `group`, `only`, `limit`, `cursor`);
+ *                                               `?burrowId=` when the box has several
  *   GET  /finance/receipt-typing                receipts typed per business and month, and the seconds it took
  *                                               (counts only)
  *   GET  /finance/bank-links                    the bank link: each link's state, its accounts' status, settled day,
@@ -74,6 +77,7 @@ import { saveMailSource } from '../finance/mail/save-source';
 import { listMailSources } from '../finance/mail/sources';
 import { financeMailTrialsFor } from '../finance/mail/trial';
 import { receiptTyping } from '../finance/receipts/typing';
+import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
 import type { Services } from '../services';
 
@@ -163,6 +167,10 @@ export async function rootAnswer(
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')
     return mailSourceAnswer(services, method, parts, body);
+  if (parts[0] === 'finance' && parts[1] === 'todo' && parts.length === 2) {
+    const named = searchParams.get('burrowId');
+    return todoRootAnswer(services, method, searchParams, async () => named ?? financeBurrow(services));
+  }
   if (parts[0] === 'finance' && parts[1] === 'receipt-typing' && parts.length === 2)
     return method === 'GET'
       ? ok({ typing: await receiptTyping(services.db) })

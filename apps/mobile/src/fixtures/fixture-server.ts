@@ -29,17 +29,6 @@
  * Pure TypeScript over `fetch` / `Request` / `Response`, so it is unit-tested in Node.
  */
 import type { EventFrame, Realtime, RealtimeStatus, ResyncSignal } from '@whombat/client';
-import { createHouseFixtureWorld, type HouseFixtureKind } from '@whombat/client/house/fixtures';
-import { createHouseHouseholdFixtureWorld } from '@whombat/client/house/fixtures-household';
-import {
-  createHouseMovingFixtureWorld,
-  type HouseMovingFixtureKind,
-} from '@whombat/client/house-moving/fixtures';
-import {
-  createHouseNativeFixtureWorld,
-  type HouseNativeFixtureKind,
-} from '@whombat/client/house-native/fixtures';
-import { createHouseSwitchOffFixtureWorld } from '@whombat/client/house-switch-off/fixtures';
 import { createFakeProtected, type ProtectedFakeKind } from '@whombat/client/protected/fake';
 import { createSkillLibraryWorld } from '@whombat/client/skill-library/fixtures';
 import { createWorkFixtures } from '@whombat/client/work-fixtures';
@@ -81,9 +70,6 @@ import { createOwnVaultKeys } from './vaultOwnKeys';
 const API_BASE = '/api/v1';
 /** The skill library's endpoints (CT-415, CT-1410…CT-1415): the library and a skill, its writes, Hermes's hub. */
 const SKILL_LIBRARY_PATH = /^\/burrows\/[^/]+\/skills\/(?:library|hub)(?:\/|$)/;
-const HOUSE_PATH_RE = /^\/burrows\/[^/]+\/house(?:\/|$)/;
-/** What Whombat watches on the house itself (`things/house:<id>/watch`), answered by the House world too. */
-const HOUSE_THING_RE = /^\/burrows\/[^/]+\/things\/house(?::|%3A)[^/]+\/watch$/;
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -152,14 +138,6 @@ export interface FixtureServerOptions {
    * restore tests on with their results on the machines' pages; `calm` starts them off.
    */
   protected?: ProtectedFakeKind;
-  /** Whombat House fixture world (`seeded`, `down`, `setup`, `later`, or `off`). */
-  house?: HouseFixtureKind;
-  /** The house's own integrations (`seeded`, `starting` a fresh box, or `off`). */
-  houseNative?: HouseNativeFixtureKind;
-  /** How long a made-up native button press or pairing window waits (ms). */
-  houseNativeWaitMs?: number;
-  /** Moving devices off Home Assistant and its automations (`seeded` or `off`). */
-  houseMoving?: HouseMovingFixtureKind;
 }
 
 /** The prompts' world from `EXPO_PUBLIC_WHOMBAT_PROMPTS` (not_connected, unreachable, older). */
@@ -181,8 +159,6 @@ function councilSetupsFromEnv(): Omit<CouncilSetupFixtureOptions, 'now'> {
 export interface FixtureServer {
   fetch: FetchFn;
   realtime: Realtime;
-  /** The house's own session ops that have no REST call (room screens); null for any other op. */
-  session: (op: string, input: unknown) => { status: number; body: unknown } | null;
 }
 
 /** Approval #12 at the mobile mock's moment: checks green on 7be20f, Waffle approved, a person pending. */
@@ -412,43 +388,6 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const pending = new Set<string>();
   const readNotifications = new Set<string>();
   // Plans, activity and the work overview (contracts 0.12), shared with the web's fixture mode.
-  const envHouse = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE;
-  const houseKind: HouseFixtureKind =
-    options.house ??
-    (envHouse === 'seeded' ||
-    envHouse === 'down' ||
-    envHouse === 'setup' ||
-    envHouse === 'later' ||
-    envHouse === 'off'
-      ? envHouse
-      : 'off');
-  const envHouseNative = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE_NATIVE;
-  const houseNativeKind: HouseNativeFixtureKind =
-    options.houseNative ??
-    (envHouseNative === 'seeded' ||
-    envHouseNative === 'starting' ||
-    envHouseNative === 'restored' ||
-    envHouseNative === 'off'
-      ? envHouseNative
-      : 'off');
-  const envHouseMoving = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE_MOVING;
-  const houseMovingKind: HouseMovingFixtureKind =
-    options.houseMoving ?? (envHouseMoving === 'seeded' || envHouseMoving === 'off' ? envHouseMoving : 'off');
-  const houseBase = createHouseFixtureWorld({ kind: houseKind });
-  // The household's members and the Home Assistant inventory, over Sam's house.
-  const houseHousehold = createHouseHouseholdFixtureWorld({}, (req) => houseBase.handle(req));
-  // What still needs that Home Assistant, pausing it and removing it.
-  const houseSwitchOff = createHouseSwitchOffFixtureWorld({}, (req) => houseHousehold.handle(req));
-  const houseNativeWorld = createHouseNativeFixtureWorld(
-    {
-      kind: houseNativeKind,
-      ...(options.houseNativeWaitMs !== undefined ? { waitMs: options.houseNativeWaitMs } : {}),
-    },
-    (req) => houseSwitchOff.handle(req),
-  );
-  const houseWorld = createHouseMovingFixtureWorld({ kind: houseMovingKind }, (req) =>
-    houseNativeWorld.handle(req),
-  );
   const work = createWorkFixtures({ now });
 
   const parity = createParityFixtures();
@@ -706,11 +645,6 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
       }
     }
 
-    if (HOUSE_PATH_RE.test(path) || HOUSE_THING_RE.test(path)) {
-      const houseRes = await houseWorld.handle(new Request(url.toString(), init));
-      if (houseRes) return houseRes;
-    }
-
     // The library's endpoints (CT-415), answered by the web fixture mode's world, which matches them itself.
     if (SKILL_LIBRARY_PATH.test(path)) {
       const library = await skillLibrary.handle(new Request(url.toString(), init));
@@ -789,5 +723,5 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
     return json(restamp(swapApproval(data, approval), stamps), res.status);
   }
 
-  return { fetch: handle, realtime, session: (op, input) => houseBase.session(op, input) };
+  return { fetch: handle, realtime };
 }

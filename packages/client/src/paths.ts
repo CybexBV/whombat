@@ -89,8 +89,11 @@ export const BURROW_ROUTES = [
   '/finance',
   '/finance/$tab',
   '/finance/documents/$dossierId',
-  // Whombat House: the household's rooms, devices, people, and alerts (`?room=<roomId>` opens a room sheet), and the
-  // owner's setup.
+  // The Whombat's screens drawn live in the app, once Settings → Screens turns it on (Whombat desk-display.md).
+  '/screens',
+  '/screens/$id',
+  // Whombat House's old addresses: its Beta trial ended, but old links and bookmarks still open (the Inbox), and no
+  // burrow may take the name.
   '/house',
   '/house/setup',
   // What's new: the plain-language changelog, from This Whombat → About and the notice after an update. Under Settings,

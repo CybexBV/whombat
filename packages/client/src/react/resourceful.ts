@@ -151,6 +151,11 @@ export function useSetDiggerNewChats(burrow: string) {
   return useWrite(api.burrows.setDiggerNewChats, (qc, data) => applyBurrow(qc, burrow, data.burrow));
 }
 
+/** Switch whether Whombat may run projects (projects.md); updates the burrow in bootstrap and `burrows.get`. */
+export function useSetProjects(burrow: string) {
+  return useWrite(api.burrows.setProjects, (qc, data) => applyBurrow(qc, burrow, data.burrow));
+}
+
 /* A model on your network (Whombat hermes-engine.md HE-32; contracts 0.124 CT-1171; app AP-5008) ---------------------- */
 
 /**

@@ -39,6 +39,10 @@ export const ScreenEditorPage = lazyRouteComponent(
   () => import('../../features/screens/editor/ScreenEditor'),
   'ScreenEditorPage',
 );
+export const ScreensPage = lazyRouteComponent(
+  () => import('../../features/screens/ScreensPage'),
+  'ScreensPage',
+);
 export const FixtureScreenMode = lazyRouteComponent(async () => {
   const mode = await fixtureMode?.screenMode();
   return { FixtureScreenMode: mode?.FixtureScreenMode ?? NoFixtureScreen };
@@ -77,14 +81,6 @@ export const FinanceFilesScreen = lazyRouteComponent(
 export const FinanceScreen = lazyRouteComponent(
   () => import('../../features/finance/FinanceScreen'),
   'FinanceScreen',
-);
-export const HousePageScreen = lazyRouteComponent(
-  () => import('../../features/house/HousePageScreen'),
-  'HousePageScreen',
-);
-export const HouseSetupScreen = lazyRouteComponent(
-  () => import('../../features/house/HouseSetupScreen'),
-  'HouseSetupScreen',
 );
 export const AutomationsScreen = lazyRouteComponent(
   () => import('../../features/automations/AutomationsScreen'),

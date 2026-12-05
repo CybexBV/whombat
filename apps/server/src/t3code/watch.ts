@@ -72,6 +72,7 @@ import { isFinal } from '../delegate/state';
 import { verificationOf } from '../delegate/verification';
 import { verifyFinal } from '../delegate/verify-final';
 import { githubScope } from '../managed/providers/github-adapter';
+import { projectsPass } from '../projects/sweep';
 import type { Services } from '../services';
 import { rarelyRead, webUrl } from '../things/kinds/business/common';
 import {
@@ -278,6 +279,13 @@ export class T3Watcher {
       this.services.log.warn(
         { err: err instanceof Error ? err.message : String(err) },
         't3 watch: launches could not be swept',
+      ),
+    );
+    // Projects (projects.md): their launches looked at again on every pass, their milestones followed to Beta.
+    await projectsPass(this.services).catch((err: unknown) =>
+      this.services.log.warn(
+        { err: err instanceof Error ? err.name : 'error' },
+        't3 watch: projects could not be followed',
       ),
     );
     const now = this.services.clock().getTime();

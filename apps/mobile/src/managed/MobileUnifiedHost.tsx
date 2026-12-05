@@ -373,7 +373,7 @@ export function MobilePurposePicker({
   );
 }
 
-/** Native Settings → Help & about → Purpose and colour section (owner-only, protocol minor >= 87). */
+/** Native Settings → Help & about → Purpose and colour section (owner-only, protocol minor >= 88). */
 export function MobilePurposeSection() {
   const theme = useTheme();
   const { rawLocale } = useI18n();

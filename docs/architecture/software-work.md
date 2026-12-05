@@ -57,6 +57,54 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
   state it found at the end (`finishAtEnd`).
 
+## Projects (`apps/server/src/projects/`)
+
+A project is Whombat running a large piece of work from interview to Beta ([projects.md](../decisions/projects.md)).
+Its record is a `projects` row tied to one plan, whose steps are the milestones; only the project's own code changes
+that plan (`savePlan` refuses anything else and the code that follows a step's linked work skips it). Whombat starts
+the project's T3 Code threads itself (`projects/launch.ts`): `project.launch_sent` writes the launch with a request id
+made from the record (project, milestone, stage, attempt, kind) and the exact call before it goes out, refusing a second
+lead while one works; `project.launch_answered` keeps the thread. Every watcher pass (`projects/sweep.ts`) sends a
+launch still without an answer again with the same call, unless its sign-in was renewed since: then the launch is lost
+and the project pauses (`project.pause`). The threads have no `t3_watches` row, so no ordinary wake, settle or time
+limit touches them, and the agent's own sends to them are refused (`projects/guards.ts`). Once Whombat let a milestone
+land, the pass follows it (`projects/follow.ts`) until this box's build has it, with no time limit.
+
+Projects are switched on per Whombat (`burrows.projects`, Beta only); off, nothing below runs. The interview happens in
+the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
+thread, `project_brief` fills the brief and picks the T3 Code project and its repository, and `project_roadmap`
+(refused while anything is missing) drafts the plan, one step per milestone, and fingerprints it
+(`projects/roadmap.ts`). The one step waiting for the person shows as a gate; Go ahead on it (`plan.start_step`) goes to
+`projects/approvals.ts`, which stores the approval in the record and posts nothing, and Cancel on any step withdraws
+the approval, ends launches not started and tells a lead at work to stop. Every turn in the project's thread carries a
+short summary of the record (`projects/context.ts`, `DispatchContext.project`), which the persona turns into its
+project lines.
+
+Once approved, the watcher pass runs the project (`projects/drive.ts`, only with the switch on and the project
+running): it reads the end of each lead's run once and passes its report line to `project.lead_report`, starts the next
+milestone when the one before it landed (`project.milestone_start`) and launches its lead with a brief made from the
+record. The lead works through the milestone's stages in order and stops after each, naming the commit it pushed
+(`projects/stages.ts`): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
+the pass reads GitHub's checks on it, or for the optimisation stage the named check's number before and after against
+the target (`project.stage_check`), and a design or contract waits for the person's Go ahead on exactly that commit.
+`project.stage_advance` then keeps the commit as the stage's and the same lead is told to go on (`project.lead_told`);
+the backend only after the contract's approval, the frontend only after the design's. A failed review or check sends
+the lead back with what was wrong and counts as a failed try. The last stage's commit goes through the gate
+(`projects/gate.ts`): GitHub's compare of the whole branch with the default branch, sensitive files waiting for the
+person's Go ahead on that commit (`project.gate`), then the lead is told to land exactly it. Its “landed” commit is checked by walking first parents down to the approved one
+(`landedAsApproved`): merges of what the default branch held before, and What's new and translations, are all that may
+come along (`project.landed_check`). Failed tries, the day's caps (`ProjectDay`) and an ended sign-in pause the project,
+and `projects/tell.ts` says why in its thread.
+
+The agent keeps the project's decisions with their level and queues product choices for the person (`project_decide`,
+`project_ask`, `project_answer`); the pass sends queued questions together, at most once a day (`project.bundle`).
+It wakes the agent with a turn of its own (trigger `project`, `projects/wake.ts`) when a milestone landed, a stage
+passed, a try failed or it stalled; the event's key on the milestone holds the turn it started, so the same event
+wakes once, and the turn reads the event in `DispatchContext.project.event`. In that turn `council_start` takes only a council the
+roadmap named for the milestone at work (`projects/councils.ts`), two a day; it is linked to the milestone, and the
+council sweep's quiet end and lead deadline leave it alone while the project is open. A person's message in a running project's thread that
+Whombat didn't wait for counts as a nudge (`projects/nudges.ts`).
+
 ## GitHub (`apps/server/src/github/`)
 
 GitHub is the person's own GitHub sign-in: `ManagedGitHub` calls REST as the person with their token (read through
@@ -107,7 +155,9 @@ Setup and operation: `docs/github.md`.
   Whombat reads along. The lead thread is watched with the T3 Code watch (`t3_watches.council_id`,
   `councils.builder_thread_id`; its row in `council_members` has role `builder`). The card shows the seats only, never
   the lead: while a round runs, a seat whose reviewer hasn't started yet is on it as `waiting` (“Getting ready”). On every
-  watcher pass the sweep lists the lead thread's children (`t3_thread_list` with `includeSubagents`), places each on
+  watcher pass the sweep finds the lead's reviewers in the lead thread's own timeline (its `subagent` items, with the AI
+  each `delegate_task` call asked for, read from just before the first reviewer still open) and in T3 Code's thread list
+  (`t3_thread_list` with `includeSubagents`, 20 threads a page, `t3code/list-pages.ts`), either one enough, places each on
   its seat and round (by its title “Council · <seat> · <look|plan|check> <n>”, else by its model and its order,
   `council/lead.ts`), reads an ended one's answer up to 12,000 characters with its `Score: n/10` and `Verdict:` lines,
   and keeps the rows, the stage, the rounds used and the history in one commit (`council.sync`), which wakes nobody. A

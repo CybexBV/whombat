@@ -30,6 +30,7 @@ import { backupError } from './errors';
 import { offeredCategories } from './offered';
 import { applyRecords } from './restore/batch';
 import { type CategoryTally, type RecordOutcome, type RestoreFollowUps, RestoreRun } from './restore/run';
+import { defaultsWithoutRetired } from './retired';
 import { toDefaults } from './store';
 
 /** People only (BF-01; one-person.md OP-S79). */
@@ -40,15 +41,11 @@ export function requirePersonActor(ctx: ApplyContext): void {
 /** “Make these the default” (BF-09). */
 export const setBackupDefaults = defineCommand({
   name: 'backup.set_defaults',
-  schema: z.object({
-    categories: BackupCategoryList,
-    preserve: z.array(z.enum(BACKUP_CATEGORY_IDS)).optional(),
-  }),
+  schema: z.object({ categories: BackupCategoryList }),
   async apply(tx, ctx, input) {
     requirePersonActor(ctx);
-    const existing = Array.isArray(ctx.burrow.backupDefaults) ? ctx.burrow.backupDefaults : [];
-    const preserved = (input.preserve ?? []).filter((id) => existing.includes(id));
-    const categories = sortBackupCategories([...input.categories, ...preserved]);
+    // An older app may still tick a retired category: it isn't kept, and with nothing else ticked none is saved.
+    const categories = defaultsWithoutRetired(sortBackupCategories(input.categories));
     const [row] = await tx
       .update(burrows)
       .set({ backupDefaults: categories, backupDefaultsAt: ctx.now })
@@ -72,15 +69,13 @@ export const backupFileMade = defineCommand({
     fileId: BackupFileId,
     categories: z.array(z.enum(BACKUP_CATEGORY_IDS)).min(1),
     size: z.number().int().min(0),
-    /** What the finished file says; the categories alone miss the house service's keys. */
-    includesSecrets: z.boolean().optional(),
   }),
   async apply(_tx, ctx, input) {
     requirePersonActor(ctx);
     const event = await ctx.emit({
       type: 'backup.file_made',
       kind: 'System',
-      text: backupFileMadeText(input.categories, input.includesSecrets),
+      text: backupFileMadeText(input.categories),
       where: burrowWhere(ctx.services, ctx.burrow.slug),
       payload: { fileId: input.fileId, categories: input.categories, size: input.size },
     });

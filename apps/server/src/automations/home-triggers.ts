@@ -25,7 +25,6 @@ import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
 import { automations, automationVersions, catalogConnections } from '../db/schema/index';
 import { burrowSystemPrincipal } from '../domain/system-principals';
-import { notPausedInHouse } from '../house/ha-paused';
 import { forbidden } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -716,8 +715,6 @@ export class SmartHomeTriggers {
               inArray(catalogConnections.id, ids),
               eq(catalogConnections.catalogId, 'homeassistant'),
               eq(catalogConnections.status, 'active'),
-              // A Home Assistant the owner paused in House isn't followed: its automations wait until it is resumed.
-              notPausedInHouse(catalogConnections.id),
             ),
           )
       : [];

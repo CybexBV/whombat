@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { constList, deskScreensSource, deskSocketSource, weatherSource } from './contractsSource';
 import {
   DESK_ATTENTION_MAX,
+  DESK_FLOW_CHANGE_STATES,
   DESK_FLOW_ELDERS,
   DESK_FLOW_MACHINE_POINTS,
   DESK_FLOW_MACHINES_MAX,
@@ -19,6 +20,7 @@ import {
   DESK_FLOW_POSES,
   DESK_FLOW_SOURCES,
   DESK_FLOW_STATES,
+  DESK_FLOW_STOPS,
   DESK_FLOW_SUBSCRIPTIONS_MAX,
   DESK_FLOW_THREAD_ID_RE,
   DESK_FLOW_THREADS_MAX,
@@ -182,19 +184,20 @@ describe('the screen of widgets as the page reads it', () => {
     expect(page?.layouts['4x3']?.[1]?.opts).toEqual({ panel: 'now' });
   });
 
-  it('keeps the house’s own widgets, which name the house', () => {
+  it('reads a layout with Whombat House’s widgets, and leaves them out', () => {
     const g = parseGrid(
       grid({
         layout: {
           pages: [
             {
-              id: 'p_house',
-              name: 'House',
+              id: 'p_home',
+              name: 'Home',
               last: '4x3',
               layouts: {
                 '4x3': [
                   widget('w_now', 'figures', 0, 0, 2, 1, { ref: 'house:home' }),
                   widget('w_rooms', 'panel', 2, 0, 2, 2, { ref: 'house:home', opts: { panel: 'rooms' } }),
+                  widget('w_power', 'figures', 0, 1, 2, 1, { ref: 'connection:con_P1' }),
                 ],
               },
             },
@@ -205,8 +208,7 @@ describe('the screen of widgets as the page reads it', () => {
       }),
     );
     expect(g?.layout.pages[0]?.layouts['4x3']?.map((w) => [w.id, w.ref])).toEqual([
-      ['w_now', 'house:home'],
-      ['w_rooms', 'house:home'],
+      ['w_power', 'connection:con_P1'],
     ]);
   });
 
@@ -681,7 +683,7 @@ describe('the screen of widgets as the page reads it', () => {
       sinks: { whombat: [{ from: 'claude', rate: 126 }], elsewhere: 'everywhere' },
       ship: {
         tests: [
-          { label: 'thetitan', what: 't3/house', state: 'running', progress: 66, etaS: 15 },
+          { label: 'thetitan', what: 't3/bank-link', state: 'running', progress: 66, etaS: 15 },
           { label: 'the-falcon', state: 'exploded' },
         ],
         land: { queue: ['t3/notes', 42] },
@@ -700,6 +702,28 @@ describe('the screen of widgets as the page reads it', () => {
           { platform: 'windows', job: { label: 'thetitan', state: 'idle' } },
           { platform: 'ios', version: '3.235.0' },
         ],
+        changes: [
+          {
+            id: 'c_bank00000000',
+            project: 'Whombat',
+            branch: 't3/bank-link',
+            title: 'Bank link',
+            thread: 'k_bank',
+            stop: 'check',
+            state: 'running',
+            done: 2,
+            of: 3,
+            etaS: 95,
+            where: 'thetitan',
+            ships: true,
+            at: '2026-10-27T12:58:00Z',
+          },
+          // A stop the page has no place for, and an id that isn't one.
+          { id: 'c_x0000000000', stop: 'landing', state: 'running' },
+          { id: 'x', stop: 'check', state: 'running' },
+        ],
+        today: { checked: 4, caught: 1, joined: 2, released: 1 },
+        night: { state: 'passed', at: '2026-10-27T02:12:00Z', others: 'two' },
       },
       machines: [
         {
@@ -728,7 +752,7 @@ describe('the screen of widgets as the page reads it', () => {
         { id: 'pve-01', name: 'pve-01', state: 'ok' },
       ],
       machinesState: 'gone',
-      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/house', where: 'thetitan', i: 0 },
+      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/bank-link', where: 'thetitan', i: 0 },
       missing: ['builds', 'builds', 'weather'],
       down: [],
     };
@@ -776,7 +800,7 @@ describe('the screen of widgets as the page reads it', () => {
       },
       sinks: { whombat: [{ from: 'claude', rate: 126 }], elsewhere: [] },
       ship: {
-        tests: [{ label: 'thetitan', what: 't3/house', state: 'running', progress: 66, etaS: 15 }],
+        tests: [{ label: 'thetitan', what: 't3/bank-link', state: 'running', progress: 66, etaS: 15 }],
         land: { queue: ['t3/notes'] },
         ci: [],
         release: { beta: { version: '0.366.0', at: '2026-10-27T12:58:00Z' } },
@@ -788,6 +812,25 @@ describe('the screen of widgets as the page reads it', () => {
             job: { label: 'thetitan', state: 'passed' },
           },
         ],
+        changes: [
+          {
+            id: 'c_bank00000000',
+            project: 'Whombat',
+            branch: 't3/bank-link',
+            title: 'Bank link',
+            thread: 'k_bank',
+            stop: 'check',
+            state: 'running',
+            done: 2,
+            of: 3,
+            etaS: 95,
+            where: 'thetitan',
+            ships: true,
+            at: '2026-10-27T12:58:00Z',
+          },
+        ],
+        today: { checked: 4, caught: 1, joined: 2, released: 1 },
+        night: { state: 'passed', at: '2026-10-27T02:12:00Z' },
       },
       machines: [
         {
@@ -807,11 +850,11 @@ describe('the screen of widgets as the page reads it', () => {
           work: [{ kind: 'code', state: 'running', n: 8, helpers: 11, etaS: 90 }],
         },
       ],
-      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/house', where: 'thetitan' },
+      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/bank-link', where: 'thetitan' },
       missing: ['builds'],
     });
     // News without its time is none.
-    const late = parseView({ ...flows, news: { kind: 'landed', what: 't3/house' } });
+    const late = parseView({ ...flows, news: { kind: 'landed', what: 't3/bank-link' } });
     expect(late?.kind === 'flows' && late.news).toBeUndefined();
     // A council without a seat the page can draw, and a ship that isn't one, go; the page still draws.
     const bare = parseView({
@@ -1043,6 +1086,8 @@ describe('the copies of the contract', () => {
   it('are the Software page’s in the vendored desk-screens.ts', () => {
     expect([...DESK_FLOW_MAKERS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_MAKERS'));
     expect([...DESK_FLOW_STATES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_STATES'));
+    expect([...DESK_FLOW_STOPS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_STOPS'));
+    expect([...DESK_FLOW_CHANGE_STATES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_CHANGE_STATES'));
     expect([...DESK_FLOW_ELDERS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_ELDERS'));
     expect([...DESK_FLOW_POSES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_POSES'));
     expect([...DESK_FLOW_SOURCES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_SOURCES'));

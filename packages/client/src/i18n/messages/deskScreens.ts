@@ -37,6 +37,12 @@ export const DESK_SCREENS_WORDS = treeCatalogs(
     lastSeen: 'Not showing now · last seen {when}',
     notSeen: 'Hasn’t shown anything yet',
     thumbnail: 'What {name} shows now',
+    inApp: {
+      title: 'Screens in the app',
+      line: 'Adds Screens to the menu, to watch every screen here as it shows now.',
+      on: 'Screens is in the menu now.',
+      off: 'Screens is out of the menu.',
+    },
     addDialog: {
       title: 'Add a screen',
       intro1: 'On the tablet, or the computer by the monitor, open Whombat and choose ',
@@ -264,6 +270,12 @@ export const DESK_SCREENS_WORDS = treeCatalogs(
     lastSeen: 'Toont nu niets · laatst gezien {when}',
     notSeen: 'Heeft nog niets getoond',
     thumbnail: 'Wat {name} nu toont',
+    inApp: {
+      title: 'Schermen in de app',
+      line: 'Zet Schermen in het menu, zodat je hier elk scherm ziet zoals het nu is.',
+      on: 'Schermen staat nu in het menu.',
+      off: 'Schermen staat niet meer in het menu.',
+    },
     addDialog: {
       title: 'Scherm toevoegen',
       intro1: 'Open Whombat op de tablet, of op de computer bij de monitor, en kies ',

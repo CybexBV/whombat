@@ -148,6 +148,8 @@ export const ID_PREFIXES = {
   /** One thing Looks ahead keeps an eye on (“Keeping an eye on”, Whombat looks-ahead.md). */
   aheadMatter: 'ahm',
   thingWatch: 'thw',
+  /** A project Whombat runs through T3 Code from interview to Beta, one milestone at a time (Whombat projects.md). */
+  project: 'prj',
   /** One run of a service's “Does it really work?” test, its result only (Whombat service-works.md). */
   serviceTestRun: 'wtr',
   /** A change Whombat saw on a thing that it didn't make through a tool (Whombat outside-changes.md). */
@@ -184,7 +186,7 @@ export const ID_PREFIXES = {
   financeDeadline: 'fdl',
   /** One quiet AI reading pass over a Finance document. */
   financeAiRead: 'fai',
-  // Whombat House: household, sources, rooms, groups, devices, capabilities, scenes, actions, user mappings, room screens.
+  // Whombat House (its Beta trial): gone; the prefixes stay taken, since the signed log names its ids.
   house: 'hse',
   houseSource: 'hsr',
   houseGroup: 'hgp',
@@ -293,38 +295,13 @@ export const CouncilMemberId = idSchema('cnm');
 export const DelegationId = idSchema('dlg');
 /** One task of a delegation (Whombat delegate.md). */
 export const DelegationTaskId = idSchema('dlt');
+/** A project Whombat runs through T3 Code (Whombat projects.md). */
+export const ProjectId = idSchema('prj');
 /** One Looks ahead check of an event (Whombat looks-ahead.md). */
 export const AheadCheckId = idSchema('ahc');
 export type AheadCheckId = z.infer<typeof AheadCheckId>;
 /** A matched incoming email mirrored for a mail-triggered automation run. */
 export const MailTriggerItemId = idSchema('mlm');
-/** Whombat House identifiers. */
-export const HouseId = idSchema('hse');
-export type HouseId = z.infer<typeof HouseId>;
-export const HouseSourceId = idSchema('hsr');
-export type HouseSourceId = z.infer<typeof HouseSourceId>;
-export const HouseGroupId = idSchema('hgp');
-export type HouseGroupId = z.infer<typeof HouseGroupId>;
-export const HouseRoomId = idSchema('hrm');
-export type HouseRoomId = z.infer<typeof HouseRoomId>;
-export const HouseDeviceId = idSchema('hdv');
-export type HouseDeviceId = z.infer<typeof HouseDeviceId>;
-export const HouseCapabilityId = idSchema('hcp');
-export type HouseCapabilityId = z.infer<typeof HouseCapabilityId>;
-export const HouseSceneId = idSchema('hsc');
-export type HouseSceneId = z.infer<typeof HouseSceneId>;
-export const HouseActionId = idSchema('hac');
-export type HouseActionId = z.infer<typeof HouseActionId>;
-export const HousePersonMapId = idSchema('hpm');
-export type HousePersonMapId = z.infer<typeof HousePersonMapId>;
-export const HouseMoveId = idSchema('hmv');
-export type HouseMoveId = z.infer<typeof HouseMoveId>;
-export const HouseAlertEventId = idSchema('hal');
-export type HouseAlertEventId = z.infer<typeof HouseAlertEventId>;
-export const HouseRoomScreenId = idSchema('hrs');
-export type HouseRoomScreenId = z.infer<typeof HouseRoomScreenId>;
-export const HouseHistoryImportId = idSchema('hhi');
-export type HouseHistoryImportId = z.infer<typeof HouseHistoryImportId>;
 
 /** Random nanoid-style body. Uses `crypto.getRandomValues` (browsers, Node, React Native with polyfill). */
 export function randomIdBody(length = 12): string {

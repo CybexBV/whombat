@@ -17,7 +17,6 @@
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useQuery } from '@tanstack/react-query';
 import { chatRoomsOf } from '@whombat/client';
-import { useHouseStatus } from '@whombat/client/house/status';
 import { useWhombat } from '@whombat/client/react';
 import { api, type ChannelsListResponse, type ChatsListResponse, type HomeOverview } from '@whombat/core';
 import * as Notifications from 'expo-notifications';
@@ -38,7 +37,7 @@ import { settingsText } from '../settings/list';
 import { useSettingsTabDot } from '../settings/useSettingsFacts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { House, Inbox, type LucideIcon, MessageCircle, Settings as SettingsIcon, Zap } from '../ui/icons';
+import { Inbox, type LucideIcon, MessageCircle, Settings as SettingsIcon, Zap } from '../ui/icons';
 import { tabBarBottomPadding } from '../ui/insets';
 import { useScreenShape } from '../ui/screenShape';
 import { Touchable } from '../ui/Touchable';
@@ -53,20 +52,17 @@ type TabSpec = { name: keyof TabParamList; icon: LucideIcon };
 const TAB_SPECS: readonly TabSpec[] = [
   { name: 'ChatRoom', icon: MessageCircle },
   { name: 'NeedsYou', icon: Inbox },
-  { name: 'House', icon: House },
   { name: 'Automations', icon: Zap },
   { name: 'Settings', icon: SettingsIcon },
 ];
 
-/** The tabs the viewer has, with their icons: a member's Chat and Settings; owner adds House once set up. */
+/** The tabs the viewer has, with their icons: a member's Chat and Settings (members-channels.md). */
 function useTabSpecs(): readonly TabSpec[] {
   const { role } = useRole();
-  const { slug } = useBurrowBase();
-  const house = useHouseStatus(slug).shown;
   return useMemo(() => {
-    const tabs: readonly string[] = tabsFor(role, house);
+    const tabs: readonly string[] = tabsFor(role);
     return TAB_SPECS.filter((t) => tabs.includes(t.name));
-  }, [role, house]);
+  }, [role]);
 }
 
 /** What the Needs you badge needs of Home's overview: the bar draws again only when it changes. */

@@ -1482,8 +1482,8 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
         progress: 45,
         at: ago(260),
       },
-      beta: { version: '0.366.0', at: '2026-10-27T12:58:00Z' },
-      production: { version: '0.361.2', at: '2026-10-26T09:12:00Z' },
+      beta: { version: 'whombat-20261027.3', at: '2026-10-27T12:58:00Z' },
+      production: { version: 'whombat-20261026.2', at: '2026-10-26T09:12:00Z' },
     },
     apps: [
       {
@@ -1499,6 +1499,61 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
         job: { label: 'Mac Studio', state: 'running', step: 'archiving', progress: 16, at: ago(95) },
       },
     ],
+    // Each change on its way, named after its thread as the server does; the house's fifth wave has no thread left.
+    changes: [
+      {
+        id: 'c_finance0000',
+        project: 'Whombat',
+        branch: 't3/finance-receipts',
+        title: 'Finance books receipts from mail',
+        thread: 'th_finance',
+        stop: 'join',
+        state: 'running',
+        done: 1,
+        of: 5,
+        etaS: 200,
+        where: 'the-falcon',
+        at: ago(40),
+      },
+      {
+        id: 'c_house60000',
+        project: 'Whombat',
+        branch: 't3/house-wave-6',
+        title: 'House wave 6: room screens',
+        thread: 'th_house6',
+        stop: 'check',
+        state: 'running',
+        done: 2,
+        of: 3,
+        etaS: 95,
+        where: 'thetitan',
+        at: ago(30),
+      },
+      {
+        id: 'c_notes00000',
+        project: 'Notes',
+        branch: 't3/notes-watch',
+        title: 'Notes app: watch-only folders in the live feed',
+        thread: 'th_notes',
+        stop: 'check',
+        state: 'fixing',
+        done: 2,
+        of: 3,
+        at: ago(4 * 60),
+      },
+      {
+        id: 'c_house50000',
+        project: 'Whombat',
+        branch: 't3/house-wave-5',
+        title: 'House wave 5: room list',
+        stop: 'release',
+        state: 'running',
+        ships: true,
+        at: ago(9 * 60),
+      },
+    ],
+    today: { checked: 46, caught: 18, joined: 12, released: 3 },
+    night: { state: 'passed', at: '2026-10-27T02:12:00Z', others: 0 },
   },
   machines: [
     {
@@ -1544,7 +1599,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       ],
     },
   ],
-  news: { kind: 'passed', at: ago(50), what: 't3/house-wave-5', where: 'thetitan' },
+  news: { kind: 'passed', at: ago(50), what: 'House wave 5: room list', where: 'thetitan' },
 };
 
 /** What an older runtime sends: no `inflow` and no `sinks`, so the screen shares each maker's `to` over its work. */
@@ -1590,7 +1645,14 @@ export const FIXTURE_FLOWS_VIEW_LOCKED: DeskFlowsView = {
       candidate: shipToLock.release.candidate && lockedJob(shipToLock.release.candidate),
     },
     apps: shipToLock.apps.map((a) => ({ ...a, job: lockedJob(a.job) })),
+    changes: shipToLock.changes?.map(({ title: _t, branch: _b, project: _p, ...c }) => c),
   },
+};
+
+/** What an older builds feed sends: the tests, the land and CI, without the changes on their way. */
+export const FIXTURE_FLOWS_VIEW_PIPELINE: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  ship: { ...shipToLock, changes: undefined, today: undefined, night: undefined },
 };
 
 /**
@@ -1680,9 +1742,43 @@ export const FIXTURE_FLOWS_VIEW_QUIET: DeskFlowsView = {
     land: { queue: [] },
     ci: [{ label: 'Buildbot', what: 'nightly · every main', state: 'passed', at: '2026-10-27T01:57:00Z' }],
     release: {
-      beta: { version: '0.378.0', at: '2026-10-27T09:58:00Z' },
-      production: { version: '0.361.2', at: '2026-10-26T09:12:00Z' },
+      beta: { version: 'whombat-20261027.2', at: '2026-10-27T09:58:00Z' },
+      production: { version: 'whombat-20261026.2', at: '2026-10-26T09:12:00Z' },
     },
+    changes: [
+      {
+        id: 'c_everyday0',
+        project: 'Whombat',
+        branch: 't3/house-everyday',
+        title: 'House: everyday scenes',
+        stop: 'check',
+        state: 'running',
+        done: 1,
+        of: 3,
+        where: 'The Dragon',
+        at: ago(50),
+      },
+      {
+        id: 'c_house50000',
+        project: 'Whombat',
+        title: 'House wave 5: room list',
+        stop: 'out',
+        state: 'passed',
+        ships: true,
+        at: '2026-10-27T09:58:00Z',
+      },
+      {
+        id: 'c_notes00000',
+        project: 'Notes',
+        title: 'Notes app: watch-only folders in the live feed',
+        stop: 'out',
+        state: 'passed',
+        ships: false,
+        at: '2026-10-27T09:31:00Z',
+      },
+    ],
+    today: { checked: 51, caught: 19, joined: 14, released: 4 },
+    night: { state: 'passed', at: '2026-10-27T02:12:00Z', others: 1 },
     apps: [
       {
         platform: 'android',

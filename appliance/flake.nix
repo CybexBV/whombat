@@ -118,11 +118,7 @@
             # nixpkgs has a package named `stamp`: callPackage would hand it over instead of the default.
             stamp = null;
             hermes = final.whombat-hermes;
-            house = final.whombat-house;
           };
-          # The house service (Whombat House): apps/house with its own pnpm store; the runtime links it as
-          # `house/`, so it moves with every runtime release.
-          whombat-house = final.callPackage ./nix/packages/house { inherit sources nixpkgsRev; };
           # Hermes Agent for the runner (Whombat HE-10, NX-430…NX-435): the pinned source with Whombat's plugin and
           # patches from this repository's packages/hermes-whombat. Part of the runtime bundle, not the host (NX-483).
           whombat-hermes = final.callPackage ./nix/packages/hermes {
@@ -556,7 +552,6 @@
             whombat-standin-runtime
             whombat-runtime
             whombat-hermes
-            whombat-house
             whombat-hosts
             whombat-hosts-agents
             whombat-hosts-sign
@@ -1793,16 +1788,15 @@
             assert
               lib.elem "boot-complete.target" svc.whombat-computers-cleanup.wantedBy
               && lib.elem "boot-complete.target" svc.whombat-computers-cleanup.after;
-            # MP-02, NX-142; the house service's reservation is in the sum on every box.
+            # MP-02, NX-142.
             assert
               units == {
                 postgresql = 320;
                 whombat-server = 384;
                 whombat-manager = 48;
                 whombat-agent-net = 64;
-                whombat-house = 128;
               };
-            assert lib.all (s: s.sliceConfig.MemoryMin == "944M" && s.sliceConfig.MemoryLow == "944M") [
+            assert lib.all (s: s.sliceConfig.MemoryMin == "816M" && s.sliceConfig.MemoryLow == "816M") [
               slices.whombat
               slices.whombat-critical
             ];
@@ -2301,7 +2295,6 @@
               if grep -q whombat-hosts ${assess}; then echo "the boot assessment names the hosts service"; exit 1; fi
               touch $out
             '';
-          house-config = import ./nix/checks/house.nix { inherit self lib pkgs applianceFor system; };
           # The self-installed platform (PI-02, PI-10, PI-18, PI-19, PI-22; NX-50…NX-61, NX-90…): host-encrypted storage
           # by partlabel without LUKS or TPM units, lanzaboote with keys generated but not enrolled, self-provisioning
           # without Secure Boot and without a disk recovery key (only the unit that drops an earlier image's unconfirmed

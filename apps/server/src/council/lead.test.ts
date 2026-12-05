@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CouncilMemberRow } from '../db/schema/councils';
-import { childrenOf, childState, historyOf, placeChild, standingOf } from './lead';
+import { childrenOf, childState, historyOf, mergeChildren, placeChild, standingOf, timelineOf } from './lead';
 import { T3_COUNCIL } from './members';
 
 const SEATS = [
@@ -267,5 +267,81 @@ describe('where a council is', () => {
       ['agree', 1, 1],
     ]);
     expect(history[0]?.members.map((m) => m.score)).toEqual([6, 7]);
+  });
+});
+
+describe('the lead thread’s timeline', () => {
+  const task = 'delegated-task:command%3Amcp%3Ax%3Adelegate-task%3Aa1';
+  const timeline = {
+    hasMore: false,
+    items: [
+      {
+        position: 23,
+        type: 'dynamic_tool',
+        status: 'completed',
+        updatedAt: '2026-12-05T10:00:46.000Z',
+        // Cut off by the read after its target, as T3 Code does with a long brief.
+        text: '{\n  "toolName": "mcp__t3-code__delegate_task",\n  "input": {\n    "title": "Council · Gemini 4 Neon · look 1",\n    "target": {\n      "providerInstanceId": "antigravity",\n      "model": "gemini-4-neon",\n      "options": { "thought_level": "xhigh" }\n    },\n    "task": "You are one revi',
+      },
+      {
+        position: 24,
+        type: 'subagent',
+        status: 'completed',
+        itemId: `turn-item:${task}`,
+        subagentId: `node:${task}`,
+        title: 'Council · Gemini 4 Neon · look 1',
+        text: 'Safety first.',
+        textTruncated: true,
+        nextTextOffset: 800,
+        updatedAt: '2026-12-05T10:06:50.000Z',
+      },
+      {
+        position: 25,
+        type: 'subagent',
+        status: 'running',
+        itemId: 'turn-item:b',
+        subagentId: 'node:b',
+        title: 'Build the page',
+      },
+      { position: 29, type: 'assistant_message', status: 'completed', text: 'Done.' },
+    ],
+  };
+
+  it('finds each reviewer the lead handed out, with the AI its call asked for and where its answer goes on', () => {
+    const page = timelineOf(timeline);
+    expect(page.last).toBe(29);
+    expect(page.children).toEqual([
+      expect.objectContaining({
+        threadId: `thread:${task}`,
+        title: 'Council · Gemini 4 Neon · look 1',
+        provider: 'antigravity',
+        model: 'gemini-4-neon',
+        status: 'completed',
+        createdAt: '2026-12-05T10:00:46.000Z',
+        itemId: `turn-item:${task}`,
+        position: 24,
+        text: 'Safety first.',
+        more: 800,
+      }),
+    ]);
+    expect(childState(page.children[0]?.status ?? '')).toBe('done');
+  });
+
+  it('keeps one row per reviewer from both sources, the list saying who runs it', () => {
+    const [fromTimeline] = timelineOf(timeline).children;
+    const twin = childrenOf(
+      {
+        threads: [
+          listed({ threadId: `thread:${task}`, providerInstanceId: 'antigravity_2', model: 'gemini-4-neon' }),
+        ],
+      },
+      LEAD,
+    );
+    const other = childrenOf({ threads: [listed({ threadId: 'c9' })] }, LEAD);
+    const merged = mergeChildren(fromTimeline ? [fromTimeline] : [], [...twin, ...other]);
+    expect(merged.map((c) => [c.threadId, c.provider])).toEqual([
+      [`thread:${task}`, 'antigravity_2'],
+      ['c9', 'codex'],
+    ]);
   });
 });

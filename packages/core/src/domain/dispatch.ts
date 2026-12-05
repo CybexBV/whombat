@@ -103,6 +103,12 @@ export const DispatchTrigger = z.enum([
    * `notify` (`summaryTrigger`).
    */
   'finance_read',
+  /**
+   * A project Whombat runs woke its agent (Whombat projects.md): a step landed or failed, or it stalled. In the
+   * project's thread, for its person, with `DispatchContext.project` and its `event`. Server and runner only: clients see
+   * it as `notify` (`summaryTrigger`).
+   */
+  'project',
 ]);
 export type DispatchTrigger = z.infer<typeof DispatchTrigger>;
 
@@ -137,6 +143,7 @@ export const SummaryTrigger = DispatchTrigger.exclude([
   'ahead',
   'update_note',
   'finance_read',
+  'project',
 ]);
 export type SummaryTrigger = z.infer<typeof SummaryTrigger>;
 
@@ -155,7 +162,8 @@ export function summaryTrigger(trigger: DispatchTrigger): SummaryTrigger {
     trigger === 'delegation' ||
     trigger === 'ahead' ||
     trigger === 'update_note' ||
-    trigger === 'finance_read'
+    trigger === 'finance_read' ||
+    trigger === 'project'
   )
     return 'notify';
   return trigger;

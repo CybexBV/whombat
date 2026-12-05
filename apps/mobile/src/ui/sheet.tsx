@@ -52,7 +52,6 @@ export function Sheet({
   label,
   children,
   maxHeight = '85%',
-  fixedHeight = false,
   closeLabel: givenCloseLabel,
   surface = 'bg',
   onDismissed,
@@ -67,11 +66,6 @@ export function Sheet({
   label: string;
   children: ReactNode;
   maxHeight?: `${number}%`;
-  /**
-   * Always `maxHeight` tall, whatever it holds: a sheet whose pages change under one header (House settings) holds
-   * still instead of growing and shrinking with each page.
-   */
-  fixedHeight?: boolean;
   closeLabel?: string;
   /**
    * `sf`: the one-Whombat shell's sheets (mock 4 right: the approval sheet) — the raised surface, 26dp corners and a
@@ -131,7 +125,7 @@ export function Sheet({
             left: sides.left,
             right: sides.right,
             // Of the window, not of the sheet, which is as tall as the panel.
-            ...tall(fixedHeight, (screen.height * Number.parseFloat(maxHeight)) / 100),
+            maxHeight: (screen.height * Number.parseFloat(maxHeight)) / 100,
             // The grabber's room on top, where the drawn handle was; the system keeps the home indicator's under it.
             paddingTop: title ? 17 : 21,
             paddingBottom: 12,
@@ -167,7 +161,7 @@ export function Sheet({
           accessibilityViewIsModal
           accessibilityLabel={label}
           style={{
-            ...tall(fixedHeight, maxHeight),
+            maxHeight,
             // On its page, in the middle of it: never across the fold or under the side bar.
             width: panelWidth,
             marginLeft: page.left + (pageWidth - panelWidth) / 2,
@@ -197,11 +191,6 @@ export function Sheet({
       </KeyboardAvoidingView>
     </Modal>
   );
-}
-
-/** The panel's height: always that tall, or at most that tall. */
-function tall<T extends number | `${number}%`>(fixed: boolean, size: T): { height: T } | { maxHeight: T } {
-  return fixed ? { height: size } : { maxHeight: size };
 }
 
 /**

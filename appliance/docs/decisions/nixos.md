@@ -6945,3 +6945,39 @@ options, so no half of it evaluates alone.
 - **VM tests** drop `virtualisation.useSecureBoot`: 26.11's OVMF always has Secure Boot.
 - **Every store path changes**, so a box downloads the whole system once (about 5 GB), and the servers' agents are
   signed again because Go moved.
+
+## NX-533 Whombat House's service is gone (2026-12-05; Whombat house-removed.md; John: remove House fully)
+
+Whombat House, the Home Assistant replacement, only reached Beta boxes. Its house service goes in one host release (a
+reboot): `nix/modules/house.nix` (its account, key, marker, units, readiness check, firewall and egress chains, serial
+bridges, reserved ports and USB serial drivers), `nix/packages/house`, the flake check `house-config`, the runtime's
+`house/` link, the helper's following of the house unit, the manager's `/v1/house/native` route and the backup's
+`house` source. Uid/gid 974 is retired, not reused. The critical slice's sum is 816M again. `network.nix`'s
+`loopbackRules` goes: only the house used it.
+
+- **Kept until a later release deletes them:** `/persist/house` and `/persist/house-backup` stay hidden from the
+  backup's units, the runner, the containers' engine and the hosts service, as plain paths. A box keeps the folders,
+  `/persist/secrets/house.key` and `/var/lib/whombat/house-native` until then.
+- **Kept for good:** the backup's `house` source name and the manifest's `house` record, so the checkpoints of the
+  Beta trial still verify. Restored now, they bring back everything else, and the marker says `no-house-service`.
+
+## NX-534 After a new C library, PostgreSQL rebuilds its indexes before anything uses it (2026-12-05; John: “research the issue you found and fix if needed”)
+
+A database sorts text by the C library's rules for its locale (Whombat's are `en_US.UTF-8`), and PostgreSQL records
+the rules' version (glibc's) with each database. 26.11 (NX-532) brought glibc 2.44 to boxes whose databases were made
+under 2.42: every connection warned (`collation version mismatch`, about 270 times an hour on Home) and PostgreSQL asked
+for the indexes to be rebuilt. This time the sort order is the same (glibc 2.42 and 2.44 share `iso14651_t1_common`;
+`en_US` changed only its contact address), so no index was out of order. A later glibc may change it, and then a lookup
+misses a row or a unique index lets a duplicate in.
+
+- **When PostgreSQL starts** (`ExecStartPost`, `nix/modules/postgres-collation.sh`), each database whose recorded version
+  differs from the C library's has every index outside PostgreSQL's own schemas rebuilt, one at a time, then its new
+  version recorded. Everything that waits for `postgresql.service` waits for that. A box that rolls back to an older C
+  library rebuilds again, as it should.
+- **Its start may take 15 minutes** (`TimeoutStartSec`), not NixOS's 120 s: a rebuild takes as long as building the
+  indexes, longer for a larger database, and stays well within a host update's 20 minutes to boot. Stopping keeps 120 s.
+- **A failure never stops PostgreSQL:** an index that can't be rebuilt is logged, the others are still rebuilt, and the
+  old version stays recorded, so the warning goes on and the next start tries again. The boot assessment counts
+  PostgreSQL's restarts, so the check exits 0 whatever happens.
+- **Not done:** a sort that doesn't depend on the C library (PostgreSQL's built-in `C.UTF-8` provider) would end these
+  rebuilds, but it changes the order people see and needs every database dumped and loaded again.

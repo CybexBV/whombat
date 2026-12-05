@@ -1,56 +1,10 @@
 /**
- * Whombat House tables: the household's rooms, groups, sources, devices, capability definitions, For you
- * pins, Home Assistant user mappings, member permissions, and 30-day action records.
+ * Whombat House's tables: the household's rooms, groups, sources, devices, capabilities, For you pins, Home Assistant
+ * user mappings, member permissions and action records.
  *
- * Written only through the commit pipeline. Live device state is never stored here: each engine owns its
- * own live state.
+ * Whombat House is gone: nothing reads or writes these tables any more. They stay, untyped, with their migrations so
+ * drizzle-kit still knows them, until a later release drops them.
  */
-import type {
-  DeskScreenSize,
-  HouseActionCommand,
-  HouseActionErrorCode,
-  HouseActionState,
-  HouseAlarmActorRef,
-  HouseAlarmArmedMode,
-  HouseAlarmBypassedSensor,
-  HouseAlarmConfig,
-  HouseAlarmState,
-  HouseAlarmTriggerInfo,
-  HouseAppleHomeSettings,
-  HouseAutomationDeadline,
-  HouseCapabilityKind,
-  HouseCapabilityMeta,
-  HouseClimateLimits,
-  HouseColdWatch,
-  HouseDeviceClass,
-  HouseDevicePlacement,
-  HouseDiscoveredArea,
-  HouseEnergyPicksSetting,
-  HouseEngineKind,
-  HouseGroupKind,
-  HouseHaAutomationHandoffStatus,
-  HouseHaEnergyPrefs,
-  HouseIntegrationId,
-  HouseIntegrationSharing,
-  HouseInventoryDecision,
-  HouseInventoryItemKind,
-  HouseInventoryStoredSnapshot,
-  HouseMemberPermissions,
-  HouseMoveCheckResult,
-  HouseMoveDependants,
-  HouseMoveDevicePlan,
-  HouseMoveIntegrationId,
-  HouseMoveScope,
-  HouseMoveState,
-  HouseNameKey,
-  HousePresenceReportState,
-  HouseRoomScreenPicks,
-  HouseSceneAction,
-  HouseSpot,
-  HouseTempUnit,
-  HouseTileRef,
-  HouseWatchCheckId,
-} from '@whombat/core';
 import { isNotNull, isNull, sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ts } from './common';
@@ -67,15 +21,15 @@ export const houses = pgTable('houses', {
     .references(() => burrows.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   revision: integer('revision').notNull().default(1),
-  temperatureUnit: text('temperature_unit').$type<HouseTempUnit>().notNull().default('C'),
-  insideSensorIds: jsonb('inside_sensor_ids').$type<string[]>().notNull().default([]),
-  climateLimits: jsonb('climate_limits').$type<HouseClimateLimits | null>(),
+  temperatureUnit: text('temperature_unit').notNull().default('C'),
+  insideSensorIds: jsonb('inside_sensor_ids').notNull().default([]),
+  climateLimits: jsonb('climate_limits'),
   /** House spot and geofence radius for People presence (separate from the burrow's weather place). */
-  spot: jsonb('spot').$type<HouseSpot | null>(),
+  spot: jsonb('spot'),
   /** Whether the owner turned Whombat's Apple Home bridge on, and what it shows; null: never set (off). */
-  appleHome: jsonb('apple_home').$type<HouseAppleHomeSettings | null>(),
+  appleHome: jsonb('apple_home'),
   /** The house's energy meter picks keyed by capability id (seeded once from Home Assistant or saved by the owner). */
-  energyPicks: jsonb('energy_picks').$type<HouseEnergyPicksSetting | null>(),
+  energyPicks: jsonb('energy_picks'),
   createdAt: ts('created_at').notNull(),
   updatedAt: ts('updated_at').notNull(),
 });
@@ -90,22 +44,19 @@ export const houseSources = pgTable(
     burrowId: text('burrow_id')
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
-    engine: text('engine').$type<HouseEngineKind>().notNull(),
+    engine: text('engine').notNull(),
     connectionId: text('connection_id').references(() => catalogConnections.id, { onDelete: 'set null' }),
     nativeInstanceId: text('native_instance_id'),
-    nativeIntegration: text('native_integration').$type<HouseIntegrationId | null>(),
+    nativeIntegration: text('native_integration'),
     name: text('name').notNull(),
     readOnly: boolean('read_only').notNull().default(false),
     enabled: boolean('enabled').notNull().default(true),
-    temperatureUnit: text('temperature_unit').$type<HouseTempUnit>().notNull().default('C'),
+    temperatureUnit: text('temperature_unit').notNull().default('C'),
     weatherEntityId: text('weather_entity_id'),
-    discoveredAreas: jsonb('discovered_areas').$type<HouseDiscoveredArea[]>().notNull().default([]),
-    excludedEntities: jsonb('excluded_entities')
-      .$type<{ entityId: string; excludedAt: string }[]>()
-      .notNull()
-      .default([]),
+    discoveredAreas: jsonb('discovered_areas').notNull().default([]),
+    excludedEntities: jsonb('excluded_entities').notNull().default([]),
     /** A Home Assistant source's own energy setup (`energy/get_prefs`), read with each sync; null when it has none. */
-    energyPrefs: jsonb('energy_prefs').$type<HouseHaEnergyPrefs | null>(),
+    energyPrefs: jsonb('energy_prefs'),
     /**
      * When the owner paused this Home Assistant (with `enabled` false): House, older automations and screens leave it
      * alone until resumed. Null: not paused.
@@ -138,7 +89,7 @@ export const houseGroups = pgTable(
       .notNull()
       .references(() => houses.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    kind: text('kind').$type<HouseGroupKind>().notNull().default('rooms'),
+    kind: text('kind').notNull().default('rooms'),
     position: integer('position').notNull().default(0),
     externalFloorId: text('external_floor_id'),
     createdAt: ts('created_at').notNull(),
@@ -177,30 +128,30 @@ export const houseDevices = pgTable(
     sourceId: text('source_id')
       .notNull()
       .references(() => houseSources.id, { onDelete: 'cascade' }),
-    engine: text('engine').$type<HouseEngineKind>().notNull(),
-    placement: text('placement').$type<HouseDevicePlacement>().notNull().default('unplaced'),
+    engine: text('engine').notNull(),
+    placement: text('placement').notNull().default('unplaced'),
     roomId: text('room_id').references(() => houseRooms.id, { onDelete: 'set null' }),
     position: integer('position').notNull().default(0),
     name: text('name').notNull(),
-    nameKey: text('name_key').$type<HouseNameKey | null>(),
+    nameKey: text('name_key'),
     nameNumber: integer('name_number'),
     ownerSetName: boolean('owner_set_name').notNull().default(false),
-    deviceClass: text('device_class').$type<HouseDeviceClass>().notNull().default('owner'),
+    deviceClass: text('device_class').notNull().default('owner'),
     ownerSetClass: boolean('owner_set_class').notNull().default(false),
     hidden: boolean('hidden').notNull().default(false),
-    climateLimits: jsonb('climate_limits').$type<HouseClimateLimits | null>(),
+    climateLimits: jsonb('climate_limits'),
     externalId: text('external_id').notNull(),
     deviceExternalId: text('device_external_id'),
     entityId: text('entity_id'),
     /** Home Assistant device registry identifiers/connections/serial captured during sync for strict move matching. */
-    haIdentifiers: jsonb('ha_identifiers').$type<[string, string][]>().notNull().default([]),
-    haConnections: jsonb('ha_connections').$type<[string, string][]>().notNull().default([]),
+    haIdentifiers: jsonb('ha_identifiers').notNull().default([]),
+    haConnections: jsonb('ha_connections').notNull().default([]),
     haSerialNumber: text('ha_serial_number'),
     /** Originating Home Assistant source, device, and entity ids recorded when a device moves onto a native engine. */
     originHaSourceId: text('origin_ha_source_id'),
     originHaDeviceId: text('origin_ha_device_id'),
     originHaExternalId: text('origin_ha_external_id'),
-    originHaEntityIds: jsonb('origin_ha_entity_ids').$type<string[]>().notNull().default([]),
+    originHaEntityIds: jsonb('origin_ha_entity_ids').notNull().default([]),
     unregistered: boolean('unregistered').notNull().default(false),
     ambiguous: boolean('ambiguous').notNull().default(false),
     missingSince: ts('missing_since'),
@@ -227,7 +178,7 @@ export const houseCapabilities = pgTable(
     sourceId: text('source_id')
       .notNull()
       .references(() => houseSources.id, { onDelete: 'cascade' }),
-    kind: text('kind').$type<HouseCapabilityKind>().notNull(),
+    kind: text('kind').notNull(),
     name: text('name').notNull(),
     externalId: text('external_id').notNull(),
     deviceExternalId: text('device_external_id'),
@@ -237,9 +188,9 @@ export const houseCapabilities = pgTable(
     unregistered: boolean('unregistered').notNull().default(false),
     ambiguous: boolean('ambiguous').notNull().default(false),
     readOnly: boolean('read_only').notNull().default(false),
-    meta: jsonb('meta').$type<HouseCapabilityMeta>().notNull(),
+    meta: jsonb('meta').notNull(),
     /** Owner-marked freezer or fridge temperature watch limit on a temperature sensor capability. */
-    coldWatch: jsonb('cold_watch').$type<HouseColdWatch | null>(),
+    coldWatch: jsonb('cold_watch'),
     pairedContactId: text('paired_contact_id'),
     position: integer('position').notNull().default(0),
     missingSince: ts('missing_since'),
@@ -262,7 +213,7 @@ export const houseForYou = pgTable(
     principalId: text('principal_id')
       .notNull()
       .references(() => principals.id, { onDelete: 'cascade' }),
-    tiles: jsonb('tiles').$type<HouseTileRef[]>().notNull().default([]),
+    tiles: jsonb('tiles').notNull().default([]),
     updatedAt: ts('updated_at').notNull(),
   },
   (t) => [primaryKey({ name: 'house_for_you_pk', columns: [t.houseId, t.principalId] })],
@@ -300,8 +251,8 @@ export const housePermissions = pgTable(
     principalId: text('principal_id')
       .notNull()
       .references(() => principals.id, { onDelete: 'cascade' }),
-    permissions: jsonb('permissions').$type<HouseMemberPermissions>().notNull(),
-    defaultForYou: jsonb('default_for_you').$type<HouseTileRef[]>().notNull().default([]),
+    permissions: jsonb('permissions').notNull(),
+    defaultForYou: jsonb('default_for_you').notNull().default([]),
     updatedAt: ts('updated_at').notNull(),
   },
   (t) => [primaryKey({ name: 'house_permissions_pk', columns: [t.houseId, t.principalId] })],
@@ -318,7 +269,7 @@ export const houseScenes = pgTable(
     name: text('name').notNull(),
     icon: text('icon'),
     position: integer('position').notNull().default(0),
-    actions: jsonb('actions').$type<HouseSceneAction[]>().notNull().default([]),
+    actions: jsonb('actions').notNull().default([]),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -336,19 +287,19 @@ export const houseActions = pgTable(
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
     requestId: text('request_id'),
-    op: text('op').$type<'house.act' | 'house.door' | 'house.scene.run' | 'screen.house.act'>().notNull(),
+    op: text('op').notNull(),
     sceneId: text('scene_id'),
     actorId: text('actor_id')
       .notNull()
       .references(() => principals.id, { onDelete: 'cascade' }),
     deviceId: text('device_id').notNull(),
     capabilityId: text('capability_id').notNull(),
-    action: jsonb('action').$type<HouseActionCommand>().notNull(),
+    action: jsonb('action').notNull(),
     sourceId: text('source_id').notNull(),
     callTarget: text('call_target'),
-    state: text('state').$type<HouseActionState>().notNull().default('pending'),
+    state: text('state').notNull().default('pending'),
     haContextId: text('ha_context_id'),
-    errorCode: text('error_code').$type<HouseActionErrorCode | null>(),
+    errorCode: text('error_code'),
     errorDetail: text('error_detail'),
     createdAt: ts('created_at').notNull(),
     settledAt: ts('settled_at'),
@@ -375,7 +326,7 @@ export const houseInventories = pgTable(
     burrowId: text('burrow_id')
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
-    snapshot: jsonb('snapshot').$type<HouseInventoryStoredSnapshot | null>(),
+    snapshot: jsonb('snapshot'),
     readAt: ts('read_at'),
     /** Sealed with `KeyCustody.seal` (`house_inventory_token:<houseId>:<sourceId>`); dropped on close or after 24 hours. */
     adminTokenEnc: text('admin_token_enc'),
@@ -399,9 +350,9 @@ export const houseInventoryDecisions = pgTable(
     sourceId: text('source_id')
       .notNull()
       .references(() => houseSources.id, { onDelete: 'cascade' }),
-    itemKind: text('item_kind').$type<HouseInventoryItemKind>().notNull(),
+    itemKind: text('item_kind').notNull(),
     itemKey: text('item_key').notNull(),
-    decision: text('decision').$type<HouseInventoryDecision>().notNull(),
+    decision: text('decision').notNull(),
     note: text('note'),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -428,7 +379,7 @@ export const housePresence = pgTable(
       .notNull()
       .references(() => principals.id, { onDelete: 'cascade' }),
     sharing: boolean('sharing').notNull().default(false),
-    reportedState: text('reported_state').$type<HousePresenceReportState | null>(),
+    reportedState: text('reported_state'),
     reportedAt: ts('reported_at'),
     stateChangedAt: ts('state_changed_at'),
     backgroundAllowed: boolean('background_allowed').notNull().default(true),
@@ -483,7 +434,7 @@ export const houseAlertEvents = pgTable(
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
     alertKey: text('alert_key').notNull(),
-    checkId: text('check_id').$type<HouseWatchCheckId>().notNull(),
+    checkId: text('check_id').notNull(),
     subjectId: text('subject_id').notNull(),
     subjectName: text('subject_name').notNull(),
     roomId: text('room_id').references(() => houseRooms.id, { onDelete: 'set null' }),
@@ -494,7 +445,7 @@ export const houseAlertEvents = pgTable(
     openedAt: ts('opened_at').notNull(),
     resolvedAt: ts('resolved_at'),
     lastPushedAt: ts('last_pushed_at'),
-    pushedPrincipalIds: jsonb('pushed_principal_ids').$type<string[]>().notNull().default([]),
+    pushedPrincipalIds: jsonb('pushed_principal_ids').notNull().default([]),
     pushGroup: text('push_group').notNull(),
   },
   (t) => [
@@ -528,11 +479,8 @@ export const houseRoomScreens = pgTable(
     device: text('device'),
     cameraDeviceId: text('camera_device_id').references(() => houseDevices.id, { onDelete: 'set null' }),
     /** The doors, whole-house scenes and calendar the owner put on the screen; ids that went are skipped on read. */
-    picks: jsonb('picks')
-      .$type<HouseRoomScreenPicks>()
-      .notNull()
-      .default({ doors: [], scenes: [], calendar: null }),
-    size: jsonb('size').$type<DeskScreenSize | null>(),
+    picks: jsonb('picks').notNull().default({ doors: [], scenes: [], calendar: null }),
+    size: jsonb('size'),
     lastSeenAt: ts('last_seen_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
@@ -558,96 +506,20 @@ export const houseAlarms = pgTable('house_alarms', {
   capabilityId: text('capability_id').notNull().unique(),
   sourceId: text('source_id').notNull().unique(),
   revision: integer('revision').notNull().default(1),
-  config: jsonb('config').$type<HouseAlarmConfig>().notNull(),
-  state: text('state').$type<HouseAlarmState>().notNull().default('disarmed'),
-  targetMode: text('target_mode').$type<HouseAlarmArmedMode | null>(),
-  previousArmedMode: text('previous_armed_mode').$type<HouseAlarmArmedMode | null>(),
+  config: jsonb('config').notNull(),
+  state: text('state').notNull().default('disarmed'),
+  targetMode: text('target_mode'),
+  previousArmedMode: text('previous_armed_mode'),
   stateChangedAt: ts('state_changed_at').notNull(),
   deadlineAt: ts('deadline_at'),
-  bypassedSensors: jsonb('bypassed_sensors').$type<HouseAlarmBypassedSensor[]>().notNull().default([]),
-  activeSensorIds: jsonb('active_sensor_ids').$type<string[]>().notNull().default([]),
-  triggerInfo: jsonb('trigger_info').$type<HouseAlarmTriggerInfo | null>(),
-  changedBy: jsonb('changed_by').$type<HouseAlarmActorRef | null>(),
-  sirenDeadlines: jsonb('siren_deadlines').$type<HouseAutomationDeadline[]>().notNull().default([]),
+  bypassedSensors: jsonb('bypassed_sensors').notNull().default([]),
+  activeSensorIds: jsonb('active_sensor_ids').notNull().default([]),
+  triggerInfo: jsonb('trigger_info'),
+  changedBy: jsonb('changed_by'),
+  sirenDeadlines: jsonb('siren_deadlines').notNull().default([]),
   createdAt: ts('created_at').notNull(),
   updatedAt: ts('updated_at').notNull(),
 });
-
-/** A house capability row as it was before a switch, saved so Move back puts it back exactly. */
-export interface HouseMoveCapabilitySnapshot {
-  id: string;
-  sourceId: string;
-  kind: HouseCapabilityKind;
-  name: string;
-  externalId: string;
-  deviceExternalId: string | null;
-  entityId: string | null;
-  originHaEntityId: string | null;
-  unregistered: boolean;
-  ambiguous: boolean;
-  readOnly: boolean;
-  meta: HouseCapabilityMeta;
-  pairedContactId: string | null;
-  position: number;
-  missingSince: string | null;
-  createdAt: string;
-}
-
-/** A house device row as it was before a switch (with its capabilities), saved so Move back puts it back exactly. */
-export interface HouseMoveDeviceSnapshot {
-  deviceId: string;
-  sourceId: string;
-  engine: HouseEngineKind;
-  externalId: string;
-  deviceExternalId: string | null;
-  entityId: string | null;
-  name: string;
-  nameKey: HouseNameKey | null;
-  nameNumber: number | null;
-  ownerSetName: boolean;
-  deviceClass: HouseDeviceClass;
-  ownerSetClass: boolean;
-  unregistered: boolean;
-  ambiguous: boolean;
-  missingSince: string | null;
-  originHaSourceId: string | null;
-  originHaDeviceId: string | null;
-  originHaExternalId: string | null;
-  originHaEntityIds: string[];
-  capabilities: HouseMoveCapabilitySnapshot[];
-  /** Capabilities the native device brought that Home Assistant didn't have: removed on Move back. */
-  addedCapabilityIds: string[];
-}
-
-/** Pre-switch snapshot saved on `house_moves.rollback_snapshot` so Move back restores every row cleanly. */
-export interface HouseMoveRollbackSnapshot {
-  devices: HouseMoveDeviceSnapshot[];
-  /**
-   * Devices the native integration had already added to House on their own, folded into the moved device by the switch:
-   * put back as they were on Move back (with their own room, name and tiles).
-   */
-  absorbed: (Omit<HouseMoveDeviceSnapshot, 'addedCapabilityIds' | 'deviceId'> & {
-    id: string;
-    placement: HouseDevicePlacement;
-    roomId: string | null;
-    position: number;
-    hidden: boolean;
-    climateLimits: HouseClimateLimits | null;
-    haIdentifiers: [string, string][];
-    haConnections: [string, string][];
-    haSerialNumber: string | null;
-    createdAt: string;
-  })[];
-  automations: {
-    automationId: string;
-    /** The live version before the switch, and the one the switch published (null: the live one wasn't rewritten). */
-    previousVersion: number | null;
-    rewrittenVersion: number | null;
-    /** The draft before the switch, and the hash of the one the switch wrote (null: the draft wasn't rewritten). */
-    previousDraft: Record<string, unknown> | null;
-    rewrittenDraftHash: string | null;
-  }[];
-}
 
 export const houseMoves = pgTable(
   'house_moves',
@@ -659,22 +531,22 @@ export const houseMoves = pgTable(
     burrowId: text('burrow_id')
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
-    scope: text('scope').$type<HouseMoveScope>().notNull(),
-    state: text('state').$type<HouseMoveState>().notNull().default('prepared'),
+    scope: text('scope').notNull(),
+    state: text('state').notNull().default('prepared'),
     haSourceId: text('ha_source_id')
       .notNull()
       .references(() => houseSources.id, { onDelete: 'cascade' }),
     nativeSourceId: text('native_source_id')
       .notNull()
       .references(() => houseSources.id, { onDelete: 'cascade' }),
-    nativeIntegration: text('native_integration').$type<HouseMoveIntegrationId>().notNull(),
-    sharing: text('sharing').$type<HouseIntegrationSharing>().notNull(),
-    deviceIds: jsonb('device_ids').$type<string[]>().notNull().default([]),
-    plan: jsonb('plan').$type<HouseMoveDevicePlan[]>().notNull().default([]),
-    dependants: jsonb('dependants').$type<HouseMoveDependants>().notNull(),
-    rollbackSnapshot: jsonb('rollback_snapshot').$type<HouseMoveRollbackSnapshot | null>(),
-    checkResult: jsonb('check_result').$type<HouseMoveCheckResult | null>(),
-    rewrittenAutomationIds: jsonb('rewritten_automation_ids').$type<string[]>().notNull().default([]),
+    nativeIntegration: text('native_integration').notNull(),
+    sharing: text('sharing').notNull(),
+    deviceIds: jsonb('device_ids').notNull().default([]),
+    plan: jsonb('plan').notNull().default([]),
+    dependants: jsonb('dependants').notNull(),
+    rollbackSnapshot: jsonb('rollback_snapshot'),
+    checkResult: jsonb('check_result'),
+    rewrittenAutomationIds: jsonb('rewritten_automation_ids').notNull().default([]),
     createdById: text('created_by_id')
       .notNull()
       .references(() => principals.id, { onDelete: 'cascade' }),
@@ -733,7 +605,7 @@ export const houseHaAutomationHandoffs = pgTable(
     haAutomationName: text('ha_automation_name').notNull(),
     replacementAutomationId: text('replacement_automation_id'),
     replacementOn: boolean('replacement_on').notNull().default(false),
-    status: text('status').$type<HouseHaAutomationHandoffStatus>().notNull().default('waiting_replacement'),
+    status: text('status').notNull().default('waiting_replacement'),
     haContextId: text('ha_context_id'),
     turnedOffAt: ts('turned_off_at'),
     createdAt: ts('created_at').notNull(),

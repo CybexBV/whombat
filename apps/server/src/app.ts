@@ -7,7 +7,6 @@ import { registerGatewayRelay } from './gateway/relay';
 import { helpdeskTriggersFor } from './helpdesk-triggers/service';
 import { homeJobsFor } from './home/jobs';
 import { stopHosts } from './hosts/index';
-import { bindHouseService, closeHouseService } from './house/index';
 import { ApiError } from './lib/errors';
 import { isApplianceLocalPath } from './lib/local-paths';
 import { requestSerializer } from './lib/redact';
@@ -149,7 +148,6 @@ export async function buildApp({ services, logger }: AppDeps) {
 
   // The runner protocol's endpoints (`/internal/runner/…`) and its file fetch; agents' MCP tools; the AI gateway relay
   // (docs/decisions/ai-gateway.md AIG-08, AIG-09: agent tokens, streamed both ways); the demo's controls.
-  bindHouseService(services);
   registerApiRoutes(app, services);
   registerFileRoutes(app, services);
   registerPagesRoutes(app, services);
@@ -177,7 +175,6 @@ export async function buildApp({ services, logger }: AppDeps) {
     await services.gateway.close();
     await protectEventsFor(services).close();
     await smartHomeTriggersFor(services).close();
-    closeHouseService(services);
     haLivePoolFor(services).close();
     await helpdeskTriggersFor(services).close();
     await onePasswordSyncFor(services).close();

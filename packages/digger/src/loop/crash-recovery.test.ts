@@ -101,7 +101,11 @@ async function readSideEffects(filePath: string): Promise<string[]> {
     .filter(Boolean);
 }
 
-describe('Digger crash recovery (child process SIGKILL)', () => {
+// 30 s instead of the default 5 s: each test starts two Node processes through tsx, which transpiles the worker's
+// import graph first. tsx keeps that in the temporary folder, new for every test run, so the first start is cold:
+// 1.2 s against 0.5 s on an idle machine. With the cores busy, as on a CI runner whose few cores also run the other
+// test workers, each test took 4 to 5 s and the first one up to 7 s.
+describe('Digger crash recovery (child process SIGKILL)', { timeout: 30_000 }, () => {
   it('refuses with provider.uncertain_write on retry after a kill between write side effect and result save, executing the write exactly once', async () => {
     const profileDir = await mkdtemp(join(tmpdir(), 'digger-crash-uncertain-'));
     const sideEffectFile = join(profileDir, 'side-effects.log');

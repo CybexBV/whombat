@@ -48,6 +48,7 @@ import {
   lockPlanRow,
   newStep,
   type PlanRow,
+  PROJECT_PLAN_REFUSAL,
   planEventText,
   planLink,
   planThread,
@@ -60,6 +61,7 @@ import { indexPlan } from '../domain/search-index';
 import { publishChatChanged } from '../home/notify';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
+import { projectForPlan, projectGoAhead, projectWithdraw } from '../projects/approvals';
 import { loadConversationRow } from '../read/conversations';
 import { loadAgentRow } from '../read/principals';
 import { loadPlan, toApproval } from '../read/work';
@@ -361,6 +363,12 @@ export const updatePlanStep = defineCommand({
   schema: StepEdit.extend({ planId: PlanId }),
   async apply(_tx, ctx, input) {
     const plan = await editablePlan(ctx, input.planId);
+    // Cancel on a project's step is the person withdrawing its roadmap (projects.md); any other edit is refused.
+    const project = input.state === 'cancelled' ? await projectForPlan(ctx, plan) : null;
+    if (project) {
+      await projectWithdraw(ctx, plan, project);
+      return { planId: plan.id };
+    }
     const { planId: _id, ...edit } = input;
     await saveEdits(ctx, plan, { steps: [edit] });
     return { planId: plan.id };
@@ -372,6 +380,11 @@ export const removePlanStep = defineCommand({
   schema: z.object({ planId: PlanId, stepId: StepId }),
   async apply(_tx, ctx, input) {
     const plan = await editablePlan(ctx, input.planId);
+    const project = await projectForPlan(ctx, plan);
+    if (project) {
+      await projectWithdraw(ctx, plan, project);
+      return { planId: plan.id };
+    }
     await saveEdits(ctx, plan, { remove: [input.stepId] });
     return { planId: plan.id };
   },
@@ -407,6 +420,18 @@ export const startPlanStep = defineCommand({
   },
   async apply(tx, ctx, input) {
     const plan = await editablePlan(ctx, input.planId);
+    // Go ahead on a project's step is the person's approval, stored in the project; it posts nothing (projects.md).
+    const project = await projectForPlan(ctx, plan);
+    if (project) {
+      if (input.automationId) throw conflict(PROJECT_PLAN_REFUSAL);
+      await projectGoAhead(ctx, plan, project, input.stepId);
+      return {
+        plan: await loadPlan(tx, plan.id),
+        messageId: null,
+        dispatchId: null,
+        automationRunNumber: null,
+      };
+    }
     const index = plan.steps.findIndex((s) => s.id === input.stepId);
     const step = plan.steps[index];
     if (!step) throw notFound('Step');
@@ -562,6 +587,7 @@ export async function linkWorkToStep(
     steps: replace(plan.steps, index, next),
     text: null,
     payload: { ...work },
+    roadmap: 'skip',
   });
   return true;
 }

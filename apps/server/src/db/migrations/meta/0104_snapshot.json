@@ -1,5 +1,5 @@
 {
-  "id": "7ced8df6-db34-4b4f-a00d-7a3a70e902fe",
+  "id": "d711950c-91df-46f6-8d6b-04e714e1f8b8",
   "prevId": "a9caa63f-87d3-49df-92ff-510069247440",
   "version": "7",
   "dialect": "postgresql",
@@ -36688,6 +36688,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "screens_in_app": {
+          "name": "screens_in_app",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "ai_gateway": {
           "name": "ai_gateway",
           "type": "jsonb",
@@ -36800,18 +36807,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "accent": {
-          "name": "accent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},

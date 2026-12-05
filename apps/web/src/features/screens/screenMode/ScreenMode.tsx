@@ -16,7 +16,6 @@ import {
   type ScreenState,
 } from '@whombat/client/desk';
 import { useDeskClock } from '@whombat/client/desk/react';
-import type { RoomScreenController } from '@whombat/client/session';
 import { formatClock } from '@whombat/core/text';
 import { ChipIcon, Screen, ScreenChip } from '@whombat/screen/react';
 import { Lock, LockOpen, Maximize, Minimize } from 'lucide-react';
@@ -25,6 +24,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { useWebI18n } from '../../../i18n/provider';
 import { COUNCIL_ART, NO_ATTENTION, useScreenModeImages } from '../drawing';
+import { useWakeLock } from '../wakeLock';
 import {
   assistantOf,
   deviceKind,
@@ -35,15 +35,12 @@ import {
   screenRemoved,
   SCREEN_MODE_TEXT as T,
 } from './model';
-import { RoomScreenView } from './RoomScreen';
 import m from './ScreenMode.module.css';
 
-/** What this device keeps about being a screen, per Whombat: its screen's id and name, and whether it shows a room. */
+/** What this device keeps about being a screen, per Whombat: its screen's id and name. */
 export interface ScreenRecord {
   id: string;
   name: string;
-  /** Added as a House room screen: it shows one room, never a person's desk. Absent: a desk screen. */
-  kind?: 'desk' | 'room';
 }
 
 /** How the screen page reaches its Whombat: the six letters' session, then the screen's own. */
@@ -52,8 +49,6 @@ export interface ScreenModeDeps {
   enrol(): { api: DisplayEnrolApi; close(): void };
   /** The screen's session, once it's a screen. */
   screen(): { api: ScreenApi; close(): void };
-  /** The room screen's session and its room, once it was added as a House room screen. */
-  roomScreen?(): { controller: RoomScreenController; close(): void };
   load(): ScreenRecord | null;
   save(record: ScreenRecord | null): void;
   /** “iPad · Safari”: how it shows in Settings → Screens. */
@@ -78,31 +73,14 @@ export function ScreenModePage({ deps }: { deps: ScreenModeDeps }) {
         }}
       />
     );
-  const onRemoved = () => {
-    deps.save(null);
-    setRecord(null);
-    deps.onRemoved?.();
-  };
-  if (record.kind === 'room' && deps.roomScreen) return <LiveRoomScreen deps={deps} onRemoved={onRemoved} />;
-  return <LiveScreen deps={deps} onRemoved={onRemoved} />;
-}
-
-/** A House room screen: its own session and the room's controller, for as long as it shows. */
-function LiveRoomScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () => void }) {
-  const [room, setRoom] = useState<{ controller: RoomScreenController; close(): void } | null>(null);
-  useWakeLock();
-  useEffect(() => {
-    const opened = deps.roomScreen?.() ?? null;
-    setRoom(opened);
-    return () => opened?.close();
-  }, [deps]);
-  if (!room) return <div className={m.screenPage} data-screen-mode="room" />;
   return (
-    <RoomScreenView
-      controller={room.controller}
-      chips={<FullscreenChip />}
-      timeZone={deps.timeZone}
-      onRemoved={onRemoved}
+    <LiveScreen
+      deps={deps}
+      onRemoved={() => {
+        deps.save(null);
+        setRecord(null);
+        deps.onRemoved?.();
+      }}
     />
   );
 }
@@ -128,8 +106,7 @@ function Letters({ deps, onAdded }: { deps: ScreenModeDeps; onAdded: (record: Sc
         try {
           const s = await api.status(requestId);
           if (!live) return;
-          if (s.state === 'added' && s.screen)
-            return added.current({ id: s.screen.id, name: s.screen.name, kind: s.screen.kind ?? 'desk' });
+          if (s.state === 'added' && s.screen) return added.current({ id: s.screen.id, name: s.screen.name });
           if (s.state === 'expired') return setState('expired');
           poll(requestId);
         } catch {
@@ -208,36 +185,6 @@ function useWindowSize() {
     return () => window.removeEventListener('resize', on);
   }, []);
   return size;
-}
-
-/** Keeps the screen awake while it shows (the Screen Wake Lock API where the browser has it). */
-function useWakeLock() {
-  useEffect(() => {
-    const nav = navigator as Navigator & {
-      wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> };
-    };
-    if (!nav.wakeLock) return;
-    let lock: { release(): Promise<void> } | null = null;
-    let live = true;
-    const take = () => {
-      if (document.visibilityState !== 'visible') return;
-      nav.wakeLock
-        ?.request('screen')
-        .then((l) => {
-          if (live) lock = l;
-          else void l.release();
-        })
-        .catch(() => {});
-    };
-    take();
-    // A wake lock ends when the page is hidden: taken again when it shows.
-    document.addEventListener('visibilitychange', take);
-    return () => {
-      live = false;
-      document.removeEventListener('visibilitychange', take);
-      void lock?.release().catch(() => {});
-    };
-  }, []);
 }
 
 function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () => void }) {

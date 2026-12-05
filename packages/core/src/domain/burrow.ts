@@ -73,6 +73,11 @@ export const Burrow = z.object({
    * `burrows.setDiggerAllTurns`.
    */
   diggerAllTurns: z.boolean().optional(),
+  /**
+   * Whether Whombat may run projects (Whombat projects.md): interviews, roadmaps and the work in T3 Code that follows.
+   * Absent or false = off, and then nothing of a project runs or wakes. Switched with `burrows.setProjects`.
+   */
+  projects: z.boolean().optional(),
   createdAt: Timestamp,
 });
 export type Burrow = z.infer<typeof Burrow>;
@@ -85,6 +90,11 @@ export function agentsReachLanOn(burrow: { agentsReachLan?: boolean }): boolean 
 /** Whether new private chats of the owner start on Digger (default: off). */
 export function diggerNewChatsOn(burrow: { diggerNewChats?: boolean | null } | null | undefined): boolean {
   return burrow?.diggerNewChats === true;
+}
+
+/** Whether Whombat may run projects (default: off). */
+export function projectsOn(burrow: { projects?: boolean | null } | null | undefined): boolean {
+  return burrow?.projects === true;
 }
 
 /** Whether every turn Digger can run starts on Digger (default: off). */

@@ -5,11 +5,12 @@
  */
 import type { BackupSettingsLine } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
-import { accounts, houses, repos, vaultNetworks, widgets } from '../../db/schema/index';
+import { accounts, repos, vaultNetworks, widgets } from '../../db/schema/index';
 import { blobKey } from '../../files/store';
 import { iso } from '../../lib/time';
 import { localModelKeyOf } from '../../local-model/store';
 import { webSearchKeyOf } from '../../web-search/store';
+import { defaultsWithoutRetired } from '../retired';
 import type { CategoryOut, CollectScope } from './scope';
 
 const rec = (v: BackupSettingsLine) => v as BackupSettingsLine & { type: string } & Record<string, unknown>;
@@ -26,20 +27,6 @@ export async function collectSettings(scope: CollectScope, out: CategoryOut): Pr
   const networks = await db.select().from(vaultNetworks).orderBy(asc(vaultNetworks.addedAt));
   const gateway = burrow.aiGateway as { connectionId?: string; claude?: boolean; codex?: boolean } | null;
   if (gateway?.connectionId) out.ref(gateway.connectionId);
-  // Files that hold no house stay at schema version 9 or below: strip `house` from saved backup defaults so
-  // older servers whose category enum predates House can still parse `settings.jsonl`.
-  const fileHoldsHouse =
-    scope.categories.has('house') &&
-    (await db.select({ id: houses.id }).from(houses).where(eq(houses.burrowId, burrow.id)).limit(1)).length >
-      0;
-  const rawDefaults = burrow.backupDefaults ?? null;
-  const backupDefaults =
-    rawDefaults === null || fileHoldsHouse
-      ? rawDefaults
-      : (() => {
-          const kept = rawDefaults.filter((c) => c !== 'house');
-          return kept.length > 0 ? kept : null;
-        })();
   await out.record(
     rec({
       type: 'settings',
@@ -64,7 +51,8 @@ export async function collectSettings(scope: CollectScope, out: CategoryOut): Pr
           }
         : null,
       webSearch: webSearchOf(scope),
-      backupDefaults,
+      // A retired category's tick stays out, so a release that never knew it reads the file.
+      backupDefaults: defaultsWithoutRetired(burrow.backupDefaults),
       homeNetworks: networks.slice(0, 32).map((n) => ({
         cidr: n.cidr,
         ports: n.ports.slice(0, 16),

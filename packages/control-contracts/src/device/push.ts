@@ -1,7 +1,7 @@
 /**
  * Push (MA-03, MA-10): the appliance asks control to wake endpoints; control sends the alert through APNs/FCM/Web
  * Push. Since 0.51 (CT-286) the request may carry a short `preview` (title and text) the phone shows; without one the
- * phone shows a generic text by `kind`. A household safety alert says `urgent`. Control passes a preview through and never stores it. Details are fetched
+ * phone shows a generic text by `kind`. Control passes a preview through and never stores it. Details are fetched
  * through the secure session. Cross-language.
  */
 import { PushHandle, PushRef, pushRefFor } from '@whombat/protocol/session';
@@ -71,9 +71,9 @@ export const PushRequest = z.strictObject({
    */
   clear: z.boolean().optional(),
   /**
-   * A household safety alert (a fired house alarm, smoke, a leak) that should reach the person now: control sends it
-   * time-sensitive on iOS and high priority on Android's urgent channel. Only `true`; absent = an ordinary push. A
-   * manager or control from before it refuses the request, and the runtime then sends the push again without it.
+   * A push that should reach the person now: control sends it time-sensitive on iOS and high priority on Android. Only
+   * `true`; absent = an ordinary push. The runtime sends it no more (Whombat House's alarm was the only sender), but
+   * control still reads it, so it stays.
    */
   urgent: z.literal(true).optional(),
 });

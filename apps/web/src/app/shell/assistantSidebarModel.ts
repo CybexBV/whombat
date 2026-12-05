@@ -3,8 +3,8 @@
  * are unit-tested.
  *
  * - The burrow's name (its switcher), then the places in one order: Chat, Inbox, Servers, Connections, Automations,
- *   Finance, Files, Vault (servers-connections-places.md). Finance shows only to the box's owner, once it is on
- *   (Whombat finance.md). Settings is in the account menu (and ⌘, / Ctrl ,),
+ *   Finance, Screens, Files, Vault (servers-connections-places.md). Finance shows only to the box's owner, once it is
+ *   on (Whombat finance.md); Screens once *Screens in the app* is on (Whombat desk-display.md DK-217). Settings is in the account menu (and ⌘, / Ctrl ,),
  *   Search is ⌘K / Ctrl K, Usage opens only at its address: none is a row of its own. Chat's badge counts its unread
  *   replies and Feedback's (Feedback opens from Chat's head); the Inbox's is the one count of what needs the person
  *   (`summary.needsYou`) in the colour of the worst of them. A count shows once the Whombat has answered and never at
@@ -41,6 +41,7 @@ import {
 } from '@whombat/core';
 import { vaultCopy } from '@whombat/core/vault';
 import { clearChatWords } from '../../features/chats/clearWords';
+import { DESK_SCREENS_TEXT } from '../../i18n/clientWords';
 import { currentLocale, webTranslator } from '../../i18n/provider';
 import { appPlaceWords, PLACES_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import type { ChannelsSidebarSection } from './channelsSidebar';
@@ -49,11 +50,11 @@ import { INBOX_PATH, type ShellLocation } from './location';
 export type AssistantNavId =
   | 'chat'
   | 'needsYou'
-  | 'house'
   | 'servers'
   | 'connections'
   | 'automations'
   | 'finance'
+  | 'screens'
   | 'files'
   | 'vault';
 
@@ -132,8 +133,8 @@ export interface AssistantSidebarInput {
   rooms?: ChatRooms | undefined;
   /** Finance's place: for the box's owner on a box that speaks Finance, once it is on (`useFinanceStatus().shown`). */
   finance?: boolean | undefined;
-  /** House's place: right after the Inbox once a house exists (`useHouseStatus().shown`). */
-  house?: boolean | undefined;
+  /** Screens' place: once *Screens in the app* is on (`desk.screens`' `inApp`; desk-display.md DK-217). */
+  screens?: boolean | undefined;
 }
 
 export function buildAssistantSidebarModel(
@@ -195,9 +196,6 @@ export function buildAssistantSidebarModel(
   const nav: AssistantNavRow[] = [
     chat,
     inbox,
-    ...(input.house
-      ? [row('house', webTranslator(currentLocale()).t('house.place'), '/house', location.kind === 'house')]
-      : []),
     ...(servers ? [placeRow('servers', servers.rows)] : []),
     // Also with nothing connected yet: its list is where the first one is added.
     placeRow('connections', connections),
@@ -212,6 +210,10 @@ export function buildAssistantSidebarModel(
             location.kind === 'finance',
           ),
         ]
+      : []),
+    // Screens once its switch is on (Settings → Screens): the Whombat's screens as they show now.
+    ...(input.screens
+      ? [row('screens', DESK_SCREENS_TEXT.title, '/screens', location.kind === 'screens')]
       : []),
     row('files', words.files.label, '/files', location.kind === 'files'),
     row('vault', words.vault.label, '/vault', location.kind === 'vault'),

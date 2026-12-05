@@ -66,7 +66,6 @@ import {
   switchActiveAppliance,
 } from '../live/statusWidget';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
-import { forgetPresence } from '../presence/runtime';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { Screen } from '../ui/headers';
@@ -533,8 +532,6 @@ export function ManagedApp() {
     await capped(clearPush(env.control, pushStore));
     await capped(phoneNotifications.endAll());
     await capped(clearCloudStatusWidget(WhombatLive));
-    // Also from the list, where no Whombat is open to do it: Home or Away stops for every house.
-    await capped(forgetPresence());
     await capped(env.control.signOut());
     setCloud(null);
   }, [env, start]);
@@ -942,7 +939,6 @@ function SignedIn({
       registry.remove(device);
       // Only tidying the local list: a keystore that refuses changes nothing (AP-594).
       void forgetAppliance(pushStore, device).catch(() => {});
-      void forgetPresence(device).catch(() => {});
       void WhombatLive.clearStatusWidget(device).catch(() => {});
     },
     [registry],
@@ -1351,7 +1347,6 @@ function SignedIn({
         <ApplianceRoot
           key={`${active.device}|${keyPair.peerId}`}
           env={env}
-          presenceRegistry={cloud.account.accountId}
           orgId={orgId}
           orgName={org?.name ?? null}
           appliance={active}
@@ -1405,10 +1400,12 @@ function SignedIn({
             if (k && k.accountId !== accountId) registry.put({ ...k, accountId });
           }}
           onSetUpAgain={async (then) => {
+            // The new key is enrolled nowhere: every Whombat this phone knows asks to let it in again, and none of
+            // them has its notification handle yet. The new key remounts this tree on the pairing screen (or the
+            // recovery kit's, AP-41).
             forgetEnrollments(registry);
             for (const a of registry.list()) await forgetAppliance(pushStore, a.device).catch(() => {});
             await WhombatLive.clearStatusWidget().catch(() => {});
-            await forgetPresence().catch(() => {});
             registry.setLastUsed(active.device);
             pendingRoute.set(then === 'recover' ? { name: 'recover', device: active.device } : null);
             await rekey();

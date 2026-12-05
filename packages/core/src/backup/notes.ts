@@ -25,7 +25,7 @@ import { BackupCategoryId } from './categories.js';
  *   sources, connections): they come back needing a sign-in (a note in the manifest, `BackupFileManifest.notes`);
  * - `files_left_out`: messages whose files aren't in the file because Files wasn't in it (a manifest note too).
  *
- * A note may name what it is about (`names`, House's sources that need setting up again); older apps ignore them.
+ * A note may name what it is about (`names`, the sign-ins that need setting up again); older apps ignore them.
  */
 export const BACKUP_NOTE_CODES = [
   'unreadable',
@@ -76,7 +76,7 @@ export function backupNoteText(note: BackupNoteInput, locale?: string | null): s
   const tag = typeof locale === 'string' ? locale : null;
   const n = note.count ?? 1;
   if (note.code === 'model_unavailable') return tCore(tag, 'backupNote.model_unavailable');
-  // Named sign-ins (House's sources) say which: “Hue Bridge and Apple Home need setting up again after the restore.”
+  // Named sign-ins say which: “Hue Bridge and Apple Home need setting up again after the restore.”
   if (note.code === 'sign_in_left_out' && note.names?.length) {
     return tpCore(tag, 'backupNote.sign_in_left_out_named', note.names.length, {
       names: joinAnd(note.names, tag),

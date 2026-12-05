@@ -22,8 +22,6 @@ import {
   FIXTURE_VIEWS,
 } from './fixtures';
 import { PHOTO_EVERY_S } from './forms';
-import type * as RoomScreenMine from './room-screen';
-import { FIXTURE_ROOM_SCREEN_STATE } from './room-screen';
 import { sizeOf } from './specs';
 import type * as Mine from './types';
 
@@ -100,54 +98,6 @@ const both = {
   ],
   /** The calm glance as the widgets read it: core's whole glance is one. */
   calm: [(x: Core.DeskCalm): Mine.ScreenCalm => x],
-  roomScreen: [
-    (x: Core.HouseRoomScreen): RoomScreenMine.HouseRoomScreen => x,
-    (x: RoomScreenMine.HouseRoomScreen): Core.HouseRoomScreen => x,
-  ],
-  roomScreenState: [
-    (x: Core.HouseRoomScreenState): RoomScreenMine.HouseRoomScreenState => x,
-    (x: RoomScreenMine.HouseRoomScreenState): Core.HouseRoomScreenState => x,
-  ],
-  roomScreenAction: [
-    (x: Core.HouseRoomScreenAction): RoomScreenMine.HouseRoomScreenAction => x,
-    (x: RoomScreenMine.HouseRoomScreenAction): Core.HouseRoomScreenAction => x,
-  ],
-  roomScreenActResult: [
-    (x: Core.HouseRoomScreenActResult): RoomScreenMine.HouseRoomScreenActResult => x,
-    (x: RoomScreenMine.HouseRoomScreenActResult): Core.HouseRoomScreenActResult => x,
-  ],
-  roomScreenCamera: [
-    (x: Core.HouseRoomScreenCamera): RoomScreenMine.HouseRoomScreenCamera => x,
-    (x: RoomScreenMine.HouseRoomScreenCamera): Core.HouseRoomScreenCamera => x,
-  ],
-  roomScreenScene: [
-    (x: Core.HouseRoomScreenScene): RoomScreenMine.HouseRoomScreenScene => x,
-    (x: RoomScreenMine.HouseRoomScreenScene): Core.HouseRoomScreenScene => x,
-  ],
-  roomSummary: [
-    (x: Core.HouseRoomSummary): RoomScreenMine.HouseRoomSummary => x,
-    (x: RoomScreenMine.HouseRoomSummary): Core.HouseRoomSummary => x,
-  ],
-  projectedHouseDevice: [
-    (x: Core.ProjectedHouseDevice): RoomScreenMine.ProjectedHouseDevice => x,
-    (x: RoomScreenMine.ProjectedHouseDevice): Core.ProjectedHouseDevice => x,
-  ],
-  houseDoorSummary: [
-    (x: Core.HouseDoorSummary): RoomScreenMine.HouseDoorSummary => x,
-    (x: RoomScreenMine.HouseDoorSummary): Core.HouseDoorSummary => x,
-  ],
-  roomScreenPickedScene: [
-    (x: Core.HouseRoomScreenPickedScene): RoomScreenMine.HouseRoomScreenPickedScene => x,
-    (x: RoomScreenMine.HouseRoomScreenPickedScene): Core.HouseRoomScreenPickedScene => x,
-  ],
-  roomScreenCalendar: [
-    (x: Core.HouseRoomScreenCalendar): RoomScreenMine.HouseRoomScreenCalendar => x,
-    (x: RoomScreenMine.HouseRoomScreenCalendar): Core.HouseRoomScreenCalendar => x,
-  ],
-  roomScreenDoorCommand: [
-    (x: Core.HouseRoomScreenDoorCommand): RoomScreenMine.HouseRoomScreenDoorCommand => x,
-    (x: RoomScreenMine.HouseRoomScreenDoorCommand): Core.HouseRoomScreenDoorCommand => x,
-  ],
 };
 
 describe('the plain types', () => {
@@ -191,7 +141,6 @@ describe('the fixtures', () => {
       for (const m of calm.moments) expect(Core.DeskMoment.safeParse(m).success).toBe(true);
       for (const s of calm.strip) expect(Core.DeskStripServer.safeParse(s).success).toBe(true);
     }
-    expect(Core.HouseRoomScreenState.safeParse(FIXTURE_ROOM_SCREEN_STATE).error?.issues).toBeUndefined();
   });
 
   it('place every widget within its sizes', () => {

@@ -18,30 +18,17 @@ import {
   type BackupServersChoice,
   type BackupServersPreview,
   type BackupServersSummary,
-  mergeBackupNoteNames,
-  normalizeHousePermissions,
+  isRetiredBackupCategory,
   sortBackupCategories,
-  topics,
 } from '@whombat/core';
-import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { BurrowRow } from '../../commit/types';
 import { recheckConnection, setConnectionTool, viewerFor } from '../../connections/connect';
 import type { ConnectionViewer } from '../../connections/store';
 import { setConnectionToolLimits } from '../../connections/tool-limits';
 import { checkConnection } from '../../connectors/store';
-import {
-  connections,
-  connectionTools,
-  housePermissions,
-  houses,
-  messages,
-  principals,
-  readStates,
-} from '../../db/schema/index';
+import { connections, connectionTools, messages, readStates } from '../../db/schema/index';
 import { thePerson } from '../../domain/the-person';
-import { isHaPausedError } from '../../house/ha-paused';
-import { houseServiceFor } from '../../house/index';
-import { syncHouseNativeMarker } from '../../house/native-marker';
 import { iso } from '../../lib/time';
 import type { PrincipalRow } from '../../read/principals';
 import type { Services } from '../../services';
@@ -54,7 +41,6 @@ import {
   restoreBatch,
   restoredNeedsSignIn,
 } from '../commands';
-import { houseServiceLeftOut, takeBackHouseService } from '../house-service';
 import { spooledLines } from '../spool';
 import { applyRecords, RESTORE_ORDER, type RestorePhase } from './batch';
 import type { ReadUpload } from './read';
@@ -72,8 +58,6 @@ import { previewServersTally, readFileServers, restoreServersStep, serversFit } 
 /** Records per restore batch (messages and files go in bigger ones: they are many and small). */
 const BATCH = 100;
 const BIG_BATCH = 250;
-/** How long a restore waits for the house service to start (on a fresh box it starts for the restore). */
-const HOUSE_SERVICE_RESTORE_WAIT_MS = 60_000;
 
 export interface PreviewInput {
   services: Services;
@@ -147,7 +131,8 @@ export async function previewRestore(p: PreviewInput): Promise<BackupRestorePrev
   return {
     fileName: p.fileName,
     size: p.size,
-    manifest: m,
+    // A retired category in an older file is never shown (the categories above leave it out by their sort).
+    manifest: { ...m, categories: m.categories.filter((c) => !isRetiredBackupCategory(c.id)) },
     sameBurrow: m.source.burrowId === p.burrow.id,
     categories,
     notes: notes.filter((x) => x.category === null).slice(0, 20) as BackupNote[],
@@ -182,24 +167,18 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
   const followUps = emptyFollowUps();
   const touched = new Set<string>();
   let serversSummary: BackupServersSummary | null = null;
-  const addNote = (n: BackupNote) => {
-    const key = `${n.code}:${n.category ?? ''}`;
-    const have = notes.get(key);
-    if (!have) {
-      notes.set(key, { ...n });
-      return;
-    }
-    have.count += n.count;
-    const names = mergeBackupNoteNames(have.names, n.names);
-    if (names) have.names = names;
-  };
   const merge = (r: BatchResult) => {
     for (const [id, t] of r.tallies) {
       const have = tallies.get(id) ?? emptyTally();
       for (const k of Object.keys(t) as (keyof CategoryTally)[]) have[k] += t[k];
       tallies.set(id, have);
     }
-    for (const n of r.notes) addNote(n);
+    for (const n of r.notes) {
+      const key = `${n.code}:${n.category ?? ''}`;
+      const have = notes.get(key);
+      if (have) have.count += n.count;
+      else notes.set(key, { ...n });
+    }
     followUps.checkConnections.push(...r.followUps.checkConnections);
     followUps.automationsOff += r.followUps.automationsOff;
     followUps.schedulesPaused += r.followUps.schedulesPaused;
@@ -314,17 +293,6 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
         await commitBatch(category, batch, 'records');
         tick(batch.length);
       }
-      // Cross-capability links (inside sensors, paired contacts) once all house capabilities are back,
-      // then refresh engines and send `house.reset` + `house.changed` right away (not after later categories).
-      if (category === 'house') {
-        // The house service takes back its instances and Apple Home's pairing, held, before the later pass turns
-        // Apple Home on and before the house looks for their devices: a bridge set up first would start live with a
-        // new identity, and the file's pairing would be left out.
-        const back = await takeBackHouseService(services, read.houseService, HOUSE_SERVICE_RESTORE_WAIT_MS);
-        await recordsAgain('house', 'later', (t) => t === 'house' || t === 'house_capability');
-        for (const n of await houseServiceLeftOut(services, job.burrow.id, back)) addNote(n);
-        await refreshRestoredHouse(services, job.burrow.id);
-      }
       // Schedules' threads, once their messages are back (BF-S09): also for schedules an earlier restore brought back.
       if (category === 'messages') await agentsAgain('threads', (t) => t === 'schedule');
     }
@@ -335,16 +303,6 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
       for (const n of followUps.homeNetworks)
         await addNetwork(services, job.restorer.accountId as string, n).catch(() => {});
     const toSignIn = await checkRestoredConnections(job, followUps.checkConnections);
-    if (chosen.has('house') && followUps.checkConnections.length > 0) {
-      await houseServiceFor(services)
-        .refreshBurrow(job.burrow.id)
-        .catch((err) => {
-          services.log.warn(
-            { burrowId: job.burrow.id, err: err instanceof Error ? err.message : String(err) },
-            'house refresh after connection check failed',
-          );
-        });
-    }
     tick(1);
     const summary: BackupRestoreSummary = {
       categories: sortBackupCategories(chosen).map((id) => {
@@ -441,8 +399,6 @@ async function checkRestoredConnections(
         if (row) ok = (await checkConnection(services, row)).status === 'active';
       }
     } catch (err) {
-      // A Home Assistant paused in House isn't checked; it has nothing to tell the owner until it is resumed.
-      if (isHaPausedError(err)) continue;
       services.log.info(
         { err: String(err), connectionId: c.id },
         'backup restore: a connection check failed',
@@ -522,61 +478,6 @@ async function markRead(services: Services, burrowId: string, conversationIds: s
           // Only forward: a marker past the latest message (by time) stays where it is.
           setWhere: sql`${readStates.lastReadAt} is null or ${readStates.lastReadAt} <= ${latest.createdAt.toISOString()}::timestamptz`,
         });
-    });
-  }
-}
-
-/**
- * Asks for the house service when the restored house needs it, attaches matched engines, sets Apple Home up as the
- * restored settings say (held with the house service until its owner starts it), emits `house.reset`, and notifies
- * restored members via `house.changed`.
- */
-async function refreshRestoredHouse(services: Services, burrowId: string): Promise<void> {
-  const [house] = await services.db
-    .select({ id: houses.id, revision: houses.revision })
-    .from(houses)
-    .where(eq(houses.burrowId, burrowId));
-  if (!house) return;
-  const svc = houseServiceFor(services);
-  const warn = (what: string) => (err: unknown) => {
-    services.log.warn({ burrowId, err: err instanceof Error ? err.message : String(err) }, what);
-  };
-  await syncHouseNativeMarker(services).catch(warn('house service marker after backup restore failed'));
-  await svc.refreshBurrow(burrowId).catch(warn('house refresh after backup restore failed'));
-  await svc.appleHome.resync().catch(warn('apple home after backup restore failed'));
-  svc.emitReset(burrowId, house.revision, house.id);
-
-  const memberRows = await services.db
-    .select({
-      principalId: housePermissions.principalId,
-      permissions: housePermissions.permissions,
-    })
-    .from(housePermissions)
-    .innerJoin(principals, eq(principals.id, housePermissions.principalId))
-    .where(
-      and(
-        eq(housePermissions.houseId, house.id),
-        eq(principals.burrowId, burrowId),
-        isNotNull(principals.memberAccess),
-        isNull(principals.memberRemovedAt),
-      ),
-    );
-  const at = iso(services.clock());
-  for (const m of memberRows) {
-    const perms = normalizeHousePermissions(m.permissions);
-    services.bus.publish({
-      topic: topics.me(m.principalId),
-      event: { type: 'house.changed' },
-      eventId: null,
-      at,
-      outboxId: null,
-    });
-    svc.notifyMemberChanged({
-      burrowId,
-      principalId: m.principalId,
-      houseId: house.id,
-      revision: house.revision,
-      hasSee: perms.see,
     });
   }
 }

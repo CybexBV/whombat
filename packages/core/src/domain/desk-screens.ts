@@ -104,15 +104,14 @@ export type DeskWidgetType = z.infer<typeof DeskWidgetType>;
 
 /**
  * What a widget shows: a server, a connection, a device (Home's thing ids), a Home widget, one of the person's own
- * accounts (3.7, DK-159): `account:<id>` a Google, Microsoft 365 or Email (IMAP) account the person connected,
- * `account:github` the Whombat's GitHub, or the house (`house:home`), read from House whatever its devices speak.
+ * accounts (3.7, DK-159): `account:<id>` a Google, Microsoft 365 or Email (IMAP) account the person connected, or
+ * `account:github` the Whombat's GitHub. `house:` is retired (Whombat House's Beta trial): a layout saved then may still
+ * name it, so it parses and its widget is kept, showing nothing.
  */
 export const DESK_WIDGET_REF_RE =
   /^(server|connection|device|widget|account|house):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 /** The ref of the Whombat's GitHub (its repositories and pull requests). */
 export const DESK_ACCOUNT_GITHUB = 'account:github';
-/** The ref of the house: House's own widgets (Home now, Favourites, Rooms, Cameras). */
-export const DESK_HOUSE_REF = 'house:home';
 export const DeskWidgetRef = z.string().regex(DESK_WIDGET_REF_RE);
 export type DeskWidgetRef = z.infer<typeof DeskWidgetRef>;
 
@@ -169,13 +168,14 @@ export function deskWidgetSpecProblem(w: Pick<DeskWidgetSpec, 'type' | 'ref' | '
   switch (w.type) {
     case 'server':
       return kind === 'server' ? null : 'a server widget names a server';
+    // A retired `house:` ref still passes, so a layout that has one saves as it is.
     case 'figures':
       return kind === 'connection' || kind === 'device' || kind === 'account' || kind === 'house'
         ? null
-        : 'figures name a connection, device, account or the house';
+        : 'figures name a connection, device or account';
     case 'panel':
       if (kind !== 'connection' && kind !== 'device' && kind !== 'account' && kind !== 'house')
-        return 'a panel names a connection, device, account or the house';
+        return 'a panel names a connection, device or account';
       return w.opts?.panel && /^[a-z][a-z0-9_-]{0,39}$/.test(w.opts.panel) ? null : 'a panel names its panel';
     case 'widget':
       return kind === 'widget' ? null : 'names a Home widget';
@@ -660,8 +660,55 @@ export type DeskFlowJob = z.infer<typeof DeskFlowJob>;
 const DeskFlowRelease = z.object({ version: line(24), at: Timestamp.optional() });
 
 /**
+ * Where a change is on its way to people: its checks (`check`), joining its project's main version (`join`), the next
+ * release (`release`), or out (`out`: in Beta, or joined where the project has no release here).
+ */
+export const DESK_FLOW_STOPS = ['check', 'join', 'release', 'out'] as const;
+/**
+ * How a change is at its stop: `running`, `waiting` (its turn, a free slot, the next release), `fixing` (a check
+ * found a problem, or joining stopped: its agent fixes it, nothing reached anyone) or `passed` (done there).
+ */
+export const DESK_FLOW_CHANGE_STATES = ['running', 'waiting', 'fixing', 'passed'] as const;
+
+/**
+ * A change on its way (Whombat software-page.md): one branch of a project, from its checks to a release. The build
+ * feed says where it is; the Whombat names it after the thread at work on it (`title`, `thread`) when it finds that
+ * thread, else after the branch. A locked screen sees neither its title, its branch nor its project.
+ */
+export const DeskFlowChange = z.object({
+  /** Its own key, the same from one read to the next. */
+  id: z.string().regex(/^[A-Za-z0-9_-]{4,24}$/),
+  project: line(40).optional(),
+  branch: line(120).optional(),
+  title: line(120).optional(),
+  /** The thread at work on it (a `DeskFlowThread`'s id), when the Whombat found it. */
+  thread: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{4,24}$/)
+    .optional(),
+  stop: z.enum(DESK_FLOW_STOPS),
+  state: z.enum(DESK_FLOW_CHANGE_STATES),
+  /** Its checks' parts done and planned, while it is checked (also while joining checks it again). */
+  done: Count.optional(),
+  of: Count.optional(),
+  /** Estimated seconds until its stop is done. */
+  etaS: z.number().int().min(0).max(86_400).optional(),
+  /** The machine it is checked on (“The Beast”). */
+  where: line(40).optional(),
+  /** Changes ahead of it in the queue to join. */
+  ahead: Count.optional(),
+  /** Whether its project's releases come through this feed: without, `out` means joined. */
+  ships: z.boolean().optional(),
+  /** Since when it is at its stop (at work), or when it got there (done). */
+  at: Timestamp.optional(),
+});
+export type DeskFlowChange = z.infer<typeof DeskFlowChange>;
+
+/**
  * Everything after the code: the tests, the queue to land on main, CI, the release (a candidate, then Beta, then
  * Production) and the phone apps' builds, each with the version it builds and where it goes (“Downloads”, “TestFlight”).
+ * A newer feed also says each change on its way (`changes`), the day's counts (`today`) and how the last night's full
+ * check of the main versions went (`night`); a screen that has `changes` draws them instead of the tests, land and CI.
  */
 export const DeskFlowShip = z.object({
   tests: z.array(DeskFlowJob).max(4),
@@ -682,6 +729,23 @@ export const DeskFlowShip = z.object({
       }),
     )
     .max(2),
+  changes: z.array(DeskFlowChange).max(8).optional(),
+  /**
+   * Today so far: changes checked (check runs), problems the checks found (runs that failed), changes joined to their
+   * project's main version, and releases put in Beta.
+   */
+  today: z.object({ checked: Count, caught: Count, joined: Count, released: Count }).optional(),
+  /**
+   * The last night's full check of the main versions: how the feed's own project's went (`running` while it runs),
+   * when it ended, and how many other projects' found a problem or couldn't run (`others`).
+   */
+  night: z
+    .object({
+      state: z.enum(['running', 'passed', 'failed']),
+      at: Timestamp.optional(),
+      others: Count.optional(),
+    })
+    .optional(),
 });
 export type DeskFlowShip = z.infer<typeof DeskFlowShip>;
 
@@ -1056,13 +1120,16 @@ export const DeskScreenSummary = z.object({
 export type DeskScreenSummary = z.infer<typeof DeskScreenSummary>;
 
 /**
- * `desk.screens`: every screen, the box's own first, whether another can be added, and whether the Whombat follows a
- * doorbell (`doorbell`: Settings offers *When the doorbell rings*).
+ * `desk.screens`: every screen, the box's own first, whether another can be added, whether the Whombat follows a
+ * doorbell (`doorbell`: Settings offers *When the doorbell rings*), and *Screens in the app* (`inApp`: the apps' menu
+ * has Screens, a page that draws them as they show now). `inApp` is absent from a box that has no such page, so an
+ * app offers the switch only where it is given.
  */
 export const DeskScreensList = z.object({
   screens: z.array(DeskScreenSummary).max(DESK_SCREENS_MAX + 4),
   canAdd: z.boolean(),
   doorbell: z.boolean().optional(),
+  inApp: z.boolean().optional(),
 });
 export type DeskScreensList = z.infer<typeof DeskScreensList>;
 

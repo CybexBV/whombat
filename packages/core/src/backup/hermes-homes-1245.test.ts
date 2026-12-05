@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import {
   BACKUP_COUNTED_TYPES,
   BACKUP_FORMAT,
-  BACKUP_SCHEMA_BEFORE_HOUSE,
   BACKUP_SCHEMA_VERSION,
   backupRecordCount,
   parseBackupFileManifest,
@@ -17,10 +16,34 @@ import {
 const sha = (c: string) => c.repeat(64).slice(0, 64);
 
 describe('Hermes homes in a backup file (CT-1245)', () => {
-  it('is schema version 11 (3.0: one person, CT-1512; minor 24: members and channels; minor 26: channel access; Finance; House; the whole house)', () => {
-    expect(BACKUP_SCHEMA_VERSION).toBe(11);
-    // A file without House stays at 9, so older releases still read it.
-    expect(BACKUP_SCHEMA_BEFORE_HOUSE).toBe(9);
+  it('is schema version 9 (3.0: one person, CT-1512; minor 24: members and channels; minor 26: channel access; Finance)', () => {
+    expect(BACKUP_SCHEMA_VERSION).toBe(9);
+  });
+
+  it('never uses 10 or 11 again: Whombat House’s files had them, so the next version is 12', () => {
+    expect(BACKUP_SCHEMA_VERSION === 9 || BACKUP_SCHEMA_VERSION >= 12).toBe(true);
+    const manifest = (schemaVersion: number) => ({
+      format: BACKUP_FORMAT,
+      schemaVersion,
+      createdAt: '2026-12-04T10:00:00.000Z',
+      timeZone: 'Europe/Amsterdam',
+      whombatVersion: '0.400.0',
+      source: { burrowId: 'bur_lumio', name: 'Lumio BV', slug: 'lumio-bv' },
+      madeBy: { name: 'Mara Oost', email: 'mara@lumio.example' },
+      categories: [{ id: 'house', count: 0, bytes: 0 }],
+      includesSecrets: false,
+      notes: [],
+    });
+    // A file of this release that names the retired category (an empty `house.jsonl`) reads; a House file is refused.
+    expect(parseBackupFileManifest(manifest(9)).categories.map((c) => c.id)).toEqual(['house']);
+    for (const v of [10, 11]) {
+      try {
+        parseBackupFileManifest(manifest(v));
+        expect.unreachable(`schema ${v} read`);
+      } catch (e) {
+        expect((e as { code?: string }).code).toBe('newer_format');
+      }
+    }
   });
 
   it('holds a home each for the person and the outside turns, and the skills, counted by home and by skill', () => {

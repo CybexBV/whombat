@@ -44,6 +44,7 @@ import {
   TailscaleLoginServer,
   tailscaleLoginUrlTrusted,
 } from './tailscale.js';
+import * as version from './version.js';
 import {
   APP_UPDATES_MINOR,
   AUTOMATIONS_WITHOUT_AI_MINOR,
@@ -78,33 +79,6 @@ import {
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
   HELPDESK_MINOR,
-  HOUSE_ALARM_AUTOMATIONS_MINOR,
-  HOUSE_ALARM_MINOR,
-  HOUSE_ALARM_MOVE_MINOR,
-  HOUSE_APPLE_HOME_MINOR,
-  HOUSE_AUTOMATIONS_EXTENDED_MINOR,
-  HOUSE_AUTOMATIONS_MINOR,
-  HOUSE_ENERGY_PICKS_MINOR,
-  HOUSE_HA_AUTOMATIONS_MINOR,
-  HOUSE_HEATING_MOVES_MINOR,
-  HOUSE_HISTORY_MINOR,
-  HOUSE_IMPORT_LEFTOVERS_MINOR,
-  HOUSE_INVENTORY_MINOR,
-  HOUSE_MEMBER_SCENES_MINOR,
-  HOUSE_MEMBERS_MINOR,
-  HOUSE_MINOR,
-  HOUSE_MOVING_MINOR,
-  HOUSE_NATIVE_MINOR,
-  HOUSE_PHONE_PRESENCE_MINOR,
-  HOUSE_PRESENCE_ALERTS_MINOR,
-  HOUSE_PROTECT_MINOR,
-  HOUSE_ROOM_SCREENS_MINOR,
-  HOUSE_SCENES_MINOR,
-  HOUSE_SETUP_FIRST_MINOR,
-  HOUSE_SETUP_PREVIEW_MINOR,
-  HOUSE_SWITCH_OFF_MINOR,
-  HOUSE_WALL_SCREENS_MINOR,
-  HOUSE_WIRING_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -112,6 +86,7 @@ import {
   OUTSIDE_CHANGES_MINOR,
   PERSONAL_PASSKEY_MINOR,
   PROTECTED_MINOR,
+  SCREENS_IN_APP_MINOR,
   SESSION_PROTOCOL,
   SOFTWARE_PAGE_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
@@ -153,52 +128,27 @@ describe('the edition (CT-1300, CT-1301)', () => {
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: UNIFIED_APP_MINOR });
-    expect(UNIFIED_APP_MINOR).toBeGreaterThan(FINANCE_PAYMENT_PAIRS_MINOR);
-    expect(FINANCE_PAYMENT_PAIRS_MINOR).toBeGreaterThan(HOUSE_SETUP_FIRST_MINOR);
-    expect(HOUSE_SETUP_FIRST_MINOR).toBeGreaterThan(HOUSE_IMPORT_LEFTOVERS_MINOR);
-    expect(HOUSE_IMPORT_LEFTOVERS_MINOR).toBeGreaterThan(HOUSE_PHONE_PRESENCE_MINOR);
-    expect(HOUSE_PHONE_PRESENCE_MINOR).toBeGreaterThan(HOUSE_ALARM_MOVE_MINOR);
-    expect(HOUSE_ALARM_MOVE_MINOR).toBeGreaterThan(HOUSE_PROTECT_MINOR);
-    expect(HOUSE_PROTECT_MINOR).toBeGreaterThan(HOUSE_HEATING_MOVES_MINOR);
-    expect(HOUSE_HEATING_MOVES_MINOR).toBeGreaterThan(HOUSE_ENERGY_PICKS_MINOR);
-    expect(HOUSE_ENERGY_PICKS_MINOR).toBeGreaterThan(HOUSE_WALL_SCREENS_MINOR);
-    expect(HOUSE_WALL_SCREENS_MINOR).toBeGreaterThan(HOUSE_WIRING_MINOR);
-    expect(HOUSE_WIRING_MINOR).toBeGreaterThan(HOUSE_SWITCH_OFF_MINOR);
-    expect(HOUSE_SWITCH_OFF_MINOR).toBeGreaterThan(FINANCE_NO_DRAFT_REASON_MINOR);
+    expect(UNIFIED_APP_MINOR).toBe(88);
+    expect(SCREENS_IN_APP_MINOR).toBe(87);
+    // 76 to 85 were Whombat House's, retired with it.
+    expect(FINANCE_PAYMENT_PAIRS_MINOR).toBe(86);
     expect(FINANCE_NO_DRAFT_REASON_MINOR).toBe(75);
     expect(FINANCE_SAME_SUPPLIER_MINOR).toBe(74);
     expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_VAT_FILED_MINOR).toBe(72);
     expect(FINANCE_AI_READING_MINOR).toBe(71);
     expect(SOFTWARE_PAGE_MINOR).toBe(70);
-    expect(HOUSE_AUTOMATIONS_EXTENDED_MINOR).toBe(69);
     expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
     expect(FINANCE_REMATCH_MINOR).toBe(67);
     expect(FINANCE_NAME_MATCH_MINOR).toBe(66);
     expect(FINANCE_BANK_LINK_MINOR).toBe(65);
-    expect(HOUSE_ALARM_AUTOMATIONS_MINOR).toBe(64);
-    expect(HOUSE_MEMBER_SCENES_MINOR).toBe(63);
     expect(FINANCE_RECEIPTS_MINOR).toBe(62);
     expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
-    expect(HOUSE_AUTOMATIONS_MINOR).toBe(60);
-    expect(HOUSE_HISTORY_MINOR).toBe(59);
-    expect(HOUSE_APPLE_HOME_MINOR).toBe(58);
-    expect(HOUSE_MOVING_MINOR).toBe(57);
-    expect(HOUSE_HA_AUTOMATIONS_MINOR).toBe(56);
-    expect(HOUSE_ALARM_MINOR).toBe(55);
     expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
-    expect(HOUSE_NATIVE_MINOR).toBe(53);
     expect(FINANCE_DEADLINES_MINOR).toBe(52);
-    expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);
-    expect(HOUSE_ROOM_SCREENS_MINOR).toBe(50);
-    expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(49);
-    expect(HOUSE_SCENES_MINOR).toBe(48);
-    expect(HOUSE_INVENTORY_MINOR).toBe(47);
-    expect(HOUSE_MEMBERS_MINOR).toBe(46);
     expect(FINANCE_ECB_RATES_MINOR).toBe(45);
     expect(FINANCE_YEAR_END_MINOR).toBe(44);
     expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
-    expect(HOUSE_MINOR).toBe(42);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
     expect(FINANCE_ADDRESS_MATCH_MINOR).toBe(41);
     expect(FINANCE_FORMS_MINOR).toBe(39);
@@ -237,6 +187,14 @@ describe('the edition (CT-1300, CT-1301)', () => {
     expect(Hello.parse({ ...hello, claimLink: 'abcdef' }).claimLink).toBe('abcdef');
     expect(Hello.parse(hello).claimLink).toBeUndefined();
     expect(Hello.safeParse({ ...hello, claimLink: 'not a link' }).success).toBe(false);
+  });
+
+  it('never gives a feature one of Whombat House’s retired minors', () => {
+    const retired = new Set([42, 46, 47, 48, 49, 50, 51, 53, 55, 56, 57, 58, 59, 60, 63, 64, 69]);
+    for (let m = 76; m <= 85; m++) retired.add(m);
+    expect(retired.size).toBe(27);
+    for (const [name, value] of Object.entries(version))
+      if (name.endsWith('_MINOR')) expect(retired.has(value as number), name).toBe(false);
   });
 });
 

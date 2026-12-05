@@ -89,6 +89,27 @@ export function sentence(parts: readonly string[], and: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const dates = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * A release as people say it: “whombat-20261205.10” → “5 Dec · no. 10”. Anything else (a version, a tag of another
+ * shape) as it is.
+ */
+export function releaseName(version: string | undefined, fw: FlowWords, locale: string | undefined): string {
+  if (!version) return '–';
+  const m = /^whombat-(\d{4})(\d{2})(\d{2})\.(\d+)$/.exec(version);
+  if (!m) return version;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12);
+  if (!Number.isFinite(ms)) return version;
+  const tag = screenFormatLocale(locale);
+  let format = dates.get(tag);
+  if (!format) {
+    format = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    dates.set(tag, format);
+  }
+  return fillWords(fw.release.name, { date: format.format(ms).replace(/\.$/, ''), n: Number(m[4]) });
+}
+
 /** What goes on now, in one sentence. */
 export function nowSentence(v: DeskFlowsView, fw: FlowWords): string {
   const parts: string[] = [];
@@ -98,19 +119,27 @@ export function nowSentence(v: DeskFlowsView, fw: FlowWords): string {
   if (waits) parts.push(waits === 1 ? fw.say.waitsOne : fillWords(fw.say.waitsMany, { n: waits }));
   if (v.council)
     parts.push(v.council.round ? fillWords(fw.say.round, { i: v.council.round }) : fw.say.council);
+  const changes = v.ship?.changes;
   const land = v.ship?.land.now;
   const cand = v.ship?.release.candidate;
-  if (land?.state === 'running')
-    parts.push(land.what ? fillWords(fw.say.landing, { what: branch(land.what) }) : fw.say.landingHidden);
-  else if (cand?.state === 'running') parts.push(fillWords(fw.say.toBeta, { what: cand.label }));
-  const tests = (v.ship?.tests ?? []).filter((t) => t.state === 'running').length;
+  // With the changes on their way, the one joining is called by its thread's name.
+  const joinChange = changes?.find((c) => c.stop === 'join' && c.state === 'running');
+  const joining = changes ? !!joinChange : land?.state === 'running';
+  const joiningName = changes ? joinChange?.title : land?.what && branch(land.what);
+  if (joining)
+    parts.push(joiningName ? fillWords(fw.say.landing, { what: joiningName }) : fw.say.landingHidden);
+  else if (cand?.state === 'running')
+    parts.push(changes ? fw.say.releasing : fillWords(fw.say.toBeta, { what: cand.label }));
+  const tests = changes
+    ? changes.filter((c) => c.stop === 'check' && c.state === 'running').length
+    : (v.ship?.tests ?? []).filter((t) => t.state === 'running').length;
   if (tests && parts.length < 4)
     parts.push(tests === 1 ? fw.say.testsOne : fillWords(fw.say.testsMany, { n: tests }));
   return `${parts.length ? sentence(parts, fw.say.and) : fw.say.quiet}.`;
 }
 
 /** The newest thing that happened, in a few words; without what it was about where the screen is locked. */
-export function newsText(n: DeskFlowNews, fw: FlowWords): string {
+export function newsText(n: DeskFlowNews, fw: FlowWords, locale?: string): string {
   const w = fw.news;
   const what = n.what;
   const app = n.platform ? fw.apps[n.platform] : '';
@@ -138,7 +167,7 @@ export function newsText(n: DeskFlowNews, fw: FlowWords): string {
     case 'landed':
       return what ? fillWords(w.landed, { what: branch(what) }) : w.landedHidden;
     case 'beta':
-      return what ? fillWords(w.beta, { what }) : w.betaHidden;
+      return what ? fillWords(w.beta, { what: releaseName(what, fw, locale) }) : w.betaHidden;
     case 'app':
       return what
         ? fillWords(n.where ? w.app : w.appOut, { platform: app, what, where: n.where ?? '' })

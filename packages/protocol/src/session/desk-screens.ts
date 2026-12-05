@@ -3,6 +3,8 @@
  *
  * The person's, on the `app` channel behind feature `desk` (Settings → Screens and the editor):
  * - `desk.screens` → `DeskScreensList`: every screen, the box's own first.
+ * - `desk.screens.update {inApp}` → `DeskScreensList` (minor `SCREENS_IN_APP_MINOR`): *Screens in the app*, the
+ *   Whombat's one switch for the apps' Screens page; off until someone turns it on.
  * - `desk.screen.get {screen}` → `DeskScreenDetail`: one with its layout and choices.
  * - `desk.screen.update {screen, name?, popups?, doorbell?, layout?, show?}` → `DeskScreenDetail`: any of them; a
  *   layout whole (`deskLayoutProblem` must find nothing: `bad_layout`), `show` as `desk.update`'s (`applyDeskShowPatch`).
@@ -64,13 +66,14 @@ import {
   displayLine,
   Timestamp,
 } from '@whombat/core/domain';
-import { HouseRoomId, HouseRoomScreenId } from '@whombat/core/ids';
 import { z } from 'zod';
 import { EnrolledOutput, NewEndpoint, PairingId } from './enrollment.js';
 
 const Name = displayLine(40);
 
 export const DeskScreensInput = z.strictObject({});
+export const DeskScreensUpdateInput = z.strictObject({ inApp: z.boolean() });
+export type DeskScreensUpdateInput = z.infer<typeof DeskScreensUpdateInput>;
 export const DeskScreenGetInput = z.strictObject({ screen: DeskScreenId });
 export const DeskScreenUpdateInput = z.strictObject({
   screen: DeskScreenId,
@@ -166,12 +169,10 @@ export const EnrollDisplayStatusOutput = z.object({
   enrolled: EnrolledOutput.optional(),
   screen: z
     .object({
-      id: z.union([DeskScreenId, HouseRoomScreenId]),
+      id: DeskScreenId,
       name: Name,
-      /** Whether this display was added as a desk screen or a House room screen. Absent on older boxes (`desk`). */
-      kind: z.enum(['desk', 'room']).optional(),
-      /** Assigned room when enrolled as a House room screen. */
-      roomId: HouseRoomId.optional(),
+      /** What this display was added as: a desk screen. Absent on older boxes (`desk`). */
+      kind: z.enum(['desk']).optional(),
     })
     .optional(),
 });

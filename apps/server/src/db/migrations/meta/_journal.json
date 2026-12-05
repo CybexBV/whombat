@@ -733,8 +733,29 @@
     {
       "idx": 104,
       "version": "7",
-      "when": 1796465735026,
-      "tag": "0104_burrow_purpose",
+      "when": 1796465733785,
+      "tag": "0104_screens_in_app",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796474605628,
+      "tag": "0105_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796475141801,
+      "tag": "0106_projects_switch",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796479528971,
+      "tag": "0107_burrow_purpose",
       "breakpoints": true
     }
   ]

@@ -19,7 +19,7 @@ function makeAppliance(device: string, name: string, over: Partial<KnownApplianc
 }
 
 const OPEN_INFO: SessionInfo = {
-  protocol: { major: 5, minor: 87 },
+  protocol: { major: 5, minor: 88 },
   capabilities: ['events'],
   appliance: { id: '12D3KooWBox', name: 'Box' },
   account: { id: 'acc_1', name: 'Mara', principals: [] },

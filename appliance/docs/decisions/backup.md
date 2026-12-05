@@ -169,9 +169,10 @@ state), `vm-tests/backup-app-restore.nix`.
   after `pg_restore` (which writes with a session override). A restore that stops part-way leaves the marker
   (with the error); it cannot be released, and is undone from its set-aside journal (BK-40, BK-43).
 - **Manifest paths (M-4, MA-21f).** Manifest verification accepts only the layout's sources (`home`, `workspaces`,
-  `credentials`, `hermes`, `agent`, `secrets`, `hosts` where the hosts service runs and `house` where the house
-  service runs) at `files/<name>` and repositories at clean relative paths below `files/`. The export additionally
-  checks every output path (no `..`, not absolute, no symlinked component below `-out`).
+  `credentials`, `hermes`, `agent`, `secrets`, and `hosts` where the hosts service runs) at `files/<name>`, `house` in
+  the checkpoints of Whombat House's Beta trial (NX-533: they verify and restore everything else; the house's export
+  is not restored, and the marker says `no-house-service`), and repositories at clean relative paths below `files/`.
+  The export additionally checks every output path (no `..`, not absolute, no symlinked component below `-out`).
 - **Least privilege (M-5, MA-21f).** Every backup unit sees a read-only tmpfs over `/persist/identity` (only
   `device.json`, `management.pub`, `content.peerid` bound in) and over `/var/lib` (Secure Boot keys, disk-policy
   key, helper state, systemd's credential host key); the runtime's credential directories and `/boot` are

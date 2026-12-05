@@ -134,8 +134,6 @@ import {
   FinanceFilesScreen,
   FinanceScreen,
   FixtureScreenMode,
-  HousePageScreen,
-  HouseSetupScreen,
   MobileInfoPage,
   NeedsYouScreen,
   NewTeamReportScreen,
@@ -144,6 +142,7 @@ import {
   ProtectedScreen,
   RunScreen,
   ScreenEditorPage,
+  ScreensPage,
   SearchScreen,
   SettingsScreen,
   TeamReportScreen,
@@ -408,13 +407,11 @@ const oldFormRoute = createRoute({
 });
 
 /**
- * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, a chat
- * address, which a link to a channel names and which opens the channels, and House, which says when the owner hasn't
- * shared it with them (docs/decisions/house-members.md).
+ * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, and a chat
+ * address, which a link to a channel names and which opens the channels.
  */
 function memberPath(pathname: string): boolean {
   return (
-    pathname === '/house' ||
     pathname === '/channels' ||
     pathname.startsWith('/channels/') ||
     pathname.startsWith('/chats/') ||
@@ -1042,6 +1039,36 @@ const vaultRoute = createRoute({
   }),
 });
 
+/**
+ * Screens in the app (Whombat desk-display.md DK-217; desk-display-web.md AP-10150…): the Whombat's screens as they
+ * show now, the box's own first; a screen's own at `/screens/<id>`. Off, it opens Settings → Screens.
+ */
+const screensRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'screens',
+  component: withScreens([ScreensPage], function ScreensRoute() {
+    const burrow = useOpenBurrow();
+    return <ScreensPage burrow={burrow} />;
+  }),
+});
+
+const screenRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'screens/$id',
+  params: {
+    parse: (p) => {
+      if (!/^(box|out_[a-z0-9-]{1,40}|scr_[A-Za-z0-9_-]{8,40})$/.test(p.id)) throw notFound();
+      return { id: p.id };
+    },
+    stringify: (p) => ({ id: p.id }),
+  },
+  component: withScreens([ScreensPage], function ScreenRoute() {
+    const burrow = useOpenBurrow();
+    const { id } = screenRoute.useParams();
+    return <ScreensPage burrow={burrow} screen={id} />;
+  }),
+});
+
 /** Files (docs/decisions/files-space.md AP-773, AP-774): the Chat's files, then another conversation's. */
 const filesRoute = createRoute({
   getParentRoute: () => burrowRoute,
@@ -1229,29 +1256,26 @@ const financeDossierRoute = createRoute({
   }),
 });
 
+/**
+ * Whombat House's old addresses (`/house`, `/house/setup`, a room's `?room=`): House is gone, and its old links and
+ * bookmarks open the Inbox.
+ */
 const houseRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'house',
-  validateSearch: (raw: Record<string, unknown>): { room?: string; sheet?: 'settings' | 'tech' | 'pick' } => {
-    const room = typeof raw.room === 'string' && raw.room.trim() ? raw.room : undefined;
-    const sheet =
-      raw.sheet === 'settings' || raw.sheet === 'tech' || raw.sheet === 'pick' ? raw.sheet : undefined;
-    return { ...(room ? { room } : {}), ...(sheet ? { sheet } : {}) };
+  beforeLoad: () => {
+    throw redirect({ href: INBOX_PATH, replace: true });
   },
-  component: withScreens([HousePageScreen], function HouseRoute() {
-    const burrow = useOpenBurrow();
-    const search = houseRoute.useSearch();
-    return <HousePageScreen burrow={burrow} initialRoom={search.room} initialSheet={search.sheet} />;
-  }),
+  component: () => null,
 });
 
 const houseSetupRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'house/setup',
-  component: withScreens([HouseSetupScreen], function HouseSetupRoute() {
-    const burrow = useOpenBurrow();
-    return <HouseSetupScreen burrow={burrow} />;
-  }),
+  beforeLoad: () => {
+    throw redirect({ href: INBOX_PATH, replace: true });
+  },
+  component: () => null,
 });
 
 // Reports to the Whombat Team (Whombat team-reports.md): the list, a new report, one report.
@@ -1346,6 +1370,8 @@ export const routeTree = rootRoute.addChildren([
     houseRoute,
     houseSetupRoute,
     vaultRoute,
+    screensRoute,
+    screenRoute,
     filesRoute,
     filesDmRoute,
     filesDirectRoute,

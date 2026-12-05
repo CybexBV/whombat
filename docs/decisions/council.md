@@ -162,6 +162,17 @@ to reach: “I would like it to always use the same council rules / skill as T3 
 |---|---|---|
 | CNL-93 | **How a council runs is T3 Code’s council skill’s, as who sits is.** The lead’s brief tells it to run the council by its skill (who sits, how many rounds, when to stop, whether there is a score); it adds only the titles and closing lines Whombat reads, the stop for the person’s go-ahead, and rounds or a score the person asked for this one council (`council_start` `rounds`, `target`), which win. Without a number the council keeps no score (`target` null: a check is reached when every reviewer agrees) and is held from outside to ten rounds, the most a title names (`COUNCIL_ROUNDS_MOST`; the card, whose shape takes five, shows at most five). The brief’s three rounds are only for a lead without the skill. Settings → the assistant → Council shows who sits and says the skill decides who sits and how it runs; it has no rounds or score, and the assistant’s settings tools no longer change the council. `councils.saveSetup` and `resetSetup` stay for apps from before: what they save is kept and read back, and changes no council. Whombat’s guess for a first council is the skill’s companies first, at most three: GPT 6.2 Sol, Claude Opus 5.5, Gemini 4 Neon. | John, 2026-12-03. Rounds and a score kept in Whombat drifted from the skill: John’s council in T3 Code went to four rounds and no score while Whombat still told every lead three rounds and 9/10. One place says how the council runs: the skill. |
 
+## Reviewers from the lead's own timeline (2026-12-05)
+
+A review council on Home (5 December 2026) never showed its reviewers or their scores, and Dusty wasn't woken when
+the lead was done: the lead ran T3 Code's council skill with three reviewers, but the thread list Whombat got from
+T3 Code gave it none of them, so the card stayed on its first state and the lead's end waited for scores that never
+came.
+
+| # | Decision | Why |
+|---|---|---|
+| CNL-94 | **The lead's reviewers are found in its own timeline first.** Each pass reads the lead thread's activity for its `subagent` items (title, state, result) and the `delegate_task` calls that asked for them (provider and model), from just before the first reviewer whose end isn't kept yet; a reviewer's answer is read whole from its item. The thread list with `includeSubagents` still adds who runs each and reviewers an older T3 Code shows only there; either source alone is enough. | The lead's own thread is the one Whombat always reads and T3 Code always shows it the reviewers it handed out, while a list of threads another program started can leave them out. |
+
 ## Server details
 
 | # | Decision | Why |

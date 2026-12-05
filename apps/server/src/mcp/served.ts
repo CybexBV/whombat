@@ -18,9 +18,6 @@ import {
   FEEDBACK_ONLY_TOOL_NAMES,
   FINANCE_READ_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
-  HOUSE_ALARM_TOOL_NAMES,
-  HOUSE_TOOL_NAMES,
-  HOUSE_WRITE_TOOL_NAMES,
   inputJsonSchema,
   MCP_TOOL_NAMES,
   MCP_TOOLS,
@@ -30,6 +27,7 @@ import {
   PAGE_PREVIEW_TOOL,
   PERSONAL_ACTION_TYPES,
   type PersonalActionType,
+  PROJECT_TOOL_NAMES,
   SHOW_PAGES_TOOL,
   UPDATE_NOTE_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
@@ -465,25 +463,17 @@ export const CAPPED_LOOK_TOOLS = [
   'internet_exposure',
   'what_changed',
   'whats_protected',
-  'house_overview',
-  'house_room',
-  'house_device',
 ] as const satisfies readonly McpToolName[];
 
 /**
  * The tools whose only effect goes through a keyed command (its `requiredKey`), whose keys a capped turn holds at Ask me
  * first at most (`capGrants`): whatever they would change becomes a card the owner answers first.
- * For House, `house_act` and `house_scene_run` run directly only when the asker's own House permissions allow that tap
- * or scene; visible changes beyond those permissions and every `house_door` call ask the owner on a card first.
  */
 export const CAPPED_KEYED_TOOLS = [
   'request_approval',
   'perform_action',
   'connection_call',
   'settings_change',
-  'house_act',
-  'house_scene_run',
-  'house_door',
   'mail_draft',
   'mail_send',
   'mail_organize',
@@ -659,6 +649,10 @@ export interface ServedSelection {
    * delegation's (delegate.md), whose tasks do. Absent: no.
    */
   council?: boolean;
+  /**
+   * Projects are switched on and a T3 Code connection manages (projects.md): the project's tools. Absent: no.
+   */
+  projects?: boolean;
   /** The burrow has a Custom connection (an MCP server or API set up by hand): `connection_look`. Absent: no. */
   customConnections?: boolean;
   /**
@@ -689,17 +683,6 @@ export interface ServedSelection {
    * Finance tools. Absent: no.
    */
   finance?: boolean;
-  /**
-   * The house alarm is enabled and the person asking holds `doors` permission: serves `house_alarm_status` and
-   * `house_alarm_arm` (never disarm). Absent: no.
-   */
-  houseAlarm?: boolean;
-  /**
-   * A house exists and the asker has House access (`houseToolsAccessForDispatch`): serves the House read tools when
-   * `see` is on, `house_act` when `see` is on (running directly within House permissions or asking on a card beyond),
-   * `house_scene_run` when `use` is on, and `house_door` when `doors` is on. Absent: no.
-   */
-  house?: { see: boolean; use: boolean; doors: boolean };
 }
 
 /** Reports to the Whombat Team (team-reports.md): the person's own turns, where they can send reports or have some. */
@@ -775,6 +758,12 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
     (!sel.council || sel.automationStep)
   )
     return false;
+  // A project is the person's: while projects are on, never from an automation's step or a member's ask (projects.md).
+  if (
+    (PROJECT_TOOL_NAMES as readonly string[]).includes(name) &&
+    (!sel.projects || sel.automationStep || sel.memberAsked)
+  )
+    return false;
   // A Custom connection's logo and page, when there is one: never from an automation's step.
   if (name === 'connection_look' && (!sel.customConnections || sel.automationStep)) return false;
   // A link is made when the person asks for one in Chat: never from an automation's step (share-links.md).
@@ -793,20 +782,6 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
     (!sel.finance || sel.automationStep || sel.memberAsked || sel.turn.answer)
   )
     return false;
-  // House alarm status and arming: only when the alarm is enabled and the person asking has Doors permission.
-  if (
-    (HOUSE_ALARM_TOOL_NAMES as readonly string[]).includes(name) &&
-    (!sel.houseAlarm || sel.automationStep || sel.turn.answer)
-  )
-    return false;
-  // Whombat House: only when a house exists and the asker has House access, never in automation steps; write tools
-  // stay out of search answers, scenes need `use`, and doors need `doors`.
-  if ((HOUSE_TOOL_NAMES as readonly string[]).includes(name)) {
-    if (!sel.house?.see || sel.automationStep) return false;
-    if ((HOUSE_WRITE_TOOL_NAMES as readonly string[]).includes(name) && sel.turn.answer) return false;
-    if (name === 'house_scene_run' && !sel.house.use) return false;
-    if (name === 'house_door' && !sel.house.doors) return false;
-  }
   // Settings are the person's to change, when they ask: never from an automation's own step (assistant-settings.md).
   if ((SETTINGS_TOOL_NAMES as readonly string[]).includes(name) && sel.automationStep) return false;
   // A tracker run's own tools (TA-09, TA-10): the report in its turns, the organization only in a granted one.

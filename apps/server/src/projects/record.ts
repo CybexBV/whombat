@@ -1,0 +1,306 @@
+/**
+ * Reading a project's record (docs/decisions/projects.md): where it stands, its milestones and launches. Pure helpers
+ * and plain reads; every write goes through `projects/commands.ts`.
+ */
+import { createHash } from 'node:crypto';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Db, Tx } from '../db/client';
+import {
+  type MilestoneCheck,
+  type ProjectDay,
+  type ProjectLaunchKind,
+  type ProjectMilestone,
+  type ProjectRow,
+  type ProjectStage,
+  projectLaunches,
+  projects,
+} from '../db/schema/index';
+
+/**
+ * What is sensitive in Whombat's own repository unless the person widened it: migrations, the protocol and contract
+ * packages, keys, money and the commit pipeline. A list only grows without the person's yes.
+ */
+export const WHOMBAT_SENSITIVE: readonly string[] = [
+  'apps/server/src/db/migrations/',
+  'packages/protocol/',
+  'packages/core/src/contracts/',
+  'packages/control-contracts/',
+  'packages/secure-channel/',
+  'contracts/',
+  'apps/server/src/keys/',
+  'packages/core/src/keys/',
+  'apps/server/src/vault/',
+  'packages/core/src/vault/',
+  'apps/server/src/finance/',
+  'packages/core/src/finance/',
+  'apps/server/src/commit/',
+];
+
+/** States in which a milestone is at work (one at a time), and after which the next may start. */
+export const AT_WORK: readonly string[] = ['running', 'gate', 'landing'];
+export const LANDED: readonly string[] = ['landed', 'in_beta', 'done'];
+
+/** States in which a project is over: nothing of it runs or is followed any more. */
+export const PROJECT_ENDED = ['finished', 'withdrawn'] as const;
+
+/**
+ * The `clientRequestId` of one launch: from the record (project, milestone, stage, attempt, kind), never from a turn,
+ * so every try of the same launch, before or after a restart, carries the same id. Pure.
+ */
+export function projectRequestId(input: {
+  projectId: string;
+  milestoneId: string;
+  stage: ProjectStage;
+  attempt: number;
+  kind: ProjectLaunchKind;
+}): string {
+  const hash = createHash('sha256')
+    .update([input.projectId, input.milestoneId, input.stage, String(input.attempt), input.kind].join('\n'))
+    .digest('hex');
+  return `wbp-${hash.slice(0, 40)}`;
+}
+
+/** Whether `path` is under one of the sensitive prefixes (a prefix ending in `/` is a folder, else one file). Pure. */
+export function isSensitivePath(path: string, sensitive: readonly string[]): boolean {
+  return sensitive.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p));
+}
+
+/**
+ * The sensitive list of one milestone: Whombat's own in its own repository, the project's and the milestone's. A list
+ * only grows. Pure.
+ */
+export function sensitiveOf(
+  project: Pick<ProjectRow, 'sensitive'>,
+  milestone?: Pick<ProjectMilestone, 'sensitive'>,
+  ownRepository = false,
+): string[] {
+  return [
+    ...new Set([
+      ...(ownRepository ? WHOMBAT_SENSITIVE : []),
+      ...project.sensitive,
+      ...(milestone?.sensitive ?? []),
+    ]),
+  ];
+}
+
+export async function loadProject(db: Db | Tx, burrowId: string, id: string): Promise<ProjectRow | null> {
+  const [row] = await db
+    .select()
+    .from(projects)
+    .where(and(eq(projects.id, id), eq(projects.burrowId, burrowId)));
+  return row ?? null;
+}
+
+/** The project whose roadmap a plan is, locked for the caller's commit when `lock`. */
+export async function projectOfPlan(db: Db | Tx, planId: string, lock = false): Promise<ProjectRow | null> {
+  const q = db.select().from(projects).where(eq(projects.planId, planId));
+  const [row] = lock ? await q.for('update') : await q;
+  return row ?? null;
+}
+
+/** The project a T3 Code thread was started for, if any. */
+export async function projectOfThread(
+  db: Db | Tx,
+  connectionId: string,
+  threadId: string,
+): Promise<{ projectId: string; kind: ProjectLaunchKind } | null> {
+  const [row] = await db
+    .select({ projectId: projectLaunches.projectId, kind: projectLaunches.kind })
+    .from(projectLaunches)
+    .where(and(eq(projectLaunches.connectionId, connectionId), eq(projectLaunches.threadId, threadId)));
+  return row ?? null;
+}
+
+/** The projects of a burrow that haven't ended. */
+export async function openProjects(db: Db | Tx, burrowId?: string): Promise<ProjectRow[]> {
+  return db
+    .select()
+    .from(projects)
+    .where(
+      burrowId ? and(isNull(projects.endedAt), eq(projects.burrowId, burrowId)) : isNull(projects.endedAt),
+    );
+}
+
+export function milestoneOf(
+  project: Pick<ProjectRow, 'milestones'>,
+  stepId: string,
+): ProjectMilestone | null {
+  return project.milestones.find((m) => m.stepId === stepId) ?? null;
+}
+
+/** A milestone as it starts: queued, nothing tried. */
+export function newMilestone(
+  input: Pick<ProjectMilestone, 'stepId' | 'stages' | 'doneCheck'> & Partial<ProjectMilestone>,
+): ProjectMilestone {
+  return {
+    dependsOn: null,
+    uses: null,
+    sensitive: [],
+    check: null,
+    councils: [],
+    state: 'queued',
+    stage: null,
+    fails: {},
+    handoffs: {},
+    approvedCommit: null,
+    landedCommit: null,
+    landedAt: null,
+    inBetaAt: null,
+    runtime: null,
+    checkedAt: null,
+    ...input,
+  };
+}
+
+/* The brakes ---------------------------------------------------------------------------------- */
+
+/** What a project may use in one day (the box's date): launches, councils and wakes of the agent. */
+export const DAY_CAPS = { launches: 6, councils: 2, wakes: 12 } as const;
+export type DayCounter = keyof typeof DAY_CAPS;
+
+/** Today's counts: a day that isn't today counts nothing. Pure. */
+export function dayOf(project: Pick<ProjectRow, 'day'>, at: string): ProjectDay {
+  const day = at.slice(0, 10);
+  return project.day?.day === day ? project.day : { day, launches: 0, councils: 0, wakes: 0 };
+}
+
+/** Today's counts with one more `what`, or null when the cap is reached. Pure. */
+export function spendDay(project: Pick<ProjectRow, 'day'>, at: string, what: DayCounter): ProjectDay | null {
+  const today = dayOf(project, at);
+  if (today[what] >= DAY_CAPS[what]) return null;
+  return { ...today, [what]: today[what] + 1 };
+}
+
+/** A milestone is stopped after this many failed tries, and the person is asked. */
+export const MAX_TRIES = 3;
+
+/** Failed tries of a milestone, all stages together. Pure. */
+export const triesOf = (m: Pick<ProjectMilestone, 'fails'>) =>
+  Object.values(m.fails).reduce<number>((n, f) => n + (f ?? 0), 0);
+
+/**
+ * What a lead says at the end of a run, on a line of its own: a stage is done and pushed (`stage`, with the stage and
+ * the commit), or it landed (`landed`, with the commit the landing pushed). The last such line counts.
+ */
+export const STAGE_MARK = '[whombat: stage';
+export const LANDED_MARK = '[whombat: landed';
+const MARK =
+  /^\s*\[whombat: (?:stage (design|contract|backend|frontend|optimisation) done|(landed)) ([0-9a-f]{7,64})\]\s*$/gim;
+
+export type LeadReport =
+  | { kind: 'stage'; stage: ProjectStage; commit: string }
+  | { kind: 'landed'; commit: string }
+  | { kind: 'none' };
+
+/** The lead's report in its answer. Pure. */
+export function leadReportOf(answer: string | null | undefined): LeadReport {
+  let last: LeadReport = { kind: 'none' };
+  for (const m of (answer ?? '').matchAll(MARK)) {
+    const commit = (m[3] ?? '').toLowerCase();
+    last = m[2]
+      ? { kind: 'landed', commit }
+      : { kind: 'stage', stage: (m[1] ?? '').toLowerCase() as ProjectStage, commit };
+  }
+  return last;
+}
+
+/** How a stage's second reviewer ends its answer. */
+export const REVIEW_PASSED = '[whombat: review passed]';
+export const REVIEW_FAILED = '[whombat: review failed]';
+const REVIEW = /^\s*\[whombat: review (passed|failed)\]\s*$/gim;
+
+/** The reviewer's verdict (the last line counts; none is a failed review) and what it found, short. Pure. */
+export function reviewOf(answer: string | null | undefined): { passed: boolean; findings: string } {
+  let passed = false;
+  for (const m of (answer ?? '').matchAll(REVIEW)) passed = m[1]?.toLowerCase() === 'passed';
+  const findings = (answer ?? '').replace(REVIEW, '').trim();
+  return { passed, findings: findings.length > 1500 ? `${findings.slice(0, 1500)}…` : findings };
+}
+
+/* Stages --------------------------------------------------------------------------------------------- */
+
+/** Stages whose result waits for the person's Go ahead on its commit. */
+const APPROVED_STAGES: readonly ProjectStage[] = ['design', 'contract'];
+/** Stages whose commit must pass the repository's checks (the optimisation stage: its named check). */
+const CHECKED_STAGES: readonly ProjectStage[] = ['backend', 'frontend', 'optimisation'];
+
+export const needsApproval = (s: ProjectStage) => APPROVED_STAGES.includes(s);
+export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
+
+/** A handoff key of one stage: its commit, the review's, the checks', the person's approval, its end. */
+export const stageKey = (
+  s: ProjectStage,
+  what: 'Commit' | 'Reviewed' | 'Checked' | 'Approved' | 'Done' | 'Round' | 'At',
+) => `${s}${what}`;
+
+const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
+  const v = m.handoffs[key];
+  return typeof v === 'string' ? v : null;
+};
+
+/** The commit a stage handed on, once it passed everything. Pure. */
+export const stageDone = (m: Pick<ProjectMilestone, 'handoffs'>, s: ProjectStage) =>
+  handoff(m, stageKey(s, 'Done'));
+
+/**
+ * Whether a stage may start: every stage before it in the milestone is done, the backend only once the contract is
+ * approved and the frontend only once the design is (when the milestone has them). Pure.
+ */
+export function stageMayStart(m: Pick<ProjectMilestone, 'stages' | 'handoffs'>, s: ProjectStage): boolean {
+  const at = m.stages.indexOf(s);
+  if (at < 0) return false;
+  if (m.stages.slice(0, at).some((e) => !stageDone(m, e))) return false;
+  const approved = (e: ProjectStage) => {
+    const done = stageDone(m, e);
+    return !!done && handoff(m, stageKey(e, 'Approved')) === done;
+  };
+  if (s === 'backend' && m.stages.includes('contract') && !approved('contract')) return false;
+  if (s === 'frontend' && m.stages.includes('design') && !approved('design')) return false;
+  return true;
+}
+
+/**
+ * What the stage at work still waits for, on the commit its lead handed on: nothing yet to look at (`work`), the
+ * second reviewer, the checks, the person's approval, or nothing (`passed`). Pure.
+ */
+export function stageWaits(
+  m: Pick<ProjectMilestone, 'stage' | 'handoffs'>,
+): 'work' | 'review' | 'checks' | 'approval' | 'passed' {
+  const s = m.stage;
+  if (!s) return 'work';
+  const commit = handoff(m, stageKey(s, 'Commit'));
+  if (!commit) return 'work';
+  if (handoff(m, stageKey(s, 'Reviewed')) !== commit) return 'review';
+  if (needsChecks(s) && handoff(m, stageKey(s, 'Checked')) !== commit) return 'checks';
+  if (needsApproval(s) && handoff(m, stageKey(s, 'Approved')) !== commit) return 'approval';
+  return 'passed';
+}
+
+/**
+ * The first number a check's summary (else its title) prints, as the optimisation stage reads it: one standing on its
+ * own, so the 95 of a “p95” label isn't it; a comma may be its decimal point. Pure.
+ */
+export function checkNumber(text: string | null | undefined): number | null {
+  const m = /(?<![\w.,])-?\d+(?:[.,]\d+)?/.exec(text ?? '');
+  return m ? Number(m[0].replace(',', '.')) : null;
+}
+
+/** Whether `after` meets the milestone's target. Pure. */
+export const targetMet = (check: Pick<MilestoneCheck, 'target' | 'better'>, after: number) =>
+  check.better === 'lower' ? after <= check.target : after >= check.target;
+
+/**
+ * What a landing may add on top of the approved commit besides merging the default branch in: the What's new lines
+ * and the translations' bookkeeping. Anything else means what landed isn't what was checked.
+ */
+const AFTER_LANDING: readonly RegExp[] = [
+  /^docs\/changelog\.md$/,
+  /^docs\/changelog\.d\//,
+  /^CHANGELOG\.md$/i,
+  /^scripts\/i18n\/source-hashes\.json$/,
+  /(^|\/)i18n\//,
+];
+
+/** Whether a commit's files are only what a landing adds by itself. Pure. */
+export const onlyLandingFiles = (files: readonly string[]) =>
+  files.every((f) => AFTER_LANDING.some((re) => re.test(f)));

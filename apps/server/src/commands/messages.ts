@@ -28,6 +28,7 @@ import { claimAttachments, linkAttachments, svgFileTexts } from '../files/comman
 import { publishHomeChanged } from '../home/notify';
 import { assertQuestionWaits } from '../home/question-answer';
 import { badRequest, forbidden, notFound } from '../lib/errors';
+import { countNudge } from '../projects/nudges';
 import { loadConversationRow, unreadCounts } from '../read/conversations';
 import { aggregateReactions, loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
@@ -136,6 +137,8 @@ export const sendMessage = defineCommand({
     await linkAttachments(tx, ctx, posted.id, files);
     // The final transaction hook queues the turn after its model choice and attachments are stored.
     await storeFirstMessageChoice(ctx, choice, posted.id);
+    // A person's word in a running project's thread that Whombat didn't wait for counts (projects.md).
+    if (threadRootId) await countNudge(tx, ctx, conversation.id, threadRootId);
     return posted;
   },
 });

@@ -72,6 +72,7 @@ import {
   turnReadsAsMember,
 } from '../members/approval-view';
 import { agentNotesText } from '../memory/notes';
+import { projectOfTurn } from '../projects/context';
 import { loadConversationRow } from '../read/conversations';
 import { hydrateMessageCandidates, loadMessage, type MessageCandidate } from '../read/messages';
 import {
@@ -399,8 +400,7 @@ export async function buildDispatchContext(
   if (trigger && trigger.id === row.messageId) {
     const instructions = row.trigger === 'automation' ? await dispatchInstructions(db, row.id) : null;
     // A message Whombat posted to wake the agent reads as one plain line in the chat; the details are the agent's
-    // (docs/decisions/concise-replies.md), wherever its turn sees that message. A house automation's step, which has
-    // no run step yet, brings its instructions this way too.
+    // (docs/decisions/concise-replies.md), wherever its turn sees that message.
     const brief = instructions ? null : await agentBriefOf(db, row.burrowId, trigger.id, agent.id);
     const full = instructions
       ? `@${agent.name} ${instructions}`
@@ -544,6 +544,7 @@ export async function buildDispatchContext(
     t3Threads,
     t3Handoffs,
     council,
+    project,
     delegation,
     undoRequest,
     look,
@@ -592,6 +593,7 @@ export async function buildDispatchContext(
     // The T3 Code threads this thread already handed work to: where a follow-up goes.
     t3HandoffsPart,
     outside ? null : side(async () => councilOfTurn(db, row)),
+    outside ? null : side(async () => projectOfTurn(db, row)),
     // Tasks it handed to T3 Code that ended, or the delegation card of the thread the person writes in (delegate.md).
     outside ? null : side(async () => delegationOfTurn(db, row, now)),
     // A person's Undo of a change this agent reported, with its own note.
@@ -773,6 +775,7 @@ export async function buildDispatchContext(
     ...(t3Handoffs ? { t3Handoffs } : {}),
     ...(t3PersonWords ? { t3PersonWords } : {}),
     ...(council ? { council } : {}),
+    ...(project ? { project } : {}),
     ...(delegation ? { delegation } : {}),
     ...(undoRequest ? { undoRequest } : {}),
     ...(look ? { look } : {}),

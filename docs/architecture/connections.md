@@ -167,6 +167,11 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   extra), kept 5 minutes because the account's per-minute budget is shared, a 429 shown as busy; Live lists tickets that
   need someone with Take it (the ticket to the key's own agent, after reading it again). Freshservice reads every workspace (`workspace_id=0`). A new ticket or
   a customer's answer can start an automation (automations.md, [freshworks.md](../decisions/freshworks.md)).
+- **Home Assistant** (`things/kinds/home/`): its page's Controls (`ha-controls.ts`) plan each press through
+  `planControlButtonCall` (`ha-plan.ts`): a Look-only connection is refused, the call is bound to the connection's
+  address and credentials (`callTarget`), a service the entity's domain or features don't offer is refused, and a
+  lock or alarm that needs a code is left to Home Assistant. Smart home triggers follow its entities on one live
+  socket per connection (automations.md).
 - **Victron Energy** (`apps/server/src/victron/`, `things/kinds/home/victron*.ts`): two catalog entries over Modbus TCP
   on the person's network, a GX device with every device behind it (`victron`) and an EV Charging Station on its own
   (`victron_evcs`). Registers come from Victron's own list, pinned and generated (`registers.gen.ts`); a scan finds the

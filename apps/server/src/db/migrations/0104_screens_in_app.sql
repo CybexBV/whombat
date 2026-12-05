@@ -1,0 +1,1 @@
+ALTER TABLE "burrows" ADD COLUMN "screens_in_app" boolean DEFAULT false NOT NULL;

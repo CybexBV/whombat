@@ -1,9 +1,9 @@
 /**
- * Shared live Home Assistant WebSocket pool: one live socket per Home Assistant connection, shared by
- * smart-home triggers and Whombat House.
+ * Shared live Home Assistant WebSocket pool: one live socket per Home Assistant connection, shared by everything
+ * that follows it live (smart-home triggers today).
  *
- * Each consumer registers independent subscriptions (for example triggers' entity list, House's base set,
- * each watched room, and registry update events). Adding, changing, or removing one subscription sends only
+ * Each consumer registers independent subscriptions (for example triggers' entity list and registry update
+ * events). Adding, changing, or removing one subscription sends only
  * `subscribe_*` / `unsubscribe_events` on the open socket without restarting the connection or disturbing
  * any other subscription. Failed subscriptions are retried with backoff while the socket stays up.
  *
@@ -907,12 +907,8 @@ export class HaLivePool {
     row: CatalogConnectionRow,
     timeoutMs: number,
     fn: (ha: HaLive) => Promise<T>,
-    options?: { accessToken?: string },
   ): Promise<T> {
-    const ha = await this.opener(this.services, row, timeoutMs, {
-      maxPayload: HA_REGISTRY_MAX_BYTES,
-      ...(options?.accessToken !== undefined ? { accessToken: options.accessToken } : {}),
-    });
+    const ha = await this.opener(this.services, row, timeoutMs, { maxPayload: HA_REGISTRY_MAX_BYTES });
     try {
       return await fn(ha);
     } finally {

@@ -39,8 +39,6 @@ import {
   conversations,
   dispatches,
   githubConnections,
-  houseSources,
-  houses,
   messages,
   needsYouSnoozes,
   noticeQuiets,
@@ -84,12 +82,9 @@ let mine: PersonalSetup;
 let ha = '';
 let cookie = '';
 const pump = { flow: 34.5, outside: '9' };
-/** Requests and sockets Home Assistant was asked for. */
-let haHits = 0;
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
-    haHits += 1;
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return void res.writeHead(401).end();
     const url = new URL(req.url ?? '/', 'http://x');
     const json = (body: unknown) => {
@@ -119,9 +114,6 @@ beforeAll(async () => {
     res.writeHead(404).end();
   });
   // Home Assistant's WebSocket API: its tile says how it runs (connection-pages.md CP-16).
-  server.on('upgrade', () => {
-    haHits += 1;
-  });
   const detach = attachFakeHomeAssistant(server, fakeHaState({ token: TOKEN }));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   port = (server.address() as AddressInfo).port;
@@ -1832,69 +1824,5 @@ describe('This Whombat isn’t backed up (first-day.md)', () => {
     // Somewhere already: moving it is the person's.
     expect(await call({ set: 'disk' })).toMatchObject({ status: 'failed', reason: 'already_set' });
     expect(service.puts).toHaveLength(1);
-  });
-});
-
-describe('a Home Assistant paused in House', () => {
-  it('reads nothing: its health says paused, never offline or ok, and its widgets wait with the reason', async () => {
-    const now = t.services.clock();
-    const widgetId = newId('widget');
-    await t.services.db.insert(widgets).values({
-      id: widgetId,
-      burrowId: t.burrowId,
-      ownerId: IDS.mara,
-      title: 'Heat pump',
-      source: {
-        kind: 'connection_tool',
-        connectionId: ha,
-        tool: 'request',
-        args: { method: 'GET', path: '/api/states/sensor.heat_pump' },
-        values: [{ key: 'flow', label: 'Water to radiators', unit: '°C', path: '/attributes/flow' }],
-      },
-      series: [{ key: 'flow', label: 'Water to radiators', unit: '°C', color: 1 }],
-      createdAt: now,
-    });
-    const houseId = newId('house');
-    await t.services.db
-      .insert(houses)
-      .values({ id: houseId, burrowId: t.burrowId, name: 'Home', createdAt: now, updatedAt: now });
-    await t.services.db.insert(houseSources).values({
-      id: newId('houseSource'),
-      houseId,
-      burrowId: t.burrowId,
-      engine: 'homeassistant',
-      connectionId: ha,
-      name: 'Home Assistant',
-      enabled: false,
-      pausedAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-    const row = async () => {
-      const [r] = await t.services.db.select().from(catalogConnections).where(eq(catalogConnections.id, ha));
-      if (!r) throw new Error('no connection');
-      return r;
-    };
-    const before = haHits;
-    try {
-      const glance = await checkConnectionHealth(t.services, await row());
-      expect(glance).toMatchObject({ status: 'unknown', line: 'Paused in House' });
-      expect(glance?.reason).toBeUndefined();
-      // Another pass keeps it paused: nothing reads it as fine (or as down) meanwhile.
-      await checkConnectionHealth(t.services, await row());
-      expect((await row()).glance).toMatchObject({ status: 'unknown', line: 'Paused in House' });
-
-      expect(await refreshWidget(t.services, widgetId)).toBe(false);
-      const [pinned] = await t.services.db.select().from(widgets).where(eq(widgets.id, widgetId));
-      expect(pinned?.lastError).toContain('paused in House');
-      expect(haHits).toBe(before);
-    } finally {
-      await t.services.db.delete(houses).where(eq(houses.id, houseId));
-    }
-    // Resumed, it is read again.
-    expect((await checkConnectionHealth(t.services, await row()))?.line).not.toBe('Paused in House');
-    expect(await refreshWidget(t.services, widgetId)).toBe(true);
-    expect(haHits).toBeGreaterThan(before);
-    await t.services.db.delete(widgets).where(eq(widgets.id, widgetId));
   });
 });

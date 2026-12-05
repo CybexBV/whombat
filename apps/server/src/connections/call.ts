@@ -53,8 +53,6 @@ import { limitWordsFor } from '../devices/store';
 import { thePerson } from '../domain/the-person';
 import { type CallServer, callServerOf, SERVERS_CATALOG } from '../hosts/asks';
 import { approvalStartedTask } from '../hosts/followed';
-import { haPausedError, haPausedReason, pausedHaConnectionAmong } from '../house/ha-paused';
-import { burrowLocale } from '../i18n/locale';
 import { type ApiError, conflict, forbidden, UnknownOutcomeError } from '../lib/errors';
 import { ScopeNeededError } from '../mcp/client-pool';
 import { loadConversationRow } from '../read/conversations';
@@ -133,31 +131,6 @@ export type CallResult =
 /** “Home Assistant · home.lan needs to be connected again; you can do that in Settings → Connections.” */
 export function needsReauthText(row: Pick<CatalogConnectionRow, 'label'>): string {
   return `${row.label} needs you to sign in again; you can do that in Settings → Connections.`;
-}
-
-/**
- * The Home Assistant paused in House a call would reach (its own connection, or one it acts through), or null: paused,
- * nothing of Whombat talks to it. Asks the database only when one of them could be Home Assistant.
- */
-async function pausedHaReached(
-  db: Db | Tx,
-  row: Pick<CatalogConnectionRow, 'id' | 'catalogId'>,
-  others: readonly string[],
-): Promise<string | null> {
-  if (row.catalogId !== 'homeassistant' && others.length === 0) return null;
-  return pausedHaConnectionAmong(db, [row.id, ...others]);
-}
-
-/** Refuses a call that would reach a paused Home Assistant, with the reason the agent passes on. */
-async function refusePausedHa(
-  db: Db | Tx,
-  services: Services,
-  plan: Pick<CallPlan, 'row' | 'args'>,
-  tool: string,
-): Promise<void> {
-  const others = callReaches(plan.row.catalogId, tool, plan.args).filter((id) => id !== plan.row.id);
-  if (!(await pausedHaReached(db, plan.row, others))) return;
-  throw haPausedError(await burrowLocale(services, plan.row.burrowId));
 }
 
 /** What decides one call: the connection, the tool, the arguments and the tier they come to. */
@@ -328,8 +301,6 @@ export const callConnectionTool = defineCommand({
     const plan = await planCall(db, services, actor.id, input);
     // Gone or not this agent's to use: `apply` refuses with the reason.
     if (!plan) return null;
-    // Nothing is asked of a Home Assistant paused in House: no card, the agent hears why.
-    await refusePausedHa(db, services, plan, input.tool);
     const tier = GRANT_TIER[plan.tier];
     const grants: Grant[] = [
       { agentId: actor.id, keyId: plan.keyId, tier: input.askAgainOf ? askAgainTier(tier) : tier },
@@ -387,8 +358,6 @@ export const callConnectionTool = defineCommand({
     if (plan.tool.hash !== input.toolHash)
       throw conflict(`${input.tool} changed since it was asked for; call it again.`);
     if (plan.row.status !== 'active') throw conflict(needsReauthText(plan.row));
-    // Paused after the card was asked: the yes runs nothing.
-    await refusePausedHa(tx, ctx.services, plan, input.tool);
     if (plan.lookOnly) throw forbidden(lookOnlyText(plan.row.label));
     if (plan.tier === 'off') throw forbidden(`${input.tool} is turned off for ${plan.row.label}.`);
     // The person's limits as they are now (one-whombat-devices.md ONE-DD04): an ask approved after they narrowed is refused.
@@ -660,16 +629,7 @@ export async function executeConnectionCall(
   const changedText = (label: string) =>
     call.approvalId ? changedSinceYesText(label) : changedWhileAskedText(label);
   const otherChanged = call.target !== undefined && others ? changedOther(reached, others) : null;
-  // Every way a call runs (Dusty's, an automation's step, an undo) passes here: a paused Home Assistant is never sent it.
-  const pausedHa = await pausedHaReached(services.db, row, [...reached.keys()]);
-  if (pausedHa) {
-    result = {
-      kind: 'failed',
-      reason: 'unreachable',
-      message: haPausedReason(await burrowLocale(services, row.burrowId)),
-    };
-    outcome = 'refused';
-  } else if ((call.target !== undefined && callTarget(row) !== call.target) || otherChanged) {
+  if ((call.target !== undefined && callTarget(row) !== call.target) || otherChanged) {
     // Asked for, or said yes to, while the connection, or another it acts through, went elsewhere or as someone else:
     // checked on the very rows the requests would be made with, and nothing is sent (the agent that asked hears it and
     // may ask again).
@@ -834,8 +794,6 @@ export async function runConnectionRead(
 ): Promise<CallOutput | null> {
   if (connectionCallAccess(entry, tool, args) !== 'read')
     throw new ConnectionArgumentError(`${tool.name} changes things, so it can’t feed a widget.`);
-  if (await pausedHaReached(services.db, row, []))
-    throw haPausedError(await burrowLocale(services, row.burrowId));
   const service = connectionsFor(services);
   if (!service.acquire(row.id)) return null;
   try {

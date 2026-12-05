@@ -32,6 +32,7 @@ import {
   type McpToolName,
   mcpToolConnector,
   mcpToolPersonalOnly,
+  projectsOn,
   TRACKER_RUN_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
 } from '@whombat/core';
@@ -46,13 +47,11 @@ import { HANDED_TURN_ENDED } from '../automations/turn-waits';
 import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
-import { dispatches, repos, runs } from '../db/schema/index';
+import { burrows, dispatches, repos, runs } from '../db/schema/index';
 import { FINANCE_READ_TOOL_REFUSED, NOT_A_FINANCE_READ } from '../finance/ai-reading/commands';
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
 import { NOT_PERSONAL_GUIDE_TEXT } from '../guides/commands';
-import { houseAlarmOn } from '../house/alarm-tools';
-import { houseToolsAccessForDispatch } from '../house/tools';
 import { ApiError, zodFields } from '../lib/errors';
 import { looksInTurn, NOT_A_LOOK } from '../looks/research';
 import { aheadDocSources } from '../looks-ahead/docs';
@@ -231,11 +230,9 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     return turnShape(services, agentId, row, agentRow, accountId !== null);
   });
   const tracker = once(() => trackerToolsInTurn(db, agentId, dispatchId));
-  // What the person asking may do in the House, for Dusty's House tools and the alarm's.
-  const houseAccess = once(async () => {
-    const [row, agentRow] = await Promise.all([dispatch(), agent()]);
-    if (!row || !agentRow || row.agentId !== agentId) return undefined;
-    return houseToolsAccessForDispatch(db, agentRow.burrowId, row);
+  const council = once(async () => {
+    const agentRow = await agent();
+    return !!agentRow && !!(await councilConnection(db, agentRow.burrowId));
   });
   const load: SelectionLoaders = {
     turn,
@@ -287,9 +284,16 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
       const row = await dispatch();
       return !!row && (await askedByMember(db, row));
     }),
-    council: once(async () => {
+    council,
+    // Projects run through the same T3 Code connection as the council, so only the switch is read on top.
+    projects: once(async () => {
       const agentRow = await agent();
-      return !!agentRow && !!(await councilConnection(db, agentRow.burrowId));
+      if (!agentRow || !(await council())) return false;
+      const [burrow] = await db
+        .select({ projects: burrows.projects })
+        .from(burrows)
+        .where(eq(burrows.id, agentRow.burrowId));
+      return projectsOn(burrow);
     }),
     customConnections: once(async () => {
       const agentRow = await agent();
@@ -305,13 +309,6 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
         !!row && !!agentRow && row.agentId === agentId && (await financeServedIn(db, agentRow.burrowId, row))
       );
     }),
-    // The alarm's tools go to the person who may open the doors, and only while the alarm is on: the alarm is read
-    // only after the House access, so a box without a House never reads it.
-    houseAlarm: once(async () => {
-      const [access, agentRow] = await Promise.all([houseAccess(), agent()]);
-      return !!access?.doors && !!agentRow && (await houseAlarmOn(db, agentRow.burrowId));
-    }),
-    house: houseAccess,
     unlandedFix: once(async () => {
       const row = await dispatch();
       if (

@@ -32,7 +32,7 @@ function accountOf(session: ApplianceSession): string | null {
   return s.status === 'open' ? (s.info.account?.id ?? null) : null;
 }
 
-/** The personal passkey RP ID usable on this browser page (`app.whombat.com` on the hosted app for minor >= 87, `whombat.app` on a box's own address). */
+/** The personal passkey RP ID usable on this browser page (`app.whombat.com` on the hosted app for minor >= 88, `whombat.app` on a box's own address). */
 export function usePersonalPasskeyPageRpId(): string | null {
   const { managed } = useAppServices();
   const protocol = useSessionProtocol();

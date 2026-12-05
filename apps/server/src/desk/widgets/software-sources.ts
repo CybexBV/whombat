@@ -48,15 +48,16 @@ export function whoOf(model: string | null | undefined, program: string | null |
   return makerOfModel(model) ?? makerOfProgram(program) ?? 'other';
 }
 
-/** A model's id as people read it, without its maker where the mark says it: “Opus 5.5”, “GPT-6.2 Sol”, “Gemini 4 Neon”. */
-export function modelWords(model: string | null | undefined, label?: string | null): string | null {
-  const raw = (label ?? '').trim() || (model ?? '').trim();
+/**
+ * A model's id as people read it, without its maker where the mark says it: “Opus 5.5”, “GPT-6.2 Sol”, “Gemini 4 Neon”.
+ * A label that is only the id again (T3 Code lists Codex's models without names of their own) reads as the id does.
+ */
+export function modelWords(model: string | null | undefined, rawLabel?: string | null): string | null {
+  const id = (model ?? '').trim();
+  const label = rawLabel?.trim() && rawLabel.trim() !== id ? rawLabel.trim() : null;
+  const raw = label ?? id;
   if (!raw || raw === 'default') return null;
-  if (label?.trim())
-    return label
-      .trim()
-      .replace(/^Claude\s+/i, '')
-      .slice(0, 40);
+  if (label) return label.replace(/^Claude\s+/i, '').slice(0, 40);
   const words = raw
     .split(/[-_\s/]+/)
     .filter(Boolean)
@@ -204,6 +205,7 @@ export function estimateJobEta(job: DeskFlowJob, now: Date): DeskFlowJob {
 export function withShipEtas(ship: DeskFlowShip, now: Date): DeskFlowShip {
   const j = (job: DeskFlowJob) => estimateJobEta(job, now);
   return {
+    ...ship,
     tests: ship.tests.map(j),
     land: { ...(ship.land.now ? { now: j(ship.land.now) } : {}), queue: ship.land.queue },
     ci: ship.ci.map(j),

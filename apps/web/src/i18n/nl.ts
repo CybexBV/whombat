@@ -6,8 +6,6 @@ import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN } from './en';
 import { NL_ACTIONS } from './nl-actions';
 import { NL_FINANCE } from './nl-finance';
-import { NL_HOUSE } from './nl-house';
-import { NL_HOUSE_HISTORY } from './nl-house-history';
 import { NL_MEMBERS } from './nl-members';
 import { NL_SERVERS } from './nl-servers';
 import { NL_VAULT } from './nl-vault';
@@ -1697,6 +1695,12 @@ export const NL = {
   'screenMode.next': 'Volgende',
   'screenMode.removed': 'Dit apparaat is geen scherm meer.',
   'screenMode.page': 'Pagina {name}',
+  // The apps' Screens page (desk-display.md DK-217)
+  'screensPage.title': 'Schermen',
+  'screensPage.which': 'Welk scherm',
+  'screensPage.settings': 'Instellingen',
+  'screensPage.reading': 'Lezen wat het toont…',
+  'screensPage.couldntRead': 'De schermen konden niet gelezen worden. Het probeert het zo opnieuw.',
   // Settings, sharing and team reports
   'agentsNetwork.label': 'LOKAAL NETWERK',
   'agentsNetwork.failed': 'Dat is niet opgeslagen. Probeer het zo opnieuw.',
@@ -3206,6 +3210,4 @@ export const NL = {
   ...NL_VAULT,
   ...NL_ACTIONS,
   ...NL_FINANCE,
-  ...NL_HOUSE,
-  ...NL_HOUSE_HISTORY,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

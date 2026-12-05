@@ -238,53 +238,8 @@ them. How the split was made: `docs.md`.
 
 ## Connections and servers
 
-- `house.md` — Whombat House replaces Home Assistant: rooms not devices, For you per person, members' house permissions,
-  wall screens per room, the house model, the house service `whombat-house`, integrations rebuilt, the build order.
-- `house-broker.md` — the sign-in broker for cloud makers: who may use it, tokens sealed both ways, what control keeps.
-- `house-inventory.md` — the owner's inventory of what Home Assistant uses: the stored read, the admin token, status per part.
-- `house-members.md` — House for members: their permissions, what they see, live changes, and House in backup files.
-- `house-presence-alerts.md` — who is home without sharing a location, house alerts and their pushes, camera stills.
-- `house-room-screens.md` — room screens on a wall for one room, and Home Assistant desk widgets that read House.
-- `house-wall-screens.md` — what the owner puts on a room screen (doors without a PIN, whole-house scenes, a calendar, a
-  camera from any engine), and House's own desk widgets without Home Assistant.
-- `house-scenes.md` — Whombat scenes, each room's All off, and Dusty's house tools: who may run what, and when Dusty asks.
-- `house-service.md` — the house service program: its store, sealed configs, the host that runs integration instances,
-  its socket, and the server's native engine and owner-only setup.
-- `house-appliance.md` — the house service on the box: its package, unit, account, firewall and port blocks, serial
-  sticks on loopback, updates and backups.
-- `house-automations.md` — the house automation model and engine in core: the safety allowlist, placement, deadlines;
-  and how they run as rows of the Automations list, in the house service or the server.
-- `house-automation-model-2.md` — branches, waits and loops in House automations: the steps, how the engine runs them,
-  and how Home Assistant's come over.
-- `house-moving.md` — moving a device off Home Assistant onto the house's own integrations: matching, the steps, the
-  rewritten automations, moving back, Home Assistant's automations, and KNX entities moved one by one.
-- `house-heating-moves.md` — Move all matched for shared hubs, KNX setpoint-shift thermostats and UI-created KNX
-  entities, Nibe coil-address matching, guided NibeGW handover, and the read-only side-by-side NibeGW relay.
-- `house-protect.md` — UniFi Protect inside House: live WebSocket state and events, doorbell/motion/smart detection and
-  leak capabilities, read-only floodlights, and moving Home Assistant `unifiprotect` devices onto the Protect engine.
-- `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
-- `house-history.md` — the history of House's readings and its energy figures: the tables, the recorder, reads, and
-  Home Assistant's statistics brought along.
-- `house-backup-file.md` — a house on Whombat's own integrations in the backup file: what it carries, the house
-  service's keys inside the encrypted file, the restored house held until its owner starts it.
-- `house-alarm.md` — Whombat's own alarm mode: its states and delays, sensors and sirens, who may arm or disarm,
-  restarts, and what house automations may do with it.
-- `house-setup-screens.md` — setting up the house's own integrations in the apps: where, the step screens, words,
-  waits, repair and removal.
-- `house-settings.md` — House settings' Doors and gates and Technical: the lists, the owner's mark, Technical's order;
-  and what an automation's page says while the house is still taking a change.
-- `house-ha-automations.md` — Home Assistant's automations, scripts, scenes and helpers brought over: the translator,
-  the proposal, turning the brought-over one on (it becomes the box's own) and the original off, and what Whombat does
-  when Home Assistant turns the original back on.
-- `house-switch-off.md` — switching Home Assistant off: what still needs it (counted per entity, Whombat's own uses
-  too), pausing it, and removing it with the devices that never moved kept.
-- `house-wiring.md` — Whombat House subsystem wiring: Whombat scenes in automations and moves, standalone adoption of
-  brought-over Home Assistant scenes/scripts/helpers and scene lock splitting, re-import via `originHa*`, phone
-  presence feeding automations, Dusty's real source names in errors, and "why it's on" for native lights.
-- `house-hue.md`, `house-shelly.md`, `house-homewizard.md`, `house-esphome.md`, `house-knx.md`, `house-nibe.md`,
-  `house-sonos.md`, `house-motionblinds.md`, `house-doorbird.md`, `house-matter.md`, `house-zigbee.md`,
-  `house-zwave.md` — the native integrations, one file each: how each talks to its devices, how it is set up, and what
-  it shows.
+- `house-removed.md` — Whombat House is gone: what went, what stays readable for old apps, files and checkpoints,
+  the session staying on major 5, no House-era release again, and the two releases with the gate for its tables.
 - `connectors.md`, `connectors-foundation.md`, `connectors-connections.md`, `connectors-google-tools.md` — Google
   accounts, the OAuth client, tokens and the 18 connector tools (*in part*: personal agents are gone).
 - `accounts.md` — the person's accounts (Google, Microsoft 365, Email, GitHub) as connections, trashing mail, and
@@ -318,6 +273,8 @@ them. How the split was made: `docs.md`.
 - `factory.md` — the build factory: T3 Code does the work and Whombat is the foreman: a launch never starts twice, a
   finish line per job (pull request, landed, Beta) checked by Whombat itself, a big plan waits for the person, the
   council rule in the brief, and the person's own scheduled checks.
+- `projects.md` — projects Whombat runs from interview to Beta through T3 Code: the record tied to a plan, launches
+  from the record, one lead at a time, milestones followed until the project ends, behind an off switch.
 - `delegation-recovery.md` — retrying independent GitHub verification without another review, narrow handling of plan
   restrictions, cleanup of completed T3 threads, and separate implementation, merge and deployment evidence.
 - `one-chat.md` — one Chat: software work stays in Chat (Code removed), a thread row's work line, live cards' steps and

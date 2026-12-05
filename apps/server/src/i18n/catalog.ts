@@ -25,10 +25,10 @@ import { FINANCE } from './messages/finance';
 import { GUIDES } from './messages/guides';
 import { HOME } from './messages/home';
 import { HOSTS } from './messages/hosts';
-import { HOUSE } from './messages/house';
 import { MAIL } from './messages/mail';
 import { MANAGED } from './messages/managed';
 import { PHRASES } from './messages/phrases';
+import { PROJECTS } from './messages/projects';
 import { SEARCH } from './messages/search';
 import { SETTINGS } from './messages/settings';
 import { THINGS } from './messages/things';
@@ -52,7 +52,7 @@ export const EN = {
   ...APPS.en,
   ...AUTOMATIONS.en,
   ...FINANCE.en,
-  ...HOUSE.en,
+  ...PROJECTS.en,
 };
 
 export type ServerMessageKey = keyof typeof EN & string;
@@ -75,7 +75,7 @@ export const NL: { [K in ServerMessageKey]: MessageValue } = {
   ...APPS.nl,
   ...AUTOMATIONS.nl,
   ...FINANCE.nl,
-  ...HOUSE.nl,
+  ...PROJECTS.nl,
 };
 
 export type ServerTranslator = Translator<typeof EN>;

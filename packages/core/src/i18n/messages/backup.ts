@@ -114,11 +114,6 @@ export const BACKUP = splitPairs({
       other: '{count} servers, wat Whombat erop mag doen en hun geschiedenis',
     },
   ],
-  'backup.meta.house.none': ['No house set up yet', 'Nog geen huis ingesteld'],
-  'backup.meta.house': [
-    'Your rooms, devices, For you and who sees what',
-    'Je kamers, apparaten, Voor jou en wie wat ziet',
-  ],
   'backup.meta.files.none': ['No files yet', 'Nog geen bestanden'],
   'backup.meta.files': [
     { one: '1 file you or the agent saved', other: '{count} files you and the agent saved' },

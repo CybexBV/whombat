@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { COUNCIL_ANSWER_MAX, COUNCIL_ROUNDS_ASKED_MAX, COUNCIL_ROUNDS_MOST, newId } from '@whombat/core';
-import { and, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { projectRepoOf } from '../chats/thread-repo';
 import type { CommitOptions } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -21,11 +21,20 @@ import {
   councils,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import { projectCouncilIds } from '../projects/councils';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
+import { listPages } from '../t3code/list-pages';
 import { settleLater } from '../t3code/settle';
-import { launchTitle, stateArgs, threadStateOf, watchedPullRequestsOf } from '../t3code/threads';
+import {
+  ANSWER_REST_PAGES,
+  fitAnswer,
+  launchTitle,
+  stateArgs,
+  threadStateOf,
+  watchedPullRequestsOf,
+} from '../t3code/threads';
 import { rarelyRead, webUrl } from '../things/kinds/business/common';
 import { callT3, environmentOf, FINISHED, T3Failure } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
@@ -44,7 +53,16 @@ import {
   stopCouncil,
   syncCouncil,
 } from './commands';
-import { childrenOf, childState, type ListedChild, placeChild } from './lead';
+import {
+  childrenOf,
+  childState,
+  type ListedChild,
+  mergeChildren,
+  placeChild,
+  type TimelineChild,
+  type TimelinePage,
+  timelineOf,
+} from './lead';
 import { T3_COUNCIL } from './members';
 
 /** How long a task's picture link works at most (DLG-27). */
@@ -321,9 +339,8 @@ export async function launchLead(
  * earliest, as T3 Code tells its lead first (a test sets it).
  */
 export const councilTiming = { answerSettleMs: 20_000 };
-/** The lead's reviewers are listed this many at a time, at most this many pages a pass. */
-const CHILD_PAGE = 100;
-const CHILD_PAGES = 3;
+/** At most this many threads of T3 Code's list are read a pass for the lead's reviewers (`listPages`, a page at a time). */
+const CHILDREN_LISTED = 300;
 /** At most this many reviewers go into one `council.sync`; the rest come with the next pass. */
 const REVIEWERS_PER_SYNC = 80;
 
@@ -333,28 +350,112 @@ async function listChildren(
   connection: CatalogConnectionRow,
   council: CouncilRow,
 ): Promise<ListedChild[]> {
-  const found: ListedChild[] = [];
-  let cursor: number | null = null;
-  for (let page = 0; page < CHILD_PAGES; page++) {
-    const body = await callT3(services, connection, 't3_thread_list', {
+  const listed = await listPages(
+    (args) => callT3(services, connection, 't3_thread_list', args),
+    {
       ...(council.projectId ? { projectId: council.projectId } : { allProjects: true }),
       includeSubagents: true,
-      limit: CHILD_PAGE,
-      ...(cursor !== null ? { cursor } : {}),
-    });
-    found.push(...childrenOf(body, council.builderThreadId as string));
-    const threads = list(rec(body).threads).map(rec);
-    const next = rec(body).nextCursor;
-    if (typeof next !== 'number' || !threads.length) break;
-    // The list is the one last changed first: once a page ends with a thread that last changed before the council
-    // began, nothing after it can be one of its reviewers.
-    const last = threads.at(-1);
-    const changed = str(last?.updatedAt) ?? str(last?.createdAt);
-    if (changed && Date.parse(changed) < council.createdAt.getTime()) break;
-    cursor = next;
-  }
+    },
+    CHILDREN_LISTED,
+    {
+      // The list is the one last changed first: once a page ends with a thread that last changed before the council
+      // began, nothing after it can be one of its reviewers.
+      more: (page) => {
+        const last = list(rec(page).threads).map(rec).at(-1);
+        const changed = str(last?.updatedAt) ?? str(last?.createdAt);
+        return !(changed && Date.parse(changed) < council.createdAt.getTime());
+      },
+    },
+  );
+  const found = childrenOf(listed, council.builderThreadId as string);
   const seen = new Set<string>();
   return found.filter((c) => !seen.has(c.threadId) && !!seen.add(c.threadId));
+}
+
+/** The lead's timeline is read this many items at a time, at most this many pages a pass (more at its end). */
+const TIMELINE_PAGE = 100;
+const TIMELINE_PAGES = 10;
+const TIMELINE_PAGES_FINAL = 40;
+/** Enough of each item for a `delegate_task` call's title and target; a reviewer's whole answer is read on its own. */
+const TIMELINE_ITEM_CHARS = 800;
+/** One read of a reviewer's answer brings this much (T3 Code's most). */
+const ANSWER_ITEM_CHARS = 20_000;
+
+/**
+ * Where each lead's timeline is read from next, kept between passes: just before its first reviewer still at work (its
+ * item changes where it is when it ends), else after the last item read. Lost on a restart: then it is read from the
+ * start once.
+ */
+const timelineFrom = new Map<string, { from: number; seats: TimelinePage['seats'] }>();
+
+/** The lead's reviewers as its own timeline shows them (`subagent` items). */
+async function timelineChildren(
+  services: Services,
+  connection: CatalogConnectionRow,
+  council: CouncilRow,
+  final: boolean,
+): Promise<{ children: TimelineChild[]; keep: (open: readonly TimelineChild[]) => void }> {
+  const lead = council.builderThreadId as string;
+  const key = `${council.id}\u0000${lead}`;
+  const kept = timelineFrom.get(key);
+  let from = kept?.from ?? -1;
+  let seats = kept?.seats ?? new Map();
+  const found = new Map<string, TimelineChild>();
+  let last = from;
+  for (let page = 0; page < (final ? TIMELINE_PAGES_FINAL : TIMELINE_PAGES); page++) {
+    const body = await callT3(services, connection, 't3_thread_read', {
+      threadId: lead,
+      view: 'activity',
+      afterPosition: from,
+      limit: TIMELINE_PAGE,
+      maxCharsPerItem: TIMELINE_ITEM_CHARS,
+    });
+    const read = timelineOf(body, seats);
+    seats = read.seats;
+    for (const c of read.children) found.set(c.threadId, c);
+    if (read.last === null || read.last <= from) break;
+    last = from = read.last;
+    if (!read.hasMore) break;
+  }
+  return {
+    children: [...found.values()],
+    // Called once what was read is kept: the next read starts before the first reviewer whose end isn't kept yet.
+    keep: (open) => {
+      timelineFrom.set(key, { from: Math.min(last, ...open.map((c) => c.position - 1)), seats });
+    },
+  };
+}
+
+/** A reviewer's whole answer from its item in the lead's timeline, cut to fit with its start and end. */
+async function timelineAnswer(
+  services: Services,
+  connection: CatalogConnectionRow,
+  leadThreadId: string,
+  child: TimelineChild,
+): Promise<string | null> {
+  let text = child.text;
+  let more = child.more;
+  for (let page = 0; more !== null && page < ANSWER_REST_PAGES; page++) {
+    const body = await callT3(services, connection, 't3_thread_read', {
+      threadId: leadThreadId,
+      view: 'activity',
+      itemId: child.itemId,
+      textOffset: more,
+      limit: 1,
+      maxCharsPerItem: ANSWER_ITEM_CHARS,
+    });
+    const item = list(rec(body).items)
+      .map(rec)
+      .find((i) => str(i.itemId) === child.itemId);
+    const part = str(item?.text);
+    if (!item || !part) break;
+    text += part;
+    const next =
+      item.textTruncated === true && typeof item.nextTextOffset === 'number' ? item.nextTextOffset : null;
+    more = next !== null && next > more ? next : null;
+  }
+  const said = text.trim();
+  return said ? fitAnswer(said, COUNCIL_ANSWER_MAX) : null;
 }
 
 /**
@@ -372,10 +473,29 @@ export async function syncCouncilNow(
   const connection = await connectionOf(services, council);
   if (!connection) return;
   const now = services.clock().getTime();
-  const [children, rows] = await Promise.all([
-    listChildren(services, connection, council),
+  // Two sources: the lead's own timeline, which always shows the reviewers it handed out, and T3 Code's thread list,
+  // which says who runs each but may leave out threads another program started. Either one is enough.
+  const [fromTimeline, fromList, rows] = await Promise.all([
+    timelineChildren(services, connection, council, final).then(
+      (c) => ({ ok: true as const, c }),
+      (err: unknown) => ({ ok: false as const, err }),
+    ),
+    listChildren(services, connection, council).then(
+      (c) => ({ ok: true as const, c }),
+      (err: unknown) => ({ ok: false as const, err }),
+    ),
     services.db.transaction((tx) => loadMembers(tx, council.id), { accessMode: 'read only' }),
   ]);
+  if (!fromTimeline.ok && !fromList.ok) throw fromTimeline.err;
+  for (const failed of [fromTimeline, fromList])
+    if (!failed.ok)
+      warnFailed(services, council.id, 'council: reading its reviewers from one source')(failed.err);
+  const timeline = fromTimeline.ok ? fromTimeline.c.children : [];
+  const children = mergeChildren(timeline, fromList.ok ? fromList.c : []);
+  // The reviewers whose end this pass keeps; the timeline is read again from before any other one.
+  const ended = new Set(
+    rows.filter((m) => m.threadId && m.state !== 'working').map((m) => m.threadId as string),
+  );
   const known = [...rows];
   // A seat a reviewer takes over (T3 Code's own council) is its own for the next ones in this pass too.
   const seats = [...council.seats];
@@ -392,13 +512,10 @@ export async function syncCouncilNow(
       if (!final && now - ended < councilTiming.answerSettleMs) state = 'working';
       else
         try {
-          answer = await readLastAnswer(
-            services,
-            connection,
-            child.threadId,
-            child.items,
-            COUNCIL_ANSWER_MAX,
-          );
+          answer =
+            'itemId' in child
+              ? await timelineAnswer(services, connection, council.builderThreadId, child)
+              : await readLastAnswer(services, connection, child.threadId, child.items, COUNCIL_ANSWER_MAX);
         } catch (err) {
           // At the lead's end every answer counts: the whole read is tried again. Else this one waits for the next
           // pass, and the others are kept.
@@ -443,11 +560,19 @@ export async function syncCouncilNow(
         };
     }
     reviewers.push(reviewer.data as CouncilReviewer);
+    if (reviewer.data.state !== 'working') ended.add(child.threadId);
   }
   // Even with nothing new: a reviewer may have run out of time.
   const late = rows.some((m) => m.role === 'member' && m.state === 'working' && m.deadline.getTime() < now);
-  if (reviewers.length || late)
-    await services.pipeline.commit(syncCouncil, { councilId: council.id, reviewers }, opts(council));
+  if (reviewers.length || late) {
+    const res = await services.pipeline.commit(
+      syncCouncil,
+      { councilId: council.id, reviewers },
+      opts(council),
+    );
+    if (res.status !== 'ok') throw new Error(`council.sync was not kept (${res.status})`);
+  }
+  if (fromTimeline.ok) fromTimeline.c.keep(timeline.filter((c) => !ended.has(c.threadId)));
 }
 
 /**
@@ -729,6 +854,9 @@ const UNSTARTED_MS = 10 * 60_000;
 export async function sweepCouncils(services: Services): Promise<void> {
   const now = services.clock();
   await retryStops(services);
+  // A council a running project sat by its roadmap runs as long as the project: no quiet end, no lead deadline.
+  const forProjects = await projectCouncilIds(services.db);
+  const notProjects = forProjects.length ? [notInArray(councils.id, forProjects)] : [];
   const quiet = await services.db
     .select({ id: councils.id, burrowId: councils.burrowId, agentId: councils.agentId })
     .from(councils)
@@ -736,6 +864,7 @@ export async function sweepCouncils(services: Services): Promise<void> {
       and(
         eq(councils.state, 'active'),
         lt(councils.updatedAt, new Date(now.getTime() - COUNCIL_QUIET_DAYS * 86_400_000)),
+        ...notProjects,
       ),
     )
     .limit(10);
@@ -794,6 +923,7 @@ export async function sweepCouncils(services: Services): Promise<void> {
         eq(councilMembers.role, 'builder'),
         eq(councils.state, 'active'),
         lt(councilMembers.deadline, now),
+        ...notProjects,
       ),
     )
     .limit(20);

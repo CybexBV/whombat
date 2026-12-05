@@ -20,6 +20,7 @@ import {
   FIXTURE_FLOWS_VIEW_HELPER,
   FIXTURE_FLOWS_VIEW_LOCKED,
   FIXTURE_FLOWS_VIEW_OLDER,
+  FIXTURE_FLOWS_VIEW_PIPELINE,
   FIXTURE_FLOWS_VIEW_QUIET,
   FIXTURE_FLOWS_VIEW_STILL,
   FIXTURE_FLOWS_VIEW_WHOMBAT,
@@ -511,6 +512,50 @@ export const SHOTS: Record<string, () => ReactNode> = {
   // The box's own screen (Home's: 1280 × 800, its 8 × 5 grid), the page filling its height.
   'f-software-box': () => box(FIXTURE_SOFTWARE_GRID, { ...art }, { width: 1280, height: 800 }),
   'f-software-quiet': () => software(FIXTURE_FLOWS_VIEW_QUIET),
+  /** An older builds feed: the tests, the land and CI cards instead of the changes on their way. */
+  'f-software-pipeline': () => software(FIXTURE_FLOWS_VIEW_PIPELINE),
+  /** “How it works” open over the page. */
+  'f-software-how': () => software(FIXTURE_FLOWS_VIEW),
+  'f-software-how-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
+  /** Nothing on its way: what went out lately, the release card at rest. */
+  'f-software-way-quiet': () => {
+    const ship = FIXTURE_FLOWS_VIEW_QUIET.ship as NonNullable<DeskFlowsView['ship']>;
+    return software({
+      ...FIXTURE_FLOWS_VIEW_QUIET,
+      ship: { ...ship, tests: [], changes: ship.changes?.filter((c) => c.stop === 'out') },
+    });
+  },
+  /** What needs people: the release stopped and last night's check failed; changes wait for their turn. */
+  'f-software-way-stopped': () => {
+    const ship = FIXTURE_FLOWS_VIEW.ship as NonNullable<DeskFlowsView['ship']>;
+    return software({
+      ...FIXTURE_FLOWS_VIEW,
+      ship: {
+        ...ship,
+        release: {
+          ...ship.release,
+          candidate: {
+            label: 'whombat-20261027.4',
+            state: 'failed',
+            progress: 60,
+            at: '2026-10-27T13:02:00Z',
+          },
+        },
+        changes: ship.changes?.map((c) =>
+          c.stop === 'release'
+            ? { ...c, state: 'waiting' as const }
+            : c.stop === 'join'
+              ? { ...c, state: 'waiting' as const, ahead: 1, etaS: undefined, done: undefined, of: undefined }
+              : c,
+        ),
+        night: { state: 'failed', at: '2026-10-27T02:12:00Z', others: 2 },
+        apps: ship.apps.map((a) => ({
+          ...a,
+          job: { ...a.job, state: 'passed' as const, at: '2026-10-27T09:40:00Z' },
+        })),
+      },
+    });
+  },
   /** Gemini and ChatGPT send no tokens while their thread and seats are at work: no stream runs to them. */
   'f-software-idle': () =>
     software({

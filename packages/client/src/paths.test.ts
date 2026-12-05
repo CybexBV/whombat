@@ -32,6 +32,7 @@ describe('burrow-less paths (AP-360…)', () => {
     '/automations/aut_1',
     '/automation-runs/12',
     '/house',
+    '/house/setup',
     '/chat/',
   ])('%s is a burrow screen in the new form', (path) => {
     expect(isBurrowRoutePath(path)).toBe(true);
@@ -141,7 +142,9 @@ describe('burrow-less paths (AP-360…)', () => {
       'reports',
       // Whombat Finance (Whombat finance.md).
       'finance',
-      // Whombat House.
+      // The screens in the app (Whombat desk-display.md).
+      'screens',
+      // Whombat House's old address.
       'house',
     ]);
   });

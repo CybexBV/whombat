@@ -42,6 +42,7 @@ import { Input } from '../../components/Input';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
+import { Toggle } from '../../components/Toggle';
 import { DESK_SCREENS_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
@@ -129,6 +130,7 @@ export function ScreensTab({
           />
         ))}
       </div>
+      {list.data.inApp !== undefined ? <InAppSwitch api={api} on={list.data.inApp} /> : null}
       <AddScreenDialog
         burrow={burrow}
         api={api}
@@ -139,6 +141,46 @@ export function ScreensTab({
           onScreenChange(id);
         }}
       />
+    </div>
+  );
+}
+
+/**
+ * *Screens in the app* (Whombat desk-display.md DK-217; desk-display-web.md AP-10150): the Whombat's one switch for
+ * Screens in the menu, saved at once; only where the box says what it is (`inApp`).
+ */
+function InAppSwitch({ api, on }: { api: DeskApi; on: boolean }) {
+  const ids = useId();
+  const toast = useToast();
+  const actions = useDeskScreenActions(api);
+  const [saving, setSaving] = useState(false);
+  const save = (next: boolean) => {
+    setSaving(true);
+    actions
+      .setInApp(next)
+      .then(() => toast.show(next ? T.inApp.on : T.inApp.off))
+      .catch((error) => toast.show(screensErrorText(error, undefined, currentLocale())))
+      .finally(() => setSaving(false));
+  };
+  return (
+    <div className={styles.card} data-row="screens-in-app">
+      <div className={cx(styles.row, styles.lastRow)}>
+        <span className={styles.rowMain}>
+          <label className={styles.rowTitle} htmlFor={`${ids}-in-app`}>
+            {T.inApp.title}
+          </label>
+          <span className={styles.rowMeta} id={`${ids}-hint`}>
+            {T.inApp.line}
+          </span>
+        </span>
+        <Toggle
+          id={`${ids}-in-app`}
+          checked={on}
+          disabled={saving}
+          aria-describedby={`${ids}-hint`}
+          onCheckedChange={save}
+        />
+      </div>
     </div>
   );
 }
