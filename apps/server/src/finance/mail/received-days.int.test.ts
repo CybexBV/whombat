@@ -19,6 +19,7 @@ import { GoogleApiError } from '../../connectors/types';
 import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
 import {
   accounts,
+  connections,
   events,
   financeAdministrations,
   financeDocumentSources,
@@ -573,6 +574,39 @@ describe('the day stored mail came in', () => {
     expect(await round()).toMatchObject({ dated: 2, missing: 0 });
     expect(await refOf(mine.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
     expect(await refOf(shared.documentId)).toMatchObject({ receivedAt: '2025-09-02T09:00:00.000Z' });
+  });
+
+  it('waits for a copy whose connection is signed out before marking a message missing', async () => {
+    const { admin } = await covered('Mailbox signed out BV');
+    const theirs = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Signed out bills');
+    const second = await secondMailbox(theirs, 'signed-out@example.com');
+    // Only the second mailbox's folder has it, and that connection was signed out before the round.
+    deliver('signed-out', '2025-09-03T09:00:00Z', [theirs]);
+    const mine = await storedMail(admin, '2025-09-01', 'signed-out', { rfc: '<signed-out@example.com>' });
+    const shared = await storedMail(admin, '2025-09-01', 'signed-out', {
+      rfc: '<signed-out@example.com>',
+      source: second.sourceId,
+      connection: second.connectionId,
+      folder: theirs,
+    });
+    const signedIn = (status: 'active' | 'needs_reauth') =>
+      db().update(connections).set({ status }).where(eq(connections.id, second.connectionId));
+    await signedIn('needs_reauth');
+    const asked = vi.spyOn(fake, 'folderMessage');
+
+    // The first mailbox says it isn't there; the signed-out one isn't asked, and nothing is marked.
+    expect(await round()).toMatchObject({ dated: 0, missing: 0 });
+    expect(asked.mock.calls.map((c) => c[1])).toEqual([label]);
+    expect(await refOf(mine.documentId)).not.toHaveProperty('receivedAtMissing');
+    expect(await refOf(shared.documentId)).not.toHaveProperty('receivedAtMissing');
+    expect(await arrival(mine.dossierId)).toMatchObject({ state: 'looking_up' });
+    vi.restoreAllMocks();
+
+    // Signed in again, it gives the day both copies take.
+    await signedIn('active');
+    expect(await round()).toMatchObject({ dated: 2, missing: 0 });
+    expect(await refOf(mine.documentId)).toMatchObject({ receivedAt: '2025-09-03T09:00:00.000Z' });
+    expect(await refOf(shared.documentId)).toMatchObject({ receivedAt: '2025-09-03T09:00:00.000Z' });
   });
 
   it('asks again only a folder Finance still reads, after a wait for a busy mailbox or a new sign-in', async () => {

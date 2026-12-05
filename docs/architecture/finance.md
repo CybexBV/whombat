@@ -997,9 +997,11 @@ It never sends, marks, moves or labels anything.
   Finance off ends the box's round, and the command dates only rows that still pass. Copies under one Message-ID take
   one day, from a copy that has one already without asking; otherwise each of the message's places is asked in turn
   until one gives the day, also after one failed. A message that went, left its folder or has no date (a mailbox that
-  gives none: the mail readers carry it as `date: null`, never a made-up day) is marked `receivedAtMissing` and isn't asked again, once every place it was stored from answered; one with a place
-  that couldn't be asked this round (its mailbox busy, failing or signed out, its folder no longer read) and no place
-  that gave the day waits for the next.
+  gives none: the mail readers carry it as `date: null`, never a made-up day) is marked `receivedAtMissing` and isn't
+  asked again, once every place it was stored from answered; one with a place that couldn't be asked this round (its
+  mailbox busy, failing or signed out, its folder no longer read) and no place that gave the day waits for the next. A
+  copy whose source is paused or whose connection is signed out or without mail still counts (`mailDayAwaited`, taken
+  by `withEveryCopy`): it isn't asked, but the message waits for it.
   The mailbox is waited for as the intake does; a rate limit, a sign-in that went or three failures in a row end the
   round for that mailbox, and the next round goes on. The same command dates Whombat's own drafts of those documents
   again, as the owner's answer does (`draftFollowsArrival`). A dossier's documents carry the mail's own date

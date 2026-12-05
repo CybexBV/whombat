@@ -12,7 +12,8 @@
  * round's cap picks messages, and each picked message brings every waiting copy of it, also those past the cap, so all
  * its places are asked: one place that can't be asked doesn't stop the next from giving the day. A message that went,
  * left its folder or has no date is marked as asked, so nobody asks again and the owner is asked instead; that takes an
- * answer from every place it was stored from, so one a mailbox couldn't be asked about this round waits for the next.
+ * answer from every place it was stored from, so one a mailbox couldn't be asked about this round waits for the next,
+ * also when that place's source is paused or its connection signed out (it isn't asked then).
  * A source whose mail source or connection went, is paused or signed out, or that reads another folder now, is left as
  * it is (`mailDayToLookUp`), and so is everything while Finance is off: both are checked again before the round signs
  * in to a place's mailbox and right before every request to it, a retry after a wait or a new sign-in too, as the owner
@@ -36,7 +37,7 @@ import type { Services } from '../../services';
 import { financeMailDated, MAIL_DATED_MAX, MAIL_DATED_ROWS_MAX } from '../commands/mail';
 import { loggedError } from '../log';
 import { financeEnabled } from '../module';
-import { mailDayToLookUp } from '../vat-filing/arrival';
+import { mailDayAwaited, mailDayToLookUp } from '../vat-filing/arrival';
 import { BUSY_WAITS_MS, isRateLimited, patiently, sleepFor } from './busy';
 import { isFinanceOff } from './intake';
 import { financeMailPrincipal } from './principal';
@@ -217,8 +218,10 @@ async function dateBoxMail(
 }
 
 /**
- * The picked rows with every other waiting copy of their messages, also those the round's cap left out: a message is
- * asked in all its places, and marked missing only once every one of them answered.
+ * The picked rows with every other waiting copy of their messages, also those the round's cap left out and those whose
+ * place can't be asked now (its source paused, its connection signed out): a message is asked in all its places, and
+ * marked missing only once every one of them answered. A place that can't be asked counts as not asked yet; it isn't
+ * asked (`askMailbox` checks each place first).
  */
 async function withEveryCopy(
   services: Services,
@@ -235,7 +238,7 @@ async function withEveryCopy(
     .where(
       and(
         eq(financeDocumentSources.burrowId, burrowId),
-        mailDayToLookUp(),
+        mailDayAwaited(),
         or(
           rfcIds.length > 0 ? inArray(rfc, rfcIds) : undefined,
           mailIds.length > 0
