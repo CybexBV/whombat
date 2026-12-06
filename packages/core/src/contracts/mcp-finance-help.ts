@@ -1,0 +1,381 @@
+/**
+ * The assistant takes To do's questions off the owner's hands (Whombat finance.md, “The assistant”; session minor 111,
+ * `FINANCE_ASSISTANT_HELP_MINOR`): two short reads (where the money stands, what waits in To do), one card for many of
+ * To do's answers, and a file from the owner's Chat into Finance. Spread into `FINANCE_MCP_TOOLS` (`./mcp-finance`), so
+ * they are served, checked and kept private exactly as Finance's other tools: only in the owner's own turns while
+ * Finance is on. Kept in a file of its own so `mcp-finance.ts` stays readable.
+ */
+import { z } from 'zod';
+import { IsoDate } from '../domain/common.js';
+import {
+  AccountCode,
+  FinanceAdministrationId,
+  FinanceBankLineId,
+  FinanceCounterpartyId,
+  FinanceDossierId,
+  FinanceTodoCounts,
+  PayrollPart,
+  PayrollPeriod,
+  PeriodKey,
+  QuestionReason,
+} from '../domain/finance.js';
+import { FinanceBusinessFigures } from '../domain/finance-figures.js';
+import { ItemAnswer } from '../domain/finance-receipt-types.js';
+import { FinanceSetupKey } from '../domain/finance-setup.js';
+import { SupplierChoiceKey } from '../domain/finance-supplier-choice.js';
+import { CurrencyCode, FinanceDate, MinorAmount } from '../domain/finance-types.js';
+import { FINANCE_ANSWERS_MAX } from '../finance/answer-batch.js';
+import { AttachmentId } from '../ids.js';
+import { commitOutcome } from './errors.js';
+import { FinanceSameSupplierAnswer } from './finance-same-supplier.js';
+import { FinanceBusinessGroupBy } from './finance-which-business.js';
+import type { McpTool } from './mcp.js';
+
+/** How amounts travel and how to say them (as Finance's other tools). */
+const MONEY =
+  'Amounts are whole cents (12100 is €121,00): say them in euros as Whombat writes them (€121,00), never as cents.';
+const NO_MEMORY = 'Finance’s figures, names and numbers never go into memory notes.';
+/** How to talk about the books to someone who is no bookkeeper. */
+const PLAIN =
+  'Talk like a colleague in one to three short sentences, in plain words: no account numbers, ids, codes or bookkeeping words (say “category”, not “ledger account”; “to sort out with your accountant”, not “suspense”).';
+
+/* finance_money_summary -------------------------------------------------------------------------------------------- */
+
+export const FinanceMoneySummaryInput = z.object({
+  administrationId: FinanceAdministrationId.optional().describe('One business; left out, every business'),
+});
+export type FinanceMoneySummaryInput = z.infer<typeof FinanceMoneySummaryInput>;
+
+export const FinanceMoneySummaryBusiness = z.object({
+  /** The business's short name. */
+  name: z.string().max(60),
+  /** Its figures as Finance's overview shows them: bank, result this year, VAT now, owed both ways, what to keep aside. */
+  figures: FinanceBusinessFigures,
+  /**
+   * What the owner may spend: the bank balance less what to keep aside and the bills due soon. Null while this box
+   * doesn't work it out (it then reads the parts in `figures`).
+   */
+  yoursToSpend: MinorAmount.nullable(),
+});
+export type FinanceMoneySummaryBusiness = z.infer<typeof FinanceMoneySummaryBusiness>;
+
+export const FinanceMoneySummaryOutput = z.object({
+  /** Today on the box's calendar: what “this year” and “late” are read against. */
+  today: FinanceDate,
+  businesses: z.array(FinanceMoneySummaryBusiness).max(100),
+});
+export type FinanceMoneySummaryOutput = z.infer<typeof FinanceMoneySummaryOutput>;
+
+/* finance_todo_digest ---------------------------------------------------------------------------------------------- */
+
+export const FinanceTodoDigestInput = z.object({
+  administrationId: FinanceAdministrationId.optional().describe('One business; left out, everything'),
+});
+export type FinanceTodoDigestInput = z.infer<typeof FinanceTodoDigestInput>;
+
+/** The most groups or samples of one kind the digest names; `waiting` counts them all. */
+export const FINANCE_DIGEST_GROUPS_MAX = 30;
+/** The most bank lines a payment group lists by id. */
+export const FINANCE_DIGEST_GROUP_LINES_MAX = 60;
+
+const Name = z.string().max(200);
+const Count = z.number().int().min(0);
+
+/** A payment as the digest names it: enough to say what it was and to answer it. */
+export const FinanceDigestPayment = z.object({
+  bankLineId: FinanceBankLineId,
+  date: FinanceDate,
+  /** Money out below zero. */
+  amount: MinorAmount,
+  currency: CurrencyCode,
+  /** Who it went to or came from, as the bank names them; for a card payment, the shop. */
+  party: Name.nullable(),
+  /** A card payment's shop and day, read from the bank's words. */
+  card: z.boolean(),
+  /** A few of the bank's own words, when they say more than the party. */
+  words: z.string().max(120).nullable(),
+});
+export type FinanceDigestPayment = z.infer<typeof FinanceDigestPayment>;
+
+/** Payments that wait for “What was this for?”, by party and direction. */
+export const FinanceDigestPaymentGroup = z.object({
+  administrationId: FinanceAdministrationId,
+  party: Name.nullable(),
+  direction: z.enum(['in', 'out']),
+  count: z.number().int().min(1),
+  /** Their amounts added up (money out below zero), in `currency`. */
+  total: MinorAmount,
+  currency: CurrencyCode,
+  first: FinanceDate,
+  last: FinanceDate,
+  /** Card payments at shops (grouped by the shop). */
+  card: z.boolean(),
+  /** The answer the bank's own words make sure of, when there is one (as To do offers it first). */
+  sure: z.string().max(40).nullable(),
+  /** Every payment of the group by id (at most 60): what an answer for the group names. */
+  bankLineIds: z.array(FinanceBankLineId).max(FINANCE_DIGEST_GROUP_LINES_MAX),
+  samples: z.array(FinanceDigestPayment).max(3),
+});
+export type FinanceDigestPaymentGroup = z.infer<typeof FinanceDigestPaymentGroup>;
+
+export const FinanceDigestDocument = z.object({
+  dossierId: FinanceDossierId,
+  administrationId: FinanceAdministrationId.nullable(),
+  /** Who it is from (or for, a sale). */
+  party: Name.nullable(),
+  date: FinanceDate.nullable(),
+  total: MinorAmount.nullable(),
+  currency: CurrencyCode.nullable(),
+});
+export type FinanceDigestDocument = z.infer<typeof FinanceDigestDocument>;
+
+export const FinanceTodoDigestOutput = z.object({
+  /** How many items wait in each of To do's sections (and documents still being read). */
+  counts: FinanceTodoCounts,
+  /** Checked and balanced: one press books each (in Finance, *Book all*). */
+  ready: z.object({ waiting: Count, samples: z.array(FinanceDigestDocument).max(5) }),
+  /** Bank payments that ask “What was this for?”, by party. */
+  payments: z.object({
+    waiting: Count,
+    groups: z.array(FinanceDigestPaymentGroup).max(FINANCE_DIGEST_GROUPS_MAX),
+  }),
+  /** Suppliers whose invoices wait for one choice: what they are for. */
+  suppliers: z.object({
+    waiting: Count,
+    cards: z
+      .array(
+        z.object({
+          administrationId: FinanceAdministrationId,
+          counterpartyId: FinanceCounterpartyId,
+          name: Name,
+          invoices: z.number().int().min(1),
+          /** The choice made on the card, still changeable; null while it waits. */
+          chosen: SupplierChoiceKey.nullable(),
+          /** The choice made for the same supplier in another business: a suggestion only. */
+          suggested: SupplierChoiceKey.nullable(),
+          /** The choices this business's card offers (`other` takes an accountCode of the chart). */
+          choices: z.array(SupplierChoiceKey).max(20),
+        }),
+      )
+      .max(FINANCE_DIGEST_GROUPS_MAX),
+  }),
+  /** Documents that wait for “Which business?”: groups one answer settles, then single documents. */
+  whichBusiness: z.object({
+    waiting: Count,
+    groups: z
+      .array(
+        z.object({
+          by: FinanceBusinessGroupBy,
+          key: z.string().min(1).max(400),
+          name: Name.nullable(),
+          waiting: z.number().int().min(1),
+        }),
+      )
+      .max(FINANCE_DIGEST_GROUPS_MAX),
+    documents: z
+      .array(
+        FinanceDigestDocument.extend({
+          /** The business the evidence leans to: a hint only. */
+          leansTo: FinanceAdministrationId.nullable(),
+        }),
+      )
+      .max(FINANCE_DIGEST_GROUPS_MAX),
+  }),
+  /** Receipts and invoices the bank shows no payment of: “How was it paid?”. */
+  receipts: z.object({
+    waiting: Count,
+    samples: z.array(FinanceDigestDocument).max(FINANCE_DIGEST_GROUPS_MAX),
+  }),
+  /** What is missing to finish the books, per business (a *Later* puts one off for four weeks). */
+  setup: z
+    .array(
+      z.object({
+        administrationId: FinanceAdministrationId,
+        key: FinanceSetupKey,
+        kind: z.enum(['no_statements', 'statements_stop', 'opening_balance', 'earlier_returns']),
+      }),
+    )
+    .max(FINANCE_DIGEST_GROUPS_MAX),
+  /** Each business's next VAT return: its period, when it is due and how much of To do books in it. */
+  vatReturns: z
+    .array(
+      z.object({
+        administrationId: FinanceAdministrationId,
+        period: PeriodKey,
+        due: FinanceDate.nullable(),
+        waiting: Count,
+      }),
+    )
+    .max(100),
+  /** What needs the owner to open it in Finance (a document to check, one that can't be read), by reason. */
+  look: z.object({
+    waiting: Count,
+    reasons: z
+      .array(z.object({ reason: z.union([QuestionReason, z.literal('other')]), count: Count }))
+      .max(20),
+  }),
+});
+export type FinanceTodoDigestOutput = z.infer<typeof FinanceTodoDigestOutput>;
+
+/* finance_propose_answers ------------------------------------------------------------------------------------------ */
+
+const FiscalYearSpan = z.strictObject({ from: IsoDate, to: IsoDate });
+
+/** A payment's answer, as the owner gives it on To do (the box reads the draft it replaces itself). */
+export const FinanceProposedPaymentAnswer = z.discriminatedUnion('answer', [
+  z.strictObject({ answer: z.literal('own_transfer') }),
+  z.strictObject({ answer: z.literal('vat'), vatPeriod: PeriodKey }),
+  z.strictObject({ answer: z.literal('vpb'), fiscalYear: FiscalYearSpan }),
+  z.strictObject({ answer: z.literal('payroll'), part: PayrollPart, period: PayrollPeriod }),
+  z.strictObject({ answer: z.literal('money_to_you') }),
+  z.strictObject({ answer: z.literal('money_from_you') }),
+  z.strictObject({ answer: z.literal('current_account') }),
+  z.strictObject({ answer: z.literal('for_accountant') }),
+  z.strictObject({ answer: z.literal('decide_later') }),
+  z.strictObject({
+    answer: z.literal('receipt_lost'),
+    accountCode: AccountCode.optional().describe(
+      'The cost category; left out, the one this party usually goes to',
+    ),
+  }),
+  z.strictObject({
+    answer: z.literal('no_receipt_kind'),
+    accountCode: AccountCode.optional().describe(
+      'The cost category; left out, the one this party usually goes to',
+    ),
+  }),
+]);
+export type FinanceProposedPaymentAnswer = z.infer<typeof FinanceProposedPaymentAnswer>;
+
+/** One answer the card carries, for one item of To do (a group of documents counts as one). */
+export const FinanceProposedAnswer = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('payment'),
+    bankLineId: FinanceBankLineId,
+    answer: FinanceProposedPaymentAnswer,
+  }),
+  z.strictObject({
+    kind: z.literal('supplier'),
+    administrationId: FinanceAdministrationId,
+    counterpartyId: FinanceCounterpartyId,
+    choice: SupplierChoiceKey,
+    accountCode: AccountCode.optional().describe('Only with choice other: a cost category of the chart'),
+  }),
+  z.strictObject({
+    kind: z.literal('business'),
+    dossierId: FinanceDossierId,
+    administrationId: FinanceAdministrationId,
+  }),
+  z.strictObject({
+    kind: z.literal('business_group'),
+    by: FinanceBusinessGroupBy,
+    key: z.string().min(1).max(400),
+    answer: FinanceSameSupplierAnswer,
+  }),
+  z.strictObject({
+    kind: z.literal('receipt'),
+    dossierId: FinanceDossierId,
+    answer: ItemAnswer.exclude(['not_receipt']),
+  }),
+  z.strictObject({
+    kind: z.literal('setup_later'),
+    administrationId: FinanceAdministrationId,
+    key: FinanceSetupKey,
+  }),
+]);
+export type FinanceProposedAnswer = z.infer<typeof FinanceProposedAnswer>;
+
+export const FinanceProposeAnswersInput = z.object({
+  answers: z.array(FinanceProposedAnswer).min(1).max(FINANCE_ANSWERS_MAX),
+});
+export type FinanceProposeAnswersInput = z.infer<typeof FinanceProposeAnswersInput>;
+
+/** What the card did, once the owner said yes: how many were answered, and each one that couldn't be, with why. */
+export const FinanceAnswersDone = z.object({
+  done: Count,
+  refused: z
+    .array(
+      z.object({
+        /** Its place in `answers` (0 is the first). */
+        at: Count,
+        code: z.string().max(60),
+        reason: z.string().max(200).nullable(),
+      }),
+    )
+    .max(FINANCE_ANSWERS_MAX),
+});
+export type FinanceAnswersDone = z.infer<typeof FinanceAnswersDone>;
+
+/* finance_add_document --------------------------------------------------------------------------------------------- */
+
+export const FinanceAddDocumentInput = z.object({
+  attachmentId: AttachmentId.describe('A file the owner sent you in this chat'),
+  administrationId: FinanceAdministrationId.optional().describe(
+    'The business the owner named; left out, Finance reads which one it is for',
+  ),
+  as: z
+    .enum(['receipt', 'document'])
+    .optional()
+    .describe('receipt: a till receipt (a photo goes as one); document: an invoice. Left out: by the file'),
+});
+export type FinanceAddDocumentInput = z.infer<typeof FinanceAddDocumentInput>;
+
+export const FinanceAddDocumentOutput = commitOutcome({
+  /** In Finance now: a new document, or the same file Finance had already. */
+  added: z.enum(['new', 'already_there']),
+  as: z.enum(['receipt', 'document']),
+});
+export type FinanceAddDocumentOutput = z.infer<typeof FinanceAddDocumentOutput>;
+
+/* The tools -------------------------------------------------------------------------------------------------------- */
+
+type Personal<I extends z.ZodObject, O extends z.ZodType> = McpTool<I, O> & { personal: true };
+
+const read = <I extends z.ZodObject, O extends z.ZodType>(t: {
+  name: string;
+  title: string;
+  description: string;
+  input: I;
+  output: O;
+}) =>
+  ({ ...t, requiredKey: null, readOnly: true as const, personal: true as const }) satisfies Personal<I, O>;
+
+const write = <I extends z.ZodObject, O extends z.ZodType>(t: {
+  name: string;
+  title: string;
+  description: string;
+  input: I;
+  output: O;
+}) =>
+  ({ ...t, requiredKey: null, readOnly: false as const, personal: true as const }) satisfies Personal<I, O>;
+
+export const FINANCE_HELP_MCP_TOOLS = {
+  finance_money_summary: read({
+    name: 'finance_money_summary',
+    title: 'Where the money stands',
+    description: `For “what can I spend?” and “how are we doing?”: per business the bank balance (with the day of its latest statement), the result this year, the VAT of this period, what to keep aside for tax, what customers owe and what is owed to suppliers, and how many customer invoices are late. yoursToSpend, when given, is what the owner may spend; else say the balance and what to keep aside, never a sum of your own. A balance older than a week or bank accounts without statements: say the figure is from that day. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
+    input: FinanceMoneySummaryInput,
+    output: FinanceMoneySummaryOutput,
+  }),
+  finance_todo_digest: read({
+    name: 'finance_todo_digest',
+    title: 'What waits in To do',
+    description: `What waits for the owner in To do, by kind, with counts and a few examples each: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice, documents asking which business, receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. Read it before going through To do with the owner, then ask about one group at a time in words they use (“23 card payments at petrol stations and supermarkets: is Shell the company car and Albert Heijn private?”) and answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
+    input: FinanceTodoDigestInput,
+    output: FinanceTodoDigestOutput,
+  }),
+  finance_propose_answers: write({
+    name: 'finance_propose_answers',
+    title: 'Answer To do’s questions on one card',
+    description: `Puts many of To do's answers on one card for the owner: a payment's answer (a quick answer, or a cost category with receipt_lost or no_receipt_kind and its accountCode), a supplier's category, a document's or a group's business (or private), how a receipt was paid (own_money, cash, later), or *Later* for a setup question. Only answers the owner gave you or agreed to in this chat, never your own guess. Each item once; up to 200. The card lists them grouped by answer with counts and amounts, and only the owner's yes uses them, each as their own tap would, under the same checks: one that changed since is left as it is and named afterwards. Remembering an answer for new payments, booking, and anything else stay the owner's own in Finance. Always a card first: answers pending_approval; say in one line what the card holds and that it waits for their yes. A refused call names each answer that can't go on a card and why: fix or drop those and ask again.`,
+    input: FinanceProposeAnswersInput,
+    output: commitOutcome({ answers: FinanceAnswersDone }),
+  }),
+  finance_add_document: write({
+    name: 'finance_add_document',
+    title: 'Put a file from this chat into Finance',
+    description: `Puts a file the owner sent you in this chat into Finance, as their own upload would: a photo or a receipt as a receipt (they type it in Finance), an invoice as a document Finance reads and books as a suggestion. Give the business they named; left out, Finance reads which one it is for and asks them when it can't tell. Only when they ask for it. No card: nothing is booked. Say in a line where it went.`,
+    input: FinanceAddDocumentInput,
+    output: FinanceAddDocumentOutput,
+  }),
+} as const;

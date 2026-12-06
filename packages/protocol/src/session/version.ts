@@ -200,6 +200,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 100 (`FINANCE_SAME_WAY_MINOR`) is the obvious bank answer first and the same answer for the rest: To do's
  * `sureAnswer` on a bank line, `sameWay` on `finance.bankAnswer`'s reply and `finance.bankAnswerSame`.
  *
+ * Minor 111 (`FINANCE_ASSISTANT_HELP_MINOR`) is the assistant's help with To do: its short reads of the money and of To
+ * do, many of To do's answers on one card and a file from the owner's Chat into Finance; the web offers *Ask
+ * {assistant} to help* on To do only from it.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -225,8 +229,9 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Minor 104 adds Whombat Home pairing and relay over `homeBox.call`, `homeBox.message`, and the `homebox:<burrowId>` topic.
+// Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 104 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 111 };
 
 /**
  * Session protocol minor (major 5) for Whombat Home (docs/decisions/home.md): the `homeBox.call` session request,
@@ -575,6 +580,14 @@ export const FINANCE_ONE_PAYMENT_ROW_MINOR = 99;
  * the fields are left out and the web offers neither.
  */
 export const FINANCE_SAME_WAY_MINOR = 100;
+
+/**
+ * Session protocol minor (major 5) whose assistant helps with To do (Whombat finance.md, “The assistant”): it reads where
+ * the money stands and what waits in To do in short, proposes many of To do's answers on one card the owner approves,
+ * and puts a file from the owner's Chat into Finance. The web offers *Ask {assistant} to help* at the top of To do only
+ * from this minor: an older box's assistant can't answer To do's questions.
+ */
+export const FINANCE_ASSISTANT_HELP_MINOR = 111;
 
 /**
  * Session protocol minor (major 5) whose agent has a look (Whombat agent-looks.md): `Agent.look` and the onboarding
