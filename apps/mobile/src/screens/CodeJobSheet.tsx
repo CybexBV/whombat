@@ -28,8 +28,9 @@ import {
   promptMayMerge,
   type UsePromptResponse,
 } from '@whombat/core';
+import { interpolate } from '@whombat/core/i18n';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Switch, TextInput, useWindowDimensions, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { delegationAiModelRows } from '../data/delegation';
 import {
@@ -46,11 +47,13 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { haptic } from '../ui/haptics';
-import { ChevronDown, ChevronLeft, ChevronRight, MessageCircleQuestion } from '../ui/icons';
-import { Button, Chip } from '../ui/primitives';
+import { ChevronDown, ChevronLeft, ChevronRight } from '../ui/icons';
+import { KeyboardAvoidingView } from '../ui/keyboard';
+import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
+import { hitSlopFor } from '../ui/touchTarget';
 import { EffortPill, FastRow, ModelRows } from './ChatRuntimeSheet';
 import { showFailure } from './feedback';
 
@@ -84,12 +87,17 @@ export function CodeJobSheet(props: CodeJobSheetProps) {
 
 type View3 = 'list' | 'detail' | 'run';
 
-function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }: CodeJobSheetProps) {
+/** The sheet's height, as a share of the window (`maxHeight` above). */
+const SHEET_SHARE = 0.92;
+
+function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, onUsed }: CodeJobSheetProps) {
   const { rawLocale } = useI18n();
   const w = promptWords(rawLocale);
   const aiW = delegationAiWords(rawLocale);
   const theme = useTheme();
   const { slug, clock } = useBurrowBase();
+  // One height for all three views, the sheet's tallest: it doesn't jump between the list and a short prompt.
+  const height = useWindowDimensions().height * SHEET_SHARE;
 
   const repoPrompts = useMemo(() => codePrompts(prompts), [prompts]);
   const [view, setView] = useState<View3>('list');
@@ -107,6 +115,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
   const [ownIt, setOwnIt] = useState(false);
   const [merge, setMerge] = useState(false);
   const answerField = useRef<TextInput>(null);
+  const chipRow = useRef<ScrollView>(null);
 
   // Projects and models are asked for once the run is near, not while the person reads the list.
   const projectsQuery = usePromptProjects(visible && view !== 'list');
@@ -247,21 +256,23 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
   /* The list (also when the opened prompt is gone) ------------------------------------------------------------------ */
   if (view === 'list' || (view === 'detail' && !opened))
     return (
-      <View style={{ flexShrink: 1 }}>
+      <Frame key="list" height={height}>
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
-            paddingHorizontal: 16,
-            paddingTop: 2,
-            paddingBottom: 10,
+            paddingLeft: 16,
+            paddingRight: 6,
           }}
         >
           <Text size={19} weight={700} accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1 }}>
             {w.code.title}
           </Text>
+          <CloseButton label={w.code.close} onPress={onClose} />
+        </View>
+        <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10 }}>
           <ModeTabs
             mode={mode}
             saved={w.code.savedTab}
@@ -292,20 +303,35 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
                   />
                 </View>
                 <ScrollView
+                  ref={chipRow}
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
-                  accessibilityRole="tablist"
                   style={{ flexGrow: 0, flexShrink: 0 }}
                   contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 10 }}
                 >
                   {list.chips.map((c) => (
-                    <Chip key={c.id} label={c.label} active={c.on} onPress={() => setFilter(c.id)} />
+                    <GroupChip
+                      key={c.id}
+                      id={c.id}
+                      label={c.label}
+                      on={c.on}
+                      onPress={() => setFilter(c.id)}
+                      // Back from a prompt, the chip that is on shows where it is, not off past the edge.
+                      onPlaced={
+                        c.on
+                          ? (x) => chipRow.current?.scrollTo({ x: Math.max(0, x - 16), animated: false })
+                          : undefined
+                      }
+                    />
                   ))}
                 </ScrollView>
               </>
             ) : null}
-            <SheetScrollView contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }}>
+            <SheetScrollView
+              keyboardDismissMode="on-drag"
+              contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }}
+            >
               {repoPrompts.length === 0 ? (
                 <Quiet text={w.code.promptEmpty} />
               ) : list.groups.length === 0 ? (
@@ -329,7 +355,12 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
                       <Label text={String(g.lines.length)} />
                     </View>
                     {g.lines.map((line) => (
-                      <PromptLineRow key={line.key} line={line} onPress={() => openPrompt(line.id)} />
+                      <PromptLineRow
+                        key={line.key}
+                        line={line}
+                        asksWord={w.code.asksMark}
+                        onPress={() => openPrompt(line.id)}
+                      />
                     ))}
                   </View>
                 ))
@@ -338,7 +369,10 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
           </>
         ) : (
           <>
-            <SheetScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+            <SheetScrollView
+              keyboardDismissMode="on-drag"
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}
+            >
               <TextInput
                 value={customText}
                 onChangeText={setCustomText}
@@ -363,24 +397,30 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
             </Footer>
           </>
         )}
-      </View>
+      </Frame>
     );
 
   /* A prompt's own view ---------------------------------------------------------------------------------------------- */
   if (view === 'detail' && opened) {
     const d = codePromptDetail(opened, clock(), rawLocale);
     const missing = need && !answer.trim();
+    const showWords = interpolate(w.code.showWordsCount, {
+      count: opened.text.length.toLocaleString(rawLocale ?? 'en'),
+    });
     return (
-      <View style={{ flexShrink: 1 }}>
+      <Frame key="detail" height={height}>
         <BackRow
           label={w.title}
           hint={w.code.back}
+          close={w.code.close}
+          onClose={onClose}
           onPress={() => {
             setView('list');
             setNeed(false);
           }}
         />
         <SheetScrollView
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 16, gap: 12 }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -492,7 +532,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
               feedback="wash"
               ringRadius={8}
               accessibilityRole="button"
-              accessibilityLabel={w.code.showWords}
+              accessibilityLabel={showWords}
               accessibilityState={{ expanded: wordsOpen }}
               style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}
             >
@@ -502,7 +542,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
                 <ChevronRight size={16} color={theme.colors.ink2} strokeWidth={2} />
               )}
               <Text size={13} weight={600} color={theme.colors.ink2}>
-                {w.code.showWords}
+                {showWords}
               </Text>
             </Touchable>
             {wordsOpen ? (
@@ -526,7 +566,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
         <Footer>
           <Button label={w.code.useOnProject} size="lg" onPress={goOn} />
         </Footer>
-      </View>
+      </Frame>
     );
   }
 
@@ -535,9 +575,19 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
   const chosenAnswer = saved && opened?.ask ? answer.trim() : '';
   const chosenLine = saved && opened ? promptSummary(opened) : promptPreview(customText);
   return (
-    <View style={{ flexShrink: 1 }}>
-      <BackRow label={chosenTitle} hint={w.code.back} onPress={() => setView(saved ? 'detail' : 'list')} />
-      <SheetScrollView contentContainerStyle={{ paddingBottom: 12 }}>
+    <Frame key="run" height={height}>
+      <BackRow
+        label={chosenTitle}
+        hint={w.code.back}
+        close={w.code.close}
+        onClose={onClose}
+        onPress={() => {
+          // The prompt's view opens at its top again, its words folded.
+          setWordsOpen(false);
+          setView(saved ? 'detail' : 'list');
+        }}
+      />
+      <SheetScrollView keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 12 }}>
         <View
           style={{
             marginHorizontal: 18,
@@ -762,7 +812,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onUsed }:
       <Footer>
         <Button label={w.code.start} size="lg" busy={busy} disabled={!canStart} onPress={start} />
       </Footer>
-    </View>
+    </Frame>
   );
 }
 
@@ -781,7 +831,6 @@ function ModeTabs({
   const theme = useTheme();
   return (
     <View
-      accessibilityRole="tablist"
       style={{
         flexDirection: 'row',
         borderRadius: 12,
@@ -799,13 +848,15 @@ function ModeTabs({
             key={tab}
             testID={`code-mode-${tab}`}
             onPress={() => onChange(tab)}
-            accessibilityRole="tab"
+            accessibilityRole="button"
             accessibilityState={{ selected: on }}
             // 36dp inside the 2dp frame: padded to 44.
             hitSlop={{ top: 4, bottom: 4 }}
             style={{
+              flex: 1,
               minHeight: 36,
               paddingHorizontal: 12,
+              alignItems: 'center',
               justifyContent: 'center',
               borderRadius: 8,
               backgroundColor: on ? theme.colors.sf : 'transparent',
@@ -824,7 +875,15 @@ function ModeTabs({
 }
 
 /** A prompt in the list: the big swing's dot, its title (with a mark when it asks), what it does in two lines, ›. */
-function PromptLineRow({ line, onPress }: { line: CodePromptLine; onPress: () => void }) {
+function PromptLineRow({
+  line,
+  asksWord,
+  onPress,
+}: {
+  line: CodePromptLine;
+  asksWord: string;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   return (
     <Touchable
@@ -866,13 +925,14 @@ function PromptLineRow({ line, onPress }: { line: CodePromptLine; onPress: () =>
               testID={`code-prompt-asks-${line.key}`}
               style={{
                 paddingHorizontal: 6,
-                paddingVertical: 2,
                 borderRadius: 999,
                 borderWidth: 1,
                 borderColor: theme.colors.line2,
               }}
             >
-              <MessageCircleQuestion size={11} color={theme.colors.brand} strokeWidth={2} />
+              <Text size={10} weight={500} mono color={theme.colors.brand}>
+                {asksWord}
+              </Text>
             </View>
           ) : null}
         </View>
@@ -887,11 +947,33 @@ function PromptLineRow({ line, onPress }: { line: CodePromptLine; onPress: () =>
   );
 }
 
-/** Back to the list or to the prompt: “‹ Prompts”, “‹ <title>”. */
-function BackRow({ label, hint, onPress }: { label: string; hint: string; onPress: () => void }) {
+/** Back to the list or to the prompt (“‹ Prompts”, “‹ <title>”), and Close. */
+function BackRow({
+  label,
+  hint,
+  close,
+  onPress,
+  onClose,
+}: {
+  label: string;
+  hint: string;
+  close: string;
+  onPress: () => void;
+  onClose: () => void;
+}) {
   const theme = useTheme();
   return (
-    <View style={{ flexDirection: 'row', paddingHorizontal: 8, paddingBottom: 4 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        paddingLeft: 8,
+        paddingRight: 6,
+        paddingBottom: 4,
+      }}
+    >
       <Touchable
         testID="code-back"
         onPress={onPress}
@@ -902,7 +984,7 @@ function BackRow({ label, hint, onPress }: { label: string; hint: string; onPres
         accessibilityHint={hint}
         style={{
           minHeight: 44,
-          maxWidth: '100%',
+          flexShrink: 1,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 2,
@@ -915,8 +997,89 @@ function BackRow({ label, hint, onPress }: { label: string; hint: string; onPres
           {label}
         </Text>
       </Touchable>
+      <CloseButton label={close} onPress={onClose} />
     </View>
   );
+}
+
+/** Close, at the top right of each view. */
+function CloseButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      testID="code-close"
+      onPress={onPress}
+      feedback="wash"
+      ringRadius={10}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{
+        minHeight: 44,
+        minWidth: 44,
+        justifyContent: 'center',
+        paddingHorizontal: 10,
+        borderRadius: 10,
+      }}
+    >
+      <Text size={15} weight={600} color={theme.colors.brand} numberOfLines={1}>
+        {label}
+      </Text>
+    </Touchable>
+  );
+}
+
+/** A group chip over the list: a 34dp pill, filled when on, with a 44dp touch area. */
+function GroupChip({
+  id,
+  label,
+  on,
+  onPress,
+  onPlaced,
+}: {
+  id: CodePromptFilter;
+  label: string;
+  on: boolean;
+  onPress: () => void;
+  /** Where it sits in the row, once laid out. */
+  onPlaced?: ((x: number) => void) | undefined;
+}) {
+  const theme = useTheme();
+  return (
+    <View onLayout={onPlaced ? (e) => onPlaced(e.nativeEvent.layout.x) : undefined}>
+      <Touchable
+        testID={`code-chip-${id}`}
+        onPress={onPress}
+        feedback={on ? 'fade' : 'wash'}
+        ringRadius={999}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ selected: on }}
+        // Up and down only: sideways it would reach into the next chip.
+        hitSlop={{ top: hitSlopFor(34).top, bottom: hitSlopFor(34).bottom }}
+        style={{
+          minHeight: 34,
+          justifyContent: 'center',
+          paddingHorizontal: 12,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: on ? theme.colors.btn : theme.colors.line2,
+          backgroundColor: on ? theme.colors.btn : theme.colors.sf,
+        }}
+      >
+        <Text size={13} weight={500} color={on ? theme.colors.btnfg : theme.colors.ink}>
+          {label}
+        </Text>
+      </Touchable>
+    </View>
+  );
+}
+
+/**
+ * A view of the sheet: as tall as the sheet gets, and clear of the keyboard, so the button under a field stays above
+ * it while the answer is typed.
+ */
+function Frame({ height, children }: { height: number; children: ReactNode }) {
+  return <KeyboardAvoidingView style={{ height, flexShrink: 1 }}>{children}</KeyboardAvoidingView>;
 }
 
 /** Under the scrolling part, always in view: the view's one button. */

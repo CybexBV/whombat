@@ -212,13 +212,12 @@
 }
 
 .asksMark {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  padding: 1px 5px;
+  padding: 0 6px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-pill);
   color: var(--brand);
+  font: 500 10px var(--font-mono);
 }
 
 .rowSummary {

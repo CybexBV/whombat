@@ -16,6 +16,14 @@ import { CodeJobSheet } from './CodeJobSheet';
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 // The chat's runtime sheet beside the model rows reaches for the navigator, which isn't there in a test.
 vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => ({ navigate: () => {} }) }));
+// The keyboard is never up in a test: a view that keeps clear of it is a plain view.
+vi.mock('../ui/keyboard', async () => {
+  const { createElement } = await import('react');
+  return {
+    KeyboardAvoidingView: ({ children, style }: { children: import('react').ReactNode; style: unknown }) =>
+      createElement('View', { style }, children),
+  };
+});
 vi.mock('react-native-svg', async () => {
   const { createElement } = await import('react');
   const shape = (name: string) => (props: object) => createElement(name, props);
@@ -45,6 +53,7 @@ const PROMPTS: Prompt[] = STARTER_PROMPTS.map((s) => ({
 async function drawSheet() {
   const uses: unknown[] = [];
   const onUsed = vi.fn();
+  const onClose = vi.fn();
   const screen = await renderOnPhone(
     <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
       <CodeJobSheet
@@ -53,7 +62,7 @@ async function drawSheet() {
         prompts={PROMPTS}
         conversationId={DEFAULT_CHAT_ID}
         threadRootId={null}
-        onClose={() => {}}
+        onClose={onClose}
         onUsed={onUsed}
       />
     </BurrowProvider>,
@@ -82,25 +91,36 @@ async function drawSheet() {
       .map((n) => String(n.props.testID ?? ''))
       .filter((id) => id.startsWith('code-prompt-'));
   const button = (label: string) => screen.buttons().find((b) => b.label === label);
-  return { screen, uses, onUsed, byId, has, switches, press, rows, button };
+  return { screen, uses, onUsed, onClose, byId, has, switches, press, rows, button };
 }
 
 describe('/code on the phone', () => {
   it('filters the list by the group chips', async () => {
-    const { screen, press, rows } = await drawSheet();
-    const chips = () => screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'tab');
-    const chip = (label: string) => chips().find((n) => n.props.accessibilityLabel === label);
-    expect(chip(w.code.all)?.props.accessibilityState.selected).toBe(true);
+    const { screen, press, rows, byId, onClose } = await drawSheet();
+    const chip = (id: string) => byId(`code-chip-${id}`);
+    expect(chip('all')?.props.accessibilityRole).toBe('button');
+    expect(chip('all')?.props.accessibilityState.selected).toBe(true);
+    expect(byId('code-mode-saved')?.props.accessibilityRole).toBe('button');
     const groupsShown = () => new Set(rows().map((id) => id.split('-')[2]));
     expect(groupsShown().size).toBeGreaterThan(1);
 
-    await press(chip(w.code.groups.big));
-    expect(chip(w.code.groups.big)?.props.accessibilityState.selected).toBe(true);
+    await press(chip('big'));
+    expect(chip('big')?.props.accessibilityState.selected).toBe(true);
+    expect(chip('all')?.props.accessibilityState.selected).toBe(false);
     expect([...groupsShown()]).toEqual(['big']);
     expect(rows()).toContain(`code-prompt-big-${starterPromptId('swarm')}`);
 
-    await press(chip(w.code.all));
+    // Each row's label is sentences joined once: no “..”.
+    expect(
+      rows()
+        .map((id) => String(byId(id)?.props.accessibilityLabel))
+        .some((l) => l.includes('..')),
+    ).toBe(false);
+
+    await press(chip('all'));
     expect(groupsShown().size).toBeGreaterThan(1);
+    await press(byId('code-close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
     await screen.unmount();
   });
 
@@ -155,9 +175,18 @@ describe('/code on the phone', () => {
     expect(switches()).toEqual(['code-own-it', 'code-merge']);
     expect(has('code-merge-note')).toBe(false);
 
-    // Back goes to the prompt, then to the list.
+    // Back goes to the prompt, its words folded, then to the list.
     await press(byId('code-back'));
     expect(button(w.code.useOnProject)).toBeTruthy();
+    const text = PROMPTS.find((p) => p.id === id)?.text;
+    const words = screen.buttons().find((b) => b.label.startsWith(w.code.showWords));
+    expect(words?.label).toContain((text?.length ?? -1).toLocaleString('en'));
+    await words?.press();
+    expect(screen.texts()).toContain(text);
+    await button(w.code.useOnProject)?.press();
+    await screen.settle();
+    await press(byId('code-back'));
+    expect(screen.texts()).not.toContain(text);
     await press(byId('code-back'));
     expect(byId(`code-prompt-correct-${id}`)).toBeTruthy();
 

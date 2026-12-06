@@ -29,6 +29,7 @@ import {
   slashCommandRows,
   slashQuery,
   slashRows,
+  spokenParts,
 } from './prompts';
 
 const now = new Date(2026, 10, 12, 15, 0);
@@ -158,6 +159,13 @@ describe('/code’s list and a prompt’s view', () => {
     const mine = lines.find((l) => l.key === 'yours-prm_mine');
     expect(mine?.summary).toBe('Read this entire project.');
     expect(groups[0]?.lines.map((l) => l.id)).toEqual(['prm_mine']);
+  });
+
+  it('joins a label’s parts with one full stop each', () => {
+    expect(spokenParts(['Swarm', 'Finds alternatives.', null, 'Never merges by itself'])).toBe(
+      'Swarm. Finds alternatives. Never merges by itself',
+    );
+    expect(spokenParts(['Which part?', ' ', 'Big'])).toBe('Which part? Big');
   });
 
   it('a prompt’s view: its group, the skills, where it ran, and no description', () => {

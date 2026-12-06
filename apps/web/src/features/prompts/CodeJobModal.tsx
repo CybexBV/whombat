@@ -21,7 +21,8 @@ import {
   type PromptProject,
   promptMayMerge,
 } from '@whombat/core';
-import { ArrowRight, MessageCircleQuestionMark } from 'lucide-react';
+import { interpolate } from '@whombat/core/i18n';
+import { ArrowRight } from 'lucide-react';
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -39,6 +40,7 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Toggle } from '../../components/Toggle';
 import { DELEGATION_AI_WORDS, PROMPT_WORDS } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import rt from '../chats/runtime/ChatRuntime.module.css';
 import { Bolt } from '../chats/runtime/ChatRuntimeButton';
 import styles from './CodeJobModal.module.css';
@@ -98,6 +100,7 @@ function CodeJobForm({
   now,
 }: CodeJobModalProps) {
   const ids = useId();
+  const { locale } = useWebI18n();
   const repoPrompts = useMemo(() => codePrompts(prompts), [prompts]);
   const [step, setStep] = useState<1 | 2>(1);
   const [mode, setMode] = useState<'saved' | 'custom'>(() => (repoPrompts.length > 0 ? 'saved' : 'custom'));
@@ -402,7 +405,9 @@ function CodeJobForm({
           </div>
         )}
         <details className={styles.words}>
-          <summary>{w.showWords}</summary>
+          <summary>
+            {interpolate(w.showWordsCount, { count: prompt.text.length.toLocaleString(locale) })}
+          </summary>
           <pre>{prompt.text}</pre>
         </details>
       </div>
@@ -492,7 +497,7 @@ function CodeJobForm({
                             <span className={styles.rowTitleText}>{p.title}</span>
                             {p.ask && (
                               <span className={styles.asksMark} title={p.ask.question} data-code-asks="">
-                                <Icon icon={MessageCircleQuestionMark} size={12} />
+                                {w.asksMark}
                               </span>
                             )}
                           </span>

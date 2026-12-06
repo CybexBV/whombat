@@ -149,11 +149,23 @@ export function codePromptList(
           summary,
           asks,
           big,
-          label: [p.title, summary, asks, big ? w.bigTag : null].filter(Boolean).join('. '),
+          label: spokenParts([p.title, summary, asks, big ? w.bigTag : null]),
         };
       }),
     }));
   return { chips, groups };
+}
+
+/**
+ * Parts read as one label, each its own sentence: a full stop between them, only where a part doesn't end in one
+ * already (“…alternatives. Never merges by itself”, not “alternatives..”).
+ */
+export function spokenParts(parts: readonly (string | null | undefined)[]): string {
+  return parts
+    .map((part) => part?.trim())
+    .filter((part): part is string => !!part)
+    .map((part, i, all) => (i === all.length - 1 || /[.!?…:]$/.test(part) ? part : `${part}.`))
+    .join(' ');
 }
 
 /** A prompt's own view in `/code`: its group, what it does, the skills its words name and where it ran. */
