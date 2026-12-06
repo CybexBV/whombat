@@ -28,11 +28,12 @@ there until it goes through on retry or the person deletes it. A
 queued answer disables its thread's answer buttons. A confirmation can add a missing message, and a view that already
 received it keeps its current copy and reads again. A confirmed root joins its Threads list even when History has
 already read it. A refresh or older page keeps that row while it still belongs in the list. An overlapping list read
-keeps a settle or reopen and adjusts its count for changes the response missed. History keeps the same state when it
-first loads the root, and the thread header keeps the change when its own read overlaps. The apps keep a later
-settlement seen live or read after confirmation. A receipt's event ID identifies its own live update. A refusal rolls
-back the provisional root and list count while
-keeping other changes. Pins reflects confirmed settlements. A bulk settle asks again after the read in progress.
+keeps a settle or reopen and adjusts its count for changes the response missed. A completed first-page refresh supplies
+its own count. History keeps the same state when it first loads the root, and the thread header keeps the change when
+its own read overlaps. A receipt's event ID identifies its own live update even when the response body contains a
+different settlement. The apps keep a later settlement seen live or read after confirmation. A refusal rolls back
+provisional changes that still apply. If a successful receipt has already replaced them, its root and count stay.
+Pins reflects confirmed settlements. A bulk settle asks again after the read in progress.
 The phone uses the thread's root for actions opened from a reply link. It retires
 the question's options across older responses.
 A deletion or a read started after confirmation that covers the question and its replies can restore the options.

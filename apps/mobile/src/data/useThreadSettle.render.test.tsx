@@ -22,12 +22,14 @@ it.each([
   'refusal after a live settle',
   'refusal after deletion',
   'refused Settle and Undo',
+  'successful Settle and refused Undo',
 ] as const)('keeps the correct Chat settlement on the phone after a %s', async (scenario) => {
   const root = { ...msg_dm_dusty_mara_0912, settled: null };
   const mark: ThreadSettle = { at: at('11:23'), how: 'person' };
-  const refused = scenario !== 'later reopen';
+  const confirmedSettle = scenario === 'successful Settle and refused Undo';
+  const refused = scenario !== 'later reopen' && !confirmedSettle;
   const deleted = scenario === 'refusal after deletion';
-  const undo = scenario === 'refused Settle and Undo';
+  const undo = scenario === 'refused Settle and Undo' || confirmedSettle;
   const { conversationId } = root;
   const thread = queryKeys.messages.thread({ params: { burrow: FIXTURE_BURROW, messageId: root.id } });
   const open = queryKeys.infinite(api.chats.threads, {
@@ -58,7 +60,7 @@ it.each([
         topic: null,
         more: null,
       });
-      if (deleted)
+      if (deleted || undo)
         qc.setQueryData<InfiniteData<ChatThreadsResponse>>(open, {
           pages: [{ threads: [threadOfMessage(root, 'chat')], next: null, settledCount: 0 }],
           pageParams: [undefined],
@@ -105,7 +107,7 @@ it.each([
     await settle.press();
     await entered.promise;
     expect(shown()?.how).toBe('person');
-    const expected = scenario === 'refusal after a live settle' ? mark : null;
+    const expected = scenario === 'refusal after a live settle' || confirmedSettle ? mark : null;
     const openRows = () => cache.getQueryData<InfiniteData<ChatThreadsResponse>>(open)?.pages[0]?.threads;
     if (deleted) {
       act(() => {
@@ -142,6 +144,10 @@ it.each([
         );
         await undoComplete.promise;
       });
+    }
+    if (undo) {
+      const page = cache.getQueryData<InfiniteData<ChatThreadsResponse>>(open)?.pages[0];
+      expect.soft(page?.settledCount).toBe(confirmedSettle ? 1 : 0);
     }
     if (deleted) expect(openRows()).toEqual([]);
     else expect(shown()).toEqual(expected);

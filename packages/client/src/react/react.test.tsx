@@ -203,6 +203,10 @@ describe('optimistic mutations', () => {
     ['channel', 'successful reopen'],
     ['chat', 'later settle after a successful reopen'],
     ['channel', 'later settle after a successful reopen'],
+    ['chat', 'a reopen receipt carrying an intervening Settle'],
+    ['channel', 'a reopen receipt carrying an intervening Settle'],
+    ['chat', 'a reopen receipt carrying a newer Settle'],
+    ['channel', 'a reopen receipt carrying a newer Settle'],
     ['chat', 'newer read after Settle'],
     ['channel', 'newer read after Settle'],
     ['chat', 'newer bulk read after Open again'],
@@ -212,8 +216,14 @@ describe('optimistic mutations', () => {
   ] as const)('keeps the correct %s state after %s', async (room, scenario) => {
     const refused = scenario === 'refusal after a different edit and deletion';
     const laterSettle = scenario === 'later settle after a successful reopen';
+    const interveningSettle = scenario === 'a reopen receipt carrying an intervening Settle';
+    const newerReceipt = scenario === 'a reopen receipt carrying a newer Settle';
     const reopens =
-      scenario === 'successful reopen' || laterSettle || scenario === 'newer bulk read after Open again';
+      scenario === 'successful reopen' ||
+      laterSettle ||
+      interveningSettle ||
+      newerReceipt ||
+      scenario === 'newer bulk read after Open again';
     const reopenEvent = 'evt_local-reopen';
     const conversationId = room === 'chat' ? 'cnv_chat' : 'cnv_general';
     const first = { at: t(1), how: 'person' } as const;
@@ -298,12 +308,15 @@ describe('optimistic mutations', () => {
         const messages = queryClient.getQueryData(history)?.messages;
         expect(messages?.map((m) => m.id)).not.toContain(deleted.id);
         expect(messages?.find((m) => m.id === edited.id)?.text).toBe('After');
-      } else if (scenario === 'successful reopen' || laterSettle) {
+      } else if (scenario === 'successful reopen' || laterSettle || interveningSettle || newerReceipt) {
         act(() => {
-          live(null, t(3), root.id, laterSettle ? reopenEvent : 'evt_other-reopen');
-          live(newer, t(8), root.id, 'evt_other-settle');
+          live(null, t(3), root.id, scenario === 'successful reopen' ? 'evt_other-reopen' : reopenEvent);
+          if (!newerReceipt) live(newer, t(8), root.id, 'evt_other-settle');
+          if (interveningSettle) live(null, t(9), root.id, 'evt_final-reopen');
         });
-        expect(queryClient.getQueryData(thread)?.root.settled).toEqual(newer);
+        expect(queryClient.getQueryData(thread)?.root.settled).toEqual(
+          interveningSettle || newerReceipt ? null : newer,
+        );
       } else {
         serverView = { ...view, root: { ...root, settled: newer } };
         if (reopens) {
@@ -319,7 +332,10 @@ describe('optimistic mutations', () => {
         serverView = undefined;
       }
 
-      const committed = { ...root, settled: reopens ? null : saved };
+      const committed = {
+        ...root,
+        settled: interveningSettle || newerReceipt ? newer : reopens ? null : saved,
+      };
       await act(async () => {
         receipt.resolve(
           refused
@@ -327,13 +343,15 @@ describe('optimistic mutations', () => {
             : json({
                 thread:
                   room === 'chat' ? threadOfMessage(committed, 'chat') : channelThreadOfMessage(committed),
-                ...(scenario === 'successful reopen' || laterSettle ? { eventId: reopenEvent } : {}),
+                ...(scenario === 'successful reopen' || laterSettle || interveningSettle || newerReceipt
+                  ? { eventId: reopenEvent }
+                  : {}),
               }),
         );
         await pending;
       });
       expect(queryClient.getQueryData(thread)?.root.settled).toEqual(
-        refused || scenario === 'successful reopen' ? null : newer,
+        refused || scenario === 'successful reopen' || interveningSettle ? null : newer,
       );
       if (refused) {
         await waitFor(() => expect(readHistory.getCurrentResult().status).toBe('error'));

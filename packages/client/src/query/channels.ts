@@ -133,7 +133,7 @@ export function patchChannelThreads(
       if (query.state.fetchStatus !== 'idle' && (changed || patch.previewOnly))
         invalidateAfterFetch(qc, [query]);
       if (!changed) return d;
-      if (patch.trackReopen) rememberOpenThreadCount(query, d, pages, m);
+      if (patch.trackReopen) rememberOpenThreadCount(qc, query, d, pages, m);
       return {
         ...d,
         pages: d.pages.map((p, i) => (p.threads === pages[i] ? p : { ...p, threads: pages[i] ?? [] })),

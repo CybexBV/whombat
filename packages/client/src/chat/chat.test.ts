@@ -869,6 +869,10 @@ describe('a new message in a Threads list (AP-2408)', () => {
     ['channel', 'cached shelves'],
     ['chat', 'Open refreshed'],
     ['channel', 'Open refreshed'],
+    ['chat', 'Open refreshed with the same count'],
+    ['channel', 'Open refreshed with the same count'],
+    ['chat', 'Open paged'],
+    ['channel', 'Open paged'],
     ['chat', 'only Open cached'],
     ['channel', 'only Open cached'],
   ] as const)(
@@ -892,10 +896,19 @@ describe('a new message in a Threads list (AP-2408)', () => {
       });
       const row = thread(root.id, { conversationId, settled });
       const other = { ...row, rootId: 'msg_other' };
+      const sameCount = scenario === 'Open refreshed with the same count';
+      const paged = scenario === 'Open paged';
+      const settledCached = scenario !== 'only Open cached' && !sameCount;
       for (const state of ['open', 'settled'] as const) {
-        if (state === 'settled' && scenario === 'only Open cached') continue;
+        if (state === 'settled' && !settledCached) continue;
         qc.setQueryData(key(state), {
-          pages: [{ threads: state === 'settled' ? [row, other] : [], next: null, settledCount: 2 }],
+          pages: [
+            {
+              threads: state === 'settled' ? [row, other] : sameCount ? [{ ...other, settled: null }] : [],
+              next: paged && state === 'open' ? t(2) : null,
+              settledCount: sameCount ? 1 : 2,
+            },
+          ],
           pageParams: [undefined],
         });
       }
@@ -904,7 +917,7 @@ describe('a new message in a Threads list (AP-2408)', () => {
         type: 'message.updated',
         message: { ...root, settled: null, replyCount: 1, lastReplyAt: reply.createdAt },
       });
-      if (scenario === 'Open refreshed') {
+      if (scenario === 'Open refreshed' || sameCount) {
         await qc.fetchQuery({
           queryKey: key('open'),
           queryFn: async () => ({
@@ -912,6 +925,15 @@ describe('a new message in a Threads list (AP-2408)', () => {
             pageParams: [undefined],
           }),
         });
+      } else if (paged) {
+        const observer = new InfiniteQueryObserver(qc, {
+          queryKey: key('open'),
+          queryFn: async () => ({ threads: [], next: null }),
+          initialPageParam: undefined as string | undefined,
+          getNextPageParam: (page: { next: string | null }) => page.next ?? undefined,
+        });
+        const result = await observer.fetchNextPage();
+        expect(result.data?.pages).toHaveLength(2);
       }
       const change = { conversationId, rootId: root.id, settled: null };
       applyRealtimeEvent(
@@ -920,7 +942,7 @@ describe('a new message in a Threads list (AP-2408)', () => {
           ? { type: 'chat.settled', room: 'chat', ...change }
           : { type: 'channel.settled', ...change },
       );
-      if (scenario !== 'only Open cached')
+      if (settledCached)
         expect(qc.getQueryData<InfiniteData<ChatThreadsResponse>>(key('settled'))?.pages[0]).toMatchObject({
           threads: [{ rootId: other.rootId }],
           settledCount: 1,

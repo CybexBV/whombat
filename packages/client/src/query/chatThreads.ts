@@ -40,10 +40,15 @@ type ListedThreadPages = InfiniteData<{
 }>;
 
 export type ThreadCachePatch = ThreadMessagePatch & { trackReopen?: boolean };
-const openThreadCounts = new WeakMap<Query, Map<string, number>>();
+const openThreadCounts = new WeakMap<
+  Query,
+  { firstPageReads: number; openings: Map<string, { before: number; firstPageReads: number }> }
+>();
+const watchingOpenThreadCounts = new WeakSet<QueryClient>();
 
 /** A reply can put the now open root in the list before the event that changes its count. */
 export function rememberOpenThreadCount(
+  qc: QueryClient,
   query: Query,
   data: ListedThreadPages,
   pages: readonly ListedThread[][],
@@ -61,10 +66,19 @@ export function rememberOpenThreadCount(
     return;
   let counts = openThreadCounts.get(query);
   if (!counts) {
-    counts = new Map();
+    counts = { firstPageReads: 0, openings: new Map() };
     openThreadCounts.set(query, counts);
   }
-  counts.set(message.id, count);
+  counts.openings.set(message.id, { before: count, firstPageReads: counts.firstPageReads });
+  if (watchingOpenThreadCounts.has(qc)) return;
+  watchingOpenThreadCounts.add(qc);
+  onQueryCacheUpdated(qc, (event) => {
+    if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return;
+    // Loading an older page reuses the first page's count.
+    if (event.query.state.fetchMeta?.fetchMore) return;
+    const counts = openThreadCounts.get(event.query);
+    if (counts) counts.firstPageReads++;
+  });
 }
 
 function cachedRoomOf(qc: QueryClient, conversationId: string): ChatRoom | null {
@@ -217,6 +231,7 @@ interface SettlementLayer {
   optimistic: ThreadSettle | null;
   observe?: (change: LiveSettlement) => void;
   rollback?: () => void;
+  replacedByReceipt?: boolean;
 }
 
 const pendingSettlements = new WeakMap<QueryClient, Map<string, SettlementLayer[]>>();
@@ -337,12 +352,17 @@ export function trackThreadSettlement(qc: QueryClient, rootId: string, optimisti
     forgetEmpty();
     return true;
   };
+  const applyReceipt = (settled: ThreadSettle | null, refresh = false) => {
+    // Applying a receipt replaces the provisional writes of commands still waiting on this root.
+    for (const pending of layers) pending.replacedByReceipt = true;
+    return { apply: true, refresh, settled };
+  };
   return {
     stop: finish,
     refuse(rollback: () => void) {
       stopObserving();
       if (!layers.includes(layer)) return;
-      if (latest) {
+      if (latest || layer.replacedByReceipt) {
         finish();
         return;
       }
@@ -356,23 +376,22 @@ export function trackThreadSettlement(qc: QueryClient, rootId: string, optimisti
     },
     confirm(settled: ThreadSettle | null, eventId?: string) {
       if (!finish()) return { apply: false, refresh: true, settled };
-      if (!latest) return { apply: true, refresh: false, settled };
-      const sawReceipt = transitions.some(
-        (state) =>
-          sameThreadSettle(state.settled, settled) &&
-          (eventId && state.eventId ? eventId === state.eventId : settled !== null),
+      if (!latest) return applyReceipt(settled);
+      const sawReceipt = transitions.some((state) =>
+        eventId && state.eventId
+          ? eventId === state.eventId
+          : settled !== null && sameThreadSettle(state.settled, settled),
       );
       const bulk = bulkSettlementVersion(qc, latest.conversationId);
       const afterBulkReopen = !eventId && !settled && !latest.settled && latest.bulk !== bulk;
       if (lastRead?.live === latest && lastRead.bulk === bulk && (sawReceipt || afterBulkReopen)) {
-        return {
-          apply: true,
-          refresh: !sameThreadSettle(lastRead.settled, settled),
-          settled: lastRead.settled,
-        };
+        return applyReceipt(lastRead.settled, !sameThreadSettle(lastRead.settled, settled));
       }
       const matches = sameThreadSettle(latest.settled, settled);
-      return { apply: matches || !sawReceipt, refresh: !matches, settled };
+      // The response reads the row after the command commits, so its body can include another change.
+      const receiptIsLatest = eventId !== undefined && eventId === latest.eventId;
+      if (matches || !sawReceipt || receiptIsLatest) return applyReceipt(settled, !matches);
+      return { apply: false, refresh: true, settled };
     },
   };
 }
@@ -572,9 +591,9 @@ export function updateListsForSettlement(
   for (const query of queries) {
     const key = parseKey(query.queryKey);
     if (!key?.infinite || !inScope(key)) continue;
-    const openingCounts = openThreadCounts.get(query);
-    const countBeforeOpening = optimistic ? undefined : openingCounts?.get(rootId);
-    if (!optimistic) openingCounts?.delete(rootId);
+    const counts = openThreadCounts.get(query);
+    const opening = optimistic ? undefined : counts?.openings.get(rootId);
+    if (!optimistic) counts?.openings.delete(rootId);
     const data = query.state.data as ListedThreadPages | undefined;
     if (data && !('pages' in data)) continue;
     const filter: ThreadListFilter = {
@@ -588,9 +607,13 @@ export function updateListsForSettlement(
     const delta = before === undefined ? 0 : Number(!!settled) - Number(!!before);
     let counted = thread || (!filter.subjectKind && !filter.subjectId) ? delta : 0;
     if (!optimistic && !settled && filter.state === 'open' && row && !row.settled) {
-      if (countBeforeOpening !== undefined && countBeforeOpening === data?.pages[0]?.settledCount)
+      if (
+        opening &&
+        opening.firstPageReads === counts?.firstPageReads &&
+        opening.before === data?.pages[0]?.settledCount
+      )
         counted = -1;
-      else if (countBeforeOpening !== undefined || previous) invalidateAfterFetch(qc, [query]);
+      else if (opening || previous) invalidateAfterFetch(qc, [query]);
     }
     if (query.state.fetchStatus !== 'idle' && (data || !optimistic))
       preserveThreadSettlement(qc, query, filter, change, counted);
@@ -718,7 +741,7 @@ export function patchChatThreads(
     if (query.state.fetchStatus !== 'idle' && (changed || (patch.previewOnly && messageRoom === scope.room)))
       stale.push(query);
     if (!changed) continue;
-    if (patch.trackReopen) rememberOpenThreadCount(query, data, pages, message);
+    if (patch.trackReopen) rememberOpenThreadCount(qc, query, data, pages, message);
     patchQueryData(qc, query, {
       ...data,
       pages: data.pages.map((page, index) =>

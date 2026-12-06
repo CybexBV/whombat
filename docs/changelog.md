@@ -10,6 +10,7 @@ them once they have been tried on Beta.
 - Chat updates its previews when you edit or delete a reply, even while older threads are loading.
 - Chat and Inbox catch up on changes that arrive as the app connects or as you open a thread.
 - Sent replies, edits and pins stay visible when an older chat refresh finishes, and Settled keeps its order and count.
+- Threads keep their latest Settle or Open again change when an earlier response or a refused Undo arrives late.
 - On the phone, Settle and Open again work when you opened the thread from a reply link.
 - On the phone, replies stay in order after a failed send, and answer buttons stay disabled while your reply waits.
 - On the phone, a queued first message opens its chat if the composer is still open when your Whombat sends the message back.
