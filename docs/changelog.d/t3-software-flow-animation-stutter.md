@@ -1,1 +1,0 @@
-- The Software page's flowing lines run smoothly: they no longer jump when the numbers update.
