@@ -306,8 +306,9 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   with their processor, memory, disk and 1-hour history, and compares each read with the one before for the newest
   event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCanvas`, `FlowsCouncil`,
   `FlowsWay`, `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 GPU-native stage with a top live pulse strip, three AI model
-  cards with smooth sparklines and combined weekly bars on the left, a 60 fps HiDPI `<canvas>` token river streaming
-  left-to-right into T3 Code threads, a dedicated Whombat card and a split Council Chamber in the middle, builds with
+  cards with smooth sparklines and combined weekly bars on the left, a HiDPI `<canvas>` token river streaming
+  left-to-right into T3 Code threads (on the display's own frames at up to 60 a second; each stream keeps its motion
+  between views, `flowsMotion.ts`, so a new view never makes it jump), a dedicated Whombat card and a split Council Chamber in the middle, builds with
   each change on its way on three stops, the next release, the apps and the day's safety net on the right (with a
   “How it works” panel over the page; a feed without `changes` gets the tests, land and CI cards), and two full-width server cards with radial gauges, 1-hour oscilloscopes
   and 3-column workloads across the bottom, falling back to static paths under reduced motion or while editing.

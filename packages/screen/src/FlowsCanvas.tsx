@@ -1,10 +1,11 @@
 /**
  * GPU-accelerated HiDPI `<canvas>` renderers for the Software page, tuned for low CPU/GPU/power draw on always-on
  * appliances (including high-refresh panels like 180 Hz displays):
- * - `FlowRiverCanvas`: cropped tightly to `RIVER_BOX` (`136 × 490`, 13.5× fewer pixels than the full stage), capped at
- *   30 fps, pre-baking static Bézier ribbons and maker radial-glow sprite stamps into offscreen canvases so each frame
- *   does minimal drawImage blits with zero per-frame gradient allocations, and pausing when streams are empty or the
- *   document is hidden.
+ * - `FlowRiverCanvas`: cropped tightly to `RIVER_BOX` (`136 × 490`, 13.5× fewer pixels than the full stage), drawn on
+ *   the display's own frames at up to 60 a second (`framePacer`), pre-baking settled Bézier ribbons and maker
+ *   radial-glow sprite stamps into offscreen canvases so each frame does minimal drawImage blits with zero per-frame
+ *   gradient allocations, and pausing when streams are empty or the document is hidden. How the streams move between
+ *   frames and views is `flowsMotion.ts`.
  * - `SparkCanvas`: smooth 60-minute area sparkline drawn once per data change (no animation loop, no `shadowBlur`).
  * - `ScopeCanvas`: wide 1-hour dual-trace CPU/Memory oscilloscope drawn once per data change (no animation loop, no
  *   `shadowBlur`).
@@ -13,8 +14,20 @@
  * `--line2`, `--on-solid`, `--bg`), so dark and light themes stay true to the token system with no literal colours.
  */
 
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { evalCubic, type FlowStream, RIVER_BOX } from './flowsLayout';
+import {
+  advanceMotion,
+  cometAt,
+  framePacer,
+  localQuad,
+  type Quad,
+  type Shown,
+  SPARKS,
+  sparkAt,
+  sparkStart,
+  syncMotion,
+} from './flowsMotion';
 import type { DeskFlowMakerId } from './types';
 
 export type Spotlight =
@@ -31,12 +44,12 @@ interface Rgb {
 }
 
 const FALLBACK_RGB: Rgb = { r: 160, g: 150, b: 140 };
-/** Cap flow river animation to 30 fps so 120–180 Hz panels don't burn 4–6× excess GPU/power. */
-const FRAME_INTERVAL_MS = 1000 / 30;
-/** Smooth fade-in and fade-out duration when streams start or stop between 10-second snapshots. */
-const FADE_SECONDS = 0.45;
 /** Size of each pre-baked radial glow stamp in pixels. */
 const STAMP_PX = 48;
+/** The river canvas' pixels per stage pixel. */
+const DPR = 2;
+/** A frame that comes late (a busy moment, a hidden page) moves the river on by at most this many seconds. */
+const MAX_STEP_SECONDS = 0.1;
 
 const smoothstep = (x: number) => {
   const t = Math.max(0, Math.min(1, x));
@@ -119,52 +132,6 @@ function readPalette(el: HTMLElement): Palette {
   };
 }
 
-interface Particle {
-  phase: number;
-  speed: number;
-  radius: number;
-  jitter: number;
-}
-
-interface PreparedStream {
-  stream: FlowStream;
-  /** Local coordinates inside `RIVER_BOX` (`0..RIVER_BOX.width`, `0..RIVER_BOX.height`). */
-  p0: { x: number; y: number };
-  p1: { x: number; y: number };
-  p2: { x: number; y: number };
-  p3: { x: number; y: number };
-  speed: number;
-  cometCount: number;
-  particles: Particle[];
-}
-
-function prepareStreams(streams: readonly FlowStream[]): PreparedStream[] {
-  const ox = RIVER_BOX.x;
-  const oy = RIVER_BOX.y;
-  return streams.map((stream, idx) => {
-    const speed = 0.36 + stream.intensity * 0.32;
-    const rate = stream.rate ?? 40;
-    const cometCount = rate > 220 ? 2 : 1;
-    const count = Math.round(3 + stream.intensity * 7);
-    const particles: Particle[] = Array.from({ length: count }, (_, k) => ({
-      phase: (k / count + idx * 0.17 + stream.phase * 0.43) % 1,
-      speed: speed * (0.78 + ((k * 37) % 100) / 220),
-      radius: 1.2 + ((k * 19) % 10) * 0.13,
-      jitter: (((k * 29) % 11) - 5) * 0.4,
-    }));
-    return {
-      stream,
-      p0: { x: stream.p0.x - ox, y: stream.p0.y - oy },
-      p1: { x: stream.p1.x - ox, y: stream.p1.y - oy },
-      p2: { x: stream.p2.x - ox, y: stream.p2.y - oy },
-      p3: { x: stream.p3.x - ox, y: stream.p3.y - oy },
-      speed,
-      cometCount,
-      particles,
-    };
-  });
-}
-
 function streamDimmed(stream: FlowStream, spotlight: Spotlight): boolean {
   if (!spotlight) return false;
   if (spotlight.type === 'maker') return stream.who !== spotlight.id;
@@ -174,49 +141,38 @@ function streamDimmed(stream: FlowStream, spotlight: Spotlight): boolean {
   return false;
 }
 
-/** Structural key so identical snapshots across 2–10 s polls never rebuild offscreen layers or reset animation phase. */
-function streamsSignature(streams: readonly FlowStream[]): string {
-  return streams
-    .map(
-      (s) =>
-        `${s.key}:${s.p0.y.toFixed(1)}:${s.p3.y.toFixed(1)}:${s.intensity.toFixed(2)}:${(s.rate ?? -1).toFixed(0)}`,
-    )
-    .join('|');
-}
-
 function spotlightSignature(s: Spotlight): string {
   if (!s) return '';
   return 'id' in s ? `${s.type}:${s.id}` : s.type;
 }
 
-interface FadeEntry {
-  item: PreparedStream;
-  alpha: number;
-  target: 0 | 1;
+/** What one stream's faint line needs: its maker, its path and the intensity shown. */
+interface Ribbon {
+  stream: FlowStream;
+  pts: Quad;
+  level: number;
 }
 
-/** Draws one stream's ambient glow ribbon and crisp filament guide at the given opacity multiplier. */
+/** Draws one stream's ambient glow ribbon (`glow`) and crisp filament guide at the given opacity multiplier. */
 function drawRibbon(
   ctx: CanvasRenderingContext2D,
-  item: PreparedStream,
+  { stream: r, pts: [p0, p1, p2, p3], level }: Ribbon,
   spotlight: Spotlight,
   palette: Palette,
-  useGpu: boolean,
+  glow: boolean,
   fade: number,
 ) {
-  const { stream: r, p0, p1, p2, p3 } = item;
   const colCss = palette.makerCss[r.who];
   const alphaScale = (streamDimmed(r, spotlight) ? 0.12 : 1) * fade;
-  const additive = useGpu && !palette.light;
 
-  if (useGpu) {
-    ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
+  if (glow) {
+    ctx.globalCompositeOperation = palette.light ? 'source-over' : 'lighter';
     ctx.beginPath();
     ctx.moveTo(p0.x, p0.y);
     ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
     ctx.strokeStyle = colCss;
-    ctx.globalAlpha = (palette.light ? 0.08 : 0.1 + r.intensity * 0.11) * alphaScale;
-    ctx.lineWidth = 5.5 + r.intensity * 5;
+    ctx.globalAlpha = (palette.light ? 0.08 : 0.1 + level * 0.11) * alphaScale;
+    ctx.lineWidth = 5.5 + level * 5;
     ctx.lineCap = 'round';
     ctx.stroke();
   }
@@ -226,32 +182,117 @@ function drawRibbon(
   ctx.moveTo(p0.x, p0.y);
   ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
   ctx.strokeStyle = colCss;
-  ctx.globalAlpha = (palette.light ? 0.34 : 0.28 + r.intensity * 0.16) * alphaScale;
+  ctx.globalAlpha = (palette.light ? 0.34 : 0.28 + level * 0.16) * alphaScale;
   ctx.lineWidth = 1.25;
   ctx.lineCap = 'round';
   ctx.stroke();
 }
 
-/** Pre-bakes the static ambient ribbon glow + crisp filament guide curves onto an offscreen canvas. */
+/** Pre-bakes settled ribbons (ambient glow + crisp filament guide) onto an offscreen canvas. */
 function bakeStaticLayer(
-  prepared: readonly PreparedStream[],
+  ribbons: readonly Ribbon[],
   spotlight: Spotlight,
   palette: Palette,
-  dpr: number,
-  useGpu: boolean,
+  glow: boolean,
 ): HTMLCanvasElement {
   const layer = document.createElement('canvas');
-  layer.width = RIVER_BOX.width * dpr;
-  layer.height = RIVER_BOX.height * dpr;
+  layer.width = RIVER_BOX.width * DPR;
+  layer.height = RIVER_BOX.height * DPR;
   const ctx = layer.getContext('2d');
-  if (!ctx || prepared.length === 0) return layer;
+  if (!ctx || ribbons.length === 0) return layer;
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  for (const item of prepared) drawRibbon(ctx, item, spotlight, palette, useGpu, 1);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  for (const item of ribbons) drawRibbon(ctx, item, spotlight, palette, glow, 1);
   return layer;
 }
 
+/** Sizes the river canvas' backing store; changing it clears the canvas, so only when it differs. */
+function sizeRiver(canvas: HTMLCanvasElement) {
+  const w = RIVER_BOX.width * DPR;
+  const h = RIVER_BOX.height * DPR;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+}
+
+/** A comet: a tail of `steps` fading segments ending at `t` along the path. */
+function strokeComet(
+  ctx: CanvasRenderingContext2D,
+  [p0, p1, p2, p3]: Quad,
+  t: number,
+  level: number,
+  steps: number,
+  alpha: number,
+  headCss: string,
+  colCss: string,
+) {
+  const tailLen = 0.15 + level * 0.09;
+  for (let s = 0; s < steps; s++) {
+    const u0 = t - (s / steps) * tailLen;
+    const u1 = t - ((s + 1) / steps) * tailLen;
+    if (u0 < 0 || u1 > 1) continue;
+    const a = evalCubic(p0, p1, p2, p3, Math.max(0, u1));
+    const b = evalCubic(p0, p1, p2, p3, Math.min(1, u0));
+    const fade = (1 - s / steps) ** 1.65;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = s === 0 ? headCss : colCss;
+    ctx.globalAlpha = fade * (0.78 + level * 0.2) * alpha;
+    ctx.lineWidth = (1.8 + level * 1.7) * (0.45 + 0.55 * fade);
+    ctx.stroke();
+  }
+}
+
+/** The river standing still (Settings' previews, reduced motion): faint lines, one comet each, a dot at each card. */
+function drawStill(
+  canvas: HTMLCanvasElement,
+  streams: readonly FlowStream[],
+  spotlight: Spotlight,
+  pal: Palette,
+) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  sizeRiver(canvas);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.lineCap = 'round';
+  for (const r of streams) {
+    const pts = localQuad(r);
+    const p3 = pts[3];
+    const colCss = pal.makerCss[r.who];
+    const alphaScale = streamDimmed(r, spotlight) ? 0.12 : 1;
+    drawRibbon(ctx, { stream: r, pts, level: r.intensity }, spotlight, pal, false, 1);
+    const comets = (r.rate ?? 40) > 220 ? 2 : 1;
+    for (let c = 0; c < comets; c++) {
+      strokeComet(ctx, pts, (r.phase + c / comets + 0.35) % 1, r.intensity, 4, alphaScale, colCss, colCss);
+    }
+    ctx.fillStyle = colCss;
+    ctx.globalAlpha = 0.85 * alphaScale;
+    ctx.beginPath();
+    ctx.arc(p3.x, p3.y, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
 /* 1. GPU Flow River Canvas ---------------------------------------------------------------------------------------- */
+
+interface RiverScene {
+  /** The streams as shown now, by key; they live across views so nothing jumps when a view changes them. */
+  shown: Map<string, Shown>;
+  /** Whether the moving river has taken its first view (its streams are there at once, without fading in). */
+  opened: boolean;
+  spotlight: Spotlight;
+  spotKey: string;
+  /** The settled ribbons, baked; null while they change or after anything they show changed. */
+  staticLayer: HTMLCanvasElement | null;
+  palette: Palette | null;
+  /** Starts the frame loop again when it stopped (quiet river, hidden page). */
+  wake: (() => void) | null;
+}
 
 export const FlowRiverCanvas = memo(function FlowRiverCanvas({
   streams,
@@ -266,316 +307,162 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const prepared = useMemo(() => prepareStreams(streams), [streams]);
-  const streamKey = useMemo(() => streamsSignature(streams), [streams]);
   const spotKey = spotlightSignature(spotlight);
-
-  // Keep latest scene data and fade state in refs so stream updates never tear down the canvas or jump comet phase.
-  const sceneRef = useRef<{
-    mounted: boolean;
-    streamKey: string;
-    spotKey: string;
-    fades: Map<string, FadeEntry>;
-    spotlight: Spotlight;
-    staticLayer: HTMLCanvasElement | null;
-    palette: Palette | null;
-    ensureLoop: (() => void) | null;
-  }>({
-    mounted: false,
-    streamKey: '',
-    spotKey: '',
-    fades: new Map(),
+  const sceneRef = useRef<RiverScene>({
+    shown: new Map(),
+    opened: false,
     spotlight: null,
+    spotKey: '',
     staticLayer: null,
     palette: null,
-    ensureLoop: null,
+    wake: null,
   });
 
-  // Sync refs, smooth fade targets, and pre-baked static layer whenever streams or spotlight actually change.
+  // Each new view: a still river is drawn again; a moving one only learns where its streams are going next.
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     const sc = sceneRef.current;
-    const reduced = still || prefersReducedMotion();
     if (!sc.palette) sc.palette = readPalette(canvas);
-    if (sc.mounted && sc.streamKey === streamKey && sc.spotKey === spotKey) return;
-
-    const firstMount = !sc.mounted;
+    if (still || prefersReducedMotion()) {
+      sc.shown.clear();
+      sc.opened = false;
+      sc.staticLayer = null;
+      drawStill(canvas, streams, spotlight, sc.palette);
+      return;
+    }
     const spotChanged = sc.spotKey !== spotKey;
-    sc.mounted = true;
-    sc.streamKey = streamKey;
-    sc.spotKey = spotKey;
     sc.spotlight = spotlight;
+    sc.spotKey = spotKey;
+    const changed = syncMotion(sc.shown, streams, !sc.opened);
+    sc.opened = true;
+    if (changed || spotChanged) sc.staticLayer = null;
+    sc.wake?.();
+  }, [streams, spotlight, spotKey, still]);
 
-    if (firstMount || reduced) {
-      sc.fades.clear();
-      for (const item of prepared) sc.fades.set(item.stream.key, { item, alpha: 1, target: 1 });
-      sc.staticLayer = bakeStaticLayer(prepared, spotlight, sc.palette, 2, !reduced);
-    } else {
-      for (const entry of sc.fades.values()) entry.target = 0;
-      let anyTransition = false;
-      for (const item of prepared) {
-        const existing = sc.fades.get(item.stream.key);
-        if (existing) {
-          existing.item = item;
-          existing.target = 1;
-          if (existing.alpha < 0.999) anyTransition = true;
-        } else {
-          sc.fades.set(item.stream.key, { item, alpha: 0, target: 1 });
-          anyTransition = true;
-        }
-      }
-      for (const entry of sc.fades.values()) {
-        if (entry.target === 0) anyTransition = true;
-      }
-      if (anyTransition) {
-        sc.staticLayer = null;
-      } else if (spotChanged || !sc.staticLayer) {
-        sc.staticLayer = bakeStaticLayer(prepared, spotlight, sc.palette, 2, true);
-      }
-      if (sc.fades.size > 0) sc.ensureLoop?.();
-    }
-
-    if (!reduced && sc.fades.size > 0) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const targetW = RIVER_BOX.width * 2;
-    const targetH = RIVER_BOX.height * 2;
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, targetW, targetH);
-    if (sc.staticLayer) {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1;
-      ctx.drawImage(sc.staticLayer, 0, 0);
-    }
-    if (prepared.length === 0) return;
-    ctx.setTransform(2, 0, 0, 2, 0, 0);
-    ctx.lineCap = 'round';
-    for (const item of prepared) {
-      const { stream: r, p0, p1, p2, p3, cometCount } = item;
-      const colCss = sc.palette.makerCss[r.who];
-      const alphaScale = streamDimmed(r, spotlight) ? 0.12 : 1;
-      for (let c = 0; c < cometCount; c++) {
-        const t = (r.phase + c / cometCount + 0.35) % 1;
-        const tailLen = 0.15 + r.intensity * 0.09;
-        for (let s = 0; s < 4; s++) {
-          const u0 = t - (s / 4) * tailLen;
-          const u1 = t - ((s + 1) / 4) * tailLen;
-          if (u0 < 0 || u1 > 1) continue;
-          const a = evalCubic(p0, p1, p2, p3, Math.max(0, u1));
-          const b = evalCubic(p0, p1, p2, p3, Math.min(1, u0));
-          const fade = (1 - s / 4) ** 1.65;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.strokeStyle = colCss;
-          ctx.globalAlpha = fade * (0.78 + r.intensity * 0.2) * alphaScale;
-          ctx.lineWidth = (1.8 + r.intensity * 1.7) * (0.45 + 0.55 * fade);
-          ctx.stroke();
-        }
-      }
-      ctx.fillStyle = colCss;
-      ctx.globalAlpha = 0.85 * alphaScale;
-      ctx.beginPath();
-      ctx.arc(p3.x, p3.y, 2.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }, [prepared, spotlight, still, streamKey, spotKey]);
-
-  // Persistent animation loop: runs at 30 fps while streams are active or fading out, and auto-stops when quiet.
+  // The frame loop: on the display's own frames at up to 60 a second while streams run or fade, stopping when quiet.
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas) return;
+    if (!canvas || still || prefersReducedMotion()) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
-    const dpr = 2;
-    const targetW = RIVER_BOX.width * dpr;
-    const targetH = RIVER_BOX.height * dpr;
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-
-    const reduced = still || prefersReducedMotion();
-    const palette = readPalette(canvas);
+    sizeRiver(canvas);
     const sc = sceneRef.current;
-    sc.palette = palette;
-    const initialItems = [...sc.fades.values()].filter((e) => e.target === 1).map((e) => e.item);
-    sc.staticLayer = bakeStaticLayer(initialItems, sc.spotlight, palette, dpr, !reduced);
+    const pal = readPalette(canvas);
+    sc.palette = pal;
+    sc.staticLayer = null;
+    const additive = !pal.light;
+    const headCss = additive ? pal.brightCss : '';
 
-    const draw = (nowSec: number, dtSec: number): boolean => {
-      const { fades, spotlight: spot, palette: pal } = sc;
-      if (!pal) return false;
-      const useGpu = !reduced;
-      const additive = useGpu && !pal.light;
-
-      let transitioning = false;
-      if (useGpu && dtSec > 0) {
-        const step = dtSec / FADE_SECONDS;
-        for (const [key, entry] of fades) {
-          if (entry.target === 1 && entry.alpha < 1) {
-            entry.alpha = Math.min(1, entry.alpha + step);
-            if (entry.alpha < 0.999) transitioning = true;
-          } else if (entry.target === 0) {
-            entry.alpha = Math.max(0, entry.alpha - step);
-            if (entry.alpha <= 0.005) fades.delete(key);
-            else transitioning = true;
-          }
-        }
-      } else {
-        for (const entry of fades.values()) {
-          if (entry.alpha < 0.999 || entry.target === 0) {
-            transitioning = true;
-            break;
-          }
-        }
-      }
-
+    const draw = (nowSec: number, dt: number): boolean => {
+      const { shown, spotlight: spot } = sc;
+      const { settled } = advanceMotion(shown, dt);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, targetW, targetH);
-      if (fades.size === 0) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (shown.size === 0) {
         sc.staticLayer = null;
         return false;
       }
 
-      if (!transitioning) {
-        if (!sc.staticLayer) {
-          const settled = [...fades.values()].map((e) => e.item);
-          sc.staticLayer = bakeStaticLayer(settled, spot, pal, dpr, useGpu);
-        }
+      if (settled) {
+        if (!sc.staticLayer) sc.staticLayer = bakeStaticLayer([...shown.values()], spot, pal, true);
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = 1;
         ctx.drawImage(sc.staticLayer, 0, 0);
       } else {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        for (const entry of fades.values()) {
-          drawRibbon(ctx, entry.item, spot, pal, useGpu, smoothstep(entry.alpha));
-        }
+        sc.staticLayer = null;
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        for (const e of shown.values()) drawRibbon(ctx, e, spot, pal, true, smoothstep(e.alpha));
       }
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
       ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
       ctx.lineCap = 'round';
 
-      for (const entry of fades.values()) {
-        const { item, alpha } = entry;
-        const { stream: r, p0, p1, p2, p3, speed, cometCount, particles } = item;
+      for (const e of shown.values()) {
+        const { stream: r, pts, level } = e;
+        const [p0, p1, p2, p3] = pts;
         const colCss = pal.makerCss[r.who];
         const stamp = pal.stamps[r.who];
-        const alphaScale = (streamDimmed(r, spot) ? 0.12 : 1) * smoothstep(alpha);
+        const alphaScale = (streamDimmed(r, spot) ? 0.12 : 1) * smoothstep(e.alpha);
 
-        // 1. Traveling comets (6 smooth segments + pre-baked radial head stamp)
-        for (let c = 0; c < cometCount; c++) {
-          const rawT = (nowSec * speed + r.phase + c / cometCount) % 1;
-          const t = useGpu ? rawT : (r.phase + c / cometCount + 0.35) % 1;
-          const tailLen = 0.15 + r.intensity * 0.09;
-          const steps = useGpu ? 6 : 4;
-          for (let s = 0; s < steps; s++) {
-            const u0 = t - (s / steps) * tailLen;
-            const u1 = t - ((s + 1) / steps) * tailLen;
-            if (u0 < 0 || u1 > 1) continue;
-            const a = evalCubic(p0, p1, p2, p3, Math.max(0, u1));
-            const b = evalCubic(p0, p1, p2, p3, Math.min(1, u0));
-            const fade = (1 - s / steps) ** 1.65;
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-            ctx.strokeStyle = s === 0 && additive ? pal.brightCss : colCss;
-            ctx.globalAlpha = fade * (0.78 + r.intensity * 0.2) * alphaScale;
-            ctx.lineWidth = (1.8 + r.intensity * 1.7) * (0.45 + 0.55 * fade);
-            ctx.stroke();
-          }
-          if (useGpu && t > 0.01 && t < 0.99) {
+        // 1. Travelling comets (6 smooth segments + pre-baked radial head stamp); the second comes and goes gently.
+        for (const c of [0, 1] as const) {
+          const out = c === 0 ? 1 : smoothstep(e.second);
+          if (out <= 0.001) continue;
+          const t = cometAt(e, c);
+          strokeComet(ctx, pts, t, level, 6, alphaScale * out, headCss || colCss, colCss);
+          if (t > 0.01 && t < 0.99) {
             const head = evalCubic(p0, p1, p2, p3, t);
-            const radius = 8 + r.intensity * 5;
-            ctx.globalAlpha = (pal.light ? 0.6 : 0.85) * alphaScale;
+            const radius = 8 + level * 5;
+            ctx.globalAlpha = (pal.light ? 0.6 : 0.85) * alphaScale * out;
             ctx.drawImage(stamp, head.x - radius, head.y - radius, radius * 2, radius * 2);
           }
         }
 
-        // 2. Drifting spark particles
-        if (useGpu) {
-          ctx.fillStyle = colCss;
-          for (const p of particles) {
-            const u = (nowSec * p.speed + p.phase) % 1;
-            const pt = evalCubic(p0, p1, p2, p3, u);
-            const edgeFade = Math.sin(u * Math.PI);
-            const perp = Math.sin(nowSec * 3.1 + p.phase * 14) * p.jitter;
-            ctx.globalAlpha = edgeFade * (0.45 + r.intensity * 0.38) * alphaScale;
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y + perp, p.radius, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-
-        // 3. Arrival flare where stream enters the card's left accent bar
-        const pulse = useGpu ? 0.72 + 0.28 * Math.sin(nowSec * 3.4 + r.phase * 12) : 0.75;
-        if (useGpu) {
-          const flareR = 9 + r.intensity * 4;
-          ctx.globalAlpha = (pal.light ? 0.52 : 0.75) * pulse * alphaScale;
-          ctx.drawImage(stamp, p3.x - flareR, p3.y - flareR, flareR * 2, flareR * 2);
-        } else {
-          ctx.fillStyle = colCss;
-          ctx.globalAlpha = 0.85 * alphaScale;
+        // 2. Drifting spark particles; as many as its tokens ask for, each fading in or out on its own.
+        ctx.fillStyle = colCss;
+        for (let k = 0; k < SPARKS; k++) {
+          const out = smoothstep(e.sparks[k] ?? 0);
+          if (out <= 0.001) continue;
+          const u = sparkAt(e, k);
+          const pt = evalCubic(p0, p1, p2, p3, u);
+          const edgeFade = Math.sin(u * Math.PI);
+          const jitter = (((k * 29) % 11) - 5) * 0.4;
+          const perp = Math.sin(nowSec * 3.1 + sparkStart(k, r.phase) * 14) * jitter;
+          ctx.globalAlpha = edgeFade * (0.45 + level * 0.38) * alphaScale * out;
           ctx.beginPath();
-          ctx.arc(p3.x, p3.y, 2.8, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y + perp, 1.2 + ((k * 19) % 10) * 0.13, 0, Math.PI * 2);
           ctx.fill();
         }
+
+        // 3. Arrival flare where the stream enters the card's left accent bar
+        const pulse = 0.72 + 0.28 * Math.sin(nowSec * 3.4 + r.phase * 12);
+        const flareR = 9 + level * 4;
+        ctx.globalAlpha = (pal.light ? 0.52 : 0.75) * pulse * alphaScale;
+        ctx.drawImage(stamp, p3.x - flareR, p3.y - flareR, flareR * 2, flareR * 2);
       }
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       return true;
     };
 
-    // Immediate first frame at a lively non-zero phase so first paint and screenshots always show active flows.
-    const startMs = performance.now();
-    let lastMs = startMs;
-    draw(1.24, 0);
-    if (reduced) {
-      sc.ensureLoop = null;
-      return;
-    }
-
-    // Drive at 30 fps with setInterval rather than requestAnimationFrame so high-refresh displays (120–180 Hz) don't
-    // wake Chromium's BeginMainFrame and Wayland compositor 4–6× faster than needed.
-    let timer = 0;
-    const stop = () => {
-      if (!timer) return;
-      window.clearInterval(timer);
-      timer = 0;
-    };
-    const start = () => {
-      if (timer || document.hidden || sc.fades.size === 0) return;
-      lastMs = performance.now();
-      timer = window.setInterval(() => {
-        if (document.hidden) return;
-        const nowMs = performance.now();
-        const dtSec = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000));
-        lastMs = nowMs;
-        if (!draw(1.24 + (nowMs - startMs) / 1000, dtSec)) stop();
-      }, FRAME_INTERVAL_MS);
-    };
-    sc.ensureLoop = start;
-    const onVis = () => {
-      if (document.hidden) stop();
-      else if (sc.fades.size > 0) {
-        lastMs = performance.now();
-        draw(1.24 + (lastMs - startMs) / 1000, 0);
-        start();
+    // Frames come from requestAnimationFrame, so each drawn frame lands on one of the display's and stays on screen
+    // as long as the others; the pacer skips frames on fast panels (every third at 180 Hz) to keep the cost down.
+    // Everything moves by the time between drawn frames, taken from the frames' own timestamps.
+    const pacer = framePacer();
+    let raf = 0;
+    let last = 0;
+    const frame = (ts: number) => {
+      raf = 0;
+      if (document.hidden) return;
+      if (pacer.due(ts)) {
+        const dt = last > 0 ? Math.min(MAX_STEP_SECONDS, Math.max(0, (ts - last) / 1000)) : 0;
+        last = ts;
+        if (!draw(ts / 1000, dt)) return;
       }
+      raf = window.requestAnimationFrame(frame);
+    };
+    const wake = () => {
+      if (raf || document.hidden || sc.shown.size === 0) return;
+      last = 0;
+      pacer.reset();
+      raf = window.requestAnimationFrame(frame);
+    };
+    sc.wake = wake;
+
+    // The first frame at once, so first paint and screenshots show the flows.
+    draw(performance.now() / 1000, 0);
+    const onVis = () => {
+      if (!document.hidden) wake();
     };
     document.addEventListener('visibilitychange', onVis);
-    start();
+    wake();
     return () => {
-      sc.ensureLoop = null;
+      sc.wake = null;
       document.removeEventListener('visibilitychange', onVis);
-      stop();
+      if (raf) window.cancelAnimationFrame(raf);
+      raf = 0;
     };
   }, [still]);
 
