@@ -28,7 +28,9 @@ marker lines (`promptTask`: the words, the answer under its question, the owners
 when it last ran on that project), the project, the connection's handle and the AI as T3 Code takes it, and record the run on saved prompts. The
 agent's turn reads the line with the brief and starts the T3 Code thread with `t3_thread_launch`; the T3 Code watch and
 wakes take it from there. The shipped prompts that leave open points end with `PROMPT_COUNCIL_LINES`: a council in the
-thread decides them, and the person gets only what is theirs to choose. A prompt with “Merge into main when it’s done”
+thread decides them, and the person gets only what is theirs to choose. The ones that read a whole repository carry
+`PROMPT_SWARM_LINES`: parallel helpers (the swarm skill when T3 Code has it) each read one part and report, and the
+thread checks each report and makes every change itself. A prompt with “Merge into main when it’s done”
 has its thread open a pull request instead of merging: the watch of a thread started with the merge lines is marked
 (`t3_watches.merge`), and once its job is done each watcher pass (`t3code/merge.ts`) waits for the pull request's checks
 as an automation's merge step does, merges it on GitHub at the head they passed on, records it and says in the
