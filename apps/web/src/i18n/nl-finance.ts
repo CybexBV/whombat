@@ -22,6 +22,7 @@ import { NL_FINANCE_START } from './nl-finance-start';
 import { NL_FINANCE_SUPPLIER_CHOICE } from './nl-finance-supplier-choice';
 import { NL_FINANCE_SUPPLIER_HINT } from './nl-finance-supplier-hint';
 import { NL_FINANCE_TODO_CALM } from './nl-finance-todo-calm';
+import { NL_FINANCE_TODO_FIXES } from './nl-finance-todo-fixes';
 import { NL_FINANCE_VAT_FILING } from './nl-finance-vat-filing';
 import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
 import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
@@ -1434,6 +1435,7 @@ export const NL_FINANCE = {
   ...NL_FINANCE_PLAIN,
   ...NL_FINANCE_TODO_CALM,
   ...NL_FINANCE_MONEY_PICTURE,
+  ...NL_FINANCE_TODO_FIXES,
   ...NL_FINANCE_START,
   ...NL_FINANCE_ASSISTANT,
   ...NL_FINANCE_GUESSES,

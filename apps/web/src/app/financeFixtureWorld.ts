@@ -78,6 +78,24 @@ export interface World {
   /** Explained differences by business and key (`fad_…:1520`). */
   explained: Map<string, { explanation: string; at: string }>;
   next: number;
+  /**
+   * What a purchase invoice's draft waits on before it can be booked, as the box holds it: the day it arrived, asked
+   * on its page, or the mailbox's own date still looked up (`financeFixtureVatFiling.ts` answers it).
+   */
+  arrivalHold?: (dossierId: string) => 'arrival' | 'arrival_lookup' | null;
+}
+
+/** What a draft waits on while its invoice's arrival is asked or looked up; null for any other draft. */
+export function fixtureArrivalHold(
+  world: Pick<World, 'arrivalHold'>,
+  p: Pick<FinanceProposal, 'status' | 'dossierId'>,
+): 'arrival' | 'arrival_lookup' | null {
+  return p.status === 'draft' && p.dossierId ? (world.arrivalHold?.(p.dossierId) ?? null) : null;
+}
+
+/** A draft as the box sends it: one held for its invoice's arrival is refused by approval until then. */
+export function fixtureHeldDraft<P extends FinanceProposal>(world: Pick<World, 'arrivalHold'>, p: P): P {
+  return fixtureArrivalHold(world, p) ? { ...p, refuses: true } : p;
 }
 
 type AccountSeed = readonly [

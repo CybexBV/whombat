@@ -4,6 +4,7 @@
  */
 import { within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
+import { api, endpointUrl } from '@whombat/core/contracts';
 import { burrow } from '@whombat/fixtures';
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -66,4 +67,27 @@ export async function answersOf(user: User, row: HTMLElement): Promise<string[]>
     .map((b) => b.textContent ?? '');
   await user.click(more);
   return [...main, ...items];
+}
+
+/** The fixture's Acme invoice, its business's first purchase: its page asks when it arrived until the owner says it. */
+export const ACME = 'fds_fxacme';
+
+type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+/**
+ * The fixture world after the owner said when Acme's invoice arrived (until then its draft waits for that day, as a box
+ * holds it), for tests about other things that book it with the rest. The answer is in before the app's first read.
+ */
+export function afterAcmeArrived<F extends Fetch>(fetch: F, arrivedOn = '2026-09-10'): F {
+  let said: Promise<unknown> | null = null;
+  const url = `http://whombat.test${endpointUrl(api.finance.dossierArrivalSet, { burrow: burrow.slug } as never)}`;
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    said ??= fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dossierId: ACME, arrivedOn }),
+    });
+    await said;
+    return fetch(input, init);
+  }) as F;
 }

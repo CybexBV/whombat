@@ -10,9 +10,13 @@ import type {
   FinanceSameWayAnswer,
 } from '@whombat/core';
 import { readCardShop } from '@whombat/core/finance';
+import { type NamedAccount, plainAccountName } from './accountNames';
 import type { FinanceFormat } from './format';
 
 type Words = (key: string, values?: Record<string, string | number>) => string;
+
+/** An account as the owner's screens name it (`useAccountLabel`). */
+type AccountLabel = (account: NamedAccount) => string;
 
 /** What the words need: the catalog and the page's dates and amounts. */
 export interface PaymentWords {
@@ -21,25 +25,39 @@ export interface PaymentWords {
   dayShort: (date: string) => string;
   monthShort: (month: string) => string;
   money: (cents: number, currency?: string | null) => string;
+  /** A category as the owner's screens name it, with *Show account numbers*; its plain name when left out. */
+  accountName?: AccountLabel | undefined;
 }
 
-/** The words the payment helpers need, from the page's format. */
-export function paymentWords(fmt: FinanceFormat): PaymentWords {
+/** The words the payment helpers need, from the page's format and the screen's account names (`useAccountLabel`). */
+export function paymentWords(fmt: FinanceFormat, accountName?: AccountLabel): PaymentWords {
   return {
     t: (key, values) => fmt.t(key as never, values),
     tp: (key, count, values) => fmt.tp(key as never, count, values),
     dayShort: fmt.dayShort,
     monthShort: fmt.monthShort,
     money: fmt.money,
+    ...(accountName ? { accountName } : {}),
   };
 }
 
-/** An answer by its plain name: a cost by its category (“Phone and internet”), else the answer's own words. */
-export function answerName(answer: FinanceSameWayAnswer, accountName: string | null, t: Words): string {
+/**
+ * An answer by its plain name: a cost by its category as every owner screen names it (“Phone and internet”, never the
+ * chart's own “Telefoon en internet”; `label` follows *Show account numbers*), else the answer's own words.
+ */
+export function answerName(
+  answer: FinanceSameWayAnswer,
+  accountName: string | null,
+  t: Words,
+  label?: AccountLabel,
+): string {
   switch (answer.answer) {
     case 'receipt_lost':
-    case 'no_receipt_kind':
-      return accountName ?? t(`fin.ans.${answer.answer}`);
+    case 'no_receipt_kind': {
+      if (accountName === null) return t(`fin.ans.${answer.answer}`);
+      const account = { code: answer.accountCode, name: accountName };
+      return label ? label(account) : plainAccountName(account, t);
+    }
     case 'payroll':
       return t(`fin.ans.payroll.${answer.part}`);
     default:
@@ -93,18 +111,22 @@ export function cardMomentWords(
 export function paymentHintWords(
   hint: FinancePaymentHint | null | undefined,
   today: string,
-  w: Pick<PaymentWords, 't'>,
+  w: Pick<PaymentWords, 't' | 'accountName'>,
 ): string[] {
   if (!hint) return [];
   const out: string[] = [];
   if (hint.rule) {
     out.push(
       w.t(`fin.pr.ruleWaits.${hint.rule.waits}`, {
-        answer: answerName(hint.rule.answer, hint.rule.accountName, w.t),
+        answer: answerName(hint.rule.answer, hint.rule.accountName, w.t, w.accountName),
       }),
     );
   } else if (hint.last) {
-    out.push(w.t('fin.pr.last', { answer: answerName(hint.last.answer, hint.last.accountName, w.t) }));
+    out.push(
+      w.t('fin.pr.last', {
+        answer: answerName(hint.last.answer, hint.last.accountName, w.t, w.accountName),
+      }),
+    );
   }
   if (hint.invoice) out.push(invoiceWords(hint.invoice, today, w));
   return out;
@@ -231,7 +253,7 @@ export function paymentRowWords(
   line: Pick<FinanceBankLine, 'description'>,
   hint: FinancePaymentHint | undefined,
   today: string,
-  w: Pick<PaymentWords, 't' | 'dayShort'>,
+  w: Pick<PaymentWords, 't' | 'dayShort' | 'accountName'>,
 ): string[] {
   if (!hint) return [];
   const card = cardShopWords(line.description, w);

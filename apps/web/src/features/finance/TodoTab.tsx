@@ -1182,6 +1182,7 @@ function TodoRowView({
           buttons={rowButtons(row.actions)}
           pending={pending}
           onRun={(a) => runAction(a, openers, (x) => void answer(x))}
+          name={row.title}
           fmt={fmt}
         />
       </div>

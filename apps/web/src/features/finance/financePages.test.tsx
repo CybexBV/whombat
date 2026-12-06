@@ -37,6 +37,15 @@ function answer(services: AppServices, answers: Record<string, (query: Record<st
   });
 }
 
+/** The owner said when Acme's invoice arrived: until then its page asks it, and booking waits. */
+async function acmeArrived(services: AppServices) {
+  const said = await services.client.request(f.dossierArrivalSet, {
+    params: { burrow: BURROW },
+    body: { dossierId: 'fds_fxacme', arrivedOn: '2026-09-10' },
+  } as never);
+  if (said.status !== 'ok') throw new Error('arrival not said');
+}
+
 async function read<T>(services: AppServices, ep: (typeof f)[keyof typeof f], query: object): Promise<T> {
   const result = await services.client.request(ep, { params: { burrow: BURROW }, query } as never);
   if (result.status !== 'ok') throw new Error(ep.id);
@@ -83,7 +92,9 @@ async function todoOf(services: AppServices, ids: string[]) {
 
 describe('a document', () => {
   it('says what gets booked, the payment that waits for it and its checks, and names the business', async () => {
-    renderApp('/finance/documents/fds_fxacme', fixtureServices({ finance: 'seeded' }));
+    const services = fixtureServices({ finance: 'seeded' });
+    await acmeArrived(services);
+    renderApp('/finance/documents/fds_fxacme', services);
     // The chart names the lines and tells the open item by its account.
     await waitFor(() => expect(document.querySelector('[data-booked-line][data-item="pay"]')).not.toBeNull());
     const booked = [...document.querySelectorAll<HTMLElement>('[data-booked-line]')];
@@ -108,6 +119,7 @@ describe('a document', () => {
   it('steps through To do’s documents, and Enter approves and opens the next', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
+    await acmeArrived(services);
     answer(services, { [f.todo.id]: await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']) });
     const approve = vi.spyOn(services.client.session, 'call');
     const { location } = renderApp('/finance/documents/fds_fxacme?from=todo', services);

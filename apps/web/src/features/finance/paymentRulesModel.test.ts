@@ -91,6 +91,24 @@ describe('a waiting payment’s hints', () => {
     expect(paymentHintWords(hint({ last: both.last }), '2026-12-06', w)[0]).toMatch(/^fin\.pr\.last /);
   });
 
+  it('names a category as every owner screen does: its plain name, or as the numbers switch says', () => {
+    // The standard chart's own Dutch name gets the category's plain name, as To do's other rows say it.
+    const phone = { answer: 'no_receipt_kind' as const, accountCode: '4210' };
+    expect(answerName(phone, 'Telefoon en internet', w.t)).toBe('fin.cat.4210');
+    const seen: { code: string; name: string }[] = [];
+    const label = (a: { code: string; name: string }) => {
+      seen.push(a);
+      return `${a.code} ${a.name}`;
+    };
+    expect(answerName(phone, 'Telefoon en internet', w.t, label)).toBe('4210 Telefoon en internet');
+    expect(seen).toEqual([{ code: '4210', name: 'Telefoon en internet' }]);
+    const words = { ...w, accountName: label };
+    const rule = hint({
+      rule: { id: 'frl_1', answer: phone, accountName: 'Telefoon en internet', waits: 'amount' },
+    });
+    expect(paymentHintWords(rule, '2026-12-06', words)[0]).toContain('4210 Telefoon en internet');
+  });
+
   it('says “probably” while the invoice may come, and asks from its day on', () => {
     const invoice = { name: 'Voorbeeld Hosting B.V.', asksOn: '2026-12-01' };
     expect(paymentHintWords(hint({ invoice }), '2026-11-30', w)[0]).toMatch(/^fin\.pr\.probablyInvoice /);

@@ -185,7 +185,7 @@ decision gets a row in the section it belongs to.
 | FIN-2384 | To do's rows of a document Finance can't place or read offer Not an invoice. (`finance.md`) |
 | FIN-2400 | Owner screens use the plain-words glossary; the accountant's views, Settings' chart, the Journal and exports keep bookkeeping terms. (`finance.md`) |
 | FIN-2401, FIN-2402 | Owner screens name accounts without numbers; Show account numbers in Settings → Finance shows them in that browser. (`finance.md`) |
-| FIN-2403 | A document waiting for its business asks only that: no Looks right, and its checks read as facts from the invoice. (`finance.md`) |
+| FIN-2403 | A document waiting for its business or its arrival day asks only that: no Looks right, booking waits, and its checks read as facts from the invoice. (`finance.md`) |
 | FIN-2404, FIN-2405 | Change on a simple booking asks category, VAT, date and amount and books the lines as Whombat drafts them; the line editor stays one step away. (`finance.md`) |
 | FIN-2406 | A photo added through Finance's Add or Documents' drop zone goes as a receipt once the box knows receipts, as from Files. (`finance.md`) |
 | FIN-2340…FIN-2342 | A bank line is one booked item's payment at most (best fit, a tie none) and waits under its row with one press; an invoice's window opens 14 days before. (`finance.md`) |
@@ -202,7 +202,7 @@ decision gets a row in the section it belongs to.
 | FIN-2442, FIN-2443 | The owner's tick “Also for new payments from …” keeps a rule that books the party's new payments as matching runs; the assistant can't make one. (`finance.md`) |
 | FIN-2444 | A rule's payment waits when a document fits or a receipt may be paid by it, it's over twice the rule's largest, its month is closed, or it was undone. (`finance.md`) |
 | FIN-2445, FIN-2446 | Stopping a rule keeps what it booked; To do's quiet line counts the rules' bookings and lists them a page at a time, each with Undo. (`finance.md`) |
-| FIN-2447, FIN-2448 | A payment to a supplier that sends invoices waits 14 days for one, then asks; Missing invoices lists those without one, also set aside on suspense. (`finance.md`) |
+| FIN-2447, FIN-2448 | A payment to a supplier that sends invoices waits 14 days for one, then asks with Add the invoice first; Missing invoices lists those without one, also on suspense. (`finance.md`) |
 | FIN-2449…FIN-2451 | Money in gets “A customer paid” (split at the VAT the owner names, unknown to the accountant) and “A refund from a supplier” (a cost, no VAT, listed for the accountant). (`finance.md`) |
 | FIN-2452, FIN-2453 | The money-in answers wait for a rollback release that reads them; session minor 107 gates groups, rules, hints and money in. (`finance.md`) |
 | FIN-2454, FIN-2455 | A waiting payment shows its card shop and moment, last answer and likely invoice; the answer dialog uses plain words and category names. (`finance.md`) |
@@ -210,7 +210,7 @@ decision gets a row in the section it belongs to.
 | FIN-2366 | Session minor 100 gates the sure answer, the same-way offer and its yes. (`finance.md`) |
 | FIN-2420, FIN-2421 | To do puts what can't wait on top, then one line of setup and returns, Ready to book, folded groups, then the questions. (`finance.md`) |
 | FIN-2422 | To do's groups of work start folded to a heading and count, show five cards and “Show all”, and stay open per browser once opened. (`finance.md`) |
-| FIN-2423, FIN-2424 | Each To do row and Bank payment has one main button, its likeliest answer, and ⋯ with the rest, from one model. (`finance.md`) |
+| FIN-2423, FIN-2424 | Each To do row and Bank payment has one main button, its likeliest answer, and ⋯ named after its row with the rest, from one model. (`finance.md`) |
 | FIN-2425…FIN-2428 | To do also walks one card at a time: Book all first, then what clears most and the next return, with Skip, Back and progress. (`finance.md`) |
 | FIN-2429 | To do's number counts what the owner sees, rows and cards each once, the same on the tab and the Overview; Inbox items stay per reason. (`finance.md`) |
 | FIN-2460…FIN-2463 | A supplier card suggests the owner's choice elsewhere, else a well-known supplier's, else its invoices' words; no AI guess, and only the owner's press uses it. (`finance.md`) |

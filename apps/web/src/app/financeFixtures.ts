@@ -128,6 +128,8 @@ import {
   comparisonRows,
   dayOf,
   type FinanceFixtureKind,
+  fixtureArrivalHold,
+  fixtureHeldDraft,
   fixturePdf,
   HOLD,
   importSummary,
@@ -288,6 +290,8 @@ export function createFinanceFixtures(
   const corrected = new Set<string>();
   const vatAnswers = new Map<string, unknown>();
   const vatFiling = createVatFilingFixture(world);
+  // A purchase invoice whose arrival is asked holds its draft, as the box does: To do, its page and approval agree.
+  world.arrivalHold = (dossierId) => vatFiling.hold(dossierId, today());
   // What the owner left out of To do's setup list, by business.
   const setupDismissed: FixtureSetupDismissals = new Map();
   /**
@@ -969,14 +973,14 @@ export function createFinanceFixtures(
         const limit = Number(q('limit') ?? 50);
         const start = Number(q('cursor')?.replace('p', '') ?? 0);
         return json({
-          proposals: proposals.slice(start, start + limit),
+          proposals: proposals.slice(start, start + limit).map((p) => fixtureHeldDraft(world, p)),
           nextCursor: start + limit < proposals.length ? `p${start + limit}` : null,
           ...(start === 0 ? { total: proposals.length } : {}),
         });
       }
       case f.proposalsGet.id: {
         const p = proposalOf(params.proposalId);
-        return p ? json({ proposal: p }) : notFound();
+        return p ? json({ proposal: fixtureHeldDraft(world, p) }) : notFound();
       }
       case f.proposalsCreate.id: {
         const b = await body<Omit<FinanceProposal, 'id' | 'status' | 'version' | 'madeBy' | 'problems'>>(req);
@@ -1013,6 +1017,8 @@ export function createFinanceFixtures(
         const b = await body<{ expectedVersion: number }>(req);
         if (b.expectedVersion !== p.version) return stale(p);
         if (p.problems.length) return refuse(409, 'conflict', 'proposal_problems', { problems: p.problems });
+        const held = fixtureArrivalHold(world, p);
+        if (held) return refuse(409, 'conflict', 'not_ready', { reason: held });
         const closed = world.closed[p.administrationId];
         if (
           closed &&

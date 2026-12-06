@@ -13,7 +13,7 @@ import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import { firstRoute, press } from './todoTestKit';
+import { afterAcmeArrived, firstRoute, press } from './todoTestKit';
 
 pinMockDate();
 
@@ -21,6 +21,7 @@ const FIN = `/burrows/${burrow.slug}/finance`;
 const HOLD = 'fad_fxholding';
 const TRADE = 'fad_fxtrading';
 
+/** The seeded world after the owner said when Acme's invoice arrived: its draft is one of the three ready to book. */
 function open(
   url: string,
   options: {
@@ -46,7 +47,7 @@ function open(
     const app = renderApp(
       url,
       mockedServices(
-        fetch,
+        afterAcmeArrived(fetch),
         options.protocolMinor === undefined ? {} : { protocolMinor: options.protocolMinor },
       ),
     );
@@ -69,7 +70,7 @@ function open(
   const app = renderApp(
     url,
     mockedServices(
-      fetch,
+      afterAcmeArrived(fetch),
       options.protocolMinor === undefined ? {} : { protocolMinor: options.protocolMinor },
     ),
   );

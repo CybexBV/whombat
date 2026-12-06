@@ -26,6 +26,7 @@ import { FINANCE_PAYMENT_RULES_MINOR, protocolAtLeast } from '@whombat/protocol/
 import { useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
+import { useAccountLabel } from './accountNames';
 import { BankAnswerModal } from './BankAnswerModal';
 import type { FinanceFormat } from './format';
 import css from './PaymentGroups.module.css';
@@ -162,7 +163,7 @@ function PaymentGroupCard({
   onTold: (told: Told) => void;
 }) {
   const { t, tp } = fmt;
-  const w = paymentWords(fmt);
+  const w = paymentWords(fmt, useAccountLabel());
   const toast = useToast();
   const send = useFinanceChange(burrow, f.bankAnswerGroup);
   const [open, setOpen] = useState(false);
@@ -225,7 +226,12 @@ function PaymentGroupCard({
       <div className={fin.ch}>
         <div>
           <h3>{title}</h3>
-          <small>{[business, t('fin.pr.groupLine')].filter(Boolean).join(' · ')}</small>
+          {/* “Untick …” only while the ticks show. */}
+          <small>
+            {[business, open ? `${t('fin.pr.groupLine')} ${t('fin.pr.untick')}` : t('fin.pr.groupLine')]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
           {hints.map((h) => (
             <small key={h} className={css.hint} data-payment-hint="">
               {h}
@@ -309,7 +315,7 @@ function PaymentGroupCard({
             data-group-answer={suggestion.answer.answer}
             onClick={answerNow}
           >
-            {answerName(suggestion.answer, suggestion.accountName, w.t)}
+            {answerName(suggestion.answer, suggestion.accountName, w.t, w.accountName)}
           </button>
         ) : null}
         <button
@@ -430,7 +436,7 @@ export function RuleBookedModal({
   onClose: () => void;
 }) {
   const { t } = fmt;
-  const w = paymentWords(fmt);
+  const w = paymentWords(fmt, useAccountLabel());
   const toast = useToast();
   const read = useFinanceRuleBooked(burrow, {
     since,
@@ -472,7 +478,7 @@ export function RuleBookedModal({
               <span className={css.itemText}>
                 {[
                   bankLineName(b.bankLine) ?? t('fin.bank.unknownWho'),
-                  answerName(b.answer, b.accountName, w.t),
+                  answerName(b.answer, b.accountName, w.t, w.accountName),
                 ].join(' · ')}
                 <small>{fmt.dayShort(b.bankLine.bookingDate)}</small>
               </span>

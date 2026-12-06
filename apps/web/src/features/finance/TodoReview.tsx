@@ -60,6 +60,8 @@ import {
   ActionButton,
   actionKey,
   formOpeners,
+  MoreMenu,
+  moreLabel,
   NO_FORM,
   runAction,
   type SameAsk,
@@ -69,7 +71,7 @@ import {
   useTodoAnswer,
   useTodoContext,
 } from './todoAnswers';
-import { rowButtons, type TodoAction, type TodoRow, todoRow } from './todoModel';
+import { reviewButtons, type TodoAction, type TodoRow, todoRow } from './todoModel';
 
 const f = api.finance;
 
@@ -163,7 +165,11 @@ export function TodoReview({
     setWalk((w) => (w ? reviewStep(w, { type: 'live', keys }) : reviewStart(keys)));
   }, [loaded, live]);
   const step = (event: Parameters<typeof reviewStep>[1]) => setWalk((w) => (w ? reviewStep(w, event) : w));
-  const unread = counts ? Math.max(0, counts.ready + counts.choice + counts.look - items.length) : 0;
+  // What the box counts that no read page holds yet. The box counts each payment group as one choice, and the walk
+  // has the group's card already: it isn't counted twice.
+  const unread = counts
+    ? Math.max(0, counts.ready + counts.choice + counts.look - items.length - paymentGroups.length)
+    : 0;
   const progress = walk ? reviewProgress(walk, byKey, unread) : null;
   const entry = walk?.at ? byKey.get(walk.at) : undefined;
   const toList = (
@@ -459,7 +465,10 @@ function ReviewCard({
   return null;
 }
 
-/** A row as one card: what it is, its amount and line, and its answers as big buttons, the likeliest first. */
+/**
+ * A row as one card: what it is, its amount and line, its main answer and at most two likely others as big buttons, and
+ * the rest under *More answers* (always the ones that only put it aside, as the list keeps them under ⋯).
+ */
 function ReviewRow({
   burrow,
   row,
@@ -483,13 +492,9 @@ function ReviewRow({
     same = ask;
   });
   const [form, setForm] = useState<TodoFormState>(NO_FORM);
-  const { primary, more } = rowButtons(row.actions);
-  // Every answer as a big button: the main one first, a business choice as one button per business.
-  const answers: TodoAction[] = [
-    ...(primary?.kind === 'choose' ? primary.routes : primary ? [primary] : []),
-    ...more.filter((a) => a.kind !== 'open'),
-  ];
+  const { big, more } = reviewButtons(row.actions);
   const open = row.actions.find((a) => a.kind === 'open');
+  const run = (x: TodoAction) => runAction(x, formOpeners(setForm), (y) => void send(y));
   const send = async (a: TodoAction) => {
     same = null;
     if (await answer(a)) onAnswered(same);
@@ -515,22 +520,34 @@ function ReviewRow({
           {words(error)}
         </p>
       ) : null}
-      <div className={calm.reviewActs}>
-        {answers.map((a, i) => (
+      <div className={calm.reviewActs} data-review-acts="">
+        {big.map((a, i) => (
           <ActionButton
             key={actionKey(a)}
             action={a}
             primary={i === 0}
             big
             pending={pending}
-            onRun={(x) => runAction(x, formOpeners(setForm), (y) => void send(y))}
+            onRun={run}
             fmt={fmt}
           />
         ))}
+        {/* Open before More answers: on a row that only needs a look, Open is the answer. */}
         {open && open.kind === 'open' ? (
           <TargetLink target={open.target} className={cx(fin.btn, calm.bigBtn)}>
             {t('fin.open')}
           </TargetLink>
+        ) : null}
+        {more.length > 0 ? (
+          <MoreMenu
+            label={moreLabel(row.title, fmt)}
+            text={t('fin.calm.more')}
+            big
+            items={more}
+            pending={pending}
+            onRun={run}
+            fmt={fmt}
+          />
         ) : null}
       </div>
       <TodoForms

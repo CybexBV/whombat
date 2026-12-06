@@ -24,6 +24,7 @@ import { EN_FINANCE_START } from './en-finance-start';
 import { EN_FINANCE_SUPPLIER_CHOICE } from './en-finance-supplier-choice';
 import { EN_FINANCE_SUPPLIER_HINT } from './en-finance-supplier-hint';
 import { EN_FINANCE_TODO_CALM } from './en-finance-todo-calm';
+import { EN_FINANCE_TODO_FIXES } from './en-finance-todo-fixes';
 import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -1398,6 +1399,7 @@ export const EN_FINANCE = {
   ...EN_FINANCE_PLAIN,
   ...EN_FINANCE_TODO_CALM,
   ...EN_FINANCE_MONEY_PICTURE,
+  ...EN_FINANCE_TODO_FIXES,
   ...EN_FINANCE_START,
   ...EN_FINANCE_ASSISTANT,
   ...EN_FINANCE_GUESSES,

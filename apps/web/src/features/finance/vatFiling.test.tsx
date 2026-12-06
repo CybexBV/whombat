@@ -356,6 +356,30 @@ describe('a purchase invoice that arrived after its period', () => {
     await waitFor(() => expect(document.querySelector('[data-dossier-arrival="on_time"]')).toBeTruthy());
   });
 
+  it('makes the day the first thing to answer, and books only after it', async () => {
+    open('/finance/documents/fds_fxacme');
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-dossier-arrival="ask"]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    const booking = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-finance-booking]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    // The question leads the column, before what gets booked; booking waits, and says so.
+    expect(card.compareDocumentPosition(booking) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('[data-approve]')).toBeNull();
+    expect(document.querySelector('[data-books-after-arrival]')).toBeTruthy();
+    // “Nothing missing” isn't said while the day is.
+    expect(document.querySelector('[data-check-id="required"]')?.getAttribute('data-check')).toBe('warn');
+
+    fireEvent.submit(card.querySelector('form') as HTMLFormElement);
+    await waitFor(() => expect(document.querySelector('[data-approve]')).toBeTruthy());
+    expect(document.querySelector('[data-books-after-arrival]')).toBeNull();
+  });
+
   it('asks nothing once the invoice is booked', () => {
     const asked = { applies: true, state: 'ask', byOwner: false } as const;
     expect(arrivalCard(asked, false)).toBe('ask');
