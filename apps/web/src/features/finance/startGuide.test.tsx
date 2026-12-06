@@ -163,11 +163,16 @@ describe('Guided start in Finance', () => {
       'mailto:',
     );
 
-    // Clicking Later on Step 4 keeps it open and shows the end state with the live reading count (7).
+    // Clicking Later on Step 4 keeps it open and shows the end state with the live reading count (7); with things
+    // already waiting in To do, it names those rather than sending the owner away until tomorrow.
     await user.click(must(document.querySelector<HTMLButtonElement>('[data-start-accountant-later]')));
     const endCard = await waitFor(() => must(document.querySelector<HTMLElement>('[data-start-end]')));
-    expect(endCard.querySelector<HTMLElement>('[data-start-reading]')?.dataset.startReading).toBe('7');
-    expect(endCard.textContent).toContain('7');
+    const endLine = must(endCard.querySelector<HTMLElement>('[data-start-reading]'));
+    expect(endLine.dataset.startReading).toBe('7');
+    const waiting = Number(endLine.dataset.startTodo);
+    expect(waiting).toBeGreaterThan(0);
+    expect(endLine.textContent).toContain(String(waiting));
+    expect(endLine.textContent).not.toMatch(/tomorrow/i);
     expect(stepState('accountant')).toBe('later');
 
     // Navigating to Overview keeps the Set up link visible while steps remain open.

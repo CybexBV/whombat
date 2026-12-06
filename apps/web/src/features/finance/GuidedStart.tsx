@@ -10,13 +10,14 @@ import {
   useFinanceChange,
   useFinanceMailSources,
   useFinanceStatements,
+  useFinanceTodo,
 } from '@whombat/client/finance/react';
+import { todoTotal } from '@whombat/client/finance/review';
 import { useConnectors, useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
   FinanceAdministrationInput,
   FinanceSetupFact,
-  FinanceStatus,
   FinanceTodoCounts,
   OfficialFiler,
   PeriodKey,
@@ -37,7 +38,12 @@ import {
   startDateFromAccountantDay,
   templateForForm,
 } from '@whombat/core/finance';
-import { FINANCE_EENMANSZAAK_MINOR, FINANCE_FORMS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_EENMANSZAAK_MINOR,
+  FINANCE_FORMS_MINOR,
+  FINANCE_TODO_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Check, ChevronDown, ChevronRight, Copy, Mail } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -133,6 +139,14 @@ export function formatAccountantEmail(
   return { subject, body, mailto };
 }
 
+/**
+ * The import that brings in the starting figures: a year's export (auditfile) opens on the fiscal year's first day,
+ * so books that start later in the year take the starting figures as a CSV, as the email asks for them.
+ */
+export function openingImportKind(spec: Pick<AccountantEmailSpec, 'isYearStart'>): 'xaf' | 'opening_csv' {
+  return spec.isYearStart ? 'xaf' : 'opening_csv';
+}
+
 /** Ready-to-copy email for the accountant, shared between Step 4 of Guided Start and To do's setup rows. */
 export function AccountantEmailBox({
   spec,
@@ -186,20 +200,26 @@ export function AccountantEmailBox({
   );
 }
 
-/** Live guided-start state across FinanceScreen, FinanceHeader and Settings → Finance. */
+/**
+ * Live guided-start state across FinanceScreen, FinanceHeader and Settings → Finance. It reads To do's setup facts of
+ * every business itself (the header's business picker narrows To do, not the start), and counts as loaded only once
+ * they are in, so a step never shows as done while they load.
+ */
 export function useGuidedStart(
   burrow: string,
   enabled: boolean,
   admins: readonly FinanceAdministration[],
-  todoSetup: readonly FinanceSetupFact[] | undefined,
   selectedStep?: GuidedStartStepId | null,
 ) {
   const hasBusiness = admins.length > 0;
   const active = enabled && hasBusiness;
+  const todoBox = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_MINOR);
   const mailSources = useFinanceMailSources(active ? { params: { burrow } } : null);
   const statements = useFinanceStatements(
     active ? { params: { burrow }, query: { latest: true, limit: 200 } } : null,
   );
+  const todo = useFinanceTodo(active && todoBox ? { params: { burrow }, query: { limit: 1 } } : null);
+  const todoSetup = todo.data?.setup;
   const bankLinkOn = useBankLinkOn();
   const bankLinks = useBankLinks(burrow);
   const [prefs, setPrefs] = useState<StartLocalPrefs>(() => readPrefs(burrow));
@@ -218,7 +238,9 @@ export function useGuidedStart(
     (todoSetup
       ? todoSetup.some((fact) => fact.kind === 'opening_balance' || fact.kind === 'earlier_returns')
       : false);
-  const loaded = !active || (mailSources.isSuccess && statements.isSuccess);
+  // An older box without To do has no setup facts to wait for; a failed read doesn't hold the start back.
+  const todoSettled = !todoBox || todo.isSuccess || todo.isError;
+  const loaded = !active || (mailSources.isSuccess && statements.isSuccess && todoSettled);
 
   const guide = guidedStartSteps(
     {
@@ -239,6 +261,7 @@ export function useGuidedStart(
     statements: statementList,
     bankLinksData: bankLinkOn ? bankLinks.data : undefined,
     bankLinkOn,
+    todoSetup,
     mailSelf: prefs.mailSelf === true,
     setMailSelf,
     setupOpen: loaded && !guide.allDone,
@@ -257,37 +280,32 @@ export function earliestStartDate(admins: readonly FinanceAdministration[]): str
 export function GuidedStart({
   burrow,
   admins,
-  status,
   counts,
-  todoSetup,
   fmt,
 }: {
   burrow: string;
   admins: FinanceAdministration[];
-  status: FinanceStatus | undefined;
   counts: FinanceTodoCounts | null;
-  todoSetup: readonly FinanceSetupFact[] | undefined;
   fmt: FinanceFormat;
 }) {
   const { t, tp } = fmt;
   const navigate = useNavigate();
   const [selected, setSelected] = useState<GuidedStartStepId | null>(null);
   const [finished, setFinished] = useState(false);
-  const guide = useGuidedStart(burrow, true, admins, todoSetup, selected);
+  const guide = useGuidedStart(burrow, true, admins, selected);
   const primary = admins[0] ?? null;
-
-  const readingCount =
-    (counts?.reading ?? 0) ||
-    (status
-      ? status.staging.dossiers + status.administrations.reduce((n, a) => n + a.counts.dossiersToReview, 0)
-      : 0);
+  // Only the documents Whombat is still reading: one already read waits in To do, which the end card names instead.
+  const readingCount = counts?.reading ?? 0;
+  const todoCount = counts ? todoTotal(counts) : 0;
+  // Step 4 is about the accountant only when one keeps a business's official books; else the owner's own figures.
+  const ownBooks = admins.length > 0 && admins.every((a) => a.officialFiler === 'whombat');
 
   const openStep = (id: GuidedStartStepId) => {
     setFinished(false);
     setSelected(id);
   };
 
-  const showEnd = admins.length > 0 && (finished || (guide.allDone && selected === null));
+  const showEnd = admins.length > 0 && guide.loaded && (finished || (guide.allDone && selected === null));
 
   const stepSummary = (step: GuidedStartStep): string => {
     switch (step.id) {
@@ -307,7 +325,8 @@ export function GuidedStart({
         return t('fin.start.s3.line');
       case 'accountant':
         if (step.done) return t('fin.start.s4.doneLine');
-        if (finished) return t('fin.start.s4.laterLine');
+        if (finished) return t(ownBooks ? 'fin.start.s4.laterLineOwn' : 'fin.start.s4.laterLine');
+        if (ownBooks && primary) return t('fin.start.s4.lineOwn', { day: fmt.day(primary.startDate) });
         return primary
           ? t('fin.start.s4.line', { day: fmt.day(primary.startDate) })
           : t('fin.start.s4.lineGeneric');
@@ -339,8 +358,16 @@ export function GuidedStart({
             </span>
             <h2>{t('fin.start.end.title')}</h2>
           </div>
-          <p className={s.endLine} data-start-reading={String(readingCount)}>
-            {readingCount > 0 ? tp('fin.start.end.reading', readingCount) : t('fin.start.end.readingNone')}
+          <p
+            className={s.endLine}
+            data-start-reading={String(readingCount)}
+            data-start-todo={String(todoCount)}
+          >
+            {todoCount > 0
+              ? tp('fin.start.end.todo', todoCount)
+              : readingCount > 0
+                ? tp('fin.start.end.reading', readingCount)
+                : t('fin.start.end.readingNone')}
           </p>
           {guide.openCount > 0 ? (
             <p className={fin.muted}>{tp('fin.start.end.openLater', guide.openCount)}</p>
@@ -356,97 +383,108 @@ export function GuidedStart({
         </section>
       ) : null}
 
-      <ol className={s.steps}>
-        {guide.steps.map((step, index) => {
-          const isOpen = !showEnd && guide.active === step.id;
-          const displayState = step.done ? 'done' : showEnd ? 'later' : step.state;
-          return (
-            <li
-              key={step.id}
-              className={cx(s.stepCard, displayState === 'now' && s.stepNow)}
-              data-start-step={step.id}
-              data-start-state={displayState}
-            >
-              <button
-                type="button"
-                className={s.stepHead}
-                disabled={!step.unlocked}
-                aria-expanded={isOpen}
-                data-start-step-toggle={step.id}
-                onClick={() => openStep(step.id)}
+      {/* Until what the steps read is in, a step can't say whether it is done. */}
+      {!guide.loaded ? (
+        <div className={s.steps} aria-busy="true" data-start-loading="" />
+      ) : (
+        <ol className={s.steps}>
+          {guide.steps.map((step, index) => {
+            const isOpen = !showEnd && guide.active === step.id;
+            const displayState = step.done ? 'done' : showEnd ? 'later' : step.state;
+            return (
+              <li
+                key={step.id}
+                className={cx(s.stepCard, displayState === 'now' && s.stepNow)}
+                data-start-step={step.id}
+                data-start-state={displayState}
               >
-                <span
-                  className={cx(
-                    s.num,
-                    displayState === 'done' && s.numDone,
-                    displayState === 'now' && s.numNow,
-                  )}
-                  aria-hidden="true"
+                <button
+                  type="button"
+                  className={s.stepHead}
+                  disabled={!step.unlocked}
+                  aria-expanded={isOpen}
+                  data-start-step-toggle={step.id}
+                  onClick={() => openStep(step.id)}
                 >
-                  {displayState === 'done' ? <Icon icon={Check} size={15} /> : index + 1}
-                </span>
-                <span className={s.stepTitles}>
-                  <b>{t(`fin.start.s${index + 1}.title` as never)}</b>
-                  <small>{stepSummary(step)}</small>
-                </span>
-                <StatusChip tone={chipTone(displayState)}>{t(`fin.start.state.${displayState}`)}</StatusChip>
-              </button>
-              {isOpen ? (
-                <div className={s.stepBody}>
-                  {step.id === 'business' ? (
-                    <StepBusiness
-                      burrow={burrow}
-                      admins={admins}
-                      fmt={fmt}
-                      onCreated={() => {
-                        setSelected('mail');
-                        void navigate({
-                          to: '/finance/$tab',
-                          params: { tab: 'setup' },
-                          replace: true,
-                        } as never);
-                      }}
-                      onNext={() => setSelected('mail')}
-                    />
-                  ) : step.id === 'mail' ? (
-                    <StepMail
-                      burrow={burrow}
-                      admins={admins}
-                      sources={guide.sources}
-                      mailSelf={guide.mailSelf}
-                      fmt={fmt}
-                      onChooseSelf={() => {
-                        guide.setMailSelf(true);
-                        setSelected('bank');
-                      }}
-                      onNext={() => setSelected('bank')}
-                    />
-                  ) : step.id === 'bank' && primary ? (
-                    <StepBank
-                      burrow={burrow}
-                      admins={admins}
-                      primary={primary}
-                      bankLinksData={guide.bankLinksData}
-                      bankLinkOn={guide.bankLinkOn}
-                      fmt={fmt}
-                      onNext={() => setSelected('accountant')}
-                    />
-                  ) : step.id === 'accountant' && primary ? (
-                    <StepAccountant
-                      admins={admins}
-                      primary={primary}
-                      todoSetup={todoSetup}
-                      done={step.done}
-                      fmt={fmt}
-                      onFinish={() => setFinished(true)}
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ol>
+                  <span
+                    className={cx(
+                      s.num,
+                      displayState === 'done' && s.numDone,
+                      displayState === 'now' && s.numNow,
+                    )}
+                    aria-hidden="true"
+                  >
+                    {displayState === 'done' ? <Icon icon={Check} size={15} /> : index + 1}
+                  </span>
+                  <span className={s.stepTitles}>
+                    <b>
+                      {step.id === 'accountant' && ownBooks
+                        ? t('fin.start.s4.titleOwn')
+                        : t(`fin.start.s${index + 1}.title` as never)}
+                    </b>
+                    <small>{stepSummary(step)}</small>
+                  </span>
+                  <StatusChip tone={chipTone(displayState)}>
+                    {t(`fin.start.state.${displayState}`)}
+                  </StatusChip>
+                </button>
+                {isOpen ? (
+                  <div className={s.stepBody}>
+                    {step.id === 'business' ? (
+                      <StepBusiness
+                        burrow={burrow}
+                        admins={admins}
+                        fmt={fmt}
+                        onCreated={() => {
+                          setSelected('mail');
+                          void navigate({
+                            to: '/finance/$tab',
+                            params: { tab: 'setup' },
+                            replace: true,
+                          } as never);
+                        }}
+                        onNext={() => setSelected('mail')}
+                      />
+                    ) : step.id === 'mail' ? (
+                      <StepMail
+                        burrow={burrow}
+                        admins={admins}
+                        sources={guide.sources}
+                        mailSelf={guide.mailSelf}
+                        fmt={fmt}
+                        onChooseSelf={() => {
+                          guide.setMailSelf(true);
+                          setSelected('bank');
+                        }}
+                        onNext={() => setSelected('bank')}
+                      />
+                    ) : step.id === 'bank' && primary ? (
+                      <StepBank
+                        burrow={burrow}
+                        admins={admins}
+                        primary={primary}
+                        bankLinksData={guide.bankLinksData}
+                        bankLinkOn={guide.bankLinkOn}
+                        fmt={fmt}
+                        onNext={() => setSelected('accountant')}
+                      />
+                    ) : step.id === 'accountant' && primary ? (
+                      <StepAccountant
+                        admins={admins}
+                        primary={primary}
+                        todoSetup={guide.todoSetup}
+                        done={step.done}
+                        fmt={fmt}
+                        onFinish={() => setFinished(true)}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </div>
   );
 }
@@ -1086,9 +1124,12 @@ function StepAccountant({
     businessName: admin.legalName,
     startDate: admin.startDate,
     fiscalYearStartMonth: admin.fiscalYearStartMonth,
-    vatFiling: admin.vatFiling ?? undefined,
+    // Null is “I'll ask my accountant”, so the email asks; an older box that doesn't send it leaves it out.
+    vatFiling: admin.vatFiling,
     earlierPeriods,
   });
+  // An owner who keeps the official books has no accountant to write to: their own figures, in their words.
+  const ownBooks = admin.officialFiler === 'whombat';
 
   return (
     <>
@@ -1107,15 +1148,24 @@ function StepAccountant({
           ))}
         </div>
       ) : null}
-      <AccountantEmailBox spec={spec} fmt={fmt} includeVatReturns />
+      {ownBooks ? (
+        <p className={fin.muted} data-start-own-books="">
+          {t(spec.isYearStart ? 'fin.start.s4.ownYearStart' : 'fin.start.s4.ownMidYear', {
+            day: fmt.day(spec.startDate),
+            year: spec.startDate.slice(0, 4),
+          })}
+        </p>
+      ) : (
+        <AccountantEmailBox spec={spec} fmt={fmt} includeVatReturns />
+      )}
       <div className={s.actions}>
         <TabLink
           tab="import"
-          search={{ admin: admin.id, kind: 'xaf' }}
+          search={{ admin: admin.id, kind: openingImportKind(spec) }}
           className={cx(fin.btn, !done && fin.primary)}
-          data-start-import-accountant=""
+          data-start-import-accountant={openingImportKind(spec)}
         >
-          {t('fin.start.s4.importFile')}
+          {t(ownBooks ? 'fin.start.s4.importOwn' : 'fin.start.s4.importFile')}
         </TabLink>
         <button
           type="button"

@@ -129,6 +129,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.ready.openTodo': 'Open Te doen',
   'fin.ready.openCompare': 'Vergelijken',
   'fin.ready.openImport': 'Importeren',
+  'fin.ready.openVatReturn': 'Btw-aangifte openen',
   // Eenvoudigere Rapporten (4 overzichten + accountant-subtabbladen + zichtbare pakketknop + btw-inklap)
   'fin.rep.group.accountant': 'Voor je accountant',
   'fin.rep.sub.label': 'Overzichten voor je accountant',
@@ -143,5 +144,5 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.vf.accountingDetails': 'Boekhoudkundige details',
   'fin.vf.accountingDetailsHide': 'Boekhoudkundige details verbergen',
   'fin.vf.previewSummary':
-    'Als je deze als ingediend markeert, maakt Whombat de verrekenboeking voor {day} klaar.',
+    'Markeer je hem als ingediend, dan stelt Whombat de boeking voor van de btw die je betaalt of terugkrijgt, op {day}.',
 } as const satisfies Record<keyof typeof EN_FINANCE_MONEY_PICTURE, MessageEntry>;

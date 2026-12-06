@@ -22,15 +22,15 @@ export const NL_FINANCE_SUPPLIER_CHOICE = {
   'fin.sup.c.travel': 'Reizen',
   'fin.sup.c.insurance': 'Verzekering',
   'fin.sup.c.other': 'Iets anders…',
-  'fin.sup.c.for_accountant': 'Laat mijn boekhouder beslissen',
+  'fin.sup.c.for_accountant': 'Laat mijn accountant beslissen',
   'fin.sup.gets': { one: '1 factuur valt onder {category}.', other: '{n} facturen vallen onder {category}.' },
   'fin.sup.getsNew': {
     one: '1 factuur valt onder {category}, nieuw in je categorieën.',
     other: '{n} facturen vallen onder {category}, nieuw in je categorieën.',
   },
   'fin.sup.forAccountant': {
-    one: '1 factuur gaat naar Uitzoeken met je boekhouder; de btw is een gok die je boekhouder nakijkt.',
-    other: '{n} facturen gaan naar Uitzoeken met je boekhouder; de btw is een gok die je boekhouder nakijkt.',
+    one: '1 factuur gaat naar Uitzoeken met je accountant; de btw is een gok die je accountant nakijkt.',
+    other: '{n} facturen gaan naar Uitzoeken met je accountant; de btw is een gok die je accountant nakijkt.',
   },
   'fin.sup.suggested': 'Wat je voor deze leverancier in een ander bedrijf koos.',
   'fin.sup.account': 'Categorie',

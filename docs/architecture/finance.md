@@ -3935,9 +3935,15 @@ automatically when Finance has no business yet and reachable via a quiet *Set up
 Guided start walks the owner through four steps (*Your business*, *Where invoices arrive*, *Your bank*, *Your
 accountant*) with `done`/`now`/`later` states, asking up to which day the accountant finished everything (starting the
 books on the next day, defaulting to 1 January when unknown), folding extra tax fields under *More tax settings*,
-offering *I’ll ask my accountant* on VAT, showing Dutch CAMT.053 bank download guides and a copyable accountant email
-for starting figures opening on the start date, and ending with a calm “Whombat is reading {n} documents. Come back
-tomorrow for your first questions.” card. The picker offers all businesses together except on
+offering *I’ll ask my accountant* on VAT (which puts the VAT question in the accountant email), showing Dutch CAMT.053
+bank download guides and a copyable accountant email for starting figures opening on the start date, with *Import* on
+the export (auditfile) when the books start on the fiscal year's first day and on the starting figures CSV when they
+start later in the year (`openingImportKind`; To do's opening-balance row does the same). A business whose official
+books the owner keeps (*Me*, `officialFiler: whombat`) gets *Your starting figures* as step 4, from the program the
+books were kept in so far, and no accountant email (in To do's setup rows neither). The steps read To do's setup facts
+of every business themselves (`useGuidedStart`, not the header's business), and show only once those are in. The end
+card says how many things already wait in To do, else how many documents Whombat is still reading (`counts.reading`
+only), else that it is ready for the first invoices. The picker offers all businesses together except on
 Reports and Import, which always show one business (the address's, else the list's first, which the box orders by short name, given to them as
 `admin`), and is hidden on `/finance/setup`; “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
 tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
@@ -3978,11 +3984,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   opens Bank or the report behind it. From minor 72, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
   as money that isn't the owner's to spend, with *Tax bills* to enter the provisional ones and showing any rough tax
   estimate plainly. From minor 109, when an open VAT return is due within 30 days, a compact *Ready for your accountant*
-  checklist with a visible *Download package* button sits under *Keep aside*. From
+  checklist with a visible *Download package* button sits under *Keep aside*; its title, and its VAT lines to decide and
+  VAT guesses, open the period's VAT return. From
   `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
   closed month and who files. Below the cards is
-  where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
+  *Where invoices arrive* (the mailboxes Finance reads), with any messages a mailbox lost before they were read, and last the quiet line that
   these books sit next to the accountant's.
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, answers in `todoAnswers.tsx`, live copy from
   `lookWords.ts`): *One at a time* at its top opens the walk (below). Each row has one main button, its likeliest answer,
@@ -4237,8 +4244,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   accountant views, the chart in Settings, the Journal and exports keep the bookkeeper's terms. An account shows by
   name only (`accountNames.ts`): a standard template account, or one playing a role, by its plain name in the page's
   language (`fin.cat.*`), a bank account, a current account with someone else and an account the owner or accountant
-  named by its own name. To do's rows, the document page, the booking's form, supplier cards and the bank answers
-  name accounts this way (`useAccountLabel`). Settings → Finance's *Show account numbers* (off by default, kept in this
+  named by its own name. To do's rows, the document page, the booking's form, supplier cards, the bank answers,
+  Reports' *Profit and loss* (a *Category* column, no number column), the VAT return's notes, Settings' bank accounts
+  and the bank account dialog name accounts this way (`useAccountLabel`); that dialog asks which category the account
+  books to only with numbers on, or when the business has no bank category to take by itself. Settings → Finance's *Show account numbers* (off by default, kept in this
   browser only, in `localStorage` behind try/catch) shows the code and the chart's own name everywhere instead; the
   accountant's views always do. A simple purchase or sale (`readPlainDraft` in `plainDraft.ts`: one category line, its
   VAT and its open item, in the books' own currency, not a payment, on a day with VAT returns and no question about
@@ -4286,8 +4295,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **Reports**: one business's (the header's, passed as `admin`), in four top-level views (a select at phone width),
   with the period picker, a visible *Download package* button (`usePackageDownload`) and `⋯` (CSV) at its right:
   *Profit and loss* (the default, omitting zero-net lines), *VAT return* (with the *Ready for your accountant* checklist
-  from minor 109, the debit/credit settlement preview folded behind *Accounting details*, and threshold cards shown only
-  from 70 % of a limit, once crossed, or while active/flagged), *Open invoices* (*Money coming in* and *Bills to pay*),
+  from minor 109, which leaves the package to the bar's button and says the VAT guesses in place of the return's own
+  notice, the debit/credit settlement preview folded behind *Accounting details*, and threshold cards shown only
+  from 70 % of a limit, once crossed, or while active/flagged, their rows putting figures and controls under the text at
+  phone width), *Open invoices* (*Money coming in* and *Bills to pay*),
   and *For your accountant* (sub-views: *Accountant’s list* via `AccountantReport.tsx` with its year-end checklists
   above it and, from minor 108, a notice counting the bookings whose VAT is a guess and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has
   EU B2B sales or ICP settings; every legacy `?report=` address keeps working). Under *Accountant’s list*,

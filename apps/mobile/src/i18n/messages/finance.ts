@@ -408,7 +408,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.ans.money_to_you': 'Geld dat ik voor mezelf nam',
   'finance.ans.money_from_you': 'Geld dat ik erin stopte',
   'finance.ans.current_account': 'Geld tussen mij en {business}',
-  'finance.ans.for_accountant': 'Uitzoeken met mijn boekhouder',
+  'finance.ans.for_accountant': 'Uitzoeken met mijn accountant',
   'finance.ans.decide_later': 'Later beslissen',
 
   'finance.sure.vat': 'Btw · {period}',
@@ -442,14 +442,14 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.same.no': 'Nee',
 
   'finance.deadline.vat': 'Btw-aangifte',
-  'finance.deadline.handover': 'Aanleveren bij je boekhouder',
+  'finance.deadline.handover': 'Aanleveren bij je accountant',
   'finance.deadline.ib': 'Inkomstenbelasting',
   'finance.deadline.vpb': 'Vennootschapsbelasting',
   'finance.deadline.kvk': 'Jaarrekening bij KVK',
 
   'finance.web.deadline': 'Vink het op het web af zodra het is ingediend.',
   'finance.web.overdue': 'Deze factuur is nog niet betaald. Volg het op het web op.',
-  'finance.web.difference': 'De cijfers van je boekhouder wijken af. Bekijk het op het web.',
+  'finance.web.difference': 'De cijfers van je accountant wijken af. Bekijk het op het web.',
   'finance.web.duplicate': 'Dit is misschien een kopie. Vergelijk de twee op het web.',
   'finance.web.unreadable': 'Whombat kon dit niet lezen. Bekijk het op het web.',
   'finance.web.draft': 'Dit voorstel moet je op het web bekijken.',

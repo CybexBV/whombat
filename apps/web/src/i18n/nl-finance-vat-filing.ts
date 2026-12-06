@@ -126,7 +126,7 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.fiveGHint': 'Uit je boeken: {amount}. Een min is btw die je terugkrijgt.',
   'fin.vf.wholeEuros': 'Gebruik hele euro’s.',
   'fin.vf.suspense':
-    '{amount} wijkt af van je boeken. Dat gaat naar de vraagposten, zodat je accountant het plaatst.',
+    '{amount} wijkt af van je boeken. Whombat zet het apart om uit te zoeken met je accountant.',
   'fin.vf.quietTitle': 'Bankrekeningen zonder afschriften tot het einde',
   'fin.vf.quiet': 'Niets gebeurd op {account} na {day}',
   'fin.vf.quietNone': 'Niets gebeurd op {account} in deze periode',
