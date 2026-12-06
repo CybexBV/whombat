@@ -44,6 +44,7 @@ function prompt(over: Partial<Prompt> = {}): Prompt {
     group: 'yours',
     ask: null,
     skills: [],
+    badges: [],
     onRepository: true,
     ownIt: false,
     merge: false,
@@ -66,6 +67,7 @@ const starters = (): Prompt[] =>
       group: s.group,
       ask: s.ask,
       skills: [...s.skills],
+      badges: [...s.badges],
       starter: true,
     }),
   );

@@ -19,6 +19,9 @@ import { CHAT_WORK_AREAS } from './messages/chatWork';
 /** Words that are the same in Dutch: product names, and loanwords Dutch uses as they are. */
 const SAME_IN_DUTCH = new Set([
   'Chat',
+  // How a coding prompt works: the coding agents' own words, in English in every language.
+  'Swarm',
+  'Subagents',
   'Feedback',
   'Details',
   'Plan',

@@ -18,6 +18,7 @@ const prompt = (id: string, title: string, extra: Partial<Prompt> = {}): Prompt 
   group: 'yours',
   ask: null,
   skills: [],
+  badges: [],
   onRepository: true,
   ownIt: false,
   merge: false,

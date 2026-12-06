@@ -220,6 +220,35 @@
   font: 500 10px var(--font-mono);
 }
 
+/* How a prompt is built to work: each badge in its own chart colour, tinted like the big swing's tag. */
+.badge {
+  --badge-tone: var(--chart1);
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--badge-tone) 12%, transparent);
+  color: color-mix(in srgb, var(--badge-tone) 80%, var(--ink));
+  font: 500 10px var(--font-mono);
+}
+
+.badgeSubagents {
+  --badge-tone: var(--chart3);
+}
+
+.badgeCouncil {
+  --badge-tone: var(--chart2);
+}
+
+.badgeFacts {
+  flex-direction: column;
+}
+
+.badgeFact {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
 .rowSummary {
   overflow: hidden;
   color: var(--mut);

@@ -27,6 +27,7 @@ import {
   PROMPT_ANSWER_MAX,
   PROMPT_TEXT_MAX,
   type Prompt,
+  type PromptBadge,
   promptMayMerge,
   type UsePromptResponse,
 } from '@whombat/core';
@@ -457,6 +458,20 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
             </Text>
           )}
           <View style={{ gap: 6 }}>
+            {d.badges.length ? (
+              <Fact term={w.code.builtFor}>
+                <View style={{ gap: 4 }}>
+                  {d.badges.map((b) => (
+                    <View key={b.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                      <BadgeTag id={b.id} word={b.word} />
+                      <Text size={13} lh={1.4} color={theme.colors.mut} style={{ flexShrink: 1 }}>
+                        {b.hint}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </Fact>
+            ) : null}
             <Fact term={w.code.uses}>
               {d.skills.length ? (
                 d.skills.map((s) => <SkillChip key={s} name={s} />)
@@ -988,6 +1003,9 @@ function PromptLineRow({
           <Text size={14} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>
             {line.title}
           </Text>
+          {line.badges.map((b) => (
+            <BadgeTag key={b.id} id={b.id} word={b.word} testID={`code-prompt-badge-${line.key}-${b.id}`} />
+          ))}
           {line.asks ? (
             <View
               testID={`code-prompt-asks-${line.key}`}
@@ -1177,6 +1195,23 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
         {term}
       </Text>
       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>{children}</View>
+    </View>
+  );
+}
+
+/** How a prompt is built to work, as a small tag in its badge's chart colour. */
+function BadgeTag({ id, word, testID }: { id: PromptBadge; word: string; testID?: string }) {
+  const theme = useTheme();
+  const tone =
+    id === 'council' ? theme.chart.chart2 : id === 'subagents' ? theme.chart.chart3 : theme.chart.chart1;
+  return (
+    <View
+      testID={testID}
+      style={{ flex: 0, paddingHorizontal: 6, borderRadius: 999, backgroundColor: `${tone}1f` }}
+    >
+      <Text size={10} weight={500} mono color={tone}>
+        {word}
+      </Text>
     </View>
   );
 }
