@@ -4055,12 +4055,13 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   titled “Voorbeeld Telecom B.V. · 11 payments · €840.00 · Jan–Nov” (a card payment's group by its shop and place),
   with its business, its hint and its newest three payments (a card payment as “card · 10:42”); *Show all* lists them
   all with a tick each, and the owner unticks the ones that differ. The party's last answer or rule is its one-press
-  button when it needs nothing more (`oneTapBody`), and *Something else…* (*What were these for?* without one) opens
+  button when it needs nothing more (`groupOneTap`, `oneTapBody`, shared with the phone in
+  `@whombat/client/finance/payments` with the menu's order and a group's party and months), and *Something else…* (*What were these for?* without one) opens
   the answer dialog for the newest payment still ticked, its menu starting with that answer; either sends
   `finance.bankAnswerGroup` with the ticked payments. The payments it couldn't answer stay named with why above the
   groups until *Close*. “Also for new payments from {party}” (`RememberRule.tsx`), off at first, sits on each group and
   under the answer dialog's list (hidden while a money-in answer is open); ticked, the answer is kept as a rule and a
-  toast says so. Below the section two quiet lines: “Your rules booked 3 payments since 11 Nov · See them” opens what the
+  toast says so (*Decide later* can't be one: it is answered, and the toast says new payments still ask). Below the section two quiet lines: “Your rules booked 3 payments since 11 Nov · See them” opens what the
   rules booked with *Undo* on each (`RuleBookedModal`), and “1 payment waits for its invoice”. A waiting payment's row
   adds what Whombat knows (`paymentRowWords`): the card's shop, place and moment, the last answer or why its rule
   waits, and “Probably a {supplier} invoice”; from its two weeks “No invoice from {supplier} for this payment yet” with
@@ -4416,7 +4417,10 @@ aside; a stopped business says when it stopped. `YoursToSpend` is where a figure
 spend comes first. Amounts and days are written by `data/financeFormat.ts`, in the web's form. To do's number is the
 web's: `todoCountsShown` from `@whombat/client/finance/review`, with each card switched on by the session minor the
 web's To do uses (`phoneTodoCountsOn`), so a supplier's card, a group or a business's receipts count once each like the
-rows; under it, how many of them the phone answers in place.
+rows (the box counts a party's payment group as one itself); under it, how many of them the phone answers in place.
+From `FINANCE_PAYMENT_RULES_MINOR` (`financePaymentRulesOn`) a quiet line under it says what the owner's rules booked in
+the last 30 days (`ruleBooked`, `ruleBookedWords`: “Your rules booked 3 payments since 11 Nov”) with *See them on the
+web*, To do on the web, where each has *Undo*; the payments that wait two weeks for their invoice get no line.
 
 *Snap receipt* (`screens/finance/snap.tsx`) takes a photo with the camera or up to ten from the library, makes each
 a clean JPEG (`prepareFinancePhotos`, as Files does), and asks which business only when more than one trades today
@@ -4426,7 +4430,8 @@ it went (`snapDone`), or that it was already in Finance. The share screen offers
 photos or PDFs (`financeShareFiles`), and closes when they are in.
 
 *Answer questions* opens `screens/finance/FinanceQuestionsScreen.tsx`, To do one card at a time. `financeQuestionCards`
-(`data/financeQuestions.ts`) turns To do's rows, supplier cards, business groups and receipts' cards into cards, each
+(`data/financeQuestions.ts`) turns To do's rows, supplier cards, business groups, receipts' cards and a party's payment
+groups (as the web's To do shows them, `paymentGroupsShown`: beside everything or one business) into cards, each
 with its place in To do's walk (`review`, a `ReviewEntry` under the web's key), kind, title, amount, a few facts, its
 question and its answers as `PhoneAnswer`s. `orderFinanceQuestions` (`data/financeQuestionOrder.ts`) orders them with
 the web's `reviewOrder` (ready rows oldest first, the cards that clear the most, the rows the next VAT return needs,
@@ -4440,8 +4445,19 @@ or `not_invoice`, at the dossier's version read first), a group (`finance.dossie
 too: *Business card* first from minor 108, what the owner already said first of all), a business's receipts at once on
 a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash* through `finance.itemAnswers` for
 every receipt the card lists, with its item and open amount, `receiptGroupItems`; *My own money* off while one can't
-take it; leaving some out opens To do on the web) and a payment's answers that need no form (`finance.bankAnswer`; the
-sure answer first, then those `finance.bankAnswers` lists for the line). Any other card says what it needs and opens on the web. An answer's
+take it; leaving some out opens To do on the web), a party's waiting payments at once on a box from minor 107
+(`paymentGroups`: the party, a card payment's by its shop and place, how many, the total, the days they span, the
+business when there are several, what Whombat knows of the party and the newest three; the party's last answer or its
+rule's in one press when it needs nothing more, sent for every payment the group lists through
+`finance.bankAnswerGroup` with `groupOneTap` from `@whombat/client/finance/payments`, the web's too; “Also for new
+payments from {party}” a switch beside it, off on each card and shown only beside an answer that can be a rule, adding
+`remember`; a short notice with how many were answered, or an alert naming each payment it couldn't answer with its day,
+amount and why, `paymentGroupRefusals`; a party without such an answer, and leaving some out, open the group on the
+web's To do; a row a group stands for is asked only in its group) and a payment's answers that need no form
+(`finance.bankAnswer`; the sure answer first, then the party's last answer from `paymentHint` in one press when it needs
+nothing more, then those `finance.bankAnswers` lists for the line, the last answer kept only while that list offers it
+and first of it when it needs a form; its facts the card's shop and moment, the last answer or why its rule left it, the
+invoice it probably pays, `paymentHintFacts`). Any other card says what it needs and opens on the web. An answer's
 `sameWay` or `sameSupplier` offer becomes the next card, and *Yes* sends it back (`finance.bankAnswerSame`,
 `finance.dossiersSameSupplier`). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
 were answered or skipped, for *Previous* and the count.
@@ -4454,8 +4470,9 @@ in All Whombats open the web app (`financeWebUrl`).
 
 The demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`, or `finance: true` for
 `createFixtureServer`): `fixtures/finance.ts` holds two made-up businesses, their figures, and a To do with each kind
-of card the phone answers (a business's four receipts among them), counted as a box counts it (rows only), its answers
-changing what it holds. It also answers `me.get` with Mara as the burrow's
+of card the phone answers (a business's four receipts, a party's four payments with a last answer and a shop's card
+payments without one, a payment whose last answer goes first, what the rules booked lately), counted as a box counts it
+(rows, and each payment group as one), its answers changing what it holds. It also answers `me.get` with Mara as the burrow's
 owner, which the rest of the demo world leaves unanswered and Finance needs to know.
 
 ## Tests
