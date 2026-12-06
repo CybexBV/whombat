@@ -1424,6 +1424,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
   done: 16,
   council: {
     topic: 'How to build the dev flows screen',
+    thread: 'th_council',
     round: 2,
     rounds: 4,
     since: ago(3 * 60 + 20),
@@ -1807,6 +1808,7 @@ export const FIXTURE_FLOWS_VIEW_COUNCIL: DeskFlowsView = {
   ),
   council: {
     topic: 'How to build the dev flows screen',
+    thread: 'th_council',
     round: 1,
     rounds: 4,
     seats: [

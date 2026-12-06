@@ -28,12 +28,10 @@ import {
   type DeskFlowMakerId,
   type DeskFlowNews,
   type DeskFlowOutlet,
-  type DeskFlowSeat,
   type DeskFlowShip,
   type DeskFlowSinks,
   type DeskFlowThread,
   type DeskFlowWeek,
-  type DeskFlowWho,
   type DeskFlowWhombat,
   type DeskWidgetView,
   deskScreenWords,
@@ -41,7 +39,6 @@ import {
 } from '@whombat/core';
 import { visibleConnections } from '../../connections/store';
 import type { CatalogConnectionRow } from '../../connections/types';
-import { roundOfTitle } from '../../council/briefs';
 import { childrenOf, type ListedChild } from '../../council/lead';
 import { type FuseboxOtherSubscription, mapFuseboxOtherSubscriptions } from '../../gateway/fusebox';
 import { gatewayUsageOf } from '../../gateway/store';
@@ -60,6 +57,13 @@ import { cachedRead, getJson, ReadProblem, withDeadline } from '../../things/kin
 import { list, rec, str } from '../../things/words';
 import { deskFleet } from '../glance';
 import { type BranchThread, namedNews, nameShip, threadBranches } from './software-changes';
+import {
+  COUNCIL_WRAP_MS,
+  latestSeats,
+  t3Council,
+  t3CouncilSat,
+  t3CouncilStillSitting,
+} from './software-council';
 import {
   fleetOnce,
   hostOf,
@@ -828,107 +832,7 @@ function reviewersOf(code: CodeRead, leadId: string): ListedChild[] {
   return [...seen.values()].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
 }
 
-/** A T3 Code council: a lead at work with reviewers, its latest round's seats. */
-export function t3Council(
-  lead: Pick<Listed, 'title'>,
-  reviewers: readonly ListedChild[],
-  model: (program: string | null, model: string | null) => string | null,
-): DeskFlowCouncil | null {
-  return t3CouncilSat(lead, reviewers, model)?.council ?? null;
-}
-
-/** A T3 Code council and the thread of each of its seats, in the seats' order. */
-function t3CouncilSat(
-  lead: Pick<Listed, 'title'>,
-  reviewers: readonly ListedChild[],
-  model: (program: string | null, model: string | null) => string | null,
-): { council: DeskFlowCouncil; seatThreads: (string | null)[] } | null {
-  const sat = latestSeats(reviewers);
-  if (!sat) return null;
-  const placed = sat.seats
-    .slice(0, 4)
-    .map(({ r, label }) => {
-      const who = whoOf(r.model, r.provider);
-      const words = model(r.provider, r.model) ?? MAKER_NAMES[who as DeskFlowMakerId] ?? '—';
-      return {
-        seat: {
-          name: (label ?? seatName(words)).slice(0, 24),
-          model: words,
-          who,
-          pose: atWork(r.status)
-            ? startingStates.has(r.status)
-              ? 'waiting'
-              : 'thinking'
-            : r.status === 'completed'
-              ? 'answered'
-              : 'waiting',
-        } satisfies Omit<DeskFlowSeat, 'elder'>,
-        thread: r.threadId,
-      };
-    })
-    .sort((a, b) => laneOrder(a.seat.who) - laneOrder(b.seat.who));
-  const elders = seatElders(placed.map((x) => x.seat.who));
-  const seats = placed.map((x, i): { seat: DeskFlowSeat; thread: string } => ({
-    seat: { ...x.seat, elder: elders[i] ?? 'wanderer' },
-    thread: x.thread,
-  }));
-  const starts = sat.seats
-    .map((s) => s.r.createdAt)
-    .filter((t): t is string => !!t && Number.isFinite(Date.parse(t)))
-    .sort();
-  return {
-    council: {
-      topic: lead.title.slice(0, 120) || '—',
-      ...(sat.round ? { round: sat.round } : {}),
-      ...(starts[0] ? { since: starts[0] } : {}),
-      seats: seats.map((x) => x.seat),
-    },
-    seatThreads: seats.map((x) => x.thread),
-  };
-}
-
-/** A round in a title the lead worded itself: “Council r4 · …”, “Round 2 · …”. */
-const LOOSE_ROUND = /\b(?:r|round|ronde)\s*#?\s*(\d{1,2})\b/i;
-
-/**
- * The seats of a council's latest round. Reviewers titled the way Whombat's brief asks (“Council · Opus · look 2”) sit
- * by that round. A lead that worded its tasks itself (“Council Sol: invoice review”, as T3 Code's own council skill
- * does) still leads a council: its reviewers whose title says “council” sit, those of the highest round a title names,
- * else the newest reviewer of each model, and the round is left out where no title names one.
- */
-export function latestSeats(
-  reviewers: readonly ListedChild[],
-): { round: number | null; seats: { r: ListedChild; label: string | null }[] } | null {
-  const placed = reviewers.flatMap((r) => {
-    const round = roundOfTitle(r.title);
-    return round ? [{ r, round }] : [];
-  });
-  if (placed.length) {
-    const last = placed.reduce((a, b) => (b.round.round >= a.round.round ? b : a)).round;
-    return {
-      round: last.round,
-      seats: placed
-        .filter((p) => p.round.round === last.round && p.round.stage === last.stage)
-        .map(({ r, round }) => ({ r, label: round.label })),
-    };
-  }
-  const named = reviewers.filter((r) => /council/i.test(r.title));
-  if (!named.length) return null;
-  const rounds = named.map((r) => {
-    const n = Number(LOOSE_ROUND.exec(r.title)?.[1] ?? 0);
-    return n >= 1 && n <= 10 ? n : 0;
-  });
-  const top = Math.max(...rounds);
-  if (top > 0)
-    return { round: top, seats: named.filter((_, i) => rounds[i] === top).map((r) => ({ r, label: null })) };
-  // Reviewers come oldest first: the newest of each model is its seat now.
-  const newest = new Map<string, ListedChild>();
-  for (const r of named) newest.set(`${r.provider ?? ''}/${r.model ?? ''}`, r);
-  return { round: null, seats: [...newest.values()].map((r) => ({ r, label: null })) };
-}
-
-/** Seats sit in the order of their makers' lanes (Gemini, ChatGPT, Claude from the left), so no line crosses another. */
-const laneOrder = (who: DeskFlowWho) => ({ gemini: 0, openai: 1, claude: 2, other: 3 })[who];
+export { COUNCIL_WRAP_MS, latestSeats, t3Council };
 
 /* The page --------------------------------------------------------------------------------------------------------- */
 
@@ -1040,7 +944,7 @@ export function newsFacts(p: SoftwareParts): NewsFacts {
   const top = code?.threads.filter((t) => !t.parent) ?? [];
   // Without T3 Code's answer nothing says whether its council still sits.
   const council = code
-    ? codeParts(code, p.whombatCouncil, p.locale).council
+    ? codeParts(code, p.whombatCouncil, p.locale, p.now.getTime()).council
     : p.codeDown
       ? undefined
       : (p.whombatCouncil?.council ?? null);
@@ -1086,31 +990,52 @@ export function codeParts(
   for (const t of code.threads)
     if (t.parent && atWork(t.status)) helpers.set(t.parent, (helpers.get(t.parent) ?? 0) + 1);
   const model = (program: string | null, id: string | null) => modelOf(code, program, id);
-  // The council: Whombat's own while it works, else the T3 Code lead whose reviewers moved last.
+  // The council: Whombat's own while it works, else the T3 Code lead whose active council moved last.
   const leads = new Set<string>();
+  const leadRound = new Map<string, number>();
   const reviewing = new Set<string>(whombat?.threads ?? []);
   let council: DeskFlowCouncil | null = null;
+  let councilLeadId: string | null = null;
+  let whombatLeadId: string | null = null;
   let seatThreads: (string | null)[] = [];
   let councilUpdated = 0;
   for (const t of top) {
     const reviewers = reviewersOf(code, t.id);
     if (!reviewers.length) continue;
-    leads.add(t.id);
-    for (const r of reviewers) reviewing.add(r.threadId);
     const theirs = whombat && reviewers.some((r) => whombat.threads.has(r.threadId));
-    if (theirs || whombat?.threads.has(t.id)) continue;
+    if (theirs || whombat?.threads.has(t.id)) {
+      leads.add(t.id);
+      whombatLeadId ??= t.id;
+      if (whombat?.council.round) leadRound.set(t.id, whombat.council.round);
+      for (const r of reviewers) reviewing.add(r.threadId);
+      continue;
+    }
     const found = t3CouncilSat(t, reviewers, model);
-    const moved = Math.max(...reviewers.map((r) => Date.parse(r.updatedAt ?? '') || 0));
-    if (found && moved >= councilUpdated) {
+    if (!found || !t3CouncilStillSitting(t.id, found.seatChildren, code.threads, nowMs)) continue;
+    leads.add(t.id);
+    if (found.council.round) leadRound.set(t.id, found.council.round);
+    for (const r of found.seatChildren) reviewing.add(r.threadId);
+    const moved = Math.max(...found.seatChildren.map((r) => Date.parse(r.updatedAt ?? '') || 0));
+    if (moved >= councilUpdated) {
       council = found.council;
+      councilLeadId = t.id;
       seatThreads = found.seatThreads;
       councilUpdated = moved;
     }
   }
-  for (const t of top) if (whombat?.threads.has(t.id)) leads.add(t.id);
+  for (const t of top) {
+    if (!whombat?.threads.has(t.id)) continue;
+    leads.add(t.id);
+    whombatLeadId ??= t.id;
+    if (whombat.council.round) leadRound.set(t.id, whombat.council.round);
+  }
   if (whombat && (!council || whombat.updatedAt.getTime() >= councilUpdated)) {
     council = whombat.council;
+    councilLeadId = whombatLeadId;
     seatThreads = whombat.seatThreads ?? [];
+  }
+  if (council && councilLeadId) {
+    council = { ...council, thread: flowKey(code.connectionId, councilLeadId) };
   }
   const activity = code.snapshot?.activity;
   const waits = (t: Listed) => waitsForPerson(code, t);
@@ -1136,14 +1061,15 @@ export function codeParts(
         : startingStates.has(t.status)
           ? 'starting'
           : 'working';
+    const round = leadRound.get(t.id);
     const step = waiting
       ? a?.asks
         ? tServer(locale, 'desk.software.asks')
         : a?.approval
           ? tServer(locale, 'desk.software.permission', { what: a.approval.slice(0, 80) })
           : tServer(locale, 'desk.software.permissionPlain')
-      : lead && council?.round
-        ? tServer(locale, 'desk.software.council', { round: council.round })
+      : lead && round
+        ? tServer(locale, 'desk.software.council', { round })
         : lead
           ? tServer(locale, 'desk.software.councilPlain')
           : undefined;

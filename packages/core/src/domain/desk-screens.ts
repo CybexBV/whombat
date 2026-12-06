@@ -631,6 +631,11 @@ export type DeskFlowSeat = z.infer<typeof DeskFlowSeat>;
 /** The council at work, one for Whombat's and T3 Code's: what it is about, its round, when it started and its seats. */
 export const DeskFlowCouncil = z.object({
   topic: line(120),
+  /** The thread leading this council (a `DeskFlowThread`'s id), when the Whombat found it. */
+  thread: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{4,24}$/)
+    .optional(),
   round: z.number().int().min(1).max(99).optional(),
   rounds: z.number().int().min(1).max(99).optional(),
   since: Timestamp.optional(),

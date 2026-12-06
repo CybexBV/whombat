@@ -8,6 +8,7 @@ import {
   COLLECTED_EVERY_MS,
   COLLECTED_PAGES,
   COLLECTED_REFUSED_MS,
+  COUNCIL_WRAP_MS,
   type Collected,
   codeParts,
   collectedFlow,
@@ -334,6 +335,7 @@ describe('the threads at work and the council', () => {
     expect(parts.threads[1]).toMatchObject({ helpers: 1, project: 'Whombat', model: 'Fable 5.2' });
     expect(parts.threads[0]?.step).toBe('Council · round 2');
     expect(parts.council?.topic).toBe('How to build the dev flows screen');
+    expect(parts.council?.thread).toBe(parts.threads[0]?.id);
     // Seated in the order of their makers' lanes, each with the elder its maker has on the card.
     expect(parts.council?.seats.map((s) => [s.name, s.who, s.elder, s.pose])).toEqual([
       ['Neon', 'gemini', 'scholar', 'thinking'],
@@ -364,7 +366,147 @@ describe('the threads at work and the council', () => {
     };
     const parts = codeParts(read, whombat, 'en');
     expect(parts.council?.topic).toBe('Make the backups faster');
+    expect(parts.council?.thread).toBe(parts.threads[0]?.id);
     expect(parts.threads[0]?.state).toBe('council');
+  });
+
+  it('ends a T3 council once its elders finished and the thread moved on or wrap time passed, and ignores plain reviews', () => {
+    const t0 = NOW.getTime();
+    const iso = (deltaMs: number) => new Date(t0 + deltaMs).toISOString();
+
+    // 1. Finished council still within COUNCIL_WRAP_MS with no newer non-council subagent stays briefly on the card.
+    const wrapping = code([
+      {
+        threadId: 'lead',
+        title: 'Reduce transfers',
+        status: 'running',
+        createdAt: iso(-600_000),
+        updatedAt: iso(0),
+      },
+      {
+        ...reviewer('r1', 'Opus', 'claude-opus-5-5', 'claudeAgent', 'completed'),
+        title: 'Council Proposal: Opus',
+        createdAt: iso(-300_000),
+        updatedAt: iso(-60_000),
+      },
+      {
+        ...reviewer('r2', 'Sol', 'gpt-6.2-sol', 'codex', 'completed'),
+        title: 'Council Proposal: Sol',
+        createdAt: iso(-300_000),
+        updatedAt: iso(-90_000),
+      },
+    ]);
+    const stillWrapping = codeParts(wrapping, null, 'en', t0);
+    expect(stillWrapping.council?.topic).toBe('Reduce transfers');
+    expect(stillWrapping.council?.thread).toBe(flowKey('con_t3', 'lead'));
+    expect(stillWrapping.threads[0]?.state).toBe('council');
+
+    // 2. Once COUNCIL_WRAP_MS has passed after the last elder finished, the council ends and the thread is working again.
+    const expired = codeParts(wrapping, null, 'en', t0 + COUNCIL_WRAP_MS);
+    expect(expired.council).toBeNull();
+    expect(expired.threads[0]?.state).toBe('working');
+
+    // 3. Even before COUNCIL_WRAP_MS, spawning a non-council worker after elders began answering ends the council at once.
+    const movedOn = code([
+      {
+        threadId: 'lead',
+        title: '10x speedup',
+        status: 'running',
+        createdAt: iso(-600_000),
+        updatedAt: iso(0),
+      },
+      {
+        ...reviewer('r1', 'Opus', 'claude-opus-5-5', 'claudeAgent', 'completed'),
+        title: 'Council R1: Opus',
+        createdAt: iso(-300_000),
+        updatedAt: iso(-30_000),
+      },
+      {
+        ...reviewer('r2', 'Sol', 'gpt-6.2-sol', 'codex', 'completed'),
+        title: 'Council R1: Sol',
+        createdAt: iso(-300_000),
+        updatedAt: iso(-90_000),
+      },
+      {
+        threadId: 'w2',
+        title: 'W2-A: Implement speedup',
+        status: 'running',
+        parentThreadId: 'lead',
+        relationshipToParent: 'subagent',
+        creationSource: 'mcp',
+        providerInstanceId: 'claudeAgent',
+        model: 'claude-opus-5-5',
+        createdAt: iso(-45_000),
+        updatedAt: iso(0),
+      },
+    ]);
+    const afterWave = codeParts(movedOn, null, 'en', t0);
+    expect(afterWave.council).toBeNull();
+    expect(afterWave.threads[0]?.state).toBe('working');
+
+    // 4. Plain "review" subagent (not a council) must not flag its parent as a council lead or hide its helper tokens.
+    const plainReview = code([
+      {
+        threadId: 'dev',
+        title: 'Listen-only drivers',
+        status: 'running',
+        createdAt: iso(-120_000),
+        updatedAt: iso(0),
+      },
+      {
+        threadId: 'rev1',
+        title: 'Review the PR diff',
+        status: 'running',
+        parentThreadId: 'dev',
+        relationshipToParent: 'subagent',
+        creationSource: 'mcp',
+        providerInstanceId: 'codex',
+        model: 'gpt-6.2-sol',
+        createdAt: iso(-30_000),
+        updatedAt: iso(0),
+      },
+    ]);
+    const plain = codeParts(plainReview, null, 'en', t0);
+    expect(plain.council).toBeNull();
+    expect(plain.threads[0]?.state).toBe('working');
+    expect(plain.shares.some((s) => s.to === flowKey('con_t3', 'dev') && s.who === 'openai')).toBe(true);
+
+    // 5. Two concurrent active councils: council.thread names only the sitting one and each lead keeps its own round.
+    const dual = code([
+      {
+        threadId: 'leadA',
+        title: 'Alpha plan',
+        status: 'running',
+        createdAt: iso(-200_000),
+        updatedAt: iso(-5_000),
+      },
+      {
+        threadId: 'leadB',
+        title: 'Beta plan',
+        status: 'running',
+        createdAt: iso(-100_000),
+        updatedAt: iso(0),
+      },
+      {
+        ...reviewer('a1', 'Opus', 'claude-opus-5-5', 'claudeAgent', 'running'),
+        parentThreadId: 'leadA',
+        title: 'Council · Opus · plan 2',
+        createdAt: iso(-120_000),
+        updatedAt: iso(-20_000),
+      },
+      {
+        ...reviewer('b1', 'Neon', 'gemini-4-neon', 'antigravity', 'running'),
+        parentThreadId: 'leadB',
+        title: 'Council Proposal: Neon',
+        createdAt: iso(-60_000),
+        updatedAt: iso(-2_000),
+      },
+    ]);
+    const two = codeParts(dual, null, 'en', t0);
+    expect(two.council?.topic).toBe('Beta plan');
+    expect(two.council?.thread).toBe(flowKey('con_t3', 'leadB'));
+    expect(two.threads.find((t) => t.title === 'Alpha plan')?.step).toBe('Council · round 2');
+    expect(two.threads.find((t) => t.title === 'Beta plan')?.step).toBe('Leads a council');
   });
 
   it('makes a view the contract takes, with what isn’t connected or answering', () => {
