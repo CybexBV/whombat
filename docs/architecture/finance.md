@@ -2893,12 +2893,18 @@ tax returns can still settle.
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
   of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
-  the sum of the gaps between statements up to `endedOn` (none when there are no gaps) and (from minor 93) how many of
-  those accounts have no statement yet (`withoutStatements`). No bank accounts, no bank figure;
+  the sum of the gaps between statements up to `endedOn` (none when there are no gaps), (from minor 93) how many of
+  those accounts have no statement yet (`withoutStatements`), and (from minor 109) `otherCurrencies` for any bank
+  accounts kept in another currency than the books' base currency (reporting `accounts: 0` with `otherCurrencies` when a
+  business has only foreign bank accounts rather than hiding them or showing €0.00). No bank accounts, no bank figure;
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
   parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
   `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
-  open date, or `null`);
+  open date, or `null`), and (from minor 109) `payableDueSoon` (open purchase invoices due within 30 days, overdue or
+  without a due date), `completeUpTo` (last day through which statements continuously cover every account from
+  `startDate`, every payment is explained and no document waits, or the first blocker), `periodReadiness` (short
+  accountant checklist for an open VAT period due within 30 days) and `hasEuB2bSales` (whether the business has EU B2B
+  sales or ICP settings);
 - from minor 72, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
   it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
@@ -2918,7 +2924,10 @@ tax returns can still settle.
   income tax per calendar year with what it paid (`finance_tax_assessments`, `finance.taxAssessments`,
   `finance.taxAssessmentSet`, owner only). Only the business's current kind counts and is listed: one entered under
   the other legal form stays saved and stops counting. The editor lists every year with a saved assessment beside the
-  three around today.
+  three around today. From minor 109, when no provisional tax bill is entered for the current year on euro books with
+  positive profit, `setAside.estimate` adds a labelled rough tax estimate (`estimateTax` in
+  `@whombat/core/finance/money-picture.ts`: Dutch VPB 19 %/25.8 % less booked VPB payments for a BV while
+  `beforeCorporateTax` isn't false, or a rough 30 % IB estimate for an eenmanszaak).
 
 **A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
 proposed or booked line settles on the document's item (from its live draft or unreversed posting in this business, or
@@ -3769,13 +3778,16 @@ The old tabs' addresses still open what took their place (`financeAlias`): `/fin
 same search and `/finance/journal?…` is Reports' All bookings (`report=bookings`); `financeQuestionsHref` is
 `financeTodoHref`'s other name.
 
-- **Overview** (`Overview.tsx`): one bar of what waits in To do, by group, with *Start* (or a calm “Nothing waits for
-  you.”), and the documents still being read; then a card per business (only the one chosen in the header) with four
-  tiles from `finance.overview`: in the bank (the latest statements' balances, or the books' without one, and what a
-  missing statement leaves unexplained; from minor 93 how many accounts have no statement yet, and when none has one,
-  no amount but “No statements yet · Import”, leading to Import's bank statements for the business), the result this fiscal year beside last year's (with `beforeCorporateTax` and
-  `waitingPayments` notes from minor 40), this period's VAT to pay or
-  claim back with its due day, lines to decide, and incoming-payment notes (not for books outside euros; at minor 61+
+- **Overview** (`Overview.tsx`, `MoneyPicture.tsx`, `PeriodReadiness.tsx`): one bar of what waits in To do, by group,
+  with *Start* (or a calm “Nothing waits for you.”), and the documents still being read; then the three-part money
+  picture row (*Yours to spend*, *Keep aside*, *Coming in*, computed via `@whombat/core/finance/money-picture.ts` across
+  all businesses in the primary currency or the chosen business, with *Why?* unfolding the arithmetic, stale-bank alerts
+  past 7 days, rough tax estimate labels and *Coming in* opening Open invoices); then a card per business (only the one
+  chosen in the header) headed by *Complete up to `{day}`* (or a one-line blocker) and four clean one-line tiles from
+  `finance.overview` (moving long small-print caveats behind card *Why?*): in the bank (the latest statements' balances,
+  or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
+  yet · Import” when none has one), the result this fiscal year beside last year's, this period's VAT to pay or
+  claim back with its due day and lines to decide (not for books outside euros; at minor 61+
   `kor` and `exempt` periods show the VAT tile with `scheme`, replacing the due date with a KOR/exempt or incidental
   return note and the €20,000 KOR turnover reminder (wherever the period holds a KOR day, `rangeIncludesKor`), while
   sessions below 61 omit the tile for `kor`/`exempt`; when such a period deducts input VAT (`vat.inputVat`, its 5b, sent only for such a period, not 0)
@@ -3787,10 +3799,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   reverses; a business set up ahead shows the period its books open with,
   and a range wholly before the books has no scheme and no due date; a period is `changed` when it holds standard days
   and KOR/exempt days, and has a due date only when it holds a standard day in the books; incidental VAT keeps its sign and the cash-scheme and incoming-VAT notes stay hidden in pure KOR/exempt
-  periods; `unity` shows without due date, and `vatCashScheme` or `mixed` add their labels),
-  and what is owed both ways (noting how many sales invoices are past due from `FINANCE_DEADLINES_MINOR`). Each tile
+  periods; `unity` shows without due date),
+  and what is owed both ways (noting how many sales invoices are past due inline). Each tile
   opens Bank or the report behind it. From minor 72, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
-  as money that isn't the owner's to spend, with *Assessments* to enter the provisional ones. From
+  as money that isn't the owner's to spend, with *Tax bills* to enter the provisional ones and showing any rough tax
+  estimate plainly. From minor 109, when an open VAT return is due within 30 days, a compact *Ready for your accountant*
+  checklist with a visible *Download package* button sits under *Keep aside*. From
   `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
   closed month and who files. Below the cards is
@@ -4013,10 +4027,15 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   so a VAT settlement marks its VAT-account lines `none`; it refuses a negative amount as the draft's form does, and a
   line made before the chart came books the account its choice shows. Amounts are in the business's own currency. A
   draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
-- **Reports**: one business's (the header's, passed as `admin`), in seven segments (`report=`; six below minor 40):
-  Profit and loss (the default), VAT return, Open invoices, Balances, All bookings, With your accountant, and For your
-  accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint, and from minor 44
-  the year-end checklists above it, `YearEnd.tsx`: one card per fiscal year, which from minor 97 says while the year
+- **Reports**: one business's (the header's, passed as `admin`), in four top-level views (a select at phone width),
+  with the period picker, a visible *Download package* button (`usePackageDownload`) and `⋯` (CSV) at its right:
+  *Profit and loss* (the default, omitting zero-net lines), *VAT return* (with the *Ready for your accountant* checklist
+  from minor 109, the debit/credit settlement preview folded behind *Accounting details*, and threshold cards shown only
+  from 70 % of a limit, once crossed, or while active/flagged), *Open invoices* (*Money coming in* and *Bills to pay*),
+  and *For your accountant* (sub-views: *Accountant’s list* via `AccountantReport.tsx` with its year-end checklists
+  above it, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has
+  EU B2B sales or ICP settings; every legacy `?report=` address keeps working). Under *Accountant’s list*,
+  `YearEnd.tsx` renders one card per fiscal year, which from minor 97 says while the year
   runs that the owner can fill it in now and the day To do asks for it (`yearEndAsksOn`), with the form's questions as yes/no and
   choice buttons pressed again to clear, number, amount, day and text fields, a BV's current account (so far, until
   31 December has ended) with its notes, or the owner's own 31 December figure when the chart has no account for it or
