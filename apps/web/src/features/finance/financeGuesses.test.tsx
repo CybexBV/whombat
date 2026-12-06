@@ -7,7 +7,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceDossier, FinanceItemAsk, FinanceReceiptGroup } from '@whombat/core';
+import type { FinanceDossier, FinanceItemAsk } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { FINANCE_DOCUMENT_GUESSES_MINOR } from '@whombat/protocol/session';
 import { beforeEach, describe, expect, it } from 'vitest';
