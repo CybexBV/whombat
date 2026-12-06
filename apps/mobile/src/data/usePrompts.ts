@@ -83,7 +83,10 @@ export function usePromptWrites() {
   };
 }
 
-/** Using a prompt on a project; the list follows (its runs changed). */
+/**
+ * Using a prompt on a project, with the answer to its question when it asks one (the box refuses it without); the list
+ * follows (its runs changed).
+ */
 export function useUsePrompt() {
   const refresh = useRefreshPrompts();
   return useApiMutation(api.prompts.use, { onSettled: () => void refresh() });

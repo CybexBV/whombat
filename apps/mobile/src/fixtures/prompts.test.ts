@@ -95,6 +95,73 @@ describe('prompts in the demo world', () => {
     expect(reply.messageId).not.toBe(used.messageId);
   });
 
+  it('keeps a description and a question, and a big swing never merges', async () => {
+    const client = setup();
+    const list = api.prompts.list.response.parse(await client.prompts.list({ params }));
+    const swarm = list.prompts.find((p) => p.id === starterPromptId('swarm'));
+    expect(swarm).toMatchObject({ group: 'big', skills: expect.arrayContaining(['swarm']) });
+    expect(swarm?.ask?.question).toBeTruthy();
+    expect(swarm?.description).toBeTruthy();
+
+    const body = {
+      title: 'Tidy up',
+      description: ' Tidies one folder. ',
+      text: 'Tidy the code.',
+      ask: 'Which folder?',
+      onRepository: true,
+      ownIt: false,
+      ai: null,
+    };
+    const { prompt } = await ok(client.prompts.create({ params, body }));
+    expect(prompt).toMatchObject({
+      description: 'Tidies one folder.',
+      ask: { question: 'Which folder?', hint: null },
+      group: 'yours',
+    });
+    const cleared = await ok(
+      client.prompts.save({
+        params: { burrow, promptId: prompt.id },
+        body: { ...body, description: '', ask: null },
+      }),
+    );
+    expect(cleared.prompt).toMatchObject({ description: null, ask: null });
+
+    const saved = await ok(
+      client.prompts.save({
+        params: { burrow, promptId: starterPromptId('swarm') },
+        body: {
+          title: swarm?.title ?? '',
+          text: swarm?.text ?? '',
+          onRepository: true,
+          ownIt: false,
+          merge: true,
+          ai: null,
+        },
+      }),
+    );
+    expect(saved.prompt.merge).toBe(false);
+    expect(saved.prompt.ask).toEqual(swarm?.ask);
+  });
+
+  it('refuses a prompt that asks without its answer, and uses it with one', async () => {
+    const client = setup();
+    const promptId = starterPromptId('challenge-idea');
+    const use = (answer?: string) =>
+      client.prompts.use({
+        params: { burrow, promptId },
+        body: {
+          conversationId: DEFAULT_CHAT_ID,
+          project: { id: 'proj-shop', title: 'Shop' },
+          ...(answer ? { answer } : {}),
+        },
+      });
+    const refused = await use().catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect((refused as ApiError).code).toBe('conflict');
+    const used = await ok(use('Sell the shop'));
+    expect(used.messageId).toBeTruthy();
+  });
+
   it('a Whombat from before prompts answers unknown_op', async () => {
     const error = await setup({ older: true })
       .prompts.list({ params })

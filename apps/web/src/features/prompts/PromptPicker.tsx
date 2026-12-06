@@ -1,4 +1,4 @@
-import { chatPrompts, promptPreview, promptsFor } from '@whombat/client';
+import { chatPrompts, promptSummary, promptsFor } from '@whombat/client';
 import type { Prompt } from '@whombat/core';
 import { ArrowLeft } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -132,7 +132,7 @@ export function PromptPicker({ prompts, onBack, onPick }: PromptPickerProps) {
                     <span className={c.promptTitle}>{row.title}</span>
                   </span>
                   <span className={c.skillDescription} title={row.text}>
-                    {promptPreview(row.text)}
+                    {promptSummary(row)}
                   </span>
                 </div>
               ))}

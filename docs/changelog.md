@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- Choosing a prompt in `/code` is easier: each prompt says what it does, they're grouped with your recent ones on
+  top, and you can read a prompt's words before you start it.
+- Eighteen new ambitious prompts, from making everything 100× faster to challenging your idea. The ones that need to
+  know what to work on ask you first, and they never merge into main by themselves.
+- “Let it reshape the code” is now “Let it improve nearby code”, which says what it does.
 - The council's wombats wear their maker's colours: Claude in orange, ChatGPT in green and Gemini in blue.
 - The Software page's flowing lines run smoothly: they no longer jump when the numbers update.
 - Whombat settles the T3 Code threads a project starts once it is done with them, so your T3 Code list stays tidy.

@@ -4,7 +4,15 @@
  * with the prompt's words for a new T3 Code thread and records the run. Needs Postgres: every write goes through the
  * commit pipeline, and using one stores the message, its turn and the brief event the turn reads.
  */
-import { api, buildPath, newId, PROMPT_MERGE_MARK, PROMPT_OWN_IT_LINE, STARTER_PROMPTS } from '@whombat/core';
+import {
+  api,
+  buildPath,
+  newId,
+  PROMPT_MERGE_MARK,
+  PROMPT_OWN_IT_LINE,
+  STARTER_PROMPTS,
+  starterPromptOf,
+} from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { catalogConnections, dispatches, messages, prompts, t3Watches } from '../db/schema/index';
@@ -307,6 +315,27 @@ describe('the person’s prompts', () => {
       expect(brief).toContain(PROMPT_OWN_IT_LINE);
       expect(brief).toContain(PROMPT_MERGE_MARK);
       expect(brief).toContain('claude-opus-5-5');
+      await db().update(dispatches).set({ state: 'done' });
+    });
+
+    it('needs the answer to a prompt’s question, gives it to the thread under it and never merges a big swing', async () => {
+      const unanswered = await call(
+        'use',
+        { promptId: 'starter-challenge-idea' },
+        { conversationId: IDS.dmDusty, project: PROJECT, merge: true },
+      );
+      expect(unanswered.status).toBe(409);
+      const res = await call(
+        'use',
+        { promptId: 'starter-challenge-idea' },
+        { conversationId: IDS.dmDusty, project: PROJECT, merge: true, answer: 'Drop the outbox worker.' },
+      );
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const brief = (await agentBriefOf(db(), t.burrowId, res.body.messageId, IDS.dusty)) ?? '';
+      const question = starterPromptOf('starter-challenge-idea')?.ask?.question ?? '';
+      expect(question).not.toBe('');
+      expect(brief).toContain(`${question}\nDrop the outbox worker.`);
+      expect(brief).not.toContain(PROMPT_MERGE_MARK);
       await db().update(dispatches).set({ state: 'done' });
     });
 

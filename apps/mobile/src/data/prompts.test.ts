@@ -4,6 +4,8 @@
  */
 import { defaultSlashCommands, promptWords } from '@whombat/client';
 import {
+  PROMPT_ASK_MAX,
+  PROMPT_DESCRIPTION_MAX,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
   type Prompt,
@@ -14,6 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { COUNCIL_PROVIDER_OPTIONS } from '../fixtures/councilSetups';
 import {
   canRestorePrompts,
+  codePromptDetail,
+  codePromptList,
   promptAiFromMenu,
   promptAiLine,
   promptCanSave,
@@ -25,6 +29,7 @@ import {
   slashCommandRows,
   slashQuery,
   slashRows,
+  spokenParts,
 } from './prompts';
 
 const now = new Date(2026, 10, 12, 15, 0);
@@ -34,7 +39,11 @@ function prompt(over: Partial<Prompt> = {}): Prompt {
   return {
     id: 'prm_one',
     title: 'Find what’s broken',
+    description: null,
     text: 'Read this entire project.\nThen fix it.',
+    group: 'yours',
+    ask: null,
+    skills: [],
     onRepository: true,
     ownIt: false,
     merge: false,
@@ -49,7 +58,16 @@ function prompt(over: Partial<Prompt> = {}): Prompt {
 
 const starters = (): Prompt[] =>
   STARTER_PROMPTS.map((s) =>
-    prompt({ id: starterPromptId(s.key), title: s.title, text: s.text, starter: true }),
+    prompt({
+      id: starterPromptId(s.key),
+      title: s.title,
+      description: s.description,
+      text: s.text,
+      group: s.group,
+      ask: s.ask,
+      skills: [...s.skills],
+      starter: true,
+    }),
   );
 
 describe('/ in the composer', () => {
@@ -87,6 +105,86 @@ describe('/ in the composer', () => {
   it('puts words in the draft or asks which repository', () => {
     expect(promptChoice({ onRepository: false })).toBe('draft');
     expect(promptChoice({ onRepository: true })).toBe('repository');
+  });
+});
+
+describe('/code’s list and a prompt’s view', () => {
+  const list = () => [
+    ...starters(),
+    prompt({
+      id: 'prm_mine',
+      title: 'Tidy the sync',
+      runs: [{ projectId: 'a', title: 'Whombat', at: daysAgo(1) }],
+    }),
+  ];
+
+  it('offers All and each section there is, and a chip shows only its section', () => {
+    const all = codePromptList(list(), '', 'all');
+    expect(all.chips.map((c) => c.id)).toEqual([
+      'all',
+      'recent',
+      'clean',
+      'correct',
+      'speed',
+      'docs',
+      'big',
+      'yours',
+    ]);
+    expect(all.groups.map((g) => g.id)).toEqual([
+      'recent',
+      'clean',
+      'correct',
+      'speed',
+      'docs',
+      'big',
+      'yours',
+    ]);
+    const big = codePromptList(list(), '', 'big');
+    expect(big.chips.find((c) => c.on)?.id).toBe('big');
+    expect(big.groups.map((g) => g.id)).toEqual(['big']);
+    expect(big.groups[0]?.lines.every((l) => l.big)).toBe(true);
+    // A chip whose section is gone counts as All; the chips stay while something is typed.
+    expect(codePromptList(starters(), '', 'yours').chips[0]?.on).toBe(true);
+    expect(codePromptList(list(), 'zzz', 'all')).toMatchObject({ groups: [] });
+    expect(codePromptList(list(), 'zzz', 'all').chips).toHaveLength(8);
+  });
+
+  it('marks the ones that ask, keeps keys unique and shows the description', () => {
+    const { groups } = codePromptList(list(), '', 'all');
+    const lines = groups.flatMap((g) => g.lines);
+    expect(new Set(lines.map((l) => l.key)).size).toBe(lines.length);
+    const asking = lines.filter((l) => l.asks);
+    expect(asking.length).toBeGreaterThan(0);
+    expect(asking.every((l) => l.label.includes(l.asks ?? '-'))).toBe(true);
+    const mine = lines.find((l) => l.key === 'yours-prm_mine');
+    expect(mine?.summary).toBe('Read this entire project.');
+    expect(groups[0]?.lines.map((l) => l.id)).toEqual(['prm_mine']);
+  });
+
+  it('joins a label’s parts with one full stop each', () => {
+    expect(spokenParts(['Swarm', 'Finds alternatives.', null, 'Never merges by itself'])).toBe(
+      'Swarm. Finds alternatives. Never merges by itself',
+    );
+    expect(spokenParts(['Which part?', ' ', 'Big'])).toBe('Which part? Big');
+  });
+
+  it('a prompt’s view: its group, the skills, where it ran, and no description', () => {
+    const d = codePromptDetail(
+      prompt({
+        skills: ['swarm'],
+        group: 'big',
+        runs: [{ projectId: 'b', title: 'Fusebox', at: daysAgo(3) }],
+      }),
+      now,
+    );
+    expect(d).toMatchObject({
+      group: promptWords().code.groups.big,
+      big: true,
+      description: null,
+      firstLine: 'Read this entire project.',
+      skills: ['swarm'],
+      ran: ['Fusebox · Ran 3 days ago'],
+    });
   });
 });
 
@@ -136,6 +234,7 @@ describe('Settings → You → Prompts', () => {
     expect(line.preview).toBe('Read this entire project.');
     expect(line.ran).toBe('Ran 3 days ago · Fusebox');
     expect(promptListLine(prompt(), now).ran).toBeNull();
+    expect(promptListLine(prompt({ description: 'Finds bugs.' }), now).preview).toBe('Finds bugs.');
   });
 
   it('offers Whombat’s prompts back when T3 Code is connected and one is gone or changed', () => {
@@ -170,20 +269,48 @@ describe('the editor', () => {
     expect(promptCanSave({ ...original, title: 'x'.repeat(PROMPT_TITLE_MAX + 1) }, null)).toBe(false);
     expect(promptCanSave({ ...original, text: 'x'.repeat(PROMPT_TEXT_MAX + 1) }, null)).toBe(false);
     expect(promptCanSave(promptDraftFor(null, 'Hello'), null)).toBe(true);
+    expect(promptCanSave({ ...original, description: 'Finds bugs.' }, original)).toBe(true);
+    expect(promptCanSave({ ...original, ask: 'x'.repeat(PROMPT_ASK_MAX + 1) }, null)).toBe(false);
+    expect(promptCanSave({ ...original, description: 'x'.repeat(PROMPT_DESCRIPTION_MAX + 1) }, null)).toBe(
+      false,
+    );
+  });
+
+  it('opens on the description and the question, empty when there are none', () => {
+    const asks = prompt({ description: 'Finds bugs.', ask: { question: 'Which part?', hint: 'The sync' } });
+    expect(promptDraftFor(asks)).toMatchObject({ description: 'Finds bugs.', ask: 'Which part?' });
+    expect(promptDraftFor(prompt())).toMatchObject({ description: '', ask: '' });
   });
 
   it('sends the ownership switch, the merge and the AI only for a repository', () => {
     const ai = { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high', fast: null };
-    const draft = { title: ' T ', text: ' Words ', onRepository: false, ownIt: true, merge: true, ai };
+    const draft = {
+      title: ' T ',
+      description: ' ',
+      text: ' Words ',
+      ask: ' Which branch? ',
+      onRepository: false,
+      ownIt: true,
+      merge: true,
+      ai,
+    };
     expect(promptDraftBody(draft)).toEqual({
       title: 'T',
+      description: null,
       text: 'Words',
+      ask: null,
       onRepository: false,
       ownIt: false,
       merge: false,
       ai: null,
     });
-    expect(promptDraftBody({ ...draft, onRepository: true })).toMatchObject({ ownIt: true, merge: true, ai });
+    expect(promptDraftBody({ ...draft, onRepository: true })).toMatchObject({
+      ownIt: true,
+      merge: true,
+      ai,
+      ask: 'Which branch?',
+    });
+    expect(promptDraftBody({ ...draft, description: ' Tidies up. ' }).description).toBe('Tidies up.');
   });
 
   it('names the AI as T3 Code does, or its default', () => {

@@ -1,7 +1,7 @@
 /**
  * Settings → You → Prompts on the phone (Whombat docs/decisions/prompts.md; app prompts-phone.md), beside Shared links
- * and drawn as it is: what prompts are, then every prompt (its title, its first line, where it last ran: “Ran 3 days
- * ago · Fusebox”), each opening its editor; New prompt; and, while one of Whombat's is gone or changed, “Bring back
+ * and drawn as it is: what prompts are, then every prompt (its title, its description or else its first line, where it
+ * last ran: “Ran 3 days ago · Fusebox”), each opening its editor; New prompt; and, while one of Whombat's is gone or changed, “Bring back
  * Whombat’s prompts” with what it does, asked first. Pulling down reads the list again. A Whombat from before prompts
  * says it needs an update (You shows no row to here then; a link still can). Bringing them back changes the list in
  * place, with a light tap.

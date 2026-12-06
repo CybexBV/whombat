@@ -1,20 +1,25 @@
 /**
- * The person's prompts in the demo world (Whombat docs/decisions/prompts.md; app prompts-phone.md): Whombat's six
+ * The person's prompts in the demo world (Whombat docs/decisions/prompts.md; app prompts-phone.md): Whombat's
  * starters, “Find what’s broken” run on Fusebox three days ago and on the Whombat repository last week, and one of Mara's
  * own that isn't for a repository; T3 Code's projects to run them on. Keeping, changing, removing and bringing back
- * prompts change them in memory as the server does. Using one is answered by the fixture server, which posts the
- * message (`ran` records where it ran). Pure TypeScript over `Response`.
+ * prompts change them in memory as the server does. Using one that asks a question is refused without its answer;
+ * otherwise the fixture server answers it, posting the message (`ran` records where it ran). Pure TypeScript over
+ * `Response`.
  */
 import {
   PROMPT_RUNS_MAX,
   type Prompt,
+  type PromptAsk,
   type PromptProject,
   type PromptProjectsResponse,
   type PromptsResponse,
+  promptMayMerge,
+  promptSkillsIn,
   type SavePromptBody,
   STARTER_PROMPTS,
   starterPromptId,
   starterPromptOf,
+  type UsePromptBody,
 } from '@whombat/core';
 
 /** What T3 Code has open on Mara's computer. */
@@ -31,7 +36,11 @@ function starters(now: Date): Prompt[] {
   return STARTER_PROMPTS.map((s) => ({
     id: starterPromptId(s.key),
     title: s.title,
+    description: s.description,
     text: s.text,
+    group: s.group,
+    ask: s.ask,
+    skills: [...s.skills],
     onRepository: s.onRepository,
     ownIt: false,
     merge: false,
@@ -61,7 +70,11 @@ function own(now: Date): Prompt {
   return {
     id: 'prm_weekly-note',
     title: 'Weekly note',
+    description: null,
     text: 'Write a short note on what changed on my servers this week, in plain words, for the family group chat.',
+    group: 'yours',
+    ask: null,
+    skills: [],
     onRepository: false,
     ownIt: false,
     merge: false,
@@ -78,6 +91,19 @@ function json(body: unknown, status = 200): Response {
 }
 
 const notFound = () => json({ error: { code: 'not_found', message: 'That prompt is gone.' } }, 404);
+
+/** A saved description: absent keeps what it had, null or empty is none. */
+function savedDescription(given: string | null | undefined, was: string | null): string | null {
+  return given === undefined ? was : given?.trim() || null;
+}
+
+/** A saved question: absent keeps what it had (its placeholder too while the words stay), null or empty is none. */
+function savedAsk(given: string | null | undefined, was: PromptAsk | null): PromptAsk | null {
+  if (given === undefined) return was;
+  const question = given?.trim();
+  if (!question) return null;
+  return question === was?.question ? was : { question, hint: null };
+}
 
 export interface PromptFixtureOptions {
   now: () => Date;
@@ -119,6 +145,10 @@ export function createPromptFixtures(options: PromptFixtureOptions): PromptFixtu
           const prompt: Prompt = {
             id: `prm_new${next++}`,
             ...b,
+            description: savedDescription(b.description, null),
+            ask: b.onRepository ? savedAsk(b.ask, null) : null,
+            group: 'yours',
+            skills: promptSkillsIn(b.text),
             merge: b.merge ?? false,
             starter: false,
             edited: false,
@@ -137,7 +167,11 @@ export function createPromptFixtures(options: PromptFixtureOptions): PromptFixtu
           const prompt: Prompt = {
             ...was,
             ...b,
-            merge: b.merge ?? was.merge,
+            description: savedDescription(b.description, was.description),
+            ask: b.onRepository ? savedAsk(b.ask, was.ask) : null,
+            skills: was.starter ? was.skills : promptSkillsIn(b.text),
+            // A big swing never merges by itself, whatever is sent.
+            merge: promptMayMerge(was) && (b.merge ?? was.merge),
             edited: !!shipped && (b.title !== shipped.title || b.text !== shipped.text),
             updatedAt: now().toISOString(),
           };
@@ -155,8 +189,24 @@ export function createPromptFixtures(options: PromptFixtureOptions): PromptFixtu
           prompts = [...shipped, ...prompts.filter((p) => !p.starter)];
           return list();
         }
+        case 'prompts.use': {
+          // A prompt that asks a question goes nowhere without its answer, as on the box.
+          const asked = prompts.find((p) => p.id === params.promptId);
+          const b = JSON.parse(String(init?.body ?? '{}')) as Partial<UsePromptBody>;
+          if (asked?.ask && !b.answer?.trim())
+            return json(
+              {
+                error: {
+                  code: 'conflict',
+                  message: `This prompt asks “${asked.ask.question}” first. Answer it, or update the app if it has no field for it.`,
+                },
+              },
+              409,
+            );
+          // Else it posts a message: the fixture server answers it.
+          return null;
+        }
         default:
-          // `prompts.use` posts a message: the fixture server answers it.
           return null;
       }
     },

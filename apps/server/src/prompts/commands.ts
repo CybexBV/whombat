@@ -7,6 +7,7 @@ import {
   ConversationId,
   MessageId,
   newId,
+  PROMPT_ANSWER_MAX,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
   PROMPTS_MAX,
@@ -15,6 +16,7 @@ import {
   PromptId,
   promptLastRun,
   promptLine,
+  promptMayMerge,
   promptTask,
   promptTitleFrom,
   SavePromptBody,
@@ -104,6 +106,25 @@ function mergeOf(input: Pick<SavePromptBody, 'onRepository' | 'merge'>, was: boo
   return input.onRepository && (input.merge ?? was);
 }
 
+/** A description or question of the person's own prompt as kept: empty is none, absent (an older app) keeps it. */
+function ownLine(value: string | null | undefined, was: string | null): string | null {
+  return value === undefined ? was : value?.trim() || null;
+}
+
+/**
+ * A description or question on a shipped prompt's row: null while it is as shipped (so it follows what Whombat ships),
+ * '' when the person cleared it, absent (an older app) keeps it.
+ */
+function starterLine(
+  value: string | null | undefined,
+  shipped: string | null,
+  was: string | null,
+): string | null {
+  if (value === undefined) return was;
+  const line = value?.trim() ?? '';
+  return line === (shipped ?? '') ? null : line;
+}
+
 export const createPrompt = defineCommand({
   name: 'prompts.create',
   schema: SavePromptBody,
@@ -121,7 +142,9 @@ export const createPrompt = defineCommand({
         id: newId('prompt'),
         burrowId: ctx.burrow.id,
         title: input.title,
+        description: input.description?.trim() || null,
         text: input.text,
+        ask: (input.onRepository && input.ask?.trim()) || null,
         onRepository: input.onRepository,
         ownIt: input.ownIt,
         merge: input.onRepository && input.merge === true,
@@ -147,7 +170,9 @@ export const savePrompt = defineCommand({
         .update(prompts)
         .set({
           title: input.title,
+          description: ownLine(input.description, found.row.description),
           text: input.text,
+          ask: input.onRepository ? ownLine(input.ask, found.row.ask) : null,
           onRepository: input.onRepository,
           ownIt: input.ownIt,
           merge: mergeOf(input, found.row.merge),
@@ -166,10 +191,12 @@ export const savePrompt = defineCommand({
       .update(prompts)
       .set({
         title: input.title === starter.title ? null : input.title,
+        description: starterLine(input.description, starter.description, row.description),
         text: input.text === starter.text.trim() ? null : input.text,
+        ask: starterLine(input.ask, starter.ask?.question ?? null, row.ask),
         onRepository: input.onRepository,
         ownIt: input.ownIt,
-        merge: mergeOf(input, row.merge),
+        merge: mergeOf(input, row.merge) && promptMayMerge(starter),
         ai: input.ai,
         updatedAt: ctx.now,
       })
@@ -207,7 +234,9 @@ export const restorePrompts = defineCommand({
         .update(prompts)
         .set({
           title: null,
+          description: null,
           text: null,
+          ask: null,
           onRepository: starter.onRepository,
           ownIt: false,
           merge: false,
@@ -292,6 +321,7 @@ export const usePrompt = defineCommand({
     ai: LaunchAi.default({ kind: 'default' }),
     ownIt: z.boolean().optional(),
     merge: z.boolean().optional(),
+    answer: z.string().trim().min(1).max(PROMPT_ANSWER_MAX).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
@@ -299,10 +329,20 @@ export const usePrompt = defineCommand({
     const { prompt } = found;
     if (!prompt.onRepository)
       throw conflict('This prompt isn’t for a repository: its words go into your message instead.');
+    // Its words point at the answer (“the objective described below”): without one the thread has nothing to work on.
+    if (prompt.ask && !input.answer)
+      throw conflict(
+        `This prompt asks “${prompt.ask.question}” first. Answer it, or update the app if it has no field for it.`,
+      );
     const ownIt = input.ownIt ?? prompt.ownIt;
-    const merge = input.merge ?? prompt.merge;
+    const merge = (input.merge ?? prompt.merge) && promptMayMerge(prompt);
+    const answer =
+      prompt.ask && input.answer ? { question: prompt.ask.question, answer: input.answer } : null;
     // When it last ran here, read before this run is recorded: the thread can start from what changed since.
-    const task = promptTask({ text: prompt.text, ownIt, merge }, promptLastRun(prompt, input.project.id));
+    const task = promptTask(
+      { text: prompt.text, ownIt, merge, answer },
+      promptLastRun(prompt, input.project.id),
+    );
     const used = await dispatchCodePrompt(tx, ctx, {
       conversationId: input.conversationId,
       rootId: input.rootId,
