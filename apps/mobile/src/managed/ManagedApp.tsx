@@ -764,7 +764,7 @@ export function ManagedApp() {
       onCommunity={setCommunity}
       note={passkeyNote}
       onNoteSeen={() => setPasskeyNote(null)}
-      {...(PASSKEYS && { onPasskey: () => runPasskey().then(() => undefined) })}
+      {...(PASSKEYS && { onPasskey: yourPasskey.run })}
     />
   );
 }
