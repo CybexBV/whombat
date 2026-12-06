@@ -633,8 +633,16 @@ async function financeRequirement<I>(
 
 type FinanceWork = (tx: Tx, ctx: ApplyContext, input: unknown, finance: FinanceApply) => Promise<unknown>;
 
-/** Each Finance command's own work, past its actor check: what one card of many answers runs for each answer. */
-const OWN_WORK = new WeakMap<CommandDef, FinanceWork>();
+/**
+ * Each Finance command's own work, past its actor check: what one card of many answers runs for each answer. Made on
+ * first use, never at load: Finance's modules import each other in a loop, so a command may be defined before this
+ * module's own lines have run.
+ */
+function ownWork(): WeakMap<CommandDef, FinanceWork> {
+  const held = ownWork as { works?: WeakMap<CommandDef, FinanceWork> };
+  held.works ??= new WeakMap();
+  return held.works;
+}
 
 /**
  * A Finance command's own work, as the owner's press runs it, inside a command whose own actor check let it through
@@ -648,7 +656,7 @@ export async function financeOwnWork<S extends z.ZodType, R>(
   input: z.input<S>,
   finance: FinanceApply,
 ): Promise<R> {
-  const work = OWN_WORK.get(command as unknown as CommandDef);
+  const work = ownWork().get(command as unknown as CommandDef);
   if (!work) throw new Error(`${command.name} is not a Finance command`);
   return (await work(tx, ctx, command.schema.parse(input), finance)) as R;
 }
@@ -691,7 +699,7 @@ export function financeCommand<S extends z.ZodType, R>(def: {
       return def.apply(tx, ctx, input, { ownerId });
     },
   });
-  OWN_WORK.set(made as unknown as CommandDef, def.apply as FinanceWork);
+  ownWork().set(made as unknown as CommandDef, def.apply as FinanceWork);
   return made;
 }
 
