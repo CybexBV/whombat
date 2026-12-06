@@ -155,6 +155,10 @@ const CLIENT_EN = {
   'settings.page.hardware.line': 'Voice typing, Bluetooth, hardware',
   'settings.page.hardware.terms':
     'voice typing dictation microphone bluetooth keyboard mouse speaker headphones hardware parts overview about',
+  'settings.page.homebox.title': 'Whombat Home',
+  'settings.page.homebox.line': 'Your Home box, pairing, the link',
+  'settings.page.homebox.terms':
+    'home box thuis pair unpair letters link key knx shelly victron menerga home assistant',
   'settings.page.news.title': 'News and weather',
   'settings.page.news.line': 'Your place and the news it reads',
   'settings.page.news.terms': 'news weather place location sources headlines',
@@ -1378,6 +1382,10 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.hardware.line': 'Spraaktypen, Bluetooth, hardware',
   'settings.page.hardware.terms':
     'spraaktypen dicteren microfoon bluetooth toetsenbord muis speaker koptelefoon hardware onderdelen overzicht over',
+  'settings.page.homebox.title': 'Whombat Home',
+  'settings.page.homebox.line': 'Je Home-box, koppelen, de verbinding',
+  'settings.page.homebox.terms':
+    'home box thuis koppelen ontkoppelen letters verbinding sleutel knx shelly victron menerga home assistant',
   'settings.page.news.title': 'Nieuws en weer',
   'settings.page.news.line': 'Je locatie en het nieuws dat Whombat leest',
   'settings.page.news.terms': 'nieuws weer locatie plaats bronnen koppen',

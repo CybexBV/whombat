@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- Settings has a Whombat Home page: pair a Home box by typing the six letters on its screen, see whether Whombat
+  reaches it, and unpair it again from either box.
 - Software projects react faster to GitHub checks: failing checks send the builder straight back without waiting on
   missing required checks, the assistant names which checks are still running after review passes, and a missing
   external required check pauses cleanly without losing the passed review.

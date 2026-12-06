@@ -1,9 +1,11 @@
-import { DESK_WIDGET_REF_RE, REALTIME_EVENT_TOPICS, TOPIC_KINDS } from '@whombat/core';
-import { OPERATION_SAFETY } from '@whombat/protocol/session';
+import { DESK_WIDGET_REF_RE, REALTIME_EVENT_TOPICS, RealtimeEvent, TOPIC_KINDS } from '@whombat/core';
+import { HomeBoxCallInput, HomeBoxCallOutput, OPERATION_SAFETY } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
+import { CALL_EXAMPLES, ERROR_EXAMPLES, LIVE_EXAMPLES } from '../src/examples.js';
 import {
   BOX_ASKS,
+  HOME_API,
   HOME_CALL_NAMES,
   HOME_CALLS,
   HOME_ERROR_CODES,
@@ -95,20 +97,39 @@ describe('names', () => {
     expect(all.filter((w) => /house/i.test(w))).toEqual([]);
   });
 
-  it('adds to Whombat only names Whombat has no use for', () => {
-    // Whombat's topic kinds and desk widget ref kinds, `house` among them as retired names that stay taken.
+  it('uses distinct names in Whombat that never clash with retired house or assistant home.', () => {
+    // Whombat's topic kinds and desk widget ref kinds: `house` stays retired, `homebox` is Whombat Home's topic.
     expect(TOPIC_KINDS).toContain('house');
-    expect(TOPIC_KINDS).not.toContain(HOME_IN_WHOMBAT.topicKind);
+    expect(TOPIC_KINDS).toContain(HOME_IN_WHOMBAT.topicKind);
     expect(DESK_WIDGET_REF_RE.test('house:x')).toBe(true);
-    expect(DESK_WIDGET_REF_RE.test(`${HOME_IN_WHOMBAT.widgetRefKind}:x`)).toBe(false);
-    // Every session operation (each has its safety row) and realtime event: none taken, and none under `home.`, which the assistant's own Home
-    // screen uses (`home.overview`, the `home.changed` event).
+    // The one session operation (`homeBox.call`) and realtime event (`homeBox.message`) are distinct from `home.*`.
     expect(Object.keys(OPERATION_SAFETY)).toContain('home.overview');
-    expect(Object.keys(OPERATION_SAFETY)).not.toContain(HOME_IN_WHOMBAT.op);
+    expect(Object.keys(OPERATION_SAFETY)).toContain(HOME_IN_WHOMBAT.op);
     expect(Object.keys(REALTIME_EVENT_TOPICS)).toContain('home.changed');
-    expect(Object.keys(REALTIME_EVENT_TOPICS)).not.toContain(HOME_IN_WHOMBAT.event);
+    expect(Object.keys(REALTIME_EVENT_TOPICS)).toContain(HOME_IN_WHOMBAT.event);
     expect(HOME_IN_WHOMBAT.op.startsWith('home.')).toBe(false);
     expect(HOME_IN_WHOMBAT.event.startsWith('home.')).toBe(false);
     expect(HOME_IN_WHOMBAT.placePath).not.toBe('/house');
+  });
+
+  it('keeps protocol HomeBoxCall and core homeBox.message shapes in sync with @whombat/home-api', () => {
+    for (const [call, example] of Object.entries(CALL_EXAMPLES)) {
+      expect(
+        HomeBoxCallInput.safeParse({ api: HOME_API, lang: 'en', call, input: example.input }).success,
+        call,
+      ).toBe(true);
+      expect(
+        HomeBoxCallOutput.safeParse({ ok: true, api: HOME_API, output: example.output }).success,
+        call,
+      ).toBe(true);
+    }
+    for (const [code, error] of Object.entries(ERROR_EXAMPLES)) {
+      expect(HomeBoxCallOutput.safeParse({ ok: false, api: HOME_API, error }).success, code).toBe(true);
+    }
+    for (const [kind, message] of Object.entries(LIVE_EXAMPLES)) {
+      expect(RealtimeEvent.safeParse({ type: 'homeBox.message', api: HOME_API, message }).success, kind).toBe(
+        true,
+      );
+    }
   });
 });

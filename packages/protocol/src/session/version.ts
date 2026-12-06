@@ -224,10 +224,15 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
  */
 export const BOX_WEBPUSH_MINOR = 89;
 
-// Minor 103 adds wire-efficiency capabilities (per-frame raw deflate on non-secret reads, conditional etags,
-// lightweight home.shell, ephemeral hosts.metrics deltas, preferences.updated, and optional summary/pagination params).
+// Minor 104 adds Whombat Home pairing and relay over `homeBox.call`, `homeBox.message`, and the `homebox:<burrowId>` topic.
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 103 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 104 };
+
+/**
+ * Session protocol minor (major 5) for Whombat Home (docs/decisions/home.md): the `homeBox.call` session request,
+ * the `homeBox.message` realtime event, and the `homebox:<burrowId>` topic for live updates from a paired Home box.
+ */
+export const HOME_BOX_MINOR = 104;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral

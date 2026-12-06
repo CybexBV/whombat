@@ -8,6 +8,7 @@
  */
 
 import { askTitle, needsYouListItems } from '@whombat/client';
+import type { FakeHomeBoxWorld } from '@whombat/client/home-box/fake';
 import type { FakeMachine } from '@whombat/client/host/fake';
 import { createSkillLibraryWorld } from '@whombat/client/skill-library/fixtures';
 import type { FakeVoiceWorld } from '@whombat/client/voice/fake';
@@ -250,6 +251,12 @@ export interface WebFixtureOptions {
    * answers `voice.get` as one without it, and the screens stay as the mocks draw them.
    */
   voice?: FakeVoiceWorld | false;
+  /**
+   * Whombat Home (`homeBoxFixtures.ts`, docs/decisions/home.md): the made-up Home box's world (`FakeHomeBoxWorld`) for
+   * Settings → Whombat Home. Default: `VITE_FIXTURE_HOMEBOX` (or the page's storage), else `waiting`: one Home box
+   * showing `KXQ MTR`.
+   */
+  homeBox?: FakeHomeBoxWorld;
   /**
    * With the box: its battery in “How it’s doing” (AP-3021), plugged in (`ac`) or on battery. Default:
    * `VITE_FIXTURE_POWER`, else plugged in when there is a desk (a laptop has a battery), else none.

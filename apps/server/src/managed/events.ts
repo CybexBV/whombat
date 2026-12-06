@@ -592,10 +592,11 @@ export class SessionEventLog {
     const db = this.services.db;
     let burrowId: string | null = null;
     switch (parsed.kind) {
-      // The servers' topics are named by their burrow, like the burrow's own.
+      // The servers' and Home box's topics are named by their burrow, like the burrow's own.
       case 'burrow':
       case 'hosts':
       case 'hosts-metrics':
+      case 'homebox':
         burrowId = parsed.id;
         break;
       case 'me': {

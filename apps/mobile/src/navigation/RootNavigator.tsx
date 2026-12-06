@@ -1031,6 +1031,14 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
                 .SettingsHardwareScreen
             }
           />
+          {/* Settings → Whombat Home: pairing the Home box (home.md). */}
+          <Stack.Screen
+            name="SettingsHomeBox"
+            getComponent={() =>
+              (require('../settings/HomeBoxScreen') as typeof import('../settings/HomeBoxScreen'))
+                .SettingsHomeBoxScreen
+            }
+          />
           <Stack.Screen
             name="SettingsHelp"
             getComponent={() =>

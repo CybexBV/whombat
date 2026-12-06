@@ -60,17 +60,18 @@ export const TOPIC_KINDS = [
   'canvas',
   'hosts',
   'hosts-metrics',
+  'homebox',
   'house',
 ] as const;
 export type TopicKind = (typeof TOPIC_KINDS)[number];
 
 /**
  * `burrow:<burrowId>`, `conv:<conversationId>`, `run:<runId>`, `me:<principalId>`, `canvas:<canvasId>`,
- * `hosts:<burrowId>`, `hosts-metrics:<burrowId>`, `house:<burrowId>`.
+ * `hosts:<burrowId>`, `hosts-metrics:<burrowId>`, `homebox:<burrowId>`, `house:<burrowId>`.
  */
 export const Topic = z
   .string()
-  .regex(/^(burrow|conv|run|me|canvas|hosts-metrics|hosts|house):[A-Za-z0-9_-]{1,80}$/);
+  .regex(/^(burrow|conv|run|me|canvas|hosts-metrics|hosts|homebox|house):[A-Za-z0-9_-]{1,80}$/);
 export type Topic = z.infer<typeof Topic>;
 
 export const topics = {
@@ -81,10 +82,13 @@ export const topics = {
   canvas: (canvasId: string) => `canvas:${canvasId}`,
   hosts: (burrowId: string) => `hosts:${burrowId}`,
   hostsMetrics: (burrowId: string) => `hosts-metrics:${burrowId}`,
+  homebox: (burrowId: string) => `homebox:${burrowId}`,
 } as const;
 
 export function parseTopic(topic: string): { kind: TopicKind; id: string } | null {
-  const m = /^(burrow|conv|run|me|canvas|hosts-metrics|hosts|house):([A-Za-z0-9_-]{1,80})$/.exec(topic);
+  const m = /^(burrow|conv|run|me|canvas|hosts-metrics|hosts|homebox|house):([A-Za-z0-9_-]{1,80})$/.exec(
+    topic,
+  );
   return m ? { kind: m[1] as TopicKind, id: m[2] as string } : null;
 }
 
@@ -360,6 +364,17 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
   ev('hosts.metrics', { updates: z.array(HostMetricDelta).max(200) }),
   /** Account preferences changed on another device (topic `me`). */
   ev('preferences.updated', { preferences: Preferences }),
+  /**
+   * Live message for a paired Whombat Home box (docs/decisions/home.md): pairing and link changes go on `burrow`
+   * (and members' `me`), while live values, Compare and box status go on `homebox`.
+   */
+  ev('homeBox.message', {
+    api: z.object({
+      major: z.number().int().min(1).max(65_535),
+      minor: z.number().int().min(0).max(65_535),
+    }),
+    message: z.looseObject({ kind: z.string().regex(/^[a-z][a-z_]{0,31}$/) }),
+  }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEvent>;
 export type RealtimeEventType = RealtimeEvent['type'];
@@ -424,6 +439,7 @@ export const REALTIME_EVENT_TOPICS: Record<RealtimeEventType, readonly TopicKind
   'finance.changed': ['me'],
   'hosts.metrics': ['hosts-metrics'],
   'preferences.updated': ['me'],
+  'homeBox.message': ['burrow', 'homebox', 'me'],
 };
 
 /** How long a typing / thinking indicator lives without a refresh. */

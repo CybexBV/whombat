@@ -3,6 +3,7 @@ import { type AnyEndpoint, api } from '@whombat/core/contracts';
 import { SESSION_OPERATIONS } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import { DESK_QUERY_KEY } from '../desk/react';
+import { HOME_BOX_STATUS_KEY } from '../homeBox/react';
 import { BURROW } from '../test/fixtures';
 import { invalidateForResync, TOPIC_ENDPOINTS } from './connect';
 import { endpointScope } from './keys';
@@ -24,7 +25,7 @@ const invalidated = (qc: QueryClient) =>
     .sort();
 
 describe('resync after a reconnect (WE-04)', () => {
-  it('names only real read endpoints, or session-native reads cached under their op (desk.get)', () => {
+  it('names only real read endpoints, session-native reads cached under their op (desk.get), or Whombat Home’s', () => {
     const reads = new Set(
       Object.values(api).flatMap((group) =>
         Object.values(group as Record<string, AnyEndpoint>)
@@ -35,9 +36,23 @@ describe('resync after a reconnect (WE-04)', () => {
     const sessionReads = new Set(
       [...SESSION_OPERATIONS.values()].filter((spec) => !spec.mutating).map((spec) => spec.op),
     );
+    // Whombat Home's one request carries reads and changes alike, so it counts as changing; its reads are cached under
+    // `homeBox`.
+    const homeReads = new Set(SESSION_OPERATIONS.has('homeBox.call') ? ['homeBox'] : []);
     for (const ids of Object.values(TOPIC_ENDPOINTS))
       for (const id of ids)
-        expect(reads.has(id) || sessionReads.has(id), `${id} is a read endpoint`).toBe(true);
+        expect(reads.has(id) || sessionReads.has(id) || homeReads.has(id), `${id} is a read endpoint`).toBe(
+          true,
+        );
+  });
+
+  it('a reconnect reads again whether a Home box is paired, for owners and members', () => {
+    for (const topic of ['burrow:brw_hq', 'me:prn_mara']) {
+      const qc = new QueryClient();
+      qc.setQueryData(HOME_BOX_STATUS_KEY, { paired: false });
+      invalidateForResync(qc, { reason: 'reconnect', topics: [topic] });
+      expect(invalidated(qc)).toEqual(['homeBox']);
+    }
   });
 
   it('a me topic refetches the desk screen (desk.changed travels there)', () => {

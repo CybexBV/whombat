@@ -214,6 +214,7 @@ decision gets a row in the section it belongs to.
 | HOM-12…HOM-14 | Whombat keeps no table, backup kind or reserved name for Home; the Home box's backups and updates pass through Whombat unread. (`home.md`) |
 | HOM-15, HOM-17, HOM-18 | Home is a place only while a Home box is paired; its widgets show on Screens, and doors and gates open without unlocking only where an owner chose so. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
+| HOM-20, HOM-21 | Owners pair and unpair a Home box at Settings → This Whombat → Whombat Home, on the web and the phone; unpairing on either side unpairs both. (`home.md`) |
 
 ## Conversations and behaviour
 

@@ -2008,6 +2008,30 @@ cases.push(
       });
     },
   },
+  {
+    type: 'homeBox.message',
+    name: 'invalidates homeBox queries on pairing and link messages',
+    seed: (qc) => {
+      qc.setQueryData([QUERY_ROOT, 'homeBox', 'box.status'], { paired: false });
+    },
+    events: [
+      [
+        { type: 'homeBox.message', api: { major: 1, minor: 0 }, message: { kind: 'pairing', paired: true } },
+        1,
+      ],
+      [
+        {
+          type: 'homeBox.message',
+          api: { major: 1, minor: 0 },
+          message: { kind: 'link', state: 'connected', since: '2026-12-06T12:00:00.000Z' },
+        },
+        2,
+      ],
+    ],
+    check: (qc) => {
+      expect(qc.getQueryState([QUERY_ROOT, 'homeBox', 'box.status'])?.isInvalidated).toBe(true);
+    },
+  },
 );
 
 function run_(c: Case, steps: Step[]) {

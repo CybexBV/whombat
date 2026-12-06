@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll } from 'vitest';
 import { createBurrow } from '../commands/burrows';
 import { applianceEndpoints, principals } from '../db/schema/index';
+import type { HomeBoxServiceOptions } from '../home-box/service';
 import { localId } from '../managed/audit';
 import type { SessionTransport } from '../managed/direct/transport';
 import { ManagedRuntime } from '../managed/runtime';
@@ -62,6 +63,8 @@ export function useManagedRuntime(
     prepare?: (manager: FakeManager) => void;
     /** The content key's signature for turning Whombat Link on (the boot's, from `device.json`). */
     contentProof?: () => Promise<string | null>;
+    /** Whombat Home pairing/link overrides for tests. */
+    homeBox?: HomeBoxServiceOptions;
   } = {},
 ): ManagedTest {
   const t = useTestServer({
@@ -80,6 +83,7 @@ export function useManagedRuntime(
       ...(options.contentProof ? { contentProof: options.contentProof } : {}),
       ...(options.events ? { events: options.events } : {}),
       ...(options.sessions ? { sessions: options.sessions } : {}),
+      ...(options.homeBox ? { homeBox: options.homeBox } : {}),
     });
     await runtime.start();
   });

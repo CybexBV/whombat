@@ -233,6 +233,7 @@ import {
 } from './enrollment.js';
 import { FINANCE_EXPORT_READ_OPS, FINANCE_SECRET_OPS } from './finance.js';
 import { HostHardwareInput, HostHardwareOutput } from './hardware.js';
+import { HomeBoxCallInput, HomeBoxCallOutput } from './home-box.js';
 import { HostMetricsInput, HostMetricsOutput } from './host.js';
 import {
   LicenceRefreshInput,
@@ -965,6 +966,9 @@ const SESSION_SPECS = [
   session('voice.fetchModel', VoiceModelInput, VoiceTyping, 'app'),
   session('voice.removeModel', VoiceModelInput, VoiceTyping, 'app'),
   session('voice.setDutchVoice', VoiceDutchInput, VoiceTyping, 'app'),
+  // Whombat Home (docs/decisions/home.md): one shared request carrying pairing and Home box calls. Ephemeral and
+  // secret because pairing carries the six letters and Whombat keeps no Home tables or receipts.
+  session('homeBox.call', HomeBoxCallInput, HomeBoxCallOutput, 'app', true, true, true),
 ];
 
 /** `enroll.claim`, `backup.runNow`, … — every session-native operation (`SESSION_OPERATIONS`). */

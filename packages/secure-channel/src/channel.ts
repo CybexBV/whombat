@@ -178,6 +178,21 @@ export interface ResponderOptions {
   crypto?: ICryptoInterface;
 }
 
+/**
+ * Initiator options for an explicit PAKE pairing channel (such as Whombat Home pairing, `whombat-home-pair/1`),
+ * where the remote peer's full PeerId is authenticated immediately afterward by CPace key confirmation.
+ */
+export interface PairingInitiatorOptions {
+  stream: ByteStream;
+  identity: Identity;
+  /** Explicit non-session pairing prologue; `DEFAULT_PROLOGUE` is refused. */
+  prologue: string | Uint8Array;
+  /** Optional lowercase 8-char base32 fingerprint prefix checked before returning the channel. */
+  expectedFingerprintPrefix?: string;
+  limits?: ChannelLimits;
+  crypto?: ICryptoInterface;
+}
+
 interface Handshaked {
   raw: ByteStreamMessageStream;
   secured: MessageStream;
@@ -927,6 +942,55 @@ export async function openInitiator(options: InitiatorOptions): Promise<SecureCo
     const err = new PeerMismatchError('appliance fingerprint does not match the claim card');
     hs.secured.abort(err);
     throw err;
+  }
+  return established(new Connection('initiator', hs, limits));
+}
+
+const DEFAULT_PROLOGUE_BYTES = new TextEncoder().encode(DEFAULT_PROLOGUE);
+const FINGERPRINT_PREFIX_RE = /^[a-z2-7]{8}$/;
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * Pairing initiator: runs Noise XX as initiator with a mandatory non-session pairing prologue (such as
+ * `whombat-home-pair/1`) and an optional 8-char base32 fingerprint prefix check, for flows where the peer's
+ * full identity is authenticated by an application-level PAKE (CPace) immediately after the handshake.
+ */
+export async function openPairingInitiator(options: PairingInitiatorOptions): Promise<SecureConnection> {
+  const limits = options.limits ?? {};
+  validateLimits(limits);
+  const prologue = prologueBytes(options.prologue);
+  if (prologue.byteLength === 0 || bytesEqual(prologue, DEFAULT_PROLOGUE_BYTES)) {
+    const err = new HandshakeFailedError('openPairingInitiator requires an explicit non-session prologue');
+    options.stream.abort(err);
+    throw err;
+  }
+  const prefix = options.expectedFingerprintPrefix;
+  if (prefix !== undefined && !FINGERPRINT_PREFIX_RE.test(prefix)) {
+    const err = new PeerMismatchError('malformed fingerprint prefix');
+    options.stream.abort(err);
+    throw err;
+  }
+  const hs = await handshake(
+    'initiator',
+    options.stream,
+    options.identity,
+    prologue,
+    limits,
+    undefined,
+    options.crypto,
+  );
+  if (prefix !== undefined) {
+    const actualPrefix = fingerprint(hs.remotePeerId).replace(/-/g, '').slice(0, 8).toLowerCase();
+    if (actualPrefix !== prefix) {
+      const err = new PeerMismatchError('peer fingerprint prefix does not match expected handle');
+      hs.secured.abort(err);
+      throw err;
+    }
   }
   return established(new Connection('initiator', hs, limits));
 }

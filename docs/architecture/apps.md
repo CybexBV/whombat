@@ -190,7 +190,9 @@ field that matches each page's name, line and terms (older names among them), wh
 page that fixes it), then four headings — You (Profile, Notifications, Look and language, Sign-in and security), the
 assistant by its name ({Name}, AI and model, What {Name} may do, Skills and prompts), Connected (Connections, Shared
 links on a box) and This Whombat (How it’s doing, Network and access, Backups, Updates, Screens where it has one, Voice
-and devices, News and weather where it answers them, Help and about). Each setting is on one page; a page is sections you
+and devices, Whombat Home for the owner where the Whombat speaks it, News and weather where it answers them, Help and
+about). Whombat Home pairs a Home box by the six letters on its screen and unpairs it, through the one Home request
+(`@whombat/client` `homeBox/`, web `features/homeBox/`, the phone's `settings/HomeBoxScreen.tsx`). Each setting is on one page; a page is sections you
 scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page
 (Phone app, the audit log, Memory, Looks ahead, Council, AI on this Whombat, Running). What the assistant may do holds
 every permission by thing in the words Just watch · Ask me first · Go ahead, its keys, the commands always allowed

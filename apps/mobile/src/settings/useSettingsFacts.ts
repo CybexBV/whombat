@@ -10,12 +10,14 @@ import { useQuery } from '@tanstack/react-query';
 import type { SettingsPageId } from '@whombat/client';
 import { deskScreenLine, deskSectionShown } from '@whombat/client/desk';
 import { useDesk, useDeskScreens } from '@whombat/client/desk/react';
+import { homeBoxSettingsShown } from '@whombat/client/home-box';
 import { updateReady, type WhombatOverview, whombatOverview } from '@whombat/client/managed';
 import { placeNewsShown, useChannels, useSessionProtocol } from '@whombat/client/react';
 import Constants from 'expo-constants';
 import { useMemo } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { connectionsLine } from '../data/connections';
+import { useIsOwner } from '../data/role';
 import { useAgentWords, useTheAgentHere } from '../data/useAgent';
 import { useConnections } from '../data/useConnections';
 import { useI18n } from '../i18n';
@@ -118,13 +120,17 @@ function useScreensLine(): string | null {
 /** The pages this phone shows here, in the list's order. */
 export function useSettingsPagesHere(): SettingsPageId[] {
   const { mode, slug } = useBurrowBase();
-  const news = placeNewsShown(useSessionProtocol());
+  const protocol = useSessionProtocol();
+  const news = placeNewsShown(protocol);
   const screens = useScreensLine() !== null;
   // People where the Whombat takes members: it answers its channels (members-channels.md).
   const people = useChannels(mode === 'managed' ? slug : null).data !== undefined;
+  // Whombat Home for the owner of a Whombat that speaks it, and in the demo, whose made-up Home box pairs (home.md).
+  const owner = useIsOwner();
+  const homeBox = mode === 'fixtures' || homeBoxSettingsShown({ protocol, owner });
   return useMemo(
-    () => phonePagesHere({ managed: mode === 'managed', news, screens, people }),
-    [mode, news, screens, people],
+    () => phonePagesHere({ managed: mode === 'managed', news, screens, people, homeBox }),
+    [mode, news, screens, people, homeBox],
   );
 }
 
