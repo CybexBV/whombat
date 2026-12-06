@@ -64,7 +64,7 @@ import { fxRateOf } from './model';
 import { PaysItemModal } from './PaysItemModal';
 import { draftTitle, titleWords } from './pageModel';
 import { DossierLink, EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
-import { cardShopWords, localDay, paymentHintWords, paymentWords } from './paymentRulesModel';
+import { cardMomentWords, cardShopName, localDay, paymentHintWords, paymentWords } from './paymentRulesModel';
 import { ReceiptModal } from './ReceiptModal';
 import { type FinanceSearch, STAGING } from './search';
 
@@ -507,9 +507,11 @@ function BankRow({
       {bankLineNoteText(n, line.amount, tr)}
     </small>
   ));
-  // A card payment's shop and moment in plain words, and the hints, on a waiting payment (from the payment rules minor).
+  // A card payment's shop as its name and its moment below, and the hints, on a waiting payment (from the payment rules
+  // minor, which sends the hints).
   const pw = paymentWords(fmt);
-  const card = hint ? cardShopWords(line.description, pw) : null;
+  const shop = hint ? cardShopName(line) : null;
+  const card = hint ? cardMomentWords(line.description, line.bookingDate, pw) : null;
   const hintsView = !proposal
     ? paymentHintWords(hint, localDay(), pw).map((h) => (
         <small key={h} data-payment-hint="">
@@ -521,7 +523,9 @@ function BankRow({
     <tr data-bank-line={line.id} data-status={line.status}>
       <td className={fin.date}>{fmt.dayShort(line.bookingDate)}</td>
       <td className={fin.nm}>
-        <b className={ignored ? fin.struck : undefined}>{bankLineName(line) ?? t('fin.bank.unknownWho')}</b>
+        <b className={ignored ? fin.struck : undefined}>
+          {shop ?? bankLineName(line) ?? t('fin.bank.unknownWho')}
+        </b>
         <small>{card ?? line.description.slice(0, 80)}</small>
       </td>
       <td className={fin.num}>{fmt.money(line.amount, line.currency)}</td>

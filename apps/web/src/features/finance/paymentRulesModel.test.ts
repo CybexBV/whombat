@@ -7,6 +7,8 @@ import type { FinanceBankLine, FinancePaymentGroup, FinancePaymentHint } from '@
 import { describe, expect, it } from 'vitest';
 import {
   answerName,
+  cardMomentWords,
+  cardShopName,
   cardShopWords,
   groupAnswerTarget,
   groupMonths,
@@ -99,6 +101,11 @@ describe('a waiting payment’s hints', () => {
     expect(cardShopWords(CARD, w)).toBe(
       'fin.pr.card {"shop":"Voorbeeld Print, Utrecht","day":"day:2026-11-04","time":"10:42"}',
     );
+    expect(cardMomentWords(CARD, '2026-11-04', w)).toBe('fin.pr.cardMoment {"when":"10:42"}');
+    expect(cardMomentWords(CARD, '2026-11-05', w)).toBe('fin.pr.cardMoment {"when":"day:2026-11-04 10:42"}');
+    expect(cardMomentWords('Abonnement', '2026-11-04', w)).toBeNull();
+    expect(cardShopName({ counterpartyName: null, description: CARD })).toBe('Voorbeeld Print, Utrecht');
+    expect(cardShopName({ counterpartyName: 'Voorbeeld Print B.V.', description: CARD })).toBeNull();
     expect(paymentRowWords({ description: CARD }, undefined, '2026-12-06', w)).toEqual([]);
     expect(paymentRowWords({ description: CARD }, hint(), '2026-12-06', w)).toHaveLength(1);
   });

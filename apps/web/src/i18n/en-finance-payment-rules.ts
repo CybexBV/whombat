@@ -43,6 +43,7 @@ export const EN_FINANCE_PAYMENT_RULES = {
 
   // What a waiting payment's row knows
   'fin.pr.card': '{shop} · card · {day} {time}',
+  'fin.pr.cardMoment': 'card · {when}',
   'fin.pr.last': 'Last time: {answer}',
   'fin.pr.probablyInvoice': 'Probably a {name} invoice',
   'fin.pr.noInvoiceYet': 'No invoice from {name} for this payment yet',

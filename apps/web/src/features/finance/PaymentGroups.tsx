@@ -32,6 +32,7 @@ import css from './PaymentGroups.module.css';
 import { FinanceModal, fin, Notice, Refusal, today } from './parts';
 import {
   answerName,
+  cardMomentWords,
   groupAnswerTarget,
   groupName,
   groupSuggestion,
@@ -146,6 +147,8 @@ function PaymentGroupCard({
   const oneTap = suggestion ? oneTapBody(suggestion.answer) : null;
   const target = groupAnswerTarget(group, leftOut);
   const shown = open ? lines : lines.slice(-SHORT);
+  const lineWords = (l: (typeof lines)[number]) =>
+    l.description ? (cardMomentWords(l.description, l.bookingDate, w) ?? l.description) : null;
   const named = groupName(group);
 
   const done = (result: FinanceBankAnswerGroupDone) => {
@@ -214,13 +217,13 @@ function PaymentGroupCard({
                 />
                 <span className={css.itemText}>
                   {fmt.dayShort(l.bookingDate)}
-                  {l.description ? <small>{l.description}</small> : null}
+                  {lineWords(l) ? <small>{lineWords(l)}</small> : null}
                 </span>
               </label>
             ) : (
               <span className={css.itemText}>
                 {fmt.dayShort(l.bookingDate)}
-                {l.description ? <small>{l.description}</small> : null}
+                {lineWords(l) ? <small>{lineWords(l)}</small> : null}
               </span>
             )}
             <span className={css.amt}>{fmt.money(l.amount, group.currency)}</span>

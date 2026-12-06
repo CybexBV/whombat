@@ -49,6 +49,7 @@ export const NL_FINANCE_PAYMENT_RULES = {
   'fin.pr.why.not_found': 'hij staat niet meer in de boeken.',
 
   'fin.pr.card': '{shop} · pin · {day} {time}',
+  'fin.pr.cardMoment': 'pin · {when}',
   'fin.pr.last': 'Vorige keer: {answer}',
   'fin.pr.probablyInvoice': 'Waarschijnlijk een factuur van {name}',
   'fin.pr.noInvoiceYet': 'Nog geen factuur van {name} voor deze betaling',

@@ -47,6 +47,16 @@ export function answerName(answer: FinanceSameWayAnswer, accountName: string | n
   }
 }
 
+/**
+ * The shop a payment was made at with a card, and its place, in plain capitals (“Voorbeeld Print, Utrecht”); null when
+ * the bank named the other party itself or the words aren't a card payment's.
+ */
+export function cardShopName(line: { counterpartyName?: string | null; description: string | null }) {
+  const card = line.counterpartyName?.trim() ? null : readCardShop(line.description);
+  if (!card) return null;
+  return card.place ? `${card.shop}, ${card.place}` : card.shop;
+}
+
 /** A card payment's shop, place and moment: “Voorbeeld Print, Utrecht · card · 4 Nov 10:42”; null for other words. */
 export function cardShopWords(
   description: string | null | undefined,
@@ -59,6 +69,21 @@ export function cardShopWords(
     day: w.dayShort(card.day),
     time: card.time,
   });
+}
+
+/**
+ * A card payment under its shop's name (a group's title, the Bank tab's name), after its booking day: “card · 10:42”,
+ * with the card's own day when the bank booked it later (“card · 3 Nov 18:20”); null for other words.
+ */
+export function cardMomentWords(
+  description: string | null | undefined,
+  bookedOn: string,
+  w: Pick<PaymentWords, 't' | 'dayShort'>,
+) {
+  const card = readCardShop(description);
+  if (!card) return null;
+  const when = card.day === bookedOn ? card.time : `${w.dayShort(card.day)} ${card.time}`;
+  return w.t('fin.pr.cardMoment', { when });
 }
 
 /**
@@ -158,9 +183,7 @@ export function groupMonths(from: string, to: string, w: Pick<PaymentWords, 'mon
  * the box gave; null when it gave none.
  */
 export function groupName(group: Pick<FinancePaymentGroup, 'name' | 'line'>): string | null {
-  const card = group.line.counterpartyName?.trim() ? null : readCardShop(group.line.description);
-  if (card) return card.place ? `${card.shop}, ${card.place}` : card.shop;
-  return group.name;
+  return cardShopName(group.line) ?? group.name;
 }
 
 /** A group's title: “KPN · 14 payments · €840 · Jan–Nov”. */
