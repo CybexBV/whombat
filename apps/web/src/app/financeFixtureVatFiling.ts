@@ -67,6 +67,8 @@ export function createVatFilingFixture(world: World) {
     today: string,
     /** The VAT return's lines to decide, so the checklist counts what the return shows. */
     toReview?: number,
+    /** The VAT return's bookings whose VAT is a guess, so the checklist says the return's count. */
+    vatGuesses?: number,
   ): FinanceVatFilingView | null {
     const admin = world.admins.find((a) => a.id === adminId);
     if (!admin) return null;
@@ -136,6 +138,7 @@ export function createVatFilingFixture(world: World) {
             readiness: fixturePeriodReadiness(world, admin, period, {
               filed: filing !== null,
               ...(toReview !== undefined ? { toReview } : {}),
+              ...(vatGuesses !== undefined ? { vatGuesses } : {}),
             }),
           }
         : {}),

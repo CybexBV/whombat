@@ -192,9 +192,10 @@ describe('the receipt form', () => {
 });
 
 describe('VAT that is a guess', () => {
-  it('says how many bookings’ VAT is a guess on the VAT return', async () => {
+  it('says once how many bookings’ VAT is a guess on the VAT return', async () => {
     open(`/finance/reports?admin=${TRADE}&report=vat`);
-    expect((await found('[data-vat-guesses]')).dataset.vatGuesses).toBe('2');
+    expect((await found('[data-readiness-item="vat-guesses"]')).textContent).toMatch(/\b2\b/);
+    expect(document.querySelector('[data-vat-guesses]')).toBeNull();
   });
 
   it('marks them on the accountant’s list', async () => {
