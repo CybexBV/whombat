@@ -352,6 +352,7 @@ them. How the split was made: `docs.md`.
 - `refactor-runtime-boundaries.md` — atomic dispatch, durable GitHub merges, shared recovery, catalog modules, handler contexts and runtime browser tests.
 - `tidy-writes.md` — what a backup's write barrier protects; every write outside the commit pipeline waits at it (`dbWrite`), and a test refuses new direct ones.
 - `server-efficiency.md` — read indexes, background hooks, the runner’s long poll, housekeeping jobs and their deadlines.
+- `wire-efficiency.md` — protocol 5.103 stateless raw DEFLATE, conditional ETags and read caches, the 16 MiB in-memory event ring, direct post-commit bus publishing, opt-in live server metrics, lean read views, batched SQL hot spots, calmer runner/desk loops and web bundle splits.
 - `reliability-audit.md` — stream ownership and cancellation, session failure isolation, event delivery recovery.
 - `stack-optimization.md` — bounded/grouped reads and replay, automation hydration, transfer cancellation, shared activity redaction, desk identities, client pages and terminal styles, frame/console buffering, CIDR parsing, event queues, cron and Markdown; the web page's boot preloads and calmer renders, once-per-request Home/desk/MCP/poller reads, command launch and production lookups, shared web/phone and contract logic, local test caching and ordering.
 - `refactor-dispatch-context.md`, `refactor-home-reads.md`, `refactor-node-http.md`, `refactor-archive-parsing.md`,

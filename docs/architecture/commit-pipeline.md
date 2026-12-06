@@ -12,9 +12,11 @@ commit({burrowId, actorId, onBehalfOf?}, command, input)
        ask   → a pending Approval and a signed Asks event, answer `pending_approval`
        allow → continue
   3. one transaction: apply the change, finish dependent writes with `beforeCommit`,
-     append signed events, write outbox rows and the receipt
-  4. after commit: publish the outbox, run `after` hooks (search index, approval checks),
-     and start `background` hooks (badges, notifications, push) without holding the answer
+     append signed events, collect realtime frames in memory and write the receipt
+  4. after commit: run synchronous `beforePublish` hooks (such as replay-log erasures),
+     publish frames directly to the in-process bus (bumping its revision on zero-frame commits),
+     run `after` hooks (search index, approval checks), and start `background` hooks
+     (badges, notifications, push) without holding the answer
   5. required `complete` continuations run without the database lock; their result or
      failure reaches the caller
 ```
@@ -111,20 +113,26 @@ answer is lost retain the redacted-result behavior.
 
 ## Realtime (`apps/server/src/managed/events.ts`, `apps/server/src/realtime/`)
 
-Every frame published after a commit is appended to `session_events` by one serialized writer, so a session that
-subscribes with a cursor resumes exactly after it. A restart, an expired cursor, a change of authorization or a
-subscriber too far behind answers `snapshot_required` with the head cursor; the client refetches its snapshots and
-subscribes again. `typing` (the agent's thinking line) is ephemeral.
+Non-ephemeral frames published on `RealtimeBus` are appended synchronously to a bounded, topic-indexed in-memory ring
+(default 16 MiB cap alongside age and count ceilings), so a session subscribing with a cursor resumes in order after it.
+A restart (random process epoch), an expired cursor behind evicted entries, a change of authorization or a subscriber
+too far behind answers `snapshot_required` with the head cursor; the client refetches its snapshots and subscribes
+again. Tracker/GDPR erasures run post-commit before bus publish and synchronously purge matching entries from the ring,
+topic index, replay buffers and per-subscription in-flight delivery sets. `typing` (the agent's thinking line) and
+`hosts.metrics` (opt-in live server telemetry on `hosts-metrics:`) are ephemeral and carry no cursor.
 Live arrivals during replay have the same 1,000-event bound as queued delivery. Overflow releases the replay buffer,
 stops further replay pages and prevents an enrichment read finishing after closure from sending an event.
 A failed replay removes its registration; a live delivery failure closes that subscription and requests a fresh
-snapshot through the same recovery path, so a later cursor cannot conceal an event that failed to arrive. A frame that
-couldn't be appended to `session_events` does the same for every subscription to its topic.
+snapshot through the same recovery path, so a later cursor cannot conceal an event that failed to arrive.
+Per-session `home.changed` frames coalesce with a 2 s leading+trailing window and flush synchronously in cursor order
+before any other lasting event, topic switch, or `subscribed` acknowledgment.
 
 Frames are the Zod-typed `RealtimeEvent`s of `@whombat/core/contracts` on topics `burrow:`, `conv:`, `run:`, `me:`,
-`canvas:` and `hosts:`. Subscriptions are authorized before they register (`realtime/hub.ts`): only an enrolled account's person in the
+`canvas:`, `hosts:` and `hosts-metrics:`. Subscriptions are authorized before they register (`realtime/hub.ts`): only an enrolled account's person in the
 topic's burrow subscribes (a screen elsewhere subscribes to nothing: it asks for its state), and `conv:`, `run:` and `canvas:` topics need their thing in that burrow; every frame goes
-to the person in full. What a stored frame
+to the person in full. Semantic server changes publish `hosts.server` on `hosts:`; live server readings publish batched
+`hosts.metrics` deltas (omitting unchanged sparklines) on `hosts-metrics:` while subscribed, with throttled 10 s
+`hosts.server` updates on `hosts:` when pre-5.103 apps subscribe. What a stored frame
 leaves out (a Vault event's detail, a sealed argument preview) is filled in at delivery (`realtime/fill.ts`).
 `@whombat/client` applies frames to the app's query cache. The server keeps a private record of whether the person
 is at a screen (`realtime/presence-tracker.ts`) to hold back push and poll GitHub faster; nothing about it is
