@@ -130,16 +130,29 @@ describe('the flow river’s frames', () => {
     expect(frameStride(Number.NaN)).toBe(1);
   });
 
-  it('draws every third frame of a 180 Hz display once it has measured it, and at once after a pause', () => {
+  it('draws every third frame of a 180 Hz display and sleeps between them', () => {
+    // A display at 180 Hz: a frame asked for at `t` comes at its next beat after `t`.
+    const beat = 1000 / 180;
     const pacer = framePacer();
     const drawn: number[] = [];
-    for (let i = 1; i <= 60; i++) if (pacer.due((i * 1000) / 180)) drawn.push(i);
-    const late = drawn.filter((i) => i > 30);
-    expect(late.length).toBeGreaterThan(5);
-    for (let j = 1; j < late.length; j++) expect((late[j] as number) - (late[j - 1] as number)).toBe(3);
+    let frames = 0;
+    let ts = beat;
+    let next = true;
+    while (ts < 2000) {
+      frames += 1;
+      if (pacer.due(ts, next)) drawn.push(ts);
+      const wait = pacer.wait(ts + 0.5);
+      next = wait < 1;
+      ts = (Math.floor((ts + 0.5 + wait) / beat) + 1) * beat;
+    }
+    const late = drawn.filter((t) => t > 200);
+    for (let j = 1; j < late.length; j++)
+      expect((late[j] as number) - (late[j - 1] as number)).toBeCloseTo(3 * beat, 6);
+    expect(late.length).toBeGreaterThan(100);
+    expect(frames).toBeLessThan(drawn.length * 1.2);
 
     pacer.reset();
-    expect(pacer.due(10_000)).toBe(true);
-    expect(pacer.due(10_000 + 1000 / 180)).toBe(false);
+    expect(pacer.due(10_000, true)).toBe(true);
+    expect(pacer.wait(10_000)).toBe(0);
   });
 });
