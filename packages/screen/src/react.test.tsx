@@ -525,7 +525,7 @@ describe('the Software page', () => {
     expect(html).toContain('data-view="flows"');
     expect(html).toContain('scale(1)');
     // The elders sit in their makers' order: Claude's, ChatGPT's, Gemini's.
-    const order = ['tinker-thinking', 'scholar-agrees', 'weaver-thinking'].map((p) =>
+    const order = ['weaver-thinking', 'tinker-agrees', 'scholar-thinking'].map((p) =>
       html.indexOf(`/art/${p}.webp`),
     );
     expect(order.every((at) => at > 0)).toBe(true);

@@ -1,4 +1,4 @@
-# One painted Dusty, in still pictures (PD-01…PD-48)
+# One painted Dusty, in still pictures (PD-01…PD-49)
 
 John, 2026-11-28, after testing a painted illustration kit of Dusty (made with GPT-6.2 Astra) and image generation
 through Codex: “I want to remove the different vector faces and replace it with this new character”, “I want to get
@@ -128,8 +128,17 @@ implementing all of it: a fourth elder, every pose, the faces, web and phones.
 
 | # | Decision | Why |
 |---|---|---|
-| PD-44 | **The council's elders are painted**, four old, wise wombats from Dusty's world, one per seat: the scholar (slate cardigan, square tortoiseshell spectacles), the tinker (tweed cap, sage waistcoat, a loupe), the weaver (terracotta shawl, half-moon glasses, a silver topknot) and the wanderer (teal bobble hat, a monocle, mustard roll-neck); seats past the fourth start again (`@whombat/avatars` `elderAt`). None wears Dusty's headlamp, lavender jumper or round wire glasses. Supersedes PD-01's “the council's elders stay as they are” and app `council-web.md` AP-9102's dress of the seats. | One painted world: the vector elders were the last drawings left from before Dusty. The seat, not the company, chooses the elder, so two seats of one company still look apart. |
+| PD-44 | *Who sits in which seat superseded by PD-49.* **The council's elders are painted**, four old, wise wombats from Dusty's world, one per seat: the scholar (slate cardigan, square tortoiseshell spectacles), the tinker (tweed cap, sage waistcoat, a loupe), the weaver (terracotta shawl, half-moon glasses, a silver topknot) and the wanderer (teal bobble hat, a monocle, mustard roll-neck); seats past the fourth start again (`@whombat/avatars` `elderAt`). None wears Dusty's headlamp, lavender jumper or round wire glasses. Supersedes PD-01's “the council's elders stay as they are” and app `council-web.md` AP-9102's dress of the seats. | One painted world: the vector elders were the last drawings left from before Dusty. The seat, not the company, chooses the elder, so two seats of one company still look apart. |
 | PD-45 | **One painting per elder and pose** (waiting, thinking, answered, agrees, doubts, resting): masters 1024 × 1024 on transparency in `approved/council/<elder>-<pose>.webp`, the body cut flat along the bottom where the table hides it, each pose an edit of the elder's waiting picture (`prompts/council.md`). The apps get `council/<elder>-<pose>@2x.webp` (300) and `@3x.webp` (450). | The pose says how a member is doing without words, as the drawn elders did; one shared frame keeps the four the same size at the table. |
 | PD-46 | **The burrow's wall is a painting** (`approved/council/room.webp`, 3:1, its lamp at the top centre), shown from its top as wide as the room, the elders 7% of its width below the top so the lamp hangs above their heads; `--room-wall` (`roomWall`) under it and `--room-dim` over it, nothing on a light page and a 38% dusk on a dark one. It replaces the room's gradient and lamp tokens. | The painted elders need a painted room; a dusk keeps it from glaring on a dark page. |
 | PD-47 | **The app draws the marks, the paintings none**: three thought dots over a thinking elder and a z over a resting one (`elderMarkSvg`, in `--room-mark`), at its top right. On the web the dots fade in turn while it thinks; the phone draws them still. Nothing else moves: a thinking elder no longer breathes. Supersedes AP-9102's and the phone's AP-9112's breathing. | Still pictures (PD-02); the dots are the one sign of work in progress. |
 | PD-48 | **The council's small faces are the elders' smiling heads**: each elder's `agrees` painting cut to its head, 96 × 96 (`council/<elder>-face.webp`), the first three seats beside “What the council decided”, a point's advice and T3 Code's line. | The same elders everywhere the council shows. |
+
+## The elders wear their makers' colours (2026-12-06)
+
+John: “I want the council to represent the colors of the providers … the council member in orange to be Claude, in
+blue to be Gemini, and in green to be ChatGPT.”
+
+| # | Decision | Why |
+|---|---|---|
+| PD-49 | **The maker chooses the elder**: Claude the weaver (orange shawl), ChatGPT the tinker (green waistcoat), Gemini the scholar (blue cardigan), any other maker the wanderer (`@whombat/avatars` `councilElders`; the Software page's `seatElders` is its server twin). A second seat of one maker takes the first elder still free, the wanderer first, so two seats never look alike. The small faces keep the first three elders. | A glance at the table says who sits where, in the colours people know the makers by. |
