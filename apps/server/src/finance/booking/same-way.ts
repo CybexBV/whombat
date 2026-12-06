@@ -171,11 +171,18 @@ export async function answerFacts(
   ]);
   const drafted = new Set(drafts.map((d) => d.bankLineId));
   const ownIbans = new Map((own.get(adminId) ?? []).map((a) => [a.id, a.iban]));
+  // A document or an open item fits a payment only at its exact amount in its currency, so each payment is scored
+  // against those of its amount alone: To do reads this for every waiting payment of a business at once.
+  const docsAt = byAmount(docs, (d) =>
+    d.currency && d.totalGross ? amountKey(d.currency, d.totalGross) : null,
+  );
+  const itemsAt = byAmount(items, (i) => amountKey(i.currency, i.open));
   for (const row of rows) {
     const facts = lineFacts(row);
+    const at = amountKey(row.currency, row.amount);
     const documentFits =
-      fitsAnyDocument(row, docs, ownIbans) ||
-      items.some((item) => {
+      fitsAnyDocument(row, docsAt.get(at) ?? [], ownIbans) ||
+      (itemsAt.get(at) ?? []).some((item) => {
         const match = scoreBankMatch(facts, item);
         if (!match.signals.includes('amount_exact')) return false;
         const reference =
@@ -188,6 +195,23 @@ export async function answerFacts(
       drafted: drafted.has(row.id),
       documentFits,
     });
+  }
+  return out;
+}
+
+/** The key a payment, a document and an open item share when their amounts are the same in one currency. */
+function amountKey(currency: string, amount: number): string {
+  return `${currency.toUpperCase()}|${Math.abs(amount)}`;
+}
+
+function byAmount<T>(list: readonly T[], key: (item: T) => string | null): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const item of list) {
+    const k = key(item);
+    if (k === null) continue;
+    const at = out.get(k);
+    if (at) at.push(item);
+    else out.set(k, [item]);
   }
   return out;
 }
