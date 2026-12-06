@@ -202,8 +202,8 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
   ],
   // Ephemeral live server metrics: no reconnect refetch needed (hosts topic handles semantic catch-up).
   'hosts-metrics': [],
-  // Whombat Home live updates (docs/decisions/home.md): invalidated directly via `homeBox.message`.
-  homebox: [],
+  // Whombat Home live updates (docs/decisions/home.md): resync refetches active Home reads after a gap or reconnect.
+  homebox: ['homeBox'],
   // Whombat House's topic, retired: the box refuses it, so nothing comes on it.
   house: [],
 };

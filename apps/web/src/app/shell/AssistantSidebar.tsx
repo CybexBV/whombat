@@ -6,6 +6,7 @@ import { useTeamReportsEntry } from '@whombat/client/react';
 import {
   ChevronRight,
   Folder,
+  Home,
   Inbox,
   Lock,
   LogOut,
@@ -60,6 +61,7 @@ const NAV_ICONS: Record<AssistantNavId, LucideIcon> = {
   servers: Server,
   connections: Plug,
   automations: Zap,
+  homeBox: Home,
   finance: ReceiptEuro,
   screens: Monitor,
   files: Folder,

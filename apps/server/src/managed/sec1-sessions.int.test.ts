@@ -45,8 +45,9 @@ describe('session slots', () => {
     const started = Date.now();
     const { c: busy } = await raw();
     // `busy` keeps asking (a pairing status poll would do the same); `idle` only pings.
+    const asks: Promise<unknown>[] = [];
     const poll = setInterval(() => {
-      void busy.request('enroll.pair.status', { pairingId: 'pair_nothing_0001' });
+      asks.push(busy.request('enroll.pair.status', { pairingId: 'pair_nothing_0001' }));
       idle.send({ t: 'ping', n: 1 });
     }, IDLE_MS / 4);
     try {
@@ -60,6 +61,8 @@ describe('session slots', () => {
     } finally {
       clearInterval(poll);
     }
+    // Every poll gets its answer before the session closes: a wait left open would time out later, in another file.
+    await Promise.all(asks);
     busy.close();
     await busy.closed;
   });

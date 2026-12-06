@@ -1,0 +1,353 @@
+/**
+ * A device of Whombat Home on the phone (Whombat Home's design reference, device at phone width): its name with its
+ * room and kind, its maker and the Home box's state; its values as tiles (or, for the ventilation, in groups); today's
+ * chart (Home's line solid, Home Assistant's dashed under it while Compare runs); where Home reads it (the KNX group
+ * addresses, or the Modbus or Shelly address and how often); and how it compares with Home Assistant. Read only.
+ */
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import {
+  type HomeDevicePageView,
+  homeBoxWords,
+  homeDay,
+  homeDevicePageView,
+  homeHeaderView,
+  homeList,
+} from '@whombat/client/home-box';
+import { useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
+import { RefreshControl, ScrollView, View } from 'react-native';
+import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
+import { useI18n, useMobileT } from '../../i18n';
+import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
+import type { RootStackParamList } from '../../navigation/routes';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { BackBar, Screen } from '../../ui/headers';
+import { Cable, GitCompare } from '../../ui/icons';
+import { PlacesButton } from '../../ui/places';
+import { useBottomRoom } from '../../ui/screenBottom';
+import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
+import {
+  HOME_SIDE,
+  HOME_VALUE_GROUP_ICONS,
+  HomeCard,
+  HomeCardHead,
+  HomeDot,
+  HomeNotPaired,
+  HomeReading,
+  HomeRow,
+  HomeSubLine,
+  HomeTiles,
+  HomeTitle,
+  HomeUnreachableLine,
+  useHomeOptions,
+} from './parts';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'HomeDevice'>;
+
+export function HomeDeviceScreen({ navigation, route }: Props) {
+  const { rawLocale } = useI18n();
+  const w = homeBoxWords(rawLocale);
+  const { t } = useMobileT();
+  const theme = useTheme();
+  const bottomRoom = useBottomRoom();
+  const o = useHomeOptions();
+  const here = useHomeHere();
+  useHomeLive(here);
+  const box = here.box;
+  const device = useHomeDevice(here.api, route.params.device, box !== null);
+  const view = box && device.data ? homeDevicePageView(device.data, o) : null;
+  const history = useHomeHistory(
+    here.api,
+    view?.chart.length ? { values: view.chart.slice(0, 4).map((c) => c.id), day: homeDay(o) } : null,
+    box !== null,
+  );
+  const lines =
+    view && history.data
+      ? homeDeviceLines(history.data.series, view.chart, {
+          home: w.device.chartHome,
+          homeAssistant: w.device.chartHa,
+        })
+      : null;
+  const chartTitle = view
+    ? homeFill(w.device.todayChart, {
+        name: homeList(
+          view.chart.map((c) => c.name),
+          o.locale,
+        ),
+      })
+    : '';
+  const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'));
+
+  return (
+    <Screen>
+      <BackBar
+        label={route.params.back ?? w.section.backToHome}
+        onPress={goBack}
+        right={<PlacesButton current="home" here={view?.name ?? w.section.placeName} />}
+      />
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingHorizontal: HOME_SIDE,
+          paddingTop: 6,
+          paddingBottom: 28 + bottomRoom,
+          gap: 14,
+        }}
+        refreshControl={
+          box ? (
+            <RefreshControl
+              refreshing={device.isRefetching}
+              onRefresh={() => {
+                void device.refetch();
+                void history.refetch();
+              }}
+              colors={[theme.colors.ink]}
+              progressBackgroundColor={theme.colors.sf}
+            />
+          ) : undefined
+        }
+      >
+        {!box ? (
+          here.status.isLoading ? (
+            <HomeReading failed={false} onRetry={() => void here.status.refetch()} />
+          ) : here.status.isError ? (
+            <HomeReading failed onRetry={() => void here.status.refetch()} />
+          ) : (
+            <HomeNotPaired />
+          )
+        ) : !view ? (
+          <HomeReading failed={device.isError} onRetry={() => void device.refetch()} />
+        ) : (
+          <>
+            <View>
+              <HomeTitle title={view.name} small />
+              <HomeSubLine
+                parts={[{ text: view.place }, { text: view.maker, mono: true }]}
+                header={homeHeaderView(box, null, o)}
+              />
+            </View>
+            <HomeUnreachableLine box={box} o={o} />
+            {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
+            {view.columns.flat().map((group) => (
+              <HomeCard key={group.group}>
+                <HomeCardHead
+                  icon={HOME_VALUE_GROUP_ICONS[group.group]}
+                  title={group.title}
+                  sub={group.count}
+                />
+                {group.rows.map((row, i) => (
+                  <HomeRow
+                    key={row.id}
+                    first={i === 0}
+                    plainName
+                    name={row.name}
+                    note={row.differs}
+                    noteWarn
+                    value={row.value}
+                    warn={!!row.differs}
+                  />
+                ))}
+              </HomeCard>
+            ))}
+            {view.chart.length ? (
+              <HomeCard>
+                <View style={{ padding: 16, gap: 10 }}>
+                  <View style={{ gap: 2 }}>
+                    <Text size={16.5} weight={700} accessibilityRole="header">
+                      {chartTitle}
+                    </Text>
+                    {lines?.beside ? (
+                      <Text size={13} lh={1.45} color={theme.colors.mut}>
+                        {w.device.chartNote}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {lines ? (
+                    <HomeLegend
+                      items={
+                        lines.beside
+                          ? [
+                              { key: 'home', label: w.device.chartHome, swatch: 'chart1' },
+                              { key: 'ha', label: w.device.chartHa, swatch: 'mut', dash: true },
+                            ]
+                          : lines.lines.map((l) => ({ key: l.key, label: l.name, swatch: l.swatch }))
+                      }
+                    />
+                  ) : null}
+                  {lines && history.data ? (
+                    <HomeDayChart
+                      plan={homeChartPlan(lines.lines, lines.unit, o.locale)}
+                      {...homeDayOf(history.data)}
+                      nowWord={w.device.now}
+                      bothWord={t('home.chartBoth')}
+                      label={chartTitle}
+                    />
+                  ) : (
+                    <View style={{ height: 200 }} />
+                  )}
+                </View>
+              </HomeCard>
+            ) : null}
+            <SourceCard view={view} />
+            {view.comparison ? <ComparisonCard comparison={view.comparison} /> : null}
+          </>
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}
+
+/** Where Home reads it: the KNX group addresses as a table, or the Modbus or Shelly address and how often. */
+function SourceCard({ view }: { view: HomeDevicePageView }) {
+  const { rawLocale } = useI18n();
+  const w = homeBoxWords(rawLocale).device;
+  const theme = useTheme();
+  const source = view.source;
+  return (
+    <HomeCard>
+      <HomeCardHead icon={Cable} title={w.whereTitle} sub={source.subtitle} />
+      {source.groups.length ? (
+        <>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingVertical: 8 }}
+          >
+            <Text
+              size={10.5}
+              weight={500}
+              mono
+              uppercase
+              tracking={0.06}
+              color={theme.colors.mut}
+              style={{ flex: 1.2 }}
+            >
+              {w.colValue}
+            </Text>
+            <Text
+              size={10.5}
+              weight={500}
+              mono
+              uppercase
+              tracking={0.06}
+              color={theme.colors.mut}
+              style={{ flex: 1.2 }}
+            >
+              {w.colGroupAddress}
+            </Text>
+            <Text
+              size={10.5}
+              weight={500}
+              mono
+              uppercase
+              tracking={0.06}
+              color={theme.colors.mut}
+              style={{ flex: 1, textAlign: 'right' }}
+            >
+              {w.colNow}
+            </Text>
+          </View>
+          {source.groups.map((g) => (
+            <View
+              key={`${g.address}-${g.value}`}
+              accessible
+              accessibilityLabel={`${g.value}, ${w.colGroupAddress} ${g.address}, ${g.now}`}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                minHeight: 44,
+                paddingHorizontal: 20,
+                paddingVertical: 10,
+                borderTopWidth: 1,
+                borderTopColor: theme.colors.line,
+              }}
+            >
+              <Text size={14} style={{ flex: 1.2 }}>
+                {g.value}
+              </Text>
+              <Text size={13} mono color={theme.colors.mut} style={{ flex: 1.2 }}>
+                {g.address}
+              </Text>
+              <Text size={13} mono style={{ flex: 1, textAlign: 'right' }}>
+                {g.now}
+              </Text>
+            </View>
+          ))}
+        </>
+      ) : null}
+      <View
+        style={{
+          paddingHorizontal: 20,
+          paddingVertical: 12,
+          borderTopWidth: source.groups.length ? 1 : 0,
+          borderTopColor: theme.colors.line,
+        }}
+      >
+        <Text size={13} lh={1.45} color={theme.colors.mut}>
+          {source.note}
+        </Text>
+      </View>
+    </HomeCard>
+  );
+}
+
+/** “Its climate.kitchen, read only”, the entities in mono as the design writes them. */
+function ComparedSub({ entities }: { entities: string }) {
+  const { rawLocale } = useI18n();
+  const theme = useTheme();
+  const [before = '', after = ''] = homeBoxWords(rawLocale).device.comparedSubtitle.split('{entities}');
+  return (
+    <>
+      {before}
+      <Text size={13} mono color={theme.colors.mut}>
+        {entities}
+      </Text>
+      {after}
+    </>
+  );
+}
+
+/** Compared with Home Assistant: whether its values match now (the green dot, or amber), and this week's count. */
+function ComparisonCard({ comparison }: { comparison: NonNullable<HomeDevicePageView['comparison']> }) {
+  const { rawLocale } = useI18n();
+  const w = homeBoxWords(rawLocale).device;
+  const theme = useTheme();
+  return (
+    <HomeCard>
+      <HomeCardHead
+        icon={GitCompare}
+        title={w.comparedTitle}
+        sub={<ComparedSub entities={comparison.entities} />}
+      />
+      <View
+        accessible
+        accessibilityLabel={comparison.now.text}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16 }}
+      >
+        <Text size={14.5} weight={600} style={{ flex: 1 }}>
+          {comparison.now.text}
+        </Text>
+        <HomeDot tone={comparison.now.ok ? 'ok' : 'warn'} />
+      </View>
+      <View
+        accessible
+        accessibilityLabel={`${comparison.week.text}, ${comparison.week.since}`}
+        style={{
+          gap: 2,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderTopWidth: 1,
+          borderTopColor: theme.colors.line,
+        }}
+      >
+        <Text size={14.5} weight={600}>
+          {comparison.week.text}
+        </Text>
+        <Text size={13} color={theme.colors.mut}>
+          {comparison.week.since}
+        </Text>
+      </View>
+    </HomeCard>
+  );
+}

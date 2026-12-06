@@ -340,6 +340,11 @@ export class HomeBoxService {
       await active.stop();
     }
     deleteHomeBoxPairing(this.pairingFilePath);
+    // Purge buffered live Home box frames from the in-memory replay log so unpairing leaves nothing behind.
+    const burrowRows = await this.services.db.select({ id: burrows.id }).from(burrows);
+    for (const row of burrowRows) {
+      this.services.bus.erase({ burrowId: row.id, homebox: true });
+    }
     await this.publishLive(HOME_API, { kind: 'pairing', paired: false });
     return answerOk(HOME_API, { unpaired: true as const });
   }

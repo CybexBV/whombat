@@ -123,6 +123,8 @@ export function searchEntries(input: {
   servers?: readonly ServerFacts[];
   /** Whether the Feedback room exists: Places lists it only then. */
   feedback?: boolean;
+  /** Whether a Home box is paired: Places lists Home only then. */
+  home?: boolean;
   locale?: string;
 }): SearchEntry[] {
   const labels = placeWords(input.locale);
@@ -176,6 +178,7 @@ export function searchEntries(input: {
     // Servers once there is one; Connections always, as the Places sheet shows them.
     if (place === 'servers' && !servers.length) continue;
     if (place === 'feedback' && !input.feedback) continue;
+    if (place === 'home' && !input.home) continue;
     out.push({
       key: `place:${place}`,
       group: 'places',

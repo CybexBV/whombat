@@ -932,7 +932,7 @@ const handlers: Handlers = {
     patchEndpoint<Bootstrap>(ctx.qc, 'conversations.bootstrap', (d) => ({ ...d, preferences }));
     return true;
   },
-  'homeBox.message': (ctx, { message }) => applyHomeBoxMessage(ctx.qc, message),
+  'homeBox.message': (ctx, { message }) => applyHomeBoxMessage(ctx.qc, message, ctx.state.calm),
 };
 
 /** Refetch the backup files' reads after a change (backup-file.md): the list, and the one file's or restore's view. */

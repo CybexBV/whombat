@@ -41,6 +41,10 @@
  *                                   &reason= (the Inbox's questions) &filter= &q= &report= &period= &account= &kind=
  *                                   &from=todo; /finance/questions opens To do, /finance/journal Reports' All bookings
  *   /finance/documents/:dossierId   one document's dossier
+ *   /home  /home/:tab               Home (docs/decisions/home.md), while a Home box is paired: Rooms, then devices
+ *                                   (?maker=&differs=true&find=), energy, compare; /home/rooms opens /home
+ *   /home/rooms/:room  /home/devices/:device
+ *                                   a room's page, a device's page
  *   /vault                          ?entry=<vlt_…> (an open entry; AP-671, was /settings?tab=vault)
  *   /files                          the conversations with files (files-space.md AP-773)
  *   /files/dm/chat|feedback  /files/direct/:id  /files/pr/:number[?repo=]
@@ -104,6 +108,8 @@ import type { FinanceView } from '@whombat/client/finance';
 import { api } from '@whombat/core/contracts';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
+import type { HomeDevicesSearch, HomeView } from '../features/homeBox/HomeSection';
+import { guardHomeTab, homeTabOf, validateHomeSearch } from '../features/homeBox/search';
 import {
   isTeamReportId,
   validateTeamReportFormSearch,
@@ -134,6 +140,7 @@ import {
   FinanceFilesScreen,
   FinanceScreen,
   FixtureScreenMode,
+  HomeSectionScreen,
   MobileInfoPage,
   NeedsYouScreen,
   NewTeamReportScreen,
@@ -407,8 +414,8 @@ const oldFormRoute = createRoute({
 });
 
 /**
- * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, and a chat
- * address, which a link to a channel names and which opens the channels.
+ * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, a chat
+ * address, which a link to a channel names and which opens the channels, and Home, which everyone on the Whombat sees.
  */
 function memberPath(pathname: string): boolean {
   return (
@@ -416,7 +423,9 @@ function memberPath(pathname: string): boolean {
     pathname.startsWith('/channels/') ||
     pathname.startsWith('/chats/') ||
     pathname === '/settings' ||
-    pathname === '/settings/whats-new'
+    pathname === '/settings/whats-new' ||
+    pathname === '/home' ||
+    pathname.startsWith('/home/')
   );
 }
 
@@ -1256,6 +1265,71 @@ const financeDossierRoute = createRoute({
   }),
 });
 
+// Home (docs/decisions/home.md): Rooms, a tab, a room's page, a device's page. Everyone on the Whombat sees it while a
+// Home box is paired; the screen says so when none is.
+function HomePage({ view }: { view: HomeView }) {
+  const burrow = useOpenBurrow();
+  const search = useSearch({ strict: false }) as HomeDevicesSearch;
+  const updateSearch = useSearchUpdate();
+  return (
+    <HomeSectionScreen
+      burrow={burrow}
+      view={view}
+      devicesSearch={search}
+      onDevicesSearch={(next) =>
+        updateSearch(
+          (prev) => ({
+            ...prev,
+            maker: next.maker,
+            differs: next.differs ? true : undefined,
+            find: next.find,
+          }),
+          {
+            replace: true,
+          },
+        )
+      }
+    />
+  );
+}
+
+const homeRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'home',
+  component: withScreens([HomeSectionScreen], function HomeRoute() {
+    return <HomePage view={{ kind: 'tab', tab: 'rooms' }} />;
+  }),
+});
+
+const homeTabRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'home/$tab',
+  validateSearch: validateHomeSearch,
+  beforeLoad: ({ params }) => guardHomeTab(params.tab),
+  component: withScreens([HomeSectionScreen], function HomeTabRoute() {
+    const { tab } = homeTabRoute.useParams();
+    return <HomePage view={{ kind: 'tab', tab: homeTabOf(tab) }} />;
+  }),
+});
+
+const homeRoomRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'home/rooms/$room',
+  component: withScreens([HomeSectionScreen], function HomeRoomRoute() {
+    const { room } = homeRoomRoute.useParams();
+    return <HomePage key={room} view={{ kind: 'room', room }} />;
+  }),
+});
+
+const homeDeviceRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'home/devices/$device',
+  component: withScreens([HomeSectionScreen], function HomeDeviceRoute() {
+    const { device } = homeDeviceRoute.useParams();
+    return <HomePage key={device} view={{ kind: 'device', device }} />;
+  }),
+});
+
 /**
  * Whombat House's old addresses (`/house`, `/house/setup`, a room's `?room=`): House is gone, and its old links and
  * bookmarks open the Inbox.
@@ -1367,6 +1441,10 @@ export const routeTree = rootRoute.addChildren([
     financeRoute,
     financeTabRoute,
     financeDossierRoute,
+    homeRoute,
+    homeTabRoute,
+    homeRoomRoute,
+    homeDeviceRoute,
     houseRoute,
     houseSetupRoute,
     vaultRoute,

@@ -1,7 +1,7 @@
 import { monoFigureParts } from '@whombat/client/i18n';
 import { nativeFontFamilies } from '@whombat/tokens';
 import type { ReactNode } from 'react';
-import { Text as RNText, type TextProps as RNTextProps } from 'react-native';
+import { Platform, Text as RNText, type TextProps as RNTextProps } from 'react-native';
 import { useTheme } from './theme';
 import { type FontFamily, type FontWeight, textMetrics } from './type';
 
@@ -47,14 +47,16 @@ export function Text({
         style,
       ]}
     >
-      {mono ? plainFigureMarks(children, nativeFontFamilies.sans[weight]) : children}
+      {/* On iOS any nested run around a decimal comma draws the whole number in the sans font, so there a mono
+       figure stays one DM Mono string, its comma DM Mono's own. */}
+      {mono && Platform.OS !== 'ios' ? plainFigureMarks(children, nativeFontFamilies.sans[weight]) : children}
     </RNText>
   );
 }
 
 /**
- * A mono text's decimal commas and lone zeros in the sans font: DM Mono's comma reads as a gap (“21 , 4”) and its
- * slashed zero as “Ø” (“Ø kWh”). Only plain strings are looked at; anything else is left as it is.
+ * On Android, a mono text's decimal commas and lone zeros in the sans font: DM Mono's comma reads as a gap (“21 , 4”)
+ * and its slashed zero as “Ø” (“Ø kWh”). Only plain strings are looked at; anything else is left as it is.
  */
 function plainFigureMarks(children: ReactNode, sans: string): ReactNode {
   const one = (child: ReactNode, key?: number): ReactNode => {
