@@ -7,7 +7,7 @@ import {
   homeEnergyView,
   homeList,
 } from '@whombat/client/home-box';
-import { useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
+import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
 import { Battery, Car, Info, Plug, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { useAppServices } from '../../app/providers';
@@ -33,6 +33,9 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
   const q = useHomeEnergy(homeBox);
   const [allVictron, setAllVictron] = useState(false);
   const e = q.data;
+  // The rooms the Victron GX and the car charger hang in, from their own pages, as the design writes them.
+  const victron = useHomeDevice(homeBox, e?.victron?.device ?? null);
+  const charger = useHomeDevice(homeBox, e?.charger?.device ?? null);
   const ids = e ? [e.chart.using, e.chart.sun].filter((v): v is string => v !== null) : [];
   const flows = useHomeHistory(homeBox, ids.length ? { values: ids, day: homeDay(o) } : null);
   const battery = useHomeHistory(
@@ -41,7 +44,11 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
   );
   if (q.isError) return <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />;
   if (!e) return null;
-  const view = homeEnergyView(e, {}, o);
+  const view = homeEnergyView(
+    e,
+    { victron: victron.data?.device.roomName ?? null, charger: charger.data?.device.roomName ?? null },
+    o,
+  );
   const victronRows = view.victron ? (allVictron ? view.victron.rows : view.victron.rows.slice(0, 5)) : [];
   const flowLines: ChartLine[] = flows.data
     ? flows.data.series.flatMap((s) => {
