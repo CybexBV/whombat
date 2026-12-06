@@ -19,8 +19,15 @@
  *   wide 1-hour live oscilloscopes and 3-column active workloads strip.
  */
 
-import { type CSSProperties, memo, useEffect, useMemo, useState } from 'react';
-import { FlowRiverCanvas, prefersReducedMotion, SparkCanvas, type Spotlight } from './FlowsCanvas';
+import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlowRiverCanvas,
+  type MomentBatch,
+  prefersReducedMotion,
+  SparkCanvas,
+  type Spotlight,
+  type WayVisuals,
+} from './FlowsCanvas';
 import { Council } from './FlowsCouncil';
 import { Machines } from './FlowsMachines';
 import { MakerMark, Note } from './FlowsParts';
@@ -63,6 +70,7 @@ import {
   wayStreamsOf,
   weekOf,
 } from './flowsLayout';
+import { changeBeadTone, diffWayMoments, type WayMoment } from './flowsMoments';
 import {
   elapsed,
   type FlowWords,
@@ -75,7 +83,7 @@ import {
 } from './flowsText';
 import { cx, Face, keyed, Mark, useEnv, useScreenWords } from './parts';
 import type { DeskFlowDone, DeskFlowMaker, DeskFlowMakerId, DeskFlowsView, DeskFlowThread } from './types';
-import { type ChangeLook, changesInOrder, wayAlert } from './wayText';
+import { appTone, type ChangeLook, changesInOrder, onItsWay, releaseLook, wayAlert } from './wayText';
 import { agoText, clockText, fillWords, screenNumberText } from './words';
 
 const WHOMBAT = 'Whombat';
@@ -96,6 +104,9 @@ export const FlowsView = memo(function FlowsView({
   const [spotlight, setSpotlight] = useState<Spotlight>(null);
   const [canvasReady, setCanvasReady] = useState(false);
   const [how, setHow] = useState(false);
+  const [momentBatch, setMomentBatch] = useState<MomentBatch>({ seq: 0, items: [] });
+  const [countPop, setCountPop] = useState<readonly [number, number, number, number]>([0, 0, 0, 0]);
+  const prevViewRef = useRef<DeskFlowsView | null>(null);
 
   const now = Number.isFinite(parse(v.at)) ? parse(v.at) : Date.now();
 
@@ -128,6 +139,34 @@ export const FlowsView = memo(function FlowsView({
   useEffect(() => {
     setCanvasReady(!env.editing && !prefersReducedMotion());
   }, [env.editing]);
+
+  // Diff consecutive live snapshots to fire one-off transition moments (never on first mount or while editing).
+  useEffect(() => {
+    if (env.editing) {
+      prevViewRef.current = v;
+      return;
+    }
+    const moments = diffWayMoments(prevViewRef.current, v);
+    prevViewRef.current = v;
+    if (moments.length === 0) return;
+
+    const canvasItems: Exclude<WayMoment, { kind: 'count' }>[] = [];
+    const counts: Extract<WayMoment, { kind: 'count' }>[] = [];
+    for (const item of moments) {
+      if (item.kind === 'count') counts.push(item);
+      else canvasItems.push(item);
+    }
+    if (canvasItems.length > 0) {
+      setMomentBatch((prev) => ({ seq: prev.seq + 1, items: canvasItems }));
+    }
+    if (counts.length > 0) {
+      setCountPop((prev) => {
+        const next: [number, number, number, number] = [prev[0], prev[1], prev[2], prev[3]];
+        for (const c of counts) next[c.which] += 1;
+        return next;
+      });
+    }
+  }, [v, env.editing]);
 
   const scale = Math.min(pw / FLOWS_STAGE.width, ph / FLOWS_STAGE.height);
   const stageStyle: CSSProperties = {
@@ -187,6 +226,50 @@ export const FlowsView = memo(function FlowsView({
   const hasMakers = v.makers.length > 0;
   const failedBuild = way ? wayAlert(way) : shipFailed(v.ship);
   const shownChanges = useMemo(() => (way ? changesInOrder(way.changes ?? []).slice(0, 3) : []), [way]);
+  const wayVisuals = useMemo<WayVisuals | null>(() => {
+    if (!way) return null;
+    const quiet = !shownChanges.some(onItsWay);
+    const cand = way.release.candidate;
+    const rel = releaseLook(way, fw, { now, timeZone: env.timeZone, locale: env.locale });
+    const relPct = rel.pct ?? (rel.tone === 'done' ? 100 : undefined);
+    const relRunning = cand?.state === 'running';
+    const relTone: WayVisuals['release']['tone'] = rel.tone === 'fix' ? 'wait' : rel.tone;
+    const cargo = (way.changes ?? [])
+      .filter((c) => c.stop === 'release' && c.ships !== false)
+      .slice(0, 4)
+      .map((c) => changeBeadTone(c, v.threads));
+    return {
+      quiet,
+      rails: shownChanges.map((c, index) => ({
+        id: c.id,
+        index,
+        stop: c.stop,
+        state: c.state,
+        done: c.done,
+        of: c.of,
+        pct: c.stop === 'release' && c.state === 'running' && relRunning ? cand?.progress : undefined,
+        who: changeBeadTone(c, v.threads),
+      })),
+      release: {
+        tone: relTone,
+        pct: relPct,
+        running: relRunning,
+        cargo,
+      },
+      apps: (['android', 'ios'] as const).map((platform) => {
+        const app = way.apps.find((a) => a.platform === platform);
+        const rawTone = app ? appTone(app.job) : 'idle';
+        const tone: WayVisuals['apps'][number]['tone'] = rawTone === 'fix' ? 'wait' : rawTone;
+        const running = app?.job.state === 'running';
+        const pct = !app
+          ? 0
+          : app.job.state === 'passed'
+            ? 100
+            : Math.max(0, Math.min(100, app.job.progress ?? (running ? 38 : 0)));
+        return { platform, tone, pct, running };
+      }),
+    };
+  }, [way, shownChanges, fw, now, env.timeZone, env.locale, v.threads]);
   const wayStreams = useMemo(
     () =>
       wayStreamsOf({
@@ -444,6 +527,7 @@ export const FlowsView = memo(function FlowsView({
             ship={way}
             threads={v.threads}
             wayStreams={wayStreams}
+            countPop={countPop}
             activeNodes={activeNodes}
             onSpotlight={env.editing ? undefined : toggleSpotlight}
             words={words}
@@ -487,6 +571,8 @@ export const FlowsView = memo(function FlowsView({
         <FlowRiverCanvas
           streams={streams}
           wayStreams={wayStreams}
+          wayVisuals={wayVisuals}
+          momentBatch={momentBatch}
           spotlight={spotlight}
           activeNodes={activeNodes}
           still={env.editing}
