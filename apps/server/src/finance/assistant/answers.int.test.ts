@@ -1,0 +1,376 @@
+/**
+ * The assistant takes To do's questions off the owner's hands (docs/architecture/finance.md, “The assistant”): it reads
+ * what waits in To do, payments grouped by who was paid, and where the money stands; many answers go on one card that
+ * groups them by answer and lists every item, and nothing changes before the owner's yes; on the yes each is used
+ * through the owner's own command, one that changed since is left as it was and named to the assistant, and the rest
+ * go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
+ * owner's own turn may ask; and a file the owner sent in Chat goes into Finance as their own upload.
+ * Needs Postgres: bank lines, drafts, approvals, uploads and the savepoint each answer runs in are real rows.
+ */
+import { newId } from '@whombat/core';
+import { FINANCE_ASSISTANT_HELP_MINOR } from '@whombat/protocol/session';
+import { and, eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { grantedResultOf } from '../../approvals/granted-result';
+import type { AgentAuth } from '../../auth/agent-tokens';
+import { decideApproval } from '../../commands/approvals';
+import { sendMessage } from '../../commands/messages';
+import {
+  approvals,
+  attachments,
+  financeAdministrations,
+  financeCounterparties,
+  financeDocumentSources,
+  financeProposals,
+  financeSetupDismissals,
+  financeUploads,
+} from '../../db/schema/index';
+import { callTool } from '../../mcp/server';
+import { IDS } from '../../seed/test-world';
+import { makePng, upload } from '../../test/files';
+import { financeVatKit } from '../../test/finance-vat';
+import { useTestServer } from '../../test/harness';
+import { agentTokenFor, sessionFor } from '../../test/tokens';
+
+const t = useTestServer({ seed: true, app: true });
+const kit = financeVatKit(t);
+const db = () => t.services.db;
+const MINOR = FINANCE_ASSISTANT_HELP_MINOR;
+const TELECOM = 'Voorbeeld Telecom B.V.';
+const OFFICE = 'Voorbeeld Kantoor B.V.';
+
+let biz = '';
+let bank = '';
+let day = 0;
+
+async function call(auth: AgentAuth, name: string, args: Record<string, unknown>) {
+  const res = await callTool(t.services, auth, name, args);
+  const text = res.content.map((c) => ('text' in c ? c.text : '')).join('\n');
+  // biome-ignore lint/suspicious/noExplicitAny: a tool's answer, read by the test
+  return { isError: res.isError === true, text, body: (res.structuredContent ?? {}) as any };
+}
+
+async function cardOf(asked: Awaited<ReturnType<typeof call>>) {
+  expect(asked.body.status, asked.text).toBe('pending_approval');
+  const [card] = await db().select().from(approvals).where(eq(approvals.id, asked.body.approvalId));
+  if (!card) throw new Error('no card');
+  return card;
+}
+
+async function decide(card: { id: string; number: number }, decision: 'approve' | 'decline') {
+  const res = await t.commit(IDS.mara, decideApproval, { number: card.number, decision });
+  expect(res.status).toBe('ok');
+  await t.services.background.settle();
+  const [done] = await db().select().from(approvals).where(eq(approvals.id, card.id));
+  return done?.execution;
+}
+
+/** A payment out of the business's account, each on a day of its own. */
+async function paid(party: string, amount: number): Promise<string> {
+  day += 1;
+  return kit.seedBankLine({
+    adminId: biz,
+    bankAccountId: bank,
+    amount: -amount,
+    bookingDate: `2026-03-${String(day).padStart(2, '0')}`,
+    counterpartyName: party,
+    description: `${party} subscription`,
+  });
+}
+
+/** The answer a bank line's waiting draft was made from, or null without one. */
+async function answerOf(bankLineId: string): Promise<string | null> {
+  const rows = await db()
+    .select({ origin: financeProposals.origin, status: financeProposals.status })
+    .from(financeProposals)
+    .where(eq(financeProposals.bankLineId, bankLineId));
+  const draft = rows.find((r) => r.status === 'draft');
+  return (draft?.origin as { answer?: string } | null)?.answer ?? null;
+}
+
+const payment = (bankLineId: string, answer: string) => ({
+  kind: 'payment',
+  bankLineId,
+  answer: { answer },
+});
+
+beforeAll(async () => {
+  await kit.init();
+  const created = await kit.apiCall(
+    'finance.administrationsCreate',
+    { body: kit.adminBody('Answers Biz') },
+    MINOR,
+  );
+  biz = created.administration.id;
+  const account = await kit.apiCall(
+    'finance.bankAccountsUpsert',
+    {
+      params: { administrationId: biz },
+      body: { iban: 'NL76INGB0007770001', name: 'Checking', currency: 'EUR', accountCode: '1100' },
+    },
+    MINOR,
+  );
+  bank = account.bankAccount.id;
+});
+
+describe('what the assistant reads', () => {
+  it('reads what waits by kind, payments grouped by who was paid with every one of them by id', async () => {
+    const lines = [await paid(TELECOM, 6000), await paid(TELECOM, 6000), await paid(TELECOM, 6500)];
+    const read = await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: biz });
+    expect(read.isError, read.text).toBe(false);
+    const group = read.body.payments.groups.find((g: { party: string }) => g.party === TELECOM);
+    expect(group).toMatchObject({ count: 3, total: -18500, direction: 'out', administrationId: biz });
+    expect(group.bankLineIds).toEqual(expect.arrayContaining(lines));
+    expect(read.body.payments.waiting).toBeGreaterThanOrEqual(3);
+  });
+
+  it('reads where the money stands per business, by name', async () => {
+    const read = await call(await kit.ownerTurn(), 'finance_money_summary', {});
+    expect(read.isError, read.text).toBe(false);
+    const mine = read.body.businesses.find((b: { name: string }) => b.name === 'Answers Biz');
+    expect(mine.figures.administrationId).toBe(biz);
+    expect(read.body.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe('one card for many answers', () => {
+  it('groups them by answer, lists every item, changes nothing before the yes and uses each on it', async () => {
+    const a = await paid(TELECOM, 4000);
+    const b = await paid(TELECOM, 5000);
+    const c = await paid(OFFICE, 2500);
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [payment(a, 'for_accountant'), payment(b, 'for_accountant'), payment(c, 'current_account')],
+      }),
+    );
+    // One line for the two to the same party with their total, one for the other, and each of the two below.
+    const telecom = card.whatHappens.filter((l) => l.includes(TELECOM));
+    expect(telecom).toHaveLength(3);
+    expect(telecom[0]).toMatch(/^2 /);
+    expect(telecom[0]).toContain('90,00');
+    expect(card.whatHappens.some((l) => l.includes(OFFICE))).toBe(true);
+    // The card names neither amounts nor names in its question, as every Finance card.
+    expect(card.question).not.toMatch(/Voorbeeld|90/);
+
+    for (const id of [a, b, c]) expect(await answerOf(id)).toBeNull();
+    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    expect([await answerOf(a), await answerOf(b), await answerOf(c)]).toEqual([
+      'for_accountant',
+      'for_accountant',
+      'current_account',
+    ]);
+    // The assistant is woken with what was used.
+    const result = await grantedResultOf(db(), t.services.custody, card.id);
+    expect(result?.text).toMatch(/3/);
+  });
+
+  it('leaves one that changed since as it was, names it to the assistant, and uses the rest', async () => {
+    const first = await paid(TELECOM, 7000);
+    const second = await paid(TELECOM, 7100);
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [payment(first, 'for_accountant'), payment(second, 'for_accountant')],
+      }),
+    );
+    // The owner answers the first one on To do themselves before saying yes.
+    await kit.apiCall(
+      'finance.bankAnswer',
+      { params: { bankLineId: first }, body: { answer: 'current_account', expectedDraft: null } },
+      MINOR,
+    );
+    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    expect(await answerOf(first)).toBe('current_account');
+    expect(await answerOf(second)).toBe('for_accountant');
+    const result = await grantedResultOf(db(), t.services.custody, card.id);
+    expect(result?.text).toContain(TELECOM);
+    expect(result?.text).toContain('70,00');
+  });
+
+  it('changes nothing on a no', async () => {
+    const line = await paid(OFFICE, 1200);
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [payment(line, 'for_accountant')],
+      }),
+    );
+    await decide(card, 'decline');
+    expect(await answerOf(line)).toBeNull();
+  });
+
+  it('refuses a call with an item twice or one that doesn’t wait, naming each, and makes no card', async () => {
+    const line = await paid(OFFICE, 1300);
+    const before = await db().select({ id: approvals.id }).from(approvals);
+    const refused = await call(await kit.ownerTurn(), 'finance_propose_answers', {
+      answers: [
+        payment(line, 'for_accountant'),
+        payment(line, 'current_account'),
+        payment(newId('financeBankLine'), 'for_accountant'),
+      ],
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.body.error.details, refused.text).toBeDefined();
+    const problems = refused.body.error.details.problems as { at: number; code: string }[];
+    expect(problems.map((p) => [p.at, p.code])).toEqual([
+      [1, 'twice'],
+      [2, 'gone'],
+    ]);
+    expect(refused.text).toContain('answer 2');
+    expect(await db().select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
+  });
+
+  it('is only for the owner’s own turn', async () => {
+    const line = await paid(OFFICE, 1400);
+    const posted = await t.commit(IDS.mara, sendMessage, { conversationId: IDS.general, text: 'Any news?' });
+    if (posted.status !== 'ok') throw new Error(posted.status);
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.general, {
+      trigger: 'mention',
+      messageId: posted.result.id,
+    });
+    const elsewhere = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+    const refused = await call(elsewhere, 'finance_propose_answers', {
+      answers: [payment(line, 'for_accountant')],
+    });
+    expect(refused.isError).toBe(true);
+    expect(await answerOf(line)).toBeNull();
+  });
+});
+
+describe('other answers on the card', () => {
+  it('chooses a supplier’s category and puts a setup question off, each through the owner’s own command', async () => {
+    const made = await kit.apiCall(
+      'finance.administrationsCreate',
+      {
+        body: kit.adminBody('Supplier Biz', {
+          vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
+        }),
+      },
+      MINOR,
+    );
+    const admin = made.administration.id as string;
+    const cloud = await kit.seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    for (const n of [1, 2]) {
+      const dossier = await kit.seedDossier({
+        adminId: admin,
+        counterpartyId: cloud,
+        issueDate: `2026-05-0${n}`,
+        invoiceNumber: `IE-${n}`,
+        net: 10000,
+        vat: 0,
+        vatRate: '0',
+        supplierName: 'Example Cloud Ltd',
+        supplierVatId: 'IE0000000AB',
+      });
+      await kit.draftForDossier(dossier);
+    }
+    // A bank account without any statement: To do's setup list asks for its statements.
+    const savings = await kit.apiCall(
+      'finance.bankAccountsUpsert',
+      {
+        params: { administrationId: admin },
+        body: { iban: 'NL20INGB0001234567', name: 'Savings', currency: 'EUR', accountCode: '1100' },
+      },
+      MINOR,
+    );
+    const read = await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin });
+    expect(read.body.suppliers.cards.map((c: { counterpartyId: string }) => c.counterpartyId)).toContain(
+      cloud,
+    );
+    const fact = read.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
+    expect(fact?.key).toContain(savings.bankAccount.id);
+
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [
+          { kind: 'supplier', administrationId: admin, counterpartyId: cloud, choice: 'software' },
+          { kind: 'setup_later', administrationId: admin, key: fact.key },
+        ],
+      }),
+    );
+    expect(card.whatHappens.some((l) => l.includes('Example Cloud Ltd') && l.includes('Software'))).toBe(
+      true,
+    );
+    expect(card.whatHappens.some((l) => l.includes('Savings'))).toBe(true);
+    expect(card.target).toBe('Supplier Biz');
+
+    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    const [party] = await db()
+      .select()
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.id, cloud));
+    expect(party?.supplierChoice[admin]?.choice).toBe('software');
+    const [later] = await db()
+      .select()
+      .from(financeSetupDismissals)
+      .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
+    expect(later?.until).not.toBeNull();
+    expect(later?.dismissedBy).toBe(IDS.dusty);
+  });
+
+  it('asks again when a business the card names was renamed before the yes', async () => {
+    const line = await paid(OFFICE, 1500);
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [payment(line, 'current_account')],
+      }),
+    );
+    await db()
+      .update(financeAdministrations)
+      .set({ name: 'Answers Biz Renamed' })
+      .where(eq(financeAdministrations.id, biz));
+    const run = await decide(card, 'approve');
+    expect(run?.state).toBe('failed');
+    expect(await answerOf(line)).toBeNull();
+    await db()
+      .update(financeAdministrations)
+      .set({ name: 'Answers Biz' })
+      .where(eq(financeAdministrations.id, biz));
+  });
+});
+
+describe('a file from Chat', () => {
+  /** A turn woken by the owner's message with a picture on it, and the picture's id. */
+  async function turnWithPicture(from: string = IDS.mara) {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Here’s a receipt',
+    });
+    if (posted.status !== 'ok') throw new Error(posted.status);
+    const { cookie } = await sessionFor(t.services, IDS.mara);
+    const picture = await upload(t.api, { cookie }, IDS.dmDusty, 'receipt.png', makePng(9, 7), 'image/png');
+    await db()
+      .update(attachments)
+      .set({ messageId: posted.result.id, uploadedById: from })
+      .where(eq(attachments.id, picture.id));
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+      trigger: 'dm',
+      messageId: posted.result.id,
+    });
+    return { auth: { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId }, attachmentId: picture.id };
+  }
+
+  it('goes into Finance as the owner’s own upload, a photo as a receipt, once', async () => {
+    const { auth, attachmentId } = await turnWithPicture();
+    const added = await call(auth, 'finance_add_document', { attachmentId, administrationId: biz });
+    expect(added.isError, added.text).toBe(false);
+    expect(added.body).toMatchObject({ status: 'ok', added: 'new', as: 'receipt' });
+    const [row] = await db()
+      .select()
+      .from(financeUploads)
+      .where(and(eq(financeUploads.personId, IDS.mara), eq(financeUploads.adminId, biz)));
+    expect(row).toMatchObject({ purpose: 'receipt', status: 'stored' });
+    const sources = await db()
+      .select()
+      .from(financeDocumentSources)
+      .where(eq(financeDocumentSources.documentId, row?.documentId ?? ''));
+    expect(sources.map((s) => s.source)).toEqual(['upload']);
+
+    const again = await call(auth, 'finance_add_document', { attachmentId, administrationId: biz });
+    expect(again.body).toMatchObject({ status: 'ok', added: 'already_there' });
+  });
+
+  it('takes only a file the owner sent', async () => {
+    const { auth, attachmentId } = await turnWithPicture(IDS.dusty);
+    const refused = await call(auth, 'finance_add_document', { attachmentId });
+    expect(refused.isError).toBe(true);
+  });
+});

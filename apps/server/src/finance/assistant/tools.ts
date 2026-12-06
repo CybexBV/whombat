@@ -77,7 +77,11 @@ import { vatReport } from '../reports/vat';
 import { financeStatus } from '../status';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import { toFinanceAdministration, toFinanceProposal } from '../views';
+import { addDocument } from './add-document';
+import { financeAnswerBatch, readyAnswers } from './answers';
+import { todoDigest } from './digest';
 import { testMailbox } from './mail-test';
+import { moneySummary } from './money';
 
 type In<N extends FinanceToolName> = z.output<(typeof MCP_TOOLS)[N]['input']>;
 type Out<N extends FinanceToolName> = McpToolOutput<N>;
@@ -731,6 +735,59 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
   return res as Out<'finance_settings'>;
 }
 
+/* Helping with To do ----------------------------------------------------------------------------------------------- */
+
+async function moneyNow(
+  ctx: ToolContext,
+  input: In<'finance_money_summary'>,
+): Promise<Out<'finance_money_summary'>> {
+  await ownTurn(ctx);
+  return moneySummary(ctx.services.db, ctx.burrowId, today(ctx, await burrowTimeZone(ctx)), input);
+}
+
+async function todoNow(
+  ctx: ToolContext,
+  input: In<'finance_todo_digest'>,
+): Promise<Out<'finance_todo_digest'>> {
+  await ownTurn(ctx);
+  const now = ctx.services.clock();
+  const day = dayIn(now, await burrowTimeZone(ctx));
+  return todoDigest({ services: ctx.services, burrowId: ctx.burrowId, today: day, now }, input);
+}
+
+/**
+ * Many of To do's answers on one card: each is checked against what waits now first, and a call with any that can't go
+ * on it is refused naming each, so the card never holds an answer the yes would only refuse.
+ */
+async function proposeAnswers(
+  ctx: ToolContext,
+  input: In<'finance_propose_answers'>,
+): Promise<Out<'finance_propose_answers'>> {
+  await ownTurn(ctx);
+  const now = ctx.services.clock();
+  const day = dayIn(now, await burrowTimeZone(ctx));
+  const { answers, problems } = await readyAnswers(ctx.services, ctx.burrowId, { today: day, now }, input);
+  if (problems.length > 0) {
+    // Each by its place in the call (the first is 1), in the words an error's text carries to the assistant.
+    const named = problems.map((p) => `answer ${p.at + 1}: ${p.reason}`).join(' ');
+    throw financeError(
+      'not_ready',
+      `Some answers can’t go on the card. Fix or leave out these, then ask again. ${named}`.slice(0, 4000),
+      { problems: problems as unknown as JsonValue },
+    );
+  }
+  return outcome(await commit(ctx, financeAnswerBatch, { answers }), (done) => ({ answers: done }));
+}
+
+async function addFile(
+  ctx: ToolContext,
+  input: In<'finance_add_document'>,
+): Promise<Out<'finance_add_document'>> {
+  await ownTurn(ctx);
+  const { res, as } = await addDocument(ctx, input);
+  return outcome(res, (r) => ({ added: r.duplicate ? ('already_there' as const) : ('new' as const), as }));
+}
+
 export const FINANCE_TOOL_HANDLERS = {
   finance_overview: read(overview),
   finance_mail_test: read(mailTest),
@@ -750,4 +807,8 @@ export const FINANCE_TOOL_HANDLERS = {
   finance_reverse: reverse,
   finance_explain_difference: explainDifference,
   finance_settings: settings,
+  finance_money_summary: read(moneyNow),
+  finance_todo_digest: read(todoNow),
+  finance_propose_answers: proposeAnswers,
+  finance_add_document: addFile,
 } as const satisfies { [N in FinanceToolName]: (ctx: ToolContext, input: In<N>) => Promise<Out<N>> };
