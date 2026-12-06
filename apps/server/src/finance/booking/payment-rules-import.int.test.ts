@@ -1,20 +1,26 @@
 /**
  * The owner's rule books payments as they arrive, both ways they come in: a statement the owner imports, and the bank
  * link's settled day (which goes through the same import path), against Ponto's recorded answers
- * (`test/fake-ponto.ts`, no network). A payment from before the rule stays the owner's.
+ * (`test/fake-ponto.ts`, no network). A payment from before the rule stays the owner's, and so does one a receipt
+ * waiting for its card payment may be: the receipt is paired first.
  * Needs Postgres: the import and the link store statements and lines through the commit pipeline, and their hook runs
  * matching and the rules against those rows.
  */
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { financeBankLines, financeProposals } from '../../db/schema/index';
+import { IDS } from '../../seed/test-world';
 import { bankLinkWorld, camt, line } from '../../test/bank-link';
 import { useTestServer } from '../../test/harness';
+import { sessionFor } from '../../test/tokens';
+import { receiptsWorld } from '../receipts/receipts-world';
 import { listenForBankLines } from './bank-lines';
 
 const t = useTestServer({ seed: true, app: true });
 const w = bankLinkWorld(t);
+const receipts = receiptsWorld(t);
 const KPN = { name: 'Voorbeeld Telecom B.V.', iban: 'NL02ABNA0123456789' };
+const PUMP = { name: 'Voorbeeld Tankstation', iban: 'NL39RABO0300065264' };
 
 let stop: () => void = () => {};
 beforeAll(async () => {
@@ -25,19 +31,26 @@ beforeAll(async () => {
 afterAll(() => stop());
 
 /** A payment to the party in a statement file. */
-const paid = (amount: string, day: string, ref: string) => `
+const paid = (amount: string, day: string, ref: string, party = KPN) => `
       <Ntry>
         <Amt Ccy="EUR">${amount}</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
         <BookgDt><Dt>${day}</Dt></BookgDt><ValDt><Dt>${day}</Dt></ValDt>
         <AcctSvcrRef>${ref}</AcctSvcrRef>
         <NtryDtls><TxDtls>
           <RltdPties>
-            <Cdtr><Pty><Nm>${KPN.name}</Nm></Pty></Cdtr>
-            <CdtrAcct><Id><IBAN>${KPN.iban}</IBAN></Id></CdtrAcct>
+            <Cdtr><Pty><Nm>${party.name}</Nm></Pty></Cdtr>
+            <CdtrAcct><Id><IBAN>${party.iban}</IBAN></Id></CdtrAcct>
           </RltdPties>
           <RmtInf><Ustrd>Abonnement</Ustrd></RmtInf>
         </TxDtls></NtryDtls>
       </Ntry>`;
+
+/** A receipt from the pump's till, under another name than the bank's, that the owner says the business card paid. */
+async function cardReceipt(adminId: string, date: string, total: number): Promise<string> {
+  receipts.w.owner ||= (await sessionFor(t.services, IDS.mara)).cookie;
+  receipts.w.adminId = adminId;
+  return receipts.book({ shop: 'Benzine Zuid', date, total, bought: 'office', paidWith: 'card' });
+}
 
 async function linesOn(bankAccountId: string, day: string) {
   const rows = await t.services.db
@@ -140,5 +153,59 @@ describe('the owner’s rule on payments as they arrive', () => {
     const [linked] = await linesOn(s.bankAccountId, '2026-12-01');
     expect(linked?.status).toBe('booked');
     expect(await madeByRule(linked?.proposalId ?? null)).toBe(true);
+  });
+
+  it('leaves a statement’s card payment a receipt waits for to that receipt', async () => {
+    const s = await w.setup('Rule receipt');
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Pump-1121',
+        ['2026-11-21', '2026-11-21'],
+        ['1000.00', '958.00'],
+        paid('42.00', '2026-11-21', 'P-1', PUMP),
+      ),
+    );
+    await t.services.background.settle();
+    const [before] = await linesOn(s.bankAccountId, '2026-11-21');
+    await remember(before?.id as string);
+    const receipt = await cardReceipt(s.adminId, '2026-11-22', 4500);
+
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Pump-1122',
+        ['2026-11-22', '2026-11-22'],
+        ['958.00', '913.00'],
+        paid('45.00', '2026-11-22', 'P-2', PUMP),
+      ),
+    );
+    await t.services.background.settle();
+    const [card] = await linesOn(s.bankAccountId, '2026-11-22');
+    expect(card?.status).toBe('new');
+    expect((await receipts.askOf(receipt))?.paidBy).toMatchObject({ id: card?.id });
+  });
+
+  it('leaves a bank link’s card payment a receipt waits for to that receipt', async () => {
+    const s = await w.setup('Rule receipt link');
+    const party = { counterpartName: PUMP.name, counterpartReference: PUMP.iban };
+    s.ponto.book(s.account.id, line('pump-before', '2026-11-21', '-42.00', party));
+    s.account.balance = '958.00';
+    expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ problem: null, lines: 1 });
+    await t.services.background.settle();
+    const [before] = await linesOn(s.bankAccountId, '2026-11-21');
+    await remember(before?.id as string);
+    const receipt = await cardReceipt(s.adminId, '2026-12-01', 4500);
+
+    s.ponto.book(s.account.id, line('pump-after', '2026-12-01', '-45.00', party));
+    s.account.balance = '913.00';
+    s.account.synchronizedAt = '2026-12-08T07:31:00.000Z';
+    expect(await w.read(s, '2026-12-08T09:00:00.000Z')).toMatchObject({ problem: null, lines: 1 });
+    await t.services.background.settle();
+    const [card] = await linesOn(s.bankAccountId, '2026-12-01');
+    expect(card?.status).toBe('new');
+    expect((await receipts.askOf(receipt))?.paidBy).toMatchObject({ id: card?.id });
   });
 });

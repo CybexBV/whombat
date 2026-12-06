@@ -199,9 +199,9 @@ decision gets a row in the section it belongs to.
 | FIN-2362 | A VAT refund is read only from the tax office's own words on money in; income tax and Zvw get no first button, only their pre-pick. (`finance.md`) |
 | FIN-2363, FIN-2364 | After an answer, the party's other waiting lines are offered the same answer, each its own period; the owner's yes answers each as alone, names refusals and keeps no rule. (`finance.md`) |
 | FIN-2440, FIN-2441 | To do groups a party's waiting payments; one answer answers the ones still ticked, and each it couldn't answer is named with why. (`finance.md`) |
-| FIN-2442, FIN-2443 | The owner's tick “Also for new payments from …” keeps a rule that books that party's new payments by itself; the assistant can't make one. (`finance.md`) |
-| FIN-2444 | A rule's payment waits when a document fits, it's over twice the rule's largest, its month is closed or before the books, or the owner undid it. (`finance.md`) |
-| FIN-2445, FIN-2446 | Stopping a rule keeps what it booked; To do's quiet line lists the rule's bookings, each with Undo while its month is open. (`finance.md`) |
+| FIN-2442, FIN-2443 | The owner's tick “Also for new payments from …” keeps a rule that books the party's new payments as matching runs; the assistant can't make one. (`finance.md`) |
+| FIN-2444 | A rule's payment waits when a document fits or a receipt may be paid by it, it's over twice the rule's largest, its month is closed, or it was undone. (`finance.md`) |
+| FIN-2445, FIN-2446 | Stopping a rule keeps what it booked; To do's quiet line counts the rules' bookings and lists them a page at a time, each with Undo. (`finance.md`) |
 | FIN-2447, FIN-2448 | A payment to a supplier that sends invoices waits 14 days for one, then asks; Missing invoices lists those without one for the accountant. (`finance.md`) |
 | FIN-2449…FIN-2451 | Money in gets “A customer paid” (split at the VAT the owner names, unknown to the accountant) and “A refund from a supplier” (a cost, no VAT). (`finance.md`) |
 | FIN-2452, FIN-2453 | The money-in answers wait for a rollback release that reads them; session minor 107 gates groups, rules, hints and money in. (`finance.md`) |
@@ -214,12 +214,13 @@ decision gets a row in the section it belongs to.
 | FIN-2425…FIN-2428 | To do also walks one card at a time: Book all first, then what clears most and the next return, with Skip, Back and progress. (`finance.md`) |
 | FIN-2429 | To do's number counts what the owner sees, rows and cards each once, the same on the tab and the Overview; Inbox items stay per reason. (`finance.md`) |
 | FIN-2460…FIN-2463 | A supplier card suggests the owner's choice elsewhere, else a well-known supplier's, else its invoices' words; no AI guess, and only the owner's press uses it. (`finance.md`) |
-| FIN-2464…FIN-2466 | Supplier cards add car and fuel, marketing, rent, food, training, freelancers, bank costs and Private, each on its template account; Private puts the invoices aside. (`finance.md`) |
+| FIN-2464…FIN-2466 | Supplier cards add car and fuel, marketing, rent, food, training, freelancers, bank costs and Private; Private puts aside the invoices the card showed. (`finance.md`) |
 | FIN-2467…FIN-2469 | A suggested card is one line with Use; Use all suggestions makes each ticked choice as its own card would; results speak in categories, never account codes. (`finance.md`) |
-| FIN-2470…FIN-2473 | Receipts asking how they were paid group per business for one answer; Business card waits for the card payment; the receipt form asks how it was paid. (`finance.md`) |
+| FIN-2470…FIN-2473 | Receipts asking how they were paid group per business for one answer; Business card waits for its own card payment; the receipt form asks how it was paid. (`finance.md`) |
 | FIN-2474 | “Which business?” shows Whombat's reasons beside each choice and outlines the likely one; nothing is answered by them. (`finance.md`) |
 | FIN-2475 | A booking left on suspense with VAT taken from the document is a VAT guess, counted on the VAT return and marked on the accountant's list. (`finance.md`) |
 | FIN-2476, FIN-2477 | Session minor 108 gates first guesses and answers for many at once; migration 0118 adds `paid_by` to item waits. (`finance.md`) |
+| FIN-2570, FIN-2571 | Only Private is held to the card's documents; a newer supplier choice is stored as Something else on its account, so an older release reads it. (`finance.md`) |
 | FIN-2480 | Overview opens with Yours to spend, Keep aside and Coming in (never adding open sales or VAT refunds), a Why? sum and one-line business tiles. (`finance.md`) |
 | FIN-2481 | Without a provisional tax bill for the current year, Keep aside adds a labelled rough tax estimate (VPB 19 %/25.8 %, IB 30 %) on positive euro profit. (`finance.md`) |
 | FIN-2482 | A business whose only bank accounts are in another currency shows “No euro balance” and each account in its own currency (`bank.otherCurrencies`). (`finance.md`) |

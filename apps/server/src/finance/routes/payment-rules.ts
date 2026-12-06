@@ -53,15 +53,15 @@ export const financePaymentRuleRoutes: RouteDef[] = [
     return toFinanceBankRule(row, await accountNamesOf(ctx.services.db, [row.adminId]));
   }),
 
-  financeRoute(F.bankRuleBooked, async ({ access, services, query, protocolMinor }) => ({
-    bookings: await ruleBookings(
+  financeRoute(F.bankRuleBooked, async ({ access, services, query, protocolMinor }) =>
+    ruleBookings(
       services.db,
       access.burrow.id,
       query,
       { today: dayIn(services.clock(), access.burrow.timeZone), timeZone: access.burrow.timeZone },
       protocolMinor,
     ),
-  })),
+  ),
 
   financeRoute(F.bankRuleUndo, async (ctx) => {
     const out = await commitAs(ctx, financeBankRuleUndo, {

@@ -2043,15 +2043,19 @@ payment (`group_changed`, `document_fits`, `cannot_answer`, `answer_unread`, `no
 and, with `remember`, the rule it kept. **The owner's rules:** “Also for new payments from {party}” keeps the answer
 (`finance.bankRuleAdd` after answering one payment, or `remember` on a group's answer), never *Decide later*: one active
 rule per party, business, direction and currency (a newer one stops the older), at most 500 active, each with the
-largest payment it answered. After matching, a statement import and the bank link hand the payments still `new` to
-`finance_apply_bank_rules` (Finance's signer, 100 at a time). A payment stored after its rule was made, that no document
-or open invoice fits, on an open day from the books' first day, at most `RULE_AMOUNT_FACTOR` (2) times the largest the
+largest payment it answered. Matching (`finance_match_bank_lines`, after a statement import and the bank link, 100 at
+a time) hands the payments it left `new` to the rules in its own transaction (`bookByRules`), before it marks them
+looked at, so a stop in between never leaves one without its rule. A payment stored after its rule was made, that no
+document or open invoice fits, that no open receipt or invoice may be paid by (weighed as To do points to a payment,
+whether the item asks yet or not: `claimedLines` in `receipts/asks.ts`) and that no receipt holds, on an open day from
+the books' first day, at most `RULE_AMOUNT_FACTOR` (2) times the largest the
 rule answered, whose own words give the answer (a tax's period) and that the owner never answered before, is answered
-as the owner's answer alone would be (`madeBy: rule`, `origin.rule`) and approved with *Book all*'s checks. A refusal
-leaves it, or its draft, to the owner, and the others go on. The rule counts its uses, its last use and its largest
+as the owner's answer alone would be (`madeBy: rule`, `origin.rule`) and approved with *Book all*'s checks, each step
+in a savepoint (`ctx.attempt`). A refusal leaves it, or its draft, to the owner, and matching and the others go on. The rule counts its uses, its last use and its largest
 payment. `finance.bankRules` lists the rules and `finance.bankRuleStop` stops one; nothing it booked changes.
-`finance.bankRuleBooked` lists what the rules booked, newest first, each with whether it can still be undone, and To
-do's first page carries `ruleBooked` (how many in the last 30 days, from which day). **`finance.bankRuleUndo`** (owner
+`finance.bankRuleBooked` lists what the rules booked, newest first, 200 a page (`cursor`, `nextCursor`, by booking
+moment and proposal id), each with whether it can still be undone, and To do's first page carries `ruleBooked` (how
+many in the last 30 days still stand, counted in the database whatever their number, from which day). **`finance.bankRuleUndo`** (owner
 only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back in To
 do, where its rule leaves it to the owner (`earlier`). **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
 lists, for a business and span, the payments to suppliers that send invoices that have none: past their two weeks,
@@ -2526,7 +2530,9 @@ unbounded while it keeps the last statement day as the real day *Later* reckons 
 never asks, except about what the owner said. What the owner said counts first (from minor 108): a receipt the
 business's card paid (answered *Business card*, or typed with `paidWith: card`) waits for the card payment until the day
 *Later* would put it off to, its row showing only once a line may be that payment (`pointOnly`) and then pointing to
-it; afterwards it asks again. A receipt typed as paid with own money or cash asks once it is booked, also without
+it; in the days only that wait adds to the receipt's own, a line counts only when it shows it is the card payment (a
+card's words, `readCardPayment`, the receipt's shop by name, or the receipt holding it), so a transfer of the same
+amount weeks later is never taken for it; afterwards it asks again. A receipt typed as paid with own money or cash asks once it is booked, also without
 statements and unless put off. Either way the question carries what the owner said (`said`), which the apps offer
 first; an app below 108 gets it without. To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
 pickers decide (`computeCanPaysItem`) and held by no other receipt, sits between the document's day and that ask day (for an invoice, from 14 days before its date for a purchase paid up
@@ -2937,14 +2943,19 @@ rule of the plain choice it stands for (`choiceOfAccount`), else that of a servi
 teaches them; a choice that teaches no code leaves each invoice's VAT question open rather than the account's default
 answering it; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
 and its drafts leave out an account learned from the party's sales and the VAT learned with it (`dossierDraft`), keeping
-the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when. Then
+the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when; a choice newer than minor 108
+is kept as `other` on its account with `plain` naming it (`storedSupplierChoice`, read back by `recordedChoice`), so a
+box that goes back to the release before reads every card and books on the same account. Then
 `redraftForSupplierChoice` (`booking/vat-redraft.ts`) makes every untouched rule draft of that supplier's purchase
 invoices and credit notes in that business again (in a stopped business only those the card counts); a learned
 reverse-charge code fits only the invoices from where it says, so a Swiss invoice of a supplier that learned
 `eu_services` from its Belgian ones keeps its VAT on `review`; the answer counts them and those core's `placeTodo` puts in *Ready*
 (`ready`: no problem, no look reason, nothing approval refuses, no open question about the document), and the event
-`finance.supplier_chosen` carries ids, the choice and those counts. *Private* (from minor 108) instead puts every
-invoice the card covers aside as private (refused as `stale` unless each is still Whombat's untouched draft), forgets
+`finance.supplier_chosen` carries ids, the choice and those counts. *Private* (from minor 108) instead puts aside as
+private only the invoices the card listed (`dossierIds` on the card, at most 500, required with *Private* and only
+there, on the card, *Use all suggestions* and the assistant's card): one of them changed or gone since refuses as
+`stale` (each must still be Whombat's untouched draft), and one that arrived after the card was shown stays in To do
+on the card that comes back. It forgets
 what an earlier choice taught in that business, marks the supplier as one that sent private invoices, and the card
 goes; the answer counts them (`private`). `finance.supplierChoices` (`financeSupplierChoices`, from minor 108, owner
 only, no assistant form, at most 200) makes the choices the owner left ticked under *Use all suggestions*, each as
@@ -3597,7 +3608,9 @@ and tell me which.”) name no amounts or names, and its question names nothing 
 business when every answer is for one, else Finance. “What happens” has one line per group of the same answer, with how
 many and their total when they share a currency (“5 payments to Example Hosting B.V. → to sort out with your
 accountant · €605,00”), grouped by core's `groupAnswerLines`; then “One by one:” and every item of each group of more
-than one (party, day, amount and its answer). An answer alone in its group shows as its item. Every line stays on the
+than one (party, day, amount and its answer). An answer alone in its group shows as its item; *Private* on a supplier
+says how many invoices it takes out and from whom. Every answer the tool takes has words in both languages (typed maps
+in `assistant/answers.ts`, walked by `answer-words.test.ts`). Every line stays on the
 card: the yes does exactly what it lists. The explainer adds that each answer is used as the owner's own tap would and
 one that changed since is left as it is. Cards can't take a row out, so the owner says yes to all, or no with a note
 saying which to change: the no wakes the assistant with the note as any declined card does.
@@ -3607,8 +3620,9 @@ so only a rename between the card and the yes makes the whole card `stale`. At t
 command's own work (`financeOwnWork` in `module.ts`: the command's apply, its input read by its own schema, past its
 actor check, which the card's own `financeActor` and `cardStillTrue` already passed), in a savepoint of its own
 (`ctx.attempt`). An answer its own command refuses (an item answered since, a draft changed, a group that no longer
-waits) is rolled back alone and named in the result with its code and reason; the others are used. A yes that used
-nothing fails as `stale`. After the commit the assistant is woken in the card's thread (`answerAfterApproval`) with
+waits, *Later* on a setup question put off or left out since) is rolled back alone and named in the result with its
+code and reason; the others are used. A “Which business?” group whose documents partly changed is used for those still
+waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`. After the commit the assistant is woken in the card's thread (`answerAfterApproval`) with
 what was used and what was left and why; when it can't be woken the owner reads a line in their language instead.
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
 (`finance.bankAnswerSame`), a payment paired with an invoice (`finance.bankPayItem`) and booking stay the owner's own.

@@ -472,6 +472,8 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
       bookings: bookings.filter(
         (b) => (!adminId || b.bankLine.administrationId === adminId) && b.bookedAt.slice(0, 10) >= from,
       ),
+      // The fixture's few bookings fit on one page.
+      nextCursor: null,
     };
   }
 

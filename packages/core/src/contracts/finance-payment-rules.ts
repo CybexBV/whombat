@@ -12,7 +12,7 @@
  * Part of `financeEndpoints`, kept in its own file so `contracts/finance.ts` stays under the file-size cap.
  */
 import { z } from 'zod';
-import { Count, Timestamp } from '../domain/common.js';
+import { Count, Cursor, Timestamp } from '../domain/common.js';
 import {
   CurrencyCode,
   FinanceAdministrationId,
@@ -150,9 +150,13 @@ export const FinanceRuleBookedQuery = z.object({
   administrationId: FinanceAdministrationId.optional(),
   /** Booked on or after this day (the box's calendar); absent: the last 30 days. */
   since: FinanceDate.optional(),
+  /** The page after this one (`nextCursor` of the page before). */
+  cursor: Cursor.optional(),
 });
 export const FinanceRuleBookedList = z.object({
   bookings: z.array(FinanceRuleBooking).max(FINANCE_RULE_BOOKED_MAX),
+  /** The next page's cursor; null on the last page (absent from a box before paging, which sent one page). */
+  nextCursor: Cursor.nullable().optional(),
 });
 export type FinanceRuleBookedList = z.infer<typeof FinanceRuleBookedList>;
 
@@ -212,7 +216,7 @@ export const financePaymentRuleEndpoints = {
     method: 'GET',
     path: `${P}/bank/rules/booked`,
     summary:
-      'The payments the owner’s rules booked by themselves since a day, newest first (session minor 107).',
+      'The payments the owner’s rules booked by themselves since a day, newest first, a page at a time (session minor 107).',
     params: B,
     query: FinanceRuleBookedQuery,
     response: FinanceRuleBookedList,
