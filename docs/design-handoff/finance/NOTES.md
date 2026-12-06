@@ -47,9 +47,9 @@ Phone width, both themes (`<screen>-phone-<theme>.png`): `finance`, `todo`, `doc
 | 10 | Everything that waits for the owner is one To do list, one row per thing, in three sections by effort: Ready to book, Questions for you, Needs a look; inside a section the oldest first. A question about a document or bank line hides that thing’s own row and draft. The Inbox gets one item per business and reason, and its Open lands on To do. |
 | 11 | The Finance Inbox item is an ordinary needs-you row: title, one line, “Finance · Opened 09:12”, Open, and Settle under More. No amounts, suppliers or numbers, in the row or a push. |
 | 12 | The disk note lives on Settings → Finance only, as a grey info note. Nothing is refused or repeated elsewhere. |
-| 13 | Settings → Finance shows sections, not separate pages: Businesses (each opens its form), Accounts, Bank accounts, Mail, Months. |
+| 13 | Settings → Finance shows calm sections, not separate pages: Businesses (each opens its form), Bank accounts, Where invoices arrive, Reading photos and scans with AI, and one closed For your accountant section holding accountant imports, Accounts (chart and roles) and Months. |
 | 14 | Phone width works: the tabs become a segmented row of four, Overview · To do {n} · Bank · More (Documents, Reports, Import); the header is the title and Add. To do’s rows become cards (title and amount on one line, the sub line, buttons in two columns, 44 px high; one button takes the whole width). Tables become rows and the original sits above the fields. The phone app gets only the Inbox item; its Open lands on the web screen. |
-| 15 | Add is the header’s one filled button and opens a menu: Invoices or receipts (the file picker), A bank statement (Import with the bank statement chosen), Something else to import (Import). Add documents stays as the drop zone’s own button on Documents. |
+| 15 | Add is the header’s one filled button and opens a menu: Invoices or receipts (the file picker) and A bank statement (Import with the bank statement chosen). Accountant and setup imports live under Settings → Finance → For your accountant, the guided start (`/finance/setup`) and To do’s setup rows. Add documents stays as the drop zone’s own button on Documents. |
 | 16 | Overview starts with one wait bar: how many things wait, a pill per non-empty section and how many documents are still being read, with Start opening To do. With nothing waiting it is a calm row, “Nothing waits for you.” |
 | 17 | Each business on Overview is a card of four tiles: In the bank, Result this year, VAT this period, Owed to you · you owe. Each tile opens what explains it (Bank; Reports on Profit and loss, the VAT return or Open invoices, for that business). A positive result is green with “+”; a loss stays in normal ink with “−”. The VAT tile is left out for books not in euros. The card ends with the last closed month and who files. |
 | 18 | Coming in sits on Overview below the businesses. Documents that wait for a business are rows in To do (and a choice in the picker), not a card on Overview. |
@@ -76,7 +76,7 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | Add | Toevoegen |
 | Invoices or receipts | Facturen of bonnetjes |
 | A bank statement | Een bankafschrift |
-| Something else to import | Iets anders importeren |
+| Set up (while setup steps are open) | Instellen |
 | Overview | Overzicht |
 | To do | Te doen |
 | Documents | Documenten |

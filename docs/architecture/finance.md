@@ -31,7 +31,7 @@ the web app.
   current-account thresholds), the year-end checklist's rules `year-end.ts`, the ECB rates' pick, rounding and
   conversion `fx.ts`, Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod`
   as the single seam deciding whether a VAT period has returns), and AI report verification and totals rules
-  `ai-reading.ts`. The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts` and the single quiet
+  `ai-reading.ts`, and guided-start step and cutoff-date rules `start-guide.ts`. The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts` and the single quiet
   AI-reading report tool `finance_document_report` in `packages/core/src/contracts/mcp.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
@@ -123,9 +123,9 @@ the web app.
   change, uploads, originals and the CSV export.
 - The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
   `financeFixtureAnswers.ts`, `financeFixtureBankLink.ts`, `financeFixtureDeadlines.ts`, `financeFixtureYearEnd.ts`,
-  `financeFixtureAiReading.ts`, `financeFixtureTodoTop.ts` and `financeFixtureWorld.ts`, and its words in
+  `financeFixtureAiReading.ts`, `financeFixtureTodoTop.ts`, `financeFixtureStart.ts` and `financeFixtureWorld.ts`, and its words in
   `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-deadlines.ts`, `en-finance-link.ts`,
-  `en-finance-year-end.ts`, `en-finance-ai-reading.ts`, `en-finance-setup.ts` and their `nl-` twins.
+  `en-finance-year-end.ts`, `en-finance-ai-reading.ts`, `en-finance-setup.ts`, `en-finance-start.ts` and their `nl-` twins.
 
 ## The switch and the owner
 
@@ -198,7 +198,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   Each administration also records `formKind` (`bv`, `eenmanszaak`, `other`, or `null` while unconfirmed), `vatFiling`
   (`returns`, `mixed`, `unity`, `kor`, `exempt`, or `null` while unconfirmed), `vatCashScheme` (whether the tax office
   allows kasstelsel), and `skippedRoles` (cleared whenever `formKind` changes), all sent from `FINANCE_FORMS_MINOR` (39)
-  upward and omitted below it. Dated VAT scheme periods (`finance_vat_schemes`: non-overlapping `(starts_on, ends_on,
+  upward and omitted below it. When `formKind` changes on an update and the release gate is open,
+  `financeUpdateAdministration` automatically fills missing standard roles from `planDefaultRoles` (matching existing
+  template accounts or adding free codes without touching bank-mapped or VAT-blocked accounts). Dated VAT scheme periods (`finance_vat_schemes`: non-overlapping `(starts_on, ends_on,
   scheme)` spans of `standard`, `kor` or `exempt`, sent as `vatSchemes` from `FINANCE_VAT_SCHEME_MINOR` (61) upward)
   are the source of truth; `vatFiling` mirrors the scheme of the later of today and the books' first day
   (`vatSchemeRefDay`, `vatFilingFromSchemes`), keeping `mixed` or `unity` while that day is `standard`, and every read and
@@ -1331,7 +1333,8 @@ runs:
 - an opening balance dated after the file's first day is refused (`opening_date`, `opening <day> after <first day>`),
   into the books and as the accountant's figures: it can't be the balance of the days before it. The parser says it
   (`formats/xaf.ts`), so the run, which reads the file again before its first chunk, refuses it too. An opening dated
-  on the first day or before it is the balance the year starts with.
+  on the first day or before it is the balance the year starts with, and `openingFromXaf` treats an `opBalDate` one day
+  before `header.startDate` (such as 31 December for a 1 January start) as `header.startDate`.
 
 A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the opening balance of the statement that starts
@@ -3728,9 +3731,12 @@ be long go through an export stream.
 ## The web app
 
 The owner of a box that speaks Finance (`financeAvailable`) has Settings → Finance, under This Whombat. It holds the
-switch, a note when the disk isn't encrypted, the businesses, their accounts and bank accounts, the mailboxes Finance
-reads (with the messages that left a folder before they could be read, until the owner marks them dealt with) and
-each business's months, closed and reopened with a reason, a fiscal year at a time. A business's accounts row names
+switch, a note when the disk isn't encrypted, a *Guided setup* link while setup steps are open, the businesses, their
+bank accounts (and bank link where piloted), where invoices arrive (the mailboxes Finance reads, defaulting `activeFrom`
+to the earliest business `startDate`, with the messages that left a folder before they could be read until marked dealt
+with), opt-in AI reading, and one closed *For your accountant* section folding accountant imports (`xaf`, `opening_csv`,
+`reference_vat_csv`, `payroll_csv`), *Accounts* (chart and account roles) and *Months* (closed and reopened with a
+reason, a fiscal year at a time). A business's accounts row names
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`
@@ -3758,13 +3764,20 @@ address, and an older box always shows them.
 
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place
 (`FinanceScreen`, `FinanceHeader`) with a title, one business picker, *Add* and five tabs, each at `/finance/<tab>`
-(`FINANCE_TABS`): Overview, To do, Documents, Bank and Reports. The picker offers all businesses together except on
+(`FINANCE_TABS`): Overview, To do, Documents, Bank and Reports, plus `/finance/setup` (`GuidedStart.tsx`, shown
+automatically when Finance has no business yet and reachable via a quiet *Set up* tab while any setup step is open).
+Guided start walks the owner through four steps (*Your business*, *Where invoices arrive*, *Your bank*, *Your
+accountant*) with `done`/`now`/`later` states, asking up to which day the accountant finished everything (starting the
+books on the next day, defaulting to 1 January when unknown), folding extra tax fields under *More tax settings*,
+offering *I’ll ask my accountant* on VAT, showing Dutch CAMT.053 bank download guides and a copyable accountant email
+for starting figures opening on the start date, and ending with a calm “Whombat is reading {n} documents. Come back
+tomorrow for your first questions.” card. The picker offers all businesses together except on
 Reports and Import, which always show one business (the address's, else the list's first, which the box orders by short name, given to them as
-`admin`); “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
+`admin`), and is hidden on `/finance/setup`; “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
 tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
-header sends the files and says how it went; either cleans every photo first, `financeFileSource`), a
-bank statement and something else to import, both on Import
-(`/finance/import`, a page without a tab). To do's tab shows the box's count of what waits for the business shown.
+header sends the files and says how it went; either cleans every photo first, `financeFileSource`) and a bank
+statement on Import (`/finance/import`, a page without a tab); accountant imports open from Settings → Finance → *For
+your accountant*, the guided start or To do's setup rows. To do's tab shows the box's count of what waits for the business shown.
 The old tabs' addresses still open what took their place (`financeAlias`): `/finance/questions?…` is To do with the
 same search and `/finance/journal?…` is Reports' All bookings (`report=bookings`); `financeQuestionsHref` is
 `financeTodoHref`'s other name.
@@ -3798,13 +3811,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   these books sit next to the accountant's.
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
   renders any business setup `strips` above the list (Step 1 confirms legal form, VAT filing and cadence with nothing
-  preselected; Step 2 sets or skips missing `stripRolesFor` accounts one save per role, prefilling exact template
-  matches once when each role first loads, removing an account picked in one row from the other rows' choices, reserving
-  generated `add_new` codes across rows while keeping a chosen `add_new` code across refreshes if it is still free
-  (otherwise clearing invalid selections to blank without auto-picking another account until the owner chooses again),
-  noting on an eenmanszaak when a private role is on the strip that private accounts run on until the
-  accountant closes them into equity and naming any `0700` balance, or noting roles come with the next update while
-  gated) and a held-drafts warning above *Book all*
+  preselected and notes that standard categories are set up automatically; Step 2 shows no account-role dropdowns for
+  the owner — when any standard roles are still missing it offers one *Use standard categories* button powered by
+  `planDefaultRoles` or notes roles come with the next update while gated, leaving role editing in Settings → Finance →
+  *For your accountant* → *Accounts*, and naming any non-zero `0700` balance on an eenmanszaak) and a held-drafts warning above *Book all*
   when `vat_unconfirmed` holds drafts; then everything that waits, one row per
   subject, in three sections each read from `finance.todo` with its group a page at a time (*Show {n} more*) and hidden
   when empty: *Ready to book* (each with *Book*, and *Book all*, which sends `bookAll: { pressId }` from session minor
@@ -3861,8 +3871,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.
   Without such a filter, the top of To do reads, in this order: a bank link that needs the owner (`BankLink.tsx`); from
   minor 93 *Missing from the books* (`TodoTop.tsx`, To do's `setup`), one row per fact with, in this order, its import
-  as the one action (bank statements, the accountant's audit file for the year before the books, the earlier returns
-  as filed), from minor 97 *Later* (`later: true`; a toast names the day Whombat asks again) and, as the quiet button, a
+  as the one action (bank statements, the accountant's export opening on the business's start date with a copyable
+  accountant email toggle, the earlier returns as filed also with the email toggle), from minor 97 *Later* (`later: true`; a toast names the day Whombat asks again) and, as the quiet button, a
   way to leave it out for good that says what it means (*Not needed*, *No, it started then* for the opening balance,
   *None were filed* for earlier returns), both sent as `finance.setupDismiss`; a `statements_stop` row whose period still
   runs (`periodEnded: false`) asks for newer statements without naming the period's end; then each
