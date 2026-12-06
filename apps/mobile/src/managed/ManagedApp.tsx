@@ -727,7 +727,9 @@ export function ManagedApp() {
         initialMode={emailFirst ? 'email' : 'scan'}
         onSend={(email) => env.control.requestSignInLink(email)}
         onPhoneLink={startPhone}
-        {...(PASSKEYS && { onPasskey: () => runPasskey().then(() => undefined) })}
+        // The same way in as the first screen's passkey: an `app.whombat.com` passkey opens its Whombats, an account's
+        // passkey signs in to the account.
+        {...(PASSKEYS && { onPasskey: yourPasskey.run })}
         community={communityEntry}
       />
     );
@@ -762,7 +764,7 @@ export function ManagedApp() {
       onCommunity={setCommunity}
       note={passkeyNote}
       onNoteSeen={() => setPasskeyNote(null)}
-      {...(PASSKEYS && { onPasskey: () => runPasskey().then(() => undefined) })}
+      {...(PASSKEYS && { onPasskey: yourPasskey.run })}
     />
   );
 }
