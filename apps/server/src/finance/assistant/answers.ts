@@ -23,6 +23,8 @@ import {
   FinanceSupplierChoiceBody,
   type JsonObject,
   type JsonValue,
+  type PayrollPart,
+  type SupplierChoiceKey,
 } from '@whombat/core';
 import {
   type AnswerLine,
@@ -46,6 +48,7 @@ import {
   financeCounterparties,
   financeDossiers,
   financeQuestions,
+  financeSetupDismissals,
 } from '../../db/schema/index';
 import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
 import { ApiError } from '../../lib/errors';
@@ -54,6 +57,7 @@ import { readBankLineAnswers } from '../booking/answers-read';
 import { financeSupplierChoice, loadSupplierCards } from '../booking/supplier-choice';
 import { financeBankAnswer } from '../commands/booking';
 import { financeSetupDismiss } from '../commands/setup';
+import { dayIn } from '../dates';
 import { financeRouteDossier } from '../documents/commands';
 import { toFinanceDossierSummary } from '../documents/views';
 import { businessGroupsOf, financeAnswerGroup, toBusinessGroups } from '../documents/which-business';
@@ -339,6 +343,8 @@ async function checkSupplier(
         administrationId: p.administrationId,
         choice: p.choice,
         ...(p.choice === 'other' ? { accountCode: p.accountCode } : {}),
+        // *Private* takes out the invoices waiting now, which the card counts, and never one that comes after.
+        ...(p.choice === 'private' && card.dossierIds ? { dossierIds: card.dossierIds } : {}),
         expected: card.chosen ? { choice: card.chosen.choice, accountCode: card.chosen.accountCode } : null,
       },
       shown: { ...NOTHING_SHOWN, party: card.name },
@@ -617,6 +623,75 @@ function periodWords(period: string, locale: string | null): string {
   return period;
 }
 
+/*
+ * Each answer's words, one entry per value the card can carry: a new choice or answer fails the typecheck here until it
+ * has words in the catalog, so the card can never be missing one.
+ */
+const SUPPLIER_WORDS: { readonly [C in Exclude<SupplierChoiceKey, 'other'>]: ServerMessageKey } = {
+  software: 'finance.card.answers.c.software',
+  hosting: 'finance.card.answers.c.hosting',
+  phone_internet: 'finance.card.answers.c.phone_internet',
+  accountant: 'finance.card.answers.c.accountant',
+  energy: 'finance.card.answers.c.energy',
+  office: 'finance.card.answers.c.office',
+  equipment: 'finance.card.answers.c.equipment',
+  travel: 'finance.card.answers.c.travel',
+  insurance: 'finance.card.answers.c.insurance',
+  for_accountant: 'finance.card.answers.c.for_accountant',
+  car: 'finance.card.answers.c.car',
+  marketing: 'finance.card.answers.c.marketing',
+  rent: 'finance.card.answers.c.rent',
+  food: 'finance.card.answers.c.food',
+  training: 'finance.card.answers.c.training',
+  freelancers: 'finance.card.answers.c.freelancers',
+  bank_costs: 'finance.card.answers.c.bank_costs',
+  private: 'finance.card.answers.c.private',
+};
+
+const RECEIPT_WORDS: { readonly [A in FinanceItemAnswerBody['answer']]: ServerMessageKey } = {
+  card: 'finance.card.answers.r.card',
+  own_money: 'finance.card.answers.r.own_money',
+  cash: 'finance.card.answers.r.cash',
+  later: 'finance.card.answers.r.later',
+  // Never proposed (the tool leaves it out): a receipt that isn't one is the owner's to say in Finance.
+  not_receipt: 'finance.card.answers.unknown',
+};
+
+type PaymentAnswer = FinanceBankAnswerBody['answer'];
+
+/** The payment answers said without a period, a part or a category. */
+const PAYMENT_WORDS: {
+  readonly [A in Exclude<
+    PaymentAnswer,
+    'vat' | 'vpb' | 'payroll' | 'current_account' | 'receipt_lost' | 'no_receipt_kind' | 'supplier_refund'
+  >]: ServerMessageKey;
+} = {
+  own_transfer: 'finance.card.answers.a.own_transfer',
+  money_to_you: 'finance.card.answers.a.money_to_you',
+  money_from_you: 'finance.card.answers.a.money_from_you',
+  for_accountant: 'finance.card.answers.a.for_accountant',
+  decide_later: 'finance.card.answers.a.decide_later',
+  customer_paid: 'finance.card.answers.a.customer_paid',
+};
+
+/** The payment answers said with their category. */
+const CATEGORY_WORDS: {
+  readonly [A in Extract<
+    PaymentAnswer,
+    'receipt_lost' | 'no_receipt_kind' | 'supplier_refund'
+  >]: ServerMessageKey;
+} = {
+  receipt_lost: 'finance.card.answers.a.receipt_lost',
+  no_receipt_kind: 'finance.card.answers.a.no_receipt_kind',
+  supplier_refund: 'finance.card.answers.a.supplier_refund',
+};
+
+const PAYROLL_WORDS: { readonly [P in PayrollPart]: ServerMessageKey } = {
+  net_salary: 'finance.card.answers.a.payroll.net_salary',
+  payroll_tax: 'finance.card.answers.a.payroll.payroll_tax',
+  pension: 'finance.card.answers.a.payroll.pension',
+};
+
 /** What an answer says in the owner's words. */
 function answerWords(a: ReadyAnswer, names: Names, t: Words, locale: string | null): string {
   const business = (id: string) => names.businesses[id] ?? '';
@@ -636,24 +711,21 @@ function answerWords(a: ReadyAnswer, names: Names, t: Words, locale: string | nu
                 : `${cardDay(b.fiscalYear.from, locale)} – ${cardDay(b.fiscalYear.to, locale)}`,
           });
         case 'payroll':
-          return t(`finance.card.answers.a.payroll.${b.part}` as ServerMessageKey, {
-            period: periodWords(b.period, locale),
-          });
+          return t(PAYROLL_WORDS[b.part], { period: periodWords(b.period, locale) });
         case 'current_account':
           return t('finance.card.answers.a.current_account', { business: business(a.administrationId) });
         case 'receipt_lost':
         case 'no_receipt_kind':
-          return t(`finance.card.answers.a.${b.answer}` as ServerMessageKey, {
-            category: category(a.administrationId, b.accountCode),
-          });
+        case 'supplier_refund':
+          return t(CATEGORY_WORDS[b.answer], { category: category(a.administrationId, b.accountCode) });
         default:
-          return t(`finance.card.answers.a.${b.answer}` as ServerMessageKey);
+          return t(PAYMENT_WORDS[b.answer]);
       }
     }
     case 'supplier':
       return a.body.choice === 'other'
         ? category(a.body.administrationId, a.body.accountCode)
-        : t(`finance.card.answers.c.${a.body.choice}` as ServerMessageKey);
+        : t(SUPPLIER_WORDS[a.body.choice]);
     case 'business':
       return business(a.administrationId);
     case 'business_group':
@@ -661,7 +733,7 @@ function answerWords(a: ReadyAnswer, names: Names, t: Words, locale: string | nu
         ? business(a.body.answer.administrationId)
         : t('finance.card.answers.private');
     case 'receipt':
-      return t(`finance.card.answers.r.${a.body.answer}` as ServerMessageKey);
+      return t(RECEIPT_WORDS[a.body.answer]);
     case 'setup_later':
       return t('finance.card.answers.s.later');
   }
@@ -747,19 +819,24 @@ function place(
         single: true,
         line: (count) => tp('finance.card.answers.receipts', count, { answer }),
       };
-    case 'supplier':
+    case 'supplier': {
+      const words = {
+        party: shortName(a.shown.party ?? ''),
+        business: names.businesses[a.body.administrationId] ?? '',
+        answer,
+      };
+      const aside = a.body.dossierIds?.length;
       return {
         group: `s|${at}`,
         amount: null,
         currency: null,
         item,
         line: () =>
-          t('finance.card.answers.supplier', {
-            party: shortName(a.shown.party ?? ''),
-            business: names.businesses[a.body.administrationId] ?? '',
-            answer,
-          }),
+          aside
+            ? tp('finance.card.answers.supplierPrivate', aside, words)
+            : t('finance.card.answers.supplier', words),
       };
+    }
     case 'business_group': {
       const name = a.shown.party ? shortName(a.shown.party) : t('finance.card.answers.someone');
       return {
@@ -849,13 +926,16 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
 
 /* The yes ----------------------------------------------------------------------------------------------------------- */
 
-/** One answer, as the owner's own tap gives it: its own command's work, with its own checks. */
-async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: string): Promise<void> {
+/**
+ * One answer, as the owner's own tap gives it: its own command's work, with its own checks. Returns how many of what it
+ * covered were left as they were (a group's documents that changed since).
+ */
+async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: string): Promise<number> {
   const finance = { ownerId };
   switch (a.kind) {
     case 'payment':
       await financeOwnWork(financeBankAnswer, tx, ctx, { bankLineId: a.bankLineId, body: a.body }, finance);
-      return;
+      return 0;
     case 'supplier':
       await financeOwnWork(
         financeSupplierChoice,
@@ -864,7 +944,7 @@ async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: str
         { counterpartyId: a.counterpartyId, body: a.body },
         finance,
       );
-      return;
+      return 0;
     case 'business':
       await financeOwnWork(
         financeRouteDossier,
@@ -873,17 +953,21 @@ async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: str
         { dossierId: a.dossierId, expectedVersion: a.expectedVersion, administrationId: a.administrationId },
         finance,
       );
-      return;
+      return 0;
     case 'business_group': {
       const done = await financeOwnWork(financeAnswerGroup, tx, ctx, a.body, finance);
-      // Every document of it answered elsewhere or changed: nothing of what the card showed is left to answer.
+      // Every document of it answered elsewhere or changed: nothing of what the card showed is left to answer. Some
+      // changed: the rest are answered, and those are named as left.
       if (done.done === 0) throw financeError('stale', 'These documents changed since.');
-      return;
+      return done.changed;
     }
     case 'receipt':
       await financeOwnWork(financeItemAnswer, tx, ctx, a.body, finance);
-      return;
+      return 0;
     case 'setup_later':
+      // The card showed the question asking: put off or left out since, it is the owner's as they left it.
+      if (await setupPutOff(tx, a.administrationId, a.key, dayIn(ctx.now, ctx.burrow.timeZone)))
+        throw financeError('stale', 'This was put off or left out since.');
       await financeOwnWork(
         financeSetupDismiss,
         tx,
@@ -891,8 +975,17 @@ async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: str
         { administrationId: a.administrationId, key: a.key, later: true },
         finance,
       );
-      return;
+      return 0;
   }
+}
+
+/** Whether a setup question doesn't ask today: left out for good, or put off past today. */
+async function setupPutOff(tx: Tx, administrationId: string, key: string, today: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ until: financeSetupDismissals.until })
+    .from(financeSetupDismissals)
+    .where(and(eq(financeSetupDismissals.adminId, administrationId), eq(financeSetupDismissals.key, key)));
+  return row !== undefined && (row.until === null || row.until > today);
 }
 
 function refusalOf(at: number, error: ApiError): FinanceAnswersDone['refused'][number] {
@@ -917,14 +1010,22 @@ function resultText(
       reason: r.reason ?? r.code,
     }),
   );
+  const partly = (done.partly ?? []).map((p) =>
+    tpServer(null, 'finance.answers.partly', p.left, {
+      what: itemWords((answers[p.at] as ReadyAnswer).shown, t, null),
+      count: p.left,
+    }),
+  );
+  const documents = (done.partly ?? []).reduce((n, p) => n + p.left, 0);
   const line = (lang: string | null) =>
     [
       tpServer(lang, 'finance.answers.result', done.done, { count: done.done }),
       left.length ? tpServer(lang, 'finance.answers.leftCount', left.length, { count: left.length }) : '',
+      documents ? tpServer(lang, 'finance.answers.leftDocuments', documents, { count: documents }) : '',
     ]
       .filter(Boolean)
       .join(' ');
-  return { text: [line(null), ...left].join(' '), line: line(locale) };
+  return { text: [line(null), ...left, ...partly].join(' '), line: line(locale) };
 }
 
 /**
@@ -939,16 +1040,18 @@ export const financeAnswerBatch = financeCommand({
   async apply(tx, ctx, input, { ownerId }): Promise<FinanceAnswersDone> {
     let done = 0;
     const refused: FinanceAnswersDone['refused'] = [];
+    const partly: NonNullable<FinanceAnswersDone['partly']> = [];
     for (const [at, answer] of input.answers.entries()) {
       try {
-        await ctx.attempt(() => useAnswer(tx, ctx, answer, ownerId));
+        const left = await ctx.attempt(() => useAnswer(tx, ctx, answer, ownerId));
         done++;
+        if (left > 0) partly.push({ at, left });
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         refused.push(refusalOf(at, error));
       }
     }
-    const outcome = { done, refused };
+    const outcome: FinanceAnswersDone = { done, refused, ...(partly.length ? { partly } : {}) };
     const approvalId = ctx.approvalId;
     if (approvalId && ctx.actor.kind === 'agent') {
       const services = ctx.services;

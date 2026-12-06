@@ -4,10 +4,13 @@
  * groups them by answer and lists every item, and nothing changes before the owner's yes; on the yes each is used
  * through the owner's own command, one that changed since is left as it was and named to the assistant, and the rest
  * go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
- * owner's own turn may ask; and a file the owner sent in Chat goes into Finance as their own upload.
+ * owner's own turn may ask; *Private* for a supplier takes out only the invoices the card counted; a group answered in
+ * part says how many of its documents were left, and a setup question the owner put off since stays as they left it;
+ * and a file the owner sent in Chat goes into Finance as their own upload.
  * Needs Postgres: bank lines, drafts, approvals, uploads and the savepoint each answer runs in are real rows.
  */
 import { newId } from '@whombat/core';
+import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_ASSISTANT_HELP_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -21,12 +24,14 @@ import {
   financeAdministrations,
   financeCounterparties,
   financeDocumentSources,
+  financeDossiers,
   financeProposals,
+  financeQuestions,
   financeSetupDismissals,
   financeUploads,
 } from '../../db/schema/index';
 import { callTool } from '../../mcp/server';
-import { IDS } from '../../seed/test-world';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { makePng, upload } from '../../test/files';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
@@ -307,6 +312,176 @@ describe('other answers on the card', () => {
       .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
     expect(later?.until).not.toBeNull();
     expect(later?.dismissedBy).toBe(IDS.dusty);
+  });
+
+  it('takes out as private only the invoices the card counted, never one that came after', async () => {
+    const made = await kit.apiCall(
+      'finance.administrationsCreate',
+      {
+        body: kit.adminBody('Private Biz', {
+          vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
+        }),
+      },
+      MINOR,
+    );
+    const admin = made.administration.id as string;
+    const shop = 'Voorbeeld Supermarkt B.V.';
+    const party = await kit.seedParty(admin, shop);
+    const invoice = async (n: number) => {
+      const id = await kit.seedDossier({
+        adminId: admin,
+        counterpartyId: party,
+        issueDate: `2026-06-0${n}`,
+        invoiceNumber: `SM-${n}`,
+        net: 1000,
+        vat: 90,
+        vatRate: '9',
+        supplierName: shop,
+      });
+      await kit.draftForDossier(id);
+      return id;
+    };
+    const shown = [await invoice(1), await invoice(2)];
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [{ kind: 'supplier', administrationId: admin, counterpartyId: party, choice: 'private' }],
+      }),
+    );
+    // The card says how many leave, and from whom.
+    const line = card.whatHappens.find((l) => l.includes(shop));
+    expect(line).toMatch(/^2 /);
+
+    // Another invoice of the shop's arrives before the yes.
+    const later = await invoice(3);
+    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    const rows = await db()
+      .select({
+        id: financeDossiers.id,
+        adminId: financeDossiers.adminId,
+        privateAt: financeDossiers.privateAt,
+      })
+      .from(financeDossiers)
+      .where(eq(financeDossiers.counterpartyId, party));
+    for (const id of shown)
+      expect(rows.find((r) => r.id === id)).toMatchObject({ adminId: null, privateAt: expect.any(Date) });
+    expect(rows.find((r) => r.id === later)).toMatchObject({ adminId: admin, privateAt: null });
+    expect(await kit.pendingDraftOf(later)).not.toBeNull();
+  });
+
+  it('says how many of a group’s documents changed, and leaves a setup question put off since as it was', async () => {
+    const made = await kit.apiCall(
+      'finance.administrationsCreate',
+      { body: kit.adminBody('Stale Biz') },
+      MINOR,
+    );
+    const admin = made.administration.id as string;
+    await kit.apiCall(
+      'finance.bankAccountsUpsert',
+      {
+        params: { administrationId: admin },
+        body: { iban: 'NL69INGB0123456789', name: 'Spaar', currency: 'EUR', accountCode: '1100' },
+      },
+      MINOR,
+    );
+    const supplier = 'Voorbeeld Drukkerij B.V.';
+    const party = await kit.seedParty(admin, supplier);
+    const waiting = async (n: number) => {
+      const id = newId('financeDossier');
+      const at = new Date(Date.UTC(2026, 6, 1) + n * 1000);
+      await db()
+        .insert(financeDossiers)
+        .values({
+          id,
+          burrowId: TEST_BURROW_ID,
+          adminId: null,
+          kind: 'purchase_invoice',
+          status: 'needs_review',
+          fields: {
+            ...emptyInvoiceFields(),
+            documentType: 'invoice',
+            currency: 'EUR',
+            issueDate: '2026-07-01',
+            invoiceNumber: `DR-${n}`,
+            supplier: { ...emptyInvoiceFields().supplier, name: supplier },
+            totalNet: 2_000 + n,
+            totalVat: 0,
+            totalGross: 2_000 + n,
+            amountDue: 2_000 + n,
+          },
+          counterpartyId: party,
+          checks: [{ id: 'sums', ok: true, fields: [] }],
+          routing: { decision: 'ask', rule: null, evidence: [], candidates: [], reason: 'no_evidence' },
+          createdAt: at,
+          updatedAt: at,
+        });
+      await db()
+        .insert(financeQuestions)
+        .values({
+          id: newId('financeQuestion'),
+          burrowId: TEST_BURROW_ID,
+          dossierId: id,
+          adminId: null,
+          reason: 'choose_administration',
+          status: 'open',
+          dossierVersion: 1,
+          createdAt: at,
+        });
+      return id;
+    };
+    const [first, second] = [await waiting(1), await waiting(2)];
+    const read = await call(await kit.ownerTurn(), 'finance_todo_digest', {});
+    const group = read.body.whichBusiness.groups.find((g: { name: string | null }) => g.name === supplier);
+    expect(group).toMatchObject({ waiting: 2 });
+    const setup = await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin });
+    const fact = setup.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
+    expect(fact).toBeDefined();
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [
+          {
+            kind: 'business_group',
+            by: group.by,
+            key: group.key,
+            answer: { to: 'business', administrationId: admin },
+          },
+          { kind: 'setup_later', administrationId: admin, key: fact.key },
+        ],
+      }),
+    );
+
+    // Before the yes, one document changes and the owner puts the setup question off themselves.
+    await db().update(financeDossiers).set({ version: 2 }).where(eq(financeDossiers.id, second));
+    await kit.apiCall(
+      'finance.setupDismiss',
+      { params: { administrationId: admin }, body: { key: fact.key, later: true } },
+      MINOR,
+    );
+    const [ownWait] = await db()
+      .select()
+      .from(financeSetupDismissals)
+      .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
+
+    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    const [one, two] = await Promise.all(
+      [first, second].map(async (id) => {
+        const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, id));
+        return row;
+      }),
+    );
+    expect(one?.adminId).toBe(admin);
+    expect(two?.adminId).toBeNull();
+    // The owner's own put-off stands as they left it.
+    const [after] = await db()
+      .select()
+      .from(financeSetupDismissals)
+      .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
+    expect(after).toMatchObject({ dismissedBy: IDS.mara, until: ownWait?.until });
+    expect(after?.dismissedAt.getTime()).toBe(ownWait?.dismissedAt.getTime());
+    // The assistant hears that the group was used in part and that the setup question was left.
+    const result = await grantedResultOf(db(), t.services.custody, card.id);
+    expect(result?.text).toContain(supplier);
+    expect(result?.text).toMatch(/in part/);
+    expect(result?.text).toMatch(/put off/);
   });
 
   it('asks again when a business the card names was renamed before the yes', async () => {
