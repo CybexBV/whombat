@@ -115,6 +115,11 @@ export interface TxSession {
    * every earlier work of that key has finished (`BackgroundWork.serial`).
    */
   background(what: string, hook: PostCommitHook, key?: string): void;
+  /**
+   * Runs `work` in a savepoint: when it throws, its rows, signed events, frames and hooks are all taken back and the
+   * error goes on, so the rest of the command carries on as if it never ran (one refused answer of many).
+   */
+  attempt<R>(work: () => Promise<R>): Promise<R>;
   readonly eventIds: readonly string[];
 }
 
