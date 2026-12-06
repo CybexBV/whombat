@@ -697,6 +697,8 @@ function itemWords(shown: Shown, t: Words, locale: string | null): string {
 interface Placed extends AnswerLine {
   line: (count: number) => string;
   item: string;
+  /** Alone in its group it shows as its item (who, which day, how much): “1 document” wouldn't say which. */
+  single?: boolean;
 }
 
 function place(
@@ -720,6 +722,7 @@ function place(
         group: `p|${a.direction}|${(a.shown.party ?? '').toLowerCase()}|${answer}`,
         ...money(a.shown),
         item,
+        single: true,
         line: (count) =>
           tp(
             a.direction === 'out' ? 'finance.card.answers.paymentsOut' : 'finance.card.answers.paymentsIn',
@@ -733,6 +736,7 @@ function place(
         group: `b|${a.administrationId}`,
         ...money(a.shown),
         item,
+        single: true,
         line: (count) => tp('finance.card.answers.documents', count, { answer }),
       };
     case 'receipt':
@@ -740,6 +744,7 @@ function place(
         group: `r|${a.body.answer}`,
         ...money(a.shown),
         item,
+        single: true,
         line: (count) => tp('finance.card.answers.receipts', count, { answer }),
       };
     case 'supplier':
@@ -801,6 +806,10 @@ export function answerCardLines(
   const lines: string[] = [];
   for (const g of groups) {
     const first = placed[g.lines[0] as number] as Placed;
+    if (g.lines.length === 1 && first.single) {
+      lines.push(first.item);
+      continue;
+    }
     const line = first.line(g.count);
     lines.push(
       g.total !== null && g.lines.length > 1

@@ -143,12 +143,15 @@ describe('one card for many answers', () => {
         answers: [payment(a, 'for_accountant'), payment(b, 'for_accountant'), payment(c, 'current_account')],
       }),
     );
-    // One line for the two to the same party with their total, one for the other, and each of the two below.
+    // One line for the two to the same party with their total, each of the two below, and the one alone in its group
+    // as itself (its amount, not a count of one).
     const telecom = card.whatHappens.filter((l) => l.includes(TELECOM));
     expect(telecom).toHaveLength(3);
     expect(telecom[0]).toMatch(/^2 /);
     expect(telecom[0]).toContain('90,00');
-    expect(card.whatHappens.some((l) => l.includes(OFFICE))).toBe(true);
+    const office = card.whatHappens.filter((l) => l.includes(OFFICE));
+    expect(office).toHaveLength(1);
+    expect(office[0]).toContain('25,00');
     // The card names neither amounts nor names in its question, as every Finance card.
     expect(card.question).not.toMatch(/Voorbeeld|90/);
 
