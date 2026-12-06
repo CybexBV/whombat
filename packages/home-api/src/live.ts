@@ -56,7 +56,7 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
 export type HomeLiveMessage = z.infer<typeof HomeLiveMessage>;
 export type HomeLiveKind = HomeLiveMessage['kind'];
 
-/** Which topic each kind goes on: the Whombat's own (`burrow`), or Home's. */
+/** Which topic each kind goes on: the Whombat's own (`burrow`, plus invited members' `me` on Whombat's server), or Home's. */
 export const HOME_LIVE_TOPIC: Record<HomeLiveKind, 'burrow' | 'homebox'> = {
   pairing: 'burrow',
   link: 'burrow',

@@ -8,7 +8,7 @@ export const HOME_IN_WHOMBAT = {
   op: 'homeBox.call',
   /** The one live message: a realtime event `{type, api, message}` (`HomeBoxMessageEvent`). */
   event: 'homeBox.message',
-  /** The topic for what changes often, `homebox:<burrowId>`; pairing and the link go on `burrow:<burrowId>`. */
+  /** The topic for what changes often, `homebox:<burrowId>`; pairing and the link go on `burrow:<burrowId>` (and invited members' `me:<principalId>`). */
   topicKind: 'homebox',
   /** Home's widgets on Screens: `homebox:<view>[:<id>]`. */
   widgetRefKind: 'homebox',

@@ -244,12 +244,12 @@ in
       rejectPackets = false;
       # The direct port (Whombat HE-51, NX-440): from private addresses on the local network's interfaces (never a
       # public one, whatever the interface: a box with a public address keeps NX-22's nothing inbound), and on Tailscale.
-      # mDNS responses (UDP 5353) from private LAN addresses allow on-demand Whombat Home discovery (docs/decisions/home.md).
+      # mDNS responses (UDP dport 5353) from private LAN addresses allow on-demand Whombat Home discovery (docs/decisions/home.md);
+      # nothing binds UDP 5353 except during discovery, and no other UDP port is opened.
       extraInputRules = lib.concatMapStrings (i: ''
         iifname "${i}" ip saddr { ${lan4} } tcp dport ${directPort} accept comment "the direct port from the local network (HE-51)"
         iifname "${i}" ip6 saddr { ${lan6} } tcp dport ${directPort} accept comment "the direct port from the local network (HE-51)"
         iifname "${i}" ip saddr { ${lan4} } udp dport 5353 accept comment "mDNS responses from the local network for Whombat Home"
-        iifname "${i}" ip saddr { ${lan4} } udp sport 5353 accept comment "mDNS unicast replies from the local network for Whombat Home"
       '') cfg.lanInterfaces;
       interfaces = lib.optionalAttrs ts.enable { ${ts.interface}.allowedTCPPorts = [ cfg.directPort ]; };
     };

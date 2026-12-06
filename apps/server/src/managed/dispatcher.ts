@@ -854,7 +854,25 @@ export class SessionDispatcher {
       return this.run(spec, principal, request.input, control.session);
     }
     if (spec.op === 'homeBox.call') {
-      // Whombat Home keeps no Postgres receipts or tables; pairing carries its own backoff on the Home box.
+      // Ephemeral (Whombat keeps no Home tables or Postgres receipts), bounded by the ephemeral
+      // rate limit; pairing/unpairing calls also share the stricter enrollment budget so nobody
+      // can flood LAN mDNS scans or pairing handshakes. Respects cancellation, deadlines and drain.
+      if (!this.ephemeralLimiter.take(principal.peerId))
+        return errorOf('rate_limited', 'Too many requests. Wait a minute.');
+      const innerCall =
+        request.input && typeof request.input === 'object'
+          ? (request.input as { call?: unknown }).call
+          : undefined;
+      if (
+        (innerCall === 'pair.begin' || innerCall === 'pair.prove' || innerCall === 'unpair') &&
+        !this.limiter.take(principal.peerId)
+      )
+        return errorOf('rate_limited', 'Too many requests. Wait a minute.');
+      if (control.cancelled) return errorAnswer(new CancelledBeforeAccept(), this.services);
+      if (control.deadlineAt && control.deadlineAt <= this.services.clock())
+        return errorAnswer(new DeadlineExceeded(), this.services);
+      if (!(await this.services.maintenance.opened()))
+        return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
       return this.run(spec, principal, request.input, control.session);
     }
     // The enrollment budget: every request of a device that isn't enrolled, and every enrollment request of one that

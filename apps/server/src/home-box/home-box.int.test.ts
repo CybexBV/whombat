@@ -255,4 +255,77 @@ describe('Whombat Home over the encrypted session', () => {
       output: { paired: true, link: { state: 'connected' } },
     });
   });
+
+  it('enforces drain, cancellation, deadline, and rate limiting on homeBox.call', async () => {
+    // Drain check: refused while the box is draining for an update.
+    const settle = m.t.services.maintenance.settleMs;
+    m.t.services.maintenance.settleMs = 20;
+    m.t.services.maintenance.drain('update', m.t.services.clock(), {
+      requestId: 'home-drain-test',
+      scope: 'all',
+      leaseMs: 60_000,
+    });
+    try {
+      const drained = await owner.request('homeBox.call', {
+        api: HOME_API,
+        lang: 'en',
+        call: 'box.status',
+        input: {},
+      });
+      expect(drained).toMatchObject({ t: 'error', code: 'unavailable' });
+    } finally {
+      m.t.services.maintenance.resume('home-drain-test');
+      m.t.services.maintenance.settleMs = settle;
+    }
+
+    // Cancellation and deadline checks: refused before execution.
+    const ownerPeer = await m.enroll(IDS.mara);
+    const principal = await m.runtime.trust.identify(ownerPeer.peerId, ownerPeer.publicKey);
+    const { RequestControl } = await import('../managed/dispatcher');
+
+    const cancelledControl = new RequestControl(null);
+    cancelledControl.cancelled = true;
+    const cancelledAnswers: unknown[] = [];
+    await m.runtime.dispatcher.handle(
+      principal,
+      {
+        id: 'req_cancelled_home',
+        op: 'homeBox.call',
+        input: { api: HOME_API, lang: 'en', call: 'box.status', input: {} },
+      },
+      { accepted: () => {}, result: (a) => cancelledAnswers.push(a) },
+      cancelledControl,
+    );
+    expect(cancelledAnswers[0]).toMatchObject({ type: 'error', code: 'cancelled' });
+
+    const expiredAnswers: unknown[] = [];
+    await m.runtime.dispatcher.handle(
+      principal,
+      {
+        id: 'req_expired_home',
+        op: 'homeBox.call',
+        input: { api: HOME_API, lang: 'en', call: 'box.status', input: {} },
+      },
+      { accepted: () => {}, result: (a) => expiredAnswers.push(a) },
+      new RequestControl(new Date(m.t.services.clock().getTime() - 1_000)),
+    );
+    expect(expiredAnswers[0]).toMatchObject({ type: 'error', code: 'deadline_exceeded' });
+
+    // Pairing rate limit: flooding `pair.begin` from one device hits `rate_limited`.
+    const flooder = await m.client(ownerPeer);
+    let sawRateLimited = false;
+    for (let i = 0; i < 25; i++) {
+      const res = await flooder.request('homeBox.call', {
+        api: HOME_API,
+        lang: 'en',
+        call: 'pair.begin',
+        input: {},
+      });
+      if (res.t === 'error' && res.code === 'rate_limited') {
+        sawRateLimited = true;
+        break;
+      }
+    }
+    expect(sawRateLimited).toBe(true);
+  });
 });
