@@ -6,6 +6,8 @@
  * - Forwards every other call over the pinned Noise XX link, checking `owners_only` first.
  * - Emits `homeBox.message` on `burrow:<burrowId>` (and members' `me:<principalId>`) for pairing
  *   and link changes, and on `homebox:<burrowId>` for live Home box updates.
+ * - Asks the Home box for screens' widgets (`screenWidget`) as one of Whombat's screens, never as a person, and tells
+ *   who listens (`onUnpaired`: the screens) once it is unpaired, so its widgets leave with it.
  */
 import { defaultWhombatHome } from '@whombat/agent-runtime/host';
 import { topics } from '@whombat/core';
@@ -20,6 +22,7 @@ import {
   type HomeApiVersion,
   type HomeCall,
   type HomeError,
+  HomeWidgetView,
   homeApiAgreement,
   isHomeCallName,
   type PairedBox,
@@ -28,6 +31,7 @@ import {
 import { generateIdentity } from '@whombat/secure-channel';
 import { eq } from 'drizzle-orm';
 import { burrows, principals } from '../db/schema/index';
+import type { HomeboxAnswer } from '../desk/widgets/homebox';
 import { isMemberSession, type SessionPrincipal } from '../managed/trust';
 import { isMemberRow } from '../members/session';
 import type { Services } from '../services';
@@ -48,6 +52,13 @@ const DISCOVERY_CACHE_TTL_MS = 60_000;
 const POST_PAIR_LINK_WAIT_MS = 2_000;
 /** How long unpairing waits for the Home box to hear it; a Home box off the network is forgotten all the same. */
 const UNPAIR_TELL_MS = 3_000;
+/** How long a screen's widget waits for the Home box: a screen shows what it had meanwhile. */
+const SCREEN_ASK_MS = 4_000;
+/**
+ * Screens ask as one screen that is locked: a Home widget names no person and shows the same locked or not, so one
+ * answer serves every screen, and the Home box never takes a screen's ask for more than a locked screen may see.
+ */
+const SCREEN_ASKER: Asker = { who: 'screen', screen: 'screens', locked: true };
 
 export interface HomeBoxServiceOptions {
   /** Override path to `home-box-pairing.json` (defaults to `$WHOMBAT_HOME/home-box-pairing.json`). */
@@ -101,6 +112,7 @@ export class HomeBoxService {
   };
   private pairInFlight = false;
   private closed = false;
+  private readonly unpairedListeners = new Set<(by: SessionPrincipal) => Promise<void>>();
 
   constructor(
     private readonly services: Services,
@@ -141,8 +153,43 @@ export class HomeBoxService {
     return this.link?.status() ?? null;
   }
 
-  /** Handles the single `homeBox.call` session request. */
-  async handleCall(principal: SessionPrincipal, call: HomeCall): Promise<HomeAnswer> {
+  /** Calls `listener` with the owner who unpaired, once a Home box is unpaired here; returns what stops it. */
+  onUnpaired(listener: (by: SessionPrincipal) => Promise<void>): () => void {
+    this.unpairedListeners.add(listener);
+    return () => this.unpairedListeners.delete(listener);
+  }
+
+  /**
+   * What one of a screen's Home widgets shows now (the Home box's `widget` call), checked against the contract; not
+   * paired, unreachable or an answer that isn't a widget's view says why instead.
+   */
+  async screenWidget(
+    ref: string,
+    lang: HomeCall['lang'],
+    deadlineMs = SCREEN_ASK_MS,
+  ): Promise<HomeboxAnswer> {
+    if (!this.pairing || !this.link) return { ok: false, error: { code: 'not_paired' } };
+    const answer = await this.link.ask({
+      asker: SCREEN_ASKER,
+      minor: HOME_API.minor,
+      lang,
+      call: 'widget',
+      input: { ref },
+      deadlineMs,
+    });
+    if (!answer.ok) return { ok: false, error: answer.error };
+    const view = HomeWidgetView.safeParse(answer.output);
+    if (view.success) return { ok: true, view: view.data };
+    this.services.log.warn({ ref }, 'home-box: a widget’s answer isn’t a widget’s view');
+    return { ok: false, error: { code: 'unreachable', since: this.services.clock().toISOString() } };
+  }
+
+  /** Handles the single `homeBox.call` session request; Whombat's own asks for a person may wait less (`deadlineMs`). */
+  async handleCall(
+    principal: SessionPrincipal,
+    call: HomeCall,
+    options: { deadlineMs?: number } = {},
+  ): Promise<HomeAnswer> {
     const versionCheck = homeApiAgreement(call.api, HOME_API);
     if (!versionCheck.ok) {
       return answerErr(HOME_API, {
@@ -180,7 +227,7 @@ export class HomeBoxService {
         case 'pair.prove':
           return this.handlePairProve(asker.name, parsed.input as { box: BoxHandle; letters: string });
         case 'unpair':
-          return this.handleUnpair(asker, call.lang);
+          return this.handleUnpair(principal, asker, call.lang);
       }
     }
 
@@ -202,6 +249,7 @@ export class HomeBoxService {
       lang: call.lang,
       call: call.call,
       input: call.input,
+      ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
     });
   }
 
@@ -315,7 +363,11 @@ export class HomeBoxService {
     }
   }
 
-  private async handleUnpair(asker: Asker, lang: HomeCall['lang']): Promise<HomeAnswer> {
+  private async handleUnpair(
+    principal: SessionPrincipal,
+    asker: Asker,
+    lang: HomeCall['lang'],
+  ): Promise<HomeAnswer> {
     if (!this.pairing) {
       return answerErr(HOME_API, { code: 'not_paired' });
     }
@@ -346,6 +398,15 @@ export class HomeBoxService {
       this.services.bus.erase({ burrowId: row.id, homebox: true });
     }
     await this.publishLive(HOME_API, { kind: 'pairing', paired: false });
+    // What else Whombat showed of the Home box leaves with it (its widgets on the screens); a failure there is logged,
+    // the Home box is unpaired all the same.
+    for (const listener of this.unpairedListeners)
+      await listener(principal).catch((err) =>
+        this.services.log.warn(
+          { err: String(err) },
+          'home-box: what showed the Home box wasn’t all taken away',
+        ),
+      );
     return answerOk(HOME_API, { unpaired: true as const });
   }
 

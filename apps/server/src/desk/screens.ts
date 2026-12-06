@@ -80,6 +80,13 @@ export function onScreenChanges(
       invalidate((owner) => owner.burrowId === id);
       if (kind === 'hosts') widgets.invalidateFleet(id);
       if (event.type === 'services.changed' || event.type === 'burrow.updated') widgets.invalidateBurrow(id);
+      // A Home box paired or unpaired: its widgets are asked again from scratch; its link came or went: at once.
+      if (event.type === 'homeBox.message')
+        widgets.invalidateHomebox(id, event.message.kind === 'pairing' ? 'paired' : 'changed');
+    } else if (kind === 'homebox' && event.type === 'homeBox.message' && event.message.kind !== 'compare') {
+      // The Home box says values or rooms changed: its widgets are read again at the next ask.
+      invalidate((owner) => owner.burrowId === id);
+      widgets.invalidateHomebox(id, 'changed');
     }
   });
 }

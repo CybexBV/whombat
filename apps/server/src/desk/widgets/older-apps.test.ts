@@ -5,7 +5,7 @@ import {
   type DeskWidget,
   deskLayoutProblem,
 } from '@whombat/core';
-import { SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
+import { HOME_SCREENS_MINOR, SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { catalogFor, gridFor, layoutFor, screenDetailFor, viewsFor, withHiddenWidgets } from './older-apps';
 
@@ -53,7 +53,7 @@ describe('an app from before the weather and the news', () => {
     expect(deskLayoutProblem(old)).toBeNull();
     expect(layoutFor(stored, WEATHER_NEWS_MINOR)).toEqual(stored);
     expect(layoutFor(stored, SOFTWARE_PAGE_MINOR)).toEqual(stored);
-    expect(layoutFor(stored, HOUSE_REFS)).toBe(stored);
+    expect(layoutFor(stored, HOUSE_REFS)).toEqual(stored);
     expect(layoutFor(stored, undefined)).toBe(stored);
     const detail = { layout: stored } as Parameters<typeof screenDetailFor>[0];
     expect(screenDetailFor(detail, OLD).layout).toEqual(old);
@@ -105,7 +105,8 @@ describe('an app from before the weather and the news', () => {
     const saved = layoutFor(stored, OLD);
     expect(withHiddenWidgets(saved, stored, WEATHER_NEWS_MINOR)).toEqual(saved);
     expect(withHiddenWidgets(saved, stored, SOFTWARE_PAGE_MINOR)).toEqual(saved);
-    expect(withHiddenWidgets(saved, stored, HOUSE_REFS)).toBe(saved);
+    expect(withHiddenWidgets(saved, stored, HOUSE_REFS)).toEqual(saved);
+    expect(withHiddenWidgets(saved, stored, HOME_SCREENS_MINOR)).toBe(saved);
   });
 
   it('reads no weather view, no weather or news in Add a widget, and a grid without them', () => {
@@ -215,7 +216,7 @@ describe('a layout that still holds a `house:` ref from Whombat House’s Beta',
   it('saves with it, and an app below minor 78 reads it without and gets it back where it was when it saves', () => {
     const old = layoutFor(withHouse, BEFORE);
     expect(old.pages[0]?.layouts['8x5']?.map((x) => x.id)).toEqual(['w_clock']);
-    expect(layoutFor(withHouse, HOUSE_REFS)).toBe(withHouse);
+    expect(layoutFor(withHouse, HOUSE_REFS)).toEqual(withHouse);
     expect(withHiddenWidgets(old, withHouse, BEFORE).pages[0]?.layouts['8x5']?.map((x) => x.id)).toEqual([
       'w_clock',
       'w_rooms',
@@ -228,5 +229,61 @@ describe('a layout that still holds a `house:` ref from Whombat House’s Beta',
     ];
     expect(catalogFor(groups, BEFORE).map((g) => g.key)).toEqual(['connection:con_plex']);
     expect(catalogFor(groups, HOUSE_REFS).map((g) => g.key)).toEqual(['house:home', 'connection:con_plex']);
+  });
+});
+
+describe('a paired Home box’s widgets', () => {
+  const BEFORE = HOME_SCREENS_MINOR - 1;
+  const room: DeskWidget = { ...w('w_kitchen', 'panel', 2, 0, 3, 2), ref: 'homebox:room:kitchen' };
+  const withHome: DeskLayout = {
+    pages: [
+      {
+        id: 'p_kitchen',
+        name: 'Kitchen',
+        layouts: { '9x4': [w('w_clock', 'clock', 0, 0), room] },
+        last: '9x4',
+      },
+    ],
+    turn: 'touch',
+    size: 'normal',
+  };
+
+  it('are left out for an app before them, which keeps them when it saves, and listed for one that reads them', () => {
+    const old = layoutFor(withHome, BEFORE);
+    expect(old.pages[0]?.layouts['9x4']?.map((x) => x.id)).toEqual(['w_clock']);
+    expect(layoutFor(withHome, HOME_SCREENS_MINOR)).toBe(withHome);
+    expect(withHiddenWidgets(old, withHome, BEFORE).pages[0]?.layouts['9x4']?.map((x) => x.id)).toEqual([
+      'w_clock',
+      'w_kitchen',
+    ]);
+    const views = [
+      { kind: 'homebox', id: 'w_kitchen' },
+      { kind: 'text', id: 'w_note' },
+    ] as const;
+    expect(viewsFor(views, BEFORE).map((v) => v.id)).toEqual(['w_note']);
+    expect(viewsFor(views, HOME_SCREENS_MINOR).map((v) => v.id)).toEqual(['w_kitchen', 'w_note']);
+
+    const groups: DeskCatalogGroup[] = [
+      {
+        key: 'homebox',
+        label: 'Home',
+        items: [
+          {
+            type: 'panel',
+            ref: 'homebox:energy',
+            opts: {},
+            name: 'Energy now',
+            line: 'Sun',
+            view: 'homebox',
+          },
+        ],
+      },
+      { key: 'connection:con_plex', label: 'Plex', thing: 'connection:con_plex', items: [] },
+    ];
+    expect(catalogFor(groups, BEFORE).map((g) => g.key)).toEqual(['connection:con_plex']);
+    expect(catalogFor(groups, HOME_SCREENS_MINOR).map((g) => g.key)).toEqual([
+      'homebox',
+      'connection:con_plex',
+    ]);
   });
 });

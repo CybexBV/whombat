@@ -200,7 +200,11 @@ comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/
 cache, patched by the live `homeBox.message` on `homebox:<burrow>` while Home is open (`query/homeBox.ts`) and cleared
 by unpairing (web `features/homeBox/HomeSection.tsx`, its row from `useHomePlace`; phone `screens/homeBox/HomeScreen.tsx`,
 a page pushed from Places, its place and live updates from `managed/useHomeBox.ts`). In fixture mode and the phone's demo
-the made-up Home box's live messages go straight into the cache, since there is no socket. Each setting is on one
+the made-up Home box's live messages go straight into the cache, since there is no socket. Home's widgets on Screens
+are one row in the editor's *Add a widget* (`desk/catalog.ts`: `homeboxChoice` keeps the room or floor when What it
+shows changes); the web's editor picks the room, floor or door from the Home section's reads, and a screen in screen
+mode asks every 3 s while it shows one. With the fixture's Home box paired, the fake screens add the kitchen wall
+(`desk/fakeHomebox.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page
 (Phone app, the audit log, Memory, Looks ahead, Council, AI on this Whombat, Running). What the assistant may do holds
 every permission by thing in the words Just watch · Ask me first · Go ahead, its keys, the commands always allowed

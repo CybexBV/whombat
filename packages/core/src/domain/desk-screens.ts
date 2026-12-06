@@ -105,11 +105,12 @@ export type DeskWidgetType = z.infer<typeof DeskWidgetType>;
 /**
  * What a widget shows: a server, a connection, a device (Home's thing ids), a Home widget, one of the person's own
  * accounts (3.7, DK-159): `account:<id>` a Google, Microsoft 365 or Email (IMAP) account the person connected, or
- * `account:github` the Whombat's GitHub. `house:` is retired (Whombat House's Beta trial): a layout saved then may still
- * name it, so it parses and its widget is kept, showing nothing.
+ * `account:github` the Whombat's GitHub, or one of a paired Home box's views (`homebox:<view>` or
+ * `homebox:<view>:<id>`, Whombat home.md HOM-17: a `panel` widget, the view in its ref). `house:` is retired (Whombat
+ * House's Beta trial): a layout saved then may still name it, so it parses and its widget is kept, showing nothing.
  */
 export const DESK_WIDGET_REF_RE =
-  /^(server|connection|device|widget|account|house):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+  /^(server|connection|device|widget|account|house|homebox):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 /** The ref of the Whombat's GitHub (its repositories and pull requests). */
 export const DESK_ACCOUNT_GITHUB = 'account:github';
 export const DeskWidgetRef = z.string().regex(DESK_WIDGET_REF_RE);
@@ -135,6 +136,27 @@ export type DeskWidgetLimits = (typeof DESK_WIDGET_LIMITS)[number];
 export function deskWidgetLimits(opts: Readonly<Record<string, string>> | undefined): DeskWidgetLimits {
   return opts?.limits === 'left' ? 'left' : 'used';
 }
+
+/**
+ * What a paired Home box's widget shows (Whombat home.md HOM-17): its view, the `@whombat/home-api` widget views of
+ * this major. Its ref is `homebox:<view>`, or `homebox:<view>:<id>` naming a room, a floor or a door; the Home box
+ * checks what the id names, so the shape is all this contract keeps.
+ */
+export const DESK_HOMEBOX_SHOWS = [
+  'room',
+  'lights',
+  'blinds',
+  'climate',
+  'energy',
+  'charger',
+  'ventilation',
+  'door',
+] as const;
+export const DeskHomeboxShow = z.enum(DESK_HOMEBOX_SHOWS);
+export type DeskHomeboxShow = z.infer<typeof DeskHomeboxShow>;
+export const DESK_HOMEBOX_REF_RE = new RegExp(
+  `^homebox:(${DESK_HOMEBOX_SHOWS.join('|')})(?::[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)?$`,
+);
 
 /** What a widget is and shows, without its place: the editor asks the runtime for views of these. */
 export const DeskWidgetSpec = z.object({
@@ -174,6 +196,9 @@ export function deskWidgetSpecProblem(w: Pick<DeskWidgetSpec, 'type' | 'ref' | '
         ? null
         : 'figures name a connection, device or account';
     case 'panel':
+      // A Home box's widget says in its ref what it shows (`homebox:room:kitchen`): it has no panel of its own.
+      if (kind === 'homebox')
+        return DESK_HOMEBOX_REF_RE.test(w.ref ?? '') ? null : 'a Home widget names its view';
       if (kind !== 'connection' && kind !== 'device' && kind !== 'account' && kind !== 'house')
         return 'a panel names a connection, device or account';
       return w.opts?.panel && /^[a-z][a-z0-9_-]{0,39}$/.test(w.opts.panel) ? null : 'a panel names its panel';
@@ -500,6 +525,36 @@ export const DeskViewTile = z.object({
   value: line(16).optional(),
 });
 export type DeskViewTile = z.infer<typeof DeskViewTile>;
+
+/* A Home box's widgets (Whombat home.md HOM-17) ------------------------------------------------------------------ */
+
+/**
+ * A row of a Home widget: a light (“Ceiling” “On · 80 %”), a room's lights (“Kitchen” “3 on”), a blind (“Left” “30 %
+ * closed”) or a room's blinds. `lit` is a light's dot, on or off; a row without a light has none.
+ */
+export const DeskHomeboxRow = z.object({
+  title: line(60),
+  value: line(40),
+  lit: z.boolean().optional(),
+});
+export type DeskHomeboxRow = z.infer<typeof DeskHomeboxRow>;
+export const DESK_HOMEBOX_ROWS_MAX = 24;
+
+/** What one of Energy now's figures is: the sun, the battery, the grid, what the home uses. */
+export const DESK_HOMEBOX_SIGNS = ['sun', 'battery', 'grid', 'using'] as const;
+export const DeskHomeboxSign = z.enum(DESK_HOMEBOX_SIGNS);
+/** One of Energy now's figures: “Sun” “0.6 kW”. */
+export const DeskHomeboxFigure = z.object({ sign: DeskHomeboxSign, label: line(24), value: line(24) });
+export type DeskHomeboxFigure = z.infer<typeof DeskHomeboxFigure>;
+/** Where what the home uses now comes from, as one bar in parts: “Now from” Sun 26 % · Grid 74 %. */
+export const DeskHomeboxShare = z.object({
+  label: line(24),
+  parts: z
+    .array(z.object({ sign: DeskHomeboxSign, label: line(40), pct: Pct }))
+    .min(1)
+    .max(3),
+});
+export type DeskHomeboxShare = z.infer<typeof DeskHomeboxShare>;
 
 /** One of a photo view's pictures, with a few words under it: “3 years ago · Texel” (3.7). */
 export const DeskViewPhoto = z.object({
@@ -920,9 +975,15 @@ export type DeskFlowNews = z.infer<typeof DeskFlowNews>;
  *   on, with their load now and over the hour; without them `machinesState` says why (`none`: no server to show,
  *   `down`: the servers couldn't be read just now). `news` is the newest thing that happened.
  *
+ * - `homebox` (Whombat home.md HOM-17) one of a paired Home box's widgets, as the runtime words it from the Home box's
+ *   answer: which view it is (`show`), a few words beside its title (`side`: “Someone here”, “8 on”, “Ground floor”),
+ *   one big value (`big`: “21.8” “°C” with “49 %” after it; “Connected”; “Closed”), a line under it, Energy now's
+ *   figures and where the power comes from (`share`), and rows (the lights, the blinds, a room each). `asOf` says when
+ *   it was read while the Home box can't be reached, its last values kept.
+ *
  * A screen or an app that doesn't know a kind leaves its widget empty; the runtime sends `photo` and `board` only to
- * sessions at protocol minor 2 or later (DK-161), `weather` only to those at `WEATHER_NEWS_MINOR` or later, and `flows`
- * only to those at `SOFTWARE_PAGE_MINOR` or later.
+ * sessions at protocol minor 2 or later (DK-161), `weather` only to those at `WEATHER_NEWS_MINOR` or later, `flows`
+ * only to those at `SOFTWARE_PAGE_MINOR` or later, and `homebox` only to those at `HOME_SCREENS_MINOR` or later.
  */
 export const DeskWidgetView = z.discriminatedUnion('kind', [
   z.object({
@@ -1080,6 +1141,19 @@ export const DeskWidgetView = z.discriminatedUnion('kind', [
     missing: z.array(z.enum(DESK_FLOW_SOURCES)).max(DESK_FLOW_SOURCES.length).optional(),
     down: z.array(z.enum(DESK_FLOW_SOURCES)).max(DESK_FLOW_SOURCES.length).optional(),
   }),
+  z.object({
+    kind: z.literal('homebox'),
+    ...viewBase,
+    show: DeskHomeboxShow,
+    side: line(40).optional(),
+    big: z.object({ value: line(24), unit: line(12).optional(), rest: line(40).optional() }).optional(),
+    line: line(120).optional(),
+    figures: z.array(DeskHomeboxFigure).max(4).optional(),
+    share: DeskHomeboxShare.optional(),
+    rows: z.array(DeskHomeboxRow).max(DESK_HOMEBOX_ROWS_MAX).optional(),
+    empty: line(120).optional(),
+    asOf: line(40).optional(),
+  }),
 ]);
 export type DeskWidgetView = z.infer<typeof DeskWidgetView>;
 export type DeskWidgetViewKind = DeskWidgetView['kind'];
@@ -1199,6 +1273,7 @@ export const DeskCatalogItem = z.object({
       'board',
       'weather',
       'flows',
+      'homebox',
     ])
     .optional(),
   /** It shows what a locked screen leaves out unless chosen (DK-138): the editor offers *On a locked screen*. */

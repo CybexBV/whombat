@@ -82,7 +82,7 @@ import {
 } from './fakeWorld';
 import { deskLetters, deskSampleWav } from './model';
 
-export type { FakeDeskWorld } from './fakeWorld';
+export { defaultFakeDeskWorld, type FakeDeskWorld } from './fakeWorld';
 
 /** Who calls: the person whose Whombat it is (Whombat one-person.md OP-01). */
 export interface FakeDeskPerson {
@@ -291,7 +291,9 @@ export function createFakeDesk(options: FakeDeskOptions = {}): FakeDesk {
   // Screens of widgets (3.6): the screens, each one's choices, the devices waiting with their letters, and the screens
   // elsewhere that were unlocked with the PIN (memory only, as the runtime's).
   const screensOn = options.screens === true && world !== null;
-  let screens: FakeScreen[] = screensOn ? (options.initial?.screens ?? fakeScreensSeed(now())) : [];
+  let screens: FakeScreen[] = screensOn
+    ? (options.initial?.screens ?? fakeScreensSeed(now(), !!world?.home))
+    : [];
   const shows = new Map<string, DeskShow>(Object.entries(options.initial?.shows ?? {}));
   let inApp = options.initial?.inApp === true;
   let displayTurn = 0;

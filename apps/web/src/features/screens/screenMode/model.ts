@@ -94,12 +94,21 @@ export function lettersShown(code: string): string {
 /** How often a device waiting for its letters to be typed asks (the unenrolled budget is 20 requests a minute). */
 export const STATUS_POLL_MS = 5_000;
 
-/** How long until the next `screen.state`: every 10 s, every 3 s for two minutes after a touch. */
+/**
+ * How long until the next `screen.state`: every 10 s, every 3 s for two minutes after a touch, and every 3 s while it
+ * shows a Home box's widgets, so a wall screen follows the lights and doors as they change.
+ */
 export const POLL_MS = 10_000;
 export const POLL_TOUCHED_MS = 3_000;
-export function pollDelay(now: number, touchedAt: number | null): number {
+export const POLL_HOME_MS = 3_000;
+export function pollDelay(now: number, touchedAt: number | null, home = false): number {
+  if (home) return POLL_HOME_MS;
   return touchedAt !== null && now - touchedAt < DESK_FIRST_PAGE_AFTER_S * 1000 ? POLL_TOUCHED_MS : POLL_MS;
 }
+
+/** Whether a screen's views show a Home box's widgets. */
+export const showsHome = (views: readonly { kind: string }[] | undefined) =>
+  !!views?.some((v) => v.kind === 'homebox');
 
 /**
  * The assistant's name for the drawing (“Dusty did 3 things today”): `screen.state` doesn't carry it, so it's read from

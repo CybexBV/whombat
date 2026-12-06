@@ -61,7 +61,6 @@ import {
   type DeskCalmInput,
   type DeskCalmView,
   type DeskCatalog,
-  type DeskCatalogGroup,
   type DeskGrid,
   type DeskLayout,
   type DeskPreview,
@@ -178,7 +177,7 @@ import {
 } from './presence';
 import { UnlockPushes, unlockPushPreview, unlockPushWhat } from './push-link';
 import { glanceFacts, screenDetail, screenGrid, screenSummary } from './screen-grid';
-import { type AskedWidget, catalogItemFor, keepPageTimes, placePage } from './screen-pages';
+import { catalogItemFor, keepPageTimes, placePage } from './screen-pages';
 import type { ScreenPinCheck } from './screen-sessions';
 import {
   badLayout,
@@ -226,8 +225,8 @@ import {
 import { tellPerson } from './tell';
 import { DeskLookLog, DeskWelcome } from './welcome';
 import { isAccountRef } from './widgets/accounts';
-import { deskCatalog, homeWidgetsGroup, ownGroup, serverGroups } from './widgets/catalog';
-import { type ScreenHomeWidget, screenHomeWidgets } from './widgets/home';
+import { askedCatalog, type CatalogReads, widgetCatalog } from './widgets/catalog-reads';
+import { type HomeboxPort, withoutHomeboxWidgets } from './widgets/homebox';
 import { catalogFor, screenDetailFor, viewsFor, withHiddenWidgets } from './widgets/older-apps';
 import {
   type GlanceFacts,
@@ -356,6 +355,8 @@ export interface DeskServiceOptions {
   things?: ThingWidgets;
   /** The widgets' own reads, when a test gives its own (`WidgetResolver`). */
   widgetReads?: ConstructorParameters<typeof WidgetResolver>[2];
+  /** The paired Home box, for its widgets (the managed runtime's); none: no Home box is paired. */
+  homeBox?: HomeboxPort | null;
   /** A thing's picture once a screen may show it (`thingPicture` unless a test brings its own). */
   picture?: typeof thingPicture;
 }
@@ -408,6 +409,7 @@ export class DeskService {
   #serial: Promise<unknown> = Promise.resolve();
   readonly #timers = new Set<NodeJS.Timeout>();
   readonly #offFrames: () => void;
+  readonly #offUnpaired: () => void;
   readonly #offPush: () => void;
   readonly #offRing: () => void;
   /** The unlock pushes sent, for `push.resolve` (DK-S21). */
@@ -475,7 +477,8 @@ export class DeskService {
     this.#welcome = new DeskWelcome(options.welcomeId);
     this.#store = new ScreenStore(services);
     this.#things = options.things ?? createThingWidgets(services);
-    this.#resolver = new WidgetResolver(services, () => this.#things, options.widgetReads);
+    const homebox = options.homeBox && { homebox: options.homeBox.screenWidget.bind(options.homeBox) };
+    this.#resolver = new WidgetResolver(services, () => this.#things, { ...homebox, ...options.widgetReads });
     this.screens = {
       list: (burrowId) => this.#store.list(burrowId),
       get: (burrowId, id) => this.#store.get(burrowId, id),
@@ -506,6 +509,8 @@ export class DeskService {
       wanted: () => this.cameraWanted(this.#now()),
       warn: (message, err) => services.log.warn({ err: String(err) }, message),
     });
+    // Unpairing the Home box takes its widgets off every screen, as unpairing says it does.
+    this.#offUnpaired = options.homeBox?.onUnpaired?.((by) => this.forgetHomeboxWidgets(by)) ?? (() => {});
     this.#offFrames = onScreenChanges(services, this.#resolver, (match, homeChanged) => {
       if (!((this.#building && match(this.#building)) || (this.#cache && match(this.#cache)))) return;
       this.#viewsDirty = true;
@@ -589,6 +594,7 @@ export class DeskService {
     this.#closed = true;
     this.#offTick?.();
     this.#offFrames();
+    this.#offUnpaired();
     this.#offLocale();
     this.#resolver.close();
     this.#offPush();
@@ -2433,7 +2439,7 @@ export class DeskService {
     const place = await this.placeOf({ burrowId: target.burrowId, personId: target.id });
     if (!place) throw noOwnAssistant();
     const ctx = this.#widgetCtx(place, this.services.clock());
-    const groups = await this.#catalogOf(ctx, input.widgets);
+    const groups = await askedCatalog(this.services, ctx, input.widgets, this.#catalogReads);
     const asked = input.widgets.map((w) => ({ w, item: catalogItemFor(groups, w) }));
     const known = asked.filter((a) => a.item !== null);
     const size =
@@ -2476,44 +2482,6 @@ export class DeskService {
       ];
     });
     return { screen: record.id, page: placed.page, left };
-  }
-
-  /**
-   * What *Add a widget* offers for the widgets asked: Whombat's own always, the servers when one is asked, each thing
-   * and account asked (its page read now) and Home's widgets when one is asked.
-   */
-  async #catalogOf(ctx: WidgetCtx, widgets: readonly AskedWidget[]): Promise<DeskCatalogGroup[]> {
-    const refs = [...new Set(widgets.flatMap((w) => (w.ref ? [w.ref] : [])))].slice(0, 24);
-    const things = refs.filter((r) => /^(connection|device|account):/.test(r));
-    const warn = (what: string) => (err: unknown) => {
-      this.services.log.warn({ err: String(err) }, `desk: ${what} weren’t listed for a new page`);
-      return [] as DeskCatalogGroup[];
-    };
-    const [fleet, thingGroups, homeWidgets] = await Promise.all([
-      refs.some((r) => r.startsWith('server:'))
-        ? deskFleet(this.services, ctx.viewer.burrowId, CALM_SOURCE_WAIT_MS).catch(() => null)
-        : null,
-      Promise.all(
-        things.map((ref) =>
-          (isAccountRef(ref as DeskWidgetRef)
-            ? this.#resolver.accounts.groups(ctx, ref as DeskWidgetRef)
-            : this.#things.groups(ctx, ref as DeskWidgetRef)
-          ).catch(warn(ref)),
-        ),
-      ),
-      refs.some((r) => r.startsWith('widget:'))
-        ? screenHomeWidgets(this.services.db, ctx.viewer.principal, ctx.now).catch(
-            () => [] as ScreenHomeWidget[],
-          )
-        : ([] as ScreenHomeWidget[]),
-    ]);
-    const home = homeWidgetsGroup(homeWidgets, ctx.assistant, ctx.locale);
-    return [
-      ownGroup(ctx.assistant, ctx.locale),
-      ...serverGroups(fleet, ctx.locale),
-      ...thingGroups.flat(),
-      ...(home ? [home] : []),
-    ];
   }
 
   /**
@@ -2606,39 +2574,34 @@ export class DeskService {
     await this.#recordOf(target, input.screen);
     const place = await this.placeOf({ burrowId: target.burrowId, personId: target.id });
     if (!place) throw noOwnAssistant();
-    const now = this.services.clock();
-    const ctx = this.#widgetCtx(place, now);
+    const ctx = this.#widgetCtx(place, this.services.clock());
     if (input.thing) {
       const groups = isAccountRef(input.thing)
         ? await this.#resolver.accounts.groups(ctx, input.thing)
         : await this.#things.groups(ctx, input.thing);
       return { groups: catalogFor(groups.slice(0, 200), principal.protocolMinor) };
     }
-    const [fleet, thingGroups, accountGroups, homeWidgets] = await Promise.all([
-      deskFleet(this.services, place.burrow.id, CALM_SOURCE_WAIT_MS).catch(() => null),
-      this.#things.groups(ctx).catch((err) => {
-        this.services.log.warn({ err: String(err) }, 'desk: the things’ widgets weren’t listed');
-        return [];
-      }),
-      this.#resolver.accounts.groups(ctx).catch((err) => {
-        this.services.log.warn({ err: String(err) }, 'desk: the accounts’ widgets weren’t listed');
-        return [];
-      }),
-      screenHomeWidgets(this.services.db, place.person, now).catch(() => [] as ScreenHomeWidget[]),
-    ]);
-    return {
-      groups: catalogFor(
-        deskCatalog({
-          assistant: ctx.assistant,
-          fleet,
-          things: thingGroups,
-          accounts: accountGroups,
-          widgets: homeWidgets,
-          locale: ctx.locale ?? null,
-        }),
-        principal.protocolMinor,
-      ),
-    };
+    const groups = await widgetCatalog(this.services, ctx, principal, this.#catalogReads);
+    return { groups: catalogFor(groups, principal.protocolMinor) };
+  }
+
+  get #catalogReads(): CatalogReads {
+    return { things: this.#things, accounts: this.#resolver.accounts, homeBox: this.options.homeBox };
+  }
+
+  /** The Home box was unpaired by `by`: its widgets leave every screen, and a draft being tried with one ends. */
+  async forgetHomeboxWidgets(by: SessionPrincipal): Promise<void> {
+    const target = await this.#screensTarget(by);
+    let changed = false;
+    for (const record of await this.#store.list(target.burrowId)) {
+      const layout = withoutHomeboxWidgets(record.layout);
+      const trying = this.#trying.get(record.id);
+      if (trying && withoutHomeboxWidgets(trying.layout)) this.#trying.delete(record.id);
+      if (!layout) continue;
+      await this.#commit(target, updateScreen, { id: record.id, layout });
+      changed = true;
+    }
+    if (changed) await this.#screensChanged(target.burrowId);
   }
 
   /* Helpers ----------------------------------------------------------------------------------- */

@@ -1,7 +1,8 @@
 /**
  * The screens of a fake box (3.6; Whombat desk-display.md DK-126…DK-149): the mockups' world as Settings → Screens and
  * the editor see it — the box's own screen with *Overview*, *Media* and *House*, an office monitor and a kitchen tablet
- * elsewhere — with *Add a widget*'s groups and every widget's view as the runtime resolves them. For the web's fixture
+ * elsewhere, and with a Home box paired the kitchen wall — with *Add a widget*'s groups and every widget's view as the
+ * runtime resolves them. For the web's fixture
  * mode, the managed fake world, the phone's demo world and tests. Pure data and small functions; `fake.ts` keeps the
  * state.
  */
@@ -30,6 +31,7 @@ import {
   fillDeskWords,
 } from './contract';
 import { FAKE_ACCOUNT_GROUPS, fakeAccountView } from './fakeAccounts';
+import { fakeHomeboxGroup, fakeHomeboxView } from './fakeHomebox';
 import type { FakeDeskWorld } from './fakeWorld';
 
 /** A screen as the fake keeps it. */
@@ -190,8 +192,39 @@ export function fakeKitchenLayout(): DeskLayout {
   };
 }
 
-/** The screens a fake 3.6 box starts with, `now` the clock's. */
-export function fakeScreensSeed(now: number): FakeScreen[] {
+/**
+ * The kitchen wall (a Shelly Wall Display XL, 1280 × 752: 8 × 5 at Normal), once a Home box is paired: the kitchen as
+ * the design's wall screen shows it, with the clock, the weather, Energy now, the lights and the gate; then Energy.
+ */
+export function fakeKitchenWallLayout(): DeskLayout {
+  return {
+    pages: [
+      page('p_wall', 'Kitchen', '8x5', [
+        ['panel', 0, 0, 3, 3, 'homebox:room:kitchen'],
+        ['panel', 0, 3, 3, 2, 'homebox:blinds:ground-floor'],
+        ['clock', 3, 0, 2, 1],
+        ['weather', 3, 1, 2, 1],
+        ['panel', 3, 2, 2, 2, 'homebox:energy'],
+        ['panel', 3, 4, 2, 1, 'homebox:door:garden-gate'],
+        ['panel', 5, 0, 3, 3, 'homebox:lights'],
+        ['panel', 5, 3, 3, 1, 'homebox:charger'],
+        ['panel', 5, 4, 3, 1, 'homebox:ventilation'],
+      ]),
+      page('p_wenergy', 'Energy', '8x5', [
+        ['panel', 0, 0, 4, 3, 'homebox:energy'],
+        ['panel', 4, 0, 4, 2, 'homebox:charger'],
+        ['panel', 4, 2, 4, 2, 'homebox:ventilation'],
+        ['panel', 0, 3, 4, 2, 'homebox:climate:kitchen'],
+        ['clock', 4, 4, 4, 1],
+      ]),
+    ],
+    turn: 'touch',
+    size: 'normal',
+  };
+}
+
+/** The screens a fake 3.6 box starts with, `now` the clock's; with a Home box paired (`home`), the kitchen wall too. */
+export function fakeScreensSeed(now: number, home = false): FakeScreen[] {
   const seen = new Date(now - 20_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
   return [
     {
@@ -228,6 +261,22 @@ export function fakeScreensSeed(now: number): FakeScreen[] {
       device: 'iPad · Safari',
       endpoint: 'end_kitchen',
     },
+    ...(home
+      ? [
+          {
+            id: 'scr_kitchenwall',
+            kind: 'device' as const,
+            name: 'Kitchen wall',
+            popups: 'none' as const,
+            size: { width: 1280, height: 752 },
+            layout: fakeKitchenWallLayout(),
+            online: true,
+            lastSeenAt: seen,
+            device: 'Shelly Wall Display XL',
+            endpoint: 'end_kitchenwall',
+          },
+        ]
+      : []),
   ];
 }
 
@@ -561,6 +610,7 @@ export function fakeCatalog(world: FakeDeskWorld, thing?: string): DeskCatalog {
           ...(show === 'alerts' ? { private: true } : {}),
         })),
       })),
+      ...(world.home ? [fakeHomeboxGroup()] : []),
       ...THINGS.map((t) => thingGroup(t, false)),
       ...FAKE_ACCOUNT_GROUPS,
       {
@@ -854,6 +904,10 @@ export function fakeViews(
     tone: 'bad',
   });
   for (const w of specs) {
+    if (w.type === 'panel' && w.ref?.startsWith('homebox:')) {
+      out.push(fakeHomeboxView(w.id, w.ref, !!world.home));
+      continue;
+    }
     if ((w.type === 'figures' || w.type === 'panel') && w.ref?.startsWith('account:')) {
       out.push(fakeAccountView(w) ?? gone(w.id, 'Account', 'This account isn’t connected any more.'));
       continue;

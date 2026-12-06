@@ -1,0 +1,163 @@
+/*
+ * A Home box's widgets (Whombat home.md HOM-17), after the design's kitchen wall screen: figures in mono with their
+ * unit, a light that is on lit in the chart's orange (`--chart2`), never a status colour.
+ */
+
+.bigRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.big {
+  overflow: hidden;
+  font-size: 34px;
+  font-weight: 650;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rest {
+  flex: none;
+  color: var(--mut);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.line {
+  white-space: nowrap;
+}
+
+/* With a big value over them, the rows sit at the bottom of the card, as the wall screen draws a room. */
+.rowsLow {
+  margin-top: auto;
+}
+
+.rowTitle {
+  font-size: 15px;
+}
+
+.light {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 35%, transparent);
+  border-radius: 50%;
+}
+
+.light[data-on] {
+  border-color: var(--chart2);
+  background: var(--chart2);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--chart2) 22%, transparent);
+}
+
+.value {
+  flex: none;
+  color: var(--mut);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.value[data-on] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Energy now: its figures two by two, the sign and the words over the value. */
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  margin-top: 12px;
+}
+
+.figuresInline {
+  display: flex;
+  gap: 22px;
+  margin-top: 8px;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.figureLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.sign {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.figureValue {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.figuresInline .figureValue {
+  font-size: 20px;
+}
+
+/* Where the power comes from: one bar in parts. */
+
+.share {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.shareLabel,
+.legend {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.bar {
+  display: flex;
+  gap: 3px;
+  height: 9px;
+}
+
+.part {
+  flex: 1 1 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 55%, var(--sf));
+}
+
+.part[data-sign="sun"] {
+  background: var(--chart2);
+}
+
+.part[data-sign="battery"] {
+  background: var(--chart3);
+}
+
+.legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+}

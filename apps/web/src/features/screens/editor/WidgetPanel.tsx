@@ -39,12 +39,17 @@ import {
   deskWidgetLimits,
   fillDeskWords,
   gridText,
+  homeboxChoice,
+  homeboxRef,
+  homeboxShows,
+  homeboxTarget,
   isAccountGroup,
+  isHomeboxRef,
   type NewWidget,
   ownWidgetName,
-  sameWidget,
   screensErrorText,
   serverParts,
+  showsItem,
   sizePresets,
   type ViewOf,
   widgetSize,
@@ -55,6 +60,7 @@ import {
   useDeskScreenViews,
   useDeskWidgets,
 } from '@whombat/client/desk/react';
+import { useHomeDevices, useHomeOverview } from '@whombat/client/home-box/react';
 import { useCatalogConnections } from '@whombat/client/react';
 import { newsWords, weatherWords } from '@whombat/core';
 import { cellRect, type Grid, screenGrid, serverShow, sizeOf, type WidgetSize } from '@whombat/screen';
@@ -71,9 +77,11 @@ import {
   CloudSun,
   Columns2,
   Cpu,
+  DoorClosed,
   GitPullRequest,
   GripVertical,
   HardDrive,
+  House,
   LayoutGrid,
   type LucideIcon,
   Mail,
@@ -92,6 +100,7 @@ import {
 } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAppServices } from '../../../app/providers';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
@@ -139,6 +148,8 @@ export function widgetName(
 ): string {
   const own = ownWidgetName(w.type, assistant, currentLocale());
   if (own) return own;
+  // A Home widget by what it shows: its room, its door, Lights.
+  if (isHomeboxRef(w.ref) && view?.title) return view.title;
   const found = catalogFind(catalog, w);
   if (found) return catalogName(found.group, found.item);
   if (view?.name && view.name !== view.title) return `${view.name} · ${view.title}`;
@@ -174,13 +185,20 @@ function WidgetMark({
   type,
   part,
   icon: own,
+  ref,
 }: {
   mark?: string | undefined;
   type: string;
   part?: string | undefined;
   icon?: LucideIcon | undefined;
+  /** A Home widget's ref: Home's own sign, a door's for a door. */
+  ref?: string | undefined;
 }) {
-  const partIcon = own ?? (part ? PART_ICONS[part] : undefined);
+  const home = homeboxShows(ref);
+  const partIcon =
+    own ??
+    (part ? PART_ICONS[part] : undefined) ??
+    (home ? (home === 'door' ? DoorClosed : House) : undefined);
   if (partIcon) return <Icon icon={partIcon} size={16} />;
   if (mark && isBrandMark(mark)) return <BrandMark mark={mark} size={18} />;
   const icon = OWN_ICONS[type] ?? (type === 'server' ? Server : type === 'widget' ? LayoutGrid : Plug);
@@ -494,7 +512,7 @@ function CatalogRow({
         <Icon icon={GripVertical} size={14} />
       </span>
       <span className={e.tile}>
-        <WidgetMark mark={mark} type={pick.widget.type} part={part} icon={icon} />
+        <WidgetMark mark={mark} type={pick.widget.type} part={part} icon={icon} ref={pick.widget.ref} />
       </span>
       <span className={e.itemText}>
         <span className={e.itemName}>
@@ -701,14 +719,15 @@ function ChosenPanel({
   const limits = widgetSize(widget, viewOf);
   const kind = viewOf(widget) ?? view?.kind;
   const ownType = ownWidgetName(widget.type, assistant, currentLocale()) !== null;
-  // A server's part says what it is; its overview, that it's a server.
+  const home = isHomeboxRef(widget.ref);
+  // A server's part says what it is; its overview, that it's a server; a Home widget, Home and its view.
   const sub =
     widget.type === 'server'
       ? serverShow(widget.opts) === 'overview'
         ? E.server_
         : (found?.item.line ?? E.server_)
       : found
-        ? [found.group.label, found.item.line].filter(Boolean).join(' · ')
+        ? [found.group.label, home ? found.item.name : found.item.line].filter(Boolean).join(' · ')
         : (view?.name ?? '');
   const serverName =
     widget.type === 'server'
@@ -729,7 +748,7 @@ function ChosenPanel({
       </button>
       <div className={e.chosenHead}>
         <span className={cx(e.tile, e.tileBig)}>
-          <WidgetMark mark={mark} type={widget.type} />
+          <WidgetMark mark={mark} type={widget.type} ref={widget.ref} />
         </span>
         <div className={e.chosenText}>
           <span className={e.chosenName}>{name}</span>
@@ -777,7 +796,9 @@ function ChosenPanel({
           />
         </>
       ) : null}
-      {widget.type === 'panel' || widget.type === 'figures' ? (
+      {home ? (
+        <HomePlaceField widget={widget} ed={ed} />
+      ) : widget.type === 'panel' || widget.type === 'figures' ? (
         <ThingField catalog={catalog} widget={widget} ed={ed} />
       ) : null}
       {group ? (
@@ -786,7 +807,7 @@ function ChosenPanel({
           screen={screen.id}
           group={group}
           widget={widget}
-          onChoose={(item) => onChoose(widget.id, item)}
+          onChoose={(item) => onChoose(widget.id, home ? homeboxChoice(widget.ref, item) : item)}
         />
       ) : null}
       {widget.type === 'server' && RANGED.has(serverShow(widget.opts)) ? (
@@ -817,6 +838,12 @@ function ChosenPanel({
           value={widget.opts.lock === 'show' ? 'show' : 'hide'}
           onChange={(v) => setOpt('lock', v)}
         />
+      ) : null}
+      {home ? (
+        <div className={e.field}>
+          <span className={e.fieldLabel}>{E.lock}</span>
+          <span className={e.fieldHint}>{E.homeLocked}</span>
+        </div>
       ) : null}
       {widget.type === 'now' || widget.type === 'strip' ? (
         <ShowFields api={api} screen={screen} desk={desk} type={widget.type} assistant={assistant} />
@@ -999,6 +1026,59 @@ function ThingField({
 }
 
 /**
+ * A Home widget's room, floor or door, from what the Home section reads: a Room or Climate widget's room, Lights' or
+ * Blinds' floor or room (or the whole home), a Door's door or gate. A ref the Home box doesn't list (yet) stays.
+ */
+function HomePlaceField({ widget, ed }: { widget: DeskWidget; ed: ScreenEditor }) {
+  const id = useId();
+  const { homeBox } = useAppServices();
+  const target = homeboxTarget(widget.ref);
+  const scope = target?.takes ?? 'none';
+  const overview = useHomeOverview(homeBox, scope === 'room' || scope === 'place');
+  const devices = useHomeDevices(homeBox, { limit: 200 }, scope === 'device');
+  if (!target || scope === 'none') return null;
+  const floors = overview.data?.floors ?? [];
+  const options =
+    scope === 'device'
+      ? (devices.data?.rows ?? [])
+          .filter((d) => d.kind === 'contact')
+          .map((d) => ({ value: d.id, label: d.roomName ? `${d.name} · ${d.roomName}` : d.name }))
+      : [
+          ...(scope === 'place' ? [{ value: '', label: E.homeWhole }] : []),
+          ...floors.flatMap((f) => [
+            ...(scope === 'place' ? [{ value: f.id, label: f.name }] : []),
+            ...f.rooms.map((r) => ({ value: r.id, label: `${r.name} · ${f.name}` })),
+          ]),
+        ];
+  const value = target.id ?? '';
+  const label = scope === 'room' ? E.homeRoom : scope === 'device' ? E.homeDoor : E.homePlace;
+  return (
+    <div className={e.field}>
+      <label className={e.fieldLabel} htmlFor={`${id}-home`}>
+        {label}
+      </label>
+      <select
+        id={`${id}-home`}
+        className={e.select}
+        value={value}
+        onChange={(ev) =>
+          ed.setSpec(widget.id, { ref: homeboxRef(target.view, ev.target.value || null), opts: widget.opts })
+        }
+      >
+        {options.some((o) => o.value === value) ? null : (
+          <option value={value}>{value || E.homeWhole}</option>
+        )}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/**
  * *What it shows* (DK-164): every view of the widget's connection, server or account as the Overview's gear offers
  * them — its name and line, the one it shows pressed — read whole where *Add a widget* listed it only partly. Choosing
  * one changes the widget in its place, its size fitted to the new view.
@@ -1033,12 +1113,16 @@ function ShowsField({
             key={catalogItemKey(item)}
             type="button"
             className={e.opt}
-            aria-pressed={sameWidget(widget, item)}
+            aria-pressed={showsItem(widget, item)}
             onClick={() => {
-              if (!sameWidget(widget, item)) onChoose(item);
+              if (!showsItem(widget, item)) onChoose(item);
             }}
           >
-            <span className={e.optName}>{item.name}</span>
+            <span className={e.optName}>
+              {item.name}
+              {/* A door or gate opens from a screen once Home may switch. */}
+              {homeboxShows(item.ref) === 'door' ? <span className={e.tag}>{E.homeLater}</span> : null}
+            </span>
             {item.line ? <small className={e.optLine}>{item.line}</small> : null}
           </button>
         ))}

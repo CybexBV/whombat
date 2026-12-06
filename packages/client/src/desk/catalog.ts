@@ -3,8 +3,15 @@
  * runtime's groups (`desk.widgets`) in sections — *Whombat and {assistant}*, *Servers*, the connections and devices,
  * *Your accounts*, *Made by {assistant}* — and the rows they list: each service once (its main view is what adding it
  * adds; *What it shows* chooses among the rest), or with a search each view that matches; what two widgets showing the
- * same thing are, the group a widget belongs to, and an item's name in the editor. Pure.
+ * same thing are, the group a widget belongs to, and an item's name in the editor. A paired Home box is one service
+ * (`homebox`): its views share one row, and choosing another keeps the room or floor where the new view takes it. Pure.
  */
+import {
+  HOME_WIDGET_SCOPE,
+  type HomeWidgetViewName,
+  homeWidgetRef,
+  parseHomeWidgetRef,
+} from '@whombat/home-api';
 import { serverShow, sizeOf } from '@whombat/screen';
 import { DESK_SCREEN_WORDS, type DeskCatalog, type DeskCatalogGroup, type DeskCatalogItem } from './contract';
 import { DESK_SCREENS_TEXT } from './screens';
@@ -31,6 +38,48 @@ export const isServerGroup = (group: Pick<DeskCatalogGroup, 'key'>) =>
 
 /** One of the person's accounts (`account:<id>`, `account:github`). */
 export const isAccountGroup = (group: Pick<DeskCatalogGroup, 'key'>) => group.key.startsWith('account:');
+
+/** A paired Home box's row: its views, each starting on the home's first room, the whole home, or its first door. */
+export const isHomeboxGroup = (group: Pick<DeskCatalogGroup, 'key'>) => group.key === 'homebox';
+
+/** One of a Home box's widgets (`homebox:<view>[:<id>]`). */
+export const isHomeboxRef = (ref: string | undefined): ref is string => !!ref && ref.startsWith('homebox:');
+
+/** Which of Home's views a widget shows; null for one that isn't Home's. */
+export function homeboxShows(ref: string | undefined): HomeWidgetViewName | null {
+  return isHomeboxRef(ref) ? (parseHomeWidgetRef(ref)?.view ?? null) : null;
+}
+
+/**
+ * A Home widget's view, what it names, and what its view takes: a room, a floor or a room or nothing (`place`), a door
+ * or gate (`device`), or nothing at all. Null for a ref that isn't one.
+ */
+export function homeboxTarget(ref: string | undefined): {
+  view: HomeWidgetViewName;
+  id: string | null;
+  takes: (typeof HOME_WIDGET_SCOPE)[HomeWidgetViewName];
+} | null {
+  const target = isHomeboxRef(ref) ? parseHomeWidgetRef(ref) : null;
+  return target ? { ...target, takes: HOME_WIDGET_SCOPE[target.view] } : null;
+}
+
+/** A Home widget's ref for its view and what it names (null: the whole home, or nothing). */
+export const homeboxRef = (view: HomeWidgetViewName, id: string | null) => homeWidgetRef({ view, id });
+
+/**
+ * Home's `item` chosen in *What it shows* for a widget showing `current`: the room it shows stays for a view of a room or
+ * a place, and a floor or room for another view of a place; otherwise the view starts where Add a widget starts it.
+ */
+export function homeboxChoice(current: string | undefined, item: DeskCatalogItem): DeskCatalogItem {
+  const from = isHomeboxRef(current) ? parseHomeWidgetRef(current) : null;
+  const to = isHomeboxRef(item.ref) ? parseHomeWidgetRef(item.ref) : null;
+  if (!from?.id || !to) return item;
+  const was = HOME_WIDGET_SCOPE[from.view];
+  const takes = HOME_WIDGET_SCOPE[to.view];
+  const keeps =
+    (takes === 'room' && was === 'room') || (takes === 'place' && (was === 'room' || was === 'place'));
+  return keeps ? { ...item, ref: homeWidgetRef({ view: to.view, id: from.id }) } : item;
+}
 
 /**
  * The sections in the runtime's order: each group its own section, but every server's group under one *Servers* and
@@ -71,6 +120,15 @@ export function catalogSections(catalog: DeskCatalog | undefined): CatalogSectio
 
 type Shows = Pick<DeskCatalogItem, 'type' | 'ref' | 'opts'>;
 
+/**
+ * Whether `w` shows what *What it shows*' `item` is: the same widget, or for Home the same view wherever it shows it
+ * (a Room widget of the office is Room).
+ */
+export function showsItem(w: Shows, item: Shows): boolean {
+  const home = homeboxShows(item.ref);
+  return home ? homeboxShows(w.ref) === home : sameWidget(w, item);
+}
+
 /** Two widgets show the same thing: the same type and ref, the same panel, the same part of a server. */
 export function sameWidget(a: Shows, b: Shows): boolean {
   return (
@@ -106,7 +164,10 @@ export function catalogFind(
   w: Shows,
 ): { group: DeskCatalogGroup; item: DeskCatalogItem } | null {
   for (const group of catalog?.groups ?? []) {
-    const item = group.items.find((i) => sameWidget(w, i));
+    const item =
+      group.items.find((i) => sameWidget(w, i)) ??
+      // Home's widget of another room or floor is its view's.
+      (isHomeboxGroup(group) && isHomeboxRef(w.ref) ? group.items.find((i) => showsItem(w, i)) : undefined);
     if (item) return { group, item };
   }
   return null;
@@ -178,6 +239,7 @@ export interface CatalogRows {
 
 /** Whether `w` is one of a service's widgets: any of its views (a server's by its ref, a connection's by its thing). */
 function ofService(w: OnPage, group: DeskCatalogGroup, main: DeskCatalogItem): boolean {
+  if (isHomeboxGroup(group)) return isHomeboxRef(w.ref);
   const ref = group.thing ?? main.ref;
   return !!ref && w.ref === ref && (w.type === main.type || (w.type !== 'server' && main.type !== 'server'));
 }
@@ -268,13 +330,15 @@ export function catalogRows(
 
 /**
  * The group a widget's *What it shows* chooses in (DK-164): a server widget's server, a connection's or device's, an
- * account's; null for Whombat's own, the assistant's Home widgets and a server of an older runtime's single group.
+ * account's, a Home box's; null for Whombat's own, the assistant's Home widgets and a server of an older runtime's
+ * single group.
  */
 export function catalogGroupOf(
   catalog: DeskCatalog | undefined,
   w: Pick<DeskCatalogItem, 'type' | 'ref'>,
 ): DeskCatalogGroup | null {
   if (!w.ref) return null;
+  if (isHomeboxRef(w.ref)) return catalog?.groups.find(isHomeboxGroup) ?? null;
   if (w.type === 'server') return catalog?.groups.find((g) => g.key === w.ref) ?? null;
   if (w.type !== 'figures' && w.type !== 'panel') return null;
   return catalog?.groups.find((g) => g.thing === w.ref || (isAccountGroup(g) && g.key === w.ref)) ?? null;

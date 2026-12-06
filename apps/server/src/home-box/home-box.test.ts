@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOME_API } from '@whombat/home-api';
-import { CALL_EXAMPLES, PAIR_VECTOR } from '@whombat/home-api/examples';
+import { CALL_EXAMPLES, PAIR_VECTOR, WIDGET_EXAMPLES } from '@whombat/home-api/examples';
 import { cpaceResponderRespond } from '@whombat/protocol/claim';
 import { fingerprint, generateIdentity } from '@whombat/secure-channel';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -366,10 +366,15 @@ describe('HomeBoxService end-to-end TCP pairing, key pinning, unpair and re-pair
         if (frame.call === 'overview') {
           return { ok: true, output: CALL_EXAMPLES.overview.output };
         }
+        if (frame.call === 'widget') {
+          widgetAskers.push(frame.asker);
+          return { ok: true, output: WIDGET_EXAMPLES[0].view };
+        }
         return { ok: false, error: { code: 'unknown_call', call: frame.call } };
       },
     });
     boxes.push(box);
+    const widgetAskers: unknown[] = [];
 
     const owner = makeOwnerPrincipal();
     const member = makeMemberPrincipal();
@@ -380,6 +385,10 @@ describe('HomeBoxService end-to-end TCP pairing, key pinning, unpair and re-pair
     expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
     const before = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'box.status', input: {} });
     expect(before).toEqual({ ok: true, api: HOME_API, output: { paired: false } });
+    expect(await svc.screenWidget('homebox:energy', 'en')).toEqual({
+      ok: false,
+      error: { code: 'not_paired' },
+    });
 
     // Members cannot pair or unpair.
     const memberPair = await svc.handleCall(member, {
@@ -454,6 +463,11 @@ describe('HomeBoxService end-to-end TCP pairing, key pinning, unpair and re-pair
       input: {},
     });
     expect(memberSettings).toEqual({ ok: false, api: HOME_API, error: { code: 'owners_only' } });
+
+    // A screen's Home widget is asked as one of Whombat's screens, locked, never as a person.
+    const widget = await svc.screenWidget('homebox:room:kitchen', 'en');
+    expect(widget.ok && widget.view.view).toBe('room');
+    expect(widgetAskers).toEqual([{ who: 'screen', screen: 'screens', locked: true }]);
 
     // Home box live messages arrive on `homebox:<burrowId>` and `box_ask: time` answers cleanly.
     await box.sendLive({ kind: 'changed', what: ['rooms'] });
@@ -597,10 +611,16 @@ describe('HomeBoxService end-to-end TCP pairing, key pinning, unpair and re-pair
     await waitFor(() => svc.linkState()?.state === 'unreachable');
     expect(box.isLinkConnected()).toBe(false);
 
-    // Unpair in Whombat, then pair again with the Home box's fresh letters.
+    // Unpair in Whombat, then pair again with the Home box's fresh letters. The screens hear who unpaired it, so its
+    // widgets leave them.
+    const unpairedBy: unknown[] = [];
+    svc.onUnpaired(async (by) => {
+      unpairedBy.push(by);
+    });
     const unpair1 = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'unpair', input: {} });
     expect(unpair1).toEqual({ ok: true, api: HOME_API, output: { unpaired: true } });
     expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
+    expect(unpairedBy).toEqual([owner]);
 
     await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
     const secondPair = await svc.handleCall(owner, {

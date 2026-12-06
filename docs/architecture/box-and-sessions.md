@@ -290,6 +290,14 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   person's own token, and *Pull requests* and *Waiting for review* from the GitHub mirror's tables.
   A `house:` ref is still valid in a layout: nothing makes or draws such a widget, a save keeps it, and an app below
   minor 78 doesn't see it (`desk/widgets/older-apps.ts`; [house-removed.md](../decisions/house-removed.md)).
+  A paired Home box's widgets are `panel`s with a `homebox:<view>[:<id>]` ref (`desk/widgets/homebox.ts`,
+  [home.md](../decisions/home.md)): the runtime asks the Home box `widget` as one locked screen
+  (`HomeBoxService.screenWidget`), keeps the answer five seconds per burrow, language and ref, and expires it when the
+  Home box's live message on `homebox:<burrow>` says something changed (`Kept.expire`: the next ask waits for the new
+  read as for one never read). It words the answer into the `homebox` view in the screen's language; while the Home box
+  doesn't answer, the last view shows with when it was read. *Add a widget* lists Home as one service, its rooms and
+  doors read with the person's own Home request; unpairing takes the widgets off every screen (`forgetHomeboxWidgets`,
+  told by `HomeBoxService.onUnpaired`), and an app below session minor 105 doesn't see them.
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
