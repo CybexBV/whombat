@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- Starting a prompt in `/code` now goes in three steps: the prompt, then the project, then the AI, where you pick the
+  provider first and then its model and effort.
 - The Software page now animates the rest of a change's journey — flowing streams into checks and joins, amber fix
   loops flowing back to the thread fixing them, counsel arcs into the Council Chamber, and vertical drops into the next
   Whombat release and building phone apps — and tapping any card traces the whole chain end to end.
