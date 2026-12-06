@@ -93,7 +93,7 @@ function PromptForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const made = promptSaveBody(draft);
+    const made = promptSaveBody(draft, prompt);
     if ('problem' in made) {
       setProblem(made.problem);
       return;

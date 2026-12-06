@@ -131,7 +131,7 @@ export function PromptEditScreen({ navigation, route }: Props) {
   const failed = (error: unknown) => setProblem(problemText(error, promptWordsHere.failed, rawLocale));
   const onSave = () => {
     if (!draft || !canSave) return;
-    const body = promptDraftBody(draft);
+    const body = promptDraftBody(draft, promptId ? original : null);
     const done = (status: string) => {
       if (status !== 'ok') return setProblem(promptWordsHere.failed);
       haptic('success');

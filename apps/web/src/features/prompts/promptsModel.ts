@@ -116,10 +116,14 @@ export function promptDraftOf(prompt: Prompt | null, text = '', defaultOnReposit
 }
 
 /**
- * What Save sends, or which field is missing. `ownIt`, the merge, the AI and the question count only for a repository;
- * an empty description or question is sent as none.
+ * What Save sends, or which field is missing. `ownIt`, the merge, the AI and the question count only for a repository.
+ * An empty description or question is left out unless the saved prompt had one (then it is sent as none, which clears
+ * it): a Whombat from before descriptions refuses those fields, and left out they keep what the prompt had.
  */
-export function promptSaveBody(draft: PromptDraft): { body: SavePromptBody } | { problem: 'title' | 'text' } {
+export function promptSaveBody(
+  draft: PromptDraft,
+  saved: Pick<Prompt, 'description' | 'ask'> | null = null,
+): { body: SavePromptBody } | { problem: 'title' | 'text' } {
   const title = draft.title.trim().slice(0, PROMPT_TITLE_MAX);
   const text = draft.text.trim().slice(0, PROMPT_TEXT_MAX);
   if (!title) return { problem: 'title' };
@@ -129,9 +133,9 @@ export function promptSaveBody(draft: PromptDraft): { body: SavePromptBody } | {
   return {
     body: {
       title,
-      description: description || null,
+      ...(description || saved?.description ? { description: description || null } : {}),
       text,
-      ask: (draft.onRepository && ask) || null,
+      ...((draft.onRepository && ask) || saved?.ask ? { ask: (draft.onRepository && ask) || null } : {}),
       onRepository: draft.onRepository,
       ownIt: draft.onRepository && draft.ownIt,
       merge: draft.onRepository && draft.merge,

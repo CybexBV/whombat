@@ -108,9 +108,7 @@ describe('the editor’s draft', () => {
     expect(promptSaveBody(draft)).toEqual({
       body: {
         title: 'T',
-        description: null,
         text: 'words',
-        ask: null,
         onRepository: false,
         ownIt: false,
         merge: false,
@@ -120,9 +118,14 @@ describe('the editor’s draft', () => {
     expect(promptSaveBody({ ...draft, onRepository: true, description: ' One line. ' })).toMatchObject({
       body: { description: 'One line.', ask: 'Which branch?', ownIt: true, merge: true, ai },
     });
-    expect(promptSaveBody({ ...draft, onRepository: true, ask: '  ' })).toMatchObject({
-      body: { ask: null },
-    });
+    // Empty and never set: left out, so a Whombat from before descriptions takes it; cleared: sent as none.
+    expect(promptSaveBody({ ...draft, onRepository: true, ask: '  ' })).not.toHaveProperty('body.ask');
+    expect(
+      promptSaveBody(
+        { ...draft, onRepository: true, ask: '  ' },
+        { description: 'Was', ask: { question: 'Was?', hint: null } },
+      ),
+    ).toMatchObject({ body: { description: null, ask: null } });
     expect(promptSaveBody({ ...draft, title: ' ' })).toEqual({ problem: 'title' });
     expect(promptSaveBody({ ...draft, text: '' })).toEqual({ problem: 'text' });
   });
