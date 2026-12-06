@@ -101,13 +101,17 @@ export function avatarFileOf(
 }
 
 export {
+  councilElders,
   ELDER_MARK_VIEWBOX,
+  ELDER_OF_MAKER,
   ELDER_POSES,
   ELDER_RATIO,
   ELDERS,
+  type ElderMaker,
   type ElderName,
   type ElderPose,
   elderAt,
+  elderMakerOf,
   elderMarkSvg,
 } from './elders';
 export {

@@ -634,7 +634,10 @@ describe('the Software page', () => {
   it('keeps the council on its bench, resting, while none sits', () => {
     const html = page({ ...FIXTURE_FLOWS_VIEW, council: undefined }, { pictures: true });
     expect(html).toContain(SCREEN_WORDS.flows.noCouncil);
-    for (const elder of ['scholar', 'tinker', 'weaver']) expect(html).toContain(`/art/${elder}-resting.webp`);
+    // Each maker's elder in its colours, in the makers' order: Claude's, ChatGPT's, Gemini's.
+    const order = ['weaver', 'tinker', 'scholar'].map((e) => html.indexOf(`/art/${e}-resting.webp`));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(4);
   });
 
