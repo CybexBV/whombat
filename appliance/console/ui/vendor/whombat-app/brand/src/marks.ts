@@ -14,7 +14,7 @@
  * white letter in `currentColor`.
  */
 import { CONNECTION_MARK_DEFINITIONS, CONNECTION_MARKS, ENVELOPE_MARK } from './connectionMarks.js';
-import type { LogoNode } from './logoShapes.js';
+import type { LogoNode } from './index.js';
 import { OS_MARK_DEFINITIONS, OS_MARKS } from './osMarks.js';
 import { PLATFORM_MARK_DEFINITIONS, PLATFORM_MARKS } from './platformMarks.js';
 

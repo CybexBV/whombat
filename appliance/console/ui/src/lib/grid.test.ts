@@ -892,7 +892,9 @@ describe('the screen of widgets as the page reads it', () => {
         {
           topic: 'Bug hunt',
           project: 'acme-app',
-          seats: [{ name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 }],
+          seats: [
+            { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
+          ],
         },
         {
           topic: 'Release prep',

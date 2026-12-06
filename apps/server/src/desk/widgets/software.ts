@@ -1049,7 +1049,7 @@ export function codeParts(
   for (const t of code.threads)
     if (t.parent && atWork(t.status)) helpers.set(t.parent, (helpers.get(t.parent) ?? 0) + 1);
   const model = (program: string | null, id: string | null) => modelOf(code, program, id);
-  const projectOf = (t: Listed) =>
+  const projectOf = (t: { projectId: string }) =>
     code.projects.get(t.projectId) ?? code.snapshot?.projects.find((p) => p.id === t.projectId)?.title;
 
   const {
