@@ -10,7 +10,7 @@ import type { Services } from '../services';
 import { wakeProject } from './commands';
 import { projectCommit } from './launch';
 import { waitsOnPerson } from './nudges';
-import { AT_WORK, LANDED, MAX_TRIES, stageDone, stageWaits } from './record';
+import { AT_WORK, LANDED, MAX_FIX_TRIES, MAX_STAGE_FIXES, MAX_TRIES, stageDone, stageWaits } from './record';
 import { stepNumber } from './tell';
 
 /** No job event this long while a milestone is at work is a stall. */
@@ -22,6 +22,11 @@ export const PROGRESS_WAKE_MS = 30 * 60_000;
 export interface WakeEvent {
   stepId: string;
   key: string;
+}
+
+/** Whether a milestone is waiting on today's daily launch cap (resumes automatically tomorrow). Pure. */
+export function isLaunchCapped(m: Pick<ProjectMilestone, 'handoffs'>, now: Date): boolean {
+  return m.handoffs.launchCappedDay === now.toISOString().slice(0, 10);
 }
 
 /** The events of a project that haven't woken its agent yet. Pure. */
@@ -36,6 +41,7 @@ export function wakeEvents(
   };
   for (const m of project.milestones) {
     const before = events.length;
+    const capped = isLaunchCapped(m, now);
     if (LANDED.includes(m.state)) add(m, 'woke:landed');
     // A stage that passed its review and checks: the moment for a council it names.
     else if (AT_WORK.includes(m.state))
@@ -55,7 +61,8 @@ export function wakeEvents(
       }
     }
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
-    const stalled = !!since && now.getTime() - Date.parse(since) >= STALL_MS;
+    // Waiting on today's launch limit is never a stall: it carries on automatically tomorrow.
+    const stalled = !capped && !!since && now.getTime() - Date.parse(since) >= STALL_MS;
     if (
       AT_WORK.includes(m.state) &&
       stalled &&
@@ -63,11 +70,12 @@ export function wakeEvents(
       !waitsOnPerson(project)
     )
       add(m, `woke:stall:${since}`);
-    // Periodic check-in while actively working, not stalled, not waiting on the person, and no other wake fired now.
+    // Periodic check-in while actively working, not capped, not stalled, not waiting on the person, and no other wake fired now.
     const progressAt = typeof m.handoffs.progressAt === 'string' ? m.handoffs.progressAt : null;
     if (
       events.length === before &&
       AT_WORK.includes(m.state) &&
+      !capped &&
       !stalled &&
       !waitsOnPerson(project) &&
       progressAt &&
@@ -102,10 +110,14 @@ const fixDetailOf = (m: ProjectMilestone | undefined) =>
     ? m.handoffs.fixDetail.replace(/\s+/g, ' ').trim()
     : null;
 
-function phaseOf(m: ProjectMilestone): string {
+const HARD_FAILS = new Set(['unfinished', 'refused', 'gone']);
+
+function phaseOf(m: ProjectMilestone, day?: string | null): string {
   if (m.state === 'landing') return 'landing on main';
   if (m.state === 'gate') return 'checking before landing';
   const stage = m.stage ?? 'work';
+  if (typeof m.handoffs.launchCappedDay === 'string' && (!day || m.handoffs.launchCappedDay === day))
+    return `${stage} stage, waiting for tomorrow’s launch limit`;
   const waits = stageWaits(m);
   if (waits === 'review') return `${stage} stage, second reviewer checking`;
   if (waits === 'checks') return `${stage} stage, waiting on repository checks`;
@@ -113,7 +125,11 @@ function phaseOf(m: ProjectMilestone): string {
 }
 
 /** The line a wake turn reads for its event. Pure. */
-export function wakeLine(project: Pick<ProjectRow, 'milestones'>, stepId: string, key: string): string {
+export function wakeLine(
+  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day'] },
+  stepId: string,
+  key: string,
+): string {
   const n = stepNumber(project, stepId);
   const m = project.milestones.find((x) => x.stepId === stepId);
   if (key === 'woke:landed') return `Step ${n} landed.`;
@@ -126,7 +142,12 @@ export function wakeLine(project: Pick<ProjectRow, 'milestones'>, stepId: string
     const count = parts.length === 2 ? parts[1] : parts[0];
     const why = typeof m?.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
     const detail = fixDetailOf(m);
-    const head = `Try ${count} of ${MAX_TRIES} for step ${n}${stage ? `’s ${stage} stage` : ''} failed: ${(why && FAILED[why]) ?? 'it is being fixed'}.`;
+    const num = Number(count);
+    const isHard = why !== null && HARD_FAILS.has(why);
+    const head =
+      !isHard && num === MAX_FIX_TRIES
+        ? `Step ${n}${stage ? `’s ${stage} stage` : ''} didn’t pass after ${MAX_FIX_TRIES} tries (${(why && FAILED[why]) ?? 'it is being fixed'}); a fresh builder is taking over from the last commit.`
+        : `Try ${count} of ${isHard ? MAX_TRIES : num > MAX_FIX_TRIES ? MAX_STAGE_FIXES : MAX_FIX_TRIES} for step ${n}${stage ? `’s ${stage} stage` : ''} failed: ${(why && FAILED[why]) ?? 'it is being fixed'}.`;
     return cut(detail ? `${head} What failed: ${detail}` : head, 580);
   }
   if (key.startsWith('woke:landing:')) {
@@ -135,7 +156,7 @@ export function wakeLine(project: Pick<ProjectRow, 'milestones'>, stepId: string
     return cut(detail ? `${head} What the builder said: ${detail}` : head, 580);
   }
   if (key.startsWith('woke:progress:')) {
-    const phase = m ? phaseOf(m) : 'working';
+    const phase = m ? phaseOf(m, project.day?.day ?? null) : 'working';
     const activity =
       typeof m?.handoffs.activity === 'string' && m.handoffs.activity.trim()
         ? m.handoffs.activity.trim()
@@ -148,7 +169,10 @@ export function wakeLine(project: Pick<ProjectRow, 'milestones'>, stepId: string
 }
 
 /** The event a project's wake turn was started for, from the keys its milestones keep. Pure. */
-export function eventOfWake(project: Pick<ProjectRow, 'milestones'>, dispatchId: string): string | null {
+export function eventOfWake(
+  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day'] },
+  dispatchId: string,
+): string | null {
   for (const m of project.milestones)
     for (const [key, value] of Object.entries(m.handoffs))
       if (key.startsWith('woke:') && value === dispatchId) return wakeLine(project, m.stepId, key);

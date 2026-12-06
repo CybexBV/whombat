@@ -175,8 +175,11 @@ export const milestoneT3ProjectId = (
 ): string | null => m.t3ProjectId ?? project.t3ProjectId ?? null;
 
 /** What a project may use in one day (the box's date): launches, councils and wakes of the agent. */
-export const DAY_CAPS = { launches: 20, councils: 2, wakes: 36 } as const;
+export const DAY_CAPS = { launches: 100, councils: 2, wakes: 120 } as const;
 export type DayCounter = keyof typeof DAY_CAPS;
+
+/** Daily wakes reserved for real milestone events so periodic check-ins never starve them. */
+export const RESERVED_EVENT_WAKES = 24;
 
 /** Today's counts: a day that isn't today counts nothing. Pure. */
 export function dayOf(project: Pick<ProjectRow, 'day'>, at: string): ProjectDay {
@@ -191,8 +194,17 @@ export function spendDay(project: Pick<ProjectRow, 'day'>, at: string, what: Day
   return { ...today, [what]: today[what] + 1 };
 }
 
-/** A stage is stopped after this many failed tries, and the person is asked. */
+/** A stage is stopped after this many hard failures (unfinished, refused, gone, landing) and the person is asked. */
 export const MAX_TRIES = 3;
+
+/** Review/CI fix rounds on the same lead before handing over automatically to a fresh lead from the last commit. */
+export const MAX_FIX_TRIES = 6;
+
+/** Extra review/CI fix rounds given to one automatic fresh-lead handover before stopping and asking the person. */
+export const HANDOVER_TRIES = 3;
+
+/** Total review/CI fix rounds across the first lead and its automatic fresh-lead handover before pausing. */
+export const MAX_STAGE_FIXES = MAX_FIX_TRIES + HANDOVER_TRIES;
 
 /** Failed tries of a milestone, all stages together. Pure. */
 export const triesOf = (m: Pick<ProjectMilestone, 'fails'>) =>
@@ -257,7 +269,16 @@ export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
  */
 export const stageKey = (
   s: ProjectStage,
-  what: 'Commit' | 'Reviewed' | 'Checked' | 'Approved' | 'Done' | 'Round' | 'At',
+  what:
+    | 'Commit'
+    | 'Reviewed'
+    | 'Checked'
+    | 'Approved'
+    | 'Done'
+    | 'Round'
+    | 'At'
+    | 'ResumeCommit'
+    | 'Handover',
 ) => `${s}${what}`;
 
 const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
@@ -333,6 +354,7 @@ export function restarted(m: ProjectMilestone): ProjectMilestone {
       ...(open ? clearStage(m, open) : m.handoffs),
       // A review sent before Cancel is never this one's.
       ...(round ? { [round]: Number(m.handoffs[round] ?? 1) + 1 } : {}),
+      ...(open ? { [stageKey(open, 'ResumeCommit')]: null, [stageKey(open, 'Handover')]: null } : {}),
       attempt: attemptOf(m) + 1,
       ready: null,
       landTold: null,
@@ -342,6 +364,8 @@ export function restarted(m: ProjectMilestone): ProjectMilestone {
       told: null,
       earlyOk: null,
       startedTold: null,
+      activity: null,
+      launchCappedDay: null,
     },
   };
 }
@@ -352,7 +376,8 @@ export const targetMet = (check: Pick<MilestoneCheck, 'target' | 'better'>, afte
 
 /**
  * What a landing may add on top of the approved commit besides merging the default branch in: the What's new lines,
- * the translations' bookkeeping and the lockfile the landing step settles. Anything else means what landed isn't what was checked.
+ * the translations' bookkeeping, the lockfile and its fixed hashes, and the app version bump (`land --app`). Anything
+ * else means what landed isn't what was checked.
  */
 const AFTER_LANDING: readonly RegExp[] = [
   /^docs\/changelog\.md$/,
@@ -360,6 +385,8 @@ const AFTER_LANDING: readonly RegExp[] = [
   /^CHANGELOG\.md$/i,
   /^scripts\/i18n\/source-hashes\.json$/,
   /^pnpm-lock\.yaml$/,
+  /^apps\/web\/package\.json$/,
+  /^appliance\/nix\/fixed-hashes\.json$/,
 ];
 
 /** Whether a commit's files are only what a landing adds by itself. Pure. */

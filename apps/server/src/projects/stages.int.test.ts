@@ -30,7 +30,7 @@ import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { createProject, pauseProject, resumeProject } from './commands';
-import { newMilestone } from './record';
+import { MAX_FIX_TRIES, MAX_STAGE_FIXES, newMilestone } from './record';
 import { projectsPass } from './sweep';
 
 const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
@@ -320,37 +320,63 @@ describe('optimisation', () => {
 });
 
 describe('the second reviewer', () => {
-  it('sends the same lead back when it fails, counts a verdict without its line as failed, and stops at three', async () => {
+  it('sends the same lead back, hands over once to a fresh lead from the last commit, and stops after exhausting both', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);
-    const lead = await thread(projectId, 'lead');
+    const lead1 = await thread(projectId, 'lead');
 
+    // Round 1 fails with findings; round 2 passes those findings to the reviewer and counts a missing verdict as failed.
     const b1 = await push();
     await hand(projectId, 'backend', b1);
     await reviewed(projectId, b1, '- The export has no tests.\n[whombat: review failed]');
     let { project, m } = await milestone(projectId);
     expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
     await projectsPass(t.services);
-    expect(sends(lead)).toHaveLength(1);
-    expect(sends(lead)[0]).toContain('The export has no tests.');
+    expect(sends(lead1)).toHaveLength(1);
+    expect(sends(lead1)[0]).toContain('The export has no tests.');
 
     const b2 = await push();
     await hand(projectId, 'backend', b2);
+    const review2Call = await launchOf(await thread(projectId, 'review'));
+    expect(String(review2Call?.args.message)).toContain('review round 2');
+    expect(String(review2Call?.args.message)).toContain('The export has no tests.');
     await reviewed(projectId, b2, 'Looks fine to me.');
     ({ m } = await milestone(projectId));
     expect(m).toMatchObject({ state: 'running', fails: { backend: 2 } });
-    await projectsPass(t.services);
 
-    const b3 = await push();
-    await hand(projectId, 'backend', b3);
-    await reviewed(projectId, b3, '[whombat: review failed]');
+    // Remaining rounds on lead 1 up to MAX_FIX_TRIES trigger one automatic fresh-lead handover from the last commit.
+    let lastCommit = b2;
+    for (let round = 3; round <= MAX_FIX_TRIES; round++) {
+      await projectsPass(t.services);
+      lastCommit = await push();
+      await hand(projectId, 'backend', lastCommit);
+      await reviewed(projectId, lastCommit, `- Still broken in round ${round}.\n[whombat: review failed]`);
+    }
     ({ project, m } = await milestone(projectId));
-    expect(m).toMatchObject({ state: 'failed', fails: { backend: 3 } });
-    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
-    // One lead the whole time; a review per commit, each ended once its verdict was in.
+    expect(project.state).toBe('running');
+    expect(m).toMatchObject({ state: 'running', fails: { backend: MAX_FIX_TRIES } });
+    expect(m.handoffs.backendResumeCommit).toBe(lastCommit);
+    const lead2 = await thread(projectId, 'lead');
+    expect(lead2).not.toBe(lead1);
+    const lead2Call = await launchOf(lead2);
+    expect(lead2Call?.args.workspaceStrategy).toMatchObject({ type: 'worktree', baseRef: lastCommit });
+    expect(String(lead2Call?.args.message)).toContain(lastCommit);
+    expect(String(lead2Call?.args.message)).toContain(`Still broken in round ${MAX_FIX_TRIES}`);
+
+    // Exhausting the fresh lead's rounds stops the milestone and pauses with stage_tries, keeping the last commit.
+    for (let round = MAX_FIX_TRIES + 1; round <= MAX_STAGE_FIXES; round++) {
+      await projectsPass(t.services);
+      lastCommit = await push();
+      await hand(projectId, 'backend', lastCommit);
+      await reviewed(projectId, lastCommit, '[whombat: review failed]');
+    }
+    ({ project, m } = await milestone(projectId));
+    expect(m).toMatchObject({ state: 'failed', fails: { backend: MAX_STAGE_FIXES } });
+    expect(m.handoffs.backendResumeCommit).toBe(lastCommit);
+    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'stage_tries' });
     const all = await db().select().from(projectLaunches).where(eq(projectLaunches.projectId, projectId));
-    expect(all.filter((l) => l.kind === 'lead')).toHaveLength(1);
-    expect(all.filter((l) => l.kind === 'review').map((l) => l.state)).toEqual(['ended', 'ended', 'ended']);
+    expect(all.filter((l) => l.kind === 'lead')).toHaveLength(2);
+    expect(all.filter((l) => l.kind === 'review')).toHaveLength(MAX_STAGE_FIXES);
   });
 });
 
@@ -784,6 +810,37 @@ describe('who builds a stage', () => {
     // The first reviewer starts the others, and passes only when every one of them does.
     expect(String(call?.args.message)).toContain('"providerInstanceId":"codex","model":"gpt-6.1-sol"');
     expect(String(call?.args.message)).not.toContain('"model":"claude-opus-5-5"');
+  });
+
+  it('switches to the next stage’s configured builder when moving stages', async () => {
+    const { projectId } = await aProject({
+      stages: ['backend', 'frontend'],
+      software: {
+        backend: kind({ builder: sol, reviewers: [opus] }),
+        frontend: kind({ builder: opus }),
+      },
+    });
+    await projectsPass(t.services);
+    const backendLead = await thread(projectId, 'lead');
+    expect((await launchOf(backendLead))?.args.modelSelection).toMatchObject({
+      instanceId: 'codex',
+      model: 'gpt-6.1-sol',
+    });
+
+    const c1 = await push();
+    await hand(projectId, 'backend', c1);
+    await reviewed(projectId, c1);
+    const frontendLead = await thread(projectId, 'lead');
+    expect(frontendLead).not.toBe(backendLead);
+    const call = await launchOf(frontendLead);
+    expect(call?.args.modelSelection).toMatchObject({
+      instanceId: 'claudeAgent',
+      model: 'claude-opus-5-5',
+    });
+    expect(call?.args.workspaceStrategy).toMatchObject({ type: 'worktree', baseRef: c1 });
+    expect(String(call?.args.message)).toContain(`backend (commit ${c1})`);
+    expect(String(call?.args.message)).not.toContain("earlier try didn't finish");
+    expect(sends(backendLead)).toEqual([]);
   });
 
   it('builds with the fallback when the builder can’t run, and says so', async () => {

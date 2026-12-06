@@ -115,6 +115,21 @@ describe('what landed, checked on the default branch', () => {
     const fast = await landingRepo();
     await fast.gh.simulateFastForward({ repo: REPO, branch: 'main', to: fast.approved });
     expect(await fast.confirmed(fast.approved)).toBe(fast.mainSeen);
+
+    // `land --app` bumps apps/web/package.json and lockfile merges refresh appliance/nix/fixed-hashes.json.
+    const appBump = await landingRepo();
+    const bumped = await appBump.commit({
+      branch: 'work',
+      parent: appBump.approved,
+      files: ['apps/web/package.json', 'appliance/nix/fixed-hashes.json'],
+    });
+    const appLanded = await appBump.commit({
+      branch: 'main',
+      message: 'Merge app bump',
+      parent: appBump.mainSeen,
+      merge: bumped,
+    });
+    expect(await appBump.confirmed(appLanded)).toBe(appBump.mainSeen);
   });
 
   it('refuses a landing that brings anything nobody checked, whatever commit the lead names', async () => {

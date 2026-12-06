@@ -142,8 +142,13 @@ export function reviewBrief(
   s: ProjectStage,
   commit: string,
   stepTitle: string,
+  round = 1,
 ): string {
   const sensitive = sensitiveFor(project, m);
+  const prevFindings =
+    round > 1 && m.handoffs.fixWhy === 'review' && typeof m.handoffs.fixDetail === 'string'
+      ? m.handoffs.fixDetail.trim()
+      : '';
   return [
     `You are the second reviewer of the ${s} stage of step ${stepNumber(project, m.stepId)} of “${project.title}”: ${stepTitle}.`,
     `Your worktree starts at commit ${commit}; if it doesn’t, fetch and check out that commit.`,
@@ -151,6 +156,19 @@ export function reviewBrief(
     '',
     `What the stage is for: ${stageWork(m, s)}`,
     `Done when (the whole step): ${m.doneCheck}`,
+    ...(round > 1
+      ? [
+          '',
+          `This is review round ${round} for this stage.`,
+          ...(prevFindings ? [`Previous review asked to fix:\n${prevFindings}`] : []),
+          'Check first that any earlier review findings are fixed. Do not fail the review for minor style preferences or fresh nitpicks that were not blocking before — fail only for real bugs, broken tests or builds, spec/contract violations, security or sensitive-file issues, or unfixed items from above.',
+          ...(round >= 4
+            ? [
+                'This stage has already been through several review rounds. Focus strictly on blocking correctness, safety, sensitive files and contract compliance; pass once no real defect remains.',
+              ]
+            : []),
+        ]
+      : []),
     '',
     'Checklist:',
     '- The commit does what the stage is for, and only that.',
@@ -158,6 +176,7 @@ export function reviewBrief(
     '- Tests cover what changed, and they pass when you run them.',
     '- It follows the repository’s own instructions (its CLAUDE.md or AGENTS.md) and decisions.',
     '- No secrets, debug leftovers, commented-out code or unrelated changes.',
+    '- If the done check mentions physical hardware or a multi-day live run, verify the code, builds, automated/simulated tests and runbooks; don’t fail solely because the physical step itself can’t be run here.',
     ...(sensitive.files.length
       ? [
           `- Sensitive files (${sensitive.files.join(', ')}): each change there is needed for this stage and right, line by line. Nobody else looks before it lands, so on any doubt it doesn’t pass.`,
@@ -305,7 +324,7 @@ async function review(
         title: launchTitle('Review', stepTitle),
         // The stage's other reviewers are started by this one, and every one of them must pass.
         message: withReviewers(
-          reviewBrief(project, m, s, commit, stepTitle),
+          reviewBrief(project, m, s, commit, stepTitle, round),
           reviewLines(k, caps, 'project'),
         ) as string,
         runtimeMode: 'full-access',

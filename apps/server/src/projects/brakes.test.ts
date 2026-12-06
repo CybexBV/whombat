@@ -1,12 +1,15 @@
-import { isValidSensitivePath } from '@whombat/core';
+import { isValidSensitivePath, type SoftwareModel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { nextMilestone } from './commands';
+import { projectSummary } from './context';
 import { leadBrief } from './drive';
 import { sensitiveFor } from './gate';
+import { sameBuilder } from './models';
 import {
   checkNumber,
   DAY_CAPS,
   leadReportOf,
+  MAX_FIX_TRIES,
   milestoneRepo,
   milestoneT3ProjectId,
   newMilestone,
@@ -21,7 +24,8 @@ import {
   triesOf,
   WHOMBAT_SENSITIVE,
 } from './record';
-import { PROGRESS_WAKE_MS, STALL_MS, wakeEvents, wakeLine } from './wake';
+import { reviewBrief } from './stages';
+import { isLaunchCapped, PROGRESS_WAKE_MS, STALL_MS, wakeEvents, wakeLine } from './wake';
 
 const SHA = 'ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12';
 
@@ -103,17 +107,20 @@ describe('stages', () => {
 });
 
 describe('what a landing may add', () => {
-  it('is What’s new, the translations’ hashes and the lockfile only', () => {
+  it('is What’s new, the translations’ hashes, the lockfile, fixed hashes and the app version bump only', () => {
     expect(
       onlyLandingFiles([
         'docs/changelog.md',
         'docs/changelog.d/x.md',
         'scripts/i18n/source-hashes.json',
         'pnpm-lock.yaml',
+        'apps/web/package.json',
+        'appliance/nix/fixed-hashes.json',
       ]),
     ).toBe(true);
-    // A catalog is code a landing step never writes: it must have been checked.
+    // A catalog or other package manifest is code a landing step never writes: it must have been checked.
     expect(onlyLandingFiles(['packages/client/src/i18n/messages/chat.ts'])).toBe(false);
+    expect(onlyLandingFiles(['apps/server/package.json'])).toBe(false);
     expect(onlyLandingFiles(['docs/changelog.md', 'apps/server/src/x.ts'])).toBe(false);
   });
 });
@@ -216,9 +223,43 @@ describe('milestones', () => {
     const evs = wakeEvents({ ...project, milestones: [failed] }, now);
     expect(evs).toEqual([{ stepId: 's1', key: 'woke:failed:design:2' }]);
     const failLine = wakeLine({ milestones: [failed] }, 's1', 'woke:failed:design:2');
-    expect(failLine).toContain('Try 2 of 3');
+    expect(failLine).toContain(`Try 2 of ${MAX_FIX_TRIES}`);
     expect(failLine).toContain('design stage');
     expect(failLine).toContain('Phone cell overflows');
+
+    // Hitting the fix cap announces the automatic fresh-builder handover from the last commit.
+    const handedOver = { ...failed, fails: { design: MAX_FIX_TRIES } };
+    expect(wakeLine({ milestones: [handedOver] }, 's1', `woke:failed:design:${MAX_FIX_TRIES}`)).toContain(
+      'fresh builder',
+    );
+
+    // Waiting on today's launch limit suppresses periodic check-ins and stalls and shows honestly in the summary.
+    const today = now.toISOString().slice(0, 10);
+    const capped = {
+      ...stalled,
+      handoffs: { ...stalled.handoffs, launchCappedDay: today },
+    };
+    expect(isLaunchCapped(capped, now)).toBe(true);
+    expect(wakeEvents({ ...project, milestones: [capped] }, now)).toEqual([]);
+    const summary = projectSummary(
+      {
+        title: 'Home',
+        state: 'running',
+        pausedWhy: null,
+        brief: { goal: 'Build Home' },
+        milestones: [capped],
+        ask: null,
+        approval: { fingerprint: 'fp', at: today, by: 'p1' },
+        fingerprint: 'fp',
+        questions: [],
+        t3ProjectId: 'p',
+        repo: 'o/r',
+        decisions: [],
+        day: { day: today, launches: DAY_CAPS.launches, councils: 0, wakes: 0 },
+      },
+      new Map([['s1', 'Step 1']]),
+    );
+    expect(summary).toContain('tomorrow’s launch limit');
 
     // A landing that didn't go through wakes once, with what the lead said; it isn't a failed try of the stage.
     const blocked = {
@@ -317,5 +358,58 @@ describe('milestones', () => {
     const brief = leadBrief(project, m('a', 'running'), 'Build the export', 1);
     expect(brief).toContain('src/keys/');
     expect(brief).toContain('Never write to the devices');
+    expect(brief).toContain('physical hardware');
+
+    // A fresh-lead handover continues from the last commit with the review findings.
+    const handover = {
+      ...m('a', 'running'),
+      stage: 'backend' as const,
+      handoffs: { backendResumeCommit: SHA, fixDetail: 'Fix rollback pruning' },
+    };
+    const handoverBrief = leadBrief(project, handover, 'Install file', 2);
+    expect(handoverBrief).toContain(SHA);
+    expect(handoverBrief).toContain('Fix rollback pruning');
+    expect(handoverBrief).not.toContain("earlier try didn't finish");
+
+    // Switching builders to the next stage is not described as a failed try.
+    const nextStage = {
+      ...newMilestone({ stepId: 'a', stages: ['backend', 'frontend'], doneCheck: 'x' }),
+      state: 'running' as const,
+      stage: 'frontend' as const,
+      handoffs: { backendDone: SHA },
+    };
+    expect(leadBrief(project, nextStage, 'Pairing', 2)).not.toContain("earlier try didn't finish");
+
+    // Round 2+ reviews carry previous findings and narrow focus on later rounds.
+    const review2 = reviewBrief(
+      project,
+      { ...handover, handoffs: { fixWhy: 'review', fixDetail: 'Prune failed generation' } },
+      'backend',
+      SHA,
+      'Install file',
+      2,
+    );
+    expect(review2).toContain('review round 2');
+    expect(review2).toContain('Prune failed generation');
+    expect(review2).toContain('physical hardware');
+    const review4 = reviewBrief(project, handover, 'backend', SHA, 'Install file', 4);
+    expect(review4).toContain('several review rounds');
+
+    // Stage builder comparison distinguishes configured builders cleanly.
+    const neon: SoftwareModel = { provider: 'antigravity', model: 'gemini-4-neon', effort: null };
+    const opus: SoftwareModel = { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh' };
+    const cfg = (builder: SoftwareModel | null) => ({
+      builder,
+      reviewers: [],
+      mustAgree: false,
+      fallback: null,
+    });
+    expect(sameBuilder({ software: {} }, 'backend', 'frontend')).toBe(true);
+    expect(
+      sameBuilder({ software: { backend: cfg(neon), frontend: cfg(neon) } }, 'backend', 'frontend'),
+    ).toBe(true);
+    expect(
+      sameBuilder({ software: { backend: cfg(neon), frontend: cfg(opus) } }, 'backend', 'frontend'),
+    ).toBe(false);
   });
 });

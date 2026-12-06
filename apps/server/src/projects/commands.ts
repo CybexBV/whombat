@@ -33,17 +33,20 @@ import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { softwareSetupOf } from '../software/setup';
-import { stageModelsOf } from './models';
+import { sameBuilder, stageModelsOf, stageSetup } from './models';
 import {
   AT_WORK,
   attemptOf,
   clearStage,
+  DAY_CAPS,
+  dayOf,
   LANDED,
   MAX_TRIES,
   milestoneOf,
   milestoneRepo,
   newMilestone,
   projectRequestId,
+  RESERVED_EVENT_WAKES,
   spendDay,
   stageDone,
   stageKey,
@@ -217,8 +220,33 @@ export const launchSent = defineCommand({
       if (other) throw conflict('second_lead');
     }
     const day = spendDay(project, ctx.at, 'launches');
-    if (!day) return { status: 'capped', requestId };
-    await tx.update(projects).set({ day }).where(eq(projects.id, project.id));
+    if (!day) {
+      const today = ctx.at.slice(0, 10);
+      if (m.handoffs.launchCappedDay !== today) {
+        const milestones = project.milestones.map((x) =>
+          x.stepId === m.stepId
+            ? { ...x, handoffs: { ...x.handoffs, launchCappedDay: today, activity: null } }
+            : x,
+        );
+        await tx.update(projects).set({ milestones, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+        await tellProject(ctx, project, 'project.capped.launches', m.stepId, {}, { notify: false });
+      }
+      return { status: 'capped', requestId };
+    }
+    const uncapped = m.handoffs.launchCappedDay
+      ? project.milestones.map((x) =>
+          x.stepId === m.stepId
+            ? {
+                ...x,
+                handoffs: { ...x.handoffs, launchCappedDay: null, eventAt: ctx.at, progressAt: ctx.at },
+              }
+            : x,
+        )
+      : null;
+    await tx
+      .update(projects)
+      .set({ day, ...(uncapped ? { milestones: uncapped, updatedAt: ctx.now } : {}) })
+      .where(eq(projects.id, project.id));
     const call = { ...input.call, clientRequestId: requestId };
     await tx.insert(projectLaunches).values({
       requestId,
@@ -377,7 +405,15 @@ export const resumeProject = defineCommand({
           ...m,
           state: 'queued',
           fails: {},
-          handoffs: { ...m.handoffs, tell: null, told: null, landFails: null },
+          handoffs: {
+            ...m.handoffs,
+            ...(m.stage ? { [stageKey(m.stage, 'Handover')]: null } : {}),
+            tell: null,
+            told: null,
+            landFails: null,
+            activity: null,
+            launchCappedDay: null,
+          },
         };
       const landed = m.handoffs.landedReport;
       // The person looked at a landing that differed: it counts once Whombat sees it on the default branch.
@@ -862,6 +898,7 @@ export const leadReported = defineCommand({
           [stageKey(s, 'Commit')]: r.commit.toLowerCase(),
           [stageKey(s, 'Round')]: round,
           [stageKey(s, 'At')]: ctx.at,
+          activity: null,
         },
       });
       return { next: 'review' };
@@ -869,7 +906,7 @@ export const leadReported = defineCommand({
     if (r.kind === 'landed' && m.state === 'landing') {
       await saveOne(tx, ctx, project, {
         ...seen,
-        handoffs: { ...seen.handoffs, landedReport: r.commit.toLowerCase() },
+        handoffs: { ...seen.handoffs, landedReport: r.commit.toLowerCase(), activity: null },
       });
       return { next: 'check' };
     }
@@ -902,7 +939,7 @@ export const reviewReported = defineCommand({
     passed: z.boolean(),
     findings: z.string().max(4000),
   }),
-  async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'stopped' }> {
+  async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'retry' | 'stopped' }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
@@ -917,6 +954,7 @@ export const reviewReported = defineCommand({
         ...m.handoffs,
         [stageKey(input.stage, 'Reviewed')]: input.commit.toLowerCase(),
         [`${input.stage}Review`]: 'passed',
+        activity: null,
       },
     });
     return { next: 'passed' };
@@ -942,7 +980,7 @@ export const stageChecked = defineCommand({
     /** The commit the optimisation's number before was read on, kept so a new round reads the same one. */
     base: Commit.optional(),
   }),
-  async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'stopped' }> {
+  async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'retry' | 'stopped' }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
@@ -986,12 +1024,30 @@ export const stageAdvance = defineCommand({
     const commit = m.handoffs[stageKey(s, 'Commit')] as string | null;
     if (stageWaits(m) !== 'passed' || !commit) return { next: 'stay' };
     const following = m.stages[m.stages.indexOf(s) + 1];
-    const done = { ...m.handoffs, [stageKey(s, 'Done')]: commit, progressAt: ctx.at };
+    const done = {
+      ...m.handoffs,
+      [stageKey(s, 'Done')]: commit,
+      [stageKey(s, 'ResumeCommit')]: null,
+      [stageKey(s, 'Handover')]: null,
+      fixWhy: null,
+      fixDetail: null,
+      activity: null,
+      launchCappedDay: null,
+      progressAt: ctx.at,
+    };
     if (following && !stageMayStart({ ...m, handoffs: done }, following)) return { next: 'stay' };
+    const switchLead = !!following && !sameBuilder(m, s, following);
+    if (switchLead) await endLeads(tx, ctx, project.id, m.stepId);
     const leftover =
       project.ask?.stepId === m.stepId && (project.ask.kind === 'design' || project.ask.kind === 'contract');
     const next: ProjectMilestone = following
-      ? { ...m, stage: following, handoffs: { ...done, tell: `go:${following}`, activity: null } }
+      ? {
+          ...m,
+          stage: following,
+          handoffs: switchLead
+            ? { ...done, attempt: attemptOf(m) + 1, tell: null, told: null }
+            : { ...done, tell: `go:${following}` },
+        }
       : { ...m, state: 'gate', handoffs: { ...done, ready: commit, tell: null } };
     const saved = await saveOne(tx, ctx, project, next, leftover ? { ask: null } : {});
     if (s === 'design' || s === 'contract') {
@@ -1004,7 +1060,10 @@ export const stageAdvance = defineCommand({
         { link: repo ? `https://github.com/${repo}/commit/${commit}` : commit },
         { notify: false },
       );
-    } else if (following) await tellStageMoved(ctx, saved, m.stepId, s, following);
+    } else if (following) {
+      const nextBuilder = switchLead ? (stageSetup(m, following).builder?.modelLabel ?? null) : null;
+      await tellStageMoved(ctx, saved, m.stepId, s, following, nextBuilder);
+    }
     return { next: following ? 'stage' : 'gate' };
   },
 });
@@ -1195,6 +1254,11 @@ export const wakeProject = defineCommand({
     if (!m) return { status: 'not_now' };
     if (m.handoffs[input.key]) return { status: 'seen' };
     if (project.state !== 'running' || !projectsOn(ctx.burrow)) return { status: 'not_now' };
+    if (
+      input.key.startsWith('woke:progress:') &&
+      dayOf(project, ctx.at).wakes >= DAY_CAPS.wakes - RESERVED_EVENT_WAKES
+    )
+      return { status: 'capped' };
     const day = spendDay(project, ctx.at, 'wakes');
     if (!day) return { status: 'capped' };
     const person = await loadPrincipalRow(tx, project.personId);
