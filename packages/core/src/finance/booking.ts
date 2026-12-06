@@ -414,9 +414,7 @@ function defaultsFor(
   const account = accounts.find((a) => a.code === code);
   const fits =
     !!account &&
-    (side === 'sale'
-      ? account.role === null && account.type === 'revenue'
-      : fitsSupplierAccount(account));
+    (side === 'sale' ? account.role === null && account.type === 'revenue' : fitsSupplierAccount(account));
   return fits
     ? counterparty
     : { ...counterparty, defaultAccountCode: null, defaultVatCode: null, reverseChargeRate: null };

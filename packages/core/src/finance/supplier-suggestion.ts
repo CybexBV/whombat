@@ -33,6 +33,7 @@ export function suggestSupplierChoice(input: SupplierSuggestionInput): SupplierS
   const known = knownSupplierOf(input.supplier);
   if (known) return { choice: known.supplier.choice, accountCode: null, from: 'known_supplier' };
   const words = invoiceWordsGuess(input.lines);
-  if (words) return { choice: words.choice, accountCode: null, from: 'invoice_words', word: words.word.slice(0, 40) };
+  if (words)
+    return { choice: words.choice, accountCode: null, from: 'invoice_words', word: words.word.slice(0, 40) };
   return null;
 }

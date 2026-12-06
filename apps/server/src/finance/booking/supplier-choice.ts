@@ -14,15 +14,15 @@ import {
   type DossierStatus,
   FINANCE_SUPPLIER_CARDS_MAX,
   type FieldCheck,
-  type FinanceSupplierChoiceRefusal,
-  type JsonObject,
-  type FinanceSupplierChoicesDone,
-  type FormKind,
   type FinanceProposal,
   type FinanceSupplierCard,
+  type FinanceSupplierChoiceRefusal,
+  type FinanceSupplierChoicesDone,
   type FinanceSupplierOption,
+  type FormKind,
   type InvoiceFields,
   type InvoiceParty,
+  type JsonObject,
   type ProposalLine,
   type QuestionReason,
   SUPPLIER_CHOICE_KEYS_BEFORE_MORE,
@@ -42,15 +42,16 @@ import {
   placeTodo,
   SUPPLIER_CHOICE_ACCOUNTS,
   SUPPLIER_CHOICE_ORDER,
+  suggestSupplierChoice,
   supplierAccountOpen,
   supplierChoiceRule,
   supplierChoiceTemplateAccount,
   supplierChoiceVat,
-  suggestSupplierChoice,
 } from '@whombat/core/finance';
 import { FINANCE_DOCUMENT_GUESSES_MINOR } from '@whombat/protocol/session';
 import { and, asc, eq, inArray, isNotNull, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
@@ -60,7 +61,6 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
-import type { ApplyContext } from '../../commit/types';
 import { publishHomeChanged } from '../../home/notify';
 import { ApiError, badRequest, notFound } from '../../lib/errors';
 import { lockDossier, markPrivate, putAsidePrivate } from '../documents/commands';
@@ -535,7 +535,9 @@ export async function chooseForSupplier(
   const [party] = await tx
     .select()
     .from(financeCounterparties)
-    .where(and(eq(financeCounterparties.id, counterpartyId), eq(financeCounterparties.burrowId, ctx.burrow.id)))
+    .where(
+      and(eq(financeCounterparties.id, counterpartyId), eq(financeCounterparties.burrowId, ctx.burrow.id)),
+    )
     .for('update');
   if (!party) throw notFound('Supplier');
   const before = await loadSupplierCards(tx, ctx.burrow.id, { adminId, counterpartyId });
@@ -782,7 +784,10 @@ export const financeSupplierChoices = financeCommand({
  * choices: a newer choice made is sent as *Something else…* on its account, a newer option is left out, and so is a
  * suggestion that isn't the owner's own choice elsewhere (its words say it is), or that it has no account for.
  */
-export function supplierCardForMinor(card: FinanceSupplierCard, minor: number | undefined): FinanceSupplierCard {
+export function supplierCardForMinor(
+  card: FinanceSupplierCard,
+  minor: number | undefined,
+): FinanceSupplierCard {
   if (minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR) return card;
   const { suggestedFrom, suggestedWord: _word, ...rest } = card;
   const known = (c: SupplierChoiceKey) => SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(c);

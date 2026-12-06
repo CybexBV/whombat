@@ -531,10 +531,7 @@ export const FinanceDossierAnswer = z.object({
    * as To do pairs them. Evidence only, never an answer. Absent otherwise and below `FINANCE_BUSINESS_GROUPS_MINOR`.
    */
   paidFrom: FinancePaidFrom.optional(),
-  /**
-   * On a read of a document that waits for “Which business?”: Whombat's reasons for each choice and the likely one.
-   * Absent otherwise and below `FINANCE_DOCUMENT_GUESSES_MINOR`.
-   */
+  /** Why each “Which business?” choice, while it asks; absent otherwise and below `FINANCE_DOCUMENT_GUESSES_MINOR`. */
   businessReasons: FinanceBusinessReasons.optional(),
   /**
    * AI-reading consent state from the document's source businesses while it still waits for a business: consented

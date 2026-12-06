@@ -44,7 +44,9 @@ const ACCOUNT_WITH_OTHER = {
   path: ['accountCode'],
 };
 
-export const FinanceSupplierChoiceBody = z.strictObject(ChoiceFields).refine(accountWithOther, ACCOUNT_WITH_OTHER);
+export const FinanceSupplierChoiceBody = z
+  .strictObject(ChoiceFields)
+  .refine(accountWithOther, ACCOUNT_WITH_OTHER);
 export type FinanceSupplierChoiceBody = z.infer<typeof FinanceSupplierChoiceBody>;
 
 /** What the choice did: how many drafts were made again, how many of those can be booked now, and the card now. */

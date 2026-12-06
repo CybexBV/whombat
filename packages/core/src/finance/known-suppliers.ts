@@ -373,7 +373,11 @@ const ROWS: Readonly<Record<KnownSupplierChoice, readonly Row[]>> = {
     ['multitankcard', 'multitankcard.nl'],
   ],
   marketing: [
-    ['meta platforms ireland|meta platforms|facebook ireland|facebook', 'facebook.com meta.com fb.com', 'IE9692928F'],
+    [
+      'meta platforms ireland|meta platforms|facebook ireland|facebook',
+      'facebook.com meta.com fb.com',
+      'IE9692928F',
+    ],
     ['linkedin|linkedin ireland', 'linkedin.com'],
     ['mailchimp|rocket science group', 'mailchimp.com'],
     ['vistaprint|cimpress', 'vistaprint.nl vistaprint.com'],

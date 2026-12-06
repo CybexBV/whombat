@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InvoiceFields, ProposalLine } from '../domain/finance.js';
+import { SUPPLIER_CHOICE_KEYS_BEFORE_MORE } from '../domain/finance-supplier-choice.js';
 import {
   type BookingAccount,
   type BookingCounterparty,
@@ -8,7 +9,6 @@ import {
 } from './booking.js';
 import { chartTemplate } from './chart-template.js';
 import { emptyInvoiceFields } from './fields.js';
-import { SUPPLIER_CHOICE_KEYS_BEFORE_MORE } from '../domain/finance-supplier-choice.js';
 import {
   choiceOfAccount,
   commonDutchCode,
@@ -87,7 +87,10 @@ describe('the plain choices', () => {
         const there = template.find((a) => a.code === wanted.code);
         expect(there, `${form} ${choice}`).toMatchObject({ name: wanted.name, type: wanted.type });
         expect(fitsSupplierAccount(there as NonNullable<typeof there>), `${form} ${choice}`).toBe(true);
-        expect(supplierChoiceTemplateAccount(choice, form)).toMatchObject({ code: wanted.code, name: wanted.name });
+        expect(supplierChoiceTemplateAccount(choice, form)).toMatchObject({
+          code: wanted.code,
+          name: wanted.name,
+        });
       }
     }
     expect(SUPPLIER_CHOICE_ORDER.slice(-3)).toEqual(['private', 'other', 'for_accountant']);
