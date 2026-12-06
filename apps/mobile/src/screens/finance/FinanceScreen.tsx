@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useFinanceAdministrations, useFinanceOverview, useFinanceTodo } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
 import { FINANCE_LIST_MAX } from '@whombat/core';
+import { businessMoneyPicture } from '@whombat/core/finance';
 import { useMemo, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
@@ -62,7 +63,14 @@ export function FinanceScreen({ navigation, route }: Props) {
   const cards = useMemo(
     () =>
       overview.data
-        ? financeMoneyCards({ figures: overview.data.businesses, businesses, today, locale: rawLocale })
+        ? financeMoneyCards({
+            figures: overview.data.businesses,
+            businesses,
+            today,
+            locale: rawLocale,
+            // The Overview's own rule, so the phone and the web show the same figure.
+            yoursToSpend: (figures) => businessMoneyPicture(figures, { today }).spendable,
+          })
         : [],
     [overview.data, businesses, today, rawLocale],
   );
