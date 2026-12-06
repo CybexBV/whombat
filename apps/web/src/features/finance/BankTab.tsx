@@ -12,6 +12,7 @@
  * is refused (the draft no longer fits what is open, say) the same Choose… shows beside it. A line set aside can be
  * brought back.
  */
+import { cardShopName } from '@whombat/client/finance/payments';
 import {
   useApproveProposal,
   useFinanceBankAccounts,
@@ -64,7 +65,7 @@ import { fxRateOf } from './model';
 import { PaysItemModal } from './PaysItemModal';
 import { draftTitle, titleWords } from './pageModel';
 import { DossierLink, EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
-import { cardMomentWords, cardShopName, localDay, paymentHintWords, paymentWords } from './paymentRulesModel';
+import { cardMomentWords, localDay, paymentHintWords, paymentWords } from './paymentRulesModel';
 import { ReceiptModal } from './ReceiptModal';
 import { type FinanceSearch, STAGING } from './search';
 import { type ButtonLook, TodoButtons } from './todoAnswers';

@@ -10,6 +10,7 @@
  * (`finance.bankRuleBooked`, `finance.bankRuleUndo`), and the payments that wait two weeks for their invoice.
  */
 import { attemptKeys } from '@whombat/client/finance';
+import { groupAnswerTarget, groupName, groupOneTap, groupSuggestion } from '@whombat/client/finance/payments';
 import { useFinanceChange, useFinanceRuleBooked } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
@@ -30,17 +31,7 @@ import { BankAnswerModal } from './BankAnswerModal';
 import type { FinanceFormat } from './format';
 import css from './PaymentGroups.module.css';
 import { FinanceModal, fin, Notice, Refusal, today } from './parts';
-import {
-  answerName,
-  cardMomentWords,
-  groupAnswerTarget,
-  groupName,
-  groupSuggestion,
-  groupTitle,
-  oneTapBody,
-  paymentHintWords,
-  paymentWords,
-} from './paymentRulesModel';
+import { answerName, cardMomentWords, groupTitle, paymentHintWords, paymentWords } from './paymentRulesModel';
 import { RememberRule } from './RememberRule';
 import type { TodoCardProps } from './TodoTab';
 
@@ -52,19 +43,6 @@ const SHORT = 3;
 /** Whether the box groups payments and keeps the owner's rules (a session from `FINANCE_PAYMENT_RULES_MINOR`). */
 export function usePaymentRulesOn(): boolean {
   return protocolAtLeast(useSessionProtocol(), FINANCE_PAYMENT_RULES_MINOR);
-}
-
-/**
- * What To do shows of payment groups: only beside everything or one business, as the box sends them only there; never
- * beside a question's, a subset's or a return's filter, where each payment keeps its own row.
- */
-export function paymentGroupsShown(
-  first: readonly { paymentGroups?: FinancePaymentGroup[] | undefined }[],
-  search: { reason?: unknown; only?: unknown; needs?: unknown },
-  on: boolean,
-): FinancePaymentGroup[] {
-  if (!on || search.reason || search.only || search.needs) return [];
-  return first.find((p) => p.paymentGroups)?.paymentGroups ?? [];
 }
 
 /**
@@ -173,7 +151,8 @@ function PaymentGroupCard({
   const title = groupTitle(group, w);
   const hints = paymentHintWords(group.hint, today(), w);
   const suggestion = groupSuggestion(group.hint);
-  const oneTap = suggestion ? oneTapBody(suggestion.answer) : null;
+  // The party's answer in one press, for the payments still ticked; the phone's group card sends the same.
+  const oneTap = groupOneTap(group, leftOut, remember);
   const target = groupAnswerTarget(group, leftOut);
   const shown = open ? lines : lines.slice(-SHORT);
   const lineWords = (l: (typeof lines)[number]) =>
@@ -192,16 +171,15 @@ function PaymentGroupCard({
     else toast.show(tp('fin.pr.done', result.done));
   };
   const answerNow = () => {
-    if (!target || !oneTap || send.isPending) return;
+    if (!oneTap || send.isPending) return;
     send.mutate(
-      {
-        params: { bankLineId: target.line.id },
-        body: { body: oneTap, bankLineIds: target.bankLineIds, ...(remember ? { remember: true } : {}) },
-      },
+      { params: { bankLineId: oneTap.bankLineId }, body: oneTap.body },
       {
         onSuccess: (result) => {
           if (result.rule)
             toast.show(named ? t('fin.pr.ruleSaved', { name: named }) : t('fin.pr.ruleSavedNoName'));
+          // Ticked beside an answer that can't be a rule (Decide later): answered, and new payments still ask.
+          else if (remember && !oneTap.remember) toast.show(t('fin.pr.notRemembered'));
           done(result);
         },
       },
@@ -301,15 +279,15 @@ function PaymentGroupCard({
         onChange={setRemember}
       />
       <div className={fin.actionbar}>
-        {suggestion && oneTap ? (
+        {oneTap ? (
           <button
             type="button"
             className={cx(fin.btn, fin.suggested)}
-            disabled={send.isPending || !target}
-            data-group-answer={suggestion.answer.answer}
+            disabled={send.isPending}
+            data-group-answer={oneTap.suggestion.answer.answer}
             onClick={answerNow}
           >
-            {answerName(suggestion.answer, suggestion.accountName, w.t)}
+            {answerName(oneTap.suggestion.answer, oneTap.suggestion.accountName, w.t)}
           </button>
         ) : null}
         <button
@@ -319,9 +297,7 @@ function PaymentGroupCard({
           data-group-menu=""
           onClick={() => setMenu(true)}
         >
-          {suggestion && oneTap
-            ? t('fin.ans.action')
-            : tp('fin.pr.answerAll', target?.bankLineIds.length ?? 1)}
+          {oneTap ? t('fin.ans.action') : tp('fin.pr.answerAll', target?.bankLineIds.length ?? 1)}
         </button>
       </div>
       {menu && target ? (

@@ -7,6 +7,7 @@
  * party's group answered at once (`group`, `finance.bankAnswerGroup`).
  */
 import { financeRefusal } from '@whombat/client/finance';
+import { suggestedFirst } from '@whombat/client/finance/payments';
 import { useFinanceBankAnswers, useFinanceChange } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
@@ -40,7 +41,6 @@ import type { FinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, readyNoteText } from './lookWords';
 import { CustomerPaidPick } from './MoneyInPick';
 import { FinanceModal, fin, Notice, PlainSelect, Refusal, useRefusalWords } from './parts';
-import { suggestedFirst } from './paymentRulesModel';
 import { RememberRule } from './RememberRule';
 
 type ExpandableAnswer =

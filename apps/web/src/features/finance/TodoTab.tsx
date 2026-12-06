@@ -19,6 +19,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
+import { paymentGroupsShown } from '@whombat/client/finance/payments';
 import { useApproveProposal, useFinancePages } from '@whombat/client/finance/react';
 import { FOLD_FIRST, foldShown, localDay, vatUrgent } from '@whombat/client/finance/review';
 import { queryKeys } from '@whombat/client/query';
@@ -56,7 +57,7 @@ import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
-import { PaymentGroupList, PaymentQuietLines, paymentGroupsShown, usePaymentRulesOn } from './PaymentGroups';
+import { PaymentGroupList, PaymentQuietLines, usePaymentRulesOn } from './PaymentGroups';
 import { EmptyCard, fin, Notice, useRefusalWords } from './parts';
 import { ReceiptGroups, useReceiptGroupsOn } from './ReceiptGroups';
 import { ReviewLink } from './ReviewLink';

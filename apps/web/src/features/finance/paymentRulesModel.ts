@@ -1,9 +1,16 @@
 /**
- * Words and choices for payment groups, the owner's rules and a waiting payment's hints (Whombat finance.md, “Payment
- * groups and rules”). Pure: To do's group card, the row hints, the Bank tab and Settings → Finance read them.
+ * Words for payment groups, the owner's rules and a waiting payment's hints (Whombat finance.md, “Payment groups and
+ * rules”). Pure: To do's group card, the row hints, the Bank tab and Settings → Finance read them. The choices the
+ * phone makes the same way (the one-press answer, the menu's order, a group's party and months) are in
+ * `@whombat/client/finance/payments`.
  */
+import {
+  groupMonths,
+  groupName,
+  invoiceAsks,
+  answerName as sharedAnswerName,
+} from '@whombat/client/finance/payments';
 import type {
-  FinanceBankAnswerBody,
   FinanceBankLine,
   FinancePaymentGroup,
   FinancePaymentHint,
@@ -36,25 +43,7 @@ export function paymentWords(fmt: FinanceFormat): PaymentWords {
 
 /** An answer by its plain name: a cost by its category (“Phone and internet”), else the answer's own words. */
 export function answerName(answer: FinanceSameWayAnswer, accountName: string | null, t: Words): string {
-  switch (answer.answer) {
-    case 'receipt_lost':
-    case 'no_receipt_kind':
-      return accountName ?? t(`fin.ans.${answer.answer}`);
-    case 'payroll':
-      return t(`fin.ans.payroll.${answer.part}`);
-    default:
-      return t(`fin.ans.${answer.answer}`);
-  }
-}
-
-/**
- * The shop a payment was made at with a card, and its place, in plain capitals (“Voorbeeld Print, Utrecht”); null when
- * the bank named the other party itself or the words aren't a card payment's.
- */
-export function cardShopName(line: { counterpartyName?: string | null; description: string | null }) {
-  const card = line.counterpartyName?.trim() ? null : readCardShop(line.description);
-  if (!card) return null;
-  return card.place ? `${card.shop}, ${card.place}` : card.shop;
+  return sharedAnswerName(answer, accountName, (key) => t(`fin.ans.${key}`));
 }
 
 /** A card payment's shop, place and moment: “Voorbeeld Print, Utrecht · card · 4 Nov 10:42”; null for other words. */
@@ -121,71 +110,6 @@ export function invoiceWords(
   });
 }
 
-/** Whether the two weeks a payment waits for its invoice are over. */
-export function invoiceAsks(invoice: NonNullable<FinancePaymentHint['invoice']>, today: string): boolean {
-  return invoice.asksOn <= today;
-}
-
-/**
- * The answer a group or a row can give in one press, as the body the box takes: only answers with nothing more to pick
- * (no period, no year, no confirmation). Null for the others, which open the answer menu.
- */
-export function oneTapBody(answer: FinanceSameWayAnswer): FinanceBankAnswerBody | null {
-  switch (answer.answer) {
-    case 'own_transfer':
-    case 'money_to_you':
-    case 'money_from_you':
-    case 'for_accountant':
-    case 'decide_later':
-      return { answer: answer.answer, expectedDraft: null };
-    case 'receipt_lost':
-    case 'no_receipt_kind':
-      return { answer: answer.answer, accountCode: answer.accountCode, expectedDraft: null };
-    default:
-      return null;
-  }
-}
-
-/** The answer a group offers first: its party's rule's, else the party's last. */
-export function groupSuggestion(
-  hint: FinancePaymentHint,
-): { answer: FinanceSameWayAnswer; accountName: string | null } | null {
-  if (hint.rule) return { answer: hint.rule.answer, accountName: hint.rule.accountName };
-  if (hint.last) return { answer: hint.last.answer, accountName: hint.last.accountName };
-  return null;
-}
-
-/**
- * The answer menu's choices with the one the party's rule or last payment had first (the same answer, whatever its
- * period or category); the others keep the box's order.
- */
-export function suggestedFirst<C extends { answer: string }>(
-  choices: readonly C[],
-  suggested: { answer: string } | null,
-): C[] {
-  if (!suggested) return [...choices];
-  const at = choices.findIndex((c) => c.answer === suggested.answer);
-  if (at <= 0) return [...choices];
-  return [choices[at] as C, ...choices.slice(0, at), ...choices.slice(at + 1)];
-}
-
-/** The months a group's payments span: `Nov`, `Jan–Nov`, or `Nov 2025–Feb 2026` across a year. */
-export function groupMonths(from: string, to: string, w: Pick<PaymentWords, 'monthShort'>): string {
-  const a = from.slice(0, 7);
-  const b = to.slice(0, 7);
-  if (a === b) return w.monthShort(a);
-  if (a.slice(0, 4) === b.slice(0, 4)) return `${w.monthShort(a)}–${w.monthShort(b)}`;
-  return `${w.monthShort(a)} ${a.slice(0, 4)}–${w.monthShort(b)} ${b.slice(0, 4)}`;
-}
-
-/**
- * The party a group names: a card payment's shop and place in plain capitals (“Voorbeeld Print, Utrecht”), else the name
- * the box gave; null when it gave none.
- */
-export function groupName(group: Pick<FinancePaymentGroup, 'name' | 'line'>): string | null {
-  return cardShopName(group.line) ?? group.name;
-}
-
 /** A group's title: “KPN · 14 payments · €840 · Jan–Nov”. */
 export function groupTitle(group: FinancePaymentGroup, w: PaymentWords): string {
   const values = {
@@ -196,31 +120,6 @@ export function groupTitle(group: FinancePaymentGroup, w: PaymentWords): string 
   return name
     ? w.tp('fin.pr.group', group.waiting, { ...values, name })
     : w.tp('fin.pr.groupNoName', group.waiting, values);
-}
-
-/**
- * What a group's answer sends: the newest payment kept ticked (answered first, its answer read from it) and the others
- * kept ticked; null when none is.
- */
-export function groupAnswerTarget(
-  group: FinancePaymentGroup,
-  leftOut: ReadonlySet<string>,
-): { line: FinanceBankLine; bankLineIds: string[] } | null {
-  const ticked = group.lines.filter((l) => !leftOut.has(l.id));
-  const newest = ticked[ticked.length - 1];
-  if (!newest) return null;
-  // The group carries the newest payment in full; another one takes its own day, amount and words over it.
-  const line =
-    newest.id === group.line.id
-      ? group.line
-      : {
-          ...group.line,
-          id: newest.id,
-          bookingDate: newest.bookingDate,
-          amount: newest.amount,
-          description: newest.description,
-        };
-  return { line, bankLineIds: ticked.map((l) => l.id) };
 }
 
 /**

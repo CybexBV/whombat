@@ -7,6 +7,7 @@
  * (`todoAnswers.tsx`), a supplier's card, a “Which business?” group, the documents from before the books, a setup fact.
  * The lists are read again after each answer; a card answered elsewhere leaves the walk by itself.
  */
+import { paymentGroupsShown } from '@whombat/client/finance/payments';
 import { useFinancePages } from '@whombat/client/finance/react';
 import {
   beforeStartEntryKey,
@@ -45,7 +46,7 @@ import { cx } from '../../components/cx';
 import { BeforeStartGroup } from './BeforeStartTodo';
 import { GroupCard, useBusinessGroupsOn } from './BusinessGroups';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { PaymentGroupList, paymentGroupsShown, usePaymentRulesOn } from './PaymentGroups';
+import { PaymentGroupList, usePaymentRulesOn } from './PaymentGroups';
 import { fin, TabLink, useRefusalWords } from './parts';
 import { ReceiptGroups, useReceiptGroupsOn } from './ReceiptGroups';
 import { bookAllFollowers } from './receiptModel';
