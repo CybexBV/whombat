@@ -450,7 +450,10 @@ describe('the checks', () => {
     await db()
       .update(projects)
       .set({
-        milestones: (r?.milestones ?? []).map((x) => ({ ...x, handoffs: { ...x.handoffs, backendAt: at } })),
+        milestones: (r?.milestones ?? []).map((x) => ({
+          ...x,
+          handoffs: { ...x.handoffs, backendAt: at, eventAt: at },
+        })),
       })
       .where(eq(projects.id, projectId));
   }
@@ -469,6 +472,8 @@ describe('the checks', () => {
       let { m } = await milestone(projectId);
       expect(m).toMatchObject({ state: 'running', fails: {} });
       expect(m.handoffs.backendChecked ?? null).toBeNull();
+      // The wait names the check it waits for.
+      expect(m.handoffs.activity).toContain('ci/required');
       // It reports after 45 minutes: the stage passes.
       await handedAgo(projectId, 45);
       await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'ci/required', conclusion: 'success' });
