@@ -1,8 +1,9 @@
 /**
  * The brakes on a milestone's landing (docs/decisions/projects.md), read on GitHub. Before landing: the whole branch
- * against the default branch, for sensitive files. After: whether what landed holds the approved commit with only the
+ * against the default branch, for sensitive files the person is told about. After: whether what landed holds the approved commit with only the
  * default branch merged in, the What's new lines and the translations on top.
  */
+import { isValidSensitivePath } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import {
@@ -37,6 +38,21 @@ const sameSha = (a: string, b: string) => {
   const [x, y] = [a.toLowerCase(), b.toLowerCase()];
   return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x));
 };
+
+/**
+ * A milestone's sensitive list as its lead and reviewer read it: the files, and the rules a roadmap drafted before only
+ * paths were taken wrote there as sentences (no file matches those, so they are read as rules). Pure.
+ */
+export function sensitiveFor(
+  project: Pick<ProjectRow, 'sensitive' | 'repo'>,
+  m: Pick<ProjectMilestone, 'sensitive' | 'repo'>,
+): { files: string[]; rules: string[] } {
+  const list = sensitiveOf(project, m, isOwnRepository(milestoneRepo(project, m)));
+  return {
+    files: list.filter((x) => isValidSensitivePath(x)),
+    rules: list.filter((x) => !isValidSensitivePath(x)),
+  };
+}
 
 /** What the lead is told once its commit passed the gate; `stage` is the milestone's last. */
 export function landNow(commit: string, stage: ProjectStage): string {

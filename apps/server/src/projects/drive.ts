@@ -20,7 +20,6 @@ import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { chooseModel, modelWords, t3Caps } from '../software/choose';
 import { readLastAnswer } from '../t3code/answer';
-import { isOwnRepository } from '../t3code/finish';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
@@ -36,7 +35,7 @@ import {
   startMilestone,
 } from './commands';
 import { councilsPending } from './councils';
-import { followLanding, landingOnMain, runGate } from './gate';
+import { followLanding, landingOnMain, runGate, sensitiveFor } from './gate';
 import { launchProjectThread, projectCommit, send, stillWorking } from './launch';
 import { modelNoted } from './model-note';
 import { stageSetup } from './models';
@@ -47,7 +46,6 @@ import {
   milestoneOf,
   milestoneRepo,
   milestoneT3ProjectId,
-  sensitiveOf,
   stageDone,
   stageLine,
 } from './record';
@@ -81,7 +79,7 @@ export function leadBrief(
   stepTitle: string,
   attempt: number,
 ): string {
-  const sensitive = sensitiveOf(project, m, isOwnRepository(milestoneRepo(project, m)));
+  const sensitive = sensitiveFor(project, m);
   const stage = m.stage ?? m.stages[0] ?? 'backend';
   const done = m.stages.flatMap((s) => {
     const c = stageDone(m, s);
@@ -103,10 +101,13 @@ export function leadBrief(
     '- Open one draft pull request for the branch after the first push, so the repository’s checks run on each commit. Never merge it.',
     '- One stage at a time. After each, push and stop: a second reviewer looks at that commit and Whombat reads its checks, then tells you to go on or what to fix. Nobody approves stages by hand: decide what the brief leaves open yourself and say what you chose.',
     '- Never land, merge or push to the default branch yourself: Whombat reads the whole branch first and tells you when to land. You land with the repository’s own landing command; when the repository has none set up yet (a new repository), set it up in your first stage the way its other repositories do, so the landing can run.',
-    ...(sensitive.length
+    ...(sensitive.files.length
       ? [
-          `- Changing these needs the person's yes, which Whombat asks for: ${sensitive.join(', ')}. Say what you changed there and why.`,
+          `- These files are sensitive: ${sensitive.files.join(', ')}. Change them only where this step needs it and say what you changed there and why: the reviewer checks those changes line by line.`,
         ]
+      : []),
+    ...(sensitive.rules.length
+      ? ['- These rules always hold:', ...sensitive.rules.map((r) => `  - ${r}`)]
       : []),
     "- If you can't finish, say why in a few lines and end without a stage line.",
     '',
@@ -402,10 +403,10 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
     for (const m of project.milestones) {
       if (m.state === 'running')
         await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
+      // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask.
       else if (
         m.state === 'gate' &&
         typeof m.handoffs.ready === 'string' &&
-        project.ask?.stepId !== m.stepId &&
         !(await councilsPending(services.db, m))
       )
         await runGate(services, connection, project, m);

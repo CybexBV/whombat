@@ -18,7 +18,7 @@ import {
 
 /**
  * What is sensitive in Whombat's own repository unless the person widened it: migrations, the protocol and contract
- * packages, keys, money and the commit pipeline. A list only grows without the person's yes.
+ * packages, keys, money and the commit pipeline. A list only grows without the person's word.
  */
 export const WHOMBAT_SENSITIVE: readonly string[] = [
   'apps/server/src/db/migrations/',

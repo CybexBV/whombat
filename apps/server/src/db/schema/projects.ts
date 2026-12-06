@@ -191,7 +191,7 @@ export const projects = pgTable(
     approval: jsonb('approval').$type<ProjectApproval>(),
     /** What waits for the person's Go ahead now; null: nothing. */
     ask: jsonb('ask').$type<ProjectAsk>(),
-    /** Paths that never land without the person's yes (never shrunk without it). */
+    /** Paths whose changes the reviewer checks line by line and the person is told about (never shrunk without them). */
     sensitive: jsonb('sensitive').$type<string[]>().notNull().default([]),
     milestones: jsonb('milestones').$type<ProjectMilestone[]>().notNull().default([]),
     decisions: jsonb('decisions').$type<ProjectDecision[]>().notNull().default([]),

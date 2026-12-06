@@ -2,6 +2,7 @@ import { isValidSensitivePath } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { nextMilestone } from './commands';
 import { leadBrief } from './drive';
+import { sensitiveFor } from './gate';
 import {
   checkNumber,
   DAY_CAPS,
@@ -299,5 +300,22 @@ describe('milestones', () => {
     expect(brief).toContain('Export invoices');
     expect(brief).toContain('[whombat: stage backend done');
     expect(brief).toContain('try 2');
+  });
+
+  it('name the sensitive files to their lead, and read sentences there from an older roadmap as rules', () => {
+    const project = {
+      title: 'Export',
+      brief: {},
+      milestones: [m('a', 'running')],
+      sensitive: ['src/keys/', 'Never write to the devices'],
+      repo: 'o/r',
+    };
+    expect(sensitiveFor(project, m('a', 'running'))).toEqual({
+      files: ['src/keys/'],
+      rules: ['Never write to the devices'],
+    });
+    const brief = leadBrief(project, m('a', 'running'), 'Build the export', 1);
+    expect(brief).toContain('src/keys/');
+    expect(brief).toContain('Never write to the devices');
   });
 });
