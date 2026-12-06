@@ -1,0 +1,222 @@
+/**
+ * Supplier cards with good first guesses, end to end through the commit pipeline:
+ * - a card suggests from Whombat's list of well-known suppliers, else from the words on the invoices, and says where
+ *   the suggestion comes from; an app below session minor 108 gets neither (only the owner's own choice elsewhere);
+ * - *Use all suggestions* makes each ticked card's choice as its own command does, and names a card that refuses;
+ * - the newer choices book on their template account (added when the chart lacks it), bank costs on the bank-costs
+ *   account; an older app sees such a choice as *Something else…* on that account and may still change it;
+ * - *Private* takes the supplier's waiting invoices out of the business and marks the supplier.
+ * Needs Postgres: the cards read the waiting drafts, the parties and the charts in one snapshot, and the choices
+ * redraft and put documents aside in the same transaction.
+ */
+import { type FinanceSupplierCard, type FinanceTodoList, type SupplierChoiceKey } from '@whombat/core';
+import { FINANCE_DOCUMENT_GUESSES_MINOR } from '@whombat/protocol/session';
+import { and, eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { financeAccounts, financeCounterparties, financeDossiers } from '../../db/schema/index';
+import { IDS } from '../../seed/test-world';
+import { financeVatKit } from '../../test/finance-vat';
+import { useTestServer } from '../../test/harness';
+import { financeSupplierChoice, financeSupplierChoices } from './supplier-choice';
+
+const t = useTestServer({ seed: true });
+const kit = financeVatKit(t);
+const { db, apiCall, adminBody, seedParty, seedDossier, draftForDossier, pendingDraftOf } = kit;
+
+beforeAll(() => kit.init());
+
+const OLDER = FINANCE_DOCUMENT_GUESSES_MINOR - 1;
+
+async function business(name: string) {
+  const made = await apiCall('finance.administrationsCreate', {
+    body: adminBody(name, { vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }] }),
+  });
+  return made.administration.id as string;
+}
+
+async function cards(adminId: string, minor = FINANCE_DOCUMENT_GUESSES_MINOR): Promise<FinanceSupplierCard[]> {
+  const list = await apiCall<FinanceTodoList>(
+    'finance.todo',
+    { query: { administrationId: adminId, limit: 100 } },
+    minor,
+  );
+  return list.supplierCards ?? [];
+}
+
+const cardOf = (list: readonly FinanceSupplierCard[], counterpartyId: string) =>
+  list.find((c) => c.counterpartyId === counterpartyId);
+
+/** A Dutch supplier's invoice at 21%, drafted on the suspense account as Whombat doesn't know what it is for. */
+async function invoice(adminId: string, counterpartyId: string, name: string, n: number, line = 'Diensten') {
+  const id = await seedDossier({
+    adminId,
+    counterpartyId,
+    issueDate: `2026-05-1${n}`,
+    invoiceNumber: `${name.slice(0, 3).toUpperCase()}-${n}`,
+    net: 10000,
+    vat: 2100,
+    vatRate: '21',
+    supplierName: name,
+    lineDescription: line,
+  });
+  await draftForDossier(id);
+  return id;
+}
+
+/** What a command did, or why it failed. */
+function okOf<T>(out: { status: string; result?: T }): T {
+  if (out.status !== 'ok' || out.result === undefined) throw new Error(`failed: ${JSON.stringify(out)}`);
+  return out.result;
+}
+
+async function choose(adminId: string, counterpartyId: string, choice: SupplierChoiceKey, accountCode?: string) {
+  return okOf(
+    await t.commit(IDS.mara, financeSupplierChoice, {
+      counterpartyId,
+      body: { administrationId: adminId, choice, expected: null, ...(accountCode ? { accountCode } : {}) },
+    }),
+  );
+}
+
+async function mainAccountOf(dossierId: string) {
+  const draft = await pendingDraftOf(dossierId);
+  return draft?.lines.find((l) => l.debit > 0 && l.vatBase !== null)?.accountCode ?? null;
+}
+
+describe('a supplier card’s first guess', () => {
+  it('comes from the list of well-known suppliers, else the invoices’ words, and only for a newer app', async () => {
+    const admin = await business('GuessA');
+    const kpn = await seedParty(admin, 'KPN B.V.');
+    const studio = await seedParty(admin, 'Voorbeeld Studio');
+    const plain = await seedParty(admin, 'Voorbeeld Diensten');
+    await invoice(admin, kpn, 'KPN B.V.', 1);
+    await invoice(admin, studio, 'Voorbeeld Studio', 2, 'Jaarlicentie ontwerpprogramma');
+    await invoice(admin, plain, 'Voorbeeld Diensten', 3, 'Werkzaamheden mei');
+
+    const now = await cards(admin);
+    expect(cardOf(now, kpn)).toMatchObject({ suggested: 'phone_internet', suggestedFrom: 'known_supplier' });
+    expect(cardOf(now, studio)).toMatchObject({
+      suggested: 'software',
+      suggestedFrom: 'invoice_words',
+      suggestedWord: 'jaarlicentie',
+    });
+    expect(cardOf(now, plain)?.suggested).toBeNull();
+    expect(cardOf(now, plain)?.options.map((o) => o.choice)).toEqual(
+      expect.arrayContaining(['car', 'marketing', 'bank_costs', 'private', 'for_accountant']),
+    );
+
+    const older = await cards(admin, OLDER);
+    for (const card of older) {
+      expect(card.suggested).toBeNull();
+      expect(card).not.toHaveProperty('suggestedFrom');
+      expect(card.options.map((o) => o.choice)).not.toContain('car');
+      expect(card.options.map((o) => o.choice)).not.toContain('private');
+    }
+  });
+});
+
+describe('Use all suggestions', () => {
+  it('makes each ticked card’s choice and names the card that refuses', async () => {
+    const admin = await business('GuessB');
+    const kpn = await seedParty(admin, 'KPN B.V.');
+    const hosting = await seedParty(admin, 'Voorbeeld Hosting');
+    const other = await seedParty(admin, 'Voorbeeld Advies');
+    const dKpn = await invoice(admin, kpn, 'KPN B.V.', 1);
+    const dHost = await invoice(admin, hosting, 'Voorbeeld Hosting', 2, 'Webhosting pakket M');
+    await invoice(admin, other, 'Voorbeeld Advies', 3);
+
+    const done = okOf(
+      await t.commit(IDS.mara, financeSupplierChoices, {
+      choices: [
+        { administrationId: admin, counterpartyId: kpn, choice: 'phone_internet', expected: null },
+        { administrationId: admin, counterpartyId: hosting, choice: 'hosting', expected: null },
+        // Shown as chosen already, which it isn't: the card refuses and the rest go on.
+        {
+          administrationId: admin,
+          counterpartyId: other,
+          choice: 'office',
+          expected: { choice: 'software', accountCode: '4220' },
+        },
+      ],
+      }),
+    );
+    expect(done).toMatchObject({ done: 2, redrafted: 2, private: 0 });
+    expect(done.refused).toEqual([
+      { administrationId: admin, counterpartyId: other, code: 'stale', reason: null },
+    ]);
+    expect(await mainAccountOf(dKpn)).toBe('4210');
+    expect(await mainAccountOf(dHost)).toBe('4220');
+    const left = await cards(admin);
+    expect(cardOf(left, other)?.chosen).toBeNull();
+    expect(cardOf(left, kpn)?.chosen).toMatchObject({ choice: 'phone_internet', accountCode: '4210' });
+  });
+});
+
+describe('the newer choices', () => {
+  it('book on their template account, adding it when the chart lacks it, bank costs on the bank-costs account', async () => {
+    const admin = await business('GuessC');
+    const car = await seedParty(admin, 'Voorbeeld Garage');
+    const course = await seedParty(admin, 'Voorbeeld Academie');
+    const psp = await seedParty(admin, 'Voorbeeld Payments');
+    const dCar = await invoice(admin, car, 'Voorbeeld Garage', 1);
+    const dCourse = await invoice(admin, course, 'Voorbeeld Academie', 2);
+    const dPsp = await invoice(admin, psp, 'Voorbeeld Payments', 3);
+    // This chart came without a training account.
+    await db()
+      .delete(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, admin), eq(financeAccounts.code, '4040')));
+
+    await choose(admin, car, 'car');
+    expect(await mainAccountOf(dCar)).toBe('4300');
+    const trained = await choose(admin, course, 'training');
+    expect(trained.redrafted).toBe(1);
+    expect(await mainAccountOf(dCourse)).toBe('4040');
+    const [added] = await db()
+      .select({ name: financeAccounts.name, role: financeAccounts.role })
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, admin), eq(financeAccounts.code, '4040')));
+    expect(added).toEqual({ name: 'Opleidingskosten', role: null });
+    await choose(admin, psp, 'bank_costs');
+    expect(await mainAccountOf(dPsp)).toBe('4900');
+
+    // An older app reads the car choice as Something else… on its account, and its press with that isn't stale.
+    const older = cardOf(await cards(admin, OLDER), car);
+    expect(older?.chosen).toMatchObject({ choice: 'other', accountCode: '4300' });
+    const again = okOf(
+      await t.commit(IDS.mara, financeSupplierChoice, {
+        counterpartyId: car,
+        body: { administrationId: admin, choice: 'office', expected: { choice: 'other', accountCode: '4300' } },
+      }),
+    );
+    expect(again.card?.chosen?.choice).toBe('office');
+  });
+
+  it('Private takes the waiting invoices out of the business and marks the supplier', async () => {
+    const admin = await business('GuessD');
+    const shop = await seedParty(admin, 'Albert Heijn B.V.');
+    const d1 = await invoice(admin, shop, 'Albert Heijn B.V.', 1);
+    const d2 = await invoice(admin, shop, 'Albert Heijn B.V.', 2);
+    expect(cardOf(await cards(admin), shop)).toMatchObject({
+      suggested: 'private',
+      suggestedFrom: 'known_supplier',
+    });
+
+    const done = await choose(admin, shop, 'private');
+    expect(done).toMatchObject({ privateCount: 2, card: null });
+    const rows = await db()
+      .select({ adminId: financeDossiers.adminId, privateAt: financeDossiers.privateAt })
+      .from(financeDossiers)
+      .where(eq(financeDossiers.counterpartyId, shop));
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).toMatchObject({ adminId: null, privateAt: expect.any(Date) });
+    expect(await pendingDraftOf(d1)).toBeNull();
+    expect(await pendingDraftOf(d2)).toBeNull();
+    const [party] = await db()
+      .select({ privateAt: financeCounterparties.privateAt, choice: financeCounterparties.supplierChoice })
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.id, shop));
+    expect(party?.privateAt).toBeInstanceOf(Date);
+    expect(party?.choice[admin]).toBeUndefined();
+    expect(cardOf(await cards(admin), shop)).toBeUndefined();
+  });
+});

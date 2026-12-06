@@ -59,6 +59,7 @@ export const FINANCE_SETTINGS = {
   'finance.bankPayItem': NONE,
   'finance.bookPair': NONE,
   'finance.supplierChoice': NONE,
+  'finance.supplierChoices': NONE,
   'finance.setupDismiss': NONE,
   'finance.bankAnswers': NONE,
   'finance.bankAnswer': NONE,

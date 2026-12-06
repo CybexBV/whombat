@@ -1010,6 +1010,7 @@ const TABLE = {
   'finance.bookPair': NEVER,
   // One supplier's choice of account makes its waiting drafts again (session minor 90).
   'finance.supplierChoice': NEVER,
+  'finance.supplierChoices': NEVER,
   // Leaves a setup fact out of To do for good (session minor 93).
   'finance.setupDismiss': NEVER,
   'finance.bankAnswers': READ,

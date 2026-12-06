@@ -90,7 +90,7 @@ import { dayBlockedReason, notAboutLineAfterBusinessEnd, openItems, postingBound
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
-import { loadSupplierCards, type SupplierCards } from './booking/supplier-choice';
+import { loadSupplierCards, type SupplierCards, supplierCardForMinor } from './booking/supplier-choice';
 import { computeSureAnswers } from './booking/sure-answers';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
@@ -988,7 +988,9 @@ export async function financeTodo(
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
       ...(links !== undefined ? { bankLinks: links } : {}),
-      ...(cards && !query.cursor ? { supplierCards: withPayments(cards) } : {}),
+      ...(cards && !query.cursor
+        ? { supplierCards: withPayments(cards).map((c) => supplierCardForMinor(c, protocolMinor)) }
+        : {}),
       ...(groups ? { businessGroups: toBusinessGroups(groups, pairs.paymentOfDossier) } : {}),
       ...(setup !== undefined
         ? {
