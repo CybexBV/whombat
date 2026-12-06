@@ -185,7 +185,8 @@ export function HomeCardHead({
   icon?: LucideIcon;
   lit?: boolean;
   title: string;
-  sub?: string | null;
+  /** The small line under the title; a node when part of it is in mono. */
+  sub?: ReactNode;
   right?: ReactNode;
 }) {
   const theme = useTheme();
@@ -384,9 +385,12 @@ export function homeTileSpoken(tile: HomeTileView): string {
  */
 export function HomeTiles({
   tiles,
+  icons = {},
   onOpen,
 }: {
   tiles: readonly HomeTileView[];
+  /** A small icon before a tile's label, by the tile's id (Energy's sun). */
+  icons?: Partial<Record<string, LucideIcon>>;
   onOpen?: (tile: HomeTileView) => void;
 }) {
   const theme = useTheme();
@@ -400,11 +404,22 @@ export function HomeTiles({
           style={{ flexDirection: 'row', borderTopWidth: r === 0 ? 0 : 1, borderTopColor: theme.colors.line }}
         >
           {row.map((tile, c) => {
+            const TileIcon = icons[tile.id];
+            const label = (
+              <Text size={10.5} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
+                {tile.label}
+              </Text>
+            );
             const inner = (
               <>
-                <Text size={10.5} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
-                  {tile.label}
-                </Text>
+                {TileIcon ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <TileIcon size={12} color={theme.colors.mut} strokeWidth={1.75} />
+                    {label}
+                  </View>
+                ) : (
+                  label
+                )}
                 <Figure figure={tile.figure} after={tile.after} />
                 {tile.sub ? (
                   <Text size={12.5} lh={1.45} color={theme.colors.mut}>

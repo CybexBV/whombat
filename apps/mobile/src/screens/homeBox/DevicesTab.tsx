@@ -175,8 +175,10 @@ export function DevicesTab({
                 nameAfter={row.room}
                 where={row.where}
                 whereAfter={row.compare.label}
-                whereAfterWarn={row.compare.tone === 'warn'}
                 value={row.now}
+                // A difference says so small under the value too, in amber, as the web's rows do.
+                valueSub={row.compare.tone === 'warn' ? row.compare.label : null}
+                valueSubWarn
                 off={row.off}
                 onPress={() => open(row.to)}
               />

@@ -18,7 +18,7 @@ import { type HomeChartLine, homeChartPlan, homeFill } from '../../data/homeSect
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { BatteryMedium, Car, Info, Plug } from '../../ui/icons';
+import { BatteryMedium, Car, Info, Plug, Sun } from '../../ui/icons';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
 import {
   HomeCard,
@@ -81,7 +81,7 @@ export function EnergyTab({
 
   return (
     <>
-      <HomeTiles tiles={view.tiles} />
+      <HomeTiles tiles={view.tiles} icons={{ sun: Sun }} />
       {flowIds.length ? (
         <HomeCard>
           <View style={{ padding: 16, gap: 10 }}>

@@ -22,6 +22,7 @@ import {
   homeEnergyView,
   homeFloorsView,
   homeHeaderView,
+  homeList,
   homeNoRoomView,
   homeRoomPageView,
   homeSince,
@@ -41,6 +42,18 @@ const ok = <T>(answer: T): Exclude<T, { code: string }> => {
   if (answer && typeof answer === 'object' && 'code' in answer) throw new Error(String(answer.code));
   return answer as Exclude<T, { code: string }>;
 };
+
+describe('a list in words', () => {
+  it('still joins where the engine has no list format (the iPhone app’s)', () => {
+    const real = Intl.ListFormat;
+    try {
+      (Intl as { ListFormat?: unknown }).ListFormat = undefined;
+      expect(homeList(['Kitchen', 'Hall', 'Garage'], 'en')).toMatch(/Kitchen.*Hall.*Garage/);
+    } finally {
+      (Intl as { ListFormat?: unknown }).ListFormat = real;
+    }
+  });
+});
 
 describe('the header and the tabs', () => {
   it('says the Home box is live, or since when it can’t be reached', () => {

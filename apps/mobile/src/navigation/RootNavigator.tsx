@@ -703,7 +703,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           />
           <Stack.Screen
             name="HomeRoom"
-            getId={SCREEN_IDS.HomeRoom}
             getComponent={() =>
               (
                 require('../screens/homeBox/HomeRoomScreen') as typeof import('../screens/homeBox/HomeRoomScreen')
@@ -712,7 +711,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           />
           <Stack.Screen
             name="HomeDevice"
-            getId={SCREEN_IDS.HomeDevice}
             getComponent={() =>
               (
                 require('../screens/homeBox/HomeDeviceScreen') as typeof import('../screens/homeBox/HomeDeviceScreen')

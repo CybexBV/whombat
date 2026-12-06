@@ -272,7 +272,9 @@ export type RootStackParamList = {
   /**
    * Whombat Home's section, read only: a page pushed over the tabs from Places while a
    * Home box is paired; `tab` the one open (`rooms`, `devices`, `energy`, `compare`; Rooms by default), `back` the
-   * “‹ …” label. A room of the Home box and one of its devices, `back` naming the page they were opened from.
+   * “‹ …” label. A room of the Home box and one of its devices, `back` naming the page they were opened from. They
+   * have no screen id: each opens as a page of its own, since bringing one already open below back to the top froze
+   * the iPhone's screen stack.
    */
   Home: { tab?: string; back?: string } | undefined;
   HomeRoom: { room: string; back?: string };
@@ -382,9 +384,6 @@ export const SCREEN_IDS = {
   Thread: ({ params }: { params?: RootStackParamList['Thread'] }) => params?.messageId,
   // Another report opened from a push while one is open is a screen of its own.
   TeamReport: ({ params }: { params?: RootStackParamList['TeamReport'] }) => params?.reportId,
-  // Another room or device of the Home box opened from one (a device's Open in Compare) is a screen of its own.
-  HomeRoom: ({ params }: { params?: RootStackParamList['HomeRoom'] }) => params?.room,
-  HomeDevice: ({ params }: { params?: RootStackParamList['HomeDevice'] }) => params?.device,
   Conversation: ({ params }: { params?: ConversationParams }) =>
     !params
       ? undefined

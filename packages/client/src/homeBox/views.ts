@@ -4,7 +4,7 @@
  * the web and the phone show the same words and figures and the rules are tested once. Nothing here keeps anything:
  * the answers live only in the query cache, in memory.
  */
-import { formatLocaleOf } from '@whombat/core/i18n';
+import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
 import {
   type Compare,
   type CompareDay,
@@ -72,9 +72,9 @@ export function formatHomeCount(value: number, locale?: string | null): string {
   return new Intl.NumberFormat(formatLocaleOf(locale), { maximumFractionDigits: 0 }).format(value);
 }
 
-/** “a, b and c” in the language read. */
+/** “a, b and c” in the language read; the phone's engine has no list format of its own, so the core's falls back. */
 export function homeList(items: readonly string[], locale?: string | null): string {
-  return new Intl.ListFormat(formatLocaleOf(locale), { type: 'conjunction', style: 'long' }).format(items);
+  return formatLocaleList(items, locale);
 }
 
 function clock(iso: string | Date, o: HomeViewOptions): string {

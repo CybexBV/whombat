@@ -122,11 +122,13 @@ export function HomeDayChart({
             // End words stand right of the newest point while they fit, else left of it.
             const endX = now >= 0 ? x(now) : left;
             const endsRight = endX + 8 + endWidth <= width;
+            // Beside now's line they keep below its word, so a line ending near the top doesn't read “nowBoth”.
+            const floor = now >= 0 && endsRight ? PAD.top + 22 : -99;
             let lastY = -99;
             const placed = [...ends]
               .sort((a, b) => y(a.at) - y(b.at))
               .map((e) => {
-                const at = Math.max(y(e.at), lastY + 16);
+                const at = Math.max(y(e.at), lastY + 16, floor);
                 lastY = at;
                 return { ...e, y: Math.min(at, height - PAD.bottom - 2) };
               });

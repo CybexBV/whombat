@@ -292,6 +292,22 @@ function SourceCard({ view }: { view: HomeDevicePageView }) {
   );
 }
 
+/** “Its climate.kitchen, read only”, the entities in mono as the design writes them. */
+function ComparedSub({ entities }: { entities: string }) {
+  const { rawLocale } = useI18n();
+  const theme = useTheme();
+  const [before = '', after = ''] = homeBoxWords(rawLocale).device.comparedSubtitle.split('{entities}');
+  return (
+    <>
+      {before}
+      <Text size={13} mono color={theme.colors.mut}>
+        {entities}
+      </Text>
+      {after}
+    </>
+  );
+}
+
 /** Compared with Home Assistant: whether its values match now (the green dot, or amber), and this week's count. */
 function ComparisonCard({ comparison }: { comparison: NonNullable<HomeDevicePageView['comparison']> }) {
   const { rawLocale } = useI18n();
@@ -299,7 +315,11 @@ function ComparisonCard({ comparison }: { comparison: NonNullable<HomeDevicePage
   const theme = useTheme();
   return (
     <HomeCard>
-      <HomeCardHead icon={GitCompare} title={w.comparedTitle} sub={comparison.subtitle} />
+      <HomeCardHead
+        icon={GitCompare}
+        title={w.comparedTitle}
+        sub={<ComparedSub entities={comparison.entities} />}
+      />
       <View
         accessible
         accessibilityLabel={comparison.now.text}
