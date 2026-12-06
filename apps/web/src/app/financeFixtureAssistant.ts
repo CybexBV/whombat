@@ -4,6 +4,8 @@
  * that starts with the words *Ask {assistant} to help* sends, Neo's question, her answers, and the one card that carries
  * fourteen of them, with its lines as the box writes them (grouped by answer with counts and totals, then each item of
  * the groups that hold more than one). Yes and No change the card as the box does. Made-up names and amounts.
+ *
+ * i18n-ignore-file: the box's own words for the card, as the server writes them in English.
  */
 import { type Approval, formatEuro, type Message, type MessageCard } from '@whombat/core';
 import { deployApproval, mara } from '@whombat/fixtures';
