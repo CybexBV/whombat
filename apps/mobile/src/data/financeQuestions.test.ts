@@ -232,7 +232,7 @@ describe('the phone’s Finance questions', () => {
     });
     // The first three by name, the fourth counted; the fuel receipt's VAT said.
     expect(card?.list?.map((r) => r.key)).toEqual(group.receipts.slice(0, 3).map((r) => r.dossierId));
-    expect(card?.notes).toContain(tp('finance.rg.andMore', 1));
+    expect(card?.listMore).toBe(tp('finance.rg.andMore', 1));
     expect(card?.notes).toContain(tp('finance.rg.fuelVat', 1));
     // Leaving some out is the web's.
     expect(card?.webLabel).toBe(t('finance.rg.web'));

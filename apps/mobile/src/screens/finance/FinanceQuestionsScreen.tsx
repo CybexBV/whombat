@@ -1,6 +1,6 @@
 /**
  * Finance's questions on the phone, one at a time (docs/decisions/finance.md, “Finance on the phone”): To do as cards,
- * ready bookings first, then the cards that settle the most, then the rest oldest first (`financeQuestions.ts`). Each
+ * in the web's walk order, with what the phone can't answer in place last (`financeQuestions.ts`). Each
  * card asks one thing with big buttons; the answer is the same command the web's To do sends, and the next card comes.
  * A card that needs a form says so and offers the web. After an answer the box may offer to answer the others the same
  * way: that offer is the next card. *Skip* passes a card for now, *Previous* goes back to one passed. A business's
@@ -453,7 +453,7 @@ function QuestionView({
           </Text>
         ))}
       </View>
-      {card.list?.length ? <ReceiptList list={card.list} /> : null}
+      {card.list?.length ? <ReceiptList list={card.list} more={card.listMore} /> : null}
       <Text size={15.5} weight={600}>
         {card.question}
       </Text>
@@ -481,7 +481,7 @@ function QuestionView({
 }
 
 /** The receipts a card lists: each one's shop and day, and what is open of it. */
-function ReceiptList({ list }: { list: ListedReceipt[] }) {
+function ReceiptList({ list, more }: { list: ListedReceipt[]; more?: string | undefined }) {
   const theme = useTheme();
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line }}>
@@ -508,6 +508,11 @@ function ReceiptList({ list }: { list: ListedReceipt[] }) {
           </Text>
         </View>
       ))}
+      {more ? (
+        <Text size={12.5} color={theme.colors.mut} style={{ paddingTop: 8 }}>
+          {more}
+        </Text>
+      ) : null}
     </View>
   );
 }

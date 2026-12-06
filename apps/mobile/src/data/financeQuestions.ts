@@ -126,8 +126,9 @@ export interface QuestionCard {
   answers: AnswerButton[];
   /** More plain answers, behind *Something else* (a supplier's other choices). */
   more: AnswerButton[];
-  /** The first few receipts a receipts' card stands for. */
+  /** The first few receipts a receipts' card stands for, and how many more it answers with them (“and 1 more”). */
   list?: ListedReceipt[] | undefined;
+  listMore?: string | undefined;
   /** Short lines under the buttons: what an answer does, why one can't be pressed. */
   notes?: string[] | undefined;
   /** Where the web takes everything the phone doesn't ask. */
@@ -515,6 +516,9 @@ function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, seve
       day: r.documentDate ? financeDate(r.documentDate, input.locale) : null,
       amount: financeMoney(r.open, r.currency, input.locale),
     })),
+    ...(receipts.length > shown.length
+      ? { listMore: tp('finance.rg.andMore', receipts.length - shown.length) }
+      : {}),
     question: tp('finance.rg.ask', count),
     answers: [
       answer('card', t('finance.rg.card')),
@@ -523,7 +527,6 @@ function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, seve
     ],
     more: [],
     notes: [
-      receipts.length > shown.length ? tp('finance.rg.andMore', receipts.length - shown.length) : null,
       t('finance.rg.cardNote'),
       fuel > 0 ? tp('finance.rg.fuelVat', fuel) : null,
       blocked?.ownMoneyBlocked ? t(`finance.paid.blocked.${blocked.ownMoneyBlocked}`) : null,
