@@ -1,4 +1,4 @@
-import { queryHook } from '@whombat/client/react';
+import { queryHook, useSessionProtocol } from '@whombat/client/react';
 import {
   PROMPT_ASK_MAX,
   PROMPT_DESCRIPTION_MAX,
@@ -7,8 +7,10 @@ import {
   type Prompt,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { PROMPT_DESCRIPTION_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronDown } from 'lucide-react';
 import { type FormEvent, useId, useRef, useState } from 'react';
+import { useManaged } from '../../app/providers';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
@@ -76,6 +78,10 @@ function PromptForm({
   const ids = useId();
   const list = usePrompts(burrow);
   const t3Enabled = list.t3Connected !== false;
+  // A box from before descriptions refuses a save that has one, so its prompts offer neither field.
+  const managed = useManaged();
+  const protocol = useSessionProtocol();
+  const described = !managed || protocolAtLeast(protocol, PROMPT_DESCRIPTION_MINOR);
   const writes = usePromptWrites(burrow);
   const models = useModels(
     { params: { burrow } },
@@ -155,22 +161,24 @@ function PromptForm({
         />
       </div>
 
-      <div className={styles.field}>
-        <SectionLabel as="label" htmlFor={`${ids}-description`}>
-          {PROMPT_WORDS.fieldDescription}
-        </SectionLabel>
-        <Input
-          id={`${ids}-description`}
-          value={draft.description}
-          maxLength={PROMPT_DESCRIPTION_MAX}
-          aria-describedby={`${ids}-description-hint`}
-          onChange={(e) => set({ description: e.target.value })}
-          data-prompt-description=""
-        />
-        <span id={`${ids}-description-hint`} className={styles.hint}>
-          {PROMPT_WORDS.fieldDescriptionHint}
-        </span>
-      </div>
+      {described && (
+        <div className={styles.field}>
+          <SectionLabel as="label" htmlFor={`${ids}-description`}>
+            {PROMPT_WORDS.fieldDescription}
+          </SectionLabel>
+          <Input
+            id={`${ids}-description`}
+            value={draft.description}
+            maxLength={PROMPT_DESCRIPTION_MAX}
+            aria-describedby={`${ids}-description-hint`}
+            onChange={(e) => set({ description: e.target.value })}
+            data-prompt-description=""
+          />
+          <span id={`${ids}-description-hint`} className={styles.hint}>
+            {PROMPT_WORDS.fieldDescriptionHint}
+          </span>
+        </div>
+      )}
 
       <div className={styles.field}>
         <SectionLabel as="label" htmlFor={`${ids}-text`}>
@@ -187,7 +195,7 @@ function PromptForm({
         />
       </div>
 
-      {draft.onRepository && (
+      {draft.onRepository && described && (
         <div className={styles.field}>
           <SectionLabel as="label" htmlFor={`${ids}-ask`}>
             {PROMPT_WORDS.fieldAsk}
