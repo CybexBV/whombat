@@ -4170,7 +4170,8 @@ in All Whombats open the web app (`financeWebUrl`).
 
 The demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`, or `finance: true` for
 `createFixtureServer`): `fixtures/finance.ts` holds two made-up businesses, their figures, and a To do with each kind
-of card the phone answers, its answers changing what it holds.
+of card the phone answers, its answers changing what it holds. It also answers `me.get` with Mara as the burrow's
+owner, which the rest of the demo world leaves unanswered and Finance needs to know.
 
 ## Tests
 
