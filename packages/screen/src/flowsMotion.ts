@@ -191,36 +191,53 @@ export function frameStride(intervalMs: number, fps = MAX_FPS): number {
 
 /**
  * Says at which of the display's frames to draw, so every drawn frame stays on screen equally long (every third frame
- * on a 180 Hz panel, each one at 60 Hz). It measures the display's beat from the frames' own timestamps; a timer
- * would land on the display's frames unevenly and the river would judder.
+ * on a 180 Hz panel, each one at 60 Hz), and how long to sleep before asking for the next one. It measures the
+ * display's beat from a dozen frames in a row, then asks for a frame only shortly before the one it will draw: asking
+ * for every frame woke the page 180 times a second for 60 drawings. A timer alone would land on the display's frames
+ * unevenly and the river would judder.
  */
 export function framePacer(fps = MAX_FPS) {
   const samples: number[] = [];
-  let prev = 0;
+  let interval = 0;
   let stride = 1;
-  let waited = 0;
+  let prev = 0;
+  let drawn = 0;
   return {
-    /** Whether to draw at the display frame stamped `ts` (milliseconds). */
-    due(ts: number): boolean {
+    /**
+     * Takes the display frame stamped `ts` (milliseconds); `next` says whether it was asked for during the frame before,
+     * so the time between them is one display frame. Says whether to draw at it.
+     */
+    due(ts: number, next: boolean): boolean {
       const gap = ts - prev;
-      if (prev > 0 && gap > 0 && gap < 100) {
+      if (next && prev > 0 && gap > 0 && gap < 100) {
         samples.push(gap);
-        if (samples.length >= 24) {
+        if (samples.length >= 12) {
           samples.sort((a, b) => a - b);
-          stride = frameStride(samples[samples.length >> 1] as number, fps);
+          interval = samples[samples.length >> 1] as number;
+          stride = frameStride(interval, fps);
           samples.length = 0;
         }
       }
       prev = ts;
-      waited += 1;
-      if (waited < stride) return false;
-      waited = 0;
+      if (interval > 0 && drawn > 0 && ts - drawn < (stride - 0.5) * interval) return false;
+      drawn = ts;
       return true;
     },
-    /** Starts again after a pause: the next frame draws, and the gap of the pause isn't measured. */
+    /**
+     * How many milliseconds after `now` to ask for the next frame: a quarter of a display frame after the one before the
+     * frame to draw, so a timer a little late still lands on it; 0 while the beat is being measured.
+     */
+    wait(now: number): number {
+      if (interval === 0 || drawn === 0) return 0;
+      return Math.max(0, drawn + (stride - 0.75) * interval - now);
+    },
+    /** Starts again after a pause: the next frame draws, and the display's beat is measured again. */
     reset() {
+      samples.length = 0;
+      interval = 0;
+      stride = 1;
       prev = 0;
-      waited = stride;
+      drawn = 0;
     },
   };
 }
