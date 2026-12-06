@@ -9,6 +9,7 @@ import { useApproveProposal, useBookPair, useFinanceChart } from '@whombat/clien
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
 import type {
+  BankAnswerChoice,
   FinanceAdministration,
   FinanceBankLine,
   FinanceDossierSummary,
@@ -70,9 +71,13 @@ export type PaysTarget = {
 };
 
 /** The answers that open a form instead of sending one call, and what opens them. */
+/** The answer a payment's menu puts first. */
+type AnswerSuggested = { answer: BankAnswerChoice['answer'] };
+
 export interface TodoOpeners {
   onPay: (target: PaysTarget) => void;
-  onAnswer: (bankLine: FinanceBankLine) => void;
+  /** `suggested`: the answer the menu offers first (the party's last answer, or no invoice). */
+  onAnswer: (bankLine: FinanceBankLine, suggested?: AnswerSuggested) => void;
   onReceipt: (bankLine: ReceiptBankLine) => void;
   onType: (dossierId: string) => void;
 }
@@ -303,13 +308,14 @@ export function actionLabel(a: TodoAction | ChooseAction, fmt: FinanceFormat, pr
       return primary && number ? t('fin.calm.paysInvoice', { number }) : t('fin.pays.action');
     }
     case 'add_receipt':
-      return t('fin.rc.add');
+      return a.label ?? t('fin.rc.add');
     case 'type_receipt':
       return t('fin.rc.type');
     case 'item_answer':
       return t(itemAnswerLabel(a) as never);
     case 'quick_answer':
-      return primary ? t('fin.calm.whatFor') : t('fin.ans.action');
+      // The party's last answer names itself; without one the main button asks what it was for.
+      return a.label ?? (primary ? t('fin.calm.whatFor') : t('fin.ans.action'));
     case 'sure_answer':
       return sureAnswerLabel(a.sure, {
         t: (key, values) => t(key as never, values),
@@ -422,7 +428,7 @@ export function runAction(a: TodoAction, openers: TodoOpeners, answer: (a: TodoA
   } else if (a.kind === 'type_receipt') {
     openers.onType(a.dossierId);
   } else if (a.kind === 'quick_answer') {
-    openers.onAnswer(a.bankLine);
+    openers.onAnswer(a.bankLine, a.suggested);
   } else {
     answer(a);
   }
@@ -632,6 +638,8 @@ export function MoreMenu({
 export interface TodoFormState {
   paying: PaysTarget | null;
   answering: FinanceBankLine | null;
+  /** The answer the payment's menu offers first. */
+  suggested?: AnswerSuggested | null;
   receipting: ReceiptBankLine | null;
   typing: string | null;
 }
@@ -642,7 +650,7 @@ export const NO_FORM: TodoFormState = { paying: null, answering: null, receiptin
 export function formOpeners(set: (next: TodoFormState) => void): TodoOpeners {
   return {
     onPay: (paying) => set({ ...NO_FORM, paying }),
-    onAnswer: (answering) => set({ ...NO_FORM, answering }),
+    onAnswer: (answering, suggested) => set({ ...NO_FORM, answering, suggested: suggested ?? null }),
     onReceipt: (receipting) => set({ ...NO_FORM, receipting }),
     onType: (typing) => set({ ...NO_FORM, typing }),
   };
@@ -665,7 +673,7 @@ export function TodoForms({
   /** A payment's answer came back: the offer for the party's others rides on it. */
   onAnswered?: ((reply: { sameWay?: FinanceSameWay | undefined }) => void) | undefined;
 }) {
-  const { paying, answering, receipting, typing } = state;
+  const { paying, answering, suggested, receipting, typing } = state;
   return (
     <>
       {paying ? (
@@ -682,6 +690,7 @@ export function TodoForms({
         <BankAnswerModal
           burrow={burrow}
           bankLine={answering}
+          suggested={suggested ?? null}
           fmt={fmt}
           onClose={onClose}
           onAnswered={onAnswered}

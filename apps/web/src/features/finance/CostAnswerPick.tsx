@@ -1,7 +1,8 @@
 /**
- * *Receipt lost* and *No receipt for this kind* in the quick answer modal (session minor 68): the answer opens a panel
- * with the account the cost goes to, starting at where this party's bookings usually go, and books it without VAT.
- * The box offers these choices only from that minor, so the web sends them only there.
+ * *Receipt lost* and *No receipt for this kind* in the quick answer modal (session minor 68), and *A refund from a
+ * supplier* (from the payment rules minor): the answer opens a panel with the account the cost goes to (or comes back
+ * on), starting at where this party's bookings usually go, and books it without VAT. The box offers these choices only
+ * from those minors, so the web sends them only there.
  */
 import type { BankAnswerChoice } from '@whombat/core';
 import { useId, useState } from 'react';
@@ -11,7 +12,10 @@ import css from './BankAnswerModal.module.css';
 import type { FinanceFormat } from './format';
 import { fin, PlainSelect } from './parts';
 
-type CostChoice = Extract<BankAnswerChoice, { answer: 'receipt_lost' | 'no_receipt_kind' }>;
+type CostChoice = Extract<
+  BankAnswerChoice,
+  { answer: 'receipt_lost' | 'no_receipt_kind' | 'supplier_refund' }
+>;
 
 export function CostAnswerPick({
   choice,

@@ -46,6 +46,7 @@ import {
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
+  FINANCE_PAYMENT_RULES_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -171,6 +172,16 @@ export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
  */
 export const readsFinanceOnePaymentRow = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ONE_PAYMENT_ROW_MINOR;
+
+/** The money-in answers, which an app below `FINANCE_PAYMENT_RULES_MINOR` doesn't know. */
+export const isMoneyInAnswer = (answer: string | null | undefined): boolean =>
+  answer === 'customer_paid' || answer === 'supplier_refund';
+
+/**
+ * Whether the caller reads payment groups, the owner's rules, a waiting payment's hint and the money-in answers.
+ */
+export const readsFinancePaymentRules = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_PAYMENT_RULES_MINOR;
 
 /**
  * Whether the caller reads a bank line's sure answer in To do (`sureAnswer`), the offer after an answer (`sameWay`) and
@@ -381,6 +392,8 @@ export function filterLookReasonsForMinor(
  */
 export function originForMinor(origin: DraftOrigin | null, protocolMinor?: number): DraftOrigin | null {
   if (origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor)) return null;
+  if (origin?.kind === 'answer' && isMoneyInAnswer(origin.answer) && !readsFinancePaymentRules(protocolMinor))
+    return null;
   if (origin?.kind === 'answer' && isCostAnswer(origin.answer) && !readsFinanceRematch(protocolMinor))
     return null;
   return origin;

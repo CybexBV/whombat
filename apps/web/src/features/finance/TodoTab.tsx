@@ -56,6 +56,7 @@ import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
+import { PaymentGroupList, PaymentQuietLines, paymentGroupsShown, usePaymentRulesOn } from './PaymentGroups';
 import { EmptyCard, fin, Notice, useRefusalWords } from './parts';
 import { ReceiptGroups, useReceiptGroupsOn } from './ReceiptGroups';
 import { ReviewLink } from './ReviewLink';
@@ -156,14 +157,14 @@ export interface TodoCardProps {
 
 /**
  * The grouped work other parts of Finance put in To do, after *Ready to book*, each in its own folded section
- * (`TodoFold`), in this order: the suppliers' cards, the “Which business?” groups, (the payment groups mount here) the
- * receipts asking how they were paid, and last the documents from before each business's books. Each decides whether
- * it shows beside a filter and renders nothing when it has nothing to say.
+ * (`TodoFold`), in this order: the suppliers' cards, the “Which business?” groups, a party's waiting payments as one
+ * group (`PaymentGroupCards`), the receipts asking how they were paid, and last the documents from before each
+ * business's books. Each decides whether it shows beside a filter and renders nothing when it has nothing to say.
  */
 export const TODO_CARDS: readonly { name: string; Card: ComponentType<TodoCardProps> }[] = [
   { name: 'SupplierCards', Card: SupplierCardsSlot },
   { name: 'BusinessGroupCards', Card: BusinessGroupCards },
-  // Payment groups by party mount here.
+  { name: 'PaymentGroupCards', Card: PaymentGroupCards },
   { name: 'ReceiptGroupCards', Card: ReceiptGroupCards },
   { name: 'BeforeStartCards', Card: BeforeStartCards },
 ];
@@ -338,6 +339,40 @@ function BusinessGroupCards({ burrow, admins, search, first, fmt, folds }: TodoC
       fmt={fmt}
       render={(shown) => <BusinessGroups burrow={burrow} groups={shown} admins={admins} fmt={fmt} />}
     />
+  );
+}
+
+/**
+ * A party's waiting payments as one group each (from the payment-rules minor), folded like the other groups, then the
+ * quiet lines of what the owner's rules booked and the payments waiting for their invoice. Only beside everything or
+ * one business: beside a filter each payment keeps its own row.
+ */
+function PaymentGroupCards({ burrow, admins, search, first, fmt, folds }: TodoCardProps) {
+  const groups = paymentGroupsShown(first, search, usePaymentRulesOn());
+  const payments = groups.reduce((n, g) => n + g.waiting, 0);
+  return (
+    <>
+      {groups.length > 0 ? (
+        <TodoFold
+          name="payment_groups"
+          title={fmt.t('fin.calm.payments.title')}
+          count={`${fmt.tp('fin.calm.groups', groups.length)} · ${fmt.tp('fin.calm.payments', payments)}`}
+          items={groups}
+          folds={folds}
+          fmt={fmt}
+          render={(shown) => (
+            <PaymentGroupList
+              burrow={burrow}
+              admins={admins}
+              groups={shown}
+              showBusiness={admins.length > 1 && !search.admin}
+              fmt={fmt}
+            />
+          )}
+        />
+      ) : null}
+      <PaymentQuietLines burrow={burrow} search={search} first={first} fmt={fmt} />
+    </>
   );
 }
 
@@ -618,6 +653,8 @@ export function TodoTab({
     useReceiptGroupsOn() && !search.reason && !search.only
       ? (first.find((p) => p.receiptGroups)?.receiptGroups ?? [])
       : [];
+  // A party's waiting payments as one group, as `PaymentGroupCards` shows them: a group's card stands for its payments.
+  const paymentGroups = paymentGroupsShown(first, { ...search, needs }, usePaymentRulesOn());
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -644,6 +681,7 @@ export function TodoTab({
     supplierCards.length === 0 &&
     (businessGroups.length === 0 || admins.length === 0) &&
     receiptGroups.length === 0 &&
+    paymentGroups.length === 0 &&
     setup.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.

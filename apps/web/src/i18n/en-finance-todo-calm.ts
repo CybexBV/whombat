@@ -16,6 +16,8 @@ export const EN_FINANCE_TODO_CALM = {
   'fin.calm.documents': { one: '1 document', other: '{n} documents' },
   'fin.calm.groups.title': 'Which business?',
   'fin.calm.groups': { one: '1 group', other: '{n} groups' },
+  'fin.calm.payments.title': 'Payments that belong together',
+  'fin.calm.payments': { one: '1 payment', other: '{n} payments' },
   'fin.calm.receipts.title': 'How were they paid?',
   'fin.calm.receipts': { one: '1 receipt', other: '{n} receipts' },
   'fin.calm.upNext': 'Coming up',

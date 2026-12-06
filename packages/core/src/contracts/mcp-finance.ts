@@ -67,7 +67,6 @@ import { TrialBalance } from '../domain/finance-ledger.js';
 import { commitOutcome } from './errors.js';
 import {
   FinanceBankAccountUpsertBody,
-  FinanceBankLinesList,
   FinanceDocumentContent,
   FinanceDossierActBody,
   FinanceDossiersList,
@@ -76,6 +75,7 @@ import {
   FinanceOpenItemsList,
   MonthKey,
 } from './finance.js';
+import { FinanceBankLinesList } from './finance-bank-lines.js';
 import { FinanceMailTrial, FinanceMailTrialId } from './finance-mail.js';
 import type { McpTool } from './mcp.js';
 import { FINANCE_HELP_MCP_TOOLS } from './mcp-finance-help.js';

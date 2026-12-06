@@ -17,6 +17,7 @@ import {
   PeriodKey,
 } from '../domain/finance.js';
 import { FinanceAccountantReport, FinanceBankAnswers } from '../domain/finance-answers.js';
+import { CustomerPaidVat } from '../domain/finance-payment-rules.js';
 import { isCalendarDate } from '../finance/periods.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 
@@ -88,6 +89,18 @@ export const FinanceBankAnswerBody = z.discriminatedUnion('answer', [
   }),
   z.strictObject({
     answer: z.literal('no_receipt_kind'),
+    accountCode: AccountCode.optional(),
+    expectedDraft: ExpectedDraft,
+  }),
+  // From session minor 107: money in. A customer paid an invoice that isn't in Whombat, at the VAT rate the owner names
+  // (`unknown` goes to the accountant), or a supplier refunded, back on a cost category without VAT.
+  z.strictObject({
+    answer: z.literal('customer_paid'),
+    vatRate: CustomerPaidVat,
+    expectedDraft: ExpectedDraft,
+  }),
+  z.strictObject({
+    answer: z.literal('supplier_refund'),
     accountCode: AccountCode.optional(),
     expectedDraft: ExpectedDraft,
   }),

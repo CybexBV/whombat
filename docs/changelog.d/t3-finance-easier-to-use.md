@@ -11,6 +11,13 @@
   rent, food and drinks, training, freelancers, bank costs and Private.
 - Receipts the bank shows no payment for can be answered together: business card, my own money or cash. Business card
   waits for the card payment and pairs with it, and typing a receipt asks how it was paid.
+- To do groups the payments to or from the same supplier or customer, so one answer handles them all; untick the ones
+  that are different.
+- Tick “Also for new payments from …” and Finance books that supplier's new payments by itself. You see them in To do,
+  can undo each one, and can stop the rule in Settings → Finance.
+- A payment to a supplier that sends invoices waits two weeks for its invoice before Finance asks about it, and money a
+  customer paid or a refund from a supplier have answers of their own.
+- Card payments show the shop, place and time instead of the bank's terminal codes.
 - “Which business?” says why it thinks a business fits and outlines the likely one.
 - Finance's Overview shows what is yours to spend, what to keep aside for tax (with a rough estimate until your tax
   bill arrives), what is coming in and how far each business is complete, with Why? explaining the sum.

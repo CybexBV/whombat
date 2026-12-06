@@ -18,6 +18,7 @@ import {
 import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
 import { FinanceTodoBeforeStart } from '../domain/finance-before-start.js';
 import { FinanceBusinessFigures } from '../domain/finance-figures.js';
+import { FinanceRuleBooked } from '../domain/finance-payment-rules.js';
 import { FinanceReceiptGroup } from '../domain/finance-receipt-types.js';
 import {
   FINANCE_SETUP_MAX,
@@ -30,6 +31,11 @@ import { FINANCE_SUPPLIER_CARDS_MAX, FinanceSupplierCard } from '../domain/finan
 import { PeriodKey } from '../domain/finance-types.js';
 import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import {
+  FINANCE_PAYMENT_GROUPS_MAX,
+  FinanceInvoiceWaits,
+  FinancePaymentGroup,
+} from './finance-payment-rules.js';
 import { FINANCE_BUSINESS_GROUPS_MAX, FinanceBusinessGroup } from './finance-which-business.js';
 
 // The same paging and path as the rest of Finance's contract.
@@ -94,6 +100,15 @@ export const FinanceTodoList = z.object({
   vatLines: z.array(FinanceTodoVatLine).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
   /** Documents dated before each business's first day, grouped once per business with *Set aside* (from minor 94). */
   beforeStart: z.array(FinanceTodoBeforeStart).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
+  /**
+   * A party's waiting payments one answer can settle together, on the first page of everything or of the choices (from
+   * session minor 107); their rows leave the list and the counts while no filter narrows it.
+   */
+  paymentGroups: z.array(FinancePaymentGroup).max(FINANCE_PAYMENT_GROUPS_MAX).optional(),
+  /** Payments to a supplier that sends invoices, waiting two weeks for theirs before they ask (from minor 107). */
+  invoiceWaits: FinanceInvoiceWaits.optional(),
+  /** What the owner's rules booked by themselves in the last 30 days, when they booked any (from minor 107). */
+  ruleBooked: FinanceRuleBooked.optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

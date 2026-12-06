@@ -29,6 +29,7 @@ import {
   type FinanceBankLink,
   type FinanceBankStatement,
   type FinanceDossierSummary,
+  type FinancePaymentHint,
   type FinanceProposal,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -63,6 +64,7 @@ import { fxRateOf } from './model';
 import { PaysItemModal } from './PaysItemModal';
 import { draftTitle, titleWords } from './pageModel';
 import { DossierLink, EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
+import { cardMomentWords, cardShopName, localDay, paymentHintWords, paymentWords } from './paymentRulesModel';
 import { ReceiptModal } from './ReceiptModal';
 import { type FinanceSearch, STAGING } from './search';
 import { type ButtonLook, TodoButtons } from './todoAnswers';
@@ -243,6 +245,8 @@ function BankRows({
   pages,
 }: RowProps & { pages: readonly LinesPage[] }) {
   const proposalById = new Map(pages.flatMap((page) => page.proposals ?? []).map((p) => [p.id, p]));
+  // What Whombat knows of each waiting payment (a box from the payment rules minor).
+  const hintOf = new Map(pages.flatMap((page) => page.hints ?? []).map((h) => [h.bankLineId, h]));
   return (
     <>
       {pages
@@ -256,6 +260,7 @@ function BankRows({
               line={l}
               proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
               invoice={invoiceOf.get(l.id) ?? null}
+              hint={hintOf.get(l.id)}
               business={adminName(l.administrationId)}
               admin={adminRow}
               currency={adminRow?.baseCurrency}
@@ -402,6 +407,7 @@ function BankRow({
   line,
   proposal,
   invoice,
+  hint,
   business,
   admin,
   currency,
@@ -419,6 +425,8 @@ function BankRow({
   proposal: FinanceProposal | null;
   /** The invoice it probably pays, which waits for the owner first. */
   invoice: FinanceDossierSummary | null;
+  /** Its party's rule or last answer and the invoice it probably pays (from the payment rules minor). */
+  hint?: FinancePaymentHint | undefined;
   business: string;
   admin: FinanceAdministration | undefined;
   /** The business's own currency, which a booking's amounts are in. */
@@ -558,12 +566,26 @@ function BankRow({
       {bankLineNoteText(n, line.amount, tr)}
     </small>
   ));
+  // A card payment's shop as its name and its moment below, and the hints, on a waiting payment (from the payment rules
+  // minor, which sends the hints).
+  const pw = paymentWords(fmt);
+  const shop = hint ? cardShopName(line) : null;
+  const card = hint ? cardMomentWords(line.description, line.bookingDate, pw) : null;
+  const hintsView = !proposal
+    ? paymentHintWords(hint, localDay(), pw).map((h) => (
+        <small key={h} data-payment-hint="">
+          {h}
+        </small>
+      ))
+    : null;
   return (
     <tr data-bank-line={line.id} data-status={line.status}>
       <td className={fin.date}>{fmt.dayShort(line.bookingDate)}</td>
       <td className={fin.nm}>
-        <b className={ignored ? fin.struck : undefined}>{bankLineName(line) ?? t('fin.bank.unknownWho')}</b>
-        <small>{line.description.slice(0, 80)}</small>
+        <b className={ignored ? fin.struck : undefined}>
+          {shop ?? bankLineName(line) ?? t('fin.bank.unknownWho')}
+        </b>
+        <small>{card ?? line.description.slice(0, 80)}</small>
       </td>
       <td className={fin.num}>{fmt.money(line.amount, line.currency)}</td>
       <td>
@@ -602,11 +624,13 @@ function BankRow({
                 number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
               })}
             </DossierLink>
+            {hintsView}
             {notesView}
           </div>
         ) : (
           <div className={cx(fin.match, fin.matchNone)}>
             <b>{t('fin.bank.noMatch')}</b>
+            {hintsView}
             {notesView}
           </div>
         )}

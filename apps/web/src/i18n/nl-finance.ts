@@ -12,6 +12,7 @@ import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_MONEY_PICTURE } from './nl-finance-money-picture';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
+import { NL_FINANCE_PAYMENT_RULES } from './nl-finance-payment-rules';
 import { NL_FINANCE_PLAIN } from './nl-finance-plain';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
 import { NL_FINANCE_SAME_SUPPLIER } from './nl-finance-same-supplier';
@@ -1426,6 +1427,7 @@ export const NL_FINANCE = {
   ...NL_FINANCE_SAME_SUPPLIER,
   ...NL_FINANCE_SUPPLIER_HINT,
   ...NL_FINANCE_SAME_WAY,
+  ...NL_FINANCE_PAYMENT_RULES,
   ...NL_FINANCE_GROUPS,
   ...NL_FINANCE_SUPPLIER_CHOICE,
   ...NL_FINANCE_SETUP,

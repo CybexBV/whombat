@@ -13,6 +13,7 @@
  */
 import type {
   FinanceBusinessGroup,
+  FinancePaymentGroup,
   FinanceReceiptGroup,
   FinanceSetupFact,
   FinanceSupplierCard,
@@ -105,11 +106,12 @@ export function foldShown<T>(items: readonly T[], all: boolean): { shown: readon
   return { shown: items.slice(0, FOLD_FIRST), hidden: items.length - FOLD_FIRST };
 }
 
-/** The kinds of card *Start* walks through. Other parts add their own kinds (a payment group). */
+/** The kinds of card *Start* walks through. Other parts add their own kinds. */
 export type ReviewKind =
   | 'book_all'
   | 'supplier'
   | 'business_group'
+  | 'payment_group'
   | 'receipt_group'
   | 'before_start'
   | 'setup'
@@ -135,6 +137,7 @@ const SECONDS: Record<string, number> = {
   book_all: 20,
   supplier: 40,
   business_group: 40,
+  payment_group: 40,
   receipt_group: 30,
   before_start: 30,
   setup: 30,
@@ -153,6 +156,7 @@ export function reviewSeconds(entry: Pick<ReviewEntry, 'kind' | 'group'>): numbe
 export const supplierEntryKey = (c: Pick<FinanceSupplierCard, 'administrationId' | 'counterpartyId'>) =>
   `supplier:${c.administrationId}|${c.counterpartyId}`;
 export const groupEntryKey = (g: Pick<FinanceBusinessGroup, 'key'>) => `business_group:${g.key}`;
+export const paymentGroupEntryKey = (g: Pick<FinancePaymentGroup, 'key'>) => `payment_group:${g.key}`;
 export const receiptGroupEntryKey = (g: Pick<FinanceReceiptGroup, 'administrationId'>) =>
   `receipt_group:${g.administrationId}`;
 export const beforeStartEntryKey = (g: Pick<FinanceTodoBeforeStart, 'administrationId'>) =>
@@ -177,6 +181,7 @@ export interface ReviewInput {
   bookAll: { keys: readonly string[]; count: number; key?: string } | null;
   supplierCards?: readonly FinanceSupplierCard[];
   businessGroups?: readonly FinanceBusinessGroup[];
+  paymentGroups?: readonly FinancePaymentGroup[];
   receiptGroups?: readonly FinanceReceiptGroup[];
   beforeStart?: readonly FinanceTodoBeforeStart[];
   setup?: readonly FinanceSetupFact[];
@@ -218,6 +223,16 @@ export function reviewEntries(input: ReviewInput): ReviewEntry[] {
       date: oldest(g.dossiers.map((d) => d.issueDate)),
       group: null,
       administrationId: null,
+    });
+  }
+  for (const g of input.paymentGroups ?? []) {
+    out.push({
+      key: paymentGroupEntryKey(g),
+      kind: 'payment_group',
+      clears: g.waiting,
+      date: g.from,
+      group: null,
+      administrationId: g.administrationId,
     });
   }
   for (const g of input.receiptGroups ?? []) {

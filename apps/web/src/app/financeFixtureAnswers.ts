@@ -270,6 +270,22 @@ export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBan
     }
   });
 
+  // Money in from someone who is neither the business itself nor the tax office: a customer's payment whose invoice
+  // isn't in Whombat, or a supplier's refund, first.
+  const moneyIn: BankAnswerChoice[] =
+    l.amount > 0 && !paidByOther && !isOwnAccount && !isOtherBusiness && !isTaxOffice
+      ? [
+          { answer: 'customer_paid', available: true, accountName: 'Turnover' },
+          {
+            answer: 'supplier_refund',
+            available: costAccounts.length > 0,
+            accountCode: null,
+            accountName: null,
+            accounts: costAccounts.map((a) => ({ code: a.code, name: a.name })),
+          },
+        ]
+      : [];
+
   return {
     bankLineId: l.id,
     administrationId: admin.id,
@@ -286,7 +302,7 @@ export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBan
     currentDraft,
     hasUnbookedDocument: false,
     paidByOtherQuestionId: paidByOther?.id ?? null,
-    choices,
+    choices: [...moneyIn, ...choices],
   };
 }
 
@@ -371,8 +387,17 @@ export function fixtureApplyBankAnswer(
       break;
     case 'receipt_lost':
     case 'no_receipt_kind':
+    case 'supplier_refund':
       counterCode = b.accountCode ?? '4200';
       origin = { kind: 'answer', answer: b.answer };
+      break;
+    case 'customer_paid':
+      // Turnover at the rate named, or left open for the accountant when the owner doesn't know it.
+      counterCode =
+        b.vatRate === 'unknown'
+          ? (findRoleAccount(world, l.administrationId, 'suspense')?.code ?? '1990')
+          : '8000';
+      origin = { kind: 'answer', answer: 'customer_paid', vatRate: b.vatRate };
       break;
   }
 

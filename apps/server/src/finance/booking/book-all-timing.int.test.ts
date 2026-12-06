@@ -6,7 +6,8 @@
  *   and the assistant's `finance_post` card) answers whole at that size;
  * - *Book all* approvals read only that draft's own business, line and item (`loadSingleDraftLookSnapshot`);
  * - `TODO_SCAN` filters by business in SQL and counts pre-start lines apart, so 5,100 pre-start lines or another
- *   business's lines never push current lines off To do.
+ *   business's lines never push current lines off To do, where a party's waiting payments are one group even at that
+ *   size.
  * No wall-clock bounds: they failed on a busy machine rather than on a slow query.
  * Needs Postgres: the scan limits and business filters are SQL at realistic table sizes.
  */
@@ -420,6 +421,13 @@ beforeAll(async () => {
   });
 }, 60_000);
 
+/** To do's page of choices as these tests read it. */
+interface ChoicePage {
+  items: Array<{ bankLine?: { bookingDate: string } }>;
+  counts: { choice: number };
+  paymentGroups?: Array<{ administrationId: string; waiting: number; from: string; to: string }>;
+}
+
 describe('A1 scale', () => {
   const get = (path: string) =>
     t.api.inject({ method: 'GET', url: `${BASE}${path}`, headers: { cookie: ownerCookie } });
@@ -526,16 +534,21 @@ describe('A1 scale', () => {
     );
     await insertInChunks(preStartLines, 1_000, (chunk) => db().insert(financeBankLines).values(chunk));
 
-    // Current lines in `busyAdmin` still appear in `choice`, and pre-start lines appear in `look` with `before_start`.
+    // Current lines in `busyAdmin` still reach `choice`: its 4,800 unmatched payments to one party are one payment
+    // group there (their rows stand in it), none of the pre-start lines among them, which appear in `look` with
+    // `before_start`.
     const busyChoice = await get(`/todo?administrationId=${busyAdmin}&group=choice&limit=50`);
     expect(busyChoice.statusCode, busyChoice.body).toBe(200);
-    const busyChoiceBody = busyChoice.json() as {
-      items: Array<{ bankLine?: { bookingDate: string } }>;
-      counts: { choice: number; look: number };
-    };
-    expect(busyChoiceBody.items.length).toBe(50);
+    const busyChoiceBody = busyChoice.json() as ChoicePage;
+    expect(busyChoiceBody.paymentGroups).toHaveLength(1);
+    expect(busyChoiceBody.paymentGroups?.[0]).toMatchObject({
+      administrationId: busyAdmin,
+      waiting: 4_800,
+      from: '2026-04-12',
+      to: '2026-04-12',
+    });
     expect(busyChoiceBody.items.every((i) => (i.bankLine?.bookingDate ?? '') >= '2026-01-01')).toBe(true);
-    expect(busyChoiceBody.counts.choice).toBeGreaterThanOrEqual(4_800);
+    expect(busyChoiceBody.counts.choice).toBe(busyChoiceBody.items.length + 1);
 
     const busyLook = await get(`/todo?administrationId=${busyAdmin}&group=look&limit=10`);
     expect(busyLook.statusCode, busyLook.body).toBe(200);
@@ -546,10 +559,13 @@ describe('A1 scale', () => {
       true,
     );
 
-    // Entity 49 sits behind 10,000+ lines in other businesses, yet SQL business filtering returns all 100 of its lines.
+    // Entity 49 sits behind 10,000+ lines in other businesses, yet SQL business filtering returns all 100 of its lines:
+    // one party's, so one group of 100.
     const extraChoice = await get(`/todo?administrationId=${lastExtraAdmin}&group=choice&limit=50`);
     expect(extraChoice.statusCode, extraChoice.body).toBe(200);
-    expect(extraChoice.json().counts.choice).toBe(100);
-    expect(extraChoice.json().items.length).toBe(50);
+    const extra = extraChoice.json() as ChoicePage;
+    expect(extra.paymentGroups?.map((g) => [g.administrationId, g.waiting])).toEqual([[lastExtraAdmin, 100]]);
+    expect(extra.counts.choice).toBe(1);
+    expect(extra.items).toHaveLength(0);
   }, 30_000);
 });

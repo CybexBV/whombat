@@ -84,6 +84,7 @@ import {
 import { seedItemPayment } from './financeFixtureItemPayment';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { enrichFixtureOverviewFigures } from './financeFixtureMoneyPicture';
+import { createPaymentRulesFixture, financePaymentRulesSeeded } from './financeFixturePaymentRules';
 import {
   fixtureAnswerSameSupplier,
   fixtureSameSupplier,
@@ -240,6 +241,7 @@ export function createFinanceFixtures(
     supplierHint?: boolean;
     sameWay?: boolean;
     guesses?: boolean;
+    paymentRules?: boolean;
   } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
@@ -251,6 +253,11 @@ export function createFinanceFixtures(
   if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
     seedSupplierHintExtras(world, startedAt);
   if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
+  const payRules = createPaymentRulesFixture(
+    world,
+    kind === 'seeded' && (options.paymentRules ?? financePaymentRulesSeeded()),
+    startedAt,
+  );
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   applyFixtureStartMode(world, links);
@@ -835,8 +842,13 @@ export function createFinanceFixtures(
             ? []
             : fixtureBusinessGroups(world, () => null).flatMap((g) => g.dossiers.map((d) => d.id)),
         );
+        // Payment groups, invoice waits and what the rules booked, behind their own switch.
         const page = {
-          ...todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed, grouped),
+          ...payRules.todo(
+            todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed, grouped),
+            query,
+            today(),
+          ),
           ...(guesses ? fixtureReceiptGroups(guesses, query) : {}),
         };
         // “Which business?” in groups, on the first page of everything or of that question's own list; not beside the
@@ -1175,6 +1187,7 @@ export function createFinanceFixtures(
           proposals: world.proposals.filter(
             (p) => p.status === 'draft' && page.some((l) => l.proposalId === p.id),
           ),
+          hints: payRules.hints(page),
         });
       }
       case f.bankAct.id: {
@@ -1493,6 +1506,37 @@ export function createFinanceFixtures(
         }
         return json({ ...res.data, ...fixtureSameWayOffer(world, params.bankLineId as string, b) });
       }
+      case f.bankAnswerGroup.id: {
+        const b = await body<Parameters<typeof payRules.answerGroup>[1]>(req);
+        const res = payRules.answerGroup(params.bankLineId as string, b);
+        if (!('data' in res))
+          return res.status === 404
+            ? notFound()
+            : refuse(409, 'conflict', 'not_ready', { reason: 'cannot_answer' });
+        return json(res.data);
+      }
+      case f.bankRules.id:
+        return json(payRules.listRules(q('administrationId')));
+      case f.bankRuleAdd.id: {
+        const rule = payRules.ruleAdd(await body<Parameters<typeof payRules.ruleAdd>[0]>(req));
+        return rule ? json(rule) : refuse(400, 'bad_request', 'invalid');
+      }
+      case f.bankRuleStop.id: {
+        const rule = payRules.ruleStop(params.ruleId as string);
+        return rule ? json(rule) : notFound();
+      }
+      case f.bankRuleBooked.id:
+        return json(payRules.booked(q('administrationId'), q('since')));
+      case f.bankRuleUndo.id: {
+        const bankLine = payRules.undo(params.proposalId as string);
+        return bankLine
+          ? json({ bankLine })
+          : refuse(409, 'conflict', 'not_ready', { reason: 'period_closed' });
+      }
+      case f.missingInvoices.id:
+        return json({
+          invoices: payRules.missing(q('administrationId') ?? '', q('from') ?? '', q('to') ?? '', today()),
+        });
       case f.bankAnswerSame.id: {
         const b = await body<Parameters<typeof fixtureAnswerSameWay>[2]>(req);
         const done = fixtureAnswerSameWay(world, params.bankLineId as string, b);

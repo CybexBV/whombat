@@ -2024,6 +2024,48 @@ refuses with `same_way_changed` when the answered line's live draft no longer ca
 listed line that still fits as answering it alone does (its checks run before it writes), oldest first, and returns
 `done`, each refusal by line (`code`, `reason`, the line stays as it was), `left` and a `next` offer for the rest
 without the refused ones.
+**Payment groups and rules** (`booking/payment-groups.ts`, `booking/payment-facts.ts`, `booking/payment-rules.ts`,
+core's `finance/payment-rules.ts`, from `FINANCE_PAYMENT_RULES_MINOR` 107; table `finance_bank_rules`, migration `0120`).
+The party of a payment is its counterparty IBAN, else its normalised name, and a card payment without either its shop
+(`readCardPayment`); a payment a provider collected has none. To do's first page of choices (without a reason, period,
+kind or staging filter) carries `paymentGroups`: two or more waiting payments (`new`, no draft, taking quick answers) of
+one party in one business, direction and currency, none the tax office's, none that a document or open invoice fits,
+each group with its payments (oldest first), total, first and last day and its newest payment's hint. A group's
+payments leave To do's rows and the group counts as one choice. A payment to a supplier that sends invoices (a purchase
+invoice of theirs is in the business, booked or not) waits quietly for its invoice for `INVOICE_WAIT_DAYS` (14) after
+its booking day: it is in no group and To do counts it in `invoiceWaits`; from that day it asks. Each bank row of To do
+carries `paymentHint`, and the Bank tab's page the same as `hints`: the party's last answer in that business and
+direction (its account's name and day), an active rule's answer with why it waits (`document`, `amount`,
+`closed_period`, `before_start`, `answer`, `earlier`), and the invoice it probably pays with the day it asks.
+**`finance.bankAnswerGroup`** (owner only, no assistant form) answers the payment in its path as answering it alone
+does, then each other listed payment, re-read under the write lock, oldest first, and returns `done`, each refusal by
+payment (`group_changed`, `document_fits`, `cannot_answer`, `answer_unread`, `not_found`; the payment stays as it was)
+and, with `remember`, the rule it kept. **The owner's rules:** “Also for new payments from {party}” keeps the answer
+(`finance.bankRuleAdd` after answering one payment, or `remember` on a group's answer), never *Decide later*: one active
+rule per party, business, direction and currency (a newer one stops the older), at most 500 active, each with the
+largest payment it answered. After matching, a statement import and the bank link hand the payments still `new` to
+`finance_apply_bank_rules` (Finance's signer, 100 at a time). A payment stored after its rule was made, that no document
+or open invoice fits, on an open day from the books' first day, at most `RULE_AMOUNT_FACTOR` (2) times the largest the
+rule answered, whose own words give the answer (a tax's period) and that the owner never answered before, is answered
+as the owner's answer alone would be (`madeBy: rule`, `origin.rule`) and approved with *Book all*'s checks. A refusal
+leaves it, or its draft, to the owner, and the others go on. The rule counts its uses, its last use and its largest
+payment. `finance.bankRules` lists the rules and `finance.bankRuleStop` stops one; nothing it booked changes.
+`finance.bankRuleBooked` lists what the rules booked, newest first, each with whether it can still be undone, and To
+do's first page carries `ruleBooked` (how many in the last 30 days, from which day). **`finance.bankRuleUndo`** (owner
+only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back in To
+do, where its rule leaves it to the owner (`earlier`). **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
+lists, for a business and span, the payments to suppliers that send invoices that have none: past their two weeks,
+answered *There is no invoice* (a cost answer) or *For my accountant*. It is a read for the accountant's package.
+**Money in** (`booking/answers-money-in.ts`, from minor 107): money in that isn't from an own account, another business
+on the box or the tax office, and that nobody paid for another, gets two answers first in the menu, offered only while
+the release the box would go back to recorded migration `0120` (`financeMoneyInReady`); before that the command refuses
+with a note that they come with the next update. *A customer paid (the invoice isn't in Whombat)* (`customer_paid`)
+asks the VAT on it: at 21 %, 9 % or 0 % it is split (`customerPaidSplit`) into turnover, on the account this customer's
+sales usually go to or else the turnover account of that rate, and the VAT due on the VAT payable account, so the
+return counts both; *I don't know* parks it on suspense for the accountant, as *For my accountant* does. *A refund from
+a supplier* (`supplier_refund`) books the payment back on the cost category the owner picks (this party's usual first),
+without VAT, its origin saying it was a refund so the accountant's list can find it. Neither is ever a sure answer or a
+group's one-press answer.
 **The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
 `booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
 own account or another business on the box, right before *For my accountant* / *Decide later*, and only while the release gate allows them
@@ -3857,7 +3899,9 @@ bank accounts (and bank link where piloted), where invoices arrive (the mailboxe
 to the earliest business `startDate`, with the messages that left a folder before they could be read until marked dealt
 with), opt-in AI reading, and one closed *For your accountant* section folding accountant imports (`xaf`, `opening_csv`,
 `reference_vat_csv`, `payroll_csv`), *Accounts* (chart and account roles) and *Months* (closed and reopened with a
-reason, a fiscal year at a time). A business's accounts row names
+reason, a fiscal year at a time), and from minor 107 *What Whombat does by itself* (`BankRulesSection.tsx`): each
+rule with its party, answer, business, direction, how many payments it booked and when last, and *Stop* (a stopped
+one says since when), with *See what your rules booked* opening the list with *Undo*. A business's accounts row names
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`
@@ -4005,6 +4049,24 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   back with `sameWay` asks in the row's place “Answer the other 4 from {party} the same way?” with *Yes, all 4* and *No*
   (`SameWayOffer.tsx`): *Yes* sends the offer back once to `finance.bankAnswerSame`, asks again with the box's `next`
   offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.
+  From minor 107 (`PaymentGroups.tsx`, the words in `paymentRulesModel.ts`) each of To do's `paymentGroups` is a card,
+  in the folded section *Payments that belong together*,
+  titled “Voorbeeld Telecom B.V. · 11 payments · €840.00 · Jan–Nov” (a card payment's group by its shop and place),
+  with its business, its hint and its newest three payments (a card payment as “card · 10:42”); *Show all* lists them
+  all with a tick each, and the owner unticks the ones that differ. The party's last answer or rule is its one-press
+  button when it needs nothing more (`oneTapBody`), and *Something else…* (*What were these for?* without one) opens
+  the answer dialog for the newest payment still ticked, its menu starting with that answer; either sends
+  `finance.bankAnswerGroup` with the ticked payments. The payments it couldn't answer stay named with why above the
+  groups until *Close*. “Also for new payments from {party}” (`RememberRule.tsx`), off at first, sits on each group and
+  under the answer dialog's list (hidden while a money-in answer is open); ticked, the answer is kept as a rule and a
+  toast says so. Below the section two quiet lines: “Your rules booked 3 payments since 11 Nov · See them” opens what the
+  rules booked with *Undo* on each (`RuleBookedModal`), and “1 payment waits for its invoice”. A waiting payment's row
+  adds what Whombat knows (`paymentRowWords`): the card's shop, place and moment, the last answer or why its rule
+  waits, and “Probably a {supplier} invoice”; from its two weeks “No invoice from {supplier} for this payment yet” with
+  *Add the invoice*, *There is no invoice* (the answer dialog with the cost answer first) and *For my accountant*. The
+  Bank tab names a card payment by its shop with its moment below and shows the same hints. In the answer dialog *A
+  customer paid (the invoice isn't in Whombat)* opens a VAT pick, 21 %, 9 %, 0 % or *I don't know* (`MoneyInPick.tsx`),
+  and *A refund from a supplier* the cost category pick.
   Without such a filter, To do reads in this order: what can't wait, open (a bank link that needs the owner,
   `BankLink.tsx`; from minor 93 a business's next VAT return due within 14 days of today or overdue, `vatUrgent`); one
   line of what comes up (“3 things to set up · Q4 return due 31 Jan, 9 things before it”), each part a button that
@@ -4023,8 +4085,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   and how many documents, bank lines and other items come before it) with *Only what Q4 needs*, which sets
   `?admin=<business>&needs=<period>` and sends `period`, and *Show everything* to go back (choosing another business,
   or all, in the picker goes back too); the grouped work is the other parts' sections
-  (`TodoCards`, `TODO_CARDS` in `TodoTab.tsx`: suppliers' cards, then those of a group of businesses, a slot for the
-  payment groups and then the receipts, then the documents from before the books, each folding itself with `TodoFold`,
+  (`TodoCards`, `TODO_CARDS` in `TodoTab.tsx`: suppliers' cards, then those of a group of businesses, from minor 107 the
+  payment groups, then the receipts, then the documents from before the books, each folding itself with `TodoFold`,
   deciding whether it shows beside a filter and rendering nothing when it has nothing to say); from minor 44 the *Year end*
   section (`YearEndTodo.tsx`) listing To do's `yearEnd` rows: the year, the business and how many questions are
   answered, with *Open* leading to Reports → For your accountant for that fiscal year. A row whose payments wait under

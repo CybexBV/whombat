@@ -112,6 +112,9 @@ export const useFinanceStatements = read(f.bankStatements);
 export const useFinanceBankLines = read(f.bankLines);
 export const useFinanceBankPayItems = read(f.bankPayItems);
 export const useFinanceBankAnswers = read(f.bankAnswers);
+/** The owner's rules for parties' payments, and what they booked (from the payment rules minor). */
+export const useFinanceBankRules = read(f.bankRules);
+export const useFinanceRuleBooked = read(f.bankRuleBooked);
 export const useFinanceImports = read(f.importsList);
 export const useFinancePayrollRuns = read(f.payrollRuns);
 export const useFinanceTrialBalance = read(f.reportsTrialBalance);

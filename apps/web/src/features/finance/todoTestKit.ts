@@ -12,6 +12,7 @@ type User = ReturnType<typeof userEvent.setup>;
 export const TODO_FOLDS = [
   'suppliers',
   'business_groups',
+  'payment_groups',
   'receipt_groups',
   'before_start',
   'setup',

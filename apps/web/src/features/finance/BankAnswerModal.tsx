@@ -2,7 +2,9 @@
  * Quick answer modal for a bank line (`finance.bankAnswers` + `finance.bankAnswer`, release C1):
  * shows the server-ordered quick answers, payment reference (when present), period/year/payroll pickers,
  * balance preview + statutory confirmation for the BV's current account, the cost answers' account (`CostAnswerPick`)
- * and missing/skipped role hints.
+ * and missing/skipped role hints. From the payment rules minor: the money-in answers (`MoneyInPick`, and a supplier's
+ * refund through the cost pick), the party's rule's or last answer first, “Also for new payments from {party}”, and a
+ * party's group answered at once (`group`, `finance.bankAnswerGroup`).
  */
 import { financeRefusal } from '@whombat/client/finance';
 import { useFinanceBankAnswers, useFinanceChange } from '@whombat/client/finance/react';
@@ -10,31 +12,58 @@ import { useSessionProtocol } from '@whombat/client/react';
 import type {
   BankAnswerChoice,
   FinanceBankAnswerBody,
+  FinanceBankAnswerGroupDone,
   FinanceBankLine,
   FinanceSameWay,
   PayrollPart,
   PayrollPartOption,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { bankLineName, formatFiscalYearLabel } from '@whombat/core/finance';
-import { FINANCE_EENMANSZAAK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  bankLineName,
+  formatFiscalYearLabel,
+  ruleAnswerAllowed,
+  sameWayAnswerOf,
+} from '@whombat/core/finance';
+import {
+  FINANCE_EENMANSZAAK_MINOR,
+  FINANCE_PAYMENT_RULES_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
+import { useToast } from '../../components/Toast';
 import { useAccountLabel } from './accountNames';
 import css from './BankAnswerModal.module.css';
 import { CostAnswerPick } from './CostAnswerPick';
 import type { FinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, readyNoteText } from './lookWords';
-import { FinanceModal, fin, Notice, PlainSelect, Refusal } from './parts';
+import { CustomerPaidPick } from './MoneyInPick';
+import { FinanceModal, fin, Notice, PlainSelect, Refusal, useRefusalWords } from './parts';
+import { suggestedFirst } from './paymentRulesModel';
+import { RememberRule } from './RememberRule';
 
-type ExpandableAnswer = 'vat' | 'vpb' | 'payroll' | 'current_account' | 'receipt_lost' | 'no_receipt_kind';
+type ExpandableAnswer =
+  | 'vat'
+  | 'vpb'
+  | 'payroll'
+  | 'current_account'
+  | 'receipt_lost'
+  | 'no_receipt_kind'
+  | 'customer_paid'
+  | 'supplier_refund';
 
+/** Answers a rule never takes: a customer's payment needs its invoice's VAT, a refund the accountant's check. */
+const NEVER_KEPT: ReadonlySet<string> = new Set(['customer_paid', 'supplier_refund']);
 export function BankAnswerModal({
   burrow,
   bankLine,
   fmt,
   onClose,
   onAnswered,
+  group,
+  suggested,
+  rememberAtFirst = false,
 }: {
   burrow: string;
   bankLine: FinanceBankLine;
@@ -42,14 +71,31 @@ export function BankAnswerModal({
   onClose: () => void;
   /** After the answer went through, with its reply (which may offer the party's other payments the same answer). */
   onAnswered?: ((reply: { sameWay?: FinanceSameWay | undefined }) => void) | undefined;
+  /**
+   * The party's group (from the payment rules minor): the answer goes to this payment first, then to the others the
+   * owner kept ticked, and `onDone` hears what was answered and what wasn't.
+   */
+  group?: { bankLineIds: readonly string[]; onDone: (done: FinanceBankAnswerGroupDone) => void } | undefined;
+  /** The answer offered first: the party's rule's or last, or *No receipt for this kind* when an invoice is missing. */
+  suggested?: { answer: BankAnswerChoice['answer'] } | null | undefined;
+  /** “Also for new payments from {party}” as the screen that opened the menu had it (off by default). */
+  rememberAtFirst?: boolean | undefined;
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
   const label = useAccountLabel();
   const wordFmt = lookWordFormat(fmt);
-  const eenmanszaakOn = protocolAtLeast(useSessionProtocol(), FINANCE_EENMANSZAAK_MINOR);
+  const protocol = useSessionProtocol();
+  const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
+  const rulesOn = protocolAtLeast(protocol, FINANCE_PAYMENT_RULES_MINOR);
   const read = useFinanceBankAnswers({ params: { burrow, bankLineId: bankLine.id } });
   const answer = useFinanceChange(burrow, api.finance.bankAnswer);
+  const answerGroup = useFinanceChange(burrow, api.finance.bankAnswerGroup);
+  const ruleAdd = useFinanceChange(burrow, api.finance.bankRuleAdd);
+  const toast = useToast();
+  const refusalWords = useRefusalWords();
+  const [remember, setRemember] = useState(rememberAtFirst);
+  const pending = answer.isPending || answerGroup.isPending || ruleAdd.isPending;
   const data = read.data;
 
   const [selected, setSelected] = useState<ExpandableAnswer | null>(null);
@@ -64,26 +110,69 @@ export function BankAnswerModal({
   const currency = data?.currency ?? bankLine.currency;
   const suspenseName = data?.officialFiler === 'accountant' ? 'for_accountant' : 'decide_later';
 
+  // A party Whombat can tell apart (a name or an account) can have a rule; the box refuses one for a payment naming none.
+  const canRemember = rulesOn && (bankLineName(bankLine) !== null || bankLine.counterpartyIban !== null);
+  // Money in that needs its invoice or the accountant's check is never kept as a rule, so its open panel hides the tick.
+  const rememberShown = canRemember && !(selected !== null && NEVER_KEPT.has(selected));
+  const partyNamed = bankLineName(bankLine);
+  const onRefused = (err: Error) => {
+    if (financeRefusal(err)?.code === 'stale') void read.refetch();
+  };
+
   const submit = (body: FinanceBankAnswerBody) => {
-    if (answer.isPending) return;
+    if (pending) return;
+    // Ticked, the answer is kept as the owner's rule when it can be one (not Decide later, not money in).
+    const kept = remember && rememberShown ? sameWayAnswerOf(body) : null;
+    const keeps = kept !== null && ruleAnswerAllowed(kept);
+    const saidNo = () => {
+      if (remember && rememberShown && !keeps) toast.show(t('fin.pr.notRemembered'));
+    };
+    const saved = () =>
+      toast.show(partyNamed ? t('fin.pr.ruleSaved', { name: partyNamed }) : t('fin.pr.ruleSavedNoName'));
+    if (group) {
+      answerGroup.mutate(
+        {
+          params: { bankLineId: bankLine.id },
+          body: { body, bankLineIds: [...group.bankLineIds], ...(keeps ? { remember: true } : {}) },
+        },
+        {
+          onSuccess: (done) => {
+            if (done.rule) saved();
+            else saidNo();
+            group.onDone(done);
+            onClose();
+          },
+          onError: onRefused,
+        },
+      );
+      return;
+    }
     answer.mutate(
       { params: { bankLineId: bankLine.id }, body },
       {
-        onSuccess: (reply) => {
+        onSuccess: async (reply) => {
+          if (keeps && kept) {
+            try {
+              await ruleAdd.mutateAsync({ body: { bankLineId: bankLine.id, answer: kept } });
+              saved();
+            } catch (err) {
+              // The answer went through; only the rule wasn't kept.
+              toast.show(refusalWords(err));
+            }
+          } else saidNo();
           onAnswered?.(reply);
           onClose();
         },
-        onError: (err) => {
-          if (financeRefusal(err)?.code === 'stale') {
-            void read.refetch();
-          }
-        },
+        onError: onRefused,
       },
     );
   };
 
   const missingRoleHint = (
-    choice: Exclude<BankAnswerChoice, { answer: 'payroll' | 'receipt_lost' | 'no_receipt_kind' }>,
+    choice: Exclude<
+      BankAnswerChoice,
+      { answer: 'payroll' | 'receipt_lost' | 'no_receipt_kind' | 'customer_paid' | 'supplier_refund' }
+    >,
   ): string | null => {
     if (choice.available || !choice.missingRole) return null;
     const role = tr(`fin.acc.role.${choice.missingRole}`);
@@ -139,7 +228,7 @@ export function BankAnswerModal({
           <button
             type="button"
             className={css.itemBtn}
-            disabled={!choice.available || answer.isPending}
+            disabled={!choice.available || pending}
             data-answer-pick={choice.answer}
             onClick={() => submit({ answer: choice.answer, expectedDraft })}
           >
@@ -153,14 +242,32 @@ export function BankAnswerModal({
       );
     }
 
-    if (choice.answer === 'receipt_lost' || choice.answer === 'no_receipt_kind') {
+    if (choice.answer === 'customer_paid') {
+      return (
+        <CustomerPaidPick
+          key="customer_paid"
+          choice={choice}
+          expanded={isExpanded}
+          pending={pending}
+          fmt={fmt}
+          onToggle={() => setSelected(isExpanded ? null : 'customer_paid')}
+          onSubmit={(vatRate) => submit({ answer: 'customer_paid', vatRate, expectedDraft })}
+        />
+      );
+    }
+
+    if (
+      choice.answer === 'receipt_lost' ||
+      choice.answer === 'no_receipt_kind' ||
+      choice.answer === 'supplier_refund'
+    ) {
       const costAnswer = choice.answer;
       return (
         <CostAnswerPick
           key={costAnswer}
           choice={choice}
           expanded={isExpanded}
-          pending={answer.isPending}
+          pending={pending}
           fmt={fmt}
           onToggle={() => setSelected(isExpanded ? null : costAnswer)}
           onSubmit={(accountCode) => submit({ answer: costAnswer, accountCode, expectedDraft })}
@@ -177,7 +284,7 @@ export function BankAnswerModal({
           <button
             type="button"
             className={css.itemBtn}
-            disabled={!choice.available || answer.isPending}
+            disabled={!choice.available || pending}
             aria-expanded={isExpanded}
             data-answer-pick="vat"
             onClick={() => {
@@ -206,7 +313,7 @@ export function BankAnswerModal({
                 <button
                   type="button"
                   className={cx(fin.btn, fin.small, fin.primary)}
-                  disabled={answer.isPending || !picked}
+                  disabled={pending || !picked}
                   data-answer-submit="vat"
                   onClick={() => submit({ answer: 'vat', vatPeriod: picked, expectedDraft })}
                 >
@@ -238,7 +345,7 @@ export function BankAnswerModal({
           <button
             type="button"
             className={css.itemBtn}
-            disabled={!choice.available || answer.isPending}
+            disabled={!choice.available || pending}
             aria-expanded={isExpanded}
             data-answer-pick="vpb"
             onClick={() => {
@@ -298,7 +405,7 @@ export function BankAnswerModal({
                 <button
                   type="button"
                   className={cx(fin.btn, fin.small, fin.primary)}
-                  disabled={answer.isPending || !chosenFy}
+                  disabled={pending || !chosenFy}
                   data-answer-submit="vpb"
                   onClick={() => chosenFy && submit({ answer: 'vpb', fiscalYear: chosenFy, expectedDraft })}
                 >
@@ -329,7 +436,7 @@ export function BankAnswerModal({
           <button
             type="button"
             className={css.itemBtn}
-            disabled={answer.isPending}
+            disabled={pending}
             aria-expanded={isExpanded}
             data-answer-pick="payroll"
             onClick={() => {
@@ -367,7 +474,7 @@ export function BankAnswerModal({
                       type="button"
                       className={css.partBtn}
                       aria-pressed={chosen && part.canTap}
-                      disabled={!part.canTap || answer.isPending}
+                      disabled={!part.canTap || pending}
                       data-payroll-part={part.part}
                       onClick={() => {
                         setPayrollPart(part.part);
@@ -404,7 +511,7 @@ export function BankAnswerModal({
                     <button
                       type="button"
                       className={cx(fin.btn, fin.small, fin.primary)}
-                      disabled={answer.isPending || !activePeriod}
+                      disabled={pending || !activePeriod}
                       data-answer-submit="payroll"
                       onClick={() =>
                         submit({
@@ -451,7 +558,7 @@ export function BankAnswerModal({
         <button
           type="button"
           className={css.itemBtn}
-          disabled={!choice.available || answer.isPending}
+          disabled={!choice.available || pending}
           aria-expanded={isExpanded}
           data-answer-pick="current_account"
           onClick={() => setSelected(isExpanded ? null : 'current_account')}
@@ -498,7 +605,7 @@ export function BankAnswerModal({
               <button
                 type="button"
                 className={cx(fin.btn, fin.small, fin.primary)}
-                disabled={answer.isPending}
+                disabled={pending}
                 data-answer-submit="current_account"
                 onClick={() => submit({ answer: 'current_account', expectedDraft })}
               >
@@ -510,6 +617,8 @@ export function BankAnswerModal({
       </div>
     );
   };
+
+  const choices = data ? suggestedFirst(data.choices, suggested ?? null) : [];
 
   const otherBusinessOmittedOwnTransfer =
     data !== undefined &&
@@ -570,20 +679,31 @@ export function BankAnswerModal({
         </div>
       ) : null}
 
-      <Refusal error={answer.error ?? read.error} />
+      <Refusal error={answer.error ?? answerGroup.error ?? read.error} />
 
       {read.isPending && !data ? (
         <p className={fin.paysEmpty} role="status">
           {t('fin.ans.loading')}
         </p>
-      ) : data && data.choices.length === 0 ? (
+      ) : data && choices.length === 0 ? (
         <p className={fin.paysEmpty} role="status" data-answer-empty="">
           {t('fin.ans.empty')}
         </p>
       ) : data ? (
         <div className={css.list} data-answer-list="">
-          {data.choices.map(renderChoice)}
+          {choices.map(renderChoice)}
         </div>
+      ) : null}
+
+      {rememberShown && choices.length > 0 ? (
+        <RememberRule
+          name={partyNamed}
+          checked={remember}
+          disabled={pending}
+          inModal
+          fmt={fmt}
+          onChange={setRemember}
+        />
       ) : null}
 
       <div className={fin.modalActions}>

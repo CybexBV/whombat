@@ -19,6 +19,8 @@ export const NL_FINANCE_TODO_CALM = {
   'fin.calm.documents': { one: '1 document', other: '{n} documenten' },
   'fin.calm.groups.title': 'Voor welk bedrijf?',
   'fin.calm.groups': { one: '1 groep', other: '{n} groepen' },
+  'fin.calm.payments.title': 'Betalingen die bij elkaar horen',
+  'fin.calm.payments': { one: '1 betaling', other: '{n} betalingen' },
   'fin.calm.receipts.title': 'Hoe zijn ze betaald?',
   'fin.calm.receipts': { one: '1 bon', other: '{n} bonnen' },
   'fin.calm.upNext': 'Wat eraan komt',

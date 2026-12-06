@@ -7,7 +7,8 @@
  * pairing's), and each with the answer its own words allow: for the tax office only the same tax, each with the period
  * its own reference names (a line whose period doesn't read is left out), for a salary its own month. The owner's yes
  * (`finance_bank_answer_same`) answers each listed line that still fits as answering it alone does, oldest first, and
- * names each it couldn't with its refusal; nothing it didn't list, and nothing remembered as a rule.
+ * names each it couldn't with its refusal; nothing it didn't list. A rule is only the owner's own “Also for new payments
+ * from {party}” (`payment-rules.ts`).
  */
 import {
   FINANCE_SAME_WAY_MAX,
@@ -50,7 +51,7 @@ import { type SureAnswerBusiness, sureAnswerBusiness, sureLine } from './sure-an
 type Reader = Db | Tx;
 
 /** The tax a tax office line names, or null for a line that isn't the tax office's. Undefined: it is, but unread. */
-function lineTax(row: BankLineRow, biz: SureAnswerBusiness): FinanceLineTax | null | undefined {
+export function lineTax(row: BankLineRow, biz: SureAnswerBusiness): FinanceLineTax | null | undefined {
   const reading = readBankLineTax(sureLine(row), biz.isVatPeriod);
   if (reading) return reading.tax;
   return isTaxOfficeLine(row) || /\bbelastingdienst\b/i.test(row.counterpartyName ?? '') ? undefined : null;
@@ -119,16 +120,42 @@ async function candidatesFor(
     return body ? [{ row, body }] : [];
   });
   if (party.length === 0) return [];
-  // Each must take quick answers now (no question, no draft, an open month, the books' currency), as alone.
+  const facts = await answerFacts(
+    db,
+    burrowId,
+    source.adminId,
+    party.map((c) => c.row),
+  );
+  return party.filter(({ row }) => {
+    const f = facts.get(row.id);
+    return !!f && f.canAnswer && !f.drafted && !f.documentFits;
+  });
+}
+
+/** What decides whether a waiting line may take an answer by itself, as answering it alone would. */
+export interface AnswerFacts {
+  /** It takes quick answers now: no question, an open month, the books' currency. */
+  canAnswer: boolean;
+  /** It has a live draft. */
+  drafted: boolean;
+  /** An open invoice or an unbooked document fits it: it is the pairing's, not an answer's. */
+  documentFits: boolean;
+}
+
+/** `AnswerFacts` for lines of one business, read together. */
+export async function answerFacts(
+  db: Reader,
+  burrowId: string,
+  adminId: string,
+  rows: readonly BankLineRow[],
+): Promise<Map<string, AnswerFacts>> {
+  const out = new Map<string, AnswerFacts>();
+  if (rows.length === 0) return out;
   const [flags, docs, items, own, drafts] = await Promise.all([
-    computeBankAnswerFlags(
-      db,
-      burrowId,
-      party.map((c) => c.row),
-    ),
-    unbookedFitDocuments(db, source.adminId),
-    openItems(db, [source.adminId]),
-    ownBankAccounts(db, [source.adminId]),
+    computeBankAnswerFlags(db, burrowId, [...rows]),
+    unbookedFitDocuments(db, adminId),
+    openItems(db, [adminId]),
+    ownBankAccounts(db, [adminId]),
     db
       .select({ bankLineId: financeProposals.bankLineId })
       .from(financeProposals)
@@ -136,32 +163,65 @@ async function candidatesFor(
         and(
           inArray(
             financeProposals.bankLineId,
-            party.map((c) => c.row.id),
+            rows.map((r) => r.id),
           ),
           inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
         ),
       ),
   ]);
   const drafted = new Set(drafts.map((d) => d.bankLineId));
-  const ownIbans = new Map((own.get(source.adminId) ?? []).map((a) => [a.id, a.iban]));
-  return party.filter(({ row }) => {
-    if (!flags.get(row.id)?.canAnswer || drafted.has(row.id)) return false;
-    // A payment an open invoice or an unbooked document fits is the pairing's, not an answer's.
-    if (fitsAnyDocument(row, docs, ownIbans)) return false;
+  const ownIbans = new Map((own.get(adminId) ?? []).map((a) => [a.id, a.iban]));
+  // A document or an open item fits a payment only at its exact amount in its currency, so each payment is scored
+  // against those of its amount alone: To do reads this for every waiting payment of a business at once.
+  const docsAt = byAmount(docs, (d) =>
+    d.currency && d.totalGross ? amountKey(d.currency, d.totalGross) : null,
+  );
+  const itemsAt = byAmount(items, (i) => amountKey(i.currency, i.open));
+  for (const row of rows) {
     const facts = lineFacts(row);
-    return !items.some((item) => {
-      const match = scoreBankMatch(facts, item);
-      if (!match.signals.includes('amount_exact')) return false;
-      const reference =
-        match.strength === 'strong' &&
-        (match.signals.includes('invoice_number') || match.signals.includes('payment_reference'));
-      return reference || match.signals.includes('iban') || match.signals.includes('name');
+    const at = amountKey(row.currency, row.amount);
+    const documentFits =
+      fitsAnyDocument(row, docsAt.get(at) ?? [], ownIbans) ||
+      (itemsAt.get(at) ?? []).some((item) => {
+        const match = scoreBankMatch(facts, item);
+        if (!match.signals.includes('amount_exact')) return false;
+        const reference =
+          match.strength === 'strong' &&
+          (match.signals.includes('invoice_number') || match.signals.includes('payment_reference'));
+        return reference || match.signals.includes('iban') || match.signals.includes('name');
+      });
+    out.set(row.id, {
+      canAnswer: !!flags.get(row.id)?.canAnswer,
+      drafted: drafted.has(row.id),
+      documentFits,
     });
-  });
+  }
+  return out;
+}
+
+/** The key a payment, a document and an open item share when their amounts are the same in one currency. */
+function amountKey(currency: string, amount: number): string {
+  return `${currency.toUpperCase()}|${Math.abs(amount)}`;
+}
+
+function byAmount<T>(list: readonly T[], key: (item: T) => string | null): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const item of list) {
+    const k = key(item);
+    if (k === null) continue;
+    const at = out.get(k);
+    if (at) at.push(item);
+    else out.set(k, [item]);
+  }
+  return out;
 }
 
 /** Whether the answer is still on the answered line: its live draft is that answer's. */
-async function inEffect(db: Reader, source: BankLineRow, answer: FinanceSameWayAnswer): Promise<boolean> {
+export async function inEffect(
+  db: Reader,
+  source: BankLineRow,
+  answer: FinanceSameWayAnswer,
+): Promise<boolean> {
   if (source.status !== 'proposed' || !source.proposalId) return false;
   const [draft] = await db
     .select({ status: financeProposals.status, origin: financeProposals.origin })
@@ -246,7 +306,7 @@ export function withSameWayOffer<S extends z.ZodType<{ bankLineId: string; body:
 }
 
 /** A refusal's code and reason, as the apps' words read them. */
-function refusalOf(bankLineId: string, error: unknown): FinanceSameWayRefusal {
+export function refusalOf(bankLineId: string, error: unknown): FinanceSameWayRefusal {
   if (error instanceof ApiError) {
     const details = (error.extra.details ?? {}) as JsonObject;
     const code = typeof details.code === 'string' ? details.code : error.code;

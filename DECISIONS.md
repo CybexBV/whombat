@@ -197,7 +197,15 @@ decision gets a row in the section it belongs to.
 | FIN-2327, FIN-2328 | The same whole text sent twice in staging or without a supplier is one invoice: the later one is the earlier's quiet copy. (`finance.md`) |
 | FIN-2360, FIN-2361 | A bank line whose own words make its answer sure (a tax's reference, a refund, a salary month, dividend tax for the accountant) gets it as To do's first button. (`finance.md`) |
 | FIN-2362 | A VAT refund is read only from the tax office's own words on money in; income tax and Zvw get no first button, only their pre-pick. (`finance.md`) |
-| FIN-2363, FIN-2364 | After an answer, the party's other waiting lines are offered the same answer, each its own period; the owner's yes answers each as alone and names refusals. (`finance.md`) |
+| FIN-2363, FIN-2364 | After an answer, the party's other waiting lines are offered the same answer, each its own period; the owner's yes answers each as alone, names refusals and keeps no rule. (`finance.md`) |
+| FIN-2440, FIN-2441 | To do groups a party's waiting payments; one answer answers the ones still ticked, and each it couldn't answer is named with why. (`finance.md`) |
+| FIN-2442, FIN-2443 | The owner's tick “Also for new payments from …” keeps a rule that books that party's new payments by itself; the assistant can't make one. (`finance.md`) |
+| FIN-2444 | A rule's payment waits when a document fits, it's over twice the rule's largest, its month is closed or before the books, or the owner undid it. (`finance.md`) |
+| FIN-2445, FIN-2446 | Stopping a rule keeps what it booked; To do's quiet line lists the rule's bookings, each with Undo while its month is open. (`finance.md`) |
+| FIN-2447, FIN-2448 | A payment to a supplier that sends invoices waits 14 days for one, then asks; Missing invoices lists those without one for the accountant. (`finance.md`) |
+| FIN-2449…FIN-2451 | Money in gets “A customer paid” (split at the VAT the owner names, unknown to the accountant) and “A refund from a supplier” (a cost, no VAT). (`finance.md`) |
+| FIN-2452, FIN-2453 | The money-in answers wait for a rollback release that reads them; session minor 107 gates groups, rules, hints and money in. (`finance.md`) |
+| FIN-2454, FIN-2455 | A waiting payment shows its card shop and moment, last answer and likely invoice; the answer dialog uses plain words and category names. (`finance.md`) |
 | FIN-2365 | A new transfer between a business's own accounts is drafted through transit, unless the other leg is booked straight against this side. (`finance.md`) |
 | FIN-2366 | Session minor 100 gates the sure answer, the same-way offer and its yes. (`finance.md`) |
 | FIN-2420, FIN-2421 | To do puts what can't wait on top, then one line of setup and returns, Ready to book, folded groups, then the questions. (`finance.md`) |

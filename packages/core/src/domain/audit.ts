@@ -318,6 +318,9 @@ export const EVENT_TYPES = {
   // The owner's answer to the double check on costs (*Different purchase*, *Same purchase*): the answer and ids only.
   'finance.purchase_pair': 'System',
   'finance.bank_line_changed': 'System',
+  // The owner's rule for a party's new payments, made or stopped: ids and the answer only, never the party.
+  'finance.bank_rule_saved': 'System',
+  'finance.bank_rule_stopped': 'System',
   // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
   'finance.year_end_saved': 'System',
   // The owner's choice on a supplier's card: the business, the supplier's id, the choice and how many drafts followed.

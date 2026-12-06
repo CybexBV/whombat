@@ -378,6 +378,7 @@ const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'finance_tidy_ai_reads',
     'finance_stop_ai_read',
     'finance_forget_waiting_ai_read',
+    'finance_apply_bank_rules',
   ]),
   [SYSTEM_FINANCE_MAIL]: new Set(['finance_mail_set_state', 'finance_mail_record', 'finance_mail_dated']),
 };

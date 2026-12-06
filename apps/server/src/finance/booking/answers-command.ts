@@ -3,7 +3,8 @@
  * handles `own_transfer`, `vat`, `vpb`, `payroll` (with optional €1 rounding on `payroll_tax`),
  * `money_to_you`, `money_from_you`, `current_account`, `for_accountant`, `decide_later` and the cost answers
  * (`receipt_lost`, `no_receipt_kind`, money out only, on an account `answers-cost.ts` allows, once the release gate
- * does) inside the bank line's write lock.
+ * does) and the money-in answers (`customer_paid`, `supplier_refund`, `answers-money-in.ts`) inside the bank line's
+ * write lock.
  *
  * - Supersedes unedited `fallback` (or pre-A1 2-line fallback placeholder) in the same transaction;
  * - Allows `for_accountant` / `decide_later` on a bank line with an open `paid_by_other` question (leaving the
@@ -48,6 +49,7 @@ import { endLineHold } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { uniqueOpenRoleAccount } from './answers';
 import { costAnswerAccount, readCostAnswerSetup } from './answers-cost';
+import { moneyInDraft } from './answers-money-in';
 import {
   PAYROLL_TAX_ROUNDING_MAX_CENTS,
   type PayrollChartAccount,
@@ -67,12 +69,16 @@ const PAYROLL_PART_LABEL: Record<PayrollPart, string> = {
   pension: 'Pension',
 };
 
-/** Executes `finance.bankAnswer` inside the command transaction. Owner only. */
+/**
+ * Executes `finance.bankAnswer` inside the command transaction. Owner only. With `ruleId` the owner's rule gives the
+ * answer: the draft is the rule's, and its origin names the rule.
+ */
 export async function applyBankLineAnswer(
   tx: Tx,
   ctx: ApplyContext,
   input: { bankLineId: string; body: FinanceBankAnswerBody },
   ownerId: string,
+  opts: { ruleId?: string } = {},
 ): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
   const [line] = await tx
     .select()
@@ -411,6 +417,21 @@ export async function applyBankLineAnswer(
       break;
     }
 
+    case 'customer_paid':
+    case 'supplier_refund': {
+      const own =
+        (await isOwnAccountPayment(tx, line)) || (await isOtherBusinessPayment(tx, ctx.burrow.id, line));
+      ({ lines, origin, description } = await moneyInDraft(tx, ctx, {
+        line,
+        body: input.body,
+        bankCode: bankAccount.accountCode,
+        chart: chartRows,
+        description,
+        ownOrOther: own,
+      }));
+      break;
+    }
+
     case 'for_accountant':
     case 'decide_later': {
       const suspenseAcc = uniqueOpenRoleAccount(chart, 'suspense', line.bookingDate, ['asset', 'liability']);
@@ -444,8 +465,8 @@ export async function applyBankLineAnswer(
       entryDate: line.bookingDate,
       description,
       lines,
-      madeBy: 'person',
-      origin,
+      madeBy: opts.ruleId ? 'rule' : 'person',
+      origin: opts.ruleId && origin.kind === 'answer' ? { ...origin, rule: opts.ruleId } : origin,
       linesBy: 'rule',
       bankLineId: line.id,
     },

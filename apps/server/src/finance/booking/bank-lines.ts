@@ -15,6 +15,8 @@
  * `updated_at` moves past `created_at`), so a line a restart or a failed hand-off left unmatched is found again
  * (`matchStrandedBankLines`, at the server's start and every hour).
  *
+ * Then the owner's rules answer and book what still waits of their parties (`payment-rules.ts`).
+ *
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
  */
@@ -73,6 +75,7 @@ import {
   postingBounds,
 } from './facts';
 import { bankCostsLines, decideBankLine } from './match';
+import { applyStoredBankRules } from './payment-rules';
 import { applyReservations, clampTowardZero, loadItemReservations } from './reservations';
 import { fullyReservedSettledItems, type SettledItemFacts, settledItems, twoYearsBefore } from './settled';
 
@@ -616,7 +619,10 @@ export const financeMatchBankLines = financeCommand({
   },
 });
 
-/** The `bankLinesStored` listener: matches in chunks, signed by Finance's signer. */
+/**
+ * The `bankLinesStored` listener: matches in chunks, signed by Finance's signer, then lets the owner's rules book what
+ * is still waiting (`payment-rules.ts`).
+ */
 export async function matchStoredBankLines(
   services: Services,
   event: { burrowId: string; bankLineIds: string[] },
@@ -636,6 +642,7 @@ export async function matchStoredBankLines(
       questions += out.result.questionIds.length;
     }
   }
+  await applyStoredBankRules(services, event);
   return { drafts, questions };
 }
 

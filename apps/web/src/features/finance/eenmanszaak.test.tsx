@@ -679,7 +679,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
       },
     });
 
-    const quickBtns = await screen.findAllByRole('button', { name: /Quick answer|What was this for/i });
+    const quickBtns = await screen.findAllByRole('button', { name: /Something else|What was this for/i });
     const firstQuickBtn = quickBtns[0];
     if (!firstQuickBtn) throw new Error('quick answer button not found');
     await user.click(firstQuickBtn);
@@ -806,7 +806,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
         return res;
       },
     });
-    const inQuickBtns = await screen.findAllByRole('button', { name: /Quick answer|What was this for/i });
+    const inQuickBtns = await screen.findAllByRole('button', { name: /Something else|What was this for/i });
     const inQuickBtn = inQuickBtns[0];
     if (!inQuickBtn) throw new Error('incoming quick answer button not found');
     await user.click(inQuickBtn);
@@ -1299,7 +1299,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
 
     // 3. Picker refusal (no draft yet) names Own transfer without asking to reject a draft.
     const pickerRow = document.querySelector(`[data-todo-row="b:${pickerLineId}"]`) as HTMLElement;
-    await user.click(within(pickerRow).getByRole('button', { name: /Quick answer|What was this for/i }));
+    await user.click(within(pickerRow).getByRole('button', { name: /Something else|What was this for/i }));
     const pickBtn = await waitFor(() => {
       const el = document.querySelector('[data-answer-pick="money_to_you"]') as HTMLElement | null;
       if (!el) throw new Error('picker button not rendered');

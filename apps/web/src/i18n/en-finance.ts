@@ -14,6 +14,7 @@ import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_MONEY_PICTURE } from './en-finance-money-picture';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
+import { EN_FINANCE_PAYMENT_RULES } from './en-finance-payment-rules';
 import { EN_FINANCE_PLAIN } from './en-finance-plain';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 import { EN_FINANCE_SAME_SUPPLIER } from './en-finance-same-supplier';
@@ -1390,6 +1391,7 @@ export const EN_FINANCE = {
   ...EN_FINANCE_SAME_SUPPLIER,
   ...EN_FINANCE_SUPPLIER_HINT,
   ...EN_FINANCE_SAME_WAY,
+  ...EN_FINANCE_PAYMENT_RULES,
   ...EN_FINANCE_GROUPS,
   ...EN_FINANCE_SUPPLIER_CHOICE,
   ...EN_FINANCE_SETUP,

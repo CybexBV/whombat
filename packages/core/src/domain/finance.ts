@@ -15,6 +15,7 @@ import { FinanceDeadlineReminder, FinanceOverdueInvoice } from './finance-deadli
 import { KorEndedNoVatReason, KorThresholdCrossedReason, RevenueKind } from './finance-icp-kor.js';
 import { FinanceNoDraftReason } from './finance-no-draft.js';
 import { SamePurchaseReason } from './finance-pairs.js';
+import { FinancePaymentHint } from './finance-payment-rules.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import { FinanceSureAnswer } from './finance-same-way.js';
 import { FinanceWhoFrom } from './finance-supplier-hint.js';
@@ -25,6 +26,7 @@ import {
   FinanceAdministrationId,
   FinanceBankAccountId,
   FinanceBankLineId,
+  FinanceBankRuleId,
   FinanceCounterpartyId,
   FinanceDate,
   FinanceDocumentId,
@@ -63,6 +65,7 @@ export * from './finance-imports.js';
 export * from './finance-limits.js';
 export * from './finance-no-draft.js';
 export * from './finance-pairs.js';
+export * from './finance-payment-rules.js';
 export * from './finance-receipt-types.js';
 export * from './finance-same-way.js';
 export * from './finance-set-aside.js';
@@ -681,6 +684,9 @@ export const DraftAnswer = z.enum([
   // one release reads them).
   'receipt_lost',
   'no_receipt_kind',
+  // Money in (from FINANCE_PAYMENT_RULES_MINOR): a customer paid an invoice that isn't in Whombat, a supplier refunded.
+  'customer_paid',
+  'supplier_refund',
 ]);
 export type DraftAnswer = z.infer<typeof DraftAnswer>;
 
@@ -726,6 +732,10 @@ export const DraftOrigin = z.discriminatedUnion('kind', [
     payroll: z.object({ part: PayrollPart, period: PayrollPeriod }).optional(),
     /** *Corporate tax (VPB)*: the fiscal year, first and last day, so a broken or long first year fits. */
     fiscalYear: z.object({ from: FinanceDate, to: FinanceDate }).optional(),
+    /** *A customer paid*: the VAT rate the owner named, `unknown` when they left it to the accountant. */
+    vatRate: z.enum(['21', '9', '0', 'unknown']).optional(),
+    /** The owner's rule that answered and booked it by itself (from FINANCE_PAYMENT_RULES_MINOR). */
+    rule: FinanceBankRuleId.optional(),
   }),
 ]);
 export type DraftOrigin = z.infer<typeof DraftOrigin>;
@@ -1408,6 +1418,8 @@ export const FinanceTodoItem = z.object({
   whoFrom: FinanceWhoFrom.optional(),
   /** A bank line's answer its own words make sure of, filled in for one press (from FINANCE_SAME_WAY_MINOR). */
   sureAnswer: FinanceSureAnswer.optional(),
+  /** What Whombat knows of a waiting payment: its party's last answer, a rule's, a likely invoice (minor 107). */
+  paymentHint: FinancePaymentHint.optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

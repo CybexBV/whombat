@@ -46,6 +46,7 @@ import { SplitNudgeBanner } from '../unified/PurposePicker';
 import { AccountNumbersSetting } from './AccountNumbersSetting';
 import { AiReadingSection } from './AiReadingSection';
 import { BankLinkSettings } from './BankLink';
+import { BankRulesSection } from './BankRulesSection';
 import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { useGuidedStart } from './GuidedStart';
@@ -148,6 +149,7 @@ function FinanceSettings({ burrow }: { burrow: string }) {
             <>
               <BankAccounts burrow={burrow} admins={list} fmt={fmt} />
               <BankLinkSettings burrow={burrow} fmt={fmt} />
+              <BankRulesSection burrow={burrow} admins={list} fmt={fmt} />
               <Mailboxes burrow={burrow} admins={list} fmt={fmt} />
               {aiReadingOn ? <AiReadingSection burrow={burrow} admins={list} fmt={fmt} /> : null}
               <AccountNumbersSetting />

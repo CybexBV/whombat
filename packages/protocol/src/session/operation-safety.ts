@@ -1016,6 +1016,15 @@ const TABLE = {
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,
   'finance.bankAnswerSame': NEVER,
+  // A group's answer, the owner's rules, and what they booked: the owner's own, never the assistant's (session minor 107).
+  'finance.bankAnswerGroup': NEVER,
+  'finance.bankRules': READ,
+  'finance.bankRuleAdd': NEVER,
+  'finance.bankRuleStop': NEVER,
+  'finance.bankRuleBooked': READ,
+  // *Undo* reverses the rule's booking.
+  'finance.bankRuleUndo': DESTRUCTIVE_NEVER,
+  'finance.missingInvoices': READ,
   'finance.receiptType': NEVER,
   // *Not a receipt* reverses the receipt's entry (session minor 62).
   'finance.itemAnswer': DESTRUCTIVE_NEVER,

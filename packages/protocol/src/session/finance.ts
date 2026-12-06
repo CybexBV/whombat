@@ -43,6 +43,10 @@ export const FINANCE_CHANGE_OPS = [
   'finance.supplierChoices',
   'finance.bankAnswer',
   'finance.bankAnswerSame',
+  'finance.bankAnswerGroup',
+  'finance.bankRuleAdd',
+  'finance.bankRuleStop',
+  'finance.bankRuleUndo',
   'finance.receiptType',
   'finance.itemAnswer',
   'finance.itemAnswers',
@@ -119,6 +123,9 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.mailSourcesTrialGet',
   'finance.deadlinesList',
   'finance.bankLinks',
+  'finance.bankRules',
+  'finance.bankRuleBooked',
+  'finance.missingInvoices',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Whether an op is one of Finance's. */
