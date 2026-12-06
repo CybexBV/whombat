@@ -1,8 +1,9 @@
 /**
- * A prompt being kept or changed (Whombat docs/decisions/prompts.md; app prompts-phone.md): its Title and its words
- * (Prompt, many lines, both to core's limits), “For a repository” with its hint and, on one that is, “Let it reshape
- * the code” and “Merge into main when it’s done” with their hints and the AI its T3 Code thread runs on (the delegation checklist's AI sheet, “T3 Code’s
- * default” when none); Cancel and Save under it, as the council's editor has them, and Remove (asked first) on one
+ * A prompt being kept or changed (Whombat docs/decisions/prompts.md; app prompts-phone.md): its Title, its Description
+ * (one line, with its hint) and its words (Prompt, many lines, all to core's limits), “For a repository” with its hint
+ * and, on one that is, “Ask before it runs” (a question, with its hint), “Let it improve nearby code” and “Merge into
+ * main when it’s done” (never on a big swing) with their hints and the AI its T3 Code thread runs on (the delegation
+ * checklist's AI sheet, “T3 Code’s default” when none); Cancel and Save under it, as the council's editor has them, and Remove (asked first) on one
  * that is kept already. It opens from Settings → You → Prompts, or from Save as prompt in a message's menu with the
  * message's words and a title from their first line; that one goes back to the chat once saved, with “Saved to your
  * prompts”. Why it couldn't be saved shows over Save. Leaving with changes not saved asks first.
@@ -11,7 +12,14 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { problemText, promptWords } from '@whombat/client';
 import { queryHook } from '@whombat/client/react';
-import { api, PROMPT_TEXT_MAX, PROMPT_TITLE_MAX } from '@whombat/core';
+import {
+  api,
+  PROMPT_ASK_MAX,
+  PROMPT_DESCRIPTION_MAX,
+  PROMPT_TEXT_MAX,
+  PROMPT_TITLE_MAX,
+  promptMayMerge,
+} from '@whombat/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -211,6 +219,14 @@ export function PromptEditScreen({ navigation, route }: Props) {
             returnKeyType="next"
           />
           <FormField
+            label={promptWordsHere.fieldDescription}
+            hint={promptWordsHere.fieldDescriptionHint}
+            value={draft.description}
+            onChangeText={(t) => change({ description: t })}
+            maxLength={PROMPT_DESCRIPTION_MAX}
+            returnKeyType="next"
+          />
+          <FormField
             label={promptWordsHere.fieldText}
             value={draft.text}
             onChangeText={(t) => change({ text: t })}
@@ -229,18 +245,36 @@ export function PromptEditScreen({ navigation, route }: Props) {
               />
               {draft.onRepository ? (
                 <>
+                  <View
+                    style={{
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                      borderTopWidth: 1,
+                      borderTopColor: theme.colors.line,
+                    }}
+                  >
+                    <FormField
+                      label={promptWordsHere.fieldAsk}
+                      hint={promptWordsHere.fieldAskHint}
+                      value={draft.ask}
+                      onChangeText={(t) => change({ ask: t })}
+                      maxLength={PROMPT_ASK_MAX}
+                    />
+                  </View>
                   <SwitchRow
                     title={promptWordsHere.ownIt}
                     hint={promptWordsHere.ownItHint}
                     on={draft.ownIt}
                     onChange={(on) => change({ ownIt: on })}
                   />
-                  <SwitchRow
-                    title={promptWordsHere.merge}
-                    hint={promptWordsHere.mergeHint}
-                    on={draft.merge}
-                    onChange={(on) => change({ merge: on })}
-                  />
+                  {!prompt || promptMayMerge(prompt) ? (
+                    <SwitchRow
+                      title={promptWordsHere.merge}
+                      hint={promptWordsHere.mergeHint}
+                      on={draft.merge}
+                      onChange={(on) => change({ merge: on })}
+                    />
+                  ) : null}
                   <Touchable
                     onPress={() => {
                       setAiOpening((n) => n + 1);

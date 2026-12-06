@@ -15,8 +15,16 @@ import type {
 } from '@whombat/core';
 import { alwaysAllowRow } from '@whombat/core';
 import { answeredGuideCard, type GuideActInput } from '../guides';
-import { applyApproval, patchMessages, removeOptimisticMessage, upsertMessageEverywhere } from './apply';
-import { cachedData, endpointQueries, putQueryData } from './cache';
+import {
+  applyApproval,
+  applySendReceipt,
+  cacheSyncState,
+  patchMessages,
+  removeOptimisticMessage,
+  upsertMessageEverywhere,
+} from './apply';
+import { cachedData, cachedMessagesWithId, endpointQueries, putQueryData } from './cache';
+import { patchOptimisticPin } from './messageReads';
 import { mapList, toggleReaction } from './reducers';
 
 /** Id prefix of messages that exist only on this device until the server confirms them. */
@@ -72,7 +80,7 @@ export function addOptimisticMessage(qc: QueryClient, input: OptimisticMessageIn
 
 /** Server accepted: its message replaces the optimistic one (matched by `clientId`). */
 export function confirmOptimisticMessage(qc: QueryClient, clientId: string, message: Message): void {
-  upsertMessageEverywhere(qc, { ...message, clientId: message.clientId ?? clientId });
+  applySendReceipt(qc, { ...message, clientId: message.clientId ?? clientId });
   removeOptimisticMessage(qc, message.conversationId, clientId, message.id);
 }
 
@@ -123,27 +131,7 @@ const APPROVAL_ENDPOINTS = [
 
 /** The conversation a cached message belongs to, so a reaction can scope its cancel/invalidate to it. */
 export function findMessageConversationId(qc: QueryClient, messageId: string): string | null {
-  for (const id of MESSAGE_ENDPOINTS) {
-    for (const { data } of cachedData<unknown>(qc, id)) {
-      const hit = findMessageIn(data, messageId);
-      if (hit) return hit.conversationId;
-    }
-  }
-  return null;
-}
-
-function findMessageIn(data: unknown, messageId: string): Message | null {
-  const d = data as Partial<
-    MessagePage & InfiniteData<MessagePage> & { root: Message; replies: Message[]; message: Message }
-  >;
-  const lists: Message[] = [
-    ...(d.pages?.flatMap((p) => p.messages) ?? []),
-    ...(d.messages ?? []),
-    ...(d.root ? [d.root] : []),
-    ...(d.replies ?? []),
-    ...(d.message ? [d.message] : []),
-  ];
-  return lists.find((m) => m.id === messageId) ?? null;
+  return findCachedMessage(qc, messageId)?.conversationId ?? null;
 }
 
 export function applyReactionToggle(
@@ -262,37 +250,45 @@ export function applyOptimisticDecision(
 /* Pins (contracts CT-174) ------------------------------------------------------------------------ */
 
 /**
- * Pin or unpin a message at once: its marker, the conversation's “Pinned · N” and the pins pane follow before the
- * server answers. Returns the snapshot to roll back to, or null when the message isn't cached.
+ * Show the pin or unpin before the server answers. A full Pins pane keeps its saved rows.
+ * Returns the snapshot to roll back to, or null when the message isn't cached.
  */
 export function applyOptimisticPin(
   qc: QueryClient,
   messageId: string,
   pinned: boolean,
   me: string | null,
-  at: string = new Date().toISOString(),
+  at?: string,
 ): Snapshot | null {
-  const message = findCachedMessage(qc, messageId);
-  if (!message) return null;
+  return applyOptimisticPinChange(qc, messageId, pinned, me, at)?.snapshot ?? null;
+}
+
+/** Keep the values written by the optimistic update even if Unpin removes the only cached copy. */
+export function applyOptimisticPinChange(
+  qc: QueryClient,
+  messageId: string,
+  pinned: boolean,
+  me: string | null,
+  at: string = new Date().toISOString(),
+) {
+  const before = findCachedMessage(qc, messageId);
+  const { tombstones } = cacheSyncState(qc);
+  if (!before || tombstones.has(messageId)) return null;
   const snap = snapshot(qc, [...MESSAGE_ENDPOINTS, 'conversations.pins']);
-  upsertMessageEverywhere(qc, {
-    ...message,
-    pinnedAt: pinned ? (message.pinnedAt ?? at) : null,
-    pinnedById: pinned ? (message.pinnedById ?? me) : null,
-  });
-  return snap;
+  const optimistic = {
+    ...before,
+    pinnedAt: pinned ? (before.pinnedAt ?? at) : null,
+    pinnedById: pinned ? (before.pinnedById ?? me) : null,
+  };
+  patchOptimisticPin(qc, optimistic);
+  return { before, optimistic, snapshot: snap };
 }
 
 /* Guide cards (docs/decisions/assistant-guides.md AG-03) ---------------------------------------------------------- */
 
 /** The cached message with this id (lists, threads, single reads). */
 export function findCachedMessage(qc: QueryClient, messageId: string): Message | null {
-  for (const id of MESSAGE_ENDPOINTS) {
-    for (const { data } of cachedData<unknown>(qc, id)) {
-      const hit = findMessageIn(data, messageId);
-      if (hit) return hit;
-    }
-  }
+  for (const message of cachedMessagesWithId(qc, messageId)) return message;
   return null;
 }
 

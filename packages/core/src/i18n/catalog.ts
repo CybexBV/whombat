@@ -30,6 +30,7 @@ import { LABELS_MESSAGES } from './messages/labels.js';
 import { LIVE_MESSAGES } from './messages/live.js';
 import { NEWS_MESSAGES } from './messages/news.js';
 import { ONEPASSWORD } from './messages/onepassword.js';
+import { PROMPT_STARTER_MESSAGES } from './messages/prompt-starters.js';
 import { PROTECTED_MESSAGES } from './messages/protected.js';
 import { PROTOCOL } from './messages/protocol.js';
 import { RECIPES } from './messages/recipes.js';
@@ -73,6 +74,7 @@ export const EN = {
   ...AI.en,
   ...PROTOCOL.en,
   ...LABELS_MESSAGES.en,
+  ...PROMPT_STARTER_MESSAGES.en,
   ...LIVE_MESSAGES.en,
   ...GRANTS_MESSAGES.en,
   ...VAULT_MORE_MESSAGES.en,
@@ -107,6 +109,7 @@ export const NL: { [K in CoreMessageKey]: MessageValue } = {
   ...AI.nl,
   ...PROTOCOL.nl,
   ...LABELS_MESSAGES.nl,
+  ...PROMPT_STARTER_MESSAGES.nl,
   ...LIVE_MESSAGES.nl,
   ...GRANTS_MESSAGES.nl,
   ...VAULT_MORE_MESSAGES.nl,

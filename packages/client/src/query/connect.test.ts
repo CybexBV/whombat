@@ -99,6 +99,30 @@ describe('resync after a reconnect (WE-04)', () => {
     for (const stop of stops) stop();
   });
 
+  it('catches up a first read already in flight when a resync arrives', async () => {
+    const qc = new QueryClient();
+    let finishInitial!: (value: string) => void;
+    const initial = new Promise<string>((resolve) => {
+      finishInitial = resolve;
+    });
+    const queryFn = vi.fn(async () => 'current').mockImplementationOnce(() => initial);
+    const queryKey = [...endpointScope('notifications.inbox', B), {}];
+    const observer = new QueryObserver(qc, { queryKey, queryFn });
+    const off = observer.subscribe(() => {});
+    try {
+      expect(queryFn).toHaveBeenCalledOnce();
+      const resync = { reason: 'snapshot' as const, topics: ['me:prs_mara'] };
+      for (let i = 0; i < 2; i++) invalidateForResync(qc, resync);
+      expect(queryFn).toHaveBeenCalledOnce();
+      finishInitial('from before the subscription');
+      await expect.poll(() => observer.getCurrentResult().data).toBe('current');
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    } finally {
+      off();
+      qc.clear();
+    }
+  });
+
   it('a conversation’s topic alone refetches that conversation’s messages, not another’s', () => {
     const qc = new QueryClient();
     for (const conversationId of ['cnv_a', 'cnv_b'])

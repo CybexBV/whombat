@@ -1,6 +1,7 @@
 /** The device's sealed storage (AP-717): encrypted, scoped, wiped with its key. */
 import { defaultCrypto } from '@libp2p/noise/crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { deferred } from '../test/deferred';
 import { type BoxCrypto, createSecureBox, memoryBoxDeps, PREFETCH_KEEP_MS } from './secureBox';
 
 const crypto = defaultCrypto as unknown as BoxCrypto;
@@ -59,6 +60,41 @@ describe('the secure box (AP-717)', () => {
     deps.stored.set(leftover[0], leftover[1]);
     expect(await box.load('a', 'queries')).toBeNull();
     expect(await box.load('c', 'queries')).toBe(3);
+  });
+
+  it('does not remove a replacement when a read captured ciphertext before a wipe', async () => {
+    const deps = memoryBoxDeps(crypto);
+    const box = createSecureBox(deps);
+    await box.save('s', 'outbox', ['before']);
+    const keyBefore = deps.keyValue();
+    const captured = deferred();
+    const release = deferred();
+    const read = deps.files.read.bind(deps.files);
+    vi.spyOn(deps.files, 'read').mockImplementationOnce(async (name) => {
+      const old = await read(name);
+      captured.resolve();
+      await release.promise;
+      return old;
+    });
+    const stale = box.load('s', 'outbox');
+    await captured.promise;
+    await box.wipe();
+    await box.save('s', 'outbox', ['after']);
+    expect(await box.load('s', 'outbox')).toEqual(['after']);
+    expect(deps.keyValue()).not.toBe(keyBefore);
+
+    release.resolve();
+    expect(await stale).toBeNull();
+    expect(await box.load('s', 'outbox')).toEqual(['after']);
+  });
+
+  it('reads the saved outbox after the keystore recovers from a read failure', async () => {
+    const deps = memoryBoxDeps(crypto);
+    await createSecureBox(deps).save('s', 'outbox', ['waiting']);
+    vi.spyOn(deps.keys, 'get').mockRejectedValueOnce(new Error('Keystore temporarily unavailable'));
+    const box = createSecureBox(deps);
+    await expect(box.load('s', 'outbox')).rejects.toThrow('Keystore temporarily unavailable');
+    await expect(box.load('s', 'outbox')).resolves.toEqual(['waiting']);
   });
 
   it('a read started ahead is what the next load gets, once; a change or a wipe drops it (AP-920)', async () => {

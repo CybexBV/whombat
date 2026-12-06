@@ -44,7 +44,6 @@ import { tabFor, tabsFor } from '../data/memberApp';
 import { useIsOwner, useRole } from '../data/role';
 import { isShareUrl } from '../data/shareInbox';
 import { INBOX_TAB, knownTab, type Tab as TabName, tabWords } from '../data/shell';
-import { ChatSettledBridge } from '../data/useThreadSettle';
 import { noteRoute } from '../errors/nativeErrorNotes';
 import { useI18n } from '../i18n';
 import { useBurrowSwitch, useManaged } from '../managed/context';
@@ -554,8 +553,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           <NotificationShadeBridge />
           <ElsewhereBridge />
           <HostTasksBridge />
-          {/* A thread settled or opened again on another device, by itself or by a new message (chat-settle.md AP-6158). */}
-          <ChatSettledBridge />
         </>
       ) : null}
       <AllDataProvider>

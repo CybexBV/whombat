@@ -7,6 +7,7 @@
  * let an answer land.
  */
 import type { QueryClient } from '@tanstack/query-core';
+import { endpointQueries, invalidateAfterFetch } from './cache';
 import { queryKeys } from './keys';
 
 /** At most one refetch of a calm read per this long. */
@@ -39,7 +40,7 @@ export function invalidateCalmly(qc: QueryClient, calm: CalmRefetches, endpointI
   const now = calm.now();
   if (!slot.timer && now - slot.last >= calm.windowMs) {
     slot.last = now;
-    void qc.invalidateQueries({ queryKey });
+    invalidateAfterFetch(qc, endpointQueries(qc, endpointId));
     return;
   }
   // Marked out of date only; the refetch comes at the end of the window.

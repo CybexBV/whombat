@@ -143,13 +143,13 @@ function publishSettled(
   if (room === 'channel')
     ctx.publish(
       topics.conversation(conv.id),
-      { type: 'channel.settled', conversationId: conv.id, rootId, settled },
+      { type: 'channel.settled', conversationId: conv.id, rootId, settled, eventId },
       { eventId },
     );
   else
     ctx.publish(
       topics.me(conv.dmPersonId as string),
-      { type: 'chat.settled', conversationId: conv.id, room, rootId, settled },
+      { type: 'chat.settled', conversationId: conv.id, room, rootId, settled, eventId },
       { eventId },
     );
   // A settled thread counts for nothing in the room's badge, and one opened again may count again (thread-unread.md).
@@ -296,7 +296,7 @@ export const settleThread = defineCommand({
     if (!root || !conv || !place || (place.room === 'channel') !== input.channel) throw notFound('Thread');
     const { room, where } = place;
     const answer = { conversationId: conv.id, room, rootId: root.id };
-    if (input.settled === (root.settledAt !== null)) return { ...answer, changed: false };
+    if (input.settled === (root.settledAt !== null)) return { ...answer, changed: false } as const;
 
     let eventId: string;
     let settled: ThreadSettle | null = null;
@@ -346,7 +346,7 @@ export const settleThread = defineCommand({
     publishSettled(ctx, conv, room, root.id, settled, eventId);
     await publishRoot(ctx, conv.id, root.id, eventId);
     publishSettledByPerson(ctx, conv, input.settled, where);
-    return { ...answer, changed: true };
+    return { ...answer, changed: true, eventId } as const;
   },
 });
 

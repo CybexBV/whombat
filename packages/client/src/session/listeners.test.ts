@@ -55,7 +55,8 @@ describe('a listener that throws', () => {
     realtime.onEvent((e) => heard.push((e as { n?: unknown }).n));
     realtime.subscribe(['conv:a']);
     realtime.connect();
-    await until(() => appliance.stats().subscribes.length === 1);
+    await until(() => resyncs.length === 1);
+    resyncs.length = 0;
 
     appliance.publish('conv:a', { type: 'x', n: 1 });
     appliance.publish('conv:a', { type: 'x', n: 2 });

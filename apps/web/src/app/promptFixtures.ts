@@ -9,6 +9,7 @@ import {
   newId,
   type Prompt,
   promptLine,
+  promptSkillsIn,
   promptTitleFrom,
   STARTER_PROMPTS,
   starterPromptId,
@@ -47,7 +48,11 @@ function starters(): Prompt[] {
   return STARTER_PROMPTS.map((s) => ({
     id: starterPromptId(s.key),
     title: s.title,
+    description: s.description,
     text: s.text,
+    group: s.group,
+    ask: s.ask,
+    skills: [...s.skills],
     onRepository: s.onRepository,
     ownIt: false,
     merge: false,
@@ -57,6 +62,13 @@ function starters(): Prompt[] {
     runs: [],
     updatedAt: null,
   }));
+}
+
+/** The question as saved: empty is none; the same question keeps its hint. */
+function askOf(question: string | null | undefined, was: Prompt['ask']): Prompt['ask'] {
+  const q = question?.trim();
+  if (!q) return null;
+  return { question: q, hint: was?.question === q ? was.hint : null };
 }
 
 function t3Of(value: string | undefined): PromptProjectsResponse['t3'] | undefined {
@@ -80,7 +92,11 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
   prompts.push({
     id: 'prm_fixtureweekly',
     title: 'Weekly summary',
+    description: null,
     text: 'Write a short summary of what changed this week, in plain words, for people who don’t read code.',
+    group: 'yours',
+    ask: null,
+    skills: [],
     onRepository: false,
     ownIt: false,
     merge: false,
@@ -127,10 +143,15 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
     }
     if (route === 'POST ') {
       const b = await body<SavePromptBody>(req);
+      const text = b.text.trim();
       const made: Prompt = {
         id: newId('prompt'),
         title: b.title.trim(),
-        text: b.text.trim(),
+        description: b.description?.trim() || null,
+        text,
+        group: 'yours',
+        ask: askOf(b.ask, null),
+        skills: promptSkillsIn(text),
         onRepository: b.onRepository,
         ownIt: b.ownIt,
         merge: b.merge ?? false,
@@ -165,6 +186,16 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
       const prompt = prompts.find((p) => p.id === decodeURIComponent(use[1] as string));
       if (!prompt) return json({ error: { code: 'not_found', message: 'That prompt is gone.' } }, 404);
       const b = await body<UsePromptBody>(req);
+      if (prompt.ask && !b.answer?.trim())
+        return json(
+          {
+            error: {
+              code: 'conflict',
+              message: `This prompt asks “${prompt.ask.question}” first. Answer it, or update the app if it has no field for it.`,
+            },
+          },
+          409,
+        );
       // Through the world's own send, so Chat shows the message as it shows one typed.
       const sent = await inner(
         new Request(new URL(`${B}/conversations/${b.conversationId}/messages`, req.url), {
@@ -198,15 +229,19 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
         const b = await body<SavePromptBody>(req);
         const was = prompts[at] as Prompt;
         const shipped = starterPromptOf(id);
+        const text = b.text.trim();
         const next: Prompt = {
           ...was,
           title: b.title.trim(),
-          text: b.text.trim(),
+          description: b.description === undefined ? was.description : b.description?.trim() || null,
+          text,
+          ask: b.ask === undefined ? was.ask : askOf(b.ask, was.ask),
+          skills: promptSkillsIn(text),
           onRepository: b.onRepository,
           ownIt: b.ownIt,
           merge: b.merge ?? was.merge,
           ai: b.ai,
-          edited: !!shipped && (shipped.title !== b.title.trim() || shipped.text !== b.text.trim()),
+          edited: !!shipped && (shipped.title !== b.title.trim() || shipped.text !== text),
           updatedAt: new Date().toISOString(),
         };
         prompts = prompts.map((p) => (p.id === id ? next : p));

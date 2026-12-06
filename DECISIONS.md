@@ -140,7 +140,7 @@ decision gets a row in the section it belongs to.
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
 | DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
-| SWP-01…SWP-42 | A GPU-native Software page streams model tokens into T3 Code, Whombat and the council, shows each change on its way to a release, and the servers. (`software-page.md`) |
+| SWP-01…SWP-44 | A GPU-native Software page streams model tokens, checks, fix loops, council, releases and apps with end-to-end tap tracing, and shows servers. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -280,7 +280,7 @@ decision gets a row in the section it belongs to.
 | PG-01…PG-12 | A folder of pages is shown as one file on a message (`show_pages`). (`page-sets.md`) |
 | SHL-01…SHL-10 | A thread can be shared by link as a sealed copy that control can't read. (`share-links.md`) |
 | WTR-01…WTR-18 | A Link person reports a problem or an idea to the Whombat Team from inside Whombat. (`team-reports.md`) |
-| PRL-01…PRL-14 | `/` in Chat lists default commands (`/prompt`, `/automate`, `/remind`, `/remember`; `/code` and `/council` with T3 Code); `/code` picks prompt, project and T3 Code model + effort. (`prompts.md`) |
+| PRL-01…PRL-21 | `/` lists default commands; `/code` picks a described prompt and answers its question, then a project, then provider, model and effort; big swings never merge. (`prompts.md`) |
 | KS-01…KS-15 | The agent can keep one website signed in between its turns, only when it asks. (`kept-sites.md`) |
 | C-17 | **A person's name and title belong to the account** (`me.updateProfile`, a signed event). |
 | C-10 | The owner's rooms are theirs with the agent; a channel is everyone's or only the picked members' (the owner and admins see all). (`membership.md`, `members-channels.md`) |
@@ -322,7 +322,7 @@ decision gets a row in the section it belongs to.
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-11 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person. (`factory.md`) |
-| PRJ-01…PRJ-50 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat runs every milestone in T3 Code by itself, gates each landing and pauses on a brake. (`projects.md`) |
+| PRJ-01…PRJ-51 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat runs every milestone in T3 Code by itself, gates each landing and pauses on a brake. (`projects.md`) |
 | SDV-01…SDV-24 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
@@ -441,7 +441,7 @@ decision gets a row in the section it belongs to.
 | OR-18, OR-21, OR-22, OR-44…OR-57, OR-63, OR-64 | A release is one commit of `main`, and the candidate plans what it ships before it builds. (`one-repo.md`) |
 | OR-58…OR-62 | The appliance's harness tests a Whombat the way people set one up today. (`one-repo.md`) |
 | BR-01…BR-11 | The maintainer's logo package replaces the mocks' placeholder, the only place a mock is overridden. | Maintainer's choice (`brand.md`). |
-| PD-01…PD-48 | One painted Dusty, in still pictures, one per state; the council's elders painted too. (`painted-dusty.md`) | John, 2026-11-28, after testing a painted kit of Dusty; 2026-11-29 for the cards' place and the day off. |
+| PD-01…PD-49 | One painted Dusty, in still pictures, one per state; the council's elders painted too, each in its maker's colours. (`painted-dusty.md`) | John, 2026-11-28, after testing a painted kit of Dusty; 2026-11-29 for the cards' place and the day off. |
 | B-03…B-05 | ⌘K on macOS, Ctrl K elsewhere; mobile shows the same live state as desktop; screens that are not mocked follow the nearest mocked pattern, quietly. | Agreed at kickoff. |
 | I18N-01…I18N-17 | English and Dutch through one catalog-free engine and one stored language preference. (`i18n.md`) | Multi-language support across every Whombat surface without breaking contracts, Nix caching or privacy. |
 

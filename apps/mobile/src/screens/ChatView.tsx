@@ -335,6 +335,7 @@ export function ChatView({
     threadRootId ? { params: { burrow: slug, messageId: threadRootId }, query: threadQuery() } : null,
     { placeholderData: threadPlaceholder },
   );
+  const threadRoot = thread.data?.root.id ?? threadRootId;
   // The root alone, from the room: nothing is read or looked for in it yet.
   const rootOnly = !!threadRootId && thread.isPlaceholderData;
   const prefetchThread = usePrefetchThread(slug);
@@ -358,7 +359,6 @@ export function ChatView({
   }, [threadView.more?.before]);
   useSubscription(conversationId ? `conv:${conversationId}` : null);
   const clockMs = useMemo(() => () => clock().getTime(), [clock]);
-  const outbox = useOutboxSend({ burrow: slug, conversationId, threadRootId });
   // What was typed here and not sent, kept per conversation and thread.
   const draft = useDraft(conversationId, threadRootId);
   // With two pages, the thread shown beside this conversation (iphone-duo.md): its first message is marked.
@@ -367,7 +367,7 @@ export function ChatView({
   const { threadUnread, readThread } = useRoomThreadReads(slug, chatRoom, conversationId, channel);
   const shows = useForeground();
   const send = useSendMessage(
-    { burrow: slug, conversationId: conversationId ?? '', threadRootId },
+    { burrow: slug, conversationId: conversationId ?? '', threadRootId: threadRoot },
     { onSuccess: feedback.onResult, onError: feedback.onError },
   );
   // “More detail” under an agent's short reply (docs/decisions/concise-replies.md).
@@ -902,22 +902,30 @@ export function ChatView({
   );
   const threadStarted = useRef(threaded?.onThreadStarted);
   threadStarted.current = threaded?.onThreadStarted;
-  // Quick replies on the agent's newest message (RM-05); a tap, or a question card's answer, sends like the composer.
+  const outbox = useOutboxSend({
+    burrow: slug,
+    conversationId,
+    threadRootId: threadRoot,
+    onStarted: (id) => {
+      if (shows && navigation.isFocused()) threadStarted.current?.(id);
+    },
+  });
   const quick = useMemo(
     () => replySuggestions(messages, decider.id, (id) => people.get(id)?.kind === 'agent'),
     [messages, decider.id, people],
   );
-  const answer = (authorId: string, text: string) => {
+  const sendBusy = send.isPending || outbox.answerPending;
+  const answer = (messageId: string, authorId: string, text: string) => {
+    if (sendBusy) return;
+    const agent = people.get(authorId);
+    const reply = suggestionMessage(text, agent?.name ?? '', ownRoom || !agent);
+    if (!outbox.sendReply({ text: reply }, messageId, send.mutate)) return;
     haptic('send');
     jumpToEnd();
-    const agent = people.get(authorId);
-    send.mutate({ text: suggestionMessage(text, agent?.name ?? '', ownRoom || !agent) });
   };
-  const pick = (text: string) => quick && answer(quick.authorId, text);
-  // The assistant's question that still waits here has its card above the reply box instead of chips (Whombat inbox.md).
   const question = useOpenQuestion(messages, decider.id, people, !threadRootId);
-  const quickShown = quick && quick.messageId !== question?.messageId ? quick : null;
-
+  const quickShown =
+    quick && quick.messageId !== question?.messageId && !outbox.answered.has(quick.messageId) ? quick : null;
   // Read up to the newest server message (not in the fixture world, which has no read markers).
   const lastId = [...messages].reverse().find((m) => !m.id.startsWith('msg_local-'))?.id;
   const markReadRef = useRef(markRead.mutate);
@@ -1229,7 +1237,7 @@ export function ChatView({
     actOnGuide: (messageId, input) => actOnGuide(messageId)(input),
     retryTurn,
     askMore: (messageId) => more.mutate({ messageId }),
-    pickQuick: pick,
+    pickQuick: (text) => quick && answer(quick.messageId, quick.authorId, text),
     openRun,
     tryRunAgain,
     openApproval: (number) => navigation.navigate('Approval', { number, back: backLabel }),
@@ -1316,7 +1324,6 @@ export function ChatView({
   const branchRooms = bootstrap.sidebar.branchRooms;
   const earlierRow: MessageRowProps['earlier'] = threadView.more ? (loadingOlder ? 'busy' : 'idle') : 'none';
   const moreBusy = more.isPending;
-  const sendBusy = send.isPending;
   // Each row's menu, iOS's menu and swipe, kept per message while what decides them is the same.
   const rowMenus = useMemo(() => createRowMenus(!!NativeMenuView), []);
   const renderItem = useCallback(
@@ -1568,7 +1575,7 @@ export function ChatView({
     // gives up only the part the keyboard covers.
     <KeyboardAvoidingView style={{ flex: 1 }}>
       <RevealInListContext.Provider value={reveal}>{body}</RevealInListContext.Provider>
-      <OutboxRows conversationId={conversationId} threadRootId={threadRootId} />
+      <OutboxRows conversationId={conversationId} threadRootId={threadRoot} />
       {threadRootId ? (
         // What the agent handed to T3 Code from this thread, in sight above the reply box (t3code-handoff.md AP-6614).
         <ThreadHandoffBar
@@ -1579,13 +1586,13 @@ export function ChatView({
           nameOf={people.name}
         />
       ) : null}
-      {question && !(inbox && !threadRootId) ? (
+      {question && !outbox.answered.has(question.messageId) && !(inbox && !threadRootId) ? (
         <QuestionCard
           question={question}
           asker={people.name(question.authorId)}
-          onAnswer={(text) => answer(question.authorId, text)}
+          onAnswer={(text) => answer(question.messageId, question.authorId, text)}
           onShow={(id) => setJump((j) => ({ id, tap: (j?.tap ?? 0) + 1, over: anchor }))}
-          disabled={send.isPending}
+          disabled={sendBusy}
         />
       ) : null}
       {inbox && !threadRootId ? null : composerTop ? composerTop(() => typed.current) : null}
@@ -1613,19 +1620,14 @@ export function ChatView({
           note={composerNote}
           focusKey={focusKey + replyFocus}
           onSend={(sent) => {
-            // Your own message: to the end, where it shows (MX-01).
             jumpToEnd();
             // Files already on their way with an earlier message stay with it.
             const attachmentIds = filesToSend(uploads.readyIds, filesOnTheirWay.current);
-            // A new thread of the Chat goes with what the box chose for it, then the box follows the default again
-            // (CR-02, AP-2719); a thread's own choice is saved with it already.
+            // Take the composer's runtime choice for the new thread.
             const runtime = threadRootId ? undefined : runtimeChoice?.takeForSend();
             const chosen = runtime ? { runtime } : {};
-            // Every mention canonical (MS-C02): the optimistic bubble shows what the server stores.
             const text = composerText(sent, mentionTargets);
             if (!text.trim() && !attachmentIds.length) return;
-            // Offline (or behind messages still waiting): the outbox keeps it and sends it later.
-            if (outbox.hold({ text, attachmentIds, ...chosen })) return uploads.clearSent(attachmentIds);
             // A new chat shows what it sent by the message's client id (AP-6301).
             const clientId = fresh ? newClientId() : undefined;
             if (clientId) setSentHere((ids) => new Set([...ids, clientId]));
@@ -1635,7 +1637,7 @@ export function ChatView({
               ...chosen,
               ...(clientId ? { clientId } : {}),
             };
-            // Its own follow-up, even when another message goes before its answer is back.
+            if (outbox.hold(variables)) return uploads.clearSent(attachmentIds);
             sendWithFollowUp(
               send.mutateAsync,
               variables,
@@ -1644,7 +1646,6 @@ export function ChatView({
                 done: (result) => {
                   if (result.status !== 'ok') return giveBack({ result }, text);
                   uploads.clearSent(attachmentIds);
-                  // A top-level message in a room is a new thread: the screen opens it (CHT-21, AP-2453).
                   if (!threadRootId) threadStarted.current?.(result.data.message.id);
                 },
                 failed: (error) => giveBack({ error }, text),

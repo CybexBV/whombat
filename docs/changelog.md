@@ -5,12 +5,34 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- A software project no longer stops for your Go ahead when a step changes sensitive files: its reviewer checks
+  those changes line by line, and you get a quiet note with a link as it lands.
+- Starting a prompt in `/code` now goes in three steps: the prompt, then the project, then the AI, where you pick the
+  provider first and then its model and effort.
+- The Software page now animates the rest of a change's journey — flowing streams into checks and joins, amber fix
+  loops flowing back to the thread fixing them, counsel arcs into the Council Chamber, and vertical drops into the next
+  Whombat release and building phone apps — and tapping any card traces the whole chain end to end.
+- Choosing a prompt in `/code` is easier: each prompt says what it does, they're grouped with your recent ones on
+  top, and you can read a prompt's words before you start it.
+- Eighteen new ambitious prompts, from making everything 100× faster to challenging your idea. The ones that need to
+  know what to work on ask you first, and they never merge into main by themselves.
+- “Let it reshape the code” is now “Let it improve nearby code”, which says what it does.
+- The council's wombats wear their maker's colours: Claude in orange, ChatGPT in green and Gemini in blue.
+- The Software page's flowing lines run smoothly: they no longer jump when the numbers update.
 - Whombat settles the T3 Code threads a project starts once it is done with them, so your T3 Code list stays tidy.
 - A software project runs on its own once you approve its roadmap: designs and contracts carry on after their
   review instead of waiting for your Go ahead, and a landing that hits a snag is fixed by the builder without
   starting the work over.
 - When two news sites carry the same story, it can still appear in your news if one site has filled its share of
   headlines.
+- Chat updates its previews when you edit or delete a reply, even while older threads are loading.
+- Chat and Inbox catch up on changes that arrive as the app connects or as you open a thread.
+- Sent replies, edits and pins stay visible when an older chat refresh finishes, and Settled keeps its order and count.
+- Threads keep their latest Settle or Open again change when an earlier response or a refused Undo arrives late.
+- On the phone, Settle and Open again work when you opened the thread from a reply link.
+- On the phone, replies stay in order after a failed send, and answer buttons stay disabled while your reply waits.
+- On the phone, a queued first message opens its chat if the composer is still open when your Whombat sends the message back.
+- Signing out or switching Whombats clears saved drafts and unsent messages from the phone.
 
 ## 5 December 2026
 

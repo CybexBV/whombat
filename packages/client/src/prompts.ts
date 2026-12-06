@@ -3,8 +3,15 @@
  * prompts `/` offers for what was typed, the projects a prompt can run on in the order the picker lists them, and how
  * long ago it ran there.
  */
-import type { Prompt, PromptProject } from '@whombat/core';
+import {
+  type CouncilProviderOption,
+  PROMPT_GROUPS,
+  type Prompt,
+  type PromptGroup,
+  type PromptProject,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
+import { aiModelKey, type DelegationAiDraft, withAiModel } from './delegationAi';
 import { clientTree } from './i18n/catalog';
 import { ASKS_AREA_WORDS } from './i18n/messages/chatWork/asks';
 
@@ -22,7 +29,11 @@ export function promptWords(locale?: string | null) {
     add: w.add,
     edit: w.edit,
     fieldTitle: w.fieldTitle,
+    fieldDescription: w.fieldDescription,
+    fieldDescriptionHint: w.fieldDescriptionHint,
     fieldText: w.fieldText,
+    fieldAsk: w.fieldAsk,
+    fieldAskHint: w.fieldAskHint,
     onRepository: w.onRepository,
     onRepositoryHint: w.onRepositoryHint,
     ownIt: w.ownIt,
@@ -163,16 +174,24 @@ export function promptSlug(title: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+type Searchable = Pick<Prompt, 'title'> & Partial<Pick<Prompt, 'description' | 'skills'>>;
+
 /**
- * The prompts `/` offers for what was typed after it, in the list's order: all of them for nothing typed, else those
- * with a word of the title that starts with it (`/te` finds “Prune the tests”).
+ * The prompts offered for what was typed, in the list's order: all of them for nothing typed, else those with a word
+ * of the title that starts with it (`/te` finds “Prune the tests”), or whose description or skills have it.
  */
-export function promptsFor<P extends Pick<Prompt, 'title'>>(prompts: readonly P[], query = ''): P[] {
+export function promptsFor<P extends Searchable>(prompts: readonly P[], query = ''): P[] {
   const q = promptSlug(query);
   if (!q) return [...prompts];
+  const words = query.trim().toLowerCase();
   return prompts.filter((p) => {
     const slug = promptSlug(p.title);
-    return slug.startsWith(q) || slug.includes(`-${q}`);
+    return (
+      slug.startsWith(q) ||
+      slug.includes(`-${q}`) ||
+      (p.description ?? '').toLowerCase().includes(words) ||
+      (p.skills ?? []).some((s) => s.includes(words))
+    );
   });
 }
 
@@ -180,6 +199,53 @@ export function promptsFor<P extends Pick<Prompt, 'title'>>(prompts: readonly P[
 export function promptPreview(text: string, max = 90): string {
   const first = text.trim().split('\n')[0] ?? '';
   return first.length <= max ? first : `${first.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** The line under a prompt's title: its description, else its words' first line. */
+export function promptSummary(prompt: Pick<Prompt, 'text'> & Partial<Pick<Prompt, 'description'>>): string {
+  return prompt.description?.trim() || promptPreview(prompt.text);
+}
+
+/** A section of the prompt pickers: the recently run ones, then each group in order. */
+export interface PromptSection<P> {
+  id: PromptGroup | 'recent';
+  prompts: P[];
+}
+
+/** How many recently run prompts the pickers put on top. */
+export const RECENT_PROMPTS = 3;
+
+/**
+ * The pickers' sections for what was typed: the prompts run most recently on top (only while nothing is typed, and
+ * only when there are other prompts besides), then each group in `PROMPT_GROUPS` order, in the list's order within
+ * it. A recent prompt shows in its own group too. Empty sections are left out.
+ */
+export function promptSections<P extends Searchable & Pick<Prompt, 'runs'> & Partial<Pick<Prompt, 'group'>>>(
+  prompts: readonly P[],
+  query = '',
+): PromptSection<P>[] {
+  const found = promptsFor(prompts, query);
+  const sections: PromptSection<P>[] = [];
+  if (!query.trim() && prompts.length > RECENT_PROMPTS) {
+    const recent = found
+      .filter((p) => p.runs.length > 0)
+      .sort((a, b) => ((a.runs[0]?.at ?? '') < (b.runs[0]?.at ?? '') ? 1 : -1))
+      .slice(0, RECENT_PROMPTS);
+    if (recent.length) sections.push({ id: 'recent', prompts: recent });
+  }
+  for (const group of PROMPT_GROUPS) {
+    const inGroup = found.filter((p) => (p.group ?? 'yours') === group);
+    if (inGroup.length) sections.push({ id: group, prompts: inGroup });
+  }
+  return sections;
+}
+
+/** Whether a prompt can go to its project with this answer: one that asks a question needs one. */
+export function promptAnswerReady(
+  prompt: Partial<Pick<Prompt, 'ask'>>,
+  answer: string | null | undefined,
+): boolean {
+  return !prompt.ask || (answer ?? '').trim().length > 0;
 }
 
 export interface PromptProjectRow extends PromptProject {
@@ -221,4 +287,42 @@ export function promptRanWord(at: string, now: Date = new Date(), locale?: strin
   if (days < 14) return interpolate(w.ranDaysAgo, { days });
   const year = then.getFullYear() === now.getFullYear() ? '' : ` ${then.getFullYear()}`;
   return interpolate(w.ranOn, { date: `${then.getDate()} ${months[then.getMonth()] ?? ''}${year}` });
+}
+
+/** The `/code` launcher's last step: the provider first, then that provider's models (Whombat docs/decisions/prompts.md). */
+export interface PromptAiProviders {
+  /** T3 Code's own providers in its order, the one chosen now marked; none marked: T3 Code's default. */
+  providers: { id: string; name: string; on: boolean }[];
+  /** The chosen provider's models in T3 Code's order, the one chosen now marked; empty while it is T3 Code's default. */
+  models: { key: string; label: string; on: boolean }[];
+}
+
+export function promptAiProviders(
+  options: readonly CouncilProviderOption[],
+  draft: DelegationAiDraft,
+): PromptAiProviders {
+  const chosen = aiModelKey(draft.provider, draft.model);
+  const provider = options.find((p) => p.id === draft.provider) ?? null;
+  return {
+    providers: options.map((p) => ({ id: p.id, name: p.name, on: p.id === provider?.id })),
+    models: (provider?.models ?? []).map((m) => {
+      const key = aiModelKey(provider?.id ?? null, m.id);
+      return { key, label: m.label, on: key === chosen };
+    }),
+  };
+}
+
+/**
+ * The draft with another provider: the same one keeps its model, another one starts on its first model (T3 Code lists
+ * its best first), with the effort kept when that model takes it. Null is T3 Code's default.
+ */
+export function withAiProvider(
+  options: readonly CouncilProviderOption[],
+  draft: DelegationAiDraft,
+  providerId: string | null,
+): DelegationAiDraft {
+  if (!providerId) return { provider: null, model: null, effort: null, fast: null };
+  if (draft.provider === providerId && draft.model) return draft;
+  const first = options.find((p) => p.id === providerId)?.models[0];
+  return first ? withAiModel(options, draft, aiModelKey(providerId, first.id)) : draft;
 }

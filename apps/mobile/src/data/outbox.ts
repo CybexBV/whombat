@@ -9,7 +9,7 @@
  */
 import { backoffDelay } from '@whombat/client';
 import { newClientId } from '@whombat/client/query';
-import type { ChatRuntime } from '@whombat/core';
+import type { ChatRuntime, Message } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
 import type { SecureBox } from './secureBox';
 
@@ -19,7 +19,11 @@ export interface OutboxMessage {
   burrow: string;
   conversationId: string;
   threadRootId: string | null;
+  /** Group a previously saved reply link with its root. Keep the original target in a repeated send. */
+  resolvedThreadRootId?: string;
   text: string;
+  /** The question whose answer control sent this reply. */
+  quickReplyTo?: string;
   /** Files already uploaded when it was written. */
   attachmentIds?: string[];
   /**
@@ -35,8 +39,10 @@ export interface OutboxMessage {
   attempts: number;
 }
 
+type SentOutcome = { kind: 'sent'; messageId?: string; message?: Message };
+
 export type SendOutcome =
-  | { kind: 'sent' }
+  | SentOutcome
   /**
    * Not now: offline, the session went, no answer. Still connected, it is tried again by itself after a growing pause;
    * otherwise on the next connection.
@@ -61,13 +67,17 @@ const TRANSIENT = new Set([
  * it is no longer this phone's to send), it couldn't be reached, or it refused (the reason shown under the message).
  */
 export function sendOutcome(
-  answer: { result: { status: string; message?: string } } | { error: unknown },
+  answer: { result: { status: string; message?: string; data?: { message?: Message } } } | { error: unknown },
   locale?: string,
 ): SendOutcome {
   const { t } = mobileTranslator(locale);
   if ('result' in answer) {
     const { result } = answer;
-    if (result.status === 'ok' || result.status === 'pending_approval') return { kind: 'sent' };
+    if (result.status === 'ok') {
+      const message = result.data?.message;
+      return message ? { kind: 'sent', messageId: message.id, message } : { kind: 'sent' };
+    }
+    if (result.status === 'pending_approval') return { kind: 'sent' };
     return { kind: 'failed', error: result.message?.trim() || t('data.outbox.refused') };
   }
   const error = answer.error as {
@@ -89,11 +99,32 @@ export function sendOutcome(
   return { kind: 'failed', error: t('data.outbox.wentWrong') };
 }
 
-/** The next message to send: the oldest waiting one whose conversation has nothing failed or sending before it. */
-export function nextToSend(items: readonly OutboxMessage[]): OutboxMessage | null {
+const queueThread = (item: OutboxMessage) => item.resolvedThreadRootId ?? item.threadRootId;
+
+/** The next message to send: the oldest waiting one with no earlier message in its destination. */
+export function nextToSend(
+  items: readonly OutboxMessage[],
+  unknownThread: (item: OutboxMessage) => boolean = () => false,
+  failedLookups?: ReadonlySet<string>,
+): OutboxMessage | null {
   const held = new Set<string>();
+  const unresolved = new Set<string>();
+  const earlierReplies = new Set<string>();
   for (const item of items) {
-    const lane = `${item.conversationId}|${item.threadRootId ?? ''}`;
+    const rootId = queueThread(item);
+    if (unknownThread(item)) {
+      // The box can still accept the original address. Send it when no earlier reply could share its thread.
+      if (item.state === 'waiting' && failedLookups?.has(item.id) && !earlierReplies.has(item.conversationId))
+        return item;
+      unresolved.add(item.conversationId);
+      earlierReplies.add(item.conversationId);
+      continue;
+    }
+    if (rootId) {
+      earlierReplies.add(item.conversationId);
+      if (unresolved.has(item.conversationId)) continue;
+    }
+    const lane = `${item.conversationId}|${rootId ?? ''}`;
     if (held.has(lane)) continue;
     if (item.state === 'waiting') return item;
     held.add(lane);
@@ -107,7 +138,7 @@ export function outboxFor(
   conversationId: string,
   threadRootId: string | null,
 ): OutboxMessage[] {
-  return items.filter((i) => i.conversationId === conversationId && i.threadRootId === threadRootId);
+  return items.filter((i) => i.conversationId === conversationId && queueThread(i) === threadRootId);
 }
 
 /** The line under a waiting message. */
@@ -123,12 +154,34 @@ export function outboxLabel(item: Pick<OutboxMessage, 'state' | 'error'>, locale
   }
 }
 
+type AnswerLocation = { conversationId: string; inThread: boolean };
+type SeenReply = Pick<Message, 'id' | 'clientId'>;
+
+type AnswerReceipt = AnswerLocation & {
+  clientId: string;
+  messageId?: string;
+  earlierReads: WeakSet<Promise<unknown>>;
+};
+
+export type ReplyRead = AnswerLocation & {
+  request: Promise<unknown>;
+  coversQuestion: (id: string) => boolean;
+};
+
 export interface Outbox {
   items(): readonly OutboxMessage[];
+  hasPending(conversationId: string, rootId: string | null, onlyAnswers?: boolean): boolean;
+  learnCachedThreadRoots(): void;
+  answered(): ReadonlyMap<string, AnswerReceipt>;
+  seeReplies(messages: readonly SeenReply[], deleted: ReadonlySet<string>, read?: ReplyRead): void;
   subscribe(listener: () => void): () => void;
-  /** Reads what was kept on the device (once, at start). */
+  /** Starts the outbox and reads what was kept on the device. */
   load(): Promise<void>;
-  add(input: Omit<OutboxMessage, 'id' | 'createdAt' | 'state' | 'attempts'> & { id?: string }): OutboxMessage;
+  ready(): boolean;
+  add(
+    input: Omit<OutboxMessage, 'id' | 'createdAt' | 'state' | 'attempts'> & { id?: string },
+    onConfirmed?: (messageId: string) => void,
+  ): OutboxMessage;
   retry(id: string): void;
   remove(id: string): void;
   /**
@@ -138,7 +191,7 @@ export interface Outbox {
   flush(): Promise<void>;
   /** Drops the pending try-again (the connection went: coming back flushes anyway). */
   pause(): void;
-  /** The outbox is left: no try-again from now on (until something calls `flush` again). */
+  /** The outbox is left: pending reads and sends stop changing it. */
   dispose(): void;
 }
 
@@ -147,53 +200,206 @@ export function createOutbox(input: {
   /** The storage scope (`managed:<org>/<Whombat>`). */
   scope: string;
   send(item: OutboxMessage): Promise<SendOutcome>;
+  cachedThreadRoot?(item: OutboxMessage): string | undefined;
+  resolveThreadRoot?(item: OutboxMessage): Promise<string | null>;
   canSend(): boolean;
-  /** A message went out (refresh its conversation). */
-  onSent?(item: OutboxMessage): void;
+  /** Reads on their way when an answer is confirmed can still omit that answer. */
+  readsInProgress?(): Promise<unknown>[];
+  /** Applies a successful outcome before removing the message from the outbox. */
+  onSent?(item: OutboxMessage, outcome: SentOutcome): void;
   now?: () => number;
   /** The app's language now, for the reason kept under a message that wasn't sent. */
   locale?: () => string | undefined;
 }): Outbox {
   const { box, scope } = input;
+  const resolveThreadRoot = input.resolveThreadRoot;
+  const unknownThread = (item: OutboxMessage) =>
+    !!resolveThreadRoot && item.threadRootId !== null && item.resolvedThreadRootId === undefined;
   const now = input.now ?? Date.now;
   let items: OutboxMessage[] = [];
+  let answered = new Map<string, AnswerReceipt>();
+  const seenWhileSending = new Map<string, string>();
+  let ready = false;
+  let loading: Promise<void> | null = null;
+  let cancelRestoreDelay: (() => void) | null = null;
   let flushing: Promise<void> | null = null;
   // The one pending try-again after a send without an answer (a box restarting for an update): without it nothing
   // would send the message again until the connection changed, and it would wait for ever.
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let saveRetry: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  let generation = 0;
+  let offWipe: (() => void) | null = null;
+  const removedBeforeRestore = new Set<string>();
+  const confirmations = new Map<string, (messageId: string) => void>();
   const listeners = new Set<() => void>();
 
-  const set = (next: OutboxMessage[]) => {
+  const toWaiting = (item: OutboxMessage): OutboxMessage =>
+    item.state === 'sending' ? { ...item, state: 'waiting' } : item;
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
+
+  const clearSaveRetry = () => {
+    if (saveRetry !== null) clearTimeout(saveRetry);
+    saveRetry = null;
+  };
+  const save = (next: OutboxMessage[], started: number, attempts = 0) => {
+    // Keep the request id of each send on disk so a restart can ask about the same send.
+    const kept = next.map(toWaiting);
+    void (kept.length ? box.save(scope, 'outbox', kept) : box.remove(scope, 'outbox')).catch(() => {
+      if (started !== generation || items !== next) return;
+      saveRetry = setTimeout(() => {
+        saveRetry = null;
+        save(next, started, attempts + 1);
+      }, backoffDelay(attempts));
+    });
+  };
+  const set = (next: OutboxMessage[], persist = ready) => {
+    clearSaveRetry();
     items = next;
-    for (const l of [...listeners]) l();
-    // What is on the device follows every change; an empty outbox leaves no file.
-    const kept = next.map((i) => (i.state === 'sending' ? { ...i, state: 'waiting' as const } : i));
-    void (kept.length ? box.save(scope, 'outbox', kept) : box.remove(scope, 'outbox')).catch(() => {});
+    if (persist) save(next, generation);
+    notify();
   };
   const update = (id: string, patch: Partial<OutboxMessage>) =>
     set(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+
+  const withCachedThreadRoots = (rows: OutboxMessage[]): OutboxMessage[] => {
+    if (!input.cachedThreadRoot || !rows.some(unknownThread)) return rows;
+    const mapped = rows.map((item) => {
+      const rootId = unknownThread(item) ? input.cachedThreadRoot?.(item) : undefined;
+      return rootId ? { ...item, resolvedThreadRootId: rootId } : item;
+    });
+    return mapped.some((item, index) => item !== rows[index]) ? mapped : rows;
+  };
+
+  const reconcile = (added: OutboxMessage[]) => {
+    const removed = new Set(removedBeforeRestore);
+    return box.update<OutboxMessage[]>(scope, 'outbox', (saved) => {
+      // Include every startup addition. An earlier append may have failed while a later one got to disk.
+      const pending = new Map(added.map((item) => [item.id, item]));
+      const earlier: OutboxMessage[] = [];
+      for (const item of Array.isArray(saved) ? saved : []) {
+        if (removed.has(item.id)) continue;
+        if (pending.has(item.id)) pending.set(item.id, item);
+        else earlier.push(item);
+      }
+      const next = [...earlier, ...pending.values()];
+      return next.length ? next : null;
+    });
+  };
 
   const clearRetry = () => {
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = null;
   };
+  const releaseWork = () => {
+    generation++;
+    cancelRestoreDelay?.();
+    loading = null;
+    flushing = null;
+    removedBeforeRestore.clear();
+    confirmations.clear();
+    seenWhileSending.clear();
+    answered = new Map();
+    clearRetry();
+    clearSaveRetry();
+  };
   const retryLater = (attempts: number) => {
     clearRetry();
-    if (disposed || !input.canSend() || !nextToSend(items)) return;
+    if (disposed || !input.canSend() || (!nextToSend(items, unknownThread) && !items.some(unknownThread)))
+      return;
     retryTimer = setTimeout(() => {
       retryTimer = null;
       void flush();
     }, backoffDelay(attempts));
   };
 
-  const run = async () => {
+  const waitToRestore = (attempt: number) =>
+    new Promise<void>((resume) => {
+      const done = () => {
+        cancelRestoreDelay = null;
+        resume();
+      };
+      const timer = setTimeout(done, backoffDelay(attempt));
+      cancelRestoreDelay = () => {
+        clearTimeout(timer);
+        done();
+      };
+    });
+
+  const restore = async (started: number) => {
+    let attempts = 0;
+    while (started === generation) {
+      const added = items;
+      let saved: OutboxMessage[] | null;
+      try {
+        // Read the latest disk contents when there were changes, and commit them before sending.
+        saved =
+          added.length || removedBeforeRestore.size
+            ? await reconcile(added)
+            : await box.load<OutboxMessage[]>(scope, 'outbox');
+      } catch {
+        // Storage can still contain messages or a deletion that didn't take. Retry before using the queue.
+        if (started !== generation) return;
+        await waitToRestore(attempts++);
+        continue;
+      }
+      if (started !== generation) return;
+      if (items !== added) continue;
+      removedBeforeRestore.clear();
+      ready = true;
+      const restored = Array.isArray(saved) ? saved.map(toWaiting) : [];
+      const known = withCachedThreadRoots(restored);
+      set(known, known !== restored);
+      return;
+    }
+  };
+  const load = () => {
+    disposed = false;
+    offWipe ??= box.onWipe(() => {
+      // The wipe already ordered removal on disk. Discard its old messages and any sends waiting for an answer.
+      releaseWork();
+      ready = true;
+      set([], false);
+    });
+    if (ready) return Promise.resolve();
+    loading ??= restore(generation);
+    return loading;
+  };
+
+  const run = async (started: number) => {
     clearRetry();
-    for (;;) {
-      if (disposed) return;
+    await load();
+    const deferredLookups = new Set<string>();
+    while (started === generation) {
       if (!input.canSend()) return;
-      const next = nextToSend(items);
-      if (!next) return;
+      const next = nextToSend(items, unknownThread, deferredLookups);
+      if (!next) {
+        const unresolved = items.find((item) => unknownThread(item) && !deferredLookups.has(item.id));
+        if (!unresolved || !resolveThreadRoot) {
+          if (deferredLookups.size && items.some((item) => item.state === 'waiting')) retryLater(1);
+          return;
+        }
+        try {
+          const rootId = await resolveThreadRoot(unresolved);
+          if (started !== generation) return;
+          if (
+            rootId &&
+            items.some(
+              (item) =>
+                item.id === unresolved.id &&
+                item.threadRootId === unresolved.threadRootId &&
+                unknownThread(item),
+            )
+          )
+            update(unresolved.id, { resolvedThreadRootId: rootId });
+          else deferredLookups.add(unresolved.id);
+        } catch {
+          deferredLookups.add(unresolved.id);
+        }
+        continue;
+      }
       update(next.id, { state: 'sending' });
       let outcome: SendOutcome;
       try {
@@ -201,10 +407,28 @@ export function createOutbox(input: {
       } catch (error) {
         outcome = sendOutcome({ error }, input.locale?.());
       }
+      if (started !== generation) return;
       if (!items.some((i) => i.id === next.id)) continue; // deleted while it was on its way
       if (outcome.kind === 'sent') {
-        set(items.filter((i) => i.id !== next.id));
-        input.onSent?.(next);
+        if (next.quickReplyTo)
+          answered = new Map(answered).set(next.quickReplyTo, {
+            clientId: next.id,
+            messageId: outcome.messageId ?? seenWhileSending.get(next.id),
+            conversationId: next.conversationId,
+            inThread: next.threadRootId !== null,
+            earlierReads: new WeakSet(input.readsInProgress?.()),
+          });
+        try {
+          input.onSent?.(next, outcome);
+        } finally {
+          if (started === generation) {
+            seenWhileSending.delete(next.id);
+            const confirm = confirmations.get(next.id);
+            confirmations.delete(next.id);
+            set(items.filter((i) => i.id !== next.id));
+            if (outcome.messageId && started === generation) confirm?.(outcome.messageId);
+          }
+        }
       } else if (outcome.kind === 'failed') {
         update(next.id, { state: 'failed', error: outcome.error });
       } else {
@@ -225,29 +449,70 @@ export function createOutbox(input: {
   };
 
   const flush = () => {
-    flushing ??= run().finally(() => {
-      flushing = null;
+    if (disposed) return Promise.resolve();
+    const started = generation;
+    flushing ??= run(started).finally(() => {
+      if (started === generation) flushing = null;
     });
     return flushing;
   };
 
   return {
     items: () => items,
+    learnCachedThreadRoots() {
+      if (!ready || disposed) return;
+      const mapped = withCachedThreadRoots(items);
+      if (mapped !== items) {
+        set(mapped);
+        if (input.canSend()) void flush();
+      }
+    },
+    hasPending(conversationId, rootId, onlyAnswers) {
+      return items.some(
+        (item) =>
+          item.conversationId === conversationId &&
+          (!onlyAnswers || item.quickReplyTo) &&
+          (queueThread(item) === rootId || (rootId !== null && unknownThread(item))),
+      );
+    },
+    answered: () => answered,
+    seeReplies(messages, deleted, read) {
+      const byClient = (id: string) =>
+        messages.find((m) => m.clientId === id && !m.id.startsWith('msg_local-'));
+      for (const item of items) {
+        if (!item.quickReplyTo || item.state !== 'sending') continue;
+        const reply = byClient(item.id);
+        if (reply) seenWhileSending.set(item.id, reply.id);
+      }
+      let next: Map<string, AnswerReceipt> | undefined;
+      for (const [questionId, answer] of answered) {
+        const messageId = answer.messageId ?? byClient(answer.clientId)?.id;
+        const missingFromNewRead =
+          read &&
+          !answer.earlierReads.has(read.request) &&
+          read.conversationId === answer.conversationId &&
+          read.inThread === answer.inThread &&
+          read.coversQuestion(questionId) &&
+          !messages.some((message) => message.id === messageId);
+        if ((messageId && deleted.has(messageId)) || missingFromNewRead) {
+          next ??= new Map(answered);
+          next.delete(questionId);
+        } else if (messageId && messageId !== answer.messageId) {
+          next ??= new Map(answered);
+          next.set(questionId, { ...answer, messageId });
+        }
+      }
+      if (!next) return;
+      answered = next;
+      notify();
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    async load() {
-      const kept = await box.load<OutboxMessage[]>(scope, 'outbox').catch(() => null);
-      if (!Array.isArray(kept) || kept.length === 0) return;
-      // Ones written since (before the file was read) come after the kept ones.
-      const known = new Set(kept.map((i) => i.id));
-      set([
-        ...kept.map((i) => (i.state === 'sending' ? { ...i, state: 'waiting' as const } : i)),
-        ...items.filter((i) => !known.has(i.id)),
-      ]);
-    },
-    add(message) {
+    load,
+    ready: () => ready,
+    add(message, onConfirmed) {
       const item: OutboxMessage = {
         ...message,
         id: message.id ?? newClientId(now),
@@ -255,28 +520,47 @@ export function createOutbox(input: {
         state: 'waiting',
         attempts: 0,
       };
-      set([...items, item]);
+      if (!disposed) {
+        const next = [...items, item];
+        if (!ready) {
+          // Save new messages without waiting for the screen's restore or replacing the saved queue.
+          void load();
+          void reconcile(next).catch(() => {});
+        }
+        if (onConfirmed) confirmations.set(item.id, onConfirmed);
+        set(next);
+      }
       return item;
     },
     retry(id) {
+      if (disposed) return;
       const item = items.find((i) => i.id === id);
       if (item?.state !== 'failed') return;
       const { error: _error, ...rest } = item;
       set(items.map((i) => (i.id === id ? { ...rest, state: 'waiting', attempts: 0 } : i)));
     },
     remove(id) {
-      set(items.filter((i) => i.id !== id));
-      if (!nextToSend(items)) clearRetry();
+      if (disposed) return;
+      confirmations.delete(id);
+      seenWhileSending.delete(id);
+      const next = items.filter((i) => i.id !== id);
+      if (!ready) {
+        removedBeforeRestore.add(id);
+        void reconcile(next).catch(() => {});
+      }
+      set(next);
+      if (!nextToSend(items, unknownThread) && !items.some(unknownThread)) clearRetry();
+      // Deleting a refused message can free the next one in that conversation.
+      else if (!disposed && !retryTimer) void flush();
     },
-    flush() {
-      // Used again (a remount): it may try again by itself as before.
-      disposed = false;
-      return flush();
-    },
+    flush,
     pause: clearRetry,
     dispose() {
       disposed = true;
-      clearRetry();
+      releaseWork();
+      offWipe?.();
+      offWipe = null;
+      items = items.map(toWaiting);
     },
   };
 }

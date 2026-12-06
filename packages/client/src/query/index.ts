@@ -4,10 +4,12 @@
  */
 export * from './apply';
 export * from './cache';
+export { trackThreadSettlement } from './chatThreads';
 export * from './connect';
 export * from './finance';
 export * from './inboxRead';
 export * from './keys';
+export { messageThreadQueries, refreshMessageReads } from './messageReads';
 export * from './optimistic';
 export * from './options';
 export * from './reducers';

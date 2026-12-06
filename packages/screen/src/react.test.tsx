@@ -525,7 +525,7 @@ describe('the Software page', () => {
     expect(html).toContain('data-view="flows"');
     expect(html).toContain('scale(1)');
     // The elders sit in their makers' order: Claude's, ChatGPT's, Gemini's.
-    const order = ['tinker-thinking', 'scholar-agrees', 'weaver-thinking'].map((p) =>
+    const order = ['weaver-thinking', 'tinker-agrees', 'scholar-thinking'].map((p) =>
       html.indexOf(`/art/${p}.webp`),
     );
     expect(order.every((at) => at > 0)).toBe(true);
@@ -634,7 +634,10 @@ describe('the Software page', () => {
   it('keeps the council on its bench, resting, while none sits', () => {
     const html = page({ ...FIXTURE_FLOWS_VIEW, council: undefined }, { pictures: true });
     expect(html).toContain(SCREEN_WORDS.flows.noCouncil);
-    for (const elder of ['scholar', 'tinker', 'weaver']) expect(html).toContain(`/art/${elder}-resting.webp`);
+    // Each maker's elder in its colours, in the makers' order: Claude's, ChatGPT's, Gemini's.
+    const order = ['weaver', 'tinker', 'scholar'].map((e) => html.indexOf(`/art/${e}-resting.webp`));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(4);
   });
 
@@ -712,6 +715,28 @@ describe('the Software page', () => {
     expect(html).not.toContain('Sorting receipts from mail');
     expect(html.match(/data-thread=/g)).toHaveLength(open.threads.length);
     expect(html.match(/data-from=/g)?.length).toBe(page(open).match(/data-from=/g)?.length);
+    // Delivery, fix-loop, counsel and release streams render the same shapes on a locked screen without leaking titles.
+    expect(html.match(/data-way-stream=/g)?.length).toBe(page(open).match(/data-way-stream=/g)?.length);
+  });
+
+  it('draws right-hand delivery, fix-loop, counsel and vertical release streams, part ticks and milestone nodes', () => {
+    const html = page(FIXTURE_FLOWS_VIEW);
+    expect(html).toContain('data-way-stream="counsel"');
+    expect(html).toContain('data-way-stream="join"');
+    expect(html).toContain('data-way-stream="fix"');
+    expect(html).toContain('data-way-stream="release"');
+    expect(html).toContain('data-way-stream="app"');
+    expect(html).toContain('data-junction="check-join"');
+    expect(html).toContain('data-junction="join-release"');
+    // Quiet fixture has a 3-part check that renders part ticks on its active segment.
+    const quiet = page(FIXTURE_FLOWS_VIEW_QUIET);
+    expect(quiet).toContain('data-ticks="3"');
+    // Still fixture draws no delivery streams at all.
+    const still = page(FIXTURE_FLOWS_VIEW_STILL);
+    expect(still).not.toContain('data-way-stream=');
+    // Settings preview renders no buttons anywhere in On its way either.
+    const preview = draw(FIXTURE_SOFTWARE_GRID, { width: 1280, height: 800, editing: true });
+    expect(preview).not.toContain('<button');
   });
 
   it('says what isn’t connected, and what doesn’t answer just now', () => {

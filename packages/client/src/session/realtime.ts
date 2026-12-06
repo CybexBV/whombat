@@ -2,10 +2,9 @@
  * `createSessionRealtime(session)` — the `Realtime` interface (what every hook and cache reducer uses) over
  * appliance-session subscriptions instead of the `/ws` socket (AP-11). Differences to the socket:
  *
- * - One session subscription holds every topic (ref-counted exactly like the socket); the appliance resumes it
- *   from its own cursor after reconnects, so a reconnect is *not* a resync unless the appliance says so;
- * - `snapshot_required` (retention expired, restart, changed access) and a subscription that could not resume
- *   become `onResync({ reason: 'snapshot' })`, which invalidates what those topics feed;
+ * - One session subscription holds every topic (ref-counted exactly like the socket). When the appliance resumes
+ *   from its cursor after a reconnect, no refetch is needed.
+ * - A fresh subscription, a newly acknowledged topic, or `snapshot_required` invalidates the affected reads.
  * - `session()` (burrow and principal for the cache reducers) comes from the held `burrow:` and `me:` topics.
  */
 import { parseTopic, type RealtimeEvent, type RealtimeEventOf, type RealtimeEventType } from '@whombat/core';
@@ -46,6 +45,7 @@ export function createSessionRealtime(
   let seq = 0;
   let everOpen = session.state().status === 'open';
   let ready = false;
+  let covered = new Set<string>();
   let offState: (() => void) | null = null;
 
   const listeners = {
@@ -71,6 +71,7 @@ export function createSessionRealtime(
     }
     if (!refs.size) return;
     ready = false;
+    covered.clear();
     sub = session.subscribe([...refs.keys()], {
       onEvent(e) {
         let event: RealtimeEvent;
@@ -105,12 +106,26 @@ export function createSessionRealtime(
         if (!heard && refs.has(e.topic)) resync({ reason: 'gap', topics: [e.topic] });
       },
       onSnapshotRequired({ topics }) {
-        resync({ reason: 'snapshot', topics: topics.filter((t) => refs.has(t)) });
+        // After reconnect this can name the whole request. Added topics catch up when they are acknowledged.
+        const affected = topics.filter((t) => refs.has(t) && (!ready || covered.has(t)));
+        resync({ reason: 'snapshot', topics: affected });
       },
-      onReady({ resumed }) {
-        // The first answer of a fresh subscription has nothing to resume; later ones might have lost events.
-        if (ready && !resumed) resync({ reason: 'reconnect', topics: [...refs.keys()] });
+      onReady({ resumed, topics, denied }) {
+        const reason = ready ? 'reconnect' : 'snapshot';
         ready = true;
+        const current = new Set(
+          [...(topics ?? refs.keys())].filter(
+            (topic) => refs.has(topic) && !denied.some((entry) => entry.topic === topic),
+          ),
+        );
+        // The shared cursor can have passed events on topics we weren't following. A fresh subscription has no
+        // history to replay at all. In both cases reload the affected reads once these topics are live.
+        // An older session can acknowledge a previous topic set. Refresh again with each acknowledgment it sends.
+        const missed = [...current].filter(
+          (topic) => topics === undefined || !resumed || !covered.has(topic),
+        );
+        covered = current;
+        resync({ reason: resumed ? 'snapshot' : reason, topics: missed });
       },
     });
   }
@@ -181,6 +196,7 @@ export function createSessionRealtime(
           if (count > 0) refs.set(topic, count);
           else {
             refs.delete(topic);
+            covered.delete(topic);
             removed = true;
           }
         }

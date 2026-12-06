@@ -1,8 +1,9 @@
 /**
  * The council's elders (app council-web.md, council-phone.md): each member of a council painted as an old, wise wombat
  * from Dusty's world, seated to the chest at the council's table, in front of the burrow's painted wall
- * (docs/design-handoff/dusty/approved/council/). The seat chooses the elder (the scholar, the tinker, the weaver, the
- * wanderer), never the company: the plaque in front of it says who it is. How it sits says how it is doing
+ * (docs/design-handoff/dusty/approved/council/). Each wears its maker's colour, so a glance tells who sits where: Claude
+ * the weaver in her orange shawl, ChatGPT the tinker in his green waistcoat, Gemini the scholar in his blue cardigan, any
+ * other the wanderer (`councilElders`); the plaque in front says who it is. How it sits says how it is doing
  * (`ElderPose`): every elder has one painting per pose.
  *
  * Pure: names and a small SVG string, which the web puts inline and the phone draws with `SvgXml`. The pictures' files
@@ -33,6 +34,51 @@ export type ElderName = (typeof ELDERS)[number];
 export function elderAt(seat: number): ElderName {
   const n = ELDERS.length;
   return ELDERS[((Math.trunc(seat) % n) + n) % n] ?? 'scholar';
+}
+
+/** A council member's maker, for its elder's colours. */
+export type ElderMaker = 'claude' | 'openai' | 'gemini';
+
+/** The elder who wears each maker's colour. */
+export const ELDER_OF_MAKER: Readonly<Record<ElderMaker, ElderName>> = {
+  claude: 'weaver',
+  openai: 'tinker',
+  gemini: 'scholar',
+};
+
+/** Who takes a seat whose maker has no colour of its own, or whose maker's elder already sits: the wanderer first. */
+const SPARE: readonly ElderName[] = ['wanderer', 'scholar', 'tinker', 'weaver'];
+
+/**
+ * A member's maker from what the card knows of it (its mark, its provider's name, its model): null for one without
+ * colours of its own.
+ */
+export function elderMakerOf(...hints: readonly (string | null | undefined)[]): ElderMaker | null {
+  const text = hints.filter(Boolean).join(' ').toLowerCase();
+  if (/\b(claude|anthropic|opus|sonnet|haiku|fable)\b/.test(text)) return 'claude';
+  if (/\b(openai|chatgpt|codex|gpt)/.test(text)) return 'openai';
+  if (/\b(gemini|google)\b/.test(text)) return 'gemini';
+  return null;
+}
+
+/**
+ * The elders at a council's table, one per seat in the seats' order: each the elder in its maker's colour. Two seats
+ * of one maker can't both wear it: the first does, the other takes a free elder, as does a maker without colours.
+ */
+export function councilElders(makers: readonly (ElderMaker | null)[]): ElderName[] {
+  const taken = new Set<ElderName>();
+  const own = makers.map((maker) => {
+    const elder = maker ? ELDER_OF_MAKER[maker] : null;
+    if (!elder || taken.has(elder)) return null;
+    taken.add(elder);
+    return elder;
+  });
+  return own.map((elder, seat) => {
+    if (elder) return elder;
+    const spare = SPARE.find((e) => !taken.has(e)) ?? elderAt(seat);
+    taken.add(spare);
+    return spare;
+  });
 }
 
 /**

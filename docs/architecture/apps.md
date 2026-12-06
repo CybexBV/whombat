@@ -7,12 +7,53 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 The web app (hosted at app.whombat.com, and served by the box on its direct listener) and the
 Android app speak only the encrypted session, through `@whombat/client`, whose reducers apply realtime frames to the
 query cache. On `app.whombat.com`, multiple Whombats connect in parallel through each box's encrypted door (`wss://<name>.whombat.app/v1/direct`, racing Tailscale first) inside a shared `SessionPool` coordinated across browser tabs (`createTabCoordinator`), keeping background sessions interactive-only with `viewing.set(null)` so phone pushes stay active; the name at the top of the sidebar opens All Whombats or any single Whombat, with a red count beside one Whombat's name for what waits in the others and a corner health dot derived from `home.overview.things` (`unifiedSwitchMenu` in `@whombat/client/unified`). All Whombats is the one-Whombat app with every Whombat's Chat, Inbox, Search (`⌘K` / `Ctrl+K`), and compact Automations rows in it, each naming its Whombat: it has its own router (`/all`, `/all/inbox`, `/all/automations`, `/all/search`), draws each row inside its own Whombat's providers (`BoxProviders` over that Whombat's pool session, piping realtime events once), merges the lists (`mergeNewestFirst`, `mergeInboxViews`), labels Profile and Settings explicitly per Whombat in the account menu, and opens any other page in that Whombat. Each Whombat's agent is drawn in its own look (an `AgentLookProvider` at the root of a Whombat's screens and around each box's rows; the name menu and the rows badge the Whombat's mark with its agent's head), the app keeps every Whombat's agent name and look in its registry, and when two share a name it asks once on that Whombat's main screen, Pick a name or Keep both ([agent-looks.md](../decisions/agent-looks.md)). One-touch passkey sign-in on `app.whombat.com` (and mobile, falling back to `whombat.app`) verifies through Control's unified `POST /v1/auth/passkeys/sign-in` and enrolls every box on the owner-signed list directly; desktop Web Push works with or without a Link login (using `push.token.set` over each box's encrypted session when signed in without a Control cookie) and carries `from` so clicking a notification switches straight to that Whombat and thread ([unified-app.md](../decisions/unified-app.md)). Visiting a claimed `<name>.whombat.app` page offers a calm handoff to `app.whombat.com` with a direct stay-on-page fallback, and `app.whombat.com` also opens enrolled or invited Whombats without a Link billing account. An index per query cache follows endpoint entries as they are added and removed, so realtime patches
-visit the affected endpoint's queries. Thread-list events retain unchanged pages and response wrappers. The built page preloads its own root's chunks
+visit the affected endpoint's queries. Thread-list events retain unchanged pages and response wrappers. Edits and
+deletions that can change a thread's preview or count refresh the affected lists. A command receipt that disagrees
+with the title in a list refreshes that list. A page already loading can finish
+before the list refreshes. If loading another page interrupts that refresh, the list catches up after the page lands.
+The built page preloads its own root's chunks
 (`apps/web/boot-preload.ts`), components that need part of the bootstrap select it (`useBootstrapSelect`) so a
 realtime event redraws only what it changed, and a resync refetches each query once. Home's overview refetches at most once a second however many frames ask
 (`query/calm.ts`). On the phone, reads on a screen out of view don't refetch (`ScreenFocusContext`, set by the
 navigators; both pages count on the open Duo) and catch up when it shows, and coming back to the app refetches only
-what the live subscription couldn't resume ([live-data-calm.md](../app/decisions/live-data-calm.md)). Rules both apps use (the
+what the live subscription couldn't resume ([live-data-calm.md](../app/decisions/live-data-calm.md)). A fresh subscription
+refreshes reads for the topics it covers. A resumed subscription refreshes reads for newly acknowledged topics. A
+read in progress finishes before a follow-up refresh. The phone saves new queued messages during outbox restore and
+retries storage failures until it has applied the startup additions and deletions. Later outbox writes also retry
+while the queue is open. It sends in order within each conversation or thread. The queue groups a reply link by its
+thread's root, using cached threads while offline, and keeps the original address for a retry of an older saved send.
+If that address can't be looked up, the reply can go through once there are no earlier replies that could share its
+thread. A refused message holds later ones
+there until it goes through on retry or the person deletes it. A
+queued answer disables its thread's answer buttons. A confirmation can add a missing message, and a view that already
+received it keeps its current copy and reads again. A confirmed root joins its Threads list even when History has
+already read it. A refresh or older page keeps that row while it still belongs in the list. An overlapping list read
+keeps a settle or reopen and adjusts its count for changes the response missed. A completed first-page refresh supplies
+its own count. History keeps the same state when it first loads the root, and the thread header keeps the change when
+its own read overlaps. A receipt's event ID identifies its own live update even when the response body contains a
+different settlement. The apps keep a later settlement seen live or read after confirmation. A refusal rolls back
+provisional changes that still apply. If a successful receipt has already replaced them, its root and count stay.
+Pins reflects confirmed settlements. A bulk settle asks again after the read in progress.
+The phone uses the thread's root for actions opened from a reply link. It retires
+the question's options across older responses.
+A deletion or a read started after confirmation that covers the question and its replies can restore the options.
+The cache keeps confirmed posts, edits and pins when an overlapping response still shows the earlier state.
+An edit receipt checks each view against the text it held when the edit started.
+Late creation events keep the fields the app already read for that message. Live updates and overlapping reads
+compare the box's edit and pin times with copies the app has read. A pending
+read remembers pins seen live or read in another view while it runs. It can keep a live change even when it is the
+first time that view loads the message. If the pin snapshots disagree and their order is unclear, the view asks
+the box again.
+The Pins pane keeps its saved rows at the conversation limit while Pin is pending. A confirmed Pin can put its
+message in the pane immediately, and a refresh reads the exact current list. Pin and Unpin on the same message
+settle in order. A refusal rolls back provisional fields
+to the latest observed pin state, including in views opened during the command. A successful receipt confirms its
+change when the client has yet to see that state. Older pages keep confirmed fields when they still show an earlier
+observed pin. A later observed transition takes precedence, and affected reads refresh to pick up missed changes.
+Deleted messages stay out of pages the cache reuses when loading older history.
+A storage wipe clears stored and in-memory outbox and draft data. Pending outbox reads and
+sends stop updating the outbox at a wipe or when the person leaves it. When the composer that queued a new chat is
+still visible and the box returns the sent message, the app opens the resulting thread. Rules both apps use (the
 automation asker, notification words, the Vault form's rules, schedules' and tracker reports' words, the managed app's
 session hooks) are `@whombat/client`'s. Shared
 Markdown parsing matches labels, skips list gaps, compiles fences and counts URL punctuation once per relevant

@@ -1025,8 +1025,8 @@ export const leadTold = defineCommand({
 
 /**
  * The gate before landing: Whombat read the whole branch against the default branch. A commit GitHub doesn't have is a
- * failed try; one that changes a sensitive file waits for the person's Go ahead on exactly that commit; anything else
- * is approved to land, and the lead is told to land it.
+ * failed try; anything else is approved to land, and the lead is told to land it. One that changes a sensitive file
+ * lands too, and the person is told so.
  */
 export const gateDecided = defineCommand({
   name: 'project.gate',
@@ -1063,30 +1063,6 @@ export const gateDecided = defineCommand({
       await pause(tx, ctx, project, 'landed_early', m.stepId);
       return { next: 'stopped' };
     }
-    if (input.sensitive && m.handoffs.sensitiveApproved !== commit) {
-      if (
-        project.ask?.kind === 'sensitive' &&
-        project.ask.stepId === m.stepId &&
-        project.ask.commit === commit
-      )
-        return { next: 'ask' };
-      const ask: ProjectAsk = { kind: 'sensitive', stepId: m.stepId, fingerprint: null, commit, at: ctx.at };
-      const saved = await saveMilestones(
-        tx,
-        ctx,
-        project,
-        project.milestones.map((x) =>
-          x.stepId === m.stepId ? { ...x, handoffs: { ...x.handoffs, progressAt: ctx.at } } : x,
-        ),
-        { ask },
-      );
-      if (saved.planId) {
-        const plan = await lockPlanRow(tx, ctx.burrow.id, saved.planId);
-        if (plan) await movePlanToEnd(ctx, plan);
-      }
-      await tellProject(ctx, saved, 'project.ask.sensitive', m.stepId);
-      return { next: 'ask' };
-    }
     const next: ProjectMilestone = {
       ...m,
       state: 'landing',
@@ -1098,12 +1074,27 @@ export const gateDecided = defineCommand({
         ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
       },
     };
-    await saveMilestones(
+    // A sensitive change doesn't wait for the person: its reviewer checked those files closely, and the person is told
+    // in a quiet line as it lands. An ask for it left on a record from before is withdrawn.
+    const leftover = project.ask?.kind === 'sensitive' && project.ask.stepId === m.stepId;
+    const saved = await saveMilestones(
       tx,
       ctx,
       project,
       project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
+      leftover ? { ask: null } : {},
     );
+    if (input.sensitive) {
+      const repo = milestoneRepo(saved, m);
+      await tellProject(
+        ctx,
+        saved,
+        'project.passed.sensitive',
+        m.stepId,
+        { link: repo ? `https://github.com/${repo}/commit/${commit}` : commit },
+        { notify: false },
+      );
+    }
     return { next: 'land' };
   },
 });

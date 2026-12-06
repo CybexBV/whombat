@@ -27,9 +27,11 @@ import { useCallback, useMemo } from 'react';
 import { type ChatRooms, chatRoomsOf } from '../chat/rooms';
 import { settleRefusalText } from '../chat/settle';
 import type { CommitResult, ResponseData } from '../http/types';
-import { applyThreadSettle } from '../query/apply';
+import { applyThreadSettle, cacheSyncState } from '../query/apply';
+import { captureSettlementRollback, trackThreadSettlement } from '../query/chatThreads';
 import { queryKeys } from '../query/keys';
-import { invalidateSnapshot, restore, type Snapshot, snapshot } from '../query/optimistic';
+import { refreshMessageReads } from '../query/messageReads';
+import { snapshot } from '../query/optimistic';
 import { wentThrough } from '../session/types';
 import { useWhombat } from './context';
 import { useChats } from './home';
@@ -178,56 +180,78 @@ export interface SettleThreadInput {
   settled: boolean;
 }
 
-/** What a settle's mutation keeps to put things back: every message and Threads read as it was. */
+/** The reads where settling can change the root or its Threads row. */
 const SETTLE_SNAPSHOT = ['messages.list', 'messages.thread', 'messages.get', 'chats.threads'] as const;
 
 /**
  * Settle a thread, or open a settled one again (`chats.settle`, CHS-01, CHS-05): the room folds it and the Threads lists
  * move it before the Whombat answers (`applyThreadSettle`, the same change its `chat.settled` frame makes); the answer's
- * thread is what stays. A refusal or a failure puts every read back and says why (`onRefused`, the server's own words:
+ * thread is what stays. A refusal or a failure undoes the provisional settlement and says why (`onRefused`, the server's own words:
  * “Neo is still working on this.”). Done without its answer kept counts as done (CT-195).
  */
 export function useSettleThread(burrow: string, options: { onRefused?: (text: string) => void } = {}) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  const putBack = (snap: Snapshot | undefined) => {
-    if (!snap) return;
-    restore(qc, snap);
-    invalidateSnapshot(qc, snap);
-  };
   return useMutation<
     CommitResult<ResponseData<typeof api.chats.settle>>,
     Error,
     SettleThreadInput,
-    { snap: Snapshot }
+    { rollback: () => void; settlement: ReturnType<typeof trackThreadSettlement> }
   >({
     mutationFn: ({ rootId, settled }) =>
       client.request(api.chats.settle, { params: { burrow, rootId: rootId as never }, body: { settled } }),
     onMutate: ({ room, rootId, settled }) => {
       const snap = snapshot(qc, SETTLE_SNAPSHOT);
-      applyThreadSettle(qc, {
-        room,
-        rootId,
-        settled: settled ? { at: new Date().toISOString(), how: 'person' } : null,
-      });
-      return { snap };
+      const deleted = cacheSyncState(qc).tombstones;
+      const optimistic = settled ? { at: new Date().toISOString(), how: 'person' as const } : null;
+      const settlement = trackThreadSettlement(qc, rootId, optimistic);
+      applyThreadSettle(
+        qc,
+        {
+          room,
+          rootId,
+          settled: optimistic,
+          optimistic: true,
+        },
+        deleted,
+      );
+      return {
+        rollback: captureSettlementRollback(qc, snap, rootId, deleted),
+        settlement,
+      };
     },
     onSuccess: (result, input, context) => {
       if (result.status === 'ok') {
         const { thread } = result.data;
-        return applyThreadSettle(qc, {
-          room: thread.room,
-          rootId: thread.rootId,
-          settled: thread.settled ?? null,
-          thread,
-        });
+        const observed = context?.settlement.confirm(thread.settled ?? null, result.data.eventId);
+        if (observed?.refresh)
+          refreshMessageReads(qc, {
+            id: thread.rootId,
+            conversationId: thread.conversationId,
+            threadRootId: null,
+          });
+        if (observed?.apply === false) return;
+        return applyThreadSettle(
+          qc,
+          {
+            room: thread.room,
+            rootId: thread.rootId,
+            conversationId: thread.conversationId,
+            settled: observed ? observed.settled : (thread.settled ?? null),
+            thread,
+          },
+          cacheSyncState(qc).tombstones,
+        );
       }
-      putBack(context?.snap);
+      context?.settlement.refuse(context.rollback);
       options.onRefused?.(settleRefusalText(result, input.settled));
     },
     onError: (error, input, context) => {
-      if (wentThrough(error)) return;
-      putBack(context?.snap);
+      if (wentThrough(error)) {
+        context?.settlement.stop();
+        return;
+      }
+      context?.settlement.refuse(context.rollback);
       options.onRefused?.(settleRefusalText(error, input.settled));
     },
   });

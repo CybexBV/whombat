@@ -7,19 +7,25 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 The person keeps words they use again and again under a title; typing `/` in the owner's Chat lists default commands
 above skills (`/prompt`, `/automate`, `/remind`, `/remember`, plus `/code` and `/council` when T3 Code is connected at
 Manage, `prompts.list` `t3Connected`), and Settings → Skills and prompts lists them (`api.prompts.*`, hiding repository
-prompts when T3 Code isn't connected). Whombat's shipped repository prompts are `STARTER_PROMPTS` in `@whombat/core`;
-the `prompts` table holds one row per prompt of the person's own and one per shipped prompt they changed, removed
-(`hidden`) or ran, whose null title or words follow the shipped ones (`prompts/view.ts` reads them together). Keeping,
+prompts when T3 Code isn't connected). Whombat's shipped repository prompts are `STARTER_PROMPTS` in `@whombat/core`,
+each with a title, a one-line description, its words, a fixed group (`clean`, `correct`, `speed`, `docs`, `big`), the
+skills its words name and, for some, a question (`ask`); their words are in `i18n/messages/labels.ts` and
+`prompt-starters.ts`. The `prompts` table holds one row per prompt of the person's own (group `yours`) and one per
+shipped prompt they changed, removed (`hidden`) or ran, whose null title, description, words or question follow the
+shipped ones and whose empty description or question means none (`prompts/view.ts` reads them together). Keeping,
 changing, removing and bringing back the shipped ones are `prompts.create`, `prompts.save`, `prompts.remove` and
 `prompts.restore` through the pipeline, the person's only. Everyday prompts (`onRepository: false`) open through
-`/prompt` and fill the draft. Repository work opens through `/code` in a modal (sheet on mobile) that chooses a saved
-repository prompt or custom text, a T3 Code project (`prompts.projects`, cached a minute), a model and effort from
-T3 Code's own providers (`delegations.models`), and Reshape / Merge options pre-filled from the prompt. `prompts.use`
-(with optional per-run `ai`, `ownIt` and `merge` overrides) and `prompts.run` (for custom words), in one commit, post
+`/prompt` and fill the draft. Repository work opens through `/code` in a modal (sheet on mobile) in three steps. The first
+chooses a saved repository prompt from sections (`promptSections` in `@whombat/client`: the three run most recently,
+then each group), with a preview of its description, skills, runs and words and a field for the answer to its
+question, or custom text; the second chooses a T3 Code project (`prompts.projects`, cached a minute); the third
+chooses one of T3 Code's own providers (`delegations.models`), then its model, effort and Fast (`promptAiProviders`),
+and the improve-nearby and merge options pre-filled from the prompt (no merge for the `big` group, `promptMayMerge`). `prompts.use` (with optional per-run `ai`, `ownIt` and `merge`
+overrides and the `answer`, required when the prompt asks) and `prompts.run` (for custom words), in one commit, post
 the person's line (“<title> · <project>”) in their Chat through `send_message`, so the thread and the agent's turn start
 as for a typed message, record a hidden brief for the agent (`domain/agent-brief.ts`) with the prompt's words between
-marker lines (`promptTask`: the words, the ownership line and the merge lines when on, when it last ran on that
-project), the project, the connection's handle and the AI as T3 Code takes it, and record the run on saved prompts. The
+marker lines (`promptTask`: the words, the answer under its question, the ownership line and the merge lines when on,
+when it last ran on that project), the project, the connection's handle and the AI as T3 Code takes it, and record the run on saved prompts. The
 agent's turn reads the line with the brief and starts the T3 Code thread with `t3_thread_launch`; the T3 Code watch and
 wakes take it from there. The shipped prompts that leave open points end with `PROMPT_COUNCIL_LINES`: a council in the
 thread decides them, and the person gets only what is theirs to choose. A prompt with “Merge into main when it’s done”
@@ -136,14 +142,14 @@ mustn't be on the default branch yet (then the project pauses): a second T3 Code
 the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
 the target (`project.stage_check`). Nothing there waits for the person: the roadmap was their approval.
 `project.stage_advance` then keeps the commit as the stage's, posts a quiet line (a design or contract with a link to its
-commit) and tells the same lead to go on (`project.lead_told`); a sensitive ask moves a buried plan card to the end of
-the thread. A stage starts only once the one before it passed. A failed review or check sends the lead back with what
+commit) and tells the same lead to go on (`project.lead_told`). A stage starts only once the one before it passed. A failed review or check sends the lead back with what
 was wrong and counts toward that stage's three tries; a failed try that starts the stage over keeps why and what the
 lead said, for the turn that tells the person. Starting a milestone's lead posts a
 quiet kickoff line, and active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`).
 The last stage's commit goes through the gate
-(`projects/gate.ts`): GitHub's compare of the whole branch with the default branch, sensitive files waiting for the
-person's Go ahead on that commit (`project.gate`), a council the roadmap named for the milestone done, then the lead is
+(`projects/gate.ts`): GitHub's compare of the whole branch with the default branch (`project.gate`); a change to a
+sensitive file lands too, with a quiet line to the person and its commit, because the lead's and reviewer's briefs
+named those files and the reviewer checked them line by line. Then a council the roadmap named for the milestone done, then the lead is
 told to land exactly it, with a fixed request id on each message so a resend is never a second order. Its “landed”
 commit must hold the approved one, every commit in between must be a merge of what the default branch held before the
 landing or a commit of What's new, translations or the lockfile, what it merged as the default branch must be the

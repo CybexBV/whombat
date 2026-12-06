@@ -70,8 +70,6 @@ import {
 } from './software-machines';
 import { type NewsFacts, type NewsThread, noteNews } from './software-news';
 import {
-  ELDER_BY_MAKER,
-  elderAt,
   estimateJobEta,
   flowKey,
   keptShip,
@@ -81,6 +79,7 @@ import {
   readBuilds,
   readWhombatCouncil,
   readWhombatWork,
+  seatElders,
   seatName,
   type WhombatCouncil,
   whoOf,
@@ -89,12 +88,12 @@ import {
 import type { Resolved, WidgetCtx } from './types';
 
 export {
-  elderAt,
   estimateJobEta,
   flowKey,
   makerOfModel,
   makerOfProgram,
   modelWords,
+  seatElders,
   seatName,
   whoOf,
   withShipEtas,
@@ -846,9 +845,9 @@ function t3CouncilSat(
 ): { council: DeskFlowCouncil; seatThreads: (string | null)[] } | null {
   const sat = latestSeats(reviewers);
   if (!sat) return null;
-  const seats = sat.seats
+  const placed = sat.seats
     .slice(0, 4)
-    .map(({ r, label }): { seat: DeskFlowSeat; thread: string } => {
+    .map(({ r, label }) => {
       const who = whoOf(r.model, r.provider);
       const words = model(r.provider, r.model) ?? MAKER_NAMES[who as DeskFlowMakerId] ?? '—';
       return {
@@ -856,7 +855,6 @@ function t3CouncilSat(
           name: (label ?? seatName(words)).slice(0, 24),
           model: words,
           who,
-          elder: ELDER_BY_MAKER[who],
           pose: atWork(r.status)
             ? startingStates.has(r.status)
               ? 'waiting'
@@ -864,11 +862,16 @@ function t3CouncilSat(
             : r.status === 'completed'
               ? 'answered'
               : 'waiting',
-        },
+        } satisfies Omit<DeskFlowSeat, 'elder'>,
         thread: r.threadId,
       };
     })
     .sort((a, b) => laneOrder(a.seat.who) - laneOrder(b.seat.who));
+  const elders = seatElders(placed.map((x) => x.seat.who));
+  const seats = placed.map((x, i): { seat: DeskFlowSeat; thread: string } => ({
+    seat: { ...x.seat, elder: elders[i] ?? 'wanderer' },
+    thread: x.thread,
+  }));
   const starts = sat.seats
     .map((s) => s.r.createdAt)
     .filter((t): t is string => !!t && Number.isFinite(Date.parse(t)))

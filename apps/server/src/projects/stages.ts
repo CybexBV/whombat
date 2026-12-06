@@ -31,7 +31,7 @@ import {
   stageAdvance,
   stageChecked,
 } from './commands';
-import { leadThread } from './gate';
+import { leadThread, sensitiveFor } from './gate';
 import { launchProjectThread, projectCommit, stillWorking } from './launch';
 import { stageSetup } from './models';
 import {
@@ -137,12 +137,13 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
 
 /** The second reviewer's brief for a stage's commit: read only, with the discipline checklist. Pure. */
 export function reviewBrief(
-  project: Pick<ProjectRow, 'title' | 'repo' | 'milestones'>,
+  project: Pick<ProjectRow, 'title' | 'repo' | 'milestones' | 'sensitive'>,
   m: ProjectMilestone,
   s: ProjectStage,
   commit: string,
   stepTitle: string,
 ): string {
+  const sensitive = sensitiveFor(project, m);
   return [
     `You are the second reviewer of the ${s} stage of step ${stepNumber(project, m.stepId)} of “${project.title}”: ${stepTitle}.`,
     `Your worktree starts at commit ${commit}; if it doesn’t, fetch and check out that commit.`,
@@ -157,6 +158,12 @@ export function reviewBrief(
     '- Tests cover what changed, and they pass when you run them.',
     '- It follows the repository’s own instructions (its CLAUDE.md or AGENTS.md) and decisions.',
     '- No secrets, debug leftovers, commented-out code or unrelated changes.',
+    ...(sensitive.files.length
+      ? [
+          `- Sensitive files (${sensitive.files.join(', ')}): each change there is needed for this stage and right, line by line. Nobody else looks before it lands, so on any doubt it doesn’t pass.`,
+        ]
+      : []),
+    ...(sensitive.rules.length ? ['- These rules hold:', ...sensitive.rules.map((r) => `  - ${r}`)] : []),
     '',
     'List the problems you found, most important first, in a few short lines.',
     `End with a line of its own: ${REVIEW_PASSED} when it may go on, else ${REVIEW_FAILED}.`,

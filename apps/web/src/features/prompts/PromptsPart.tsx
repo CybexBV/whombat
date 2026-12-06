@@ -1,9 +1,9 @@
 /**
  * Settings → You → **Prompts** (docs/app/decisions/prompts-web.md): the person's prompts in the order `/` offers them,
- * each with its first line, a quiet mark when it is for a repository and where it last ran; New prompt; a row opens the
+ * each with its description (or its first line), a quiet mark when it is for a repository and where it last ran; New prompt; a row opens the
  * editor. Bring back Whombat’s prompts shows while one of them is missing or changed. Shared links' layout.
  */
-import { promptPreview, settingsPrompts } from '@whombat/client';
+import { promptSummary, settingsPrompts } from '@whombat/client';
 import type { Prompt } from '@whombat/core';
 import { useState } from 'react';
 import { Button } from '../../components/Button';
@@ -80,7 +80,7 @@ export function PromptsPart({ burrow, now }: { burrow: string; now?: Date }) {
                         <span className={styles.rowTitle}>{p.title}</span>
                         {p.onRepository && <Tag tone="mut">{PROMPT_WORDS.onRepository}</Tag>}
                       </span>
-                      <span className={cx(styles.rowMeta, own.preview)}>{promptPreview(p.text, 140)}</span>
+                      <span className={cx(styles.rowMeta, own.preview)}>{promptSummary(p)}</span>
                       {ran && <span className={cx(styles.rowMeta, own.ran)}>{ran}</span>}
                     </span>
                   </button>

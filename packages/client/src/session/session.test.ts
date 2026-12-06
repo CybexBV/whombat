@@ -1,10 +1,11 @@
-import { QueryClient } from '@tanstack/query-core';
+import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import { api } from '@whombat/core/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NetworkError } from '../http/errors';
 import { connectRealtimeToQueryClient } from '../query/connect';
 import { queryKeys } from '../query/keys';
 import type { ResyncSignal } from '../realtime/realtime';
+import { inboxItem, message } from '../test/fixtures';
 import { canCheck, commandStatusText, createCommandTracker, phaseForError } from './commands';
 import { createFakeAppliance, FAKE_PEER_ID } from './fake';
 import { createSessionRealtime } from './realtime';
@@ -17,6 +18,7 @@ import {
   OutcomeRedactedError,
   OutcomeUnknownError,
   SessionClosedError,
+  type SubscriptionHandlers,
 } from './types';
 import { FrameError, frameReader } from './wire';
 
@@ -37,9 +39,10 @@ function until(check: () => boolean, ms = 2000): Promise<void> {
   });
 }
 
-function world(account = { id: 'acc_mara', name: 'Mara' }) {
+function world({ deniedTopics }: { deniedTopics?: readonly string[] } = {}) {
   const appliance = createFakeAppliance({
-    account,
+    account: { id: 'acc_mara', name: 'Mara' },
+    deniedTopics,
     handle: async (op) =>
       op === 'health.get' ? { status: 200, body: { ok: true } } : { status: 200, body: {} },
   });
@@ -67,6 +70,185 @@ const typing = (conversationId: string) => ({
 });
 
 describe('realtime over session subscriptions', () => {
+  it('catches up with a session that acknowledges using the original ready fields', async () => {
+    const { session } = world({ deniedTopics: ['conv:denied'] });
+    const legacy: ApplianceSession = {
+      ...session,
+      subscribe(topics, handlers) {
+        return session.subscribe(topics, {
+          ...handlers,
+          onReady({ resumed, denied }) {
+            handlers.onReady?.({ resumed, denied });
+          },
+        });
+      },
+    };
+    const resyncs: ResyncSignal[] = [];
+    const realtime = createSessionRealtime(legacy);
+    realtime.onResync((signal) => resyncs.push(signal));
+    realtime.subscribe(['conv:kept', 'conv:denied']);
+    realtime.connect();
+    await expect.poll(() => resyncs).toEqual([{ reason: 'snapshot', topics: ['conv:kept'] }]);
+  });
+
+  it('catches up an added topic when a legacy acknowledgment arrived before it was live', () => {
+    const { session } = world();
+    let hooks: SubscriptionHandlers | undefined;
+    const legacy = {
+      ...session,
+      subscribe(_topics: readonly string[], handlers: SubscriptionHandlers) {
+        hooks = handlers;
+        return { setTopics() {}, close() {} };
+      },
+    } satisfies ApplianceSession;
+    const resyncs: ResyncSignal[] = [];
+    const realtime = createSessionRealtime(legacy);
+    realtime.onResync((signal) => resyncs.push(signal));
+    realtime.subscribe('me:prn_mara');
+    realtime.connect();
+    expect(hooks).toBeDefined();
+    realtime.subscribe('conv:added');
+    hooks?.onReady?.({ resumed: false, denied: [] });
+    resyncs.length = 0;
+    // An edit can land here while the first acknowledgment is received and the next subscription takes effect.
+    hooks?.onReady?.({ resumed: true, denied: [] });
+    expect(resyncs.flatMap((signal) => signal.topics)).toContain('conv:added');
+  });
+
+  it('catches up a conversation added after another topic advanced the cursor', async () => {
+    const { appliance, session } = world();
+    const realtime = createSessionRealtime(session);
+    const qc = new QueryClient();
+    const disconnect = connectRealtimeToQueryClient(realtime, qc);
+    const key = queryKeys.messages.list({ params: { burrow: 'hq', conversationId: 'cnv_chat' } });
+    const original = message('msg_1', { conversationId: 'cnv_chat', text: 'Before editing' });
+    const edited = { ...original, text: 'After editing' };
+    let rows = [original];
+    const observer = new QueryObserver(qc, {
+      queryKey: key,
+      queryFn: async () => ({ messages: rows, before: null, hasMore: false }),
+      staleTime: 30_000,
+    });
+    const stop = observer.subscribe(() => {});
+    try {
+      const resyncs: ResyncSignal[] = [];
+      realtime.onResync((signal) => resyncs.push(signal));
+      realtime.subscribe('me:prn_mara');
+      realtime.connect();
+      await until(() => appliance.stats().subscribes.length === 1);
+      await observer.refetch();
+      resyncs.length = 0;
+
+      rows = [edited];
+      appliance.publish('conv:cnv_chat', { type: 'message.updated', message: edited });
+      appliance.publish('me:prn_mara', { type: 'notification.created', item: inboxItem('ntf_new') });
+      await until(() => realtime.lastSeq() === 1);
+      expect(observer.getCurrentResult().data?.messages).toEqual([original]);
+
+      realtime.subscribe('conv:cnv_chat');
+      await until(() => appliance.stats().subscribes.length === 2);
+      expect(appliance.stats().subscribes[1]?.after).toBeTruthy();
+      expect(realtime.lastSeq()).toBe(1);
+      await expect.poll(() => observer.getCurrentResult().data?.messages).toEqual([edited]);
+      expect(resyncs).toEqual([{ reason: 'snapshot', topics: ['conv:cnv_chat'] }]);
+    } finally {
+      stop();
+      disconnect();
+      qc.clear();
+    }
+  });
+
+  it('only catches up allowed topics from the latest acknowledgment after rapid topic changes', async () => {
+    const { appliance, session } = world({ deniedTopics: ['conv:denied'] });
+    const realtime = createSessionRealtime(session, { validate: false });
+    const resyncs: ResyncSignal[] = [];
+    realtime.onResync((signal) => resyncs.push(signal));
+    realtime.subscribe('me:prn_mara');
+    realtime.connect();
+    await until(() => resyncs.length === 1);
+    resyncs.length = 0;
+
+    const remove = realtime.subscribe('conv:temp');
+    realtime.subscribe(['conv:kept', 'conv:denied']);
+    remove();
+    await until(() => appliance.stats().subscribes.length === 4);
+    expect(new Set(appliance.stats().subscribes.map(({ sub }) => sub)).size).toBe(4);
+    expect(resyncs).toEqual([{ reason: 'snapshot', topics: ['conv:kept'] }]);
+  });
+
+  it('replays an existing topic and only catches up the added one after reconnect', async () => {
+    const { appliance, session } = world();
+    const realtime = createSessionRealtime(session, { validate: false });
+    const resyncs: ResyncSignal[] = [];
+    const events: string[] = [];
+    realtime.onResync((signal) => resyncs.push(signal));
+    realtime.onEvent((event) => events.push(event.type));
+    realtime.subscribe('me:prn_mara');
+    realtime.connect();
+    await until(() => resyncs.length === 1);
+    resyncs.length = 0;
+
+    appliance.faults.stall();
+    const remove = realtime.subscribe('conv:in_flight');
+    appliance.faults.offline(true);
+    await until(() => realtime.status() === 'reconnecting');
+    appliance.publish('me:prn_mara', { type: 'notification.created' });
+    remove();
+    realtime.subscribe('conv:added');
+    appliance.faults.offline(false);
+    realtime.reconnectNow();
+
+    await until(() => resyncs.length === 1);
+    expect(events).toEqual(['notification.created']);
+    expect(resyncs).toEqual([{ reason: 'snapshot', topics: ['conv:added'] }]);
+    expect(appliance.stats().subscribes.at(-1)).toMatchObject({
+      topics: ['me:prn_mara', 'conv:added'],
+      after: expect.any(String),
+    });
+  });
+
+  it('catches up Chat and Inbox when a change lands before the first live subscription', async () => {
+    const { appliance, session } = world();
+    const realtime = createSessionRealtime(session);
+    const qc = new QueryClient();
+    const disconnect = connectRealtimeToQueryClient(realtime, qc);
+    const keys = [
+      queryKeys.chats.threads({ params: { burrow: 'hq' } }),
+      queryKeys.notifications.inbox({ params: { burrow: 'hq' } }),
+    ];
+    let rows = ['old'];
+    const observers = keys.map(
+      (queryKey) => new QueryObserver(qc, { queryKey, queryFn: async () => rows, staleTime: 30_000 }),
+    );
+    const stops = observers.map((observer) => observer.subscribe(() => {}));
+    try {
+      await Promise.all(observers.map((observer) => observer.refetch()));
+      expect(keys.map((key) => qc.getQueryData(key))).toEqual([['old'], ['old']]);
+      realtime.connect();
+      await until(() => realtime.status() === 'open');
+
+      // The bootstrap revealed our topic, but a change landed after the reads and before registration.
+      rows = ['new', 'old'];
+      appliance.publish('me:prn_mara', { type: 'notification.created', item: inboxItem('ntf_new') });
+      appliance.publish('me:prn_mara', {
+        type: 'chat.settled',
+        conversationId: 'cnv_chat',
+        room: 'chat',
+        rootId: 'msg_1',
+        settled: null,
+      });
+      realtime.subscribe('me:prn_mara');
+      await until(() => appliance.stats().subscribes.length === 1);
+      expect(appliance.stats().subscribes[0]?.after).toBeNull();
+      await expect.poll(() => keys.map((key) => qc.getQueryData(key))).toEqual([rows, rows]);
+      expect(realtime.lastSeq()).toBeUndefined();
+    } finally {
+      for (const stop of stops) stop();
+      disconnect();
+      qc.clear();
+    }
+  });
+
   it('delivers typed events for held topics and derives burrow and principal from them', async () => {
     const { appliance, session } = world();
     const realtime = createSessionRealtime(session);
@@ -91,7 +273,8 @@ describe('realtime over session subscriptions', () => {
     realtime.onStatus((s) => statuses.push(s));
     realtime.subscribe(['conv:a', 'conv:b']);
     realtime.connect();
-    await subscribed(appliance, 1);
+    await until(() => resyncs.length === 1);
+    expect(resyncs.pop()).toEqual({ reason: 'snapshot', topics: ['conv:a', 'conv:b'] });
     appliance.faults.dropAll();
     await until(() => statuses.filter((s) => s === 'open').length === 2);
     expect(statuses).toContain('reconnecting');
@@ -105,15 +288,16 @@ describe('realtime over session subscriptions', () => {
   });
 
   it('after a runtime restart and after falling behind, events keep coming; each is one resync (AP-1097)', async () => {
-    const { appliance, session } = world();
+    const { appliance, session } = world({ deniedTopics: ['conv:denied'] });
     const realtime = createSessionRealtime(session, { validate: false });
     const resyncs: ResyncSignal[] = [];
     realtime.onResync((s) => resyncs.push(s));
     const got: unknown[] = [];
     realtime.onEvent((e) => got.push((e as { n?: unknown }).n));
-    realtime.subscribe(['conv:a']);
+    realtime.subscribe(['conv:a', 'conv:denied']);
     realtime.connect();
-    await subscribed(appliance, 1);
+    await until(() => resyncs.length === 1);
+    expect(resyncs.pop()).toEqual({ reason: 'snapshot', topics: ['conv:a'] });
     appliance.faults.restart();
     await until(() => resyncs.length === 1 && realtime.status() === 'open');
     // The resume after the restart is refused; the subscribe after that one holds.
@@ -143,7 +327,8 @@ describe('realtime over session subscriptions', () => {
     realtime.onError((e) => errors.push(e.kind));
     realtime.subscribe(['conv:a', 'conv:b']);
     realtime.connect();
-    await subscribed(appliance, 1);
+    await until(() => resyncs.length === 1);
+    resyncs.length = 0;
     appliance.publish('conv:b', { type: 'message.created', message: { id: 42 } });
     await until(() => resyncs.length === 1);
     expect(resyncs[0]).toEqual({ reason: 'gap', topics: ['conv:b'] });
@@ -156,10 +341,12 @@ describe('realtime over session subscriptions', () => {
     const qc = new QueryClient();
     connectRealtimeToQueryClient(realtime, qc);
     const key = queryKeys.messages.list({ params: { burrow: 'hq', conversationId: 'cnv_a' } });
-    qc.setQueryData(key, { messages: [], before: null, hasMore: false } as never);
+    const resyncs: ResyncSignal[] = [];
+    realtime.onResync((s) => resyncs.push(s));
     realtime.subscribe('conv:cnv_a');
     realtime.connect();
-    await subscribed(appliance, 1);
+    await until(() => resyncs.length === 1);
+    qc.setQueryData(key, { messages: [], before: null, hasMore: false } as never);
     appliance.faults.bumpAuthz();
     await until(() => qc.getQueryState(key)?.isInvalidated === true);
   });

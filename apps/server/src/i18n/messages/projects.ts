@@ -46,10 +46,6 @@ export const PROJECTS = splitPairs({
     '{n}. {question} I suggest: {recommendation}',
     '{n}. {question} Mijn voorstel: {recommendation}',
   ],
-  'project.ask.sensitive': [
-    'Step {step} of “{title}” changes sensitive files. It lands only after your Go ahead on the plan.',
-    'Stap {step} van “{title}” verandert gevoelige bestanden. Het komt pas binnen na jouw Ga je gang op het plan.',
-  ],
   'project.passed.design': [
     'The design for step {step} of “{title}” passed its review, so I’m carrying on with it: {link}',
     'Het ontwerp voor stap {step} van “{title}” is door de controle gekomen, dus ik ga ermee verder: {link}',
@@ -57,6 +53,10 @@ export const PROJECTS = splitPairs({
   'project.passed.contract': [
     'The contract for step {step} of “{title}” passed its review, so I’m carrying on with it: {link}',
     'Het contract voor stap {step} van “{title}” is door de controle gekomen, dus ik ga ermee verder: {link}',
+  ],
+  'project.passed.sensitive': [
+    'Step {step} of “{title}” changes sensitive files. It passed its review, so it’s landing now: {link}',
+    'Stap {step} van “{title}” verandert gevoelige bestanden. Het is door de controle gekomen, dus het komt nu binnen: {link}',
   ],
   'project.finished': [
     '“{title}” is finished: every step landed, and what changes Whombat itself is on Beta. Production stays yours to choose.',

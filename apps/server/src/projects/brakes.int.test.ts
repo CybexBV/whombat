@@ -1,14 +1,14 @@
 /**
  * A project's brakes (docs/decisions/projects.md), against a real Postgres, a stand-in T3 Code and the in-memory
  * FakeGitHub: the switch off and a paused project start nothing, a day's launches are capped, three failed tries stop
- * the milestone and ask the person, a sensitive change never lands without the person's yes on that exact commit, what
- * landed must be the approved commit with only a landing's own additions, and a sign-in that ended pauses the project
+ * the milestone and ask the person, a sensitive change lands after its review without the person's yes and they are
+ * told, what landed must be the approved commit with only a landing's own additions, and a sign-in that ended pauses the project
  * and says so. Postgres because each step is a commit.
  */
 import { api, buildPath } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createPlan, startPlanStep } from '../commands/plans';
+import { createPlan } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import {
   burrows,
@@ -318,13 +318,14 @@ describe('tries', () => {
 });
 
 describe('landing', () => {
-  it('never lands a sensitive change without the person’s yes, then lands exactly what passed', async () => {
-    const { projectId, planId, stepIds } = await approvedProject();
+  it('lands a sensitive change once its review passed without waiting for the person, then exactly what passed', async () => {
+    const { projectId, stepIds } = await approvedProject();
     const step = stepIds[0] as string;
     await projectsPass(t.services);
     const thread = await liveLead(projectId);
     const launch = t3.calls.find((c) => c.name === 't3_thread_launch' && c.args.clientRequestId);
     expect(String(launch?.args.message)).toContain('[whombat: stage backend done');
+    expect(String(launch?.args.message)).toContain(MIGRATIONS);
 
     // The lead pushes a branch that changes a migration, and says it is ready.
     const base = await mainHead();
@@ -335,25 +336,34 @@ describe('landing', () => {
       message: 'Add the export',
       files: [`${MIGRATIONS}0300_export.sql`, 'apps/server/src/export.ts'],
     });
-    const since = t.services.clock();
     await handOn(projectId, thread, commit);
+    // Its reviewer was told which files are sensitive.
+    const reviewed = t3.calls.filter((c) => c.name === 't3_thread_launch').map((c) => String(c.args.message));
+    expect(reviewed.some((x) => x.includes('second reviewer') && x.includes(MIGRATIONS))).toBe(true);
+
+    // A Go ahead asked for it on a record from before doesn't hold it up: the gate withdraws it.
+    await db()
+      .update(projects)
+      .set({
+        ask: {
+          kind: 'sensitive',
+          stepId: step,
+          fingerprint: null,
+          commit,
+          at: t.services.clock().toISOString(),
+        },
+      })
+      .where(eq(projects.id, projectId));
+    const since = t.services.clock();
     await projectsPass(t.services);
     let r = await row(projectId);
-    expect(r.ask).toMatchObject({ kind: 'sensitive', stepId: step, commit });
-    expect(r.milestones[0]).toMatchObject({ state: 'gate', approvedCommit: null });
-    expect((await notices(since)).length).toBe(1);
-    await projectsPass(t.services);
-    expect(sends(thread)).toEqual([]);
-
-    // Only the person's Go ahead lets it land, and only that commit.
-    await expect(t.commit(IDS.dusty, startPlanStep, { planId, stepId: step })).rejects.toMatchObject({
-      code: 'forbidden',
-    });
-    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId: step })).status).toBe('ok');
-    await projectsPass(t.services);
-    r = await row(projectId);
+    expect(r.ask).toBeNull();
     expect(r.milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
     expect(sends(thread)).toEqual([landNow(commit, 'backend')]);
+    // The person is told it lands, quietly, with its commit.
+    const told = await notices(since);
+    expect(told).toHaveLength(1);
+    expect(told[0]?.text).toContain(commit);
 
     // The default branch moves on meanwhile; Whombat notes it before the landing.
     const moved = await fake().simulateCommitOn({

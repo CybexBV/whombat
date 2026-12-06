@@ -145,13 +145,20 @@ function about(scope: ThreadListFilter, subject: ChatSubject | null | undefined)
   );
 }
 
+export interface ThreadMessagePatch {
+  /** Trust the new title, or change it only if the row still has this previous title. */
+  title?: boolean | string;
+  /** An edit can change the preview of a thread the list already shows. */
+  previewOnly?: boolean;
+}
+
 /**
  * A list's pages with a message in them (AP-2408), newest first: a new top-level message of the list's room (and
  * subject) starts a thread at the top; a reply moves its thread to the top with one more reply and its time (an agent's
- * reply ends “is looking into it”); a root edited in place keeps its spot with its new words. Anything already counted
- * (the same reply from the send's answer and the event, an edit of a reply) changes nothing. `null` when the message
- * belongs to the list but its thread isn't loaded (a reply to an older thread): read the list again. `room` is the
- * message's conversation's room, or null when unknown (another conversation): then only a thread already listed moves.
+ * reply ends “is looking into it”); a root edited in place keeps its spot with its new words. A duplicate reply changes
+ * nothing. `null` asks for a fresh list when the thread isn't loaded, a count reveals a reply with the same time,
+ * or an edit may change which reply is shown. `room` is the message's conversation's room, or null when unknown:
+ * then only a thread already listed moves.
  * A list of settled threads (`state: settled`) takes no new thread and keeps its rows: a reply opens its thread again,
  * which the server says with `chat.settled` (chat-settle.md CHS-04). A settled root that isn't listed stays out.
  * A root the list hasn't loaded goes where its last activity puts it: a new question at the top, an older one changed
@@ -164,6 +171,7 @@ export function threadPagesWithMessage(
   room: ChatRoom | null,
   agent: (principalId: string) => boolean = () => false,
   complete = false,
+  patch: ThreadMessagePatch = {},
 ): ChatThread[][] | null {
   return pagesWithMessage(
     pages,
@@ -173,6 +181,7 @@ export function threadPagesWithMessage(
     () => threadOfMessage(m, room as ChatRoom),
     agent,
     complete,
+    patch,
   );
 }
 
@@ -187,6 +196,7 @@ export function channelThreadPagesWithMessage(
   filter: ThreadListFilter,
   agent: (principalId: string) => boolean = () => false,
   complete = false,
+  patch: ThreadMessagePatch = {},
 ): ChannelThread[][] | null {
   return pagesWithMessage(
     pages,
@@ -196,6 +206,7 @@ export function channelThreadPagesWithMessage(
     () => channelThreadOfMessage(m),
     agent,
     complete,
+    patch,
   );
 }
 
@@ -208,18 +219,29 @@ function pagesWithMessage<T extends ListedThread>(
   make: () => T,
   agent: (principalId: string) => boolean,
   complete: boolean,
+  { title = true, previewOnly = false }: ThreadMessagePatch,
 ): T[][] | null {
-  if (scope.state === 'settled' && m.threadRootId) return pages as T[][];
   const rootId = m.threadRootId ?? m.id;
   let found: T | undefined;
   for (const page of pages) {
     found = page.find((t) => t.rootId === rootId);
     if (found) break;
   }
+  if (!found && previewOnly) return pages as T[][];
   if (!m.threadRootId) {
     if (found) {
+      // The reply's timestamp can't distinguish it from one the row already counted.
+      if (
+        !previewOnly &&
+        m.replyCount > found.replyCount &&
+        m.lastReplyAt &&
+        Date.parse(m.lastReplyAt) <= Date.parse(found.lastAt)
+      )
+        return null;
       const text = rootText(m);
       if (found.text === text) return pages as T[][];
+      // List rows carry no edit time. A command receipt cannot order its title against the one already shown.
+      if (title !== true && title !== found.text) return null;
       return pages.map((page) =>
         page.some((t) => t.rootId === rootId)
           ? page.map((t) => (t.rootId === rootId ? { ...t, text } : t))
@@ -231,8 +253,20 @@ function pagesWithMessage<T extends ListedThread>(
     return placedByActivity(pages, make(), complete);
   }
   // A subject's list only holds threads about it: one it doesn't have is about something else.
-  if (!found) return belongs && !scope.subjectKind && !scope.subjectId ? null : (pages as T[][]);
-  if (Date.parse(m.createdAt) <= Date.parse(found.lastAt)) return pages as T[][];
+  if (!found)
+    return scope.state !== 'settled' && belongs && !scope.subjectKind && !scope.subjectId
+      ? null
+      : (pages as T[][]);
+  const at = Date.parse(m.createdAt);
+  const newer = at > Date.parse(found.lastAt);
+  const shown = found.last;
+  if ((m.editedAt || previewOnly) && (newer || !shown || at >= Date.parse(shown.at))) {
+    // The preview has no message id. Reread it when the edit could have changed the reply the server chose.
+    const last = lastOfMessage(m);
+    if (newer || last?.text !== shown?.text || last?.authorId !== shown?.authorId || last?.at !== shown?.at)
+      return null;
+  }
+  if (previewOnly || scope.state === 'settled' || !newer) return pages as T[][];
   // The row's second line follows the newest reply with words or files (chat-inbox.md CIB-03).
   const last = lastOfMessage(m);
   const bumped: T = {
@@ -251,7 +285,7 @@ function pagesWithMessage<T extends ListedThread>(
  * The pages with a thread put before the first loaded row with no newer activity (newest first, so a new question goes
  * first); past the last loaded row only when nothing is older or nothing is loaded. Unchanged pages keep their arrays.
  */
-function placedByActivity<T extends ListedThread>(
+export function placedByActivity<T extends ListedThread>(
   pages: readonly (readonly T[])[],
   t: T,
   complete: boolean,

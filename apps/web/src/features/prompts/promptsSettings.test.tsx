@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { promptWords } from '@whombat/client';
+import { burrow } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -32,25 +33,32 @@ describe('Settings → Skills and prompts → Prompts', () => {
     // An empty title is refused before anything is sent.
     expect(within(dialog).getByRole('alert')).toBeTruthy();
     await user.type(within(dialog).getByLabelText(promptWords().fieldTitle), 'Release notes');
+    await user.type(within(dialog).getByLabelText(promptWords().fieldDescription), 'Notes for the release.');
     await user.type(within(dialog).getByLabelText(promptWords().fieldText), 'Write the release notes.');
-    // A new prompt starts as for a repository; without it the ownership switch goes.
+    // A new prompt starts as for a repository; without it the ownership switch and the question go.
     expect(within(dialog).getByRole('switch', { name: promptWords().ownIt })).toBeTruthy();
     await user.click(within(dialog).getByRole('switch', { name: promptWords().onRepository }));
     expect(within(dialog).queryByLabelText(promptWords().ownIt)).toBeNull();
     expect(within(dialog).queryByLabelText(promptWords().merge)).toBeNull();
+    expect(within(dialog).queryByLabelText(promptWords().fieldAsk)).toBeNull();
     await user.click(within(dialog).getByRole('switch', { name: promptWords().onRepository }));
+    await user.type(within(dialog).getByLabelText(promptWords().fieldAsk), 'Which version?');
     await user.click(within(dialog).getByRole('switch', { name: promptWords().merge }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().save }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const made = calls.find((c) => c.method === 'POST' && c.path.endsWith('/prompts'));
     expect(made?.body).toMatchObject({
       title: 'Release notes',
+      description: 'Notes for the release.',
+      ask: 'Which version?',
       onRepository: true,
       ownIt: false,
       merge: true,
       ai: null,
     });
-    expect(await within(part).findByRole('button', { name: /Release notes/ })).toBeTruthy();
+    const kept = await within(part).findByRole('button', { name: /Release notes/ });
+    // The list shows the description under the title.
+    expect(kept.textContent).toContain('Notes for the release.');
   });
 
   it('removes a prompt after asking, then offers Whombat’s back', async () => {
@@ -141,8 +149,14 @@ describe('using /code in Chat', () => {
     await screen.findByRole('group', { name: promptWords().commandsGroup });
     await user.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
-    await user.click(await within(dialog).findByRole('option', { name: /Find what’s broken/ }));
+    // It ran before, so it shows in Recent as well as in its own group.
+    const audit = await within(dialog).findAllByRole('option', { name: /Find what’s broken/ });
+    expect(audit.length).toBe(2);
+    await user.click(audit[0] as HTMLElement);
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
     await user.click(await within(dialog).findByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
+    await user.click(await within(dialog).findByRole('radio', { name: 'Codex' }));
     await user.click(await within(dialog).findByRole('radio', { name: /GPT 6\.1 Sol/ }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(location()).toContain('thread='));
@@ -152,5 +166,33 @@ describe('using /code in Chat', () => {
       ai: { provider: 'codex', model: 'gpt-6.1-sol' },
     });
     expect((used?.body as { conversationId?: string } | undefined)?.conversationId).toMatch(/^cnv_/);
+  });
+
+  it('sends the answer of a shipped prompt that asks, which the box needs', async () => {
+    const user = userEvent.setup();
+    const { fetch, calls } = recordingWorld();
+    const { location } = renderApp('/chat?new=1', mockedServices(fetch));
+    const box = await screen.findByRole('textbox', { name: /anything/ });
+    await user.type(box, '/code');
+    await screen.findByRole('group', { name: promptWords().commandsGroup });
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
+    await user.type(within(dialog).getByRole('combobox', { name: promptWords().code.promptSearch }), 'swarm');
+    await user.click(await within(dialog).findByRole('option', { name: /Unleash the swarm/ }));
+    await user.type(await within(dialog).findByRole('textbox', { name: /swarm do/ }), 'Speed up the sync');
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
+    await user.click(await within(dialog).findByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
+    await waitFor(() => expect(location()).toContain('thread='));
+    const used = calls.find((c) => c.path.endsWith('/prompts/starter-swarm/use'));
+    expect(used?.body).toMatchObject({ answer: 'Speed up the sync', project: { id: 'prj_fusebox' } });
+    // As the server does, the world refuses it without one.
+    const refused = await fetch(`/api/v1/burrows/${burrow.slug}/prompts/starter-swarm/use`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...(used?.body as object), answer: undefined }),
+    });
+    expect(refused.status).toBe(409);
   });
 });

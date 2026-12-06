@@ -1,5 +1,7 @@
 /** Helpers for reading and patching Whombat entries in a TanStack `QueryClient`. */
 import {
+  type InfiniteData,
+  isCancelledError,
   matchQuery,
   notifyManager,
   type Query,
@@ -8,7 +10,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from '@tanstack/query-core';
-import type { Bootstrap, MeResponse, Principal } from '@whombat/core';
+import type { Bootstrap, MeResponse, Message, MessagePage, Principal } from '@whombat/core';
 import { endpointScope, type ParsedKey, parseKey, QUERY_ROOT } from './keys';
 
 const endpointIndexes = new WeakMap<QueryCache, Map<string, Set<Query>>>();
@@ -38,7 +40,8 @@ function endpointIndex(cache: QueryCache): Map<string, Set<Query>> {
   cache.subscribe((event) => {
     if (event.type === 'added' || event.type === 'removed') {
       update(event.query, event.type === 'added');
-    } else if (event.type === 'updated') {
+    }
+    if (event.type === 'added' || event.type === 'updated') {
       const listeners = cacheUpdateListeners.get(cache);
       if (listeners) {
         for (const listener of listeners) listener(event);
@@ -50,12 +53,13 @@ function endpointIndex(cache: QueryCache): Map<string, Set<Query>> {
 }
 
 /**
- * Registers a listener for `'updated'` QueryCache events piggybacking on the endpoint index's single
+ * Registers a listener for updated queries by using the endpoint index's single
  * cache subscription so extra cache subscribers are never added per consumer.
  */
 export function onQueryCacheUpdated(
   qc: QueryClient,
   listener: (event: QueryCacheNotifyEvent) => void,
+  { includeAdded = false }: { includeAdded?: boolean } = {},
 ): () => void {
   const cache = qc.getQueryCache();
   endpointIndex(cache);
@@ -64,9 +68,12 @@ export function onQueryCacheUpdated(
     set = new Set();
     cacheUpdateListeners.set(cache, set);
   }
-  set.add(listener);
+  const notify = (event: QueryCacheNotifyEvent) => {
+    if (includeAdded || event.type === 'updated') listener(event);
+  };
+  set.add(notify);
   return () => {
-    set.delete(listener);
+    set.delete(notify);
   };
 }
 
@@ -77,15 +84,147 @@ export function onQueryCacheUpdated(
 export function patchEndpoint<T>(
   qc: QueryClient,
   endpointId: string,
-  fn: (data: T, key: ParsedKey) => T,
+  fn: (data: T, key: ParsedKey, query: Query) => T,
   params?: Record<string, unknown>,
 ): void {
   for (const query of endpointQueries(qc, endpointId, params)) {
     const data = query.state.data as T | undefined;
     const key = parseKey(query.queryKey);
     if (data === undefined || !key) continue;
-    const next = fn(data, key);
+    const next = fn(data, key, query);
     if (next !== data) patchQueryData(qc, query, next);
+  }
+}
+
+/** Patch a live read, and catch up if an older answer was already on its way. */
+export function patchLiveEndpoint<T>(
+  qc: QueryClient,
+  endpointId: string,
+  fn: (data: T, key: ParsedKey, query: Query) => T,
+  params?: Record<string, unknown>,
+): void {
+  if (params)
+    invalidateAfterFetch(
+      qc,
+      endpointQueries(qc, endpointId, params).filter(
+        (query) => query.state.data === undefined && query.state.fetchStatus !== 'idle',
+      ),
+    );
+  patchEndpoint<T>(
+    qc,
+    endpointId,
+    (data, key, query) => {
+      const next = fn(data, key, query);
+      if (next !== data && query.state.fetchStatus !== 'idle') invalidateAfterFetch(qc, [query]);
+      return next;
+    },
+    params,
+  );
+}
+
+const refreshBatches = new WeakMap<QueryClient, Set<Query>>();
+const pendingRefreshes = new WeakMap<Query, Promise<unknown>>();
+
+type ReadPatch = (response: unknown, current: unknown) => unknown;
+interface PendingRead {
+  request: Promise<unknown>;
+  current: unknown;
+  patches: Map<string | symbol, ReadPatch>;
+}
+const pendingReads = new WeakMap<Query, PendingRead>();
+const preservingReads = new WeakSet<QueryClient>();
+
+/** Keep a write visible if a read that was already on its way answers with older data. */
+export function preserveDuringRead(
+  qc: QueryClient,
+  query: Query,
+  key: string | symbol,
+  patch: ReadPatch,
+): void {
+  const request = query.promise;
+  if (!request || query.state.fetchStatus === 'idle') return;
+  let reading = pendingReads.get(query);
+  if (!reading || reading.request !== request) {
+    reading = { request, current: query.state.data, patches: new Map() };
+    pendingReads.set(query, reading);
+  }
+  reading.patches.set(key, patch);
+  if (preservingReads.has(qc)) return;
+  preservingReads.add(qc);
+  onQueryCacheUpdated(qc, (event) => {
+    if (event.type !== 'updated') return;
+    const { query, action } = event;
+    const reading = pendingReads.get(query);
+    if (!reading) return;
+    if (action.type === 'success' && !action.manual) {
+      // An infinite read can reuse an earlier page without running its query function again.
+      const current = query.state.data;
+      const reconciled = preserveReadResponse(query, current);
+      pendingReads.delete(query);
+      if (reconciled !== current) patchQueryData(qc, query, reconciled);
+    } else if (action.type === 'error') pendingReads.delete(query);
+    else reading.current = query.state.data;
+  });
+}
+
+export function preserveReadResponse<T>(query: Query | undefined, response: T): T {
+  if (!query) return response;
+  const reading = pendingReads.get(query);
+  if (!reading || reading.request !== query.promise) return response;
+  let value: unknown = response;
+  for (const patch of reading.patches.values()) value = patch(value, reading.current);
+  return value as T;
+}
+
+/** Batch refreshes from the same event, and let reads already on their way finish first. */
+export function invalidateAfterFetch(qc: QueryClient, queries: readonly Query[]): void {
+  if (!queries.length) return;
+  let batch = refreshBatches.get(qc);
+  if (!batch) {
+    batch = new Set();
+    refreshBatches.set(qc, batch);
+    queueMicrotask(() => refreshInvalidated(qc));
+  }
+  for (const query of queries) {
+    batch.add(query);
+    query.invalidate();
+  }
+}
+
+function refreshInvalidated(qc: QueryClient): void {
+  const batch = refreshBatches.get(qc);
+  refreshBatches.delete(qc);
+  if (!batch) return;
+  const cache = qc.getQueryCache();
+  const ready = new Set<Query>();
+  for (const query of batch) {
+    if (cache.get(query.queryHash) !== query) continue;
+    const pending = query.promise;
+    if (!pending || query.state.fetchStatus === 'idle') {
+      pendingRefreshes.delete(query);
+      ready.add(query);
+      continue;
+    }
+    if (pendingRefreshes.get(query) === pending) continue;
+    pendingRefreshes.set(query, pending);
+    const refresh = () => {
+      if (pendingRefreshes.get(query) !== pending) return;
+      pendingRefreshes.delete(query);
+      // Pagination may replace the fetch we waited on. The new fetch can still leave an older page stale.
+      if (cache.get(query.queryHash) === query) invalidateAfterFetch(qc, [query]);
+    };
+    void pending.then(refresh, refresh);
+  }
+  if (!ready.size) return;
+  void qc.invalidateQueries({ predicate: (query) => ready.has(query) }, { cancelRefetch: false });
+  for (const query of ready) {
+    const reading = query.promise;
+    if (!reading || query.state.fetchStatus === 'idle') continue;
+    void reading.catch((error: unknown) => {
+      // Loading an older page can replace the follow-up itself. Read again after the page lands.
+      if (isCancelledError(error) && query.promise !== reading && cache.get(query.queryHash) === query)
+        invalidateAfterFetch(qc, [query]);
+    });
   }
 }
 
@@ -153,6 +292,32 @@ export function cachedData<T>(qc: QueryClient, endpointId: string): { key: Query
   return endpointQueries(qc, endpointId)
     .filter((q) => q.state.data !== undefined)
     .map((q) => ({ key: q.queryKey, data: q.state.data as T }));
+}
+
+/** The full copies of a message held in its conversation, thread, single-message reads or pins. */
+export function* cachedMessagesWithId(qc: QueryClient, messageId: string): Generator<Message> {
+  for (const id of ['messages.list', 'messages.thread', 'messages.get', 'conversations.pins']) {
+    for (const { data } of cachedData(qc, id)) {
+      const hit = messageInRead(data, messageId);
+      if (hit) yield hit;
+    }
+  }
+}
+
+/** The full copy of a message in one of the message read shapes. */
+export function messageInRead(data: unknown, messageId: string): Message | undefined {
+  if (!data) return undefined;
+  const read = data as Partial<
+    MessagePage & InfiniteData<MessagePage> & { root: Message; replies: Message[]; message: Message }
+  >;
+  const isMessage = (m: Message) => m.id === messageId;
+  return (
+    read.pages?.find((p) => p.messages.some(isMessage))?.messages.find(isMessage) ??
+    read.messages?.find(isMessage) ??
+    (read.root?.id === messageId ? read.root : undefined) ??
+    read.replies?.find(isMessage) ??
+    (read.message?.id === messageId ? read.message : undefined)
+  );
 }
 
 /** Burrow id for a burrow slug, from whatever the cache knows (bootstrap, burrow, memberships). */

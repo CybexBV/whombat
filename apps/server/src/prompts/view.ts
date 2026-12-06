@@ -6,7 +6,10 @@
 import {
   PROMPT_RUNS_MAX,
   type Prompt,
+  type PromptAsk,
   type PromptRun,
+  promptMayMerge,
+  promptSkillsIn,
   STARTER_PROMPTS,
   type StarterPrompt,
   starterPromptId,
@@ -18,7 +21,9 @@ type Row = Pick<
   | 'id'
   | 'starterKey'
   | 'title'
+  | 'description'
   | 'text'
+  | 'ask'
   | 'onRepository'
   | 'ownIt'
   | 'merge'
@@ -35,7 +40,9 @@ export function starterEdited(starter: StarterPrompt, row: Row | null): boolean 
   if (!row) return false;
   return (
     row.title !== null ||
+    row.description !== null ||
     row.text !== null ||
+    row.ask !== null ||
     row.onRepository !== starter.onRepository ||
     row.ownIt ||
     row.merge ||
@@ -43,16 +50,29 @@ export function starterEdited(starter: StarterPrompt, row: Row | null): boolean 
   );
 }
 
+/** The question as kept: null follows the shipped one, '' is none; a question of the person's own has no hint. */
+function askOf(kept: string | null | undefined, shipped: PromptAsk | null): PromptAsk | null {
+  if (kept === null || kept === undefined) return shipped;
+  if (!kept.trim()) return null;
+  return kept === shipped?.question ? shipped : { question: kept, hint: null };
+}
+
 /** A shipped prompt with the person's changes on its row (none without one). */
 export function starterView(starter: StarterPrompt, row: Row | null): Prompt {
   const edited = starterEdited(starter, row);
+  const text = row?.text ?? starter.text;
   return {
     id: starterPromptId(starter.key),
     title: row?.title ?? starter.title,
-    text: row?.text ?? starter.text,
+    description: (row?.description ?? starter.description) || null,
+    text,
+    group: starter.group,
+    ask: askOf(row?.ask, starter.ask),
+    skills: row?.text ? promptSkillsIn(text) : [...starter.skills],
     onRepository: row ? row.onRepository : starter.onRepository,
     ownIt: row?.ownIt ?? false,
-    merge: row?.merge ?? false,
+    // The ambitious prompts experiment on a branch: their work waits for the person, whatever a row says.
+    merge: (row?.merge ?? false) && promptMayMerge(starter),
     ai: row?.ai ?? null,
     starter: true,
     edited,
@@ -66,7 +86,11 @@ export function ownView(row: Row): Prompt {
   return {
     id: row.id,
     title: row.title ?? '',
+    description: row.description?.trim() || null,
     text: row.text ?? '',
+    group: 'yours',
+    ask: row.ask?.trim() ? { question: row.ask.trim(), hint: null } : null,
+    skills: promptSkillsIn(row.text ?? ''),
     onRepository: row.onRepository,
     ownIt: row.ownIt,
     merge: row.merge,

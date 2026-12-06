@@ -9,6 +9,7 @@ import { DM_DUSTY_MESSAGES, dusty, mara, SEED_NOW } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DELEGATION_ID, delegationThread } from '../fixtures/delegation';
 import { appUrlForPath, routeForLink, urlTarget } from '../navigation/routes';
+import { deferred } from '../test/deferred';
 import { worldContext } from '../test/world';
 import { ANCHOR_MAX_PAGES, anchorStep, followAction, isAtEnd, pinnedMessageOpen } from './chatScroll';
 import { createDraftStore, DRAFT_TTL_MS, DRAFTS_MAX, draftKey, keptDrafts } from './drafts';
@@ -263,6 +264,61 @@ describe('drafts (MX-02)', () => {
     const late = vi.fn();
     store.onLoad(late);
     expect(late).not.toHaveBeenCalled();
+  });
+
+  it('drops drafts and waiting writes when permissions change while the store is mounted', async () => {
+    const secure = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+    const timers: (() => void)[] = [];
+    const store = createDraftStore({
+      box: secure,
+      scope: 's',
+      setTimer: (run) => timers.push(run),
+      clearTimer: () => {},
+    });
+    store.set('old', 'Before the change');
+    await secure.wipe();
+    expect(store.get('old')).toBe('');
+    await timers[0]?.();
+    await store.flush();
+    expect(await secure.load('s', 'drafts')).toBeNull();
+
+    store.set('new', 'After the change');
+    await timers[0]?.();
+    expect(await secure.load('s', 'drafts')).toBeNull();
+    await store.flush();
+    expect(await secure.load('s', 'drafts')).toEqual({
+      new: { text: 'After the change', at: expect.any(Number) },
+    });
+    store.dispose();
+  });
+
+  it('drops a draft read that finishes after a wipe', async () => {
+    const secure = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+    await secure.save('s', 'drafts', { old: { text: 'Before the change', at: Date.now() } });
+    const captured = deferred();
+    const release = deferred();
+    const delayed: typeof secure = {
+      ...secure,
+      async load<T>(scope: string, name: string) {
+        const kept = await secure.load<T>(scope, name);
+        captured.resolve();
+        await release.promise;
+        return kept;
+      },
+    };
+    const store = createDraftStore({ box: delayed, scope: 's' });
+    const loading = store.load();
+    await captured.promise;
+    await secure.wipe();
+    store.set('new', 'After the change');
+    release.resolve();
+    await loading;
+    await store.flush();
+    expect(store.get('old')).toBe('');
+    expect(await secure.load('s', 'drafts')).toEqual({
+      new: { text: 'After the change', at: expect.any(Number) },
+    });
+    store.dispose();
   });
 
   it('keeps the newest drafts only, none empty or too old', () => {
