@@ -28,7 +28,6 @@ import {
   leadTold,
   pauseProject,
   reviewReported,
-  type StageFail,
   stageAdvance,
   stageChecked,
 } from './commands';
@@ -54,6 +53,7 @@ import {
   targetMet,
 } from './record';
 import { stepNumber } from './tell';
+import type { StageFail } from './tries';
 
 /** A commit with no checks on it this long after the lead handed it on: the repository has none to wait for. */
 export const NO_CHECKS_MS = 30 * 60_000;

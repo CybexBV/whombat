@@ -1,0 +1,119 @@
+/**
+ * Saving a project's record from inside a command (docs/decisions/projects.md): its milestones shown on its plan, a
+ * pause told in its thread, and the launches of a milestone or a stage ended. Shared by the project's commands.
+ */
+import { and, eq, inArray } from 'drizzle-orm';
+import type { ApplyContext } from '../commit/types';
+import type { Tx } from '../db/client';
+import {
+  type ProjectMilestone,
+  type ProjectRow,
+  type ProjectStage,
+  projectLaunches,
+  projects,
+} from '../db/schema/index';
+import { lockPlanRow } from '../domain/plans';
+import { PROJECT_ENDED } from './record';
+import { syncPlan } from './roadmap';
+import { PAUSE_NOTICE, tellProject } from './tell';
+
+export const isEnded = (p: Pick<ProjectRow, 'state'>) =>
+  (PROJECT_ENDED as readonly string[]).includes(p.state);
+
+/**
+ * Pauses a project (kept as it is, nothing starts); a second pause keeps the first reason. The person is told why in
+ * the project's thread, unless they paused it themselves.
+ */
+export async function pause(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  why: string,
+  stepId?: string | null,
+): Promise<boolean> {
+  if (project.state === 'paused' || isEnded(project)) return false;
+  await tx
+    .update(projects)
+    .set({ state: 'paused', pausedWhy: why, pausedFrom: project.state, updatedAt: ctx.now })
+    .where(eq(projects.id, project.id));
+  const notice = PAUSE_NOTICE[why];
+  if (notice && ctx.actor.kind === 'agent') await tellProject(ctx, project, notice, stepId);
+  return true;
+}
+
+/** Saves a project's milestones (and more) and shows them on its plan. */
+export async function saveMilestones(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  given: ProjectMilestone[],
+  more: Partial<typeof projects.$inferInsert> = {},
+): Promise<ProjectRow> {
+  // A milestone that changed had a job event now: what a stall is measured from.
+  const before = new Map(project.milestones.map((m) => [m.stepId, JSON.stringify(m)]));
+  const milestones = given.map((m) =>
+    before.get(m.stepId) === JSON.stringify(m) ? m : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
+  );
+  const next = { ...project, ...more, milestones } as ProjectRow;
+  await tx
+    .update(projects)
+    .set({ ...more, milestones, updatedAt: ctx.now })
+    .where(eq(projects.id, project.id));
+  const plan = project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
+  if (plan) await syncPlan(ctx, plan, next);
+  return next;
+}
+
+/** A milestone with one change, saved; returns the project as saved. */
+export async function saveOne(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  next: ProjectMilestone,
+  more = {},
+) {
+  return saveMilestones(
+    tx,
+    ctx,
+    project,
+    project.milestones.map((x) => (x.stepId === next.stepId ? next : x)),
+    more,
+  );
+}
+
+/** Ends the lead launches of a milestone still sent or started: its thread is done with. */
+export async function endLeads(tx: Tx, ctx: ApplyContext, projectId: string, stepId: string): Promise<void> {
+  await tx
+    .update(projectLaunches)
+    .set({ state: 'ended', endedAt: ctx.now })
+    .where(
+      and(
+        eq(projectLaunches.projectId, projectId),
+        eq(projectLaunches.milestoneId, stepId),
+        eq(projectLaunches.kind, 'lead'),
+        inArray(projectLaunches.state, ['sent', 'started']),
+      ),
+    );
+}
+
+/** Ends a stage's review launches still started: their verdict is in. */
+export async function endReviews(
+  tx: Tx,
+  ctx: ApplyContext,
+  projectId: string,
+  stepId: string,
+  stage: ProjectStage,
+) {
+  await tx
+    .update(projectLaunches)
+    .set({ state: 'ended', endedAt: ctx.now })
+    .where(
+      and(
+        eq(projectLaunches.projectId, projectId),
+        eq(projectLaunches.milestoneId, stepId),
+        eq(projectLaunches.stage, stage),
+        eq(projectLaunches.kind, 'review'),
+        inArray(projectLaunches.state, ['sent', 'started']),
+      ),
+    );
+}

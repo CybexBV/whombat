@@ -39,12 +39,10 @@ import {
   attemptOf,
   clearStage,
   LANDED,
-  type LeadReport,
   MAX_TRIES,
   milestoneOf,
   milestoneRepo,
   newMilestone,
-  PROJECT_ENDED,
   projectRequestId,
   spendDay,
   stageDone,
@@ -63,7 +61,11 @@ import {
   roadmapStep,
   syncPlan,
 } from './roadmap';
-import { PAUSE_NOTICE, tellLeadStarted, tellProject, tellStageMoved } from './tell';
+import { endLeads, endReviews, isEnded, pause, saveMilestones, saveOne } from './save';
+import { tellLeadStarted, tellProject, tellStageMoved } from './tell';
+import { failStage, failTry, landingFailed } from './tries';
+
+export { isEnded };
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
@@ -83,9 +85,6 @@ export async function lockProject(tx: Tx, ctx: ApplyContext, id: string): Promis
   if (!row) throw notFound('Project');
   return row;
 }
-
-export const isEnded = (p: Pick<ProjectRow, 'state'>) =>
-  (PROJECT_ENDED as readonly string[]).includes(p.state);
 
 /** A milestone changed in place; unknown steps are refused. Pure. */
 export function withMilestone(
@@ -341,27 +340,6 @@ export const launchEnded = defineCommand({
     return { ended: rows.length > 0 };
   },
 });
-
-/**
- * Pauses a project (kept as it is, nothing starts); a second pause keeps the first reason. The person is told why in
- * the project's thread, unless they paused it themselves.
- */
-async function pause(
-  tx: Tx,
-  ctx: ApplyContext,
-  project: ProjectRow,
-  why: string,
-  stepId?: string | null,
-): Promise<boolean> {
-  if (project.state === 'paused' || isEnded(project)) return false;
-  await tx
-    .update(projects)
-    .set({ state: 'paused', pausedWhy: why, pausedFrom: project.state, updatedAt: ctx.now })
-    .where(eq(projects.id, project.id));
-  const notice = PAUSE_NOTICE[why];
-  if (notice && ctx.actor.kind === 'agent') await tellProject(ctx, project, notice, stepId);
-  return true;
-}
 
 export const pauseProject = defineCommand({
   name: 'project.pause',
@@ -772,29 +750,6 @@ export const draftRoadmap = defineCommand({
 
 /* Running milestones, and the brakes on landing ------------------------------------------------- */
 
-/** Saves a project's milestones (and more) and shows them on its plan. */
-async function saveMilestones(
-  tx: Tx,
-  ctx: ApplyContext,
-  project: ProjectRow,
-  given: ProjectMilestone[],
-  more: Partial<typeof projects.$inferInsert> = {},
-): Promise<ProjectRow> {
-  // A milestone that changed had a job event now: what a stall is measured from.
-  const before = new Map(project.milestones.map((m) => [m.stepId, JSON.stringify(m)]));
-  const milestones = given.map((m) =>
-    before.get(m.stepId) === JSON.stringify(m) ? m : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
-  );
-  const next = { ...project, ...more, milestones } as ProjectRow;
-  await tx
-    .update(projects)
-    .set({ ...more, milestones, updatedAt: ctx.now })
-    .where(eq(projects.id, project.id));
-  const plan = project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
-  if (plan) await syncPlan(ctx, plan, next);
-  return next;
-}
-
 /** Milestone states that are finished: landed and confirmed, and on Beta when they changed what the box runs. */
 const FINISHED_MILESTONE: readonly string[] = ['done', 'in_beta'];
 
@@ -809,21 +764,6 @@ async function finishIfDone(tx: Tx, ctx: ApplyContext, project: ProjectRow): Pro
   await tellProject(ctx, project, 'project.finished');
 }
 
-/** Ends the lead launches of a milestone still sent or started: its thread is done with. */
-async function endLeads(tx: Tx, ctx: ApplyContext, projectId: string, stepId: string): Promise<void> {
-  await tx
-    .update(projectLaunches)
-    .set({ state: 'ended', endedAt: ctx.now })
-    .where(
-      and(
-        eq(projectLaunches.projectId, projectId),
-        eq(projectLaunches.milestoneId, stepId),
-        eq(projectLaunches.kind, 'lead'),
-        inArray(projectLaunches.state, ['sent', 'started']),
-      ),
-    );
-}
-
 /** The milestone that may start now: the first queued one whose milestone before it landed. Pure. */
 export function nextMilestone(project: Pick<ProjectRow, 'milestones'>): ProjectMilestone | null {
   if (project.milestones.some((m) => AT_WORK.includes(m.state))) return null;
@@ -831,116 +771,6 @@ export function nextMilestone(project: Pick<ProjectRow, 'milestones'>): ProjectM
   if (!m) return null;
   const before = m.dependsOn ? milestoneOf(project, m.dependsOn) : null;
   return !before || LANDED.includes(before.state) ? m : null;
-}
-
-/**
- * A failed try: counted on the stage, whose work starts again with a new lead; the third stops the milestone and pauses
- * the project for the person. Why, and what the lead said, are kept for the turn that tells the person.
- */
-async function failTry(
-  tx: Tx,
-  ctx: ApplyContext,
-  project: ProjectRow,
-  m: ProjectMilestone,
-  why: Extract<StageFail, 'unfinished' | 'refused' | 'gone'>,
-  detail: string | null = null,
-): Promise<'retry' | 'stopped'> {
-  await endLeads(tx, ctx, project.id, m.stepId);
-  const stage = m.stage ?? m.stages[0] ?? 'backend';
-  const fails = { ...m.fails, [stage]: (m.fails[stage] ?? 0) + 1 };
-  const stopped = stageTriesOf({ fails }, stage) >= MAX_TRIES;
-  const next: ProjectMilestone = {
-    ...m,
-    fails,
-    state: stopped ? 'failed' : 'running',
-    approvedCommit: null,
-    handoffs: {
-      ...clearStage(m, stage),
-      attempt: attemptOf(m) + 1,
-      ready: null,
-      landTold: null,
-      landedReport: null,
-      landingOk: null,
-      landFails: null,
-      tell: null,
-      told: null,
-      fixWhy: why,
-      fixDetail: detail ? detail.slice(0, 2000) : null,
-    },
-  };
-  const saved = await saveMilestones(
-    tx,
-    ctx,
-    project,
-    project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
-  );
-  if (stopped) await pause(tx, ctx, saved, 'tries', m.stepId);
-  return stopped ? 'stopped' : 'retry';
-}
-
-/**
- * Told to land, the lead's run ended without landing (a landing command the repository isn't set up for, a check it
- * runs that failed). What passed stays: the same lead fixes what blocked the landing on its branch, the last stage's
- * review and checks look at the commit it hands on (one they passed already goes straight on), then the gate and the
- * landing follow again. A stage line in the same run is that commit. The third time stops the milestone.
- */
-async function landingFailed(
-  tx: Tx,
-  ctx: ApplyContext,
-  project: ProjectRow,
-  m: ProjectMilestone,
-  r: LeadReport,
-  detail: string | null,
-): Promise<'review' | 'fix' | 'stopped'> {
-  const s = m.stages.at(-1) ?? m.stage ?? 'backend';
-  const n = (typeof m.handoffs.landFails === 'number' ? m.handoffs.landFails : 0) + 1;
-  const handoffs = {
-    ...m.handoffs,
-    landFails: n,
-    landTold: null,
-    landedReport: null,
-    landingOk: null,
-    ready: null,
-    [stageKey(s, 'Done')]: null,
-    fixWhy: 'landing',
-    fixDetail: detail ? detail.slice(0, 2000) : null,
-  };
-  if (n >= MAX_TRIES) {
-    await endLeads(tx, ctx, project.id, m.stepId);
-    const saved = await saveOne(tx, ctx, project, {
-      ...m,
-      state: 'failed',
-      stage: s,
-      approvedCommit: null,
-      handoffs: {
-        ...clearStage({ ...m, handoffs }, s),
-        attempt: attemptOf(m) + 1,
-        landFails: null,
-        tell: null,
-        told: null,
-      },
-    });
-    await pause(tx, ctx, saved, 'tries', m.stepId);
-    return 'stopped';
-  }
-  const fixed = r.kind === 'stage' && r.stage === s ? r.commit.toLowerCase() : null;
-  const round = Number(m.handoffs[stageKey(s, 'Round')] ?? 1) + 1;
-  await saveOne(tx, ctx, project, {
-    ...m,
-    state: 'running',
-    stage: s,
-    approvedCommit: null,
-    handoffs: fixed
-      ? {
-          ...handoffs,
-          [stageKey(s, 'Commit')]: fixed,
-          [stageKey(s, 'Round')]: round,
-          [stageKey(s, 'At')]: ctx.at,
-          tell: null,
-        }
-      : { ...handoffs, [stageKey(s, 'Commit')]: null, tell: `fix:${s}:landing-${n}` },
-  });
-  return fixed ? 'review' : 'fix';
 }
 
 /**
@@ -975,70 +805,6 @@ export const startMilestone = defineCommand({
 });
 
 const Commit = z.string().regex(/^[0-9a-f]{7,64}$/i);
-
-/** A milestone with one change, saved; returns the project as saved. */
-async function saveOne(tx: Tx, ctx: ApplyContext, project: ProjectRow, next: ProjectMilestone, more = {}) {
-  return saveMilestones(
-    tx,
-    ctx,
-    project,
-    project.milestones.map((x) => (x.stepId === next.stepId ? next : x)),
-    more,
-  );
-}
-
-/** Why a stage didn't pass, as the lead is told. */
-export type StageFail =
-  | 'order'
-  | 'review'
-  | 'ci'
-  | 'target'
-  | 'no_number'
-  | 'no_check'
-  | 'unknown'
-  | 'base'
-  /** Told to land, it didn't. */
-  | 'landing'
-  /** Failed tries whose stage starts again with a new lead: the run ended unfinished, T3 Code refused the launch, or
-   * GitHub didn't have the commit to land. */
-  | 'unfinished'
-  | 'refused'
-  | 'gone';
-
-/**
- * A stage that didn't pass (a failed review, red checks, a missed target, a commit GitHub doesn't have, a stage
- * reported out of order): counted as a failed try; its lead, still the same thread, is told what to fix. The third
- * failed try stops the milestone and pauses the project for the person.
- */
-async function failStage(
-  tx: Tx,
-  ctx: ApplyContext,
-  project: ProjectRow,
-  m: ProjectMilestone,
-  why: StageFail,
-  detail: string | null,
-): Promise<'fix' | 'stopped'> {
-  const s = m.stage ?? m.stages[0] ?? 'backend';
-  const fails = { ...m.fails, [s]: (m.fails[s] ?? 0) + 1 };
-  const tries = stageTriesOf({ fails }, s);
-  const stopped = tries >= MAX_TRIES;
-  if (stopped) await endLeads(tx, ctx, project.id, m.stepId);
-  await endReviews(tx, ctx, project.id, m.stepId, s);
-  const next: ProjectMilestone = {
-    ...m,
-    fails,
-    state: stopped ? 'failed' : 'running',
-    handoffs: {
-      ...clearStage(m, s),
-      tell: stopped ? null : `fix:${s}:${tries}`,
-      fixWhy: why,
-      fixDetail: detail ? detail.slice(0, 2000) : null,
-    },
-  };
-  const saved = await saveOne(tx, ctx, project, next);
-  if (stopped) await pause(tx, ctx, saved, 'tries', m.stepId);
-  return stopped ? 'stopped' : 'fix';
-}
 
 /**
  * What a lead's run ended with, read once per run: a stage done (to its review and checks), it landed (to the landing
@@ -1123,22 +889,6 @@ function current(m: ProjectMilestone | null, stage: ProjectStage, commit: string
     m.stage === stage &&
     m.handoffs[stageKey(stage, 'Commit')] === commit.toLowerCase()
   );
-}
-
-/** Ends a stage's review launches still started: their verdict is in. */
-async function endReviews(tx: Tx, ctx: ApplyContext, projectId: string, stepId: string, stage: ProjectStage) {
-  await tx
-    .update(projectLaunches)
-    .set({ state: 'ended', endedAt: ctx.now })
-    .where(
-      and(
-        eq(projectLaunches.projectId, projectId),
-        eq(projectLaunches.milestoneId, stepId),
-        eq(projectLaunches.stage, stage),
-        eq(projectLaunches.kind, 'review'),
-        inArray(projectLaunches.state, ['sent', 'started']),
-      ),
-    );
 }
 
 /** The second reviewer's verdict on a stage's commit: passed is kept on the record; failed is a failed try. */
