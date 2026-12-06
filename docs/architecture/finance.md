@@ -881,10 +881,11 @@ more, a document is in one at most, and one with neither stays single. Each grou
 key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most of its documents write
 (`groupName`), how many wait, and its documents (at most 200, oldest first) with id, version, supplier, number, day,
 total and the business whose account paid it when To do knows its one payment. From minor 99
-(`FINANCE_ONE_PAYMENT_ROW_MINOR`) a group's card stands for its questions: beside every business they leave To do's
-counts, which the app makes up by counting each card as one choice, and its list, unless the list is narrowed to that
-question (`reason`) or to a return's `period`, where they stay rows as no card shows for them there; an older app keeps
-them as rows in *Your choice*, counted. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
+(`FINANCE_ONE_PAYMENT_ROW_MINOR`) a group's card stands for all its questions, also those past the 200 documents it
+lists (they wait for its next answer): beside every business they leave To do's counts, which the app makes up by
+counting each card as one choice, and its list, unless the list is narrowed to that question (`reason`), to one kind of
+row (`only`) or to a return's `period`, where they stay rows and are counted as rows, as no card shows for them there;
+an older app keeps them as rows in *Your choice*, counted. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
 `finance_answer_group` command, the owner's only. Under the box's write lock what waits is read again, and each listed
 document still at that version and still under that group's key (core's `waitingUnderKey`: also the last one left when
 the others were answered elsewhere, but not one a new bill put in a person's group since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
@@ -2055,7 +2056,8 @@ do's first page carries `ruleBooked` (how many in the last 30 days, from which d
 only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back in To
 do, where its rule leaves it to the owner (`earlier`). **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
 lists, for a business and span, the payments to suppliers that send invoices that have none: past their two weeks,
-answered *There is no invoice* (a cost answer) or *For my accountant*. The accountant's period package writes it as `accountant/missing-invoices.csv` (`readPackageMissingInvoices`).
+answered *There is no invoice* (a cost answer), or set aside on suspense with *For my accountant* (or *Decide later*
+where the owner keeps the books), both `for_accountant`. The accountant's period package writes it as `accountant/missing-invoices.csv` (`readPackageMissingInvoices`).
 **Money in** (`booking/answers-money-in.ts`, from minor 107): money in that isn't from an own account, another business
 on the box or the tax office, and that nobody paid for another, gets two answers first in the menu, offered only while
 the release the box would go back to recorded migration `0119` (`financeMoneyInReady`); before that the command refuses
@@ -2064,8 +2066,10 @@ asks the VAT on it: at 21 %, 9 % or 0 % it is split (`customerPaidSplit`) into t
 sales usually go to or else the turnover account of that rate, and the VAT due on the VAT payable account, so the
 return counts both; *I don't know* parks it on suspense for the accountant, as *For my accountant* does. *A refund from
 a supplier* (`supplier_refund`) books the payment back on the cost category the owner picks (this party's usual first),
-without VAT, its origin saying it was a refund so the accountant's list can find it. Neither is ever a sure answer or a
-group's one-press answer.
+without VAT, its origin saying it was a refund: once posted, *For your accountant* lists it as a `cost_answer` with
+`answer: 'supplier_refund'` (only for an app from minor 107), so the accountant checks the VAT on its credit note. An
+app below 107 reads a payment parked with *I don't know* on that list without its answer (`answer: null`), as it reads
+the draft without its origin. Neither is ever a sure answer or a group's one-press answer.
 **The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
 `booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
 own account or another business on the box, right before *For my accountant* / *Decide later*, and only while the release gate allows them
@@ -2568,8 +2572,9 @@ past today counts from today (the end of the month after it plus three days, or 
 **Many receipts at once** (from minor 108). To do's first page of everything or of the choices, without a `reason`,
 `only` or `period` filter, carries `receiptGroups`: per business with two or more, the receipts whose question asks how
 they were paid (not one a line may pay, not one waiting for its card payment), oldest first, at most 100
-(`receiptGroupsOf`). The card stands for their rows and their counts, and the app counts it as one choice; beside a
-filter the rows show. `finance.itemAnswers` (owner only, no assistant form) answers the receipts the owner left ticked
+(`receiptGroupsOf`); its `count` is the receipts it lists, and those past the 100 stay rows of their own, counted
+there. The card stands for their rows and their counts, and the app counts it as one choice; beside a filter no card
+shows, and they are rows and counted as rows. `finance.itemAnswers` (owner only, no assistant form) answers the receipts the owner left ticked
 with *Business card*, *My own money* or *Cash*, each against its item and open amount as `finance.itemAnswer` answers
 one (fuel with own money takes its VAT out); one that refuses is named in `refused` and keeps its row, the rest go on.
 
@@ -2994,10 +2999,15 @@ tax returns can still settle.
   parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
   `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
   open date, or `null`), and (from minor 109) `payableDueSoon` (open purchase invoices due within 30 days, overdue or
-  without a due date), `completeUpTo` (last day through which statements continuously cover every account from
-  `startDate`, every payment is explained and no document waits, or the first blocker), `periodReadiness` (short
-  accountant checklist for an open VAT period due within 30 days) and `hasEuB2bSales` (whether the business has EU B2B
-  sales or ICP settings);
+  without a due date), `completeUpTo` (`vat-filing/readiness.ts`: the last day through which statements continuously
+  cover every account from `startDate`, every payment is explained, none waits on suspense for the accountant or for
+  later (`set_aside_payments`, `setAsidePaymentDays`), and no document waits, in the business or still asking “Which
+  business?” (`unrouted_documents`: any business's books may miss it until the owner answers), each document by its
+  invoice date when that is a real day, else the day it was stored; or the first blocker, statements that simply end
+  being `statements_end` on their last day rather than a gap), `periodReadiness` (short accountant checklist for an
+  open VAT period due within 30 days; statements and payments checked from the books' first day when the business
+  starts within the period, `setAsidePayments` counted apart from the unexplained ones without holding `ready` up, and
+  `unroutedDocuments` holding it up) and `hasEuB2bSales` (whether the business has EU B2B sales or ICP settings);
 - from minor 72, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
   it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
@@ -3114,8 +3124,12 @@ proposal; else none.
   posted one as its entry holds it while that stands, also after *Not filed after all*, gone once reversed; a draft's
   only while its filing and the draft are live), a filed return that changed since with its correction rule, and
   purchase documents that arrived after their period (with the period of their invoice date and their booking day).
-  From minor 108 an open suspense item whose suspense line carries a VAT code is marked `vatGuess` and the report counts
-  them (`vatGuesses`): its VAT is a guess for the accountant to check. Also available as CSV (`accountant`) and through the assistant's `finance_report` (`kind: 'accountant'`).
+  From minor 107 a supplier's refund booked back on a cost is listed as a `cost_answer` (`supplier_refund`): booked
+  without VAT, its credit note's VAT is the accountant's to check. From minor 108 an open suspense item whose suspense
+  line carries a VAT code is marked `vatGuess` and the report counts them (`vatGuesses`): its VAT is a guess for the
+  accountant to check. Also available as CSV (`accountant`: a note counting the guesses and “VAT is a guess” on each
+  such row) and through the assistant's `finance_report` (`kind: 'accountant'`). The VAT return's CSV, in Reports and
+  in the package, carries a `vat guesses` row with the same count when there are any.
 - **Year-end checklist** (`finance.yearEnd`, `finance.yearEndSave`, `reports/year-end.ts`, `commands/year-end.ts`, gated
   on `FINANCE_YEAR_END_MINOR` 48): the facts an accountant asks once a year, stored per business and fiscal year in
   `finance_year_ends` and shown above the list for your accountant. The questions follow the confirmed legal form (core's
@@ -3235,7 +3249,7 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   `finance_differences` copies the row's figures into `explained_ours` and `explained_theirs` (whichever release writes
   it; Compare's refreshes leave them), so an explanation given before the figures moved reports the figures it was given
   for; and, when there are any, `missing-invoices.csv`: the period's payments to suppliers that send invoices with none
-  yet, said to have none or left for the accountant, with their days waiting (`readPackageMissingInvoices`);
+  yet, said to have none or set aside on suspense, with their days waiting (`readPackageMissingInvoices`);
 - `originals/`: the business's originals for the period in Files' folders (`purchases`, `sales`, `receipts`, `other`,
   `imports`, placed by `shelf.ts`, without a duplicate's copy or mail put aside), every document the period's journal
   cites, and the statements and imports of the period, plus `originals/evidence.csv` linking each file to its dossiers,
@@ -3978,7 +3992,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   opens Bank or the report behind it. From minor 72, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
   as money that isn't the owner's to spend, with *Tax bills* to enter the provisional ones and showing any rough tax
   estimate plainly. From minor 109, when an open VAT return is due within 30 days, a compact *Ready for your accountant*
-  checklist with a visible *Download package* button sits under *Keep aside*. From
+  checklist with a visible *Download package* button sits under *Keep aside*. Its payments line names the payments set
+  aside on suspense (“wait for your accountant”, or “wait until you decide” where the owner keeps the books) instead of
+  “Every payment explained”, and a line names the documents still asking “Which business?” with *Open To do* on them. From
   `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
   closed month and who files. Below the cards is
@@ -4286,7 +4302,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **Reports**: one business's (the header's, passed as `admin`), in four top-level views (a select at phone width),
   with the period picker, a visible *Download package* button (`usePackageDownload`) and `⋯` (CSV) at its right:
   *Profit and loss* (the default, omitting zero-net lines), *VAT return* (with the *Ready for your accountant* checklist
-  from minor 109, the debit/credit settlement preview folded behind *Accounting details*, and threshold cards shown only
+  from minor 109, the same as Overview's with the same due day, the deadlines' own for the period: also for a return
+  Whombat doesn't draft, under the cash scheme or a mixed or split scheme, while the period has one; the debit/credit
+  settlement preview folded behind *Accounting details*, and threshold cards shown only
   from 70 % of a limit, once crossed, or while active/flagged), *Open invoices* (*Money coming in* and *Bills to pay*),
   and *For your accountant* (sub-views: *Accountant’s list* via `AccountantReport.tsx` with its year-end checklists
   above it and, from minor 108, a notice counting the bookings whose VAT is a guess and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has
