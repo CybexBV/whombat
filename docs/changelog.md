@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- A software project no longer stops for your Go ahead when a step changes sensitive files: its reviewer checks
+  those changes line by line, and you get a quiet note with a link as it lands.
 - Starting a prompt in `/code` now goes in three steps: the prompt, then the project, then the AI, where you pick the
   provider first and then its model and effort.
 - The Software page now animates the rest of a change's journey — flowing streams into checks and joins, amber fix
