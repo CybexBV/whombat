@@ -1429,9 +1429,9 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
     since: ago(3 * 60 + 20),
     // In the council's own order; the page seats them by their makers' lanes.
     seats: [
-      { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'thinking' },
-      { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees', score: 7 },
-      { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'weaver', pose: 'thinking' },
+      { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'weaver', pose: 'thinking' },
+      { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'agrees', score: 7 },
+      { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'scholar', pose: 'thinking' },
     ],
     inflow: [
       { from: 'claude', rate: 255 },
@@ -1810,9 +1810,9 @@ export const FIXTURE_FLOWS_VIEW_COUNCIL: DeskFlowsView = {
     round: 1,
     rounds: 4,
     seats: [
-      { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'thinking' },
-      { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'thinking' },
-      { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'weaver', pose: 'thinking' },
+      { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'weaver', pose: 'thinking' },
+      { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'thinking' },
+      { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'scholar', pose: 'thinking' },
     ],
     inflow: [
       { from: 'claude', rate: 255 },

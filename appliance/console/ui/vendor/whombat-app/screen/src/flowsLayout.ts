@@ -247,11 +247,14 @@ export function seatOrder(seats: readonly DeskFlowSeat[]): DeskFlowSeat[] {
     .map((x) => x.seat);
 }
 
-/** The elder a maker's seat has on the council card: ChatGPT the scholar, Claude the tinker, Gemini the weaver. */
+/**
+ * The elder in each maker's colours, as on the council card: Claude the weaver (orange), ChatGPT the tinker (green),
+ * Gemini the scholar (blue).
+ */
 export const ELDER_OF: Record<DeskFlowMakerId, DeskFlowElder> = {
-  openai: 'scholar',
-  claude: 'tinker',
-  gemini: 'weaver',
+  openai: 'tinker',
+  claude: 'weaver',
+  gemini: 'scholar',
 };
 
 /** A seat as the page draws it: a council's, or one of the bench dozing while no council sits. */
