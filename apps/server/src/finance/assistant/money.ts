@@ -24,15 +24,19 @@ export function yoursToSpendOf(figures: FinanceBusinessFigures, today: string): 
   return businessMoneyPicture(figures, { today }).spendable;
 }
 
-/** Every business's figures (or one's), with its short name, as the newest app reads them. */
+/**
+ * Every business's figures (or one's), with its short name, as the newest app reads them, on the owner's day in their
+ * time zone, as the Overview route reads them.
+ */
 export async function moneySummary(
   db: Db,
   burrowId: string,
   today: string,
   input: FinanceMoneySummaryInput,
+  timeZone: string,
 ): Promise<FinanceMoneySummaryOutput> {
   const [overview, names] = await Promise.all([
-    financeOverview(db, burrowId, today, input.administrationId, SESSION_PROTOCOL.minor),
+    financeOverview(db, burrowId, today, input.administrationId, SESSION_PROTOCOL.minor, timeZone),
     db
       .select({ id: financeAdministrations.id, name: financeAdministrations.name })
       .from(financeAdministrations)

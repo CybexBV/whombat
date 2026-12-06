@@ -742,7 +742,8 @@ async function moneyNow(
   input: In<'finance_money_summary'>,
 ): Promise<Out<'finance_money_summary'>> {
   await ownTurn(ctx);
-  return moneySummary(ctx.services.db, ctx.burrowId, today(ctx, await burrowTimeZone(ctx)), input);
+  const timeZone = await burrowTimeZone(ctx);
+  return moneySummary(ctx.services.db, ctx.burrowId, today(ctx, timeZone), input, timeZone);
 }
 
 async function todoNow(

@@ -1,8 +1,8 @@
 /**
  * `finance.overview` (docs/architecture/finance.md, The overview): how each business is doing, from its own books, on
  * the box's day in the owner's time zone. Per business, in the administrations list's order: the money in the bank (each
- * bank account's latest statement, as the Bank tab shows it, or the books' balance of its account while no statement is
- * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today,
+ * bank account's latest statement, as the Bank tab shows it, or the books' balance of its ledger account while no
+ * statement covers that one), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today,
  * what is owed both ways and what to set aside for the tax office. Reads only.
  */
 import type {
@@ -120,8 +120,14 @@ async function bankFigures(
     const s = statementOf.get(a.id);
     return s ? [s] : [];
   });
-  // Two bank accounts booked on one ledger account have one balance there between them.
-  const fromBooks = new Set(counted.filter((a) => !statementOf.has(a.id)).map((a) => a.accountId));
+  // Two bank accounts booked on one ledger account have one balance there between them, and a ledger account that
+  // also holds an account with a statement already counts through that statement: its books' balance would count the
+  // same money twice.
+  const covered = new Set(counted.filter((a) => statementOf.has(a.id)).map((a) => a.accountId));
+  const fromBooks = new Set(
+    counted.filter((a) => !statementOf.has(a.id) && !covered.has(a.accountId)).map((a) => a.accountId),
+  );
+  const booksAmount = exact(() => sumMinor([...fromBooks].map((id) => ledgerClosing.get(id) ?? 0)));
   // Statement gaps after a business stopped are not an alarm on Overview.
   const gaps = withStatement.flatMap((s) =>
     s.gap && (!admin.endedOn || s.toDate <= admin.endedOn) ? [s.gap.amount] : [],
@@ -153,12 +159,7 @@ async function bankFigures(
     }
   }
   return {
-    amount: exact(() =>
-      sumMinor([
-        ...withStatement.map((s) => s.closingBalance),
-        ...[...fromBooks].map((id) => ledgerClosing.get(id) ?? 0),
-      ]),
-    ),
+    amount: exact(() => sumMinor([...withStatement.map((s) => s.closingBalance), booksAmount])),
     at: days[0] ?? null,
     accounts: counted.length,
     unexplained: gaps.length > 0 ? exact(() => sumMinor(gaps)) : null,
@@ -167,6 +168,8 @@ async function bankFigures(
       ? { withoutStatements: counted.filter((a) => !statementOf.has(a.id)).length }
       : {}),
     ...(otherCurrencies.length > 0 ? { otherCurrencies } : {}),
+    // So *Yours to spend* counts only what statements prove.
+    ...(fromBooks.size > 0 && readsFinanceMoneyPicture(protocolMinor) ? { fromBooks: booksAmount } : {}),
   };
 }
 

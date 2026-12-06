@@ -2990,9 +2990,11 @@ tax returns can still settle.
   and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
-  of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
+  of a ledger account no statement covers (a ledger account two bank accounts share counts once, and one that also
+  holds an account with a statement adds nothing: that statement holds its money), the earliest statement day,
   the sum of the gaps between statements up to `endedOn` (none when there are no gaps), (from minor 93) how many of
-  those accounts have no statement yet (`withoutStatements`), and (from minor 109) `otherCurrencies` for any bank
+  those accounts have no statement yet (`withoutStatements`), (from minor 109) `fromBooks`, the books' part of that sum
+  when there is one, and (from minor 109) `otherCurrencies` for any bank
   accounts kept in another currency than the books' base currency (reporting `accounts: 0` with `otherCurrencies` when a
   business has only foreign bank accounts rather than hiding them or showing €0.00). No bank accounts, no bank figure;
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
@@ -3579,9 +3581,9 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
 
 - `finance_money_summary` reads, per business, the figures Finance's overview shows (`overview.ts`): the bank balance
   with the day of its latest statement, this year's result, this period's VAT, what to keep aside, what is owed both
-  ways and how many customer invoices are late, with the box's today. `yoursToSpend` is what the owner may spend, from
-  `yoursToSpendOf`; while that answers null the assistant says the balance and what to keep aside, never a sum of its
-  own.
+  ways and how many customer invoices are late, on the box's today in the owner's time zone, as the Overview route reads
+  them. `yoursToSpend` is what the owner may spend, from `yoursToSpendOf`; while that answers null the assistant says the
+  balance and what to keep aside, never a sum of its own.
 - `finance_todo_digest` reads To do itself (`todo.ts`, as the newest app reads it, a page of 50 at a time) and gives
   it by kind as counts with a few samples: ready to book, payments asking what they were for grouped by who was paid
   (card payments by the shop their words name) with every payment's id, suppliers waiting for one choice with the
@@ -3969,11 +3971,15 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **Overview** (`Overview.tsx`, `MoneyPicture.tsx`, `PeriodReadiness.tsx`): one bar of what waits in To do, by group,
   with *Start*, which walks To do one card at a time (`/finance/todo/review`, below), or a calm “Nothing waits for you.”, and the documents still being read; then the three-part money
   picture row (*Yours to spend*, *Keep aside*, *Coming in*, computed via `@whombat/core/finance/money-picture.ts` across
-  all businesses in the primary currency or the chosen business, with *Why?* unfolding the arithmetic, stale-bank alerts
-  past 7 days, rough tax estimate labels and *Coming in* opening Open invoices); then a card per business (only the one
+  all businesses in the primary currency or the chosen business; *Yours to spend* counts only statements' balances, never
+  `fromBooks`, and adds up each business whose bank balance is known less its own *Keep aside* and bills due soon, naming
+  beside the figure the businesses left out (`notCounted`) and the accounts without statements (`accountsNotCounted`)
+  with *Add statements*; *Why?* unfolds the arithmetic of what the figure counts and says why each business is left out;
+  an old balance, past 7 days, puts its day right beside the figure, rounded down to whole euros; rough tax estimate
+  labels and *Coming in* opening Open invoices); then a card per business (only the one
   chosen in the header) headed by *Complete up to `{day}`* (or a one-line blocker) and four clean one-line tiles from
   `finance.overview` (moving long small-print caveats behind card *Why?*): in the bank (the latest statements' balances,
-  or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
+  naming the books' part (“€5,000 from the books”) when an account no statement covers adds one, or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
   yet · Import” when none has one), the result this fiscal year beside last year's, this period's VAT to pay or
   claim back with its due day and lines to decide (not for books outside euros; at minor 61+
   `kor` and `exempt` periods show the VAT tile with `scheme`, replacing the due date with a KOR/exempt or incidental

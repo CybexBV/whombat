@@ -258,6 +258,26 @@ describe('businessMoneyPicture', () => {
     expect(partial.caveats).toContainEqual({ kind: 'missing_statements', count: 1 });
   });
 
+  it('counts only the statements’ balance when an account without statements has a balance in the books', () => {
+    const partial = businessMoneyPicture(
+      baseFigures({
+        bank: {
+          amount: 1_500_000,
+          at: '2026-12-04',
+          accounts: 2,
+          unexplained: null,
+          withoutStatements: 1,
+          fromBooks: 500_000,
+        },
+      }),
+      { today: '2026-12-06' },
+    );
+    expect(partial.bankStatus).toBe('partial_statements');
+    expect(partial.bankAmount).toBe(1_000_000);
+    expect(partial.spendable).toBe(1_000_000 - 100_000 - 120_000);
+    expect(partial.caveats).toContainEqual({ kind: 'missing_statements', count: 1 });
+  });
+
   it('handles a EUR business whose only bank account is in another currency', () => {
     const pic = businessMoneyPicture(
       baseFigures({
@@ -331,6 +351,57 @@ describe('combinedMoneyPicture', () => {
     expect(combined.spendable).toBe(625_101 - 100_000 - 120_000);
     expect(combined.comingIn).toBe(250_000);
     expect(combined.lateSalesCount).toBe(1);
+    expect(combined.notCounted).toEqual([]);
+    expect(combined.spendableFrom.businesses.map((b) => b.administrationId)).toEqual([HOLD, TRADE]);
+  });
+
+  it('works out what is yours to spend only from businesses whose bank is known, and names the others', () => {
+    const hold = businessMoneyPicture(
+      baseFigures({ administrationId: HOLD, setAside: { amount: 0, vat: 0, vatRefund: 0, assessments: [] } }),
+      { today: '2026-12-06', name: 'Holding' },
+    );
+    // No statements yet, but VAT to keep aside and bills due soon.
+    const trade = businessMoneyPicture(
+      baseFigures({
+        administrationId: TRADE,
+        bank: { amount: 0, at: null, accounts: 1, unexplained: null, withoutStatements: 1 },
+        setAside: { amount: 300_000, vat: 300_000, vatRefund: 0, assessments: [] },
+        payableDueSoon: { amount: 200_000, invoices: 1, counterparties: 1 },
+      }),
+      { today: '2026-12-06', name: 'Trading' },
+    );
+    const combined = combinedMoneyPicture([hold, trade]);
+    // Trading's tax and bills are not taken off Holding's bank.
+    expect(combined.bankAmount).toBe(500_000);
+    expect(combined.spendable).toBe(500_000 - 120_000);
+    expect(combined.notCounted.map((b) => b.administrationId)).toEqual([TRADE]);
+    expect(combined.spendableFrom).toMatchObject({ vatOwed: 0, taxBills: 0, billsDueSoon: 120_000 });
+    // Keep aside still says everything to keep aside.
+    expect(combined.keepAside).toBe(300_000);
+    expect(combined.billsDueSoon).toBe(320_000);
+
+    const neither = combinedMoneyPicture([trade]);
+    expect(neither.spendable).toBeNull();
+    expect(neither.notCounted).toHaveLength(1);
+  });
+
+  it('counts the accounts left out of the bank balance for missing statements', () => {
+    const hold = businessMoneyPicture(
+      baseFigures({
+        bank: {
+          amount: 500_000,
+          at: '2026-12-04',
+          accounts: 3,
+          unexplained: null,
+          withoutStatements: 2,
+          fromBooks: 0,
+        },
+      }),
+      { today: '2026-12-06' },
+    );
+    const combined = combinedMoneyPicture([hold]);
+    expect(combined.accountsNotCounted).toBe(2);
+    expect(combined.spendable).toBe(500_000 - 100_000 - 120_000);
   });
 });
 

@@ -11,8 +11,8 @@ import {
   newId,
   type ProposalLine,
 } from '@whombat/core';
-import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
-import { FINANCE_MONEY_PICTURE_MINOR } from '@whombat/protocol/session';
+import { businessMoneyPicture, emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
+import { FINANCE_MONEY_PICTURE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -30,6 +30,7 @@ import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { readZipEntries } from '../test/zip';
 import { financeArchive } from './archive';
+import { moneySummary } from './assistant/money';
 import { financeOverview } from './overview';
 import { financeCsv } from './reports/csv';
 import { streamPeriodPackage } from './reports/package';
@@ -216,6 +217,89 @@ describe('Overview money picture, foreign bank balances, tax estimates, complete
       FINANCE_MONEY_PICTURE_MINOR - 1,
     );
     expect(older.businesses[0]?.bank?.otherCurrencies).toBeUndefined();
+  });
+
+  it('never adds the books’ balance of a ledger account a statement already covers, and says what comes from the books', async () => {
+    // Two bank accounts on one ledger account, only the first with statements: the ledger already holds its money.
+    const shared = await createBusiness('SharedLedger');
+    const checking = await addBank(shared, 'NL02ABNA0123456789', 'Checking');
+    await addBank(shared, 'NL44RABO0123456789', 'Savings');
+    await book('Opening', shared, '2026-01-02', [line('1100', 1_000_000, 0), line('0500', 0, 1_000_000)]);
+    await insertStatement(shared, checking, '2026-01-01', '2026-04-08', 0, 1_000_000);
+    const one = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', shared)).businesses[0];
+    expect(one?.bank).toMatchObject({ amount: 1_000_000, accounts: 2, withoutStatements: 1 });
+    expect(one?.bank?.fromBooks).toBeUndefined();
+    expect(one && businessMoneyPicture(one, { today: '2026-04-10' }).bankAmount).toBe(1_000_000);
+
+    // The savings account on a ledger account of its own: its books' balance shows in the bank, not in what you can spend.
+    const own = await createBusiness('OwnLedger');
+    const current = await addBank(own, 'NL69INGB0123456789', 'Current');
+    const res = await call('PUT', `/administrations/${own}/bank-accounts`, {
+      iban: 'NL36INGB0007654321',
+      name: 'Savings',
+      currency: 'EUR',
+      accountCode: '1000',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    await book('Opening', own, '2026-01-02', [
+      line('1100', 1_000_000, 0),
+      line('1000', 500_000, 0),
+      line('0500', 0, 1_500_000),
+    ]);
+    await insertStatement(own, current, '2026-01-01', '2026-04-08', 0, 1_000_000);
+    const two = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', own)).businesses[0];
+    expect(two?.bank).toMatchObject({
+      amount: 1_500_000,
+      accounts: 2,
+      withoutStatements: 1,
+      fromBooks: 500_000,
+    });
+    expect(two && businessMoneyPicture(two, { today: '2026-04-10' }).bankAmount).toBe(1_000_000);
+    const older = await financeOverview(
+      db(),
+      TEST_BURROW_ID,
+      '2026-04-10',
+      own,
+      FINANCE_MONEY_PICTURE_MINOR - 1,
+    );
+    expect(older.businesses[0]?.bank?.fromBooks).toBeUndefined();
+  });
+
+  it('gives the assistant the figures the owner’s screen shows, on the owner’s day', async () => {
+    const admin = await createBusiness('TimeZoneBV');
+    const bank = await addBank(admin, 'NL51ABNA0987654321', 'Main account');
+    await insertStatement(admin, bank, '2026-01-01', '2026-03-31', 0, 100_000);
+    // A document without a date of its own, in late on 10 March in UTC: 11 March in Amsterdam.
+    const late = new Date('2026-03-10T23:30:00Z');
+    await db()
+      .insert(financeDossiers)
+      .values({
+        id: newId('financeDossier'),
+        burrowId: TEST_BURROW_ID,
+        adminId: admin,
+        kind: 'purchase_invoice',
+        status: 'needs_review',
+        fields: emptyInvoiceFields(),
+        createdAt: late,
+        updatedAt: late,
+      });
+    const screen = await financeOverview(
+      db(),
+      TEST_BURROW_ID,
+      '2026-04-10',
+      admin,
+      SESSION_PROTOCOL.minor,
+      'Europe/Amsterdam',
+    );
+    expect(screen.businesses[0]?.completeUpTo?.blocker).toMatchObject({ firstDay: '2026-03-11' });
+    const told = await moneySummary(
+      db(),
+      TEST_BURROW_ID,
+      '2026-04-10',
+      { administrationId: admin },
+      'Europe/Amsterdam',
+    );
+    expect(told.businesses[0]?.figures).toEqual(screen.businesses[0]);
   });
 
   it('computes rough corporate-tax estimate, replaces it when a tax bill is entered, and separates bills due within 30 days', async () => {

@@ -15,7 +15,12 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.mp.hideWhy': 'Verbergen',
   'fin.mp.asOf': 'Banksaldo op {day}',
   'fin.mp.stale': 'Banksaldo van {day}',
-  'fin.mp.addNewerStatements': 'voeg nieuwere afschriften toe',
+  'fin.mp.addNewerStatementsStart': 'Voeg nieuwere afschriften toe',
+  'fin.mp.accountsNotCounted': {
+    one: '{n} rekening zonder afschriften telt niet mee',
+    other: '{n} rekeningen zonder afschriften tellen niet mee',
+  },
+  'fin.mp.notCounted': 'Nog niet meegeteld: {names} (geen banksaldo)',
   'fin.mp.noStatements': 'Voeg bankafschriften toe om te zien wat je kunt besteden',
   'fin.mp.noBank': 'Voeg een bankrekening toe om te zien wat je kunt besteden',
   'fin.mp.foreignOnly': 'Geen eurosaldo',
@@ -55,9 +60,19 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.mp.whyForeign': 'Niet in {currency}: {balances}',
   'fin.mp.whyOtherBiz': 'Staat in eigen valuta op de eigen kaart: {names}',
   'fin.mp.whyMissingStatements': {
-    one: '{n} rekening heeft nog geen afschriften.',
-    other: '{n} rekeningen hebben nog geen afschriften.',
+    one: '{n} rekening heeft nog geen afschriften, dus dat geld telt niet mee.',
+    other: '{n} rekeningen hebben nog geen afschriften, dus dat geld telt niet mee.',
   },
+  'fin.mp.whyNoStatements': 'Nog geen bankafschriften.',
+  'fin.mp.whyNoStatementsOf':
+    '{name} heeft nog geen bankafschriften, dus het geld, de belasting en de rekeningen daarvan tellen hier niet mee.',
+  'fin.mp.whyNoBank': 'Nog geen bankrekening.',
+  'fin.mp.whyNoBankOf':
+    '{name} heeft nog geen bankrekening, dus het geld, de belasting en de rekeningen daarvan tellen hier niet mee.',
+  'fin.mp.whyForeignOnly': 'Alleen bankrekeningen in een andere valuta.',
+  'fin.mp.whyForeignOnlyOf':
+    '{name} heeft alleen bankrekeningen in een andere valuta, dus het geld, de belasting en de rekeningen daarvan tellen hier niet mee.',
+  'fin.mp.fromBooksPart': '{amount} uit de boekhouding',
   'fin.mp.whyBankGap': 'Je banksaldo en je boekhouding verschillen {amount}.',
   'fin.mp.whyWaitingPayments': {
     one: '{n} betaling wacht nog op uitleg.',

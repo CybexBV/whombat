@@ -220,13 +220,14 @@ decision gets a row in the section it belongs to.
 | FIN-2474 | “Which business?” shows Whombat's reasons beside each choice and outlines the likely one; nothing is answered by them. (`finance.md`) |
 | FIN-2475 | A booking left on suspense with VAT taken from the document is a VAT guess, counted on the VAT return and marked on the accountant's list. (`finance.md`) |
 | FIN-2476, FIN-2477 | Session minor 108 gates first guesses and answers for many at once; migration 0118 adds `paid_by` to item waits. (`finance.md`) |
-| FIN-2480 | Overview opens with Yours to spend, Keep aside and Coming in (never adding open sales or VAT refunds), a Why? sum and one-line business tiles. (`finance.md`) |
+| FIN-2480 | Overview opens with Yours to spend (businesses with a known bank, each less its own tax and bills, the rest named), Keep aside and Coming in, and a Why? sum. (`finance.md`) |
 | FIN-2481 | Without a provisional tax bill for the current year, Keep aside adds a labelled rough tax estimate (VPB 19 %/25.8 %, IB 30 %) on positive euro profit. (`finance.md`) |
 | FIN-2482 | A business whose only bank accounts are in another currency shows “No euro balance” and each account in its own currency (`bank.otherCurrencies`). (`finance.md`) |
 | FIN-2483 | Complete up to `{day}` stops at statements, unexplained or set-aside payments and waiting or unrouted documents, or shows its one-line blocker. (`finance.md`) |
 | FIN-2484 | Each VAT period's Ready for your accountant checklist, the same on Overview and Reports, names set-aside payments; the package lists missing invoices. (`finance.md`) |
 | FIN-2485 | Reports shows four views (accountant views grouped, ICP only for EU B2B), folds VAT debit/credit, hides thresholds below 70 % and omits €0.00 P&L rows. (`finance.md`) |
-| FIN-2486 | Session minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) gates the money picture, completeness, readiness, rough tax estimate and foreign bank fields. (`finance.md`) |
+| FIN-2486 | Session minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) gates the money picture, completeness, readiness, tax estimate, foreign bank and books' part fields. (`finance.md`) |
+| FIN-2580 | The overview's bank never adds the books' balance of a ledger account a statement covers; its books' part goes apart and stays out of Yours to spend. (`finance.md`) |
 | FIN-2500, FIN-2501 | Finance opens on a four-step guided start (and *Set up* while open), starting books the day after the accountant finished (default 1 January), with mail defaulting there. (`finance.md`) |
 | FIN-2502 | Setup asks for the export opening on the start date with a copyable email; XAF accepts the closing eve as the opening day and `opening_date` refusals name both dates. (`finance.md`) |
 | FIN-2503 | Standard account roles apply automatically from the form's chart template; To do's strip hides role dropdowns, leaving role editing under Settings → For your accountant. (`finance.md`) |

@@ -229,6 +229,16 @@ export interface BusinessMoneyPicture {
   caveats: MoneyCaveat[];
 }
 
+/** What *Yours to spend* is worked out from: the businesses whose bank balance is known, and what comes off it. */
+export interface MoneySpendableFrom {
+  businesses: BusinessMoneyPicture[];
+  vatOwed: number;
+  taxBills: number;
+  taxEstimateTotal: number;
+  billsDueSoon: number;
+  billsDueSoonExact: boolean;
+}
+
 export interface CombinedMoneyPicture {
   currency: CurrencyCode;
   /** True when businesses in the scope keep books in more than one currency (other currencies listed separately). */
@@ -237,9 +247,14 @@ export interface CombinedMoneyPicture {
   businesses: BusinessMoneyPicture[];
   /** Businesses in another base currency, never added to the primary currency's totals. */
   otherCurrencyBusinesses: BusinessMoneyPicture[];
+  /** The statements' balance of the businesses in `spendableFrom`; null when no business's bank is known. */
   bankAmount: number | null;
   bankAt: FinanceDate | null;
   bankStale: boolean;
+  /** Businesses in the primary currency whose bank balance isn't known: their money, tax and bills aren't in `spendable`. */
+  notCounted: BusinessMoneyPicture[];
+  /** Bank accounts without statements in the businesses that are counted: their money isn't in `bankAmount`. */
+  accountsNotCounted: number;
   /** True when every business in the primary currency lacks base-currency statements because it holds only foreign accounts. */
   foreignOnly: boolean;
   /** True when no business in the primary currency has a bank account at all. */
@@ -256,7 +271,12 @@ export interface CombinedMoneyPicture {
   billsDueSoonExact: boolean;
   billsTotal: number;
   billsLater: number;
+  /**
+   * The bank less what to keep aside and the bills due soon, per business whose bank is known, added up: one business's
+   * tax and bills never come off another's bank. Null when no business's bank is known.
+   */
   spendable: number | null;
+  spendableFrom: MoneySpendableFrom;
   comingIn: number;
   comingInInvoices: number;
   comingInCounterparties: number;
@@ -298,7 +318,8 @@ export function businessMoneyPicture(
       bankStatus = 'no_statements';
       caveats.push({ kind: 'no_statements', ...tag });
     } else {
-      bankAmount = bank.amount;
+      // Only the statements' balance: what the books say about an account without statements isn't proved money.
+      bankAmount = bank.amount - (bank.fromBooks ?? 0);
       bankAt = bank.at;
       bankUnexplained = bank.unexplained;
       if (bankAt !== null) {
@@ -408,9 +429,10 @@ function mergeForeignBalances(list: readonly FinanceForeignBankBalance[]): Finan
 }
 
 /**
- * Combines one or more businesses into the single money row shown above Overview's cards (and read by Dusty and the
- * phone). Different base currencies are never summed together: the primary currency (EUR when present, else the first)
- * is summed and businesses in another currency are kept in `otherCurrencyBusinesses`.
+ * Combines one or more businesses into the single money row shown above Overview's cards. Different base currencies
+ * are never summed together: the primary currency (EUR when present, else the first) is summed and businesses in
+ * another currency are kept in `otherCurrencyBusinesses`. *Keep aside*, the bills and *Coming in* count every business
+ * in that currency; *Yours to spend* only those whose bank balance is known (`notCounted` names the others).
  */
 export function combinedMoneyPicture(pictures: readonly BusinessMoneyPicture[]): CombinedMoneyPicture {
   const currency =
@@ -419,8 +441,13 @@ export function combinedMoneyPicture(pictures: readonly BusinessMoneyPicture[]):
   const otherCurrencyBusinesses = pictures.filter((p) => p.currency !== currency);
 
   const knownBank = businesses.filter((b) => b.bankAmount !== null);
+  const notCounted = businesses.filter((b) => b.bankAmount === null);
   const bankAmount =
     knownBank.length > 0 ? knownBank.reduce((sum, b) => sum + (b.bankAmount as number), 0) : null;
+  const accountsNotCounted = knownBank.reduce(
+    (sum, b) => sum + b.caveats.reduce((n, c) => n + (c.kind === 'missing_statements' ? c.count : 0), 0),
+    0,
+  );
   const bankAt = knownBank.reduce<FinanceDate | null>(
     (earliest, b) =>
       b.bankAt === null ? earliest : earliest === null || b.bankAt < earliest ? b.bankAt : earliest,
@@ -443,7 +470,22 @@ export function combinedMoneyPicture(pictures: readonly BusinessMoneyPicture[]):
   const billsTotal = businesses.reduce((sum, b) => sum + b.billsTotal, 0);
   const billsLater = businesses.reduce((sum, b) => sum + b.billsLater, 0);
 
-  const spendable = bankAmount === null ? null : bankAmount - keepAside - billsDueSoon;
+  const spendableFrom: MoneySpendableFrom = {
+    businesses: knownBank,
+    vatOwed: knownBank.reduce((sum, b) => sum + b.vatOwed, 0),
+    taxBills: knownBank.reduce((sum, b) => sum + b.taxBills, 0),
+    taxEstimateTotal: knownBank.reduce((sum, b) => sum + (b.taxEstimate?.amount ?? 0), 0),
+    billsDueSoon: knownBank.reduce((sum, b) => sum + b.billsDueSoon, 0),
+    billsDueSoonExact: knownBank.every((b) => b.billsDueSoonExact),
+  };
+  const spendable =
+    bankAmount === null
+      ? null
+      : bankAmount -
+        spendableFrom.vatOwed -
+        spendableFrom.taxBills -
+        spendableFrom.taxEstimateTotal -
+        spendableFrom.billsDueSoon;
 
   const comingIn = businesses.reduce((sum, b) => sum + b.comingIn, 0);
   const comingInInvoices = businesses.reduce((sum, b) => sum + b.comingInInvoices, 0);
@@ -458,6 +500,8 @@ export function combinedMoneyPicture(pictures: readonly BusinessMoneyPicture[]):
     bankAmount,
     bankAt,
     bankStale,
+    notCounted,
+    accountsNotCounted,
     foreignOnly,
     noBankAccounts,
     otherCurrencies,
@@ -473,6 +517,7 @@ export function combinedMoneyPicture(pictures: readonly BusinessMoneyPicture[]):
     billsTotal,
     billsLater,
     spendable,
+    spendableFrom,
     comingIn,
     comingInInvoices,
     comingInCounterparties,

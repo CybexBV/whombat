@@ -12,7 +12,12 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.mp.hideWhy': 'Hide',
   'fin.mp.asOf': 'Bank balance on {day}',
   'fin.mp.stale': 'Bank balance from {day}',
-  'fin.mp.addNewerStatements': 'add newer statements',
+  'fin.mp.addNewerStatementsStart': 'Add newer statements',
+  'fin.mp.accountsNotCounted': {
+    one: '{n} account without statements isn’t counted',
+    other: '{n} accounts without statements aren’t counted',
+  },
+  'fin.mp.notCounted': 'Not counted yet: {names} (no bank balance)',
   'fin.mp.noStatements': 'Add bank statements to see what you can spend',
   'fin.mp.noBank': 'Add a bank account to see what you can spend',
   'fin.mp.foreignOnly': 'No euro balance',
@@ -52,9 +57,18 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.mp.whyForeign': 'Not in {currency}: {balances}',
   'fin.mp.whyOtherBiz': 'Shown in its own currency on its card: {names}',
   'fin.mp.whyMissingStatements': {
-    one: '{n} account has no statements yet.',
-    other: '{n} accounts have no statements yet.',
+    one: '{n} account has no statements yet, so its money isn’t counted.',
+    other: '{n} accounts have no statements yet, so their money isn’t counted.',
   },
+  'fin.mp.whyNoStatements': 'No bank statements yet.',
+  'fin.mp.whyNoStatementsOf':
+    '{name} has no bank statements yet, so its money, tax and bills aren’t in this sum.',
+  'fin.mp.whyNoBank': 'No bank account yet.',
+  'fin.mp.whyNoBankOf': '{name} has no bank account yet, so its money, tax and bills aren’t in this sum.',
+  'fin.mp.whyForeignOnly': 'Only bank accounts in another currency.',
+  'fin.mp.whyForeignOnlyOf':
+    '{name} has only bank accounts in another currency, so its money, tax and bills aren’t in this sum.',
+  'fin.mp.fromBooksPart': '{amount} from the books',
   'fin.mp.whyBankGap': 'Your bank balance and books differ by {amount}.',
   'fin.mp.whyWaitingPayments': {
     one: '{n} payment still waits to be explained.',

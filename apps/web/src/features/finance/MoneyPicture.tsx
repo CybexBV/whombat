@@ -5,6 +5,7 @@
  */
 import type { FinanceAdministrationSummary, FinanceBusinessFigures } from '@whombat/core';
 import {
+  type BusinessMoneyPicture,
   businessMoneyPicture,
   type CombinedMoneyPicture,
   combinedMoneyPicture,
@@ -18,8 +19,12 @@ import type { FinanceFormat } from './format';
 import css from './MoneyPicture.module.css';
 import { fin, TabLink, today } from './parts';
 
-/** Whole euros when there are no cents, exact cents otherwise. */
-function heroAmount(cents: number, currency: string, fmt: FinanceFormat): string {
+/**
+ * Whole euros when there are no cents, exact cents otherwise. `rough` (an old bank balance) rounds down to whole euros:
+ * cents would claim a precision the figure doesn't have, and rounding down never shows more than there is.
+ */
+function heroAmount(cents: number, currency: string, fmt: FinanceFormat, rough = false): string {
+  if (rough) return wholeAmount(Math.floor(cents / 100) * 100, currency, fmt);
   if (currency === 'EUR' && cents % 100 === 0) return fmt.whole(cents / 100);
   return fmt.money(cents, currency);
 }
@@ -61,6 +66,7 @@ export function MoneyPicture({
   );
   const combined = combinedMoneyPicture(pictures);
   const cur = combined.currency;
+  const stale = combined.bankStale && combined.bankAt !== null;
   const singleAdminId = only ?? (list.length === 1 ? list[0]?.administrationId : undefined);
   const importSearch = singleAdminId
     ? { admin: singleAdminId, kind: 'camt053' as const }
@@ -88,12 +94,20 @@ export function MoneyPicture({
             </button>
           </div>
           {combined.spendable !== null ? (
-            <span
-              className={cx(css.big, combined.spendable < 0 && fin.warnText)}
-              data-money-spendable={combined.spendable}
-            >
-              {heroAmount(combined.spendable, cur, fmt)}
-            </span>
+            // An old bank balance says its day right beside the figure, not only under it.
+            <div className={css.figRow} data-money-figure="">
+              <span
+                className={cx(css.big, combined.spendable < 0 && fin.warnText)}
+                data-money-spendable={combined.spendable}
+              >
+                {heroAmount(combined.spendable, cur, fmt, stale)}
+              </span>
+              {stale && combined.bankAt ? (
+                <span className={css.age} data-money-stale={combined.bankAt}>
+                  {t('fin.mp.stale', { day: fmt.dayShort(combined.bankAt) })}
+                </span>
+              ) : null}
+            </div>
           ) : combined.foreignOnly ? (
             <span className={css.bigText} data-money-foreign-only="">
               {cur === 'EUR' ? t('fin.mp.foreignOnly') : t('fin.mp.foreignOnlyCur', { currency: cur })}
@@ -179,20 +193,48 @@ function SpendableSub({
       </span>
     );
   }
-  if (combined.bankStale && combined.bankAt) {
-    return (
-      <span className={cx(css.sub, css.subWarn)} data-money-stale={combined.bankAt}>
-        {t('fin.mp.stale', { day: fmt.dayShort(combined.bankAt) })} ·{' '}
-        <TabLink tab="import" search={importSearch} className={fin.linkish}>
-          {t('fin.mp.addNewerStatements')}
-        </TabLink>
-      </span>
-    );
-  }
-  if (combined.bankAt) {
-    return <span className={css.sub}>{t('fin.mp.asOf', { day: fmt.dayShort(combined.bankAt) })}</span>;
-  }
-  return null;
+  // What the figure leaves out: accounts without statements, and businesses whose bank isn't known (with their tax and
+  // bills). One way to add statements, at the end, serves an old balance too.
+  const left = combined.notCounted;
+  const accounts = combined.accountsNotCounted;
+  // Straight to the one business left out, unless the link also serves accounts of the businesses counted.
+  const onlyLeft = left.length === 1 && accounts === 0 ? left[0] : undefined;
+  const addSearch = onlyLeft ? { admin: onlyLeft.administrationId, kind: 'camt053' as const } : importSearch;
+  const add = (
+    <TabLink tab="import" search={addSearch} className={fin.linkish}>
+      {t('fin.mp.addStatements')}
+    </TabLink>
+  );
+  const stale = combined.bankStale && combined.bankAt;
+  return (
+    <>
+      {stale ? (
+        left.length === 0 && accounts === 0 ? (
+          <span className={css.sub}>
+            <TabLink tab="import" search={importSearch} className={fin.linkish}>
+              {t('fin.mp.addNewerStatementsStart')}
+            </TabLink>
+          </span>
+        ) : null
+      ) : combined.bankAt ? (
+        <span className={css.sub}>{t('fin.mp.asOf', { day: fmt.dayShort(combined.bankAt) })}</span>
+      ) : null}
+      {accounts > 0 ? (
+        <span className={cx(css.sub, css.subWarn)} data-money-accounts-not-counted={accounts}>
+          {fmt.tp('fin.mp.accountsNotCounted', accounts)}
+          {left.length === 0 ? <> · {add}</> : null}
+        </span>
+      ) : null}
+      {left.length > 0 ? (
+        <span
+          className={cx(css.sub, css.subWarn)}
+          data-money-not-counted={left.map((b) => b.administrationId).join(' ')}
+        >
+          {t('fin.mp.notCounted', { names: left.map((b) => b.name ?? '').join(', ') })} · {add}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 function KeepAsideSub({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: FinanceFormat }) {
@@ -226,9 +268,9 @@ function KeepAsideSub({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: 
   return <span className={css.sub}>{t(key)}</span>;
 }
 
-function estimateRowKey(combined: CombinedMoneyPicture) {
+function estimateRowKey(businesses: readonly BusinessMoneyPicture[]) {
   const kinds = new Set(
-    combined.businesses.map((b) => b.taxEstimate?.kind).filter((k): k is 'vpb' | 'income_tax' => Boolean(k)),
+    businesses.map((b) => b.taxEstimate?.kind).filter((k): k is 'vpb' | 'income_tax' => Boolean(k)),
   );
   if (kinds.size === 1 && kinds.has('vpb')) return 'fin.mp.whyMinusEstimateVpb' as const;
   if (kinds.size === 1 && kinds.has('income_tax')) return 'fin.mp.whyMinusEstimateIb' as const;
@@ -242,7 +284,20 @@ function caveatLine(
 ): { text: string; warn: boolean } | null {
   const { t } = fmt;
   const prefix = c.businessName ? `${c.businessName}: ` : '';
+  const name = c.businessName;
   switch (c.kind) {
+    case 'no_statements':
+      return {
+        text: name ? t('fin.mp.whyNoStatementsOf', { name }) : t('fin.mp.whyNoStatements'),
+        warn: true,
+      };
+    case 'no_bank':
+      return { text: name ? t('fin.mp.whyNoBankOf', { name }) : t('fin.mp.whyNoBank'), warn: true };
+    case 'foreign_only':
+      return {
+        text: name ? t('fin.mp.whyForeignOnlyOf', { name }) : t('fin.mp.whyForeignOnly'),
+        warn: true,
+      };
     case 'missing_statements':
       return { text: `${prefix}${fmt.tp('fin.mp.whyMissingStatements', c.count)}`, warn: true };
     case 'bank_gap':
@@ -254,7 +309,9 @@ function caveatLine(
       return { text: `${prefix}${fmt.tp('fin.mp.whyWaitingPayments', c.count)}`, warn: true };
     case 'vat_to_decide':
       return { text: `${prefix}${fmt.tp('fin.mp.whyVatToDecide', c.count)}`, warn: true };
-    default:
+    // An old balance shows beside the figure and the bank row; a tax estimate has a row of its own.
+    case 'stale_bank':
+    case 'tax_estimated':
       return null;
   }
 }
@@ -262,8 +319,11 @@ function caveatLine(
 function WhyBreakdown({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: FinanceFormat }) {
   const { t } = fmt;
   const cur = combined.currency;
+  // The sum is of the businesses whose bank is known; with none, it shows what would come off.
+  const parts = combined.spendable !== null ? combined.spendableFrom : combined;
+  const partsOf = combined.spendable !== null ? combined.spendableFrom.businesses : combined.businesses;
   const minus = (cents: number) => (cents === 0 ? fmt.money(0, cur) : `−${fmt.money(cents, cur)}`);
-  const notes: { key: string; text: string; warn: boolean }[] = [];
+  const notes: { key: string; kind?: MoneyCaveat['kind']; text: string; warn: boolean }[] = [];
 
   if (combined.vatRefund > 0) {
     notes.push({
@@ -306,7 +366,7 @@ function WhyBreakdown({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: 
   }
   combined.caveats.forEach((c, idx) => {
     const line = caveatLine(c, cur, fmt);
-    if (line) notes.push({ key: `cav-${idx}`, ...line });
+    if (line) notes.push({ key: `cav-${idx}`, kind: c.kind, ...line });
   });
 
   return (
@@ -323,29 +383,27 @@ function WhyBreakdown({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: 
             {combined.bankAmount !== null ? fmt.money(combined.bankAmount, cur) : '—'}
           </span>
         </li>
-        {combined.vatOwed > 0 ? (
+        {parts.vatOwed > 0 ? (
           <li className={css.sumRow} data-money-why-row="vat">
             <span>{t('fin.mp.whyMinusVat')}</span>
-            <span className={css.sumAmt}>{minus(combined.vatOwed)}</span>
+            <span className={css.sumAmt}>{minus(parts.vatOwed)}</span>
           </li>
         ) : null}
-        {combined.taxBills > 0 ? (
+        {parts.taxBills > 0 ? (
           <li className={css.sumRow} data-money-why-row="tax-bills">
             <span>{t('fin.mp.whyMinusTaxBills')}</span>
-            <span className={css.sumAmt}>{minus(combined.taxBills)}</span>
+            <span className={css.sumAmt}>{minus(parts.taxBills)}</span>
           </li>
         ) : null}
-        {combined.taxEstimateTotal > 0 ? (
+        {parts.taxEstimateTotal > 0 ? (
           <li className={css.sumRow} data-money-why-row="tax-estimate">
-            <span>{t(estimateRowKey(combined))}</span>
-            <span className={css.sumAmt}>{minus(combined.taxEstimateTotal)}</span>
+            <span>{t(estimateRowKey(partsOf))}</span>
+            <span className={css.sumAmt}>{minus(parts.taxEstimateTotal)}</span>
           </li>
         ) : null}
         <li className={css.sumRow} data-money-why-row="bills">
-          <span>
-            {t(combined.billsDueSoonExact ? 'fin.mp.whyMinusBillsSoon' : 'fin.mp.whyMinusBillsAll')}
-          </span>
-          <span className={css.sumAmt}>{minus(combined.billsDueSoon)}</span>
+          <span>{t(parts.billsDueSoonExact ? 'fin.mp.whyMinusBillsSoon' : 'fin.mp.whyMinusBillsAll')}</span>
+          <span className={css.sumAmt}>{minus(parts.billsDueSoon)}</span>
         </li>
         <li className={cx(css.sumRow, css.sumTotal)} data-money-why-row="total">
           <span>{t('fin.mp.whyTotal')}</span>
@@ -357,7 +415,7 @@ function WhyBreakdown({ combined, fmt }: { combined: CombinedMoneyPicture; fmt: 
       <ul className={css.notes}>
         <li>{t('fin.mp.whyNeverCounted')}</li>
         {notes.map((n) => (
-          <li key={n.key} className={n.warn ? css.noteWarn : undefined}>
+          <li key={n.key} className={n.warn ? css.noteWarn : undefined} data-money-why-note={n.kind}>
             {n.text}
           </li>
         ))}

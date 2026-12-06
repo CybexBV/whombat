@@ -247,7 +247,9 @@ function FiguresCard({
     if (bank && bank.accounts > 0 && bank.unexplained && (bank.withoutStatements ?? 0) > 0) {
       cardWhyItems.push({
         key: 'bank-without',
-        node: fmt.tp('fin.fig.withoutStatements', bank.withoutStatements ?? 0),
+        node: bank.fromBooks
+          ? t('fin.mp.fromBooksPart', { amount: fmt.money(bank.fromBooks, figures.currency) })
+          : fmt.tp('fin.fig.withoutStatements', bank.withoutStatements ?? 0),
       });
     }
     if (bank && bank.accounts > 0 && bank.otherCurrencies && bank.otherCurrencies.length > 0) {
@@ -712,7 +714,12 @@ function BankTile({
       {[
         bank.at ? t('fin.fig.bankOn', { day: fmt.dayShort(bank.at) }) : t('fin.fig.fromBooks'),
         bank.accounts > 1 ? fmt.tp('fin.fig.accounts', bank.accounts) : null,
-        without > 0 ? fmt.tp('fin.fig.withoutStatements', without) : null,
+        // Which part of the figure the books give, for accounts no statement covers.
+        bank.fromBooks
+          ? t('fin.mp.fromBooksPart', { amount: fmt.money(bank.fromBooks, figures.currency) })
+          : without > 0
+            ? fmt.tp('fin.fig.withoutStatements', without)
+            : null,
       ]
         .filter(Boolean)
         .join(' · ')}
