@@ -306,8 +306,8 @@ function BusinessMoney({ card }: { card: MoneyCard }) {
             <View
               key={tile.key}
               style={{
-                flex: 1,
-                minWidth: 0,
+                // Half the card each, so a long line can't push the column between them.
+                width: '50%',
                 paddingHorizontal: 16,
                 paddingVertical: 12,
                 gap: 3,
@@ -340,7 +340,7 @@ function BusinessMoney({ card }: { card: MoneyCard }) {
             </View>
           ))}
           {row.length === 1 ? (
-            <View style={{ flex: 1, borderLeftWidth: 1, borderLeftColor: theme.colors.line }} />
+            <View style={{ width: '50%', borderLeftWidth: 1, borderLeftColor: theme.colors.line }} />
           ) : null}
         </View>
       ))}
