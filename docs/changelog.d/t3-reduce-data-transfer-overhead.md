@@ -1,1 +1,0 @@
-- The apps and your Whombat transfer much less data while you browse, chat and watch your servers, so pages open faster and stay lighter on mobile networks.

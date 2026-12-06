@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- The apps and your Whombat transfer much less data while you browse, chat and watch your servers, so pages open faster and stay lighter on mobile networks.
 - On the Software page, each change in *On its way* now runs along a slim three-stop rail with a scanning comet inside
   the active check part, hand-off streams blend from the coding AI's colour into green or amber, joined changes ride the
   Release bar as coloured beads, and passing a check, joining a release, landing in Beta or shipping a phone app triggers
