@@ -199,6 +199,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * rows, which leave the list and the counts.
  * Minor 100 (`FINANCE_SAME_WAY_MINOR`) is the obvious bank answer first and the same answer for the rest: To do's
  * `sureAnswer` on a bank line, `sameWay` on `finance.bankAnswer`'s reply and `finance.bankAnswerSame`.
+ * Minor 107 (`FINANCE_PAYMENT_RULES_MINOR`) is payments grouped by party, answers remembered as the owner's rules and
+ * money in answered: To do's `paymentGroups`, `invoiceWaits`, `ruleBooked` and a bank line's `paymentHint`, the Bank
+ * tab's `hints`, `finance.bankAnswerGroup`, the rule endpoints (`finance.bankRules`, `finance.bankRuleAdd`,
+ * `finance.bankRuleStop`, `finance.bankRuleBooked`, `finance.bankRuleUndo`), `finance.missingInvoices`, and the answers
+ * `customer_paid` and `supplier_refund`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -225,8 +230,9 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Minor 104 adds Whombat Home pairing and relay over `homeBox.call`, `homeBox.message`, and the `homebox:<burrowId>` topic.
+// Minor 107 adds Finance's payment groups, the owner's payment rules and the money-in answers.
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 104 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 107 };
 
 /**
  * Session protocol minor (major 5) for Whombat Home (docs/decisions/home.md): the `homeBox.call` session request,
@@ -575,6 +581,18 @@ export const FINANCE_ONE_PAYMENT_ROW_MINOR = 99;
  * the fields are left out and the web offers neither.
  */
 export const FINANCE_SAME_WAY_MINOR = 100;
+
+/**
+ * Session protocol minor (major 5) for payments grouped by party and the owner's rules: To do groups a party's waiting
+ * payments (`paymentGroups`, answered together with `finance.bankAnswerGroup`), keeps payments to a supplier that sends
+ * invoices out of the questions for two weeks (`invoiceWaits`), says what the owner's rules booked (`ruleBooked`) and
+ * what Whombat knows of each waiting payment (`paymentHint`, the Bank tab's `hints`); the rules themselves
+ * (`finance.bankRules`, `finance.bankRuleAdd`, `finance.bankRuleStop`, `finance.bankRuleBooked`,
+ * `finance.bankRuleUndo`), the missing invoices' list (`finance.missingInvoices`) and the money-in answers
+ * (`customer_paid`, `supplier_refund`). Below it the fields are left out, every payment keeps its own row and an
+ * answer named by a newer one reads as none.
+ */
+export const FINANCE_PAYMENT_RULES_MINOR = 107;
 
 /**
  * Session protocol minor (major 5) whose agent has a look (Whombat agent-looks.md): `Agent.look` and the onboarding

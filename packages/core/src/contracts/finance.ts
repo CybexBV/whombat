@@ -54,6 +54,7 @@ import {
   FinanceInvoiceRate,
   FinanceLeftBehindBalance,
   FinanceLineId,
+  FinancePaymentHint,
   FinancePayrollRun,
   FinancePeriod,
   FinanceProposal,
@@ -98,6 +99,7 @@ import { financePairEndpoints } from './finance-pairs.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { FinanceSameSupplier, financeSameSupplierEndpoints } from './finance-same-supplier.js';
+import { financePaymentRuleEndpoints } from './finance-payment-rules.js';
 import { financeSameWayEndpoints } from './finance-same-way.js';
 import { financeSupplierChoiceEndpoints } from './finance-supplier-choice.js';
 import { financeTodoEndpoints } from './finance-todo.js';
@@ -787,6 +789,8 @@ export const FinanceBankLinesList = z.object({
     .optional(),
   /** With `open`: the draft booking proposals of the page's lines. */
   proposals: z.array(FinanceProposal).max(FINANCE_LIST_MAX).optional(),
+  /** What Whombat knows of the page's waiting lines: a party's last answer, a rule's, a likely invoice (minor 107). */
+  hints: z.array(FinancePaymentHint).max(FINANCE_LIST_MAX).optional(),
 });
 
 export const FinanceBankActBody = z.discriminatedUnion('action', [
@@ -1483,6 +1487,7 @@ export const financeEndpoints = {
   // The same answer for a supplier's other invoices that wait for “Which business?” (session minor 74).
   ...financeSameSupplierEndpoints,
   ...financeSameWayEndpoints,
+  ...financePaymentRuleEndpoints,
   ...financeWhichBusinessEndpoints,
   // Setting aside documents dated before a business's first day in one tap (session minor 94).
   ...financeBeforeStartEndpoints,
