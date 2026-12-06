@@ -23,9 +23,11 @@ export type ProjectNotice =
   | 'project.paused.signin'
   | 'project.paused.launchLost'
   | 'project.paused.tries'
+  | 'project.paused.stageTries'
   | 'project.paused.landedDiffers'
   | 'project.paused.landedEarly'
   | 'project.paused.model'
+  | 'project.capped.launches'
   | 'project.model.fellBack'
   | 'project.model.gone'
   | 'project.passed.design'
@@ -34,7 +36,8 @@ export type ProjectNotice =
   | 'project.finished'
   | 'project.milestone.started'
   | 'project.milestone.startedWith'
-  | 'project.stage.moved';
+  | 'project.stage.moved'
+  | 'project.stage.movedWith';
 
 const STAGE_KEY: Record<ProjectStage, ServerMessageKey> = {
   design: 'project.stage.design',
@@ -113,14 +116,15 @@ export async function tellStageMoved(
   stepId: string,
   from: ProjectStage,
   to: ProjectStage,
+  builder?: string | null,
 ): Promise<void> {
   const locale = await burrowLocale(ctx.services, project.burrowId);
   await tellProject(
     ctx,
     project,
-    'project.stage.moved',
+    builder ? 'project.stage.movedWith' : 'project.stage.moved',
     stepId,
-    { from: stageWord(locale, from), to: stageWord(locale, to) },
+    { from: stageWord(locale, from), to: stageWord(locale, to), ...(builder ? { builder } : {}) },
     { notify: false },
   );
 }
@@ -130,6 +134,7 @@ export const PAUSE_NOTICE: Record<string, ProjectNotice> = {
   signin: 'project.paused.signin',
   launch_lost: 'project.paused.launchLost',
   tries: 'project.paused.tries',
+  stage_tries: 'project.paused.stageTries',
   landed_differs: 'project.paused.landedDiffers',
   landed_early: 'project.paused.landedEarly',
   model: 'project.paused.model',

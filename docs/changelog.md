@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- Software projects keep going on their own through long days and tough reviews: higher daily limits with honest
+  status if a limit is ever reached, automatic fresh-builder handover from the last commit after repeated review rounds,
+  builder switching between stages, and smooth landings for app version bumps and lockfile updates.
 - Coding prompts that split their reading, such as Hunt for bugs and Unleash the swarm, now start as many reading
   helpers as the work needs instead of three, on small fast models for simple parts and stronger ones where it matters.
 - The apps and your Whombat transfer much less data while you browse, chat and watch your servers, so pages open faster and stay lighter on mobile networks.

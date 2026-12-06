@@ -35,6 +35,17 @@ export function stageSetup(m: Pick<ProjectMilestone, 'software'>, stage: Project
 
 const modelKey = (m: SoftwareModel | null) => (m ? [m.provider, m.model, m.effort] : null);
 
+/** Whether two stages of a milestone use the same configured builder (or both use T3 Code's default). Pure. */
+export function sameBuilder(
+  m: Pick<ProjectMilestone, 'software'>,
+  a: ProjectStage,
+  b: ProjectStage,
+): boolean {
+  return (
+    JSON.stringify(modelKey(stageSetup(m, a).builder)) === JSON.stringify(modelKey(stageSetup(m, b).builder))
+  );
+}
+
 /**
  * The project's own models in one fixed order, for the roadmap's fingerprint: the database keeps an object's keys in
  * an order of its own. Null when it has none, so a roadmap from before keeps its fingerprint.

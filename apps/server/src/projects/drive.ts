@@ -47,7 +47,9 @@ import {
   milestoneRepo,
   milestoneT3ProjectId,
   stageDone,
+  stageKey,
   stageLine,
+  stageTriesOf,
 } from './record';
 import { roadmapApproved } from './roadmap';
 import { driveStage, previousDone, stageWork } from './stages';
@@ -85,13 +87,29 @@ export function leadBrief(
     const c = stageDone(m, s);
     return c ? [`${s} (commit ${c})`] : [];
   });
+  const resumeCommit =
+    typeof m.handoffs[stageKey(stage, 'ResumeCommit')] === 'string'
+      ? (m.handoffs[stageKey(stage, 'ResumeCommit')] as string)
+      : null;
+  const fixDetail =
+    typeof m.handoffs.fixDetail === 'string' && m.handoffs.fixDetail.trim()
+      ? m.handoffs.fixDetail.trim()
+      : null;
+  const retry = !resumeCommit && (stageTriesOf(m, stage) > 0 || (attempt > 1 && !done.length));
   return [
     `You lead step ${stepNumber(project, m.stepId)} of “${project.title}”, a project Whombat runs for its person: ${stepTitle}.`,
     `Done when: ${m.doneCheck}`,
     ...(m.uses ? [`Build on: ${m.uses}`] : []),
     `Stages, in this order: ${m.stages.join(', ')}.`,
     ...(done.length ? [`Done already, build on them: ${done.join(', ')}.`] : []),
-    ...(attempt > 1 ? [`This is try ${attempt}: an earlier try didn't finish.`] : []),
+    ...(resumeCommit
+      ? [
+          `An earlier builder worked on the ${stage} stage up to commit ${resumeCommit}, which is where your worktree starts. Continue from that commit — do not rewrite from scratch.`,
+          ...(fixDetail ? [`Fix these remaining issues from the last check/review:\n${fixDetail}`] : []),
+        ]
+      : retry
+        ? [`This is try ${attempt}: an earlier try didn't finish.`]
+        : []),
     '',
     'The project:',
     ...BRIEF_LINES.flatMap(([k, name]) => (project.brief[k] ? [`${name}: ${project.brief[k]}`] : [])),
@@ -101,6 +119,7 @@ export function leadBrief(
     '- Open one draft pull request for the branch after the first push, so the repository’s checks run on each commit. Never merge it.',
     '- One stage at a time. After each, push and stop: a second reviewer looks at that commit and Whombat reads its checks, then tells you to go on or what to fix. Nobody approves stages by hand: decide what the brief leaves open yourself and say what you chose.',
     '- Never land, merge or push to the default branch yourself: Whombat reads the whole branch first and tells you when to land. You land with the repository’s own landing command; when the repository has none set up yet (a new repository), set it up in your first stage the way its other repositories do, so the landing can run.',
+    '- If the done check includes physical hardware or a multi-day live run (such as flashing a USB installer onto a real machine or observing live data for a week), build, test and verify everything that can be automated in the repository (scripts, automated checks, VM/simulated tests, and a short verification runbook), push that commit, and note in your report what remains for the person on the real hardware.',
     ...(sensitive.files.length
       ? [
           `- These files are sensitive: ${sensitive.files.join(', ')}. Change them only where this step needs it and say what you changed there and why: the reviewer checks those changes line by line.`,
@@ -343,17 +362,22 @@ async function lead(
       projectCommit(project),
     );
   const title = (await stepTitles(services, project)).get(m.stepId) ?? project.title;
+  const resumeCommit =
+    typeof m.handoffs[stageKey(stage, 'ResumeCommit')] === 'string'
+      ? (m.handoffs[stageKey(stage, 'ResumeCommit')] as string)
+      : null;
+  const baseRef = resumeCommit || (m.stage && previousDone(m, m.stage)) || 'origin/HEAD';
   const out = await launchProjectThread(services, project, {
     milestoneId: m.stepId,
     stage,
     attempt,
     kind: 'lead',
     call: {
-      // A new try starts from what already passed, so approved work is never left behind.
+      // Continue from the last pushed commit on a handover/resume, else from what passed before.
       ...placeArgs({
         kind: 'worktree',
         projectId: t3ProjectId,
-        baseRef: (m.stage && previousDone(m, m.stage)) || 'origin/HEAD',
+        baseRef,
       }),
       title: launchTitle(await leadName(services.db, project.agentId), title),
       message: leadBrief(project, m, title, attempt),

@@ -267,9 +267,14 @@ describe('starting nothing', () => {
     expect(await leads(projectId)).toHaveLength(0);
   });
 
-  it('caps a project’s launches in a day, and counts again the next', async () => {
+  it('caps a project’s launches in a day, records the wait once quietly, and counts again the next', async () => {
     const { projectId, stepIds } = await approvedProject();
     await firstAtWork(projectId);
+    const today = t.services.clock().toISOString().slice(0, 10);
+    await db()
+      .update(projects)
+      .set({ day: { day: today, launches: DAY_CAPS.launches - 2, councils: 0, wakes: 0 } })
+      .where(eq(projects.id, projectId));
     const launch = (attempt: number) =>
       t.commit(IDS.dusty, launchSent, {
         projectId,
@@ -279,9 +284,14 @@ describe('starting nothing', () => {
         kind: 'review',
         call: { title: 'x', message: 'y' },
       });
-    for (let n = 1; n <= DAY_CAPS.launches; n++)
-      expect(await launch(n)).toMatchObject({ result: { status: 'send' } });
-    expect(await launch(DAY_CAPS.launches + 1)).toMatchObject({ result: { status: 'capped' } });
+    expect(await launch(1)).toMatchObject({ result: { status: 'send' } });
+    expect(await launch(2)).toMatchObject({ result: { status: 'send' } });
+    const since = t.services.clock();
+    expect(await launch(3)).toMatchObject({ result: { status: 'capped' } });
+    expect(await launch(3)).toMatchObject({ result: { status: 'capped' } });
+    // Recorded honestly on the milestone, with one quiet notice and no duplicates.
+    expect((await row(projectId)).milestones[0]?.handoffs.launchCappedDay).toBe(today);
+    expect(await notices(since)).toHaveLength(1);
     // The same launch again isn't a new one: it still goes out.
     expect(await launch(1)).toMatchObject({ result: { status: 'send' } });
     const yesterday = new Date(t.services.clock().getTime() - 86_400_000).toISOString().slice(0, 10);
@@ -289,7 +299,8 @@ describe('starting nothing', () => {
       .update(projects)
       .set({ day: { day: yesterday, launches: DAY_CAPS.launches, councils: 0, wakes: 0 } })
       .where(eq(projects.id, projectId));
-    expect(await launch(DAY_CAPS.launches + 1)).toMatchObject({ result: { status: 'send' } });
+    expect(await launch(3)).toMatchObject({ result: { status: 'send' } });
+    expect((await row(projectId)).milestones[0]?.handoffs.launchCappedDay).toBeNull();
   });
 });
 

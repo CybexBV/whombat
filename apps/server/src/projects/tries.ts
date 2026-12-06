@@ -1,12 +1,22 @@
 /**
- * Failed tries of a milestone (docs/decisions/projects.md): a stage that didn't pass sends the same lead back, a try that
- * ended unfinished starts the stage again with a new lead, and a landing that didn't go through keeps what passed. The
- * third of a kind stops the milestone and pauses the project for the person.
+ * Failed tries of a milestone (docs/decisions/projects.md): a stage that didn't pass sends the same lead back up to
+ * `MAX_FIX_TRIES`, then hands over automatically once to a fresh lead from the last pushed commit for `HANDOVER_TRIES`
+ * more rounds before pausing; a try that ended unfinished starts the stage again with a new lead (three strikes); a
+ * landing that didn't go through keeps what passed (three strikes).
  */
 import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
-import { attemptOf, clearStage, type LeadReport, MAX_TRIES, stageKey, stageTriesOf } from './record';
+import {
+  attemptOf,
+  clearStage,
+  type LeadReport,
+  MAX_FIX_TRIES,
+  MAX_STAGE_FIXES,
+  MAX_TRIES,
+  stageKey,
+  stageTriesOf,
+} from './record';
 import { endLeads, endReviews, pause, saveMilestones, saveOne } from './save';
 
 /** Why a stage didn't pass, as the lead is told. */
@@ -29,8 +39,8 @@ export type StageFail =
 
 /**
  * A stage that didn't pass (a failed review, red checks, a missed target, a commit GitHub doesn't have, a stage
- * reported out of order): counted as a failed try; its lead, still the same thread, is told what to fix. The third
- * failed try stops the milestone and pauses the project for the person.
+ * reported out of order): sends the same lead back up to `MAX_FIX_TRIES`, then hands over automatically once to a
+ * fresh lead starting from the last pushed commit before ever pausing the project for the person.
  */
 export async function failStage(
   tx: Tx,
@@ -39,12 +49,25 @@ export async function failStage(
   m: ProjectMilestone,
   why: StageFail,
   detail: string | null,
-): Promise<'fix' | 'stopped'> {
+): Promise<'fix' | 'retry' | 'stopped'> {
   const s = m.stage ?? m.stages[0] ?? 'backend';
   const fails = { ...m.fails, [s]: (m.fails[s] ?? 0) + 1 };
   const tries = stageTriesOf({ fails }, s);
-  const stopped = tries >= MAX_TRIES;
-  if (stopped) await endLeads(tx, ctx, project.id, m.stepId);
+  const lastCommit =
+    typeof m.handoffs[stageKey(s, 'Commit')] === 'string'
+      ? (m.handoffs[stageKey(s, 'Commit')] as string)
+      : null;
+  const prevResume =
+    typeof m.handoffs[stageKey(s, 'ResumeCommit')] === 'string'
+      ? (m.handoffs[stageKey(s, 'ResumeCommit')] as string)
+      : null;
+  // Keep the last valid commit on GitHub so a fresh lead continues from it instead of starting over from main.
+  const keepCommit = lastCommit && why !== 'unknown' && why !== 'base' ? lastCommit : prevResume;
+  const handovers =
+    typeof m.handoffs[stageKey(s, 'Handover')] === 'number' ? Number(m.handoffs[stageKey(s, 'Handover')]) : 0;
+  const stopped = tries >= MAX_STAGE_FIXES;
+  const handover = !stopped && tries >= MAX_FIX_TRIES && handovers < 1;
+  if (stopped || handover) await endLeads(tx, ctx, project.id, m.stepId);
   await endReviews(tx, ctx, project.id, m.stepId, s);
   const next: ProjectMilestone = {
     ...m,
@@ -52,14 +75,18 @@ export async function failStage(
     state: stopped ? 'failed' : 'running',
     handoffs: {
       ...clearStage(m, s),
-      tell: stopped ? null : `fix:${s}:${tries}`,
+      [stageKey(s, 'ResumeCommit')]: keepCommit,
+      ...(handover ? { [stageKey(s, 'Handover')]: handovers + 1, attempt: attemptOf(m) + 1 } : {}),
+      tell: stopped || handover ? null : `fix:${s}:${tries}`,
+      ...(stopped || handover ? { told: null } : {}),
+      activity: null,
       fixWhy: why,
       fixDetail: detail ? detail.slice(0, 2000) : null,
     },
   };
   const saved = await saveOne(tx, ctx, project, next);
-  if (stopped) await pause(tx, ctx, saved, 'tries', m.stepId);
-  return stopped ? 'stopped' : 'fix';
+  if (stopped) await pause(tx, ctx, saved, 'stage_tries', m.stepId);
+  return stopped ? 'stopped' : handover ? 'retry' : 'fix';
 }
 
 /**
@@ -85,6 +112,8 @@ export async function failTry(
     approvedCommit: null,
     handoffs: {
       ...clearStage(m, stage),
+      // If T3 Code refused to check out a saved resume commit, drop it so the next try starts cleanly from previousDone/main.
+      ...(why === 'refused' ? { [stageKey(stage, 'ResumeCommit')]: null } : {}),
       attempt: attemptOf(m) + 1,
       ready: null,
       landTold: null,
@@ -93,6 +122,7 @@ export async function failTry(
       landFails: null,
       tell: null,
       told: null,
+      activity: null,
       fixWhy: why,
       fixDetail: detail ? detail.slice(0, 2000) : null,
     },
@@ -130,6 +160,7 @@ export async function landingFailed(
     landedReport: null,
     landingOk: null,
     ready: null,
+    activity: null,
     [stageKey(s, 'Done')]: null,
     fixWhy: 'landing',
     fixDetail: detail ? detail.slice(0, 2000) : null,

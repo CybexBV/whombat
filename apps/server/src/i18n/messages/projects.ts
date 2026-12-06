@@ -18,6 +18,10 @@ export const PROJECTS = splitPairs({
     'I stopped “{title}” at step {step}: it failed three times. Tell me how you want to go on.',
     'Ik ben met “{title}” gestopt bij stap {step}: het is drie keer misgegaan. Zeg maar hoe je verder wilt.',
   ],
+  'project.paused.stageTries': [
+    'I stopped “{title}” at step {step}: it didn’t pass review and checks after multiple tries and a fresh builder. Tell me how you want to go on.',
+    'Ik ben met “{title}” gestopt bij stap {step}: het kwam na meerdere pogingen en een nieuwe bouwer nog niet door de controle. Zeg maar hoe je verder wilt.',
+  ],
   'project.paused.landedDiffers': [
     'I paused “{title}”: what landed for step {step} isn’t what I checked. Have a look before I go on.',
     'Ik heb “{title}” gepauzeerd: wat er voor stap {step} is binnengekomen, is niet wat ik heb gecontroleerd. Kijk even voordat ik verder ga.',
@@ -29,6 +33,10 @@ export const PROJECTS = splitPairs({
   'project.paused.model': [
     'I paused “{title}” at step {step}: the AI set to build it can’t run in T3 Code now and has no fallback. Tell me to wait, or pick another in Settings → Software development, then tell me to carry on.',
     'Ik heb “{title}” gepauzeerd bij stap {step}: de AI die het moet bouwen kan nu niet draaien in T3 Code en er is geen vervanger. Zeg dat ik moet wachten, of kies een andere bij Instellingen → Softwareontwikkeling en zeg dan dat ik verder kan.',
+  ],
+  'project.capped.launches': [
+    'Step {step} of “{title}” reached today’s launch limit and will carry on automatically tomorrow.',
+    'Stap {step} van “{title}” heeft de startlimiet voor vandaag bereikt en gaat morgen vanzelf verder.',
   ],
   'project.model.fellBack': [
     'Step {step} of “{title}”: {builder} can’t run in T3 Code now, so {fallback} builds it instead.',
@@ -73,6 +81,10 @@ export const PROJECTS = splitPairs({
   'project.stage.moved': [
     'Step {step} of “{title}” finished {from} and moved to {to}.',
     'Stap {step} van “{title}” heeft {from} afgerond en gaat door naar {to}.',
+  ],
+  'project.stage.movedWith': [
+    'Step {step} of “{title}” finished {from} and moved to {to} (with {builder}).',
+    'Stap {step} van “{title}” heeft {from} afgerond en gaat door naar {to} (met {builder}).',
   ],
   'project.step.queued': ['Queued', 'In de wachtrij'],
   'project.step.running': ['In progress', 'Bezig'],

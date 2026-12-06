@@ -32,7 +32,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { createProject, wakeProject } from './commands';
 import { projectCommit } from './launch';
 import { bundleOf } from './questions';
-import { newMilestone } from './record';
+import { DAY_CAPS, newMilestone, RESERVED_EVENT_WAKES } from './record';
 import { projectsPass } from './sweep';
 import { PROGRESS_WAKE_MS, STALL_MS } from './wake';
 
@@ -351,6 +351,26 @@ describe('wakes', () => {
     const ctx = await buildDispatchContext(t.services, woken);
     expect(ctx.project?.event).toContain('Periodic check-in');
     expect(ctx.project?.event).toContain('Running the tests');
+  });
+
+  it('reserves daily wake quota for real events so periodic check-ins cannot starve them', async () => {
+    const today = t.services.clock().toISOString().slice(0, 10);
+    const recent = new Date(t.services.clock().getTime() - 5 * 60_000).toISOString();
+    const due = new Date(t.services.clock().getTime() - PROGRESS_WAKE_MS - 60_000).toISOString();
+    const { projectId, stepId } = await aProject(
+      {
+        state: 'landing',
+        approvedCommit: 'e'.repeat(40),
+        handoffs: { landTold: 'e'.repeat(40), eventAt: recent, progressAt: due },
+      },
+      { day: { day: today, launches: 0, councils: 0, wakes: DAY_CAPS.wakes - RESERVED_EVENT_WAKES } },
+    );
+    expect(
+      await t.commit(IDS.dusty, wakeProject, { projectId, stepId, key: `woke:progress:${due}` }),
+    ).toMatchObject({ result: { status: 'capped' } });
+    expect(await t.commit(IDS.dusty, wakeProject, { projectId, stepId, key: 'woke:landed' })).toMatchObject({
+      result: { status: 'woken' },
+    });
   });
 });
 

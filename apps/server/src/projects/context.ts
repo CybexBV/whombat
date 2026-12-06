@@ -40,7 +40,7 @@ export function projectSummary(
     | 'fingerprint'
     | 'questions'
   > &
-    Pick<ProjectRow, 't3ProjectId' | 'repo' | 'decisions'>,
+    Pick<ProjectRow, 't3ProjectId' | 'repo' | 'decisions'> & { day?: ProjectRow['day'] },
   titles: ReadonlyMap<string, string>,
   /** Settings → Software development, while it is on: the interview shows who would build each stage. */
   setup: SoftwareSetup | null = null,
@@ -79,6 +79,11 @@ export function projectSummary(
         return [`${s} ${c.slice(0, 10)}${numbers}`];
       });
       if (handed.length) lines.push(`   Handed on: ${handed.join(', ')}`);
+      if (
+        typeof m.handoffs.launchCappedDay === 'string' &&
+        (!project.day || m.handoffs.launchCappedDay === project.day.day)
+      )
+        lines.push('   Waiting for tomorrow’s launch limit (resumes automatically).');
       for (const c of m.councils)
         lines.push(
           `   Council “${cut(c.title, 80)}”: ${c.councilId ? 'started' : 'not started (the step lands only after it)'}`,

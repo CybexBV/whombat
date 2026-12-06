@@ -144,17 +144,23 @@ mustn't be on the default branch yet (then the project pauses): a second T3 Code
 the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
 the target (`project.stage_check`). Nothing there waits for the person: the roadmap was their approval.
 `project.stage_advance` then keeps the commit as the stage's, posts a quiet line (a design or contract with a link to its
-commit) and tells the same lead to go on (`project.lead_told`). A stage starts only once the one before it passed. A failed review or check sends the lead back with what
-was wrong and counts toward that stage's three tries; a failed try that starts the stage over keeps why and what the
-lead said, for the turn that tells the person. Starting a milestone's lead posts a
-quiet kickoff line, and active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`).
+commit) and either tells the same lead to go on (`project.lead_told`) or, when the next stage has a different configured
+builder (`sameBuilder`), ends the current lead so the next stage's builder launches from that passed commit. A stage
+starts only once the one before it passed. A failed review or check sends the lead back with what was wrong for up to
+six fix rounds (`MAX_FIX_TRIES`; review round 2+ carries the round number and prior findings to focus on real fixes and
+blockers), then hands over automatically once to a fresh lead starting from the last valid pushed commit for three more
+rounds (`MAX_STAGE_FIXES`) before pausing (`stage_tries`); hard failures (`unfinished`, `refused`, `gone`, landing) stop
+after three tries. Lead and reviewer briefs also treat physical hardware or multi-day live done checks as automated
+scripts, simulated/VM tests and runbooks in the repo. Starting a milestone's lead posts a quiet kickoff line, and active
+lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`), cleared whenever a stage commit,
+review or landing transition finishes.
 The last stage's commit goes through the gate
 (`projects/gate.ts`): GitHub's compare of the whole branch with the default branch (`project.gate`); a change to a
 sensitive file lands too, with a quiet line to the person and its commit, because the lead's and reviewer's briefs
 named those files and the reviewer checked them line by line. Then a council the roadmap named for the milestone done, then the lead is
 told to land exactly it, with a fixed request id on each message so a resend is never a second order. Its “landed”
 commit must hold the approved one, every commit in between must be a merge of what the default branch held before the
-landing or a commit of What's new, translations or the lockfile, what it merged as the default branch must be the
+landing or a commit of What's new, translations, the lockfile, fixed hashes or the app version bump, what it merged as the default branch must be the
 newest commit Whombat saw there with only merges on top (a fast-forward is that commit itself), and each file it changed
 on top of the approved commit one of those, while each file the branch changed reaches it changed (`landedAsApproved`,
 `project.landed_check`). A lead whose run ended
@@ -163,8 +169,10 @@ landing didn't go through, and the same lead goes back to its last stage with wh
 most): it fixes only what blocked the landing, the commit it hands on is reviewed and checked (one that passed already
 goes straight on) and goes through the gate again, and the next order to land carries a new request id. The lead's
 brief tells it to set a new repository up for landing in its first stage. Failed tries (a launch T3 Code
-refuses is one), the day's caps (`ProjectDay`) and an ended sign-in pause the project, and `projects/tell.ts` says why in
-its thread; the person pauses it or lets it go on in their own turn (`project_pause`, `project.resume`). While it is
+refuses is one) and an ended sign-in pause the project, and `projects/tell.ts` says why in
+its thread; hitting the daily launch cap (`ProjectDay`: 100 launches, 2 councils, 120 wakes with 24 reserved for real
+milestone events) marks `launchCappedDay`, posts one quiet notice, surfaces the wait in the summary and suppresses
+check-ins and stalls until it resumes automatically the next day; the person pauses it or lets it go on in their own turn (`project_pause`, `project.resume`). While it is
 paused, reports and checks wait (their commands refuse a project that isn't running); going on restarts the stall
 clock, and a council's own wake in the project's thread counts as the project's turn. A project's council is started
 and linked to its milestone in one commit (`linkCouncil`), and a new lead waits until the one Cancel stopped settled.
