@@ -3,12 +3,14 @@
  * steps are its milestones, and its launches of T3 Code threads. Written only through `projects/commands.ts`; what the
  * plan shows is the plan's, what the project decided and where each milestone stands is here and nowhere else.
  */
-import type { SoftwareKindSetup } from '@whombat/core';
+import type { CouncilShotNote, SoftwareKindSetup } from '@whombat/core';
 import { sql } from 'drizzle-orm';
-import { index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { attachments } from './attachments';
 import { ts } from './common';
 import { catalogConnections } from './connections-catalog';
 import { conversations } from './conversations';
+import type { CouncilAreaRow } from './councils';
 import { principals } from './principals';
 import { burrows } from './tenancy';
 import { plans } from './work';
@@ -65,6 +67,11 @@ export interface ProjectMilestone {
   stages: ProjectStage[];
   /** What “done” means for it, in the roadmap's words. */
   doneCheck: string;
+  /**
+   * What the person does by hand once it is built, if anything (installing on real hardware, a week of live
+   * readings): said before the Go ahead and again at the end, never waited for. Absent: nothing.
+   */
+  byHand?: string | null;
   /** The milestone it builds on (its step id) and what of it it uses. */
   dependsOn: string | null;
   uses: string | null;
@@ -265,3 +272,44 @@ export const projectLaunches = pgTable(
   ],
 );
 export type ProjectLaunchRow = typeof projectLaunches.$inferSelect;
+
+/**
+ * A milestone's pictures (docs/decisions/projects.md): what its lead sent of a screen it built or changed, before and
+ * after, a design's mockup as an after alone, and the one picture Whombat drew of a before and after with its numbered
+ * changes and the lead's note per number. They wait here, unsent, until the step's next word to the person carries
+ * them (`toldAt`); the shots a drawn picture came from go then.
+ */
+export const projectShots = pgTable(
+  'project_shots',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    milestoneId: text('milestone_id').notNull(),
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    view: text('view').notNull(),
+    /** The stage that sent it (a design's mockups, a frontend's screens). */
+    stage: text('stage').$type<ProjectStage>().notNull(),
+    /** Its place among the milestone's screens: the order they first came in. */
+    position: integer('position').notNull(),
+    beforeId: text('before_id').references(() => attachments.id, { onDelete: 'set null' }),
+    afterId: text('after_id').references(() => attachments.id, { onDelete: 'set null' }),
+    compareId: text('compare_id').references(() => attachments.id, { onDelete: 'set null' }),
+    width: integer('width'),
+    height: integer('height'),
+    areas: jsonb('areas').$type<CouncilAreaRow[]>().notNull().default(sql`'[]'::jsonb`),
+    notes: jsonb('notes').$type<CouncilShotNote[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The agent's turn its pictures were offered to, for its word to the person. */
+    offeredTo: text('offered_to'),
+    /** When the pictures went on a message in the project's thread. */
+    toldAt: ts('told_at'),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'project_shots_pk', columns: [t.projectId, t.milestoneId, t.view] }),
+    index('project_shots_project_idx').on(t.projectId),
+  ],
+);
+export type ProjectShotRow = typeof projectShots.$inferSelect;

@@ -204,7 +204,7 @@ describe('milestones', () => {
     const project = { state: 'running' as const, milestones: [running], ask: null, questions: [] };
     expect(wakeEvents(project, now)).toEqual([{ stepId: 's1', key: `woke:progress:${oldProgress}` }]);
     const line = wakeLine(project, 's1', `woke:progress:${oldProgress}`);
-    expect(line).toContain('Periodic check-in');
+    expect(line).toContain('Check-in');
     expect(line).toContain('Changing index.html');
 
     // Stalled milestones get a stall wake, not a routine periodic check-in.
@@ -214,24 +214,69 @@ describe('milestones', () => {
       { stepId: 's1', key: `woke:stall:${stalledAt}` },
     ]);
 
-    // Failed tries include the stage, why and a snippet of fixDetail.
+    // Review and check rounds are quiet: the plan card shows them, and the landed word counts them.
     const failed = {
       ...running,
       fails: { design: 2 },
-      handoffs: { ...running.handoffs, fixWhy: 'review', fixDetail: 'Phone cell overflows right border' },
+      handoffs: {
+        ...running.handoffs,
+        progressAt: recentEvent,
+        fixWhy: 'review',
+        fixDetail: 'Phone cell overflows right border',
+      },
     };
-    const evs = wakeEvents({ ...project, milestones: [failed] }, now);
-    expect(evs).toEqual([{ stepId: 's1', key: 'woke:failed:design:2' }]);
-    const failLine = wakeLine({ milestones: [failed] }, 's1', 'woke:failed:design:2');
-    expect(failLine).toContain(`Try 2 of ${MAX_FIX_TRIES}`);
-    expect(failLine).toContain('design stage');
-    expect(failLine).toContain('Phone cell overflows');
+    expect(wakeEvents({ ...project, milestones: [failed] }, now)).toEqual([]);
 
-    // Hitting the fix cap announces the automatic fresh-builder handover from the last commit.
-    const handedOver = { ...failed, fails: { design: MAX_FIX_TRIES } };
-    expect(wakeLine({ milestones: [handedOver] }, 's1', `woke:failed:design:${MAX_FIX_TRIES}`)).toContain(
-      'fresh builder',
-    );
+    // A hard try wakes once, with why and what the builder said; questions sent to the person don't hold it.
+    const hard = {
+      ...running,
+      handoffs: {
+        ...running.handoffs,
+        progressAt: recentEvent,
+        attempt: 2,
+        designHard: 1,
+        fixWhy: 'unfinished',
+        fixDetail: 'Ran out of context',
+      },
+    };
+    const asked = {
+      ...project,
+      questions: [
+        { id: 'q1', question: 'Which colour?', recommendation: 'Blue', bundle: 'b1', answer: null },
+      ],
+    };
+    expect(wakeEvents({ ...asked, milestones: [hard] }, now)).toEqual([
+      { stepId: 's1', key: 'woke:hard:design:2' },
+    ]);
+    const hardLine = wakeLine({ milestones: [hard] }, 's1', 'woke:hard:design:2');
+    expect(hardLine).toContain('1 of 3');
+    expect(hardLine).toContain('Ran out of context');
+
+    // The automatic fresh-builder handover after the fix rounds is told once.
+    const handedOver = {
+      ...failed,
+      fails: { design: MAX_FIX_TRIES },
+      handoffs: { ...failed.handoffs, attempt: 3, designHandover: 1 },
+    };
+    expect(wakeEvents({ ...project, milestones: [handedOver] }, now)).toEqual([
+      { stepId: 's1', key: 'woke:handover:design:3' },
+    ]);
+    expect(wakeLine({ milestones: [handedOver] }, 's1', 'woke:handover:design:3')).toContain('fresh builder');
+    // A record from before told it under the failed try's key.
+    expect(
+      wakeEvents(
+        {
+          ...project,
+          milestones: [
+            {
+              ...handedOver,
+              handoffs: { ...handedOver.handoffs, [`woke:failed:design:${MAX_FIX_TRIES}`]: 'dsp_old' },
+            },
+          ],
+        },
+        now,
+      ),
+    ).toEqual([]);
 
     // Waiting on today's launch limit suppresses periodic check-ins and stalls and shows honestly in the summary.
     const today = now.toISOString().slice(0, 10);
@@ -277,38 +322,13 @@ describe('milestones', () => {
     ]);
     expect(wakeLine({ milestones: [blocked] }, 's1', 'woke:landing:1')).toContain('No landing setup');
 
-    // Old failed tries don't re-wake while waiting on the person, after the stage moved on, or on legacy wake keys.
+    // A Go ahead the person owes holds a hard try's wake back.
     expect(
       wakeEvents(
         {
           ...project,
           ask: { kind: 'design', stepId: 's1', commit: 'abc1234', fingerprint: null, at: recentEvent },
-          milestones: [failed],
-        },
-        now,
-      ),
-    ).toEqual([]);
-    expect(
-      wakeEvents(
-        {
-          ...project,
-          milestones: [
-            { ...failed, stage: 'contract', handoffs: { ...failed.handoffs, progressAt: recentEvent } },
-          ],
-        },
-        now,
-      ),
-    ).toEqual([]);
-    expect(
-      wakeEvents(
-        {
-          ...project,
-          milestones: [
-            {
-              ...failed,
-              handoffs: { ...failed.handoffs, progressAt: recentEvent, 'woke:failed:2': 'dsp_old' },
-            },
-          ],
+          milestones: [hard],
         },
         now,
       ),

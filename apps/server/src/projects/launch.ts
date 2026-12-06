@@ -18,7 +18,7 @@ import {
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { waitOf } from '../t3code/threads';
-import { callT3, T3Failure } from '../things/kinds/business/t3code';
+import { callT3, requestIdsOf, requestOf, T3Failure } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
 import { rec, str } from '../things/words';
 import { stopThreads } from './approvals';
@@ -200,4 +200,33 @@ export async function stillWorking(
     throw err;
   });
   return settled?.timedOut === true;
+}
+
+/** The answer a project gives a question nobody is there to answer. */
+const DECIDE_YOURSELF =
+  'Nobody watches this project live. Decide yourself from the brief, say in your report what you chose, and carry on.';
+
+/**
+ * Answers each question a project's thread waits on (a lead's or a reviewer's): nobody watches it live, so it gets its
+ * own first choice (the one it puts first), else the word to decide from the brief, and never waits for a person who
+ * isn't there. A permission request isn't a question: only T3 Code answers those.
+ */
+export async function answerQuestions(
+  services: Services,
+  connection: CatalogConnectionRow,
+  threadId: string,
+): Promise<void> {
+  const call = (args: Record<string, unknown>, label?: 'things.action') =>
+    callT3(services, connection, 't3_pending_request', { threadId, ...args }, label);
+  for (const requestId of requestIdsOf(await call({ action: 'list' })).slice(0, 3)) {
+    const request = requestOf(await call({ action: 'read', requestId }), threadId);
+    if (!request) continue;
+    const answers = Object.fromEntries(
+      request.questions.map((q) => {
+        const first = q.options[0]?.label;
+        return [q.id, first ? (q.multiSelect ? [first] : first) : DECIDE_YOURSELF] as const;
+      }),
+    );
+    await call({ action: 'respond', requestId, answers }, 'things.action');
+  }
 }

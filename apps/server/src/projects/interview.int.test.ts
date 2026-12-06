@@ -394,7 +394,8 @@ describe('redrafts', () => {
         })
         .where(eq(projects.id, id));
 
-      // A milestone put in front: the one at work keeps its step and record, and the change waits for Go ahead.
+      // A milestone put in front: the one at work keeps its step and record and goes on; the change waits for Go ahead
+      // on the first step that hasn't started, and nothing new starts before it.
       const ahead = [{ title: 'Research', stages: ['design'], doneCheck: 'Notes kept' }, ...MILESTONES];
       expect(await x.call('project_roadmap', { projectId: id, milestones: ahead })).toMatchObject({
         status: 'drafted',
@@ -403,7 +404,10 @@ describe('redrafts', () => {
       expect(row.milestones[1]).toMatchObject({ stepId: first, state: 'running', stage: 'design' });
       expect(row.milestones[0]?.state).toBe('queued');
       expect(row.milestones[0]?.stepId).not.toBe(first);
-      expect(row).toMatchObject({ state: 'roadmap', ask: { kind: 'roadmap' } });
+      expect(row).toMatchObject({
+        state: 'running',
+        ask: { kind: 'roadmap', stepId: row.milestones[0]?.stepId },
+      });
 
       // Dropping the milestone at work is refused.
       expect(
@@ -419,10 +423,11 @@ describe('redrafts', () => {
       expect(await projectRow(id)).toMatchObject({ state: 'running', ask: null });
       await x.call('project_brief', { projectId: id, goal: 'Export invoices as CSV' });
       row = await projectRow(id);
-      expect(row).toMatchObject({ state: 'roadmap', ask: { kind: 'roadmap', fingerprint: row.fingerprint } });
+      expect(row).toMatchObject({ state: 'running', ask: { kind: 'roadmap', fingerprint: row.fingerprint } });
       expect(row.approval?.fingerprint).not.toBe(row.fingerprint);
 
-      // Paused, approved again, then changed while paused: going on waits for Go ahead again.
+      // Paused, approved again, then changed while paused: going on, the step at work carries on and the change waits
+      // for Go ahead again.
       expect(
         (await t.commit(IDS.mara, startPlanStep, { planId: plan, stepId: row.ask?.stepId as string })).status,
       ).toBe('ok');
@@ -432,8 +437,9 @@ describe('redrafts', () => {
       await x.call('project_brief', { projectId: id, success: 'Export under one second' });
       expect(await projectRow(id)).toMatchObject({ state: 'paused', ask: { kind: 'roadmap' } });
       expect(await x.call('project_pause', { projectId: id, pause: false })).toMatchObject({
-        state: 'roadmap',
+        state: 'running',
       });
+      expect(await projectRow(id)).toMatchObject({ ask: { kind: 'roadmap' } });
     } finally {
       await x.close();
       if (id)

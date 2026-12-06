@@ -711,6 +711,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Prompts (docs/decisions/prompts.md): nullable prompts.description and prompts.ask, a prompt's one-line description and the question it asks before it runs (on a shipped prompt's row null follows the shipped one). The release before it reads and writes past both and shows neither, as it always did. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0117_project_shots": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Projects (docs/decisions/projects.md): table project_shots, the pictures a project's builder sends of the screens it builds, kept until the step's next word to the person carries them. The release before it never reads or writes the table, so its uploads stop and nothing else changes. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

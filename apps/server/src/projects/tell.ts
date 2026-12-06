@@ -27,17 +27,14 @@ export type ProjectNotice =
   | 'project.paused.landedDiffers'
   | 'project.paused.landedEarly'
   | 'project.paused.model'
+  | 'project.paused.stalled'
   | 'project.capped.launches'
   | 'project.model.fellBack'
   | 'project.model.gone'
-  | 'project.passed.design'
-  | 'project.passed.contract'
   | 'project.passed.sensitive'
   | 'project.finished'
   | 'project.milestone.started'
-  | 'project.milestone.startedWith'
-  | 'project.stage.moved'
-  | 'project.stage.movedWith';
+  | 'project.milestone.startedWith';
 
 const STAGE_KEY: Record<ProjectStage, ServerMessageKey> = {
   design: 'project.stage.design',
@@ -83,7 +80,7 @@ export async function tellProject(
   });
 }
 
-/** Announces that a milestone's lead started work, quietly so the thread stays alive without buzzing. */
+/** Announces quietly that the project's first step started work. */
 export async function tellLeadStarted(
   ctx: ApplyContext,
   project: Pick<
@@ -109,26 +106,6 @@ export async function tellLeadStarted(
   );
 }
 
-/** Announces quietly that a milestone moved from one stage to the next. */
-export async function tellStageMoved(
-  ctx: ApplyContext,
-  project: Pick<ProjectRow, 'burrowId' | 'conversationId' | 'threadRootId' | 'title' | 'milestones'>,
-  stepId: string,
-  from: ProjectStage,
-  to: ProjectStage,
-  builder?: string | null,
-): Promise<void> {
-  const locale = await burrowLocale(ctx.services, project.burrowId);
-  await tellProject(
-    ctx,
-    project,
-    builder ? 'project.stage.movedWith' : 'project.stage.moved',
-    stepId,
-    { from: stageWord(locale, from), to: stageWord(locale, to), ...(builder ? { builder } : {}) },
-    { notify: false },
-  );
-}
-
 /** The notice a pause tells, by its reason; none for a pause the person made themselves. */
 export const PAUSE_NOTICE: Record<string, ProjectNotice> = {
   signin: 'project.paused.signin',
@@ -138,6 +115,7 @@ export const PAUSE_NOTICE: Record<string, ProjectNotice> = {
   landed_differs: 'project.paused.landedDiffers',
   landed_early: 'project.paused.landedEarly',
   model: 'project.paused.model',
+  stalled: 'project.paused.stalled',
 };
 
 /**
