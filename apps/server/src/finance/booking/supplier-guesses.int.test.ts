@@ -5,16 +5,26 @@
  * - *Use all suggestions* makes each ticked card's choice as its own command does, and names a card that refuses;
  * - the newer choices book on their template account (added when the chart lacks it), bank costs on the bank-costs
  *   account; an older app sees such a choice as *Something else…* on that account and may still change it;
- * - *Private* takes the supplier's waiting invoices out of the business and marks the supplier.
+ * - *Private* takes the supplier's waiting invoices out of the business and marks the supplier;
+ * - *Let my accountant decide* books with the invoice's VAT, and the VAT return and the accountant's list count it as
+ *   a guess to check.
  * Needs Postgres: the cards read the waiting drafts, the parties and the charts in one snapshot, and the choices
  * redraft and put documents aside in the same transaction.
  */
-import { type FinanceSupplierCard, type FinanceTodoList, type SupplierChoiceKey } from '@whombat/core';
+import { randomBytes } from 'node:crypto';
+import { type FinanceSupplierCard, type FinanceTodoList, newId, type SupplierChoiceKey } from '@whombat/core';
 import { FINANCE_DOCUMENT_GUESSES_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeAccounts, financeCounterparties, financeDossiers } from '../../db/schema/index';
-import { IDS } from '../../seed/test-world';
+import {
+  financeAccounts,
+  financeCounterparties,
+  financeDocuments,
+  financeDossierDocuments,
+  financeDossiers,
+  financeEntries,
+} from '../../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
 import { financeSupplierChoice, financeSupplierChoices } from './supplier-choice';
@@ -34,7 +44,10 @@ async function business(name: string) {
   return made.administration.id as string;
 }
 
-async function cards(adminId: string, minor = FINANCE_DOCUMENT_GUESSES_MINOR): Promise<FinanceSupplierCard[]> {
+async function cards(
+  adminId: string,
+  minor = FINANCE_DOCUMENT_GUESSES_MINOR,
+): Promise<FinanceSupplierCard[]> {
   const list = await apiCall<FinanceTodoList>(
     'finance.todo',
     { query: { administrationId: adminId, limit: 100 } },
@@ -63,13 +76,44 @@ async function invoice(adminId: string, counterpartyId: string, name: string, n:
   return id;
 }
 
+/** The dossier's PDF, as intake keeps it: its booking's lines point to it. */
+async function withDocument(dossierId: string) {
+  const id = newId('financeDocument');
+  const sha = randomBytes(32).toString('hex');
+  const at = new Date();
+  await db()
+    .insert(financeDocuments)
+    .values({
+      id,
+      burrowId: TEST_BURROW_ID,
+      sha256: sha,
+      size: 2048,
+      mediaType: 'application/pdf',
+      originalName: 'factuur.pdf',
+      path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
+      firstSource: 'upload',
+      receivedAt: at,
+      textExtracted: true,
+      createdAt: at,
+      updatedAt: at,
+    });
+  await db()
+    .insert(financeDossierDocuments)
+    .values({ burrowId: TEST_BURROW_ID, dossierId, documentId: id, role: 'original', createdAt: at });
+}
+
 /** What a command did, or why it failed. */
 function okOf<T>(out: { status: string; result?: T }): T {
   if (out.status !== 'ok' || out.result === undefined) throw new Error(`failed: ${JSON.stringify(out)}`);
   return out.result;
 }
 
-async function choose(adminId: string, counterpartyId: string, choice: SupplierChoiceKey, accountCode?: string) {
+async function choose(
+  adminId: string,
+  counterpartyId: string,
+  choice: SupplierChoiceKey,
+  accountCode?: string,
+) {
   return okOf(
     await t.commit(IDS.mara, financeSupplierChoice, {
       counterpartyId,
@@ -127,17 +171,17 @@ describe('Use all suggestions', () => {
 
     const done = okOf(
       await t.commit(IDS.mara, financeSupplierChoices, {
-      choices: [
-        { administrationId: admin, counterpartyId: kpn, choice: 'phone_internet', expected: null },
-        { administrationId: admin, counterpartyId: hosting, choice: 'hosting', expected: null },
-        // Shown as chosen already, which it isn't: the card refuses and the rest go on.
-        {
-          administrationId: admin,
-          counterpartyId: other,
-          choice: 'office',
-          expected: { choice: 'software', accountCode: '4220' },
-        },
-      ],
+        choices: [
+          { administrationId: admin, counterpartyId: kpn, choice: 'phone_internet', expected: null },
+          { administrationId: admin, counterpartyId: hosting, choice: 'hosting', expected: null },
+          // Shown as chosen already, which it isn't: the card refuses and the rest go on.
+          {
+            administrationId: admin,
+            counterpartyId: other,
+            choice: 'office',
+            expected: { choice: 'software', accountCode: '4220' },
+          },
+        ],
       }),
     );
     expect(done).toMatchObject({ done: 2, redrafted: 2, private: 0 });
@@ -185,7 +229,11 @@ describe('the newer choices', () => {
     const again = okOf(
       await t.commit(IDS.mara, financeSupplierChoice, {
         counterpartyId: car,
-        body: { administrationId: admin, choice: 'office', expected: { choice: 'other', accountCode: '4300' } },
+        body: {
+          administrationId: admin,
+          choice: 'office',
+          expected: { choice: 'other', accountCode: '4300' },
+        },
       }),
     );
     expect(again.card?.chosen?.choice).toBe('office');
@@ -218,5 +266,48 @@ describe('the newer choices', () => {
     expect(party?.privateAt).toBeInstanceOf(Date);
     expect(party?.choice[admin]).toBeUndefined();
     expect(cardOf(await cards(admin), shop)).toBeUndefined();
+  });
+});
+
+describe('Let my accountant decide', () => {
+  it('books with the invoice’s VAT, counted as a guess on the VAT return and the accountant’s list', async () => {
+    const admin = await business('GuessE');
+    const party = await seedParty(admin, 'Voorbeeld Twijfel');
+    const id = await invoice(admin, party, 'Voorbeeld Twijfel', 1);
+    await withDocument(id);
+    await choose(admin, party, 'for_accountant');
+    const draft = await pendingDraftOf(id);
+    if (!draft) throw new Error('no draft');
+    await apiCall('finance.proposalsApprove', {
+      params: { proposalId: draft.id },
+      body: { expectedVersion: draft.version, idempotencyKey: `guess-${draft.id}` },
+    });
+
+    // Booked on the day it reached the books: the return and the list are read for that day's quarter.
+    const [entry] = await db()
+      .select({ day: financeEntries.entryDate })
+      .from(financeEntries)
+      .where(eq(financeEntries.adminId, admin));
+    const day = entry?.day ?? '';
+    const quarter = Math.ceil(Number(day.slice(5, 7)) / 3);
+    const query = { administrationId: admin, period: `${day.slice(0, 4)}-Q${quarter}` };
+    const now = FINANCE_DOCUMENT_GUESSES_MINOR;
+    expect((await apiCall('finance.reportsVat', { query }, now)).vatGuesses).toBe(1);
+    expect(await apiCall('finance.reportsVat', { query }, OLDER)).not.toHaveProperty('vatGuesses');
+    const range = {
+      administrationId: admin,
+      from: `${day.slice(0, 4)}-01-01`,
+      to: `${day.slice(0, 4)}-12-31`,
+    };
+    const list = await apiCall('finance.reportsAccountant', { query: range }, now);
+    expect(list.vatGuesses).toBe(1);
+    expect(list.items.find((i: { kind: string }) => i.kind === 'suspense_open')).toMatchObject({
+      vatGuess: true,
+    });
+    const older = await apiCall('finance.reportsAccountant', { query: range }, OLDER);
+    expect(older).not.toHaveProperty('vatGuesses');
+    expect(older.items.find((i: { kind: string }) => i.kind === 'suspense_open')).not.toHaveProperty(
+      'vatGuess',
+    );
   });
 });
