@@ -1161,32 +1161,73 @@ export function buildDevicePage(state: FakeHomeState, deviceId: DeviceId): Devic
   };
 }
 
+/**
+ * A made-up day of a value: a point every 15 minutes from midnight to now (none after), ending on its reading now.
+ * Temperatures warm through the morning, the sun rises and sets, a battery drains overnight and charges by day, power
+ * wanders; Home Assistant's line is the same, a tenth apart now and then, as two readers of one bus are.
+ */
+function fakeDay(valueId: ValueId, base: number, unit: Unit, upTo: number): { home: number[]; ha: number[] } {
+  let seed = [...valueId].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 2_147_483_647, 7) || 7;
+  const rnd = () => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return (seed - 1) / 2_147_483_646;
+  };
+  const home: number[] = [];
+  for (let i = 0; i <= upTo; i++) {
+    const hr = i / 4;
+    let v: number;
+    if (valueId.endsWith('.sun'))
+      v = hr < 8.75 ? 0 : Math.max(0, Math.sin(((hr - 8.75) / 7.5) * Math.PI) * 1450);
+    else if (unit === '%' && valueId.endsWith('.battery'))
+      v = hr < 8.5 ? 78 - hr * 4.4 : 41 + (hr - 8.5) * 3.8;
+    else if (unit === '°C')
+      v =
+        (hr < 6.5 ? base - 2.4 - hr * 0.08 : Math.min(base, base - 2.9 + (hr - 6.5) * 1.4)) +
+        (rnd() - 0.5) * 0.25;
+    else if (unit === 'W')
+      // A calm base with the morning's and the afternoon's heat pump, and a kettle at breakfast.
+      v = Math.max(
+        0,
+        base * (0.45 + (rnd() - 0.5) * 0.12) +
+          ((hr > 5.5 && hr < 8) || (hr > 12 && hr < 15) ? base * 0.45 : 0) +
+          (hr > 7 && hr < 7.6 ? base * 0.8 : 0),
+      );
+    else v = base + (rnd() - 0.5) * Math.max(1, Math.abs(base) * 0.1);
+    home.push(v);
+  }
+  // The last hour runs into the reading now, so a line meets its value at “now” without a jump.
+  const last = home.length - 1;
+  for (let k = 1; k <= 4 && last - k >= 0; k++) {
+    const i = last - k;
+    const v = home[i] as number;
+    home[i] = v + (base - v) * ((5 - k) / 5);
+  }
+  for (let i = 0; i < home.length; i++) home[i] = +(home[i] as number).toFixed(unit === '°C' ? 1 : 0);
+  if (home.length) home[last] = base;
+  const ha = home.map((v, i) =>
+    unit === '°C' && i % 3 === 1 && i < home.length - 1 ? +(v - 0.1).toFixed(1) : v,
+  );
+  return { home, ha };
+}
+
 export function buildHistory(state: FakeHomeState, input: HomeCallInput<'history'>): History | HomeError {
-  const points = 24;
+  const step = 900;
+  const dayStart = new Date(`${input.day}T00:00:00Z`);
+  const now = state.now();
+  // Today runs to now; an earlier day is whole, a later one empty. Midnight here is UTC midnight: it is made up.
+  const elapsed = Math.floor((now.getTime() - dayStart.getTime()) / (step * 1000));
+  const upTo = Math.max(-1, Math.min(95, elapsed));
   const series: History['series'] = [];
   for (const valueId of input.values) {
     const found = state.devices.flatMap((d) => d.values).find((v) => v.id === valueId);
     if (found?.reading?.kind !== 'number') {
       return { code: 'not_found', what: 'value' };
     }
-    const base = found.reading.value;
     const unit: Unit = found.reading.unit;
-    const home: number[] = [];
-    const homeAssistant: number[] = [];
-    for (let i = 0; i < points; i++) {
-      const wave = Math.sin(i / 4) * (unit === '°C' ? 0.6 : unit === 'W' ? 120 : 4);
-      const v = +(base + wave).toFixed(unit === '°C' ? 1 : 0);
-      home.push(v);
-      homeAssistant.push(v);
-    }
-    series.push({ value: valueId, unit, home, homeAssistant });
+    const { home, ha } = fakeDay(valueId, found.reading.value, unit, upTo);
+    series.push({ value: valueId, unit, home, homeAssistant: ha });
   }
-  return {
-    day: input.day,
-    start: `${input.day}T00:00:00+01:00`,
-    step: 3600,
-    series,
-  };
+  return { day: input.day, start: dayStart.toISOString().replace('.000Z', '+00:00'), step, series };
 }
 
 export function buildEnergy(state: FakeHomeState): Energy {

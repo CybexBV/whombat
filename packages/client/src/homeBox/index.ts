@@ -42,6 +42,7 @@ import {
   type SameWhen,
   type Source,
   shortFingerprint,
+  type Unit,
   type Value,
   type ValueGroup,
 } from '@whombat/home-api';
@@ -52,7 +53,7 @@ import { sinceText } from '../managed/updates';
 import { sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 
-export { formatLetters, PAIR_LETTERS_LENGTH } from '@whombat/home-api';
+export { formatLetters, MAKERS, PAIR_LETTERS_LENGTH } from '@whombat/home-api';
 export {
   formatCompareState,
   formatHomeBytes,
@@ -67,6 +68,7 @@ export {
   formatValueGroup,
   homeHeaderLine,
 } from './format';
+export * from './views';
 export type {
   BoxHandle,
   BoxStatus,
@@ -95,6 +97,7 @@ export type {
   RoomPage,
   SameWhen,
   Source,
+  Unit,
   Value,
   ValueGroup,
 };
@@ -160,6 +163,11 @@ export function homeBoxSettingsShown(input: {
   owner: boolean;
 }): boolean {
   return input.owner && protocolAtLeast(input.protocol, HOME_BOX_MINOR);
+}
+
+/** Whether this Whombat speaks Whombat Home (session minor 104): only then do the apps ask whether a Home box is paired. */
+export function homeBoxSpoken(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOME_BOX_MINOR);
 }
 
 /**

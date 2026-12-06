@@ -83,6 +83,13 @@ describe('Settings → Whombat Home on the phone', () => {
     await press(W.pairDialog.submit);
     expect(screen.texts()).toContain(W.page.boxTitle);
     expect(screen.texts()).toContain(W.page.connected);
+    // The Home box's own rows, once it answers: what it reads (with its Devices), updates, backups, wall screens.
+    const order = [W.page.away, W.box.reads, W.box.updates, W.box.backups, W.page.whoSees, W.box.wallScreens];
+    expect(order.map((title) => screen.texts().indexOf(title))).toEqual(
+      order.map((title) => screen.texts().indexOf(title)).sort((a, b) => a - b),
+    );
+    expect(screen.texts()).toContain(W.box.wallScreens);
+    expect(screen.all('Pressable').some((n) => n.props.accessibilityLabel === W.box.readsDevices)).toBe(true);
 
     await press(W.page.unpair);
     await press(W.unpairDialog.submit);

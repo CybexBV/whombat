@@ -14,6 +14,7 @@ import {
   homeBoxErrorCode,
   homeBoxErrorText,
   homeBoxLettersProblem,
+  homeBoxSettingsRows,
   homeBoxWaitingLabel,
   homeBoxWords,
   homeLettersInput,
@@ -22,7 +23,12 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { isFakeHomeBoxWorld } from '@whombat/client/home-box/fake';
-import { HOME_BOX_STATUS_KEY, useHomeBoxPairing, useHomeBoxStatus } from '@whombat/client/home-box/react';
+import {
+  HOME_BOX_STATUS_KEY,
+  useHomeBoxPairing,
+  useHomeBoxSettings,
+  useHomeBoxStatus,
+} from '@whombat/client/home-box/react';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, TextInput, View } from 'react-native';
 import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
@@ -31,6 +37,7 @@ import { demoHomeBox } from '../fixtures/homeBox';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine, IconTile } from '../managed/ui';
 import { useHomeBoxApi } from '../managed/useHomeBox';
+import { useAppNavigation } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -83,7 +90,7 @@ export function SettingsHomeBoxScreen() {
           <Text size={13.5} lh={1.4} color={theme.colors.mut} style={{ paddingHorizontal: 6, marginTop: -8 }}>
             {w.page.ownersOnly}
           </Text>
-          <PairedCard box={status.data} onUnpair={() => setSheet('unpair')} />
+          <PairedCard api={api} box={status.data} onUnpair={() => setSheet('unpair')} />
         </>
       ) : (
         <ActivityIndicator color={theme.colors.mut} accessibilityLabel={w.pairDialog.looking} />
@@ -110,13 +117,32 @@ function useDemoWorld() {
   }, [mode, world, me.name, clock, qc]);
 }
 
-/** The Home box's card once it is paired: its head, the link's state, its rows and Unpair. */
-function PairedCard({ box, onUnpair }: { box: PairedBox; onUnpair: () => void }) {
+/**
+ * The Home box's card once it is paired: its head, the link's state, its rows and Unpair. What it reads, its updates,
+ * its backups and the wall screens come from the Home box itself: their rows appear once it answers, and stay away
+ * while it can't.
+ */
+function PairedCard({
+  api,
+  box,
+  onUnpair,
+}: {
+  api: HomeBoxApi | null;
+  box: PairedBox;
+  onUnpair: () => void;
+}) {
   const { rawLocale } = useI18n();
   const { timeZone, clock } = useBurrowBase();
   const theme = useTheme();
-  const w = homeBoxWords(rawLocale).page;
+  const navigation = useAppNavigation();
+  const pageTitle = usePageWords().homebox.title;
+  const words = homeBoxWords(rawLocale);
+  const w = words.page;
   const view = homeBoxCardView(box, { locale: rawLocale, now: clock(), timeZone });
+  const settings = useHomeBoxSettings(api);
+  const rows = settings.data
+    ? homeBoxSettingsRows(settings.data, { locale: rawLocale, now: clock(), timeZone })
+    : null;
   const [whole, setWhole] = useState(false);
   const chipColor = view.chip.tone === 'ok' ? theme.colors.ok : theme.colors.warn;
   const key = whole ? view.key.whole : view.key.short;
@@ -196,11 +222,65 @@ function PairedCard({ box, onUnpair }: { box: PairedBox; onUnpair: () => void })
           {w.awayText}
         </Text>
       </Part>
+      {rows ? (
+        <>
+          <Part title={words.box.reads}>
+            {rows.reads ? (
+              <Text size={14} lh={1.5} color={theme.colors.ink2}>
+                {rows.reads}
+              </Text>
+            ) : null}
+            <Text size={13} lh={1.4} color={theme.colors.mut}>
+              {rows.readsNote}
+            </Text>
+            <Touchable
+              accessibilityRole="link"
+              accessibilityLabel={words.box.readsDevices}
+              feedback="wash"
+              ringRadius={8}
+              onPress={() => navigation.navigate('Home', { tab: 'devices', back: pageTitle })}
+              style={{
+                alignSelf: 'flex-start',
+                minHeight: 44,
+                justifyContent: 'center',
+                paddingHorizontal: 2,
+              }}
+            >
+              <Text size={14} weight={600} color={theme.colors.brand}>
+                {words.box.readsDevices}
+              </Text>
+            </Touchable>
+          </Part>
+          <Part title={words.box.updates}>
+            <Text size={14} lh={1.5} color={theme.colors.ink2}>
+              {rows.updates}
+            </Text>
+          </Part>
+          <Part title={words.box.backups}>
+            <Text size={14} lh={1.5} color={theme.colors.ink2}>
+              {rows.backups}
+            </Text>
+            <Text size={13} lh={1.4} color={theme.colors.mut}>
+              {rows.backupLast}
+            </Text>
+          </Part>
+        </>
+      ) : null}
       <Part title={w.whoSees}>
         <Text size={14} lh={1.5} color={theme.colors.ink2}>
           {w.whoSeesText}
         </Text>
       </Part>
+      {rows ? (
+        <Part title={words.box.wallScreens}>
+          <Text size={14} lh={1.5} color={theme.colors.ink2}>
+            {rows.wallScreens}
+          </Text>
+          <Text size={13} lh={1.4} color={theme.colors.mut}>
+            {rows.wallScreensNote}
+          </Text>
+        </Part>
+      ) : null}
       <View style={{ padding: 16, gap: 8, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
         <Touchable
           accessibilityRole="button"

@@ -18,6 +18,7 @@ import { BurrowAgentLook } from '../../features/agent/look';
 import { useInboxSplit } from '../../features/chats/inboxNav';
 import { DeskUnlockNotice } from '../../features/desk/DeskUnlock';
 import { useDeskHere } from '../../features/desk/useDeskHere';
+import { useHomePlace } from '../../features/homeBox/useHomePlace';
 import { MessageFilesProvider } from '../../features/messaging/messageFiles';
 import { withCatalogParts } from '../../i18n/parts';
 import { useOwnerLocaleSync, useWebI18n } from '../../i18n/provider';
@@ -35,6 +36,7 @@ import {
   type AssistantNavRow,
   assistantConversationPaths,
   buildAssistantSidebarModel,
+  homeBoxNavRow,
 } from './assistantSidebarModel';
 import { type ChannelsSidebarSection, channelsSidebar } from './channelsSidebar';
 import { DemoNotice } from './DemoNotice';
@@ -126,6 +128,8 @@ function OwnerShell({ burrow }: { burrow: string }) {
   // Servers in the menu and its Add a server (servers-connections-places.md): whether the hosts service runs here.
   const { data: hostsStatus } = useHostsStatus({ params: { burrow } }, { retry: false });
   const hosts = useMemo(() => (hostsStatus ? { present: hostsStatus.present } : undefined), [hostsStatus]);
+  // Home (docs/decisions/home.md): a place while a Home box is paired.
+  const homeBox = useHomePlace();
   // Finance (Whombat finance.md): the owner's place, once it is on; nobody else's sidebar asks.
   const finance = useFinanceStatus(burrow).shown;
   // Screens (Whombat desk-display.md DK-217): its place once *Screens in the app* is on; a box without it never says so.
@@ -170,6 +174,7 @@ function OwnerShell({ burrow }: { burrow: string }) {
               needsYouBroken: broken,
               hosts,
               rooms,
+              homeBox,
               finance,
               screens,
             },
@@ -187,6 +192,7 @@ function OwnerShell({ burrow }: { burrow: string }) {
       chats?.chats,
       hosts,
       rooms,
+      homeBox,
       finance,
       screens,
     ],
@@ -313,6 +319,12 @@ function MemberShell({ burrow }: { burrow: string }) {
     [channelList, location, viewer, tag, t, assistant],
   );
   const chatRow = useMemo(() => memberChatRow(location, channels), [location, channels]);
+  // Home is everyone's while a Home box is paired (docs/decisions/home.md), a member's too.
+  const homeBox = useHomePlace();
+  const nav = useMemo(
+    () => [chatRow, ...(homeBox ? [homeBoxNavRow(location)] : [])],
+    [chatRow, homeBox, location],
+  );
   const burrowInfo = bootstrap?.burrow;
   const me = bootstrap?.me;
   const model = useMemo(
@@ -322,7 +334,7 @@ function MemberShell({ burrow }: { burrow: string }) {
             burrowName: burrowInfo.name,
             burrowSlug: burrowInfo.slug,
             ask: null,
-            nav: [chatRow],
+            nav,
             roomPaths: [],
             servers: null,
             things: [],
@@ -340,7 +352,7 @@ function MemberShell({ burrow }: { burrow: string }) {
             member: true,
           }
         : null,
-    [burrowInfo, me, channels, chatRow],
+    [burrowInfo, me, channels, nav],
   );
   const paths = useMemo(() => (channels?.rows ?? []).map((r) => r.href), [channels]);
   useBurrowRealtime(burrow, bootstrap?.realtime.topics);

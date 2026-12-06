@@ -89,6 +89,11 @@ export const BURROW_ROUTES = [
   '/finance',
   '/finance/$tab',
   '/finance/documents/$dossierId',
+  // Home (docs/decisions/home.md), while a Home box is paired: Rooms, a tab, a room's page and a device's page.
+  '/home',
+  '/home/$tab',
+  '/home/rooms/$room',
+  '/home/devices/$device',
   // The Whombat's screens drawn live in the app, once Settings → Screens turns it on (Whombat desk-display.md).
   '/screens',
   '/screens/$id',

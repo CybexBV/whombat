@@ -75,7 +75,7 @@ export function formatHomeReading(reading: Reading | null, locale?: string | nul
         case '°C':
           return `${formatHomeNumber(reading.value, 1, locale)} °C`;
         case '%':
-          return `${formatHomeNumber(Math.round(reading.value), 0, locale)}%`;
+          return `${formatHomeNumber(Math.round(reading.value), 0, locale)} %`;
         case 'W':
           return formatHomeWatts(reading.value, locale);
         case 'kWh':

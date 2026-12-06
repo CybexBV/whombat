@@ -18,6 +18,7 @@ import {
   restHandler,
   restResources,
 } from '@whombat/client/fake';
+import type { HomeLiveMessage } from '@whombat/client/home-box';
 import type { ApplianceSession } from '@whombat/client/session';
 import { type FakeVoice, withFakeVoice } from '@whombat/client/voice/fake';
 import { createFixtureSession } from '../features/canvas/collab/fixture';
@@ -44,9 +45,13 @@ import { voiceFixture } from './voiceFixtures';
 export interface FixtureMode {
   /**
    * A session on the in-memory box serving the mock world (signed in as Mara, an owner), with `voice` as its speech
-   * service when there is one.
+   * service when there is one, and the made-up Home box's live messages handed to `homeLive` (there is no socket).
    */
-  session(options: WebFixtureOptions, voice?: FakeVoice | null): ApplianceSession;
+  session(
+    options: WebFixtureOptions,
+    voice?: FakeVoice | null,
+    homeLive?: (message: HomeLiveMessage) => void,
+  ): ApplianceSession;
   /** The mock world as a REST handler (the fake managed world and tests read it too). */
   createFetch(options: WebFixtureOptions): typeof fetch;
   /** The settled cards' world is on (AP-734). */
@@ -71,7 +76,11 @@ export interface FixtureMode {
  * The mock world on the session fake: its operations, its downloads, Mara as the box's account, and voice typing's ops
  * and recordings answered by `voice` where there is one.
  */
-function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = null): ApplianceSession {
+function fixtureSession(
+  options: WebFixtureOptions,
+  voice: FakeVoice | null = null,
+  homeLive?: (message: HomeLiveMessage) => void,
+): ApplianceSession {
   const fetch = createWebFixtureFetch(options) as (url: string, init: RequestInit) => Promise<Response>;
   const rest = restHandler(fetch, { origin: FIXTURE_BASE_URL });
   // Backup places (backup-places.md AP-6716): blackbox keeps the backups; setting one up takes a moment, moving longer.
@@ -108,6 +117,9 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
     );
   };
   const downloads = restResources(fetch, FIXTURE_BASE_URL);
+  // Fixture mode has no realtime: the made-up Home box's live messages go straight to `homeLive`, which puts them in
+  // the cache as `homeBox.message` does.
+  if (homeLive) homeBox.subscribeLive?.(homeLive);
   return createFakeSession({
     ...(voice ? withFakeVoice({ handle }, voice) : { handle }),
     // A Finance original is read from the Finance fixture (`financeFixtures.ts`); everything else as the box serves it.

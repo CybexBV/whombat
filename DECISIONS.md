@@ -215,6 +215,7 @@ decision gets a row in the section it belongs to.
 | HOM-15, HOM-17, HOM-18 | Home is a place only while a Home box is paired; its widgets show on Screens, and doors and gates open without unlocking only where an owner chose so. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
 | HOM-20, HOM-21 | Owners pair and unpair a Home box at Settings → This Whombat → Whombat Home, on the web and the phone; unpairing on either side unpairs both. (`home.md`) |
+| HOM-22…HOM-26 | Home's section reads only: Rooms, Devices, Energy and Compare at `/home`, drawn alike on web and phone from one view layer; Bring in comes later. (`home.md`) |
 
 ## Conversations and behaviour
 
