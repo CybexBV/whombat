@@ -428,26 +428,38 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
     };
 
     // Frames come from requestAnimationFrame, so each drawn frame lands on one of the display's and stays on screen
-    // as long as the others; the pacer skips frames on fast panels (every third at 180 Hz) to keep the cost down.
+    // as long as the others; between them the loop sleeps on a timer that wakes it just before the next one it draws.
     // Everything moves by the time between drawn frames, taken from the frames' own timestamps.
     const pacer = framePacer();
     let raf = 0;
+    let timer = 0;
+    let next = false;
     let last = 0;
-    const frame = (ts: number) => {
+    const ask = (atOnce: boolean) => {
+      next = atOnce;
+      raf = window.requestAnimationFrame(frame);
+    };
+    function frame(ts: number) {
       raf = 0;
       if (document.hidden) return;
-      if (pacer.due(ts)) {
+      if (pacer.due(ts, next)) {
         const dt = last > 0 ? Math.min(MAX_STEP_SECONDS, Math.max(0, (ts - last) / 1000)) : 0;
         last = ts;
         if (!draw(ts / 1000, dt)) return;
       }
-      raf = window.requestAnimationFrame(frame);
-    };
+      const wait = pacer.wait(performance.now());
+      if (wait < 1) ask(true);
+      else
+        timer = window.setTimeout(() => {
+          timer = 0;
+          if (!document.hidden) ask(false);
+        }, wait);
+    }
     const wake = () => {
-      if (raf || document.hidden || sc.shown.size === 0) return;
+      if (raf || timer || document.hidden || sc.shown.size === 0) return;
       last = 0;
       pacer.reset();
-      raf = window.requestAnimationFrame(frame);
+      ask(true);
     };
     sc.wake = wake;
 
@@ -462,7 +474,9 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
       sc.wake = null;
       document.removeEventListener('visibilitychange', onVis);
       if (raf) window.cancelAnimationFrame(raf);
+      if (timer) window.clearTimeout(timer);
       raf = 0;
+      timer = 0;
     };
   }, [still]);
 
