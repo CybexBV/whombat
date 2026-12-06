@@ -241,6 +241,8 @@ them. How the split was made: `docs.md`.
 
 - `house-removed.md` — Whombat House is gone: what went, what stays readable for old apps, files and checkpoints,
   the session staying on major 5, no House-era release again, and the two releases with the gate for its tables.
+- `home.md` — Whombat Home: the Home box, pairing by letters and the link, one request and one live message, the Home
+  place and widgets, and the one exception to the House removal (HOM-nn).
 - `connectors.md`, `connectors-foundation.md`, `connectors-connections.md`, `connectors-google-tools.md` — Google
   accounts, the OAuth client, tokens and the 18 connector tools (*in part*: personal agents are gone).
 - `accounts.md` — the person's accounts (Google, Microsoft 365, Email, GitHub) as connections, trashing mail, and

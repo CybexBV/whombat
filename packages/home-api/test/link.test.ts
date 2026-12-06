@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { BOX_ASK_EXAMPLES, LINK_EXAMPLES, PAIR_EXAMPLES } from '../src/examples.js';
+import {
+  BOX_ASKS,
+  type BoxAskName,
+  HOME_LINK_CHUNK_BYTES,
+  HOME_LINK_PROLOGUE,
+  HOME_PAIR_PROLOGUE,
+  LinkFrame,
+  PairFrame,
+  PairRefused,
+} from '../src/index.js';
+
+describe('the link between the boxes', () => {
+  it.each(LINK_EXAMPLES)('$t fits', (frame) => {
+    expect(LinkFrame.safeParse(frame).success).toBe(true);
+  });
+
+  it('has an example of every frame', () => {
+    const kinds = LinkFrame.options.map((o) => o.shape.t.value).sort();
+    expect([...new Set(LINK_EXAMPLES.map((f) => f.t))].sort()).toEqual(kinds);
+  });
+
+  it('never asks without saying who asks', () => {
+    const ask = LINK_EXAMPLES.find((f) => f.t === 'ask');
+    const { asker: _, ...anonymous } = ask ?? {};
+    expect(LinkFrame.safeParse(anonymous).success).toBe(false);
+  });
+
+  it('keeps chunks small', () => {
+    const chunk = (bytes: number) => ({
+      t: 'chunk',
+      id: 'box-00000001',
+      seq: 0,
+      last: false,
+      // Base64 of zero bytes: four characters for every three bytes.
+      data: 'A'.repeat((bytes / 3) * 4),
+    });
+    expect(LinkFrame.safeParse(chunk(HOME_LINK_CHUNK_BYTES)).success).toBe(true);
+    expect(LinkFrame.safeParse(chunk(HOME_LINK_CHUNK_BYTES + 3)).success).toBe(false);
+  });
+
+  it('lets the Home box ask only for its backups, its updates and the time', () => {
+    expect(Object.keys(BOX_ASKS).sort()).toEqual([
+      'backup.get',
+      'backup.list',
+      'backup.put',
+      'time',
+      'update.check',
+      'update.get',
+    ]);
+    expect(LinkFrame.safeParse({ t: 'box_ask', id: 'box-00000002', ask: 'fetch', input: {} }).success).toBe(
+      false,
+    );
+  });
+
+  it('names its backups by the moment they were made', () => {
+    const put = BOX_ASKS['backup.put'].input;
+    const sha256 = 'f'.repeat(64);
+    expect(put.safeParse({ name: 'home-20261212T021000Z.backup', bytes: 1, sha256 }).success).toBe(true);
+    expect(put.safeParse({ name: '../whombat.backup', bytes: 1, sha256 }).success).toBe(false);
+  });
+
+  it('says, when it refuses Whombat, which version the Home box speaks and who must update', () => {
+    const refused = LINK_EXAMPLES.find((f) => f.t === 'refused');
+    expect(refused).toMatchObject({ api: { major: 2, minor: 0 }, whoMustUpdate: 'whombat' });
+    const { api: _, ...withoutVersion } = refused ?? {};
+    expect(LinkFrame.safeParse(withoutVersion).success).toBe(false);
+  });
+
+  it.each(Object.keys(BOX_ASK_EXAMPLES) as BoxAskName[])('box ask %s: its input and answer fit', (name) => {
+    const example = BOX_ASK_EXAMPLES[name];
+    expect(BOX_ASKS[name].input.safeParse(example.input).success).toBe(true);
+    expect(BOX_ASKS[name].output.safeParse(example.output).success).toBe(true);
+    expect(
+      LinkFrame.safeParse({ t: 'box_ask', id: 'box-00000003', ask: name, input: example.input }).success,
+    ).toBe(true);
+  });
+
+  it('has an example of everything the Home box asks', () => {
+    expect(Object.keys(BOX_ASK_EXAMPLES).sort()).toEqual(Object.keys(BOX_ASKS).sort());
+  });
+
+  it.each(PAIR_EXAMPLES)('pairing: $t fits', (frame) => {
+    expect(PairFrame.safeParse(frame).success).toBe(true);
+  });
+
+  it('has an example of every pairing frame and every reason to refuse one', () => {
+    expect(new Set(PAIR_EXAMPLES.map((f) => f.t))).toEqual(
+      new Set(['pair_start', 'pair_share', 'pair_confirm', 'pair_done', 'pair_refused']),
+    );
+    const reasons = PAIR_EXAMPLES.flatMap((f) => (f.t === 'pair_refused' ? [f.reason] : [])).sort();
+    expect(reasons).toEqual(PairRefused.options.map((o) => o.shape.reason.value).sort());
+  });
+
+  it('refuses a pairing with what Whombat needs to say why', () => {
+    const refused = (frame: object) => PairFrame.safeParse({ t: 'pair_refused', ...frame }).success;
+    expect(refused({ reason: 'too_many_tries', until: '2026-12-09T10:05:00+01:00' })).toBe(true);
+    expect(refused({ reason: 'too_many_tries' })).toBe(false);
+    expect(
+      refused({ reason: 'unsupported_version', api: { major: 2, minor: 0 }, whoMustUpdate: 'whombat' }),
+    ).toBe(true);
+    expect(refused({ reason: 'unsupported_version', whoMustUpdate: 'whombat' })).toBe(false);
+    expect(refused({ reason: 'unsupported_version', api: { major: 2, minor: 0 } })).toBe(false);
+    expect(refused({ reason: 'sleepy' })).toBe(false);
+  });
+
+  it('uses prologues of its own, apart from each other and from Whombat’s app sessions', () => {
+    const prologues = new Set([HOME_PAIR_PROLOGUE, HOME_LINK_PROLOGUE, 'whombat-secure-session/2']);
+    expect(prologues.size).toBe(3);
+  });
+});

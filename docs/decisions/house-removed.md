@@ -5,6 +5,9 @@ screens, its contracts and its data. It was on `main` from 2026-12-03 and reache
 ran it. Home Assistant stays one of the person's connections. House's own decision files are history in
 `archive/` (`archive/house.md` and the 36 beside it), its plan and research in `docs/archive/house/`.
 
+HRM-01 has one exception: a paired Whombat Home box, which Whombat reaches through one request and one message and
+nothing of House (`home.md` HOM-19).
+
 The removal takes two releases. This one deletes all House code and makes no House data; the next one drops House's
 tables and the box's House folders once the gate below is met.
 

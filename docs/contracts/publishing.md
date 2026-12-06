@@ -1,6 +1,6 @@
 # Publishing and consuming the contracts
 
-The contracts (`packages/{core,canvas-schema,fixtures,protocol,secure-channel,control-contracts,release}`, the Go
+The contracts (`packages/{core,canvas-schema,fixtures,protocol,secure-channel,control-contracts,release,home-api}`, the Go
 module, JSON Schema and vectors under `contracts/`, plus the design tokens and the logo, `packages/{tokens,brand}`,
 which the operator panel builds with) were a repository of their own until they moved into this one
 (`docs/decisions/one-repo.md`). Inside this repository:
@@ -17,7 +17,7 @@ depends on and pins them with pnpm's lockfile integrity plus `SHA256SUMS`.
 ## Releasing
 
 All publishable packages share one version (`packages/*/package.json` → `version`). A package is publishable
-when it declares `publishConfig.exports` (only the seven contracts packages, `tokens` and `brand` do).
+when it declares `publishConfig.exports` (only the eight contracts packages, `tokens` and `brand` do).
 
 1. A change a box and an app of the same session major can't both live with — a session operation, an output, a
    frame or a union taken away or changed in meaning — is a new contracts major and bumps `SESSION_PROTOCOL.major`
@@ -28,7 +28,7 @@ when it declares `publishConfig.exports` (only the seven contracts packages, `to
    `git tag -a contracts-vX.Y.Z -m "contracts X.Y.Z"`.
 3. From the clean tagged tree: `pnpm contracts:release` (set `TMPDIR` if `/tmp` is small).
    - refuses a dirty tree, a tag that points elsewhere, or an existing `dist-release/contracts/X.Y.Z/` (immutable);
-   - runs `pnpm check` (the whole repository), a clean build of the nine packages, then `pnpm pack` for each into
+   - runs `pnpm check` (the whole repository), a clean build of the ten packages, then `pnpm pack` for each into
      `dist-release/contracts/X.Y.Z/`;
    - adds `whombat-contracts-go-X.Y.Z.tar.gz` (the `contracts/go` module) and `whombat-contracts-schema-X.Y.Z.tar.gz`
      (`contracts/schema` JSON Schema and `contracts/vectors` conformance vectors, under their own names `schema/` and

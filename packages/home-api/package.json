@@ -1,0 +1,40 @@
+{
+  "name": "@whombat/home-api",
+  "license": "AGPL-3.0-only",
+  "version": "4.22.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "description": "The Home API: what Whombat's apps, Whombat's box and a paired Home box say to each other. One request, one live message, the link between the boxes and pairing, with examples of each.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./examples": "./src/examples.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./examples": {
+        "types": "./dist/examples.d.ts",
+        "default": "./dist/examples.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@whombat/core": "workspace:*",
+    "@whombat/protocol": "workspace:*"
+  }
+}
