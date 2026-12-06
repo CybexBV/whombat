@@ -162,6 +162,13 @@ export type RootStackParamList = {
     | { business?: string; year?: number; folder?: FinanceArchiveFolder; back?: string }
     | undefined;
   /**
+   * Finance on the phone (Whombat finance.md, “Finance on the phone”), for its owner while it is on: the money at a
+   * glance, *Snap receipt* and To do's count; and To do's questions one at a time, for one business (`admin`, or
+   * `staging` for what waits for a business), one reason, or payments only (what an Inbox item asks for).
+   */
+  Finance: { back?: string } | undefined;
+  FinanceQuestions: { admin?: string; reason?: string; only?: 'bank'; back?: string } | undefined;
+  /**
    * Managed only (AP-27): This Whombat's older names — the Overview (`Whombat`, where pushes about the Whombat itself
    * land; How it's doing now), Devices (Sign-in and security, `at` opening it at a section) — beside Backups (`setUp`
    * opens the destination form at once) and the backup file (on a Whombat with `backup.file`: download a file of what
@@ -582,6 +589,9 @@ export const LINKING_SCREENS = {
   Skills: 'skills',
   Skill: 'skills/:name',
   Files: 'files',
+  // Finance's place and its questions (`whombat://finance/questions?admin=…&reason=…`), where a To do link lands.
+  Finance: 'finance',
+  FinanceQuestions: 'finance/questions',
   // A conversation's Files by the address the web uses (`/files/dm/chat`, `/files/dm/feedback`, `/files/direct/<id>` a
   // task chat, `/files/pr/482?repo=…`); `?folder=` opens a folder.
   ConversationFiles: {
@@ -804,9 +814,9 @@ function filePathParam(value: string | undefined): string | null {
 const SEARCH_QUERY_MAX = 500;
 
 /**
- * Finance's pages (Whombat finance.md: `/finance`, `/finance/questions?admin=…&reason=…`, a dossier's page) on the web
- * app at `origin`: the phone has no Finance screens, only Finance's Inbox item, whose Open lands on the web screen in
- * the browser. An old-form path (`/<burrow>/finance/…`) keeps its Whombat as `?burrow=`. Null for any other path.
+ * Finance's pages (Whombat finance.md: `/finance`, `/finance/todo?admin=…&reason=…`, a dossier's page) on the web app
+ * at `origin`, where a Finance link opens unless it is To do's and the phone shows Finance (`navigation/financeLinks.ts`).
+ * An old-form path (`/<burrow>/finance/…`) keeps its Whombat as `?burrow=`. Null for any other path.
  */
 export function financeWebUrl(path: string, origin: string): string | null {
   const hashAt = path.indexOf('#');
@@ -923,7 +933,8 @@ export function appScreenUrlForPath(path: string): string | null {
       return `${base}skills`;
     case 'reports':
       return reportsScreenUrl(id, query);
-    // Finance is the web's (`financeWebUrl`): no screen here, so a link to it opens the web app in the browser.
+    // Finance's To do opens the phone's questions only where the phone shows Finance (`openHref`, `financeAppUrl`);
+    // as an address on its own it is the web's (`financeWebUrl`).
     case 'finance':
       return null;
     // `/search` has no screen on the phone (one-layout-android.md AP-2645): it stays on the web.

@@ -41,12 +41,12 @@ export function useForeignHop(): Hop | null {
 }
 
 /**
- * Opens an app path (`openHref`) on the Whombat a row belongs to: another Whombat's opens there; What's new and Finance
- * go to the browser as always.
+ * Opens an app path (`openHref`) on the Whombat a row belongs to: another Whombat's opens there; What's new and that
+ * Whombat's Finance go to the browser.
  */
 export function openHrefOn(hop: Hop | null, href: string): boolean {
   if (!hop || href === WHATS_NEW_PATH || financeWebUrl(href, UI_ORIGINS[0] ?? 'https://app.whombat.com'))
-    return openHref(href);
+    return openHref(href, { elsewhere: !!hop });
   hop({ url: appScreenUrlForPath(href) ?? `${APP_SCHEME}://connected` });
   return true;
 }

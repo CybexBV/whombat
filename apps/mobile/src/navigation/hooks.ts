@@ -14,6 +14,7 @@ import { UI_ORIGINS } from '../managed/config';
 import { useBurrowSwitch, useManaged } from '../managed/context';
 import { openSignInPage } from '../managed/openSignInPage';
 import { WHATS_NEW_URL } from '../managed/whatsNew';
+import { phoneFinanceUrl } from './financeLinks';
 import {
   APP_SCHEME,
   appOrigins,
@@ -127,15 +128,19 @@ export function useOpenLink(): (link: LinkRef, back?: string) => boolean {
 /**
  * Opens an app path of the one-Whombat shell (contracts 0.80 `HomeHref`: `/things/server%3Apve-02`, `/chats/cnv_…`,
  * `/chat?thread=msg_…`, `/watch`, `/automations/aut_…`; AP-1351) at its screen; a path the phone has no screen for
- * opens Connections (AP-2550).
+ * opens Connections (AP-2550). `elsewhere` is for another Whombat's path: its Finance stays on the web, as the phone's
+ * questions are the open Whombat's.
  */
-export function openHref(href: string): boolean {
+export function openHref(href: string, options: { elsewhere?: boolean } = {}): boolean {
   // What's new is a web page the phone opens in its browser, as About's row does (the note about an update leads there).
   if (href === WHATS_NEW_PATH) {
     void openSignInPage(WHATS_NEW_URL);
     return true;
   }
-  // Finance is the web's (Whombat finance.md): its Inbox item's Open lands on the web screen, in the browser.
+  // Finance's To do (what its Inbox items open) is the phone's own questions where the phone shows Finance; every other
+  // Finance page, and all of Finance on an older box, opens on the web, in the browser (Whombat finance.md).
+  const questions = options.elsewhere ? null : phoneFinanceUrl(href);
+  if (questions) return openAppUrl(questions);
   const finance = financeWebUrl(href, UI_ORIGINS[0] ?? 'https://app.whombat.com');
   if (finance) {
     void Linking.openURL(finance).catch(() => {});

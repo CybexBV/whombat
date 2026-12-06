@@ -3,6 +3,7 @@
  * the person's Chat and Feedback room and their branch rooms, newest first, with a search (AP-4984) — then a small
  * composer for the one picked: the shared text or link to edit, the shared files going up as the composer's chips (the
  * same upload path, limits and errors), and “Send to Chat”. Once sent, that conversation opens in place of this screen.
+ * For the owner while the phone shows Finance, *Add to Finance* above the list takes shared photos and PDFs there.
  * The share itself waits in `data/shareInbox` (never in the route's params) and is forgotten when this screen goes —
  * with the copies Android made of its files (MX-07).
  */
@@ -35,6 +36,7 @@ import { ListRow } from '../ui/ListRow';
 import { Button, QuietText, Section } from '../ui/primitives';
 import { ConversationMark } from './ConversationScreen';
 import { errorText, outcomeText } from './feedback';
+import { ShareToFinance } from './finance/ShareToFinance';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Share'>;
 
@@ -205,6 +207,8 @@ export function ShareScreen({ navigation }: Props) {
               />
             </View>
           </View>
+          {/* The owner's Finance takes shared photos and PDFs as receipts and invoices. */}
+          <ShareToFinance files={share.files} onDone={close} />
           <Section title={tMobile('screens.conversations')}>
             {shown.length === 0 ? (
               <QuietText>

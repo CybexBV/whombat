@@ -221,6 +221,11 @@ decision gets a row in the section it belongs to.
 | FIN-2526, FIN-2527 | After the yes the assistant hears what was used; rules for new payments, *for good* and booking stay the owner's own. (`finance.md`) |
 | FIN-2528 | A file the owner sends the assistant goes into Finance as their upload, no card; a receipt is placed only in their only business. (`finance.md`) |
 | FIN-2529…FIN-2531 | *Ask {assistant} to help* on To do (minor 111) starts the owner's own Finance turn; the four tools follow every Finance tool's rules. (`finance.md`) |
+| FIN-2540, FIN-2541 | The owner's phone shows Finance as a place (Finance on, minor 100): Snap receipt, To do's count, the money per business, Files and the web. (`finance.md`) |
+| FIN-2542, FIN-2543 | Snap receipt and Add to Finance from the share sheet send clean JPEGs or PDFs, asking the business only when more than one trades. (`finance.md`) |
+| FIN-2544…FIN-2548 | The phone answers To do one card at a time with big buttons, ready rows first, offers as the next card; anything with a form opens on the web. (`finance.md`) |
+| FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
+| FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

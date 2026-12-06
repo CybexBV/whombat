@@ -12,8 +12,8 @@ Built: the switch and who may use it, settings, the archive, document uploads an
 with their routing, questions and Inbox items, imports (opening balances, audit files, bank statements, payroll runs,
 the accountant's VAT return), the bank link (the bank's lines through the owner's own Ponto integration), the ledger and the database's guards, booking proposals and bank matching, the
 journal's trail, the reports with the VAT return and the comparison with the accountant, the assistant's tools, the
-web screens, and the archive shown in Files on web and phone. The phone has no other Finance screens: its links open
-the web app.
+web screens, the archive shown in Files on web and phone, and Finance on the phone for its owner: the money, *Snap
+receipt* and To do's questions one at a time (The phone). Everything else on the phone opens the web app.
 
 ## Where it lives
 
@@ -970,7 +970,9 @@ Each item:
   `/finance/todo?admin=<administration id>&only=bank`, `/finance/todo?admin=<administration id>&only=overdue` or
   `/finance/todo?admin=<administration id>&only=deadlines` (`financeTodoHref`).
 
-The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). Question items
+The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). On the phone,
+*Open* on a To do link opens the phone's questions where the phone shows Finance, and the web elsewhere (The phone).
+Question items
 go when their questions are answered, waiting-line reminders go when no bank line crosses 14 days, overdue-sales items
 go when those invoices are paid or covered by a pending draft, deadline reminders go when marked done or cleared, and
 the server refuses *Ignore* on the `finance` ref kind (`registerAnswerOnly`, while still allowing *Snooze*). An hourly
@@ -4264,13 +4266,60 @@ Every read and change goes through `@whombat/client/finance`. A screen that offe
 (`useFinanceChart`, every page of `accountsList`, at most 50 pages of 200); past that, the forms where an account is
 chosen (a draft's, a new entry's, the chart editor and the bank-account form) say only the first ones can be chosen
 (`ChartCut`). A refusal is said by its `details.code`; a
-`stale` one shows the object as it is now. The phone has no Finance screens: a `/finance…` link, such as a Finance Inbox item,
-opens the web app in the browser.
+`stale` one shows the object as it is now. On the phone, a `/finance…` link opens the web app in the browser, except
+To do's links where the phone shows Finance (The phone).
 
 In fixture mode Finance answers from a world of its own when asked (`VITE_FIXTURE_FINANCE=seeded|new`, or
 `whombat:fixture-finance` in the browser's storage): two made-up businesses with documents, a journal, bank lines,
 imports and a mailbox, its dates following today. Its To do and figures come from `financeFixtureTodo.ts`, a small
 stand-in for the box's grouping.
+
+## The phone
+
+The phone shows Finance for the box's owner while Finance is on, on a box at session minor 100 or later
+(`financePhoneOn` in `apps/mobile/src/data/financePhone.ts`, read through `usePhoneFinance`): a place in the Places
+sheet after Automations and before Files, and among Search's places. Everywhere else the sheet is as before and
+Finance's links open the web app.
+
+The place (`screens/finance/FinanceScreen.tsx`) has *Snap receipt* and *From your photos* first, then To do's count
+from `finance.todo` with *Answer questions* (To do on the web when the phone can answer none of it), the money per
+business, and links to Files' Finance folder and to Finance on the web. Each business's money is a card of tiles made
+by `financeMoneyCards` from `finance.overview`: in the bank and its day (from the books when there is no statement
+yet), the result this year, the VAT of this period with to pay or to claim back and its due day, and what to keep
+aside; a stopped business says when it stopped. `YoursToSpend` is where a figure the box gives for what is the owner's to
+spend comes first. Amounts and days are written by `data/financeFormat.ts`, in the web's form.
+
+*Snap receipt* (`screens/finance/snap.tsx`) takes a photo with the camera or up to ten from the library, makes each
+a clean JPEG (`prepareFinancePhotos`, as Files does), and asks which business only when more than one trades today
+(`snapChoice`), with *Not sure* sending it without one. Each goes up as `receipt` (`dossier` before
+`FINANCE_RECEIPTS_MINOR`) with `useFinanceUpload`, read from the file a chunk at a time, and a short notice says where
+it went (`snapDone`), or that it was already in Finance. The share screen offers the same as *Add to Finance* (`ShareToFinance.tsx`) for a share with
+photos or PDFs (`financeShareFiles`), and closes when they are in.
+
+*Answer questions* opens `screens/finance/FinanceQuestionsScreen.tsx`, To do one card at a time. `financeQuestionCards`
+(`data/financeQuestions.ts`) turns To do's rows, supplier cards and business groups into cards, each with its kind,
+title, amount, a few facts, its question and its answers as `PhoneAnswer`s, and orders them with
+`orderFinanceQuestions` (`data/financeQuestionOrder.ts`): ready rows first, then the cards that settle the most, then
+the rest oldest first. The phone answers ready rows (`finance.proposalsApprove`, `finance.bookPair`, *Book all* one at a
+time with one press key, passing over `needs_look` and `draft_outdated`), “Which business?” (`finance.dossiersRoute`,
+`finance.dossiersAct` with `private` or `not_invoice`, at the dossier's version read first), a group
+(`finance.dossiersAnswerGroup`), a supplier's category (`finance.supplierChoice`), “How was it paid?”
+(`finance.itemAnswer`) and a payment's answers that need no form (`finance.bankAnswer`; the sure answer first, then
+those `finance.bankAnswers` lists for the line). Any other card says what it needs and opens on the web. An answer's
+`sameWay` or `sameSupplier` offer becomes the next card, and *Yes* sends it back (`finance.bankAnswerSame`,
+`finance.dossiersSameSupplier`). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
+were answered or skipped, for *Previous* and the count.
+
+A Finance Inbox item's *Open* goes through `openHref`: while the owner's navigator bridge (`FinanceLinkBridge`) says
+the phone shows Finance, `phoneFinanceUrl` (`navigation/financeLinks.ts`) turns a To do link (`/finance/todo` or
+`/finance/questions`, with a well-formed `admin`, `reason` or `only=bank`) into `whombat://finance/questions?…`, the
+questions with the same filters. `only=overdue`, `only=deadlines`, any other Finance page and another Whombat's Finance
+in All Whombats open the web app (`financeWebUrl`).
+
+The demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`, or `finance: true` for
+`createFixtureServer`): `fixtures/finance.ts` holds two made-up businesses, their figures, and a To do with each kind
+of card the phone answers, its answers changing what it holds. It also answers `me.get` with Mara as the burrow's
+owner, which the rest of the demo world leaves unanswered and Finance needs to know.
 
 ## Tests
 

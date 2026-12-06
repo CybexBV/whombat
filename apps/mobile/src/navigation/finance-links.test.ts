@@ -1,7 +1,7 @@
 /**
- * Whombat Finance on the phone (Whombat finance.md): the phone has no Finance screens, only Finance's Inbox item. Its
- * Open (`/finance/questions?admin=…&reason=…`) lands on the web screen in the browser, never on Connections; a link in
- * a message does the same.
+ * Finance's web addresses (Whombat finance.md): a Finance page the phone doesn't show itself (and all of Finance on an
+ * older box) opens on the web in the browser, never on Connections; a link in a message does the same. Which To do
+ * links open the phone's questions is `financeLinks.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { appScreenUrlForPath, financeWebUrl, urlTarget } from './routes';
@@ -20,11 +20,11 @@ describe('Finance addresses', () => {
     );
   });
 
-  it('is only for Finance, which has no screen of its own, so a link to it goes to the browser', () => {
+  it('is only for Finance, and an address on its own goes to the browser', () => {
     expect(financeWebUrl('/inbox', WEB)).toBeNull();
     expect(financeWebUrl('/financial', WEB)).toBeNull();
     expect(financeWebUrl('/settings?tab=finance', WEB)).toBeNull();
-    // No screen of its own, so a link to it goes to the browser.
+    // As an address on its own (no session to ask whether the phone shows Finance), it goes to the browser.
     expect(appScreenUrlForPath('/finance/questions?admin=staging')).toBeNull();
     expect(urlTarget('/finance/questions?admin=staging', [WEB])).toEqual({
       kind: 'system',

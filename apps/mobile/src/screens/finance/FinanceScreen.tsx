@@ -1,0 +1,397 @@
+/**
+ * Finance on the phone (docs/decisions/finance.md, “Finance on the phone”), the place for its owner while Finance is on:
+ * *Snap receipt* first (the camera, or a photo already taken), then To do's count with *Answer questions*, the money at
+ * a glance per business (in the bank, the result this year, the VAT of this period, what to keep aside), and the way to
+ * the archive in Files and to Finance on the web, where everything else is. Bookkeeping stays on the web.
+ */
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQueryClient } from '@tanstack/react-query';
+import { useFinanceAdministrations, useFinanceOverview, useFinanceTodo } from '@whombat/client/finance/react';
+import { invalidateFinance } from '@whombat/client/query';
+import { FINANCE_LIST_MAX } from '@whombat/core';
+import { useMemo, useState } from 'react';
+import { Linking, RefreshControl, ScrollView, View } from 'react-native';
+import { useBurrowBase } from '../../data/BurrowProvider';
+import {
+  financeMoneyCards,
+  financeWebPath,
+  type MoneyCard,
+  type MoneyTile,
+  phoneToday,
+} from '../../data/financePhone';
+import { financeQuestionCards, questionCounts } from '../../data/financeQuestions';
+import { usePhoneFinance } from '../../data/usePhoneFinance';
+import { useI18n, useMobileT } from '../../i18n';
+import { UI_ORIGINS } from '../../managed/config';
+import { backWordUnder } from '../../navigation/backWord';
+import { financeWebUrl, type RootStackParamList } from '../../navigation/routes';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { BackBar, Screen } from '../../ui/headers';
+import { Camera, ChevronRight, ExternalLink, Folder, ImageIcon, type LucideIcon } from '../../ui/icons';
+import { PlacesButton } from '../../ui/places';
+import { Button, ErrorState, SectionLabel, SkeletonRows } from '../../ui/primitives';
+import { useBottomRoom } from '../../ui/screenBottom';
+import { Touchable } from '../../ui/Touchable';
+import { useSnapReceipt } from './snap';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'Finance'>;
+
+/** Finance's page on the web, in the browser. */
+export function openFinanceWeb(path: string): void {
+  const url = financeWebUrl(path, UI_ORIGINS[0] ?? 'https://app.whombat.com');
+  if (url) void Linking.openURL(url).catch(() => {});
+}
+
+export function FinanceScreen({ navigation, route }: Props) {
+  const theme = useTheme();
+  const bottomRoom = useBottomRoom();
+  const { slug } = useBurrowBase();
+  const { rawLocale } = useI18n();
+  const { t, tp } = useMobileT();
+  const qc = useQueryClient();
+  const on = usePhoneFinance();
+  const today = phoneToday();
+  const title = t('finance.title');
+
+  const read = on ? { params: { burrow: slug } } : null;
+  const admins = useFinanceAdministrations(read);
+  const overview = useFinanceOverview(on ? { params: { burrow: slug }, query: {} } : null);
+  const todo = useFinanceTodo(on ? { params: { burrow: slug }, query: { limit: FINANCE_LIST_MAX } } : null);
+  const businesses = useMemo(() => admins.data?.administrations ?? [], [admins.data]);
+  const cards = useMemo(
+    () =>
+      overview.data
+        ? financeMoneyCards({ figures: overview.data.businesses, businesses, today, locale: rawLocale })
+        : [],
+    [overview.data, businesses, today, rawLocale],
+  );
+  const counts = todo.data?.counts;
+  const waiting = counts ? counts.ready + counts.choice + counts.look : 0;
+  const here = useMemo(
+    () =>
+      todo.data
+        ? questionCounts(
+            financeQuestionCards({
+              items: todo.data.items,
+              supplierCards: todo.data.supplierCards,
+              businessGroups: todo.data.businessGroups,
+              businesses,
+              today,
+              locale: rawLocale,
+            }),
+          ).here
+        : 0,
+    [todo.data, businesses, today, rawLocale],
+  );
+  const snap = useSnapReceipt();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
+  const back = route.params?.back ?? backWordUnder(navigation.getState(), route.key, rawLocale);
+
+  return (
+    <Screen>
+      <BackBar label={back} onPress={goBack} right={<PlacesButton current="finance" here={title} />} />
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: bottomRoom + 24 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void Promise.resolve(invalidateFinance(qc)).finally(() => setRefreshing(false));
+            }}
+          />
+        }
+      >
+        <View style={{ paddingTop: 6, paddingHorizontal: 16, paddingBottom: 12 }}>
+          <Text size={20} weight={700} tracking={-0.01} accessibilityRole="header" style={{ minHeight: 36 }}>
+            {title}
+          </Text>
+        </View>
+        {!on ? (
+          <View style={{ paddingHorizontal: 16, gap: 12 }}>
+            <Text size={14.5} color={theme.colors.mut}>
+              {t('finance.notHere')}
+            </Text>
+            <Button label={t('finance.web')} variant="secondary" onPress={() => openFinanceWeb('/finance')} />
+          </View>
+        ) : (
+          <View style={{ paddingHorizontal: 16, gap: 18 }}>
+            <View style={{ gap: 10 }}>
+              <Button
+                label={t('finance.snap.button')}
+                size="lg"
+                icon={Camera}
+                busy={snap.busy}
+                disabled={!snap.ready}
+                onPress={() => void snap.take('camera')}
+              />
+              <Button
+                label={t('finance.snap.library')}
+                variant="secondary"
+                icon={ImageIcon}
+                disabled={snap.busy || !snap.ready}
+                onPress={() => void snap.take('library')}
+              />
+            </View>
+
+            <TodoCard
+              loading={todo.isLoading}
+              failed={!!todo.error && !todo.data}
+              waiting={waiting}
+              here={here}
+              onRetry={() => void todo.refetch()}
+              onAnswer={() => navigation.navigate('FinanceQuestions', { back: title })}
+              onWeb={() => openFinanceWeb('/finance/todo')}
+              words={{
+                label: t('finance.todo.label'),
+                count: tp('finance.todo.count', waiting),
+                here: t('finance.todo.here', { count: here }),
+                none: t('finance.todo.none'),
+                answer: t('finance.todo.answer'),
+                failed: t('finance.todo.failed'),
+                web: t('finance.q.openTodo'),
+              }}
+            />
+
+            <View>
+              <SectionLabel>{t('finance.money.label')}</SectionLabel>
+              {overview.isLoading || admins.isLoading ? (
+                <SkeletonRows count={2} label={t('finance.money.label')} />
+              ) : (overview.error && !overview.data) || (admins.error && !admins.data) ? (
+                <ErrorState
+                  text={t('finance.money.failed')}
+                  onRetry={() => {
+                    void overview.refetch();
+                    void admins.refetch();
+                  }}
+                />
+              ) : cards.length ? (
+                <View style={{ gap: 12 }}>
+                  {cards.map((card) => (
+                    <BusinessMoney key={card.administrationId} card={card} />
+                  ))}
+                </View>
+              ) : (
+                <Text size={14} color={theme.colors.mut} style={{ paddingHorizontal: 6 }}>
+                  {t('finance.money.none')}
+                </Text>
+              )}
+            </View>
+
+            <View
+              style={{
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: theme.colors.line,
+                backgroundColor: theme.colors.sf,
+                overflow: 'hidden',
+              }}
+            >
+              <LinkRow
+                Icon={Folder}
+                title={t('finance.files')}
+                line={t('finance.files.line')}
+                onPress={() => navigation.navigate('FinanceFiles', { back: title })}
+              />
+              <LinkRow
+                Icon={ExternalLink}
+                title={t('finance.web')}
+                line={t('finance.web.line')}
+                link
+                onPress={() => openFinanceWeb(financeWebPath())}
+                last
+              />
+            </View>
+          </View>
+        )}
+      </ScrollView>
+      {snap.sheet}
+    </Screen>
+  );
+}
+
+/**
+ * To do at a glance: how many things wait, how many the phone answers, and *Answer questions*; To do on the web when
+ * none of them can be answered here.
+ */
+function TodoCard({
+  loading,
+  failed,
+  waiting,
+  here,
+  onRetry,
+  onAnswer,
+  onWeb,
+  words,
+}: {
+  loading: boolean;
+  failed: boolean;
+  waiting: number;
+  here: number;
+  onRetry: () => void;
+  onAnswer: () => void;
+  onWeb: () => void;
+  words: Record<'label' | 'count' | 'here' | 'none' | 'answer' | 'failed' | 'web', string>;
+}) {
+  const theme = useTheme();
+  if (loading) return <SkeletonRows count={1} label={words.label} />;
+  if (failed) return <ErrorState text={words.failed} onRetry={onRetry} />;
+  const some = waiting > 0;
+  return (
+    <View
+      style={{
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: theme.colors.line,
+        borderLeftWidth: some ? 3 : 1,
+        borderLeftColor: some ? theme.colors.warn : theme.colors.line,
+        backgroundColor: theme.colors.sf,
+        padding: 16,
+        gap: 10,
+      }}
+    >
+      <Text size={17} weight={600} accessibilityRole="header">
+        {some ? words.count : words.none}
+      </Text>
+      {some && here > 0 ? (
+        <>
+          <Text size={14} color={theme.colors.mut}>
+            {words.here}
+          </Text>
+          <Button label={words.answer} onPress={onAnswer} />
+        </>
+      ) : some ? (
+        <Button label={words.web} variant="secondary" onPress={onWeb} />
+      ) : null}
+    </View>
+  );
+}
+
+/** One business's money: its name, then its figures two to a row, each with what it is from. */
+function BusinessMoney({ card }: { card: MoneyCard }) {
+  const theme = useTheme();
+  const rows: MoneyTile[][] = [];
+  for (let i = 0; i < card.tiles.length; i += 2) rows.push(card.tiles.slice(i, i + 2));
+  return (
+    <View
+      accessible
+      accessibilityLabel={card.label}
+      style={{
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: theme.colors.line,
+        backgroundColor: theme.colors.sf,
+        overflow: 'hidden',
+      }}
+    >
+      <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12 }}>
+        <Text size={16.5} weight={600}>
+          {card.name}
+        </Text>
+        {card.stopped ? (
+          <Text size={13} color={theme.colors.mut} style={{ marginTop: 2 }}>
+            {card.stopped}
+          </Text>
+        ) : null}
+      </View>
+      {rows.map((row) => (
+        <View
+          key={row.map((tile) => tile.key).join('-')}
+          style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: theme.colors.line }}
+        >
+          {row.map((tile, i) => (
+            <View
+              key={tile.key}
+              style={{
+                // Half the card each, so a long line can't push the column between them.
+                width: '50%',
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+                gap: 3,
+                borderLeftWidth: i > 0 ? 1 : 0,
+                borderLeftColor: theme.colors.line,
+              }}
+            >
+              <Text size={10.5} weight={500} mono tracking={0.06} color={theme.colors.mut}>
+                {tile.label.toLocaleUpperCase()}
+              </Text>
+              <Text
+                size={18}
+                weight={600}
+                mono
+                color={tile.tone === 'ok' ? theme.colors.okText : theme.colors.ink}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {tile.value}
+              </Text>
+              {tile.line ? (
+                <Text
+                  size={12.5}
+                  lh={1.4}
+                  color={tile.tone === 'warn' ? theme.colors.warnText : theme.colors.mut}
+                >
+                  {tile.line}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+          {row.length === 1 ? (
+            <View style={{ width: '50%', borderLeftWidth: 1, borderLeftColor: theme.colors.line }} />
+          ) : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** A row to the archive in Files or to Finance on the web. */
+function LinkRow({
+  Icon,
+  title,
+  line,
+  onPress,
+  link = false,
+  last = false,
+}: {
+  Icon: LucideIcon;
+  title: string;
+  line: string;
+  onPress: () => void;
+  link?: boolean;
+  last?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="wash"
+      accessibilityRole={link ? 'link' : 'button'}
+      accessibilityLabel={`${title}. ${line}`}
+      style={{
+        minHeight: 56,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderBottomWidth: last ? 0 : 1,
+        borderBottomColor: theme.colors.line,
+      }}
+    >
+      <Icon size={19} color={theme.colors.ink2} strokeWidth={1.75} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text size={15} weight={500}>
+          {title}
+        </Text>
+        <Text size={12.5} color={theme.colors.mut}>
+          {line}
+        </Text>
+      </View>
+      {link ? null : <ChevronRight size={18} color={theme.colors.mut} strokeWidth={1.75} />}
+    </Touchable>
+  );
+}

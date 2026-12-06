@@ -1,0 +1,866 @@
+/**
+ * Finance in the phone's demo world (Whombat docs/decisions/finance.md, “Finance on the phone”): Mara's two made-up
+ * businesses, their money at a glance and a To do with one of each question the phone answers in place, plus one it
+ * sends to the web. Answers take the item off To do, as the box does; the offers to answer the rest the same way come
+ * back as the box sends them. Off unless asked for (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`, or the `finance` option), so the
+ * rest of the demo world's screens stay as drawn.
+ *
+ * i18n-ignore-file: the fixture world's own made-up documents, like packages/fixtures.
+ */
+import type {
+  BankAnswerChoice,
+  FinanceAdministration,
+  FinanceBankAnswers,
+  FinanceBankLine,
+  FinanceBusinessFigures,
+  FinanceBusinessGroup,
+  FinanceDossier,
+  FinanceDossierSummary,
+  FinanceEntry,
+  FinanceProposal,
+  FinanceSupplierCard,
+  FinanceTodoItem,
+} from '@whombat/core';
+import { burrow, mara } from '@whombat/fixtures';
+
+export const DEMO_HOLDING = 'fad_demoholding';
+export const DEMO_TRADING = 'fad_demotrading';
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+
+function shift(day: string, days: number): string {
+  const d = new Date(`${day}T12:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return isoDay(d);
+}
+
+/** The last day of the month after the quarter that holds `day`: when its VAT return is due. */
+function vatDue(day: string): string {
+  const year = Number(day.slice(0, 4));
+  const quarter = Math.floor((Number(day.slice(5, 7)) - 1) / 3);
+  const month = quarter * 3 + 4; // the month after the quarter, 1-based (13 is next January)
+  const end = new Date(Date.UTC(month > 12 ? year + 1 : year, (month > 12 ? month - 12 : month) % 12, 0));
+  return isoDay(end);
+}
+
+function quarterOf(day: string, back = 0): string {
+  let year = Number(day.slice(0, 4));
+  let q = Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1 - back;
+  while (q < 1) {
+    q += 4;
+    year -= 1;
+  }
+  return `${year}-Q${q}`;
+}
+
+export interface FinancePhoneFixtures {
+  handle(
+    id: string | undefined,
+    params: Record<string, string>,
+    init: RequestInit | undefined,
+    url: URL,
+  ): Response | null;
+}
+
+/** Whether the demo world shows Finance: asked for in the build, or by a test. */
+export function financeFromEnv(): boolean {
+  return process.env.EXPO_PUBLIC_WHOMBAT_FINANCE === '1';
+}
+
+export function createFinancePhoneFixtures(options: { now: () => Date }): FinancePhoneFixtures {
+  const today = isoDay(options.now());
+  const at = `${today}T08:00:00.000Z`;
+  const yearStart = `${today.slice(0, 4)}-01-01`;
+  let next = 1;
+  const nextId = (prefix: string) => `${prefix}_demo${next++}`;
+
+  const admin = (id: string, name: string, legalName: string, kvk: string): FinanceAdministration => ({
+    id,
+    name,
+    legalName,
+    legalForm: 'B.V.',
+    formKind: 'bv',
+    country: 'NL',
+    registrationId: kvk,
+    vatId: null,
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate: `${Number(today.slice(0, 4)) - 1}-01-01`,
+    endedOn: null,
+    vatPeriod: 'quarter',
+    vatFiling: 'returns',
+    ledgerOfRecord: { kind: 'whombat' },
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+    chartTemplate: 'nl_small_business',
+    version: 1,
+    createdAt: at,
+    updatedAt: at,
+  });
+  const admins = [
+    admin(DEMO_HOLDING, 'Voorbeeld Holding', 'Voorbeeld Holding B.V.', '12345678'),
+    admin(DEMO_TRADING, 'Example Trading', 'Example Trading B.V.', '87654321'),
+  ];
+
+  const figures: FinanceBusinessFigures[] = [
+    {
+      administrationId: DEMO_HOLDING,
+      currency: 'EUR',
+      bank: { amount: 818540, at: shift(today, -1), accounts: 1, unexplained: null, withoutStatements: 0 },
+      result: { from: yearStart, to: today, amount: 927000, lastYear: 613000 },
+      vat: { period: quarterOf(today), amount: 23100, due: vatDue(today), toReview: 0 },
+      receivable: { amount: 181500, invoices: 1, counterparties: 1 },
+      payable: { amount: 80100, invoices: 3, counterparties: 3 },
+      setAside: { amount: 23100, vat: 23100, vatRefund: 0, assessments: [] },
+    },
+    {
+      administrationId: DEMO_TRADING,
+      currency: 'EUR',
+      bank: { amount: 693525, at: shift(today, -2), accounts: 1, unexplained: 4500, withoutStatements: 0 },
+      result: { from: yearStart, to: today, amount: -86000, lastYear: null },
+      vat: { period: quarterOf(today), amount: -12600, due: vatDue(today), toReview: 1 },
+      receivable: { amount: 242000, invoices: 1, counterparties: 1 },
+      payable: { amount: 60000, invoices: 1, counterparties: 1 },
+      setAside: null,
+    },
+  ];
+
+  const dossier = (
+    id: string,
+    administrationId: string | null,
+    counterpartyName: string,
+    invoiceNumber: string | null,
+    issueDate: string,
+    totalGross: number,
+    kind: FinanceDossierSummary['kind'] = 'purchase_invoice',
+    status: FinanceDossierSummary['status'] = 'needs_review',
+  ): FinanceDossierSummary => ({
+    id,
+    administrationId,
+    kind,
+    status,
+    counterpartyName,
+    invoiceNumber,
+    issueDate,
+    totalGross,
+    currency: 'EUR',
+    openQuestions: status === 'needs_review' ? 1 : 0,
+    createdAt: `${issueDate}T09:00:00.000Z`,
+  });
+
+  const line = (
+    id: string,
+    administrationId: string,
+    bookingDate: string,
+    amount: number,
+    counterpartyName: string | null,
+    description: string,
+  ): FinanceBankLine => ({
+    id,
+    administrationId,
+    bankAccountId: administrationId === DEMO_HOLDING ? 'fbk_demoholding' : 'fbk_demotrading',
+    statementId: 'fsm_demo',
+    bookingDate,
+    valueDate: bookingDate,
+    amount,
+    currency: 'EUR',
+    counterpartyName,
+    counterpartyIban: null,
+    description,
+    endToEndId: null,
+    status: 'new',
+    proposalId: null,
+    notes: [],
+    canAnswer: true,
+  });
+
+  const proposal = (
+    id: string,
+    administrationId: string,
+    entryDate: string,
+    description: string,
+    amount: number,
+    code: string,
+    kind: FinanceProposal['kind'],
+    links: { dossierId?: string; bankLineId?: string } = {},
+  ): FinanceProposal => ({
+    id,
+    administrationId,
+    dossierId: links.dossierId ?? null,
+    bankLineId: links.bankLineId ?? null,
+    kind,
+    status: 'draft',
+    version: 1,
+    entryDate,
+    description,
+    counterpartyId: null,
+    invoiceNumber: null,
+    lines: [
+      {
+        accountCode: code,
+        debit: amount,
+        credit: 0,
+        description,
+        vatCode: null,
+        vatRate: null,
+        vatBase: null,
+        sourceCurrency: null,
+        sourceAmount: null,
+        fxRate: null,
+        fxSource: null,
+        counterpartyId: null,
+        itemRef: null,
+        documentId: null,
+        bankLineId: null,
+      },
+      {
+        accountCode: kind === 'bank' ? '1100' : '1600',
+        debit: 0,
+        credit: amount,
+        description,
+        vatCode: null,
+        vatRate: null,
+        vatBase: null,
+        sourceCurrency: null,
+        sourceAmount: null,
+        fxRate: null,
+        fxSource: null,
+        counterpartyId: null,
+        itemRef: null,
+        documentId: null,
+        bankLineId: null,
+      },
+    ],
+    madeBy: 'rule',
+    problems: [],
+    approvedAt: null,
+    entryId: null,
+    createdAt: at,
+    updatedAt: at,
+  });
+
+  const item = (
+    fields: Partial<FinanceTodoItem> & Pick<FinanceTodoItem, 'key' | 'group' | 'kind'>,
+  ): FinanceTodoItem => ({
+    administrationId: null,
+    date: null,
+    question: null,
+    dossier: null,
+    bankLine: null,
+    proposal: null,
+    difference: null,
+    checksOk: null,
+    suggestedAdministrationId: null,
+    duplicateOf: null,
+    related: null,
+    ...fields,
+  });
+
+  const question = (id: string, dossierId: string, reason: 'choose_administration' | 'unreadable') => ({
+    id,
+    dossierId,
+    administrationId: null,
+    reason,
+    status: 'open' as const,
+    dossierVersion: 1,
+    createdAt: at,
+    answeredAt: null,
+  });
+
+  const hostingLine = line(
+    'fbn_demohosting',
+    DEMO_TRADING,
+    shift(today, -6),
+    -2420,
+    'Example Hosting B.V.',
+    'Hosting',
+  );
+  const acme = dossier(
+    'fds_demoacme',
+    DEMO_HOLDING,
+    'Acme Supplies B.V.',
+    '2027-0412',
+    shift(today, -9),
+    139150,
+  );
+  const telecom = dossier(
+    'fds_demotelecom',
+    null,
+    'Voorbeeld Telecom B.V.',
+    '7781-04',
+    shift(today, -12),
+    5445,
+  );
+  const parking = dossier(
+    'fds_demoparking',
+    DEMO_HOLDING,
+    'Example Parking B.V.',
+    'P-4471',
+    shift(today, -4),
+    1850,
+    'receipt',
+    'proposed',
+  );
+  const lease = dossier(
+    'fds_demolease',
+    null,
+    'Example Lease B.V.',
+    'L-2027-04',
+    shift(today, -15),
+    72600,
+    'purchase_invoice',
+    'error',
+  );
+  const taxLine = line(
+    'fbn_demotax',
+    DEMO_HOLDING,
+    shift(today, -3),
+    -23100,
+    'Belastingdienst',
+    'Omzetbelasting betalingskenmerk 0000 0000 0000 0000',
+  );
+  const ownLine = line(
+    'fbn_demoown',
+    DEMO_HOLDING,
+    shift(today, -7),
+    -250000,
+    'Example Trading B.V.',
+    'Loan',
+  );
+
+  let items: FinanceTodoItem[] = [
+    item({
+      key: 'p:fpp_demohosting',
+      group: 'ready',
+      kind: 'draft',
+      administrationId: DEMO_TRADING,
+      date: hostingLine.bookingDate,
+      bankLine: hostingLine,
+      proposal: proposal(
+        'fpp_demohosting',
+        DEMO_TRADING,
+        hostingLine.bookingDate,
+        'Paid Example Hosting B.V.',
+        2420,
+        '4500',
+        'bank',
+        { bankLineId: hostingLine.id },
+      ),
+      draftAccount: { code: '4500', name: 'Hosting' },
+    }),
+    item({
+      key: 'd:fds_democatering',
+      group: 'ready',
+      kind: 'dossier',
+      administrationId: DEMO_TRADING,
+      date: shift(today, -5),
+      dossier: dossier(
+        'fds_democatering',
+        DEMO_TRADING,
+        'Example Catering B.V.',
+        '2027-0107',
+        shift(today, -5),
+        9000,
+        'purchase_invoice',
+        'proposed',
+      ),
+      proposal: proposal(
+        'fpp_democatering',
+        DEMO_TRADING,
+        shift(today, -5),
+        'Example Catering B.V. 2027-0107',
+        9000,
+        '4300',
+        'purchase',
+        { dossierId: 'fds_democatering' },
+      ),
+      draftAccount: { code: '4300', name: 'Food and drinks' },
+      checksOk: true,
+    }),
+    item({
+      key: 'd:fds_demoacme',
+      group: 'ready',
+      kind: 'dossier',
+      administrationId: DEMO_HOLDING,
+      date: acme.issueDate,
+      dossier: { ...acme, status: 'proposed', openQuestions: 0 },
+      proposal: proposal(
+        'fpp_demoacme',
+        DEMO_HOLDING,
+        acme.issueDate as string,
+        'Acme Supplies B.V. 2027-0412',
+        139150,
+        '4100',
+        'purchase',
+        { dossierId: acme.id },
+      ),
+      draftAccount: { code: '4100', name: 'Office supplies' },
+      checksOk: true,
+      bookAfter: [{ id: 'fpp_demoacmepaid', version: 1, description: 'Paid Acme Supplies B.V.' }],
+    }),
+    item({
+      key: 'q:fqs_demotelecom',
+      group: 'choice',
+      kind: 'question',
+      date: telecom.issueDate,
+      dossier: telecom,
+      question: question('fqs_demotelecom', telecom.id, 'choose_administration'),
+      suggestedAdministrationId: DEMO_HOLDING,
+    }),
+    item({
+      key: 'i:fds_demoparking',
+      group: 'choice',
+      kind: 'item',
+      administrationId: DEMO_HOLDING,
+      date: parking.issueDate,
+      itemAsk: {
+        itemRef: 'fcp_demoparking:P-4471',
+        dossierId: parking.id,
+        documentKind: 'receipt',
+        counterpartyName: 'Example Parking B.V.',
+        invoiceNumber: 'P-4471',
+        documentDate: parking.issueDate,
+        dueDate: null,
+        open: 1850,
+        currency: 'EUR',
+        ownMoney: {
+          role: 'current_account',
+          accountCode: '1800',
+          accountName: 'Money between you and the business',
+        },
+        ownMoneyBlocked: null,
+        cashAccount: null,
+        canNotReceipt: true,
+        fuelVat: null,
+        putOff: false,
+        paidBy: null,
+      },
+    }),
+    item({
+      key: 'b:fbn_demotax',
+      group: 'choice',
+      kind: 'bank_line',
+      administrationId: DEMO_HOLDING,
+      date: taxLine.bookingDate,
+      bankLine: taxLine,
+      sureAnswer: { answer: 'vat', vatPeriod: quarterOf(today, 1), refund: false },
+    }),
+    item({
+      key: 'b:fbn_demoown',
+      group: 'choice',
+      kind: 'bank_line',
+      administrationId: DEMO_HOLDING,
+      date: ownLine.bookingDate,
+      bankLine: ownLine,
+    }),
+    item({
+      key: 'q:fqs_demolease',
+      group: 'look',
+      kind: 'question',
+      date: lease.issueDate,
+      dossier: lease,
+      question: question('fqs_demolease', lease.id, 'unreadable'),
+    }),
+  ];
+
+  let supplierCards: FinanceSupplierCard[] = [
+    {
+      administrationId: DEMO_TRADING,
+      counterpartyId: 'fcp_democloud',
+      name: 'Acme Cloud B.V.',
+      documents: 3,
+      payments: 2,
+      firstDay: shift(today, -70),
+      lastDay: shift(today, -10),
+      chosen: null,
+      suggested: 'hosting',
+      suggestedAccountCode: null,
+      options: (
+        [
+          ['software', '4510', 'Software'],
+          ['hosting', '4500', 'Hosting'],
+          ['phone_internet', '4520', 'Phone and internet'],
+          ['office', '4100', 'Office supplies'],
+          ['for_accountant', '2990', 'To sort out with your accountant'],
+        ] as const
+      ).map(([choice, accountCode, accountName]) => ({ choice, accountCode, accountName })),
+    },
+  ];
+
+  let businessGroups: FinanceBusinessGroup[] = [
+    {
+      by: 'addressee',
+      key: 'addressee:mara okafor',
+      name: 'Mara Okafor',
+      waiting: 3,
+      dossiers: [
+        ['fds_demoenergy1', 'Voorbeeld Energie B.V.', '88123', -40, 24810],
+        ['fds_demoenergy2', 'Voorbeeld Energie B.V.', '88190', -10, 24810],
+        ['fds_demonet', 'Example Internet B.V.', 'EI-2207', -8, 4995],
+      ].map(([id, supplierName, invoiceNumber, days, total]) => ({
+        id: id as string,
+        version: 1,
+        counterpartyId: null,
+        supplierName: supplierName as string,
+        invoiceNumber: invoiceNumber as string,
+        issueDate: shift(today, days as number),
+        totalGross: total as number,
+        currency: 'EUR',
+        paidFromAdministrationId: null,
+      })),
+    },
+  ];
+
+  const counts = () => ({
+    ready: items.filter((i) => i.group === 'ready').length,
+    choice:
+      items.filter((i) => i.group === 'choice').length +
+      supplierCards.length +
+      businessGroups.reduce((n, g) => n + g.dossiers.length, 0),
+    look: items.filter((i) => i.group === 'look').length,
+    reading: 1,
+  });
+
+  const drop = (match: (i: FinanceTodoItem) => boolean) => {
+    items = items.filter((i) => !match(i));
+  };
+
+  const fullDossier = (summary: FinanceDossierSummary): FinanceDossier => ({
+    id: summary.id,
+    administrationId: summary.administrationId,
+    kind: summary.kind,
+    status: summary.status,
+    version: 1,
+    fields: {
+      documentType: summary.kind === 'receipt' ? 'receipt' : 'invoice',
+      invoiceNumber: summary.invoiceNumber,
+      issueDate: summary.issueDate,
+      dueDate: null,
+      currency: summary.currency,
+      supplier: {
+        name: summary.counterpartyName,
+        vatId: null,
+        registrationId: null,
+        address: null,
+        iban: null,
+        email: null,
+      },
+      buyer: { name: null, vatId: null, registrationId: null, address: null, iban: null, email: null },
+      totalNet: null,
+      totalVat: null,
+      totalGross: summary.totalGross,
+      amountDue: summary.totalGross,
+      vat: [],
+      lines: [],
+      paymentReference: null,
+      creditedInvoiceNumber: null,
+    },
+    evidence: {},
+    checks: [],
+    counterpartyId: null,
+    routing: null,
+    relatedDossierId: null,
+    duplicateOf: null,
+    documents: [],
+    questions: [],
+    proposalId: null,
+    createdAt: summary.createdAt,
+    updatedAt: summary.createdAt,
+  });
+
+  const summaryOf = (dossierId: string): FinanceDossierSummary => {
+    const found = items.find((i) => i.dossier?.id === dossierId)?.dossier;
+    return found ?? dossier(dossierId, null, 'Example Supplier B.V.', null, today, 1000);
+  };
+
+  const posted = (p: FinanceProposal): { proposal: FinanceProposal; entry: FinanceEntry } => {
+    const entryId = nextId('fen');
+    return {
+      proposal: { ...p, status: 'posted', version: p.version + 1, approvedAt: at, entryId },
+      entry: {
+        id: entryId,
+        administrationId: p.administrationId,
+        number: next,
+        entryDate: p.entryDate,
+        kind: p.kind,
+        description: p.description,
+        reversesEntryId: null,
+        reversedByEntryId: null,
+        proposalId: p.id,
+        importId: null,
+        createdAt: at,
+        lines: p.lines.map((l, i) => ({
+          ...l,
+          id: nextId('fln'),
+          lineNo: i + 1,
+          accountId: nextId('fac'),
+          accountName: l.accountCode,
+        })),
+      },
+    };
+  };
+
+  const plain = (answer: BankAnswerChoice['answer']) =>
+    ({
+      answer,
+      available: true,
+      missingRole: null,
+      skippedRole: false,
+      accountCode: null,
+      accountName: null,
+    }) as BankAnswerChoice;
+
+  const bankAnswers = (lineId: string): FinanceBankAnswers | null => {
+    const found = items.find((i) => i.bankLine?.id === lineId)?.bankLine;
+    if (!found) return null;
+    return {
+      bankLineId: found.id,
+      administrationId: found.administrationId,
+      administrationName: admins.find((a) => a.id === found.administrationId)?.name ?? 'Business',
+      currency: found.currency,
+      amount: found.amount,
+      bookingDate: found.bookingDate,
+      formKind: 'bv',
+      vatFiling: 'returns',
+      officialFiler: 'accountant',
+      isTaxOffice: found.counterpartyName === 'Belastingdienst',
+      isOwnAccount: false,
+      paymentReference: null,
+      currentDraft: null,
+      hasUnbookedDocument: false,
+      paidByOtherQuestionId: null,
+      choices: [
+        plain('own_transfer'),
+        {
+          ...plain('current_account'),
+          answer: 'current_account',
+          balanceBefore: 0,
+          balanceAfter: -found.amount,
+          interestNote: false,
+          limitWarning: null,
+        } as BankAnswerChoice,
+        plain('for_accountant'),
+        plain('decide_later'),
+      ],
+    };
+  };
+
+  const body = <T>(init: RequestInit | undefined): T => JSON.parse(String(init?.body ?? '{}')) as T;
+
+  return {
+    handle(id, params, init, url) {
+      // Finance is the owner's: the demo's REST world has no `/me`, so Mara is said to be this burrow's owner here.
+      if (id === 'me.get')
+        return json({
+          account: {
+            id: 'acc_demomara',
+            email: mara.email,
+            name: mara.name,
+            title: '',
+            createdAt: '2026-10-24T09:00:00.000Z',
+          },
+          memberships: [
+            {
+              burrowId: burrow.id,
+              burrowSlug: burrow.slug,
+              burrowName: burrow.name,
+              principalId: mara.id,
+              role: 'owner',
+            },
+          ],
+          preferences: { theme: 'system', timeZone: null },
+        });
+      if (!id?.startsWith('finance.')) return null;
+      switch (id) {
+        case 'finance.status':
+          return json({
+            enabled: true,
+            diskEncrypted: true,
+            administrations: admins.map((a) => ({
+              id: a.id,
+              name: a.name,
+              legalName: a.legalName,
+              baseCurrency: a.baseCurrency,
+              officialFiler: a.officialFiler,
+              endedOn: null,
+              closedThrough: null,
+              counts: {
+                openQuestions: 0,
+                dossiersToReview: 0,
+                bankLinesToBook: 0,
+                draftProposals: 0,
+                openDifferences: 0,
+              },
+            })),
+            staging: { dossiers: 2, openQuestions: 2 },
+          });
+        case 'finance.administrationsList':
+          return json({ administrations: admins });
+        case 'finance.overview': {
+          const only = url.searchParams.get('administrationId');
+          return json({ businesses: figures.filter((f) => !only || f.administrationId === only) });
+        }
+        case 'finance.todo': {
+          // One page holds everything in this small world; a later page is empty.
+          if (url.searchParams.get('cursor')) return json({ items: [], nextCursor: null, counts: counts() });
+          return json({ items, nextCursor: null, counts: counts(), supplierCards, businessGroups });
+        }
+        case 'finance.bankAnswers': {
+          const answers = bankAnswers(params.bankLineId ?? '');
+          return answers ? json(answers) : json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+        }
+        case 'finance.proposalsApprove': {
+          const proposalId = params.proposalId ?? '';
+          const found = items.find((i) => i.proposal?.id === proposalId)?.proposal;
+          const after = items.find((i) => i.bookAfter?.some((b) => b.id === proposalId));
+          const p =
+            found ??
+            proposal(
+              proposalId,
+              after?.administrationId ?? DEMO_HOLDING,
+              today,
+              'Payment',
+              1000,
+              '1600',
+              'bank',
+            );
+          drop((i) => i.proposal?.id === proposalId);
+          return json(posted(p));
+        }
+        case 'finance.bookPair': {
+          const lineId = params.bankLineId ?? '';
+          const found = items.find((i) => i.bankLine?.id === lineId || i.pair?.bankLine.id === lineId);
+          drop((i) => i.bankLine?.id === lineId || i.pair?.bankLine.id === lineId);
+          const bank =
+            found?.bankLine ?? found?.pair?.bankLine ?? line(lineId, DEMO_HOLDING, today, -1000, null, '');
+          return json({
+            invoice: null,
+            payment: posted(
+              proposal(
+                nextId('fpp'),
+                bank.administrationId,
+                bank.bookingDate,
+                'Payment',
+                1000,
+                '1600',
+                'bank',
+              ),
+            ).proposal,
+            line: { ...bank, status: 'booked' },
+          });
+        }
+        case 'finance.dossiersGet': {
+          const summary = summaryOf(params.dossierId ?? '');
+          return json({ dossier: fullDossier(summary) });
+        }
+        case 'finance.dossiersRoute':
+        case 'finance.dossiersAct': {
+          const dossierId = params.dossierId ?? '';
+          const summary = summaryOf(dossierId);
+          const action = id === 'finance.dossiersAct' ? body<{ action: string }>(init).action : 'route';
+          drop((i) => i.dossier?.id === dossierId);
+          // The supplier's other invoice waits for the same question: the box offers to do the same.
+          const offered =
+            (action === 'route' || action === 'private') &&
+            summary.counterpartyName === 'Voorbeeld Telecom B.V.';
+          const answer =
+            action === 'route'
+              ? {
+                  to: 'business' as const,
+                  administrationId: body<{ administrationId: string }>(init).administrationId,
+                }
+              : { to: 'private' as const };
+          return json({
+            dossier: {
+              ...fullDossier(summary),
+              version: 2,
+              status: action === 'not_invoice' ? 'not_invoice' : 'ready',
+            },
+            ...(offered
+              ? {
+                  sameSupplier: {
+                    counterpartyId: 'fcp_demotelecom',
+                    name: 'Voorbeeld Telecom B.V.',
+                    answer,
+                    dossierIds: ['fds_demotelecom2'],
+                    waiting: 1,
+                  },
+                }
+              : {}),
+          });
+        }
+        case 'finance.dossiersSameSupplier':
+          return json({ done: body<{ dossierIds: string[] }>(init).dossierIds.length, left: 0 });
+        case 'finance.dossiersAnswerGroup': {
+          const answered = body<{ key: string; dossiers: { id: string }[] }>(init);
+          businessGroups = businessGroups.filter((g) => g.key !== answered.key);
+          return json({ done: answered.dossiers.length, changed: 0, supplierPrivate: false });
+        }
+        case 'finance.supplierChoice': {
+          const counterpartyId = params.counterpartyId ?? '';
+          const card = supplierCards.find((c) => c.counterpartyId === counterpartyId);
+          supplierCards = supplierCards.filter((c) => c.counterpartyId !== counterpartyId);
+          return json({ redrafted: card?.documents ?? 0, ready: card?.documents ?? 0, card: null });
+        }
+        case 'finance.itemAnswer': {
+          const answered = body<{ dossierId: string }>(init);
+          drop((i) => i.itemAsk?.dossierId === answered.dossierId);
+          return json({ proposal: null });
+        }
+        case 'finance.bankAnswer': {
+          const lineId = params.bankLineId ?? '';
+          const found = items.find((i) => i.bankLine?.id === lineId)?.bankLine;
+          const answer = body<{ answer: string }>(init).answer;
+          drop((i) => i.bankLine?.id === lineId);
+          const bank = found ?? line(lineId, DEMO_HOLDING, today, -1000, null, '');
+          return json({
+            line: { ...bank, status: 'proposed' },
+            proposal: null,
+            // Two more transfers to the other business wait: the box offers the same answer for them.
+            ...(found?.counterpartyName === 'Example Trading B.V.' && answer === 'own_transfer'
+              ? {
+                  sameWay: {
+                    bankLineId: lineId,
+                    name: 'Example Trading B.V.',
+                    answer: { answer: 'own_transfer' },
+                    tax: null,
+                    bankLineIds: ['fbn_demoown2', 'fbn_demoown3'],
+                    waiting: 2,
+                  },
+                }
+              : {}),
+          });
+        }
+        case 'finance.bankAnswerSame':
+          return json({
+            done: body<{ bankLineIds: string[] }>(init).bankLineIds.length,
+            refused: [],
+            left: 0,
+          });
+        case 'finance.documentsUpload': {
+          const reserved = body<{ name: string; size: number }>(init);
+          return json({
+            upload: {
+              id: nextId('fup'),
+              name: reserved.name,
+              size: reserved.size,
+              received: 0,
+              status: 'uploading',
+              documentId: null,
+              expiresAt: new Date(options.now().getTime() + 3_600_000).toISOString(),
+            },
+          });
+        }
+        default:
+          return null;
+      }
+    },
+  };
+}
