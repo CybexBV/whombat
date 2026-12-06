@@ -3,6 +3,7 @@ import {
   chatPrompts,
   codePrompts,
   defaultSlashCommands,
+  promptAiProviders,
   promptPreview,
   promptProjectRows,
   promptRanWord,
@@ -10,6 +11,7 @@ import {
   promptsFor,
   settingsPrompts,
   slashCommandsFor,
+  withAiProvider,
 } from './prompts';
 
 const prompts = [{ title: 'Find what’s broken' }, { title: 'Prune the tests' }, { title: 'Hunt for bugs' }];
@@ -89,5 +91,55 @@ describe('default slash commands', () => {
     expect(settingsPrompts(items, false).map((p) => p.id)).toEqual(['2']);
     expect(settingsPrompts(items, true).map((p) => p.id)).toEqual(['1', '2']);
     expect(settingsPrompts(items, null).map((p) => p.id)).toEqual(['1', '2']);
+  });
+});
+
+describe('the launcher’s provider step', () => {
+  const options = [
+    {
+      id: 'claude',
+      name: 'Claude',
+      models: [
+        { id: 'opus', label: 'Opus', efforts: ['high', 'xhigh'], defaultEffort: 'high' },
+        { id: 'fable', label: 'Fable', efforts: ['high'], defaultEffort: 'high' },
+      ],
+    },
+    {
+      id: 'codex',
+      name: 'Codex',
+      models: [{ id: 'sol', label: 'Sol', efforts: ['low'], defaultEffort: 'low' }],
+    },
+  ];
+  const none = { provider: null, model: null, effort: null, fast: null };
+
+  it('lists the providers, and only the chosen one’s models', () => {
+    expect(promptAiProviders(options, none)).toEqual({
+      providers: [
+        { id: 'claude', name: 'Claude', on: false },
+        { id: 'codex', name: 'Codex', on: false },
+      ],
+      models: [],
+    });
+    const fable = { provider: 'claude', model: 'fable', effort: null, fast: null };
+    const view = promptAiProviders(options, fable);
+    expect(view.providers.map((p) => p.on)).toEqual([true, false]);
+    expect(view.models.map((m) => [m.label, m.on])).toEqual([
+      ['Opus', false],
+      ['Fable', true],
+    ]);
+  });
+
+  it('starts another provider on its first model, keeps the same one’s and goes back to the default', () => {
+    const opus = withAiProvider(options, none, 'claude');
+    expect(opus).toMatchObject({ provider: 'claude', model: 'opus' });
+    const xhigh = { ...opus, effort: 'xhigh' };
+    expect(withAiProvider(options, xhigh, 'claude')).toBe(xhigh);
+    // Sol takes no xhigh: the effort goes back to the model's own.
+    expect(withAiProvider(options, xhigh, 'codex')).toMatchObject({
+      provider: 'codex',
+      model: 'sol',
+      effort: null,
+    });
+    expect(withAiProvider(options, xhigh, null)).toEqual(none);
   });
 });

@@ -149,7 +149,7 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     expect(box().value).toBe(PROMPTS[2]?.text);
   });
 
-  it('opens the /code modal: Prompt, then Project and T3 Code model + effort, and sends overrides', async () => {
+  it('opens the /code modal: Prompt, Project, then provider, model and effort, and sends overrides', async () => {
     const user = userEvent.setup();
     const use = vi.fn(async () => true);
     const onCodeOpen = vi.fn();
@@ -159,8 +159,8 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     expect(onCodeOpen).toHaveBeenLastCalledWith(true);
 
     const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
-    const form = dialog.querySelector('[data-code-job-modal]') as HTMLElement;
-    expect(form.getAttribute('data-code-step')).toBe('1');
+    const step = () => dialog.querySelector('[data-code-job-modal]')?.getAttribute('data-code-step');
+    expect(step()).toBe('prompt');
 
     // 1. Pick a repository prompt (only repository prompts appear in /code); the preview follows.
     const promptOpts = within(
@@ -175,31 +175,49 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
       'starter-audit',
     );
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
-    expect(form.getAttribute('data-code-step')).toBe('2');
-    const start = within(dialog).getByRole('button', { name: promptWords().code.start });
-    expect(start.hasAttribute('disabled')).toBe(true);
+    expect(step()).toBe('project');
 
-    // 2. Pick a T3 Code project (recently run projects come first).
+    // 2. Pick a T3 Code project (recently run projects come first); Next needs one.
+    const next = within(dialog).getByRole('button', { name: promptWords().code.next });
+    expect(next.hasAttribute('disabled')).toBe(true);
     const projectOpts = within(
       within(dialog).getByRole('listbox', { name: promptWords().code.projectLabel }),
     ).getAllByRole('option');
     expect(projectOpts.map((o) => o.getAttribute('data-code-project'))).toEqual(['p-tracker', 'p-fusebox']);
     expect(projectOpts[0]?.textContent).toContain('2 days ago');
     await user.click(projectOpts[1] as HTMLElement);
+    await user.click(next);
+    expect(step()).toBe('model');
 
-    // 3. Pick a T3 Code model + effort from T3 Code's own options.
+    // Back keeps the project, Next comes back to the model.
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.back }));
+    expect(step()).toBe('project');
+    expect(dialog.querySelector('[data-code-project="p-fusebox"]')?.getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
+
+    // 3. T3 Code's default lists no models; a provider lists its own, starting on its first.
+    const providers = within(dialog).getByRole('group', { name: promptWords().code.providerLabel });
+    expect(
+      (within(providers).getByRole('radio', { name: promptWords().aiDefault }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(dialog.querySelector('[data-code-model]')).toBeNull();
+    await user.click(within(providers).getByRole('radio', { name: 'Codex' }));
     const modelGroup = within(dialog).getByRole('group', { name: promptWords().code.modelLabel });
-    const gpt = within(modelGroup).getByRole('radio', { name: /GPT 6\.1 Sol/ });
-    await user.click(gpt);
+    const listed = [...modelGroup.querySelectorAll('[data-code-model]')].map((m) =>
+      m.getAttribute('data-code-model'),
+    );
+    expect(listed.every((key) => key?.startsWith('codex'))).toBe(true);
+    expect((within(modelGroup).getAllByRole('radio')[0] as HTMLInputElement).checked).toBe(true);
+    await user.click(within(modelGroup).getByRole('radio', { name: /GPT 6\.1 Sol/ }));
     const effortGroup = await within(dialog).findByRole('group', { name: delegationAiWords().effort });
-    const xhigh = within(effortGroup).getByRole('radio', { name: 'Extra high' });
-    await user.click(xhigh);
+    await user.click(within(effortGroup).getByRole('radio', { name: 'Extra high' }));
 
     // Toggle merge on for this single run.
     await user.click(within(dialog).getByRole('switch', { name: promptWords().merge }));
 
-    expect(start.hasAttribute('disabled')).toBe(false);
-    await user.click(start);
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(use).toHaveBeenCalledTimes(1));
     expect(use).toHaveBeenCalledWith(PROMPTS[0], expect.objectContaining({ id: 'p-fusebox' }), {
       ai: { provider: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh', fast: true },
@@ -210,7 +228,7 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     expect(box().value).toBe('');
   });
 
-  it('pre-fills model, effort and switches from a prompt’s saved defaults and runs a custom prompt', async () => {
+  it('pre-fills provider, model and switches from a prompt’s saved defaults and runs a custom prompt', async () => {
     const user = userEvent.setup();
     const runCustom = vi.fn(async () => true);
     render(<Harness runCustom={runCustom} />);
@@ -221,17 +239,22 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     // Choosing a prompt with saved AI and switches pre-fills them.
     await user.click(within(dialog).getByRole('option', { name: /Hunt for bugs/ }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
+    await user.click(within(dialog).getByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
+    const providers = within(dialog).getByRole('group', { name: promptWords().code.providerLabel });
+    expect((within(providers).getByRole('radio', { name: 'Claude' }) as HTMLInputElement).checked).toBe(true);
+    expect(
+      (within(dialog).getByRole('radio', { name: /Claude Opus 5\.5/ }) as HTMLInputElement).checked,
+    ).toBe(true);
     expect(
       within(dialog).getByRole('switch', { name: promptWords().ownIt }).getAttribute('aria-checked'),
     ).toBe('true');
     expect(
       within(dialog).getByRole('switch', { name: promptWords().merge }).getAttribute('aria-checked'),
     ).toBe('true');
-    expect(
-      (within(dialog).getByRole('radio', { name: /Claude Opus 5\.5/ }) as HTMLInputElement).checked,
-    ).toBe(true);
 
-    // Back to the prompt, Custom words, then the project and start.
+    // Back twice to the prompt, Custom words, then on to the start.
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.back }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.back }));
     await user.click(within(dialog).getByRole('tab', { name: promptWords().code.customTab }));
     const choose = within(dialog).getByRole('button', { name: promptWords().code.choose });
@@ -241,7 +264,7 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
       'Add a health endpoint',
     );
     await user.click(choose);
-    await user.click(within(dialog).getByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(runCustom).toHaveBeenCalledTimes(1));
     expect(runCustom).toHaveBeenCalledWith(
@@ -264,22 +287,23 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     await user.type(box(), '/code');
     await user.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
-    const form = dialog.querySelector('[data-code-job-modal]') as HTMLElement;
+    const step = () => dialog.querySelector('[data-code-job-modal]')?.getAttribute('data-code-step');
 
     const row = dialog.querySelector('[data-code-prompt="starter-swarm"]') as HTMLElement;
     expect(row.querySelector('[data-code-asks]')).toBeTruthy();
     await user.click(row);
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
-    expect(form.getAttribute('data-code-step')).toBe('1');
+    expect(step()).toBe('prompt');
     const answer = within(dialog).getByRole('textbox', { name: 'What should the swarm do?' });
     expect(document.activeElement).toBe(answer);
     expect(dialog.querySelector('[data-code-ask]')?.getAttribute('data-code-ask')).toBe('needed');
 
     await user.type(answer, 'Make the sync faster');
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
-    expect(form.getAttribute('data-code-step')).toBe('2');
+    expect(step()).toBe('project');
     expect(dialog.querySelector('[data-code-chosen]')?.textContent).toContain('Make the sync faster');
     await user.click(within(dialog).getByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(use).toHaveBeenCalledTimes(1));
     expect(use).toHaveBeenCalledWith(
@@ -299,9 +323,10 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
     await user.click(dialog.querySelector('[data-code-prompt="starter-design"]') as HTMLElement);
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
+    await user.click(within(dialog).getByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
     expect(within(dialog).queryByRole('switch', { name: promptWords().merge })).toBeNull();
     expect(dialog.querySelector('[data-code-no-merge]')).toBeTruthy();
-    await user.click(within(dialog).getByRole('option', { name: /Fusebox/ }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(use).toHaveBeenCalledTimes(1));
     expect(use).toHaveBeenCalledWith(big, expect.anything(), expect.objectContaining({ merge: false }));

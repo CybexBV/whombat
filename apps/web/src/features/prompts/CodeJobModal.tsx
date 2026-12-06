@@ -5,6 +5,7 @@ import {
   delegationAiDraft,
   delegationAiMenu,
   type PromptSection,
+  promptAiProviders,
   promptAnswerReady,
   promptPreview,
   promptProjectRows,
@@ -12,6 +13,7 @@ import {
   promptSections,
   promptSummary,
   withAiModel,
+  withAiProvider,
 } from '@whombat/client';
 import {
   PROMPT_ANSWER_MAX,
@@ -70,9 +72,10 @@ export interface CodeJobModalProps {
 }
 
 /**
- * The `/code` launcher modal, in two steps. First the prompt: a saved repository prompt from a grouped, searchable list
- * with a preview beside it (and its question answered, when it asks one), or custom words. Then the T3 Code project,
- * T3 Code's own model and effort (never Whombat's chat models) and the improve-nearby and merge switches.
+ * The `/code` launcher modal, in three steps. First the prompt: a saved repository prompt from a grouped, searchable
+ * list with a preview beside it (and its question answered, when it asks one), or custom words. Then the T3 Code
+ * project. Then T3 Code's own provider, model and effort (never Whombat's chat models) and the improve-nearby and
+ * merge switches.
  */
 export function CodeJobModal(props: CodeJobModalProps) {
   return (
@@ -88,6 +91,10 @@ interface Row {
   prompt: Prompt;
 }
 
+/** The launcher's steps, in order: the prompt, the project, then the AI and options. */
+const STEPS = ['prompt', 'project', 'model'] as const;
+type Step = (typeof STEPS)[number];
+
 const rowKey = (row: Pick<Row, 'section'> & { id: string }) => `${row.section}:${row.id}`;
 
 function CodeJobForm({
@@ -102,13 +109,13 @@ function CodeJobForm({
   const ids = useId();
   const { locale } = useWebI18n();
   const repoPrompts = useMemo(() => codePrompts(prompts), [prompts]);
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<Step>('prompt');
   const [mode, setMode] = useState<'saved' | 'custom'>(() => (repoPrompts.length > 0 ? 'saved' : 'custom'));
   const [query, setQuery] = useState('');
   const [active, setActive] = useState<{ section: Row['section']; id: string } | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [need, setNeed] = useState(false);
-  /** What went on to step 2 last: a prompt's id, or `custom`; its defaults are loaded only when it changes. */
+  /** What went on to the project last: a prompt's id, or `custom`; its defaults are loaded only when it changes. */
   const [chosenKey, setChosenKey] = useState<string | null>(null);
   const [customText, setCustomText] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
@@ -121,7 +128,7 @@ function CodeJobForm({
   const searchRef = useRef<HTMLInputElement>(null);
   const customRef = useRef<HTMLTextAreaElement>(null);
   const answerRef = useRef<HTMLTextAreaElement>(null);
-  const step2Ref = useRef<HTMLDivElement>(null);
+  const stepRef = useRef<HTMLDivElement>(null);
 
   const sections = useMemo(() => promptSections(repoPrompts, query), [repoPrompts, query]);
   const rows = useMemo<Row[]>(
@@ -170,12 +177,14 @@ function CodeJobForm({
 
   // The first field of each step gets the keyboard.
   useEffect(() => {
-    if (step === 2) {
-      const box = step2Ref.current;
+    const box = stepRef.current;
+    if (step === 'project') {
       (
         box?.querySelector<HTMLElement>('[data-code-project-search], [data-code-project]') ??
         box?.querySelector<HTMLElement>('[data-code-change]')
       )?.focus();
+    } else if (step === 'model') {
+      box?.querySelector<HTMLElement>('[data-code-provider] input:checked')?.focus();
     } else if (mode === 'custom') customRef.current?.focus();
     else searchRef.current?.focus();
   }, [step, mode]);
@@ -195,6 +204,7 @@ function CodeJobForm({
       }
     : null;
   const menu = options ? delegationAiMenu(options, aiDraft, savedAiLabel) : null;
+  const providers = options ? promptAiProviders(options, aiDraft) : null;
 
   const answerOf = (prompt: Prompt | null) => (prompt ? (answers[prompt.id] ?? '') : '');
 
@@ -209,7 +219,7 @@ function CodeJobForm({
     if (next) activate(next);
   };
 
-  /** Step 1's Choose: on to the project with this prompt, once its question is answered. */
+  /** The first step's Choose: on to the project with this prompt, once its question is answered. */
   const choose = () => {
     setError(null);
     if (mode === 'custom') {
@@ -222,7 +232,7 @@ function CodeJobForm({
         setOwnIt(false);
         setMerge(false);
       }
-      setStep(2);
+      setStep('project');
       return;
     }
     const prompt = previewed;
@@ -249,7 +259,7 @@ function CodeJobForm({
           : delegationAiDraft(null),
       );
     }
-    setStep(2);
+    setStep('project');
   };
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -269,7 +279,8 @@ function CodeJobForm({
   };
 
   const hasPrompt = mode === 'saved' ? chosenPrompt !== null : customText.trim().length > 0;
-  const canStart = step === 2 && hasPrompt && selectedProject !== null && !busy && !projectsUnavailable;
+  const canNext = hasPrompt && selectedProject !== null && !projectsUnavailable;
+  const canStart = step === 'model' && canNext && !busy;
   const canChoose = mode === 'saved' ? previewed !== null : customText.trim().length > 0;
 
   const start = async () => {
@@ -299,8 +310,10 @@ function CodeJobForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (step === 1) choose();
-    else void start();
+    if (step === 'prompt') choose();
+    else if (step === 'project') {
+      if (canNext) setStep('model');
+    } else void start();
   };
 
   const w = PROMPT_WORDS.code;
@@ -549,23 +562,25 @@ function CodeJobForm({
   const chosenAnswer = chosenPrompt?.ask ? answerOf(chosenPrompt).trim() : '';
   const chosenLine = chosenPrompt ? promptSummary(chosenPrompt) : promptPreview(customText);
 
-  const stepTwo = (
-    <div className={styles.step2} ref={step2Ref}>
-      <div className={styles.chosen} data-code-chosen={chosenPrompt?.id ?? 'custom'}>
-        <div className={styles.chosenBody}>
-          <b className={styles.chosenTitle}>{chosenTitle}</b>
-          {chosenAnswer ? (
-            <q className={styles.chosenAnswer}>{chosenAnswer}</q>
-          ) : (
-            <span className={styles.chosenLine}>{chosenLine}</span>
-          )}
-        </div>
-        <Button type="button" variant="link" size="sm" onClick={() => setStep(1)} data-code-change="">
-          {w.change}
-        </Button>
+  const chosenBox = (
+    <div className={styles.chosen} data-code-chosen={chosenPrompt?.id ?? 'custom'}>
+      <div className={styles.chosenBody}>
+        <b className={styles.chosenTitle}>{chosenTitle}</b>
+        {chosenAnswer ? (
+          <q className={styles.chosenAnswer}>{chosenAnswer}</q>
+        ) : (
+          <span className={styles.chosenLine}>{chosenLine}</span>
+        )}
       </div>
+      <Button type="button" variant="link" size="sm" onClick={() => setStep('prompt')} data-code-change="">
+        {w.change}
+      </Button>
+    </div>
+  );
 
-      {/* Project */}
+  const stepProject = (
+    <div className={styles.stepBody} ref={stepRef}>
+      {chosenBox}
       <div className={styles.section}>
         <SectionLabel as="span" id={`${ids}-project`}>
           {w.projectLabel}
@@ -615,6 +630,7 @@ function CodeJobForm({
                           setSelectedProjectId(row.id);
                           setError(null);
                         }}
+                        onDoubleClick={() => setStep('model')}
                         data-code-project={row.id}
                       >
                         <span className={styles.check} aria-hidden="true">
@@ -634,98 +650,134 @@ function CodeJobForm({
           )}
         </div>
       </div>
+    </div>
+  );
+
+  const stepModel = (
+    <div className={styles.stepModel} ref={stepRef}>
+      {/* Provider, model and effort: T3 Code's own */}
+      <div className={styles.section} data-code-models="">
+        {!menu || !providers ? (
+          <>
+            <SectionLabel as="span">{w.modelLabel}</SectionLabel>
+            <div className={styles.box}>
+              <p className={styles.quiet} role="status">
+                {models.t3 && models.t3 !== 'ready' ? aiW.t3[models.t3] : aiW.loading}
+              </p>
+            </div>
+          </>
+        ) : (
+          <>
+            <SectionLabel as="span" id={`${ids}-provider`}>
+              {w.providerLabel}
+            </SectionLabel>
+            <fieldset className={styles.providers} aria-labelledby={`${ids}-provider`}>
+              {[{ id: '', name: PROMPT_WORDS.aiDefault, on: !aiDraft.provider }, ...providers.providers].map(
+                (p) => (
+                  <label
+                    key={p.id || 'default'}
+                    className={cx(styles.provider, p.on && styles.providerOn)}
+                    data-code-provider={p.id || 'default'}
+                  >
+                    <input
+                      type="radio"
+                      className={rt.srOnly}
+                      name={`${ids}-provider`}
+                      checked={p.on}
+                      onChange={() => setAiDraft(withAiProvider(options ?? [], aiDraft, p.id || null))}
+                    />
+                    {p.name}
+                  </label>
+                ),
+              )}
+            </fieldset>
+
+            {providers.models.length > 0 && (
+              <>
+                <SectionLabel as="span" id={`${ids}-model`} className={styles.subLabel}>
+                  {w.modelLabel}
+                </SectionLabel>
+                <div className={styles.box}>
+                  <div className={styles.modelsList}>
+                    <fieldset
+                      className={cx(rt.models, styles.modelsFieldset)}
+                      aria-labelledby={`${ids}-model`}
+                    >
+                      {providers.models.map((m) => (
+                        <label
+                          key={m.key}
+                          className={cx(rt.model, m.on && rt.modelOn)}
+                          data-code-model={m.key}
+                        >
+                          <input
+                            type="radio"
+                            className={rt.srOnly}
+                            name={`${ids}-model`}
+                            checked={m.on}
+                            onChange={() => setAiDraft(withAiModel(options ?? [], aiDraft, m.key))}
+                          />
+                          <span className={rt.check} aria-hidden="true">
+                            {m.on ? '✓' : ''}
+                          </span>
+                          <span className={rt.modelName}>{m.label}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  </div>
+                  {menu.efforts.length > 0 && (
+                    <div className={styles.effortBlock} data-code-efforts="">
+                      <div id={`${ids}-effort`} className={rt.label}>
+                        {aiW.effort}
+                      </div>
+                      <fieldset className={rt.efforts} aria-labelledby={`${ids}-effort`}>
+                        {menu.efforts.map((e) => (
+                          <label
+                            key={e.value}
+                            className={cx(rt.effort, e.on && rt.effortOn)}
+                            data-code-effort={e.value}
+                          >
+                            <input
+                              type="radio"
+                              className={rt.srOnly}
+                              name={`${ids}-effort`}
+                              checked={e.on}
+                              onChange={() => setAiDraft({ ...aiDraft, effort: e.value })}
+                            />
+                            {e.word}
+                          </label>
+                        ))}
+                      </fieldset>
+                    </div>
+                  )}
+                  {menu.fast !== null && (
+                    <div className={rt.fastRow} data-code-fast="">
+                      <span className={rt.fastBolt}>
+                        <Bolt size={16} />
+                      </span>
+                      <div className={rt.fastText}>
+                        <div className={rt.fastTitle}>{aiW.fast}</div>
+                        <div id={`${ids}-fast`} className={rt.fastHint}>
+                          {aiW.fastHint}
+                        </div>
+                      </div>
+                      <Toggle
+                        className={cx(rt.switch, menu.fast && rt.switchOn)}
+                        checked={menu.fast}
+                        aria-label={aiW.fast}
+                        aria-describedby={`${ids}-fast`}
+                        onCheckedChange={(on) => setAiDraft({ ...aiDraft, fast: on })}
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
 
       <div className={styles.section}>
-        {/* Model and effort: T3 Code's own models and efforts */}
-        <SectionLabel as="span" id={`${ids}-model`}>
-          {w.modelLabel}
-        </SectionLabel>
-        <div className={styles.box} data-code-models="">
-          {!menu ? (
-            <p className={styles.quiet} role="status">
-              {models.t3 && models.t3 !== 'ready' ? aiW.t3[models.t3] : aiW.loading}
-            </p>
-          ) : (
-            <>
-              <div className={styles.modelsList}>
-                <fieldset className={cx(rt.models, styles.modelsFieldset)} aria-labelledby={`${ids}-model`}>
-                  {[{ key: '', label: aiW.t3Default, provider: '' }, ...menu.models].map((m) => {
-                    const on = m.key === menu.selected;
-                    return (
-                      <label
-                        key={m.key}
-                        className={cx(rt.model, on && rt.modelOn)}
-                        data-code-model={m.key || 'default'}
-                      >
-                        <input
-                          type="radio"
-                          className={rt.srOnly}
-                          name={`${ids}-model`}
-                          checked={on}
-                          onChange={() => setAiDraft(withAiModel(options ?? [], aiDraft, m.key))}
-                        />
-                        <span className={rt.check} aria-hidden="true">
-                          {on ? '✓' : ''}
-                        </span>
-                        <span className={cx(rt.modelName, !m.key && styles.defaultModel)}>{m.label}</span>
-                        <span className={rt.modelDescription}>{m.provider}</span>
-                      </label>
-                    );
-                  })}
-                </fieldset>
-              </div>
-              {menu.efforts.length > 0 && (
-                <div className={styles.effortBlock} data-code-efforts="">
-                  <div id={`${ids}-effort`} className={rt.label}>
-                    {aiW.effort}
-                  </div>
-                  <fieldset className={rt.efforts} aria-labelledby={`${ids}-effort`}>
-                    {menu.efforts.map((e) => (
-                      <label
-                        key={e.value}
-                        className={cx(rt.effort, e.on && rt.effortOn)}
-                        data-code-effort={e.value}
-                      >
-                        <input
-                          type="radio"
-                          className={rt.srOnly}
-                          name={`${ids}-effort`}
-                          checked={e.on}
-                          onChange={() => setAiDraft({ ...aiDraft, effort: e.value })}
-                        />
-                        {e.word}
-                      </label>
-                    ))}
-                  </fieldset>
-                </div>
-              )}
-              {menu.fast !== null && (
-                <div className={rt.fastRow} data-code-fast="">
-                  <span className={rt.fastBolt}>
-                    <Bolt size={16} />
-                  </span>
-                  <div className={rt.fastText}>
-                    <div className={rt.fastTitle}>{aiW.fast}</div>
-                    <div id={`${ids}-fast`} className={rt.fastHint}>
-                      {aiW.fastHint}
-                    </div>
-                  </div>
-                  <Toggle
-                    className={cx(rt.switch, menu.fast && rt.switchOn)}
-                    checked={menu.fast}
-                    aria-label={aiW.fast}
-                    aria-describedby={`${ids}-fast`}
-                    onCheckedChange={(on) => setAiDraft({ ...aiDraft, fast: on })}
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <SectionLabel as="span" className={styles.optionsLabel}>
-          {w.optionsLabel}
-        </SectionLabel>
+        <SectionLabel as="span">{w.optionsLabel}</SectionLabel>
         <div className={styles.box}>
           <div className={styles.switchRow}>
             <span className={styles.switchText}>
@@ -770,27 +822,26 @@ function CodeJobForm({
     </div>
   );
 
+  const stepWords: Record<Step, string> = { prompt: w.stepPrompt, project: w.stepProject, model: w.stepAi };
+
   return (
     <form className={styles.form} onSubmit={submit} noValidate data-code-job-modal="" data-code-step={step}>
       <div className={styles.head}>
         <ModalTitle className={styles.title}>{w.title}</ModalTitle>
         <ol className={styles.steps}>
-          <li
-            className={cx(styles.stepItem, step === 1 && styles.stepOn)}
-            aria-current={step === 1 ? 'step' : undefined}
-          >
-            1 {w.stepPrompt}
-          </li>
-          <li
-            className={cx(styles.stepItem, step === 2 && styles.stepOn)}
-            aria-current={step === 2 ? 'step' : undefined}
-          >
-            2 {w.stepRun}
-          </li>
+          {STEPS.map((name, n) => (
+            <li
+              key={name}
+              className={cx(styles.stepItem, step === name && styles.stepOn)}
+              aria-current={step === name ? 'step' : undefined}
+            >
+              {n + 1} {stepWords[name]}
+            </li>
+          ))}
         </ol>
       </div>
 
-      {step === 1 ? stepOne : stepTwo}
+      {step === 'prompt' ? stepOne : step === 'project' ? stepProject : stepModel}
 
       {error && (
         <p className={styles.error} role="alert">
@@ -799,8 +850,8 @@ function CodeJobForm({
       )}
 
       <div className={styles.foot}>
-        <span className={styles.keys}>{step === 1 && mode === 'saved' ? w.keys : ''}</span>
-        {step === 1 ? (
+        <span className={styles.keys}>{step === 'prompt' && mode === 'saved' ? w.keys : ''}</span>
+        {step === 'prompt' ? (
           <div className={styles.actions}>
             <Button type="button" variant="secondary" size="lg" onClick={() => onOpenChange(false)}>
               {PROMPT_WORDS.cancel}
@@ -817,6 +868,31 @@ function CodeJobForm({
               {w.choose}
             </Button>
           </div>
+        ) : step === 'project' ? (
+          <div className={styles.actions}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              onClick={() => setStep('prompt')}
+              data-code-back=""
+            >
+              {w.back}
+            </Button>
+            <Button
+              // Its own key: reusing this element as Start would turn the click into the form's submit.
+              key="next"
+              type="button"
+              variant="primary"
+              size="lg"
+              disabled={!canNext}
+              onClick={() => setStep('model')}
+              iconEnd={<Icon icon={ArrowRight} size={15} />}
+              data-code-next=""
+            >
+              {w.next}
+            </Button>
+          </div>
         ) : (
           <div className={styles.actions}>
             <Button
@@ -824,12 +900,19 @@ function CodeJobForm({
               variant="secondary"
               size="lg"
               disabled={busy}
-              onClick={() => setStep(1)}
+              onClick={() => setStep('project')}
               data-code-back=""
             >
               {w.back}
             </Button>
-            <Button type="submit" variant="primary" size="lg" disabled={!canStart} data-code-start="">
+            <Button
+              key="start"
+              type="submit"
+              variant="primary"
+              size="lg"
+              disabled={!canStart}
+              data-code-start=""
+            >
               {busy ? w.starting : w.start}
             </Button>
           </div>

@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
 import { DEFAULT_CHAT_ID } from '../fixtures/assistant';
+import { DELEGATION_AI_OPTIONS } from '../fixtures/delegation';
 import { renderOnPhone } from '../test/render';
 import { CodeJobSheet } from './CodeJobSheet';
 
@@ -116,7 +117,7 @@ describe('/code on the phone', () => {
     await screen.unmount();
   });
 
-  it('a prompt that asks goes on only once answered, sends the answer, and a big swing has no merge switch', async () => {
+  it('a prompt that asks goes on only once answered; project, then provider and model; start sends the AI and the answer', async () => {
     const { screen, uses, onUsed, byId, has, switches, press, button } = await drawSheet();
     const id = starterPromptId('challenge-idea');
     expect(has(`code-prompt-asks-big-${id}`)).toBe(true);
@@ -138,12 +139,34 @@ describe('/code on the phone', () => {
     await button(w.code.useOnProject)?.press();
     await screen.settle();
 
-    // The run: no merge switch for a big swing, the note in its place.
+    // The project: Next needs one.
+    expect(switches()).toEqual([]);
+    expect(button(w.code.next)?.disabled).toBe(true);
+    await button(w.code.next)?.press();
+    expect(button(w.code.start)).toBeUndefined();
+    await press(byId('code-project-proj-shop'));
+    expect(button(w.code.next)?.disabled).toBe(false);
+    await button(w.code.next)?.press();
+    await screen.settle();
+
+    // The AI: T3 Code's default first, then a provider, then its models.
+    expect(byId('code-provider-default')?.props.accessibilityRole).toBe('button');
+    expect(byId('code-provider-default')?.props.accessibilityState.selected).toBe(true);
+    const provider = DELEGATION_AI_OPTIONS[1] ?? DELEGATION_AI_OPTIONS[0];
+    const model = provider?.models[1] ?? provider?.models[0];
+    if (!provider || !model) throw new Error('no AI in the fixture world');
+    await press(byId(`code-provider-${provider.id}`));
+    expect(byId(`code-provider-${provider.id}`)?.props.accessibilityState.selected).toBe(true);
+    const modelRow = () =>
+      screen
+        .all('Pressable')
+        .find((n) => n.props.accessibilityRole === 'radio' && n.props.accessibilityLabel === model.label);
+    await press(modelRow());
+    expect(modelRow()?.props.accessibilityState.checked).toBe(true);
+
+    // No merge switch for a big swing, the note in its place.
     expect(switches()).toEqual(['code-own-it']);
     expect(has('code-merge-note')).toBe(true);
-    expect(button(w.code.start)?.disabled).toBe(true);
-    await press(byId('code-project-proj-shop'));
-    expect(button(w.code.start)?.disabled).toBe(false);
     await button(w.code.start)?.press();
     await screen.settle();
     expect(uses).toEqual([
@@ -151,6 +174,7 @@ describe('/code on the phone', () => {
         answer: 'Sell the shop',
         merge: false,
         project: { id: 'proj-shop', title: 'Shop' },
+        ai: expect.objectContaining({ provider: provider.id, model: model.id }),
       }),
     ]);
     expect(onUsed).toHaveBeenCalledTimes(1);
@@ -164,10 +188,15 @@ describe('/code on the phone', () => {
     expect(screen.all('TextInput').some((n) => n.props.testID === 'code-prompt-answer')).toBe(false);
     await button(w.code.useOnProject)?.press();
     await screen.settle();
+    await press(byId('code-project-proj-shop'));
+    await button(w.code.next)?.press();
+    await screen.settle();
     expect(switches()).toEqual(['code-own-it', 'code-merge']);
     expect(has('code-merge-note')).toBe(false);
 
-    // Back goes to the prompt, its words folded, then to the list.
+    // Back goes to the project (still chosen), to the prompt with its words folded, then to the list.
+    await press(byId('code-back'));
+    expect(byId('code-project-proj-shop')?.props.accessibilityState.checked).toBe(true);
     await press(byId('code-back'));
     expect(button(w.code.useOnProject)).toBeTruthy();
     const text = PROMPTS.find((p) => p.id === id)?.text;
@@ -186,6 +215,8 @@ describe('/code on the phone', () => {
     await button(w.code.useOnProject)?.press();
     await screen.settle();
     await press(byId('code-project-proj-shop'));
+    await button(w.code.next)?.press();
+    await screen.settle();
     await button(w.code.start)?.press();
     await screen.settle();
     expect(uses).toHaveLength(1);

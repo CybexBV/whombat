@@ -155,6 +155,8 @@ describe('using /code in Chat', () => {
     await user.click(audit[0] as HTMLElement);
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
     await user.click(await within(dialog).findByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
+    await user.click(await within(dialog).findByRole('radio', { name: 'Codex' }));
     await user.click(await within(dialog).findByRole('radio', { name: /GPT 6\.1 Sol/ }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(location()).toContain('thread='));
@@ -180,6 +182,7 @@ describe('using /code in Chat', () => {
     await user.type(await within(dialog).findByRole('textbox', { name: /swarm do/ }), 'Speed up the sync');
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
     await user.click(await within(dialog).findByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.next }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(location()).toContain('thread='));
     const used = calls.find((c) => c.path.endsWith('/prompts/starter-swarm/use'));
