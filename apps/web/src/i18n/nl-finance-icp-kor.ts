@@ -235,7 +235,7 @@ export const NL_FINANCE_ICP_KOR = {
   'fin.look.kor_threshold_crossed.taxed':
     'Met deze verkoop komt je omzet voor de KOR in {year} boven {limit} ({before} + {sale}). Stop eerst de KOR vanaf {date} en boek hem daarna.',
   'fin.look.kor_threshold_crossed.untaxed':
-    'Met deze verkoop komt je omzet voor de KOR in {year} boven {limit} ({before} + {sale}), dus gelden de gewone btw-regels. Zet eerst op elke regel de btw: een tarief, verlegd, 0% of vrijgesteld.',
+    'Met deze verkoop komt je omzet voor de KOR in {year} boven {limit} ({before} + {sale}), dus gelden de gewone btw-regels. Zet eerst op elke regel de btw: een tarief, btw verlegd naar de klant, 0% of vrijgesteld.',
   'fin.look.kor_threshold_crossed.after_taxed':
     'Je omzet voor de KOR kwam op {date} boven {limit}. Stop eerst de KOR vanaf die dag en boek deze verkoop daarna.',
   'fin.look.kor_threshold_crossed.after_untaxed':

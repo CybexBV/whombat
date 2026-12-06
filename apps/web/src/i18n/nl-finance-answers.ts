@@ -22,7 +22,7 @@ export const NL_FINANCE_ANSWERS = {
   'fin.look.current_account_limit':
     'Boven {limit} op 31 december (de standaardgrens; die van jou kan hoger zijn), voor alle bv’s van jou en je partner samen, wordt het meerdere meestal belast als inkomen: overleg met je accountant.',
   'fin.look.payroll_exceeds_balance': 'Dit is meer dan er nog openstaat op loon ({room}).',
-  'fin.look.payroll_another_draft_first': 'Een ander loonconcept gebruikt dit saldo al.',
+  'fin.look.payroll_another_draft_first': 'Een ander loonvoorstel gebruikt dit saldo al.',
   'fin.look.payroll_period_paid.net_salary': 'Het nettoloon van dit tijdvak lijkt al betaald.',
   'fin.look.payroll_period_paid.payroll_tax': 'De loonheffing van dit tijdvak lijkt al betaald.',
   'fin.look.payroll_period_paid.pension': 'Het pensioen van dit tijdvak lijkt al betaald.',
@@ -38,9 +38,9 @@ export const NL_FINANCE_ANSWERS = {
 
   // Draft origin subtitles (C1)
   'fin.todo.origin.for_accountant': '{day} · Je accountant beslist waar dit hoort',
-  'fin.todo.origin.decide_later': '{day} · Wacht op Vraagposten tot je beslist',
+  'fin.todo.origin.decide_later': '{day} · Het wacht in Te doen tot je kiest',
   'fin.bank.origin.for_accountant': 'Je accountant beslist waar dit hoort',
-  'fin.bank.origin.decide_later': 'Wacht op Vraagposten tot je beslist',
+  'fin.bank.origin.decide_later': 'Het wacht in Te doen tot je kiest',
   'fin.todo.origin.answerDetail': '{day} · {detail}',
   'fin.ans.refLabel': 'Kenmerk: {ref}',
 
@@ -61,10 +61,10 @@ export const NL_FINANCE_ANSWERS = {
   'fin.ans.money_from_you': 'Geld van jou',
   'fin.ans.money_to_you.hint': 'Privé-opnamen (ook je inkomstenbelasting en Zvw).',
   'fin.ans.money_from_you.hint': 'Privé-stortingen (ook teruggaven van inkomstenbelasting en Zvw).',
-  'fin.ans.current_account': 'Rekening-courant met jou',
+  'fin.ans.current_account': 'Geld tussen jou en je bedrijf',
   'fin.ans.current_account.taxHint': 'Je eigen inkomstenbelasting, betaald door de bv',
   'fin.ans.for_accountant.hint': 'Je accountant beslist waar dit hoort.',
-  'fin.ans.decide_later.hint': 'Wacht op Vraagposten tot je beslist.',
+  'fin.ans.decide_later.hint': 'Het wacht in Te doen tot je kiest.',
   'fin.ans.own_transfer.hint': 'Geld tussen rekeningen van dit bedrijf.',
   'fin.ans.otherBusinessNote':
     'Geld tussen je eigen bedrijven gaat naar Voor mijn accountant, behalve als het een factuur tussen hen betaalt (Betaalt een factuur).',

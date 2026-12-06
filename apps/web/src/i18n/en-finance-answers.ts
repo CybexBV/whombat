@@ -18,7 +18,7 @@ export const EN_FINANCE_ANSWERS = {
   'fin.look.current_account_limit':
     'Above {limit} on 31 December (the standard limit; yours can be higher), counting all your and your partner’s BVs together, the excess is usually taxed as your income: check with your accountant.',
   'fin.look.payroll_exceeds_balance': 'This is more than the payroll still owes ({room}).',
-  'fin.look.payroll_another_draft_first': 'Another payroll draft already takes this balance.',
+  'fin.look.payroll_another_draft_first': 'Another payroll suggestion already takes this balance.',
   'fin.look.payroll_period_paid.net_salary': 'This period’s net salary seems paid already.',
   'fin.look.payroll_period_paid.payroll_tax': 'This period’s payroll tax seems paid already.',
   'fin.look.payroll_period_paid.pension': 'This period’s pension seems paid already.',
@@ -34,9 +34,9 @@ export const EN_FINANCE_ANSWERS = {
 
   // Draft origin subtitles (C1)
   'fin.todo.origin.for_accountant': '{day} · Your accountant decides where this goes',
-  'fin.todo.origin.decide_later': '{day} · It waits on Vraagposten until you decide',
+  'fin.todo.origin.decide_later': '{day} · It waits in To do until you decide',
   'fin.bank.origin.for_accountant': 'Your accountant decides where this goes',
-  'fin.bank.origin.decide_later': 'It waits on Vraagposten until you decide',
+  'fin.bank.origin.decide_later': 'It waits in To do until you decide',
   'fin.todo.origin.answerDetail': '{day} · {detail}',
   'fin.ans.refLabel': 'Reference: {ref}',
 
@@ -57,10 +57,10 @@ export const EN_FINANCE_ANSWERS = {
   'fin.ans.money_from_you': 'Money from you',
   'fin.ans.money_to_you.hint': 'Private withdrawal (your income tax and Zvw too).',
   'fin.ans.money_from_you.hint': 'Private deposit (your income tax and Zvw refunds too).',
-  'fin.ans.current_account': 'Current account with you',
+  'fin.ans.current_account': 'Money between you and your business',
   'fin.ans.current_account.taxHint': 'Your own income tax, paid by the BV',
   'fin.ans.for_accountant.hint': 'Your accountant decides where this goes.',
-  'fin.ans.decide_later.hint': 'It waits on Vraagposten until you decide.',
+  'fin.ans.decide_later.hint': 'It waits in To do until you decide.',
   'fin.ans.own_transfer.hint': 'Money moving between accounts of this business.',
   'fin.ans.otherBusinessNote':
     'Money between your own businesses goes to For my accountant, unless it pays an invoice between them (Pays an invoice).',

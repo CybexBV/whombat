@@ -255,7 +255,9 @@ describe('To do', () => {
 
     // A payment nothing fits asks what it was for.
     expect(row('Example Trading B.V.').textContent).toContain('What was this for?');
-    await user.click(within(row('Example Trading B.V.')).getByRole('button', { name: 'Not to book' }));
+    await user.click(
+      within(row('Example Trading B.V.')).getByRole('button', { name: 'Leave out of the books' }),
+    );
     await waitFor(() =>
       expect(calls.find((c) => c.path.startsWith(`${FIN}/bank/lines/`))?.body).toEqual({ action: 'ignore' }),
     );
