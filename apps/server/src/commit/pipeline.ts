@@ -7,8 +7,8 @@
  *        keys engine → deny:  signed Blocked event                          → { status: 'blocked' }  (403)
  *                    → ask:   Approval + card message + signed Asks event   → { status: 'pending_approval' } (202)
  *                    → allow: command.apply (domain change + signed events) → { status: 'ok' }
- *        outbox rows for every realtime frame are written in the same transaction
- *     3. after commit: publish the outbox to the in-process bus, then run post-commit hooks
+ *        realtime frames are collected in memory during the transaction
+ *     3. after commit: publish the collected frames to the in-process bus, then run post-commit hooks
  *        (unread badges, search index, notifications, approval re-evaluation and required continuations)
  *
  * REST routes (and later MCP tools) are thin adapters over `commit`.
@@ -75,6 +75,7 @@ interface BackgroundHook {
 class Session implements TxSession {
   readonly outbox: OutboxDraft[] = [];
   readonly beforeHooks: PostCommitHook[] = [];
+  readonly beforePublishHooks: (() => void)[] = [];
   readonly completions: CompletionHook[] = [];
   readonly hooks: PostCommitHook[] = [];
   readonly backgroundHooks: BackgroundHook[] = [];
@@ -146,6 +147,10 @@ class Session implements TxSession {
     this.beforeHooks.push(hook);
   }
 
+  beforePublish(hook: () => void): void {
+    this.beforePublishHooks.push(hook);
+  }
+
   complete(hook: CompletionHook): void {
     this.completions.push(hook);
   }
@@ -159,35 +164,20 @@ class Session implements TxSession {
   }
 
   /**
-   * Writes the frames' outbox rows and returns the frames to publish after the commit. Only the ids and times come
-   * back from Postgres; the frames are the ones in memory (server-efficiency.md SV-05).
+   * Snapshots committed frames for after-commit delivery on the in-process realtime bus without writing
+   * to the retired Postgres `outbox` table. Deep-copies each payload via JSON so post-commit mutations
+   * by the command cannot alter published frames.
    */
   async flushOutbox(): Promise<BusFrame[]> {
     if (this.outbox.length === 0) return [];
-    const rows = await this.tx
-      .insert(outbox)
-      .values(
-        this.outbox.map((o) => ({
-          burrowId: this.burrowId || null,
-          topic: o.topic,
-          event: o.event as unknown as Record<string, unknown>,
-          eventId: o.eventId,
-        })),
-      )
-      .returning({ id: outbox.id, createdAt: outbox.createdAt });
-    // Postgres returns a multi-row INSERT's rows in VALUES order. Each frame is a copy as JSON makes it (what the
-    // stored row reads back as), so nothing the command does with its objects afterwards reaches a frame.
-    return this.outbox.map((o, i) => {
-      const row = rows[i];
-      if (!row) throw new Error('outbox: a frame got no row');
-      return {
-        topic: o.topic,
-        event: JSON.parse(JSON.stringify(o.event)) as RealtimeEvent,
-        eventId: o.eventId,
-        at: iso(row.createdAt),
-        outboxId: row.id,
-      };
-    });
+    const at = iso(this.services.clock());
+    return this.outbox.map((o) => ({
+      topic: o.topic,
+      event: JSON.parse(JSON.stringify(o.event)) as RealtimeEvent,
+      eventId: o.eventId,
+      at,
+      outboxId: null,
+    }));
   }
 }
 
@@ -376,7 +366,7 @@ export class Pipeline {
     );
     scope?.afterCommit();
     const s = session as unknown as Session;
-    await this.afterCommit(frames, s.hooks, s.backgroundHooks);
+    await this.afterCommit(frames, s.beforePublishHooks, s.hooks, s.backgroundHooks);
     const eventIds = [...s.eventIds];
     for (const hook of s.completions) eventIds.push(...(await hook()));
     return { result, eventIds };
@@ -389,17 +379,20 @@ export class Pipeline {
   }
 
   /**
-   * After the commit: the frames go to the bus in order, the background hooks start (SV-02), then the `after` hooks run
-   * one by one (follow-up work the response waits for). The outbox rows aren't marked
-   * published (SV-05): sockets are per process, so a row is only ever for this process's bus, and the hourly prune
-   * removes it a day later.
+   * After the commit: synchronous pre-publish hooks run (such as replay-log erasures), collected frames go
+   * to the in-process bus in order (bumping the bus revision if a commit emitted no synchronous frames so
+   * read caches never serve stale data), background hooks start, and `after` hooks run one by one.
    */
   private async afterCommit(
     frames: BusFrame[],
+    beforePublishHooks: (() => void)[],
     hooks: PostCommitHook[],
     background: BackgroundHook[],
   ): Promise<void> {
+    const revBefore = this.services.bus.globalRevision();
+    for (const hook of beforePublishHooks) hook();
     for (const frame of frames) this.services.bus.publish(frame);
+    if (this.services.bus.globalRevision() === revBefore) this.services.bus.bumpRevision();
     for (const b of background) {
       if (b.key) this.services.background.serial(b.key, b.what, b.hook);
       else this.services.background.run(b.what, b.hook);
@@ -414,8 +407,8 @@ export class Pipeline {
   }
 
   /**
-   * Housekeeping (startup and hourly, SV-05): outbox rows older than a day go. Nothing reads them after their commit
-   * published them (a crash's leftovers had no live subscriber either: sockets are per process).
+   * Housekeeping (startup and hourly): prunes any leftover rows in the retired Postgres `outbox` table from
+   * earlier releases. New commits publish directly to the in-process bus after commit.
    */
   async drainOutbox(): Promise<{ deleted: number }> {
     const cutoff = new Date(this.services.clock().getTime() - OUTBOX_KEEP_MS);
@@ -462,6 +455,7 @@ export function applyContext(session: TxSession, parts: ContextParts): ApplyCont
     append: (actorId, fields) => session.append(actorId, fields),
     publish: (topic, event, options) => session.publish(topic, event, options),
     beforeCommit: (hook) => session.beforeCommit(hook),
+    beforePublish: (hook) => session.beforePublish(hook),
     complete: (hook) => session.complete(hook),
     after: (hook) => session.after(hook),
     background: (what, hook, key) => session.background(what, hook, key),

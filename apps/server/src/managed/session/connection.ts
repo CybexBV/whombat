@@ -11,6 +11,7 @@ import {
   SESSION_INITIAL_STREAM_CREDIT,
   SESSION_MAX_CONTROL_BYTES,
   SESSION_MAX_DATA_BYTES,
+  SESSION_MAX_DECOMPRESSED_CONTROL_BYTES,
   SESSION_MAX_INFLIGHT_REQUESTS,
   SESSION_MAX_OPEN_STREAMS,
   SESSION_MAX_SUBSCRIPTIONS,
@@ -19,6 +20,7 @@ import {
   ALL_CAPABILITIES,
   type ApplianceMessage,
   appErrorCode,
+  CAPABILITIES,
   type ClientMessage,
   decodeClientMessage,
   encodeSessionMessage,
@@ -29,9 +31,11 @@ import {
   SESSION_PROTOCOL,
   type SessionErrorCode,
   VIEWING_MINOR,
+  WIRE_EFFICIENCY_MINOR,
 } from '@whombat/protocol/session';
 import { clientBelowFloor } from '@whombat/release';
 import { and, eq, inArray, or } from 'drizzle-orm';
+import type { BurrowAccess } from '../../auth/request';
 import { eventFor } from '../../automations/older-apps';
 import { principals } from '../../db/schema/index';
 import { hostsEventFor } from '../../hosts/older-apps';
@@ -41,6 +45,7 @@ import type { SessionTransport } from '../direct/transport';
 import { errorAnswer, type RequestAnswer, RequestControl, SESSION_EXPORT_READS } from '../dispatcher';
 import type { Frame, FrameCodec, SecureMessageChannel } from '../ports';
 import { STREAM_RESET } from '../ports';
+import { ExportHandoffCache } from '../read-cache';
 import {
   type OpenedStream,
   openCollab,
@@ -51,6 +56,7 @@ import {
 } from '../resources';
 import type { ManagedRuntime } from '../runtime';
 import { isMemberSession, isScreenSession, type SessionPrincipal } from '../trust';
+import { compressControlPayload, mayCompressEvent, mayCompressOp } from '../wire-compression';
 import { CollabBudget } from './collab-decoder';
 import type { SessionWay } from './registry';
 import { CONNECTION_SEND_BUDGET, SendBudget, SessionStream } from './streams';
@@ -104,10 +110,34 @@ const UPLOAD_CREDIT_BATCH_BYTES = 256 * 1024;
 /** Sessions opened so far in this process: each gets its own presence key. */
 let presenceSessions = 0;
 
+/** Leading+trailing coalesce window for `home.changed` frames sent to a single session. */
+const HOME_CHANGED_COALESCE_MS = 2_000;
+
+interface PendingHomeChanged {
+  sub: string;
+  topic: string;
+  generation: number;
+  lastSentAt: number;
+  timer: NodeJS.Timeout | null;
+  queued: EventMessage | null;
+  parts: Set<string>;
+  summary: unknown;
+  hasSummary: boolean;
+  onTooLarge: ((cursor: string) => void) | null;
+}
+
 export class SessionConnection {
   principal: SessionPrincipal | null = null;
   /** The session protocol's minor agreed at `hello`, carried on the principal. */
   private minor = 0;
+  /** Capabilities negotiated at `hello` (`wire.deflate_raw`, `rpc.etag`, …). */
+  private capabilities = new Set<string>();
+  /** Per-session handoff buffer for oversized read results so the immediate export stream avoids re-running SQL. */
+  private readonly exportHandoff: ExportHandoffCache;
+  /** Per-subscription leading+trailing coalescer for `home.changed` frames. */
+  private readonly homeCoalesce = new Map<string, PendingHomeChanged>();
+  /** Strictly monotonic generation counter across all subscriptions on this connection (survives unsubscribe/resubscribe). */
+  private nextSubGeneration = 0;
   private readonly streams = new Map<number, SessionStream>();
   private readonly uploadChunks = new Map<number, NonNullable<OpenedStream['onChunk']>>();
   private readonly budget = new SendBudget();
@@ -137,6 +167,7 @@ export class SessionConnection {
     private readonly codec: FrameCodec,
     private readonly options: SessionConnectionOptions = {},
   ) {
+    this.exportHandoff = new ExportHandoffCache(runtime.services.bus);
     if (options.transport) this.scope.transport = options.transport;
     if (options.doorPeer !== undefined) this.scope.doorPeer = options.doorPeer;
     this.frameDecoder = codec.decoder();
@@ -163,19 +194,40 @@ export class SessionConnection {
   }
 
   /**
-   * Validates (the protocol's codec) and sends one CONTROL message. `op` names the request a result answers, logged
-   * (allowlisted, MR-42) when the answer doesn't encode, so an oversized read can be found. A subscription's events go
-   * through `sendEvent`.
+   * Validates (the protocol's codec) and sends one CONTROL message. When `wire.deflate_raw` was negotiated and
+   * `op` is in the non-secret compression allowlist, payloads ≥ 512 B (up to 512 KiB uncompressed) are compressed
+   * per-frame into `0x06 controlDeflate`. If an answer still exceeds the CONTROL frame limit, its UTF-8 JSON bytes
+   * are stashed briefly in `exportHandoff` so the client's immediate export stream avoids re-executing the query.
    */
-  send(message: ApplianceMessage, op?: string): Promise<void> {
+  send(message: ApplianceMessage, op?: string, handoff?: { key: string; busRev: number }): Promise<void> {
+    const opSpec = op ? this.runtime.dispatcher.allowlist.get(op) : undefined;
+    const canDeflate =
+      this.capabilities.has(CAPABILITIES.wireDeflateRaw) &&
+      message.t === 'result' &&
+      !opSpec?.secret &&
+      mayCompressOp(op);
+    const encodeCeiling = canDeflate ? SESSION_MAX_DECOMPRESSED_CONTROL_BYTES : SESSION_MAX_CONTROL_BYTES;
     let payload: Uint8Array;
     try {
-      payload = encodeSessionMessage(message);
+      payload = encodeSessionMessage(message, encodeCeiling);
     } catch (err) {
       const named = op && this.runtime.dispatcher.allowlist.has(op) ? op : null;
       if (message.t === 'result' || message.t === 'outcome') {
+        if (message.t === 'result' && handoff) {
+          try {
+            const rawJson = new TextEncoder().encode(JSON.stringify(message.output ?? null));
+            this.exportHandoff.put(
+              handoff.key,
+              rawJson,
+              handoff.busRev,
+              this.runtime.services.clock().getTime(),
+            );
+          } catch {
+            // Best-effort handoff; export stream falls back to running the handler normally.
+          }
+        }
         // Expected for a large read (a burrow's packs, a long activity list): the client reads it again through an
-        // export stream (parity G-03), so this is a warning, not an error.
+        // export stream, so this is a warning, not an error.
         this.runtime.services.log.warn(
           { err: String(err), t: message.t, op: named },
           'answer too large for a session message; the client reads it through an export stream',
@@ -200,23 +252,49 @@ export class SessionConnection {
       );
       return Promise.resolve();
     }
+    if (canDeflate) {
+      const compressed = compressControlPayload(payload);
+      if (compressed) return this.sendFrame({ type: 'controlDeflate', streamId: 0, payload: compressed });
+      if (payload.length > SESSION_MAX_CONTROL_BYTES) {
+        if (message.t === 'result' && handoff) {
+          try {
+            const rawJson = new TextEncoder().encode(JSON.stringify(message.output ?? null));
+            this.exportHandoff.put(
+              handoff.key,
+              rawJson,
+              handoff.busRev,
+              this.runtime.services.clock().getTime(),
+            );
+          } catch {
+            // ignore
+          }
+        }
+        return this.send(
+          this.errorMessage(message.id, {
+            code: 'too_large',
+            message: 'The answer is larger than a session message; open an export stream for it.',
+            details: { code: 'use_export_stream' },
+          }),
+        );
+      }
+    }
     return this.sendFrame({ type: 'control', streamId: 0, payload });
   }
 
   /**
-   * Sends one event of a subscription (BH-03, BH-04). True when it went out, or when an ephemeral one was dropped
-   * because it doesn't encode (warned: typing and presence are live only, the next one replaces it). False when a
-   * lasting event doesn't encode — it was too large for a session message (logged as a warning) or invalid (an error):
-   * nothing was sent and the caller drops the subscription with `snapshot_required` at its cursor, so the client
-   * refetches that view instead of staying stale.
+   * Sends one event of a subscription. True when it went out (or an ephemeral one was dropped). False when a
+   * lasting event doesn't encode so the caller drops the subscription with `snapshot_required` at its cursor.
    */
   private sendEvent(message: EventMessage): boolean {
+    const canDeflate =
+      this.capabilities.has(CAPABILITIES.wireDeflateRaw) && mayCompressEvent(message.event.type);
+    const encodeCeiling = canDeflate ? SESSION_MAX_DECOMPRESSED_CONTROL_BYTES : SESSION_MAX_CONTROL_BYTES;
     let payload: Uint8Array;
     try {
-      payload = encodeSessionMessage(message);
+      payload = encodeSessionMessage(message, encodeCeiling);
     } catch (err) {
       const bytes = controlBytes(message);
-      const tooLarge = bytes > SESSION_MAX_CONTROL_BYTES;
+      const tooLarge = bytes > encodeCeiling;
       const about = { type: message.event.type, topic: message.topic, bytes };
       const log = this.runtime.services.log;
       if (message.ephemeral) {
@@ -233,8 +311,149 @@ export class SessionConnection {
         );
       return false;
     }
+    if (canDeflate) {
+      const compressed = compressControlPayload(payload);
+      if (compressed) {
+        void this.sendFrame({ type: 'controlDeflate', streamId: 0, payload: compressed });
+        return true;
+      }
+      if (payload.length > SESSION_MAX_CONTROL_BYTES) {
+        if (message.ephemeral) return true;
+        return false;
+      }
+    }
     void this.sendFrame({ type: 'control', streamId: 0, payload });
     return true;
+  }
+
+  /**
+   * Leading+trailing 2 s coalescing for consecutive `home.changed` frames on a subscription.
+   * Any non-`home.changed` lasting event or `subscribed` ack flushes pending frames synchronously first so
+   * subscription cursors remain strictly monotonic and no durable update can be skipped on reconnect.
+   */
+  private sendOrCoalesceHomeChanged(
+    message: EventMessage,
+    generation: number,
+    onTooLarge: (cursor: string) => void,
+  ): boolean {
+    // If another topic on this same subscription has a pending batch, flush it first so interleaved topics
+    // can never emit a later topic's cursor ahead of an earlier topic's merged parts.
+    for (const other of this.homeCoalesce.values()) {
+      if (other.sub === message.sub && other.topic !== message.topic && other.queued) {
+        if (!this.flushHomeCoalesce(message.sub)) return false;
+        const slot = this.subscriptions.get(message.sub);
+        if (this.closed || !slot || slot.generation !== generation) return true;
+        break;
+      }
+    }
+    const subKey = `${message.sub}|${message.topic}`;
+    const now = this.runtime.services.clock().getTime();
+    let state = this.homeCoalesce.get(subKey);
+    if (!state || state.generation !== generation) {
+      if (state?.timer) clearTimeout(state.timer);
+      state = {
+        sub: message.sub,
+        topic: message.topic,
+        generation,
+        lastSentAt: 0,
+        timer: null,
+        queued: null,
+        parts: new Set(),
+        summary: undefined,
+        hasSummary: false,
+        onTooLarge,
+      };
+      this.homeCoalesce.set(subKey, state);
+    }
+    state.onTooLarge = onTooLarge;
+    const elapsed = now - state.lastSentAt;
+    if (!state.timer && elapsed >= HOME_CHANGED_COALESCE_MS) {
+      state.lastSentAt = now;
+      return this.sendEvent(message);
+    }
+    const incoming = message.event as { parts?: readonly string[]; summary?: unknown };
+    for (const p of incoming.parts ?? []) state.parts.add(p);
+    if ('summary' in incoming && incoming.summary !== undefined) {
+      state.summary = incoming.summary;
+      state.hasSummary = true;
+    } else {
+      // A newer frame without summary supersedes any earlier summary so the client invalidates instead of applying stale counts.
+      state.summary = undefined;
+      state.hasSummary = false;
+    }
+    state.queued = message;
+    if (!state.timer) {
+      const delay = Math.max(10, HOME_CHANGED_COALESCE_MS - elapsed);
+      const captured = state;
+      state.timer = setTimeout(() => {
+        captured.timer = null;
+        this.flushHomeCoalesce(captured.sub, cursorSeqOf(captured.queued));
+      }, delay);
+      state.timer.unref?.();
+    }
+    return true;
+  }
+
+  private emitQueuedHomeChanged(state: PendingHomeChanged): boolean {
+    const queued = state.queued;
+    state.queued = null;
+    const mergedParts = [...state.parts];
+    state.parts.clear();
+    const summary = state.summary;
+    const hasSummary = state.hasSummary;
+    state.summary = undefined;
+    state.hasSummary = false;
+    const onTooLarge = state.onTooLarge;
+    if (!queued || this.closed) return true;
+    const slot = this.subscriptions.get(state.sub);
+    if (!slot || slot.generation !== state.generation) return true;
+    state.lastSentAt = this.runtime.services.clock().getTime();
+    const merged: EventMessage = {
+      ...queued,
+      event: {
+        ...queued.event,
+        parts: mergedParts.length ? mergedParts : ['needsYou'],
+        ...(hasSummary && this.minor >= WIRE_EFFICIENCY_MINOR ? { summary } : {}),
+      } as EventMessage['event'],
+    };
+    const sent = this.sendEvent(merged);
+    if (!sent && !merged.ephemeral && merged.cursor) onTooLarge?.(merged.cursor);
+    return sent;
+  }
+
+  /** Flushes queued `home.changed` frames for `sub` in cursor order (optionally up through `maxSeq`). */
+  private flushHomeCoalesce(sub: string, maxSeq?: number): boolean {
+    const pending: { seq: number; state: PendingHomeChanged }[] = [];
+    for (const state of this.homeCoalesce.values()) {
+      if (state.sub !== sub || !state.queued) continue;
+      const seq = cursorSeqOf(state.queued);
+      if (maxSeq !== undefined && seq > maxSeq) continue;
+      if (state.timer) {
+        clearTimeout(state.timer);
+        state.timer = null;
+      }
+      pending.push({ seq, state });
+    }
+    pending.sort((a, b) => a.seq - b.seq);
+    for (const { state } of pending) {
+      if (!this.emitQueuedHomeChanged(state)) return false;
+    }
+    return true;
+  }
+
+  private clearHomeCoalesce(sub?: string, generation?: number): void {
+    for (const [key, state] of this.homeCoalesce) {
+      if (sub !== undefined && state.sub !== sub) continue;
+      if (generation !== undefined && state.generation !== generation) continue;
+      if (state.timer) clearTimeout(state.timer);
+      state.timer = null;
+      state.queued = null;
+      state.parts.clear();
+      state.summary = undefined;
+      state.hasSummary = false;
+      state.onTooLarge = null;
+      this.homeCoalesce.delete(key);
+    }
   }
 
   private errorMessage(
@@ -275,6 +494,17 @@ export class SessionConnection {
         }
         for (const frame of frames) {
           if (this.closed) break;
+          if (frame.type === 'controlDeflate') {
+            // Clients only send uncompressed CONTROL frames; reject unexpected compressed client frames cleanly.
+            await this.send(
+              this.errorMessage(undefined, {
+                code: 'invalid_message',
+                message: 'unexpected compressed control frame',
+              }),
+            );
+            await this.close('protocol_error');
+            break;
+          }
           if (frame.type !== 'control') {
             this.onStreamFrame(frame);
             continue;
@@ -405,10 +635,18 @@ export class SessionConnection {
     const summary = identity.account
       ? await this.runtime.trust.principalSummary(identity.account, version.minor)
       : null;
+    const offeredCaps =
+      version.minor >= WIRE_EFFICIENCY_MINOR
+        ? ALL_CAPABILITIES
+        : ALL_CAPABILITIES.filter(
+            (cap) => cap !== CAPABILITIES.wireDeflateRaw && cap !== CAPABILITIES.rpcEtag,
+          );
+    const agreedCaps = negotiateCapabilities(offeredCaps, msg.capabilities);
+    this.capabilities = new Set(agreedCaps);
     await this.send({
       t: 'welcome',
       version,
-      capabilities: negotiateCapabilities(ALL_CAPABILITIES, msg.capabilities),
+      capabilities: agreedCaps,
       appliance: this.runtime.trust.appliancePeerId,
       channel: identity.endpoint ? 'app' : 'enroll',
       principal: summary,
@@ -553,6 +791,8 @@ export class SessionConnection {
       slot.close?.();
     }
     this.subscriptions.clear();
+    this.clearHomeCoalesce();
+    this.exportHandoff.close();
     for (const stream of this.streams.values()) stream.abort();
     this.streams.clear();
     this.budget.wakeAll();
@@ -616,8 +856,10 @@ export class SessionConnection {
     }
   }
 
-  /** Re-checks the principal before a request: enrollment picked up, revocation and authz changes close. */
-  private async refreshPrincipal(): Promise<SessionPrincipal | null> {
+  /** Re-checks the principal before a request, optionally joining the burrow lookup into one SQL round-trip. */
+  private async refreshPrincipal(
+    burrowSlug?: string,
+  ): Promise<{ principal: SessionPrincipal; access?: BurrowAccess } | null> {
     const current = this.principal as SessionPrincipal;
     if (!current.endpoint) {
       const again = await this.runtime.trust.identify(current.peerId, current.publicKey);
@@ -632,20 +874,22 @@ export class SessionConnection {
         this.clearUnenrolledTimers();
         this.runtime.sessions.promote(this);
       } else {
-        // A device the person just made a screen stays on the enrolment channel until it reconnects: it hears so from
-        // `enroll.display.status`, and the screen channel starts with a session of its own.
+        // A device the person just made a screen stays on the enrolment channel until it reconnects.
         this.touchUnenrolled();
       }
-      return this.principal;
+      return { principal: this.principal as SessionPrincipal };
     }
-    const check = await this.runtime.trust.recheck(current);
+    const check = burrowSlug
+      ? await this.runtime.trust.recheckWithBurrow(current, burrowSlug)
+      : await this.runtime.trust.recheck(current);
     if (!check.ok) {
       await this.close(check.reason === 'revoked' ? 'endpoint_revoked' : 'authz_changed', check.generation);
       return null;
     }
     // A member's access as it is now: the owner may have changed it since the last request.
     if (check.member && this.principal) this.principal = { ...this.principal, member: check.member };
-    return this.principal;
+    const access = 'access' in check ? (check.access as BurrowAccess | undefined) : undefined;
+    return { principal: this.principal as SessionPrincipal, ...(access ? { access } : {}) };
   }
 
   private async onRequest(msg: Request): Promise<void> {
@@ -666,14 +910,24 @@ export class SessionConnection {
       new Date(this.runtime.services.clock().getTime() + msg.deadlineMs),
       this.scope,
     );
+    control.supportsEtag = this.capabilities.has(CAPABILITIES.rpcEtag);
     this.inflight.set(msg.id, control);
     let answer: RequestAnswer | null = null;
+    let principal: SessionPrincipal | null = null;
     try {
-      const principal = await this.refreshPrincipal();
-      if (!principal || this.closed) return;
+      const rawParams =
+        msg.input && typeof msg.input === 'object' && !Array.isArray(msg.input)
+          ? (msg.input as { params?: { burrow?: unknown } }).params
+          : undefined;
+      const burrowSlug = typeof rawParams?.burrow === 'string' ? rawParams.burrow : undefined;
+      const checked = await this.refreshPrincipal(burrowSlug);
+      if (!checked || this.closed) return;
+      principal = checked.principal;
+      if (checked.access) control.precheckedAccess = checked.access;
+      const busRev = this.runtime.services.bus.globalRevision();
       await this.runtime.dispatcher.handle(
         principal,
-        { id: msg.id, op: msg.op, input: msg.input },
+        { id: msg.id, op: msg.op, input: msg.input, ...(msg.etag ? { etag: msg.etag } : {}) },
         {
           accepted: (at) => void this.send({ t: 'accepted', id: msg.id, at: at.toISOString() }),
           result: (a) => {
@@ -682,26 +936,45 @@ export class SessionConnection {
         },
         control,
       );
+      if (answer) {
+        const a = answer as RequestAnswer;
+        // Diagnostics: codes and allowlisted op names only.
+        if (a.type === 'error')
+          this.runtime.counters.error(
+            a.code,
+            appErrorCode(a.details),
+            this.runtime.dispatcher.allowlist.has(msg.op) ? msg.op : null,
+          );
+        const opSpec = this.runtime.dispatcher.allowlist.get(msg.op);
+        const handoff =
+          opSpec &&
+          !opSpec.mutating &&
+          !opSpec.secret &&
+          !msg.op.startsWith('finance.') &&
+          !isMemberSession(principal)
+            ? {
+                key: ExportHandoffCache.key(msg.op, msg.input, principal.authzGeneration, this.minor),
+                busRev,
+              }
+            : undefined;
+        // The id is free again before the answer leaves (a client may reuse it right after the result).
+        this.inflight.delete(msg.id);
+        await this.answer(msg.id, a, msg.op, handoff);
+        return;
+      }
     } finally {
-      // The id is free again before the answer leaves (a client may reuse it right after the result).
       this.inflight.delete(msg.id);
-    }
-    if (answer) {
-      const a = answer as RequestAnswer;
-      // Diagnostics (MR-42): codes and allowlisted op names only.
-      if (a.type === 'error')
-        this.runtime.counters.error(
-          a.code,
-          appErrorCode(a.details),
-          this.runtime.dispatcher.allowlist.has(msg.op) ? msg.op : null,
-        );
-      await this.answer(msg.id, a, msg.op);
     }
   }
 
-  private async answer(id: string, answer: RequestAnswer, op?: string): Promise<void> {
+  private async answer(
+    id: string,
+    answer: RequestAnswer,
+    op?: string,
+    handoff?: { key: string; busRev: number },
+  ): Promise<void> {
     if (answer.type === 'redacted') {
-      // Committed, its result not kept (CT-195; command-safety.md CS-05, CS-06): done, the client refetches its state.
+      // Committed, its result not kept: done, the client refetches its state.
       await this.send({ t: 'outcome', id, state: 'completed', redacted: true });
       return;
     }
@@ -709,12 +982,24 @@ export class SessionConnection {
       await this.send(this.errorMessage(id, answer));
       return;
     }
-    await this.send({ t: 'result', id, kind: answer.kind, output: (answer.output ?? null) as never }, op);
+    await this.send(
+      {
+        t: 'result',
+        id,
+        kind: answer.kind,
+        output: (answer.output ?? null) as never,
+        ...(answer.etag ? { etag: answer.etag } : {}),
+        ...(answer.notModified ? { notModified: true as const } : {}),
+      },
+      op,
+      handoff,
+    );
   }
 
   private async onStatus(id: string): Promise<void> {
-    const principal = await this.refreshPrincipal();
-    if (!principal) return;
+    const checked = await this.refreshPrincipal();
+    if (!checked) return;
+    const principal = checked.principal;
     const status = await this.runtime.dispatcher.status(principal, id);
     const outcome = status.outcome;
     await this.send({
@@ -740,9 +1025,10 @@ export class SessionConnection {
    */
   private dropSubscription(sub: string): void {
     this.droppedByUs.delete(sub);
+    this.clearHomeCoalesce(sub);
     const slot = this.subscriptions.get(sub);
     if (!slot) return;
-    slot.generation += 1;
+    slot.generation = ++this.nextSubGeneration;
     slot.close?.();
     slot.close = null;
     this.subscriptions.delete(sub);
@@ -762,7 +1048,8 @@ export class SessionConnection {
       this.subscriptions.set(msg.sub, slot);
     }
     const mine = slot;
-    const generation = ++mine.generation;
+    const generation = ++this.nextSubGeneration;
+    mine.generation = generation;
     const againAfterDrop = this.droppedByUs.delete(msg.sub);
     const current = () =>
       !this.closed && this.subscriptions.get(msg.sub) === mine && mine.generation === generation;
@@ -770,8 +1057,9 @@ export class SessionConnection {
     const forget = () => {
       if (current() && !mine.close) this.subscriptions.delete(msg.sub);
     };
-    const principal = await this.refreshPrincipal();
-    if (!principal || !current()) return;
+    const checked = await this.refreshPrincipal();
+    if (!checked || !current()) return;
+    const principal = checked.principal;
     if (isScreenSession(principal)) {
       // A screen asks for its own state (`screen.state`); the person's topics are not for it.
       forget();
@@ -803,6 +1091,7 @@ export class SessionConnection {
       );
       return;
     }
+    this.clearHomeCoalesce(msg.sub);
     mine.close?.();
     mine.close = null;
     /**
@@ -815,6 +1104,7 @@ export class SessionConnection {
     };
     const tooLarge = (cursor: string) => {
       reg.dropped = cursor;
+      this.clearHomeCoalesce(msg.sub, generation);
       // Answered already: the registration closes now and the client is told. Still replaying: once it returns.
       if (!reg.registered) return;
       reg.registered();
@@ -839,19 +1129,33 @@ export class SessionConnection {
             });
             return;
           }
-          const sent = this.sendEvent({
+          let shaped = hostsEventFor(eventFor(e.event, this.minor), this.minor);
+          if (shaped.type === 'home.changed' && this.minor < WIRE_EFFICIENCY_MINOR && 'summary' in shaped) {
+            const { summary: _s, ...legacyHome } = shaped as { summary?: unknown } & typeof shaped;
+            shaped = legacyHome;
+          }
+          const msgOut: EventMessage = {
             t: 'event',
             ephemeral: false,
             sub: e.subscription,
             cursor: e.cursor,
             topic: e.topic,
-            // An older app gets what its contracts read (`automations/older-apps.ts`, `hosts/older-apps.ts`).
-            event: hostsEventFor(eventFor(e.event, this.minor), this.minor),
-          });
+            event: shaped,
+          };
+          if (shaped.type === 'home.changed') {
+            const sent = this.sendOrCoalesceHomeChanged(msgOut, generation, tooLarge);
+            if (!sent) tooLarge(e.cursor);
+            return;
+          }
+          // Flush any pending coalesced home.changed first so cursors stay strictly monotonic.
+          this.flushHomeCoalesce(e.subscription);
+          if (reg.dropped !== null || !current()) return;
+          const sent = this.sendEvent(msgOut);
           if (!sent) tooLarge(e.cursor);
         },
         overflow: (sub, cursor) => {
           if (reg.dropped !== null || !current()) return;
+          this.clearHomeCoalesce(sub, generation);
           mine.close = null;
           this.subscriptions.delete(sub);
           void this.send(this.snapshotRequired(sub, 'overflow', cursor));
@@ -860,9 +1164,12 @@ export class SessionConnection {
       { id: msg.sub, topics: msg.topics, after: msg.after ?? null },
     );
     if (!current()) {
+      this.clearHomeCoalesce(msg.sub, generation);
       result.close();
       return;
     }
+    // Flush any replay home.changed before acknowledging `subscribed{cursor}` so no replay frame waits behind a timer.
+    this.flushHomeCoalesce(msg.sub);
     if (result.snapshotRequired || reg.dropped !== null) {
       result.close();
       this.subscriptions.delete(msg.sub);
@@ -970,8 +1277,9 @@ export class SessionConnection {
     this.streams.set(msg.stream, stream);
     let ready = false;
     try {
-      const principal = await this.refreshPrincipal();
-      if (!principal || this.closed || stream.closed) return;
+      const checked = await this.refreshPrincipal();
+      if (!checked || this.closed || stream.closed) return;
+      const principal = checked.principal;
       if (!principal.endpoint) {
         await refuse('Enroll this device first.');
         return;
@@ -1000,6 +1308,8 @@ export class SessionConnection {
         stream,
         send: (m) => this.send(m as ApplianceMessage),
         collabBudget: this.collabBudget,
+        exportHandoff: this.exportHandoff,
+        supportsDeflate: this.capabilities.has(CAPABILITIES.wireDeflateRaw),
       };
       let opened: OpenedStream;
       const spec = msg.spec;
@@ -1058,4 +1368,14 @@ export function memberStream(spec: Extract<ClientMessage, { t: 'open' }>['spec']
   if (spec.kind === 'download') return spec.resource.type === 'attachment';
   if (spec.kind === 'upload') return spec.target.type === 'attachment';
   return spec.kind === 'export';
+}
+
+function cursorSeqOf(message: EventMessage | null | undefined): number {
+  if (!message || message.ephemeral) return 0;
+  const cursor = message.cursor;
+  if (!cursor) return 0;
+  const dot = cursor.lastIndexOf('.');
+  if (dot < 0) return 0;
+  const seq = Number(cursor.slice(dot + 1));
+  return Number.isFinite(seq) ? seq : 0;
 }

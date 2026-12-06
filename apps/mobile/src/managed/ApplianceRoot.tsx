@@ -35,7 +35,7 @@ import {
   readReach,
 } from '@whombat/client/managed';
 import { useOnePasskeySetup } from '@whombat/client/managed/react';
-import { refetchOwedReads } from '@whombat/client/query';
+import { applyLiveQueryDefaults, refetchOwedReads } from '@whombat/client/query';
 import { useMe, useSessionProtocol, useWhombat, WhombatClientProvider } from '@whombat/client/react';
 import {
   type ApplianceSession,
@@ -223,6 +223,7 @@ function createSetup(input: {
       },
     },
   });
+  applyLiveQueryDefaults(queryClient);
   const client = createClient({ session: raw });
   // Everything cached from this appliance (AP-17): queries, decrypted files, shared copies, live notifications, and what
   // is kept on the device (the last-seen burrow and the outbox, AP-717: every Whombat's, and their key).

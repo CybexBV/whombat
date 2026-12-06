@@ -27,7 +27,10 @@ export class SessionEncodeError extends Error {
 }
 
 /** Validates and encodes a message as a CONTROL payload. Throws `SessionEncodeError`. */
-export function encodeSessionMessage(message: SessionMessage): Uint8Array {
+export function encodeSessionMessage(
+  message: SessionMessage,
+  maxBytes: number = SESSION_MAX_CONTROL_BYTES,
+): Uint8Array {
   const asClient = CLIENT_MESSAGE_TYPES.has(message.t) ? ClientMessage.safeParse(message) : null;
   const asAppliance =
     asClient?.success || !APPLIANCE_MESSAGE_TYPES.has(message.t) ? null : ApplianceMessage.safeParse(message);
@@ -38,10 +41,8 @@ export function encodeSessionMessage(message: SessionMessage): Uint8Array {
     );
   }
   const bytes = utf8Encode(JSON.stringify(message));
-  if (bytes.length > SESSION_MAX_CONTROL_BYTES)
-    throw new SessionEncodeError(
-      `control message of ${bytes.length} bytes exceeds ${SESSION_MAX_CONTROL_BYTES}`,
-    );
+  if (bytes.length > maxBytes)
+    throw new SessionEncodeError(`control message of ${bytes.length} bytes exceeds ${maxBytes}`);
   return bytes;
 }
 
@@ -51,8 +52,9 @@ function decodeWith<T>(
   parse: (
     raw: unknown,
   ) => { success: true; data: T } | { success: false; error: { issues: { message: string }[] } },
+  maxBytes: number = SESSION_MAX_CONTROL_BYTES,
 ): DecodeResult<T> {
-  if (payload.length > SESSION_MAX_CONTROL_BYTES) return { ok: false, kind: 'invalid', error: 'too large' };
+  if (payload.length > maxBytes) return { ok: false, kind: 'invalid', error: 'too large' };
   let raw: unknown;
   try {
     raw = JSON.parse(utf8Decode(payload));
@@ -72,13 +74,19 @@ function decodeWith<T>(
 }
 
 /** Appliance side: decodes a message from the client. */
-export function decodeClientMessage(payload: Uint8Array): DecodeResult<ClientMessage> {
-  return decodeWith(payload, CLIENT_MESSAGE_TYPES, (raw) => ClientMessage.safeParse(raw));
+export function decodeClientMessage(
+  payload: Uint8Array,
+  maxBytes: number = SESSION_MAX_CONTROL_BYTES,
+): DecodeResult<ClientMessage> {
+  return decodeWith(payload, CLIENT_MESSAGE_TYPES, (raw) => ClientMessage.safeParse(raw), maxBytes);
 }
 
 /** Client side: decodes a message from the appliance. */
-export function decodeApplianceMessage(payload: Uint8Array): DecodeResult<ApplianceMessage> {
-  return decodeWith(payload, APPLIANCE_MESSAGE_TYPES, (raw) => ApplianceMessage.safeParse(raw));
+export function decodeApplianceMessage(
+  payload: Uint8Array,
+  maxBytes: number = SESSION_MAX_CONTROL_BYTES,
+): DecodeResult<ApplianceMessage> {
+  return decodeWith(payload, APPLIANCE_MESSAGE_TYPES, (raw) => ApplianceMessage.safeParse(raw), maxBytes);
 }
 
 /**

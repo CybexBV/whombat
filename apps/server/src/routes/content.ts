@@ -265,7 +265,10 @@ export const contentRoutes = [
 
   /* Notifications and devices ------------------------------------------------------------------ */
   route(api.notifications.inbox, async ({ access, query, services }) =>
-    inbox(services.db, access.principal.id, query.filter),
+    inbox(services.db, access.principal.id, query.filter, {
+      ...(query.limit !== undefined ? { limit: query.limit } : {}),
+      ...(query.before !== undefined ? { before: query.before } : {}),
+    }),
   ),
 
   route(api.notifications.markRead, async ({ access, body, services }) => ({

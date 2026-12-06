@@ -3,6 +3,7 @@
  * (`@whombat/protocol/session`, `subscribe` → `event`). `@whombat/client` reduces events into the query cache.
  */
 import { z } from 'zod';
+import { Preferences } from '../domain/account.js';
 import { Activity } from '../domain/activity.js';
 import { Approval } from '../domain/approval.js';
 import { AuditEvent } from '../domain/audit.js';
@@ -16,8 +17,8 @@ import { Deployment } from '../domain/deployment.js';
 import { FinanceAdministrationId } from '../domain/finance.js';
 import { Grant } from '../domain/grant.js';
 import { HANDOFFS_MAX, Handoff } from '../domain/handoff.js';
-import { HomePart } from '../domain/home.js';
-import { HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
+import { HomePart, HomeSummary } from '../domain/home.js';
+import { HOST_CPU24H_POINTS, HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
 import { HostInstallState, HostRepointState } from '../domain/hosts-enroll.js';
 import { Message } from '../domain/message.js';
 import { Plan } from '../domain/plan.js';
@@ -51,14 +52,25 @@ import { InboxItem } from './notifications.js';
  * clients that show servers. `house` is retired (Whombat House's Beta trial): an older app may still ask for it, so it
  * parses and the server refuses it.
  */
-export const TOPIC_KINDS = ['burrow', 'conv', 'run', 'me', 'canvas', 'hosts', 'house'] as const;
+export const TOPIC_KINDS = [
+  'burrow',
+  'conv',
+  'run',
+  'me',
+  'canvas',
+  'hosts',
+  'hosts-metrics',
+  'house',
+] as const;
 export type TopicKind = (typeof TOPIC_KINDS)[number];
 
 /**
  * `burrow:<burrowId>`, `conv:<conversationId>`, `run:<runId>`, `me:<principalId>`, `canvas:<canvasId>`,
- * `hosts:<burrowId>`, `house:<burrowId>`.
+ * `hosts:<burrowId>`, `hosts-metrics:<burrowId>`, `house:<burrowId>`.
  */
-export const Topic = z.string().regex(/^(burrow|conv|run|me|canvas|hosts|house):[A-Za-z0-9_-]{1,80}$/);
+export const Topic = z
+  .string()
+  .regex(/^(burrow|conv|run|me|canvas|hosts-metrics|hosts|house):[A-Za-z0-9_-]{1,80}$/);
 export type Topic = z.infer<typeof Topic>;
 
 export const topics = {
@@ -68,12 +80,35 @@ export const topics = {
   me: (principalId: string) => `me:${principalId}`,
   canvas: (canvasId: string) => `canvas:${canvasId}`,
   hosts: (burrowId: string) => `hosts:${burrowId}`,
+  hostsMetrics: (burrowId: string) => `hosts-metrics:${burrowId}`,
 } as const;
 
 export function parseTopic(topic: string): { kind: TopicKind; id: string } | null {
-  const m = /^(burrow|conv|run|me|canvas|hosts|house):([A-Za-z0-9_-]{1,80})$/.exec(topic);
+  const m = /^(burrow|conv|run|me|canvas|hosts-metrics|hosts|house):([A-Za-z0-9_-]{1,80})$/.exec(topic);
   return m ? { kind: m[1] as TopicKind, id: m[2] as string } : null;
 }
+
+/** Compact live-metric delta for one server, carried ephemerally on `hosts-metrics:<burrowId>`. */
+export const HostMetricDelta = z.object({
+  serverId: z.string().min(1).max(120),
+  cpuPct: z.number().nullable(),
+  memory: z.object({
+    usedPct: z.number().nullable(),
+    usedGb: z.number().nullable().optional(),
+    totalGb: z.number().nullable(),
+  }),
+  storage: z.object({
+    usedPct: z.number().nullable(),
+    usedTb: z.number().nullable().optional(),
+    capacityTb: z.number().nullable(),
+  }),
+  temperature: z.object({ maxC: z.number().nullable(), limitC: z.number().nullable() }).nullable(),
+  uptimeS: z.number().nullable().optional(),
+  diskWearMaxPct: z.number().nullable().optional(),
+  lastSeen: Timestamp.nullable(),
+  cpu24h: z.array(z.number().nullable()).max(HOST_CPU24H_POINTS).optional(),
+});
+export type HostMetricDelta = z.infer<typeof HostMetricDelta>;
 
 /* Events ----------------------------------------------------------------------------------------- */
 
@@ -199,7 +234,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
    * changed, a change was recorded or undone. Topic `me`. Carries no content: the client refetches `home.overview`
    * (and `watch.list` for `watch`). The server sends it at most every 2 seconds per person.
    */
-  ev('home.changed', { parts: z.array(HomePart).min(1) }),
+  ev('home.changed', { parts: z.array(HomePart).min(1), summary: HomeSummary.optional() }),
   /**
    * A pinned widget got new points (0.80, CT-336; ONE-09): its owner's `me` topic. The client refetches `widgets.list`
    * or `home.overview`.
@@ -321,6 +356,10 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     administrationId: FinanceAdministrationId.nullable(),
     areas: z.array(FinanceChangeArea).max(FINANCE_CHANGE_AREAS.length),
   }),
+  /** Batched ephemeral live telemetry deltas for servers (topic `hosts-metrics`). */
+  ev('hosts.metrics', { updates: z.array(HostMetricDelta).max(200) }),
+  /** Account preferences changed on another device (topic `me`). */
+  ev('preferences.updated', { preferences: Preferences }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEvent>;
 export type RealtimeEventType = RealtimeEvent['type'];
@@ -383,6 +422,8 @@ export const REALTIME_EVENT_TOPICS: Record<RealtimeEventType, readonly TopicKind
   'channels.changed': ['me'],
   'channel.settled': ['conv'],
   'finance.changed': ['me'],
+  'hosts.metrics': ['hosts-metrics'],
+  'preferences.updated': ['me'],
 };
 
 /** How long a typing / thinking indicator lives without a refresh. */

@@ -41,6 +41,8 @@ import { queryHook } from './queries';
 
 /** Home for the viewer (`home.overview`): the sidebar's things and Watch count read it too. */
 export const useHomeOverview = queryHook(api.home.overview);
+/** Compact sidebar shell (`home.shell`): counts and thing status dots without full Inbox items. */
+export const useHomeShell = queryHook(api.home.shell);
 /** Everything Whombat changed, newest first (`changes.list`, paged by `before`). */
 export const useChanges = queryHook(api.changes.list);
 /** The viewer's pinned widgets (`widgets.list`). */

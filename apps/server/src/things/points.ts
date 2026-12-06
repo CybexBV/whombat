@@ -6,7 +6,7 @@
  * hour (their average, on the hour); the hourly job rolls them up and removes older ones. A page reads them back on its
  * range's grid (`series.ts`).
  */
-import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
 import { outsideCommandScope } from '../commit/scope';
 import type { Db, Tx } from '../db/client';
 import { accountUptimePoints, connectionPoints } from '../db/schema/index';
@@ -99,13 +99,52 @@ export async function readPoints(
   const out = new Map<string, RawPoint[]>(keys.map((k) => [k, []]));
   if (!keys.length) return out;
   const rows = await db
-    .select()
+    .select({ key: connectionPoints.key, at: connectionPoints.at, value: connectionPoints.value })
     .from(connectionPoints)
     .where(
       and(
         eq(connectionPoints.connectionId, connectionId),
         inArray(connectionPoints.key, [...keys]),
         gte(connectionPoints.at, new Date(now.getTime() - Math.min(sinceMs, POINTS_KEEP_MS))),
+      ),
+    )
+    .orderBy(asc(connectionPoints.at))
+    // 48 hours of 5-minute points and 28 days of hours, with room to spare.
+    .limit(keys.length * 2000);
+  for (const r of rows) out.get(r.key)?.push({ at: r.at, value: r.value });
+  return out;
+}
+
+/**
+ * Keys of a connection, each over its own time back (`sinceMs` by key, at most the 30 days kept), oldest first, in one
+ * query: a page reads its response time over its range and its disk over 30 days without carrying 30 days of both.
+ */
+export async function readPointsOver(
+  db: Db | Tx,
+  connectionId: string,
+  sinceMs: Readonly<Record<string, number>>,
+  now: Date,
+): Promise<Map<string, RawPoint[]>> {
+  const keys = Object.keys(sinceMs);
+  const out = new Map<string, RawPoint[]>(keys.map((k) => [k, []]));
+  if (!keys.length) return out;
+  // Keys asked over the same time share one condition.
+  const byFrom = new Map<number, string[]>();
+  for (const key of keys) {
+    const from = now.getTime() - Math.min(sinceMs[key] as number, POINTS_KEEP_MS);
+    byFrom.set(from, [...(byFrom.get(from) ?? []), key]);
+  }
+  const rows = await db
+    .select({ key: connectionPoints.key, at: connectionPoints.at, value: connectionPoints.value })
+    .from(connectionPoints)
+    .where(
+      and(
+        eq(connectionPoints.connectionId, connectionId),
+        or(
+          ...[...byFrom].map(([from, group]) =>
+            and(inArray(connectionPoints.key, group), gte(connectionPoints.at, new Date(from))),
+          ),
+        ),
       ),
     )
     .orderBy(asc(connectionPoints.at))

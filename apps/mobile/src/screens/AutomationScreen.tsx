@@ -88,9 +88,12 @@ export function AutomationScreen({ navigation, route }: Props) {
   const agent = useAgentWords();
   const names = useAutomationNames();
   const { id } = route.params;
-  const list = useAutomations({ params: { burrow: slug } });
+  const list = useAutomations({ params: { burrow: slug }, query: { view: 'summary' } });
   const detail = useAutomation({ params: { burrow: slug, id } }, { retry: false });
-  const runs = useAutomationRuns({ params: { burrow: slug }, query: { automation: id, limit: 10 } });
+  const runs = useAutomationRuns({
+    params: { burrow: slug },
+    query: { automation: id, limit: 10, summary: true },
+  });
   const setEnabled = useApiMutation(api.automations.setEnabled);
   const remove = useApiMutation(api.automations.delete);
   const { start } = useStartAutomation();
@@ -103,7 +106,8 @@ export function AutomationScreen({ navigation, route }: Props) {
   const telling = tellingFor === id;
   const asked = askedFor === id;
 
-  const automation = detail.data?.automation ?? list.data?.automations.find((a) => a.id === id) ?? null;
+  // Only render detail from the full `automations.get` payload (the list uses `view: 'summary'`, which omits steps/draft/grants).
+  const automation = detail.data?.automation ?? null;
   const goBack = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'Automations' });
   const refresh = () => {

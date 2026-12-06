@@ -163,6 +163,14 @@ export function useHostsLive(burrowId: string | null | undefined): void {
   useSubscription(burrowId ? topics.hosts(burrowId) : null);
 }
 
+/**
+ * Follow live batched server metric deltas (`hosts-metrics:<burrowId>`) while mounted.
+ * Mount only on active server fleet / server detail screens so idle tabs do not receive telemetry ticks.
+ */
+export function useHostMetricsLive(burrowId: string | null | undefined): void {
+  useSubscription(burrowId ? topics.hostsMetrics(burrowId) : null);
+}
+
 /** What each change refetches when it went through. */
 const AFTER: Partial<Record<string, readonly string[]>> = {
   'hosts.guestAction': ['hosts.getGuest', 'hosts.listGuests', 'hosts.getServer', 'hosts.manageRead'],

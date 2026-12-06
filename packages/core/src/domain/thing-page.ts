@@ -993,8 +993,11 @@ export const ThingPage = z.object({
 });
 export type ThingPage = z.infer<typeof ThingPage>;
 
-/** `things.page`'s query (CT-397): the range to show; one the page doesn't offer gives its default. */
-export const ThingPageQuery = z.object({ range: HostSeriesRange.optional() });
+/** `things.page`'s query (CT-397): the range to show and optional active tab to populate. */
+export const ThingPageQuery = z.object({
+  range: HostSeriesRange.optional(),
+  tab: ThingPageKey.optional(),
+});
 export type ThingPageQuery = z.infer<typeof ThingPageQuery>;
 
 /**

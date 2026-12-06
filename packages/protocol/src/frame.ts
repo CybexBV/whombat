@@ -12,6 +12,7 @@
  * | 0x03 | CREDIT  | ≠ 0    | u32 BE bytes granted, 1..16 MiB            |
  * | 0x04 | END     | ≠ 0    | empty (the sender's half of the stream is done) |
  * | 0x05 | RESET   | ≠ 0    | u16 BE `STREAM_RESET` code (abort both halves) |
+ * | 0x06 | CONTROL_DEFLATE | 0 | raw RFC 1951 deflate of UTF-8 JSON `SessionMessage`, 1..64 KiB wire (≤ 512 KiB inflated) |
  *
  * Stream ids: 0 is the control stream; streams opened by the client are odd, by the appliance even (non-zero).
  */
@@ -23,12 +24,15 @@ import {
   SESSION_MAX_STREAM_CREDIT,
 } from './limits.js';
 
+export { DeflateError, type DeflateErrorCode, deflateRaw, inflateRawLimited } from './deflate.js';
+
 export const FRAME_TYPE = {
   control: 0x01,
   data: 0x02,
   credit: 0x03,
   end: 0x04,
   reset: 0x05,
+  controlDeflate: 0x06,
 } as const;
 export type FrameTypeName = keyof typeof FRAME_TYPE;
 
@@ -59,6 +63,7 @@ export type StreamResetName = keyof typeof STREAM_RESET;
 
 export type Frame =
   | { type: 'control'; streamId: 0; payload: Uint8Array }
+  | { type: 'controlDeflate'; streamId: 0; payload: Uint8Array }
   | { type: 'data'; streamId: number; payload: Uint8Array }
   | { type: 'credit'; streamId: number; credit: number }
   | { type: 'end'; streamId: number }
@@ -85,7 +90,8 @@ export class FrameError extends Error {
 function checkStream(streamId: number, type: FrameTypeName): void {
   if (!Number.isInteger(streamId) || streamId < 0 || streamId > MAX_STREAM_ID)
     throw new FrameError('bad_stream', `stream id ${streamId} out of range`);
-  if (type === 'control' ? streamId !== 0 : streamId === 0)
+  const isControl = type === 'control' || type === 'controlDeflate';
+  if (isControl ? streamId !== 0 : streamId === 0)
     throw new FrameError('bad_stream', `${type} frame on stream ${streamId}`);
 }
 
@@ -93,6 +99,7 @@ function checkPayload(type: FrameTypeName, length: number): void {
   const bad = (m: string) => new FrameError('bad_payload', `${type}: ${m}`);
   switch (type) {
     case 'control':
+    case 'controlDeflate':
       if (length < 1) throw bad('empty');
       if (length > SESSION_MAX_CONTROL_BYTES)
         throw new FrameError('frame_too_large', 'control payload too large');
@@ -123,6 +130,7 @@ export function encodeFrame(frame: Frame): Uint8Array {
   let payload: Uint8Array;
   switch (frame.type) {
     case 'control':
+    case 'controlDeflate':
     case 'data':
       payload = frame.payload;
       break;
@@ -165,6 +173,8 @@ export function decodeFrameBody(body: Uint8Array): Frame {
   checkPayload(type, payload.length);
   switch (type) {
     case 'control':
+      return { type, streamId: 0, payload };
+    case 'controlDeflate':
       return { type, streamId: 0, payload };
     case 'data':
       return { type, streamId, payload };

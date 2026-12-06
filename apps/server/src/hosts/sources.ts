@@ -388,8 +388,10 @@ export function hintWatch(
  * quiet rows; otherwise read now. For a burrow the hosts service serves.
  */
 export function fleetFor(hosts: HostsService, burrowId: string, reads?: SourceReads): Promise<HostFleet> {
-  if (!reads) return hosts.fleet();
-  return reads.once('hosts.fleet', () => hosts.fleet({ burrowId, quiet: reads.quiet }));
+  if (!reads) return hosts.fleet(undefined, { includeSeries: false });
+  return reads.once('hosts.fleet', () =>
+    hosts.fleet({ burrowId, quiet: reads.quiet }, { includeSeries: false }),
+  );
 }
 
 async function homeServices(ctx: SourceCtx): Promise<Services | null> {

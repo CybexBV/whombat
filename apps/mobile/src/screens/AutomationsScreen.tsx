@@ -60,7 +60,7 @@ export function AutomationsScreen() {
   const agent = useAgentWords();
   const names = useAutomationNames();
   const beside = useBeside();
-  const list = useAutomations({ params: { burrow: slug } });
+  const list = useAutomations({ params: { burrow: slug }, query: { view: 'summary' } });
   const schedules = useAgentSchedules({ params: { burrow: slug } });
   const scheduleActions = useScheduleActions(agent.Name);
   // The sheet that starts a Chat thread: empty, or with a question ready (Ask Dusty about a list that didn't load).

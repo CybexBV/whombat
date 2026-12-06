@@ -55,7 +55,7 @@ export function invalidateCalmly(qc: QueryClient, calm: CalmRefetches, endpointI
     }
     s.timer = null;
     s.last = calm.now();
-    void qc.invalidateQueries({ queryKey });
+    invalidateAfterFetch(qc, endpointQueries(qc, endpointId));
   };
   s.timer = setTimeout(fire, Math.max(0, s.last + calm.windowMs - now));
 }

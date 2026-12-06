@@ -1,7 +1,12 @@
 /** A secure session's requests (`createSecureSession` in `secure.ts` is the core they run on). */
 
 import type { AnyEndpoint } from '@whombat/core/contracts';
-import { SESSION_MAX_DEADLINE_MS, SESSION_MIN_DEADLINE_MS } from '@whombat/protocol';
+import {
+  DeflateError,
+  inflateRawLimited,
+  SESSION_MAX_DEADLINE_MS,
+  SESSION_MIN_DEADLINE_MS,
+} from '@whombat/protocol';
 import {
   API_OPERATIONS,
   type ClientMessage,
@@ -12,7 +17,14 @@ import {
 import { newRequestId } from './ids';
 import { apiOpName } from './op-names';
 import { readExportFile } from './resources';
-import { abortError, type Conn, type Outcome, type Pending, type StatusWaiter } from './secure-conn';
+import {
+  abortError,
+  type Conn,
+  isSecretOp,
+  type Outcome,
+  type Pending,
+  type StatusWaiter,
+} from './secure-conn';
 import {
   errorResponse,
   REFUSAL_CODE_OF,
@@ -22,6 +34,7 @@ import {
 } from './secure-policy';
 import {
   type ApplianceSession,
+  CAPABILITIES,
   type CallOptions,
   type CommandStatus,
   ConnectionLostError,
@@ -57,12 +70,42 @@ function outcomeResponse(requestId: string, m: Outcome): OperationResponse {
   return { status: m.result?.kind === 'approval_required' ? 202 : 200, body: m.result?.output, requestId };
 }
 
+function normalizeJson(value: unknown): unknown {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+  if (typeof value !== 'object') return undefined;
+  const withToJson = value as { toJSON?: () => unknown };
+  if (typeof withToJson.toJSON === 'function') return normalizeJson(withToJson.toJSON());
+  if (Array.isArray(value)) {
+    const out: unknown[] = new Array(value.length);
+    for (let i = 0; i < value.length; i++) {
+      const item = normalizeJson(value[i]);
+      out[i] = item === undefined ? null : item;
+    }
+    return out;
+  }
+  const src = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(src)) {
+    const v = normalizeJson(src[key]);
+    if (v !== undefined) out[key] = v;
+  }
+  return out;
+}
+
 /**
  * The JSON the request carries, as HTTP would send it: `undefined` members dropped, dates as ISO strings. The
  * protocol validates inputs as JSON values, and a parsed query often holds `undefined` for absent parameters.
  */
 export function toJson<T>(value: T): T {
-  return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+  return value === undefined ? value : (normalizeJson(value) as T);
+}
+
+export interface EtagEntry {
+  etag: string;
+  value: unknown;
+  bytes: number;
 }
 
 /** What the requests use of the session's core (`createSecureSession`): its settings, its tables and its connection. */
@@ -76,6 +119,7 @@ export interface RequestsCore {
   pending: Map<string, Pending>;
   statusHooks: Map<string, Set<StatusWaiter>>;
   tooLarge: Set<string>;
+  etagCache: Map<string, EtagEntry>;
   state: () => ConnectionState;
   conn: () => Conn | null;
   wanted: () => boolean;
@@ -99,6 +143,7 @@ export function createRequests(core: RequestsCore) {
     pending,
     statusHooks,
     tooLarge,
+    etagCache,
     state,
     conn,
     wanted,
@@ -159,8 +204,22 @@ export function createRequests(core: RequestsCore) {
       SESSION_MAX_DEADLINE_MS,
       Math.max(SESSION_MIN_DEADLINE_MS, p.deadlineAt - now()),
     );
+    const cachedEtag =
+      !p.etagRetried && p.etagKey && c.info.capabilities.includes(CAPABILITIES.rpcEtag)
+        ? etagCache.get(p.etagKey)?.etag
+        : undefined;
+    p.sentEtag = cachedEtag;
     try {
-      if (send(c, { t: 'request', id: p.id, op: p.op, input: p.input as never, deadlineMs: remaining })) {
+      if (
+        send(c, {
+          t: 'request',
+          id: p.id,
+          op: p.op,
+          input: p.input as never,
+          deadlineMs: remaining,
+          ...(cachedEtag ? { etag: cachedEtag } : {}),
+        })
+      ) {
         p.phase = 'sent';
         p.sentOn = c.gen;
         // The first call of a tied exchange names its connection.
@@ -272,6 +331,8 @@ export function createRequests(core: RequestsCore) {
         finish(p, () => p.reject(givenUp(p, abortError())));
       };
       signal?.addEventListener('abort', onAbort, { once: true });
+      const etagKey =
+        method === 'GET' && !ephemeral && !isSecretOp(op) ? `${op}\n${JSON.stringify(input)}` : undefined;
       const p: Pending = {
         id,
         op,
@@ -288,6 +349,7 @@ export function createRequests(core: RequestsCore) {
         deadlineTimer: null,
         pollTimer: null,
         options: callOptions,
+        ...(etagKey ? { etagKey } : {}),
         resolve,
         reject,
         cleanup: () => signal?.removeEventListener('abort', onAbort),
@@ -389,16 +451,32 @@ export function createRequests(core: RequestsCore) {
     input: unknown,
     callOptions: CallOptions,
   ): Promise<OperationResponse> {
+    const spec = API_OPERATIONS.get(op);
+    const wantsDeflate =
+      !spec?.exportOp &&
+      spec?.transfer !== 'export' &&
+      !isSecretOp(op) &&
+      (conn()?.info.capabilities.includes(CAPABILITIES.wireDeflateRaw) ?? false);
     const stream = await openResource(
-      { kind: 'export', op, input },
+      { kind: 'export', op, input, ...(wantsDeflate ? { acceptEncoding: 'deflate-raw' as const } : {}) },
       callOptions.signal ? { signal: callOptions.signal } : {},
     );
     const type = stream.meta.contentType.toLowerCase();
     const json = /[/+]json\b/.test(type);
-    const text = !json && type.startsWith('text/') && !API_OPERATIONS.get(op)?.exportOp;
+    const text = !json && type.startsWith('text/') && !spec?.exportOp;
     const file = await readExportFile(stream, EXPORT_CALL_MAX_BYTES);
-    if (!json && !text) return { status: 200, body: file, requestId: newRequestId() };
-    const decoded = new TextDecoder().decode(file.bytes);
+    let rawBytes = file.bytes;
+    if (stream.meta.encoding === 'deflate-raw') {
+      try {
+        rawBytes = inflateRawLimited(file.bytes, EXPORT_CALL_MAX_BYTES);
+      } catch (err) {
+        if (err instanceof DeflateError)
+          throw new StreamError('integrity', 'The download was damaged in transit.');
+        throw err;
+      }
+    }
+    if (!json && !text) return { status: 200, body: { ...file, bytes: rawBytes }, requestId: newRequestId() };
+    const decoded = new TextDecoder().decode(rawBytes);
     return {
       status: 200,
       body: json ? (decoded ? JSON.parse(decoded) : undefined) : decoded,

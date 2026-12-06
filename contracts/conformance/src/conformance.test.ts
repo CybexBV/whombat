@@ -516,7 +516,7 @@ describe('licence vectors (CT-76)', () => {
 
 describe('frame vectors', () => {
   const toJson = (f: Frame) =>
-    f.type === 'control' || f.type === 'data'
+    f.type === 'control' || f.type === 'controlDeflate' || f.type === 'data'
       ? { type: f.type, streamId: f.streamId, payloadHex: hex(f.payload) }
       : f;
   it('decode and re-encode', () => {

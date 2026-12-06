@@ -81,6 +81,7 @@
     "@scure/base": "^2.4.0",
     "@whombat/core": "workspace:*",
     "@whombat/release": "workspace:*",
+    "fflate": "^0.8.3",
     "zod": "^4.6.5"
   }
 }

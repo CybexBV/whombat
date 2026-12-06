@@ -142,14 +142,26 @@ export function fixingResearch(research: LookResearch, now: number): LookResearc
 }
 
 /** Home with `research` on the items of its look (by key); the same overview when none has it. */
-export function withNeedsYouResearch<T extends Pick<HomeOverview, 'needsYou'>>(
-  overview: T,
-  research: LookResearch,
-): T {
-  if (!overview.needsYou.some((i) => i.research?.key === research.key)) return overview;
+export function withNeedsYouResearch<
+  T extends Pick<HomeOverview, 'needsYou'> & Partial<Pick<HomeOverview, 'needsYouList'>>,
+>(overview: T, research: LookResearch): T {
+  const hasLegacy = overview.needsYou.some((i) => i.research?.key === research.key);
+  const hasList = overview.needsYouList?.some((i) => i.research?.key === research.key) ?? false;
+  if (!hasLegacy && !hasList) return overview;
   return {
     ...overview,
-    needsYou: overview.needsYou.map((i) => (i.research?.key === research.key ? { ...i, research } : i)),
+    ...(hasLegacy
+      ? {
+          needsYou: overview.needsYou.map((i) => (i.research?.key === research.key ? { ...i, research } : i)),
+        }
+      : {}),
+    ...(hasList && overview.needsYouList
+      ? {
+          needsYouList: overview.needsYouList.map((i) =>
+            i.research?.key === research.key ? { ...i, research } : i,
+          ),
+        }
+      : {}),
   };
 }
 

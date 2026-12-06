@@ -22,7 +22,15 @@ import {
 import { DESK_SCREEN_VIEWS_MAX, DeskCatalog, DeskWidgetRef, DeskWidgetView } from '../domain/desk-screens.js';
 import { DeviceActionChoice, DeviceSkillCard } from '../domain/devices.js';
 import { ExposureView } from '../domain/exposure.js';
-import { ChangeEntry, HomeOverview, HomeRef, InboxLine, WatchItem, Widget } from '../domain/home.js';
+import {
+  ChangeEntry,
+  HomeOverview,
+  HomeRef,
+  HomeShell,
+  InboxLine,
+  WatchItem,
+  Widget,
+} from '../domain/home.js';
 import { ThingHistory, ThingHistoryQuery } from '../domain/incidents.js';
 import { LookResearch } from '../domain/look-research.js';
 import { Message, MessageTextInput } from '../domain/message.js';
@@ -154,6 +162,15 @@ export const homeEndpoints = {
       'The caller’s Overview page: the status line’s counts, Needs you, Working on, their servers and services, Automations today and pinned widgets.',
     params: B,
     response: HomeOverview,
+  }),
+  shell: endpoint({
+    id: 'home.shell',
+    method: 'GET',
+    path: '/burrows/:burrow/home/shell',
+    summary:
+      'Lightweight Home summary for navigation badges and sidebar health dots without full Inbox items, chats or widgets.',
+    params: B,
+    response: HomeShell,
   }),
 };
 

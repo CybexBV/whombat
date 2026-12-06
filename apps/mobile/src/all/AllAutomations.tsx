@@ -68,7 +68,7 @@ function BoxAutomationsCollect({
   const view = useViewContext();
   const agent = useAgentWords();
   const names = useAutomationNames();
-  const list = useAutomations({ params: { burrow: slug } });
+  const list = useAutomations({ params: { burrow: slug }, query: { view: 'summary' } });
   const schedules = useAgentSchedules({ params: { burrow: slug } }, { retry: false });
 
   const rows = useMemo(

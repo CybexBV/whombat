@@ -113,6 +113,13 @@ import { PROVIDER_SESSION_HANDLERS } from './providers/handlers';
 import { providerLogins, signInsAvailable } from './providers/service';
 import { resolvePushRef } from './push';
 import {
+  computeContentEtagWithSize,
+  ETAG_MIN_BYTES,
+  mayEmitEtag,
+  mayMemoizeRead,
+  ReadMemoCache,
+} from './read-cache';
+import {
   type CommandOutcome,
   type CommandReceipts,
   type ExecuteAnswer,
@@ -452,6 +459,7 @@ export async function runApiHandler(
   account: RequestAuth['account'],
   input: { params: unknown; query?: unknown; body?: unknown },
   protocolMinor?: number,
+  precheckedAccess?: BurrowAccess,
 ): Promise<{ body: unknown; raw: Raw | null }> {
   const ep = def.endpoint;
   if (ep.auth === 'runner') throw new Error(`${ep.id} requires the runner's HTTP listener`);
@@ -462,7 +470,9 @@ export async function runApiHandler(
   const params = (input.params ?? {}) as Record<string, unknown>;
   const access =
     typeof params.burrow === 'string'
-      ? await burrowAccess(services, auth, params.burrow)
+      ? precheckedAccess && precheckedAccess.burrow.slug === params.burrow
+        ? precheckedAccess
+        : await burrowAccess(services, auth, params.burrow)
       : (undefined as unknown as BurrowAccess);
   const result = await def.handler({
     params: params as never,
@@ -501,6 +511,8 @@ export interface SessionRequest {
   id: string;
   op: string;
   input: unknown;
+  /** Conditional read ETag from the client when `rpc.etag` was negotiated. */
+  etag?: string;
 }
 
 /** What a request answers with. `accepted` precedes the result of a command once it committed. */
@@ -520,7 +532,14 @@ export type ErrorAnswer = {
 };
 
 export type RequestAnswer =
-  | { type: 'result'; kind: 'ok' | 'approval_required'; output: unknown; replayed: boolean }
+  | {
+      type: 'result';
+      kind: 'ok' | 'approval_required';
+      output: unknown;
+      replayed: boolean;
+      etag?: string;
+      notModified?: true;
+    }
   | ErrorAnswer
   /**
    * `outcome{state: completed, redacted: true}` (CT-195): the command committed, its result isn't kept — the process
@@ -531,6 +550,10 @@ export type RequestAnswer =
 /** Per-request control: cancellation before accept, and the deadline. */
 export class RequestControl {
   cancelled = false;
+  /** Pre-validated burrow access from combined `trust.recheckWithBurrow`, avoiding duplicate SQL. */
+  precheckedAccess?: BurrowAccess;
+  /** True when this session negotiated `rpc.etag` and understands `etag`/`notModified` fields. */
+  supportsEtag = false;
   constructor(
     readonly deadlineAt: Date | null,
     /** The session's own state (the connection's), for ops that keep some (`enroll.claim.begin`). */
@@ -712,6 +735,8 @@ export class SessionDispatcher {
   private readonly ephemeralLimiter: RateLimiter;
   /** Per screen op of `SCREEN_READS_PER_MINUTE`, per key. */
   private readonly screenLimiters: ReadonlyMap<string, RateLimiter>;
+  /** Bounded read memo and conditional ETag cache (invalidated synchronously by bus events). */
+  readonly readMemo: ReadMemoCache;
 
   constructor(
     private readonly services: Services,
@@ -720,6 +745,7 @@ export class SessionDispatcher {
     routes: readonly RouteDef[] = ROUTES,
   ) {
     this.allowlist = buildAllowlist();
+    this.readMemo = new ReadMemoCache(services.bus);
     const build = buildInfo();
     this.facts = {
       backup: null,
@@ -843,7 +869,7 @@ export class SessionDispatcher {
       );
     if (control.deadlineAt && control.deadlineAt <= this.services.clock())
       return errorAnswer(new DeadlineExceeded(), this.services);
-    if (!spec.mutating) return this.run(spec, principal, request.input, control.session);
+    if (!spec.mutating) return this.runRead(spec, principal, request, control);
 
     if (!(await this.services.maintenance.opened()))
       return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
@@ -982,12 +1008,97 @@ export class SessionDispatcher {
     return fromOutcome(answer.outcome, answer.replayed);
   }
 
+  /**
+   * Runs a non-mutating op with bounded bus-invalidated memoization and conditional `etag`/`notModified`
+   * support (for allowlisted non-secret reads). Always runs channel, member, and burrow access checks
+   * before serving any memoized response so permission changes take effect immediately.
+   */
+  private async runRead(
+    spec: OperationSpec,
+    principal: SessionPrincipal,
+    request: SessionRequest,
+    control: RequestControl,
+  ): Promise<RequestAnswer> {
+    const canMemo = !spec.secret && !spec.op.startsWith('finance.') && mayMemoizeRead(spec.op);
+    const canEtag = !spec.secret && control.supportsEtag && mayEmitEtag(spec.op);
+    if (!canMemo && !canEtag) {
+      return this.run(spec, principal, request.input, control.session, control.precheckedAccess);
+    }
+    let precheckedAccess = control.precheckedAccess;
+    if (canMemo) {
+      try {
+        checkChannel(spec, principal);
+        const parsed = spec.input.safeParse(request.input ?? {});
+        if (!parsed.success) throw validationError(parsed.error, 'The request input is not valid.');
+        if (isMemberSession(principal)) {
+          await guardMemberOp(this.services, principal.member, spec, parsed.data);
+        }
+        if (spec.source === 'api') {
+          const params = ((parsed.data as { params?: Record<string, unknown> }).params ?? {}) as Record<
+            string,
+            unknown
+          >;
+          if (typeof params.burrow === 'string') {
+            if (!principal.account) throw unauthorized();
+            if (!precheckedAccess || precheckedAccess.burrow.slug !== params.burrow) {
+              precheckedAccess = await burrowAccess(
+                this.services,
+                { account: principal.account },
+                params.burrow,
+              );
+            }
+          }
+        }
+      } catch (err) {
+        return errorAnswer(err, this.services);
+      }
+    }
+    const nowMs = this.services.clock().getTime();
+    const locale = principal.account?.preferences?.locale ?? '';
+    const memoKey = canMemo ? this.readMemo.key(principal, spec.op, request.input, locale) : null;
+    if (memoKey) {
+      const hit = this.readMemo.get(memoKey, nowMs);
+      if (hit) {
+        const emitEtag = canEtag && hit.bytes >= ETAG_MIN_BYTES;
+        if (emitEtag && request.etag && request.etag === hit.etag) {
+          return {
+            type: 'result',
+            kind: 'ok',
+            output: null,
+            replayed: false,
+            etag: hit.etag,
+            notModified: true,
+          };
+        }
+        return {
+          type: 'result',
+          kind: 'ok',
+          output: hit.output,
+          replayed: false,
+          ...(emitEtag ? { etag: hit.etag } : {}),
+        };
+      }
+    }
+    const busRev = this.services.bus.globalRevision();
+    const answer = await this.run(spec, principal, request.input, control.session, precheckedAccess);
+    if (answer.type !== 'result' || answer.kind !== 'ok') return answer;
+    const { etag, bytes } = memoKey
+      ? this.readMemo.set(memoKey, answer.output, busRev, nowMs)
+      : computeContentEtagWithSize(answer.output);
+    const emitEtag = canEtag && bytes >= ETAG_MIN_BYTES;
+    if (emitEtag && request.etag && request.etag === etag) {
+      return { type: 'result', kind: 'ok', output: null, replayed: false, etag, notModified: true };
+    }
+    return emitEtag ? { ...answer, etag } : answer;
+  }
+
   /** Executes one op as the principal (no receipt): an allowlisted REST handler in-process, or an appliance op. */
   async run(
     spec: OperationSpec,
     principal: SessionPrincipal,
     rawInput: unknown,
     session: SessionScope | null = null,
+    precheckedAccess?: BurrowAccess,
   ): Promise<RequestAnswer> {
     try {
       // Nothing of the input is read for a session on the wrong channel.
@@ -1002,6 +1113,7 @@ export class SessionDispatcher {
         spec,
         principal,
         parsed.data as { params: unknown; query?: unknown; body?: unknown },
+        precheckedAccess,
       );
       return { type: 'result', kind: 'ok', output: out.body, replayed: false };
     } catch (err) {
@@ -1096,6 +1208,7 @@ export class SessionDispatcher {
     spec: OperationSpec,
     principal: SessionPrincipal,
     input: { params: unknown; query?: unknown; body?: unknown },
+    precheckedAccess?: BurrowAccess,
   ): Promise<{ body: unknown; raw: Raw | null }> {
     checkChannel(spec, principal);
     if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
@@ -1109,7 +1222,15 @@ export class SessionDispatcher {
       (ep.id === 'things.cancelWatch' && !readsThingAutomations(minor))
     )
       throw new SessionOpError('unavailable', 'Update the Whombat app, then try again.');
-    const out = await runApiHandler(this.services, def, spec.op, principal.account, input, minor);
+    const out = await runApiHandler(
+      this.services,
+      def,
+      spec.op,
+      principal.account,
+      input,
+      minor,
+      precheckedAccess,
+    );
     if (out.raw) return out;
     const hostAnswer = hostAnswerFor(ep.id, out.body, minor);
     const financeAnswer = await financeAnswerFor(this.services, ep.id, hostAnswer, minor);

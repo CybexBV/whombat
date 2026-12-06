@@ -1262,6 +1262,10 @@ export const AutomationGlance = z.object({
   room: z.string().min(1).max(120).nullable(),
   /** What it may do, mildest first (`plain`, then `changes`, then `merges`). */
   does: z.array(AutomationGlanceTag).max(12),
+  /** Trigger definitions carried on summary list rows so the UI can describe next runs without full steps. */
+  triggers: z.array(AutomationTrigger).optional(),
+  /** Tracker product label from a recipe when summary rows omit full definitions. */
+  trackerProduct: z.string().min(1).max(80).optional(),
 });
 export type AutomationGlance = z.infer<typeof AutomationGlance>;
 

@@ -50,7 +50,13 @@ import {
   unraidTabWords,
   WINDOWS_SERVER_TABS,
 } from '@whombat/client/hosts';
-import { useFindMyOnMac, useHostServer, useHostsLive, useServerDashboard } from '@whombat/client/hosts/react';
+import {
+  useFindMyOnMac,
+  useHostMetricsLive,
+  useHostServer,
+  useHostsLive,
+  useServerDashboard,
+} from '@whombat/client/hosts/react';
 import { useHomeOverview, useRenameThing, useTheAgent } from '@whombat/client/react';
 import { HOST_SERVER_NAME_MAX, thingId } from '@whombat/core';
 import type { HostServerDetail } from '@whombat/core/domain';
@@ -158,6 +164,7 @@ export function ServerPage({ burrow, serverId }: ServerPageProps) {
   const { bootstrap, timeZone } = useBurrowContext(burrow);
   const { words } = useTheAgent(burrow);
   useHostsLive(bootstrap?.burrow.id);
+  useHostMetricsLive(bootstrap?.burrow.id);
   const [search, set] = useThingSearch();
   const detail = useHostServer({ params: { burrow, serverId }, query: { range: '24h' } });
   const d = detail.data;

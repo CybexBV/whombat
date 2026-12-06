@@ -25,7 +25,12 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { TYPING_TTL_MS } from '@whombat/core/contracts';
-import { SESSION_INITIAL_STREAM_CREDIT, SESSION_MAX_DATA_BYTES } from '@whombat/protocol';
+import {
+  inflateRawLimited,
+  SESSION_INITIAL_STREAM_CREDIT,
+  SESSION_MAX_DATA_BYTES,
+  SESSION_MAX_DECOMPRESSED_CONTROL_BYTES,
+} from '@whombat/protocol';
 import type { Frame } from '@whombat/protocol/frame';
 import {
   type ClientMessage,
@@ -33,6 +38,7 @@ import {
   encodeSessionMessage,
   SESSION_PROTOCOL,
   UnsupportedVersionDetails,
+  WIRE_EFFICIENCY_MINOR,
   whoMustUpdate,
 } from '@whombat/protocol/session';
 import { backoffDelay } from '../realtime/realtime';
@@ -41,11 +47,12 @@ import { guardListeners } from './listeners';
 import { type CollabHandle, createChannels } from './secure-channels';
 import { abortError, type Conn, isSecretOp, type Pending, type StatusWaiter, type Sub } from './secure-conn';
 import { errorResponse, type SecureSessionOptions } from './secure-policy';
-import { createRequests } from './secure-requests';
+import { createRequests, type EtagEntry } from './secure-requests';
 import { createStreams } from './secure-streams';
 import {
   type ApplianceSession,
   CAPABILITIES,
+  ConnectionLostError,
   type ConnectionState,
   DeadlineExceededError,
   type DisconnectReason,
@@ -88,6 +95,66 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   const snapshotBackoff = options.snapshotBackoff ?? { initialMs: 1000, maxMs: 30_000 };
   // The reads last answered `use_export_stream`, oldest first.
   const tooLarge = new Set<string>();
+  // Bounded per-session conditional read ETag cache (LRU by insertion order, bounded by entry count and bytes).
+  const ETAG_CACHE_MAX = 128;
+  const ETAG_CACHE_MAX_BYTES = 4 * 1024 * 1024;
+  const ETAG_ENTRY_MAX_BYTES = 1024 * 1024;
+  const etagCache = new Map<string, EtagEntry>();
+  let etagCacheBytes = 0;
+  function clearEtagCache() {
+    etagCache.clear();
+    etagCacheBytes = 0;
+  }
+  function deleteEtag(key: string) {
+    const prev = etagCache.get(key);
+    if (!prev) return;
+    etagCacheBytes = Math.max(0, etagCacheBytes - prev.bytes);
+    etagCache.delete(key);
+  }
+  function estimateEtagBytes(value: unknown): number {
+    try {
+      const s = JSON.stringify(value ?? null);
+      return s ? s.length * 2 : 8;
+    } catch {
+      return ETAG_ENTRY_MAX_BYTES + 1;
+    }
+  }
+  function rememberEtag(key: string, etag: string, value: unknown, knownBytes?: number) {
+    const bytes = knownBytes ?? estimateEtagBytes(value);
+    if (bytes > ETAG_ENTRY_MAX_BYTES) {
+      deleteEtag(key);
+      return;
+    }
+    deleteEtag(key);
+    while (
+      (etagCache.size >= ETAG_CACHE_MAX || etagCacheBytes + bytes > ETAG_CACHE_MAX_BYTES) &&
+      etagCache.size > 0
+    ) {
+      const oldest = etagCache.keys().next().value;
+      if (oldest === undefined) break;
+      deleteEtag(oldest);
+    }
+    etagCache.set(key, { etag, value, bytes });
+    etagCacheBytes += bytes;
+  }
+  /**
+   * Refreshes only the box's wall-clock `serverTime` on a 304 hit; preserves snapshot/measurement timestamps
+   * (`asOf`, `generatedAt`) so conditional responses never make an earlier snapshot look newly measured.
+   */
+  function refreshNotModifiedValue(value: unknown, clockOffsetMs: number): unknown {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.serverTime !== 'string') return value;
+    return {
+      ...obj,
+      serverTime: new Date(now() + clockOffsetMs).toISOString(),
+    };
+  }
+  function topicsEqual(a: readonly string[], b: readonly string[]): boolean {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
   const newHash: () => RunningHash = options.sha256 ?? (() => sha256.create());
   const sha256Hex = (bytes: Uint8Array) => {
     const h = newHash();
@@ -286,6 +353,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
           maxDataBytes: Math.min(m.limits.maxDataBytes, SESSION_MAX_DATA_BYTES),
           initialCredit: m.limits.initialStreamCredit ?? SESSION_INITIAL_STREAM_CREDIT,
           sendBudget: m.limits.connectionSendBudget ?? 2 * 1024 * 1024,
+          clockOffsetMs: Number.isFinite(Date.parse(m.serverTime)) ? Date.parse(m.serverTime) - now() : 0,
           lastInbound: now(),
           heartbeat: null,
           beatAt: 0,
@@ -596,12 +664,14 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         (previous &&
           (previous.authzGeneration !== c.info.authzGeneration ||
             previous.account?.id !== c.info.account?.id))
-      )
+      ) {
+        clearEtagCache();
         notify({
           kind: 'authz_changed',
           authzGeneration: c.info.authzGeneration,
           clearCache: c.info.clearCache,
         });
+      }
       setState({ status: 'open', info: c.info });
       onOpen(c);
     } catch (error) {
@@ -701,6 +771,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
 
   function terminate(reason: DisconnectReason, detail?: string) {
     wanted = false;
+    clearEtagCache();
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = null;
     connecting?.abort();
@@ -755,11 +826,23 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   /* Frames --------------------------------------------------------------------------------------------- */
 
   function handleFrame(c: Conn, frame: Frame) {
-    if (frame.type !== 'control') {
+    if (frame.type !== 'control' && frame.type !== 'controlDeflate') {
       c.streams.get(frame.streamId)?.onFrame(frame);
       return;
     }
-    const decoded = decodeControl(frame.payload);
+    let payload = frame.payload;
+    if (frame.type === 'controlDeflate') {
+      try {
+        payload = inflateRawLimited(frame.payload, SESSION_MAX_DECOMPRESSED_CONTROL_BYTES);
+      } catch {
+        connectionEnded(c, 'lost');
+        return;
+      }
+    }
+    const decoded = decodeControl(
+      payload,
+      frame.type === 'controlDeflate' ? SESSION_MAX_DECOMPRESSED_CONTROL_BYTES : undefined,
+    );
     if (!decoded.ok) {
       // A newer minor's message: skip. A malformed one breaks the session (a known one carrying a code or member only
       // a newer runtime sends is decoded tolerantly first, `decodeControl`).
@@ -783,6 +866,26 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         const p = pending.get(m.id);
         if (!p) return;
         const status = m.kind === 'approval_required' ? 202 : 200;
+        if (m.notModified === true) {
+          const cached = p.etagKey ? etagCache.get(p.etagKey) : undefined;
+          if (cached && (!m.etag || m.etag === cached.etag)) {
+            if (p.etagKey) rememberEtag(p.etagKey, cached.etag, cached.value, cached.bytes);
+            const body = refreshNotModifiedValue(cached.value, c.clockOffsetMs);
+            finish(p, () => p.resolve({ status, body, requestId: p.id }));
+            return;
+          }
+          // Evicted locally while in flight: never resolve `null` or poison cache; re-issue once without an ETag.
+          if (p.etagKey) deleteEtag(p.etagKey);
+          p.sentEtag = undefined;
+          if (!c.closed && !p.etagRetried) {
+            p.etagRetried = true;
+            sendRequest(c, p);
+            return;
+          }
+          finish(p, () => p.reject(new ConnectionLostError(p.op, p.id)));
+          return;
+        }
+        if (status === 200 && m.etag && p.etagKey) rememberEtag(p.etagKey, m.etag, m.output);
         finish(p, () => p.resolve({ status, body: m.output, requestId: p.id }));
         return;
       }
@@ -892,6 +995,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         terminate('revoked');
         return;
       case 'authz_changed':
+        clearEtagCache();
         if (conn) {
           conn.info = { ...conn.info, authzGeneration: m.authzGeneration, clearCache: m.clearCache };
           lastInfo = conn.info;
@@ -958,6 +1062,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     pending,
     statusHooks,
     tooLarge,
+    etagCache,
     state: () => state,
     conn: () => conn,
     wanted: () => wanted,
@@ -986,9 +1091,13 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   /** `subscribe` with its current topics, resuming after its cursor when it has one; replaces a later retry. */
   function sendSubscribe(c: Conn, sub: Sub) {
     if (c.closed || c.draining) return;
+    const wireTopics =
+      c.info.protocol.minor >= WIRE_EFFICIENCY_MINOR
+        ? [...sub.topics]
+        : sub.topics.filter((t) => !t.startsWith('hosts-metrics:'));
     const request = sub.request;
     if (request?.connection === c.gen) {
-      if (request.topics === sub.topics) return;
+      if (topicsEqual(request.topics, wireTopics)) return;
       // The response echoes only the subscription id. A new id ties it to these exact topics even if the
       // appliance already sent an acknowledgment for the previous set. Resume from the last cursor all the same.
       if (sub.covered !== null) {
@@ -1008,13 +1117,19 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     }
     if (sub.retry) clearTimeout(sub.retry);
     sub.retry = null;
+    if (wireTopics.length === 0) {
+      sub.covered = [];
+      sub.request = { connection: c.gen, topics: wireTopics, resumed: false };
+      tell('subscription', sub.handlers.onReady, { resumed: false, topics: wireTopics, denied: [] });
+      return;
+    }
     sub.sent += 1;
     sub.covered = null;
-    sub.request = { connection: c.gen, topics: sub.topics, resumed: sub.cursor !== null };
+    sub.request = { connection: c.gen, topics: wireTopics, resumed: sub.cursor !== null };
     send(c, {
       t: 'subscribe',
       sub: sub.id,
-      topics: [...sub.topics],
+      topics: wireTopics,
       ...(sub.cursor !== null && { after: sub.cursor }),
     });
   }

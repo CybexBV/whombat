@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { WhombatLogo } from '@whombat/brand/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import {
   ADD_PAGE_PATH,
   accountSiteUrl,

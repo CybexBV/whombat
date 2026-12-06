@@ -159,6 +159,7 @@ export const WORK_SETTINGS = {
   'files.update': NONE,
 
   'home.overview': NONE,
+  'home.shell': NONE,
 
   'hosts.ackAlert': change('overview', 'Acknowledge or snooze a server alert'),
   'hosts.addressChange': read(

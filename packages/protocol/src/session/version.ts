@@ -224,9 +224,18 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
  */
 export const BOX_WEBPUSH_MINOR = 89;
 
-// Minor 102 matches Settle and Open again results to their live events.
+// Minor 103 adds wire-efficiency capabilities (per-frame raw deflate on non-secret reads, conditional etags,
+// lightweight home.shell, ephemeral hosts.metrics deltas, preferences.updated, and optional summary/pagination params).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 102 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 103 };
+
+/**
+ * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral
+ * metric deltas, `preferences.updated`, optional `summary` on `home.changed`, omitting duplicate `needsYou` when
+ * `needsYouList` is present, and optional summary/pagination query params on `automations.list`, `automations.runs`,
+ * `notifications.inbox` and `things.page`.
+ */
+export const WIRE_EFFICIENCY_MINOR = 103;
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -791,6 +800,10 @@ export const CAPABILITIES = {
   console: 'stream.console',
   enroll: 'enroll',
   recovery: 'recovery',
+  /** Box-to-client per-frame raw DEFLATE (`0x06`) on non-secret allowlisted reads and JSON export streams. */
+  wireDeflateRaw: 'wire.deflate_raw',
+  /** Conditional read caching (`RequestMessage.etag` → `ResultMessage.notModified: true`). */
+  rpcEtag: 'rpc.etag',
 } as const;
 export const ALL_CAPABILITIES: readonly string[] = Object.values(CAPABILITIES);
 

@@ -453,6 +453,7 @@ const TABLE = {
   // One Whombat (0.80, CT-336…CT-343). Reads are reads. `changes.undo` runs the inverse through a connection or the
   // hosts service before its commit can record it, so a person decides; snoozes, widget moves and renames are rows.
   'home.overview': READ,
+  'home.shell': READ,
   'watch.list': READ,
   // A server alert's acknowledgement is a call to the hosts service outside the receipt (CT-339), so never resent.
   'watch.acknowledge': NEVER,

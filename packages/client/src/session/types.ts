@@ -134,6 +134,10 @@ export const CAPABILITIES = {
   console: 'stream.console',
   enroll: 'enroll',
   recovery: 'recovery',
+  /** Stateless raw-deflate framing on allowlisted read results, events, and opt-in JSON exports. */
+  wireDeflateRaw: 'wire.deflate_raw',
+  /** Conditional read ETags and `notModified` replies. */
+  rpcEtag: 'rpc.etag',
 } as const;
 
 /* Requests ------------------------------------------------------------------------------------------- */
@@ -232,7 +236,7 @@ export type ResourceRef =
       download?: boolean;
       variant?: 'original' | 'preview';
     }
-  | { kind: 'export'; op: string; input: unknown }
+  | { kind: 'export'; op: string; input: unknown; acceptEncoding?: 'deflate-raw' }
   /**
    * A backup file the viewer made (contracts 0.79, CT-335; backup-file.md): a `download` stream of `DownloadResource
    * {type: 'backup-file'}`, resumed by `range`.
@@ -255,6 +259,10 @@ export interface ResourceMeta {
   name: string | null;
   /** Server-side sha256 when known. */
   sha256: string | null;
+  /** Wire compression on an export stream, when negotiated (`deflate-raw`). */
+  encoding?: 'deflate-raw';
+  /** Uncompressed byte length of a compressed export stream. */
+  rawSize?: number;
 }
 
 export interface ResourceStream {

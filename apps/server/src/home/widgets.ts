@@ -244,19 +244,35 @@ async function toWidgets(db: Db | Tx, rows: readonly WidgetRow[], now: Date): Pr
 const placeOf = (thingId: string | null | undefined) =>
   thingId ? eq(widgets.thingId, thingId) : isNull(widgets.thingId);
 
+/** Downsamples dense widget series to at most `maxPoints` evenly spaced buckets while keeping first and last points. */
+export function downsampleWidgetPoints(points: Widget['points'], maxPoints = 96): Widget['points'] {
+  if (points.length <= maxPoints || maxPoints < 2) return points;
+  const out: Widget['points'] = [points[0] as Widget['points'][number]];
+  const step = (points.length - 1) / (maxPoints - 1);
+  for (let i = 1; i < maxPoints - 1; i++) {
+    out.push(points[Math.round(i * step)] as Widget['points'][number]);
+  }
+  out.push(points[points.length - 1] as Widget['points'][number]);
+  return out;
+}
+
 /** The person's widgets in their order (`widgets.list`): Home's, or with `thing` those kept on that thing's page. */
 export async function listWidgets(
   db: Db | Tx,
   person: Pick<PrincipalRow, 'id' | 'burrowId'>,
   now: Date,
   thing?: string | null,
+  options?: { maxPoints?: number },
 ) {
   const rows = await db
     .select()
     .from(widgets)
     .where(and(eq(widgets.burrowId, person.burrowId), eq(widgets.ownerId, person.id), placeOf(thing)))
     .orderBy(asc(widgets.position), asc(widgets.createdAt));
-  return toWidgets(db, rows, now);
+  const list = await toWidgets(db, rows, now);
+  if (!options?.maxPoints) return list;
+  const maxPoints = options.maxPoints;
+  return list.map((w) => ({ ...w, points: downsampleWidgetPoints(w.points, maxPoints) }));
 }
 
 /**

@@ -19,7 +19,7 @@ import {
   topics,
   validateDefinition,
 } from '@whombat/core';
-import { and, desc, eq, gt, inArray, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, or, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import { loadBurrowRow } from '../commit/pipeline';
 import type { TxSession } from '../commit/types';
 import type { Db } from '../db/client';
@@ -32,6 +32,7 @@ import {
   dispatches,
   featureRequests,
   grants,
+  principals,
   runs,
 } from '../db/schema/index';
 import { followPlanWork } from '../domain/plan-follow';
@@ -43,7 +44,7 @@ import { groupRows } from '../read/group';
 import { connectionLabels, definitionConnections } from '../trackers/store';
 import { forgetMailText } from './mail-text';
 import { planFactsOf } from './plan-store';
-import { agentNameIn, definitionRooms, describeAs, glanceAs, roomTitles, summaryAs } from './visibility';
+import { definitionRooms, describeAs, glanceAs, roomTitles, summaryAs } from './visibility';
 
 export type AutomationRow = typeof automations.$inferSelect;
 export type AutomationRunRow = typeof automationRuns.$inferSelect;
@@ -89,15 +90,50 @@ export async function liveDefinition(db: Db, row: AutomationRow): Promise<Automa
 }
 
 export async function automationGrants(db: Db, principalId: string): Promise<AutomationGrant[]> {
-  const rows = await db.select().from(grants).where(eq(grants.agentId, principalId)).orderBy(grants.position);
-  return rows
-    .filter((g) => (AUTOMATION_KEYS as readonly string[]).includes(g.keyId))
-    .map((g) => ({
+  return (await grantsOf(db, [principalId])).get(principalId) ?? [];
+}
+
+/** The automation keys each principal holds, in their order, one query for all of them. */
+async function grantsOf(db: Db, principalIds: readonly string[]): Promise<Map<string, AutomationGrant[]>> {
+  const ids = [...new Set(principalIds)];
+  const out = new Map<string, AutomationGrant[]>(ids.map((id) => [id, []]));
+  if (!ids.length) return out;
+  const rows = await db
+    .select({ agentId: grants.agentId, keyId: grants.keyId, tier: grants.tier, scope: grants.scope })
+    .from(grants)
+    .where(and(inArray(grants.agentId, ids), inArray(grants.keyId, [...AUTOMATION_KEYS])))
+    .orderBy(grants.agentId, grants.position);
+  for (const g of rows)
+    out.get(g.agentId)?.push({
       keyId: g.keyId as AutomationGrant['keyId'],
       tier: g.tier,
       ...(g.scope?.repos?.length ? { repos: [...g.scope.repos] } : {}),
       ...(g.scope?.connections?.length ? { connections: [...g.scope.connections] } : {}),
-    }));
+    });
+  return out;
+}
+
+/** The live version of each automation that has one, one query for all of them. */
+async function currentVersionsOf(
+  db: Db,
+  rows: readonly AutomationRow[],
+): Promise<Map<string, AutomationVersionRow>> {
+  const live = rows.filter((r) => r.currentVersion);
+  if (!live.length) return new Map();
+  const found = await db
+    .select()
+    .from(automationVersions)
+    .where(
+      or(
+        ...live.map((r) =>
+          and(
+            eq(automationVersions.automationId, r.id),
+            eq(automationVersions.n, r.currentVersion as number),
+          ),
+        ),
+      ),
+    );
+  return new Map(found.map((v) => [v.automationId, v]));
 }
 
 /** The next time a live schedule trigger fires, from the automation's stored timer. */
@@ -170,56 +206,118 @@ export async function recentRunSummaries(
 
 /**
  * An automation as the person sees it, in reads and frames alike (one-person.md OP-S69). `recentRuns`: its latest runs
- * when the caller loaded them for a whole list (`recentRunSummaries`); else read here.
+ * when the caller loaded them already (`recentRunSummaries`); else read here.
  */
 export async function toAutomation(
   db: Db,
   row: AutomationRow,
   preloaded: { recentRuns?: AutomationRunSummary[] } = {},
 ): Promise<Automation> {
-  const version = row.currentVersion ? await loadVersion(db, row.id, row.currentVersion) : null;
-  const definition = version?.definition ?? null;
-  const draftCheck = row.draftJson ? validateDefinition(row.draftJson) : null;
-  // What it does in one sentence and at a glance: the live definition's, else the valid draft's (automation-recipes.md,
-  // automation-list.md AL-S01).
-  const described = definition ?? (draftCheck?.ok ? draftCheck.definition : null);
-  const titles = await roomTitles(db, [...definitionRooms(definition), ...definitionRooms(described)]);
-  const labels = await connectionLabels(db, [
-    ...definitionConnections(definition),
-    ...definitionConnections(described),
+  const recent = preloaded.recentRuns ? new Map([[row.id, preloaded.recentRuns]]) : undefined;
+  return (await toAutomations(db, [row], recent))[0] as Automation;
+}
+
+/**
+ * Automations as the person sees them, in input order. Every related read (versions, rooms, connections, runs, plans,
+ * agent names, keys) is one query for the whole list, so a long list costs the same few queries as a single one.
+ */
+export async function toAutomations(
+  db: Db,
+  rows: readonly AutomationRow[],
+  recentRuns?: ReadonlyMap<string, AutomationRunSummary[]>,
+  options: { view?: 'summary' | 'full' } = {},
+): Promise<Automation[]> {
+  if (!rows.length) return [];
+  const summaryOnly = options.view === 'summary';
+  const ids = rows.map((r) => r.id);
+  const versions = await currentVersionsOf(db, rows);
+  const shaped = rows.map((row) => {
+    const version = versions.get(row.id) ?? null;
+    const definition = version?.definition ?? null;
+    const draftCheck = row.draftJson ? validateDefinition(row.draftJson) : null;
+    // What it does in one sentence and at a glance: the live definition's, else the valid draft's
+    // (automation-recipes.md, automation-list.md).
+    const described = definition ?? (draftCheck?.ok ? draftCheck.definition : null);
+    return { row, version, definition, draftCheck, described };
+  });
+  const [titles, labels, recent, plans, agents, keys] = await Promise.all([
+    roomTitles(
+      db,
+      shaped.flatMap((s) => [...definitionRooms(s.definition), ...definitionRooms(s.described)]),
+    ),
+    connectionLabels(
+      db,
+      shaped.flatMap((s) => [...definitionConnections(s.definition), ...definitionConnections(s.described)]),
+    ),
+    recentRuns ?? recentRunSummaries(db, ids),
+    planFactsOf(db, ids),
+    agentNamesIn(
+      db,
+      rows.map((r) => r.burrowId),
+    ),
+    summaryOnly
+      ? Promise.resolve(new Map<string, AutomationGrant[]>())
+      : grantsOf(
+          db,
+          rows.map((r) => r.principalId),
+        ),
   ]);
-  const recentRuns = preloaded.recentRuns ?? (await recentRunSummaries(db, [row.id])).get(row.id) ?? [];
-  const plans = (await planFactsOf(db, [row.id])).get(row.id);
-  return {
-    id: row.id,
-    burrowId: row.burrowId,
-    name: row.name,
-    description: row.description,
-    status: row.status,
-    currentVersion: row.currentVersion,
-    draft: draftCheck?.ok ? draftCheck.definition : null,
-    draftJson: row.draftJson ?? null,
-    draftProblems: draftCheck && !draftCheck.ok ? draftCheck.problems : [],
-    draftHash: draftCheck?.ok ? definitionHash(draftCheck.definition) : null,
-    definition,
-    principalId: row.principalId,
-    createdById: row.createdById,
-    createdAt: iso(row.createdAt),
-    updatedAt: iso(row.updatedAt),
-    publishedById: version?.publishedById ?? null,
-    triggerSummary: summaryAs(definition, titles, labels),
-    summary: describeAs(described, titles, await agentNameIn(db, row.burrowId), labels),
-    deletedAt: isoOrNull(row.deletedAt),
-    grants: await automationGrants(db, row.principalId),
-    webhook: { enabled: row.webhookEnabled, hasSecret: !!row.webhookSecretEnc, path: webhookPath(row.id) },
-    nextRunAt: nextRun(row, definition),
-    // The newest of its recent runs: the same order as ever (when it was made), the run number breaking a tie.
-    lastRun: recentRuns[0] ?? null,
-    recentRuns,
-    glance: glanceAs(described, titles, labels),
-    waitingPlanId: plans?.waitingPlanId ?? null,
-    talk: plans?.talk ?? null,
-  };
+  return shaped.map(({ row, version, definition, draftCheck, described }) => {
+    const runsOf = recent.get(row.id) ?? [];
+    const planFacts = plans.get(row.id);
+    const baseGlance = glanceAs(described, titles, labels);
+    const trackerProduct =
+      described?.recipe?.when?.kind === 'tracker' ? described.recipe.when.words?.product : undefined;
+    const glance =
+      summaryOnly && baseGlance && described
+        ? {
+            ...baseGlance,
+            triggers: described.triggers,
+            ...(trackerProduct ? { trackerProduct } : {}),
+          }
+        : baseGlance;
+    return {
+      id: row.id,
+      burrowId: row.burrowId,
+      name: row.name,
+      description: row.description,
+      status: row.status,
+      currentVersion: row.currentVersion,
+      draft: summaryOnly ? null : draftCheck?.ok ? draftCheck.definition : null,
+      draftJson: summaryOnly ? null : (row.draftJson ?? null),
+      draftProblems: draftCheck && !draftCheck.ok ? draftCheck.problems : [],
+      draftHash: draftCheck?.ok ? definitionHash(draftCheck.definition) : null,
+      definition: summaryOnly ? null : definition,
+      principalId: row.principalId,
+      createdById: row.createdById,
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+      publishedById: version?.publishedById ?? null,
+      triggerSummary: summaryAs(definition, titles, labels),
+      summary: describeAs(described, titles, agents.get(row.burrowId) ?? 'the agent', labels),
+      deletedAt: isoOrNull(row.deletedAt),
+      grants: keys.get(row.principalId) ?? [],
+      webhook: { enabled: row.webhookEnabled, hasSecret: !!row.webhookSecretEnc, path: webhookPath(row.id) },
+      nextRunAt: nextRun(row, definition),
+      // The newest of its recent runs: the same order as ever (when it was made), the run number breaking a tie.
+      lastRun: runsOf[0] ?? null,
+      recentRuns: runsOf,
+      glance,
+      waitingPlanId: planFacts?.waitingPlanId ?? null,
+      talk: planFacts?.talk ?? null,
+    };
+  });
+}
+
+/** The agent's name in each burrow, which a definition's sentence uses, one query for all of them. */
+async function agentNamesIn(db: Db, burrowIds: readonly string[]): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ burrowId: principals.burrowId, name: principals.name })
+    .from(principals)
+    .where(and(inArray(principals.burrowId, [...new Set(burrowIds)]), eq(principals.kind, 'agent')));
+  const out = new Map<string, string>();
+  for (const r of rows) if (!out.has(r.burrowId)) out.set(r.burrowId, r.name);
+  return out;
 }
 
 /** The longest step summary the contract carries (`AutomationRunStep.inputSummary`). */
@@ -233,8 +331,32 @@ export function stepSummary(text: string): string {
   return text.length <= STEP_SUMMARY_MAX ? text : `${text.slice(0, STEP_SUMMARY_MAX - 1)}…`;
 }
 
+const STEP_SUMMARY_COLUMNS = {
+  runId: automationRunSteps.runId,
+  stepId: automationRunSteps.stepId,
+  idx: automationRunSteps.idx,
+  kind: automationRunSteps.kind,
+  name: automationRunSteps.name,
+  state: automationRunSteps.state,
+  attempt: automationRunSteps.attempt,
+  startedAt: automationRunSteps.startedAt,
+  finishedAt: automationRunSteps.finishedAt,
+  wakeAt: automationRunSteps.wakeAt,
+  inputSummary: automationRunSteps.inputSummary,
+  error: automationRunSteps.error,
+  dispatchId: automationRunSteps.dispatchId,
+  approvalId: automationRunSteps.approvalId,
+  messageIds: automationRunSteps.messageIds,
+  prNumber: automationRunSteps.prNumber,
+  updatedAt: automationRunSteps.updatedAt,
+} as const;
+
+type AutomationStepListRow = Pick<AutomationStepRow, keyof typeof STEP_SUMMARY_COLUMNS> & {
+  output?: JsonObject;
+};
+
 function toStep(
-  row: AutomationStepRow,
+  row: AutomationStepListRow,
   runNumbers: number[],
   approvalNumber: number | null,
 ): AutomationRunStep {
@@ -249,7 +371,7 @@ function toStep(
     finishedAt: isoOrNull(row.finishedAt),
     wakeAt: isoOrNull(row.wakeAt),
     inputSummary: stepSummary(row.inputSummary),
-    output: row.output as JsonObject,
+    output: (row.output ?? {}) as JsonObject,
     error: row.error,
     dispatchId: row.dispatchId,
     approvalId: row.approvalId,
@@ -339,21 +461,62 @@ async function tokensForRuns(db: Db, ids: string[]): Promise<Map<string, number>
   );
 }
 
+/**
+ * The columns of a run its answer needs (`toRuns`). A list selects only these: the definition a run froze and the rest
+ * of its scope (a mail's text, a webhook's payload) never leave Postgres for a list.
+ */
+export const RUN_LIST_COLUMNS = {
+  id: automationRuns.id,
+  number: automationRuns.number,
+  burrowId: automationRuns.burrowId,
+  automationId: automationRuns.automationId,
+  version: automationRuns.version,
+  status: automationRuns.status,
+  trigger: automationRuns.trigger,
+  conversationId: automationRuns.conversationId,
+  threadRootId: automationRuns.threadRootId,
+  causalDepth: automationRuns.causalDepth,
+  startedById: automationRuns.startedById,
+  test: automationRuns.test,
+  createdAt: automationRuns.createdAt,
+  startedAt: automationRuns.startedAt,
+  finishedAt: automationRuns.finishedAt,
+  error: automationRuns.error,
+  scope: sql<JsonObject>`jsonb_strip_nulls(jsonb_build_object(
+    'missingAttachments', ${automationRuns.scope}->'missingAttachments',
+    'missingAttachmentsOmitted', ${automationRuns.scope}->'missingAttachmentsOmitted'))`.mapWith(
+    (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v) as JsonObject,
+  ),
+} as const;
+
+/** What `toRuns` reads of a run: the full row, or the list's columns. */
+export type AutomationRunListRow = Pick<AutomationRunRow, keyof typeof RUN_LIST_COLUMNS>;
+
 /** A run with every step in full. */
-export async function toRun(db: Db, row: AutomationRunRow): Promise<AutomationRun> {
+export async function toRun(db: Db, row: AutomationRunListRow): Promise<AutomationRun> {
   return (await toRuns(db, [row]))[0] as AutomationRun;
 }
 
 /** A page's full runs in input order, sharing relational reads without keeping state beyond this call. */
-export async function toRuns(db: Db, rows: readonly AutomationRunRow[]): Promise<AutomationRun[]> {
+export async function toRuns(
+  db: Db,
+  rows: readonly AutomationRunListRow[],
+  options: { summary?: boolean } = {},
+): Promise<AutomationRun[]> {
   if (!rows.length) return [];
   const ids = [...new Set(rows.map((row) => row.id))];
   const [steps, names, tokens] = await Promise.all([
-    db
-      .select()
-      .from(automationRunSteps)
-      .where(inArray(automationRunSteps.runId, ids))
-      .orderBy(automationRunSteps.idx),
+    (options.summary
+      ? db
+          .select(STEP_SUMMARY_COLUMNS)
+          .from(automationRunSteps)
+          .where(inArray(automationRunSteps.runId, ids))
+          .orderBy(automationRunSteps.idx)
+      : db
+          .select()
+          .from(automationRunSteps)
+          .where(inArray(automationRunSteps.runId, ids))
+          .orderBy(automationRunSteps.idx)) as Promise<AutomationStepListRow[]>,
     db
       .select({ id: automations.id, name: automations.name })
       .from(automations)

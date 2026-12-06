@@ -543,10 +543,14 @@ export class HostsService {
    * The fleet in the contract's shape; the series and agents are optional extras. `shared`: what is quiet for a burrow
    * as the caller read it already (one Home read's), used when that burrow is the one the servers belong to.
    */
-  async fleet(shared?: { burrowId: string; quiet: () => Promise<QuietBook> }): Promise<HostFleet> {
+  async fleet(
+    shared?: { burrowId: string; quiet: () => Promise<QuietBook> },
+    options?: { includeSeries?: boolean },
+  ): Promise<HostFleet> {
+    const includeSeries = options?.includeSeries !== false;
     const [fleet, series, agents] = await Promise.all([
       this.fleetRaw(),
-      this.seriesRaw().catch(() => undefined),
+      includeSeries ? this.seriesRaw().catch(() => undefined) : Promise.resolve(undefined),
       this.agentsRaw().catch(() => undefined),
     ]);
     const now = this.deps.clock();

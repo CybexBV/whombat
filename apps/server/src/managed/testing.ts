@@ -57,7 +57,13 @@ import {
 import type { SignedFeedbackSiteCard } from '@whombat/core';
 import { generateKeypair, hexToBytes } from '@whombat/core';
 import { siteKeyFingerprint, verifySiteCard } from '@whombat/core/feedback/drop';
-import { encodeFrame, FrameDecoder, SESSION_INITIAL_STREAM_CREDIT } from '@whombat/protocol';
+import {
+  encodeFrame,
+  FrameDecoder,
+  inflateRawLimited,
+  SESSION_INITIAL_STREAM_CREDIT,
+  SESSION_MAX_DECOMPRESSED_CONTROL_BYTES,
+} from '@whombat/protocol';
 import {
   type ClaimConfirmTags,
   type ClaimMethod,
@@ -972,8 +978,15 @@ export class TestSessionClient {
       const bytes = await this.pipe.receive();
       if (bytes === null) return;
       for (const frame of decoder.push(bytes)) {
-        if (frame.type === 'control') {
-          const decoded = decodeApplianceMessage(frame.payload);
+        if (frame.type === 'control' || frame.type === 'controlDeflate') {
+          const payload =
+            frame.type === 'controlDeflate'
+              ? inflateRawLimited(frame.payload, SESSION_MAX_DECOMPRESSED_CONTROL_BYTES)
+              : frame.payload;
+          const decoded = decodeApplianceMessage(
+            payload,
+            frame.type === 'controlDeflate' ? SESSION_MAX_DECOMPRESSED_CONTROL_BYTES : undefined,
+          );
           // A message type this client's contracts don't know is ignored, as the protocol says (a newer minor's).
           if (!decoded.ok && decoded.kind === 'unknown_type') continue;
           if (!decoded.ok)
@@ -1033,14 +1046,19 @@ export class TestSessionClient {
 
   async hello(
     /** `claimLink`: the claim link's secret a page at the box's own address was opened with. */
-    options: { cachedAuthzGeneration?: number; cachedAccountId?: string; claimLink?: string } = {},
+    options: {
+      cachedAuthzGeneration?: number;
+      cachedAccountId?: string;
+      claimLink?: string;
+      capabilities?: string[];
+    } = {},
     /** The session minor this client speaks (an older app's is lower). */
     minor: number = SESSION_PROTOCOL.minor,
   ): Promise<ApplianceMessage> {
     this.send({
       t: 'hello',
       versions: [{ ...SESSION_PROTOCOL, minor }],
-      capabilities: [
+      capabilities: options.capabilities ?? [
         'events',
         'stream.download',
         'stream.upload',

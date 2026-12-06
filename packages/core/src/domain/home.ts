@@ -896,6 +896,33 @@ export const HomeSummary = z.object({
 });
 export type HomeSummary = z.infer<typeof HomeSummary>;
 
+/** Lightweight thing status for shell sidebars and multi-Whombat status indicators (`home.shell`). */
+export const HomeShellThing = z.object({
+  id: z.string().min(3).max(220),
+  kind: ThingKind,
+  catalogId: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{1,30}$/)
+    .optional(),
+  name: z.string().min(1).max(120),
+  icon: z.string().min(1).max(40),
+  logo: ThingLogo.optional(),
+  status: ThingStatus,
+  reason: z.string().min(1).max(160).optional(),
+  href: HomeHref,
+  partOf: z.string().min(3).max(220).optional(),
+  quietUntil: Timestamp.optional(),
+});
+export type HomeShellThing = z.infer<typeof HomeShellThing>;
+
+/** `home.shell`: lightweight counts and thing statuses for chrome badges, sidebar dots, and multi-Whombat summaries. */
+export const HomeShell = z.object({
+  summary: HomeSummary,
+  things: z.array(HomeShellThing).max(200),
+  generatedAt: Timestamp,
+});
+export type HomeShell = z.infer<typeof HomeShell>;
+
 /** `home.overview`: every section of Home (mock 1), for the viewer. */
 export const HomeOverview = z.object({
   summary: HomeSummary,

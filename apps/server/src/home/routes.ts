@@ -30,7 +30,7 @@ import { onePasswordRefLine } from '../vault/onepassword/inbox';
 import { arrangeOverview, overviewFigures, overviewViews } from './arrange';
 import { listChanges, undoChange } from './changes';
 import { discussOpener } from './discuss';
-import { connectionNoticeRef, homeOverview, watchList } from './overview';
+import { connectionNoticeRef, homeOverview, homeShell, watchList } from './overview';
 import { acknowledgeWatch, ignoreNeedsYou, snoozeNeedsYou } from './snoozes';
 import { listWidgets, moveWidget, removeWidget, widgetPlace } from './widgets';
 
@@ -120,7 +120,10 @@ async function quietLine(
 
 export const oneWhombatRoutes: RouteDef[] = [
   ...chatRoutes,
-  route(api.home.overview, async ({ services, access }) => homeOverview(services, access)),
+  route(api.home.overview, async ({ services, access, protocolMinor }) =>
+    homeOverview(services, access, { protocolMinor }),
+  ),
+  route(api.home.shell, async ({ services, access }) => homeShell(services, access)),
   // The step the assistant offers on a look (look-research.md LR-08): the press is the go-ahead for that one step.
   route(api.looks.fix, async (ctx) => commitAs(ctx, fixLook, { key: ctx.body.key })),
   // Everything that needs a look on a thing, handed to the assistant at once (handle-it.md): read now, then one commit.

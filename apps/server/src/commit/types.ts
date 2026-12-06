@@ -104,6 +104,8 @@ export interface TxSession {
   publish(topic: string, event: RealtimeEvent, options?: PublishOptions): void;
   /** Finishes dependent writes in this transaction after the command has stored its result. */
   beforeCommit(hook: PostCommitHook): void;
+  /** Runs synchronously right after the transaction commits and right before post-commit frames publish. */
+  beforePublish(hook: () => void): void;
   /** Required continuation after the lock is released. Its failure is returned to the caller. */
   complete(hook: CompletionHook): void;
   after(hook: PostCommitHook): void;

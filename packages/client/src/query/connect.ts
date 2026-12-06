@@ -124,6 +124,8 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'files.list',
     // `home.changed` and `widget.updated` travel on `me` (contracts 0.80, CT-336).
     'home.overview',
+    'home.shell',
+    'me.getPreferences',
     'watch.list',
     'widgets.list',
     'chats.list',
@@ -191,11 +193,40 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'hosts.listEnrollments',
     'hosts.manageRead',
     'home.overview',
+    'home.shell',
     'watch.list',
   ],
+  // Ephemeral live server metrics: no reconnect refetch needed (hosts topic handles semantic catch-up).
+  'hosts-metrics': [],
   // Whombat House's topic, retired: the box refuses it, so nothing comes on it.
   house: [],
 };
+
+/** Realtime-backed reads stay fresh for 5 minutes while live updates keep them current. */
+export const LIVE_STALE_TIME_MS = 5 * 60_000;
+
+export const LIVE_STALE_ENDPOINTS = [
+  'conversations.bootstrap',
+  'home.overview',
+  'home.shell',
+  'chats.list',
+  'chats.threads',
+  'hosts.fleet',
+  'automations.list',
+  'notifications.inbox',
+  'channels.list',
+  'work.overview',
+  'work.needsYou',
+  'files.summary',
+  'me.getPreferences',
+] as const;
+
+/** Configure longer `staleTime` for endpoints kept current by realtime subscriptions. */
+export function applyLiveQueryDefaults(queryClient: QueryClient, staleTime = LIVE_STALE_TIME_MS): void {
+  for (const id of LIVE_STALE_ENDPOINTS) {
+    queryClient.setQueryDefaults([QUERY_ROOT, id], { staleTime });
+  }
+}
 
 /** The open conversation's own reads, which its `conv` topic refetches for that conversation only. */
 const CONVERSATION_READS: ReadonlySet<string> = new Set(['messages.list', 'conversations.get']);

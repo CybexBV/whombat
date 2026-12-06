@@ -11,6 +11,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import type { Realtime, WhombatClient } from '@whombat/client';
 import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
+import { applyLiveQueryDefaults } from '@whombat/client/query';
 import {
   type ApplianceSession,
   createSessionPool,
@@ -242,13 +243,17 @@ export function AllWhombatsHost({
         const cached = scopes.current.get(device);
         if (cached && cached.session === handle.session) return cached;
         cached?.queryClient.clear();
+        const pooledQueryClient = new QueryClient({
+          defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
+        });
+        applyLiveQueryDefaults(pooledQueryClient);
         const parts: ScopeParts = {
           device,
           appliance: handle.appliance,
           session: handle.session,
           client: handle.client,
           realtime: createSessionRealtime(handle.session),
-          queryClient: new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: 1 } } }),
+          queryClient: pooledQueryClient,
         };
         scopes.current.set(device, parts);
         return parts;

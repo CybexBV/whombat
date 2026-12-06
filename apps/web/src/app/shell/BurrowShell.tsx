@@ -19,6 +19,7 @@ import { useInboxSplit } from '../../features/chats/inboxNav';
 import { DeskUnlockNotice } from '../../features/desk/DeskUnlock';
 import { useDeskHere } from '../../features/desk/useDeskHere';
 import { MessageFilesProvider } from '../../features/messaging/messageFiles';
+import { withCatalogParts } from '../../i18n/parts';
 import { useOwnerLocaleSync, useWebI18n } from '../../i18n/provider';
 import { appPlaceWords } from '../../i18n/shared';
 import { LinkBanner } from '../../managed/LinkBanner';
@@ -55,8 +56,10 @@ import { useReportScreenView } from './useReportScreenView';
 import { useUnreadIndicator } from './useUnreadIndicator';
 
 /** The servers' task tracker (PX-05): outcome toasts and the task dialog, wherever the person goes meanwhile. */
-const HostTasks = lazy(() =>
-  import('../../features/things/tasks/HostTasks').then((m) => ({ default: m.HostTasks })),
+const HostTasks = lazy(
+  withCatalogParts(['servers'], () =>
+    import('../../features/things/tasks/HostTasks').then((m) => ({ default: m.HostTasks })),
+  ),
 );
 
 /**
@@ -112,10 +115,10 @@ function OwnerShell({ burrow }: { burrow: string }) {
   // The top bar's count turns red only when something that needs the person isn't working.
   const broken = useMemo(
     () =>
-      (home?.needsYou ?? []).some(
+      (home?.needsYouList ?? home?.needsYou ?? []).some(
         (i) => (i.group ?? 'you') === 'you' && needsYouStatusLevel(i) === 'notWorking',
       ),
-    [home?.needsYou],
+    [home?.needsYouList, home?.needsYou],
   );
   const { data: chats } = useChats({ params: { burrow }, query: {} }, { retry: false });
   // Chat (chat-channel.md AP-2401): Chat and Feedback lead the sidebar, with their unread counts.

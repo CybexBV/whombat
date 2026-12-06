@@ -53,8 +53,9 @@ export async function authorizeTopic(
   switch (parsed.kind) {
     case 'burrow':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
-    // A burrow's server events (contracts 0.80, CT-339), like `burrow`.
+    // A burrow's server events and live metrics (owner-only, like `burrow`).
     case 'hosts':
+    case 'hosts-metrics':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
     case 'me':
       return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
@@ -124,6 +125,7 @@ function aboutOwnAccount(event: RealtimeEvent, memberId: string): boolean {
     case 'notification.created':
       return event.item.principalId === memberId && event.item.approval === null;
     case 'notification.read':
+    case 'preferences.updated':
       return true;
     default:
       return false;

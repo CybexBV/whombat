@@ -11,9 +11,10 @@ import {
   newId,
   normalizeLocaleTag,
   type Preferences,
+  topics,
 } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { accounts, devices, liveActivities, notifications } from '../db/schema/index';
+import { accounts, devices, liveActivities, notifications, principals } from '../db/schema/index';
 import { publishNotificationsRead, unreadNotifications } from '../domain/notification-read';
 import { clearReadThreads } from '../domain/notify';
 import { notifyLocaleChanged } from '../i18n/locale';
@@ -51,6 +52,13 @@ export async function updatePreferences(
     // Replaced whole too: when threads settle by themselves (docs/decisions/chat-settle.md).
     if (patch.chat !== undefined) next.chat = ChatPreferences.parse(patch.chat);
     await tx.update(accounts).set({ preferences: next }).where(eq(accounts.id, accountId));
+    const people = await tx
+      .select({ id: principals.id })
+      .from(principals)
+      .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')));
+    for (const p of people) {
+      session.publish(topics.me(p.id), { type: 'preferences.updated', preferences: next });
+    }
     if (localeUpdated) {
       session.after(async () => {
         notifyLocaleChanged(services, accountId, next.locale ?? null);

@@ -33,7 +33,8 @@ import {
 /* What Home reads -------------------------------------------------------------------------------------------------- */
 
 /** `home.overview` as Home's sections read it. */
-export type HomeInput = Pick<HomeOverview, 'summary' | 'needsYou' | 'things' | 'widgets'>;
+export type HomeInput = Pick<HomeOverview, 'summary' | 'needsYou' | 'things' | 'widgets'> &
+  Partial<Pick<HomeOverview, 'needsYouList'>>;
 
 /* Your things ------------------------------------------------------------------------------------------------------ */
 
@@ -288,12 +289,14 @@ export interface HomeSectionsOptions {
 export function homeSections(overview: HomeInput, options: HomeSectionsOptions): HomeSection[] {
   const { now, timeZone, locale } = options;
   const sections: HomeSection[] = [];
-  if (overview.needsYou.length > 0) {
+  const needsYouItems =
+    overview.needsYouList && overview.needsYouList.length > 0 ? overview.needsYouList : overview.needsYou;
+  if (needsYouItems.length > 0) {
     sections.push({
       kind: 'needsYou',
-      count: Math.max(overview.summary.needsYou, overview.needsYou.length),
-      items: [...overview.needsYou],
-      rows: needsYouRows(overview.needsYou, now, timeZone, undefined, locale),
+      count: Math.max(overview.summary.needsYou, needsYouItems.length),
+      items: [...needsYouItems],
+      rows: needsYouRows(needsYouItems, now, timeZone, undefined, locale),
     });
   }
   if (options.servers) {

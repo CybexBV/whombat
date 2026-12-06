@@ -35,21 +35,20 @@ import {
   thingId,
   UPTIME_ID,
 } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { settingsCopyOf } from '../changes/copies/view';
 import { logoOf } from '../connections/look';
 import { type ConnectionViewer, isVisibleTo, toolRowsOf } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import { connectorsOf } from '../connections/views';
-import { catalogConnections } from '../db/schema/index';
+import { catalogConnections, changes, lookResearches } from '../db/schema/index';
 import { DEVICE_CATALOG_ID, type DeviceSkillRow, skillById, skillOfConnection } from '../devices/store';
 import { exposurePageNotices } from '../exposure/lines';
-import { listChanges } from '../home/changes';
 import { burrowLocale } from '../i18n/locale';
 import { localizeTree } from '../i18n/phrases';
 import { withUptime } from '../incidents/history';
 import { notFound } from '../lib/errors';
-import { liveResearches } from '../looks/research';
+import { lookResearchOf } from '../looks/research';
 import type { Services } from '../services';
 import { worksOnPage } from '../works/page';
 import { type AccountTarget, accountPage, findAccount } from './accounts/index';
@@ -89,7 +88,7 @@ import {
   DISK_PCT_KEY,
   POINTS_KEEP_MS,
   RTT_KEY,
-  readPoints,
+  readPointsOver,
   UP_COUNT_KEY,
   UP_KEY,
 } from './points';
@@ -104,7 +103,7 @@ import {
   readMachine,
   resolveRunsOn,
 } from './runs-on';
-import { DEFAULT_RANGE, forecastFull, type PageRange } from './series';
+import { DEFAULT_RANGE, forecastFull, type PageRange, RANGE_MS } from './series';
 import { clip, dayMonth, line, span } from './words';
 
 /** What the page is about, as the caller may see it. */
@@ -174,10 +173,29 @@ function accessLine(row: CatalogConnectionRow): ThingLine {
   return line(`Whombat may **do things** · ${kindFor(row)?.asksFirst ?? 'deleting asks first'}`);
 }
 
-/** Whether the viewer has changes recorded on this thing (the panel is left out without any). */
-async function hasChanges(services: Services, viewer: ConnectionViewer, thing: string, now: Date) {
-  const { changes } = await listChanges(services.db, viewer.principal, { limit: 1, thing, now });
-  return changes.length > 0;
+const DAY_MS = 24 * 3600_000;
+/** How far back the generic slots look (their uptime and typical answer are over 7 days). */
+const GENERIC_WEEK_MS = 7 * DAY_MS;
+
+/**
+ * Whether the viewer has changes recorded on this thing (the panel is left out without any): the changes `Changes
+ * here` lists for it (the burrow's, about this thing), one row looked at.
+ */
+async function hasChanges(services: Services, viewer: ConnectionViewer, thing: string) {
+  const at = thing.indexOf(':');
+  if (at < 0) return false;
+  const [row] = await services.db
+    .select({ one: sql<number>`1` })
+    .from(changes)
+    .where(
+      and(
+        eq(changes.burrowId, viewer.principal.burrowId),
+        eq(changes.subjectKind, thing.slice(0, at)),
+        eq(changes.subjectId, thing.slice(at + 1)),
+      ),
+    )
+    .limit(1);
+  return !!row;
 }
 
 /**
@@ -232,15 +250,24 @@ export async function connectionPage(
   const range = offeredRange(asked, kind?.ranges);
   // The kind's read starts now (its page part finds it in the cache) while Whombat finds what it runs on.
   kind?.prefetch?.(services, row, now, timeZone).catch(() => undefined);
+  // The response time over the range: at least a day (for Problems), and a week when the page will be the generic one
+  // (its uptime is over 7 days) — a connection without a kind; a kind whose view turns out bare reads its week below.
+  const answersOver = (generic: boolean) => Math.max(RANGE_MS[range], DAY_MS, generic ? GENERIC_WEEK_MS : 0);
+  const answersMs = answersOver(!kind);
   const [resolved, points, quiet] = await Promise.all([
     within(resolveRunsOn(services, viewer.burrowId, row), 5_000, null as ResolvedMachine | null),
-    // The response time over the range (at least a day, for Problems) and the disk over 30 days (its forecast).
-    readPoints(
+    // The disk over 30 days, for its forecast: only a connection Whombat reads a machine's disk for has those points.
+    readPointsOver(
       services.db,
       row.id,
-      [RTT_KEY, UP_KEY, UP_COUNT_KEY, DISK_PCT_KEY, DISK_GB_KEY],
+      {
+        [RTT_KEY]: answersMs,
+        [UP_KEY]: answersMs,
+        [UP_COUNT_KEY]: answersMs,
+        [DISK_PCT_KEY]: POINTS_KEEP_MS,
+        [DISK_GB_KEY]: POINTS_KEEP_MS,
+      },
       now,
-      POINTS_KEEP_MS,
     ),
     thingQuiet(services.db, row.burrowId, id),
   ]);
@@ -264,7 +291,7 @@ export async function connectionPage(
   const [view, tools, changed, partOf, connected, states, works, exposure, copy] = await Promise.all([
     kind ? kind.page(ctx) : Promise.resolve(null as KindView | null),
     toolRowsOf(services.db, row.id),
-    hasChanges(services, viewer, id, now),
+    hasChanges(services, viewer, id),
     within(partOfServer(services, viewer.burrowId, row), 5_000, null),
     connectedByLine(services, row, viewer, timeZone),
     thingStates(services.db, id),
@@ -280,16 +307,27 @@ export async function connectionPage(
   const misplaced = view?.slots ? slotProblems(view) : [];
   if (misplaced.length)
     services.log.warn({ catalogId: row.catalogId, problems: misplaced }, 'service page: slots out of place');
-  const rtt = points.get(RTT_KEY) ?? [];
   // A connection without a kind, and a kind whose read gave nothing to show, get the page's own slots: how it answers.
   // A kind that opens on a tab of its own keeps its Summary to its notices and closing panels: nothing there answers.
   const lead = view?.lead && view.tabs.some((t) => t.key === view.lead) ? view.lead : null;
+  const generic = !view?.slots && !lead && (!view || bareView(view));
+  // The generic slots say the week: a kind's bare view whose range was shorter reads its week now.
+  const answers =
+    generic && answersOver(true) > answersMs
+      ? await readPointsOver(
+          services.db,
+          row.id,
+          { [RTT_KEY]: GENERIC_WEEK_MS, [UP_KEY]: GENERIC_WEEK_MS, [UP_COUNT_KEY]: GENERIC_WEEK_MS },
+          now,
+        )
+      : points;
+  const rtt = answers.get(RTT_KEY) ?? [];
   const slotted: Pick<KindView, 'panels' | 'slots'> | null = view?.slots
     ? view
     : lead
       ? { panels: view?.panels ?? [] }
-      : !view || bareView(view)
-        ? genericSlots(row, rtt, now, timeZone, points.get(UP_KEY), points.get(UP_COUNT_KEY))
+      : generic
+        ? genericSlots(row, rtt, now, timeZone, answers.get(UP_KEY), answers.get(UP_COUNT_KEY))
         : null;
   const problem = view?.problem ?? null;
 
@@ -564,6 +602,17 @@ export function refreshOf(view: Pick<KindView, 'refreshS' | 'refreshing'>): numb
   return view.refreshing ? Math.min(own, REFRESHING_S) : own;
 }
 
+/** Keep every tab's header and count, but send panels only for the requested tab when one is named. */
+function filterPageTab(page: ThingPage, tab: string | undefined): ThingPage {
+  if (!tab) return page;
+  const active = page.tabs.some((t) => t.key === tab) ? tab : page.tabs[0]?.key;
+  if (!active) return page;
+  return {
+    ...page,
+    tabs: page.tabs.map((t) => (t.key === active ? t : { ...t, panels: [] })),
+  };
+}
+
 /** `things.page`: the page of a thing the viewer may see, over `range` (a range it doesn't offer: 24 hours). */
 export async function thingPage(
   services: Services,
@@ -571,8 +620,9 @@ export async function thingPage(
   value: string,
   timeZone: string,
   range: PageRange = DEFAULT_RANGE,
+  tab?: string,
 ): Promise<ThingPage> {
-  const page = await thingPageInEnglish(services, viewer, value, timeZone, range);
+  const page = filterPageTab(await thingPageInEnglish(services, viewer, value, timeZone, range), tab);
   // Kinds write their pages in English; the person reads them in their own language.
   return localizeTree(page, await burrowLocale(services, viewer.burrowId));
 }
@@ -618,9 +668,20 @@ async function withPageResearch(
   viewer: ConnectionViewer,
   page: ThingPage,
 ): Promise<ThingPage> {
-  const research = await liveResearches(services.db, viewer.burrowId).catch(() => null);
-  const found = research?.get(page.id);
-  return found ? { ...page, research: found } : page;
+  // Only this thing's research, not the burrow's every look.
+  const rows = await services.db
+    .select()
+    .from(lookResearches)
+    .where(
+      and(
+        eq(lookResearches.burrowId, viewer.burrowId),
+        eq(lookResearches.lookKey, page.id),
+        isNull(lookResearches.goneAt),
+      ),
+    )
+    .catch(() => null);
+  const row = rows?.at(-1);
+  return row ? { ...page, research: lookResearchOf(row) } : page;
 }
 
 /** Whether a person may see a thing (a widget kept on its page, CP-14); servers when this burrow sees them. */

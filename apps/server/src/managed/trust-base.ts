@@ -5,6 +5,7 @@ import type { ClaimMethod } from '@whombat/protocol/claim';
 import { type DirectRoute, HOSTED_APP_ORIGIN, MEMBERS_MINOR } from '@whombat/protocol/session';
 import { ClientFloor } from '@whombat/release';
 import { and, asc, eq } from 'drizzle-orm';
+import type { BurrowAccess } from '../auth/request';
 import { readingBack } from '../commit/scope';
 import { managedAppOrigin, managedPasskeyRelyingParty } from '../config';
 import type { Tx } from '../db/client';
@@ -13,6 +14,7 @@ import {
   applianceEndpoints,
   applianceState,
   applianceStateColumns,
+  burrows,
   type EndpointPlatform,
   principals,
   screens,
@@ -258,6 +260,49 @@ export abstract class TrustBase {
       return { ok: true, member };
     }
     return { ok: true };
+  }
+
+  /**
+   * Combined per-request principal re-check and burrow membership lookup in one SQL query (zero TTL staleness).
+   * Preserves exact revocation, authzGeneration, and member-removal semantics while avoiding 2 extra round-trips.
+   */
+  async recheckWithBurrow(
+    principal: SessionPrincipal,
+    burrowSlug: string,
+  ): Promise<
+    | { ok: true; member?: MemberSession; access?: BurrowAccess }
+    | { ok: false; reason: 'revoked' | 'authz_changed'; generation: number }
+  > {
+    if (!principal.endpoint || !principal.account || isMemberSession(principal)) {
+      return this.recheck(principal);
+    }
+    const [row] = await this.db
+      .select({
+        revokedAt: applianceEndpoints.revokedAt,
+        gen: accounts.authzGeneration,
+        burrow: burrows,
+        person: principals,
+      })
+      .from(applianceEndpoints)
+      .innerJoin(accounts, eq(accounts.id, applianceEndpoints.accountId))
+      .leftJoin(burrows, eq(burrows.slug, burrowSlug))
+      .leftJoin(
+        principals,
+        and(
+          eq(principals.burrowId, burrows.id),
+          eq(principals.accountId, accounts.id),
+          eq(principals.kind, 'person'),
+        ),
+      )
+      .where(eq(applianceEndpoints.id, principal.endpoint.id));
+    if (!row || row.revokedAt) return { ok: false, reason: 'revoked', generation: row?.gen ?? 0 };
+    if (row.gen !== principal.authzGeneration)
+      return { ok: false, reason: 'authz_changed', generation: row.gen };
+    const access =
+      row.burrow && row.person && !row.person.memberRemovedAt
+        ? { burrow: row.burrow, principal: row.person }
+        : undefined;
+    return access ? { ok: true, access } : { ok: true };
   }
 
   /** The account as the protocol's `PrincipalSummary` names it (CT-16): the account and its burrow principals. */

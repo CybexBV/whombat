@@ -20,6 +20,7 @@ import {
   DONE_RECENTLY_MAX,
   type HomeOverview,
   type HomeRef,
+  type HomeShell,
   type InboxLine,
   isAgentConnection,
   isGatewayConnection,
@@ -40,6 +41,7 @@ import {
   type WorkingTask,
 } from '@whombat/core';
 import { APPROVAL_ASK_WORDS, approvalAskWords } from '@whombat/core/approvals';
+import { UNIFIED_APP_MINOR, WIRE_EFFICIENCY_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, gt, gte, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import { financeCardHref, financeCardWaits, isFinanceData } from '../approvals/finance-card';
 import { windowStartOf } from '../care/window';
@@ -457,7 +459,21 @@ async function questionItems(
  */
 async function visibleConnections(db: Db, viewer: PrincipalRow) {
   const rows = await db
-    .select()
+    .select({
+      id: catalogConnections.id,
+      burrowId: catalogConnections.burrowId,
+      catalogId: catalogConnections.catalogId,
+      label: catalogConnections.label,
+      baseUrl: catalogConnections.baseUrl,
+      status: catalogConnections.status,
+      glance: catalogConnections.glance,
+      glanceAt: catalogConnections.glanceAt,
+      fields: catalogConnections.fields,
+      lastWorkedAt: catalogConnections.lastWorkedAt,
+      checkedAt: catalogConnections.checkedAt,
+      updatedAt: catalogConnections.updatedAt,
+      logo: catalogConnections.logo,
+    })
     .from(catalogConnections)
     .where(eq(catalogConnections.burrowId, viewer.burrowId));
   return rows.filter((r) => homeShowsConnection(r.catalogId));
@@ -1313,12 +1329,18 @@ function settledConnectionItem(
   };
 }
 
-/** `home.overview`: every section of Home for the viewer (mock 1; home-redesign.md HR-20). */
+/** `home.overview`: every section of Home for the viewer. */
 export async function homeOverview(
   services: Services,
   viewer: HomeViewer,
+  options?: { protocolMinor?: number },
 ): Promise<HomeOverview & { chats: HomeChat[] }> {
   const now = services.clock();
+  const minor = options?.protocolMinor;
+  // Modern apps (>= 88) read widgets on Thing pages via `widgets.list`, never `home.overview.widgets`.
+  const skipWidgets = minor !== undefined && minor >= UNIFIED_APP_MINOR;
+  // Updated apps (>= 103) read `needsYouList` directly and never render legacy `automationsToday`/`doneRecently`.
+  const lean = minor !== undefined && minor >= WIRE_EFFICIENCY_MINOR;
   // Every section's common reads once (the chats with the agent for Needs you, Working on and Chats among them).
   const reads = homeReads(services, viewer, now);
   const chats = reads.chats();
@@ -1329,16 +1351,18 @@ export async function homeOverview(
       chats.then((c) => workingOn(services.db, c)),
       chats.then((c) => chatTurns(services.db, c)),
       thingsOf(services, viewer, now, reads),
-      automationsToday(services.db, viewer.principal, viewer.burrow, now),
-      listWidgets(services.db, viewer.principal, now),
-      doneRecently(services.db, viewer.principal, now, DONE_RECENTLY_MAX),
+      lean ? Promise.resolve([]) : automationsToday(services.db, viewer.principal, viewer.burrow, now),
+      skipWidgets
+        ? Promise.resolve([])
+        : listWidgets(services.db, viewer.principal, now, undefined, { maxPoints: 96 }),
+      lean ? Promise.resolve([]) : doneRecently(services.db, viewer.principal, now, DONE_RECENTLY_MAX),
       watchListOf(services, viewer, { state: 'all' }, now, reads),
       doneToday(services.db, viewer.principal, now, viewer.burrow.timeZone),
     ]);
   // An older app's Watch badge: the open items that aren't heads-ups, worst first.
   const watch = watchAll.items.filter((i) => i.state === 'open' && i.nature !== 'fyi');
-  // The assistant's questions wait in their own thread, as a card above its reply box; the Inbox doesn't list them
-  // (docs/decisions/inbox.md). They still make their chat wait for the person, and the desk still asks them.
+  // The assistant's questions wait in their own thread, as a card above its reply box; the Inbox doesn't list them.
+  // They still make their chat wait for the person, and the desk still asks them.
   const open = needs.items.filter(inInbox);
   const all = needsYouListAll({
     open,
@@ -1357,12 +1381,12 @@ export async function homeOverview(
       // room for.
       needsYou: needsYouCount(all),
       working: working.count,
-      // Watch is sorted worst first: its first item's severity colours an older app's badge (sidebar.md SB-02).
+      // Watch is sorted worst first: its first item's severity colours an older app's badge.
       problems: watch.length,
       ...(watch[0] ? { worst: watch[0].severity } : {}),
     },
-    // An older app's Needs you: only the kinds it knows (the newer ones are in the list alone, NYL-11).
-    needsYou: open.filter((i) => NEEDS_YOU_FIRST_KINDS.includes(i.kind)).slice(0, 50),
+    // Legacy apps (< 103) read `needsYou`; updated apps read `needsYouList` directly without duplicate payload bytes.
+    needsYou: lean ? [] : open.filter((i) => NEEDS_YOU_FIRST_KINDS.includes(i.kind)).slice(0, 50),
     needsYouList: all.slice(0, NEEDS_YOU_LIST_MAX),
     ...(unchecked.length ? { needsYouUnchecked: unchecked } : {}),
     chats: homeChats(mine.lines, {
@@ -1377,6 +1401,50 @@ export async function homeOverview(
     doneRecently: done,
     doneToday: finished,
     arranged: arrangedOf(viewer.burrow),
+    generatedAt: now.toISOString(),
+  };
+}
+
+/** `home.shell`: lightweight counts and thing status dots for chrome badges and sidebars. */
+export async function homeShell(services: Services, viewer: HomeViewer): Promise<HomeShell> {
+  const now = services.clock();
+  const reads = homeReads(services, viewer, now);
+  const chats = reads.chats();
+  const [needs, working, thingList, watchAll] = await Promise.all([
+    needsYouOf(services, viewer, now, reads),
+    chats.then((c) => workingOn(services.db, c)),
+    thingsOf(services, viewer, now, reads),
+    watchListOf(services, viewer, { state: 'all' }, now, reads),
+  ]);
+  const watch = watchAll.items.filter((i) => i.state === 'open' && i.nature !== 'fyi');
+  const open = needs.items.filter(inInbox);
+  const all = needsYouListAll({
+    open,
+    quiet: needs.quiet.filter(inInbox),
+    watch: watchAll.items,
+    names: thingNames(thingList),
+    research: needs.research,
+  });
+  return {
+    summary: {
+      needsYou: needsYouCount(all),
+      working: working.count,
+      problems: watch.length,
+      ...(watch[0] ? { worst: watch[0].severity } : {}),
+    },
+    things: thingList.map((t) => ({
+      id: t.id,
+      kind: t.kind,
+      ...(t.catalogId ? { catalogId: t.catalogId } : {}),
+      name: t.name,
+      icon: t.icon,
+      ...(t.logo ? { logo: t.logo } : {}),
+      status: t.status,
+      ...(t.reason ? { reason: t.reason } : {}),
+      href: t.href,
+      ...(t.partOf ? { partOf: t.partOf } : {}),
+      ...(t.quietUntil ? { quietUntil: t.quietUntil } : {}),
+    })),
     generatedAt: now.toISOString(),
   };
 }

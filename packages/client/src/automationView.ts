@@ -270,7 +270,7 @@ export function automationTile(
   names?: Pick<PlanNames, 'connectionLabel'>,
   locale?: string | null,
 ): AutomationTileView {
-  const trigger = (a.definition ?? a.draft)?.triggers[0];
+  const trigger = (a.definition ?? a.draft)?.triggers[0] ?? a.glance?.triggers?.[0];
   const source = a.glance?.source ?? (trigger ? SOURCE_OF[trigger.kind] : 'manual');
   const repo = a.glance?.repo ?? (trigger?.kind === 'github' ? trigger.repo : null);
   const slash = repo?.indexOf('/') ?? -1;
@@ -284,7 +284,10 @@ export function automationTile(
 function trackerName(a: Automation, names: Pick<PlanNames, 'connectionLabel'> | undefined): string | null {
   const words = automationTrackerWords(a);
   if (!unknownTracker(words)) return words.product;
-  const connectionId = (a.definition ?? a.draft)?.triggers.flatMap((t) =>
+  const glanceProduct = a.glance?.trackerProduct?.trim();
+  if (glanceProduct && !unknownTracker({ product: glanceProduct })) return glanceProduct;
+  const triggers = (a.definition ?? a.draft)?.triggers ?? a.glance?.triggers ?? [];
+  const connectionId = triggers.flatMap((t) =>
     t.kind === 'tracker' || t.kind === 'helpdesk' ? [t.connectionId] : [],
   )[0];
   return (connectionId && names?.connectionLabel?.(connectionId)?.trim()) || null;
@@ -409,7 +412,8 @@ function orWords(first: string, second: string, locale?: string | null): string 
 
 /** When it runs next: a known time, the event that starts it, or that it doesn't run. */
 export function nextRunText(
-  a: Pick<Automation, 'status' | 'currentVersion' | 'nextRunAt' | 'definition'>,
+  a: Pick<Automation, 'status' | 'currentVersion' | 'nextRunAt' | 'definition'> &
+    Partial<Pick<Automation, 'glance'>>,
   now: Date,
   timeZone: string,
   locale?: string | null,
@@ -418,7 +422,7 @@ export function nextRunText(
   if (a.currentVersion === null) return text.noNextYet;
   if (a.status !== 'published') return text.noNext;
   if (a.nextRunAt) return text.nextRun(runMoment(a.nextRunAt, now, timeZone, locale));
-  const triggers = a.definition?.triggers ?? [];
+  const triggers = a.definition?.triggers ?? a.glance?.triggers ?? [];
   const event = nextEvent(triggers, locale);
   const when = nextWhen(triggers, locale);
   if (event && when) return orWords(text.nextOn(event), when, locale);

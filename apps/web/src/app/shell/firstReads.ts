@@ -61,20 +61,15 @@ export function warmBurrow(services: AppServices, burrow: string, pathname: stri
         services.openTiming?.mark('rooms');
         const ref = room ? chatRoomsOf(list.chats)[room] : undefined;
         if (!ref || !room) return;
-        const input = { params: { burrow, conversationId: ref.id } };
-        // Live updates before the history, as the room asks them, so nothing posted meanwhile is missed. A subscription
-        // reaches the box only while the realtime is connected, which the shell does once it mounts: connect it here
-        // (again is a no-op), or the history would be asked first.
+        // Live updates before the room's threads, so nothing posted meanwhile is missed. A subscription reaches the
+        // box only while the realtime is connected, which the shell does once it mounts: connect it here (again is a
+        // no-op), or the threads would be asked first.
         realtime?.connect();
         const release = realtime?.subscribe(topics.conversation(ref.id));
         if (release) setTimeout(release, HOLD_MS);
-        void ensure(queries.endpoint(api.conversations.get, input));
-        // The room needs working/settling metadata too; share the screen's exact query and keep history separate.
-        void queryClient.prefetchInfiniteQuery(
-          queries.chats.threadsInfinite({ params, query: { room, state: 'open' } }),
-        );
+        // Chat and Feedback render the thread list directly rather than top-level room messages.
         void queryClient
-          .fetchInfiniteQuery(queries.messages.listInfinite(input))
+          .prefetchInfiniteQuery(queries.chats.threadsInfinite({ params, query: { room, state: 'open' } }))
           .then(() => services.openTiming?.mark('history'))
           .catch(() => undefined);
       })

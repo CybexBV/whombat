@@ -8,6 +8,7 @@ export * from './bytes.js';
 export * from './claim/index.js';
 export * from './collab.js';
 export * from './console.js';
+export * from './deflate.js';
 export * from './direct.js';
 export * from './edition.js';
 export * from './frame.js';

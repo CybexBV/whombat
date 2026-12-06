@@ -124,6 +124,55 @@ export function patchLiveEndpoint<T>(
 
 const refreshBatches = new WeakMap<QueryClient, Set<Query>>();
 const pendingRefreshes = new WeakMap<Query, Promise<unknown>>();
+const hiddenDeferred = new WeakMap<QueryClient, Set<Query>>();
+const deferredClients = new Set<WeakRef<QueryClient>>();
+const deferredClientRefs = new WeakMap<QueryClient, WeakRef<QueryClient>>();
+let visibilityListening = false;
+
+/** True in a browser tab currently hidden from view; refetches wait until the tab returns. */
+export function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function flushDeferredOnVisible(): void {
+  if (typeof document === 'undefined' || document.visibilityState === 'hidden') return;
+  for (const ref of [...deferredClients]) {
+    deferredClients.delete(ref);
+    const qc = ref.deref();
+    if (!qc) continue;
+    deferredClientRefs.delete(qc);
+    const pending = hiddenDeferred.get(qc);
+    hiddenDeferred.delete(qc);
+    if (!pending?.size) continue;
+    const cache = qc.getQueryCache();
+    const toRefresh = [...pending].filter((q) => cache.get(q.queryHash) === q && q.state.isInvalidated);
+    if (toRefresh.length) invalidateAfterFetch(qc, toRefresh);
+  }
+  if (deferredClients.size === 0 && visibilityListening) {
+    document.removeEventListener('visibilitychange', flushDeferredOnVisible);
+    visibilityListening = false;
+  }
+}
+
+function deferUntilVisible(qc: QueryClient, queries: Iterable<Query>): void {
+  let set = hiddenDeferred.get(qc);
+  if (!set) {
+    set = new Set();
+    hiddenDeferred.set(qc, set);
+  }
+  for (const q of queries) set.add(q);
+  if (typeof document === 'undefined') return;
+  let ref = deferredClientRefs.get(qc);
+  if (!ref) {
+    ref = new WeakRef(qc);
+    deferredClientRefs.set(qc, ref);
+  }
+  deferredClients.add(ref);
+  if (!visibilityListening) {
+    document.addEventListener('visibilitychange', flushDeferredOnVisible);
+    visibilityListening = true;
+  }
+}
 
 type ReadPatch = (response: unknown, current: unknown) => unknown;
 interface PendingRead {
@@ -216,6 +265,14 @@ function refreshInvalidated(qc: QueryClient): void {
     void pending.then(refresh, refresh);
   }
   if (!ready.size) return;
+  if (isDocumentHidden()) {
+    deferUntilVisible(qc, ready);
+    void qc.invalidateQueries(
+      { predicate: (query) => ready.has(query), refetchType: 'none' },
+      { cancelRefetch: false },
+    );
+    return;
+  }
   void qc.invalidateQueries({ predicate: (query) => ready.has(query) }, { cancelRefetch: false });
   for (const query of ready) {
     const reading = query.promise;

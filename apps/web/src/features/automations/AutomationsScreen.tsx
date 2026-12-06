@@ -76,6 +76,7 @@ export function AutomationsScreen({ burrow, asking = false, onAsked }: Automatio
   const { tag: uiLocale } = useWebI18n();
   const { data, error, isPending, refetch, isRefetching, dataUpdatedAt } = useAutomations({
     params: { burrow },
+    query: { view: 'summary' },
   });
   const { words } = useTheAgent(burrow);
   const page = overviewWords(words.name);
