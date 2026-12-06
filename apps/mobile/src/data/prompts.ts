@@ -365,15 +365,19 @@ export function samePromptAi(a: PromptAi | null, b: PromptAi | null): boolean {
 }
 
 /**
- * What Save sends: trimmed, an empty description or question as none, and the question, “Let it improve nearby code”,
- * the merge and the AI only on a prompt for a repository.
+ * What Save sends: trimmed, and the question, “Let it improve nearby code”, the merge and the AI only on a prompt for a
+ * repository. An empty description or question is left out unless the saved prompt (`saved`) had one (then it is sent
+ * as none, which clears it): a Whombat from before descriptions refuses those fields, and left out they keep what the
+ * prompt had.
  */
-export function promptDraftBody(d: PromptDraft): SavePromptBody {
+export function promptDraftBody(d: PromptDraft, saved: PromptDraft | null = null): SavePromptBody {
+  const description = d.description.trim();
+  const ask = (d.onRepository && d.ask.trim()) || '';
   return {
     title: d.title.trim(),
-    description: d.description.trim() || null,
+    ...(description || saved?.description.trim() ? { description: description || null } : {}),
     text: d.text.trim(),
-    ask: (d.onRepository && d.ask.trim()) || null,
+    ...(ask || saved?.ask.trim() ? { ask: ask || null } : {}),
     onRepository: d.onRepository,
     ownIt: d.onRepository && d.ownIt,
     merge: d.onRepository && d.merge,

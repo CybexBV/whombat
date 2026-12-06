@@ -46,7 +46,7 @@ export const UpdateNoteFacts = z.object({
   /** When the update installed. */
   at: Timestamp,
   changes: z.array(UpdateNoteChange).max(UPDATE_NOTE_PARTS.length),
-  /** The changelog's days after the earlier release's day up to this one's, newest first. */
+  /** The changelog's days from the earlier release's day up to this one's, newest first. */
   changelog: z.array(UpdateNoteDay).max(UPDATE_NOTE_DAYS_MAX),
   /** More updates than one since the person was last told (the box was off, or the earlier note wasn't read yet). */
   several: z.literal(true).optional(),
