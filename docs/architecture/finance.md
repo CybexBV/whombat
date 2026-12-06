@@ -41,7 +41,8 @@ the web app.
   - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
     accounts, months, the ledger, open items);
   - `roles.ts`: masking account roles a caller's session minor or this runtime doesn't know, and keeping them on saves;
-  - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
+  - `assistant/`: the assistant's tools (`tools.ts`), the words of the owner's cards (`cards.ts`) and its help with To
+    do (`money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
   - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `consent.ts`, `waiting.ts`, `scan-read.ts` and `scan-worker.ts`,
@@ -3446,11 +3447,71 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 | Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report`, `_mail_test` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
+| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document` | Two reads, one card that carries many of To do's answers, and a file from the owner's Chat put into Finance (below). |
 
 `finance_mail_test` runs a mailbox's test run (`assistant/mail-test.ts`, see Mail intake): the mailbox it names, else
 the one Finance reads, else the only one there is; the folders Finance reads of it with their businesses, or for one
 not added yet its suggested folder (all received mail on Gmail, else the inbox) for every business. One call waits up
 to 50 seconds; a run still reading answers how far it got, and a call with its `trialId` waits for the rest.
+
+**Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`; tools in
+`packages/core/src/contracts/mcp-finance-help.ts`). The tools' descriptions tell the assistant to talk like a colleague,
+in plain words without account numbers, ids or bookkeeping words, and to ask about one group at a time.
+
+- `finance_money_summary` reads, per business, the figures Finance's overview shows (`overview.ts`): the bank balance
+  with the day of its latest statement, this year's result, this period's VAT, what to keep aside, what is owed both
+  ways and how many customer invoices are late, with the box's today. `yoursToSpend` is what the owner may spend, from
+  `yoursToSpendOf`; while that answers null the assistant says the balance and what to keep aside, never a sum of its
+  own.
+- `finance_todo_digest` reads To do itself (`todo.ts`, as the newest app reads it, a page of 50 at a time) and gives
+  it by kind as counts with a few samples: ready to book, payments asking what they were for grouped by who was paid
+  (card payments by the shop their words name) with every payment's id, suppliers waiting for one choice with the
+  suggested one, “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT
+  returns.
+- `finance_propose_answers` puts many answers on one card. It carries only these: a waiting payment's quick answer
+  (`finance.bankAnswer`'s answers, a cost with *receipt lost* or *no receipt for this* in its category included), a
+  supplier's choice (`finance.supplierChoice`), the business of one document waiting for “Which business?”
+  (`finance.dossiersRoute`), a “Which business?” group's business or *Private* (`finance.dossiersAnswerGroup`),
+  how a receipt or other item was paid (`finance.itemAnswer`: own money, the business's cash, *Later*) and *Later* on a
+  setup question (`finance.setupDismiss` with `later`). Up to 200, each item once. Before any card the box reads what
+  waits now (`readyAnswers`) and turns each proposal into the owner command's own input, with its draft, version or
+  open amount as To do shows it and what the box read about the item (party, day, amount). An answer To do doesn't
+  offer, an item that no longer waits or one proposed twice refuses the whole call with `not_ready`, naming each one
+  and why, and no card is made.
+- `finance_add_document` takes a file the owner sent in this turn's own Chat (the same check as reading it): a photo,
+  PDF or e-invoice. A photo goes as a receipt, a PDF as a document, unless the assistant says which. It is stored as
+  the owner's own upload (`financeAddDocument`: their upload row, the same archive, HEIF refused for a receipt), so
+  reading, routing and a receipt to type follow as for their upload. A document keeps the business the owner named as
+  the hint routing weighs, as a mail folder's; a receipt goes in the owner's only business, and with more than one it
+  waits for their choice (`waitsForBusiness`), since placing a receipt is the owner's own choice. Nothing is booked, so
+  it has no card.
+
+**The card of answers** (`financeAnswerBatch`, `askAnswers`). Its title (“Answer 14 questions in Finance”) and the
+assistant's line above it (`cardText`: “I put your 14 answers on one card. Check them and say yes. To change one, say no
+and tell me which.”) name no amounts or names, and its question names nothing (“Use these answers?”). Its target is the
+business when every answer is for one, else Finance. “What happens” has one line per group of the same answer, with how
+many and their total when they share a currency (“5 payments to Example Hosting B.V. → to sort out with your
+accountant · €605,00”), grouped by core's `groupAnswerLines`; then “One by one:” and every item of each group of more
+than one (party, day, amount and its answer). An answer alone in its group shows as its item. Every line stays on the
+card: the yes does exactly what it lists. The explainer adds that each answer is used as the owner's own tap would and
+one that changed since is left as it is. Cards can't take a row out, so the owner says yes to all, or no with a note
+saying which to change: the no wakes the assistant with the note as any declined card does.
+
+The card's facts are the answers as the box read them and the names of the businesses and categories its words use,
+so only a rename between the card and the yes makes the whole card `stale`. At the yes each answer runs its owner
+command's own work (`financeOwnWork` in `module.ts`: the command's apply, its input read by its own schema, past its
+actor check, which the card's own `financeActor` and `cardStillTrue` already passed), in a savepoint of its own
+(`ctx.attempt`). An answer its own command refuses (an item answered since, a draft changed, a group that no longer
+waits) is rolled back alone and named in the result with its code and reason; the others are used. A yes that used
+nothing fails as `stale`. After the commit the assistant is woken in the card's thread (`answerAfterApproval`) with
+what was used and what was left and why; when it can't be woken the owner reads a line in their language instead.
+Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
+(`finance.bankAnswerSame`), a payment paired with an invoice (`finance.bankPayItem`) and booking stay the owner's own.
+
+**Ask {assistant} to help.** At the top of To do, while something waits and the box speaks session minor 111
+(`FINANCE_ASSISTANT_HELP_MINOR`), a card offers *Ask {assistant} to help* (`AskAssistantTodo.tsx`). It starts a thread
+in the owner's Chat with the first message in their own words (“Can you go through my To do in Finance with me? Ask me
+about a few things at a time.”) and opens it; the owner's message makes it their own Finance turn.
 
 `finance_set_fields` never changes a field the owner set themselves, and each value names one of the dossier's own
 documents and the words there, which must be on its page. A new currency converts the amounts it doesn't give again to
@@ -3586,7 +3647,7 @@ answers ok without a `changeId` and records nothing for Home's Done recently or 
 keeps the chat's title (`mcp/tools.ts`).
 
 **Finance turns.** A turn with what Finance gave back in view runs only Finance's short list (`FINANCE_TURN_TOOL_NAMES`
-in `packages/core/src/contracts/runner-finance.ts`): the 17 Finance tools, `post_message`, `reply_in_thread` and
+in `packages/core/src/contracts/runner-finance.ts`): the 22 Finance tools, `post_message`, `reply_in_thread` and
 `post_card` in its own conversation (the owner's private Chat), `read_conversation`, `search`, and `report_done`,
 `report_change` and `set_chat_title`, which record nothing there. The server checks it in `callTool` (`mcp/server.ts`,
 `mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call,
@@ -3698,7 +3759,8 @@ template on the card and taking `formKind`, `vatFiling`, `vatSchemes` and `vatCa
 after another draft appeared goes stale); adds or renames accounts (`askAccounts` checks `rolesFor`, type, form and
 release gate, and binds `freedAnswerDrafts` and `leftBehindBalances` in card facts); adds or changes a bank account;
 closes or reopens a month. Every one is a card. Turning Finance on or off, the chart template, addresses, trade and
-former names, account roles, quick answers (`finance.bankAnswer`), mail folders and imports stay the owner's own, in
+former names, account roles, quick answers (`finance.bankAnswer`, but for the card of answers above), mail folders
+and imports stay the owner's own, in
 Settings → Finance. The session's settings map keeps every Finance op at `NONE` for the assistant; its settings skill
 points to `finance_settings` instead. `finance_report` (`vat`) carries `vatFiling`, `vatScheme` (for the requested
 period) and `note` when a period or business uses `kor`, `exempt`, `unity`, `mixed` or `vatCashScheme`.
