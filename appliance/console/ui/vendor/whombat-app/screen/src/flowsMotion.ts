@@ -8,7 +8,7 @@
  * would jump along its whole path whenever the speed changed, and the page would stutter at each view.
  */
 
-import { type FlowStream, type Point, RIVER_BOX } from './flowsLayout';
+import { type FlowStream, type Point, RIVER_BOX, WAY_RIVER_BOX, type WayStream } from './flowsLayout';
 
 /** A stream's four Bézier points in the river canvas' own coordinates. */
 export type Quad = readonly [Point, Point, Point, Point];
@@ -182,6 +182,125 @@ export const cometAt = (e: Shown, c: 0 | 1) => (e.travel + e.stream.phase + c * 
 
 /** Where spark `k` is along its path, in [0, 1). */
 export const sparkAt = (e: Shown, k: number) => (e.travel * sparkPace(k) + sparkStart(k, e.stream.phase)) % 1;
+
+/* Right-hand delivery, fix-loop, counsel and release streams in motion -------------------------------------------- */
+
+/** One delivery/counsel stream as the right canvas shows it now. */
+export interface WayShown {
+  stream: WayStream;
+  goal: Quad;
+  pts: Quad;
+  alpha: number;
+  target: 0 | 1;
+  level: number;
+  travel: number;
+  second: number;
+  sparks: number[];
+}
+
+const toWayLocal = (p: Point): Point => ({ x: p.x - WAY_RIVER_BOX.x, y: p.y - WAY_RIVER_BOX.y });
+
+/** A right-hand stream's path in the right canvas' coordinates. */
+export const wayLocalQuad = (s: WayStream): Quad => [
+  toWayLocal(s.p0),
+  toWayLocal(s.p1),
+  toWayLocal(s.p2),
+  toWayLocal(s.p3),
+];
+
+const waySparkCount = (s: WayStream) => Math.min(SPARKS, s.sparks ?? Math.round(3 + s.intensity * 6));
+const waySecondWanted = (s: WayStream) => (s.comets === 2 ? 1 : 0);
+
+function freshWayShown(s: WayStream, opening: boolean): WayShown {
+  const pts = wayLocalQuad(s);
+  const count = waySparkCount(s);
+  return {
+    stream: s,
+    goal: pts,
+    pts,
+    alpha: opening ? 1 : 0,
+    target: 1,
+    level: s.intensity,
+    travel: opening ? FIRST_TRAVEL_SECONDS * s.speed : 0,
+    second: waySecondWanted(s),
+    sparks: Array.from({ length: SPARKS }, (_, k) => (k < count ? 1 : 0)),
+  };
+}
+
+/**
+ * Takes a new view's right-hand streams: new ones fade in (or appear at once on open), gone ones fade out, and the
+ * rest glide cleanly to their updated row/port without resetting comet travel.
+ */
+export function syncWayMotion(
+  shown: Map<string, WayShown>,
+  streams: readonly WayStream[],
+  opening: boolean,
+): boolean {
+  let changed = false;
+  const now = new Set<string>();
+  for (const s of streams) {
+    now.add(s.key);
+    const was = shown.get(s.key);
+    if (!was) {
+      shown.set(s.key, freshWayShown(s, opening));
+      changed = true;
+      continue;
+    }
+    const goal = wayLocalQuad(s);
+    if (was.target !== 1 || was.stream.intensity !== s.intensity || was.stream.tone !== s.tone)
+      changed = true;
+    if (!sameQuad(was.goal, goal)) {
+      was.goal = goal;
+      changed = true;
+    }
+    was.target = 1;
+    was.stream = s;
+  }
+  for (const e of shown.values()) {
+    if (now.has(e.stream.key) || e.target === 0) continue;
+    e.target = 0;
+    changed = true;
+  }
+  return changed;
+}
+
+/** Moves every right-hand delivery/counsel stream on by `dt` seconds. */
+export function advanceWayMotion(shown: Map<string, WayShown>, dt: number): { settled: boolean } {
+  let settled = true;
+  const fade = dt / FADE_SECONDS;
+  const ease = 1 - Math.exp(-dt / LEVEL_TAU);
+  const follow = 1 - Math.exp(-dt / PATH_TAU);
+  for (const [key, e] of shown) {
+    e.alpha = toward(e.alpha, e.target, fade);
+    if (e.target === 0 && e.alpha <= 0.005) {
+      shown.delete(key);
+      settled = false;
+      continue;
+    }
+    if (e.alpha < 1 || e.target === 0) settled = false;
+
+    const want = e.stream.intensity;
+    if (e.level !== want) {
+      const next = e.level + (want - e.level) * ease;
+      e.level = Math.abs(want - next) < 0.002 ? want : next;
+      settled = false;
+    }
+    if (e.pts !== e.goal) {
+      e.pts = glide(e.pts, e.goal, follow);
+      settled = false;
+    }
+
+    e.travel += e.stream.speed * dt;
+    e.second = toward(e.second, waySecondWanted(e.stream), fade);
+    const count = waySparkCount(e.stream);
+    for (let k = 0; k < SPARKS; k++) e.sparks[k] = toward(e.sparks[k] ?? 0, k < count ? 1 : 0, fade);
+  }
+  return { settled };
+}
+
+export const wayCometAt = (e: WayShown, c: 0 | 1) => (e.travel + e.stream.phase + c * 0.5) % 1;
+export const waySparkAt = (e: WayShown, k: number) =>
+  (e.travel * sparkPace(k) + sparkStart(k, e.stream.phase)) % 1;
 
 /** How many of the display's frames each drawn frame lasts: as near `fps` a second as whole frames allow. */
 export function frameStride(intervalMs: number, fps = MAX_FPS): number {
