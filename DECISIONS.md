@@ -170,7 +170,7 @@ decision gets a row in the section it belongs to.
 | FIN-2244 | Imports include other businesses' `vatTaxNumber` in `othersVatIds` alongside `vatId`, matching routing without nagging for a separate VAT id. (`finance.md`) |
 | FIN-2245 | “Which business?” in To do, its group cards and the document page leaves out a business that stopped before the invoice's day. (`finance.md`) |
 | FIN-2246 | An earlier first day or a reopened month opens a stopped business only up to its stop day; later set-aside documents are routed again, not drafted. (`finance.md`) |
-| FIN-2260…FIN-2269 | To do opens with what is missing from the books and each business's next VAT return with its filter; a payment waits under its invoice's row. (`finance.md`) |
+| FIN-2261…FIN-2269 | To do names what is missing from the books and each business's next VAT return with its filter; a payment waits under its invoice's row. (`finance.md`) |
 | FIN-2270…FIN-2272 | Beside To do's filter to a period, a supplier's card shows only with an invoice in that period; documents from before the books and “Which business?” groups not at all. (`finance.md`) |
 | FIN-2273 | To do never holds a payment behind a document from before the books. (`finance.md`) |
 | FIN-2280, FIN-2281 | Foreign receipts offer a one-tap bank-line or stored ECB rate that stores as the owner's rate; waiting receipts count as ECB demand without auto-drafting. (`finance.md`) |
@@ -195,6 +195,11 @@ decision gets a row in the section it belongs to.
 | FIN-2363, FIN-2364 | After an answer, the party's other waiting lines are offered the same answer, each its own period; the owner's yes answers each as alone and names refusals. (`finance.md`) |
 | FIN-2365 | A new transfer between a business's own accounts is drafted through transit, unless the other leg is booked straight against this side. (`finance.md`) |
 | FIN-2366 | Session minor 100 gates the sure answer, the same-way offer and its yes. (`finance.md`) |
+| FIN-2420, FIN-2421 | To do puts what can't wait on top, then one line of setup and returns, Ready to book, folded groups, then the questions. (`finance.md`) |
+| FIN-2422 | To do's groups of work start folded to a heading and count, show five cards and “Show all”, and stay open per browser once opened. (`finance.md`) |
+| FIN-2423, FIN-2424 | Each To do row and Bank payment has one main button, its likeliest answer, and ⋯ with the rest, from one model. (`finance.md`) |
+| FIN-2425…FIN-2428 | To do also walks one card at a time: Book all first, then what clears most and the next return, with Skip, Back and progress. (`finance.md`) |
+| FIN-2429 | To do's number counts what the owner sees, rows and cards each once, the same on the tab and the Overview; Inbox items stay per reason. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |
