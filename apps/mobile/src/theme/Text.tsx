@@ -49,7 +49,7 @@ export function Text({
     >
       {mono
         ? Platform.OS === 'ios'
-          ? tightCommas(children, size)
+          ? tightCommas(children, size, nativeFontFamilies.mono[weight])
           : plainFigureMarks(children, nativeFontFamilies.sans[weight])
         : children}
     </RNText>
@@ -58,10 +58,11 @@ export function Text({
 
 /**
  * On iOS a mono text's decimal commas stay in DM Mono, pulled in to the digits beside them: a nested run in another
- * font there draws the whole number in it, not just the comma. The digit before a comma and the comma are tightened,
- * which closes the gap on both sides of it. A lone zero keeps DM Mono's slash.
+ * font there, or one that doesn't name its font, draws the whole number in the sans font, not just the comma. The
+ * digit before a comma and the comma are tightened, which closes the gap on both sides of it. A lone zero keeps DM
+ * Mono's slash.
  */
-function tightCommas(children: ReactNode, size: number): ReactNode {
+function tightCommas(children: ReactNode, size: number, mono: string): ReactNode {
   const one = (child: ReactNode, key?: number): ReactNode => {
     if (typeof child !== 'string' && typeof child !== 'number') return child;
     const parts = monoFigureParts(String(child));
@@ -78,7 +79,10 @@ function tightCommas(children: ReactNode, size: number): ReactNode {
       if (digits.length > 1) out.push(digits.slice(0, -1));
       out.push(
         // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, in their order
-        <RNText key={`${key ?? 0}:${i}`} style={{ letterSpacing: Math.round(-0.22 * size * 100) / 100 }}>
+        <RNText
+          key={`${key ?? 0}:${i}`}
+          style={{ fontFamily: mono, letterSpacing: Math.round(-0.22 * size * 100) / 100 }}
+        >
           {`${digits.slice(-1)},`}
         </RNText>,
       );

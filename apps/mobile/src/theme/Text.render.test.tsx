@@ -48,8 +48,9 @@ describe('a mono figure’s decimal comma', () => {
   it('stays in DM Mono on iOS, every digit with it', async () => {
     const ios = await drawn('ios', '21,8 °C');
     expect(ios.text).toBe('21,8 °C');
+    // Each run inside names DM Mono itself: one that names no font, or another, turns the whole number sans there.
     expect(ios.inner.length).toBeGreaterThan(0);
-    expect(ios.inner.every((f) => f === undefined)).toBe(true);
+    expect(ios.inner.every((f) => f === nativeFontFamilies.mono[500])).toBe(true);
   });
 
   it('is drawn in the sans font on Android', async () => {
