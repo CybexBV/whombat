@@ -4,6 +4,8 @@
  * supplier Whombat knows, a word on the invoices, the owner's choice in another business, a supermarket as *Private?*),
  * a group of Trading's receipts asking how they were paid and one still to type, Whombat's reasons on “Which
  * business?”, and bookings whose VAT is a guess for the accountant. Suppliers, shops and amounts are made up.
+ *
+ * i18n-ignore-file: the fixture world's own made-up documents, like packages/fixtures.
  */
 import type {
   AccountantReportItem,
