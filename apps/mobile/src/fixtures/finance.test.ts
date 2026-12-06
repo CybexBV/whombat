@@ -32,6 +32,9 @@ describe('Finance in the demo world', () => {
 
   it('reads Finance as the owner sees it: on, two businesses, their figures and To do', async () => {
     const client = setup();
+    // Finance is the owner's: the demo says Mara owns its burrow.
+    const me = ok(await client.request(api.me.get, {}));
+    expect(me.memberships.find((m) => m.burrowSlug === burrow)?.role).toBe('owner');
     expect(ok(await client.request(f.status, { params: { burrow } })).enabled).toBe(true);
     const { administrations } = ok(await client.request(f.administrationsList, { params: { burrow } }));
     expect(administrations.map((a) => a.id)).toEqual([DEMO_HOLDING, DEMO_TRADING]);

@@ -21,6 +21,7 @@ import type {
   FinanceSupplierCard,
   FinanceTodoItem,
 } from '@whombat/core';
+import { burrow, mara } from '@whombat/fixtures';
 
 export const DEMO_HOLDING = 'fad_demoholding';
 export const DEMO_TRADING = 'fad_demotrading';
@@ -655,6 +656,27 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
 
   return {
     handle(id, params, init, url) {
+      // Finance is the owner's: the demo's REST world has no `/me`, so Mara is said to be this burrow's owner here.
+      if (id === 'me.get')
+        return json({
+          account: {
+            id: 'acc_demomara',
+            email: mara.email,
+            name: mara.name,
+            title: '',
+            createdAt: '2026-10-24T09:00:00.000Z',
+          },
+          memberships: [
+            {
+              burrowId: burrow.id,
+              burrowSlug: burrow.slug,
+              burrowName: burrow.name,
+              principalId: mara.id,
+              role: 'owner',
+            },
+          ],
+          preferences: { theme: 'system', timeZone: null },
+        });
       if (!id?.startsWith('finance.')) return null;
       switch (id) {
         case 'finance.status':

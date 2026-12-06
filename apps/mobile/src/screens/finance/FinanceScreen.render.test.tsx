@@ -12,8 +12,6 @@ import { renderOnPhone } from '../../test/render';
 import { FinanceScreen } from './FinanceScreen';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
-const phoneFinance = vi.hoisted(() => ({ on: true }));
-vi.mock('../../data/usePhoneFinance', () => ({ usePhoneFinance: () => phoneFinance.on }));
 vi.mock('../../ui/places', () => ({ PlacesButton: () => null }));
 vi.mock('../../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 vi.mock('../../ui/headers', () => ({
@@ -35,12 +33,12 @@ const { t, tp } = mobileTranslator('en');
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  phoneFinance.on = true;
   snap.taken.length = 0;
 });
 
-async function draw() {
-  vi.stubEnv('EXPO_PUBLIC_WHOMBAT_FINANCE', '1');
+/** The demo world, with Finance on (the owner's, at today's version) or without it. */
+async function draw(finance = true) {
+  if (finance) vi.stubEnv('EXPO_PUBLIC_WHOMBAT_FINANCE', '1');
   const navigate = vi.fn();
   const navigation = {
     canGoBack: () => true,
@@ -91,8 +89,7 @@ describe('Finance on the phone', () => {
   });
 
   it('points to the web where the phone doesn’t show Finance', async () => {
-    phoneFinance.on = false;
-    const { phone } = await draw();
+    const { phone } = await draw(false);
     expect(phone.texts()).toContain(t('finance.notHere'));
     expect(phone.buttons().map((b) => b.label)).toEqual([t('finance.web')]);
     await phone.unmount();
