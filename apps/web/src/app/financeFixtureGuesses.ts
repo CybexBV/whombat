@@ -201,8 +201,7 @@ const likelyOf = (reasons: readonly FinanceBusinessReason[]): FinanceBusinessRea
   if (paid?.administrationId) return { to: 'business', administrationId: paid.administrationId };
   const earlier = reasons.filter((r) => r.why === 'earlier_invoices');
   const only = earlier.length === 1 ? earlier[0]?.administrationId : null;
-  if (only) return { to: 'business', administrationId: only };
-  return reasons.some((r) => r.why === 'addressed_to_person') ? { to: 'private' } : null;
+  return only ? { to: 'business', administrationId: only } : null;
 };
 
 /** “Which business?”'s groups with Whombat's reasons: who paid them, a person who is none of the businesses. */
