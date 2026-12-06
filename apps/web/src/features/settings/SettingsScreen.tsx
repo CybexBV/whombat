@@ -10,6 +10,7 @@ import {
   settingsPageWords,
 } from '@whombat/client';
 import { financeSettingsShown } from '@whombat/client/finance';
+import { homeBoxSettingsShown } from '@whombat/client/home-box';
 import {
   placeNewsShown,
   useHostInfo,
@@ -121,6 +122,8 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
   // Settings → Finance: the owner's, on or off, on a box that speaks Finance (it is where Finance is turned on).
   const isOwner = role.known && role.role === 'owner';
   const finance = financeSettingsShown({ protocol, owner: isOwner });
+  // Settings → Whombat Home: the owner's, paired or not, on a box that speaks it (it is where a Home box is paired).
+  const homeBox = homeBoxSettingsShown({ protocol, owner: isOwner });
   return useMemo(
     () => ({
       pages: settingsPagesHere({
@@ -132,6 +135,7 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
         admin,
         finance,
         software: isOwner,
+        homeBox,
       }),
       details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services, member }),
       screens: screens.screens,
@@ -149,6 +153,7 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
       admin,
       finance,
       isOwner,
+      homeBox,
     ],
   );
 }

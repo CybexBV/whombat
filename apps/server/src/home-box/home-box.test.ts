@@ -616,27 +616,53 @@ describe('HomeBoxService end-to-end TCP pairing, key pinning, unpair and re-pair
     // Each pairing generates a fresh Whombat link key.
     expect(secondWhombatKey).not.toBe(firstWhombatKey);
 
-    // 3. Unpair from Whombat's side first, then unpair the Home box, then pair a third time!
+    // 3. Unpair from Whombat's side: the Home box hears it over the link, forgets Whombat and shows new letters.
     const unpair2 = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'unpair', input: {} });
     expect(unpair2).toEqual({ ok: true, api: HOME_API, output: { unpaired: true } });
     expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
     await waitFor(() => !box.isLinkConnected());
+    expect(box.stats().unpairedByWhombat).toBe(1);
+    expect(box.pinnedWhombatPeerId()).toBeNull();
+    const shown = box.letters();
+    expect(shown).not.toBeNull();
 
     // Calling unpair when already unpaired returns `not_paired`.
     const unpairAgain = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'unpair', input: {} });
     expect(unpairAgain).toEqual({ ok: false, api: HOME_API, error: { code: 'not_paired' } });
 
-    // Home box unpairs locally and shows fresh letters; Whombat pairs cleanly again.
-    box.unpairLocally('HJKMNP');
+    // Nothing to do on the Home box: Whombat pairs again with the letters it shows now.
     await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
     const thirdPair = await svc.handleCall(owner, {
       api: HOME_API,
       lang: 'en',
       call: 'pair.prove',
-      input: { box: box.boxHandle, letters: 'HJKMNP' },
+      input: { box: box.boxHandle, letters: shown as string },
     });
     expect(thirdPair.ok).toBe(true);
     expect(box.isLinkConnected()).toBe(true);
+  });
+
+  it('unpairs at once when the Home box is off the network or doesn’t hear it', async () => {
+    const dir = makeDir();
+    const box = await startFakeHomeBox({ initialLetters: 'KXQMTR', forgetsOnUnpair: false });
+    boxes.push(box);
+    const owner = makeOwnerPrincipal();
+    const { svc } = makeService(dir, () => [box.discovered()]);
+    svc.start();
+    await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
+    const paired = await svc.handleCall(owner, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'pair.prove',
+      input: { box: box.boxHandle, letters: 'KXQMTR' },
+    });
+    expect(paired.ok).toBe(true);
+
+    // An older Home box answers that it doesn't know the call: Whombat forgets it all the same.
+    const unpaired = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'unpair', input: {} });
+    expect(unpaired).toEqual({ ok: true, api: HOME_API, output: { unpaired: true } });
+    expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
+    expect(box.stats().unpairedByWhombat).toBe(0);
   });
 
   it('refuses a Home box speaking another major API version', async () => {

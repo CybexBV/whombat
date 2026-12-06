@@ -57,6 +57,8 @@ export interface FakeHomeBoxOptions {
   readonly initialLetters?: PairLetters;
   /** Corrupts the Home box's `pair_done` confirmation tag to test initiator rejection. */
   readonly corruptDoneConfirm?: boolean;
+  /** `false`: an older Home box that doesn't hear Whombat unpair (answers `unknown_call` and stays paired). */
+  readonly forgetsOnUnpair?: boolean;
   readonly onAsk?: (
     frame: Extract<LinkFrame, { t: 'ask' }>,
   ) => Promise<Extract<LinkFrame, { t: 'answer' }>['result']> | Extract<LinkFrame, { t: 'answer' }>['result'];
@@ -76,6 +78,8 @@ export interface FakeHomeBoxHandle {
     readonly helloCount: number;
     readonly rejectedLinkPeers: number;
     readonly failedPairAttempts: number;
+    /** Times Whombat's unpairing reached it over the link. */
+    readonly unpairedByWhombat: number;
   };
   discovered(since?: string): DiscoveredHomeBox;
   sendLive(message: Record<string, unknown>): Promise<void>;
@@ -106,12 +110,25 @@ export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promis
   let helloCount = 0;
   let rejectedLinkPeers = 0;
   let failedPairAttempts = 0;
+  let unpairedByWhombat = 0;
   let closing = false;
   const sockets = new Set<Socket>();
   const pendingBoxAsks = new Map<
     string,
     (result: Extract<LinkFrame, { t: 'box_answer' }>['result']) => void
   >();
+
+  /** Unpaired, on either side: Whombat's key forgotten, new letters on the screen, the link closed. */
+  const forget = (nextLetters?: PairLetters) => {
+    pinnedWhombat = null;
+    wrongTries = 0;
+    waitRounds = 0;
+    lockedUntilMs = 0;
+    currentLetters = nextLetters ?? randomLetters();
+    const ch = activeLink;
+    activeLink = null;
+    if (ch) ch.abort(new Error('Home box unpaired'));
+  };
 
   const sendJson = async (ch: SecureConnection, frame: unknown) => {
     await ch.send(encoder.encode(JSON.stringify(frame)));
@@ -263,6 +280,23 @@ export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promis
         const frame = LinkFrame.parse(JSON.parse(decoder.decode(raw)));
         if (frame.t === 'ping') {
           await sendJson(ch, { t: 'pong', n: frame.n });
+        } else if (frame.t === 'ask' && frame.call === 'unpair' && options.forgetsOnUnpair !== false) {
+          // Whombat unpaired: forget its key, show new letters and close the link, as a real Home box does.
+          if (frame.asker.who === 'person' && frame.asker.role === 'owner') {
+            await sendJson(ch, {
+              t: 'answer',
+              id: frame.id,
+              result: { ok: true, output: { unpaired: true } },
+            });
+            unpairedByWhombat += 1;
+            forget();
+          } else {
+            await sendJson(ch, {
+              t: 'answer',
+              id: frame.id,
+              result: { ok: false, error: { code: 'owners_only' } },
+            });
+          }
         } else if (frame.t === 'ask') {
           const result = options.onAsk
             ? await options.onAsk(frame)
@@ -333,7 +367,7 @@ export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promis
     letters: () => currentLetters,
     pinnedWhombatPeerId: () => pinnedWhombat,
     isLinkConnected: () => activeLink !== null,
-    stats: () => ({ helloCount, rejectedLinkPeers, failedPairAttempts }),
+    stats: () => ({ helloCount, rejectedLinkPeers, failedPairAttempts, unpairedByWhombat }),
     discovered: (since = new Date().toISOString()) => ({
       box: boxHandle,
       state: pinnedWhombat ? 'paired' : 'waiting',
@@ -356,14 +390,7 @@ export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promis
       return reply;
     },
     unpairLocally(nextLetters?: PairLetters) {
-      pinnedWhombat = null;
-      wrongTries = 0;
-      waitRounds = 0;
-      lockedUntilMs = 0;
-      currentLetters = nextLetters ?? randomLetters();
-      const ch = activeLink;
-      activeLink = null;
-      if (ch) ch.abort(new Error('Home box unpaired locally'));
+      forget(nextLetters);
     },
     async close() {
       if (closing) return;

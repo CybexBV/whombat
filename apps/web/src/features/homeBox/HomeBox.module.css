@@ -1,0 +1,408 @@
+/*
+ * Settings → Whombat Home, as Whombat Home's design reference draws it (its `settings`, `pair` and `unpair` screens):
+ * a card with the Home box's head, rows of a label and its words, and an action bar; the dialogs 480px wide.
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.owners {
+  margin: -4px 0 0;
+  font-size: 13.5px;
+  color: var(--mut);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+/* The icon tile beside the Home box's name. */
+.tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-button-small);
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+/* Not paired: one quiet row. */
+.unpairedRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 10px 20px;
+}
+
+.unpairedText {
+  flex: 1;
+  min-width: 0;
+}
+
+.unpairedTitle {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.unpairedLine {
+  display: block;
+  margin-top: 1px;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.quietRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+}
+
+.quietText {
+  flex: 1;
+  font-size: 14px;
+  color: var(--ink2);
+}
+
+/* Paired: the head. */
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px 12px;
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.headTitle {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.headMeta {
+  display: block;
+  margin-top: 1px;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink2);
+}
+
+.ok {
+  color: var(--ok-text);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.unreachable {
+  margin: 0;
+  padding: 0 20px 12px 66px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+/* Rows: a label, then its words. */
+.rows {
+  margin: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.rowLabel {
+  padding-top: 1px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rowText {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+.rowSmall {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+/* The Home box's key, short; a tap shows the whole one. */
+.key {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--radius-tag-large);
+  background: var(--sf2);
+  font: 500 13px var(--font-mono);
+  letter-spacing: 0.06em;
+  color: var(--ink2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.key:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.actionBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.danger {
+  color: var(--bad);
+}
+
+.note {
+  font-size: 13px;
+  color: var(--mut);
+  text-align: right;
+}
+
+/* The dialogs. */
+.dialog {
+  width: min(100%, 480px);
+  padding: 22px 24px 20px;
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+}
+
+.dialogTitle {
+  margin: 0 0 8px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.dialogText {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--ink2);
+}
+
+.dialogList {
+  margin: 0 0 14px;
+  padding: 0 0 0 18px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--ink2);
+}
+
+.dialogNote {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--mut);
+}
+
+.dialogStatus {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.dialogButtons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.problem {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--bad);
+}
+
+.none {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+.which {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.whichRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font: 500 13.5px var(--font-mono);
+}
+
+/* The six letters: boxes over one input, three and three. */
+.letters {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 8px;
+  align-self: flex-start;
+  width: max-content;
+}
+
+.letter {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 58px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-large);
+  background: var(--bg);
+  font: 500 26px var(--font-mono);
+}
+
+.letterGap {
+  margin-left: 18px;
+}
+
+.letterCur {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.lettersInvalid .letter {
+  border-color: var(--bad);
+}
+
+.lettersInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  border: 0;
+  font-size: 26px;
+  cursor: text;
+}
+
+/* A phone's width: rows stack, buttons are 44px targets, the dialog's buttons share the row. */
+@media (max-width: 720px) {
+  .unpairedRow {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+
+  .unpairedRow > :global(button) {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .head {
+    flex-wrap: wrap;
+    padding: 14px 16px 10px;
+  }
+
+  .unreachable {
+    padding: 0 16px 12px;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 13px 16px;
+  }
+
+  .actionBar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px 16px;
+  }
+
+  .actionBar > :global(button) {
+    min-height: 44px;
+  }
+
+  .note {
+    text-align: left;
+  }
+
+  /* The dialogs are sheets from the bottom edge. */
+  .dialog {
+    align-self: flex-end;
+    width: calc(100% + 48px);
+    max-width: none;
+    margin: 0 -24px -24px;
+    padding: 20px 16px 28px;
+    border-radius: var(--radius-card-large) var(--radius-card-large) 0 0;
+  }
+
+  .dialogButtons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dialogButtons > :global(button) {
+    min-height: 44px;
+  }
+
+  .letters {
+    gap: 6px;
+  }
+
+  .letter {
+    width: 44px;
+    height: 54px;
+    font-size: 24px;
+  }
+}

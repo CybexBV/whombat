@@ -51,6 +51,8 @@ export function connectRealtimeToQueryClient(
  */
 export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
   burrow: [
+    // `homeBox.message` (pairing, link) travels on `burrow` for owners: whether a Home box is paired (docs/decisions/home.md).
+    'homeBox',
     // agent.updated, principal.created, person.updated, burrow.updated, conversation.updated, pr.updated
     'conversations.bootstrap',
     'conversations.list',
@@ -112,6 +114,8 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
   run: ['runs.get', 'runs.log', 'activity.list', 'work.overview'],
   canvas: ['canvases.get', 'canvases.list'],
   me: [
+    // `homeBox.message` (pairing, link) travels on `me` for invited members (docs/decisions/home.md).
+    'homeBox',
     'notifications.inbox',
     'conversations.bootstrap',
     'conversations.list',

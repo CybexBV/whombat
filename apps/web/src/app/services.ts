@@ -20,6 +20,7 @@ import {
 } from '@whombat/client';
 import { type DeskApi, deskApi } from '@whombat/client/desk';
 import { DESK_QUERY_KEY, DESK_SCREENS_CHANGED } from '@whombat/client/desk/react';
+import { type HomeBoxApi, homeBoxApi } from '@whombat/client/home-box';
 import type { ControlApi, ManagedWhombats, PasskeyPlatform } from '@whombat/client/managed';
 import { applyLiveQueryDefaults, createQueries, type WhombatQueries } from '@whombat/client/query';
 import {
@@ -34,6 +35,7 @@ import { VOICE_QUERY_KEY } from '@whombat/client/voice/react';
 import { createObjectUrlCache, type ObjectUrlCache } from '@whombat/client/web';
 import type { Edition } from '@whombat/protocol/session';
 import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
+import { currentLocale } from '../i18n/provider';
 import type { ManagedAgents } from '../managed/knownAgents';
 import type { ManagedWebPush } from '../managed/webPush';
 import type { WebFixtureOptions } from './fixtureFetch';
@@ -125,6 +127,11 @@ export interface AppServices {
    * (its box answers with the fake speech service of `VITE_FIXTURE_VOICE`, or as a box without one).
    */
   voice: VoiceApi;
+  /**
+   * Whombat Home's one request (`homeBox.call`; docs/decisions/home.md): the session's, in fixture mode too (its box
+   * answers with the made-up Home box of `VITE_FIXTURE_HOMEBOX`, `waiting` by default).
+   */
+  homeBox: HomeBoxApi;
 }
 
 /** What managed screens need beyond the burrow app (set by `ManagedRoot`). */
@@ -293,5 +300,6 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
     hardware: fixtures ? (machine?.hardware ?? null) : hardwareLoader(session),
     bluetooth: fixtures ? (machine?.bluetooth ?? null) : bluetoothApi(session),
     voice: voiceApi(session),
+    homeBox: homeBoxApi(session, currentLocale),
   };
 }

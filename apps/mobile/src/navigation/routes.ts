@@ -264,6 +264,11 @@ export type RootStackParamList = {
   SettingsNetwork: DemoStates | undefined;
   SettingsUpdates: undefined;
   SettingsHardware: DemoStates | undefined;
+  /**
+   * Settings → Whombat Home (docs/decisions/home.md): pairing the Home box and its link; the demo world's
+   * `?homeBox=paired` starts its made-up Home box over in that world.
+   */
+  SettingsHomeBox: { homeBox?: string } | undefined;
   SettingsHelp: DemoStates | undefined;
   /** The Advanced list's old address: it opens the Settings list. */
   SettingsAdvanced: undefined;
@@ -613,6 +618,8 @@ export const LINKING_SCREENS = {
   SettingsNetwork: 'settings/network',
   SettingsUpdates: 'settings/updates',
   SettingsHardware: 'settings/hardware',
+  // Whombat Home (home.md): the web's `?tab=homebox`.
+  SettingsHomeBox: 'settings/homebox',
   SettingsHelp: 'settings/help',
   // Advanced's old list opens the Settings list; its old pages are the detail pages (`settings/advanced/keys?key=…`).
   SettingsAdvanced: 'settings/advanced',

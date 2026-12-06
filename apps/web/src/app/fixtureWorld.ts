@@ -35,6 +35,7 @@ import {
   settleSeeded,
   type WebFixtureOptions,
 } from './fixtureFetch';
+import { homeBoxFixture } from './homeBoxFixtures';
 import { hostMetricsFixture, hostPowerFixture } from './hostFixtures';
 import { type MachineFixture, machineFixture } from './machineFixtures';
 import { seedSettleLive } from './settleFixtures';
@@ -90,9 +91,18 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
   // People and channels (members-channels.md): Settings → People's ops, and a member's session confined to theirs.
   const channelsKind = channelsSeeded(options.channels);
   const people = channelsKind ? channelsFixturesFor(options, channelsKind) : null;
+  const account =
+    channelsKind === 'member'
+      ? { id: 'acc_sam-rivera', name: 'Sam Rivera' }
+      : channelsKind === 'admin'
+        ? { id: 'acc_ines-laurent', name: 'Inès Laurent' }
+        : { id: 'acc_mara', name: 'Mara Okafor' };
+  // Whombat Home (home.md): a made-up Home box on the made-up home network, `waiting` with its letters by default.
+  const homeBox = homeBoxFixture(options.homeBox, account.name);
   const handle: FakeHandler = (op, input, context) => {
     const member = people?.call(op, input);
     if (member) return Promise.resolve(member);
+    if (op === 'homeBox.call') return homeBox.call(input);
     return (
       places.call(op, input) ?? backups.call(op, input) ?? look.call(op, input) ?? rest(op, input, context)
     );
@@ -103,12 +113,7 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
     // A Finance original is read from the Finance fixture (`financeFixtures.ts`); everything else as the box serves it.
     resources: async (ref) =>
       ref.kind === 'finance-document' ? financeOriginal(fetch, ref) : downloads(ref),
-    account:
-      channelsKind === 'member'
-        ? { id: 'acc_sam-rivera', name: 'Sam Rivera' }
-        : channelsKind === 'admin'
-          ? { id: 'acc_ines-laurent', name: 'Inès Laurent' }
-          : { id: 'acc_mara', name: 'Mara Okafor' },
+    account,
   }).session;
 }
 

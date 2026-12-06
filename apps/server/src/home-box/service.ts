@@ -1,7 +1,8 @@
 /**
  * Whombat's Home box coordinator (docs/decisions/home.md):
  * - Off by default: runs zero sockets or timers until a Home box is paired (`home-box-pairing.json`).
- * - Answers `box.status`, `pair.begin`, `pair.prove`, and `unpair` directly.
+ * - Answers `box.status`, `pair.begin`, `pair.prove`, and `unpair` directly. Unpairing first tells the Home box over
+ *   the link (it forgets this Whombat too and shows new letters), waiting a few seconds at most.
  * - Forwards every other call over the pinned Noise XX link, checking `owners_only` first.
  * - Emits `homeBox.message` on `burrow:<burrowId>` (and members' `me:<principalId>`) for pairing
  *   and link changes, and on `homebox:<burrowId>` for live Home box updates.
@@ -45,6 +46,8 @@ import {
 
 const DISCOVERY_CACHE_TTL_MS = 60_000;
 const POST_PAIR_LINK_WAIT_MS = 2_000;
+/** How long unpairing waits for the Home box to hear it; a Home box off the network is forgotten all the same. */
+const UNPAIR_TELL_MS = 3_000;
 
 export interface HomeBoxServiceOptions {
   /** Override path to `home-box-pairing.json` (defaults to `$WHOMBAT_HOME/home-box-pairing.json`). */
@@ -62,6 +65,7 @@ export interface HomeBoxServiceOptions {
     readonly reconnectBaseMs?: number;
     readonly reconnectMaxMs?: number;
     readonly postPairWaitMs?: number;
+    readonly unpairTellMs?: number;
   };
 }
 
@@ -176,7 +180,7 @@ export class HomeBoxService {
         case 'pair.prove':
           return this.handlePairProve(asker.name, parsed.input as { box: BoxHandle; letters: string });
         case 'unpair':
-          return this.handleUnpair();
+          return this.handleUnpair(asker, call.lang);
       }
     }
 
@@ -311,7 +315,7 @@ export class HomeBoxService {
     }
   }
 
-  private async handleUnpair(): Promise<HomeAnswer> {
+  private async handleUnpair(asker: Asker, lang: HomeCall['lang']): Promise<HomeAnswer> {
     if (!this.pairing) {
       return answerErr(HOME_API, { code: 'not_paired' });
     }
@@ -319,7 +323,22 @@ export class HomeBoxService {
     this.link = null;
     this.pairing = null;
     this.waitingCache = { atMs: 0, boxes: new Map() };
-    if (active) await active.stop();
+    if (active) {
+      // Tell the Home box first, so unpairing here unpairs both: it forgets this Whombat's key and shows new letters.
+      // One that is off the network or doesn't answer in time is forgotten here all the same; it is then unpaired on
+      // its own screen.
+      await active
+        .ask({
+          asker,
+          minor: HOME_API.minor,
+          lang,
+          call: 'unpair',
+          input: {},
+          deadlineMs: this.linkOptions.unpairTellMs ?? UNPAIR_TELL_MS,
+        })
+        .catch(() => null);
+      await active.stop();
+    }
     deleteHomeBoxPairing(this.pairingFilePath);
     await this.publishLive(HOME_API, { kind: 'pairing', paired: false });
     return answerOk(HOME_API, { unpaired: true as const });

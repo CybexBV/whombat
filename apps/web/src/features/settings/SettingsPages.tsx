@@ -10,6 +10,7 @@
  * - **What {Name} may do**: every permission, the keys, the local network.
  * - **Skills and prompts**, **Connections**, **Shared links** (a box's) and **News and weather**.
  * - **Finance**: the owner's switch, businesses, accounts, bank accounts, mailboxes and months (Whombat finance.md).
+ * - **Whombat Home**: pairing a Home box by its letters, its link and key, and unpairing it (Whombat home.md).
  * - This Whombat's pages (`WhombatPages`).
  * Detail pages (`&part=`) are opened from a row with a chevron and have “Back to” their page.
  */
@@ -43,6 +44,7 @@ import { ServicesTab } from '../agent/settings/ServicesTab';
 import { YourAi } from '../ai/YourAi';
 import { type ScreenPart, validateScreenPart } from '../desk/screenTab';
 import { FinanceSettingsPage } from '../finance/FinanceSettingsPage';
+import { HomeBoxPage } from '../homeBox/HomeBoxPage';
 import { MemorySection } from '../memory/MemorySection';
 import { NotesTab } from '../memory/NotesTab';
 import { PhoneAppPanel } from '../mobile';
@@ -202,6 +204,8 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
       );
     case 'hardware':
       return <HardwarePage burrow={burrow} />;
+    case 'homebox':
+      return <HomeBoxPage burrow={burrow} />;
     case 'news':
       return <NewsWeatherTab burrow={burrow} />;
     case 'finance':

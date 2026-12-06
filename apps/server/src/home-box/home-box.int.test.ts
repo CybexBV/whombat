@@ -234,7 +234,7 @@ describe('Whombat Home over the encrypted session', () => {
         homeBoxMsg(x.event)?.paired === false,
     );
 
-    // Home box unpairs locally and rotates letters; owner pairs again cleanly.
+    // The Home box heard the unpairing and shows new letters (set here so the test knows them); owner pairs again.
     fakeBox.unpairLocally('PRTVWX');
     const begin2 = (await owner.request('homeBox.call', {
       api: HOME_API,

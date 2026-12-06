@@ -980,6 +980,9 @@ importers:
       '@whombat/fixtures':
         specifier: workspace:*
         version: link:../fixtures
+      '@whombat/home-api':
+        specifier: workspace:*
+        version: link:../home-api
       '@whombat/protocol':
         specifier: workspace:*
         version: link:../protocol

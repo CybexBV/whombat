@@ -180,6 +180,8 @@ import {
   EnrollScreenOutput,
   EnrollScreenRequestInput,
   EnrollScreenRequestOutput,
+  HomeBoxCallInput,
+  HomeBoxCallOutput,
   HostBluetoothCancelInput,
   HostBluetoothConfirmInput,
   HostBluetoothDeviceInput,
@@ -776,6 +778,13 @@ export const sessionOps = {
       return exportRun(s, 'screen.image', parsed, ScreenImage, SCREEN_IMAGE_JSON_MAX_BYTES, o);
     }
   },
+  /**
+   * Whombat Home's one request (docs/decisions/home.md): a Home API call in, its answer out, whoever answers it
+   * (this Whombat for the pairing, the paired Home box for the rest). A refusal is an answer (`ok: false`), not an
+   * error; never resent by itself. Use `homeBoxApi` (`@whombat/client/home-box`), not this directly.
+   */
+  homeBoxCall: (s: ApplianceSession, input: z.input<typeof HomeBoxCallInput>, o?: CallOptions) =>
+    run(s, 'homeBox.call', HomeBoxCallInput.parse(input), HomeBoxCallOutput, o),
   /*
    * Voice typing (contracts 3.1; docs/decisions/dictation.md): what Settings and the composers see, its settings, and
    * downloading or removing a speech model. A box without it answers `unknown_op`. The recording itself is an upload
