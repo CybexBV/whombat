@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER, FIXTURE_FLOWS_VIEW_PIPELINE } from './fixtures';
 import {
+  activeCouncilsOf,
   dashPhase,
   evalCubic,
   flowsOf,
@@ -28,7 +29,7 @@ import {
 } from './flowsLayout';
 import { etaText, jobEtaS, newsText, nowSentence, shortCount } from './flowsText';
 import { type WayVisuals, wayVisualsNeedFrames } from './flowsWayDraw';
-import type { DeskFlowSeat, DeskFlowThread } from './types';
+import type { DeskFlowSeat, DeskFlowsView, DeskFlowThread } from './types';
 import { changesInOrder } from './wayText';
 import { screenWords } from './words';
 
@@ -477,5 +478,47 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
         false,
       ),
     ).toBe(true);
+  });
+
+  it('supports multiple active councils and reverses the counsel arc upward while wrapping up', () => {
+    const leadThreadId = FIXTURE_FLOWS_VIEW.threads[0]?.id;
+    const second: NonNullable<DeskFlowsView['council']> = {
+      topic: 'Release prep',
+      project: 'Whombat',
+      ...(leadThreadId ? { thread: leadThreadId } : {}),
+      round: 2,
+      wrapping: true,
+      seats: [
+        { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
+        { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'agrees', score: 9 },
+      ],
+      inflow: [{ from: 'claude', rate: 24 }],
+    };
+    const multi: DeskFlowsView = {
+      ...FIXTURE_FLOWS_VIEW,
+      councils: [FIXTURE_FLOWS_VIEW.council as NonNullable<DeskFlowsView['council']>, second],
+    };
+    expect(activeCouncilsOf(multi)).toHaveLength(2);
+    const switchedFlows = flowsOf(multi, second.seats, second);
+    expect(switchedFlows.filter((x) => x.to === 'council')).toEqual([
+      { who: 'claude', to: 'council', rate: 24 },
+    ]);
+
+    const mid = middleLayout(multi.threads, false);
+    const rowMap = new Map(mid.threads.map((r) => [r.id, r]));
+    const streams = wayStreamsOf({
+      threads: multi.threads,
+      threadRows: rowMap,
+      council: second,
+      councilBox: mid.council,
+      way: undefined,
+      shownChanges: [],
+    });
+    const arc = streams.find((s) => s.kind === 'counsel');
+    expect(arc).toBeDefined();
+    expect(arc?.tone).toBe('ok');
+    expect(arc?.dashed).toBe(false);
+    // Flows upward from the Council Chamber back to the lead thread.
+    expect(arc?.p0.y).toBeGreaterThan(arc?.p3.y ?? 0);
   });
 });

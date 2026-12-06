@@ -310,18 +310,29 @@ export interface DeskFlowSeat {
   elder: DeskFlowElder;
   pose: DeskFlowPose;
   score?: number | undefined;
+  since?: string | undefined;
 }
 
 export interface DeskFlowCouncil {
   topic: string;
+  project?: string | undefined;
   /** The thread leading this council (a `DeskFlowThread`'s id), when the Whombat found it. */
   thread?: string | undefined;
   round?: number | undefined;
   rounds?: number | undefined;
   since?: string | undefined;
+  wrapping?: boolean | undefined;
   seats: DeskFlowSeat[];
   /** Its working seats' makers' tokens flowing into it now. */
   inflow?: DeskFlowInflow[] | undefined;
+}
+
+export interface DeskFlowCouncilLast {
+  topic: string;
+  project?: string | undefined;
+  at: string;
+  agreed?: boolean | undefined;
+  scores?: { who: DeskFlowWho; score: number }[] | undefined;
 }
 
 export interface DeskFlowJob {
@@ -461,6 +472,9 @@ export interface DeskFlowsView extends DeskViewBase {
   done?: number | undefined;
   doneList?: DeskFlowDone[] | undefined;
   council?: DeskFlowCouncil | undefined;
+  councils?: DeskFlowCouncil[] | undefined;
+  councilLast?: DeskFlowCouncilLast | undefined;
+  councilsToday?: number | undefined;
   ship?: DeskFlowShip | undefined;
   /**
    * Where tokens go besides the threads and the council, each only while they flow: Whombat's own keys, and every

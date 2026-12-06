@@ -4,15 +4,17 @@
  */
 import { createHash } from 'node:crypto';
 import {
+  DESK_FLOW_COUNCILS_MAX,
   DeskBuildFeed,
   type DeskFlowCouncil,
+  type DeskFlowCouncilLast,
   type DeskFlowJob,
   type DeskFlowMakerId,
   type DeskFlowSeat,
   type DeskFlowShip,
   type DeskFlowWho,
 } from '@whombat/core';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../../connections/types';
 import { automationRuns, automations, councilMembers, councils, runs } from '../../db/schema/index';
 import type { Services } from '../../services';
@@ -133,63 +135,147 @@ export interface WhombatCouncil {
   updatedAt: Date;
 }
 
+export interface WhombatCouncilsRead {
+  active: WhombatCouncil[];
+  last: DeskFlowCouncilLast | null;
+  today: number;
+}
+
+function dayKey(now: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
 export async function readWhombatCouncil(
   services: Services,
   burrowId: string,
 ): Promise<WhombatCouncil | null> {
-  const [row] = await services.db
+  const res = await readWhombatCouncils(services, burrowId, new Date(), 'UTC');
+  return res.active[0] ?? null;
+}
+
+export async function readWhombatCouncils(
+  services: Services,
+  burrowId: string,
+  now: Date,
+  timeZone: string,
+): Promise<WhombatCouncilsRead> {
+  const rows = await services.db
     .select()
     .from(councils)
-    .where(and(eq(councils.burrowId, burrowId), eq(councils.state, 'active')))
+    .where(eq(councils.burrowId, burrowId))
     .orderBy(desc(councils.updatedAt))
-    .limit(1);
-  if (!row) return null;
-  const members = await services.db.select().from(councilMembers).where(eq(councilMembers.councilId, row.id));
-  const reviewers = members.filter((m) => m.role === 'member');
-  // The round now, else the latest that has members (the plan waits for a yes, the builder works).
-  const latest = reviewers.reduce((m, r) => Math.max(m, r.round), 0);
-  const round = reviewers.some((m) => m.round === row.round && m.stage === row.stage) ? row.round : latest;
-  const sat = reviewers
-    .filter((m) => m.round === round && (round !== row.round || m.stage === row.stage || latest === round))
-    .sort((a, b) => a.position - b.position)
-    .slice(0, 4);
-  const elders = seatElders(sat.map((m) => whoOf(m.model, m.provider)));
-  const seats = sat.map((m, i): DeskFlowSeat => {
-    const who = whoOf(m.model, m.provider);
-    const words = modelWords(m.model, m.label) ?? m.label;
-    return {
-      name: seatName(words),
-      model: words.slice(0, 40),
-      who,
-      elder: elders[i] ?? 'wanderer',
-      pose:
-        m.state === 'working'
-          ? m.threadId
-            ? 'thinking'
-            : 'waiting'
-          : m.state === 'done'
-            ? m.verdict === 'agree'
-              ? 'agrees'
-              : m.verdict === 'changes'
-                ? 'doubts'
-                : 'answered'
-            : 'answered',
-      ...(m.score !== null ? { score: Math.round(Math.min(10, Math.max(0, m.score))) } : {}),
+    .limit(24);
+  if (!rows.length) return { active: [], last: null, today: 0 };
+
+  const activeRows = rows.filter((r) => r.state === 'active').slice(0, DESK_FLOW_COUNCILS_MAX);
+  const finishedRows = rows.filter((r) => r.state !== 'active');
+  const todayStr = dayKey(now, timeZone);
+  const today = rows.filter(
+    (r) => dayKey(r.endedAt ?? r.updatedAt ?? r.createdAt, timeZone) === todayStr,
+  ).length;
+
+  const needMemberIds = [...activeRows.map((r) => r.id), ...(finishedRows[0] ? [finishedRows[0].id] : [])];
+  const allMembers = needMemberIds.length
+    ? await services.db.select().from(councilMembers).where(inArray(councilMembers.councilId, needMemberIds))
+    : [];
+  const membersByCouncil = new Map<string, typeof allMembers>();
+  for (const m of allMembers) {
+    const list = membersByCouncil.get(m.councilId) ?? [];
+    list.push(m);
+    membersByCouncil.set(m.councilId, list);
+  }
+
+  const active: WhombatCouncil[] = [];
+  for (const row of activeRows) {
+    const members = membersByCouncil.get(row.id) ?? [];
+    const reviewers = members.filter((m) => m.role === 'member');
+    const latest = reviewers.reduce((m, r) => Math.max(m, r.round), 0);
+    const round = reviewers.some((m) => m.round === row.round && m.stage === row.stage) ? row.round : latest;
+    const sat = reviewers
+      .filter((m) => m.round === round && (round !== row.round || m.stage === row.stage || latest === round))
+      .sort((a, b) => a.position - b.position)
+      .slice(0, 4);
+    const elders = seatElders(sat.map((m) => whoOf(m.model, m.provider)));
+    const seats = sat.map((m, i): DeskFlowSeat => {
+      const who = whoOf(m.model, m.provider);
+      const words = modelWords(m.model, m.label) ?? m.label;
+      return {
+        name: seatName(words),
+        model: words.slice(0, 40),
+        who,
+        elder: elders[i] ?? 'wanderer',
+        pose:
+          m.state === 'working'
+            ? m.threadId
+              ? 'thinking'
+              : 'waiting'
+            : m.state === 'done'
+              ? m.verdict === 'agree'
+                ? 'agrees'
+                : m.verdict === 'changes'
+                  ? 'doubts'
+                  : 'answered'
+              : 'answered',
+        ...(m.score !== null ? { score: Math.round(Math.min(10, Math.max(0, m.score))) } : {}),
+        since: m.startedAt.toISOString(),
+      };
+    });
+    if (!seats.length) continue;
+    const earliest = sat.map((m) => m.startedAt.toISOString()).sort()[0];
+    const wrapping = seats.every((s) => s.pose !== 'thinking' && s.pose !== 'waiting');
+    active.push({
+      council: {
+        topic: row.title.slice(0, 120),
+        ...(row.projectTitle ? { project: row.projectTitle.slice(0, 40) } : {}),
+        ...(round > 0 ? { round: Math.min(99, round) } : {}),
+        ...(row.roundsMax > 0 ? { rounds: Math.min(99, row.roundsMax) } : {}),
+        since: earliest ?? row.updatedAt.toISOString(),
+        ...(wrapping ? { wrapping: true } : {}),
+        seats,
+      },
+      threads: new Set(members.flatMap((m) => (m.threadId ? [m.threadId] : []))),
+      seatThreads: sat.map((m) => m.threadId ?? null),
+      updatedAt: row.updatedAt,
+    });
+  }
+
+  let last: DeskFlowCouncilLast | null = null;
+  const recent = finishedRows[0];
+  if (recent) {
+    const members = (membersByCouncil.get(recent.id) ?? []).filter((m) => m.role === 'member');
+    const latestRound = members.reduce((m, r) => Math.max(m, r.round), 0);
+    const finalSeats = members
+      .filter((m) => m.round === latestRound)
+      .sort((a, b) => a.position - b.position)
+      .slice(0, 4);
+    const scores = finalSeats
+      .filter((m) => m.score !== null)
+      .map((m) => ({
+        who: whoOf(m.model, m.provider),
+        score: Math.round(Math.min(10, Math.max(0, m.score as number))),
+      }));
+    const hasDoubts = finalSeats.some((m) => m.verdict === 'changes');
+    const hasAgrees = finalSeats.some((m) => m.verdict === 'agree');
+    const agreed = hasDoubts ? false : hasAgrees ? true : undefined;
+    last = {
+      topic: recent.title.slice(0, 120),
+      ...(recent.projectTitle ? { project: recent.projectTitle.slice(0, 40) } : {}),
+      at: (recent.endedAt ?? recent.updatedAt).toISOString(),
+      ...(agreed !== undefined ? { agreed } : {}),
+      ...(scores.length > 0 ? { scores } : {}),
     };
-  });
-  if (!seats.length) return null;
-  return {
-    council: {
-      topic: row.title.slice(0, 120),
-      ...(round > 0 ? { round: Math.min(99, round) } : {}),
-      ...(row.roundsMax > 0 ? { rounds: Math.min(99, row.roundsMax) } : {}),
-      since: row.updatedAt.toISOString(),
-      seats,
-    },
-    threads: new Set(members.flatMap((m) => (m.threadId ? [m.threadId] : []))),
-    seatThreads: sat.map((m) => m.threadId ?? null),
-    updatedAt: row.updatedAt,
-  };
+  }
+
+  return { active, last, today };
 }
 
 /** What Whombat's own assistant is actively running in this burrow: a live run or a running automation. */
