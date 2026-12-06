@@ -15,12 +15,12 @@ shipped prompt they changed, removed (`hidden`) or ran, whose null title, descri
 shipped ones and whose empty description or question means none (`prompts/view.ts` reads them together). Keeping,
 changing, removing and bringing back the shipped ones are `prompts.create`, `prompts.save`, `prompts.remove` and
 `prompts.restore` through the pipeline, the person's only. Everyday prompts (`onRepository: false`) open through
-`/prompt` and fill the draft. Repository work opens through `/code` in a modal (sheet on mobile) in two steps. The first
+`/prompt` and fill the draft. Repository work opens through `/code` in a modal (sheet on mobile) in three steps. The first
 chooses a saved repository prompt from sections (`promptSections` in `@whombat/client`: the three run most recently,
 then each group), with a preview of its description, skills, runs and words and a field for the answer to its
-question, or custom text; the second chooses a T3 Code project (`prompts.projects`, cached a minute), a model and
-effort from T3 Code's own providers (`delegations.models`), and the improve-nearby and merge options pre-filled from the
-prompt (no merge for the `big` group, `promptMayMerge`). `prompts.use` (with optional per-run `ai`, `ownIt` and `merge`
+question, or custom text; the second chooses a T3 Code project (`prompts.projects`, cached a minute); the third
+chooses one of T3 Code's own providers (`delegations.models`), then its model, effort and Fast (`promptAiProviders`),
+and the improve-nearby and merge options pre-filled from the prompt (no merge for the `big` group, `promptMayMerge`). `prompts.use` (with optional per-run `ai`, `ownIt` and `merge`
 overrides and the `answer`, required when the prompt asks) and `prompts.run` (for custom words), in one commit, post
 the person's line (“<title> · <project>”) in their Chat through `send_message`, so the thread and the agent's turn start
 as for a typed message, record a hidden brief for the agent (`domain/agent-brief.ts`) with the prompt's words between

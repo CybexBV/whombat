@@ -10,8 +10,8 @@ import {
   type PromptGroup,
   type PromptProject,
 } from '@whombat/core';
-import { aiModelKey, type DelegationAiDraft, withAiModel } from './delegationAi';
 import { interpolate } from '@whombat/core/i18n';
+import { aiModelKey, type DelegationAiDraft, withAiModel } from './delegationAi';
 import { clientTree } from './i18n/catalog';
 import { ASKS_AREA_WORDS } from './i18n/messages/chatWork/asks';
 

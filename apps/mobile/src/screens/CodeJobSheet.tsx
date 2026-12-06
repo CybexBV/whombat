@@ -15,11 +15,13 @@ import {
   delegationAiMenu,
   delegationAiWords,
   problemText,
+  promptAiProviders,
   promptAnswerReady,
   promptPreview,
   promptSummary,
   promptWords,
   withAiModel,
+  withAiProvider,
 } from '@whombat/client';
 import {
   PROMPT_ANSWER_MAX,
@@ -32,7 +34,6 @@ import { interpolate } from '@whombat/core/i18n';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, Switch, TextInput, useWindowDimensions, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
-import { delegationAiModelRows } from '../data/delegation';
 import {
   type CodePromptFilter,
   type CodePromptLine,
@@ -84,7 +85,8 @@ export function CodeJobSheet(props: CodeJobSheetProps) {
   );
 }
 
-type View3 = 'list' | 'detail' | 'run';
+/** The prompt (its list, then its own view or Custom words), then the project, then the AI and the options. */
+type Step = 'list' | 'detail' | 'project' | 'ai';
 
 /** The sheet's height, as a share of the window (`maxHeight` above). */
 const SHEET_SHARE = 0.92;
@@ -99,7 +101,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   const height = useWindowDimensions().height * SHEET_SHARE;
 
   const repoPrompts = useMemo(() => codePrompts(prompts), [prompts]);
-  const [view, setView] = useState<View3>('list');
+  const [view, setView] = useState<Step>('list');
   const [mode, setMode] = useState<'saved' | 'custom'>(() => (repoPrompts.length > 0 ? 'saved' : 'custom'));
   const [promptSearch, setPromptSearch] = useState('');
   const [filter, setFilter] = useState<CodePromptFilter>('all');
@@ -190,7 +192,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
           }
         : delegationAiDraft(null),
     );
-    setView('run');
+    setView('project');
   };
 
   const goOnCustom = () => {
@@ -198,7 +200,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
     setOwnIt(false);
     setMerge(false);
     setAiDraft(delegationAiDraft(null));
-    setView('run');
+    setView('project');
   };
 
   const saved = mode === 'saved' && opened !== null;
@@ -310,9 +312,9 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
                   contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 10 }}
                 >
                   {list.chips.map((c) => (
-                    <GroupChip
+                    <Pill
                       key={c.id}
-                      id={c.id}
+                      testID={`code-chip-${c.id}`}
                       label={c.label}
                       on={c.on}
                       onPress={() => setFilter(c.id)}
@@ -367,35 +369,33 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
             </SheetScrollView>
           </>
         ) : (
-          <>
-            <SheetScrollView
-              keyboardDismissMode="on-drag"
-              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}
-            >
-              <TextInput
-                value={customText}
-                onChangeText={setCustomText}
-                placeholder={w.code.customPlaceholder}
-                accessibilityLabel={w.code.customPlaceholder}
-                placeholderTextColor={theme.colors.placeholder}
-                selectionColor={theme.colors.brand}
-                cursorColor={theme.colors.ink}
-                maxLength={PROMPT_TEXT_MAX}
-                multiline
-                textAlignVertical="top"
-                style={[fieldStyle, { minHeight: 120 }]}
+          <SheetScrollView
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}
+          >
+            <TextInput
+              value={customText}
+              onChangeText={setCustomText}
+              placeholder={w.code.customPlaceholder}
+              accessibilityLabel={w.code.customPlaceholder}
+              placeholderTextColor={theme.colors.placeholder}
+              selectionColor={theme.colors.brand}
+              cursorColor={theme.colors.ink}
+              maxLength={PROMPT_TEXT_MAX}
+              multiline
+              textAlignVertical="top"
+              style={[fieldStyle, { minHeight: 120 }]}
+            />
+            {/* Right under the field, in the scrolling part: the sheet keeps both above the keyboard. */}
+            <View style={{ paddingTop: 12 }}>
+              <Button
+                label={w.code.useOnProject}
+                size="lg"
+                disabled={!customText.trim()}
+                onPress={goOnCustom}
               />
-              {/* Right under the field, in the scrolling part: the sheet keeps both above the keyboard. */}
-              <View style={{ paddingTop: 12 }}>
-                <Button
-                  label={w.code.useOnProject}
-                  size="lg"
-                  disabled={!customText.trim()}
-                  onPress={goOnCustom}
-                />
-              </View>
-            </SheetScrollView>
-          </>
+            </View>
+          </SheetScrollView>
         )}
       </Frame>
     );
@@ -576,146 +576,170 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
     );
   }
 
-  /* The run ------------------------------------------------------------------------------------------------------ */
+  /* The project ---------------------------------------------------------------------------------------------------- */
   const chosenTitle = saved && opened ? opened.title : w.code.customTab;
   const chosenAnswer = saved && opened?.ask ? answer.trim() : '';
   const chosenLine = saved && opened ? promptSummary(opened) : promptPreview(customText);
+  if (view === 'project')
+    return (
+      <Frame key="project" height={height}>
+        <BackRow
+          label={chosenTitle}
+          hint={w.code.back}
+          close={w.code.close}
+          onClose={onClose}
+          onPress={() => {
+            // The prompt's view opens at its top again, its words folded.
+            setWordsOpen(false);
+            setView(saved ? 'detail' : 'list');
+          }}
+        />
+        <SheetScrollView keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 12 }}>
+          <View
+            style={{
+              marginHorizontal: 18,
+              marginBottom: 14,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              gap: 3,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: theme.colors.line,
+              backgroundColor: theme.colors.bg,
+            }}
+          >
+            <Text size={15} weight={600}>
+              {chosenTitle}
+            </Text>
+            {chosenAnswer ? (
+              <Text size={13} lh={1.4} color={theme.colors.ink2} numberOfLines={3}>
+                {`“${chosenAnswer}”`}
+              </Text>
+            ) : (
+              <Text size={13} lh={1.4} color={theme.colors.mut} numberOfLines={2}>
+                {chosenLine}
+              </Text>
+            )}
+          </View>
+
+          {/* Project */}
+          <SectionLabel text={w.code.projectLabel} />
+          <View style={{ paddingBottom: 14 }}>
+            {projectView.kind === 'rows' || (projectView.kind === 'empty' && projectSearch) ? (
+              <View style={{ paddingHorizontal: 18, paddingBottom: 8 }}>
+                <TextInput
+                  value={projectSearch}
+                  onChangeText={setProjectSearch}
+                  placeholder={w.pickSearch}
+                  accessibilityLabel={w.pickSearch}
+                  placeholderTextColor={theme.colors.placeholder}
+                  selectionColor={theme.colors.brand}
+                  cursorColor={theme.colors.ink}
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  returnKeyType="search"
+                  style={fieldStyle}
+                />
+              </View>
+            ) : null}
+            {projectView.kind === 'rows' ? (
+              <View>
+                {projectView.rows.map((r, i) => {
+                  const on = r.id === selectedProjectId;
+                  return (
+                    <Touchable
+                      key={r.id}
+                      testID={`code-project-${r.id}`}
+                      onPress={() => setSelectedProjectId(r.id)}
+                      feedback="wash"
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      accessibilityLabel={r.label}
+                      style={{
+                        minHeight: 52,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 10,
+                        paddingVertical: 10,
+                        paddingHorizontal: 18,
+                        borderTopWidth: i === 0 ? 0 : 1,
+                        borderTopColor: theme.colors.line,
+                        backgroundColor: on ? theme.colors.sel : 'transparent',
+                      }}
+                    >
+                      <Text
+                        size={14}
+                        weight={600}
+                        color={theme.colors.brand}
+                        style={{ width: 16, textAlign: 'center' }}
+                      >
+                        {on ? '✓' : ''}
+                      </Text>
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text size={15} weight={600} numberOfLines={1}>
+                          {r.title}
+                        </Text>
+                        {r.folder ? (
+                          <Text size={12} mono color={theme.colors.mut} numberOfLines={1}>
+                            {r.folder}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {r.ran ? (
+                        <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
+                          {r.ran}
+                        </Text>
+                      ) : null}
+                    </Touchable>
+                  );
+                })}
+              </View>
+            ) : (
+              <View
+                accessibilityLiveRegion="polite"
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingHorizontal: 18,
+                  paddingBottom: 6,
+                }}
+              >
+                {projectView.kind === 'loading' ? (
+                  <ActivityIndicator size="small" color={theme.colors.mut} />
+                ) : null}
+                <Text size={13.5} lh={1.45} color={theme.colors.mut} style={{ flex: 1 }}>
+                  {projectView.text}
+                </Text>
+              </View>
+            )}
+          </View>
+        </SheetScrollView>
+        <Footer>
+          <Button
+            label={w.code.next}
+            size="lg"
+            disabled={!selectedProject}
+            onPress={() => selectedProject && setView('ai')}
+          />
+        </Footer>
+      </Frame>
+    );
+
+  /* The AI and the options ---------------------------------------------------------------------------------------- */
+  const ais = options ? promptAiProviders(options, aiDraft) : null;
   return (
-    <Frame key="run" height={height}>
+    <Frame key="ai" height={height}>
       <BackRow
-        label={chosenTitle}
+        label={selectedProject?.title ?? w.code.stepProject}
         hint={w.code.back}
         close={w.code.close}
         onClose={onClose}
-        onPress={() => {
-          // The prompt's view opens at its top again, its words folded.
-          setWordsOpen(false);
-          setView(saved ? 'detail' : 'list');
-        }}
+        onPress={() => setView('project')}
       />
       <SheetScrollView keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 12 }}>
-        <View
-          style={{
-            marginHorizontal: 18,
-            marginBottom: 14,
-            paddingVertical: 12,
-            paddingHorizontal: 14,
-            gap: 3,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: theme.colors.line,
-            backgroundColor: theme.colors.bg,
-          }}
-        >
-          <Text size={15} weight={600}>
-            {chosenTitle}
-          </Text>
-          {chosenAnswer ? (
-            <Text size={13} lh={1.4} color={theme.colors.ink2} numberOfLines={3}>
-              {`“${chosenAnswer}”`}
-            </Text>
-          ) : (
-            <Text size={13} lh={1.4} color={theme.colors.mut} numberOfLines={2}>
-              {chosenLine}
-            </Text>
-          )}
-        </View>
-
-        {/* Project */}
-        <SectionLabel text={w.code.projectLabel} />
-        <View style={{ paddingBottom: 14 }}>
-          {projectView.kind === 'rows' || (projectView.kind === 'empty' && projectSearch) ? (
-            <View style={{ paddingHorizontal: 18, paddingBottom: 8 }}>
-              <TextInput
-                value={projectSearch}
-                onChangeText={setProjectSearch}
-                placeholder={w.pickSearch}
-                accessibilityLabel={w.pickSearch}
-                placeholderTextColor={theme.colors.placeholder}
-                selectionColor={theme.colors.brand}
-                cursorColor={theme.colors.ink}
-                autoCorrect={false}
-                autoCapitalize="none"
-                returnKeyType="search"
-                style={fieldStyle}
-              />
-            </View>
-          ) : null}
-          {projectView.kind === 'rows' ? (
-            <View>
-              {projectView.rows.map((r, i) => {
-                const on = r.id === selectedProjectId;
-                return (
-                  <Touchable
-                    key={r.id}
-                    testID={`code-project-${r.id}`}
-                    onPress={() => setSelectedProjectId(r.id)}
-                    feedback="wash"
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: on }}
-                    accessibilityLabel={r.label}
-                    style={{
-                      minHeight: 52,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 10,
-                      paddingVertical: 10,
-                      paddingHorizontal: 18,
-                      borderTopWidth: i === 0 ? 0 : 1,
-                      borderTopColor: theme.colors.line,
-                      backgroundColor: on ? theme.colors.sel : 'transparent',
-                    }}
-                  >
-                    <Text
-                      size={14}
-                      weight={600}
-                      color={theme.colors.brand}
-                      style={{ width: 16, textAlign: 'center' }}
-                    >
-                      {on ? '✓' : ''}
-                    </Text>
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                      <Text size={15} weight={600} numberOfLines={1}>
-                        {r.title}
-                      </Text>
-                      {r.folder ? (
-                        <Text size={12} mono color={theme.colors.mut} numberOfLines={1}>
-                          {r.folder}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {r.ran ? (
-                      <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
-                        {r.ran}
-                      </Text>
-                    ) : null}
-                  </Touchable>
-                );
-              })}
-            </View>
-          ) : (
-            <View
-              accessibilityLiveRegion="polite"
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                paddingHorizontal: 18,
-                paddingBottom: 6,
-              }}
-            >
-              {projectView.kind === 'loading' ? (
-                <ActivityIndicator size="small" color={theme.colors.mut} />
-              ) : null}
-              <Text size={13.5} lh={1.45} color={theme.colors.mut} style={{ flex: 1 }}>
-                {projectView.text}
-              </Text>
-            </View>
-          )}
-        </View>
-
-        {/* Model and effort (T3 Code's own models and efforts) */}
-        <SectionLabel text={w.code.modelLabel} />
+        {/* T3 Code's own providers, models and efforts */}
+        <SectionLabel text={w.code.providerLabel} />
         {modelQuiet ? (
           <View
             accessibilityLiveRegion="polite"
@@ -735,16 +759,54 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
             </Text>
           </View>
         ) : null}
-        {menu && options ? (
+        {ais && options ? (
           <View style={{ paddingBottom: 12 }}>
-            <ModelRows
-              label={aiW.model}
-              rows={delegationAiModelRows(menu, aiW.t3Default)}
-              more={0}
-              onPick={(id) => setAiDraft(withAiModel(options, aiDraft, id ?? ''))}
-              onMore={() => {}}
-            />
-            {menu.selected && menu.efforts.length ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                columnGap: 6,
+                // Room for each pill's touch area above and below it.
+                rowGap: 10,
+                paddingHorizontal: 18,
+                paddingBottom: 14,
+              }}
+            >
+              <Pill
+                testID="code-provider-default"
+                label={w.aiDefault}
+                on={!ais.providers.some((p) => p.on)}
+                onPress={() => setAiDraft(withAiProvider(options, aiDraft, null))}
+              />
+              {ais.providers.map((p) => (
+                <Pill
+                  key={p.id}
+                  testID={`code-provider-${p.id}`}
+                  label={p.name}
+                  on={p.on}
+                  onPress={() => setAiDraft(withAiProvider(options, aiDraft, p.id))}
+                />
+              ))}
+            </View>
+            {ais.models.length ? (
+              <>
+                <SectionLabel text={aiW.model} />
+                <ModelRows
+                  label={aiW.model}
+                  rows={ais.models.map((m) => ({
+                    id: m.key,
+                    label: m.label,
+                    description: null,
+                    isDefault: false,
+                    picked: m.on,
+                  }))}
+                  more={0}
+                  onPick={(id) => id && setAiDraft(withAiModel(options, aiDraft, id))}
+                  onMore={() => {}}
+                />
+              </>
+            ) : null}
+            {menu?.selected && menu.efforts.length ? (
               <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 6 }}>
                 <Label text={aiW.effort} header />
                 <View
@@ -763,7 +825,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
                 </View>
               </View>
             ) : null}
-            {menu.fast !== null ? (
+            {menu && menu.fast !== null ? (
               <FastRow
                 row={{
                   kind: 'offered',
@@ -1034,15 +1096,15 @@ function CloseButton({ label, onPress }: { label: string; onPress: () => void })
   );
 }
 
-/** A group chip over the list: a 34dp pill, filled when on, with a 44dp touch area. */
-function GroupChip({
-  id,
+/** A group chip over the list, or a provider: a 34dp pill, filled when on, with a 44dp touch area. */
+function Pill({
+  testID,
   label,
   on,
   onPress,
   onPlaced,
 }: {
-  id: CodePromptFilter;
+  testID: string;
   label: string;
   on: boolean;
   onPress: () => void;
@@ -1053,14 +1115,14 @@ function GroupChip({
   return (
     <View onLayout={onPlaced ? (e) => onPlaced(e.nativeEvent.layout.x) : undefined}>
       <Touchable
-        testID={`code-chip-${id}`}
+        testID={testID}
         onPress={onPress}
         feedback={on ? 'fade' : 'wash'}
         ringRadius={999}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ selected: on }}
-        // Up and down only: sideways it would reach into the next chip.
+        // Up and down only: sideways it would reach into the next pill.
         hitSlop={{ top: hitSlopFor(34).top, bottom: hitSlopFor(34).bottom }}
         style={{
           minHeight: 34,
