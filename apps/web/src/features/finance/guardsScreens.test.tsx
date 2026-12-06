@@ -245,7 +245,7 @@ describe('Edit draft item display and drop', () => {
     // Move the payable line to an expense account (4500): item label vanishes and save sends itemRef: null.
     const itemRow = (dialog.querySelector('[data-line-item]') as HTMLElement).closest('tr') as HTMLElement;
     const select = within(itemRow).getByRole('combobox', { name: 'Account' });
-    await waitFor(() => expect(within(select).getByRole('option', { name: /^4500/ })).toBeTruthy());
+    await waitFor(() => expect(select.querySelector('option[value="4500"]')).toBeTruthy());
     await user.selectOptions(select, '4500');
     expect(dialog.querySelector('[data-line-item]')).toBeNull();
 

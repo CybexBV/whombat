@@ -53,7 +53,7 @@ describe('supplier cards in To do', () => {
       'phone_internet',
     );
     expect(telecom.querySelector('[data-supplier-suggested]')).not.toBeNull();
-    expect(effectOf(telecom)).toContain('4400');
+    expect(effectOf(telecom)).toContain('Telephone and internet');
     expect(choiceCalls(calls)).toHaveLength(0);
 
     await user.click(within(cloud).getByRole('button', { name: 'Software' }));
@@ -122,7 +122,7 @@ describe('supplier cards in To do', () => {
     // Suspense, bank and VAT accounts are booked by their role, never chosen for a supplier.
     for (const code of ['1990', '1100', '1520', '8000']) expect(codes).not.toContain(code);
     await user.selectOptions(select, '4300');
-    expect(effectOf(cloud)).toContain('4300');
+    expect(effectOf(cloud)).toContain('Energy');
     await user.click(within(cloud).getByRole('button', { name: 'Use this' }));
     await waitFor(() => expect(choiceCalls(calls)).toHaveLength(1));
     expect(choiceCalls(calls)[0]?.body).toEqual({

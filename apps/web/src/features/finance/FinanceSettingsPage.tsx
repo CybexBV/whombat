@@ -32,6 +32,7 @@ import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
 import { useNow } from '../messaging/useRoom';
 import { SplitNudgeBanner } from '../unified/PurposePicker';
+import { AccountNumbersSetting } from './AccountNumbersSetting';
 import { AiReadingSection } from './AiReadingSection';
 import { BankLinkSettings } from './BankLink';
 import { BusinessForm } from './BusinessForm';
@@ -116,6 +117,7 @@ function FinanceSettings({ burrow }: { burrow: string }) {
               <BankLinkSettings burrow={burrow} fmt={fmt} />
               <Mailboxes burrow={burrow} admins={list} fmt={fmt} />
               {aiReadingOn ? <AiReadingSection burrow={burrow} admins={list} fmt={fmt} /> : null}
+              <AccountNumbersSetting />
               <Months burrow={burrow} admins={list} fmt={fmt} />
             </>
           ) : null}

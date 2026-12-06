@@ -20,6 +20,7 @@ import { bankLineName, formatFiscalYearLabel } from '@whombat/core/finance';
 import { FINANCE_EENMANSZAAK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
+import { useAccountLabel } from './accountNames';
 import css from './BankAnswerModal.module.css';
 import { CostAnswerPick } from './CostAnswerPick';
 import type { FinanceFormat } from './format';
@@ -44,6 +45,7 @@ export function BankAnswerModal({
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
+  const label = useAccountLabel();
   const wordFmt = lookWordFormat(fmt);
   const eenmanszaakOn = protocolAtLeast(useSessionProtocol(), FINANCE_EENMANSZAAK_MINOR);
   const read = useFinanceBankAnswers({ params: { burrow, bankLineId: bankLine.id } });
@@ -130,7 +132,7 @@ export function BankAnswerModal({
       const hint = roleHint ?? tr(`fin.ans.${choice.answer}.hint`);
       const accountLabel =
         choice.available && choice.accountCode && choice.accountName
-          ? `${choice.accountCode} ${choice.accountName}`
+          ? label({ code: choice.accountCode, name: choice.accountName })
           : null;
       return (
         <div key={choice.answer} className={css.item} data-answer-choice={choice.answer}>
@@ -377,7 +379,9 @@ export function BankAnswerModal({
                         {part.matched ? (
                           <span className={css.badge}>{t('fin.ans.payroll.matchesRoom')}</span>
                         ) : part.accountCode && part.accountName ? (
-                          <span className={css.badge}>{`${part.accountCode} ${part.accountName}`}</span>
+                          <span className={css.badge}>
+                            {label({ code: part.accountCode, name: part.accountName })}
+                          </span>
                         ) : null}
                       </span>
                       {disabledMsg ? <span className={css.warn}>{disabledMsg}</span> : null}

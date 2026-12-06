@@ -446,7 +446,9 @@ contents (`@whombat/client/finance/photo`), the phone converts every photo to JP
 The apps share the rules in `@whombat/client/finance/files`: when the folder shows (`financeFilesShown`, and a business
 exists), its addresses on the web (`/files/finance/<business|staging>/<year>/<folder>`), the levels (`shelfYears`
 adds this year, `shelfFolders` the four folders a file can go into, empty or not) and what an upload at a place is for
-(`shelfUploadPurpose`, told whether the file is a photo and whether the box knows receipts).
+(`shelfUploadPurpose`, told whether the file is a photo and whether the box knows receipts). Finance's own *Add →
+Invoices or receipts* and Documents' drop zone take the rule for a file added at the top (`uploadPurpose.ts`): a photo
+goes as `receipt` once the box knows receipts, anything else as `dossier`.
 The web's screen is `apps/web/src/features/files/FinanceFilesScreen.tsx`; the phone's is
 `apps/mobile/src/screens/FinanceFilesScreen.tsx`, which adds a file, a photo from the library or one taken with the
 camera, and opens an original through the share sheet. It converts every photo to JPEG (scaled to 2048 pixels on its
@@ -3925,12 +3927,15 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   {business}’s account on {day}.”) with that business first among the choices, and for a conflict which business each
   of the buyer's name, VAT id and KVK number points to (`buyerPointers`); *Private* is offered beside Whombat's own
   draft too, and when choosing another business for an invoice in one (“It leaves {business} and stays out of the
-  books.”). Then *What gets booked*:
-  who made the draft and when, whether its month is open, each line by its account's name and the open item last as
-  “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or why there is no draft (a
-  document to check has *Looks right*). Under it a payment the box found for the document (`payment`): “Already paid
+  books.”). Then *How Whombat books this*:
+  who made the suggestion and when, whether its month is open, each line by its category's plain name (Plain words,
+  below) and the open item last as “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or
+  why there is none. The page asks one thing at a time: while the business is still to choose, the card only says that
+  Whombat suggests how to book it once the business is chosen, with no *Looks right*; another document to check has
+  *Looks right*. Under it a payment the box found for the document (`payment`): “Already paid
   on …”, from or into which IBAN, matched when approved or booked after it. Then the checks as chips (totals, VAT per
-  rate, dates, nothing missing; another only when it fails), the fields with where each was read, and the business. A
+  rate, dates, nothing missing; another only when it fails); before there is a booking they stand under “Read from the
+  invoice” (or the receipt) with neutral dots, as facts read from the document rather than a booking's pass, the fields with where each was read, and the business. A
   copy shows no business and no business question: it says what the copy question says while that is open, else that it
   is kept as a copy, with a link to the other one, and its ⋯ offers *Not a duplicate* and *Reopen* only where the box
   takes them (`copyModel.ts`), and when the other one can't be loaded, leaving it to the box. It says why a file couldn't
@@ -3960,7 +3965,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   supplier's VAT line of that base stays or goes to `review`. Where the draft books no input VAT (`draftBooksNoInputVat`:
   a credit note as its credited invoice is booked, `creditedBooking` on the proposal from minor 61; any other draft by
   the scheme on its own day, as edited in the form), a non-deductible VAT cost line takes the input VAT's place, in
-  *Choose VAT* and the form alike. *Change* opens the draft's form (`EditDraft.tsx`): its day,
+  *Choose VAT* and the form alike. *Change* opens the plain form for a simple booking (Plain words, below);
+  *Edit the booking lines* there, and *Change* on any other booking, opens the draft's form (`EditDraft.tsx`): its day,
   words and lines, each line's account, debit or credit and VAT, lines added and taken out. Each receivables or payables
   line with an open item shows it read-only (“Pays invoice … of …” or “Its invoice isn’t in the books yet”), and moving
   the line to any other account hides the label and drops `itemRef` (`rowLine`). A line Whombat parked on
@@ -3979,6 +3985,22 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   the draft. The booking says whether its month
   is open or closed by the business's fiscal year. From minor 62 a receipt's page has *Type receipt* while it isn't
   booked and has no draft of the owner's or the assistant's.
+- **Plain words**: the owner's screens speak to someone who isn't a bookkeeper (the glossary in
+  `docs/design-handoff/finance/NOTES.md`): *suggestion* for a draft, *category* for a ledger account, *How VAT is
+  counted*, *To sort out with your accountant* for suspense, *Leave out of the books*, *VAT shifted to you*. Reports'
+  accountant views, the chart in Settings, the Journal and exports keep the bookkeeper's terms. An account shows by
+  name only (`accountNames.ts`): a standard template account, or one playing a role, by its plain name in the page's
+  language (`fin.cat.*`), a bank account, a current account with someone else and an account the owner or accountant
+  named by its own name. To do's rows, the document page, the booking's form, supplier cards and the bank answers
+  name accounts this way (`useAccountLabel`). Settings → Finance's *Show account numbers* (off by default, kept in this
+  browser only, in `localStorage` behind try/catch) shows the code and the chart's own name everywhere instead; the
+  accountant's views always do. A simple purchase or sale (`readPlainDraft` in `plainDraft.ts`: one category line, its
+  VAT and its open item, in the books' own currency, not a payment, on a day with VAT returns and no question about
+  the VAT scheme) opens *Change* in a plain form (`PlainDraftForm.tsx`): the category by name, how VAT is counted
+  (21 %, 9 %, 0 %, no VAT, VAT shifted to you on a purchase), the date and the amount with VAT. Changing only the
+  category moves the line and keeps every amount; another VAT choice or amount books the lines again as Whombat drafts
+  an invoice (`plainDraftLines`: the VAT split off the amount with VAT, or under reverse charge the VAT due and to
+  claim back beside the cost, by the supplier's country), saved through `proposalsUpdate` against the version shown.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
   lines add up and nothing is missing before it; a gap says how much is missing, from which day. Each card shows the
   latest statement the box chose for its account (`latest`); when which statement of the last day ends last can't be

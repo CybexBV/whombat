@@ -1336,8 +1336,8 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
     // Short phrases that tell the refusals apart: a draft must be rejected first, an answer only needs another choice.
     const tc = {
       pickerExpected: 'Own transfer',
-      reject: 'Reject this draft',
-      lookExpected: 'reject this draft',
+      reject: 'Reject this suggestion',
+      lookExpected: 'reject this suggestion',
       lookForbidden: 'Make a booking',
       fixIbanHint: 'Settings',
     };

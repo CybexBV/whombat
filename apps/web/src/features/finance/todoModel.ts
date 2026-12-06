@@ -147,6 +147,8 @@ export interface TodoContext {
   assistant: string;
   /** An account of a business's chart by its code, once the chart is read. */
   account?: (administrationId: string, code: string) => { name: string; type: string } | null;
+  /** An account as the owner's screens name it (`accountNames.ts`); its own name when left out. */
+  accountName?: (account: { code: string; name: string }) => string;
   /** Whether the box takes Private as the answer which business a document is for. */
   privateOn?: boolean;
   /** Whether the box speaks Finance guards (session minor 36+): false keeps the earlier subtitle. */
@@ -163,6 +165,13 @@ export interface TodoContext {
   deadlinesOn?: boolean;
   /** Whether the box offers foreign receipt rate suggestions and before-start grouping. */
   ratesBeforeStartOn?: boolean;
+}
+
+/** The account a row's draft books on, as the owner's screens name it; null without one. */
+function draftAccountName(item: Pick<FinanceTodoItem, 'draftAccount'>, ctx: TodoContext): string | null {
+  const account = item.draftAccount;
+  if (!account) return null;
+  return ctx.accountName ? ctx.accountName(account) : account.name;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -541,7 +550,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
                 place: 'todo',
                 day: day(item.bankLine.bookingDate),
                 assistant: ctx.assistant,
-                accountName: item.draftAccount?.name ?? null,
+                accountName: draftAccountName(item, ctx),
                 paymentReference: paymentRef,
                 period: ctx.period,
                 t,
@@ -573,7 +582,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
               place: 'todo',
               day: d,
               assistant: ctx.assistant,
-              accountName: item.draftAccount?.name ?? null,
+              accountName: draftAccountName(item, ctx),
               paymentReference: paymentRef,
               period: ctx.period,
               t,
@@ -590,11 +599,15 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
             : `${d} · ${item.bankLine.description}`;
       }
     } else if (item.dossier) {
+      const chartAccount = p.lines
+        .map((l) => {
+          const a = ctx.account?.(p.administrationId, l.accountCode);
+          return a ? { ...a, code: l.accountCode } : null;
+        })
+        .find((a) => a && (a.type === 'expense' || a.type === 'revenue'));
       const accountName =
-        item.draftAccount?.name ??
-        p.lines
-          .map((l) => ctx.account?.(p.administrationId, l.accountCode))
-          .find((a) => a && (a.type === 'expense' || a.type === 'revenue'))?.name;
+        draftAccountName(item, ctx) ??
+        (chartAccount ? (ctx.accountName?.(chartAccount) ?? chartAccount.name) : undefined);
       line = [accountName, t('fin.todo.checksPass'), admin(p.administrationId)?.name]
         .filter(Boolean)
         .join(' · ');
@@ -603,7 +616,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       line = [
         draftOriginSubtitle(p, { place: 'todo', day: day(p.entryDate), period: ctx.period, t }) ??
           day(p.entryDate),
-        item.draftAccount?.name,
+        draftAccountName(item, ctx),
       ]
         .filter(Boolean)
         .join(' · ');
@@ -686,7 +699,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         place: 'todo',
         day: d,
         assistant: ctx.assistant,
-        accountName: item.draftAccount?.name ?? null,
+        accountName: draftAccountName(item, ctx),
         paymentReference: paymentRef,
         period: ctx.period,
         t,

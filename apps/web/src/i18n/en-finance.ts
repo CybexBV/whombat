@@ -11,6 +11,7 @@ import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
 import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
+import { EN_FINANCE_PLAIN } from './en-finance-plain';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 import { EN_FINANCE_SAME_SUPPLIER } from './en-finance-same-supplier';
 import { EN_FINANCE_SAME_WAY } from './en-finance-same-way';
@@ -78,13 +79,13 @@ export const EN_FINANCE = {
     'This changed somewhere else in the meantime. It’s shown as it is now: look again, then try once more.',
   'fin.err.proposal_problems': 'This booking can’t be approved yet.',
   'fin.err.draft_outdated':
-    'This draft no longer fits: its invoice or what is still open changed. Make the draft again.',
-  'fin.err.needs_look': 'This draft needs a look first. Book all went on with the next one.',
-  'fin.err.look_timeout': 'Checking this draft took too long. Try again.',
+    'This suggestion no longer fits: its invoice or what is still open changed. Make the suggestion again.',
+  'fin.err.needs_look': 'This suggestion needs a look first. Book all went on with the next one.',
+  'fin.err.look_timeout': 'Checking this suggestion took too long. Try again.',
   'fin.err.before_start': 'Before this business’s first day.',
   'fin.err.closed_month': 'Month closed.',
   'fin.err.bank_line_mismatch':
-    'This draft doesn’t book the bank line as the statement has it. Put the bank account’s line back, or make the draft again.',
+    'This suggestion doesn’t book the bank line as the statement has it. Put the bank account’s line back, or make the suggestion again.',
   'fin.err.closed_period': 'That month is closed. Reopen it in Settings → Finance first.',
   'fin.err.iban_taken': 'Another business has this IBAN already.',
   'fin.err.name_taken': 'Another business has this short name already.',
@@ -99,15 +100,15 @@ export const EN_FINANCE = {
   'fin.err.role_not_for_form': 'This role isn’t used for this legal form.',
   'fin.err.other_business_account': 'This bank account belongs to another business on this Whombat.',
   'fin.err.own_account_line':
-    'This payment is between this business’s own accounts. Reject this draft, then choose Own transfer or Not to book.',
+    'This payment is between this business’s own accounts. Reject this suggestion, then choose Own transfer or Leave out of the books.',
   'fin.err.own_account_line_answer':
-    'This payment is between this business’s own accounts. Choose Own transfer or Not to book.',
+    'This payment is between this business’s own accounts. Choose Own transfer or Leave out of the books.',
   'fin.err.missing_transit_role':
     'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
   'fin.err.invoice_not_booked':
     'Book its invoice first: a credit note in another currency takes the rate its invoice is booked at.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
-  'fin.err.has_draft': 'This invoice has a booking draft. Reject the draft first.',
+  'fin.err.has_draft': 'This invoice has a suggested booking. Reject the suggestion first.',
   'fin.err.account_in_closed_month':
     'This account has bookings in a closed month, so its kind and role stay as they are. Reopen that month first, or make a new account.',
   'fin.err.no_retained_earnings':
@@ -140,15 +141,15 @@ export const EN_FINANCE = {
   'fin.err.import_problems':
     'This import can’t run: its preview found a problem. Look at the problems first.',
   'fin.err.import_unfinished':
-    'An import of the opening balance hasn’t finished. Run it again to the end first, in Finance → Import.',
+    'An import of the starting figures hasn’t finished. Run it again to the end first, in Finance → Import.',
   'fin.err.fx_not_a_rate': 'The rate must be a number above zero.',
-  'fin.err.fx_no_foreign_lines': 'This draft has no amounts in another currency.',
+  'fin.err.fx_no_foreign_lines': 'This suggestion has no amounts in another currency.',
   'fin.err.fx_currencies':
-    'This draft has amounts in more than one other currency, so one rate can’t convert it.',
+    'This suggestion has amounts in more than one other currency, so one rate can’t convert it.',
   'fin.err.fx_too_small': 'At this rate a line would come to nothing. Check the rate.',
   'fin.err.fx_too_large': 'At this rate the amounts would be too large. Check the rate.',
   'fin.err.fx_not_faithful':
-    'Whombat can’t convert this draft exactly: amounts in it were changed by hand, or a line would book differently at this rate. Reject the draft, then propose the booking again with your rate.',
+    'Whombat can’t convert this suggestion exactly: amounts in it were changed by hand, or a line would book differently at this rate. Reject the suggestion, then propose the booking again with your rate.',
   'fin.err.not_found': 'This isn’t here any more.',
   'fin.err.invalid': 'Something in it isn’t right. Check the fields.',
   'fin.err.failed': 'That didn’t work. Try again.',
@@ -269,8 +270,8 @@ export const EN_FINANCE = {
   'fin.dos.problem.too_large': 'The file is too large to read.',
   'fin.dos.problem.missing_file': 'The file is missing on this Whombat.',
   'fin.dos.problemNext': 'Fill in the fields yourself, or ask {assistant}.',
-  'fin.dos.rejected': 'You rejected the last draft.',
-  'fin.dos.rejectedWhy': 'You rejected the last draft. Why: {reason}',
+  'fin.dos.rejected': 'You rejected the last suggestion.',
+  'fin.dos.rejectedWhy': 'You rejected the last suggestion. Why: {reason}',
   'fin.dos.chooseVat': 'Choose VAT',
   'fin.dos.reverseRate': 'Rate you charge yourself',
   'fin.dos.reverseNoAccount':
@@ -348,9 +349,9 @@ export const EN_FINANCE = {
   'fin.dos.booking': 'Booking',
   'fin.dos.bookingOpen': '{date} · {month} is open',
   'fin.dos.bookingClosed': '{date} · {month} is closed',
-  'fin.dos.noBooking': 'Whombat proposes the booking once you’ve chosen the business.',
+  'fin.dos.noBooking': 'Once you’ve chosen the business, Whombat suggests how to book it.',
   'fin.dos.noProposal': 'Whombat proposes the booking once the questions are answered.',
-  'fin.dos.noDraft': 'There’s no draft for this invoice yet.',
+  'fin.dos.noDraft': 'There’s no suggestion for this invoice yet.',
   'fin.dos.propose': 'Propose a booking',
   'fin.dos.fxNeeded': 'This invoice is in {currency}. Give the exchange rate to book it in {base}.',
   'fin.dos.fxRate': '{base} for 1 {currency}',
@@ -399,7 +400,7 @@ export const EN_FINANCE = {
   'fin.vat.nl_other': 'Other rate',
   'fin.vat.nl_zero': '0 %',
   'fin.vat.nl_exempt': 'Exempt',
-  'fin.vat.nl_reverse_charge': 'Reverse charge',
+  'fin.vat.nl_reverse_charge': 'VAT shifted to you',
   'fin.vat.nl_private_use': 'Private use',
   'fin.vat.eu_goods': 'Goods from the EU',
   'fin.vat.eu_services': 'Services from the EU',
@@ -478,7 +479,7 @@ export const EN_FINANCE = {
   'fin.bank.propose': 'Propose a booking',
   'fin.bank.fxNeeded': 'This payment is in {currency}. Give the exchange rate to book it in {base}.',
   'fin.bank.ignore': 'Not something to book',
-  'fin.bank.ignored': 'Not to book',
+  'fin.bank.ignored': 'Leave out of the books',
   'fin.bank.restore': 'Bring back',
   'fin.bank.unknownWho': 'No name',
   'fin.bank.emptyTitle': 'No payments to book',
@@ -647,9 +648,9 @@ export const EN_FINANCE = {
   'fin.cmp.explainField': 'Explanation',
   // 8 · Import
   'fin.imp.what': 'What are you bringing in?',
-  'fin.imp.kind.xaf': 'Audit file',
-  'fin.imp.kind.xaf.line': 'Your accountant’s books: opening balance, open invoices and totals per month.',
-  'fin.imp.kind.opening_csv': 'Opening balance',
+  'fin.imp.kind.xaf': 'Your accountant’s export (auditfile)',
+  'fin.imp.kind.xaf.line': 'Your accountant’s books: starting figures, open invoices and totals per month.',
+  'fin.imp.kind.opening_csv': 'Starting figures',
   'fin.imp.kind.opening_csv.line': 'The balance of each account on your start date.',
   'fin.imp.kind.camt053': 'Bank statement',
   'fin.imp.kind.camt053.line': 'The statement file you download from your bank.',
@@ -659,7 +660,7 @@ export const EN_FINANCE = {
   'fin.imp.kind.reference_vat_csv.line': 'The return as your accountant filed it, to compare.',
   'fin.imp.for': 'For',
   'fin.imp.target': 'Use it for',
-  'fin.imp.target.books': 'The opening balance',
+  'fin.imp.target.books': 'The starting figures',
   'fin.imp.target.reference': 'Your accountant’s figures, to compare',
   'fin.imp.vatPeriod': 'The period it covers',
   'fin.imp.drop': 'Drop the file here',
@@ -728,7 +729,7 @@ export const EN_FINANCE = {
   'fin.imp.earlier': 'Earlier imports',
   'fin.imp.earlierLine': '{kind} · {business}',
   'fin.imp.state.done': '{date} · done',
-  'fin.imp.sum.opening': 'opening balance',
+  'fin.imp.sum.opening': 'starting figures',
   'fin.imp.sum.openItems': { one: '1 open invoice', other: '{n} open invoices' },
   'fin.imp.sum.lines': { one: '1 line', other: '{n} lines' },
   'fin.imp.sum.boxes': { one: '1 box', other: '{n} boxes' },
@@ -923,7 +924,7 @@ export const EN_FINANCE = {
   'fin.bka.business': 'Business',
   'fin.bka.iban': 'IBAN',
   'fin.bka.name': 'Name',
-  'fin.bka.namePlaceholder': 'Current account',
+  'fin.bka.namePlaceholder': 'Business account',
   'fin.bka.account': 'Books to account',
   'fin.bka.currency': 'Currency',
   'fin.bka.badIban': 'That isn’t an IBAN.',
@@ -1106,7 +1107,7 @@ export const EN_FINANCE = {
   'fin.todo.looksRight': 'Looks right',
   'fin.todo.noMatch': '{day} · What was this for? No invoice fits it.',
   'fin.todo.makeBooking': 'Make a booking',
-  'fin.todo.notToBook': 'Not to book',
+  'fin.todo.notToBook': 'Leave out of the books',
   'fin.todo.probablyInvoice': '{day} · probably invoice {number}, which waits for you',
   'fin.todo.paymentWaits': 'its payment on {day} waits for this',
   'fin.todo.bookPair': 'Book invoice and payment',
@@ -1138,14 +1139,14 @@ export const EN_FINANCE = {
   'fin.todo.noDraft.fxTooLarge': 'Too large to book at the exchange rate. Open it to enter a rate.',
   'fin.todo.noDraft.missingRole': 'No “{role}” account set up yet for this business.',
   'fin.todo.noDraft.goSettings': 'Set up in Settings',
-  'fin.todo.noDraft.rejected': 'You rejected the last draft.',
+  'fin.todo.noDraft.rejected': 'You rejected the last suggestion.',
   'fin.todo.noDraft.reversed': 'Its booking was reversed.',
   'fin.todo.noDraft.creditLink': 'Its credit note link no longer fits. Open it to pick the invoice.',
   'fin.todo.noDraft.kind': 'Whombat doesn’t know what kind of document this is yet. Open it to choose.',
   'fin.todo.noDraft.amounts': 'Its amounts can’t be booked as they stand. Open it to check them.',
   'fin.todo.noDraft.issueDate': 'Missing an invoice date. Open it to fill it in.',
   'fin.todo.noDraft.aiUnconfirmed': 'Check and confirm what AI read before booking.',
-  'fin.todo.noDraft.drafting': 'Waiting for its draft booking.',
+  'fin.todo.noDraft.drafting': 'Waiting for its suggested booking.',
   'fin.todo.arrival': 'Say when it arrived: its VAT goes in that day’s return.',
   'fin.todo.arrivalLookup': 'Finance is still looking up in your mailbox when it came in.',
   'fin.todo.unread': 'Whombat couldn’t read it. Open it to fill it in.',
@@ -1156,7 +1157,7 @@ export const EN_FINANCE = {
   'fin.todo.chip.invoice': 'Invoice',
   'fin.todo.chip.credit': 'Credit note',
   'fin.todo.chip.receipt': 'Receipt',
-  'fin.todo.chip.bank': 'Bank',
+  'fin.todo.chip.bank': 'Payment',
   'fin.todo.chip.booking': 'Booking',
   'fin.todo.chip.accountant': 'Accountant',
   'fin.todo.chip.document': 'Document',
@@ -1165,7 +1166,7 @@ export const EN_FINANCE = {
   'fin.dos.stepOf': '{i} of {n}',
   'fin.dos.stepPrev': 'Previous in To do',
   'fin.dos.stepNext': 'Next in To do',
-  'fin.dos.gets': 'What gets booked',
+  'fin.dos.gets': 'How Whombat books this',
   'fin.dos.gets.rule': 'Like {party}’s earlier invoices',
   'fin.dos.gets.assistant': 'Proposed by {assistant}',
   'fin.dos.gets.person': 'Made by you',
@@ -1217,18 +1218,18 @@ export const EN_FINANCE = {
   'fin.look.item_not_in_books': 'Its invoice isn’t in the books yet: book it first.',
   'fin.look.item_not_open': 'Its invoice is paid, credited or no longer in the books: choose again.',
   'fin.look.bank_line_mismatch':
-    'This draft doesn’t book the bank line as the statement has it: choose again.',
-  'fin.look.draft_outdated': 'This draft no longer fits: choose again.',
+    'This suggestion doesn’t book the bank line as the statement has it: choose again.',
+  'fin.look.draft_outdated': 'This suggestion no longer fits: choose again.',
   'fin.look.dossier_not_ready': 'Answer this document’s questions first.',
   'fin.look.business_stopped':
     'This business had stopped by this invoice’s date. Whombat moves it to the right business.',
   'fin.look.invoice_not_booked':
     'Book its invoice first: this credit note takes the rate its invoice is booked at.',
   'fin.look.own_account_line':
-    'This payment is to your own {account} account: reject this draft, then choose Own transfer or Not to book.',
+    'This payment is to your own {account} account: reject this suggestion, then choose Own transfer or Leave out of the books.',
   'fin.look.own_account_line.fixIban':
-    'This payment is to your own {account} account: reject this draft, then choose Own transfer or Not to book, or correct its IBAN in Settings.',
-  'fin.look.another_draft_first': 'Another draft takes this amount first.',
+    'This payment is to your own {account} account: reject this suggestion, then choose Own transfer or Leave out of the books, or correct its IBAN in Settings.',
+  'fin.look.another_draft_first': 'Another suggestion takes this amount first.',
   'fin.look.two_documents': 'Two documents share this number: check which this pays.',
   'fin.look.many_documents': '{count} documents share this number: check which this pays.',
   'fin.look.batch_line': 'This payment holds {count} payments: check what it pays.',
@@ -1239,7 +1240,8 @@ export const EN_FINANCE = {
   'fin.look.same_amount_other_item': 'Another open invoice has this amount too: check it’s this one.',
   'fin.look.part_payment_unlinked':
     'This pays part of the invoice and names nothing that links it: check it’s this one.',
-  'fin.look.overpayment_suspense': 'This payment is more than what is open: the rest goes on suspense.',
+  'fin.look.overpayment_suspense':
+    'This payment is more than what is open: the rest is left to sort out with your accountant.',
   'fin.readyNote.unseen_supplier_to': 'Paid to an account this supplier hasn’t used before',
   'fin.readyNote.unseen_supplier_from': 'Paid from an account this supplier hasn’t used before',
   'fin.readyNote.unseen_customer_from': 'Paid from an account this customer hasn’t used before',
@@ -1260,9 +1262,9 @@ export const EN_FINANCE = {
   'fin.todo.probablyInvoicePays':
     '{day} · probably invoice {number}: book this document first, then pay it here',
   'fin.bank.probablyPays': 'Probably invoice {number}: book this document first, then pay it here',
-  'fin.lineNote.before_start': 'Before this business’s first day: Not to book.',
+  'fin.lineNote.before_start': 'Before this business’s first day: Leave out of the books.',
   'fin.lineNote.before_start.canChange':
-    'Before this business’s first day: Not to book, or change the first day in Settings.',
+    'Before this business’s first day: Leave out of the books, or change the first day in Settings.',
   'fin.lineNote.closed_period': 'Month closed: reopen it to deal with this payment.',
   'fin.lineNote.settled_out': 'The invoice this payment names is already paid or being paid.',
   'fin.lineNote.settled_in': 'This names an invoice that is already settled: check what it is.',
@@ -1386,4 +1388,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_GROUPS,
   ...EN_FINANCE_SUPPLIER_CHOICE,
   ...EN_FINANCE_SETUP,
+  ...EN_FINANCE_PLAIN,
 } as const;

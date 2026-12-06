@@ -33,20 +33,20 @@ export const EN_FINANCE_VAT_SCHEME = {
   'fin.look.vat_eu_goods_threshold':
     'EU goods in a KOR or exempt period: above €10,000 a year, or always if you chose to be taxed on them or they are a new means of transport or excise goods, you file an incidental VAT return without input VAT; otherwise book the invoice gross with no VAT.',
   'fin.look.vat_gross_in_returns':
-    'This draft puts the VAT in the cost as for a KOR or exempt day, but its day now has VAT returns: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
+    'This suggestion puts the VAT in the cost as for a KOR or exempt day, but its day now has VAT returns: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
   'fin.look.keepVatInCost': 'Keep the VAT in the cost',
   'fin.look.vat_credit_note_booking.booked_with_vat':
     'The invoice this credit note credits was booked with split VAT: book this credit note’s VAT the same way.',
   'fin.look.vat_credit_note_booking.booked_without_vat':
     'The invoice this credit note credits was booked without input VAT: book this credit note without input VAT too.',
   'fin.look.vat_credit_note_booking.vat_due':
-    'This credit note’s reverse-charge VAT doesn’t match how the invoice it credits was booked: book it the same way.',
+    'The VAT shifted to you on this credit note doesn’t match how the invoice it credits was booked: book it the same way.',
   'fin.look.vat_credit_note_scheme.booked_with_vat':
     'The invoice this credit note credits was booked with split VAT: check the VAT on this credit note before booking.',
   'fin.look.vat_credit_note_scheme.unknown_invoice':
     'Whombat couldn’t match this credit note to a booked purchase invoice: check whether to book it gross or with VAT.',
   'fin.readyNote.incidental_vat_return':
-    'Reverse charge in a KOR or exempt period: needs an incidental VAT return (no input VAT).',
+    'VAT shifted to you in a KOR or exempt period: needs an incidental VAT return (no input VAT).',
 
   // Overview & Reports notes for dated VAT schemes
   'fin.fig.vat.noReturnsLabel': 'VAT',

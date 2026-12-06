@@ -874,7 +874,7 @@ describe('Own transfer button order & rules in TodoTab', () => {
     const btns1 = within(row1)
       .getAllByRole('button')
       .map((b) => b.textContent);
-    expect(btns1[0]).toBe('Not to book');
+    expect(btns1[0]).toBe('Leave out of the books');
     expect(btns1).toContain('Own transfer');
 
     // Row 2 (other_business_account): Own transfer hidden, names the other business!

@@ -274,7 +274,7 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     expect(screen.getAllByText(/more than the payroll still owes/i).length).toBeGreaterThan(0);
 
     // Expand Current account to verify balance preview, limit warning & statutory confirmation.
-    await user.click(screen.getByRole('button', { name: /Current account with you/i }));
+    await user.click(screen.getByRole('button', { name: /Money between you and your business/i }));
     expect(document.querySelector('[data-current-account-preview]')).not.toBeNull();
     expect(document.querySelector('[data-current-account-limit]')).not.toBeNull();
     expect(document.querySelector('[data-current-account-confirm]')?.textContent).toContain(

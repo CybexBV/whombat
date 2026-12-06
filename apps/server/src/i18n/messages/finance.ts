@@ -176,7 +176,7 @@ export const FINANCE = splitPairs({
   'finance.card.vat': ['{line} · VAT {code}', '{line} · btw {code}'],
   'finance.card.fx': ['{line} · {source} at {rate}', '{line} · {source} tegen koers {rate}'],
   'finance.card.booking': ['{date} · {description}', '{date} · {description}'],
-  'finance.card.version': ['Draft version {version}', 'Conceptversie {version}'],
+  'finance.card.version': ['Version {version} of the suggestion', 'Versie {version} van het voorstel'],
   'finance.card.noDescription': ['No description', 'Geen omschrijving'],
   'finance.card.document.none': ['A document without details yet', 'Een document nog zonder gegevens'],
   'finance.card.post.title': ['Post a booking for {business}', 'Een boeking voor {business} boeken'],
@@ -190,8 +190,8 @@ export const FINANCE = splitPairs({
     'Mag ik deze boeking boeken? Hij wacht op je ja.',
   ],
   'finance.card.look.another_draft_first': [
-    'Another draft takes this amount first.',
-    'Een ander concept neemt dit bedrag eerst.',
+    'Another suggestion takes this amount first.',
+    'Een ander voorstel neemt dit bedrag eerst.',
   ],
   'finance.card.look.two_documents': [
     'Two documents share this number: check which this pays.',
@@ -226,8 +226,8 @@ export const FINANCE = splitPairs({
     'Dit betaalt een deel van de factuur en noemt niets wat ze verbindt: kijk of het deze is.',
   ],
   'finance.card.look.overpayment_suspense': [
-    'This payment is more than what is open: the rest goes on suspense.',
-    'Deze betaling is hoger dan wat nog openstaat: de rest komt op Nog uit te zoeken.',
+    'This payment is more than what is open: the rest is left to sort out with your accountant.',
+    'Deze betaling is hoger dan wat nog openstaat: de rest blijft over om uit te zoeken met je boekhouder.',
   ],
   'finance.card.look.vat_unconfirmed': [
     'Confirm how this business files VAT first, or book it yourself.',
@@ -294,8 +294,8 @@ export const FINANCE = splitPairs({
     'Boven {limit} op 31 december (de standaardgrens; die van jou kan hoger zijn), voor al jouw bv’s en die van je partner samen, wordt het meerdere meestal belast als inkomen: check dit met je accountant.',
   ],
   'finance.card.look.payroll_another_draft_first': [
-    'Another draft takes this payroll balance first.',
-    'Een ander concept gebruikt dit loonsaldo eerst.',
+    'Another suggestion takes this payroll balance first.',
+    'Een ander voorstel gebruikt dit loonsaldo eerst.',
   ],
   'finance.card.look.payroll_period_paid.net_salary': [
     'This period’s net salary seems paid already.',
@@ -366,17 +366,17 @@ export const FINANCE = splitPairs({
     'Vanaf {date} geldt de KOR niet meer, dus voor deze verkoop gelden de gewone btw-regels. Zet eerst op elke regel de btw.',
   ],
   'finance.card.reject.title': [
-    'Reject a draft booking for {business}',
-    'Een conceptboeking voor {business} afwijzen',
+    'Reject a suggested booking for {business}',
+    'Een voorgestelde boeking voor {business} afwijzen',
   ],
-  'finance.card.reject.question': ['Reject this draft?', 'Dit concept afwijzen?'],
+  'finance.card.reject.question': ['Reject this suggestion?', 'Dit voorstel afwijzen?'],
   'finance.card.reject.after': [
     'Nothing is booked, and its document or bank line can get a new booking.',
     'Er wordt niets geboekt, en het document of de bankregel kan een nieuwe boeking krijgen.',
   ],
   'finance.card.reject.ask': [
-    'Can I reject this draft booking? It waits for your yes.',
-    'Mag ik deze conceptboeking afwijzen? Hij wacht op je ja.',
+    'Can I reject this suggested booking? It waits for your yes.',
+    'Mag ik deze voorgestelde boeking afwijzen? Hij wacht op je ja.',
   ],
   'finance.card.route.title': ['Put a document in {business}', 'Een document in {business} zetten'],
   'finance.card.route.question': [
