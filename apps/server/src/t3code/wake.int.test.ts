@@ -194,7 +194,7 @@ describe('a thread the agent handed work to wakes it', () => {
     const sent = String(t3.calls.find((c) => c.name === 't3_thread_launch')?.args.message);
     expect(sent.startsWith('Fix the login bug.')).toBe(true);
     expect(sent).toContain('You may start subagents.');
-    expect(sent).toContain('At most 3 at a time');
+    expect(sent).toContain('At most 3 code-writing subagents at a time');
     expect(await watchOf(threadId)).toMatchObject({
       connectionId,
       conversationId: IDS.dmDusty,

@@ -433,7 +433,7 @@ describe('what a task’s thread is told', () => {
     expect(brief).toMatch(/^Item 5: </m);
     // It leads, and may start a few subagents for independent parts.
     expect(brief).toContain(SUBAGENT_MARK);
-    expect(brief).toContain('At most 4 at a time');
+    expect(brief).toContain('At most 4 code-writing subagents at a time');
     expect(brief).not.toMatch(/Other threads change this project/);
     // One item: no line per item, and it says when other threads work on the list.
     const one = taskBrief({
@@ -447,7 +447,7 @@ describe('what a task’s thread is told', () => {
     });
     expect(one).not.toMatch(/^Item 3: </m);
     expect(one).not.toContain('Item N done:');
-    expect(one).toContain('At most 3 at a time');
+    expect(one).toContain('At most 3 code-writing subagents at a time');
     expect(one).toMatch(/Other threads change this project/);
   });
 
