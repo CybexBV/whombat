@@ -39,7 +39,10 @@ export const FinanceBusinessFigures = z.object({
   /** Null: the business has no bank account yet. */
   bank: z
     .object({
-      /** Each bank account's latest closing balance added up, or the books' balance for one without a statement. */
+      /**
+       * Each bank account's latest closing balance added up, plus the books' balance of a ledger account no statement
+       * covers (bank accounts without a statement that share one with an account that has one aren't counted).
+       */
       amount: MinorAmount,
       /** The earliest of those statements' last days; null when no statement is in yet (the books' balance today). */
       at: FinanceDate.nullable(),
@@ -49,6 +52,11 @@ export const FinanceBusinessFigures = z.object({
       unexplained: MinorAmount.nullable(),
       /** Of `accounts`, those without any statement yet (from FINANCE_TODO_SETUP_MINOR). */
       withoutStatements: z.number().int().min(0).optional(),
+      /**
+       * The part of `amount` that is the books' balance, not a statement's (from FINANCE_MONEY_PICTURE_MINOR; omitted
+       * when every counted account has a statement). *Yours to spend* leaves it out.
+       */
+      fromBooks: MinorAmount.optional(),
       /** Bank accounts in currencies other than the books' currency (omitted below FINANCE_MONEY_PICTURE_MINOR). */
       otherCurrencies: z.array(FinanceForeignBankBalance).max(20).optional(),
     })
