@@ -197,7 +197,8 @@ function SpendableSub({
   // bills). One way to add statements, at the end, serves an old balance too.
   const left = combined.notCounted;
   const accounts = combined.accountsNotCounted;
-  const onlyLeft = left.length === 1 ? left[0] : undefined;
+  // Straight to the one business left out, unless the link also serves accounts of the businesses counted.
+  const onlyLeft = left.length === 1 && accounts === 0 ? left[0] : undefined;
   const addSearch = onlyLeft ? { admin: onlyLeft.administrationId, kind: 'camt053' as const } : importSearch;
   const add = (
     <TabLink tab="import" search={addSearch} className={fin.linkish}>

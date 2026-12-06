@@ -12,7 +12,6 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.mp.hideWhy': 'Hide',
   'fin.mp.asOf': 'Bank balance on {day}',
   'fin.mp.stale': 'Bank balance from {day}',
-  'fin.mp.addNewerStatements': 'add newer statements',
   'fin.mp.addNewerStatementsStart': 'Add newer statements',
   'fin.mp.accountsNotCounted': {
     one: '{n} account without statements isn’t counted',

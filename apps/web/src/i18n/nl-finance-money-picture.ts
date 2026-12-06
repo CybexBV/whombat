@@ -15,7 +15,6 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.mp.hideWhy': 'Verbergen',
   'fin.mp.asOf': 'Banksaldo op {day}',
   'fin.mp.stale': 'Banksaldo van {day}',
-  'fin.mp.addNewerStatements': 'voeg nieuwere afschriften toe',
   'fin.mp.addNewerStatementsStart': 'Voeg nieuwere afschriften toe',
   'fin.mp.accountsNotCounted': {
     one: '{n} rekening zonder afschriften telt niet mee',
