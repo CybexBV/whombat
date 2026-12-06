@@ -44,7 +44,7 @@ Phone width, both themes (`<screen>-phone-<theme>.png`): `finance`, `todo`, `doc
 | 7 | When Whombat can’t choose the business, the document page’s Business card becomes the question, with the businesses as choices, and there is no booking yet. |
 | 8 | Each field read from a document carries one marker: UBL, PDF, You or the assistant’s name. Clicking a field lights up where it sits on the original. |
 | 9 | Amounts follow the page’s language (`formatLocaleCurrency`): €1,391.50 in English, €1.391,50 in Dutch, minus as “−” before the €. VAT return boxes, the VAT hero and the Overview tiles are whole euros, except “In the bank”, which keeps its cents; everything else shows cents. |
-| 10 | Everything that waits for the owner is one To do list, one row per thing. From the top: what can’t wait, open (a bank link that needs the owner, a VAT return due within two weeks or overdue); one line of what comes up (“3 things to set up · Q4 return due 31 Jan, 9 things before it”), each part opening its rows; Ready to book with Book all; the grouped work, each section folded to its heading and count (“47 suppliers · 161 invoices”), opened showing five cards and “Show all {n}”, and staying open on that browser once opened; then Questions for you and Needs a look, inside each the oldest first. A question about a document or bank line hides that thing’s own row and draft. The Inbox gets one item per business and reason, and its Open lands on To do. *One at a time* (and Start on Overview) walks To do one card at a time: “{i} of about {n} · about {m} minutes left”, big buttons, Skip and Back, and “All done for now” with what is left for later. |
+| 10 | Everything that waits for the owner is one To do list, one row per thing. From the top: what can’t wait, open (a bank link that needs the owner, a VAT return due within two weeks or overdue); one line of what comes up (“3 things to set up · Q4 return due 31 Jan, 9 things before it”), each part opening its rows; Ready to book with Book all; the grouped work, each section folded to its heading and count (“47 suppliers · 161 invoices”), opened showing five cards and “Show all {n}”, and staying open on that browser once opened; then Questions for you and Needs a look, inside each the oldest first. A question about a document or bank line hides that thing’s own row and draft. The Inbox gets one item per business and reason, and its Open lands on To do. *One at a time* (and Start on Overview) walks To do one card at a time: “{i} of about {n} · about {m} minutes left” (a payment group counted once), the main answer and at most two likely others as big buttons with the rest under More answers, Skip and Back, and “All done for now” with what is left for later. |
 | 11 | The Finance Inbox item is an ordinary needs-you row: title, one line, “Finance · Opened 09:12”, Open, and Settle under More. No amounts, suppliers or numbers, in the row or a push. |
 | 12 | The disk note lives on Settings → Finance only, as a grey info note. Nothing is refused or repeated elsewhere. |
 | 13 | Settings → Finance shows calm sections, not separate pages: Businesses (each opens its form), Bank accounts, Where invoices arrive, Reading photos and scans with AI, and one closed For your accountant section holding accountant imports, Accounts (chart and roles) and Months. |
@@ -53,7 +53,7 @@ Phone width, both themes (`<screen>-phone-<theme>.png`): `finance`, `todo`, `doc
 | 16 | Overview starts with one wait bar: how many things wait (the same number as To do’s tab: rows and cards, each once), a pill per non-empty section and how many documents are still being read, with Start walking To do one card at a time. With nothing waiting it is a calm row, “Nothing waits for you.” |
 | 17 | Overview puts one three-part money picture row above the business cards (Yours to spend, Keep aside, Coming in, with *Why?* unfolding the sum and Coming in opening Open invoices). Each business card opens with *Complete up to {day}* (or its one-line blocker), four one-line tiles (In the bank — showing “No euro balance” and the foreign balance when only foreign accounts exist — Result this year, VAT this period, Owed to you · you owe, with long small print folded behind *Why?*), Keep aside for tax (with *Tax bills* and rough estimates labelled), a *Ready for your accountant* checklist with a visible *Download package* button when a return is due within 30 days, and last closed month and who files. |
 | 18 | Coming in sits on Overview below the businesses. Documents that wait for a business are rows in To do (and a choice in the picker), not a card on Overview. |
-| 19 | To do’s rows carry a kind on the left in mono capitals (INVOICE, CREDIT NOTE, RECEIPT, BANK, BOOKING, ACCOUNTANT, DOCUMENT), the amount right-aligned in cents, and on the right one main button, its likeliest answer, with ⋯ (More answers) holding the rest. A business choice shows the business Whombat thinks likely as that button, else one “Choose…” listing every business. A row’s title opens its page when it has one. The Bank tab’s payments have the same buttons. |
+| 19 | To do’s rows carry a kind on the left in mono capitals (INVOICE, CREDIT NOTE, RECEIPT, BANK, BOOKING, ACCOUNTANT, DOCUMENT), the amount right-aligned in cents, and on the right one main button, its likeliest answer, with ⋯ (“More answers for {row}”) holding the rest; focus goes into its menu, the arrow keys move between answers and Escape returns to ⋯. A payment waiting for its invoice keeps Add the invoice as that button. A business choice shows the business Whombat thinks likely as that button, else one “Choose…” listing every business. A row’s title opens its page when it has one. The Bank tab’s payments have the same buttons. |
 | 20 | The document page’s right column starts with How Whombat books this: the lines in plain words by name (their codes only with Show account numbers in Settings → Finance), the line to pay or receive under a rule, who proposed it, the payment it will be matched with (green dot) and the four checks as chips. From To do it shows “{i} of {n}” with ‹ › through To do’s documents, and Approve and book opens the next one. |
 | 21 | Reports has four top-level views in one segmented row (a select at phone width), with the period picker, a visible *Download package* button and ⋯ (CSV) at its right: Profit and loss (omitting €0.00 lines), VAT return, Open invoices (Money coming in and Bills to pay), and *For your accountant* (sub-views: Accountant’s list, Account totals, All bookings, With your accountant, and Opgaaf ICP only for a business with EU B2B sales). The business comes from the header. |
 | 22 | The VAT return starts with the answer (To pay or To claim back, VAT on sales, VAT to claim back), then the *Ready for your accountant* checklist with a visible *Download package* button, *Mark as filed* (folding the debit/credit settlement table behind *Accounting details*), lines to decide first, boxes with an amount plus 5g, and threshold cards only from 70 % of a limit or once crossed. |
@@ -84,7 +84,7 @@ by name only; Settings → Finance has *Show account numbers* (per browser, off 
 | What gets booked | How Whombat books this | Zo boekt Whombat dit |
 | reverse charge | VAT shifted to you | btw verlegd naar jou |
 | Assessments | Tax bills | Aanslagen |
-| BANK (row chip) | PAYMENT | BETALING |
+| BANK (a payment row’s chip; a bank link’s rows keep BANK) | PAYMENT | BETALING |
 | box 5g | To pay / To claim back | Te betalen / Terug te krijgen |
 
 ## Copy, English and Dutch
@@ -197,7 +197,8 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | Show {n} more | Nog {n} tonen |
 | Nothing waits for you. | Er wacht niets op je. |
 | Show everything (when an Inbox item opened one reason) | Alles tonen |
-| More answers (⋯, for screen readers) | Meer antwoorden |
+| More answers (the walk’s menu) | Meer antwoorden |
+| More answers for {row} (⋯, for screen readers) | Meer antwoorden voor {row} |
 | What was this for? (a payment’s main button) | Waar was dit voor? |
 | Pays invoice {number} | Betaalt factuur {number} |
 | Coming up (the line’s label for screen readers) | Wat eraan komt |
@@ -241,7 +242,8 @@ answers for money in.
 | English | Nederlands |
 | --- | --- |
 | {name} · {n} payments · {total} · {months} | {name} · {n} betalingen · {total} · {months} |
-| One answer for all of them. Untick the ones that are different. | Eén antwoord voor allemaal. Vink uit wat anders is. |
+| One answer for all of them. | Eén antwoord voor allemaal. |
+| Untick the ones that are different. (only while the ticks show) | Vink uit wat anders is. |
 | Show all {n} · Choose which · Close the list | Toon alle {n} · Kies welke · Lijst sluiten |
 | What were these for? · Something else… | Waar waren deze voor? · Iets anders… |
 | Also for new payments from {name} | Ook voor nieuwe betalingen van {name} |
@@ -251,7 +253,7 @@ answers for money in.
 | Last time: {answer} | Vorige keer: {answer} |
 | Probably a {name} invoice | Waarschijnlijk een factuur van {name} |
 | No invoice from {name} for this payment yet | Nog geen factuur van {name} voor deze betaling |
-| Add the invoice · There is no invoice · For my accountant | Factuur toevoegen · Er is geen factuur · Voor mijn accountant |
+| Add the invoice (main) · There is no invoice · For my accountant (under ⋯) | Factuur toevoegen · Er is geen factuur · Voor mijn accountant |
 | Your rule says {answer}, but this one is much larger | Je regel zegt {answer}, maar deze is veel hoger |
 | Your rules booked {n} payments since {day} · See them | Je regels boekten {n} betalingen sinds {day} · Bekijken |
 | {n} payments wait for their invoice | {n} betalingen wachten op hun factuur |
@@ -328,6 +330,8 @@ answers for money in.
 | VAT per rate is right | Btw per tarief klopt |
 | Dates make sense | Datums kloppen |
 | Nothing missing | Er ontbreekt niets |
+| Say when it arrived (instead, while the page asks the day) | Zeg wanneer hij binnenkwam |
+| Booking waits until you say when it arrived. | Boeken wacht tot je zegt wanneer hij binnenkwam. |
 | Business | Bedrijf |
 | Choose another | Ander kiezen |
 | Why: the VAT id it’s billed to, {vatId}, is {business}’s. | Waarom: het btw-id op de factuur, {vatId}, is van {business}. |

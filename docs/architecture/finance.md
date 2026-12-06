@@ -1770,7 +1770,7 @@ link brought, how many are booked, and how many paid an invoice whose journal en
 each link with Ponto's logo and the accounts it gives with where each stands, the disk warning unless the disk is known
 to be encrypted, and, in the pilot, the dialog that links a bank, leading with Ponto's own steps (with Ponto's link
 that opens the integration form with its name filled in) before the two fields. To do shows what a link needs first,
-in a section of its own; an account Ponto no longer gives offers *Remove from the bank link* there and in Settings. The
+in a section of its own, each row with the Bank tab's own chip (*Bank*); an account Ponto no longer gives offers *Remove from the bank link* there and in Settings. The
 Bank tab says on each account whether it comes in by itself and whether it is behind. The words are in
 `bankLinkModel.ts`.
 
@@ -3986,11 +3986,14 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   these books sit next to the accountant's.
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, answers in `todoAnswers.tsx`, live copy from
   `lookWords.ts`): *One at a time* at its top opens the walk (below). Each row has one main button, its likeliest answer,
-  and ⋯ (*More answers*) with the rest (`rowButtons` in `todoModel.ts`): a payment booked with its invoice, the answer
+  and ⋯ with the rest (`rowButtons` in `todoModel.ts`): a payment booked with its invoice, the answer
   its own words make sure of, the suggested supplier or rate, *Book*; the business Whombat thinks likely, else one
   *Choose…* listing every business; on a payment nothing fits “What was this for?” (the quick answer) before *Pays
-  invoice {number}*; *Open* before an answer that only puts something aside; the menu closes on a choice, Escape or a
-  press outside it, and at phone width the main button fills the row beside a 44 px ⋯. The answers below are the
+  invoice {number}*, but a payment waiting for its invoice keeps *Add the invoice*; *Open* before an answer that only
+  puts something aside. Each ⋯ is named after its row (“More answers for {row}”, `moreLabel`) and works as the app's
+  menus do: opening it moves focus to its first answer, the arrow keys, Home and End move between answers, and Escape
+  or Tab close it with focus back on ⋯; it also closes on a choice or a press outside it. At phone width the main
+  button fills the row beside a 44 px ⋯. The answers below are the
   ones a row holds, main button and menu together. At minor 39+
   renders any business setup `strips` above the list (Step 1 confirms legal form, VAT filing and cadence with nothing
   preselected and notes that standard categories are set up automatically; Step 2 shows no account-role dropdowns for
@@ -4054,7 +4057,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   in the folded section *Payments that belong together*,
   titled “Voorbeeld Telecom B.V. · 11 payments · €840.00 · Jan–Nov” (a card payment's group by its shop and place),
   with its business, its hint and its newest three payments (a card payment as “card · 10:42”); *Show all* lists them
-  all with a tick each, and the owner unticks the ones that differ. The party's last answer or rule is its one-press
+  all with a tick each, and the owner unticks the ones that differ (the card's line says “Untick the ones that are
+  different.” only while those ticks show). The party's last answer or rule is its one-press
   button when it needs nothing more (`oneTapBody`), and *Something else…* (*What were these for?* without one) opens
   the answer dialog for the newest payment still ticked, its menu starting with that answer; either sends
   `finance.bankAnswerGroup` with the ticked payments. The payments it couldn't answer stay named with why above the
@@ -4064,7 +4068,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   rules booked with *Undo* on each (`RuleBookedModal`), and “1 payment waits for its invoice”. A waiting payment's row
   adds what Whombat knows (`paymentRowWords`): the card's shop, place and moment, the last answer or why its rule
   waits, and “Probably a {supplier} invoice”; from its two weeks “No invoice from {supplier} for this payment yet” with
-  *Add the invoice*, *There is no invoice* (the answer dialog with the cost answer first) and *For my accountant*. The
+  *Add the invoice* as its main button and, under ⋯, *There is no invoice* (the answer dialog with the cost answer
+  first) and *For my accountant*. The group's hint, the booked list and the rules list name a category as every owner
+  screen does (`useAccountLabel`). The
   Bank tab names a card payment by its shop with its moment below and shows the same hints. In the answer dialog *A
   customer paid (the invoice isn't in Whombat)* opens a VAT pick, 21 %, 9 %, 0 % or *I don't know* (`MoneyInPick.tsx`),
   and *A refund from a supplier* the cost category pick.
@@ -4146,9 +4152,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   period, then the rest, questions before what needs a look, oldest first, undated last. Rows only a later statement
   or document settles (an unpaid sales invoice, one waiting to arrive) stay out. A card is drawn as To do draws it (a
   supplier's card, a group's card, the documents before the books, a setup fact), a row as one card with its title,
-  amount and line and every answer as a big button, the main one first; answers are the list's own (`todoAnswers.tsx`),
+  amount and line, its main answer and at most two likely others as big buttons and the rest under *More answers*
+  (`reviewButtons`; the answers that only put something aside always go there); answers are the list's own (`todoAnswers.tsx`),
   and an offer for the same supplier or party shows before the next card. On top, “{i} of about {n} · about {m}
-  minutes left” with a bar (`reviewProgress`: unread rows count in n, fixed seconds per kind of card make m) and
+  minutes left” with a bar (`reviewProgress`: unread rows count in n, a payment group's card once and its payments not
+  again, fixed seconds per kind of card make m) and
   *Back to the list*; below, *Back* (the last skipped card) and *Skip*. The lists are read again after each answer
   (`reviewStep`): a card answered elsewhere leaves, a new one joins at the end. At the end “All done for now” lists what
   is left for later (`reviewLater`: skipped cards with *Go through the skipped ones*, unpaid invoices, documents to
@@ -4192,7 +4200,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   credit note that came in after its VAT period says when it arrived and the day it is booked on (its invoice date
   when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
   it asks the day first (`DossierArrival.tsx`, mounted afresh per document; empty, with a line saying so, when nothing
-  says the day), and To do's line for its draft says “Say when it arrived” and opens the page. From minor 96, while
+  says the day), and To do's line for its draft says “Say when it arrived” and opens the page. While it asks, that
+  question stands above *How Whombat books this*, a line says “Booking waits until you say when it arrived.”, there is
+  no *Approve and book*, and the check that nothing is missing reads “Say when it arrived” (`checkChips`). From minor 96, while
   Finance still looks up when a mail came in, the page says so and asks nothing, and To do's line says it. Either way
   the draft's *Approve and book* isn't offered while approval would refuse it (`refuses`). *Same as another…*, under ⋯, lists the business's
   documents (every business's while it waits in staging), searched on the box and read a page at a time. While its copy
@@ -4237,8 +4247,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   accountant views, the chart in Settings, the Journal and exports keep the bookkeeper's terms. An account shows by
   name only (`accountNames.ts`): a standard template account, or one playing a role, by its plain name in the page's
   language (`fin.cat.*`), a bank account, a current account with someone else and an account the owner or accountant
-  named by its own name. To do's rows, the document page, the booking's form, supplier cards and the bank answers
-  name accounts this way (`useAccountLabel`). Settings → Finance's *Show account numbers* (off by default, kept in this
+  named by its own name. To do's rows, the document page, the booking's form, supplier cards, the bank answers,
+  payment groups and the rules list name accounts this way (`useAccountLabel`). A difference with the accountant in
+  To do names its category, or its line on the VAT return by that line's name (“Sales at 21 % · Turnover”), with the
+  account or box number only while *Show account numbers* is on (`differenceWhat`). Settings → Finance's *Show account numbers* (off by default, kept in this
   browser only, in `localStorage` behind try/catch) shows the code and the chart's own name everywhere instead; the
   accountant's views always do. A simple purchase or sale (`readPlainDraft` in `plainDraft.ts`: one category line, its
   VAT and its open item, in the books' own currency, not a payment, on a day with VAT returns and no question about
