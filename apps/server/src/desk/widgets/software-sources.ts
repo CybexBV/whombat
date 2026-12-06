@@ -83,18 +83,33 @@ export function seatName(label: string): string {
   return (named ?? label).slice(0, 24);
 }
 
-/** The council card's elder by maker where the seat has no place of its own: Sol the scholar, Opus the tinker, Neon the weaver. */
-export const ELDER_BY_MAKER: Readonly<Record<DeskFlowWho, DeskFlowSeat['elder']>> = {
-  openai: 'scholar',
-  claude: 'tinker',
-  gemini: 'weaver',
-  other: 'wanderer',
+/**
+ * Each seat's elder in its maker's colours, as the council card seats them (`@whombat/avatars` `councilElders`): Claude
+ * the weaver (orange), ChatGPT the tinker (green), Gemini the scholar (blue). A second seat of one maker, or a maker
+ * without colours, takes the first elder still free, the wanderer first.
+ */
+const ELDER_OF_MAKER: Readonly<Record<DeskFlowMakerId, DeskFlowSeat['elder']>> = {
+  claude: 'weaver',
+  openai: 'tinker',
+  gemini: 'scholar',
 };
+const SPARE_ELDERS: readonly DeskFlowSeat['elder'][] = ['wanderer', 'scholar', 'tinker', 'weaver'];
 
-/** The council card's elders by seat (`@whombat/avatars` `elderAt`). */
-const ELDERS: readonly DeskFlowSeat['elder'][] = ['scholar', 'tinker', 'weaver', 'wanderer'];
-export const elderAt = (seat: number): DeskFlowSeat['elder'] =>
-  ELDERS[((Math.trunc(seat) % ELDERS.length) + ELDERS.length) % ELDERS.length] ?? 'scholar';
+export function seatElders(whos: readonly DeskFlowWho[]): DeskFlowSeat['elder'][] {
+  const taken = new Set<DeskFlowSeat['elder']>();
+  const own = whos.map((who) => {
+    const elder = who === 'other' ? null : ELDER_OF_MAKER[who];
+    if (!elder || taken.has(elder)) return null;
+    taken.add(elder);
+    return elder;
+  });
+  return own.map((elder) => {
+    if (elder) return elder;
+    const spare = SPARE_ELDERS.find((e) => !taken.has(e)) ?? 'wanderer';
+    taken.add(spare);
+    return spare;
+  });
+}
 
 /** A short key of a thread's own that says nothing about it. */
 export function flowKey(connectionId: string, threadId: string): string {
@@ -132,14 +147,15 @@ export async function readWhombatCouncil(
     .filter((m) => m.round === round && (round !== row.round || m.stage === row.stage || latest === round))
     .sort((a, b) => a.position - b.position)
     .slice(0, 4);
-  const seats = sat.map((m): DeskFlowSeat => {
+  const elders = seatElders(sat.map((m) => whoOf(m.model, m.provider)));
+  const seats = sat.map((m, i): DeskFlowSeat => {
     const who = whoOf(m.model, m.provider);
     const words = modelWords(m.model, m.label) ?? m.label;
     return {
       name: seatName(words),
       model: words.slice(0, 40),
       who,
-      elder: elderAt(m.position),
+      elder: elders[i] ?? 'wanderer',
       pose:
         m.state === 'working'
           ? m.threadId

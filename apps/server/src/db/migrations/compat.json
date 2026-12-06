@@ -699,6 +699,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Agent looks (docs/decisions/agent-looks.md): nullable principals.agent_look, the character the agent looks like (null: Dusty). The release before it reads and writes past the column and shows Dusty, as it always did. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0115_project_launch_settled": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Projects (docs/decisions/projects.md): nullable project_launches.settled_at and settle_looked_at, when Whombat settled a project's ended thread in T3 Code and when such a settle last had to wait. The release before it reads and writes past both and settles nothing, as it always did. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

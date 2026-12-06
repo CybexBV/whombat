@@ -6,7 +6,7 @@
  *
  * While it works the card is open on its work: the council's steps under the title (Look · Plan · Go-ahead · Build ·
  * Check, the current one marked), then the council's room: each member a painted elder at one table in front of the
- * burrow's painted wall (`@whombat/avatars` `elderAt`), thought dots over one that thinks, and in front of each its plaque — its
+ * burrow's painted wall, each in its maker's colours (`@whombat/avatars` `councilElders`), thought dots over one that thinks, and in front of each its plaque — its
  * model, its provider's mark and name, what it does now, its score and verdict or its state and how long, and once it
  * answered “Read its answer”, which opens that answer under the table. Stop is a quiet word at the bottom right,
  * and in the ⋯ on the status line with Council settings; both ask first. Details keeps the rest: the earlier rounds
@@ -16,7 +16,13 @@
  * when they don't fit), the members whose answers can still be read, the plan and the pictures of what changed with
  * their numbered notes (a picture opens the image viewer). Its tasks are on the delegation card under it while it builds.
  */
-import { ELDER_MARK_VIEWBOX, elderAt, elderMarkSvg } from '@whombat/avatars';
+import {
+  councilElders,
+  ELDER_MARK_VIEWBOX,
+  type ElderName,
+  elderMakerOf,
+  elderMarkSvg,
+} from '@whombat/avatars';
 import {
   type CouncilMemberView,
   type CouncilScoreTable,
@@ -369,6 +375,7 @@ function CouncilRoom({
   const layout = roomLayout(roomWidth, members.length);
   const read = reading && !still;
   const open = read ? members.find((m) => m.id === openId && m.answer) : undefined;
+  const elders = councilElders(members.map((m) => elderMakerOf(m.mark, m.provider, m.name)));
   const room = theme.room;
   return (
     <View style={{ gap: 10 }}>
@@ -427,7 +434,13 @@ function CouncilRoom({
           }}
         >
           {members.map((m, i) => (
-            <Elder key={m.id} seat={i} member={m} width={layout.elderWidth} height={layout.elderHeight} />
+            <Elder
+              key={m.id}
+              elder={elders[i] ?? 'wanderer'}
+              member={m}
+              width={layout.elderWidth}
+              height={layout.elderHeight}
+            />
           ))}
         </View>
         <View
@@ -484,12 +497,12 @@ function CouncilRoom({
 
 /** One painted elder in its pose, with the thought dots or the z the app draws over its shoulder (still). */
 function Elder({
-  seat,
+  elder,
   member,
   width,
   height,
 }: {
-  seat: number;
+  elder: ElderName;
   member: CouncilMemberView;
   /** Its size in points: it sits on the table, as wide as its seat up to `ELDER_MAX`. */
   width: number;
@@ -502,7 +515,7 @@ function Elder({
     <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
       <View style={{ width, height }}>
         <PictureView
-          source={ELDER_FILES[elderAt(seat)][member.pose]}
+          source={ELDER_FILES[elder][member.pose]}
           style={{ width, height }}
           contentFit="contain"
           transition={0}

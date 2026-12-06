@@ -49,9 +49,10 @@ import {
   milestoneT3ProjectId,
   sensitiveOf,
   stageDone,
+  stageLine,
 } from './record';
 import { roadmapApproved } from './roadmap';
-import { driveStage, previousDone, stageLine, stageWork } from './stages';
+import { driveStage, previousDone, stageWork } from './stages';
 import { stepNumber } from './tell';
 import { wakeFor } from './wake';
 
@@ -100,8 +101,8 @@ export function leadBrief(
     'Rules:',
     '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
     '- Open one draft pull request for the branch after the first push, so the repository’s checks run on each commit. Never merge it.',
-    '- One stage at a time. After each, push and stop: a second reviewer looks at that commit, Whombat reads its checks and asks the person where a stage needs their approval, then tells you to go on or what to fix.',
-    '- Never land, merge or push to the default branch yourself: Whombat reads the whole branch first and tells you when to land.',
+    '- One stage at a time. After each, push and stop: a second reviewer looks at that commit and Whombat reads its checks, then tells you to go on or what to fix. Nobody approves stages by hand: decide what the brief leaves open yourself and say what you chose.',
+    '- Never land, merge or push to the default branch yourself: Whombat reads the whole branch first and tells you when to land. You land with the repository’s own landing command; when the repository has none set up yet (a new repository), set it up in your first stage the way its other repositories do, so the landing can run.',
     ...(sensitive.length
       ? [
           `- Changing these needs the person's yes, which Whombat asks for: ${sensitive.join(', ')}. Say what you changed there and why.`,
@@ -217,9 +218,12 @@ async function readLead(
     if (!full) return;
     report = { ...report, commit: full };
   }
+  // What the lead said is kept only when it didn't finish what it was told: the person hears why.
+  const unfinished = report.kind === 'none' || (m.state === 'landing' && report.kind !== 'landed');
+  const said = unfinished ? answer?.trim().slice(0, 2000) : undefined;
   await services.pipeline.commit(
     leadReported,
-    { projectId: project.id, stepId: m.stepId, runId, report },
+    { projectId: project.id, stepId: m.stepId, runId, report, ...(said ? { detail: said } : {}) },
     projectCommit(project),
   );
 }

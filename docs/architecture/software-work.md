@@ -107,6 +107,10 @@ limit touches them, the agent's own sends to them are refused (`projects/guards.
 never put away as quiet while the project is open (`chats/thread-state.ts`). Once Whombat let a milestone land, the pass
 follows it (`projects/follow.ts`) until this box's build has it, with no time limit; a milestone that changes none of the
 runtime's files, or another repository's, is done once it landed, and the project finishes when every milestone is.
+A thread the project is done with (`ended`: a review whose verdict is in, a lead whose milestone landed or whose try
+failed, work the person withdrew) is settled in T3 Code by the pass a minute later (`projects/settle.ts`), once it
+waits for nothing (`t3code/settle.ts` `settleRefusal`); a paused project's threads stay open, and after a day Whombat
+leaves one it couldn't settle to T3 Code's own auto-settle (`project_launches.settled_at`, `settle_looked_at`).
 
 Projects are switched on per Whombat (`burrows.projects`, Beta only), and only while software development is on (below); off, nothing below runs. The interview happens in
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
@@ -130,11 +134,12 @@ and stops after each, naming the commit it pushed (a run that ended while its ow
 with a draft pull request so the repository's checks run (`projects/stages.ts`); the commit must hold the stage before's commit and
 mustn't be on the default branch yet (then the project pauses): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
 the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
-the target (`project.stage_check`), and a design or contract waits for the person's Go ahead on exactly that commit.
-`project.stage_advance` then keeps the commit as the stage's, posts a quiet stage-move line and tells the same lead to
-go on (`project.lead_told`); a new design, contract or sensitive ask moves a buried plan card to the end of the thread.
-The backend runs only after the contract's approval, the frontend only after the design's. A failed review or check
-sends the lead back with what was wrong and counts toward that stage's three tries. Starting a milestone's lead posts a
+the target (`project.stage_check`). Nothing there waits for the person: the roadmap was their approval.
+`project.stage_advance` then keeps the commit as the stage's, posts a quiet line (a design or contract with a link to its
+commit) and tells the same lead to go on (`project.lead_told`); a sensitive ask moves a buried plan card to the end of
+the thread. A stage starts only once the one before it passed. A failed review or check sends the lead back with what
+was wrong and counts toward that stage's three tries; a failed try that starts the stage over keeps why and what the
+lead said, for the turn that tells the person. Starting a milestone's lead posts a
 quiet kickoff line, and active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`).
 The last stage's commit goes through the gate
 (`projects/gate.ts`): GitHub's compare of the whole branch with the default branch, sensitive files waiting for the
@@ -145,7 +150,11 @@ landing or a commit of What's new, translations or the lockfile, what it merged 
 newest commit Whombat saw there with only merges on top (a fast-forward is that commit itself), and each file it changed
 on top of the approved commit one of those, while each file the branch changed reaches it changed (`landedAsApproved`,
 `project.landed_check`). A lead whose run ended
-without a landed line while its approved commit is already on the default branch is checked as landed. Failed tries (a launch T3 Code
+without a landed line while its approved commit is already on the default branch is checked as landed; otherwise the
+landing didn't go through, and the same lead goes back to its last stage with what it said (`landFails`, three at
+most): it fixes only what blocked the landing, the commit it hands on is reviewed and checked (one that passed already
+goes straight on) and goes through the gate again, and the next order to land carries a new request id. The lead's
+brief tells it to set a new repository up for landing in its first stage. Failed tries (a launch T3 Code
 refuses is one), the day's caps (`ProjectDay`) and an ended sign-in pause the project, and `projects/tell.ts` says why in
 its thread; the person pauses it or lets it go on in their own turn (`project_pause`, `project.resume`). While it is
 paused, reports and checks wait (their commands refuse a project that isn't running); going on restarts the stall
@@ -155,7 +164,7 @@ and linked to its milestone in one commit (`linkCouncil`), and a new lead waits 
 The agent keeps the project's decisions with their level and queues product choices for the person (`project_decide`,
 `project_ask`, `project_answer`); the pass sends queued questions together, at most once a day (`project.bundle`).
 It wakes the agent with a turn of its own (trigger `project`, `projects/wake.ts`) when a milestone landed, a stage
-passed, a stage try failed (with the reason and detail), a milestone has been actively working for 30 minutes with no
+passed, a stage try failed (with the reason and detail), a landing didn't go through, a milestone has been actively working for 30 minutes with no
 thread update (`PROGRESS_WAKE_MS`, carrying its current phase and recent T3 Code activity), or it stalled for six hours;
 the event's key on the milestone holds the turn it started, so the same event wakes once, and the turn reads the event
 in `DispatchContext.project.event` so the assistant posts a brief plain-English update. In that turn `council_start` takes only a council the
