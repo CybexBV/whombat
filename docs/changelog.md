@@ -5,9 +5,27 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- Software projects react faster to GitHub checks: failing checks send the builder straight back without waiting on
+  missing required checks, the assistant names which checks are still running after review passes, and a missing
+  external required check pauses cleanly without losing the passed review.
+- When a software project's step waits for a check on GitHub, the assistant says which check it is.
+- Software projects show their progress as they go: the plan shows what each step is doing right now, and Whombat
+  posts screenshots of the screens it builds and a mockup with the roadmap.
+- Software projects keep going on their own: a builder's question or a stuck step no longer stops them, Whombat posts
+  one message per step instead of several, and it ends with a summary of what was built and what is left for you.
+- The Software page’s Council card now shows scores, verdicts and per-seat timers for T3 Code councils too, lets you
+  switch when multiple councils run at once, shows when a council is wrapping up, and displays the last council’s
+  result and today’s count while resting.
+- Mail that Finance had already put in To do but that isn’t an invoice, such as a notary deed or meeting minutes, and
+  that nobody touched yet, moves out of To do once. It stays in your archive, where Reopen brings it back.
+- Projects (Beta): one roadmap can span more than one repository, with each step working in its own.
+- The note about an update also counts what arrived later on the day of your previous update.
+- Saving a prompt works on a Whombat that hasn’t taken the latest update yet.
+- On the phone, signing in with a passkey under “Sign in with a Whombat account” works with your `app.whombat.com`
+  passkey too.
 - Prompts in `/code` show how they work: Swarm (many small, fast helpers), Subagents (a few strong ones) or Council
   (three AI reviewers), and their words now ask for exactly that.
-- Software projects keep going on their own through long days and tough reviews: higher daily limits with honest
+- Projects (Beta): software projects keep going on their own through long days and tough reviews: higher daily limits with honest
   status if a limit is ever reached, automatic fresh-builder handover from the last commit after repeated review rounds,
   builder switching between stages, and smooth landings for app version bumps and lockfile updates.
 - Coding prompts that split their reading, such as Hunt for bugs and Unleash the swarm, now start as many reading
@@ -21,7 +39,7 @@ them once they have been tried on Beta.
   over helpers working side by side, and a council checks the bug and security fixes before they’re done.
 - On the Software page, the Council card now links only to the thread running that council, rests once a council's
   reviewers have finished and the thread moves on, and no longer treats ordinary code-review subagents as a council.
-- A software project no longer stops for your Go ahead when a step changes sensitive files: its reviewer checks
+- Projects (Beta): a software project no longer stops for your Go ahead when a step changes sensitive files: its reviewer checks
   those changes line by line, and you get a quiet note with a link as it lands.
 - Starting a prompt in `/code` now goes in three steps: the prompt, then the project, then the AI, where you pick the
   provider first and then its model and effort.
@@ -35,8 +53,8 @@ them once they have been tried on Beta.
 - “Let it reshape the code” is now “Let it improve nearby code”, which says what it does.
 - The council's wombats wear their maker's colours: Claude in orange, ChatGPT in green and Gemini in blue.
 - The Software page's flowing lines run smoothly: they no longer jump when the numbers update.
-- Whombat settles the T3 Code threads a project starts once it is done with them, so your T3 Code list stays tidy.
-- A software project runs on its own once you approve its roadmap: designs and contracts carry on after their
+- Projects (Beta): Whombat settles the T3 Code threads a project starts once it is done with them, so your T3 Code list stays tidy.
+- Projects (Beta): a software project runs on its own once you approve its roadmap: designs and contracts carry on after their
   review instead of waiting for your Go ahead, and a landing that hits a snag is fixed by the builder without
   starting the work over.
 - When two news sites carry the same story, it can still appear in your news if one site has filled its share of

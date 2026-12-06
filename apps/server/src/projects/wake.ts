@@ -1,23 +1,40 @@
 /**
- * What wakes a project's agent (docs/decisions/projects.md): a milestone landed, a stage of it passed, a try of it
- * failed, a periodic progress check-in while it is actively working, or it stalled (no job event for six hours while
- * at work, and not waiting for the person). Each event has a key kept on its milestone, so the same event wakes the
- * agent once whatever runs twice; nothing wakes a paused project. Whombat starts the leads itself: a wake is for what
- * only the agent does (decisions, questions for the person, updates in plain words).
+ * What wakes a project's agent (docs/decisions/projects.md): a step landed, a stage passed that has something to show
+ * before the step lands (a design's mockups) or a council to start, a hard try failed or a fresh builder took over, a
+ * check-in every two hours while it works, or a stall Whombat can't start over by itself (no news for six hours). Review
+ * and check rounds are quiet: the plan card shows them, and the word when the step lands says how many it took. Each
+ * event has a key kept on its milestone, so the same event wakes the agent once whatever runs twice; nothing wakes a
+ * paused project, and only a Go ahead the person owes holds failures, stalls and check-ins back (questions sent to them
+ * don't stop the work, so they don't silence it either). Whombat starts the leads itself: a wake is for what only the
+ * agent does (decisions, questions for the person, updates in plain words).
  */
 import type { ProjectMilestone, ProjectRow, ProjectStage } from '../db/schema/index';
 import type { Services } from '../services';
 import { wakeProject } from './commands';
 import { projectCommit } from './launch';
-import { waitsOnPerson } from './nudges';
-import { AT_WORK, LANDED, MAX_FIX_TRIES, MAX_STAGE_FIXES, MAX_TRIES, stageDone, stageWaits } from './record';
+import {
+  AT_WORK,
+  attemptOf,
+  hardTriesOf,
+  LANDED,
+  MAX_FIX_TRIES,
+  MAX_TRIES,
+  type MilestonePhase,
+  phaseOf,
+  stageDone,
+  stageKey,
+  stageTriesOf,
+} from './record';
 import { stepNumber } from './tell';
 
 /** No job event this long while a milestone is at work is a stall. */
 export const STALL_MS = 6 * 3600_000;
 
-/** How often Dusty posts a calm progress check-in while a milestone is actively working with no recent thread news. */
-export const PROGRESS_WAKE_MS = 30 * 60_000;
+/** How often the agent posts a calm check-in while a milestone works; the plan card shows the rest live. */
+export const PROGRESS_WAKE_MS = 2 * 3600_000;
+
+/** The longest line a wake turn reads for its event (its pictures come on top). */
+const EVENT_SHOWN = 1500;
 
 export interface WakeEvent {
   stepId: string;
@@ -29,9 +46,18 @@ export function isLaunchCapped(m: Pick<ProjectMilestone, 'handoffs'>, now: Date)
   return m.handoffs.launchCappedDay === now.toISOString().slice(0, 10);
 }
 
+/** Why a hard try failed: its stage starts again with a new builder. */
+const HARD_FAILS = new Set(['unfinished', 'refused', 'gone', 'stalled']);
+
+/** Whether a stage that passed is worth a word before its step lands: a design's mockups, or a council to start. Pure. */
+function stageTells(m: ProjectMilestone, st: ProjectStage): boolean {
+  if (m.councils.some((c) => !c.councilId)) return true;
+  return st === 'design' && st !== m.stages.at(-1);
+}
+
 /** The events of a project that haven't woken its agent yet. Pure. */
 export function wakeEvents(
-  project: Pick<ProjectRow, 'state' | 'milestones' | 'ask' | 'questions'>,
+  project: Pick<ProjectRow, 'state' | 'milestones' | 'ask'>,
   now: Date,
 ): WakeEvent[] {
   if (project.state !== 'running') return [];
@@ -39,45 +65,43 @@ export function wakeEvents(
   const add = (m: ProjectMilestone, key: string) => {
     if (!m.handoffs[key]) events.push({ stepId: m.stepId, key });
   };
+  const held = !!project.ask;
   for (const m of project.milestones) {
     const before = events.length;
     const capped = isLaunchCapped(m, now);
     if (LANDED.includes(m.state)) add(m, 'woke:landed');
-    // A stage that passed its review and checks: the moment for a council it names.
     else if (AT_WORK.includes(m.state))
-      for (const st of m.stages) if (stageDone(m, st)) add(m, `woke:stage:${st}`);
+      for (const st of m.stages) if (stageDone(m, st) && stageTells(m, st)) add(m, `woke:stage:${st}`);
     // A landing that didn't go through: the lead fixes what blocked it.
     const landFails = typeof m.handoffs.landFails === 'number' ? m.handoffs.landFails : 0;
     if (m.state === 'running' && landFails > 0) add(m, `woke:landing:${landFails}`);
-    if (m.state === 'running' && !waitsOnPerson(project)) {
+    if (m.state === 'running' && !held) {
       const st = m.stage ?? m.stages[0] ?? 'backend';
-      const count = m.fails[st];
-      if (typeof count === 'number' && count > 0 && !stageDone(m, st)) {
-        const key = `woke:failed:${st}:${count}`;
-        const legacy = `woke:failed:${count}`;
-        // Projects started before per-stage wake keys recorded woke:failed:<count>; skip re-waking that try on upgrade.
-        if (!m.handoffs[key] && !(Object.keys(m.fails).length === 1 && m.handoffs[legacy]))
-          events.push({ stepId: m.stepId, key });
-      }
+      const why = typeof m.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
+      // Keyed by the new builder's attempt: each hard try is told once.
+      if (why && HARD_FAILS.has(why) && hardTriesOf(m, st) > 0) add(m, `woke:hard:${st}:${attemptOf(m)}`);
+      const handovers = m.handoffs[stageKey(st, 'Handover')];
+      // A record from before told its handover under the failed try's own key.
+      if (
+        typeof handovers === 'number' &&
+        handovers > 0 &&
+        !stageDone(m, st) &&
+        !m.handoffs[`woke:failed:${st}:${MAX_FIX_TRIES}`]
+      )
+        add(m, `woke:handover:${st}:${attemptOf(m)}`);
     }
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
     // Waiting on today's launch limit is never a stall: it carries on automatically tomorrow.
     const stalled = !capped && !!since && now.getTime() - Date.parse(since) >= STALL_MS;
-    if (
-      AT_WORK.includes(m.state) &&
-      stalled &&
-      // Waiting for the person is never a stall.
-      !waitsOnPerson(project)
-    )
-      add(m, `woke:stall:${since}`);
-    // Periodic check-in while actively working, not capped, not stalled, not waiting on the person, and no other wake fired now.
+    if (AT_WORK.includes(m.state) && stalled && !held) add(m, `woke:stall:${since}`);
+    // A check-in while it works, when nothing else woke the agent for it now.
     const progressAt = typeof m.handoffs.progressAt === 'string' ? m.handoffs.progressAt : null;
     if (
       events.length === before &&
       AT_WORK.includes(m.state) &&
       !capped &&
       !stalled &&
-      !waitsOnPerson(project) &&
+      !held &&
       progressAt &&
       now.getTime() - Date.parse(progressAt) >= PROGRESS_WAKE_MS
     )
@@ -102,26 +126,81 @@ const FAILED: Record<string, string> = {
   unfinished: 'the builder stopped without finishing; a new builder starts the stage again',
   refused: 'T3 Code didn’t start the builder; a new one starts',
   gone: 'GitHub didn’t have the commit to land; a new builder starts the stage again',
+  stalled:
+    'the builder had no news for six hours; a new builder starts the stage again from its last pushed commit',
 };
 
-/** What the milestone keeps of its last failure, on one line. Pure. */
+/** Where a milestone stands, in words for the agent. */
+const PHASE_WORDS: Record<MilestonePhase, string> = {
+  building: 'the builder is building',
+  fixing: 'the builder is fixing what the review or checks found',
+  review: 'the second reviewer is checking',
+  checks: 'review passed, waiting on the repository’s checks',
+  capped: 'waiting for tomorrow’s launch limit (it carries on by itself)',
+  gate: 'Whombat is checking it before it lands',
+  landing: 'landing on the main branch',
+  beta: 'landed, waiting for Beta',
+};
+
+/** Where a milestone stands in plain words: its stage, the phase and the round it is in. Pure. */
+export function phaseWords(
+  m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails'>,
+  day: string | null = null,
+): string {
+  const phase = phaseOf(m, day);
+  if (!phase) return m.state;
+  const stage = m.stage && m.state === 'running' ? `${m.stage} stage: ` : '';
+  const fixes = m.stage ? stageTriesOf(m, m.stage) : 0;
+  const round =
+    phase === 'fixing'
+      ? ` (fix round ${fixes})`
+      : phase === 'review' && fixes > 0
+        ? ` (review round ${fixes + 1})`
+        : '';
+  return `${stage}${PHASE_WORDS[phase]}${round}`;
+}
+
+/** What a milestone keeps of its last failure, on one line. Pure. */
 const fixDetailOf = (m: ProjectMilestone | undefined) =>
   typeof m?.handoffs.fixDetail === 'string' && m.handoffs.fixDetail.trim()
     ? m.handoffs.fixDetail.replace(/\s+/g, ' ').trim()
     : null;
 
-const HARD_FAILS = new Set(['unfinished', 'refused', 'gone']);
+/** What the builder said it built, as it handed on its last stage. Pure. */
+const saidOf = (m: ProjectMilestone | undefined) =>
+  typeof m?.handoffs.leadSaid === 'string' && m.handoffs.leadSaid.trim() ? m.handoffs.leadSaid.trim() : null;
 
-function phaseOf(m: ProjectMilestone, day?: string | null): string {
-  if (m.state === 'landing') return 'landing on main';
-  if (m.state === 'gate') return 'checking before landing';
-  const stage = m.stage ?? 'work';
-  if (typeof m.handoffs.launchCappedDay === 'string' && (!day || m.handoffs.launchCappedDay === day))
-    return `${stage} stage, waiting for tomorrow’s launch limit`;
-  const waits = stageWaits(m);
-  if (waits === 'review') return `${stage} stage, second reviewer checking`;
-  if (waits === 'checks') return `${stage} stage, waiting on repository checks`;
-  return `${stage} stage, builder working`;
+/** The word for a step that landed: how many rounds it took, what the builder said, what is left by hand. Pure. */
+function landedLine(project: Pick<ProjectRow, 'milestones'>, m: ProjectMilestone, n: number): string {
+  const parts = [`Step ${n} landed.`];
+  const rounds = m.stages.reduce((sum, st) => sum + stageTriesOf(m, st), 0);
+  const lastFix = [...m.stages]
+    .reverse()
+    .map((st) => m.handoffs[stageKey(st, 'LastFix')])
+    .find((v): v is string => typeof v === 'string' && !!v);
+  if (rounds)
+    parts.push(
+      `It took ${rounds} extra round${rounds === 1 ? '' : 's'} after review or checks${lastFix ? `; the last was about ${lastFix}` : ''}.`,
+    );
+  const said = saidOf(m);
+  if (said) parts.push(`The builder said: ${said}`);
+  if (m.byHand) parts.push(`Left for the person by hand: ${m.byHand}`);
+  const following = project.milestones[n];
+  parts.push(following ? `Step ${n + 1} starts next.` : 'That was the last step.');
+  return parts.join(' ');
+}
+
+/** The word for a project that finished: what is left by hand, step by step. Pure. */
+function finishedLine(project: Pick<ProjectRow, 'milestones'>): string {
+  const byHand = project.milestones.flatMap((m, i) => (m.byHand ? [`step ${i + 1}: ${m.byHand}`] : []));
+  const said = saidOf(project.milestones.at(-1));
+  return [
+    'Every step is done: the project finished.',
+    byHand.length
+      ? `Left for the person by hand: ${byHand.join('; ')}.`
+      : 'Nothing is left for the person by hand.',
+    ...(said ? [`The last builder said: ${said}`] : []),
+  ].join(' ');
 }
 
 /** The line a wake turn reads for its event. Pure. */
@@ -132,37 +211,46 @@ export function wakeLine(
 ): string {
   const n = stepNumber(project, stepId);
   const m = project.milestones.find((x) => x.stepId === stepId);
-  if (key === 'woke:landed') return `Step ${n} landed.`;
-  if (key.startsWith('woke:stage:'))
-    return `Step ${n}: its ${key.slice('woke:stage:'.length)} stage passed its review and checks.`;
+  if (key === 'woke:finished') return cut(finishedLine(project), EVENT_SHOWN);
+  if (key === 'woke:landed') return m ? cut(landedLine(project, m, n), EVENT_SHOWN) : `Step ${n} landed.`;
+  if (key.startsWith('woke:stage:')) {
+    const said = saidOf(m);
+    const head = `Step ${n}: its ${key.slice('woke:stage:'.length)} stage passed its review and checks.`;
+    return cut(said ? `${head} The builder said: ${said}` : head, EVENT_SHOWN);
+  }
+  const why = typeof m?.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
+  const detail = fixDetailOf(m);
+  if (key.startsWith('woke:hard:')) {
+    const stage = key.split(':')[2] as ProjectStage;
+    const tries = m ? Math.max(1, hardTriesOf(m, stage)) : 1;
+    const head = `Step ${n}’s ${stage} stage: ${(why && FAILED[why]) ?? 'the builder stopped'} (hard try ${tries} of ${MAX_TRIES}).`;
+    return cut(detail ? `${head} What it said: ${detail}` : head, 1000);
+  }
+  if (key.startsWith('woke:handover:')) {
+    const stage = key.split(':')[2] as ProjectStage;
+    const rounds = m ? stageTriesOf(m, stage) : MAX_FIX_TRIES;
+    const head = `Step ${n}’s ${stage} stage didn’t pass after ${rounds} rounds of review and checks; a fresh builder takes over from the last pushed commit.`;
+    return cut(detail ? `${head} What the last round found: ${detail}` : head, 1000);
+  }
+  // A wake from before review rounds went quiet.
   if (key.startsWith('woke:failed:')) {
-    const rest = key.slice('woke:failed:'.length);
-    const parts = rest.split(':');
-    const stage = parts.length === 2 ? (parts[0] as ProjectStage) : (m?.stage ?? null);
-    const count = parts.length === 2 ? parts[1] : parts[0];
-    const why = typeof m?.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
-    const detail = fixDetailOf(m);
-    const num = Number(count);
-    const isHard = why !== null && HARD_FAILS.has(why);
-    const head =
-      !isHard && num === MAX_FIX_TRIES
-        ? `Step ${n}${stage ? `’s ${stage} stage` : ''} didn’t pass after ${MAX_FIX_TRIES} tries (${(why && FAILED[why]) ?? 'it is being fixed'}); a fresh builder is taking over from the last commit.`
-        : `Try ${count} of ${isHard ? MAX_TRIES : num > MAX_FIX_TRIES ? MAX_STAGE_FIXES : MAX_FIX_TRIES} for step ${n}${stage ? `’s ${stage} stage` : ''} failed: ${(why && FAILED[why]) ?? 'it is being fixed'}.`;
-    return cut(detail ? `${head} What failed: ${detail}` : head, 580);
+    const head = `Step ${n}: a try failed: ${(why && FAILED[why]) ?? 'it is being fixed'}.`;
+    return cut(detail ? `${head} What failed: ${detail}` : head, 1000);
   }
   if (key.startsWith('woke:landing:')) {
-    const detail = fixDetailOf(m);
     const head = `Step ${n} passed but couldn’t land yet (${key.slice('woke:landing:'.length)} of ${MAX_TRIES}); the builder is fixing what blocked the landing, and the work that passed stays.`;
-    return cut(detail ? `${head} What the builder said: ${detail}` : head, 580);
+    return cut(detail ? `${head} What the builder said: ${detail}` : head, 1000);
   }
   if (key.startsWith('woke:progress:')) {
-    const phase = m ? phaseOf(m, project.day?.day ?? null) : 'working';
+    const phase = m ? phaseWords(m, project.day?.day ?? null) : 'working';
     const activity =
       typeof m?.handoffs.activity === 'string' && m.handoffs.activity.trim()
         ? m.handoffs.activity.trim()
         : null;
-    const line = `Periodic check-in for step ${n} (${phase}${activity ? `; recent activity: ${activity}` : ''}). Post a brief 1–2 sentence plain-English progress update for the person.`;
-    return cut(line, 580);
+    return cut(
+      `Check-in for step ${n} (${phase}${activity ? `; recent activity: ${activity}` : ''}). Post a brief 1–2 sentence plain-English progress update for the person.`,
+      1000,
+    );
   }
   if (key.startsWith('woke:stall:')) return `Step ${n} has had no news for six hours.`;
   return `Step ${n} moved on.`;

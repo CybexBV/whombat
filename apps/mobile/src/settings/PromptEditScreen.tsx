@@ -11,7 +11,7 @@
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { problemText, promptWords } from '@whombat/client';
-import { queryHook } from '@whombat/client/react';
+import { queryHook, useSessionProtocol } from '@whombat/client/react';
 import {
   api,
   PROMPT_ASK_MAX,
@@ -20,6 +20,7 @@ import {
   PROMPT_TITLE_MAX,
   promptMayMerge,
 } from '@whombat/core';
+import { PROMPT_DESCRIPTION_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -69,6 +70,8 @@ export function PromptEditScreen({ navigation, route }: Props) {
   const fromText = route.params?.fromText ?? null;
   const here = usePrompts();
   const t3Enabled = here.t3Connected !== false;
+  // A box from before descriptions refuses a save that has one, so its prompts offer neither field.
+  const described = protocolAtLeast(useSessionProtocol(), PROMPT_DESCRIPTION_MINOR);
   const prompt = promptId ? (here.prompts?.find((p) => p.id === promptId) ?? null) : null;
   const waiting = !!promptId && !here.prompts && !here.error;
   const original = useMemo(
@@ -131,7 +134,7 @@ export function PromptEditScreen({ navigation, route }: Props) {
   const failed = (error: unknown) => setProblem(problemText(error, promptWordsHere.failed, rawLocale));
   const onSave = () => {
     if (!draft || !canSave) return;
-    const body = promptDraftBody(draft);
+    const body = promptDraftBody(draft, promptId ? original : null);
     const done = (status: string) => {
       if (status !== 'ok') return setProblem(promptWordsHere.failed);
       haptic('success');
@@ -218,14 +221,16 @@ export function PromptEditScreen({ navigation, route }: Props) {
             maxLength={PROMPT_TITLE_MAX}
             returnKeyType="next"
           />
-          <FormField
-            label={promptWordsHere.fieldDescription}
-            hint={promptWordsHere.fieldDescriptionHint}
-            value={draft.description}
-            onChangeText={(t) => change({ description: t })}
-            maxLength={PROMPT_DESCRIPTION_MAX}
-            returnKeyType="next"
-          />
+          {described ? (
+            <FormField
+              label={promptWordsHere.fieldDescription}
+              hint={promptWordsHere.fieldDescriptionHint}
+              value={draft.description}
+              onChangeText={(t) => change({ description: t })}
+              maxLength={PROMPT_DESCRIPTION_MAX}
+              returnKeyType="next"
+            />
+          ) : null}
           <FormField
             label={promptWordsHere.fieldText}
             value={draft.text}
@@ -245,22 +250,24 @@ export function PromptEditScreen({ navigation, route }: Props) {
               />
               {draft.onRepository ? (
                 <>
-                  <View
-                    style={{
-                      paddingVertical: 12,
-                      paddingHorizontal: 16,
-                      borderTopWidth: 1,
-                      borderTopColor: theme.colors.line,
-                    }}
-                  >
-                    <FormField
-                      label={promptWordsHere.fieldAsk}
-                      hint={promptWordsHere.fieldAskHint}
-                      value={draft.ask}
-                      onChangeText={(t) => change({ ask: t })}
-                      maxLength={PROMPT_ASK_MAX}
-                    />
-                  </View>
+                  {described ? (
+                    <View
+                      style={{
+                        paddingVertical: 12,
+                        paddingHorizontal: 16,
+                        borderTopWidth: 1,
+                        borderTopColor: theme.colors.line,
+                      }}
+                    >
+                      <FormField
+                        label={promptWordsHere.fieldAsk}
+                        hint={promptWordsHere.fieldAskHint}
+                        value={draft.ask}
+                        onChangeText={(t) => change({ ask: t })}
+                        maxLength={PROMPT_ASK_MAX}
+                      />
+                    </View>
+                  ) : null}
                   <SwitchRow
                     title={promptWordsHere.ownIt}
                     hint={promptWordsHere.ownItHint}

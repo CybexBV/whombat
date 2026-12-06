@@ -141,7 +141,7 @@ decision gets a row in the section it belongs to.
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
 | DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
-| SWP-01…SWP-46 | A GPU-native Software page streams model tokens, checks, fix loops, council, releases and apps with transit rails, release beads, live moments and tap tracing. (`software-page.md`) |
+| SWP-01…SWP-47 | A GPU-native Software page streams model tokens, checks, fix loops, scored multi-council chambers, releases and apps with live moments and tap tracing. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -324,7 +324,7 @@ decision gets a row in the section it belongs to.
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-11 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person. (`factory.md`) |
-| PRJ-01…PRJ-55 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat runs every milestone in T3 Code by itself, gates each landing and pauses on a brake. (`projects.md`) |
+| PRJ-01…PRJ-62 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code by itself, shows its progress, pauses on a brake. (`projects.md`) |
 | SDV-01…SDV-24 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |

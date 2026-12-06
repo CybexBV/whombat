@@ -246,12 +246,12 @@ describe('the order of stages', () => {
       expect(sends(lead)).toHaveLength(1);
       expect(sends(lead)[0]).toContain(`[whombat: stage ${then} done`);
       expect(sends(lead)[0]).toContain(c1);
-      // The person is told where to look, without a notification or a question.
+      // Nothing is posted for it: the plan card shows the stage at work, and the agent's word tells the person.
       const told = await db()
         .select({ text: messages.text })
         .from(messages)
         .where(and(eq(messages.conversationId, IDS.dmDusty), eq(messages.authorId, IDS.dusty)));
-      expect(told.some((x) => x.text.includes(`github.com/${REPO}/commit/${c1}`))).toBe(true);
+      expect(told.some((x) => x.text.includes(`github.com/${REPO}/commit/${c1}`))).toBe(false);
 
       // The last stage passes its review and checks: the milestone goes to the gate with its commit.
       const c2 = await push(undefined, c1);
@@ -325,7 +325,8 @@ describe('the second reviewer', () => {
     await projectsPass(t.services);
     const lead1 = await thread(projectId, 'lead');
 
-    // Round 1 fails with findings; round 2 passes those findings to the reviewer and counts a missing verdict as failed.
+    // Round 1 fails with findings; round 2 passes those findings to the reviewer. A review without a verdict said
+    // nothing about the commit: the same commit gets a fresh review, as a hard try, and the builder is sent nothing.
     const b1 = await push();
     await hand(projectId, 'backend', b1);
     await reviewed(projectId, b1, '- The export has no tests.\n[whombat: review failed]');
@@ -341,6 +342,11 @@ describe('the second reviewer', () => {
     expect(String(review2Call?.args.message)).toContain('review round 2');
     expect(String(review2Call?.args.message)).toContain('The export has no tests.');
     await reviewed(projectId, b2, 'Looks fine to me.');
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({ state: 'running', fails: { backend: 1 }, handoffs: { backendHard: 1 } });
+    expect(sends(lead1)).toHaveLength(1);
+    await projectsPass(t.services);
+    await reviewed(projectId, b2, '- Still broken in round 2.\n[whombat: review failed]');
     ({ m } = await milestone(projectId));
     expect(m).toMatchObject({ state: 'running', fails: { backend: 2 } });
 
@@ -376,7 +382,8 @@ describe('the second reviewer', () => {
     expect(project).toMatchObject({ state: 'paused', pausedWhy: 'stage_tries' });
     const all = await db().select().from(projectLaunches).where(eq(projectLaunches.projectId, projectId));
     expect(all.filter((l) => l.kind === 'lead')).toHaveLength(2);
-    expect(all.filter((l) => l.kind === 'review')).toHaveLength(MAX_STAGE_FIXES);
+    // One more review than rounds: the one that gave no verdict.
+    expect(all.filter((l) => l.kind === 'review')).toHaveLength(MAX_STAGE_FIXES + 1);
   });
 });
 
@@ -443,10 +450,43 @@ describe('the checks', () => {
     await db()
       .update(projects)
       .set({
-        milestones: (r?.milestones ?? []).map((x) => ({ ...x, handoffs: { ...x.handoffs, backendAt: at } })),
+        milestones: (r?.milestones ?? []).map((x) => ({
+          ...x,
+          handoffs: { ...x.handoffs, backendAt: at, eventAt: at },
+        })),
       })
       .where(eq(projects.id, projectId));
   }
+
+  it('fails fast on a red check even while a required check has not reported yet', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'unit', conclusion: 'failure' });
+      await projectsPass(t.services);
+      const { m } = await milestone(projectId);
+      expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
+      expect(m.handoffs.fixDetail).toContain('unit');
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('names running checks in activity once review passes', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'public-ci', status: 'in_progress' });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    const { m } = await milestone(projectId);
+    expect(m.handoffs.backendReviewed).toBe(b1);
+    expect(m.handoffs.activity).toContain('public-ci');
+  });
 
   it('waits for a check the default branch requires past the half hour, as one may run hourly', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
@@ -462,6 +502,9 @@ describe('the checks', () => {
       let { m } = await milestone(projectId);
       expect(m).toMatchObject({ state: 'running', fails: {} });
       expect(m.handoffs.backendChecked ?? null).toBeNull();
+      // The wait names the check it waits for and notes that other checks passed.
+      expect(m.handoffs.activity).toContain('ci/required');
+      expect(m.handoffs.activity).toContain('1 other check passed');
       // It reports after 45 minutes: the stage passes.
       await handedAgo(projectId, 45);
       await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'ci/required', conclusion: 'success' });
@@ -474,7 +517,7 @@ describe('the checks', () => {
     }
   });
 
-  it('fails the stage when a check the default branch requires never runs', async () => {
+  it('pauses cleanly keeping commit and review when a required check never runs while other checks passed', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
     try {
       const { projectId } = await aProject({ stages: ['backend'] });
@@ -482,6 +525,38 @@ describe('the checks', () => {
       const b1 = await push();
       await hand(projectId, 'backend', b1);
       await reviewed(projectId, b1);
+      await handedAgo(projectId, 181);
+      await projectsPass(t.services);
+      const { project, m } = await milestone(projectId);
+      expect(project).toMatchObject({ state: 'paused', pausedWhy: 'missing_check' });
+      expect(m.fails).toEqual({});
+      expect(m.handoffs.backendCommit).toBe(b1);
+      expect(m.handoffs.backendReviewed).toBe(b1);
+      const posted = await db().select().from(messages).where(eq(messages.threadRootId, ROOT));
+      expect(posted.some((msg) => msg.text.includes('ci/required'))).toBe(true);
+      // Once the external check arrives and Mara resumes, the stage passes without re-building or re-reviewing.
+      await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'ci/required', conclusion: 'success' });
+      expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+      await projectsPass(t.services);
+      const after = await milestone(projectId);
+      expect(after.project.state).toBe('running');
+      expect(after.m.handoffs.backendChecked).toBe(b1);
+      expect(after.m.state).toBe('gate');
+      expect(after.m.handoffs.backendDone).toBe(b1);
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('fails the stage when a required check never runs and no checks ran at all', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const b1 = await push();
+      await hand(projectId, 'backend', b1);
+      t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+      await projectsPass(t.services);
       await handedAgo(projectId, 181);
       await projectsPass(t.services);
       expect((await milestone(projectId)).m.fails).toEqual({ backend: 1 });
@@ -501,7 +576,7 @@ describe('the checks', () => {
 });
 
 describe('reviews', () => {
-  it('counts a review T3 Code refuses as a failed try, and starts the next one for the same commit', async () => {
+  it('counts a review T3 Code refuses as a hard try, and starts the next one for the same commit', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);
     const b1 = await push();
@@ -509,7 +584,7 @@ describe('reviews', () => {
     try {
       await hand(projectId, 'backend', b1);
       const { m } = await milestone(projectId);
-      expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
+      expect(m).toMatchObject({ state: 'running', fails: {}, handoffs: { backendHard: 1 } });
       expect(m.handoffs.backendCommit).toBe(b1);
     } finally {
       t3.knobs.missingBases = [];
@@ -517,7 +592,7 @@ describe('reviews', () => {
     await projectsPass(t.services);
     const review = await thread(projectId, 'review');
     expect((await launchOf(review))?.args.workspaceStrategy).toMatchObject({ baseRef: b1 });
-    expect((await milestone(projectId)).m.fails).toEqual({ backend: 1 });
+    expect((await milestone(projectId)).m).toMatchObject({ fails: {}, handoffs: { backendHard: 1 } });
   });
 });
 
@@ -578,7 +653,7 @@ describe('paused before Go ahead', () => {
     expect(await thread(projectId, 'lead')).toBeTruthy();
   });
   it('stops the milestone at the third refusal and starts the stage over, without the stopped lead’s commit', async () => {
-    const { projectId } = await aProject({ stages: ['backend'], fails: { backend: 2 } });
+    const { projectId } = await aProject({ stages: ['backend'], handoffs: { backendHard: 2 } });
     await projectsPass(t.services);
     const b1 = await push();
     t3.knobs.missingBases = [b1];
@@ -589,7 +664,7 @@ describe('paused before Go ahead', () => {
     }
     const { project, m } = await milestone(projectId);
     expect(project).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
-    expect(m).toMatchObject({ state: 'failed', fails: { backend: 3 } });
+    expect(m).toMatchObject({ state: 'failed', fails: {}, handoffs: { backendHard: 3 } });
     expect(m.handoffs.backendCommit ?? null).toBeNull();
   });
 });

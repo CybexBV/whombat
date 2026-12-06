@@ -1,17 +1,63 @@
 /**
  * A project's part of each T3 Code watcher pass (docs/decisions/projects.md): launches without an answer are looked at
- * again, running projects move on, landed milestones are followed to Beta, and threads the project is done with are
- * settled in T3 Code. Only on a Whombat with projects
- * switched on: off, nothing of a project runs.
+ * again, running projects move on, landed milestones are followed to Beta, pictures no word of the agent carried are
+ * posted, and threads the project is done with are settled in T3 Code. Only on a Whombat with projects switched on:
+ * off, nothing of a project runs.
  */
 import { projectsOn } from '@whombat/core';
-import { burrows } from '../db/schema/index';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { burrows, dispatches, projectShots, projects } from '../db/schema/index';
 import type { Services } from '../services';
 import { driveProjects } from './drive';
 import { followMilestones } from './follow';
-import { reconcileLaunches } from './launch';
-import { openProjects } from './record';
+import { projectCommit, reconcileLaunches } from './launch';
+import { LANDED, openProjects } from './record';
 import { settleEndedThreads } from './settle';
+import { projectPicturesPosted } from './shots';
+
+/** How long pictures of a landed step wait for an agent's word before Whombat posts them itself. */
+const UNTOLD_MS = 15 * 60_000;
+
+const TURN_ENDED: readonly string[] = ['done', 'failed', 'cancelled'];
+
+/**
+ * Pictures no word of the agent carried: once the turn they were offered to ended, or, offered to none (the day's
+ * wakes were used up), a while after their step landed, Whombat posts them itself in the project's thread.
+ */
+export async function postLeftPictures(services: Services, on: ReadonlySet<string>): Promise<void> {
+  const rows = await services.db
+    .select({
+      projectId: projectShots.projectId,
+      stepId: projectShots.milestoneId,
+      offeredTo: projectShots.offeredTo,
+      updatedAt: projectShots.updatedAt,
+      turn: dispatches.state,
+      burrowId: projects.burrowId,
+      agentId: projects.agentId,
+      state: projects.state,
+      milestones: projects.milestones,
+    })
+    .from(projectShots)
+    .innerJoin(projects, eq(projects.id, projectShots.projectId))
+    .leftJoin(dispatches, eq(dispatches.id, projectShots.offeredTo))
+    .where(and(isNull(projectShots.toldAt), inArray(projectShots.burrowId, [...on])));
+  const now = services.clock().getTime();
+  const due = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    const ended = r.offeredTo ? !r.turn || TURN_ENDED.includes(r.turn) : false;
+    const m = r.milestones.find((x) => x.stepId === r.stepId);
+    const landed = !!m && LANDED.includes(m.state);
+    const waited =
+      !r.offeredTo && (landed || r.state === 'finished') && now - r.updatedAt.getTime() >= UNTOLD_MS;
+    if (ended || waited) due.set(`${r.projectId}:${r.stepId}`, r);
+  }
+  for (const r of due.values())
+    await services.pipeline
+      .commit(projectPicturesPosted, { projectId: r.projectId, stepId: r.stepId }, projectCommit(r))
+      .catch((err: unknown) =>
+        services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: pictures not posted'),
+      );
+}
 
 export async function projectsPass(services: Services): Promise<void> {
   const on = new Set(
@@ -24,5 +70,6 @@ export async function projectsPass(services: Services): Promise<void> {
   const open = (await openProjects(services.db)).filter((p) => on.has(p.burrowId));
   await driveProjects(services, open);
   await followMilestones(services, open);
+  await postLeftPictures(services, on);
   await settleEndedThreads(services, on);
 }

@@ -214,6 +214,16 @@ export const triesOf = (m: Pick<ProjectMilestone, 'fails'>) =>
 export const stageTriesOf = (m: Pick<ProjectMilestone, 'fails'>, stage: ProjectStage) => m.fails[stage] ?? 0;
 
 /**
+ * Hard failures of one stage (a run that ended unfinished or stopped moving, a launch or review T3 Code refused, a
+ * review that gave no verdict): counted apart from review and check rounds, so rounds the stage may still use never
+ * spend its three hard tries. Pure.
+ */
+export const hardTriesOf = (m: Pick<ProjectMilestone, 'handoffs'>, stage: ProjectStage) => {
+  const n = m.handoffs[stageKey(stage, 'Hard')];
+  return typeof n === 'number' ? n : 0;
+};
+
+/**
  * What a lead says at the end of a run, on a line of its own: a stage is done and pushed (`stage`, with the stage and
  * the commit), or it landed (`landed`, with the commit the landing pushed). The last such line counts.
  */
@@ -248,6 +258,9 @@ export const REVIEW_FAILED = '[whombat: review failed]';
 // Lenient about the markdown around it, as a lead's line is.
 const REVIEW = /^[\s`*_]*\[whombat: review (passed|failed)\][\s`*_.]*$/gim;
 
+/** Whether a reviewer's answer has a verdict line at all. Pure. */
+export const hasVerdict = (answer: string | null | undefined) => (answer ?? '').match(REVIEW) !== null;
+
 /** The reviewer's verdict (the last line counts; none is a failed review) and what it found, short. Pure. */
 export function reviewOf(answer: string | null | undefined): { passed: boolean; findings: string } {
   let passed = false;
@@ -278,7 +291,9 @@ export const stageKey = (
     | 'Round'
     | 'At'
     | 'ResumeCommit'
-    | 'Handover',
+    | 'Handover'
+    | 'Hard'
+    | 'LastFix',
 ) => `${s}${what}`;
 
 const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
@@ -314,6 +329,38 @@ export function stageWaits(
   if (handoff(m, stageKey(s, 'Reviewed')) !== commit) return 'review';
   if (needsChecks(s) && handoff(m, stageKey(s, 'Checked')) !== commit) return 'checks';
   return 'passed';
+}
+
+/**
+ * Where a milestone stands inside its state, for the plan card's label and the agent's summary: the builder building
+ * or fixing what a review or check found, the second reviewer, the repository's checks, today's launch limit, the
+ * gate, the landing, or a landed step waiting for Beta. Null for a step not at work. Pure.
+ */
+export type MilestonePhase =
+  | 'building'
+  | 'fixing'
+  | 'review'
+  | 'checks'
+  | 'capped'
+  | 'gate'
+  | 'landing'
+  | 'beta';
+
+export function phaseOf(
+  m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails'>,
+  day: string | null = null,
+): MilestonePhase | null {
+  if (m.state === 'landing') return 'landing';
+  if (m.state === 'gate') return 'gate';
+  if (m.state === 'landed') return 'beta';
+  if (m.state !== 'running') return null;
+  if (typeof m.handoffs.launchCappedDay === 'string' && (!day || m.handoffs.launchCappedDay === day))
+    return 'capped';
+  const waits = stageWaits(m);
+  if (waits === 'review') return 'review';
+  if (waits === 'checks') return 'checks';
+  const stage = m.stage ?? m.stages[0];
+  return stage && stageTriesOf(m, stage) > 0 ? 'fixing' : 'building';
 }
 
 /**

@@ -298,9 +298,7 @@ describe('the editor', () => {
     };
     expect(promptDraftBody(draft)).toEqual({
       title: 'T',
-      description: null,
       text: 'Words',
-      ask: null,
       onRepository: false,
       ownIt: false,
       merge: false,
@@ -313,6 +311,12 @@ describe('the editor', () => {
       ask: 'Which branch?',
     });
     expect(promptDraftBody({ ...draft, description: ' Tidies up. ' }).description).toBe('Tidies up.');
+    // Empty and never set: left out, so a Whombat from before descriptions takes it; cleared: sent as none.
+    const saved = { ...draft, description: 'Was', ask: 'Was?', onRepository: true };
+    expect(promptDraftBody({ ...draft, onRepository: true, ask: '' }, saved)).toMatchObject({
+      description: null,
+      ask: null,
+    });
   });
 
   it('names the AI as T3 Code does, or its default', () => {

@@ -1,7 +1,7 @@
 /**
  * What Whombat tells the person about a project it runs (docs/decisions/projects.md): a short line in the project's
- * thread when it pauses or stops one, when a step waits for their yes, or when a design or contract passed.
- * `{title}` is the project's, `{step}` the step's number on its plan.
+ * thread when it pauses or stops one, when a step waits for their yes, or with a step's pictures, and the plan card's
+ * word for where each step stands. `{title}` is the project's, `{step}` the step's number on its plan.
  */
 import { splitPairs } from './pairs';
 
@@ -30,6 +30,14 @@ export const PROJECTS = splitPairs({
     'I paused “{title}”: work for step {step} reached the main branch before I checked it. Have a look, then tell me to go on.',
     'Ik heb “{title}” gepauzeerd: werk voor stap {step} stond al op de hoofdbranch voordat ik het had gecontroleerd. Kijk even en zeg dan dat ik verder kan.',
   ],
+  'project.paused.stalled': [
+    'I stopped “{title}” at step {step}: twice its work had no news for six hours. Tell me how you want to go on.',
+    'Ik ben met “{title}” gestopt bij stap {step}: twee keer gebeurde er zes uur lang niets. Zeg maar hoe je verder wilt.',
+  ],
+  'project.paused.missingCheck': [
+    'I paused “{title}” at step {step}: the required check {checks} never reported while other checks ran. Have a look, then tell me to carry on.',
+    'Ik heb “{title}” gepauzeerd bij stap {step}: de verplichte controle {checks} heeft niets gemeld terwijl andere controles wel liepen. Kijk even en zeg dan dat ik verder kan.',
+  ],
   'project.paused.model': [
     'I paused “{title}” at step {step}: the AI set to build it can’t run in T3 Code now and has no fallback. Tell me to wait, or pick another in Settings → Software development, then tell me to carry on.',
     'Ik heb “{title}” gepauzeerd bij stap {step}: de AI die het moet bouwen kan nu niet draaien in T3 Code en er is geen vervanger. Zeg dat ik moet wachten, of kies een andere bij Instellingen → Softwareontwikkeling en zeg dan dat ik verder kan.',
@@ -54,17 +62,13 @@ export const PROJECTS = splitPairs({
     '{n}. {question} I suggest: {recommendation}',
     '{n}. {question} Mijn voorstel: {recommendation}',
   ],
-  'project.passed.design': [
-    'The design for step {step} of “{title}” passed its review, so I’m carrying on with it: {link}',
-    'Het ontwerp voor stap {step} van “{title}” is door de controle gekomen, dus ik ga ermee verder: {link}',
-  ],
-  'project.passed.contract': [
-    'The contract for step {step} of “{title}” passed its review, so I’m carrying on with it: {link}',
-    'Het contract voor stap {step} van “{title}” is door de controle gekomen, dus ik ga ermee verder: {link}',
-  ],
   'project.passed.sensitive': [
     'Step {step} of “{title}” changes sensitive files. It passed its review, so it’s landing now: {link}',
     'Stap {step} van “{title}” verandert gevoelige bestanden. Het is door de controle gekomen, dus het komt nu binnen: {link}',
+  ],
+  'project.pictures': [
+    'How step {step} of “{title}” looks now.',
+    'Zo ziet stap {step} van “{title}” er nu uit.',
   ],
   'project.finished': [
     '“{title}” is finished: every step landed, and what changes Whombat itself is on Beta. Production stays yours to choose.',
@@ -78,23 +82,20 @@ export const PROJECTS = splitPairs({
     'Started step {step} of “{title}”: {stepTitle} ({stage}, with {builder}). I’ll post updates here as it moves along.',
     'Gestart met stap {step} van “{title}”: {stepTitle} ({stage}, met {builder}). Ik houd je hier op de hoogte terwijl het loopt.',
   ],
-  'project.stage.moved': [
-    'Step {step} of “{title}” finished {from} and moved to {to}.',
-    'Stap {step} van “{title}” heeft {from} afgerond en gaat door naar {to}.',
-  ],
-  'project.stage.movedWith': [
-    'Step {step} of “{title}” finished {from} and moved to {to} (with {builder}).',
-    'Stap {step} van “{title}” heeft {from} afgerond en gaat door naar {to} (met {builder}).',
-  ],
   'project.step.queued': ['Queued', 'In de wachtrij'],
   'project.step.running': ['In progress', 'Bezig'],
   'project.step.gate': ['Checking', 'Wordt gecontroleerd'],
   'project.step.landing': ['Landing', 'Wordt binnengehaald'],
-  'project.step.landed': ['Landed', 'Binnen'],
   'project.step.inBeta': ['In Beta', 'In Beta'],
   'project.step.done': ['Done', 'Klaar'],
   'project.step.stopped': ['Stopped', 'Gestopt'],
   'project.step.cancelled': ['Cancelled', 'Geannuleerd'],
+  'project.phase.building': ['Building', 'Wordt gebouwd'],
+  'project.phase.fixing': ['Fix round {round}', 'Verbeterronde {round}'],
+  'project.phase.review': ['Being reviewed', 'Wordt beoordeeld'],
+  'project.phase.checks': ['Checks running', 'Controles lopen'],
+  'project.phase.capped': ['Carries on tomorrow', 'Gaat morgen verder'],
+  'project.phase.beta': ['Landed · waiting for Beta', 'Binnen · wacht op Beta'],
   'project.stage.design': ['Design', 'Ontwerp'],
   'project.stage.contract': ['Contract', 'Contract'],
   'project.stage.backend': ['Backend', 'Backend'],

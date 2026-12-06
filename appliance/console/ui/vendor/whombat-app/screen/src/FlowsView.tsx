@@ -35,6 +35,7 @@ import { Ship, ShipLabel, shipFailed } from './FlowsShip';
 import { HowItWorks, ThreadChip, threadChanges, Way, WayLabel } from './FlowsWay';
 import f from './flows.module.css';
 import {
+  activeCouncilsOf,
   CODE_W,
   CODE_X,
   DASH_SECONDS,
@@ -102,6 +103,7 @@ export const FlowsView = memo(function FlowsView({
   const fw = words.flows;
 
   const [spotlight, setSpotlight] = useState<Spotlight>(null);
+  const [selectedCouncilKey, setSelectedCouncilKey] = useState<string | null>(null);
   const [canvasReady, setCanvasReady] = useState(false);
   const [how, setHow] = useState(false);
   const [momentBatch, setMomentBatch] = useState<MomentBatch>({ seq: 0, items: [] });
@@ -175,14 +177,23 @@ export const FlowsView = memo(function FlowsView({
     transform: `translate(${(pw - FLOWS_STAGE.width * scale) / 2}px, ${(ph - FLOWS_STAGE.height * scale) / 2}px) scale(${scale})`,
   };
 
+  const activeCouncils = useMemo(() => activeCouncilsOf(v), [v]);
+  const councilIndex = useMemo(() => {
+    if (activeCouncils.length === 0) return 0;
+    if (!selectedCouncilKey) return 0;
+    const found = activeCouncils.findIndex((c) => (c.thread ?? c.topic) === selectedCouncilKey);
+    return found >= 0 ? found : 0;
+  }, [activeCouncils, selectedCouncilKey]);
+  const shownCouncil = activeCouncils[councilIndex];
+
   const missing = useMemo(() => new Set(v.missing ?? []), [v.missing]);
   const down = useMemo(() => new Set(v.down ?? []), [v.down]);
   const makersById = useMemo(() => new Map(v.makers.map((m) => [m.id, m])), [v.makers]);
   const seats = useMemo(
-    () => (v.council ? seatOrder(v.council.seats) : restingBench(v.makers)),
-    [v.council, v.makers],
+    () => (shownCouncil ? seatOrder(shownCouncil.seats) : restingBench(v.makers)),
+    [shownCouncil, v.makers],
   );
-  const flows = useMemo(() => flowsOf(v, seats), [v, seats]);
+  const flows = useMemo(() => flowsOf(v, seats, shownCouncil), [v, seats, shownCouncil]);
 
   const showDonePanel = !v.locked && (v.doneList?.length ?? 0) > 0 && v.threads.length <= 2;
   const mid = useMemo(() => middleLayout(v.threads, showDonePanel), [v.threads, showDonePanel]);
@@ -199,7 +210,7 @@ export const FlowsView = memo(function FlowsView({
         },
         (flow) => {
           if (flow.to === 'council') {
-            if (!v.council) return undefined;
+            if (!shownCouncil) return undefined;
             return { at: 'council', kind: 'council', y: mid.council.y + mid.council.h * 0.52 };
           }
           if (flow.to === 'whombat') {
@@ -210,7 +221,7 @@ export const FlowsView = memo(function FlowsView({
           return row ? { at: flow.to, kind: 'thread', y: row.y + row.h / 2 } : undefined;
         },
       ),
-    [flows, makersById, v.council, mid.council, mid.whombat, threadRowMap],
+    [flows, makersById, shownCouncil, mid.council, mid.whombat, threadRowMap],
   );
 
   const inflowOf = (to: FlowTo) =>
@@ -275,12 +286,12 @@ export const FlowsView = memo(function FlowsView({
       wayStreamsOf({
         threads: v.threads,
         threadRows: threadRowMap,
-        council: v.council,
+        council: shownCouncil,
         councilBox: mid.council,
         way,
         shownChanges,
       }),
-    [v.threads, threadRowMap, v.council, mid.council, way, shownChanges],
+    [v.threads, threadRowMap, shownCouncil, mid.council, way, shownChanges],
   );
   const threadOut = useMemo(() => {
     const map = new Map<string, 'ok' | 'fix' | 'wait' | 'counsel'>();
@@ -318,6 +329,18 @@ export const FlowsView = memo(function FlowsView({
       if ('platform' in prev && 'platform' in next && prev.platform !== next.platform) return next;
       return null;
     });
+  };
+
+  const selectThread = (threadId: string) => {
+    const owned = activeCouncils.find((c) => c.thread === threadId);
+    if (owned) setSelectedCouncilKey(owned.thread ?? owned.topic);
+    toggleSpotlight({ type: 'thread', id: threadId });
+  };
+
+  const nextCouncil = () => {
+    if (env.editing || activeCouncils.length < 2) return;
+    const next = activeCouncils[(councilIndex + 1) % activeCouncils.length];
+    if (next) setSelectedCouncilKey(next.thread ?? next.topic);
   };
 
   // End-to-end directional tap tracing across makers, threads, Whombat, council, changes, release and phone apps.
@@ -450,7 +473,7 @@ export const FlowsView = memo(function FlowsView({
               dim={activeNodes ? !activeNodes.has(`row:${thread.id}`) : false}
               locked={v.locked === true}
               change={chips.get(thread.id)}
-              onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'thread', id: thread.id })}
+              onSelect={env.editing ? undefined : () => selectThread(thread.id)}
               words={words}
               now={now}
               locale={env.locale}
@@ -487,6 +510,10 @@ export const FlowsView = memo(function FlowsView({
 
         <Council
           v={v}
+          council={shownCouncil}
+          councilIndex={councilIndex}
+          councilCount={activeCouncils.length}
+          onNextCouncil={env.editing ? undefined : nextCouncil}
           seats={seats}
           inflow={councilIn}
           linked={councilLinked}

@@ -33,13 +33,14 @@ import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { softwareSetupOf } from '../software/setup';
-import { sameBuilder, stageModelsOf, stageSetup } from './models';
+import { sameBuilder, stageModelsOf } from './models';
 import {
   AT_WORK,
   attemptOf,
   clearStage,
   DAY_CAPS,
   dayOf,
+  hardTriesOf,
   LANDED,
   MAX_TRIES,
   milestoneOf,
@@ -63,31 +64,27 @@ import {
   roadmapFingerprint,
   roadmapStep,
   syncPlan,
+  workGoesOn,
 } from './roadmap';
-import { endLeads, endReviews, isEnded, pause, saveMilestones, saveOne } from './save';
-import { tellLeadStarted, tellProject, tellStageMoved } from './tell';
+import {
+  asWhombat,
+  endLeads,
+  endReviews,
+  isEnded,
+  lockProject,
+  pause,
+  saveMilestones,
+  saveOne,
+} from './save';
+import { offerPictures } from './shots';
+import { tellLeadStarted, tellProject } from './tell';
 import { failStage, failTry, landingFailed } from './tries';
 
-export { isEnded };
+export { asWhombat, isEnded, lockProject };
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
 const Stage = z.enum(PROJECT_STAGES);
-
-/** Only Whombat (the agent's signature) runs a project's own bookkeeping. */
-export function asWhombat(ctx: ApplyContext): void {
-  if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat runs a project.');
-}
-
-export async function lockProject(tx: Tx, ctx: ApplyContext, id: string): Promise<ProjectRow> {
-  const [row] = await tx
-    .select()
-    .from(projects)
-    .where(and(eq(projects.id, id), eq(projects.burrowId, ctx.burrow.id)))
-    .for('update');
-  if (!row) throw notFound('Project');
-  return row;
-}
 
 /** A milestone changed in place; unknown steps are refused. Pure. */
 export function withMilestone(
@@ -200,9 +197,9 @@ export const launchSent = defineCommand({
       return { status: 'lost', requestId };
     }
     // A new launch only for a milestone at work of a running, approved project: a pass that read the project before
-    // the person withdrew it starts nothing after.
+    // the person withdrew it starts nothing after. A redraft waiting for Go ahead doesn't stop the milestone at work.
     const m = milestoneOf(project, input.milestoneId);
-    if (project.state !== 'running' || !roadmapApproved(project) || m?.state !== 'running')
+    if (project.state !== 'running' || !workGoesOn(project, m) || m?.state !== 'running')
       return { status: 'paused', requestId };
     if (input.kind === 'lead') {
       const [other] = await tx
@@ -303,7 +300,7 @@ export const launchAnswered = defineCommand({
       const current =
         !!project &&
         !isEnded(project) &&
-        roadmapApproved(project) &&
+        workGoesOn(project, m) &&
         m?.state === 'running' &&
         (m.stage ?? m.stages[0]) === row.stage &&
         row.attempt ===
@@ -342,7 +339,10 @@ export const launchAnswered = defineCommand({
           updatedAt: ctx.now,
         })
         .where(eq(projects.id, project.id));
-      await tellLeadStarted(ctx, project, m, row.stage);
+      // Only the project's first step says it started: after that, the agent's word that a step landed says what
+      // comes next, and the plan card shows the step at work.
+      if (project.milestones.every((x) => x.stepId === m.stepId || x.state === 'queued'))
+        await tellLeadStarted(ctx, project, m, row.stage);
     }
     return { state };
   },
@@ -371,12 +371,17 @@ export const launchEnded = defineCommand({
 
 export const pauseProject = defineCommand({
   name: 'project.pause',
-  schema: z.object({ projectId: Id, why: z.string().min(1).max(40), stepId: Id.optional() }),
+  schema: z.object({
+    projectId: Id,
+    why: z.string().min(1).max(40),
+    stepId: Id.optional(),
+    vars: z.record(z.string().max(40), z.string().max(200)).optional(),
+  }),
   async apply(tx, ctx, input): Promise<{ paused: boolean }> {
     const project = await lockProject(tx, ctx, input.projectId);
     if (ctx.actor.kind === 'person' && ctx.actor.id !== project.personId)
       throw forbidden('Only the person the project is for pauses it.');
-    return { paused: await pause(tx, ctx, project, input.why, input.stepId) };
+    return { paused: await pause(tx, ctx, project, input.why, input.stepId, input.vars) };
   },
 });
 
@@ -396,9 +401,7 @@ export const resumeProject = defineCommand({
     if (ctx.actor.kind === 'person' && ctx.actor.id !== project.personId)
       throw forbidden('Only the person the project is for lets it go on.');
     if (project.state !== 'paused') return { resumed: false };
-    // A roadmap changed while it was paused waits for the person's Go ahead again before anything runs.
     const from: ProjectState = project.pausedFrom ?? 'interview';
-    const back: ProjectState = from === 'running' && !roadmapApproved(project) ? 'roadmap' : from;
     const milestones = project.milestones.map((m): ProjectMilestone => {
       if (m.state === 'failed')
         return {
@@ -407,7 +410,8 @@ export const resumeProject = defineCommand({
           fails: {},
           handoffs: {
             ...m.handoffs,
-            ...(m.stage ? { [stageKey(m.stage, 'Handover')]: null } : {}),
+            ...(m.stage ? { [stageKey(m.stage, 'Handover')]: null, [stageKey(m.stage, 'Hard')]: null } : {}),
+            stalls: null,
             tell: null,
             told: null,
             landFails: null,
@@ -431,6 +435,12 @@ export const resumeProject = defineCommand({
           ...m,
           software: stageModelsOf(softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null, project.brief),
         };
+      // Paused because a required check never reported: keep commit and review, and give checks a fresh wait window.
+      if (project.pausedWhy === 'missing_check' && m.state === 'running' && m.stage)
+        return {
+          ...m,
+          handoffs: { ...m.handoffs, [stageKey(m.stage, 'At')]: ctx.at, activity: null },
+        };
       if (m.state !== 'running' || project.pausedWhy !== 'launch_lost') return m;
       const round = m.stage ? stageKey(m.stage, 'Round') : null;
       return {
@@ -444,6 +454,10 @@ export const resumeProject = defineCommand({
         },
       };
     });
+    // A roadmap changed while it was paused waits for the person's Go ahead again before anything new starts; the
+    // milestone at work goes on under the approval it started with.
+    const back: ProjectState =
+      from === 'running' && !milestones.some((m) => workGoesOn(project, m)) ? 'roadmap' : from;
     if (project.pausedWhy === 'landed_differs')
       for (const m of project.milestones)
         if (m.state === 'landing') await endLeads(tx, ctx, project.id, m.stepId);
@@ -483,6 +497,8 @@ export const launchRefused = defineCommand({
     round: z.number().int().optional(),
     /** For a review: T3 Code refused it (a failed try), rather than Cancel ending it. */
     refused: z.boolean().optional(),
+    /** For a review: its run ended without a verdict line, which counts as a refusal. */
+    why: z.enum(['no_verdict']).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'seen' | 'retry' | 'stopped' | 'again' }> {
     asWhombat(ctx);
@@ -491,47 +507,145 @@ export const launchRefused = defineCommand({
     if (m?.state !== 'running' || project.state !== 'running') return { next: 'seen' };
     if (input.kind === 'lead') return { next: await failTry(tx, ctx, project, m, 'refused') };
     if (!m.stage) return { next: 'seen' };
-    const stage = m.stage;
-    const round = stageKey(stage, 'Round');
+    const round = stageKey(m.stage, 'Round');
     if (input.round !== undefined && Number(m.handoffs[round] ?? 1) !== input.round) return { next: 'seen' };
-    const handoffs = { ...m.handoffs, [round]: Number(m.handoffs[round] ?? 1) + 1 };
-    if (!input.refused) {
-      await saveOne(tx, ctx, project, { ...m, handoffs });
-      return { next: 'again' };
-    }
-    // A review T3 Code keeps refusing counts toward the stage's brake like any failed try; the commit waits for its review.
-    const fails = { ...m.fails, [m.stage]: (m.fails[m.stage] ?? 0) + 1 };
-    const stopped = stageTriesOf({ fails }, stage) >= MAX_TRIES;
-    const saved = await saveMilestones(
-      tx,
-      ctx,
-      project,
-      project.milestones.map((x) =>
-        x.stepId === m.stepId
-          ? stopped
-            ? // Stopped as a failed try is: its lead ends, so the stage starts over with a new one, from what passed.
-              {
-                ...m,
-                fails,
-                state: 'failed' as const,
-                handoffs: {
-                  ...clearStage({ ...m, handoffs }, stage),
-                  attempt: attemptOf(m) + 1,
-                  ready: null,
-                  tell: null,
-                  told: null,
-                },
-              }
-            : { ...m, fails, handoffs }
-          : x,
+    return { next: await reviewAgain(tx, ctx, project, m, !!input.refused) };
+  },
+});
+
+/**
+ * The same commit gets a new review (a review round of its own): after Cancel ended the last one, or as a hard try
+ * when T3 Code refused it, it gave no verdict, or it stopped moving. Hard tries count apart from the stage's review
+ * rounds; the third stops the milestone, its lead ends, and the stage starts over from what passed once the person
+ * lets it go on.
+ */
+async function reviewAgain(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  hard: boolean,
+): Promise<'again' | 'stopped'> {
+  const stage = m.stage ?? m.stages[0] ?? 'backend';
+  const round = stageKey(stage, 'Round');
+  await endReviews(tx, ctx, project.id, m.stepId, stage);
+  const handoffs = { ...m.handoffs, [round]: Number(m.handoffs[round] ?? 1) + 1 };
+  if (!hard) {
+    await saveOne(tx, ctx, project, { ...m, handoffs });
+    return 'again';
+  }
+  const tries = hardTriesOf(m, stage) + 1;
+  const counted = { ...handoffs, [stageKey(stage, 'Hard')]: tries };
+  if (tries < MAX_TRIES) {
+    await saveOne(tx, ctx, project, { ...m, handoffs: counted });
+    return 'again';
+  }
+  const saved = await saveOne(tx, ctx, project, {
+    ...m,
+    state: 'failed',
+    handoffs: {
+      ...clearStage({ ...m, handoffs: counted }, stage),
+      attempt: attemptOf(m) + 1,
+      ready: null,
+      tell: null,
+      told: null,
+    },
+  });
+  await endLeads(tx, ctx, project.id, m.stepId);
+  await pause(tx, ctx, saved, 'tries', m.stepId);
+  return 'stopped';
+}
+
+/** The threads of a milestone's launches of a kind still sent or started, to tell to stop once they are ended. */
+async function liveLaunches(tx: Tx, projectId: string, stepId: string, kind: 'lead' | 'review') {
+  return tx
+    .select({ threadId: projectLaunches.threadId, requestId: projectLaunches.requestId })
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, projectId),
+        eq(projectLaunches.milestoneId, stepId),
+        eq(projectLaunches.kind, kind),
+        inArray(projectLaunches.state, ['sent', 'started']),
       ),
     );
-    if (stopped) {
+}
+
+/**
+ * A milestone at work that had no news for six hours (no move in its threads, no long command of theirs going on):
+ * the work at hand starts over once without the person, as a hard try: a fresh builder from the last pushed commit
+ * (a landing's from the commit that passed), a fresh reviewer on the same commit, or the builder told the checks never
+ * finished. The second stall of the milestone stops it and tells the person. The gate is Whombat's own step: its stall
+ * only wakes the agent. Returns the launches it ended, whose threads are told to stop.
+ */
+export const stageStalled = defineCommand({
+  name: 'project.stalled',
+  schema: z.object({ projectId: Id, stepId: Id, since: z.string().min(1).max(40) }),
+  async apply(
+    tx,
+    ctx,
+    input,
+  ): Promise<{
+    next: 'seen' | 'retry' | 'again' | 'fix' | 'stopped';
+    stop: { threadId: string | null; requestId: string }[];
+  }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since)
+      return { next: 'seen', stop: [] };
+    if (m.state !== 'running' && m.state !== 'landing') return { next: 'seen', stop: [] };
+    const waits = m.state === 'running' ? stageWaits(m) : 'work';
+    if (waits === 'passed') return { next: 'seen', stop: [] };
+    const leads = await liveLaunches(tx, project.id, m.stepId, 'lead');
+    const reviews = await liveLaunches(tx, project.id, m.stepId, 'review');
+    const stalls = (typeof m.handoffs.stalls === 'number' ? m.handoffs.stalls : 0) + 1;
+    const stage =
+      m.state === 'landing'
+        ? (m.stages.at(-1) ?? m.stage ?? 'backend')
+        : (m.stage ?? m.stages[0] ?? 'backend');
+    // A landing starts over from the commit that passed, not from the start of its stage.
+    const resume =
+      m.state === 'landing' && m.approvedCommit
+        ? { [stageKey(stage, 'ResumeCommit')]: m.approvedCommit }
+        : {};
+    const counted: ProjectMilestone = { ...m, stage, handoffs: { ...m.handoffs, ...resume, stalls } };
+    if (stalls >= 2) {
       await endLeads(tx, ctx, project.id, m.stepId);
-      await pause(tx, ctx, saved, 'tries', m.stepId);
-      return { next: 'stopped' };
+      await endReviews(tx, ctx, project.id, m.stepId, stage);
+      const saved = await saveOne(tx, ctx, project, {
+        ...counted,
+        state: 'failed',
+        approvedCommit: null,
+        handoffs: {
+          ...clearStage(counted, stage),
+          attempt: attemptOf(m) + 1,
+          ready: null,
+          landTold: null,
+          landedReport: null,
+          tell: null,
+          told: null,
+          activity: null,
+        },
+      });
+      await pause(tx, ctx, saved, 'stalled', m.stepId);
+      return { next: 'stopped', stop: [...leads, ...reviews] };
     }
-    return { next: 'again' };
+    if (waits === 'review')
+      return { next: await reviewAgain(tx, ctx, project, counted, true), stop: reviews };
+    if (waits === 'checks')
+      return {
+        next: await failStage(
+          tx,
+          ctx,
+          project,
+          counted,
+          'ci',
+          'The repository’s checks didn’t finish within six hours.',
+        ),
+        stop: [],
+      };
+    return { next: await failTry(tx, ctx, project, counted, 'stalled'), stop: leads };
   },
 });
 
@@ -636,7 +750,9 @@ const KEPT_STATES = new Set<ProjectMilestone['state']>([
 
 /**
  * Writes the roadmap as it now stands and works out whether the person's approval still covers it: a change to the
- * milestones, the sensitive list, the brief or the repository after an approval asks for Go ahead again.
+ * milestones, the sensitive list, the brief or the repository after an approval asks for Go ahead again. A running
+ * project's milestone at work goes on meanwhile under the approval it started with; the ask waits on the first step
+ * that hasn't started, and nothing new starts before the Go ahead.
  */
 async function settleRoadmap(
   tx: Tx,
@@ -651,14 +767,25 @@ async function settleRoadmap(
   const titles = new Map(steps.map((s) => [s.id, s.title]));
   const fingerprint = roadmapFingerprint(base.milestones, titles, base.sensitive, base);
   const approved = !!project.approval && project.approval.fingerprint === fingerprint;
+  const goesOn =
+    !approved &&
+    !!project.approval &&
+    project.state === 'running' &&
+    base.milestones.some((m) => AT_WORK.includes(m.state));
   const first =
-    base.milestones.find((m) => m.state !== 'done' && m.state !== 'in_beta') ?? base.milestones[0];
+    (goesOn ? base.milestones.find((m) => m.state === 'queued') : undefined) ??
+    base.milestones.find((m) => m.state !== 'done' && m.state !== 'in_beta') ??
+    base.milestones[0];
   const ask: ProjectAsk | null =
     approved || !first
       ? project.ask
       : { kind: 'roadmap', stepId: first.stepId, fingerprint, commit: null, at: ctx.at };
   const state: ProjectState =
-    project.state === 'paused' ? 'paused' : approved && project.state === 'running' ? 'running' : 'roadmap';
+    project.state === 'paused'
+      ? 'paused'
+      : (approved || goesOn) && project.state === 'running'
+        ? 'running'
+        : 'roadmap';
   // Drafted while paused in the interview: once it goes on, it waits for the roadmap's Go ahead.
   const pausedFrom =
     project.state === 'paused' && project.pausedFrom === 'interview' && base.milestones.length > 0
@@ -756,6 +883,7 @@ export const draftRoadmap = defineCommand({
           doneCheck: m.doneCheck,
           dependsOn: i > 0 ? (steps[i - 1]?.id ?? null) : null,
           uses: m.uses ?? null,
+          byHand: m.byHand ?? null,
           sensitive: m.sensitive ?? [],
           check: m.check ?? null,
           t3ProjectId: started && kept ? (kept.t3ProjectId ?? null) : (place?.t3ProjectId ?? null),
@@ -789,15 +917,41 @@ export const draftRoadmap = defineCommand({
 /** Milestone states that are finished: landed and confirmed, and on Beta when they changed what the box runs. */
 const FINISHED_MILESTONE: readonly string[] = ['done', 'in_beta'];
 
-/** Ends the project once every milestone is finished, and tells the person; Production stays theirs. */
+/**
+ * Ends the project once every milestone is finished. The agent is woken once to write the closing word itself (what was
+ * built, where to try it, what is left for the person by hand), with the last step's pictures; when it can't be woken,
+ * Whombat's own line tells the person. Production stays theirs.
+ */
 async function finishIfDone(tx: Tx, ctx: ApplyContext, project: ProjectRow): Promise<void> {
   if (isEnded(project) || !project.milestones.length) return;
   if (!project.milestones.every((m) => FINISHED_MILESTONE.includes(m.state))) return;
+  const last = project.milestones.at(-1) as ProjectMilestone;
+  const person = await loadPrincipalRow(tx, project.personId);
+  const woken =
+    person?.accountId && projectsOn(ctx.burrow)
+      ? await wakeQuietly(ctx, {
+          agentId: project.agentId,
+          conversationId: project.conversationId,
+          threadRootId: project.threadRootId,
+          person: person.accountId,
+          trigger: 'project',
+          coalesce: false,
+          own: true,
+        })
+      : null;
+  const milestones = woken
+    ? project.milestones.map((m) =>
+        m.stepId === last.stepId
+          ? { ...m, handoffs: { ...m.handoffs, 'woke:finished': woken.dispatchId } }
+          : m,
+      )
+    : project.milestones;
   await tx
     .update(projects)
-    .set({ state: 'finished', endedAt: ctx.now, updatedAt: ctx.now })
+    .set({ state: 'finished', endedAt: ctx.now, updatedAt: ctx.now, milestones })
     .where(eq(projects.id, project.id));
-  await tellProject(ctx, project, 'project.finished');
+  if (woken) await offerPictures(tx, project.id, last.stepId, woken.dispatchId);
+  else await tellProject(ctx, project, 'project.finished');
 }
 
 /** The milestone that may start now: the first queued one whose milestone before it landed. Pure. */
@@ -860,6 +1014,8 @@ export const leadReported = defineCommand({
     ]),
     /** What the lead said at the end of the run, kept when it didn't finish: the person is told why. */
     detail: z.string().max(4000).optional(),
+    /** What it said it built and what is left by hand, when it finished: the agent's word when the step lands. */
+    summary: z.string().max(1000).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'seen' | 'review' | 'check' | 'fix' | 'retry' | 'stopped' }> {
     asWhombat(ctx);
@@ -899,6 +1055,7 @@ export const leadReported = defineCommand({
           [stageKey(s, 'Round')]: round,
           [stageKey(s, 'At')]: ctx.at,
           activity: null,
+          ...(input.summary ? { leadSaid: input.summary.slice(0, 600) } : {}),
         },
       });
       return { next: 'review' };
@@ -906,7 +1063,13 @@ export const leadReported = defineCommand({
     if (r.kind === 'landed' && m.state === 'landing') {
       await saveOne(tx, ctx, project, {
         ...seen,
-        handoffs: { ...seen.handoffs, landedReport: r.commit.toLowerCase(), activity: null },
+        handoffs: {
+          ...seen.handoffs,
+          landedReport: r.commit.toLowerCase(),
+          activity: null,
+          // What the stage's run said it built counts over the landing's few words.
+          ...(input.summary && !seen.handoffs.leadSaid ? { leadSaid: input.summary.slice(0, 600) } : {}),
+        },
       });
       return { next: 'check' };
     }
@@ -1008,8 +1171,9 @@ export const stageChecked = defineCommand({
 /**
  * Moves the stage at work on once it passed its review and checks: its commit is kept as the stage's, and the lead goes
  * on with the next stage, or, after the last, the milestone goes to the gate with that commit. A design or contract
- * doesn't wait for the person (they approved the roadmap): they are told quietly, with a link to its commit, and an ask
- * for one left from before is withdrawn. Safe to run on every pass.
+ * doesn't wait for the person (they approved the roadmap), and an ask for one left from before is withdrawn. Nothing is
+ * posted here: the plan card shows the stage at work, and the agent's word tells the person what matters. How many
+ * rounds the stage took, and what the last was about, are kept for that word. Safe to run on every pass.
  */
 export const stageAdvance = defineCommand({
   name: 'project.stage_advance',
@@ -1018,15 +1182,22 @@ export const stageAdvance = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
-    if (m?.state !== 'running' || !m.stage || project.state !== 'running' || !roadmapApproved(project))
+    if (m?.state !== 'running' || !m.stage || project.state !== 'running' || !workGoesOn(project, m))
       return { next: 'stay' };
     const s = m.stage;
     const commit = m.handoffs[stageKey(s, 'Commit')] as string | null;
     if (stageWaits(m) !== 'passed' || !commit) return { next: 'stay' };
     const following = m.stages[m.stages.indexOf(s) + 1];
+    const fixWhy = typeof m.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
+    const fixDetail =
+      typeof m.handoffs.fixDetail === 'string' ? m.handoffs.fixDetail.replace(/\s+/g, ' ').trim() : '';
     const done = {
       ...m.handoffs,
       [stageKey(s, 'Done')]: commit,
+      [stageKey(s, 'LastFix')]:
+        stageTriesOf(m, s) > 0 && fixWhy
+          ? `${fixWhy}${fixDetail ? `: ${fixDetail.slice(0, 300)}` : ''}`
+          : null,
       [stageKey(s, 'ResumeCommit')]: null,
       [stageKey(s, 'Handover')]: null,
       fixWhy: null,
@@ -1049,21 +1220,7 @@ export const stageAdvance = defineCommand({
             : { ...done, tell: `go:${following}` },
         }
       : { ...m, state: 'gate', handoffs: { ...done, ready: commit, tell: null } };
-    const saved = await saveOne(tx, ctx, project, next, leftover ? { ask: null } : {});
-    if (s === 'design' || s === 'contract') {
-      const repo = milestoneRepo(saved, m);
-      await tellProject(
-        ctx,
-        saved,
-        s === 'design' ? 'project.passed.design' : 'project.passed.contract',
-        m.stepId,
-        { link: repo ? `https://github.com/${repo}/commit/${commit}` : commit },
-        { notify: false },
-      );
-    } else if (following) {
-      const nextBuilder = switchLead ? (stageSetup(m, following).builder?.modelLabel ?? null) : null;
-      await tellStageMoved(ctx, saved, m.stepId, s, following, nextBuilder);
-    }
+    await saveOne(tx, ctx, project, next, leftover ? { ask: null } : {});
     return { next: following ? 'stage' : 'gate' };
   },
 });
@@ -1113,7 +1270,7 @@ export const gateDecided = defineCommand({
       m?.state !== 'gate' ||
       m.handoffs.ready !== commit ||
       project.state !== 'running' ||
-      !roadmapApproved(project) ||
+      !workGoesOn(project, m) ||
       (input.fingerprint !== undefined && input.fingerprint !== project.fingerprint)
     )
       return { next: 'stale' };
@@ -1279,6 +1436,9 @@ export const wakeProject = defineCommand({
         : x,
     );
     await tx.update(projects).set({ milestones, day, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+    // The step's pictures not shown yet go with the agent's word on how it goes.
+    if (/^woke:(landed|stage:|progress:)/.test(input.key))
+      await offerPictures(tx, project.id, m.stepId, woken.dispatchId);
     return { status: 'woken', dispatchId: woken.dispatchId };
   },
 });
@@ -1291,6 +1451,8 @@ export const leadActive = defineCommand({
     stepId: Id,
     items: z.number().int().min(0),
     activity: z.string().max(200).nullable().optional(),
+    /** Work went on though the thread shows nothing new (it waits on its own long command): noted all the same. */
+    moved: z.boolean().optional(),
   }),
   async apply(tx, ctx, input): Promise<{ noted: boolean }> {
     asWhombat(ctx);
@@ -1298,7 +1460,12 @@ export const leadActive = defineCommand({
     const m = milestoneOf(project, input.stepId);
     if (!m) return { noted: false };
     const activity = input.activity !== undefined ? input.activity : (m.handoffs.activity ?? null);
-    if (m.handoffs.items === input.items && m.handoffs.activity === activity && m.handoffs.progressAt)
+    if (
+      !input.moved &&
+      m.handoffs.items === input.items &&
+      m.handoffs.activity === activity &&
+      m.handoffs.progressAt
+    )
       return { noted: false };
     const next = {
       ...m,

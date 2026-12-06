@@ -305,7 +305,7 @@ describe('starting nothing', () => {
 });
 
 describe('tries', () => {
-  it('stops a milestone after three failed tries and asks the person', async () => {
+  it('stops a milestone after three hard tries and asks the person', async () => {
     const { projectId, stepIds } = await approvedProject();
     const since = t.services.clock();
     for (let n = 1; n <= 3; n++) {
@@ -316,7 +316,9 @@ describe('tries', () => {
     await projectsPass(t.services);
     const r = await row(projectId);
     expect(r).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
-    expect(r.milestones[0]).toMatchObject({ stepId: stepIds[0], state: 'failed', fails: { backend: 3 } });
+    // Hard tries count apart from review and check rounds.
+    expect(r.milestones[0]).toMatchObject({ stepId: stepIds[0], state: 'failed', fails: {} });
+    expect(r.milestones[0]?.handoffs.backendHard).toBe(3);
     expect(await leads(projectId)).toHaveLength(3);
     const posted = await notices(since);
     expect(posted.length).toBe(2);
@@ -439,7 +441,9 @@ describe('landing', () => {
     expect(r.milestones[0]).toMatchObject({ state: 'done', landedCommit: landed });
     expect(r.state).toBe('finished');
     expect(r.endedAt).not.toBeNull();
-    expect((await notices(since)).length).toBe(1);
+    // The agent is woken once to write the closing word itself; Whombat's own line is only for when it can't be.
+    expect(r.milestones[0]?.handoffs['woke:finished']).toBeTruthy();
+    expect((await notices(since)).length).toBe(0);
   });
 
   it('checks a landing whose run didn’t say what landed, rather than doing the work again', async () => {
@@ -723,12 +727,16 @@ describe('outside the prompt', () => {
     }
   });
 
-  it('counts a launch T3 Code refuses as a failed try, and sends the next under a new id', async () => {
+  it('counts a launch T3 Code refuses as a hard try, and sends the next under a new id', async () => {
     const { projectId } = await approvedProject();
     t3.knobs.missingBases = ['origin/HEAD'];
     try {
       await projectsPass(t.services);
-      expect((await row(projectId)).milestones[0]).toMatchObject({ state: 'running', fails: { backend: 1 } });
+      expect((await row(projectId)).milestones[0]).toMatchObject({
+        state: 'running',
+        fails: {},
+        handoffs: { backendHard: 1 },
+      });
     } finally {
       t3.knobs.missingBases = [];
     }

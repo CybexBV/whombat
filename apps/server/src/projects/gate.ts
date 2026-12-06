@@ -30,7 +30,7 @@ import {
   sensitiveOf,
   stageLine,
 } from './record';
-import { roadmapApproved } from './roadmap';
+import { workGoesOn } from './roadmap';
 
 const contains = (status: string) => status === 'ahead' || status === 'identical';
 /** The same commit, also when one side is the short form a lead may report. */
@@ -144,7 +144,7 @@ export async function tellLand(
   const m = now ? milestoneOf(now, stepId) : null;
   if (
     now?.state !== 'running' ||
-    !roadmapApproved(now) ||
+    !workGoesOn(now, m) ||
     m?.state !== 'landing' ||
     m.approvedCommit !== commit ||
     m.handoffs.landTold === commit

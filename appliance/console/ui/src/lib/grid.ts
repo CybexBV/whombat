@@ -13,6 +13,7 @@ import type {
   DeskAttentionItem,
   DeskFlowChange,
   DeskFlowCouncil,
+  DeskFlowCouncilLast,
   DeskFlowDone,
   DeskFlowInflow,
   DeskFlowJob,
@@ -100,6 +101,7 @@ export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
 /** Where a maker's output goes: the coding agents, Whombat itself, another program. */
 export const DESK_FLOW_TO = ['code', 'whombat', 'other'] as const;
 export const DESK_FLOW_THREADS_MAX = 6;
+export const DESK_FLOW_COUNCILS_MAX = 4;
 export const DESK_FLOW_MINUTES = 60;
 /** The machines the software is made on, side by side, and their hour of points. */
 export const DESK_FLOW_MACHINES_MAX = 2;
@@ -473,7 +475,7 @@ function parseFlowSeat(v: unknown): DeskFlowSeat | null {
   const elder = oneOf(v.elder, DESK_FLOW_ELDERS);
   const pose = oneOf(v.pose, DESK_FLOW_POSES);
   if (!name || !model || !who || !elder || !pose) return null;
-  return defined({ name, model, who, elder, pose, score: int(v.score, 0, 10) });
+  return defined({ name, model, who, elder, pose, score: int(v.score, 0, 10), since: time(v.since) });
 }
 
 /** The council at work: a topic and at least one seat, or none. */
@@ -484,12 +486,36 @@ function parseFlowCouncil(v: unknown): DeskFlowCouncil | undefined {
   if (!topic || seats.length === 0) return undefined;
   return defined({
     topic,
+    project: text(v.project, 40),
     thread: matching(v.thread, DESK_FLOW_THREAD_ID_RE),
     round: int(v.round, 1, 99),
     rounds: int(v.rounds, 1, 99),
     since: time(v.since),
+    wrapping: typeof v.wrapping === 'boolean' ? v.wrapping : undefined,
     seats,
     inflow: parseInflow(v.inflow),
+  });
+}
+
+function parseFlowCouncilLast(v: unknown): DeskFlowCouncilLast | undefined {
+  if (!isObj(v)) return undefined;
+  const topic = text(v.topic, 120);
+  const at = time(v.at);
+  if (!topic || !at) return undefined;
+  const scores = Array.isArray(v.scores)
+    ? some(v.scores, 4, (x) => {
+        if (!isObj(x)) return null;
+        const who = oneOf(x.who, FLOW_WHO);
+        const score = int(x.score, 0, 10);
+        return who && score !== undefined ? { who, score } : null;
+      })
+    : undefined;
+  return defined({
+    topic,
+    project: text(v.project, 40),
+    at,
+    agreed: typeof v.agreed === 'boolean' ? v.agreed : undefined,
+    scores: scores && scores.length > 0 ? scores : undefined,
   });
 }
 
@@ -893,6 +919,13 @@ export function parseView(v: unknown): DeskWidgetView | null {
         done: count(v.done),
         doneList: Array.isArray(v.doneList) ? some(v.doneList, 4, parseFlowDone) : undefined,
         council: parseFlowCouncil(v.council),
+        councils: (() => {
+          if (!Array.isArray(v.councils)) return undefined;
+          const items = some(v.councils, DESK_FLOW_COUNCILS_MAX, (x) => parseFlowCouncil(x) ?? null);
+          return items.length > 0 ? items : undefined;
+        })(),
+        councilLast: parseFlowCouncilLast(v.councilLast),
+        councilsToday: count(v.councilsToday),
         ship: parseFlowShip(v.ship),
         sinks: parseSinks(v.sinks),
         whombat: parseFlowWhombat(v.whombat),

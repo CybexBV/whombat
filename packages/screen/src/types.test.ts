@@ -79,6 +79,10 @@ const both = {
     (x: Core.DeskFlowCouncil): Mine.DeskFlowCouncil => x,
     (x: Mine.DeskFlowCouncil): Core.DeskFlowCouncil => x,
   ],
+  flowCouncilLast: [
+    (x: Core.DeskFlowCouncilLast): Mine.DeskFlowCouncilLast => x,
+    (x: Mine.DeskFlowCouncilLast): Core.DeskFlowCouncilLast => x,
+  ],
   flowJob: [(x: Core.DeskFlowJob): Mine.DeskFlowJob => x, (x: Mine.DeskFlowJob): Core.DeskFlowJob => x],
   flowShip: [(x: Core.DeskFlowShip): Mine.DeskFlowShip => x, (x: Mine.DeskFlowShip): Core.DeskFlowShip => x],
   flowMachine: [

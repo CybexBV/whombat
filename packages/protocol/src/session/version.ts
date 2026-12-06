@@ -584,6 +584,13 @@ export const FINANCE_SAME_WAY_MINOR = 100;
 export const AGENT_LOOK_MINOR = 101;
 
 /**
+ * Session protocol minor (major 5) from which a box keeps a prompt's description and its question (`description` and
+ * `ask` on `prompts.save`). They came one release before this minor, without one of their own, so an app offers the two
+ * fields from here; an older box refuses a save that has them.
+ */
+export const PROMPT_DESCRIPTION_MINOR = 103;
+
+/**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
  * is on screen (`viewing.set`) and offers what someone hears about a channel (`channels.setNotify`, a channel's
  * `notify`).

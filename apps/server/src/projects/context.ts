@@ -3,15 +3,22 @@
  * `PROJECT_SUMMARY_MAX`, in every turn in the project's thread (the person's, a T3 Code wake, a council's) and in the
  * project's own wakes; never in an outsiders' turn, and nothing while projects are switched off.
  */
-import { PROJECT_SUMMARY_MAX, type ProjectTurnContext, projectsOn, type SoftwareSetup } from '@whombat/core';
-import { and, eq, isNull } from 'drizzle-orm';
+import {
+  PROJECT_EVENT_MAX,
+  PROJECT_SUMMARY_MAX,
+  type ProjectTurnContext,
+  projectsOn,
+  type SoftwareSetup,
+} from '@whombat/core';
+import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { burrows, type ProjectRow, plans, projects } from '../db/schema/index';
 import { loadSoftware } from '../software/setup';
 import { stageModelsLine, stageModelsOf } from './models';
-import { AT_WORK, stageDone } from './record';
+import { AT_WORK, hardTriesOf, MAX_TRIES, stageDone } from './record';
 import { missingOf, roadmapApproved } from './roadmap';
-import { eventOfWake } from './wake';
+import { picturesLine } from './shots';
+import { eventOfWake, phaseWords } from './wake';
 
 const FIELD_SHOWN = 160;
 const DECISIONS_SHOWN = 5;
@@ -26,7 +33,7 @@ const BRIEF_NAMES: Record<string, string> = {
   success: 'Success',
 };
 
-/** The project's summary for a turn, from its record and its plan's titles. Pure. */
+/** The project's summary for a turn, from its record and its plan's titles, most pressing first. Pure. */
 export function projectSummary(
   project: Pick<
     ProjectRow,
@@ -48,6 +55,73 @@ export function projectSummary(
   const lines: string[] = [`“${cut(project.title, 120)}”: ${project.state}`];
   if (project.state === 'paused' && project.pausedWhy) lines[0] += ` (${project.pausedWhy})`;
   if (project.repo) lines.push(`Repository: ${project.repo}`);
+  const title = (stepId: string) => cut(titles.get(stepId) ?? '', 80);
+  const day = project.day?.day ?? null;
+  // The step at work first, so the cut never hides it: where it is, its rounds and tries, and the last news of it.
+  project.milestones.forEach((m, i) => {
+    if (!AT_WORK.includes(m.state)) return;
+    const stage = m.stage ?? m.stages[0] ?? null;
+    const hard = stage ? hardTriesOf(m, stage) : 0;
+    const news =
+      typeof m.handoffs.eventAt === 'string' ? `, last news ${m.handoffs.eventAt.slice(0, 16)}Z` : '';
+    lines.push(
+      `Now: step ${i + 1}. ${title(m.stepId)} — ${phaseWords(m, day)}${hard ? `, hard try ${hard} of ${MAX_TRIES}` : ''}${news}`,
+    );
+    const activity = typeof m.handoffs.activity === 'string' ? m.handoffs.activity.trim() : '';
+    if (activity) lines.push(`   Recent: ${cut(activity.replace(/\s+/g, ' '), 160)}`);
+    // What its stages handed on so far, and the councils the roadmap named for it.
+    const handed = m.stages.flatMap((st) => {
+      const c = stageDone(m, st);
+      if (!c) return [];
+      const numbers =
+        st === 'optimisation' && typeof m.handoffs.optimisationAfter === 'number'
+          ? ` ${m.handoffs.optimisationBefore ?? '?'}→${m.handoffs.optimisationAfter}`
+          : '';
+      return [`${st} ${c.slice(0, 10)}${numbers}`];
+    });
+    if (handed.length) lines.push(`   Handed on: ${handed.join(', ')}`);
+    for (const c of m.councils)
+      lines.push(
+        `   Council “${cut(c.title, 80)}”: ${c.councilId ? 'started' : 'not started (the step lands only after it)'}`,
+      );
+  });
+  if (project.ask) {
+    const n = project.milestones.findIndex((m) => m.stepId === project.ask?.stepId) + 1;
+    const goesOn = !!project.approval && project.milestones.some((m) => AT_WORK.includes(m.state));
+    lines.push(
+      `Waiting for the person's Go ahead on step ${n}: ${project.ask.kind}${project.ask.kind === 'roadmap' && goesOn ? ' (the step at work goes on meanwhile; nothing new starts before it)' : ''}`,
+    );
+  }
+  const sent = project.questions.filter((q) => q.bundle && !q.answer);
+  const queued = project.questions.filter((q) => !q.bundle && !q.answer).length;
+  for (const q of sent) lines.push(`Waiting for the person's answer (${q.id}): ${cut(q.question, 120)}`);
+  if (queued) lines.push(`Questions for the next bundle: ${queued}`);
+  if (project.milestones.length) {
+    lines.push(roadmapApproved(project) ? 'Roadmap: approved' : 'Roadmap: not approved yet');
+    // Before the Go ahead and at the end, what each step leaves for the person by hand.
+    const byHandShown = !roadmapApproved(project) || project.state === 'finished';
+    let doneFrom: number | null = null;
+    const flushDone = (to: number) => {
+      if (doneFrom === null) return;
+      lines.push(doneFrom === to ? `${to}. done` : `${doneFrom}–${to}. done`);
+      doneFrom = null;
+    };
+    project.milestones.forEach((m, i) => {
+      const n = i + 1;
+      const finished = m.state === 'done' || m.state === 'in_beta';
+      if (finished && !(byHandShown && m.byHand)) {
+        doneFrom ??= n;
+        return;
+      }
+      flushDone(n - 1);
+      if (AT_WORK.includes(m.state)) return;
+      const repoNote = m.repo && m.repo !== project.repo ? ` [${m.repo}]` : '';
+      const state = m.state === 'landed' ? 'landed, waiting for Beta' : m.state;
+      lines.push(`${n}. ${title(m.stepId)}${repoNote} — ${state}`);
+      if (byHandShown && m.byHand) lines.push(`   By hand: ${cut(m.byHand, 200)}`);
+    });
+    flushDone(project.milestones.length);
+  }
   const missing = missingOf(project);
   if (missing.length) lines.push(`Still missing from the brief: ${missing.join(', ')}`);
   for (const [field, name] of Object.entries(BRIEF_NAMES)) {
@@ -61,43 +135,6 @@ export function projectSummary(
       `Who builds (Settings → Software development${project.brief.software ? ', with this project’s own' : ''}): ${who ? cut(who, 400) : 'T3 Code’s own choice for every stage'}`,
     );
   }
-  if (project.milestones.length) {
-    lines.push(roadmapApproved(project) ? 'Roadmap: approved' : 'Roadmap: not approved yet');
-    project.milestones.forEach((m, i) => {
-      const stage = m.stage ? `, ${m.stage}` : '';
-      const repoNote = m.repo && m.repo !== project.repo ? ` [${m.repo}]` : '';
-      lines.push(`${i + 1}. ${cut(titles.get(m.stepId) ?? '', 80)}${repoNote} — ${m.state}${stage}`);
-      if (!AT_WORK.includes(m.state)) return;
-      // What its stages handed on so far, and the councils the roadmap named for it.
-      const handed = m.stages.flatMap((s) => {
-        const c = stageDone(m, s);
-        if (!c) return [];
-        const numbers =
-          s === 'optimisation' && typeof m.handoffs.optimisationAfter === 'number'
-            ? ` ${m.handoffs.optimisationBefore ?? '?'}→${m.handoffs.optimisationAfter}`
-            : '';
-        return [`${s} ${c.slice(0, 10)}${numbers}`];
-      });
-      if (handed.length) lines.push(`   Handed on: ${handed.join(', ')}`);
-      if (
-        typeof m.handoffs.launchCappedDay === 'string' &&
-        (!project.day || m.handoffs.launchCappedDay === project.day.day)
-      )
-        lines.push('   Waiting for tomorrow’s launch limit (resumes automatically).');
-      for (const c of m.councils)
-        lines.push(
-          `   Council “${cut(c.title, 80)}”: ${c.councilId ? 'started' : 'not started (the step lands only after it)'}`,
-        );
-    });
-  }
-  if (project.ask) {
-    const n = project.milestones.findIndex((m) => m.stepId === project.ask?.stepId) + 1;
-    lines.push(`Waiting for the person's Go ahead on step ${n}: ${project.ask.kind}`);
-  }
-  const sent = project.questions.filter((q) => q.bundle && !q.answer);
-  const queued = project.questions.filter((q) => !q.bundle && !q.answer).length;
-  for (const q of sent) lines.push(`Waiting for the person's answer (${q.id}): ${cut(q.question, 120)}`);
-  if (queued) lines.push(`Questions for the next bundle: ${queued}`);
   if (project.decisions.length) {
     // The newest few, each with its level: small (logged), council, or the person's.
     const shown = project.decisions.slice(-DECISIONS_SHOWN);
@@ -124,7 +161,10 @@ export async function projectContext(
     const [plan] = await db.select({ steps: plans.steps }).from(plans).where(eq(plans.id, project.planId));
     for (const s of plan?.steps ?? []) titles.set(s.id, s.title);
   }
-  const event = wakeId ? eventOfWake(project, wakeId) : null;
+  const woke = wakeId ? eventOfWake(project, wakeId) : null;
+  // The step's pictures offered to this wake go with its event.
+  const pictures = woke && wakeId ? await picturesLine(db, wakeId) : null;
+  const event = woke ? cut([woke, pictures].filter(Boolean).join('\n'), PROJECT_EVENT_MAX) : null;
   return {
     projectId: project.id,
     state: project.state,
@@ -172,13 +212,32 @@ export async function projectOfTurn(
     .from(burrows)
     .where(eq(burrows.id, dispatch.burrowId));
   if (!projectsOn(burrow)) return null;
-  const project = await projectOfChatThread(
-    db,
-    dispatch.burrowId,
-    dispatch.conversationId,
-    dispatch.threadRootId,
-  );
+  const project =
+    (await projectOfChatThread(db, dispatch.burrowId, dispatch.conversationId, dispatch.threadRootId)) ??
+    (dispatch.trigger === 'project' ? await finishedFor(db, dispatch) : null);
   return project
     ? projectContext(db, project, dispatch.trigger === 'project' ? dispatch.id : undefined)
     : null;
+}
+
+/** The project that just ended in a thread, when this turn is the wake for its closing word. */
+async function finishedFor(
+  db: Db,
+  dispatch: { id: string; burrowId: string; conversationId: string; threadRootId: string | null },
+): Promise<ProjectRow | null> {
+  if (!dispatch.threadRootId) return null;
+  const [row] = await db
+    .select()
+    .from(projects)
+    .where(
+      and(
+        eq(projects.burrowId, dispatch.burrowId),
+        eq(projects.conversationId, dispatch.conversationId),
+        eq(projects.threadRootId, dispatch.threadRootId),
+        isNotNull(projects.endedAt),
+      ),
+    )
+    .orderBy(desc(projects.endedAt))
+    .limit(1);
+  return row?.milestones.some((m) => m.handoffs['woke:finished'] === dispatch.id) ? row : null;
 }

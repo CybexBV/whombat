@@ -37,7 +37,7 @@ const PATH = /^\/shots\/([A-Za-z0-9_-]{20,100})\/(shot|notes)$/;
 
 const recent = new Map<string, number[]>();
 
-function tooOften(hash: string, now: number): boolean {
+export function tooOften(hash: string, now: number): boolean {
   const times = (recent.get(hash) ?? []).filter((t) => now - t < 3_600_000);
   times.push(now);
   recent.set(hash, times);
@@ -45,7 +45,7 @@ function tooOften(hash: string, now: number): boolean {
   return times.length > PER_HOUR;
 }
 
-function answer(res: ServerResponse, status: number, body: unknown): void {
+export function answer(res: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -56,10 +56,10 @@ function answer(res: ServerResponse, status: number, body: unknown): void {
   res.end(text);
 }
 
-const fail = (res: ServerResponse, status: number, error: string) => answer(res, status, { error });
+export const fail = (res: ServerResponse, status: number, error: string) => answer(res, status, { error });
 
 /** The request's body, at most `max` bytes (null: larger). */
-function bodyOf(req: IncomingMessage, max: number): Promise<Buffer | null> {
+export function bodyOf(req: IncomingMessage, max: number): Promise<Buffer | null> {
   return new Promise((resolve, reject) => {
     const declared = Number(req.headers['content-length'] ?? 'NaN');
     if (Number.isFinite(declared) && declared > max) {
@@ -108,9 +108,19 @@ async function taskOfToken(services: Services, token: string): Promise<Owner | n
 const opts = ({ d }: Owner) => ({ burrowId: d.burrowId, actorId: d.agentId });
 
 /** Keeps bytes as an attachment of the delegation's conversation, the agent's own upload (not on a message yet). */
-async function keep(
+const keep = (
   services: Services,
   owner: Owner,
+  name: string,
+  bytes: Buffer,
+  type: 'image/png' | 'image/jpeg',
+): Promise<string> =>
+  keepPicture(services, { ...opts(owner), conversationId: owner.d.conversationId }, name, bytes, type);
+
+/** Keeps a picture as an attachment of a conversation, the agent's own upload (not on a message yet). */
+export async function keepPicture(
+  services: Services,
+  place: { burrowId: string; actorId: string; conversationId: string },
   name: string,
   bytes: Buffer,
   type: 'image/png' | 'image/jpeg',
@@ -123,13 +133,13 @@ async function keep(
     const res = await services.pipeline.commit(
       publishArtifact,
       {
-        conversationId: owner.d.conversationId,
+        conversationId: place.conversationId,
         name,
         declaredType: type,
         staged: { token: staged.token, size: staged.size, sha256: staged.sha256 },
         sniffed: sniffed.value,
       },
-      opts(owner),
+      { burrowId: place.burrowId, actorId: place.actorId },
     );
     if (res.status !== 'ok') throw new ShotProblem('Whombat couldn’t keep the picture.');
     await makeThumbnail(services, res.result).catch(() => null);
@@ -140,10 +150,10 @@ async function keep(
   }
 }
 
-class ShotProblem extends Error {}
+export class ShotProblem extends Error {}
 
 /** The bytes of a kept attachment. */
-async function bytesOf(services: Services, attachmentId: string): Promise<Buffer | null> {
+export async function bytesOf(services: Services, attachmentId: string): Promise<Buffer | null> {
   const [row] = await services.db
     .select({ blobKey: attachments.blobKey })
     .from(attachments)
@@ -156,7 +166,7 @@ async function bytesOf(services: Services, attachmentId: string): Promise<Buffer
   return Buffer.concat(chunks);
 }
 
-const typeOf = (bytes: Buffer): 'image/png' | 'image/jpeg' | null =>
+export const typeOf = (bytes: Buffer): 'image/png' | 'image/jpeg' | null =>
   bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
     ? 'image/png'
     : bytes[0] === 0xff && bytes[1] === 0xd8
@@ -239,7 +249,7 @@ async function shot(services: Services, owner: Owner, url: URL, req: IncomingMes
 }
 
 /** A picture the worker refused (its words), Whombat too busy, or a failure of Whombat's. */
-function shotRefused(res: ServerResponse, err: unknown): void {
+export function shotRefused(res: ServerResponse, err: unknown): void {
   if (err instanceof ShotJobError && err.kind === 'busy') fail(res, 503, err.message);
   else if (err instanceof ShotJobError && err.kind === 'refused') fail(res, 400, err.message);
   else fail(res, 500, 'Whombat couldn’t compare that picture.');
