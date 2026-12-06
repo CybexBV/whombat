@@ -280,7 +280,7 @@ decision gets a row in the section it belongs to.
 | PG-01…PG-12 | A folder of pages is shown as one file on a message (`show_pages`). (`page-sets.md`) |
 | SHL-01…SHL-10 | A thread can be shared by link as a sealed copy that control can't read. (`share-links.md`) |
 | WTR-01…WTR-18 | A Link person reports a problem or an idea to the Whombat Team from inside Whombat. (`team-reports.md`) |
-| PRL-01…PRL-21 | `/` lists default commands; `/code` picks a described prompt and answers its question, then a project, then provider, model and effort; big swings never merge. (`prompts.md`) |
+| PRL-01…PRL-22 | `/` lists default commands; `/code` picks a described prompt and answers its question, then a project, then provider, model and effort; big swings never merge; wide reads swarm. (`prompts.md`) |
 | KS-01…KS-15 | The agent can keep one website signed in between its turns, only when it asks. (`kept-sites.md`) |
 | C-17 | **A person's name and title belong to the account** (`me.updateProfile`, a signed event). |
 | C-10 | The owner's rooms are theirs with the agent; a channel is everyone's or only the picked members' (the owner and admins see all). (`membership.md`, `members-channels.md`) |

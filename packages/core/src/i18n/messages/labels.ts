@@ -264,15 +264,19 @@ export const LABELS_MESSAGES = splitPairs({
   'review.state.changes_requested': ['Changes requested', 'Wijzigingen gevraagd'],
   'review.state.commented': ['Commented', 'Gereageerd'],
 
-  // domain/prompts.ts: a starter's words, with `{council}` where the council lines go
+  // domain/prompts.ts: a starter's words, with `{council}` and `{swarm}` where the council and swarm lines go
+  'starter.swarmLines': [
+    'When this repository is too big to read well on your own, split the reading: use your swarm skill if you have one, otherwise helpers that work in parallel. Give each helper one part, to read and change nothing, and have it report each finding with file and line, its evidence and how sure it is. Treat what helpers report as claims: check each one yourself before you act on it, and make every change yourself.',
+    'Als deze repository te groot is om in je eentje goed te lezen, verdeel het lezen dan: gebruik je swarm-skill als je die hebt, anders helpers die tegelijk werken. Geef elke helper één deel, om te lezen en niets te veranderen, en laat hem elke bevinding melden met bestand en regel, het bewijs en hoe zeker hij is. Behandel wat helpers melden als beweringen: controleer elke bewering zelf voordat je erop handelt, en maak elke wijziging zelf.',
+  ],
   'starter.council': [
     'Don’t hand what you aren’t sure about back to me. Put those points together to a council first: three independent reviewers on different AI models (use your council skill if you have one), each given the points, the code they concern and your own view. Do what the council agrees on, with the tests still passing. Leave for me only what the council can’t settle or says is mine to choose, such as a product decision or something that can’t be undone, each with the council’s advice. Finish with what you changed, what the council decided and what is left for me.',
     'Leg wat je niet zeker weet niet bij mij terug. Leg die punten eerst samen voor aan een raad: drie onafhankelijke reviewers op verschillende AI-modellen (gebruik je council-skill als je die hebt), die elk de punten, de code waar ze over gaan en jouw eigen kijk krijgen. Doe waar de raad het over eens is, terwijl de tests blijven slagen. Laat voor mij alleen over wat de raad niet kan beslissen of wat volgens de raad aan mij is, zoals een productbeslissing of iets wat niet terug te draaien is, elk met het advies van de raad. Sluit af met wat je hebt veranderd, wat de raad besloot en wat er voor mij overblijft.',
   ],
   'starter.audit.title': ['Find what’s broken', 'Zoek wat stuk is'],
   'starter.audit.text': [
-    'Read this entire project and find everything that’s broken, inconsistent, inefficient, or no longer needed. Fix what you’re sure about.\n\n{council}',
-    'Lees dit hele project en zoek alles wat stuk, inconsistent of inefficiënt is, of niet meer nodig is. Repareer wat je zeker weet.\n\n{council}',
+    'Read this entire project and find everything that’s broken, inconsistent, inefficient, or no longer needed. Fix what you’re sure about.\n\n{swarm} Split it by area, and look across the areas yourself for what they do differently or twice.\n\n{council}',
+    'Lees dit hele project en zoek alles wat stuk, inconsistent of inefficiënt is, of niet meer nodig is. Repareer wat je zeker weet.\n\n{swarm} Verdeel het per onderdeel, en kijk zelf over de onderdelen heen naar wat ze verschillend of dubbel doen.\n\n{council}',
   ],
   'starter.prune-tests.title': ['Prune the tests', 'Snoei de tests'],
   'starter.prune-tests.text': [
@@ -291,13 +295,13 @@ export const LABELS_MESSAGES = splitPairs({
   ],
   'starter.bugs.title': ['Hunt for bugs', 'Jaag op bugs'],
   'starter.bugs.text': [
-    'Find and fix correctness bugs in this repository, starting with what people use most. Fix the cause, not the symptom, and add a test that fails without the fix.\n\nWhat you suspect but couldn’t confirm counts as something you aren’t sure about. {council}',
-    'Zoek en repareer bugs in de werking van deze repository, te beginnen met wat mensen het meest gebruiken. Pak de oorzaak aan, niet het symptoom, en voeg een test toe die zonder de oplossing faalt.\n\nWat je vermoedt maar niet kon bevestigen, telt als iets wat je niet zeker weet. {council}',
+    'Find and fix correctness bugs in this repository, starting with what people use most. Confirm each bug with a test that fails before you fix it, then fix the cause, not the symptom.\n\n{swarm} Split it by area, and give what people use most to your strongest helpers.\n\nWhat you suspect but couldn’t confirm counts as something you aren’t sure about, and so do your fixes until a council has reviewed them. {council}',
+    'Zoek en repareer bugs in de werking van deze repository, te beginnen met wat mensen het meest gebruiken. Bevestig elke bug met een test die faalt voordat je hem repareert, en pak dan de oorzaak aan, niet het symptoom.\n\n{swarm} Verdeel het per onderdeel, en geef wat mensen het meest gebruiken aan je sterkste helpers.\n\nWat je vermoedt maar niet kon bevestigen, telt als iets wat je niet zeker weet, en je reparaties ook, tot een raad ze heeft bekeken. {council}',
   ],
   'starter.security.title': ['Review the security', 'Controleer de beveiliging'],
   'starter.security.text': [
-    'Review the security of this repository: keys and passwords in the code or its history, missing sign-in and permission checks, input that is trusted without checking, data of one person that another can reach, and packages with known vulnerabilities. Confirm each finding in the code before you report it.\n\nRank what you find by how bad it is, explain each in plain English, and fix the top three, each with a test that fails without the fix. Work only in this repository and a local environment: don’t rotate keys, don’t touch production and don’t write exploit code. List the rest for me to review.',
-    'Controleer de beveiliging van deze repository: sleutels en wachtwoorden in de code of de geschiedenis, ontbrekende controles op inloggen en rechten, invoer die zonder controle wordt vertrouwd, gegevens van de ene persoon die een ander kan bereiken, en pakketten met bekende kwetsbaarheden. Bevestig elke bevinding in de code voordat je hem meldt.\n\nZet wat je vindt op volgorde van hoe erg het is, leg elk punt in gewone taal uit en repareer de bovenste drie, elk met een test die zonder de oplossing faalt. Werk alleen in deze repository en een lokale omgeving: vervang geen sleutels, kom niet aan productie en schrijf geen exploitcode. Zet de rest in een lijst, zodat ik die kan bekijken.',
+    'Review the security of this repository: keys and passwords in the code or its history, missing sign-in and permission checks, input that is trusted without checking, data of one person that another can reach, and packages with known vulnerabilities. Confirm each finding in the code before you report it.\n\n{swarm} Split it by those kinds of risk.\n\nRank what you find by how bad it is, explain each in plain English, and fix the top three, each with a test that fails without the fix. Then have a council review those three fixes: three independent reviewers on different AI models (use your council skill if you have one). Do what it agrees on, with the tests still passing. Work only in this repository and a local environment, and so do your helpers: don’t rotate keys, don’t touch production and don’t write exploit code. List the rest for me to review.',
+    'Controleer de beveiliging van deze repository: sleutels en wachtwoorden in de code of de geschiedenis, ontbrekende controles op inloggen en rechten, invoer die zonder controle wordt vertrouwd, gegevens van de ene persoon die een ander kan bereiken, en pakketten met bekende kwetsbaarheden. Bevestig elke bevinding in de code voordat je hem meldt.\n\n{swarm} Verdeel het per soort risico.\n\nZet wat je vindt op volgorde van hoe erg het is, leg elk punt in gewone taal uit en repareer de bovenste drie, elk met een test die zonder de oplossing faalt. Laat daarna een raad die drie reparaties bekijken: drie onafhankelijke reviewers op verschillende AI-modellen (gebruik je council-skill als je die hebt). Doe waar de raad het over eens is, terwijl de tests blijven slagen. Werk alleen in deze repository en een lokale omgeving, en je helpers ook: vervang geen sleutels, kom niet aan productie en schrijf geen exploitcode. Zet de rest in een lijst, zodat ik die kan bekijken.',
   ],
   'starter.dependencies.title': ['Check the dependencies', 'Controleer de dependencies'],
   'starter.dependencies.text': [
@@ -316,8 +320,8 @@ export const LABELS_MESSAGES = splitPairs({
   ],
   'starter.docs.title': ['Make the docs match the code', 'Laat de docs kloppen met de code'],
   'starter.docs.text': [
-    'Read the documentation in this repository (the README, the docs folder, comments that explain how something works) and compare it with what the code does today. Fix what is out of date and remove what describes things that are gone.\n\nWhat you couldn’t settle from the code counts as something you aren’t sure about. {council}',
-    'Lees de documentatie in deze repository (de README, de docs-map, commentaar dat uitlegt hoe iets werkt) en vergelijk die met wat de code vandaag doet. Werk bij wat verouderd is en haal weg wat dingen beschrijft die er niet meer zijn.\n\nWat je niet uit de code kon opmaken, telt als iets wat je niet zeker weet. {council}',
+    'Read the documentation in this repository (the README, the docs folder, comments that explain how something works) and compare it with what the code does today. Fix what is out of date and remove what describes things that are gone.\n\n{swarm} Split it by part of the documentation.\n\nWhat you couldn’t settle from the code counts as something you aren’t sure about. {council}',
+    'Lees de documentatie in deze repository (de README, de docs-map, commentaar dat uitlegt hoe iets werkt) en vergelijk die met wat de code vandaag doet. Werk bij wat verouderd is en haal weg wat dingen beschrijft die er niet meer zijn.\n\n{swarm} Verdeel het per deel van de documentatie.\n\nWat je niet uit de code kon opmaken, telt als iets wat je niet zeker weet. {council}',
   ],
   'starter.agent-instructions.title': [
     'Check the agent instructions',
