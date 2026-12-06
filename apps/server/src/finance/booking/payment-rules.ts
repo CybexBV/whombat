@@ -4,9 +4,10 @@
  * - **Made** only by the owner's own yes to “Also for new payments from {party}” after answering one payment
  *   (`finance_bank_rule_add`) or a group (`finance_bank_answer_group`). The assistant has no form of either. A newer
  *   answer for the same party, business and direction replaces the rule (the old one stops).
- * - **Run** by Finance's signer after matching, on payments a statement import or the bank link stored
- *   (`finance_apply_bank_rules`): a payment that came after the rule, of its party, business, direction and currency,
- *   that no document or open invoice fits, within twice the largest payment the rule answered, on an open day, and whose
+ * - **Run** by matching, in its own transaction, on payments a statement import or the bank link stored
+ *   (`bookByRules` from `finance_match_bank_lines`): a payment that came after the rule, of its party, business,
+ *   direction and currency, that no document or open invoice fits and no open receipt or invoice may be paid by (asking
+ *   yet or not, `claimedLines`) or holds, within twice the largest payment the rule answered, on an open day, and whose
  *   own words give the answer (a tax's period), is answered as the owner would answer it alone and booked at once, its
  *   draft naming the rule. Anything else waits in To do with the rule's answer first (`payment-facts.ts`).
  * - **Stopped** by the owner (`finance_bank_rule_stop`): new payments ask again; nothing it booked is undone.
@@ -36,7 +37,7 @@ import {
   ruleFor,
   sameAnswer,
 } from '@whombat/core/finance';
-import { and, count, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, not, or, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -49,12 +50,12 @@ import {
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
-import type { Services } from '../../services';
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
 import { dayIn } from '../dates';
 import { reverseEntry } from '../ledger/approve';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
-import { financeSigner } from '../principal';
+import { cursorOf, pageAfter } from '../reads';
+import { claimedLines } from '../receipts/asks';
 import { applyBankLineAnswer } from './answers-command';
 import { approveDraft } from './approve-draft';
 import { dayBlockedReason, postingBounds } from './facts';
@@ -73,8 +74,6 @@ import { answerFacts } from './same-way';
 
 type Reader = Db | Tx;
 
-/** How many payments one run of the rules looks at. */
-const RULES_CHUNK = 100;
 /** How far back To do's quiet line counts what the rules booked. */
 const RULE_BOOKED_DAYS = 30;
 
@@ -221,73 +220,87 @@ export const financeBankRuleStop = financeCommand({
 });
 
 /**
- * Runs the active rules over stored payments, signed by Finance's signer: each that may take its rule's answer by
- * itself is answered and booked; the others are left as they are, waiting for the owner.
+ * Runs the active rules over the payments matching just looked at, in its transaction and under its lock, so a payment
+ * is never marked looked-at without its rule: each still waiting that may take its rule's answer by itself is answered
+ * and booked; the others are left as they are, waiting for the owner. Returns the payments booked.
  */
-export const financeApplyBankRules = financeCommand({
-  name: 'finance_apply_bank_rules',
-  schema: z.object({ bankLineIds: z.array(FinanceBankLineId).min(1).max(RULES_CHUNK) }),
-  async apply(tx, ctx, input, { ownerId }): Promise<{ booked: string[] }> {
-    const lines = await tx
-      .select()
-      .from(financeBankLines)
-      .where(
-        and(
-          eq(financeBankLines.burrowId, ctx.burrow.id),
-          inArray(financeBankLines.id, input.bankLineIds),
-          eq(financeBankLines.status, 'new'),
-          isNull(financeBankLines.proposalId),
-        ),
-      )
-      .orderBy(financeBankLines.bookingDate, financeBankLines.id)
-      .for('update');
-    if (lines.length === 0) return { booked: [] };
-    const adminIds = [...new Set(lines.map((l) => l.adminId))];
-    const facts = await loadPaymentFacts(tx, ctx.burrow.id, adminIds);
-    if (facts.rules.length === 0) return { booked: [] };
-    // A payment from before the rule, or one whose booking the owner took back, is the owner's.
-    const fitting = lines.flatMap((line) => {
-      const rule = ruleFor(facts.rules, groupable(line));
-      return rule && line.createdAt >= rule.row.madeAt ? [{ line, rule }] : [];
-    });
-    if (fitting.length === 0) return { booked: [] };
-    const [before, bounds, answerable] = await Promise.all([
-      answeredBefore(
-        tx,
-        fitting.map((f) => f.line.id),
+export async function bookByRules(
+  tx: Tx,
+  ctx: ApplyContext,
+  bankLineIds: readonly string[],
+  ownerId: string,
+): Promise<string[]> {
+  if (bankLineIds.length === 0) return [];
+  const lines = await tx
+    .select()
+    .from(financeBankLines)
+    .where(
+      and(
+        eq(financeBankLines.burrowId, ctx.burrow.id),
+        inArray(financeBankLines.id, [...bankLineIds]),
+        eq(financeBankLines.status, 'new'),
+        isNull(financeBankLines.proposalId),
       ),
-      postingBounds(tx, adminIds),
-      Promise.all(
-        adminIds.map((a) =>
-          answerFacts(
-            tx,
-            ctx.burrow.id,
-            a,
-            fitting.filter((f) => f.line.adminId === a).map((f) => f.line),
-          ),
+    )
+    .orderBy(financeBankLines.bookingDate, financeBankLines.id);
+  if (lines.length === 0) return [];
+  const adminIds = [...new Set(lines.map((l) => l.adminId))];
+  const facts = await loadPaymentFacts(tx, ctx.burrow.id, adminIds);
+  if (facts.rules.length === 0) return [];
+  // A payment from before the rule, or one whose booking the owner took back, is the owner's.
+  const fitting = lines.flatMap((line) => {
+    const rule = ruleFor(facts.rules, groupable(line));
+    return rule && line.createdAt >= rule.row.madeAt ? [{ line, rule }] : [];
+  });
+  if (fitting.length === 0) return [];
+  const [before, bounds, answerable, claimed] = await Promise.all([
+    answeredBefore(
+      tx,
+      fitting.map((f) => f.line.id),
+    ),
+    postingBounds(tx, adminIds),
+    Promise.all(
+      adminIds.map((a) =>
+        answerFacts(
+          tx,
+          ctx.burrow.id,
+          a,
+          fitting.filter((f) => f.line.adminId === a).map((f) => f.line),
         ),
       ),
-    ]);
-    const can = new Map(answerable.flatMap((m) => [...m]));
-    const booked: string[] = [];
-    const used = new Map<string, { uses: number; largest: number }>();
-    for (const { line, rule } of fitting) {
-      const lineBounds = bounds.get(line.adminId);
-      const f = can.get(line.id);
-      const biz = facts.businesses.get(line.adminId);
-      if (before.has(line.id) || !f?.canAnswer || f.drafted || f.documentFits || !biz) continue;
-      if (lineBounds && dayBlockedReason(line.bookingDate, lineBounds)) continue;
-      const largest = used.get(rule.row.id)?.largest ?? rule.row.largest;
-      if (!ruleAmountFits(largest, line.amount)) continue;
-      const body = ruleBody(rule.row, line, biz);
-      if (!body) continue;
-      // Answered and booked as the owner's own answer and *Book* would: a check that refuses leaves the payment as it
-      // was (or, after the answer, its draft for the owner), and the others go on.
-      try {
-        const { proposal } = await applyBankLineAnswer(tx, ctx, { bankLineId: line.id, body }, ownerId, {
-          ruleId: rule.row.id,
-        });
-        await approveDraft(
+    ),
+    // A payment a receipt or invoice may be paid by is that document's first: booking it by the rule would book the
+    // cost twice (a *Business card* receipt waiting for its card payment, a till under another name).
+    claimedLines(
+      tx,
+      ctx.burrow.id,
+      fitting.map((f) => f.line),
+      dayIn(ctx.now, ctx.burrow.timeZone),
+    ),
+  ]);
+  const can = new Map(answerable.flatMap((m) => [...m]));
+  const booked: string[] = [];
+  const used = new Map<string, { uses: number; largest: number }>();
+  for (const { line, rule } of fitting) {
+    const lineBounds = bounds.get(line.adminId);
+    const f = can.get(line.id);
+    const biz = facts.businesses.get(line.adminId);
+    if (before.has(line.id) || claimed.has(line.id) || !f?.canAnswer || f.drafted || f.documentFits || !biz)
+      continue;
+    if (lineBounds && dayBlockedReason(line.bookingDate, lineBounds)) continue;
+    const largest = used.get(rule.row.id)?.largest ?? rule.row.largest;
+    if (!ruleAmountFits(largest, line.amount)) continue;
+    const body = ruleBody(rule.row, line, biz);
+    if (!body) continue;
+    // Answered and booked as the owner's own answer and *Book* would: a check that refuses leaves the payment as it
+    // was (or, after the answer, its draft for the owner), and matching and the others go on. Each step in a
+    // savepoint, so what a refused one wrote is taken back with it.
+    try {
+      const { proposal } = await ctx.attempt(() =>
+        applyBankLineAnswer(tx, ctx, { bankLineId: line.id, body }, ownerId, { ruleId: rule.row.id }),
+      );
+      await ctx.attempt(() =>
+        approveDraft(
           tx,
           ctx,
           {
@@ -297,67 +310,66 @@ export const financeApplyBankRules = financeCommand({
             checkAsBookAll: true,
           },
           ownerId,
-        );
-      } catch (error) {
-        if (error instanceof ApiError) continue;
-        throw error;
-      }
-      booked.push(line.id);
-      const was = used.get(rule.row.id) ?? { uses: 0, largest };
-      used.set(rule.row.id, { uses: was.uses + 1, largest: Math.max(was.largest, Math.abs(line.amount)) });
+        ),
+      );
+    } catch (error) {
+      if (error instanceof ApiError) continue;
+      throw error;
     }
-    for (const [ruleId, { uses, largest }] of used) {
-      await tx
-        .update(financeBankRules)
-        .set({ uses: sql`${financeBankRules.uses} + ${uses}`, lastUsedAt: ctx.now, largest })
-        .where(eq(financeBankRules.id, ruleId));
-    }
-    if (booked.length > 0) {
-      for (const adminId of adminIds)
-        publishFinanceChanged(ctx, ownerId, adminId, ['bank', 'proposals', 'entries']);
-      publishHomeChanged(ctx, [ownerId], ['needsYou']);
-    }
-    return { booked };
-  },
-});
-
-/** After matching: the rules run over what is still waiting, in chunks, signed by Finance's signer. */
-export async function applyStoredBankRules(
-  services: Services,
-  event: { burrowId: string; bankLineIds: string[] },
-): Promise<number> {
-  if (event.bankLineIds.length === 0) return 0;
-  const [any] = await services.db
-    .select({ id: financeBankRules.id })
-    .from(financeBankRules)
-    .where(and(eq(financeBankRules.burrowId, event.burrowId), isNull(financeBankRules.stoppedAt)))
-    .limit(1);
-  if (!any) return 0;
-  const signer = await financeSigner(services, event.burrowId);
-  let booked = 0;
-  for (let i = 0; i < event.bankLineIds.length; i += RULES_CHUNK) {
-    const out = await services.pipeline.commit(
-      financeApplyBankRules,
-      { bankLineIds: event.bankLineIds.slice(i, i + RULES_CHUNK) },
-      { burrowId: event.burrowId, actorId: signer },
-    );
-    if (out.status === 'ok') booked += out.result.booked.length;
+    booked.push(line.id);
+    const was = used.get(rule.row.id) ?? { uses: 0, largest };
+    used.set(rule.row.id, { uses: was.uses + 1, largest: Math.max(was.largest, Math.abs(line.amount)) });
+  }
+  for (const [ruleId, { uses, largest }] of used) {
+    await tx
+      .update(financeBankRules)
+      .set({ uses: sql`${financeBankRules.uses} + ${uses}`, lastUsedAt: ctx.now, largest })
+      .where(eq(financeBankRules.id, ruleId));
+  }
+  if (booked.length > 0) {
+    for (const adminId of adminIds)
+      publishFinanceChanged(ctx, ownerId, adminId, ['bank', 'proposals', 'entries']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
   }
   return booked;
 }
 
-/** The rule-booked proposals of a box, with their entry and whether it was reversed since. */
-async function ruleBookingRows(
-  db: Reader,
+/** Which rule-booked proposals of a box a read takes: booked by a rule, posted, in a business, since a day. */
+function ruleBookingFilter(
   burrowId: string,
   opts: {
     administrationId?: string | undefined;
     since?: FinanceDate;
     timeZone?: string;
     proposalId?: string;
-    limit: number;
   },
+): SQL[] {
+  return [
+    eq(financeProposals.burrowId, burrowId),
+    eq(financeProposals.status, 'posted'),
+    isNotNull(sql`${financeProposals.origin}->>'rule'`),
+    isNull(financeEntries.reversesEntryId),
+    ...(opts.administrationId ? [eq(financeProposals.adminId, opts.administrationId)] : []),
+    // The day it was booked in the box's calendar.
+    ...(opts.since
+      ? [
+          sql`(${financeProposals.updatedAt} at time zone ${opts.timeZone ?? 'Europe/Amsterdam'})::date >= ${opts.since}::date`,
+        ]
+      : []),
+    ...(opts.proposalId ? [eq(financeProposals.id, opts.proposalId)] : []),
+  ];
+}
+
+/** Whether a rule booking's entry was reversed since. */
+const reversedEntry = sql<boolean>`exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})`;
+
+/** The rule-booked proposals of a box, newest first, with their entry and whether it was reversed since. */
+async function ruleBookingRows(
+  db: Reader,
+  burrowId: string,
+  opts: Parameters<typeof ruleBookingFilter>[1] & { after?: { at: Date; id: string } | null; limit: number },
 ) {
+  const after = opts.after;
   return db
     .select({
       proposalId: financeProposals.id,
@@ -367,7 +379,7 @@ async function ruleBookingRows(
       bookedAt: financeProposals.updatedAt,
       entryId: financeEntries.id,
       entryDate: financeEntries.entryDate,
-      reversed: sql<boolean>`exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})`,
+      reversed: reversedEntry,
       line: financeBankLines,
     })
     .from(financeProposals)
@@ -376,42 +388,53 @@ async function ruleBookingRows(
     .innerJoin(financeBankLines, eq(financeBankLines.id, financeProposals.bankLineId))
     .where(
       and(
-        eq(financeProposals.burrowId, burrowId),
-        eq(financeProposals.status, 'posted'),
-        isNotNull(sql`${financeProposals.origin}->>'rule'`),
-        isNull(financeEntries.reversesEntryId),
-        ...(opts.administrationId ? [eq(financeProposals.adminId, opts.administrationId)] : []),
-        // The day it was booked in the box's calendar.
-        ...(opts.since
+        ...ruleBookingFilter(burrowId, opts),
+        // The page after the cursor: booked earlier, or at the same moment with a smaller id.
+        ...(after
           ? [
-              sql`(${financeProposals.updatedAt} at time zone ${opts.timeZone ?? 'Europe/Amsterdam'})::date >= ${opts.since}::date`,
+              or(
+                lt(financeProposals.updatedAt, after.at),
+                and(eq(financeProposals.updatedAt, after.at), lt(financeProposals.id, after.id)),
+              ),
             ]
           : []),
-        ...(opts.proposalId ? [eq(financeProposals.id, opts.proposalId)] : []),
       ),
     )
     .orderBy(desc(financeProposals.updatedAt), desc(financeProposals.id))
     .limit(opts.limit);
 }
 
-/** What the rules booked since a day (the last 30 days when none is given), newest first. */
+/**
+ * What the rules booked since a day (the last 30 days when none is given), newest first, a page of `pageSize` at a time
+ * (a test pages through a few).
+ */
 export async function ruleBookings(
   db: Reader,
   burrowId: string,
-  query: { administrationId?: string | undefined; since?: FinanceDate | undefined },
+  query: {
+    administrationId?: string | undefined;
+    since?: FinanceDate | undefined;
+    cursor?: string | undefined;
+  },
   box: { today: FinanceDate; timeZone: string },
   protocolMinor?: number,
-): Promise<FinanceRuleBooking[]> {
+  pageSize = FINANCE_RULE_BOOKED_MAX,
+): Promise<{ bookings: FinanceRuleBooking[]; nextCursor: string | null }> {
   const since = query.since ?? addDays(box.today, -RULE_BOOKED_DAYS);
   const rows = await ruleBookingRows(db, burrowId, {
     administrationId: query.administrationId,
     since,
     timeZone: box.timeZone,
-    limit: FINANCE_RULE_BOOKED_MAX,
+    after: pageAfter(query.cursor),
+    limit: pageSize + 1,
   });
-  const adminIds = [...new Set(rows.map((r) => r.adminId))];
+  const page = rows.slice(0, pageSize);
+  const last = page[page.length - 1];
+  const nextCursor =
+    rows.length > pageSize && last ? cursorOf({ createdAt: last.bookedAt, id: last.proposalId }) : null;
+  const adminIds = [...new Set(page.map((r) => r.adminId))];
   const [bounds, names] = await Promise.all([postingBounds(db, adminIds), accountNamesOf(db, adminIds)]);
-  return rows.flatMap((r) => {
+  const bookings = page.flatMap((r): FinanceRuleBooking[] => {
     const answer = draftSameWayAnswer(r.origin, r.lines);
     const ruleId = r.origin?.kind === 'answer' ? r.origin.rule : undefined;
     if (!answer || !ruleId) return [];
@@ -431,25 +454,37 @@ export async function ruleBookings(
       },
     ];
   });
+  return { bookings, nextCursor };
 }
 
-/** To do's quiet line: how many payments the rules booked in the last 30 days and still stand; null when none. */
+/**
+ * To do's quiet line: how many payments the rules booked in the last 30 days and still stand, all of them however many,
+ * and the day of the first; null when none.
+ */
 export async function ruleBookedSummary(
   db: Reader,
   burrowId: string,
   administrationId: string | undefined,
   box: { today: FinanceDate; timeZone: string },
 ): Promise<FinanceRuleBooked | null> {
-  const rows = await ruleBookingRows(db, burrowId, {
-    administrationId,
-    since: addDays(box.today, -RULE_BOOKED_DAYS),
-    timeZone: box.timeZone,
-    limit: FINANCE_RULE_BOOKED_MAX,
-  });
-  const standing = rows.filter((r) => !r.reversed);
-  if (standing.length === 0) return null;
-  const first = standing.reduce((a, r) => (r.bookedAt < a ? r.bookedAt : a), standing[0]?.bookedAt as Date);
-  return { count: standing.length, since: dayIn(first, box.timeZone) };
+  const [row] = await db
+    .select({ n: count(), first: sql<Date | string | null>`min(${financeProposals.updatedAt})` })
+    .from(financeProposals)
+    .innerJoin(financePostings, eq(financePostings.proposalId, financeProposals.id))
+    .innerJoin(financeEntries, eq(financeEntries.postingId, financePostings.id))
+    .innerJoin(financeBankLines, eq(financeBankLines.id, financeProposals.bankLineId))
+    .where(
+      and(
+        ...ruleBookingFilter(burrowId, {
+          administrationId,
+          since: addDays(box.today, -RULE_BOOKED_DAYS),
+          timeZone: box.timeZone,
+        }),
+        not(reversedEntry),
+      ),
+    );
+  if (!row || row.n === 0 || row.first === null) return null;
+  return { count: row.n, since: dayIn(new Date(row.first), box.timeZone) };
 }
 
 /** The rules of a box, newest first, active ones before stopped ones. */

@@ -114,7 +114,6 @@ export const useFinanceBankPayItems = read(f.bankPayItems);
 export const useFinanceBankAnswers = read(f.bankAnswers);
 /** The owner's rules for parties' payments, and what they booked (from the payment rules minor). */
 export const useFinanceBankRules = read(f.bankRules);
-export const useFinanceRuleBooked = read(f.bankRuleBooked);
 export const useFinanceImports = read(f.importsList);
 export const useFinancePayrollRuns = read(f.payrollRuns);
 export const useFinanceTrialBalance = read(f.reportsTrialBalance);
@@ -242,8 +241,14 @@ type PagedRead =
   | typeof f.todo
   | typeof f.entriesList
   | typeof f.proposalsList
-  | typeof f.archiveList;
+  | typeof f.archiveList
+  | typeof f.bankRuleBooked;
 export const useFinanceComparison = read(f.reportsComparison);
+
+/** What the owner's rules booked since a day, newest first, a page at a time with Show more (session minor 107). */
+export function useFinanceRuleBooked(burrow: string, query: { since: string; administrationId?: string }) {
+  return useFinancePages(f.bankRuleBooked, { params: { burrow }, query }, (page) => page.nextCursor);
+}
 
 /** One folder of Files → Finance, newest day first, a page at a time with Show more (null waits). */
 export function useFinanceArchiveFolder(

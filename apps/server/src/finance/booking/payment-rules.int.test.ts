@@ -5,7 +5,8 @@
  *   session minor 107; one answer answers the group, naming what it couldn't, and remembers the rule when asked;
  * - a rule books new payments of its party by itself (its draft naming it), never one a document fits, one far larger
  *   than it has seen, one from before it, or one the owner took back; *Undo* reverses it and the payment waits again;
- *   a stopped rule books nothing;
+ *   a stopped rule books nothing; it books in matching's own step, so a payment is never marked looked at without it;
+ *   what it booked is listed a page at a time and To do counts all of it;
  * - a payment to a supplier that sends invoices waits quietly for two weeks, then asks, and the missing invoices list
  *   names it;
  * - a payment put to *Decide later* where the owner keeps the books is a missing invoice, as one left for the accountant;
@@ -25,12 +26,13 @@ import {
   financeBankRules,
   financeProposals,
 } from '../../db/schema/index';
-import { TEST_BURROW_ID } from '../../seed/test-world';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
 import { financeCsv } from '../reports/csv';
 import { readPackageMissingInvoices } from '../reports/missing-invoices-package';
-import { matchStoredBankLines } from './bank-lines';
+import { financeMatchBankLines, matchStoredBankLines } from './bank-lines';
+import { ruleBookings } from './payment-rules';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -257,6 +259,7 @@ describe('the owner’s rules', () => {
     expect(list.bookings).toHaveLength(1);
     expect(list.bookings[0]).toMatchObject({ ruleId: rule.id, undone: false, canUndo: true });
     expect(list.bookings[0].bankLine.id).toBe(fits);
+    expect(list.nextCursor).toBeNull();
 
     // Undo: reversed, back in To do, and the rule leaves it to the owner from now on.
     const undone = await apiCall(
@@ -302,6 +305,74 @@ describe('the owner’s rules', () => {
     expect((await lineOf(later))?.status).toBe('new');
     const rules = await apiCall('finance.bankRules', { query: { administrationId: adminId } }, MINOR);
     expect(rules.rules.map((r: { id: string; uses: number }) => [r.id, r.uses])).toEqual([[rule.id, 1]]);
+  });
+
+  it('books in the same step that matches the payment', async () => {
+    const { pay } = await business('Rule Same Step Biz');
+    const first = await pay(-3_000, '2026-04-12');
+    await apiCall(
+      'finance.bankAnswer',
+      {
+        params: { bankLineId: first },
+        body: { answer: 'receipt_lost', accountCode: COST, expectedDraft: null },
+      },
+      MINOR,
+    );
+    const rule = await apiCall(
+      'finance.bankRuleAdd',
+      { body: { bankLineId: first, answer: { answer: 'receipt_lost', accountCode: COST } } },
+      MINOR,
+    );
+    const next = await pay(-3_100, '2026-05-12');
+    // Only matching's own commit: nothing after it is needed for the rule to book.
+    const out = await t.commit(IDS.mara, financeMatchBankLines, { bankLineIds: [next] });
+    expect(out).toMatchObject({ status: 'ok', result: { ruleBooked: [next] } });
+    expect((await lineOf(next))?.status).toBe('booked');
+    expect(await proposalOf(next)).toMatchObject({ madeBy: 'rule', origin: { rule: rule.id } });
+  });
+
+  it('lists what it booked a page at a time, and To do counts every booking', async () => {
+    const { adminId, pay } = await business('Rule Pages Biz');
+    const first = await pay(-2_000, '2026-04-14');
+    await apiCall(
+      'finance.bankAnswer',
+      {
+        params: { bankLineId: first },
+        body: { answer: 'receipt_lost', accountCode: COST, expectedDraft: null },
+      },
+      MINOR,
+    );
+    await apiCall(
+      'finance.bankRuleAdd',
+      { body: { bankLineId: first, answer: { answer: 'receipt_lost', accountCode: COST } } },
+      MINOR,
+    );
+    const lines = [
+      await pay(-2_100, '2026-05-14'),
+      await pay(-2_200, '2026-06-14'),
+      await pay(-2_300, '2026-07-14'),
+    ];
+    await match(lines);
+    for (const id of lines) expect((await lineOf(id))?.status).toBe('booked');
+
+    const box = { today: '2026-12-06', timeZone: 'Europe/Amsterdam' };
+    const query = { administrationId: adminId, since: '2026-01-01' };
+    const one = await ruleBookings(db(), TEST_BURROW_ID, query, box, MINOR, 2);
+    expect(one.bookings).toHaveLength(2);
+    expect(one.nextCursor).not.toBeNull();
+    const two = await ruleBookings(
+      db(),
+      TEST_BURROW_ID,
+      { ...query, cursor: one.nextCursor as string },
+      box,
+      MINOR,
+      2,
+    );
+    expect(two.nextCursor).toBeNull();
+    const seen = [...one.bookings, ...two.bookings].map((b) => b.bankLine.id);
+    expect(seen.sort()).toEqual([...lines].sort());
+    const todo = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR);
+    expect(todo.ruleBooked).toMatchObject({ count: 3 });
   });
 
   it('remembers only an answer the payment still has, and never one that puts the question off', async () => {

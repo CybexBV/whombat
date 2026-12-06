@@ -12,6 +12,7 @@ import { AccountCode } from '../domain/finance.js';
 import {
   FINANCE_SUPPLIER_CARDS_MAX,
   FinanceSupplierCard,
+  FinanceSupplierCardDocuments,
   SupplierChoiceKey,
 } from '../domain/finance-supplier-choice.js';
 import { FinanceAdministrationId, FinanceCounterpartyId } from '../domain/finance-types.js';
@@ -36,6 +37,11 @@ const ChoiceFields = {
       accountCode: AccountCode.nullable(),
     })
     .nullable(),
+  /**
+   * With `private` (session minor 108), and only there: the documents the card listed (`FinanceSupplierCard.dossierIds`).
+   * Only these leave the business; one of them changed since refuses as `stale`, and one that came after stays.
+   */
+  dossierIds: FinanceSupplierCardDocuments.optional(),
 };
 const accountWithOther = (b: { choice: SupplierChoiceKey; accountCode?: string | undefined }) =>
   (b.choice === 'other') === (b.accountCode !== undefined);
@@ -43,10 +49,17 @@ const ACCOUNT_WITH_OTHER = {
   message: 'An account goes with Something else, and only there.',
   path: ['accountCode'],
 };
+const documentsWithPrivate = (b: { choice: SupplierChoiceKey; dossierIds?: string[] | undefined }) =>
+  (b.choice === 'private') === (b.dossierIds !== undefined);
+const DOCUMENTS_WITH_PRIVATE = {
+  message: 'The card’s documents go with Private, and only there.',
+  path: ['dossierIds'],
+};
 
 export const FinanceSupplierChoiceBody = z
   .strictObject(ChoiceFields)
-  .refine(accountWithOther, ACCOUNT_WITH_OTHER);
+  .refine(accountWithOther, ACCOUNT_WITH_OTHER)
+  .refine(documentsWithPrivate, DOCUMENTS_WITH_PRIVATE);
 export type FinanceSupplierChoiceBody = z.infer<typeof FinanceSupplierChoiceBody>;
 
 /** What the choice did: how many drafts were made again, how many of those can be booked now, and the card now. */
@@ -67,7 +80,8 @@ export const FinanceSupplierChoicesBody = z.strictObject({
     .array(
       z
         .strictObject({ counterpartyId: FinanceCounterpartyId, ...ChoiceFields })
-        .refine(accountWithOther, ACCOUNT_WITH_OTHER),
+        .refine(accountWithOther, ACCOUNT_WITH_OTHER)
+        .refine(documentsWithPrivate, DOCUMENTS_WITH_PRIVATE),
     )
     .min(1)
     .max(FINANCE_SUPPLIER_CARDS_MAX)

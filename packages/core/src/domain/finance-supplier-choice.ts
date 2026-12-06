@@ -8,7 +8,12 @@
  */
 import { z } from 'zod';
 import { AccountCode, type VatCode } from './finance.js';
-import { FinanceAdministrationId, FinanceCounterpartyId, FinanceDate } from './finance-types.js';
+import {
+  FinanceAdministrationId,
+  FinanceCounterpartyId,
+  FinanceDate,
+  FinanceDossierId,
+} from './finance-types.js';
 
 /**
  * What a supplier's invoices are for, in the owner's words. The plain ones each book on one account of the chart
@@ -64,7 +69,13 @@ export type SupplierSuggestionSource = z.infer<typeof SupplierSuggestionSource>;
 
 /** The owner's choice on a supplier's card in one business, and what it set (`finance_counterparties.supplier_choice`). */
 export interface SupplierChoiceRecord {
+  /**
+   * The choice as a release from before session minor 108 reads it, so a box that goes back to one keeps reading its
+   * cards: a newer plain choice (`car` …) is kept as `other` on its account, and `plain` names it (`recordedChoice`).
+   */
   choice: SupplierChoiceKey;
+  /** A plain choice newer than that release: the choice this record holds, read before `choice`. */
+  plain?: SupplierChoiceKey;
   /** The account it books on; null for *Let my accountant decide*, which books on the suspense account. */
   accountCode: string | null;
   /** The VAT it teaches (null: each invoice keeps its own) and the reverse-charge rate with it. */
@@ -86,6 +97,16 @@ export type FinanceSupplierOption = z.infer<typeof FinanceSupplierOption>;
 /** The most supplier cards one To do carries. */
 export const FINANCE_SUPPLIER_CARDS_MAX = 200;
 
+/** The most documents one card lists (`dossierIds`): *Private* takes out these and never more. */
+export const FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX = 500;
+
+/** The documents a card listed, oldest first: what *Private* takes out of the business, and only those. */
+export const FinanceSupplierCardDocuments = z
+  .array(FinanceDossierId)
+  .min(1)
+  .max(FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX)
+  .refine((ids) => new Set(ids).size === ids.length, 'Each document once.');
+
 /**
  * A supplier whose waiting invoices in one business follow one choice: while they wait on the suspense account for the
  * first choice, or after a choice made on this card that nothing was booked with yet (it can be changed again).
@@ -97,6 +118,11 @@ export const FinanceSupplierCard = z.object({
   name: z.string().max(200),
   /** How many of its invoices and credit notes the choice drafts again (Whombat's own drafts nobody changed). */
   documents: z.number().int().min(1),
+  /**
+   * Those documents, oldest first, at most `FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX` (from session minor 108): *Private*
+   * sends them back and takes out only these, so an invoice that arrived after the card was shown stays in To do.
+   */
+  dossierIds: FinanceSupplierCardDocuments.optional(),
   /**
    * How many payments wait under the card: bank lines that only wait for one of the invoices it stands for, off To do's
    * list until the choice is made (from FINANCE_ONE_PAYMENT_ROW_MINOR; omitted when none).

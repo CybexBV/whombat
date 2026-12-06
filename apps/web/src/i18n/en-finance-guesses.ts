@@ -41,7 +41,8 @@ export const EN_FINANCE_GUESSES = {
   'fin.rg.card': 'Business card',
   'fin.rg.own': 'My own money',
   'fin.rg.cash': 'Cash',
-  'fin.rg.cardNote': 'Business card waits for the card payment in the bank and pairs it when it comes in.',
+  'fin.rg.cardNote':
+    'Business card waits for each receipt’s own card payment in the bank and shows it when it comes in.',
   'fin.rg.fuelVat': {
     one: '1 fuel receipt: with My own money its VAT comes out of the return.',
     other: '{n} fuel receipts: with My own money their VAT comes out of the return.',
@@ -67,7 +68,7 @@ export const EN_FINANCE_GUESSES = {
   'fin.rc.paidWith.own_money': 'My own money',
   'fin.rc.paidWith.cash': 'Cash',
   'fin.rc.paidWithHint':
-    'Business card waits for the card payment in the bank. Not sure: Whombat asks once the bank shows none.',
+    'Business card waits for this receipt’s own card payment in the bank. Not sure: Whombat asks once the bank shows none.',
   'fin.why.title': 'Why Whombat thinks so',
   'fin.why.paid_from': { one: 'Paid from {business}’s account', other: '{n} paid from {business}’s account' },
   'fin.why.billed_to': { one: 'Sent to {business}’s address', other: '{n} sent to {business}’s address' },

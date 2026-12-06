@@ -11,9 +11,11 @@
  * To do showed it pointing.
  *
  * What the owner said counts too: a receipt the business's card paid (*Business card*, or said on its form) doesn't ask
- * until the card day it waits for, and points to a fitting line as soon as one comes in, up to that day; a receipt
- * whose form says *My own money* or *Cash* asks once it is booked, without waiting for the bank's statements, with that
- * answer ready (`said`). Docs: docs/decisions/finance.md, receipts with their payment, and own money.
+ * until the card day it waits for, and points to a fitting line as soon as one comes in, up to that day (past its own
+ * days only a line that shows it is the card payment); a receipt whose form says *My own money* or *Cash* asks once it
+ * is booked, without waiting for the bank's statements, with that answer ready (`said`). The owner's rules read the
+ * same weighing (`claimedLines`) and leave every line an open item may be paid by to that item. Docs:
+ * docs/decisions/finance.md, receipts with their payment, and own money.
  */
 import {
   FINANCE_RECEIPT_GROUP_MAX,
@@ -35,6 +37,7 @@ import {
   itemPaymentWindow,
   openReceiptDay,
   pairParties,
+  readCardPayment,
   statementsCover,
   type TodoPlace,
 } from '@whombat/core/finance';
@@ -86,6 +89,11 @@ export interface AskFilter {
   itemRef?: string;
   /** The business's day today: what a put-off waits for once every account closed. */
   today: string;
+  /**
+   * Read for the owner's rules instead (`claimedLines`): every booked open item of these amounts, asking yet or not, and
+   * each line any of them may be paid by goes into `found`; nothing is returned.
+   */
+  claims?: { amounts: ReadonlySet<number>; found: Set<string> };
 }
 
 /**
@@ -403,7 +411,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
     const open =
       reservations.byItem.get(itemReservationKey(item.administrationId, item.side, item.itemRef))
         ?.remaining ?? item.open;
-    if (open <= 0) continue;
+    if (open <= 0 || (filter.claims && !filter.claims.amounts.has(open))) continue;
     const documentKind = item.documentKind as 'receipt' | 'purchase_invoice';
     const documentDate = item.documentDate ?? item.entryDate;
     const coverage = statementsCover(cover.get(item.administrationId) ?? [], documentDate);
@@ -422,7 +430,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
         ? saidAsksNow(coverage, until, today)
         : !!coverage &&
           itemAsksNow({ documentKind, documentDate, dueDate: item.dueDate }, coverage, until, today);
-    if (!asks && !(cardUntil && coverage)) continue;
+    if (!asks && !(cardUntil && coverage) && !filter.claims) continue;
     asking.push({
       item,
       open,
@@ -437,14 +445,17 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
   }
   if (asking.length === 0) return [];
 
-  const windows = asking.map((a) => {
-    const window = itemPaymentWindow({
+  const ownWindows = asking.map((a) =>
+    itemPaymentWindow({
       documentKind: a.item.documentKind as 'receipt' | 'purchase_invoice',
       documentDate: a.documentDate,
       dueDate: a.item.dueDate,
       covered: a.covered,
-    });
-    // The card payment the owner said comes may be booked up to the day it is waited for.
+    }),
+  );
+  // The card payment the owner said comes may be booked up to the day it is waited for.
+  const windows = asking.map((a, i) => {
+    const window = ownWindows[i] as { from: string; to: string };
     return a.cardUntil && a.cardUntil > window.to ? { ...window, to: a.cardUntil } : window;
   });
   const [lines, fuelVat] = await Promise.all([
@@ -509,6 +520,15 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
       // An invoice's supplier is known by name: a payment to someone else isn't its. A shop's till name often differs
       // from the one on its receipt, so a receipt weighs that only as a worse fit.
       if (parties === 'different' && item.documentKind !== 'receipt') continue;
+      // In the days only the card wait adds, a line must show it is that card payment: a card's own words, the
+      // document's party by name, or the receipt holding it. A transfer of the same amount weeks later is something else.
+      if (
+        paidOn > (ownWindows[i] as { to: string }).to &&
+        !readCardPayment(l.facts.description) &&
+        parties !== 'same' &&
+        l.heldBy !== item.dossierId
+      )
+        continue;
       fits.push({
         item: String(i),
         line: l.id,
@@ -517,6 +537,11 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
       });
     }
   });
+  // Every line an item may be paid by is that item's before any rule's, also when two fit equally well.
+  if (filter.claims) {
+    for (const f of fits) filter.claims.found.add(f.line);
+    return [];
+  }
   const paymentOf = itemPayments(fits);
   const lineOf = new Map(lines.map((l) => [l.id, l]));
 
@@ -578,6 +603,35 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
     },
   );
   return filter.itemRef ? found.filter((f) => f.ask.itemRef === filter.itemRef) : found;
+}
+
+/**
+ * Which of these money-out lines an open receipt or purchase invoice may be paid by, weighed as To do points to a
+ * payment but whether the item asks yet or not, and which a receipt holds: the owner's rules leave those to the
+ * document, so a receipt whose card payment comes is paired first and its cost is never booked twice.
+ */
+export async function claimedLines(
+  db: Reader,
+  burrowId: string,
+  lines: readonly { id: string; adminId: string; amount: number }[],
+  today: string,
+): Promise<Set<string>> {
+  const out = lines.filter((l) => l.amount < 0);
+  if (out.length === 0) return new Set();
+  const found = new Set(
+    (
+      await lineHolders(
+        db,
+        burrowId,
+        out.map((l) => l.id),
+      )
+    ).keys(),
+  );
+  for (const adminId of new Set(out.map((l) => l.adminId))) {
+    const amounts = new Set(out.filter((l) => l.adminId === adminId).map((l) => -l.amount));
+    await loadItemAsks(db, burrowId, { adminId, today, claims: { amounts, found } });
+  }
+  return found;
 }
 
 /** An item's question as an app from before *Business card* reads it: without what the owner said. */

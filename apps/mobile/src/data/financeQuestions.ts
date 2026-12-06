@@ -330,7 +330,13 @@ function supplierButtons(card: FinanceSupplierCard, locale?: string | null): Ans
       answer: {
         kind: 'supplier' as const,
         counterpartyId: card.counterpartyId,
-        body: { administrationId: card.administrationId, choice: o.choice, expected: null },
+        body: {
+          administrationId: card.administrationId,
+          choice: o.choice,
+          expected: null,
+          // *Private* takes out only the invoices the card listed, never one that came after it was shown.
+          ...(o.choice === 'private' && card.dossierIds ? { dossierIds: card.dossierIds } : {}),
+        },
       },
       main: false,
     }));
@@ -377,7 +383,12 @@ function supplierCard(
             answer: {
               kind: 'supplier',
               counterpartyId: card.counterpartyId,
-              body: { administrationId: card.administrationId, choice: card.suggested, expected: null },
+              body: {
+                administrationId: card.administrationId,
+                choice: card.suggested,
+                expected: null,
+                ...(card.suggested === 'private' && card.dossierIds ? { dossierIds: card.dossierIds } : {}),
+              },
             },
             main: true,
             hint: from,

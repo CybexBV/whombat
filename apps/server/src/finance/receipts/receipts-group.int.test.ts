@@ -2,7 +2,7 @@
  * Receipts answered together, end to end: the receipts that ask how they were paid become one group per business on
  * To do (their rows and counts left out while it shows them; an app below session minor 108 keeps the rows); one
  * answer settles the ticked ones as each own answer would and names one that refuses; *Business card* waits for the
- * card payment and points to it once it comes; a receipt's form that says how it was paid asks straight away with that
+ * card payment and points to it once it comes, never to a transfer of the same amount; a receipt's form that says how it was paid asks straight away with that
  * answer (own money, also before any statement) or waits for the card. Needs Postgres: statements, bank lines, open
  * items, put-offs and drafts are rows the question and its answers read together.
  */
@@ -100,10 +100,10 @@ describe('the receipts’ group', () => {
 });
 
 describe('Business card', () => {
-  it('waits for the card payment and points to it once it comes in', async () => {
+  it('waits for the card payment and points to it once it comes in, not to a transfer of its amount', async () => {
     const id = await book({ shop: 'Kaart Voorbeeld', date: '2026-03-10', total: 5445 });
     // A payment of its amount weeks later isn't in a receipt's own days: the receipt asks.
-    const lineId = await seedBankLine(-5445, '2026-03-30');
+    const transfer = await seedBankLine(-5445, '2026-03-30', undefined, { description: 'Factuur 2026-118' });
     expect((await askOf(id))?.paidBy).toBeNull();
 
     const res = await answer(id, { answer: 'card' });
@@ -113,14 +113,26 @@ describe('Business card', () => {
       .from(financeItemWaits)
       .where(eq(financeItemWaits.adminId, w.adminId));
     expect(wait?.paidBy).toBe('card');
+    // The wait's later days take only what shows it is the card payment: the transfer isn't it.
+    expect((await askOf(id))?.paidBy ?? null).toBeNull();
+    const card = await seedBankLine(-5445, '2026-03-31', undefined, {
+      counterpartyName: null,
+      description:
+        'KANTOORHANDEL ZUID AMSTERDAM NLD 30-03-2026 10:42 TERMINALID: 10020030 CARD NO: 1234XXXXXXXX5678 TRANSACTION NO.: 778899',
+    });
     // Now the card payment it waits for is that line: the row points to it instead of asking.
-    expect((await askOf(id))?.paidBy).toMatchObject({ id: lineId, amount: -5445 });
+    expect((await askOf(id))?.paidBy).toMatchObject({ id: card, amount: -5445 });
+    expect((await askOf(id))?.paidBy?.id).not.toBe(transfer);
   });
 
   it('waits from the receipt’s form, and *My own money* there asks straight away with that answer', async () => {
     const card = await book({ shop: 'Pas Voorbeeld', date: '2026-03-12', total: 6655, paidWith: 'card' });
     expect(await askOf(card)).toBeUndefined();
-    const lineId = await seedBankLine(-6655, '2026-04-02');
+    const lineId = await seedBankLine(-6655, '2026-04-02', undefined, {
+      counterpartyName: null,
+      description:
+        'KASSA NOORD UTRECHT NLD 01-04-2026 16:05 TERMINALID: 10020031 KAARTNR: 1234XXXXXXXX5678 TRANSACTIENR: 778900',
+    });
     expect((await askOf(card))?.paidBy).toMatchObject({ id: lineId });
 
     // A business without statements: the owner said the bank didn't pay it.

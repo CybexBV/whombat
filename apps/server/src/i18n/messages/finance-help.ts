@@ -66,6 +66,17 @@ export const FINANCE_HELP = splitPairs({
     'Invoices from {party} in {business} → {answer}',
     'Facturen van {party} in {business} → {answer}',
   ],
+  // *Private* on a supplier: exactly the invoices the card counted leave the business.
+  'finance.card.answers.supplierPrivate': [
+    {
+      one: '{count} invoice from {party} in {business} → {answer}',
+      other: '{count} invoices from {party} in {business} → {answer}',
+    },
+    {
+      one: '{count} factuur van {party} in {business} → {answer}',
+      other: '{count} facturen van {party} in {business} → {answer}',
+    },
+  ],
   'finance.card.answers.setup': ['{business}: {what} → {answer}', '{business}: {what} → {answer}'],
   'finance.card.answers.total': ['{line} · {total}', '{line} · {total}'],
   // One item under the groups.
@@ -96,6 +107,11 @@ export const FINANCE_HELP = splitPairs({
     '{category}, no receipt for this',
     '{category}, hier hoort geen bon bij',
   ],
+  'finance.card.answers.a.customer_paid': ['a customer paid', 'een klant betaalde'],
+  'finance.card.answers.a.supplier_refund': [
+    '{category}, a refund from a supplier',
+    '{category}, geld terug van een leverancier',
+  ],
   'finance.card.answers.a.usual': ['its usual category', 'de gewone categorie'],
 
   // A supplier's choices.
@@ -112,9 +128,18 @@ export const FINANCE_HELP = splitPairs({
     'to sort out with your accountant',
     'uitzoeken met je boekhouder',
   ],
+  'finance.card.answers.c.car': ['Car and fuel', 'Auto en brandstof'],
+  'finance.card.answers.c.marketing': ['Marketing and ads', 'Marketing en advertenties'],
+  'finance.card.answers.c.rent': ['Rent', 'Huur'],
+  'finance.card.answers.c.food': ['Food and drinks', 'Eten en drinken'],
+  'finance.card.answers.c.training': ['Training and books', 'Opleiding en boeken'],
+  'finance.card.answers.c.freelancers': ['Freelancers and contractors', 'Freelancers en inhuur'],
+  'finance.card.answers.c.bank_costs': ['Bank costs', 'Bankkosten'],
+  'finance.card.answers.c.private': ['private, out of the business', 'privé, uit het bedrijf'],
 
   // A document's business, and how a receipt was paid.
   'finance.card.answers.private': ['private, not for a business', 'privé, niet voor een bedrijf'],
+  'finance.card.answers.r.card': ['paid with the business card', 'betaald met de zakelijke pas'],
   'finance.card.answers.r.own_money': ['paid with my own money', 'betaald met mijn eigen geld'],
   'finance.card.answers.r.cash': ['paid from the business’s cash', 'betaald uit de kas van het bedrijf'],
   'finance.card.answers.r.later': ['ask again later', 'later nog eens vragen'],
@@ -148,5 +173,27 @@ export const FINANCE_HELP = splitPairs({
   'finance.answers.refused': [
     'Left as it was: {what} ({reason}).',
     'Gelaten zoals het was: {what} ({reason}).',
+  ],
+  // A group answered in part: some of its documents changed since and kept their question.
+  'finance.answers.leftDocuments': [
+    {
+      one: 'One document changed since and was left as it was.',
+      other: '{count} documents changed since and were left as they were.',
+    },
+    {
+      one: 'Eén document was intussen veranderd en is gelaten zoals het was.',
+      other: '{count} documenten waren intussen veranderd en zijn gelaten zoals ze waren.',
+    },
+  ],
+  'finance.answers.partly': [
+    {
+      one: 'Used in part: {what} (one of its documents changed since and was left as it was).',
+      other: 'Used in part: {what} ({count} of its documents changed since and were left as they were).',
+    },
+    {
+      one: 'Deels gebruikt: {what} (een van de documenten was intussen veranderd en is gelaten zoals het was).',
+      other:
+        'Deels gebruikt: {what} ({count} van de documenten waren intussen veranderd en zijn gelaten zoals ze waren).',
+    },
   ],
 });

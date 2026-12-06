@@ -5,14 +5,23 @@
  * - *Use all suggestions* makes each ticked card's choice as its own command does, and names a card that refuses;
  * - the newer choices book on their template account (added when the chart lacks it), bank costs on the bank-costs
  *   account; an older app sees such a choice as *Something else…* on that account and may still change it;
- * - *Private* takes the supplier's waiting invoices out of the business and marks the supplier;
+ * - a newer choice is stored as the release before it reads it (*Something else…* on its account), and read back as
+ *   itself;
+ * - *Private* takes the invoices the card listed out of the business and marks the supplier; one that came after the
+ *   card was shown stays, and one listed that changed since refuses the choice;
  * - *Let my accountant decide* books with the invoice's VAT, and the VAT return and the accountant's list count it as
  *   a guess to check, on screen and in their files.
  * Needs Postgres: the cards read the waiting drafts, the parties and the charts in one snapshot, and the choices
  * redraft and put documents aside in the same transaction.
  */
 import { randomBytes } from 'node:crypto';
-import { type FinanceSupplierCard, type FinanceTodoList, newId, type SupplierChoiceKey } from '@whombat/core';
+import {
+  type FinanceSupplierCard,
+  type FinanceTodoList,
+  newId,
+  SUPPLIER_CHOICE_KEYS_BEFORE_MORE,
+  type SupplierChoiceKey,
+} from '@whombat/core';
 import { FINANCE_DOCUMENT_GUESSES_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -124,6 +133,23 @@ async function choose(
   );
 }
 
+/** *Private* on the card as shown: the documents it listed. */
+function choosePrivate(adminId: string, counterpartyId: string, dossierIds: readonly string[]) {
+  return t.commit(IDS.mara, financeSupplierChoice, {
+    counterpartyId,
+    body: { administrationId: adminId, choice: 'private', expected: null, dossierIds: [...dossierIds] },
+  });
+}
+
+/** The supplier's stored choice in a business, as the database holds it. */
+async function storedChoice(counterpartyId: string, adminId: string) {
+  const [party] = await db()
+    .select({ choice: financeCounterparties.supplierChoice })
+    .from(financeCounterparties)
+    .where(eq(financeCounterparties.id, counterpartyId));
+  return party?.choice[adminId];
+}
+
 async function mainAccountOf(dossierId: string) {
   const draft = await pendingDraftOf(dossierId);
   return draft?.lines.find((l) => l.debit > 0 && l.vatBase !== null)?.accountCode ?? null;
@@ -214,6 +240,12 @@ describe('the newer choices', () => {
 
     await choose(admin, car, 'car');
     expect(await mainAccountOf(dCar)).toBe('4300');
+    // Stored as the release before the newer choices reads it, should the box go back to it: Something else… on the
+    // account; this release reads it back as Car and fuel.
+    const stored = await storedChoice(car, admin);
+    expect(stored).toMatchObject({ choice: 'other', plain: 'car', accountCode: '4300' });
+    expect(SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(stored?.choice as SupplierChoiceKey)).toBe(true);
+    expect(cardOf(await cards(admin), car)?.chosen).toMatchObject({ choice: 'car', accountCode: '4300' });
     const trained = await choose(admin, course, 'training');
     expect(trained.redrafted).toBe(1);
     expect(await mainAccountOf(dCourse)).toBe('4040');
@@ -224,6 +256,7 @@ describe('the newer choices', () => {
     expect(added).toEqual({ name: 'Opleidingskosten', role: null });
     await choose(admin, psp, 'bank_costs');
     expect(await mainAccountOf(dPsp)).toBe('4900');
+    expect(await storedChoice(psp, admin)).toMatchObject({ choice: 'other', plain: 'bank_costs' });
 
     // An older app reads the car choice as Something else… on its account, and its press with that isn't stale.
     const older = cardOf(await cards(admin, OLDER), car);
@@ -239,35 +272,59 @@ describe('the newer choices', () => {
       }),
     );
     expect(again.card?.chosen?.choice).toBe('office');
+    // A choice the release before knows is stored as itself.
+    expect(await storedChoice(car, admin)).not.toHaveProperty('plain');
+    expect(await storedChoice(car, admin)).toMatchObject({ choice: 'office' });
   });
 
-  it('Private takes the waiting invoices out of the business and marks the supplier', async () => {
+  it('Private takes the invoices the card listed out of the business and marks the supplier', async () => {
     const admin = await business('GuessD');
     const shop = await seedParty(admin, 'Albert Heijn B.V.');
     const d1 = await invoice(admin, shop, 'Albert Heijn B.V.', 1);
     const d2 = await invoice(admin, shop, 'Albert Heijn B.V.', 2);
-    expect(cardOf(await cards(admin), shop)).toMatchObject({
+    const shown = cardOf(await cards(admin), shop);
+    expect(shown).toMatchObject({
       suggested: 'private',
       suggestedFrom: 'known_supplier',
+      dossierIds: [d1, d2],
     });
+    // An older app never gets the list (nor Private).
+    expect(cardOf(await cards(admin, OLDER), shop)).not.toHaveProperty('dossierIds');
+    // Private names what it takes out.
+    await expect(choose(admin, shop, 'private')).rejects.toThrow();
 
-    const done = await choose(admin, shop, 'private');
-    expect(done).toMatchObject({ privateCount: 2, card: null });
+    // Another invoice comes in while the card is open: it isn't one the owner saw.
+    const d3 = await invoice(admin, shop, 'Albert Heijn B.V.', 3);
+    const done = okOf(await choosePrivate(admin, shop, shown?.dossierIds ?? []));
+    expect(done).toMatchObject({ privateCount: 2 });
+    expect(done.card).toMatchObject({ documents: 1, dossierIds: [d3], chosen: null });
     const rows = await db()
-      .select({ adminId: financeDossiers.adminId, privateAt: financeDossiers.privateAt })
+      .select({
+        id: financeDossiers.id,
+        adminId: financeDossiers.adminId,
+        privateAt: financeDossiers.privateAt,
+      })
       .from(financeDossiers)
       .where(eq(financeDossiers.counterpartyId, shop));
-    expect(rows).toHaveLength(2);
-    for (const r of rows) expect(r).toMatchObject({ adminId: null, privateAt: expect.any(Date) });
+    for (const r of rows.filter((x) => x.id !== d3))
+      expect(r).toMatchObject({ adminId: null, privateAt: expect.any(Date) });
+    expect(rows.find((r) => r.id === d3)).toMatchObject({ adminId: admin, privateAt: null });
     expect(await pendingDraftOf(d1)).toBeNull();
     expect(await pendingDraftOf(d2)).toBeNull();
+    expect(await pendingDraftOf(d3)).not.toBeNull();
     const [party] = await db()
       .select({ privateAt: financeCounterparties.privateAt, choice: financeCounterparties.supplierChoice })
       .from(financeCounterparties)
       .where(eq(financeCounterparties.id, shop));
     expect(party?.privateAt).toBeInstanceOf(Date);
     expect(party?.choice[admin]).toBeUndefined();
-    expect(cardOf(await cards(admin), shop)).toBeUndefined();
+    expect(cardOf(await cards(admin), shop)?.dossierIds).toEqual([d3]);
+
+    // A listed invoice that no longer waits on the card (set aside already) refuses the choice; nothing changes.
+    await expect(choosePrivate(admin, shop, [d1, d3])).rejects.toMatchObject({
+      extra: { details: { code: 'stale' } },
+    });
+    expect(await pendingDraftOf(d3)).not.toBeNull();
   });
 });
 

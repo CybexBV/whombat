@@ -46,7 +46,7 @@ export const NL_FINANCE_GUESSES = {
   'fin.rg.own': 'Mijn eigen geld',
   'fin.rg.cash': 'Contant',
   'fin.rg.cardNote':
-    'Zakelijke pas wacht op de betaling met de pas bij de bank en koppelt die zodra hij binnenkomt.',
+    'Zakelijke pas wacht bij de bank op de eigen betaling met de pas van elke bon en laat die zien zodra hij binnenkomt.',
   'fin.rg.fuelVat': {
     one: '1 tankbon: met Mijn eigen geld gaat de btw ervan uit de aangifte.',
     other: '{n} tankbonnen: met Mijn eigen geld gaat de btw ervan uit de aangifte.',
@@ -72,7 +72,7 @@ export const NL_FINANCE_GUESSES = {
   'fin.rc.paidWith.own_money': 'Mijn eigen geld',
   'fin.rc.paidWith.cash': 'Contant',
   'fin.rc.paidWithHint':
-    'Zakelijke pas wacht op de betaling met de pas bij de bank. Weet je het niet, dan vraagt Whombat het zodra de bank er geen laat zien.',
+    'Zakelijke pas wacht bij de bank op de eigen betaling met de pas van deze bon. Weet je het niet, dan vraagt Whombat het zodra de bank er geen laat zien.',
   'fin.why.title': 'Waarom Whombat dit denkt',
   'fin.why.paid_from': {
     one: 'Betaald vanaf de rekening van {business}',

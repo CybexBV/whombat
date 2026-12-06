@@ -75,7 +75,7 @@ import {
   postingBounds,
 } from './facts';
 import { bankCostsLines, decideBankLine } from './match';
-import { applyStoredBankRules } from './payment-rules';
+import { bookByRules } from './payment-rules';
 import { applyReservations, clampTowardZero, loadItemReservations } from './reservations';
 import { fullyReservedSettledItems, type SettledItemFacts, settledItems, twoYearsBefore } from './settled';
 
@@ -577,6 +577,14 @@ export const financeMatchBankLines = financeCommand({
         }
       }
     }
+    // The owner's rules book what matching left, in this same step: a stop in between can't leave a payment looked at
+    // without its rule.
+    const ruleBooked = await bookByRules(
+      tx,
+      ctx,
+      todo.map((l) => l.id),
+      ownerId,
+    );
     // Every line looked at is matched, with or without an outcome: the catch-up leaves it alone from now on.
     if (lines.length > 0)
       await tx
@@ -615,13 +623,13 @@ export const financeMatchBankLines = financeCommand({
       for (const admin of asked) publishFinanceChanged(ctx, ownerId, admin, ['questions']);
       if (asked.size > 0 || touched.size > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
-    return { proposalIds, questionIds, skipped };
+    return { proposalIds, questionIds, skipped, ruleBooked };
   },
 });
 
 /**
- * The `bankLinesStored` listener: matches in chunks, signed by Finance's signer, then lets the owner's rules book what
- * is still waiting (`payment-rules.ts`).
+ * The `bankLinesStored` listener: matches in chunks, signed by Finance's signer; each chunk's matching lets the owner's
+ * rules book what it left (`payment-rules.ts`).
  */
 export async function matchStoredBankLines(
   services: Services,
@@ -642,7 +650,6 @@ export async function matchStoredBankLines(
       questions += out.result.questionIds.length;
     }
   }
-  await applyStoredBankRules(services, event);
   return { drafts, questions };
 }
 

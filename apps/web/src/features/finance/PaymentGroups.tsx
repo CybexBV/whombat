@@ -432,14 +432,14 @@ export function RuleBookedModal({
   const { t } = fmt;
   const w = paymentWords(fmt);
   const toast = useToast();
-  const read = useFinanceRuleBooked({
-    params: { burrow },
-    query: { since, ...(admin && admin !== 'staging' ? { administrationId: admin } : {}) },
+  const read = useFinanceRuleBooked(burrow, {
+    since,
+    ...(admin && admin !== 'staging' ? { administrationId: admin } : {}),
   });
   const undo = useFinanceChange(burrow, f.bankRuleUndo);
   const keys = useRef(attemptKeys()).current;
   const [busy, setBusy] = useState<string | null>(null);
-  const bookings = read.data?.bookings ?? [];
+  const bookings = read.pages.flatMap((p) => p.bookings);
   const takeBack = (b: FinanceRuleBooking) => {
     setBusy(b.proposalId);
     undo.mutate(
@@ -457,7 +457,7 @@ export function RuleBookedModal({
     <FinanceModal title={t('fin.pr.bookedTitle')} onClose={onClose} width="md">
       <p className={fin.quiet}>{t('fin.pr.bookedLine')}</p>
       <Refusal error={undo.error ?? read.error} />
-      {read.isPending ? (
+      {!read.loaded && !read.error ? (
         <p className={fin.paysEmpty} role="status">
           {t('fin.ans.loading')}
         </p>
@@ -496,6 +496,19 @@ export function RuleBookedModal({
           ))}
         </ul>
       )}
+      {read.hasMore ? (
+        <div className={cx(fin.row, fin.center)}>
+          <button
+            type="button"
+            className={fin.linkish}
+            data-rule-booked-more=""
+            disabled={read.busy}
+            onClick={read.more}
+          >
+            {t('fin.showMore')}
+          </button>
+        </div>
+      ) : null}
       <div className={fin.modalActions}>
         <button type="button" className={fin.btn} onClick={onClose}>
           {t('fin.close')}

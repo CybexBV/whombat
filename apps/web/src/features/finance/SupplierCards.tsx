@@ -64,6 +64,10 @@ export function readySuggestions(cards: readonly FinanceSupplierCard[]): Finance
 const cardKey = (c: Pick<FinanceSupplierCard, 'administrationId' | 'counterpartyId'>) =>
   `${c.administrationId}|${c.counterpartyId}`;
 
+/** *Private* sends back the documents the card listed: only those leave the business, never one that came after. */
+const shownDocuments = (c: FinanceSupplierCard, choice: SupplierChoiceKey) =>
+  choice === 'private' && c.dossierIds ? { dossierIds: c.dossierIds } : {};
+
 /** What a choice did, in a few words: invoices taken out as private, else ready and to look at, else saved. */
 function doneWords(
   done: { redrafted: number; ready: number; private?: number | undefined },
@@ -191,6 +195,7 @@ function UseAll({
             administrationId: c.administrationId,
             choice: c.suggested as SupplierChoiceKey,
             expected: null,
+            ...shownDocuments(c, c.suggested as SupplierChoiceKey),
           })),
         },
       },
@@ -314,8 +319,10 @@ export function SupplierCard({
   const option = selected ? card.options.find((o) => o.choice === selected) : undefined;
   const category = (choice: SupplierChoiceKey) => t(`fin.sup.c.${choice}` as never);
 
-  // What the choice does, by the category's name: account numbers stay out of the owner's sight.
+  // What the choice does, by the category's name: account numbers stay out of the owner's sight. *Private* takes out
+  // the documents the card lists, which are all of them unless there are more than a card lists.
   const n = card.documents;
+  const listed = card.dossierIds?.length ?? n;
   const effect =
     selected === 'other'
       ? otherAccount
@@ -324,7 +331,7 @@ export function SupplierCard({
       : selected === 'for_accountant'
         ? tp('fin.sup.forAccountant', n)
         : selected === 'private'
-          ? tp('fin.sup.private', n)
+          ? tp('fin.sup.private', listed)
           : option && selected
             ? tp(option.accountCode ? 'fin.sup.gets' : 'fin.sup.getsNew', n, { category: category(selected) })
             : null;
@@ -345,6 +352,7 @@ export function SupplierCard({
           choice,
           expected: card.chosen ? { choice: card.chosen.choice, accountCode: card.chosen.accountCode } : null,
           ...(choice === 'other' && otherAccount ? { accountCode: otherAccount.code } : {}),
+          ...shownDocuments(card, choice),
         },
       },
       {

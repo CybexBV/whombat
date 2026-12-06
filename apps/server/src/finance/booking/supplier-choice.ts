@@ -12,6 +12,7 @@
  */
 import {
   type DossierStatus,
+  FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX,
   FINANCE_SUPPLIER_CARDS_MAX,
   type FieldCheck,
   type FinanceProposal,
@@ -40,8 +41,10 @@ import {
   isPlainSupplierChoice,
   type PlainSupplierChoice,
   placeTodo,
+  recordedChoice,
   SUPPLIER_CHOICE_ACCOUNTS,
   SUPPLIER_CHOICE_ORDER,
+  storedSupplierChoice,
   suggestSupplierChoice,
   supplierAccountOpen,
   supplierChoiceRule,
@@ -216,7 +219,8 @@ function elsewhereChoice(
     .filter(([id]) => id !== adminId)
     .sort((a, b) => (a[1].at < b[1].at ? 1 : -1));
   for (const [elsewhere, record] of others) {
-    if (record.choice !== 'other') return { choice: record.choice, accountCode: null };
+    const choice = recordedChoice(record);
+    if (choice !== 'other') return { choice, accountCode: null };
     const same = sameHere(record.accountCode, elsewhere);
     if (same) return same;
   }
@@ -326,12 +330,13 @@ export async function loadSupplierCards(
       counterpartyId,
       name: party.name.slice(0, 200),
       documents: group.length,
+      dossierIds: [...new Set(group.map((d) => d.dossierId))].slice(0, FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX),
       firstDay: days[0] as string,
       lastDay: days.at(-1) as string,
       chosen:
         record && changeable
           ? {
-              choice: record.choice,
+              choice: recordedChoice(record),
               accountCode: chosenAccount?.code ?? record.accountCode,
               accountName: chosenAccount?.name ?? null,
             }
@@ -548,7 +553,8 @@ export async function chooseForSupplier(
 
   const chart = await bookingChart(tx, ctx.burrow.id, adminId);
   const drafts = await waitingDrafts(tx, ctx.burrow.id, { adminId, counterpartyId });
-  if (body.choice === 'private') return choosePrivate(tx, ctx, ownerId, party, adminId, drafts);
+  if (body.choice === 'private')
+    return choosePrivate(tx, ctx, ownerId, party, adminId, drafts, body.dossierIds ?? []);
   const days = [...new Set(drafts.map((d) => d.entryDate))];
   let account: Pick<AccountRow, 'code' | 'name' | 'type' | 'role'> | null;
   let added = false;
@@ -604,7 +610,7 @@ export async function chooseForSupplier(
     else delete rates[adminId];
   }
   const record: SupplierChoiceRecord = {
-    choice: body.choice,
+    ...storedSupplierChoice(body.choice),
     accountCode: body.choice === 'for_accountant' ? null : account.code,
     vatCode: vat.vatCode,
     reverseChargeRate: vat.reverseChargeRate,
@@ -672,10 +678,11 @@ async function chosenEvent(
 }
 
 /**
- * *Private* for a supplier's card: its waiting invoices aren't the business's. Each is taken out of it as *Private* on
- * the document's page takes one (Whombat's own untouched draft goes with it), what an earlier choice on the card taught
- * goes, and the supplier is marked as one whose next mail that names none of the businesses is left alone. Every
- * document is checked before any is changed.
+ * *Private* for a supplier's card: the invoices the card listed (`listed`) aren't the business's. Each is taken out of it
+ * as *Private* on the document's page takes one (Whombat's own untouched draft goes with it), what an earlier choice on
+ * the card taught goes, and the supplier is marked as one whose next mail that names none of the businesses is left
+ * alone. Only the listed ones: one that arrived after the card was shown stays in To do, on the card again. A listed one
+ * that no longer waits on the card refuses the whole choice, and every document is checked before any is changed.
  */
 async function choosePrivate(
   tx: Tx,
@@ -684,8 +691,12 @@ async function choosePrivate(
   party: PartyRow,
   adminId: string,
   drafts: readonly WaitingDraft[],
+  listed: readonly string[],
 ): Promise<SupplierChoiceDone> {
-  const dossierIds = [...new Set(drafts.map((d) => d.dossierId))];
+  const waiting = new Set(drafts.map((d) => d.dossierId));
+  if (listed.length === 0 || listed.some((id) => !waiting.has(id)))
+    throw financeError('stale', 'What this card showed has changed since. Look again.');
+  const dossierIds = [...listed];
   const rows = [];
   for (const id of dossierIds) rows.push(await lockDossier(tx, ctx, id));
   // Only what a card covers: still proposed, in this business, with nothing but Whombat's own draft on it.
@@ -722,7 +733,9 @@ async function choosePrivate(
   await chosenEvent(ctx, adminId, party.id, 'private', 0, 0, false, rows.length);
   publishFinanceChanged(ctx, ownerId, adminId, ['proposals', 'dossiers']);
   publishHomeChanged(ctx, [ownerId], ['needsYou']);
-  return { redrafted: 0, ready: 0, privateCount: rows.length, card: null };
+  // What came after the card was shown waits on it again, for a choice of its own.
+  const after = await loadSupplierCards(tx, ctx.burrow.id, { adminId, counterpartyId: party.id });
+  return { redrafted: 0, ready: 0, privateCount: rows.length, card: after.cards[0] ?? null };
 }
 
 export const financeSupplierChoice = financeCommand({
@@ -789,7 +802,7 @@ export function supplierCardForMinor(
   minor: number | undefined,
 ): FinanceSupplierCard {
   if (minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR) return card;
-  const { suggestedFrom, suggestedWord: _word, ...rest } = card;
+  const { suggestedFrom, suggestedWord: _word, dossierIds: _documents, ...rest } = card;
   const known = (c: SupplierChoiceKey) => SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(c);
   const chosen =
     rest.chosen && !known(rest.chosen.choice)

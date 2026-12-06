@@ -16,7 +16,7 @@ export const FINANCE_TODO_EN = {
   'finance.rg.cash': 'Cash',
   'finance.rg.andMore': { one: 'and 1 more', other: 'and {count} more' },
   'finance.rg.cardNote':
-    'Business card waits for the card payment in the bank and pairs it when it comes in.',
+    'Business card waits for each receipt’s own card payment in the bank and shows it when it comes in.',
   'finance.rg.fuelVat': {
     one: '1 fuel receipt: with My own money its VAT comes out of the return.',
     other: '{count} fuel receipts: with My own money their VAT comes out of the return.',
@@ -55,7 +55,7 @@ export const FINANCE_TODO_NL: Record<keyof typeof FINANCE_TODO_EN, MessageValue>
   'finance.rg.cash': 'Contant',
   'finance.rg.andMore': { one: 'en nog 1', other: 'en nog {count}' },
   'finance.rg.cardNote':
-    'Zakelijke pas wacht op de betaling met de pas bij de bank en koppelt die zodra hij binnenkomt.',
+    'Zakelijke pas wacht bij de bank op de eigen betaling met de pas van elke bon en laat die zien zodra hij binnenkomt.',
   'finance.rg.fuelVat': {
     one: '1 tankbonnetje: met Mijn eigen geld gaat de btw ervan uit de aangifte.',
     other: '{count} tankbonnetjes: met Mijn eigen geld gaat de btw ervan uit de aangifte.',

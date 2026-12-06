@@ -5,7 +5,11 @@
  * Pure, so the server and the web's fixture world read the same choices.
  */
 import type { AccountRole, AccountType, FormKind, VatCode } from '../domain/finance.js';
-import type { SupplierChoiceKey } from '../domain/finance-supplier-choice.js';
+import {
+  SUPPLIER_CHOICE_KEYS_BEFORE_MORE,
+  type SupplierChoiceKey,
+  type SupplierChoiceRecord,
+} from '../domain/finance-supplier-choice.js';
 import { type ChartTemplateAccount, chartTemplate, templateForForm } from './chart-template.js';
 import { EU_COUNTRIES } from './vat-nl.js';
 
@@ -99,6 +103,21 @@ export const SUPPLIER_CHOICE_ORDER: readonly SupplierChoiceKey[] = Object.freeze
 
 export function isPlainSupplierChoice(choice: SupplierChoiceKey): choice is PlainSupplierChoice {
   return choice !== 'other' && choice !== 'for_accountant' && choice !== 'private';
+}
+
+/**
+ * How a choice is stored in its record: as itself when the release before session minor 108 knows it, else as `other`
+ * on its account with `plain` naming it, so that release reads the card as *Something else…* on the same account.
+ */
+export function storedSupplierChoice(
+  choice: SupplierChoiceKey,
+): Pick<SupplierChoiceRecord, 'choice' | 'plain'> {
+  return SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(choice) ? { choice } : { choice: 'other', plain: choice };
+}
+
+/** The choice a stored record holds: its newer plain choice first, else the choice itself. */
+export function recordedChoice(record: Pick<SupplierChoiceRecord, 'choice' | 'plain'>): SupplierChoiceKey {
+  return record.plain ?? record.choice;
 }
 
 /**

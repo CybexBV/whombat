@@ -293,6 +293,14 @@ export type FinanceProposeAnswersInput = z.infer<typeof FinanceProposeAnswersInp
 /** What the card did, once the owner said yes: how many were answered, and each one that couldn't be, with why. */
 export const FinanceAnswersDone = z.object({
   done: Count,
+  /**
+   * Answers used for only part of what they covered (a “Which business?” group): how many of its documents changed
+   * since and were left as they were.
+   */
+  partly: z
+    .array(z.object({ at: Count, left: z.number().int().min(1) }))
+    .max(FINANCE_ANSWERS_MAX)
+    .optional(),
   refused: z
     .array(
       z.object({
