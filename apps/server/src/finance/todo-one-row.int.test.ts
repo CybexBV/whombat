@@ -2,12 +2,19 @@
  * One payment in one row, for the cards above To do's groups:
  * - a payment of an invoice a supplier's card stands for waits under that card, counted on it, beside the period filter
  *   only when the card shows there, and an older app keeps its row;
- * - a “Which business?” group's card stands for its questions: they leave the list and its counts, and stay where the
- *   list is narrowed to that question or to one return's period, and for an older app.
+ * - a “Which business?” group's card stands for its questions, also those past the documents it lists: they leave the
+ *   list and its counts, and stay rows, counted, where the list is narrowed to that question or to one return's period,
+ *   and for an older app.
  * Needs Postgres: the cards, the drafts the commit pipeline made, the questions and the payments are read together in
  * To do's one snapshot.
  */
-import { type FinanceTodoItem, type FinanceTodoList, type InvoiceFields, newId } from '@whombat/core';
+import {
+  FINANCE_BUSINESS_GROUP_MAX,
+  type FinanceTodoItem,
+  type FinanceTodoList,
+  type InvoiceFields,
+  newId,
+} from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_ONE_PAYMENT_ROW_MINOR } from '@whombat/protocol/session';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -165,5 +172,20 @@ describe('a “Which business?” group’s card', () => {
     const q4 = await todo({ period: '2026-Q4' });
     expect(q4.businessGroups).toBeUndefined();
     expect(asks(q4.items)).toBe(2);
+    // Where the questions are rows, the counts hold them: none left out for a card the list doesn't carry.
+    expect(narrowed.counts.choice - all.counts.choice).toBe(2);
+    expect(q4.counts.choice - all.counts.choice).toBe(2);
+  });
+
+  it('stands for all it counts: a document past the bound is on the card, not a row as well', async () => {
+    const holding = await business('BoundHolding');
+    const party = { id: await seedParty(holding, 'Voorbeeld Water B.V.'), name: 'Voorbeeld Water B.V.' };
+    const ids: string[] = [];
+    for (let i = 0; i <= FINANCE_BUSINESS_GROUP_MAX; i++) ids.push(await waiting(party));
+    const all = await todo();
+    const group = all.businessGroups?.find((g) => g.dossiers.some((d) => d.id === ids[0]));
+    expect(group?.dossiers).toHaveLength(FINANCE_BUSINESS_GROUP_MAX);
+    expect(group?.waiting).toBeGreaterThan(FINANCE_BUSINESS_GROUP_MAX);
+    expect(all.items.filter((i) => i.dossier && ids.includes(i.dossier.id))).toHaveLength(0);
   });
 });
