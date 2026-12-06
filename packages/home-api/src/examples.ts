@@ -1,7 +1,7 @@
 /**
  * Examples of every call, error, widget view, live message, frame and ask of the Home box, taken from the design's
- * made-up home (the Kitchen, the gate, the ventilation). Each fits this definition; the ones under `REFUSED` must not. Whombat's apps and the Home box test
- * their own code against the same examples.
+ * made-up home (the Kitchen, the gate, the ventilation). Each fits this definition; the ones under `REFUSED` must not.
+ * Whombat's apps and the Home box test their own code against the same examples.
  */
 import type { HomeCallName } from './calls.js';
 import type { HomeErrorCode } from './errors.js';
@@ -10,8 +10,10 @@ import type { Value } from './model.js';
 import type { HomeWidgetViewName } from './widgets.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
-/** The Home box's made-up peer id (its public key), as `box.status` shows it. */
+/** The Home box's made-up peer id (its public key), as `box.status` shows it, and its fingerprint and handle. */
 const HOME_BOX_PEER_ID = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
+const HOME_BOX_FINGERPRINT = 'NHZRP-4ZBFM-2NR2L-4L5XF-4M4GB';
+const HOME_BOX_HANDLE = 'nhzrp4zb';
 const v = (id: string, name: string, reading: Value['reading'], since = AT): Value => ({
   id,
   name,
@@ -74,7 +76,7 @@ const paired = {
   paired: true,
   homeBox: {
     key: HOME_BOX_PEER_ID,
-    fingerprint: 'HB7QM-4XK2T-PAQ3N-W5RZD-6YJCE',
+    fingerprint: HOME_BOX_FINGERPRINT,
     version: '0.1.0',
     api: { major: 1, minor: 0 },
   },
@@ -99,9 +101,11 @@ export const CALL_EXAMPLES = {
   'box.status': { input: {}, output: paired },
   'pair.begin': {
     input: {},
-    output: { waiting: [{ box: 'hb7qm4xk', address: '10.100.20.40', since: '2026-12-09T09:58:00+01:00' }] },
+    output: {
+      waiting: [{ box: HOME_BOX_HANDLE, address: '10.100.20.40', since: '2026-12-09T09:58:00+01:00' }],
+    },
   },
-  'pair.prove': { input: { box: 'hb7qm4xk', letters: 'KXQMTR' }, output: paired },
+  'pair.prove': { input: { box: HOME_BOX_HANDLE, letters: 'KXQMTR' }, output: paired },
   unpair: { input: {}, output: { unpaired: true } },
   overview: {
     input: {},
@@ -232,6 +236,7 @@ export const CALL_EXAMPLES = {
       week,
       values: { total: 312, match: 310, differ: 2 },
       differences: [gate],
+      next: null,
       sameWhen: {
         temperature: { within: 0.2 },
         humidity: { within: 2 },
@@ -499,11 +504,40 @@ export const LINK_EXAMPLES = [
   { t: 'pong', n: 7 },
 ] as const;
 
+/**
+ * One whole pairing, to check an implementation against: the Home box and Whombat as they see each other in Noise, the
+ * letters, the `pairId`, the two CPace scalars (the 32 bytes each side's random source gave, as hex), and what each side
+ * sends. Whombat's peer id is the made-up one of the test world's community box.
+ */
+export const PAIR_VECTOR = {
+  homeBoxPeerId: HOME_BOX_PEER_ID,
+  whombatPeerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH',
+  letters: 'KXQMTR',
+  pairId: 'oaKjpKWmp6ipqqusra6vsA',
+  whombatScalar: '11'.repeat(32),
+  homeBoxScalar: '22'.repeat(32),
+  whombatShare: 'aufjYtsVn9DVCKG2es2Q9UqUGTvz8ufgiC2QL3_jw0k',
+  homeBoxShare: 'DF6c8kSyPnaqU-slPkEtPLtbx1s80aMQFPvrJcDmOEs',
+  whombatConfirm: 'BRIiSLa83ihtv-OEIVZsWxpO7mrrS66dNFpOYkT7rk4',
+  homeBoxConfirm: 'V7uTWgdtf-2jxkaA9s-LXLVkhMT7nykO-8d9dNou3FE',
+} as const;
+
+/** The pairing's frames in order, from `PAIR_VECTOR`, then every way the Home box refuses. */
 export const PAIR_EXAMPLES = [
-  { t: 'pair_start', api: { major: 1, minor: 0 }, suite: 'CPACE-RISTR255-SHA512', share: 'A'.repeat(43) },
-  { t: 'pair_share', share: 'B'.repeat(43), confirm: 'C'.repeat(86) },
-  { t: 'pair_confirm', confirm: 'D'.repeat(86) },
-  { t: 'pair_done', homeBox: { version: '0.1.0', api: { major: 1, minor: 0 } } },
+  { t: 'pair_ready', api: { major: 1, minor: 0 }, pairId: PAIR_VECTOR.pairId },
+  {
+    t: 'pair_start',
+    api: { major: 1, minor: 0 },
+    suite: 'CPACE-RISTR255-SHA512',
+    share: PAIR_VECTOR.whombatShare,
+  },
+  { t: 'pair_share', share: PAIR_VECTOR.homeBoxShare },
+  { t: 'pair_confirm', confirm: PAIR_VECTOR.whombatConfirm },
+  {
+    t: 'pair_done',
+    confirm: PAIR_VECTOR.homeBoxConfirm,
+    homeBox: { version: '0.1.0', api: { major: 1, minor: 0 } },
+  },
   { t: 'pair_refused', reason: 'wrong_letters' },
   { t: 'pair_refused', reason: 'too_many_tries', until: '2026-12-09T10:05:00+01:00' },
   { t: 'pair_refused', reason: 'already_paired' },
@@ -565,6 +599,7 @@ export const ERROR_EXAMPLES = {
   expired: { code: 'expired' },
   busy: { code: 'busy', until: '2026-12-09T10:15:00+01:00' },
   home_assistant: { code: 'home_assistant', problem: 'refused' },
+  too_big: { code: 'too_big' },
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** Inputs every answering side must refuse with `invalid_input`. */
@@ -574,14 +609,19 @@ export const REFUSED = [
   { call: 'device', input: { device: 'kitchen thermostat' }, why: 'ids have no spaces' },
   { call: 'devices', input: { maker: 'zigbee' }, why: 'Zigbee is left out' },
   { call: 'devices', input: { limit: 500 }, why: 'at most 200 rows at a time' },
+  { call: 'compare', input: { after: 'not a cursor' }, why: 'a cursor is one the answer gave' },
   { call: 'history', input: { values: [], day: '2026-12-12' }, why: 'at least one value' },
   {
     call: 'history',
     input: { values: ['a.b', 'c.d', 'e.f', 'g.h', 'i.j'], day: '2026-12-12' },
     why: 'at most four values on a chart',
   },
-  { call: 'pair.prove', input: { box: 'hb7qm4xk', letters: 'KXQMT' }, why: 'six letters' },
-  { call: 'pair.prove', input: { box: 'hb7qm4xk', letters: 'KXQMTO' }, why: 'O is not one of the letters' },
+  { call: 'pair.prove', input: { box: HOME_BOX_HANDLE, letters: 'KXQMT' }, why: 'six letters' },
+  {
+    call: 'pair.prove',
+    input: { box: HOME_BOX_HANDLE, letters: 'KXQMTO' },
+    why: 'O is not one of the letters',
+  },
   { call: 'widget', input: { ref: 'homebox:room' }, why: 'a Room widget names its room' },
   { call: 'widget', input: { ref: 'homebox:energy:kitchen' }, why: 'Energy is the whole home' },
   { call: 'widget', input: { ref: 'server:kitchen' }, why: 'not a Home widget' },

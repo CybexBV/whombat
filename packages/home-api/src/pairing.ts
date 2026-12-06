@@ -3,12 +3,24 @@
  *
  * A Home box that isn't paired shows six letters and announces itself on the home network (`HOME_BOX_MDNS`, state
  * `waiting`). An owner asks Whombat to pair and types the letters. Whombat opens Whombat's secure channel (Noise XX,
- * Ed25519 identities) to the Home box with the pairing prologue, and both run CPace with the letters as the password,
- * bound to both Noise keys and the handshake hash, exactly as Whombat's claim binds its letters. When both
- * confirmations check, each side keeps the other's key, and from then on each talks to the other only through the link
- * (`link.ts`) and to no other Whombat or Home box. Each attempt that doesn't end in `pair_done` counts as a wrong try
- * and the Home box shows new letters; so it does each five minutes. Five wrong tries in a row make it wait before it
- * shows letters again.
+ * Ed25519 identities) to the Home box with the pairing prologue, and both run the claim's CPace with key confirmation
+ * (`@whombat/protocol/claim`), with the letters as the password, as the claim on a box's own page runs it:
+ *
+ * - Whombat is the initiator (the claim's client), the Home box the responder (the claim's appliance); `ADa` and `ADb`
+ *   are empty.
+ * - `PRS` = UTF-8 of the six letters; `CI` = `lv_cat("whombat-home-pair/1", homeBoxPeerId, whombatPeerId)`, both
+ *   PeerIds as each side sees them in Noise; `sid` = UTF-8 of the `pairId` the Home box makes for this channel and sends
+ *   first (`homePairCpaceInputs` builds all three).
+ * - `k = HKDF-SHA512(salt none, ISK, info "whombat-home-pair-confirm/1", 64 bytes)`; Whombat's tag is
+ *   `HMAC-SHA512(k, "client" ‖ transcript)`, the Home box's `HMAC-SHA512(k, "appliance" ‖ transcript)`, each cut to 32
+ *   bytes and written as unpadded base64url (43 characters), with `transcript = lv_cat(Ya, "") ‖ lv_cat(Yb, "")`.
+ *   `PAIR_VECTOR` in the examples is one whole run to check against.
+ *
+ * Whombat proves the letters first; the Home box proves them back only to a Whombat that did, so a wrong guess learns
+ * nothing. Once both tags check, each side keeps the other's key, and from then on each talks to the other only through
+ * the link (`link.ts`) and to no other Whombat or Home box. Each attempt that doesn't end in `pair_done` counts as a
+ * wrong try and the Home box shows new letters; so it does each five minutes. Five wrong tries in a row make it wait
+ * before it shows letters again.
  */
 import { z } from 'zod';
 import { Timestamp, Version } from './common.js';
@@ -48,6 +60,13 @@ export function formatLetters(letters: PairLetters): string {
 
 /** The password-authenticated key exchange's suite: the claim's. */
 export const PAIR_CPACE_SUITE = 'CPACE-RISTR255-SHA512';
+/** CPace's channel identifier starts with this; the key confirmation's HKDF `info`. */
+export const HOME_PAIR_CI_TAG = 'whombat-home-pair/1';
+export const HOME_PAIR_CONFIRM_INFO = 'whombat-home-pair-confirm/1';
+/** The confirmation tags' role labels, the claim's: Whombat signs as `client`, the Home box as `appliance`. */
+export const HOME_PAIR_ROLES = { whombat: 'client', homeBox: 'appliance' } as const;
+/** Confirmation tags are HMAC-SHA512 cut to 32 bytes, as the claim's. */
+export const PAIR_CONFIRM_TAG_BYTES = 32;
 
 /** Noise prologues, so a pairing or a link can never be mistaken for a Whombat app's session or for each other. */
 export const HOME_PAIR_PROLOGUE = 'whombat-home-pair/1';
@@ -61,7 +80,7 @@ export type PeerIdString = z.infer<typeof PeerIdString>;
 export const Fingerprint = z.string().regex(/^[A-Z2-7]{5}(?:-[A-Z2-7]{5}){4}$/);
 export type Fingerprint = z.infer<typeof Fingerprint>;
 
-/** The part of a fingerprint the Settings page shows (`HB7QM 4XK2T PAQ3N`); the whole one is a tap away. */
+/** The part of a fingerprint the Settings page shows (`NHZRP 4ZBFM 2NR2L`); the whole one is a tap away. */
 export function shortFingerprint(fingerprint: Fingerprint): string {
   return fingerprint.split('-').slice(0, 3).join(' ');
 }
@@ -86,8 +105,48 @@ const B64U = (bytes: number) =>
   z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${Math.ceil((bytes * 4) / 3)}}$`));
 /** A ristretto255 point (CPace's share), unpadded base64url. */
 export const CpaceShare = B64U(32);
-/** A key confirmation tag (SHA-512), unpadded base64url. */
-export const CpaceConfirm = B64U(64);
+/** A key confirmation tag (HMAC-SHA512 cut to 32 bytes), unpadded base64url. */
+export const CpaceConfirm = B64U(PAIR_CONFIRM_TAG_BYTES);
+/** The Home box's fresh id for one pairing channel (16 random bytes, unpadded base64url): CPace's `sid`. */
+export const PairId = B64U(16);
+export type PairId = z.infer<typeof PairId>;
+
+const utf8 = (text: string) => new TextEncoder().encode(text);
+
+/** CPace's `lv_cat`: each part after its length as LEB128. */
+function lvCat(...parts: Uint8Array[]): Uint8Array {
+  const out: number[] = [];
+  for (const part of parts) {
+    let n = part.length;
+    do {
+      out.push(n < 128 ? n : (n & 0x7f) | 0x80);
+      n = Math.floor(n / 128);
+    } while (n !== 0);
+    out.push(...part);
+  }
+  return Uint8Array.from(out);
+}
+
+/** What both sides feed CPace: the password, the channel identifier and the session id, as bytes. */
+export interface HomePairCpaceInputs {
+  prs: Uint8Array;
+  ci: Uint8Array;
+  sid: Uint8Array;
+}
+
+/** CPace's inputs for one pairing; the same on both sides when they saw the same keys, letters and `pairId`. */
+export function homePairCpaceInputs(pairing: {
+  letters: PairLetters;
+  homeBoxPeerId: PeerIdString;
+  whombatPeerId: PeerIdString;
+  pairId: PairId;
+}): HomePairCpaceInputs {
+  return {
+    prs: utf8(PairLetters.parse(pairing.letters)),
+    ci: lvCat(utf8(HOME_PAIR_CI_TAG), utf8(pairing.homeBoxPeerId), utf8(pairing.whombatPeerId)),
+    sid: utf8(PairId.parse(pairing.pairId)),
+  };
+}
 
 /** Home box → Whombat: no pairing, and why; each reason carries what Whombat needs to say it. Then it closes. */
 export const PairRefused = z.discriminatedUnion('reason', [
@@ -106,20 +165,36 @@ export const PairRefused = z.discriminatedUnion('reason', [
 ]);
 export type PairRefused = z.infer<typeof PairRefused>;
 
+/**
+ * The pairing channel's frames, in order: `pair_ready`, `pair_start`, `pair_share`, `pair_confirm`, `pair_done`. The
+ * Home box answers any of them with `pair_refused` instead and closes.
+ */
 export const PairFrame = z.discriminatedUnion('t', [
-  /** Whombat → Home box: its version and CPace share. */
+  /**
+   * Home box → Whombat, first: the version it speaks and this channel's `pairId`. A Home box that is paired, or waits
+   * after too many wrong tries, sends `pair_refused` instead.
+   */
+  z.object({ t: z.literal('pair_ready'), api: HomeApiVersion, pairId: PairId }),
+  /** Whombat → Home box: its version and CPace share (`Ya`). */
   z.object({
     t: z.literal('pair_start'),
     api: HomeApiVersion,
     suite: z.literal(PAIR_CPACE_SUITE),
     share: CpaceShare,
   }),
-  /** Home box → Whombat: its share and confirmation. */
-  z.object({ t: z.literal('pair_share'), share: CpaceShare, confirm: CpaceConfirm }),
-  /** Whombat → Home box: Whombat's confirmation. Whombat keeps the Home box's key once it sends this. */
+  /** Home box → Whombat: its share (`Yb`). */
+  z.object({ t: z.literal('pair_share'), share: CpaceShare }),
+  /** Whombat → Home box: Whombat's tag (`client`). A wrong one is `pair_refused` `wrong_letters`. */
   z.object({ t: z.literal('pair_confirm'), confirm: CpaceConfirm }),
-  /** Home box → Whombat: it keeps Whombat's key now, shows its letters no more and stops announcing `waiting`. */
-  z.object({ t: z.literal('pair_done'), homeBox: z.object({ version: Version, api: HomeApiVersion }) }),
+  /**
+   * Home box → Whombat: its tag (`appliance`). It keeps Whombat's key now, shows its letters no more and stops
+   * announcing `waiting`; Whombat keeps the Home box's key once this tag checks.
+   */
+  z.object({
+    t: z.literal('pair_done'),
+    confirm: CpaceConfirm,
+    homeBox: z.object({ version: Version, api: HomeApiVersion }),
+  }),
   PairRefused,
 ]);
 export type PairFrame = z.infer<typeof PairFrame>;

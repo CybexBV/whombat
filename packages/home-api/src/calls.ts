@@ -140,7 +140,10 @@ export const DevicesInput = z.object({
 });
 
 export const DevicesList = z.object({
-  /** By floor, room and name; devices without a room last. */
+  /**
+   * By floor, room and name; devices without a room last. Fewer than `limit` when more would make the answer bigger
+   * than `HOME_MESSAGE_MAX_BYTES`; `next` goes on from there.
+   */
   rows: z.array(DeviceRow).max(200),
   /** How many match the filters. */
   total: Count,
@@ -172,6 +175,9 @@ export const HistoryInput = z.object({
   day: Day,
 });
 
+/** Points in a day's series: five-minute steps over 25 hours, the day the clocks go back. */
+export const HISTORY_POINTS_MAX = 300;
+
 /** A day of values, one point per `step` from `start`; null where nothing was read. */
 export const History = z.object({
   day: Day,
@@ -182,9 +188,9 @@ export const History = z.object({
       z.object({
         value: ValueId,
         unit: Unit,
-        home: z.array(z.number().nullable()).max(288),
+        home: z.array(z.number().nullable()).max(HISTORY_POINTS_MAX),
         /** Home Assistant's readings of the same, while Compare runs. */
-        homeAssistant: z.array(z.number().nullable()).max(288).nullable(),
+        homeAssistant: z.array(z.number().nullable()).max(HISTORY_POINTS_MAX).nullable(),
       }),
     )
     .min(1)
@@ -254,6 +260,9 @@ export type Difference = z.infer<typeof Difference>;
 
 export const COMPARE_DAYS = 7;
 
+/** Compare's page; `after` reads the differences that didn't fit on the one before. */
+export const CompareInput = z.object({ after: Cursor.optional() });
+
 export const Compare = z.object({
   check: z.object({
     /** Day 1 to 7 of the week drawn. */
@@ -264,7 +273,12 @@ export const Compare = z.object({
   }),
   week: z.array(CompareDay).length(COMPARE_DAYS),
   values: z.object({ total: Count, match: Count, differ: Count }),
-  differences: z.array(Difference).max(200),
+  /**
+   * Today's differences, newest first: at most 100, and fewer when more would make the answer bigger than
+   * `HOME_MESSAGE_MAX_BYTES`. `next` reads the rest.
+   */
+  differences: z.array(Difference).max(100),
+  next: Cursor.nullable(),
   sameWhen: SameWhen,
 });
 export type Compare = z.infer<typeof Compare>;
@@ -398,7 +412,7 @@ export const HOME_CALLS = {
   device: read(z.object({ device: DeviceId }), DevicePage),
   history: read(HistoryInput, History),
   energy: read(Nothing, Energy),
-  compare: read(Nothing, Compare),
+  compare: read(CompareInput, Compare),
   'compare.homeIsRight': {
     ...read(z.object({ difference: DifferenceId }), z.object({ difference: Difference, day: CompareDay })),
     owners: true,

@@ -3,8 +3,9 @@
  *
  * Whombat's box opens Whombat's secure channel (Noise XX, Ed25519 identities) to the Home box with the link prologue
  * (`HOME_LINK_PROLOGUE`). Each side checks that the other's key is the one it kept at pairing and closes the
- * connection otherwise, before a frame is read. Frames are UTF-8 JSON, one per channel message. Whombat speaks first
- * (`hello`); the Home box answers `welcome`, or `refused` and closes.
+ * connection otherwise, before a frame is read. Frames are UTF-8 JSON, one per channel message, each at most
+ * `HOME_LINK_FRAME_MAX_BYTES`; a side closes the link on a bigger one. Whombat speaks first (`hello`); the Home box
+ * answers `welcome`, or `refused` and closes.
  *
  * Whombat asks for the apps (`ask` → `answer`), saying who asks; the Home box sends what changes (`live`). The Home
  * box asks Whombat for the few things it can't do itself, never being on the internet (`box_ask` → `box_answer`):
@@ -40,8 +41,11 @@ export const HomeAssistantAccess = z.object({
   token: z.string().min(16).max(1024),
 });
 
-/** Raw bytes in one chunk; base64 makes them at most 64 KiB of text. */
-export const HOME_LINK_CHUNK_BYTES = 49_152;
+/**
+ * Raw bytes in one chunk. Base64 makes them 43 692 characters, so a `chunk` frame stays well inside one channel message
+ * (`HOME_LINK_FRAME_MAX_BYTES`).
+ */
+export const HOME_LINK_CHUNK_BYTES = 32_768;
 const ChunkData = z
   .string()
   .max(Math.ceil(HOME_LINK_CHUNK_BYTES / 3) * 4)

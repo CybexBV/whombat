@@ -22,6 +22,7 @@ export const HOME_ERROR_CODES = [
   'expired',
   'busy',
   'home_assistant',
+  'too_big',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -60,6 +61,8 @@ export const HomeError = z.discriminatedUnion('code', [
     code: z.literal('home_assistant'),
     problem: z.enum(['not_connected', 'unreachable', 'refused']),
   }),
+  /** The answer would be bigger than `HOME_MESSAGE_MAX_BYTES` even cut short; the Home box logs it as its own fault. */
+  z.object({ code: z.literal('too_big') }),
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

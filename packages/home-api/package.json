@@ -34,7 +34,9 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@noble/hashes": "2.4.0",
     "@whombat/core": "workspace:*",
-    "@whombat/protocol": "workspace:*"
+    "@whombat/protocol": "workspace:*",
+    "@whombat/secure-channel": "workspace:*"
   }
 }

@@ -6,6 +6,7 @@ export * from './link.js';
 export * from './live.js';
 export * from './model.js';
 export * from './pairing.js';
+export * from './sizes.js';
 export * from './version.js';
 export * from './whombat.js';
 export * from './widgets.js';

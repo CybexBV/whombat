@@ -4,8 +4,10 @@ import {
   BOX_ASKS,
   type BoxAskName,
   HOME_LINK_CHUNK_BYTES,
+  HOME_LINK_FRAME_MAX_BYTES,
   HOME_LINK_PROLOGUE,
   HOME_PAIR_PROLOGUE,
+  homeJsonBytes,
   LinkFrame,
   PairFrame,
   PairRefused,
@@ -27,17 +29,18 @@ describe('the link between the boxes', () => {
     expect(LinkFrame.safeParse(anonymous).success).toBe(false);
   });
 
-  it('keeps chunks small', () => {
+  it('keeps a whole chunk frame inside one secure-channel message', () => {
     const chunk = (bytes: number) => ({
       t: 'chunk',
-      id: 'box-00000001',
-      seq: 0,
+      id: 'x'.repeat(64),
+      seq: 0xffff_ffff,
       last: false,
-      // Base64 of zero bytes: four characters for every three bytes.
-      data: 'A'.repeat((bytes / 3) * 4),
+      // Base64: four characters for every three bytes, padded.
+      data: 'A'.repeat(Math.ceil(bytes / 3) * 4),
     });
     expect(LinkFrame.safeParse(chunk(HOME_LINK_CHUNK_BYTES)).success).toBe(true);
     expect(LinkFrame.safeParse(chunk(HOME_LINK_CHUNK_BYTES + 3)).success).toBe(false);
+    expect(homeJsonBytes(chunk(HOME_LINK_CHUNK_BYTES))).toBeLessThan(HOME_LINK_FRAME_MAX_BYTES);
   });
 
   it('lets the Home box ask only for its backups, its updates and the time', () => {
@@ -87,7 +90,7 @@ describe('the link between the boxes', () => {
 
   it('has an example of every pairing frame and every reason to refuse one', () => {
     expect(new Set(PAIR_EXAMPLES.map((f) => f.t))).toEqual(
-      new Set(['pair_start', 'pair_share', 'pair_confirm', 'pair_done', 'pair_refused']),
+      new Set(['pair_ready', 'pair_start', 'pair_share', 'pair_confirm', 'pair_done', 'pair_refused']),
     );
     const reasons = PAIR_EXAMPLES.flatMap((f) => (f.t === 'pair_refused' ? [f.reason] : [])).sort();
     expect(reasons).toEqual(PairRefused.options.map((o) => o.shape.reason.value).sort());

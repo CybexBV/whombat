@@ -1095,12 +1095,18 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
     devDependencies:
+      '@noble/hashes':
+        specifier: 2.4.0
+        version: 2.4.0
       '@whombat/core':
         specifier: workspace:*
         version: link:../core
       '@whombat/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@whombat/secure-channel':
+        specifier: workspace:*
+        version: link:../secure-channel
 
   packages/node-io:
     devDependencies:
