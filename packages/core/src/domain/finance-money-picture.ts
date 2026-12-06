@@ -30,13 +30,31 @@ export const FinanceCompleteBlocker = z.discriminatedUnion('kind', [
     accountName: z.string().max(80).optional(),
     day: FinanceDate.nullable().optional(),
   }),
+  /** The statements simply end on `day` (the last day they cover): nothing is known after it yet. */
+  z.object({
+    kind: z.literal('statements_end'),
+    accountName: z.string().max(80).optional(),
+    day: FinanceDate,
+  }),
   z.object({
     kind: z.literal('unexplained_payments'),
     count: z.number().int().min(1),
     firstDay: FinanceDate,
   }),
+  /** Payments booked on suspense (*For my accountant*, *Decide later*) and not cleared yet. */
+  z.object({
+    kind: z.literal('set_aside_payments'),
+    count: z.number().int().min(1),
+    firstDay: FinanceDate,
+  }),
   z.object({
     kind: z.literal('waiting_documents'),
+    count: z.number().int().min(1),
+    firstDay: FinanceDate,
+  }),
+  /** Documents that still ask “Which business?”: they may be this business's. */
+  z.object({
+    kind: z.literal('unrouted_documents'),
     count: z.number().int().min(1),
     firstDay: FinanceDate,
   }),
@@ -76,8 +94,16 @@ export const FinancePeriodReadiness = z.object({
   noBankAccounts: z.boolean(),
   /** Bank lines in the period still waiting to be explained (`new` or `proposed`). */
   unexplainedPayments: z.number().int().min(0),
+  /**
+   * Bank lines in the period booked on suspense (*For my accountant*, *Decide later*) and not cleared by the period's
+   * end: explained to nobody yet, so never “every payment explained”. They don't hold `ready` up: the accountant gets
+   * them in the package.
+   */
+  setAsidePayments: z.number().int().min(0).optional(),
   /** Unbooked documents whose booking day falls in the period. */
   waitingDocuments: z.number().int().min(0),
+  /** Documents dated in the period that still ask “Which business?” (none of a business yet); they hold `ready` up. */
+  unroutedDocuments: z.number().int().min(0).optional(),
   /** VAT lines still waiting to be placed on this return. */
   reviewLines: z.number().int().min(0),
   /** True when the accountant's figures were imported or entered for this period. */
@@ -86,7 +112,10 @@ export const FinancePeriodReadiness = z.object({
   differencesOpen: z.number().int().min(0),
   /** Bookings in this period whose VAT is a guess for the accountant to check. */
   vatGuesses: z.number().int().min(0),
-  /** True when statements cover the period, no payments/documents/review lines wait, and no differences are open. */
+  /**
+   * True when statements cover the period, no payments, documents (also those asking “Which business?”) or review lines
+   * wait, and no differences are open.
+   */
   ready: z.boolean(),
 });
 export type FinancePeriodReadiness = z.infer<typeof FinancePeriodReadiness>;

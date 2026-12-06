@@ -8,9 +8,10 @@
  *   a stopped rule books nothing;
  * - a payment to a supplier that sends invoices waits quietly for two weeks, then asks, and the missing invoices list
  *   names it;
+ * - a payment put to *Decide later* where the owner keeps the books is a missing invoice, as one left for the accountant;
  * - *A customer paid* splits turnover and VAT at the rate the owner names (on suspense for *I don't know*), *A refund
- *   from a supplier* goes back on a cost without VAT; both only once the release gate allows them, and an older app
- *   never sees their origin.
+ *   from a supplier* goes back on a cost without VAT and on the accountant's list; both only once the release gate
+ *   allows them, and an older app never sees their origin, on a draft or on the accountant's list.
  * Needs Postgres: bank lines, drafts, entries, reversals and the write lock run against real rows and the pipeline.
  */
 import { addDays } from '@whombat/core/finance';
@@ -18,10 +19,16 @@ import { FINANCE_PAYMENT_RULES_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { NewerAutomationsGate } from '../../automations/release-gate';
-import { financeBankLines, financeBankRules, financeProposals } from '../../db/schema/index';
+import {
+  financeAdministrations,
+  financeBankLines,
+  financeBankRules,
+  financeProposals,
+} from '../../db/schema/index';
 import { TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
+import { financeCsv } from '../reports/csv';
 import { readPackageMissingInvoices } from '../reports/missing-invoices-package';
 import { matchStoredBankLines } from './bank-lines';
 
@@ -40,8 +47,8 @@ function nextIban(): string {
   return `NL${String(98 - Number(BigInt(digits) % 97n)).padStart(2, '0')}${bban}`;
 }
 
-async function business(name: string) {
-  const adminId = (await apiCall('finance.administrationsCreate', { body: kit.adminBody(name) }, MINOR))
+async function business(name: string, over: Parameters<typeof kit.adminBody>[1] = {}) {
+  const adminId = (await apiCall('finance.administrationsCreate', { body: kit.adminBody(name, over) }, MINOR))
     .administration.id as string;
   const bank = (
     await apiCall(
@@ -65,6 +72,31 @@ async function business(name: string) {
     });
   return { adminId, pay };
 }
+
+/** Posts the draft the owner's answer made on a payment. */
+async function post(bankLineId: string) {
+  const draft = await proposalOf(bankLineId);
+  if (!draft) throw new Error('no draft');
+  await apiCall(
+    'finance.proposalsApprove',
+    {
+      params: { proposalId: draft.id },
+      body: { expectedVersion: draft.version, idempotencyKey: `post-${draft.id}` },
+    },
+    MINOR,
+  );
+}
+
+type ListItem = { kind: string; bankLineId?: string | null; answer?: string | null };
+/** The accountant's list over the payments' year, as an app at `minor` reads it. */
+const accountantList = async (adminId: string, minor: number) =>
+  (
+    await apiCall(
+      'finance.reportsAccountant',
+      { query: { administrationId: adminId, from: '2026-01-01', to: '2026-12-31' } },
+      minor,
+    )
+  ).items as ListItem[];
 
 async function lineOf(id: string) {
   const [row] = await db().select().from(financeBankLines).where(eq(financeBankLines.id, id));
@@ -361,9 +393,46 @@ describe('payments to suppliers that send invoices', () => {
   });
 });
 
+describe('missing invoices where the owner keeps the books', () => {
+  it('lists a payment put to *Decide later*, as it lists one left for the accountant', async () => {
+    const { adminId, pay } = await business('Own Books Wait Biz', { officialFiler: 'whombat' });
+    const print = { name: 'Voorbeeld Drukwerk B.V.', iban: nextIban() };
+    const party = await kit.seedParty(adminId, print.name);
+    await kit.seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-02-01',
+      invoiceNumber: 'INV-DRUK-02',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+      supplierName: print.name,
+    });
+    const today = await kit.serverToday();
+    const later = await pay(-4_000, addDays(today, -30), print);
+    await apiCall(
+      'finance.bankAnswer',
+      { params: { bankLineId: later }, body: { answer: 'decide_later', expectedDraft: null } },
+      MINOR,
+    );
+    const missing = await apiCall(
+      'finance.missingInvoices',
+      {
+        query: {
+          administrationId: adminId,
+          from: addDays(today, -60),
+          to: today,
+        },
+      },
+      MINOR,
+    );
+    expect(missing.invoices).toMatchObject([{ bankLineId: later, state: 'for_accountant' }]);
+  });
+});
+
 describe('money in', () => {
   it('splits a customer’s payment at the rate the owner names, and parks “I don’t know” for the accountant', async () => {
-    const { pay } = await business('Money In Biz');
+    const { adminId, pay } = await business('Money In Biz');
     const customer = { name: 'Voorbeeldklant B.V.', iban: nextIban() };
     const paid = await pay(12_100, '2026-03-02', customer, 'Factuur 2026-014');
     const answers = await apiCall('finance.bankAnswers', { params: { bankLineId: paid } }, MINOR);
@@ -405,10 +474,19 @@ describe('money in', () => {
       MINOR,
     );
     expect((await proposalOf(unsure))?.lines.map((l) => l.accountCode)).toEqual(['1100', '1990']);
+
+    // Parked on suspense, it is on the accountant's list; an app from before the answer reads it without its name.
+    await post(unsure);
+    const parked = (items: ListItem[]) =>
+      items.find((i) => i.kind === 'suspense_open' && i.bankLineId === unsure);
+    expect(parked(await accountantList(adminId, MINOR))?.answer).toBe('customer_paid');
+    const olderParked = parked(await accountantList(adminId, MINOR - 1));
+    expect(olderParked).toBeDefined();
+    expect(olderParked?.answer).toBeNull();
   });
 
-  it('books a supplier’s refund back on a cost without VAT, and waits for the release gate', async () => {
-    const { pay } = await business('Refund Biz');
+  it('books a supplier’s refund back on a cost without VAT, lists it for the accountant, and waits for the release gate', async () => {
+    const { adminId, pay } = await business('Refund Biz');
     const refund = await pay(2_500, '2026-03-05', KPN, 'Terugbetaling');
     await apiCall(
       'finance.bankAnswer',
@@ -424,6 +502,24 @@ describe('money in', () => {
       ['1100', 2_500, 0, 'none'],
       [COST, 0, 2_500, 'none'],
     ]);
+    // Booked without VAT: the accountant's list asks to check its credit note's VAT, for an app that knows the answer.
+    await post(refund);
+    const listed = (items: ListItem[]) =>
+      items.find((i) => i.kind === 'cost_answer' && i.bankLineId === refund);
+    expect(listed(await accountantList(adminId, MINOR))).toMatchObject({ answer: 'supplier_refund' });
+    expect(listed(await accountantList(adminId, MINOR - 1))).toBeUndefined();
+    const [admin] = await db()
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, adminId));
+    if (!admin) throw new Error('no business');
+    const { csv } = await financeCsv(
+      db(),
+      admin,
+      { report: 'accountant', from: '2026-01-01', to: '2026-12-31' },
+      await kit.serverToday(),
+    );
+    expect(csv).toContain('refund from a supplier');
 
     const gated = await pay(3_000, '2026-03-06', KPN, 'Terugbetaling');
     await beforeMoneyIn(async () => {

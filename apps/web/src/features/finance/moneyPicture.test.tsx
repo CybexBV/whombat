@@ -192,6 +192,63 @@ describe('Overview money picture, completeness, foreign bank balances and per-bu
     expect(readiness.querySelector('[data-readiness-item="vat-guesses"]')?.textContent).toContain('3');
     expect(readiness.querySelector('[data-export-package="2026-Q3"]')).toBeTruthy();
   });
+
+  it('names payments set aside for the accountant and documents asking which business, never “every payment explained”', async () => {
+    open(`/finance?admin=${HOLD}`, FINANCE_MONEY_PICTURE_MINOR, async (call, res) => {
+      if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
+        const body = (await res.json()) as { businesses: FinanceBusinessFigures[] };
+        return jsonAnswer({
+          businesses: body.businesses.map((b) =>
+            b.administrationId === HOLD
+              ? {
+                  ...b,
+                  completeUpTo: {
+                    upTo: null,
+                    blocker: { kind: 'set_aside_payments', count: 2, firstDay: '2026-07-01' },
+                  },
+                  periodReadiness: {
+                    period: '2026-Q3',
+                    from: '2026-07-01',
+                    to: '2026-09-30',
+                    due: '2026-10-31',
+                    packagePeriod: '2026-Q3',
+                    filed: false,
+                    statementsCovered: true,
+                    statementGapsCount: 0,
+                    noBankAccounts: false,
+                    unexplainedPayments: 0,
+                    setAsidePayments: 2,
+                    waitingDocuments: 0,
+                    unroutedDocuments: 4,
+                    reviewLines: 0,
+                    hasAccountantFigures: true,
+                    differencesOpen: 0,
+                    vatGuesses: 0,
+                    ready: false,
+                  },
+                }
+              : b,
+          ),
+        });
+      }
+      return res;
+    });
+
+    const readiness = await waitFor(() => {
+      const el = document.querySelector('[data-period-readiness="2026-Q3"]') as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    const payments = readiness.querySelector('[data-readiness-item="payments"]')?.textContent ?? '';
+    expect(payments).toContain('2');
+    expect(payments).toContain('accountant');
+    expect(payments).not.toContain('explained');
+    const unrouted = readiness.querySelector('[data-readiness-item="unrouted-documents"]');
+    expect(unrouted?.textContent).toContain('4');
+    expect(unrouted?.querySelector('a')?.getAttribute('href')).toContain('admin=staging');
+    const strip = document.querySelector('[data-complete-blocker="set_aside_payments"]');
+    expect(strip?.textContent).toContain('accountant');
+  });
 });
 
 describe('Simpler Reports: 4 views, accountant sub-views, ICP gating, VAT details fold, 70% thresholds and P&L zero-net', () => {

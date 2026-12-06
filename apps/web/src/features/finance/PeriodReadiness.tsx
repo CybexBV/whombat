@@ -22,7 +22,7 @@ export function PeriodReadiness({
   fmt,
 }: {
   burrow: string;
-  admin: Pick<FinanceAdministration, 'id' | 'name' | 'fiscalYearStartMonth'>;
+  admin: Pick<FinanceAdministration, 'id' | 'name' | 'fiscalYearStartMonth' | 'officialFiler'>;
   readiness: FinancePeriodReadiness;
   /** Compact embeds inside Overview's business card; default renders its own card on VAT return. */
   compact?: boolean;
@@ -32,6 +32,11 @@ export function PeriodReadiness({
   const packageOn = protocolAtLeast(useSessionProtocol(), FINANCE_PERIOD_PACKAGE_MINOR);
   const pkg = usePackageDownload(burrow, admin, fmt);
   const pkgPeriod = readiness.packagePeriod as PackagePeriodKey;
+  // Payments on suspense wait for the accountant when one keeps the books, else in To do until the owner decides.
+  const setAside = readiness.setAsidePayments ?? 0;
+  const setAsideWords =
+    admin.officialFiler === 'accountant' ? 'fin.ready.setAsidePayments' : 'fin.ready.setAsidePaymentsLater';
+  const unrouted = readiness.unroutedDocuments ?? 0;
   const periodName = fmt.period(readiness.period);
   const subtitle = readiness.filed
     ? t('fin.ready.filed')
@@ -75,13 +80,23 @@ export function PeriodReadiness({
           data-readiness-item="payments"
           data-readiness-ok={readiness.unexplainedPayments === 0 ? '1' : '0'}
         >
-          <span className={cx(css.itemIcon, readiness.unexplainedPayments === 0 ? css.iconOk : css.iconWarn)}>
-            <Icon icon={readiness.unexplainedPayments === 0 ? Check : AlertCircle} size={15} />
+          <span
+            className={cx(
+              css.itemIcon,
+              readiness.unexplainedPayments !== 0 ? css.iconWarn : setAside === 0 ? css.iconOk : css.iconInfo,
+            )}
+          >
+            <Icon
+              icon={readiness.unexplainedPayments !== 0 ? AlertCircle : setAside === 0 ? Check : Info}
+              size={15}
+            />
           </span>
           <span className={cx(css.itemText, readiness.unexplainedPayments !== 0 && css.itemWarn)}>
-            {readiness.unexplainedPayments === 0
-              ? t('fin.ready.paymentsOk')
-              : fmt.tp('fin.ready.paymentsWait', readiness.unexplainedPayments)}
+            {readiness.unexplainedPayments !== 0
+              ? fmt.tp('fin.ready.paymentsWait', readiness.unexplainedPayments)
+              : setAside === 0
+                ? t('fin.ready.paymentsOk')
+                : fmt.tp(setAsideWords, setAside)}
           </span>
           {readiness.unexplainedPayments > 0 ? (
             <TabLink
@@ -93,6 +108,16 @@ export function PeriodReadiness({
             </TabLink>
           ) : null}
         </li>
+
+        {/* Payments set aside, beside payments not explained yet */}
+        {readiness.unexplainedPayments !== 0 && setAside > 0 ? (
+          <li className={css.item} data-readiness-item="set-aside-payments">
+            <span className={cx(css.itemIcon, css.iconInfo)}>
+              <Icon icon={Info} size={15} />
+            </span>
+            <span className={css.itemText}>{fmt.tp(setAsideWords, setAside)}</span>
+          </li>
+        ) : null}
 
         {/* Waiting documents */}
         <li
@@ -118,6 +143,21 @@ export function PeriodReadiness({
             </TabLink>
           ) : null}
         </li>
+
+        {/* Documents still asking which business they belong to: they may be this one's */}
+        {unrouted > 0 ? (
+          <li className={css.item} data-readiness-item="unrouted-documents" data-readiness-ok="0">
+            <span className={cx(css.itemIcon, css.iconWarn)}>
+              <Icon icon={AlertCircle} size={15} />
+            </span>
+            <span className={cx(css.itemText, css.itemWarn)}>
+              {fmt.tp('fin.ready.unroutedDocs', unrouted)}
+            </span>
+            <TabLink tab="todo" search={{ admin: 'staging' }} className={cx(fin.linkish, css.itemLink)}>
+              {t('fin.ready.openTodo')}
+            </TabLink>
+          </li>
+        ) : null}
 
         {/* VAT lines waiting for a decision */}
         {readiness.reviewLines > 0 ? (

@@ -7,7 +7,7 @@
  *   account; an older app sees such a choice as *Something else…* on that account and may still change it;
  * - *Private* takes the supplier's waiting invoices out of the business and marks the supplier;
  * - *Let my accountant decide* books with the invoice's VAT, and the VAT return and the accountant's list count it as
- *   a guess to check.
+ *   a guess to check, on screen and in their files.
  * Needs Postgres: the cards read the waiting drafts, the parties and the charts in one snapshot, and the choices
  * redraft and put documents aside in the same transaction.
  */
@@ -18,6 +18,7 @@ import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAccounts,
+  financeAdministrations,
   financeCounterparties,
   financeDocuments,
   financeDossierDocuments,
@@ -27,6 +28,7 @@ import {
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
+import { financeCsv } from '../reports/csv';
 import { financeSupplierChoice, financeSupplierChoices } from './supplier-choice';
 
 const t = useTestServer({ seed: true });
@@ -309,5 +311,21 @@ describe('Let my accountant decide', () => {
     expect(older.items.find((i: { kind: string }) => i.kind === 'suspense_open')).not.toHaveProperty(
       'vatGuess',
     );
+
+    // The files the accountant gets say so too: a count on the VAT return's, a count and the row on the list's.
+    const [row] = await db()
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, admin));
+    if (!row) throw new Error('no business');
+    const today = await kit.serverToday();
+    const vatCsv = (await financeCsv(db(), row, { report: 'vat', period: query.period }, today)).csv;
+    expect(vatCsv).toMatch(/vat guesses,+1,/);
+    const listCsv = (
+      await financeCsv(db(), row, { report: 'accountant', from: range.from, to: range.to }, today)
+    ).csv;
+    const guessed = listCsv.split('\n').filter((l) => l.includes('VAT is a guess'));
+    expect(guessed.map((l) => l.split(',')[0])).toEqual(['open suspense']);
+    expect(listCsv).toMatch(/^note,.*1 booking has VAT that is a guess/m);
   });
 });

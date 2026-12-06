@@ -59,6 +59,7 @@ import { tServer } from '../../i18n/catalog';
 import { ApiError, badRequest } from '../../lib/errors';
 import type { FinanceArchive } from '../archive';
 import { openItems } from '../booking/facts';
+import { vatGuessCount } from '../booking/suspense-clearing';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { accountantReport } from './accountant';
@@ -750,6 +751,7 @@ export async function* streamPeriodPackage(
       data: Awaited<ReturnType<typeof vatReturnWhole>>;
       comparison: FinanceComparison;
       scheme: VatCsvScheme;
+      vatGuesses: number;
     }[] = [];
     let differences: DifferenceExportRow[] = [];
     let waitingPeriods: string[] = [];
@@ -766,7 +768,9 @@ export async function* streamPeriodPackage(
           periodScheme: vatSchemeForRange(schemes, vat.from, vat.to, filing, admin.startDate),
           includesKor: rangeIncludesKor(schemes, vat.from, vat.to, filing, admin.startDate),
         };
-        vatReturns.push({ vat, data: await vatReturnWhole(tx, admin, vat.period), comparison, scheme });
+        const data = await vatReturnWhole(tx, admin, vat.period);
+        const vatGuesses = await vatGuessCount(tx, admin.id, data.report.from, data.report.to);
+        vatReturns.push({ vat, data, comparison, scheme, vatGuesses });
       }
       differences = differenceRows(live);
       waitingPeriods = differences.filter((d) => d.status === 'waiting').map((d) => d.period);
@@ -902,10 +906,18 @@ export async function* streamPeriodPackage(
     } else {
       const filing = (admin.vatFiling as VatFiling | null) ?? null;
       const several = snapshot.vatReturns.length > 1;
-      for (const { vat, data, comparison, scheme } of snapshot.vatReturns) {
+      for (const { vat, data, comparison, scheme, vatGuesses } of snapshot.vatReturns) {
         const suffix = several ? `-${vat.period}` : '';
         const dates = { period: vat.period, from: vat.from, to: vat.to };
-        const vatCsv = formatVatCsv(data.report, data.review, filing, admin.vatCashScheme, exp, scheme);
+        const vatCsv = formatVatCsv(
+          data.report,
+          data.review,
+          filing,
+          admin.vatCashScheme,
+          exp,
+          scheme,
+          vatGuesses,
+        );
         yield csvEntry(`reports/vat${suffix}.csv`, 'reports', vatCsv, {
           kind: 'report',
           report: 'vat',

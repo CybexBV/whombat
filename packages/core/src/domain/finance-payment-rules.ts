@@ -108,7 +108,10 @@ export const FinanceMissingInvoice = z.object({
   amount: MinorAmount,
   currency: CurrencyCode,
   name: Name,
-  /** `waiting`: still in To do; `no_invoice`: the owner said there is none; `for_accountant`: left to the accountant. */
+  /**
+   * `waiting`: still in To do; `no_invoice`: the owner said there is none; `for_accountant`: set aside on suspense (*For
+   * my accountant*, or *Decide later* where the owner keeps the books).
+   */
   state: z.enum(['waiting', 'no_invoice', 'for_accountant']),
 });
 export type FinanceMissingInvoice = z.infer<typeof FinanceMissingInvoice>;

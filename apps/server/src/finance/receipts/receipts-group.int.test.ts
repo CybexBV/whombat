@@ -10,9 +10,11 @@ import { FINANCE_DOCUMENT_GUESSES_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { financeItemWaits, financeProposals } from '../../db/schema/index';
+import { TEST_BURROW_ID } from '../../seed/test-world';
 import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { startFinance } from '../start';
+import { financeTodo } from '../todo';
 import { askFor, receiptsWorld } from './receipts-world';
 
 const t = useTestServer({ seed: true, app: true });
@@ -76,6 +78,24 @@ describe('the receipts’ group', () => {
     const after = await todo();
     expect(after.receiptGroups).toBeUndefined();
     expect(askFor(after.items, c)).toBeDefined();
+  });
+
+  it('beside the filter to a VAT period, where no card shows, counts each receipt as every other item', async () => {
+    await book({ shop: 'Periode Voorbeeld A', date: '2026-02-02', total: 1815 });
+    await book({ shop: 'Periode Voorbeeld B', date: '2026-02-03', total: 2025 });
+    const all = await todo();
+    const group = all.receiptGroups?.find((g) => g.administrationId === w.adminId);
+    expect(group?.count).toBeGreaterThanOrEqual(2);
+    const q1 = await financeTodo(
+      db(),
+      TEST_BURROW_ID,
+      { administrationId: w.adminId, limit: 100, period: '2026-Q1' },
+      undefined,
+      true,
+    );
+    // No card there: its receipts are counted, not left out for a card the list doesn't carry.
+    expect(q1.receiptGroups).toBeUndefined();
+    expect(q1.counts.choice - all.counts.choice).toBe(group?.count);
   });
 });
 

@@ -34,7 +34,7 @@ import type {
   QuestionReason,
   TodoGroup,
 } from '@whombat/core';
-import { FINANCE_ADMINISTRATIONS_MAX, FINANCE_BUSINESS_GROUP_MAX, FINANCE_SETUP_MAX } from '@whombat/core';
+import { FINANCE_ADMINISTRATIONS_MAX, FINANCE_SETUP_MAX } from '@whombat/core';
 import type { FinanceTodoList } from '@whombat/core/contracts';
 import {
   activeDeadlineReminders,
@@ -812,12 +812,10 @@ export async function financeTodo(
       (!query.reason || query.reason === 'choose_administration');
     const allGroups = groupsHide || groupsSent ? await businessGroupsOf(snapshot, burrowId) : null;
     const groups = groupsSent ? allGroups : null;
+    // A card stands for every question it counts, also those past the documents it lists: they wait for its next answer
+    // rather than also being rows of their own.
     const grouped = new Set(
-      groupsHide
-        ? (allGroups ?? []).flatMap((g) =>
-            g.members.slice(0, FINANCE_BUSINESS_GROUP_MAX).map((m) => m.dossierId),
-          )
-        : [],
+      groupsHide ? (allGroups ?? []).flatMap((g) => g.members.map((m) => m.dossierId)) : [],
     );
     const inGroup = (i: TodoPlace) =>
       i.kind === 'question' &&
@@ -825,9 +823,9 @@ export async function financeTodo(
       grouped.has(i.dossierId) &&
       i.questionId !== null &&
       reasonOf.get(i.questionId) === 'choose_administration';
-    const groupsStandIn = grouped.size > 0 && !query.reason && !period;
+    const groupsStandIn = grouped.size > 0 && !query.reason && !query.only && !period;
     // Receipts that ask how they were paid, one card per business (an app that reads it): the card stands for their rows
-    // and counts as one choice, beside everything or the choices; beside a filter their rows show instead.
+    // and counts as one choice, beside everything or the choices; beside a filter no card shows, and they count as rows.
     const scopedKeys = new Set(scoped.map((i) => i.key));
     const receiptGroups = guessesOn
       ? receiptGroupsOf(
@@ -1042,12 +1040,16 @@ export async function financeTodo(
     return {
       items,
       nextCursor: page.nextCursor,
-      // A group's questions, and a receipts' card's receipts, are counted as its card: the app counts it as one choice; a
-      // payment group is one choice.
+      // A group's questions, and a receipts' card's receipts, are counted as its card where it stands for them: the app
+      // counts it as one choice; a payment group is one choice. Beside a filter, where no card stands in, they count as
+      // every other item.
       counts: withPaymentGroups(
         todoCounts(
           scoped.filter(
-            (i) => !(groupsHide && inGroup(i)) && !inReceiptGroup.has(i.key) && !paymentStandsIn(i),
+            (i) =>
+              !(groupsStandIn && inGroup(i)) &&
+              !(receiptsStandIn && inReceiptGroup.has(i.key)) &&
+              !paymentStandsIn(i),
           ),
           reading,
         ),

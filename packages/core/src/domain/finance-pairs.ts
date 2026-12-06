@@ -104,11 +104,12 @@ export type CostAnswerLine = z.infer<typeof CostAnswerLine>;
 /**
  * On the accountant's list: a payment the owner booked as a cost without a receipt (*Receipt lost*, *No receipt for this
  * kind*), the whole posting, also when the owner changed it before posting or corrected its VAT after (`edited`: VAT
- * added, another account, a split, other words).
+ * added, another account, a split, other words). Also money in booked back on a cost as *A refund from a supplier*
+ * (`supplier_refund`, from session minor 107): booked without VAT, so its credit note's VAT is the accountant's to check.
  */
 export const CostAnswerItem = z.object({
   kind: z.literal('cost_answer'),
-  answer: z.enum(['receipt_lost', 'no_receipt_kind']),
+  answer: z.enum(['receipt_lost', 'no_receipt_kind', 'supplier_refund']),
   /** Posted from a later version than Whombat's answer, changed by hand, or corrected after posting. */
   edited: z.boolean(),
   entryId: FinanceEntryId,

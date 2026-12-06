@@ -47,7 +47,7 @@ export function formatMissingInvoicesCsv(
 const STATE_WORDS: Record<FinanceMissingInvoice['state'], string> = {
   waiting: 'no invoice yet',
   no_invoice: 'owner says there is no invoice',
-  for_accountant: 'left for the accountant',
+  for_accountant: 'set aside on suspense: no invoice yet',
 };
 
 /** The package's missing invoices: the period's payments of the business that have no invoice, as of today. */

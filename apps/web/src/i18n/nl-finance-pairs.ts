@@ -40,6 +40,8 @@ export const NL_FINANCE_PAIRS = {
   'fin.acct.note.documentDraft': 'Document nog niet geboekt',
   'fin.acct.kind.cost_answer.receipt_lost': 'Kosten zonder bonnetje: bonnetje kwijt',
   'fin.acct.kind.cost_answer.no_receipt_kind': 'Kosten zonder bonnetje: daar is er geen voor',
+  'fin.acct.kind.cost_answer.supplier_refund':
+    'Terugbetaling van een leverancier: controleer de btw op de creditnota',
   'fin.acct.note.changedByHand': 'Met de hand aangepast',
 
   // Cost answers (session minor 68)

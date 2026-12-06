@@ -201,7 +201,7 @@ export const FINANCE_RECEIPT_GROUP_MAX = 100;
  */
 export const FinanceReceiptGroup = z.object({
   administrationId: z.string(),
-  /** All the receipts that ask, also past the ones listed. */
+  /** How many receipts it lists: those past the bound stay rows of their own, counted there. */
   count: z.number().int().min(2),
   receipts: z.array(FinanceItemAsk).min(2).max(FINANCE_RECEIPT_GROUP_MAX),
 });

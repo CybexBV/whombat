@@ -10,7 +10,8 @@
  * - each payment booked as a cost without a receipt and posted (`cost_answer`), found by its origin whatever the owner
  *   made of it (a split across costs, part of it on a loan), with every line of its posting but the bank's; `edited`
  *   when it was posted from a later version, changed by hand or corrected after posting, as `accountant.ts` reads
- *   unedited.
+ *   unedited. So is each refund from a supplier booked back on a cost (*A refund from a supplier*): booked without VAT,
+ *   its credit note's VAT is the accountant's to check.
  *
  * A cost booking is any posting or draft that carries its bank line and books it on costs, whatever its kind. A booking
  * that carries the document itself is that document's booking, never a pair with it, and a booked document whose
@@ -119,7 +120,9 @@ export async function purchasePairItems(
   // Costs without a receipt, by their origin: whatever the owner split them into, apart from the pairs' cost shape.
   const answers = posted.flatMap((r) => {
     const origin = r.origin as DraftOrigin | null;
-    return origin?.kind === 'answer' && isCostAnswer(origin.answer) ? [{ ...r, answer: origin.answer }] : [];
+    return origin?.kind === 'answer' && (isCostAnswer(origin.answer) || origin.answer === 'supplier_refund')
+      ? [{ ...r, answer: origin.answer }]
+      : [];
   });
   const costs = [
     ...posted.map((r) => ({ ...r, isPosted: true as const })),

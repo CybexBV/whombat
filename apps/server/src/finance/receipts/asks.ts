@@ -604,12 +604,8 @@ export function receiptGroupsOf(found: readonly ItemAskFound[]): FinanceReceiptG
         (a.place.date ?? '').localeCompare(b.place.date ?? '') ||
         a.ask.dossierId.localeCompare(b.ask.dossierId),
     );
-    return [
-      {
-        administrationId,
-        count: sorted.length,
-        receipts: sorted.slice(0, FINANCE_RECEIPT_GROUP_MAX).map((f) => f.ask),
-      },
-    ];
+    // The card counts the receipts it lists: those past the bound stay rows of their own, counted there.
+    const receipts = sorted.slice(0, FINANCE_RECEIPT_GROUP_MAX).map((f) => f.ask);
+    return [{ administrationId, count: receipts.length, receipts }];
   });
 }

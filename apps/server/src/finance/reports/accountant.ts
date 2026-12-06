@@ -60,7 +60,9 @@ import { vatAccountantItems } from '../vat-filing/accountant';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import {
   type AdministrationRow,
+  isMoneyInAnswer,
   readsFinanceDocumentGuesses,
+  readsFinancePaymentRules,
   readsFinanceReceipts,
   readsFinanceRematch,
   readsFinanceVatFiled,
@@ -165,6 +167,8 @@ async function readAccountantReport(
   );
   // A booking whose VAT was taken from the document while its account waits says so, and is counted (an app that reads it).
   const guessesOn = readsFinanceDocumentGuesses(protocolMinor);
+  // An app from before the money-in answers doesn't know *A customer paid* (parked here for “I don't know”).
+  const moneyInOn = readsFinancePaymentRules(protocolMinor);
   const vatGuesses = new Set(openSuspenseInPeriod.flatMap((e) => (e.vatGuess ? [e.entryId] : []))).size;
   for (const e of openSuspenseInPeriod) {
     items.push({
@@ -179,7 +183,7 @@ async function readAccountantReport(
       credit: e.net < 0 ? -e.net : 0,
       counterpartyName: e.counterpartyName,
       description: e.description,
-      answer: e.answer,
+      answer: isMoneyInAnswer(e.answer) && !moneyInOn ? null : e.answer,
       isFallback: e.isFallback,
       ...(guessesOn && e.vatGuess ? { vatGuess: true as const } : {}),
     });
@@ -248,7 +252,10 @@ async function readAccountantReport(
     ...transitItems,
     ...docAnomalyGapItems,
     ...receiptItems,
-    ...pairItems,
+    // A refund booked back on a cost is listed (its credit note's VAT to check) only for an app that knows the answer.
+    ...(moneyInOn
+      ? pairItems
+      : pairItems.filter((i) => !(i.kind === 'cost_answer' && isMoneyInAnswer(i.answer)))),
     ...(vatFiled?.items ?? []),
   );
 
@@ -529,6 +536,9 @@ async function classifyBankLineEntries(
         case 'no_receipt_kind':
           // Listed as `cost_answer` with the double check's items; here only a document booked after it is looked for.
           checkDocFitAnswer = origin.answer;
+          break;
+        case 'supplier_refund':
+          // Listed as `cost_answer` with the double check's items: the credit note's VAT is for the accountant to check.
           break;
         case 'own_transfer':
           // Handled by `transit_unpaired` when unpaired >5d.

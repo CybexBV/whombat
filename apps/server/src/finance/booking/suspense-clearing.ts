@@ -404,6 +404,43 @@ export async function overviewResultNotes(
 }
 
 /**
+ * The days of `admin`'s bank lines dated in `[from, to]` (not `ignored`) that are booked onto suspense and still
+ * uncleared as of `asOf`: payments set aside for the accountant or to decide later, one day per line. Completeness and
+ * the accountant checklist count them apart from the payments nobody answered yet.
+ */
+export async function setAsidePaymentDays(
+  db: Reader,
+  adminId: string,
+  from: FinanceDate,
+  to: FinanceDate,
+  asOf: FinanceDate,
+): Promise<FinanceDate[]> {
+  if (from > to) return [];
+  const suspense = await loadSuspenseClearing(db, adminId);
+  const ids = [
+    ...new Set(
+      suspense.entries.flatMap((e) =>
+        e.bankLineId && isSuspenseUnclearedAsOf(e, asOf) ? [e.bankLineId] : [],
+      ),
+    ),
+  ];
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select({ day: financeBankLines.bookingDate })
+    .from(financeBankLines)
+    .where(
+      and(
+        eq(financeBankLines.adminId, adminId),
+        sql`${financeBankLines.id} = any(${sql.param(ids)}::text[])`,
+        gte(financeBankLines.bookingDate, from),
+        lte(financeBankLines.bookingDate, to),
+        ne(financeBankLines.status, 'ignored'),
+      ),
+    );
+  return rows.map((r) => r.day);
+}
+
+/**
  * Computes the narrower incoming-payment counts shared by `VatReport` and Overview's `vat` block over `[from, to]`:
  * - `incomingWaiting`: incoming bank lines (`amount > 0`, `>= startDate`, not `ignored`) in `[from, to]` that are not
  *   booked yet OR booked onto suspense and still uncleared as of `to`;
