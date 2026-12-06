@@ -25,6 +25,7 @@ import {
   vatPeriodOf,
   vatSchemeForRange,
 } from '@whombat/core/finance';
+import { coverageBank } from './financeFixtureMoneyCoverage';
 import { HOLD, TRADE, type World } from './financeFixtureWorld';
 
 const SHOWCASE_SWITCH = 'whombat:fixture-finance-money-picture';
@@ -340,7 +341,7 @@ export function enrichFixtureOverviewFigures(
 
   return {
     ...figures,
-    bank,
+    bank: coverageBank(admin.id, bank),
     payableDueSoon,
     completeUpTo,
     periodReadiness,
