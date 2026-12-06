@@ -29,7 +29,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { createProject, wakeProject } from './commands';
+import { createProject, stageStalled, wakeProject } from './commands';
 import { projectCommit } from './launch';
 import { bundleOf } from './questions';
 import { DAY_CAPS, newMilestone, RESERVED_EVENT_WAKES } from './record';
@@ -328,7 +328,8 @@ describe('wakes', () => {
     expect(Object.keys(m?.handoffs ?? {}).filter((k) => k.startsWith('woke:hard:backend:'))).toHaveLength(1);
     expect((await projectWakes()).length).toBe(before + 1);
 
-    // The second stall stops the milestone and tells the person.
+    // The second stall stops the milestone and tells the person. (The stand-in's new lead shows work going on, so the
+    // stall is the command's own, as the pass finds it.)
     const [r] = await db().select().from(projects).where(eq(projects.id, projectId));
     await db()
       .update(projects)
@@ -336,7 +337,12 @@ describe('wakes', () => {
         milestones: (r?.milestones ?? []).map((x) => ({ ...x, handoffs: { ...x.handoffs, eventAt: old } })),
       })
       .where(eq(projects.id, projectId));
-    await projectsPass(t.services);
+    const second = await t.commit(IDS.dusty, stageStalled, {
+      projectId,
+      stepId: m?.stepId as string,
+      since: old,
+    });
+    expect(second).toMatchObject({ status: 'ok', result: { next: 'stopped' } });
     const stopped = await row(projectId);
     expect(stopped).toMatchObject({ state: 'paused', pausedWhy: 'stalled' });
     expect(stopped.milestones[0]?.state).toBe('failed');

@@ -508,7 +508,7 @@ describe('the checks', () => {
 });
 
 describe('reviews', () => {
-  it('counts a review T3 Code refuses as a failed try, and starts the next one for the same commit', async () => {
+  it('counts a review T3 Code refuses as a hard try, and starts the next one for the same commit', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);
     const b1 = await push();
@@ -516,7 +516,7 @@ describe('reviews', () => {
     try {
       await hand(projectId, 'backend', b1);
       const { m } = await milestone(projectId);
-      expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
+      expect(m).toMatchObject({ state: 'running', fails: {}, handoffs: { backendHard: 1 } });
       expect(m.handoffs.backendCommit).toBe(b1);
     } finally {
       t3.knobs.missingBases = [];
@@ -524,7 +524,7 @@ describe('reviews', () => {
     await projectsPass(t.services);
     const review = await thread(projectId, 'review');
     expect((await launchOf(review))?.args.workspaceStrategy).toMatchObject({ baseRef: b1 });
-    expect((await milestone(projectId)).m.fails).toEqual({ backend: 1 });
+    expect((await milestone(projectId)).m).toMatchObject({ fails: {}, handoffs: { backendHard: 1 } });
   });
 });
 
