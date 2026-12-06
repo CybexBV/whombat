@@ -6,7 +6,13 @@
  * Optimistic: sending a message, reactions, approval decide / undo. The optimistic change is rolled
  * back on errors and on `pending_approval` / `blocked` outcomes.
  */
-import { type QueryKey, type UseMutationOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  type QueryKey,
+  type UseMutationOptions,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   type ApprovalResponse,
   type Bootstrap,
@@ -15,6 +21,7 @@ import {
   type ConversationKind,
   defaultNotifyLevel,
   type InboxResponse,
+  type Message,
   type NotifyLevel,
   type Plan,
   type Reaction,
@@ -37,13 +44,15 @@ import {
 import { burrowIdForSlug, cachedMe, patchEndpoint } from '../query/cache';
 import { markInboxReadAt } from '../query/inboxRead';
 import { queryKeys } from '../query/keys';
+import { refreshMessageReads, snapshotMessageEdit, trackPendingPin } from '../query/messageReads';
 import {
   addOptimisticMessage,
   applyOptimisticDecision,
   applyOptimisticGuideAnswer,
-  applyOptimisticPin,
+  applyOptimisticPinChange,
   applyReactionToggle,
   confirmOptimisticMessage,
+  findCachedMessage,
   findMessageConversationId,
   invalidateSnapshot,
   newClientId,
@@ -264,17 +273,30 @@ export function useReaction(
  * “More detail” under an agent's short reply (docs/decisions/concise-replies.md): the button goes at once (the
  * server's copy, marked asked), and the agent's “is thinking” follows over realtime.
  */
+type MessageMutationContext = { before: Message | null };
+
 export function useRequestMore(
   burrow: string,
-  options?: MutationOptions<CommitResult<ResponseData<typeof api.messages.more>>, { messageId: string }>,
+  options?: MutationOptions<
+    CommitResult<ResponseData<typeof api.messages.more>>,
+    { messageId: string },
+    MessageMutationContext
+  >,
 ) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  return useMutation<CommitResult<ResponseData<typeof api.messages.more>>, Error, { messageId: string }>({
+  return useMutation<
+    CommitResult<ResponseData<typeof api.messages.more>>,
+    Error,
+    { messageId: string },
+    MessageMutationContext
+  >({
     ...options,
+    onMutate: ({ messageId }) => ({ before: findCachedMessage(qc, messageId) }),
     mutationFn: (v) => client.request(api.messages.more, { params: { burrow, messageId: v.messageId } }),
     onSuccess: (result, v, context, ctx) => {
-      if (result.status === 'ok') upsertMessageEverywhere(qc, result.data.message);
+      if (result.status === 'ok')
+        upsertMessageEverywhere(qc, result.data.message, { ...context, change: 'more' });
       return options?.onSuccess?.(result, v, context, ctx);
     },
   });
@@ -296,16 +318,26 @@ export function useIgnoreQuestionOffered(): boolean {
  */
 export function useIgnoreQuestion(
   burrow: string,
-  options?: MutationOptions<CommitResult<ResponseData<typeof api.messages.ignore>>, { messageId: string }>,
+  options?: MutationOptions<
+    CommitResult<ResponseData<typeof api.messages.ignore>>,
+    { messageId: string },
+    MessageMutationContext
+  >,
 ) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  return useMutation<CommitResult<ResponseData<typeof api.messages.ignore>>, Error, { messageId: string }>({
+  return useMutation<
+    CommitResult<ResponseData<typeof api.messages.ignore>>,
+    Error,
+    { messageId: string },
+    MessageMutationContext
+  >({
     ...options,
+    onMutate: ({ messageId }) => ({ before: findCachedMessage(qc, messageId) }),
     mutationFn: (v) => client.request(api.messages.ignore, { params: { burrow, messageId: v.messageId } }),
     onSuccess: (result, v, context, ctx) => {
       if (result.status === 'ok') {
-        upsertMessageEverywhere(qc, result.data.message);
+        upsertMessageEverywhere(qc, result.data.message, { ...context, change: 'ignore' });
         for (const id of ['chats.threads', 'channels.threads'])
           void qc.invalidateQueries({ queryKey: queryKeys.scope(id) });
       }
@@ -327,19 +359,30 @@ export interface EditMessageVariables {
  */
 export function useEditMessage(
   burrow: string,
-  options?: MutationOptions<CommitResult<ResponseData<typeof api.messages.edit>>, EditMessageVariables>,
+  options?: MutationOptions<
+    CommitResult<ResponseData<typeof api.messages.edit>>,
+    EditMessageVariables,
+    ReturnType<typeof snapshotMessageEdit>
+  >,
 ) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  return useMutation<CommitResult<ResponseData<typeof api.messages.edit>>, Error, EditMessageVariables>({
+  return useMutation<
+    CommitResult<ResponseData<typeof api.messages.edit>>,
+    Error,
+    EditMessageVariables,
+    ReturnType<typeof snapshotMessageEdit>
+  >({
     ...options,
+    onMutate: ({ messageId }) => snapshotMessageEdit(qc, messageId),
     mutationFn: (v) =>
       client.request(api.messages.edit, {
         params: { burrow, messageId: v.messageId },
         body: { text: v.text },
       }),
     onSuccess: (result, v, context, ctx) => {
-      if (result.status === 'ok') upsertMessageEverywhere(qc, result.data.message);
+      if (result.status === 'ok')
+        upsertMessageEverywhere(qc, result.data.message, { ...context, change: 'edit' });
       return options?.onSuccess?.(result, v, context, ctx);
     },
   });
@@ -366,10 +409,7 @@ export function useDeleteMessage(
     onSuccess: (result, v, context, ctx) => {
       if (result.status === 'ok') {
         if (result.data.message) upsertMessageEverywhere(qc, result.data.message);
-        else {
-          cacheSyncState(qc).tombstones.add(v.messageId);
-          removeMessageEverywhere(qc, v.conversationId, v.messageId);
-        }
+        else removeMessageEverywhere(qc, v.conversationId, v.messageId);
       }
       return options?.onSuccess?.(result, v, context, ctx);
     },
@@ -381,32 +421,68 @@ export interface PinMessageVariables {
   pinned: boolean;
 }
 
+interface PinMessageContext {
+  snapshot: Snapshot | null;
+  tracking?: ReturnType<typeof trackPendingPin>;
+  release(): void;
+}
+
+const pinTurns = new WeakMap<QueryClient, Map<string, Promise<void>>>();
+
+/** Wait for the preceding pin command on this message to settle before taking a rollback snapshot. */
+async function waitForPinTurn(qc: QueryClient, messageId: string): Promise<() => void> {
+  let turns = pinTurns.get(qc);
+  if (!turns) {
+    turns = new Map();
+    pinTurns.set(qc, turns);
+  }
+  const previous = turns.get(messageId);
+  let done!: () => void;
+  const turn = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  turns.set(messageId, turn);
+  await previous;
+  return () => {
+    if (turns.get(messageId) === turn) turns.delete(messageId);
+    done();
+  };
+}
+
 /** Pin or unpin a message (`messages.pin`), shown at once and rolled back when refused. */
 export function usePinMessage(
   burrow: string,
   options?: MutationOptions<
     CommitResult<ResponseData<typeof api.messages.pin>>,
     PinMessageVariables,
-    { snapshot: Snapshot | null }
+    PinMessageContext
   >,
 ) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  const rollback = (snap: Snapshot | null | undefined) => {
-    if (!snap) return;
-    restore(qc, snap);
-    invalidateSnapshot(qc, snap);
-  };
   return useMutation<
     CommitResult<ResponseData<typeof api.messages.pin>>,
     Error,
     PinMessageVariables,
-    { snapshot: Snapshot | null }
+    PinMessageContext
   >({
     ...options,
-    onMutate: (v) => {
-      const me = cachedMe(qc, burrowIdForSlug(qc, burrow));
-      return { snapshot: applyOptimisticPin(qc, v.messageId, v.pinned, me) };
+    onMutate: async (v) => {
+      const release = await waitForPinTurn(qc, v.messageId);
+      try {
+        const me = cachedMe(qc, burrowIdForSlug(qc, burrow));
+        const pin = applyOptimisticPinChange(qc, v.messageId, v.pinned, me);
+        return {
+          snapshot: pin?.snapshot ?? null,
+          tracking: pin
+            ? trackPendingPin(qc, pin.before, pin.optimistic, pin.snapshot, cacheSyncState(qc).tombstones)
+            : undefined,
+          release,
+        };
+      } catch (error) {
+        release();
+        throw error;
+      }
     },
     mutationFn: (v) =>
       client.request(api.messages.pin, {
@@ -414,12 +490,24 @@ export function usePinMessage(
         body: { pinned: v.pinned },
       }),
     onSuccess: (result, v, context, ctx) => {
-      if (result.status === 'ok') upsertMessageEverywhere(qc, result.data.message);
-      else rollback(context?.snapshot);
+      try {
+        if (result.status === 'ok') {
+          const { message } = result.data;
+          context?.tracking?.confirm(message);
+          refreshMessageReads(qc, message);
+        } else context?.tracking?.rollback();
+      } finally {
+        context?.tracking?.stop();
+        context?.release();
+      }
       return options?.onSuccess?.(result, v, context, ctx);
     },
     onError: (error, v, context, ctx) => {
-      rollback(context?.snapshot);
+      try {
+        context?.tracking?.rollback();
+      } finally {
+        context?.release();
+      }
       return options?.onError?.(error, v, context, ctx);
     },
   });

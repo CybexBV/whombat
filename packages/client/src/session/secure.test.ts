@@ -988,13 +988,17 @@ describe('secure session: subscriptions', () => {
   function watch(session: ApplianceSession, topics: string[]) {
     const seen: unknown[] = [];
     const snapshots: string[] = [];
+    const snapshotTopics: string[][] = [];
     const ready: boolean[] = [];
     const handle = session.subscribe(topics, {
       onEvent: (e) => seen.push(e.event),
-      onSnapshotRequired: ({ reason }) => snapshots.push(reason),
+      onSnapshotRequired: ({ reason, topics }) => {
+        snapshots.push(reason);
+        snapshotTopics.push(topics);
+      },
       onReady: ({ resumed }) => ready.push(resumed),
     });
-    return { seen, snapshots, ready, handle };
+    return { seen, snapshots, snapshotTopics, ready, handle };
   }
   const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
@@ -1121,6 +1125,7 @@ describe('secure session: subscriptions', () => {
     await settle();
     const last = appliance.stats().subscribes.at(-1);
     expect(last?.topics).toEqual(['conv:c1', 'conv:c2']);
+    expect(w.snapshotTopics).toEqual([['conv:c1']]);
     appliance.publish('conv:c2', { type: 'x', n: 1 });
     await until(() => w.seen.length === 1);
     await settle();

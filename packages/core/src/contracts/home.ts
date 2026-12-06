@@ -51,6 +51,7 @@ import {
   ConnectionId,
   ConversationId,
   DeviceSkillProposalId,
+  EventId,
   MessageId,
   ThingWatchId,
   WidgetId,
@@ -703,7 +704,11 @@ export type ClearChatResponse = z.infer<typeof ClearChatResponse>;
 export const SettleThreadBody = z.object({ settled: z.boolean() });
 export type SettleThreadBody = z.infer<typeof SettleThreadBody>;
 /** The thread as it is now. */
-export const SettleThreadResponse = z.object({ thread: ChatThread });
+export const SettleThreadResponse = z.object({
+  thread: ChatThread,
+  /** Matches the live event when this command changed the thread. */
+  eventId: EventId.optional(),
+});
 export type SettleThreadResponse = z.infer<typeof SettleThreadResponse>;
 
 /**

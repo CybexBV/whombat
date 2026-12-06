@@ -1,4 +1,4 @@
-import { type InfiniteData, QueryClient } from '@tanstack/query-core';
+import { type InfiniteData, InfiniteQueryObserver, QueryClient } from '@tanstack/query-core';
 import {
   api,
   type ChatThread,
@@ -6,7 +6,7 @@ import {
   type MessagePage,
   type ThreadSettledHow,
 } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyRealtimeEvent, applyThreadSettle, upsertMessageEverywhere } from '../query/apply';
 import { infiniteEndpointKey, queryKeys } from '../query/keys';
 import { message, t } from '../test/fixtures';
@@ -131,6 +131,15 @@ describe('a settle in a cached list (CS-10)', () => {
     ]);
   });
 
+  it('orders threads that settled together by descending message ID', () => {
+    const time = settled(8);
+    const shelf = [[thread('msg_c', { settled: time }), thread('msg_a', { settled: time })]];
+    const change = { rootId: 'msg_b', settled: time, thread: thread('msg_b') };
+    expect(ids(threadPagesSettled(shelf, change, { state: 'settled' }, true))).toEqual([
+      ['msg_c', 'msg_b', 'msg_a'],
+    ]);
+  });
+
   it('leaves out a thread that belongs on a page not loaded or about another subject, and asks again for one it doesn’t know', () => {
     const shelf = [[thread('msg_x', { settled: settled(8) })]];
     const old = { rootId: 'msg_old', settled: settled(1), thread: thread('msg_old') };
@@ -216,6 +225,39 @@ describe('a settle in every cached read (AP-6158)', () => {
       settled: settled(10),
     } as never);
     expect([open()?.threads.length, shelf()?.threads.length, open()?.settledCount]).toEqual([1, 2, 4]);
+  });
+
+  it('keeps a pending settle in a late list response while the command awaits an answer', async () => {
+    const { qc, shelf } = world();
+    const before = shelf();
+    if (!before) throw new Error('Expected the cached Settled page');
+    let finish!: (page: ChatThreadsResponse) => void;
+    const response = new Promise<ChatThreadsResponse>((resolve) => {
+      finish = resolve;
+    });
+    const queryFn = vi.fn(async () => before).mockImplementationOnce(() => response);
+    const list = new InfiniteQueryObserver(qc, {
+      queryKey: key('settled'),
+      staleTime: Infinity,
+      initialPageParam: undefined,
+      getNextPageParam: () => undefined,
+      queryFn,
+    });
+    const stop = list.subscribe(() => {});
+    try {
+      const read = list.refetch();
+      const change = { room: 'chat', rootId: 'msg_b', settled: settled(10), optimistic: true } as const;
+      applyThreadSettle(qc, change);
+      finish(before);
+      await read;
+      expect(shelf()?.threads.map((row) => row.rootId)).toEqual(['msg_b', 'msg_x']);
+      expect(shelf()?.settledCount).toBe(4);
+      expect(queryFn).toHaveBeenCalledOnce();
+    } finally {
+      finish(before);
+      stop();
+      qc.clear();
+    }
   });
 
   it('opens it again from a frame (a new message in it, another device), the count down once', () => {

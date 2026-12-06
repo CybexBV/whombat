@@ -33,6 +33,7 @@ import {
   ConnectionId,
   ConversationId,
   DispatchId,
+  EventId,
   MessageId,
   NotificationId,
   PrincipalId,
@@ -263,6 +264,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     room: ChatRoom,
     rootId: MessageId.nullable(),
     settled: ThreadSettle.nullable(),
+    eventId: EventId.optional(),
   }),
   /**
    * A thread of the viewer's Chat moved to Code or back (3.20). Never sent since one Chat (Whombat one-chat.md); goes
@@ -308,6 +310,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     conversationId: ConversationId,
     rootId: MessageId.nullable(),
     settled: ThreadSettle.nullable(),
+    eventId: EventId.optional(),
   }),
   /**
    * Something in Finance changed (session minor 30; Whombat finance.md): the switch, an administration, a document, a

@@ -148,6 +148,8 @@ export interface FakeApplianceOptions {
   admit?: (who: FakeEndpoint) => { account: FakeAccount } | 'not_enrolled' | 'revoked';
   /** Frame delivery delay, ms (default 0 = next microtask). */
   latencyMs?: number;
+  /** Topics this appliance refuses to subscribe to. */
+  deniedTopics?: readonly string[];
   /** The box's direct ways in, as `welcome.direct` says on the app channel (CT-1252). Default: none (null). */
   direct?: DirectAddresses | null;
   /** What `welcome.edition` says (CT-1300); absent says none, as a 1.0 box (read as `commercial`). */
@@ -950,7 +952,10 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
 
     subscribe(m: Extract<ClientMessage, { t: 'subscribe' }>) {
       subscribes.push({ sub: m.sub, topics: [...m.topics], after: m.after ?? null, at: Date.now() });
-      const topics = new Set(m.topics);
+      const denied = m.topics
+        .filter((topic) => options.deniedTopics?.includes(topic))
+        .map((topic) => ({ topic, reason: 'forbidden' as const }));
+      const topics = new Set(m.topics.filter((topic) => !options.deniedTopics?.includes(topic)));
       // Subscribing again replaces it; until it is answered `subscribed`, nothing is subscribed.
       this.subs.delete(m.sub);
       if (repeatSnapshots > 0) {
@@ -967,7 +972,7 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
           if (e.cursor > after.n && topics.has(e.topic) && !this.sendEvent(m.sub, e)) return;
       }
       this.subs.set(m.sub, topics);
-      this.send({ t: 'subscribed', sub: m.sub, cursor: cursorOf(cursor), denied: [] });
+      this.send({ t: 'subscribed', sub: m.sub, cursor: cursorOf(cursor), denied });
     }
 
     /** `snapshot_required` at cursor `at`; the subscription is dropped, as the runtime does (nothing is subscribed meanwhile). */

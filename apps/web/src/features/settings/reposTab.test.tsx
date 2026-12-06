@@ -79,4 +79,29 @@ describe('New repository', () => {
       (within(again).getByRole('button', { name: 'Create repository' }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
+
+  it('cancels the new-repository highlight timer when leaving the screen', async () => {
+    const user = userEvent.setup();
+    const { services } = world();
+    const app = renderApp('/connections?connection=github', services);
+    await user.click(await screen.findByRole('button', { name: 'New repository' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New repository' });
+    await user.type(within(dialog).getByLabelText('Name'), 'site');
+    const schedule = vi.spyOn(window, 'setTimeout');
+    const cancel = vi.spyOn(window, 'clearTimeout');
+    let timer: number | undefined;
+    try {
+      await user.click(within(dialog).getByRole('button', { name: 'Create repository' }));
+      await screen.findByText(/^Created site\. \S+ can work in it now\.$/);
+      const call = schedule.mock.calls.findIndex(([, delay]) => delay === 2_400);
+      timer = schedule.mock.results[call]?.value;
+      expect(timer).toBeDefined();
+      app.unmount();
+      expect(cancel).toHaveBeenCalledWith(timer);
+    } finally {
+      if (timer !== undefined) window.clearTimeout(timer);
+      cancel.mockRestore();
+      schedule.mockRestore();
+    }
+  });
 });

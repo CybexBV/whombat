@@ -74,7 +74,27 @@ export function createDraftStore(input: {
   let timer: unknown = null;
   let disposed = false;
   let isLoaded = false;
+  let generation = 0;
+  let offWipe: (() => void) | null = null;
   const listeners = new Set<() => void>();
+
+  const clearPending = () => {
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  };
+  const finishedLoading = () => {
+    isLoaded = true;
+    for (const l of [...listeners]) l();
+    listeners.clear();
+  };
+  const watchWipe = () => {
+    offWipe ??= box.onWipe(() => {
+      generation++;
+      clearPending();
+      drafts = {};
+      finishedLoading();
+    });
+  };
 
   const write = async () => {
     timer = null;
@@ -86,15 +106,20 @@ export function createDraftStore(input: {
     ).catch(() => {});
   };
   const schedule = () => {
-    if (timer !== null) clearTimer(timer);
-    timer = setTimer(() => void write(), DRAFT_SAVE_MS);
+    clearPending();
+    const started = generation;
+    timer = setTimer(() => {
+      if (started === generation) void write();
+    }, DRAFT_SAVE_MS);
   };
 
   return {
     get: (key) => drafts[key]?.text ?? '',
     set(key, text) {
+      if (disposed) return;
       const had = drafts[key]?.text ?? '';
       if (had === text || (!had && !text.trim())) return;
+      watchWipe();
       if (text.trim()) drafts = { ...drafts, [key]: { text, at: now() } };
       else {
         const { [key]: _gone, ...rest } = drafts;
@@ -103,12 +128,13 @@ export function createDraftStore(input: {
       schedule();
     },
     async load() {
-      const kept = await box.load<Record<string, Draft>>(scope, DRAFTS_NAME).catch(() => null);
       if (disposed) return;
+      watchWipe();
+      const started = generation;
+      const kept = await box.load<Record<string, Draft>>(scope, DRAFTS_NAME).catch(() => null);
+      if (disposed || started !== generation) return;
       if (kept && typeof kept === 'object') drafts = { ...keptDrafts(kept, now()), ...drafts };
-      isLoaded = true;
-      for (const l of [...listeners]) l();
-      listeners.clear();
+      finishedLoading();
     },
     async flush() {
       if (timer === null) return;
@@ -117,8 +143,9 @@ export function createDraftStore(input: {
     },
     dispose() {
       disposed = true;
-      if (timer !== null) clearTimer(timer);
-      timer = null;
+      clearPending();
+      offWipe?.();
+      offWipe = null;
       listeners.clear();
     },
     loaded: () => isLoaded,

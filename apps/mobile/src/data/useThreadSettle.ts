@@ -3,14 +3,23 @@
  * `chats.settle` with the room changed at once — the thread leaves Chat or Feedback for Settled or comes back, the
  * thread's own screen shows its state — and put back when it is refused, whose
  * words show as a toast. Settling says “Thread settled.” with Undo for 5 s and the success haptic. A `chat.settled`
- * frame from another device, a new message or the automatic round changes the same caches
- * (`useChatSettledFrames`, mounted once beside the navigator); the shared handler reads the lists again after it. And
- * Profile → CHAT's switches (`useSaveChatPreferences`).
+ * frame from another device, a new message or the automatic round changes the same caches through the shared client.
+ * Profile → CHAT's switches are saved here too.
  */
 import { type InfiniteData, type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { threadOfMessage } from '@whombat/client';
-import { endpointQueries, patchEndpoint, patchMessages, queryKeys } from '@whombat/client/query';
-import { useRealtimeEvent, useWhombat } from '@whombat/client/react';
+import {
+  applyThreadSettle,
+  cacheSyncState,
+  endpointQueries,
+  invalidateAfterFetch,
+  patchEndpoint,
+  patchMessages,
+  queryKeys,
+  refreshMessageReads,
+  trackThreadSettlement,
+} from '@whombat/client/query';
+import { useWhombat } from '@whombat/client/react';
 import {
   api,
   type Bootstrap,
@@ -69,7 +78,7 @@ function cachedThread(qc: QueryClient, rootId: string, room: ChatRoom | null): C
  * A settle or Open again in every cached copy: the thread's first message (the room, its thread, a single read) and
  * every `chats.threads` list (`threadsWithSettle`); a list it can't make right here is read again.
  */
-export function applySettle(qc: QueryClient, change: SettleChange, room: ChatRoom | null): void {
+function applySettle(qc: QueryClient, change: SettleChange, room: ChatRoom | null): void {
   patchMessages({ qc }, (m) => messageWithSettle(m, change.rootId, change.settled));
   let stale = false;
   patchEndpoint<ThreadsData>(qc, 'chats.threads', (d, key) => {
@@ -109,15 +118,18 @@ export function useSettleThread() {
       const before = cachedThread(qc, rootId, room);
       const previous: ThreadSettle | null = before?.settled ?? null;
       const next: ThreadSettle | null = settled ? { at: clock().toISOString(), how: 'person' } : null;
+      const settlement = trackThreadSettlement(qc, rootId, next);
       // The shelf's count: one more for a thread that wasn't settled, one less for one opened again.
       const delta = settled ? (previous ? 0 : 1) : previous ? -1 : 0;
       applySettle(qc, { rootId, settled: next, thread: before, delta }, room);
-      const putBack = () =>
+      const putBack = () => {
+        if (cacheSyncState(qc).tombstones.has(rootId)) return;
         applySettle(
           qc,
           { rootId, settled: previous, thread: before, delta: delta === 1 ? -1 : delta ? 1 : 0 },
           room,
         );
+      };
       if (settled) {
         haptic('success');
         if (options.undo !== false)
@@ -130,52 +142,43 @@ export function useSettleThread() {
         .request(api.chats.settle, { params: { burrow: slug, rootId }, body: { settled } })
         .then((result) => {
           if (result.status !== 'ok') {
-            putBack();
+            settlement.refuse(putBack);
             const said = outcomeText(result, locale);
             if (said) showToast(said.body);
             return;
           }
-          // The server's own settle (its time) everywhere.
-          const thread = result.data.thread;
-          applySettle(qc, { rootId, settled: thread.settled ?? null, thread, delta: 0 }, room);
+          const { thread } = result.data;
+          const observed = settlement.confirm(thread.settled ?? null, result.data.eventId);
+          if (observed.apply)
+            applyThreadSettle(
+              qc,
+              {
+                room: thread.room,
+                rootId,
+                conversationId: thread.conversationId,
+                settled: observed.settled,
+                thread,
+              },
+              cacheSyncState(qc).tombstones,
+            );
+          if (observed.refresh)
+            refreshMessageReads(qc, {
+              id: rootId,
+              conversationId: thread.conversationId,
+              threadRootId: null,
+            });
           options.onDone?.();
         })
         .catch((error: unknown) => {
-          putBack();
+          settlement.refuse(putBack);
           // The refusal in the server's words (“Dusty is still working on this.”).
           showToast(errorText(error, locale));
         })
-        .finally(() => void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.threads') }));
+        .finally(() => invalidateAfterFetch(qc, endpointQueries(qc, 'chats.threads')));
     },
     [client, qc, slug, clock, locale],
   );
   return run;
-}
-
-/**
- * `chat.settled` on this phone (AP-6158): one thread's new state in every cached copy at once; several at once
- * (`rootId` null: Settle finished threads, the automatic round) read every thread screen's head again, as the shared
- * handler reads the room and the lists.
- */
-export function useChatSettledFrames(): void {
-  const qc = useQueryClient();
-  useRealtimeEvent('chat.settled', (e) => {
-    if (!e.rootId) {
-      void qc.invalidateQueries({ queryKey: queryKeys.scope('messages.thread') });
-      return;
-    }
-    applySettle(
-      qc,
-      { rootId: e.rootId, settled: e.settled, thread: cachedThread(qc, e.rootId, e.room), delta: 0 },
-      e.room,
-    );
-  });
-}
-
-/** Mounted once beside the navigator: no screen of its own. */
-export function ChatSettledBridge(): null {
-  useChatSettledFrames();
-  return null;
 }
 
 /**

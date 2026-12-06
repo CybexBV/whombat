@@ -224,8 +224,9 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
  */
 export const BOX_WEBPUSH_MINOR = 89;
 
+// Minor 102 matches Settle and Open again results to their live events.
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 101 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 102 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
