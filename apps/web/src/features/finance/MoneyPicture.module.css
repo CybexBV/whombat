@@ -1,0 +1,194 @@
+/* Overview → Money picture row (Yours to spend, Keep aside, Coming in) and its unfolded Why? sum. Tokens only. */
+.card {
+  overflow: hidden;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 18px 22px 20px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.cell + .cell {
+  border-left: 1px solid var(--line);
+}
+
+a.cell:hover {
+  background: var(--sel);
+}
+
+a.cell:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.big {
+  margin: 8px 0 4px;
+  font: 500 30px var(--font-mono);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.bigText {
+  margin: 10px 0 4px;
+  font: 600 20px var(--font-sans);
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.val {
+  margin: 10px 0 4px;
+  font: 500 24px var(--font-mono);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.sub {
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.subWarn {
+  color: var(--warn-text);
+}
+
+.whyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: 500 12px var(--font-sans);
+  cursor: pointer;
+}
+
+.whyBtn:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.whyBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.why {
+  padding: 16px 22px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--sf2);
+}
+
+.whyHead {
+  margin: 0 0 10px;
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sumList {
+  display: grid;
+  gap: 6px;
+  max-width: 560px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sumRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.sumAmt {
+  flex: none;
+  font: 400 14px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sumTotal {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line2);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sumTotal .sumAmt {
+  font-weight: 600;
+}
+
+.notes {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.noteWarn {
+  color: var(--warn-text);
+}
+
+@media (max-width: 720px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cell {
+    padding: 16px 18px;
+  }
+
+  .cell + .cell {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .big {
+    font-size: 26px;
+  }
+
+  .val {
+    font-size: 22px;
+  }
+
+  .whyBtn {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .why {
+    padding: 14px 18px 16px;
+  }
+}

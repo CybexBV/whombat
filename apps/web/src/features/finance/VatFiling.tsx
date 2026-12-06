@@ -16,7 +16,7 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { monthOf } from '@whombat/core/finance';
-import { AlertTriangle, Info, Stamp } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Info, Stamp } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -118,6 +118,7 @@ function NotFiled({
   onMark: () => void;
 }) {
   const { t } = fmt;
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // An account without statements up to the end is confirmed in the dialog; anything else waits.
   const waits = view.blocks.some((b) => !quietBlock(b));
   return (
@@ -205,9 +206,30 @@ function NotFiled({
         ) : null}
       </div>
       {view.preview.kind === 'lines' ? (
-        <div data-vat-preview="lines">
-          <div className={css.listHead}>{t('fin.vf.preview', { day: fmt.dayShort(view.settlementDay) })}</div>
-          <SettlementLines lines={view.preview.lines} admin={admin} fmt={fmt} />
+        <div className={css.detailsWrap}>
+          <div className={css.detailsRow}>
+            <span className={css.detailsNote}>
+              {t('fin.vf.previewSummary', { day: fmt.dayShort(view.settlementDay) })}
+            </span>
+            <button
+              type="button"
+              className={css.detailsBtn}
+              aria-expanded={detailsOpen}
+              data-vat-accounting-details=""
+              onClick={() => setDetailsOpen((v) => !v)}
+            >
+              <span>{t(detailsOpen ? 'fin.vf.accountingDetailsHide' : 'fin.vf.accountingDetails')}</span>
+              <Icon icon={detailsOpen ? ChevronUp : ChevronDown} size={14} />
+            </button>
+          </div>
+          {detailsOpen ? (
+            <div data-vat-preview="lines">
+              <div className={css.listHead}>
+                {t('fin.vf.preview', { day: fmt.dayShort(view.settlementDay) })}
+              </div>
+              <SettlementLines lines={view.preview.lines} admin={admin} fmt={fmt} />
+            </div>
+          ) : null}
         </div>
       ) : view.preview.kind === 'nothing' ? (
         <p className={cx(fin.shadow, css.pad)} data-vat-preview="nothing">

@@ -19,6 +19,7 @@ import {
   periodKind,
   periodRange,
   type VatSettlementPlan,
+  vatDueDate,
   vatSchemeForRange,
   vatSettlementDay,
 } from '@whombat/core/finance';
@@ -29,7 +30,7 @@ import { inSnapshot } from '../ledger/snapshot';
 import { accountantReport } from '../reports/accountant';
 import { type VatReviewLine, vatReturnWhole } from '../reports/vat';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import type { AdministrationRow } from '../views';
+import { type AdministrationRow, readsFinanceMoneyPicture } from '../views';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
 import { statementGaps } from './coverage';
@@ -60,6 +61,7 @@ import {
   vatPeriodsBack,
 } from './movement';
 import { filedSettlementPlan, settlementPlanOf } from './plan';
+import { periodReadinessOf } from './readiness';
 import { filingCorrection, previewLines, toLateDocument } from './status';
 
 type Reader = Db | Tx;
@@ -442,11 +444,23 @@ async function readFilingView(
     settlementDay: facts.settlementDay,
     lateDocuments: late.map(toLateDocument),
   };
+  const wantsReadiness = readsFinanceMoneyPicture(ctx.protocolMinor);
+  const due = unavailable === 'no_regular_return' || unavailable === 'unity' ? null : vatDueDate(period);
   if (filing) {
-    const [paidBy, filed, now] = await Promise.all([
+    const [paidBy, filed, now, readiness] = await Promise.all([
       paidOnPeriod(db, admin.id, facts.chart, [period]),
       filedSettlementPlan(db, admin.id, filing, facts.chart, cadenceOn, facts.closed),
       filedRubricsNow(db, admin, dating, filing, facts.rubrics),
+      wantsReadiness
+        ? periodReadinessOf(db, ctx.timeZone, admin, period, {
+            due,
+            filed: true,
+            quietAccountIds: new Set(filing.quietAccounts.map((q) => q.bankAccountId)),
+            reviewLines: facts.review.length,
+            cadenceOn,
+            closed: facts.closed,
+          })
+        : Promise.resolve(undefined),
     ]);
     return {
       ...view,
@@ -459,12 +473,25 @@ async function readFilingView(
         filing.fiveG !== null && filed.plan.kind === 'nothing',
       ),
       correction: filingCorrection(filing, fiveGWholeOf(now), ctx.today),
+      ...(readiness ? { readiness } : {}),
     };
   }
   const plan = settlementPlanOf(facts, (facts.fiveGWhole ?? 0) * 100);
+  const [blocks, readiness] = await Promise.all([
+    filingBlocks(db, admin, period, facts, plan, ctx.timeZone),
+    wantsReadiness
+      ? periodReadinessOf(db, ctx.timeZone, admin, period, {
+          due,
+          filed: false,
+          reviewLines: facts.review.length,
+          cadenceOn,
+          closed: facts.closed,
+        })
+      : Promise.resolve(undefined),
+  ]);
   return {
     ...view,
-    blocks: await filingBlocks(db, admin, period, facts, plan, ctx.timeZone),
+    blocks,
     preview:
       plan.kind === 'lines'
         ? {
@@ -474,6 +501,7 @@ async function readFilingView(
             difference: plan.difference,
           }
         : plan,
+    ...(readiness ? { readiness } : {}),
   };
 }
 

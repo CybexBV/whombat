@@ -199,6 +199,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * rows, which leave the list and the counts.
  * Minor 100 (`FINANCE_SAME_WAY_MINOR`) is the obvious bank answer first and the same answer for the rest: To do's
  * `sureAnswer` on a bank line, `sameWay` on `finance.bankAnswer`'s reply and `finance.bankAnswerSame`.
+ * Minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) is Finance's money picture, complete-up-to and period readiness:
+ * `payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales` and `bank.otherCurrencies` on Overview, the
+ * rough tax `estimate` on *Keep aside*, and `readiness` on `finance.vatFiling`.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -224,9 +227,17 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
  */
 export const BOX_WEBPUSH_MINOR = 89;
 
-// Minor 104 adds Whombat Home pairing and relay over `homeBox.call`, `homeBox.message`, and the `homebox:<burrowId>` topic.
+// Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 104 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 109 };
+
+/**
+ * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's
+ * `payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales` and `bank.otherCurrencies`, *Keep aside*'s rough
+ * tax `estimate` (included in `setAside.amount` here and omitted below), and `readiness` on `finance.vatFiling`. Below
+ * it every new field is omitted.
+ */
+export const FINANCE_MONEY_PICTURE_MINOR = 109;
 
 /**
  * Session protocol minor (major 5) for Whombat Home (docs/decisions/home.md): the `homeBox.call` session request,

@@ -1327,6 +1327,10 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
       },
     });
     await waitFor(() => expect(document.querySelector('[data-finance-tile="result"]')).not.toBeNull());
+    // Small-print caveats move behind the card's Why? fold so each tile stays one line.
+    const whyBtn = document.querySelector<HTMLButtonElement>('[data-business-why]');
+    expect(whyBtn).not.toBeNull();
+    await user.click(whyBtn as HTMLButtonElement);
     expect(document.querySelector('[data-result-before-vpb]')).not.toBeNull();
     expect(screen.getAllByText(/before corporate tax/i).length).toBeGreaterThan(0);
   });

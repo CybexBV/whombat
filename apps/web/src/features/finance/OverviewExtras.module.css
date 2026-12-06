@@ -1,0 +1,84 @@
+/* Overview business card extras: Complete up to strip, foreign-only bank label, and card-level Why? fold. Tokens only. */
+.complete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.complete b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.completeBlock {
+  color: var(--mut);
+}
+
+.foreignVal {
+  display: block;
+  margin: 8px 0 4px;
+  color: var(--ink);
+  font: 600 17px var(--font-sans);
+  line-height: 1.25;
+}
+
+.whyBar {
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sf);
+}
+
+.whyToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: 500 13px var(--font-sans);
+  cursor: pointer;
+}
+
+.whyToggle:hover {
+  text-decoration: underline;
+}
+
+.whyToggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.whyList {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0 2px;
+  padding: 0;
+  list-style: none;
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.whyWarn {
+  color: var(--warn-text);
+}
+
+@media (max-width: 720px) {
+  .complete,
+  .whyBar {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .whyToggle {
+    min-height: 36px;
+  }
+}

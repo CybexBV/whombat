@@ -9,8 +9,10 @@ import type {
   FinanceTaxAssessment,
   FinanceTaxAssessmentKind,
   FinanceTaxAssessments,
+  FinanceTaxEstimate,
+  FormKind,
 } from '@whombat/core';
-import { fiscalYearOf, fiscalYearRange, MoneyRangeError } from '@whombat/core/finance';
+import { estimateTax, fiscalYearOf, fiscalYearRange, MoneyRangeError } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -126,15 +128,29 @@ export async function taxAssessmentsOf(
   };
 }
 
+export interface SetAsideEstimateOptions {
+  /** Result so far this fiscal year, in cents. */
+  resultCents: number;
+  /** False for a BV once corporate tax (account 9000) is posted in the fiscal year. */
+  beforeCorporateTax?: boolean | undefined;
+  /** True when the business stopped before its books began. */
+  stoppedBeforeBooks?: boolean | undefined;
+  /** Whether the caller reads the rough tax estimate (session minor 109+). */
+  includeEstimate: boolean;
+}
+
 /**
  * What to set aside for one business today, or null when there is nothing it could count: books not kept in euros,
  * a business whose VAT a fiscal unity pays and no assessment it could enter. When the VAT can't be read (a figure past
- * what Whombat counts exactly), the assessments still show and the VAT is left out.
+ * what Whombat counts exactly), the assessments still show and the VAT is left out. When `options.includeEstimate` is
+ * set and no provisional tax bill was entered for the current tax year, adds a rough tax estimate from this year's
+ * positive result (less any corporate-tax payments already booked this fiscal year).
  */
 export async function setAsideOf(
   db: Reader,
   admin: AdministrationRow,
   today: string,
+  options?: SetAsideEstimateOptions,
 ): Promise<FinanceSetAside | null> {
   const countsVat = admin.baseCurrency === 'EUR' && admin.vatFiling !== 'unity';
   const kind = assessmentKindOf(admin);
@@ -148,7 +164,8 @@ export async function setAsideOf(
       if (!(error instanceof MoneyRangeError) && !tooLarge) throw error;
     }
   }
-  const assessments = (await taxAssessmentsOf(db, admin, today)).items
+  const allAssessments = await taxAssessmentsOf(db, admin, today);
+  const assessments = allAssessments.items
     .map((a) => ({
       kind: a.kind,
       from: a.from,
@@ -158,11 +175,36 @@ export async function setAsideOf(
       open: Math.max(0, a.amount - a.paid),
     }))
     .filter((a) => a.open > 0);
+  let estimate: FinanceTaxEstimate | null = null;
+  if (options?.includeEstimate && kind !== null) {
+    const resultEnd = admin.endedOn && admin.endedOn < today ? admin.endedOn : today;
+    const startMonth = kind === 'vpb' ? admin.fiscalYearStartMonth : 1;
+    const currentYear = fiscalYearRange(fiscalYearOf(resultEnd, startMonth), startMonth);
+    const hasAssessmentForCurrentYear = allAssessments.items.some((a) => a.from === currentYear.from);
+    if (!hasAssessmentForCurrentYear) {
+      const paidThisYear =
+        kind === 'vpb'
+          ? ((await vpbPaid(db, admin.id)).get(`${currentYear.from}|${currentYear.to}`) ?? 0)
+          : 0;
+      estimate = estimateTax({
+        formKind: (admin.formKind as FormKind | null) ?? null,
+        currency: admin.baseCurrency,
+        from: currentYear.from,
+        to: currentYear.to,
+        resultCents: options.resultCents,
+        beforeCorporateTax: options.beforeCorporateTax,
+        hasAssessmentForCurrentYear: false,
+        paidCents: paidThisYear,
+        stoppedBeforeBooks: options.stoppedBeforeBooks,
+      });
+    }
+  }
   const vat = vatParts ? vatParts.owed : null;
   return {
-    amount: (vat ?? 0) + assessments.reduce((s, a) => s + a.open, 0),
+    amount: (vat ?? 0) + assessments.reduce((s, a) => s + a.open, 0) + (estimate?.amount ?? 0),
     vat,
     vatRefund: vatParts?.refund ?? 0,
     assessments,
+    ...(options?.includeEstimate ? { estimate } : {}),
   };
 }

@@ -20,6 +20,7 @@ export * from './icp.js';
 export * from './kor-crossing.js';
 export * from './mail.js';
 export * from './money.js';
+export * from './money-picture.js';
 export * from './overview.js';
 export * from './pairs.js';
 export * from './payment-pairs.js';

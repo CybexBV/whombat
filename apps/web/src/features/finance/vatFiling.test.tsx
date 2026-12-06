@@ -86,6 +86,9 @@ describe('Reports → VAT return: marked filed', () => {
     const user = userEvent.setup();
     const { calls } = open(`/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`);
     const card = await panel('open');
+    // Debit/credit settlement preview is folded behind “Accounting details” until opened.
+    expect(card.querySelector('[data-settlement-line="settlement"]')).toBeNull();
+    await user.click(card.querySelector('[data-vat-accounting-details]') as HTMLButtonElement);
     expect(card.querySelector('[data-settlement-line="settlement"]')).toBeTruthy();
     expect(card.querySelectorAll('[data-settlement-line="vat"]')).toHaveLength(2);
     const mark = card.querySelector<HTMLButtonElement>('[data-vat-mark-filed]');

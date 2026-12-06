@@ -684,7 +684,11 @@ describe('Overview and Reports VAT filing notes', () => {
     expect(korNote.textContent).toContain('€20,000');
     const unityVatTile = document.querySelector('[data-finance-tile="vat"]') as HTMLElement;
     expect(unityVatTile).toBeTruthy();
-    expect(unityVatTile.textContent).toContain('invoice date');
+    const tradeCard = unityVatTile.closest('[data-finance-business]') as HTMLElement;
+    const whyBtn = tradeCard.querySelector<HTMLButtonElement>('[data-business-why]');
+    expect(whyBtn).toBeTruthy();
+    await userEvent.setup().click(whyBtn as HTMLButtonElement);
+    expect(tradeCard.querySelector('[data-business-why-panel]')?.textContent).toContain('invoice date');
   });
 
   it('shows VatReturn top notes and cash-scheme note', async () => {
