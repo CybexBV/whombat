@@ -210,7 +210,10 @@ function placed<T extends ListedThread>(
   const out = pages.map((p) => [...p]);
   const value = order(t);
   for (const page of out) {
-    const at = page.findIndex((x) => order(x) < value);
+    const at = page.findIndex((x) => {
+      const byTime = order(x) - value;
+      return byTime < 0 || (byTime === 0 && x.rootId < t.rootId);
+    });
     if (at >= 0) {
       page.splice(at, 0, t);
       return out;

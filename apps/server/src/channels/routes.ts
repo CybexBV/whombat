@@ -125,7 +125,7 @@ export const channelRoutes = [
     const place = await channelPlace(ctx.services.db, row, ctx.access.principal.id);
     const thread = await loadThreadIn(ctx.services.db, place, done.rootId);
     if (!thread) throw notFound('Thread');
-    return { thread: toChannelThread(thread, viewer) };
+    return { thread: toChannelThread(thread, viewer), ...(done.changed ? { eventId: done.eventId } : {}) };
   }),
 ];
 

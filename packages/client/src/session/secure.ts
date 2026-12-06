@@ -161,6 +161,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   /** `status()` callers waiting for an `outcome`, each with its own hook (several may ask about one id). */
   const statusHooks = new Map<string, Set<StatusWaiter>>();
   const subs = new Map<string, Sub>();
+  const previousSubs = new Map<string, { sub: Sub; topics: readonly string[] }>();
   const collabs = new Set<CollabHandle>();
   const stateListeners = new Set<(s: ConnectionState) => void>();
   const noticeListeners = new Set<(n: SessionNotice) => void>();
@@ -721,6 +722,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     for (const sub of subs.values()) {
       if (sub.retry) clearTimeout(sub.retry);
       sub.retry = null;
+      forgetPrevious(sub);
     }
     for (const h of [...collabs]) h.terminate(reason === 'revoked' || reason === 'not_enrolled');
     setState({ status: 'closed', reason, ...(detail ? { detail } : {}) });
@@ -822,15 +824,21 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       }
       case 'subscribed': {
         const sub = subs.get(m.sub);
-        if (!sub) return;
-        const resumed = sub.cursor !== null;
+        const request = sub?.request;
+        if (c !== conn || !sub || !request) return;
+        forgetPrevious(sub);
+        sub.covered = request.topics.filter((topic) => !m.denied.some((entry) => entry.topic === topic));
         sub.cursor = m.cursor;
-        tell('subscription', sub.handlers.onReady, { resumed, denied: m.denied });
+        tell('subscription', sub.handlers.onReady, {
+          resumed: request.resumed,
+          topics: request.topics,
+          denied: m.denied,
+        });
         return;
       }
       case 'event': {
         const sub = subs.get(m.sub);
-        if (!sub) return;
+        if (c !== conn || !sub) return;
         const at = new Date(now()).toISOString();
         if (m.ephemeral) {
           // The agent's thinking line: live only, no cursor (CT-17). While it shows, its refreshes keep coming, so a
@@ -848,19 +856,32 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         return;
       }
       case 'snapshot_required': {
-        const sub = subs.get(m.sub);
-        // Closed meanwhile: the appliance dropped it as well, nothing to ask again.
-        if (!sub) return;
-        // From a connection that is no longer ours: the current one subscribed it again from our cursor itself.
         if (c !== conn) return;
+        const sub = subs.get(m.sub);
+        if (!sub) {
+          const previous = previousSubs.get(m.sub);
+          if (previous) {
+            forgetPrevious(previous.sub);
+            // An answer to the old registration cannot move the cursor of its replacement.
+            tell('subscription', previous.sub.handlers.onSnapshotRequired, {
+              topics: [...previous.topics],
+              reason: m.reason,
+            });
+          }
+          return;
+        }
         // The appliance dropped the subscription (nothing is subscribed meanwhile, `SnapshotRequired`): refetch what
         // these topics feed, then subscribe again after its cursor, so live events resume (AP-1097).
+        const topics = [...(sub.covered ?? sub.request?.topics ?? sub.topics)];
+        forgetPrevious(sub);
+        sub.request = null;
+        sub.covered = null;
         sub.cursor = m.cursor;
         const at = now();
         sub.repeats =
           sub.resubscribedAt !== null && at - sub.resubscribedAt < SNAPSHOT_REPEAT_MS ? sub.repeats + 1 : 0;
         const sent = sub.sent;
-        tell('subscription', sub.handlers.onSnapshotRequired, { topics: [...sub.topics], reason: m.reason });
+        tell('subscription', sub.handlers.onSnapshotRequired, { topics, reason: m.reason });
         // The handler closed it, or subscribed it again itself (its topics changed).
         if (subs.get(sub.id) !== sub || sub.sent !== sent) return;
         resubscribe(sub);
@@ -957,11 +978,39 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
   });
   /* Subscriptions -------------------------------------------------------------------------------------- */
 
+  function forgetPrevious(sub: Sub) {
+    if (sub.previous !== null) previousSubs.delete(sub.previous);
+    sub.previous = null;
+  }
+
   /** `subscribe` with its current topics, resuming after its cursor when it has one; replaces a later retry. */
   function sendSubscribe(c: Conn, sub: Sub) {
+    if (c.closed || c.draining) return;
+    const request = sub.request;
+    if (request?.connection === c.gen) {
+      if (request.topics === sub.topics) return;
+      // The response echoes only the subscription id. A new id ties it to these exact topics even if the
+      // appliance already sent an acknowledgment for the previous set. Resume from the last cursor all the same.
+      if (sub.covered !== null) {
+        forgetPrevious(sub);
+        sub.previous = sub.id;
+        previousSubs.set(sub.id, { sub, topics: sub.covered });
+      }
+      const old = sub.id;
+      subs.delete(old);
+      sub.id = `s${nextSub++}`;
+      subs.set(sub.id, sub);
+      sub.request = null;
+      sub.covered = null;
+      if (!send(c, { t: 'unsubscribe', sub: old })) return;
+    } else {
+      forgetPrevious(sub);
+    }
     if (sub.retry) clearTimeout(sub.retry);
     sub.retry = null;
     sub.sent += 1;
+    sub.covered = null;
+    sub.request = { connection: c.gen, topics: sub.topics, resumed: sub.cursor !== null };
     send(c, {
       t: 'subscribe',
       sub: sub.id,
@@ -994,6 +1043,9 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       topics: [...new Set(topics)],
       cursor: null,
       handlers,
+      request: null,
+      covered: null,
+      previous: null,
       sent: 0,
       resubscribedAt: null,
       repeats: 0,
@@ -1013,6 +1065,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       close() {
         if (subs.get(sub.id) !== sub) return;
         subs.delete(sub.id);
+        forgetPrevious(sub);
         if (sub.retry) clearTimeout(sub.retry);
         sub.retry = null;
         if (conn) send(conn, { t: 'unsubscribe', sub: sub.id });

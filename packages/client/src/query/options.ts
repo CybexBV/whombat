@@ -5,7 +5,13 @@
  * `channels.threadsInfinite`) whose page param
  * is the `before` cursor; page 0 is the newest page.
  */
-import type { DataTag, InfiniteData, QueryFunctionContext } from '@tanstack/query-core';
+import type {
+  DataTag,
+  InfiniteData,
+  QueryClient,
+  QueryFunctionContext,
+  QueryKey,
+} from '@tanstack/query-core';
 import {
   type AnyEndpoint,
   type Approval,
@@ -17,7 +23,10 @@ import {
 } from '@whombat/core';
 import type { WhombatClient } from '../http/client';
 import type { Api, ApiArea, CallInput, ReadEndpointOf, ResponseData } from '../http/types';
+import { cacheSyncState } from './apply';
+import { preserveReadResponse } from './cache';
 import { type EndpointKey, endpointKey, infiniteEndpointKey, type KeyInput } from './keys';
+import { beginPinRead, observePinRead, withoutRemovedMessages } from './messageReads';
 
 export interface EndpointQueryOptions<E extends AnyEndpoint> {
   queryKey: EndpointKey<E>;
@@ -50,6 +59,14 @@ export type ListInput<E extends AnyEndpoint> = Omit<KeyInput<E>, 'query'> & {
 /** A page of `approvals.list`. */
 export type ApprovalPage = { approvals: Approval[]; before: string | null };
 
+const messageReads = new Set(['messages.thread', 'messages.list', 'messages.get', 'conversations.pins']);
+
+function beginMessageRead(qc: QueryClient, key: QueryKey) {
+  const query = qc.getQueryCache().find({ queryKey: key, exact: true });
+  if (query) beginPinRead(qc, query);
+  return query;
+}
+
 export function createQueries(client: WhombatClient) {
   function options<E extends AnyEndpoint>(
     ep: E,
@@ -57,10 +74,15 @@ export function createQueries(client: WhombatClient) {
   ): EndpointQueryOptions<E> {
     return {
       queryKey: endpointKey(ep, input),
-      queryFn: async ({ signal }) => {
+      queryFn: async ({ signal, client: qc, queryKey }) => {
+        const messages = messageReads.has(ep.id);
+        const read = messages ? beginMessageRead(qc, queryKey) : undefined;
         const result = await client.request(ep, { ...input, signal } as CallInput<E>);
         if (result.status !== 'ok') throw new Error(`Unexpected ${result.status} from ${ep.id}`);
-        return result.data;
+        if (!messages) return result.data;
+        const data = withoutRemovedMessages(ep.id, result.data, cacheSyncState(qc).tombstones);
+        if (read && !signal.aborted) observePinRead(qc, read, data);
+        return preserveReadResponse(read, data);
       },
     };
   }
@@ -73,11 +95,15 @@ export function createQueries(client: WhombatClient) {
     const base = input as { params?: unknown; query?: Record<string, unknown> };
     return {
       queryKey: infiniteEndpointKey(ep, input as KeyInput<E>) as EndpointInfiniteOptions<E, Page>['queryKey'],
-      queryFn: async ({ signal, pageParam }) => {
+      queryFn: async ({ signal, pageParam, client: qc, queryKey }) => {
+        const messages = ep.id === 'messages.list';
+        const read = messages ? beginMessageRead(qc, queryKey) : undefined;
         const call = { params: base.params, query: { ...base.query, before: pageParam }, signal };
         const result = await client.request(ep, call as unknown as CallInput<E>);
         if (result.status !== 'ok') throw new Error(`Unexpected ${result.status} from ${ep.id}`);
-        return result.data as Page;
+        const data = result.data as Page;
+        if (read && !signal.aborted) observePinRead(qc, read, data);
+        return messages ? withoutRemovedMessages(ep.id, data, cacheSyncState(qc).tombstones) : data;
       },
       initialPageParam: undefined,
       getNextPageParam: next,

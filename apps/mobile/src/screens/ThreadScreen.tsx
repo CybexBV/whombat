@@ -83,6 +83,7 @@ export function ThreadScreen({ route, navigation }: Props) {
   // Until it is there: the root as the room already has it (`useThreadPlaceholder`), not grey rows.
   const placeholderData = useThreadPlaceholder(slug, messageId);
   const query = useThread({ params: { burrow: slug, messageId }, query: threadQuery() }, { placeholderData });
+  const rootId = query.data?.root.id ?? messageId;
   const role = useRole();
   const owner = role.role === 'owner';
   const rooms = useChatRooms(owner ? slug : null);
@@ -99,9 +100,9 @@ export function ThreadScreen({ route, navigation }: Props) {
   // waits for the person; a turn going on in it now says the first.
   const chatThreads = useChatThreads(slug, room ?? 'chat', { conversationId, enabled: !!room });
   const channelThreads = useChannelThreads(slug, channel?.id ?? null, { state: 'open' });
-  const listed = (channel ? channelThreads.threads : chatThreads.threads).find((t) => t.rootId === messageId);
+  const listed = (channel ? channelThreads.threads : chatThreads.threads).find((t) => t.rootId === rootId);
   const roomLike = !!room || !!channel;
-  const { typing } = useTyping(roomLike ? conversationId : null, messageId);
+  const { typing } = useTyping(roomLike ? conversationId : null, rootId);
   const settleChat = useSettleThread();
   const settleChannel = useChannelSettle(slug, channel?.id ?? null);
   const settle = (target: { rootId: string; room: typeof room }, settled: boolean) =>
@@ -114,7 +115,7 @@ export function ThreadScreen({ route, navigation }: Props) {
   const settled = query.data?.root.settled ?? null;
   // Nor while T3 Code still works on what the agent handed it from here (t3code-handoff.md AP-6615).
   const handoffs = useHandoffs(slug, room ? conversationId : null);
-  const handedOver = handoffs.some((h) => h.rootId === messageId && h.state !== 'ended');
+  const handedOver = handoffs.some((h) => h.rootId === rootId && h.state !== 'ended');
   const offer = roomLike
     ? settleOffer({
         settled,
@@ -162,7 +163,7 @@ export function ThreadScreen({ route, navigation }: Props) {
   );
   // Settling the open thread goes back to the room (AP-6150); Undo is in the toast there.
   const settleHere = () => {
-    settle({ rootId: messageId, room }, true);
+    settle({ rootId, room }, true);
     goBack();
   };
 
@@ -213,7 +214,7 @@ export function ThreadScreen({ route, navigation }: Props) {
       {roomLike && settled ? (
         <SettledThreadLine
           when={settledWhen(settled, now, timeZone, rawLocale)}
-          onOpenAgain={() => settle({ rootId: messageId, room }, false)}
+          onOpenAgain={() => settle({ rootId, room }, false)}
         />
       ) : null}
       <ChatView

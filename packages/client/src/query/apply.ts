@@ -24,11 +24,9 @@ import {
   type Bootstrap,
   type CanvasDetail,
   type CanvasSummary,
-  type ChatRoom,
   type ChatRuntime,
   type ChatRuntimeView,
   type ChatSummary,
-  type ChatThread,
   type ChatThreadsResponse,
   type ChatUnreadResponse,
   type Conversation,
@@ -36,7 +34,6 @@ import {
   type ConversationHandoffs,
   type ConversationSummary,
   chatRuntimeEquals,
-  chatSummaryRoom,
   conversationLabel,
   conversationLink,
   type HomeOverview,
@@ -58,20 +55,22 @@ import {
   type RunLogLine,
   type SearchResponse,
   type SearchResult,
-  type ThreadSettle,
   type ThreadView,
   TYPING_TTL_MS,
 } from '@whombat/core';
-import { sameThreadSettle, threadAbout, threadPagesSettled, withSettledCount } from '../chat/settle';
-import { threadOfMessage, threadPagesWithMessage, threadPagesWithout } from '../chat/threads';
+import { rootText } from '../chat/threads';
 import { sidebarSummaries, withNotify } from '../conversations';
 import { withChat } from '../home/chats';
 import { HOSTS_APPLIERS } from '../hosts/apply';
 import {
   cachedData,
+  cachedMessagesWithId,
   cachedPrincipals,
   endpointQueries,
+  invalidateAfterFetch,
   patchEndpoint,
+  patchLiveEndpoint,
+  preserveDuringRead,
   putQueryData,
   sameBurrow,
 } from './cache';
@@ -87,9 +86,31 @@ import {
   removeFromChannelThreads,
   setChannelUnread,
 } from './channels';
+import {
+  applyThreadSettle,
+  observeBulkSettlement,
+  observeLiveSettlement,
+  patchChatThreads,
+  preserveSentThreadRoot,
+  removeFromChatThreads,
+} from './chatThreads';
 import { invalidateFinance } from './finance';
 import { markInboxReadAt } from './inboxRead';
 import { type AgentNowEntry, parseKey, QUERY_ROOT, queryKeys, type TypingEntry } from './keys';
+import {
+  conflictsWithMessageReads,
+  type MessageReceiptOptions,
+  messageEditTime,
+  messageThreadQueries,
+  observePendingPin,
+  patchMessageCommandReads,
+  patchMessageReads,
+  patchThreadMessageReads,
+  preserveSentMessage,
+  reconcileLiveMessage,
+  refreshMessageReads,
+  withoutRemovedMessages,
+} from './messageReads';
 import {
   type AuditListFilter,
   cardPatchers,
@@ -106,13 +127,10 @@ import {
   reduceAuditPage,
   reduceCanvasComments,
   reduceInbox,
-  reduceMessagePage,
-  reduceMessagePages,
   reduceNotificationRead,
   reducePins,
   reduceRunList,
   reduceSearchResults,
-  reduceThread,
   removeFromPins,
   removeFromThread,
   removeMessageFromPage,
@@ -124,6 +142,8 @@ import {
 } from './reducers';
 import { applyActivity, applyPlan, invalidateWork } from './supervision';
 import { changesWaiting, invalidateWaiting } from './waiting';
+
+export { applyThreadSettle, type ThreadSettleChange } from './chatThreads';
 
 export interface EventMeta {
   /** Server time of the change (`at` of the frame). Versions entities; defaults to now. */
@@ -224,11 +244,7 @@ const handlers: Handlers = {
   'message.created': (ctx, e) => applyMessage(ctx, e.message, true),
   'message.updated': (ctx, e) => applyMessage(ctx, e.message, false),
 
-  'message.deleted': ({ qc, state }, e) => {
-    state.tombstones.add(e.messageId);
-    removeMessageEverywhere(qc, e.conversationId, e.messageId);
-    return true;
-  },
+  'message.deleted': ({ qc, state }, e) => removeMessageEverywhere(qc, e.conversationId, e.messageId, state),
 
   typing: (ctx, e) => {
     if (!fresh(ctx, `typing:${e.conversationId}:${e.threadRootId ?? ''}:${e.principalId}`)) return false;
@@ -830,15 +846,21 @@ const handlers: Handlers = {
   // change in place, as a settle here did at once. Several at once (`rootId` null): the room and its lists read again.
   'chat.settled': (ctx, e) => {
     if (e.rootId === null) {
-      void ctx.qc.invalidateQueries({
-        queryKey: queryKeys.scope('messages.list', { conversationId: e.conversationId }),
-      });
-      void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('messages.thread') });
-      void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('chats.threads') });
+      observeBulkSettlement(ctx.qc, e.conversationId);
+      invalidateAfterFetch(ctx.qc, [
+        ...endpointQueries(ctx.qc, 'messages.list', { conversationId: e.conversationId }),
+        ...endpointQueries(ctx.qc, 'messages.thread'),
+        ...endpointQueries(ctx.qc, 'chats.threads'),
+      ]);
       return true;
     }
     if (!fresh(ctx, `settled:${e.rootId}`)) return false;
-    applyThreadSettle(ctx.qc, { room: e.room, rootId: e.rootId, settled: e.settled });
+    observeLiveSettlement(ctx.qc, e.rootId, e.conversationId, e.settled, e.eventId);
+    applyThreadSettle(
+      ctx.qc,
+      { room: e.room, rootId: e.rootId, conversationId: e.conversationId, settled: e.settled },
+      cacheSyncState(ctx.qc).tombstones,
+    );
     return true;
   },
   // The screen on the desk changed (contracts 0.100, CT-517…CT-534; Whombat desk-display.md DK-12; topic `me`): the
@@ -873,15 +895,21 @@ const handlers: Handlers = {
   // A channel's thread settled or opened again for everyone (topic `conv`), as `chat.settled` does for Chat.
   'channel.settled': (ctx, e) => {
     if (e.rootId === null) {
+      observeBulkSettlement(ctx.qc, e.conversationId);
       invalidateChannelThreads(ctx.qc, e.conversationId);
       return true;
     }
     if (!fresh(ctx, `settled:${e.rootId}`)) return false;
-    applyChannelThreadSettle(ctx.qc, {
-      conversationId: e.conversationId,
-      rootId: e.rootId,
-      settled: e.settled,
-    });
+    observeLiveSettlement(ctx.qc, e.rootId, e.conversationId, e.settled, e.eventId);
+    applyChannelThreadSettle(
+      ctx.qc,
+      {
+        conversationId: e.conversationId,
+        rootId: e.rootId,
+        settled: e.settled,
+      },
+      cacheSyncState(ctx.qc).tombstones,
+    );
     return true;
   },
 };
@@ -929,10 +957,12 @@ export function invalidateFiles(qc: QueryClient, conversationId: string | null):
 /* Shared pieces ---------------------------------------------------------------------------------- */
 
 function applyMessage(ctx: Ctx, m: Message, created: boolean): boolean {
-  if (ctx.state.tombstones.has(m.id)) return false;
+  if (ctx.state.tombstones.has(m.id) || cacheSyncState(ctx.qc).tombstones.has(m.id)) return false;
   if (!fresh(ctx, `message:${m.id}`)) return false;
   const { qc } = ctx;
-  upsertMessageEverywhere(qc, m);
+  const known = created ? cachedMessagesWithId(qc, m.id).next() : undefined;
+  const shown = known?.done === false ? confirmMessageInCache(qc, m, known.value) : m;
+  if (known?.done !== false) writeMessageToCache(qc, m, ctx.state, created ? 'created' : 'updated');
   if (created) {
     // A message ends its author's typing indicator (the version guard drops an older typing frame).
     fresh(ctx, `typing:${m.conversationId}:${m.threadRootId ?? ''}:${m.authorId}`);
@@ -943,15 +973,15 @@ function applyMessage(ctx: Ctx, m: Message, created: boolean): boolean {
         ? { ...s, lastMessageAt: m.createdAt }
         : s;
     patchEndpoint<Bootstrap>(qc, 'conversations.bootstrap', (d) => mapSidebar(d, bump));
-    bumpChat(qc, m);
+    bumpChat(qc, shown);
   }
   // A device skill card arriving or being decided changes Home's Needs you and things (one-whombat-shell.md AP-1274).
-  if (m.card?.kind === 'device_skill')
+  if (shown.card?.kind === 'device_skill')
     void qc.invalidateQueries({ queryKey: queryKeys.scope('home.overview') });
   // A council's or checklist's card moved on: its thread's row says how far it is.
-  if (m.card?.kind === 'council' || m.card?.kind === 'delegation')
-    void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.threads') });
-  else if (changesWaiting(qc, m)) invalidateWaiting(qc, ctx.state.calm);
+  if (shown.card?.kind === 'council' || shown.card?.kind === 'delegation')
+    invalidateAfterFetch(qc, endpointQueries(qc, 'chats.threads'));
+  else if (changesWaiting(qc, shown)) invalidateWaiting(qc, ctx.state.calm);
   return true;
 }
 
@@ -1061,17 +1091,6 @@ function sidebarSection(kind: Conversation['kind']): 'branchRooms' | 'dms' {
   return kind === 'dm' ? 'dms' : 'branchRooms';
 }
 
-/** The room (`chat`, `feedback`) of a conversation as the cached chats lists say, or null (a task chat, unknown). */
-function cachedRoomOf(qc: QueryClient, conversationId: string): ChatRoom | null {
-  for (const { data } of cachedData<{ chats: ChatSummary[] }>(qc, 'chats.list')) {
-    const s = data.chats.find((c) => c.id === conversationId);
-    if (!s) continue;
-    const room = chatSummaryRoom(s);
-    return room === 'task' ? null : room;
-  }
-  return null;
-}
-
 /**
  * A Chat thread's choice of what answers (contracts 0.96, CT-461/CT-462; Whombat chat-runtime.md CR-02; app
  * chat-runtime.md AP-2682) in every cached read that shows it: `chats.runtime` asked for that thread, and the thread's
@@ -1110,158 +1129,102 @@ export function cachedChatThreadRuntime(qc: QueryClient, rootId: string): ChatRu
   return undefined;
 }
 
-/** A thread settling or opening again (`applyThreadSettle`): its room, its first message, how it is now. */
-export interface ThreadSettleChange {
-  room: ChatRoom;
-  rootId: string;
-  settled: ThreadSettle | null;
-  /** The thread as the server answered it (`chats.settle`): what a list it joins shows. */
-  thread?: ChatThread;
-}
-
-/**
- * A thread settled or opened again (Whombat chat-settle.md CHS-01, CHS-05; app chat-settle.md AP-6158) in every cached
- * read: its first message (the room folds it, the thread shows the settled line), and the room's Threads lists — in
- * place in a list of every thread, out of `open` and into `settled` or back (`threadPagesSettled`), the first page's
- * `settledCount` up or down once. The same change twice changes nothing, so a settle shown at once and its frame agree.
- * A list it belongs in but can't place reads again. Also used optimistically by `useSettleThread`.
- */
-export function applyThreadSettle(qc: QueryClient, change: ThreadSettleChange): void {
-  const { room, rootId, settled } = change;
-  // How it was before, from the lists or its first message: the count moves only on a real change.
-  let was: boolean | undefined;
-  let known: ChatThread | undefined = change.thread;
-  for (const { data } of cachedData<InfiniteData<ChatThreadsResponse>>(qc, 'chats.threads')) {
-    if (!('pages' in data)) continue;
-    const t = data.pages.flatMap((p) => p.threads).find((x) => x.rootId === rootId);
-    if (!t) continue;
-    was ??= !!t.settled;
-    known ??= t;
-  }
-  let root: Message | undefined;
-  for (const id of ['messages.list', 'messages.thread', 'messages.get']) {
-    patchEndpoint<unknown>(qc, id, (d) =>
-      mapMessagesIn(d, (m) => {
-        if (m.id !== rootId) return m;
-        root ??= m;
-        return sameThreadSettle(m.settled, settled) ? m : { ...m, settled };
-      }),
-    );
-  }
-  if (was === undefined && root) was = !!root.settled;
-  if (!known && root) known = { ...threadOfMessage(root, room), settled };
-  const delta = was === undefined || was === !!settled ? 0 : settled ? 1 : -1;
-  let stale = false;
-  patchEndpoint<InfiniteData<ChatThreadsResponse>>(qc, 'chats.threads', (d, key) => {
-    if (!key.infinite || !('pages' in d)) return d;
-    if (((key.query.room as ChatRoom | undefined) ?? 'chat') !== room) return d;
-    const scope = {
-      room,
-      subjectKind: (key.query.subjectKind as string | undefined) ?? null,
-      subjectId: (key.query.subjectId as string | undefined) ?? null,
-      state: (key.query.state as 'open' | 'settled' | undefined) ?? null,
-    };
-    const complete = d.pages.at(-1)?.next == null;
-    const pages = threadPagesSettled(
-      d.pages.map((p) => p.threads),
-      { rootId, settled, thread: known ?? null },
-      scope,
-      complete,
-    );
-    if (pages === null || was === undefined) stale = true;
-    // A list asked by subject counts only the settled threads about it: one about something else leaves it alone, and
-    // one it can't tell reads the list again.
-    let counted = delta;
-    if (counted !== 0 && (scope.subjectKind || scope.subjectId)) {
-      if (!known) {
-        stale = true;
-        counted = 0;
-      } else if (!threadAbout(scope, known)) counted = 0;
+/** Apply a command result to cached messages and the views that show them. */
+export function upsertMessageEverywhere(
+  qc: QueryClient,
+  message: Message,
+  options: MessageReceiptOptions = {},
+): void {
+  const state = cacheSyncState(qc);
+  if (state.tombstones.has(message.id)) return;
+  const { before, change } = options;
+  if (change) {
+    const conflicted = patchMessageCommandReads(qc, message, { ...options, change }, state.tombstones);
+    if (conflicted) refreshMessageReads(qc, message);
+    else if (change === 'edit') {
+      const version = messageEditTime(message);
+      const key = `message-edit:${message.id}`;
+      if (Number.isFinite(version) && version > (state.versions.get(key) ?? Number.NEGATIVE_INFINITY))
+        state.versions.set(key, version);
+      const title = before ? rootText(before) : false;
+      const patch = { title, previewOnly: true };
+      patchChatThreads(qc, message, patch, options.beforeTitles);
+      patchChannelThreads(qc, message, patch, options.beforeTitles);
+      patchLiveEndpoint<SearchResponse>(qc, 'search.query', (data) => reduceSearchResults(data, message));
     }
-    const next = pages ?? d.pages.map((p) => p.threads);
-    const same = next.every((p, i) => p === d.pages[i]?.threads);
-    if (same && counted === 0) return d;
-    return {
-      ...d,
-      pages: d.pages.map((p, i) => {
-        const threads = next[i] ?? [];
-        const page = threads === p.threads ? p : { ...p, threads };
-        return i === 0 ? withSettledCount(page, counted) : page;
-      }),
-    };
-  });
-  if (stale) void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.threads') });
+    return;
+  }
+  if (conflictsWithMessageReads(qc, message, options)) {
+    refreshMessageReads(qc, message);
+    return;
+  }
+  writeMessageToCache(qc, message, state, 'receipt', options);
 }
 
-/**
- * A message in every cached Threads list (Whombat chat-channel.md CHT-07; app chat-channel.md AP-2408): a new top-level
- * message of a room starts its thread at the top, a reply moves its thread up (`threadPagesWithMessage`); a reply to a
- * thread the list hasn't loaded reads that list again.
- */
-function patchChatThreads(qc: QueryClient, m: Message): void {
-  let room: ChatRoom | null | undefined;
-  // Read only when a list has the message's thread (a partial bootstrap in a test has no principals).
-  let principals: Map<string, { kind: string }> | undefined;
-  const agent = (id: string) => {
-    principals ??= cachedPrincipals(qc);
-    return principals.get(id)?.kind === 'agent';
-  };
-  patchEndpoint<InfiniteData<ChatThreadsResponse>>(qc, 'chats.threads', (d, key) => {
-    if (!key.infinite || !('pages' in d)) return d;
-    if (room === undefined) room = cachedRoomOf(qc, m.conversationId);
-    const known = d.pages.some((p) =>
-      p.threads.some((t: ChatThread) => t.conversationId === m.conversationId),
-    );
-    const scope = {
-      room: (key.query.room as ChatRoom | undefined) ?? 'chat',
-      subjectKind: (key.query.subjectKind as string | undefined) ?? null,
-      subjectId: (key.query.subjectId as string | undefined) ?? null,
-      state: (key.query.state as 'open' | 'settled' | undefined) ?? null,
-    };
-    const pages = threadPagesWithMessage(
-      d.pages.map((p) => p.threads),
-      m,
-      scope,
-      room ?? (known ? scope.room : null),
-      agent,
-      d.pages.at(-1)?.next == null,
-    );
-    if (pages === null) {
-      void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.threads') });
-      return d;
-    }
-    if (pages.every((p, i) => p === d.pages[i]?.threads)) return d;
-    return {
-      ...d,
-      pages: d.pages.map((p, i) => (p.threads === pages[i] ? p : { ...p, threads: pages[i] ?? [] })),
-    };
-  });
+/** A send receipt confirms the post. A copy already seen in the room can include later changes. */
+export function applySendReceipt(qc: QueryClient, message: Message): void {
+  const seen = cachedMessagesWithId(qc, message.id).next();
+  confirmMessageInCache(qc, message, seen.done ? undefined : seen.value);
 }
 
-/**
- * Upsert a message into lists, its thread and single-message queries (also used optimistically), its conversation's
- * pins (a pin, an unpin, an edit of a pinned message; CT-174) and search results that show it (an edit's new words,
- * a tombstone leaving; CT-173).
- */
-export function upsertMessageEverywhere(qc: QueryClient, m: Message): void {
-  patchEndpoint<MessagePage | InfiniteData<MessagePage>>(
-    qc,
-    'messages.list',
-    (data) => ('pages' in data ? reduceMessagePages(data, m) : reduceMessagePage(data, m)),
-    { conversationId: m.conversationId },
-  );
-  patchEndpoint<ThreadView>(qc, 'messages.thread', (v) => reduceThread(v, m));
-  patchEndpoint<{ message: Message }>(qc, 'messages.get', (d) =>
-    d.message.id === m.id || (m.clientId !== null && d.message.clientId === m.clientId) ? { message: m } : d,
-  );
+/** A receipt or a delayed creation can fill an open view using fields already read from the box. */
+function confirmMessageInCache(qc: QueryClient, message: Message, seen?: Message): Message {
+  const { tombstones } = cacheSyncState(qc);
+  if (tombstones.has(message.id)) return message;
+  const saved = seen ? { ...seen, clientId: seen.clientId ?? message.clientId } : message;
+  if (!seen) upsertMessageEverywhere(qc, saved);
+  else {
+    patchMessageReads(qc, saved, { insertOnly: true });
+    patchChatThreads(qc, saved, { title: false });
+    patchChannelThreads(qc, saved, { title: false });
+    refreshMessageReads(qc, message);
+  }
+  preserveSentMessage(qc, saved, message, tombstones);
+  preserveSentThreadRoot(qc, saved, tombstones);
+  return saved;
+}
+
+function writeMessageToCache(
+  qc: QueryClient,
+  incoming: Message,
+  state: CacheSyncState,
+  source: 'created' | 'updated' | 'receipt',
+  { before }: MessageReceiptOptions = {},
+): void {
+  if (state.tombstones.has(incoming.id)) return;
+  // A command can return the message it wrote after a later edit has already arrived on the live stream.
+  const editKey = `message-edit:${incoming.id}`;
+  const edited = messageEditTime(incoming);
+  const newestEdit = state.versions.get(editKey);
+  if (!before && newestEdit !== undefined && edited < newestEdit) {
+    // The box's clock may also have moved backward since the edit we saw. Read the stored message.
+    refreshMessageReads(qc, incoming);
+    return;
+  }
+  const m =
+    source === 'updated' ? reconcileLiveMessage(qc, incoming, cacheSyncState(qc).tombstones) : incoming;
+  if (Number.isFinite(edited) && (newestEdit === undefined || newestEdit < edited))
+    state.versions.set(editKey, edited);
+  const fromRealtime = source !== 'receipt';
+  const patch = m.id.startsWith('msg_local-') ? patchEndpoint : patchLiveEndpoint;
+  patchMessageReads(qc, m, { live: patch === patchLiveEndpoint });
   if (m.id.startsWith('msg_local-')) return;
-  patchChatThreads(qc, m);
-  patchChannelThreads(qc, m);
-  patchEndpoint<{ messages: Message[] }>(qc, 'conversations.pins', (d, key) =>
-    reducePins(d, m, key.params.conversationId),
-  );
+  const title = fromRealtime || (before ? rootText(before) : false);
+  const trackReopen = source === 'updated';
+  patchChatThreads(qc, m, { title, trackReopen });
+  patchChannelThreads(qc, m, { title, trackReopen });
+  if (fromRealtime || m.deletedAt)
+    patch<{ messages: Message[] }>(
+      qc,
+      'conversations.pins',
+      (d, key) => reducePins(d, m, key.params.conversationId),
+      { conversationId: m.conversationId },
+    );
+  else if (before && (before.pinnedAt || m.pinnedAt))
+    invalidateAfterFetch(qc, endpointQueries(qc, 'conversations.pins', { conversationId: m.conversationId }));
   if (m.deletedAt) removeSearchResultEverywhere(qc, m.id);
-  else patchEndpoint<SearchResponse>(qc, 'search.query', (d) => reduceSearchResults(d, m));
+  else patch<SearchResponse>(qc, 'search.query', (d) => reduceSearchResults(d, m));
+  if (fromRealtime) observePendingPin(qc, m);
 }
 
 /**
@@ -1269,8 +1232,36 @@ export function upsertMessageEverywhere(qc: QueryClient, m: Message): void {
  * its conversation's lists, its thread, the pins and search results; its own reads (`messages.get`, its thread when
  * it was a root) are dropped.
  */
-export function removeMessageEverywhere(qc: QueryClient, conversationId: string, messageId: string): void {
-  patchEndpoint<MessagePage | InfiniteData<MessagePage>>(
+export function removeMessageEverywhere(
+  qc: QueryClient,
+  conversationId: string,
+  messageId: string,
+  state = cacheSyncState(qc),
+): boolean {
+  const deleted = cacheSyncState(qc).tombstones;
+  const first = !deleted.has(messageId) && !state.tombstones.has(messageId);
+  deleted.add(messageId);
+  state.tombstones.add(messageId);
+  if (first) {
+    const reads = [
+      ...endpointQueries(qc, 'messages.list', { conversationId }),
+      ...messageThreadQueries(qc, conversationId),
+      ...endpointQueries(qc, 'conversations.pins', { conversationId }),
+    ].filter((query) => query.state.fetchStatus !== 'idle');
+    // A reply the cache hasn't seen yet can already be in a response on its way.
+    const lists = [
+      ...endpointQueries(qc, 'chats.threads'),
+      ...endpointQueries(qc, 'channels.threads', { conversationId }),
+    ];
+    for (const query of [...reads, ...lists]) {
+      const listState = parseKey(query.queryKey)?.query.state;
+      preserveDuringRead(qc, query, 'deleted', (response) =>
+        withoutRemovedMessages(query.queryKey[1], response, deleted, listState),
+      );
+    }
+    invalidateAfterFetch(qc, reads);
+  }
+  patchLiveEndpoint<MessagePage | InfiniteData<MessagePage>>(
     qc,
     'messages.list',
     (data) =>
@@ -1279,26 +1270,16 @@ export function removeMessageEverywhere(qc: QueryClient, conversationId: string,
         : removeMessageFromPage(data, messageId),
     { conversationId },
   );
-  patchEndpoint<ThreadView>(qc, 'messages.thread', (v) => removeFromThread(v, messageId));
-  patchEndpoint<InfiniteData<ChatThreadsResponse>>(qc, 'chats.threads', (d) => {
-    const pages = threadPagesWithout(
-      d.pages.map((p) => p.threads),
-      messageId,
-    );
-    return pages
-      ? {
-          ...d,
-          pages: d.pages.map((p, i) => (p.threads === pages[i] ? p : { ...p, threads: pages[i] ?? [] })),
-        }
-      : d;
-  });
-  removeFromChannelThreads(qc, conversationId, messageId);
-  patchEndpoint<{ messages: Message[] }>(qc, 'conversations.pins', (d) => removeFromPins(d, messageId), {
+  patchThreadMessageReads(qc, (v) => removeFromThread(v, messageId));
+  removeFromChatThreads(qc, conversationId, messageId, first);
+  removeFromChannelThreads(qc, conversationId, messageId, first);
+  patchLiveEndpoint<{ messages: Message[] }>(qc, 'conversations.pins', (d) => removeFromPins(d, messageId), {
     conversationId,
   });
   removeSearchResultEverywhere(qc, messageId);
   qc.removeQueries({ queryKey: queryKeys.scope('messages.get', { messageId }) });
   qc.removeQueries({ queryKey: queryKeys.scope('messages.thread', { messageId }) });
+  return first;
 }
 
 /**

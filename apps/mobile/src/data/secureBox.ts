@@ -55,12 +55,16 @@ export interface SecureBox {
   save(scope: string, name: string, value: unknown): Promise<void>;
   /** `save` of a value already in JSON (the cached reads measure theirs first, AP-929). */
   saveJson(scope: string, name: string, json: string): Promise<void>;
+  /** Reads and changes one value inside the write queue, then returns the saved value. Null removes it. */
+  update<T>(scope: string, name: string, change: (saved: T | null) => T | null): Promise<T | null>;
   /**
    * Starts reading a value ahead (at start, while the fonts and the session load, AP-920): the next `load` of it takes
    * this read when it comes within `PREFETCH_KEEP_MS`. Saving, removing or wiping the value drops the read.
    */
   prefetch(scope: string, name: string): void;
   remove(scope: string, name: string): Promise<void>;
+  /** Called as a wipe starts so holders of in-memory data can drop it. */
+  onWipe(listener: () => void): () => void;
   /** Every value of every scope, and the key. */
   wipe(): Promise<void>;
 }
@@ -86,6 +90,8 @@ function unhex(text: string): Uint8Array | null {
 
 export function createSecureBox(deps: SecureBoxDeps): SecureBox {
   const { crypto, files, keys } = deps;
+  const wipeListeners = new Set<() => void>();
+  let wipeGeneration = 0;
   // The key, read once; a wipe forgets it (the next save makes a new one).
   let key: Promise<Uint8Array | null> | null = null;
   // Saves of one file run one after another, and a wipe waits for the writes before it.
@@ -97,8 +103,14 @@ export function createSecureBox(deps: SecureBoxDeps): SecureBox {
   };
 
   const readKey = () => {
-    key ??= keys.get().then((k) => (k ? unhex(k) : null));
-    return key;
+    if (key) return key;
+    const reading = keys.get().then((k) => (k ? unhex(k) : null));
+    key = reading;
+    // A temporary keystore failure must not become the answer for every later read.
+    void reading.catch(() => {
+      if (key === reading) key = null;
+    });
+    return reading;
   };
   const ensureKey = async (): Promise<Uint8Array> => {
     const k = await readKey();
@@ -114,36 +126,50 @@ export function createSecureBox(deps: SecureBoxDeps): SecureBox {
   const ad = (scope: string, name: string) =>
     crypto.hashSHA256(enc.encode(`whombat-box/${VERSION}\n${scope}\n${name}`));
 
-  const saveJson = (scope: string, name: string, json: string) =>
-    queue(async () => {
-      const k = await ensureKey();
-      const nonce = deps.random(NONCE);
-      const sealed = flat(crypto.chaCha20Poly1305Encrypt(enc.encode(json), nonce, ad(scope, name), k));
-      const out = new Uint8Array(1 + NONCE + sealed.byteLength);
-      out[0] = VERSION;
-      out.set(nonce, 1);
-      out.set(sealed, 1 + NONCE);
-      await files.write(fileName(scope, name), out);
-    });
+  const writeJson = async (scope: string, name: string, json: string) => {
+    const k = await ensureKey();
+    const nonce = deps.random(NONCE);
+    const sealed = flat(crypto.chaCha20Poly1305Encrypt(enc.encode(json), nonce, ad(scope, name), k));
+    const out = new Uint8Array(1 + NONCE + sealed.byteLength);
+    out[0] = VERSION;
+    out.set(nonce, 1);
+    out.set(sealed, 1 + NONCE);
+    await files.write(fileName(scope, name), out);
+  };
+  const saveJson = (scope: string, name: string, json: string) => queue(() => writeJson(scope, name, json));
 
-  const read = async <T>(scope: string, name: string): Promise<T | null> => {
-    await chain;
-    const file = fileName(scope, name);
-    const bytes = await files.read(file);
-    if (!bytes) return null;
-    const k = await readKey();
+  const open = <T>(scope: string, name: string, bytes: Uint8Array, key: Uint8Array | null): T | undefined => {
+    if (!key || bytes[0] !== VERSION || bytes.byteLength < 1 + NONCE + 16) return undefined;
     try {
-      if (!k || bytes[0] !== VERSION || bytes.byteLength < 1 + NONCE + 16) throw new Error('unreadable');
       const nonce = bytes.subarray(1, 1 + NONCE);
       const plain = flat(
-        crypto.chaCha20Poly1305Decrypt(bytes.subarray(1 + NONCE), nonce, ad(scope, name), k),
+        crypto.chaCha20Poly1305Decrypt(bytes.subarray(1 + NONCE), nonce, ad(scope, name), key),
       );
       return JSON.parse(dec.decode(plain)) as T;
     } catch {
-      // Another key (after a wipe), damaged, or not ours: it can't ever be read, so it goes.
-      await files.remove(file).catch(() => {});
-      return null;
+      return undefined;
     }
+  };
+
+  const read = async <T>(scope: string, name: string): Promise<T | null> => {
+    const started = wipeGeneration;
+    await chain;
+    if (started !== wipeGeneration) return null;
+    const file = fileName(scope, name);
+    const bytes = await files.read(file);
+    if (!bytes || started !== wipeGeneration) return null;
+    const k = await readKey();
+    if (started !== wipeGeneration) return null;
+    const saved = open<T>(scope, name, bytes, k);
+    if (saved !== undefined) return saved;
+    // A read can overlap a save. Only delete the unreadable bytes if they are still on disk.
+    await queue(async () => {
+      if (started !== wipeGeneration) return;
+      const current = await files.read(file);
+      if (current?.length === bytes.length && current.every((byte, i) => byte === bytes[i]))
+        await files.remove(file);
+    }).catch(() => {});
+    return null;
   };
 
   // Reads started ahead, by file, until a `load` takes them (or a change makes them old).
@@ -171,6 +197,21 @@ export function createSecureBox(deps: SecureBoxDeps): SecureBox {
       drop(fileName(scope, name));
       return saveJson(scope, name, json);
     },
+    update<T>(scope: string, name: string, change: (saved: T | null) => T | null) {
+      const file = fileName(scope, name);
+      drop(file);
+      return queue(async () => {
+        const bytes = await files.read(file);
+        const saved = bytes ? open<T>(scope, name, bytes, await readKey()) : undefined;
+        const next = change(saved ?? null);
+        if (next === null) {
+          if (bytes) await files.remove(file);
+        } else {
+          await writeJson(scope, name, JSON.stringify(next));
+        }
+        return next;
+      });
+    },
     prefetch(scope, name) {
       const file = fileName(scope, name);
       if (ahead.has(file)) return;
@@ -181,12 +222,21 @@ export function createSecureBox(deps: SecureBoxDeps): SecureBox {
       drop(fileName(scope, name));
       return queue(() => files.remove(fileName(scope, name)));
     },
+    onWipe(listener) {
+      wipeListeners.add(listener);
+      return () => {
+        wipeListeners.delete(listener);
+      };
+    },
     wipe() {
+      wipeGeneration++;
       for (const file of [...ahead.keys()]) drop(file);
-      return queue(async () => {
+      const wiping = queue(async () => {
         key = null;
         await Promise.all([files.removeAll(), keys.remove()]);
       });
+      for (const listener of [...wipeListeners]) listener();
+      return wiping;
     },
   };
 }

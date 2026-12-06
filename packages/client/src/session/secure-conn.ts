@@ -51,6 +51,12 @@ export interface Sub {
   topics: readonly string[];
   cursor: string | null;
   handlers: SubscriptionHandlers;
+  /** The topic set and cursor sent with the current wire id. */
+  request: { topics: readonly string[]; resumed: boolean; connection: number } | null;
+  /** Authorized topics from the latest acknowledgment of the current id. */
+  covered: readonly string[] | null;
+  /** The previous acknowledged id may still have a snapshot notice on its way. */
+  previous: string | null;
   /** `subscribe` messages sent for it, on any path: tells whether a handler already subscribed it again. */
   sent: number;
   /** When it was last subscribed again after a `snapshot_required`, for the loop guard; null before that. */

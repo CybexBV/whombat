@@ -204,8 +204,12 @@ export interface SubscriptionHandlers {
    * appliance gave by itself, so live events continue (AP-1097); `onReady` follows with `resumed: true`.
    */
   onSnapshotRequired(info: { topics: string[]; reason: string }): void;
-  /** The subscription was (re)established; `resumed` false means events may have been missed. */
-  onReady?(info: { resumed: boolean; denied: readonly { topic: string; reason: string }[] }): void;
+  /** The sent topic set was acknowledged. A topic in `denied` is excluded. Without replay, events may have been missed. */
+  onReady?(info: {
+    resumed: boolean;
+    topics?: readonly string[];
+    denied: readonly { topic: string; reason: string }[];
+  }): void;
 }
 
 export interface SessionSubscription {

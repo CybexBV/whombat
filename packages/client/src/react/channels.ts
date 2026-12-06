@@ -25,6 +25,7 @@ import { protocolAtLeast, VIEWING_MINOR } from '@whombat/protocol/session';
 import { useCallback, useMemo } from 'react';
 import { threadUnreadCounts, withThreadRead } from '../chat/unread';
 import type { CommitResult, ResponseData } from '../http/types';
+import { cacheSyncState } from '../query/apply';
 import { patchEndpoint } from '../query/cache';
 import {
   applyChannelThreadSettle,
@@ -33,7 +34,9 @@ import {
   patchChannelUnread,
   setChannelUnread,
 } from '../query/channels';
-import { invalidateSnapshot, restore, type Snapshot, snapshot } from '../query/optimistic';
+import { captureSettlementRollback, trackThreadSettlement } from '../query/chatThreads';
+import { refreshMessageReads } from '../query/messageReads';
+import { restore, type Snapshot, snapshot } from '../query/optimistic';
 import { wentThrough } from '../session/types';
 import { useSessionProtocol, useWhombat } from './context';
 import { useReadInboxAt } from './mutations';
@@ -233,7 +236,7 @@ const SETTLE_SNAPSHOT = ['messages.list', 'messages.thread', 'messages.get', 'ch
 
 /**
  * Settle a channel's thread for everyone, or open it again (`channels.settle`): the lists move it before the Whombat
- * answers, as its `channel.settled` frame does on everyone's devices; a refusal or a failure puts every read back and
+ * answers, as its `channel.settled` frame does on everyone's devices; a refusal or a failure undoes the provisional move and
  * hands the error to `onRefused`.
  */
 export function useSettleChannelThread(
@@ -242,16 +245,11 @@ export function useSettleChannelThread(
 ) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  const putBack = (snap: Snapshot | undefined) => {
-    if (!snap) return;
-    restore(qc, snap);
-    invalidateSnapshot(qc, snap);
-  };
   return useMutation<
     CommitResult<ResponseData<typeof api.channels.settle>>,
     Error,
     ChannelThreadRef & { settled: boolean },
-    { snap: Snapshot }
+    { rollback: () => void; settlement: ReturnType<typeof trackThreadSettlement> }
   >({
     mutationFn: ({ conversationId, rootId, settled }) =>
       client.request(api.channels.settle, {
@@ -260,29 +258,55 @@ export function useSettleChannelThread(
       }),
     onMutate: ({ conversationId, rootId, settled }) => {
       const snap = snapshot(qc, SETTLE_SNAPSHOT);
-      applyChannelThreadSettle(qc, {
-        conversationId,
-        rootId,
-        settled: settled ? { at: new Date().toISOString(), how: 'person' } : null,
-      });
-      return { snap };
+      const deleted = cacheSyncState(qc).tombstones;
+      const optimistic = settled ? { at: new Date().toISOString(), how: 'person' as const } : null;
+      const settlement = trackThreadSettlement(qc, rootId, optimistic);
+      applyChannelThreadSettle(
+        qc,
+        {
+          conversationId,
+          rootId,
+          settled: optimistic,
+          optimistic: true,
+        },
+        deleted,
+      );
+      return {
+        rollback: captureSettlementRollback(qc, snap, rootId, deleted),
+        settlement,
+      };
     },
     onSuccess: (result, input, context) => {
       if (result.status === 'ok') {
         const { thread } = result.data;
-        return applyChannelThreadSettle(qc, {
-          conversationId: thread.conversationId,
-          rootId: thread.rootId,
-          settled: thread.settled ?? null,
-          thread,
-        });
+        const observed = context?.settlement.confirm(thread.settled ?? null, result.data.eventId);
+        if (observed?.refresh)
+          refreshMessageReads(qc, {
+            id: thread.rootId,
+            conversationId: thread.conversationId,
+            threadRootId: null,
+          });
+        if (observed?.apply === false) return;
+        return applyChannelThreadSettle(
+          qc,
+          {
+            conversationId: thread.conversationId,
+            rootId: thread.rootId,
+            settled: observed ? observed.settled : (thread.settled ?? null),
+            thread,
+          },
+          cacheSyncState(qc).tombstones,
+        );
       }
-      putBack(context?.snap);
+      context?.settlement.refuse(context.rollback);
       options.onRefused?.(result, input.settled);
     },
     onError: (error, input, context) => {
-      if (wentThrough(error)) return;
-      putBack(context?.snap);
+      if (wentThrough(error)) {
+        context?.settlement.stop();
+        return;
+      }
+      context?.settlement.refuse(context.rollback);
       options.onRefused?.(error, input.settled);
     },
   });

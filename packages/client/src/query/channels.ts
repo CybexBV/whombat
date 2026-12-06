@@ -4,7 +4,7 @@
  * (`channels.unread`). A channel's threads are Chat's without a room, so the same list helpers move them
  * (`chat/threads.ts`, `chat/settle.ts`); `query/apply.ts` calls these from the frames it applies.
  */
-import type { InfiniteData, QueryClient } from '@tanstack/query-core';
+import type { InfiniteData, Query, QueryClient } from '@tanstack/query-core';
 import type {
   ChannelPeopleResponse,
   ChannelsListResponse,
@@ -15,16 +15,22 @@ import type {
   Message,
   ThreadSettle,
 } from '@whombat/core';
-import { sameThreadSettle, threadAbout, threadPagesSettled, withSettledCount } from '../chat/settle';
 import {
   channelThreadOfMessage,
   channelThreadPagesWithMessage,
   type ThreadListFilter,
   threadPagesWithout,
 } from '../chat/threads';
-import { cachedData, cachedPrincipals, patchEndpoint } from './cache';
+import { cachedData, cachedPrincipals, endpointQueries, invalidateAfterFetch, patchEndpoint } from './cache';
+import {
+  preserveThreadTitle,
+  rememberOpenThreadCount,
+  type ThreadCachePatch,
+  updateListsForSettlement,
+  updateMessageReadsForSettlement,
+  withCompleteSettledCount,
+} from './chatThreads';
 import { queryKeys } from './keys';
-import { mapMessagesIn } from './reducers';
 
 type ThreadPages = InfiniteData<ChannelThreadsResponse>;
 
@@ -91,14 +97,23 @@ export function applyChannelConversation(qc: QueryClient, c: Conversation): void
  * A message in a channel's cached threads lists: a new top-level message starts its thread at the top, a reply moves
  * its thread up; a reply to a thread a list hasn't loaded reads that list again. Lists of other channels are left alone.
  */
-export function patchChannelThreads(qc: QueryClient, m: Message): void {
+export function patchChannelThreads(
+  qc: QueryClient,
+  m: Message,
+  patch: ThreadCachePatch = {},
+  previousTitles?: ReadonlyMap<Query, string>,
+): void {
   const agent = agentCheck(qc);
-  let stale = false;
+  const pending = endpointQueries(qc, 'channels.threads', { conversationId: m.conversationId }).filter(
+    (query) => query.state.data === undefined && query.state.fetchStatus !== 'idle',
+  );
+  invalidateAfterFetch(qc, pending);
   patchEndpoint<ThreadPages>(
     qc,
     'channels.threads',
-    (d, key) => {
+    (d, key, query) => {
       if (!key.infinite || !('pages' in d)) return d;
+      const title = previousTitles?.get(query) ?? patch.title;
       const pages = channelThreadPagesWithMessage(
         d.pages.map((p) => p.threads),
         m,
@@ -106,12 +121,19 @@ export function patchChannelThreads(qc: QueryClient, m: Message): void {
         filterOf(key.query),
         agent,
         d.pages.at(-1)?.next == null,
+        { ...patch, title },
       );
       if (pages === null) {
-        stale = true;
+        invalidateAfterFetch(qc, [query]);
         return d;
       }
-      if (pages.every((p, i) => p === d.pages[i]?.threads)) return d;
+      if (!m.threadRootId && (patch.previewOnly || m.editedAt) && title !== false)
+        preserveThreadTitle(qc, query, m.id, typeof title === 'string' ? title : undefined);
+      const changed = pages.some((p, i) => p !== d.pages[i]?.threads);
+      if (query.state.fetchStatus !== 'idle' && (changed || patch.previewOnly))
+        invalidateAfterFetch(qc, [query]);
+      if (!changed) return d;
+      if (patch.trackReopen) rememberOpenThreadCount(query, d, pages, m);
       return {
         ...d,
         pages: d.pages.map((p, i) => (p.threads === pages[i] ? p : { ...p, threads: pages[i] ?? [] })),
@@ -119,29 +141,31 @@ export function patchChannelThreads(qc: QueryClient, m: Message): void {
     },
     { conversationId: m.conversationId },
   );
-  if (stale)
-    void qc.invalidateQueries({
-      queryKey: queryKeys.scope('channels.threads', { conversationId: m.conversationId }),
-    });
 }
 
 /** A thread's first message is gone (`message.deleted` of a root): out of the channel's threads lists. */
-export function removeFromChannelThreads(qc: QueryClient, conversationId: string, messageId: string): void {
+export function removeFromChannelThreads(
+  qc: QueryClient,
+  conversationId: string,
+  messageId: string,
+  refresh = true,
+): void {
+  if (refresh) invalidateAfterFetch(qc, endpointQueries(qc, 'channels.threads', { conversationId }));
   patchEndpoint<ThreadPages>(
     qc,
     'channels.threads',
-    (d) => {
+    (d, key) => {
       if (!('pages' in d)) return d;
       const pages = threadPagesWithout(
         d.pages.map((p) => p.threads),
         messageId,
       );
-      return pages
-        ? {
-            ...d,
-            pages: d.pages.map((p, i) => (p.threads === pages[i] ? p : { ...p, threads: pages[i] ?? [] })),
-          }
-        : d;
+      if (!pages) return d;
+      const updated = {
+        ...d,
+        pages: d.pages.map((p, i) => (p.threads === pages[i] ? p : { ...p, threads: pages[i] ?? [] })),
+      };
+      return withCompleteSettledCount(updated, key.query.state);
     },
     { conversationId },
   );
@@ -154,71 +178,47 @@ export interface ChannelSettleChange {
   settled: ThreadSettle | null;
   /** The thread as the server answered it (`channels.settle`): what a list it joins shows. */
   thread?: ChannelThread;
+  optimistic?: boolean;
 }
 
 /**
  * A channel's thread settled or opened again, for everyone (`channel.settled`, or a settle here): its first message and
  * the channel's threads lists, as `applyThreadSettle` does for Chat. A list it belongs in but can't place reads again.
  */
-export function applyChannelThreadSettle(qc: QueryClient, change: ChannelSettleChange): void {
+export function applyChannelThreadSettle(
+  qc: QueryClient,
+  change: ChannelSettleChange,
+  deleted?: ReadonlySet<string>,
+): void {
   const { conversationId, rootId, settled } = change;
-  let was: boolean | undefined;
+  if (deleted?.has(rootId)) return;
+  let previous: ThreadSettle | null | undefined;
   let known: ChannelThread | undefined = change.thread;
   for (const { data } of cachedData<ThreadPages>(qc, 'channels.threads')) {
     if (!('pages' in data)) continue;
     const t = data.pages.flatMap((p) => p.threads).find((x) => x.rootId === rootId);
     if (!t) continue;
-    was ??= !!t.settled;
+    if (previous === undefined || (!settled && t.settled)) previous = t.settled ?? null;
     known ??= t;
   }
-  let root: Message | undefined;
-  for (const id of ['messages.list', 'messages.thread', 'messages.get'])
-    patchEndpoint<unknown>(qc, id, (d) =>
-      mapMessagesIn(d, (m) => {
-        if (m.id !== rootId) return m;
-        root ??= m;
-        return sameThreadSettle(m.settled, settled) ? m : { ...m, settled };
-      }),
-    );
-  if (was === undefined && root) was = !!root.settled;
+  const root = updateMessageReadsForSettlement(qc, { ...change, previous, thread: known, deleted });
+  if (previous === undefined && root) previous = root.settled ?? null;
   if (!known && root) known = { ...channelThreadOfMessage(root), settled };
-  const delta = was === undefined || was === !!settled ? 0 : settled ? 1 : -1;
-  let stale = false;
-  patchEndpoint<ThreadPages>(
-    qc,
-    'channels.threads',
-    (d, key) => {
-      if (!key.infinite || !('pages' in d)) return d;
-      const filter = filterOf(key.query);
-      const pages = threadPagesSettled(
-        d.pages.map((p) => p.threads),
-        { rootId, settled, thread: known ?? null },
-        filter,
-        d.pages.at(-1)?.next == null,
-      );
-      if (pages === null || was === undefined) stale = true;
-      const counted = delta !== 0 && known && threadAbout(filter, known) ? delta : 0;
-      const next = pages ?? d.pages.map((p) => p.threads);
-      if (next.every((p, i) => p === d.pages[i]?.threads) && counted === 0) return d;
-      return {
-        ...d,
-        pages: d.pages.map((p, i) => {
-          const threads = next[i] ?? [];
-          const page = threads === p.threads ? p : { ...p, threads };
-          return i === 0 ? withSettledCount(page, counted) : page;
-        }),
-      };
-    },
-    { conversationId },
-  );
-  if (stale) void qc.invalidateQueries({ queryKey: queryKeys.scope('channels.threads', { conversationId }) });
+  updateListsForSettlement(qc, endpointQueries(qc, 'channels.threads', { conversationId }), {
+    ...change,
+    previous,
+    thread: known,
+    deleted,
+  });
 }
 
 /** Several of a channel's threads settled at once: its messages and threads read again. */
 export function invalidateChannelThreads(qc: QueryClient, conversationId: string): void {
-  void qc.invalidateQueries({ queryKey: queryKeys.scope('messages.list', { conversationId }) });
-  void qc.invalidateQueries({ queryKey: queryKeys.scope('messages.thread') });
-  void qc.invalidateQueries({ queryKey: queryKeys.scope('channels.threads', { conversationId }) });
+  invalidateAfterFetch(qc, [
+    ...endpointQueries(qc, 'messages.list', { conversationId }),
+    ...endpointQueries(qc, 'messages.thread'),
+    ...endpointQueries(qc, 'channels.threads', { conversationId }),
+  ]);
 }
 
 /** The viewer's badge of a channel in `channels.list`: its threads with something new and its mentions. */

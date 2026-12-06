@@ -115,7 +115,7 @@ export const chatRoutes: RouteDef[] = [
         ? null
         : await loadThread(ctx.services.db, ctx.access.principal, done.room, done.rootId);
     if (!thread) throw notFound('Thread');
-    return { thread };
+    return { thread, ...(done.changed ? { eventId: done.eventId } : {}) };
   }),
   // Every open thread of the room that may settle.
   route(api.chats.settleFinished, async (ctx) => {

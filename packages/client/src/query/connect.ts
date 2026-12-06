@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/query-core';
 import { parseTopic, type TopicKind } from '@whombat/core';
 import type { Realtime, ResyncSignal } from '../realtime/realtime';
 import { applyRealtimeEvent, type CacheSyncState, cacheSyncState } from './apply';
+import { invalidateAfterFetch } from './cache';
 import { parseKey, QUERY_ROOT, queryKeys } from './keys';
 
 export interface ConnectOptions {
@@ -200,9 +201,8 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
 const CONVERSATION_READS: ReadonlySet<string> = new Set(['messages.list', 'conversations.get']);
 
 /**
- * Invalidate what events missed on these topics could have changed; active queries refetch. One invalidation for all
- * of it: a query matched twice (the open conversation's messages by its `conv` topic and the `burrow` topic's list)
- * would be fetched twice, the second cancelling the first.
+ * Invalidate what missed events on these topics could have changed. An active query refetches once after any read
+ * already in flight, such as a first page or loading more history.
  */
 export function invalidateForResync(qc: QueryClient, signal: ResyncSignal): void {
   const ids = new Set<string>();
@@ -217,7 +217,7 @@ export function invalidateForResync(qc: QueryClient, signal: ResyncSignal): void
     }
   }
   if (!ids.size && !conversations.size) return;
-  void qc.invalidateQueries({
+  const affected = qc.getQueryCache().findAll({
     predicate: (q) => {
       const key = parseKey(q.queryKey);
       if (!key) return false;
@@ -230,4 +230,5 @@ export function invalidateForResync(qc: QueryClient, signal: ResyncSignal): void
       );
     },
   });
+  invalidateAfterFetch(qc, affected);
 }

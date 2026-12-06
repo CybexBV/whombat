@@ -4,7 +4,7 @@
  * again or nothing while the assistant works on it, it waits for the person or work handed over from it goes on), Chat
  * and Feedback without their settled
  * threads (they are in Settled), the two switches of Profile's CHAT, and what a settle does to the cached messages and
- * thread lists (at once, put back when refused, and from `chat.settled`). Pure; the screens are `SettledScreen`,
+ * thread lists while a local action awaits its answer. Pure; the screens are `SettledScreen`,
  * `ChatView` and `ThreadScreen`, the writes `useThreadSettle.ts`.
  */
 import type { InfiniteData } from '@tanstack/query-core';

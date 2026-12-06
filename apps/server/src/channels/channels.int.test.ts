@@ -255,14 +255,20 @@ describe('threads in a channel', () => {
     ).toHaveLength(1);
 
     // A member settles it for everyone; everyone with the channel open hears it.
-    const settled = await ok<{ thread: { settled: { how: string } | null } }>(
+    const settled = await ok<{ thread: { settled: { how: string } | null }; eventId?: string }>(
       call(talk, 'PUT', `/channels/${id}/threads/${root}/settled`, { settled: true }),
     );
     expect(settled.thread.settled).toMatchObject({ how: 'person' });
+    expect(settled.eventId).toEqual(expect.any(String));
     expect(frames).toContainEqual(
       expect.objectContaining({
         topic: `conv:${id}`,
-        event: expect.objectContaining({ type: 'channel.settled', conversationId: id, rootId: root }),
+        event: expect.objectContaining({
+          type: 'channel.settled',
+          conversationId: id,
+          rootId: root,
+          eventId: settled.eventId,
+        }),
       }),
     );
     const shelf = await ok<{ threads: { rootId: string }[] }>(

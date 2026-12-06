@@ -25,6 +25,7 @@ import {
   ReadThreadBody,
   ReadThreadResponse,
   SettleThreadBody,
+  SettleThreadResponse,
 } from './home.js';
 
 const B = z.object({ burrow: BurrowParam });
@@ -92,7 +93,7 @@ export const ChannelThreadsResponse = ChatThreadsResponse.extend({
 export type ChannelThreadsResponse = z.infer<typeof ChannelThreadsResponse>;
 
 /** The thread as it is now, after `channels.settle`. */
-export const SettleChannelThreadResponse = z.object({ thread: ChannelThread });
+export const SettleChannelThreadResponse = SettleThreadResponse.extend({ thread: ChannelThread });
 export type SettleChannelThreadResponse = z.infer<typeof SettleChannelThreadResponse>;
 
 /** Everyone a channel's messages can come from: the owner, the members (removed ones too) and the assistant. */

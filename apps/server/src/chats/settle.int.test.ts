@@ -148,7 +148,7 @@ async function root(id: string) {
 
 async function lastEvent(type: string) {
   const [event] = await t.services.db
-    .select({ type: events.type, payload: events.payload, text: events.text })
+    .select({ id: events.id, type: events.type, payload: events.payload, text: events.text })
     .from(events)
     .where(eq(events.type, type))
     .orderBy(desc(events.seq))
@@ -248,10 +248,18 @@ describe('settling a thread by hand', () => {
     const opened = await settle(first, false);
     expect(opened.statusCode, opened.body).toBe(200);
     expect(opened.json().thread.settled).toBeNull();
+    expect(opened.json()).toMatchObject({ eventId: expect.any(String) });
+    expect(await lastFrame()).toMatchObject({
+      event: { rootId: first, settled: null, eventId: opened.json().eventId },
+    });
     expect((await root(first))?.keptOpenAt).not.toBeNull();
     expect(await lastEvent(CHAT_THREAD_OPENED_EVENT)).toMatchObject({
+      id: opened.json().eventId,
       payload: { rootId: first, by: 'person' },
     });
+    const alreadyOpen = await settle(first, false);
+    expect(alreadyOpen.statusCode, alreadyOpen.body).toBe(200);
+    expect(alreadyOpen.json()).not.toHaveProperty('eventId');
 
     const later = new Date(Date.now() + 10 * DAY);
     await settleRound(t.services, later);

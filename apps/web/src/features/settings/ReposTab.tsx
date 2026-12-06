@@ -55,6 +55,12 @@ export function ReposTab({ burrow }: { burrow: string }) {
   // Signed in from this card: connect as soon as the runtime says it can (AP-543).
   const [autoConnect, setAutoConnect] = useState(false);
 
+  useEffect(() => {
+    if (fresh === null) return;
+    const timer = window.setTimeout(() => setFresh(null), FRESH_MS);
+    return () => window.clearTimeout(timer);
+  }, [fresh]);
+
   const timeZone = bootstrap?.burrow.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const now = Date.now();
   const burrowName = bootstrap?.burrow.name ?? burrow;
@@ -98,7 +104,6 @@ export function ReposTab({ burrow }: { burrow: string }) {
   function handleCreated(repo: Repo) {
     setCreating(false);
     setFresh(repo.id);
-    window.setTimeout(() => setFresh((id) => (id === repo.id ? null : id)), FRESH_MS);
     void qc.invalidateQueries({ queryKey: reposKey });
     toast.show(liveT('repos.created', { repo: repoDisplayName(repo), Name: words.Name }));
   }

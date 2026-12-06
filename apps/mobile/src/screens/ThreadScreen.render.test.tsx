@@ -1,0 +1,113 @@
+import { threadOfMessage } from '@whombat/client';
+import type { ThreadView } from '@whombat/core';
+import { at, msg_dm_dusty_dusty_0913, msg_dm_dusty_mara_0912, SEED_NOW } from '@whombat/fixtures';
+import { createFixtureFetch } from '@whombat/fixtures/fetch';
+import type { ComponentProps } from 'react';
+import { Pressable } from 'react-native';
+import { expect, it, vi } from 'vitest';
+import { BurrowProvider } from '../data/BurrowProvider';
+import { FIXTURE_BURROW } from '../data/config';
+import { toasts } from '../data/toast';
+import { deferred } from '../test/deferred';
+import { renderOnPhone } from '../test/render';
+import { ThreadScreen } from './ThreadScreen';
+
+vi.mock('./ChatView', () => ({ ChatView: () => null }));
+vi.mock('../all/host', () => ({ useAllOn: () => false }));
+vi.mock('../managed/context', () => ({ useManaged: () => null }));
+vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+vi.mock('../ui/job', () => ({ JobPanel: () => null }));
+vi.mock('../ui/primitives', () => ({ ErrorState: () => null, SkeletonRows: () => null }));
+vi.mock('../ui/subjectChip', () => ({ SubjectChip: () => null }));
+vi.mock('../ui/whombatButton', () => ({ useWhombatName: () => null }));
+vi.mock('../navigation/ViewingReport', () => ({ useShowsConversation: () => {} }));
+vi.mock('../ui/headers', () => ({
+  BackButton: () => null,
+  ChatHeader: () => null,
+  LinedHeader: ({ children }: ComponentProps<typeof Pressable>) => children,
+  ListToggleButton: () => null,
+  ROOM_HEADER_HEIGHT: 44,
+  Screen: ({ children }: ComponentProps<typeof Pressable>) => children,
+}));
+vi.mock('../ui/threadSettle', () => ({
+  SettleButton: ({ onPress }: { onPress: () => void }) => (
+    <Pressable accessibilityRole="button" accessibilityLabel="Settle" onPress={onPress} />
+  ),
+  SettledThreadLine: ({ onOpenAgain }: { onOpenAgain: () => void }) => (
+    <Pressable accessibilityRole="button" accessibilityLabel="Open again" onPress={onOpenAgain} />
+  ),
+  ShareThreadButton: () => null,
+}));
+
+it.each(['Settle', 'Open again'] as const)(
+  'uses the root for %s when a reply link opens the phone thread',
+  async (action) => {
+    const mark = { at: at('11:23'), how: 'person' } as const;
+    const opens = action === 'Open again';
+    const root = { ...msg_dm_dusty_mara_0912, settled: opens ? mark : null };
+    const reply = { ...msg_dm_dusty_dusty_0913, threadRootId: root.id };
+    const { conversationId } = root;
+    const view: ThreadView = {
+      root,
+      conversationId,
+      replies: [reply],
+      where: 'Chat',
+      topic: null,
+      more: null,
+    };
+    const sent = deferred<string>();
+    const navigation = {
+      canGoBack: () => true,
+      goBack: vi.fn(),
+      setParams: vi.fn(),
+    } as unknown as ComponentProps<typeof ThreadScreen>['navigation'];
+    const phone = await renderOnPhone(
+      <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => SEED_NOW} renderState={() => null}>
+        <ThreadScreen
+          route={{ key: 'thread', name: 'Thread', params: { messageId: reply.id } }}
+          navigation={navigation}
+        />
+      </BurrowProvider>,
+      {
+        inner: createFixtureFetch(),
+        reply(url, answer, init) {
+          const path = new URL(url).pathname;
+          if (path.endsWith(`/messages/${reply.id}/thread`)) return Response.json(view);
+          if (path.endsWith('/chats')) {
+            return Response.json({
+              chats: [
+                {
+                  id: conversationId,
+                  title: 'Chat',
+                  lastAt: root.createdAt,
+                  unread: 0,
+                  default: true,
+                  room: 'chat',
+                },
+              ],
+            });
+          }
+          if (path.endsWith('/chats/threads'))
+            return Response.json({ threads: [], next: null, settledCount: 0 });
+          if (path.endsWith('/settled') && init?.method === 'PUT') {
+            sent.resolve(path);
+            return Response.json({
+              thread: threadOfMessage({ ...root, settled: opens ? null : mark }, 'chat'),
+            });
+          }
+          return answer;
+        },
+      },
+    );
+    try {
+      await phone.settle();
+      await vi.waitFor(() => expect(phone.buttons().some((button) => button.label === action)).toBe(true));
+      const button = phone.buttons().find((button) => button.label === action);
+      await button?.press();
+      expect(await sent.promise).toBe(`/api/v1/burrows/${FIXTURE_BURROW}/chats/threads/${root.id}/settled`);
+    } finally {
+      toasts.dismiss();
+      await phone.unmount();
+    }
+  },
+);
