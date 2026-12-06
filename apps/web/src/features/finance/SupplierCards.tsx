@@ -15,7 +15,6 @@ import { useFinanceChange, useFinanceChart } from '@whombat/client/finance/react
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAccount,
-  FinanceAdministration,
   FinanceSupplierCard,
   FinanceTodoCounts,
   SupplierChoiceKey,

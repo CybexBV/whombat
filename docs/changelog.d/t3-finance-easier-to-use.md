@@ -1,0 +1,26 @@
+- Finance speaks plainer: categories by name instead of account numbers, “suggestion” instead of draft and “To sort
+  out with your accountant” instead of suspense. Turn on Show account numbers in Settings → Finance to see the numbers.
+- Changing a booking asks only the category, how VAT is counted, the date and the amount, and a document that still
+  needs its business asks for that first.
+- To do is calmer: what can't wait stays on top, setup and your next VAT return sit in one line, long groups fold to a
+  heading, and each row has one main button with the other answers under ⋯.
+- Start walks you through To do one question at a time, shows how far you are and ends with what's left for later. To
+  do's tab and the Overview show the same number.
+- Supplier cards suggest what a supplier's invoices are for, from your other business, suppliers Whombat knows or the
+  words on their invoices, and you can check and use all suggestions at once. New categories: car and fuel, marketing,
+  rent, food and drinks, training, freelancers, bank costs and Private.
+- Receipts the bank shows no payment for can be answered together: business card, my own money or cash. Business card
+  waits for the card payment and pairs with it, and typing a receipt asks how it was paid.
+- “Which business?” says why it thinks a business fits and outlines the likely one.
+- Finance's Overview shows what is yours to spend, what to keep aside for tax (with a rough estimate until your tax
+  bill arrives), what is coming in and how far each business is complete, with Why? explaining the sum.
+- Reports opens in four views, with a Ready for your accountant checklist and a visible Download package button; it
+  also says how many bookings' VAT is only a guess for your accountant to check.
+- Finance opens with a four-step setup guide: your business, where invoices arrive, your bank and a ready email to your
+  accountant. Your books start the day after your accountant finished, and Whombat sets up the standard categories
+  itself.
+- Ask your assistant to help from the top of To do: it goes through your questions with you in Chat and puts your
+  answers on one card you check before anything changes. It can also say where the money stands, and a receipt photo
+  you send it goes into Finance.
+- Finance is on the phone: see each business's money, snap a receipt, and answer To do's questions one at a time with
+  big buttons. Share a photo or PDF from another app and choose Add to Finance.
