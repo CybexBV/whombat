@@ -10,12 +10,26 @@
  * - a supplier's card: its suggestion (*Use …*) or one of the plain choices;
  * - a receipt or invoice the bank shows no payment of: how it was paid (the business card first on a newer box);
  * - a business's receipts that ask how they were paid, all at once: *Business card*, *My own money* or *Cash*;
- * - a payment: the answer its own words make sure of, the invoice it pays, and the quick answers that need nothing more;
+ * - a party's waiting payments, all at once: the party's last answer in one press, when it needs nothing more;
+ * - a payment: the answer its own words make sure of, the invoice it pays, the party's last answer, and the quick
+ *   answers that need nothing more;
  * - after an answer, the box's offer to answer the others the same way.
  */
 import {
+  answerName,
+  cardShopName,
+  groupName,
+  groupOneTap,
+  groupSuggestion,
+  invoiceAsks,
+  oneTapBody,
+  type PaymentSuggestion,
+  suggestedFirst,
+} from '@whombat/client/finance/payments';
+import {
   groupEntryKey,
   itemAnswerChoices,
+  paymentGroupEntryKey,
   type ReviewEntry,
   receiptGroupEntryKey,
   receiptGroupItems,
@@ -23,12 +37,16 @@ import {
   waitsForLater,
 } from '@whombat/client/finance/review';
 import type {
+  FinanceBankAnswerGroupDone,
   FinanceBankAnswers,
   FinanceBankLine,
   FinanceBusinessGroup,
+  FinancePaymentGroup,
+  FinancePaymentHint,
   FinanceReceiptGroup,
   FinanceSameSupplier,
   FinanceSameWay,
+  FinanceSameWayAnswer,
   FinanceSupplierCard,
   FinanceSureAnswer,
   FinanceTodoItem,
@@ -39,14 +57,16 @@ import type {
 import type {
   FinanceAnswerGroupBody,
   FinanceBankAnswerBody,
+  FinanceBankAnswerGroupBody,
   FinanceItemAnswerBody,
   FinanceItemAnswersBody,
   FinanceSameSupplierBody,
   FinanceSameWayBody,
   FinanceSupplierChoiceBody,
 } from '@whombat/core/contracts';
+import { readCardShop } from '@whombat/core/finance';
 import { mobileTranslator } from '../i18n/translate';
-import { financeDate, financeMoney, financeMonth, financePeriod } from './financeFormat';
+import { financeDate, financeDay, financeMoney, financeMonth, financePeriod } from './financeFormat';
 import type { PhoneBusiness } from './financePhone';
 import { tradesOn } from './financePhone';
 import { orderFinanceQuestions } from './financeQuestionOrder';
@@ -71,6 +91,8 @@ export type PhoneAnswer =
   /** A business's receipts all paid the same way (`finance.itemAnswers`). */
   | { kind: 'items'; body: FinanceItemAnswersBody }
   | { kind: 'bank'; bankLineId: string; body: FinanceBankAnswerBody }
+  /** One answer for a party's waiting payments (`finance.bankAnswerGroup`); `name` is the party, for the notice. */
+  | { kind: 'bank_group'; bankLineId: string; body: FinanceBankAnswerGroupBody; name: string | null }
   | { kind: 'same_way'; bankLineId: string; body: FinanceSameWayBody }
   | { kind: 'same_supplier'; dossierId: string; body: FinanceSameSupplierBody }
   /** *No* to an offer: nothing is sent or remembered. */
@@ -96,16 +118,18 @@ export type QuestionKind =
   | 'supplier'
   | 'how_paid'
   | 'receipt_group'
+  | 'payment_group'
   | 'payment'
   | 'same_way'
   | 'same_supplier'
   | 'web';
 
-/** One receipt a receipts' card lists: its shop, day and open amount. */
-export interface ListedReceipt {
+/** One thing a card lists: a receipt by its shop and day, a payment by its day and what the bank says of it. */
+export interface ListedRow {
   key: string;
   name: string;
-  day: string | null;
+  /** A quieter word after the name: a receipt's day, a payment's card moment or the bank's words. */
+  note: string | null;
   amount: string;
 }
 
@@ -126,8 +150,11 @@ export interface QuestionCard {
   answers: AnswerButton[];
   /** More plain answers, behind *Something else* (a supplier's other choices). */
   more: AnswerButton[];
-  /** The first few receipts a receipts' card stands for, and how many more it answers with them (“and 1 more”). */
-  list?: ListedReceipt[] | undefined;
+  /**
+   * The first few receipts a receipts' card stands for, or the newest payments of a party's group, and how many more it
+   * answers with them (“and 1 more”).
+   */
+  list?: ListedRow[] | undefined;
   listMore?: string | undefined;
   /** Short lines under the buttons: what an answer does, why one can't be pressed. */
   notes?: string[] | undefined;
@@ -139,6 +166,13 @@ export interface QuestionCard {
   native: boolean;
   /** A payment whose quick answers the box lists (`finance.bankAnswers`), read once the card shows. */
   bankLineId?: string | undefined;
+  /**
+   * “Also for new payments from {party}” beside a group's one-press answer: off until the owner ticks it, and then that
+   * answer is kept as their rule (`remember`). Only beside an answer that can be one.
+   */
+  remember?: { label: string; line: string } | undefined;
+  /** A payment's party's last answer (or its rule's), which goes first of the box's answers once they are read. */
+  suggested?: string | undefined;
 }
 
 /** What the cards are made from: To do's first pages and the businesses. */
@@ -148,6 +182,11 @@ export interface QuestionInput {
   businessGroups?: readonly FinanceBusinessGroup[] | undefined;
   /** A business's receipts that ask how they were paid, one card each (a box from the document-guesses minor). */
   receiptGroups?: readonly FinanceReceiptGroup[] | undefined;
+  /**
+   * A party's waiting payments, one card each (a box from the payment-rules minor, as `paymentGroupsShown` reads them:
+   * never beside a filter). The box leaves their payments out of the rows.
+   */
+  paymentGroups?: readonly FinancePaymentGroup[] | undefined;
   /** Each business's next VAT return, which the walk puts the rows of its period before the rest for. */
   vatLines?: readonly Pick<FinanceTodoVatLine, 'administrationId' | 'period' | 'due'>[] | undefined;
   /** The box knows *Business card* and receipts' cards (`financeCardOn`). */
@@ -279,6 +318,15 @@ export function quickAnswerButtons(
   });
 }
 
+/** Whether the box's list offers an answer for this payment: listed and available, a cost answer on one of its accounts. */
+function answerOffered(choices: FinanceBankAnswers['choices'], body: FinanceBankAnswerBody): boolean {
+  const choice = choices.find((c) => c.answer === body.answer);
+  if (!choice?.available) return false;
+  if ('accountCode' in body && 'accounts' in choice)
+    return choice.accounts.some((a) => a.code === body.accountCode);
+  return true;
+}
+
 /**
  * A payment's card with the box's own quick answers: the sure answer and the invoice it pays stay first, then the box's
  * list in its order in place of the answers the phone assumed while it was being read.
@@ -292,10 +340,33 @@ export function withQuickAnswers(
   const first = card.answers.filter((a) => a.id === 'sure' || a.id === 'pair');
   const sure = first.find((a) => a.id === 'sure')?.answer;
   const sureKind = sure?.kind === 'bank' ? sure.body.answer : null;
+  // The party's last answer stays next while the box still offers it for this payment, against its draft as read.
+  const lastShown = card.answers.find((a) => a.id === 'last');
+  const last =
+    lastShown?.answer.kind === 'bank' && answerOffered(answers.choices, lastShown.answer.body)
+      ? {
+          ...lastShown,
+          answer: {
+            ...lastShown.answer,
+            body: { ...lastShown.answer.body, expectedDraft: answers.currentDraft },
+          },
+        }
+      : null;
+  const lastKind = last?.answer.body.answer ?? null;
   const quick = quickAnswerButtons(answers, locale).filter(
-    (a) => a.answer.kind !== 'bank' || a.answer.body.answer !== sureKind,
+    (a) =>
+      a.answer.kind !== 'bank' || (a.answer.body.answer !== sureKind && a.answer.body.answer !== lastKind),
   );
-  const answersNow = [...first, ...quick];
+  // An answer the phone gives only as the box lists it (VAT of the matching return) still comes first when it was the
+  // party's last.
+  const keyed = quick.map((button) => ({
+    answer: button.answer.kind === 'bank' ? button.answer.body.answer : '',
+    button,
+  }));
+  const ordered = suggestedFirst(keyed, card.suggested ? { answer: card.suggested } : null).map(
+    (k) => k.button,
+  );
+  const answersNow = [...first, ...(last ? [last] : []), ...ordered];
   return {
     ...card,
     answers: answersNow.map((a, i) => ({ ...a, main: i === 0 })),
@@ -513,7 +584,7 @@ function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, seve
     list: shown.map((r) => ({
       key: r.dossierId,
       name: r.counterpartyName?.trim() || t('finance.q.unnamed'),
-      day: r.documentDate ? financeDate(r.documentDate, input.locale) : null,
+      note: r.documentDate ? financeDate(r.documentDate, input.locale) : null,
       amount: financeMoney(r.open, r.currency, input.locale),
     })),
     ...(receipts.length > shown.length
@@ -535,6 +606,196 @@ function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, seve
     web: `/finance/todo?admin=${enc(group.administrationId)}`,
     webLabel: t('finance.rg.web'),
     native: true,
+  };
+}
+
+/** An answer in the phone's words: a cost by its category, the others as the phone's buttons name them. */
+export function paymentAnswerName(
+  answer: FinanceSameWayAnswer,
+  accountName: string | null,
+  business: string,
+  locale?: string | null,
+): string {
+  const { t } = mobileTranslator(locale);
+  return answerName(answer, accountName, (key) => t(`finance.ans.${key}`, { business }));
+}
+
+/** A card payment's shop, place and moment: “Voorbeeld Print, Utrecht · card · 4 Nov 10:42”; null for other words. */
+function cardWords(description: string | null | undefined, locale?: string | null): string | null {
+  const card = readCardShop(description);
+  if (!card) return null;
+  return mobileTranslator(locale).t('finance.pg.card', {
+    shop: card.place ? `${card.shop}, ${card.place}` : card.shop,
+    day: financeDay(card.day, locale),
+    time: card.time,
+  });
+}
+
+/** A card payment under its day in a group's list: “card · 10:42”, with the card's own day when the bank booked it later. */
+function cardMoment(description: string, bookedOn: string, locale?: string | null): string | null {
+  const card = readCardShop(description);
+  if (!card) return null;
+  const when = card.day === bookedOn ? card.time : `${financeDay(card.day, locale)} ${card.time}`;
+  return mobileTranslator(locale).t('finance.pg.cardMoment', { when });
+}
+
+/**
+ * What Whombat knows of a party's payment, in the web's words: why its rule left it to the owner (or else its last
+ * answer), and the invoice it probably pays, asking for it once the two weeks are over.
+ */
+export function paymentHintFacts(
+  hint: FinancePaymentHint | null | undefined,
+  business: string,
+  today: string,
+  locale?: string | null,
+): string[] {
+  if (!hint) return [];
+  const { t } = mobileTranslator(locale);
+  const name = (answer: FinanceSameWayAnswer, accountName: string | null) =>
+    paymentAnswerName(answer, accountName, business, locale);
+  const out: string[] = [];
+  if (hint.rule)
+    out.push(
+      t(`finance.pg.ruleWaits.${hint.rule.waits}`, { answer: name(hint.rule.answer, hint.rule.accountName) }),
+    );
+  else if (hint.last)
+    out.push(t('finance.pg.last', { answer: name(hint.last.answer, hint.last.accountName) }));
+  if (hint.invoice)
+    out.push(
+      t(invoiceAsks(hint.invoice, today) ? 'finance.pg.noInvoiceYet' : 'finance.pg.probablyInvoice', {
+        name: hint.invoice.name,
+      }),
+    );
+  return out;
+}
+
+/** Payments a group's card lists by day, the newest; the rest are counted under them. */
+const LISTED_PAYMENTS = 3;
+
+/**
+ * A party's waiting payments, answered all at once as the web's group answers them: the party's last answer (or its
+ * rule's) in one press when it needs nothing more, sent for every payment the group lists (`finance.bankAnswerGroup`),
+ * with “Also for new payments from {party}” beside it, off at first. Without such an answer, or to leave some out, the
+ * card opens the group on the web's To do.
+ */
+function paymentGroupCard(group: FinancePaymentGroup, input: QuestionInput, several: boolean): QuestionCard {
+  const { t, tp } = mobileTranslator(input.locale);
+  const business = input.businesses.find((b) => b.id === group.administrationId);
+  const businessName = business?.name ?? '';
+  const party = groupName(group);
+  const { lines, waiting } = group;
+  const tap = groupOneTap(group);
+  const span =
+    group.from === group.to
+      ? financeDate(group.from, input.locale)
+      : t('finance.group.between', {
+          from: financeDate(group.from, input.locale),
+          to: financeDate(group.to, input.locale),
+        });
+  const shown = lines.slice(-LISTED_PAYMENTS);
+  const web = `/finance/todo?admin=${enc(group.administrationId)}`;
+  const answers: AnswerButton[] = tap
+    ? [
+        {
+          id: `bank_group:${tap.suggestion.answer.answer}`,
+          label: paymentAnswerName(
+            tap.suggestion.answer,
+            tap.suggestion.accountName,
+            businessName,
+            input.locale,
+          ),
+          answer: { kind: 'bank_group', bankLineId: tap.bankLineId, body: tap.body, name: party },
+          main: true,
+        },
+      ]
+    : [{ id: 'web', label: t('finance.q.openWeb'), answer: { kind: 'web', path: web }, main: true }];
+  return {
+    key: paymentGroupEntryKey(group),
+    kind: 'payment_group',
+    review: {
+      kind: 'payment_group',
+      clears: waiting,
+      date: group.from,
+      group: null,
+      administrationId: group.administrationId,
+    },
+    kicker: t('finance.kind.payments'),
+    title: party ?? tp('finance.pg.count', waiting),
+    // Signed as the bank wrote it, as a single payment's card shows its amount.
+    amount: financeMoney(group.total, group.currency, input.locale),
+    facts: [
+      party ? `${tp('finance.pg.count', waiting)} · ${span}` : span,
+      several && business ? business.name : null,
+      ...paymentHintFacts(group.hint, businessName, input.today, input.locale),
+    ].filter((f): f is string => !!f),
+    list: shown.map((l) => ({
+      key: l.id,
+      name: financeDay(l.bookingDate, input.locale),
+      note: l.description
+        ? (cardMoment(l.description, l.bookingDate, input.locale) ?? l.description.slice(0, 60))
+        : null,
+      amount: financeMoney(l.amount, group.currency, input.locale),
+    })),
+    ...(waiting > shown.length ? { listMore: tp('finance.pg.andMore', waiting - shown.length) } : {}),
+    question: tp('finance.pg.ask', waiting),
+    answers,
+    more: [],
+    notes: tap
+      ? [
+          tp('finance.pg.oneNote', tap.body.bankLineIds.length),
+          waiting > lines.length ? tp('finance.pg.bound', lines.length) : null,
+        ].filter((n): n is string => !!n)
+      : [t('finance.pg.webOnly')],
+    web,
+    ...(tap ? { webLabel: t('finance.pg.web') } : {}),
+    native: !!tap,
+    ...(tap?.remember
+      ? {
+          remember: {
+            label: party ? t('finance.pg.remember', { name: party }) : t('finance.pg.rememberNoName'),
+            line: t('finance.pg.rememberLine'),
+          },
+        }
+      : {}),
+  };
+}
+
+/** Why a payment of a group wasn't answered, in words the phone has; any other reason reads as “couldn't”. */
+const REFUSED_WHY = [
+  'group_changed',
+  'document_fits',
+  'cannot_answer',
+  'answer_unread',
+  'not_found',
+] as const;
+
+/**
+ * What a group's answer did, in plain words: how many were answered, and each one it couldn't answer by its day and
+ * amount with why. Null when every payment was answered: a short notice says so instead.
+ */
+export function paymentGroupRefusals(
+  result: Pick<FinanceBankAnswerGroupDone, 'done' | 'refused'>,
+  lines: readonly Pick<FinancePaymentGroup['lines'][number], 'id' | 'bookingDate' | 'amount'>[],
+  currency: string,
+  locale?: string | null,
+): { title: string; body: string } | null {
+  if (result.refused.length === 0) return null;
+  const { t, tp } = mobileTranslator(locale);
+  const byId = new Map(lines.map((l) => [l.id, l] as const));
+
+  const rows = result.refused.map((r) => {
+    const line = byId.get(r.bankLineId);
+    const said = r.reason ?? r.code;
+    const why = REFUSED_WHY.find((w) => w === said) ?? 'other';
+    return t('finance.pg.refusedRow', {
+      day: line ? financeDay(line.bookingDate, locale) : '',
+      amount: line ? financeMoney(line.amount, currency, locale) : '',
+      why: t(`finance.pg.why.${why}`),
+    });
+  });
+  return {
+    title: tp('finance.pg.done', result.done),
+    body: [tp('finance.pg.refusedHead', result.refused.length), ...rows].join('\n'),
   };
 }
 
@@ -583,7 +844,8 @@ function itemTitle(item: FinanceTodoItem, locale?: string | null): string {
     return named(item.overdueInvoice.counterpartyName, item.overdueInvoice.invoiceNumber);
   if (item.bankLine)
     return t(item.bankLine.amount < 0 ? 'finance.q.paidTo' : 'finance.q.from', {
-      party: party(item.bankLine, t('finance.q.someone')),
+      // A card payment by its shop, as the web's Bank tab names it, not by its terminal's words.
+      party: cardShopName(item.bankLine) ?? party(item.bankLine, t('finance.q.someone')),
     });
   if (item.deadline) return t(`finance.deadline.${item.deadline.kind}`);
   return item.proposal?.description ?? t('finance.q.unnamed');
@@ -902,6 +1164,23 @@ export function itemCard(
         answer: { kind: 'bank', bankLineId: line.id, body: sureAnswerBody(item.sureAnswer) },
         main: answers.length === 0,
       });
+    // The party's last answer (or its rule's) next, in one press when it needs nothing more, as the web's menu has it
+    // first; one that needs a form stays first of the box's list once read.
+    const suggestion: PaymentSuggestion | null = item.paymentHint ? groupSuggestion(item.paymentHint) : null;
+    const lastBody = suggestion ? oneTapBody(suggestion.answer) : null;
+    if (suggestion && lastBody)
+      answers.push({
+        id: 'last',
+        label: paymentAnswerName(
+          suggestion.answer,
+          suggestion.accountName,
+          business?.name ?? '',
+          input.locale,
+        ),
+        answer: { kind: 'bank', bankLineId: line.id, body: lastBody },
+        main: false,
+      });
+    const given = new Set(answers.flatMap((a) => (a.answer.kind === 'bank' ? [a.answer.body.answer] : [])));
     // Until the box's own list is read: the answers every such payment can take.
     const ownTransfer =
       !notes.has('other_business_account') && !notes.has('missing_transit_role')
@@ -919,20 +1198,40 @@ export function itemCard(
           ]
         : [];
     const suspense = suspenseAnswer(business?.officialFiler);
-    answers.push(...ownTransfer, {
-      id: `bank:${suspense}`,
-      label: t(`finance.ans.${suspense}`),
-      answer: { kind: 'bank', bankLineId: line.id, body: { answer: suspense, expectedDraft: null } },
-      main: false,
-    });
+    answers.push(
+      ...ownTransfer.filter((a) => !given.has(a.answer.body.answer)),
+      ...(given.has(suspense)
+        ? []
+        : [
+            {
+              id: `bank:${suspense}`,
+              label: t(`finance.ans.${suspense}`),
+              answer: {
+                kind: 'bank' as const,
+                bankLineId: line.id,
+                body: { answer: suspense, expectedDraft: null },
+              },
+              main: false,
+            },
+          ]),
+    );
+    // What Whombat knows of it (a box from the payment-rules minor): the card's shop and moment in place of the
+    // terminal's words, the party's last answer or why its rule left it to the owner, the invoice it probably pays.
+    const words =
+      (item.paymentHint ? cardWords(line.description, input.locale) : null) ??
+      (line.description?.trim() ? line.description.trim().slice(0, 80) : null);
     return {
       ...base,
       kind: 'payment',
-      facts: facts(line.description?.trim() ? line.description.trim().slice(0, 80) : null),
+      facts: facts(
+        words,
+        ...paymentHintFacts(item.paymentHint, business?.name ?? '', input.today, input.locale),
+      ),
       question,
       answers: answers.map((a, i) => ({ ...a, main: i === 0 })),
       native: true,
       bankLineId: line.id,
+      ...(suggestion ? { suggested: suggestion.answer.answer } : {}),
     };
   }
 
@@ -1015,7 +1314,7 @@ export function sameSupplierCard(
 
 /**
  * Every card To do's first pages hold, in the order the phone asks them: one per item, supplier card, “Which
- * business?” group and receipts' card (an item a group stands for is asked once, in its group). Rows only a later
+ * business?” group, receipts' card and party's payments (an item a group stands for is asked once, in its group). Rows only a later
  * statement or document settles (an unpaid invoice, one still to arrive) stay out, as in the web's walk.
  */
 export function financeQuestionCards(input: QuestionInput): QuestionCard[] {
@@ -1024,6 +1323,9 @@ export function financeQuestionCards(input: QuestionInput): QuestionCard[] {
   const grouped = new Set((input.businessGroups ?? []).flatMap((g) => g.dossiers.map((d) => d.id)));
   const receiptGroups = input.cardOn ? (input.receiptGroups ?? []) : [];
   const inReceiptGroup = new Set(receiptGroups.flatMap((g) => g.receipts.map((r) => r.dossierId)));
+  // The box leaves a group's payments out of its rows; a row that still names one (read between two changes) is asked
+  // in its group.
+  const inPaymentGroup = new Set((input.paymentGroups ?? []).flatMap((g) => g.lines.map((l) => l.id)));
   const several = input.businesses.length > 1;
   const seen = new Set<string>();
   const cards: QuestionCard[] = [];
@@ -1036,12 +1338,14 @@ export function financeQuestionCards(input: QuestionInput): QuestionCard[] {
     if (item.dossier && grouped.has(item.dossier.id) && item.question?.reason === 'choose_administration')
       continue;
     if (item.itemAsk && inReceiptGroup.has(item.itemAsk.dossierId)) continue;
+    if (item.kind === 'bank_line' && item.bankLine && inPaymentGroup.has(item.bankLine.id)) continue;
     if (waitsForLater(item)) continue;
     add(itemCard(item, input, context));
   }
   for (const card of input.supplierCards ?? []) add(supplierCard(card, input, several));
   for (const group of input.businessGroups ?? []) add(groupCard(group, input));
   for (const group of receiptGroups) add(receiptGroupCard(group, input, several));
+  for (const group of input.paymentGroups ?? []) add(paymentGroupCard(group, input, several));
   return orderFinanceQuestions(cards, input.vatLines);
 }
 

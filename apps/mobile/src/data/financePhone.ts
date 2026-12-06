@@ -5,11 +5,12 @@
  * imports, unit-tested.
  */
 import type { TodoCountsOn } from '@whombat/client/finance/review';
-import type { FinanceAdministration, FinanceBusinessFigures } from '@whombat/core';
+import type { FinanceAdministration, FinanceBusinessFigures, FinanceRuleBooked } from '@whombat/core';
 import {
   FINANCE_BANK_LINK_MINOR,
   FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
+  FINANCE_PAYMENT_RULES_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_SAME_WAY_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
@@ -59,6 +60,30 @@ export function phoneTodoCountsOn(protocol: ProtocolVersion | null | undefined):
  */
 export function financeCardOn(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, FINANCE_DOCUMENT_GUESSES_MINOR);
+}
+
+/**
+ * Whether the box groups a party's waiting payments and keeps the owner's rules (`paymentGroups`, `paymentHint`,
+ * `ruleBooked`, `finance.bankAnswerGroup` and `remember`), as on the web.
+ */
+export function financePaymentRulesOn(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, FINANCE_PAYMENT_RULES_MINOR);
+}
+
+/**
+ * The quiet line under To do's count: what the owner's rules booked by themselves lately (“Your rules booked 3 payments
+ * since 11 Nov”), from a box that keeps rules; null when they booked nothing. The payments that wait two weeks for
+ * their invoice get no line here: they aren't questions yet.
+ */
+export function ruleBookedWords(
+  booked: FinanceRuleBooked | null | undefined,
+  on: boolean,
+  locale?: string | null,
+): string | null {
+  if (!on || !booked || booked.count === 0) return null;
+  return mobileTranslator(locale).tp('finance.pg.ruleBooked', booked.count, {
+    day: financeDay(booked.since, locale),
+  });
 }
 
 /** The businesses as the phone needs them: their short name and when they stopped. */

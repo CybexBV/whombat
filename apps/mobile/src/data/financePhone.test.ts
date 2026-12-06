@@ -7,6 +7,7 @@ import type { FinanceBusinessFigures } from '@whombat/core';
 import {
   FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
+  FINANCE_PAYMENT_RULES_MINOR,
   FINANCE_SAME_WAY_MINOR,
   SESSION_PROTOCOL,
 } from '@whombat/protocol/session';
@@ -15,12 +16,14 @@ import { financeDay, financeMoney, financePeriod, financeWhole } from './finance
 import {
   financeCardOn,
   financeMoneyCards,
+  financePaymentRulesOn,
   financePhoneOn,
   financeShareFiles,
   financeWebPath,
   type PhoneBusiness,
   phoneToday,
   phoneTodoCountsOn,
+  ruleBookedWords,
   snapChoice,
   snapDone,
 } from './financePhone';
@@ -221,5 +224,22 @@ describe('To do’s number on the phone', () => {
     expect(financeCardOn(at(FINANCE_DOCUMENT_GUESSES_MINOR - 1))).toBe(false);
     expect(financeCardOn(at(FINANCE_DOCUMENT_GUESSES_MINOR))).toBe(true);
     expect(financeCardOn(null)).toBe(false);
+  });
+
+  it('knows payment groups and the owner’s rules from the same box', () => {
+    expect(financePaymentRulesOn(at(FINANCE_PAYMENT_RULES_MINOR - 1))).toBe(false);
+    expect(financePaymentRulesOn(at(FINANCE_PAYMENT_RULES_MINOR))).toBe(true);
+    expect(financePaymentRulesOn(null)).toBe(false);
+  });
+});
+
+describe('what the owner’s rules booked, on the phone', () => {
+  it('is a quiet line on a box that keeps rules, and nothing when they booked nothing', () => {
+    const line = ruleBookedWords({ count: 3, since: '2026-11-11' }, true, 'en');
+    expect(line).toContain('3');
+    expect(line).toContain(financeDay('2026-11-11', 'en'));
+    expect(ruleBookedWords({ count: 3, since: '2026-11-11' }, false, 'en')).toBeNull();
+    expect(ruleBookedWords({ count: 0, since: '2026-11-11' }, true, 'en')).toBeNull();
+    expect(ruleBookedWords(undefined, true, 'en')).toBeNull();
   });
 });
