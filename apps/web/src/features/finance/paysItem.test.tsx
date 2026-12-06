@@ -570,7 +570,7 @@ describe('Pays an invoice (To do & Bank tab)', () => {
     // Step 1: overpayment draft is in Needs a look with overpayment_suspense text and Open (no Book).
     await waitFor(() => expect(document.querySelector('[data-todo-row="draft:fpp_overpay"]')).toBeTruthy());
     const overRow = document.querySelector('[data-todo-row="draft:fpp_overpay"]') as HTMLElement;
-    expect(overRow.textContent).toContain('suspense');
+    expect(overRow.textContent).toContain('sort out with your accountant');
     expect(overRow.querySelector('[data-todo-action="book"]')).toBeNull();
 
     // Step 2: deposit bank line waits in Questions for you; opening Pays an invoice before the invoice is booked shows empty state.

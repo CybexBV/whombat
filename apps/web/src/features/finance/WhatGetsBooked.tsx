@@ -402,9 +402,14 @@ export function WhatGetsBooked({
       })
     : false;
   const suspense = chart.find((a) => a.role === 'suspense')?.code ?? null;
-  // The plain form takes a simple booking in the books' own currency, on a day with VAT returns.
+  // The plain form takes a simple booking in the books' own currency, on a day with VAT returns. One whose VAT
+  // depends on how the business files VAT (KOR, exempt, a scheme that changed) is changed line by line: the plain
+  // choices could split off VAT this business can't claim back.
+  const vatSchemeQuestion = (proposal.lookReasons ?? []).some(
+    (r) => r.code.startsWith('vat_') || r.code.startsWith('kor_'),
+  );
   const plain =
-    proposal.status === 'draft' && chart.length > 0 && !draftNoInputVat
+    proposal.status === 'draft' && chart.length > 0 && !draftNoInputVat && !vatSchemeQuestion
       ? readPlainDraft(proposal, chart, suspense)
       : null;
   const month = monthOf(proposal.entryDate);
