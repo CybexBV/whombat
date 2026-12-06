@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- When a software project's step waits for a check on GitHub, the assistant says which check it is.
 - Software projects show their progress as they go: the plan shows what each step is doing right now, and Whombat
   posts screenshots of the screens it builds and a mockup with the roadmap.
 - Software projects keep going on their own: a builder's question or a stuck step no longer stops them, Whombat posts

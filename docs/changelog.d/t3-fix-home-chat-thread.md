@@ -1,1 +1,0 @@
-- When a software project's step waits for a check on GitHub, the assistant says which check it is.
