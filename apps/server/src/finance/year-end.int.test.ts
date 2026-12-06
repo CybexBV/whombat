@@ -660,6 +660,19 @@ describe('the year-end checklist', () => {
 
   it('lets a BV without a current-account account give its 31 December figure once that day has ended', async () => {
     await setForm(unconfirmed, 'bv');
+    // Confirming as BV fills standard roles automatically; clear the current-account role to test a BV without one.
+    const chart = (await call('GET', `/administrations/${unconfirmed}/accounts`)).json() as {
+      administrationVersion: number;
+      accounts: { code: string; name: string; type: string; role: string | null }[];
+    };
+    const rc = chart.accounts.find((a) => a.role === 'current_account');
+    if (rc) {
+      const cleared = await call('PUT', `/administrations/${unconfirmed}/accounts`, {
+        expectedVersion: chart.administrationVersion,
+        accounts: [{ code: rc.code, name: rc.name, type: rc.type, role: null }],
+      });
+      expect(cleared.statusCode, cleared.body).toBe(200);
+    }
     const [open] = await list(unconfirmed);
     expect(open?.topics).toContain('current_account');
     expect(open?.currentAccount).toBeNull();

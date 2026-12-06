@@ -71,8 +71,11 @@ describe('Finance addresses', () => {
     expect(financeTabPath('overview')).toBe('/finance');
     expect(financeTabPath('todo')).toBe('/finance/todo');
     expect(financeTabPath('import')).toBe('/finance/import');
+    expect(financeTabPath('setup')).toBe('/finance/setup');
     expect(isFinanceTab('import')).toBe(false);
     expect(isFinanceView('import')).toBe(true);
+    expect(isFinanceTab('setup')).toBe(false);
+    expect(isFinanceView('setup')).toBe(true);
     expect(isFinanceTab('journal')).toBe(false);
     expect(financeTodoHref('staging', 'choose_administration')).toBe(
       '/finance/todo?admin=staging&reason=choose_administration',

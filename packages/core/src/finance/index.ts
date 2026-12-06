@@ -28,6 +28,7 @@ export * from './receipts.js';
 export * from './revenue-accounts.js';
 export * from './routing.js';
 export * from './setup.js';
+export * from './start-guide.js';
 export * from './supplier-choice.js';
 export * from './supplier-hint.js';
 export * from './sure-answers.js';

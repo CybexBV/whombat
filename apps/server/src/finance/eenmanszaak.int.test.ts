@@ -22,7 +22,7 @@ import {
 } from '@whombat/core';
 import { DUTCH_TAX_OFFICE_IBANS, emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_ANSWERS_MINOR, FINANCE_EENMANSZAAK_MINOR } from '@whombat/protocol/session';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { AgentAuth } from '../auth/agent-tokens';
@@ -719,16 +719,17 @@ describe('2. Pre-B eenmanszaak, odd-role edits, role rules, closed-month assignm
       line('1100', 0, 110_000),
     ]);
 
-    // Confirm legal form as eenmanszaak: keeps existing chart & postings, never moves them.
+    // Confirm legal form as eenmanszaak: keeps existing 0700 & postings untouched and adds standard private accounts (0560/0570).
     await apiCall('finance.administrationsUpdate', {
       params: { administrationId: ezId },
       body: { expectedVersion: await versionOf(ezId), changes: { formKind: 'eenmanszaak' } },
     });
     const chartAfter = await accountsOf(ezId);
     expect(chartAfter.find((a) => a.code === '0700')?.role).toBe('current_account');
-    expect(chartAfter.find((a) => a.code === '0560')).toBeUndefined();
+    expect(chartAfter.find((a) => a.code === '0560')?.role).toBe('private_withdrawals');
+    expect(chartAfter.find((a) => a.code === '0570')?.role).toBe('private_deposits');
 
-    // Seed a bank line so To do strip shows for this business.
+    // Seed a bank line so To do strip checks apply when roles are absent (e.g. removed or pre-existing).
     await seedBankLine({
       adminId: ezId,
       bankAccountId: bank.id,
@@ -737,7 +738,16 @@ describe('2. Pre-B eenmanszaak, odd-role edits, role rules, closed-month assignm
       description: 'Test line',
     });
 
-    // At minor 43, strip asks for private_withdrawals + private_deposits and reports balance0700.
+    // With standard private accounts already added, no roles strip waits for the owner.
+    const todoAuto = await apiCall('finance.todo', { query: { administrationId: ezId, limit: 20 } });
+    expect(todoAuto.strips).toEqual([]);
+
+    // If an accountant clears the private roles, To do still reports missingRoles and balance0700 (masked below minor 43).
+    await db()
+      .update(financeAccounts)
+      .set({ role: null })
+      .where(and(eq(financeAccounts.adminId, ezId), inArray(financeAccounts.code, ['0560', '0570'])));
+
     const todo42 = await apiCall('finance.todo', { query: { administrationId: ezId, limit: 20 } });
     expect(todo42.strips[0]?.missingRoles).toEqual(
       expect.arrayContaining(['private_withdrawals', 'private_deposits']),
