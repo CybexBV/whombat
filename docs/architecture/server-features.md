@@ -169,9 +169,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   it saves (`news/older-apps.ts`, through the session's `protocolMinor` in the handler context). `NewsReader` reads
   them every 15 minutes while something needs them, six at a time, each feed's first MiB (RSS, RDF and Atom with
   htmlparser2; headline, site, time and link only), and the widget and the assistant take each source's share of the
-  newest. Every such request goes through `openDataGet` with Whombat's User-Agent and the outbound rules. The `weather` and `news` widgets read both once per burrow (`desk/widgets/weather-news.ts`), the
-  assistant through `weather_forecast` and `news_headlines`, and a Looks ahead calendar check gets the forecast for the
-  plan's day.
+  newest, checking for duplicates against the headlines they include. Every such request goes through `openDataGet`
+  with Whombat's User-Agent and the outbound rules. The `weather` and `news` widgets read both once per burrow
+  (`desk/widgets/weather-news.ts`), the assistant through `weather_forecast` and `news_headlines`, and a Looks ahead
+  calendar check gets the forecast for the plan's day.
 
 ## Whombat Feedback (`apps/server/src/feedback/`)
 
