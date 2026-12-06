@@ -25,6 +25,7 @@ import {
   vatPeriodOf,
   vatSchemeForRange,
 } from '@whombat/core/finance';
+import { withReadyCounts, withSetAsideBlocker } from './financeFixtureReadyCounts';
 import { HOLD, TRADE, type World } from './financeFixtureWorld';
 
 const SHOWCASE_SWITCH = 'whombat:fixture-finance-money-picture';
@@ -293,7 +294,7 @@ export function enrichFixtureOverviewFigures(
   };
 
   // Complete up to {day}.
-  const completeUpTo = fixtureCompleteUpTo(world, admin, today);
+  const completeUpTo = withSetAsideBlocker(admin, fixtureCompleteUpTo(world, admin, today));
 
   // EU B2B sales flag: Example Trading sells to EU businesses; Voorbeeld Holding does not.
   const hasEuB2bSales =
@@ -330,10 +331,13 @@ export function enrichFixtureOverviewFigures(
       const due = standardVatDueDate(admin, candidate);
       if (!due || due > dueCutoff) continue;
       if (isFiled(candidate)) continue;
-      periodReadiness = fixturePeriodReadiness(world, admin, candidate, {
-        filed: false,
-        toReview: candidate === currPeriod ? toReview : admin.id === HOLD ? 1 : 0,
-      });
+      periodReadiness = withReadyCounts(
+        admin.id,
+        fixturePeriodReadiness(world, admin, candidate, {
+          filed: false,
+          toReview: candidate === currPeriod ? toReview : admin.id === HOLD ? 1 : 0,
+        }),
+      );
       break;
     }
   }
