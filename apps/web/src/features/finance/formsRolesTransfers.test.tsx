@@ -544,9 +544,9 @@ describe('BusinessForm legal form, VAT filing and cash scheme', () => {
 
     const nameInput = await screen.findByLabelText(/Legal name/i);
     await user.type(nameInput, 'Studio Voorbeeld');
-    await user.click(screen.getByRole('button', { name: /Add business|Save/i }));
-    // Missing form & VAT blocks submission.
-    expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/administrations'))).toBe(false);
+    // A new business starts as the B.V. it shows, filing VAT returns (the guided start's start).
+    expect((screen.getByRole('combobox', { name: /Legal form/i }) as HTMLSelectElement).value).toBe('B.V.');
+    expect(document.querySelector('[data-vat-filing="returns"]')?.getAttribute('aria-pressed')).toBe('true');
 
     // The legal form says the kind too: there is no second question; choose KOR -> cadence hidden.
     expect(screen.queryByRole('group', { name: 'Legal form type' })).toBeNull();
