@@ -44,6 +44,8 @@ export async function authorizeTopic(
   if (parsed.kind === 'house') return { ok: false, reason: 'not_found' };
   if (isMemberRow(who)) {
     if (parsed.kind === 'me') return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
+    if (parsed.kind === 'homebox')
+      return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
     if (parsed.kind === 'conv')
       return (await liveChannel(services, { id: who.id, burrowId: conn.burrowId }, parsed.id))
         ? { ok: true }
@@ -53,9 +55,10 @@ export async function authorizeTopic(
   switch (parsed.kind) {
     case 'burrow':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
-    // A burrow's server events and live metrics (owner-only, like `burrow`).
+    // A burrow's server events, live metrics, and Whombat Home live updates.
     case 'hosts':
     case 'hosts-metrics':
+    case 'homebox':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
     case 'me':
       return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
@@ -147,7 +150,10 @@ export async function memberMayReceive(
   if (!parsed) return false;
   if (parsed.kind === 'conv')
     return MEMBER_CONV_EVENTS.has(event.type) && (await liveChannel(services, member, parsed.id));
+  if (parsed.kind === 'homebox') return parsed.id === member.burrowId && event.type === 'homeBox.message';
   if (parsed.kind !== 'me' || parsed.id !== member.id) return false;
+  if (event.type === 'homeBox.message' && (event.message.kind === 'pairing' || event.message.kind === 'link'))
+    return true;
   if (aboutOwnAccount(event, member.id)) return true;
   const conversationId = meEventConversation(event);
   if (!conversationId) return false;

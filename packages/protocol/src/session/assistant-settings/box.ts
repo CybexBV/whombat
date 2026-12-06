@@ -8,6 +8,8 @@ import { ask, change, check, NONE, never, read } from './types.js';
 
 export const BOX_SETTINGS = {
   'appliance.status': read('appliance.overview', 'Read how this Whombat is doing'),
+  // Whombat Home pairing and calls stay the person's directly (ephemeral + secret).
+  'homeBox.call': NONE,
   // The own address (4.3): who reaches the box's page, and which account the box belongs to, are the owner's alone.
   'ownAddress.status': read('appliance.network', 'Read this Whombat’s own address and its certificate'),
   'ownAddress.reach.set': never(

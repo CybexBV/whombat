@@ -485,6 +485,9 @@ importers:
       '@whombat/fixtures':
         specifier: workspace:*
         version: link:../../packages/fixtures
+      '@whombat/home-api':
+        specifier: workspace:*
+        version: link:../../packages/home-api
       '@whombat/node-io':
         specifier: workspace:*
         version: link:../../packages/node-io

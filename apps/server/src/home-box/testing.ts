@@ -1,0 +1,380 @@
+/**
+ * In-process TCP Home box test server speaking the real `@whombat/secure-channel` Noise XX
+ * (`whombat-home-pair/1` and `whombat-home-link/1`) and `CPACE-RISTR255-SHA512` protocol.
+ * Used by unit and integration tests only.
+ */
+import { randomBytes, randomInt } from 'node:crypto';
+import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
+import {
+  type BoxHandle,
+  HOME_API,
+  HOME_LINK_FRAME_MAX_BYTES,
+  HOME_LINK_PROLOGUE,
+  HOME_PAIR_PROLOGUE,
+  type HomeApiVersion,
+  homeApiAgreement,
+  homePairCpaceInputs,
+  LinkFrame,
+  PAIR_LETTERS_ALPHABET,
+  PAIR_LETTERS_LENGTH,
+  PAIR_TRIES_BEFORE_WAIT,
+  PairFrame,
+  type PairLetters,
+  PeerIdString,
+  pairWaitSeconds,
+  type Version,
+} from '@whombat/home-api';
+import { cpaceResponderRespond } from '@whombat/protocol/claim';
+import {
+  acceptResponder,
+  fingerprint,
+  generateIdentity,
+  type Identity,
+  type SecureConnection,
+} from '@whombat/secure-channel';
+import { nodeNoiseCrypto } from '@whombat/secure-channel/node';
+import { deriveHomePairConfirmTags, homePairConfirmEqual } from './cpace';
+import type { DiscoveredHomeBox } from './mdns';
+import { socketByteStream } from './socket-stream';
+import { boxHandleFromFingerprint } from './store';
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function randomLetters(): PairLetters {
+  let out = '';
+  for (let i = 0; i < PAIR_LETTERS_LENGTH; i++) {
+    out += PAIR_LETTERS_ALPHABET[randomInt(0, PAIR_LETTERS_ALPHABET.length)] ?? 'A';
+  }
+  return out;
+}
+
+export interface FakeHomeBoxOptions {
+  readonly identity?: Identity;
+  readonly port?: number;
+  readonly version?: Version;
+  readonly api?: HomeApiVersion;
+  readonly initialLetters?: PairLetters;
+  /** Corrupts the Home box's `pair_done` confirmation tag to test initiator rejection. */
+  readonly corruptDoneConfirm?: boolean;
+  readonly onAsk?: (
+    frame: Extract<LinkFrame, { t: 'ask' }>,
+  ) => Promise<Extract<LinkFrame, { t: 'answer' }>['result']> | Extract<LinkFrame, { t: 'answer' }>['result'];
+}
+
+export interface FakeHomeBoxHandle {
+  readonly identity: Identity;
+  readonly peerId: PeerIdString;
+  readonly fingerprint: string;
+  readonly boxHandle: BoxHandle;
+  readonly host: string;
+  readonly port: number;
+  letters(): PairLetters | null;
+  pinnedWhombatPeerId(): string | null;
+  isLinkConnected(): boolean;
+  stats(): {
+    readonly helloCount: number;
+    readonly rejectedLinkPeers: number;
+    readonly failedPairAttempts: number;
+  };
+  discovered(since?: string): DiscoveredHomeBox;
+  sendLive(message: Record<string, unknown>): Promise<void>;
+  sendBoxAsk(
+    ask: Extract<LinkFrame, { t: 'box_ask' }>['ask'],
+    input?: unknown,
+  ): Promise<Extract<LinkFrame, { t: 'box_answer' }>['result']>;
+  unpairLocally(nextLetters?: PairLetters): void;
+  close(): Promise<void>;
+}
+
+/** Starts a real TCP Noise XX + CPace Home box responder on `127.0.0.1` (ephemeral or chosen port). */
+export async function startFakeHomeBox(options: FakeHomeBoxOptions = {}): Promise<FakeHomeBoxHandle> {
+  const identity = options.identity ?? (await generateIdentity());
+  const peerId = PeerIdString.parse(identity.peerId);
+  const fp = fingerprint(peerId);
+  const boxHandle = boxHandleFromFingerprint(fp);
+  const version = options.version ?? '0.1.0';
+  const api = options.api ?? HOME_API;
+
+  let pinnedWhombat: string | null = null;
+  let currentLetters: PairLetters | null = options.initialLetters ?? randomLetters();
+  let wrongTries = 0;
+  let waitRounds = 0;
+  let lockedUntilMs = 0;
+  let activeLink: SecureConnection | null = null;
+  let liveSeq = 0;
+  let helloCount = 0;
+  let rejectedLinkPeers = 0;
+  let failedPairAttempts = 0;
+  let closing = false;
+  const sockets = new Set<Socket>();
+  const pendingBoxAsks = new Map<
+    string,
+    (result: Extract<LinkFrame, { t: 'box_answer' }>['result']) => void
+  >();
+
+  const sendJson = async (ch: SecureConnection, frame: unknown) => {
+    await ch.send(encoder.encode(JSON.stringify(frame)));
+  };
+
+  const recordFail = (): { reason: 'wrong_letters' | 'too_many_tries'; until?: string } => {
+    failedPairAttempts += 1;
+    wrongTries += 1;
+    if (wrongTries >= PAIR_TRIES_BEFORE_WAIT) {
+      waitRounds += 1;
+      wrongTries = 0;
+      lockedUntilMs = Date.now() + pairWaitSeconds(waitRounds) * 1000;
+      currentLetters = null;
+      return { reason: 'too_many_tries', until: new Date(lockedUntilMs).toISOString() };
+    }
+    currentLetters = randomLetters();
+    return { reason: 'wrong_letters' };
+  };
+
+  const handlePair = async (ch: SecureConnection) => {
+    try {
+      if (pinnedWhombat) {
+        await sendJson(ch, { t: 'pair_refused', reason: 'already_paired' });
+        await ch.close().catch(() => {});
+        return;
+      }
+      if (lockedUntilMs > Date.now() || !currentLetters) {
+        await sendJson(ch, {
+          t: 'pair_refused',
+          reason: 'too_many_tries',
+          until: new Date(lockedUntilMs || Date.now() + 60_000).toISOString(),
+        });
+        await ch.close().catch(() => {});
+        return;
+      }
+      const pairId = randomBytes(16).toString('base64url');
+      const letters = currentLetters;
+      await sendJson(ch, { t: 'pair_ready', api, pairId });
+
+      const startRaw = await ch.receive();
+      if (!startRaw) return;
+      const start = PairFrame.parse(JSON.parse(decoder.decode(startRaw)));
+      if (start.t !== 'pair_start') {
+        const fail = recordFail();
+        await sendJson(ch, { t: 'pair_refused', ...fail });
+        await ch.close().catch(() => {});
+        return;
+      }
+      const agreement = homeApiAgreement(start.api, api);
+      if (!agreement.ok) {
+        await sendJson(ch, {
+          t: 'pair_refused',
+          reason: 'unsupported_version',
+          api,
+          whoMustUpdate: agreement.whoMustUpdate,
+        });
+        await ch.close().catch(() => {});
+        return;
+      }
+
+      const inputs = homePairCpaceInputs({
+        letters,
+        homeBoxPeerId: peerId,
+        whombatPeerId: PeerIdString.parse(ch.remotePeerId),
+        pairId,
+      });
+      const resp = cpaceResponderRespond(
+        inputs,
+        new Uint8Array(Buffer.from(start.share, 'base64url')),
+        (n) => new Uint8Array(randomBytes(n)),
+      );
+      const tags = deriveHomePairConfirmTags(resp.isk, resp.transcript);
+      await sendJson(ch, {
+        t: 'pair_share',
+        share: Buffer.from(resp.share).toString('base64url'),
+      });
+
+      const confirmRaw = await ch.receive();
+      if (!confirmRaw) {
+        recordFail();
+        return;
+      }
+      const confirmFrame = PairFrame.parse(JSON.parse(decoder.decode(confirmRaw)));
+      if (confirmFrame.t !== 'pair_confirm' || !homePairConfirmEqual(tags.whombat, confirmFrame.confirm)) {
+        const fail = recordFail();
+        await sendJson(ch, { t: 'pair_refused', ...fail });
+        await ch.close().catch(() => {});
+        return;
+      }
+
+      if (!options.corruptDoneConfirm) {
+        pinnedWhombat = ch.remotePeerId;
+        currentLetters = null;
+        wrongTries = 0;
+        waitRounds = 0;
+        lockedUntilMs = 0;
+      }
+      const doneConfirm = options.corruptDoneConfirm
+        ? Buffer.alloc(32, 0xaa).toString('base64url')
+        : tags.homeBox;
+      await sendJson(ch, {
+        t: 'pair_done',
+        confirm: doneConfirm,
+        homeBox: { version, api },
+      });
+      await ch.close().catch(() => {});
+    } catch {
+      ch.abort();
+    }
+  };
+
+  const handleLink = async (ch: SecureConnection) => {
+    try {
+      if (!pinnedWhombat || ch.remotePeerId !== pinnedWhombat) {
+        rejectedLinkPeers += 1;
+        ch.abort(new Error('Unpinned Whombat peer'));
+        return;
+      }
+      const helloRaw = await ch.receive();
+      if (!helloRaw) return;
+      const hello = LinkFrame.parse(JSON.parse(decoder.decode(helloRaw)));
+      if (hello.t !== 'hello') {
+        ch.abort(new Error('Expected hello'));
+        return;
+      }
+      helloCount += 1;
+      const agreement = homeApiAgreement(hello.api, api);
+      if (!agreement.ok) {
+        await sendJson(ch, {
+          t: 'refused',
+          reason: 'unsupported_version',
+          api,
+          whoMustUpdate: agreement.whoMustUpdate,
+        });
+        await ch.close().catch(() => {});
+        return;
+      }
+
+      if (activeLink && activeLink !== ch) {
+        activeLink.abort(new Error('Replaced by newer link'));
+      }
+      activeLink = ch;
+      liveSeq = 0;
+      await sendJson(ch, { t: 'welcome', api, homeBox: { version, mode: 'watching' } });
+
+      while (!closing) {
+        const raw = await ch.receive();
+        if (!raw) break;
+        const frame = LinkFrame.parse(JSON.parse(decoder.decode(raw)));
+        if (frame.t === 'ping') {
+          await sendJson(ch, { t: 'pong', n: frame.n });
+        } else if (frame.t === 'ask') {
+          const result = options.onAsk
+            ? await options.onAsk(frame)
+            : ({ ok: false, error: { code: 'unknown_call', call: frame.call.slice(0, 64) } } as const);
+          await sendJson(ch, { t: 'answer', id: frame.id, result });
+        } else if (frame.t === 'box_answer') {
+          const waiter = pendingBoxAsks.get(frame.id);
+          if (waiter) {
+            pendingBoxAsks.delete(frame.id);
+            waiter(frame.result);
+          }
+        }
+      }
+    } catch {
+      ch.abort();
+    } finally {
+      if (activeLink === ch) activeLink = null;
+    }
+  };
+
+  const server: Server = createServer((socket) => {
+    if (closing) {
+      socket.destroy();
+      return;
+    }
+    sockets.add(socket);
+    socket.setNoDelay(true);
+    socket.once('close', () => sockets.delete(socket));
+
+    void (async () => {
+      const isPaired = pinnedWhombat !== null;
+      const prologue = isPaired ? HOME_LINK_PROLOGUE : HOME_PAIR_PROLOGUE;
+      let ch: SecureConnection;
+      try {
+        ch = await acceptResponder({
+          stream: socketByteStream(socket),
+          identity,
+          prologue,
+          limits: { maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES, handshakeTimeoutMs: 5_000 },
+          crypto: nodeNoiseCrypto,
+        });
+      } catch {
+        socket.destroy();
+        return;
+      }
+      if (isPaired) await handleLink(ch);
+      else await handlePair(ch);
+    })();
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(options.port ?? 0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+
+  const addr = server.address() as AddressInfo;
+
+  return {
+    identity,
+    peerId,
+    fingerprint: fp,
+    boxHandle,
+    host: '127.0.0.1',
+    port: addr.port,
+    letters: () => currentLetters,
+    pinnedWhombatPeerId: () => pinnedWhombat,
+    isLinkConnected: () => activeLink !== null,
+    stats: () => ({ helloCount, rejectedLinkPeers, failedPairAttempts }),
+    discovered: (since = new Date().toISOString()) => ({
+      box: boxHandle,
+      state: pinnedWhombat ? 'paired' : 'waiting',
+      api,
+      address: '127.0.0.1',
+      port: addr.port,
+      since,
+    }),
+    async sendLive(message) {
+      if (!activeLink) throw new Error('No active link on fake Home box');
+      await sendJson(activeLink, { t: 'live', seq: liveSeq++, message });
+    },
+    async sendBoxAsk(ask, input = {}) {
+      if (!activeLink) throw new Error('No active link on fake Home box');
+      const id = randomBytes(12).toString('base64url');
+      const reply = new Promise<Extract<LinkFrame, { t: 'box_answer' }>['result']>((resolve) => {
+        pendingBoxAsks.set(id, resolve);
+      });
+      await sendJson(activeLink, { t: 'box_ask', id, ask, input });
+      return reply;
+    },
+    unpairLocally(nextLetters?: PairLetters) {
+      pinnedWhombat = null;
+      wrongTries = 0;
+      waitRounds = 0;
+      lockedUntilMs = 0;
+      currentLetters = nextLetters ?? randomLetters();
+      const ch = activeLink;
+      activeLink = null;
+      if (ch) ch.abort(new Error('Home box unpaired locally'));
+    },
+    async close() {
+      if (closing) return;
+      closing = true;
+      if (activeLink) {
+        activeLink.abort(new Error('Fake Home box closing'));
+        activeLink = null;
+      }
+      for (const s of sockets) s.destroy();
+      sockets.clear();
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    },
+  };
+}

@@ -234,6 +234,8 @@ export const SECRET_OPS = [
   'finance.vatFilingUndo',
   'finance.yearEndSave',
   'guides.act',
+  // Whombat Home pairing letters stay out of receipts (docs/decisions/home.md).
+  'homeBox.call',
   // The person's mail server's password (1.1, CT-1308).
   'host.mail.set',
   'host.mail.test',

@@ -90,6 +90,7 @@
     "finance.vatFilingUndo",
     "finance.yearEndSave",
     "guides.act",
+    "homeBox.call",
     "host.mail.set",
     "host.mail.test",
     "host.wifi.join",

@@ -35,6 +35,7 @@
     "@whombat/control-contracts": "workspace:*",
     "@whombat/core": "workspace:*",
     "@whombat/fixtures": "workspace:*",
+    "@whombat/home-api": "workspace:*",
     "@whombat/node-io": "workspace:*",
     "@whombat/protocol": "workspace:*",
     "@whombat/release": "workspace:*",

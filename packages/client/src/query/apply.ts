@@ -34,8 +34,6 @@ import {
   type ConversationHandoffs,
   type ConversationSummary,
   chatRuntimeEquals,
-  conversationLabel,
-  conversationLink,
   type HomeOverview,
   type HomeShell,
   type InboxFilter,
@@ -61,7 +59,7 @@ import {
   TYPING_TTL_MS,
 } from '@whombat/core';
 import { rootText } from '../chat/threads';
-import { sidebarSummaries, withNotify } from '../conversations';
+import { withNotify } from '../conversations';
 import { withChat } from '../home/chats';
 import { HOSTS_APPLIERS } from '../hosts/apply';
 import {
@@ -96,7 +94,9 @@ import {
   preserveSentThreadRoot,
   removeFromChatThreads,
 } from './chatThreads';
+import { conversationTitleOf, newSummary, patchSummary } from './conversationSummary';
 import { invalidateFinance } from './finance';
+import { applyHomeBoxMessage } from './homeBox';
 import { markInboxReadAt } from './inboxRead';
 import { type AgentNowEntry, parseKey, QUERY_ROOT, queryKeys, type TypingEntry } from './keys';
 import {
@@ -932,6 +932,7 @@ const handlers: Handlers = {
     patchEndpoint<Bootstrap>(ctx.qc, 'conversations.bootstrap', (d) => ({ ...d, preferences }));
     return true;
   },
+  'homeBox.message': (ctx, { message }) => applyHomeBoxMessage(ctx.qc, message),
 };
 
 /** Refetch the backup files' reads after a change (backup-file.md): the list, and the one file's or restore's view. */
@@ -1461,39 +1462,4 @@ function setTyping(
   const next = entry ? [...kept, entry] : kept;
   if (!prev && next.length === 0) return;
   ctx.qc.setQueryData(key, next);
-}
-
-function patchSummary<S extends ConversationSummary>(s: S, c: Conversation): S {
-  if (s.title === c.title && s.slug === c.slug && s.lastMessageAt === c.lastMessageAt) {
-    return s;
-  }
-  return {
-    ...s,
-    title: c.title,
-    slug: c.slug,
-    lastMessageAt: c.lastMessageAt,
-  };
-}
-
-function newSummary(c: Conversation): ConversationSummary {
-  return {
-    id: c.id,
-    kind: c.kind,
-    slug: c.slug,
-    title: c.title,
-    link: conversationLink(c),
-    unread: 0,
-    mentions: 0,
-    prNumber: c.prNumber,
-    lastMessageAt: c.lastMessageAt,
-  };
-}
-
-function conversationTitleOf(qc: QueryClient, conversationId: string | null): string | null {
-  if (!conversationId) return null;
-  for (const { data } of cachedData<Bootstrap>(qc, 'conversations.bootstrap')) {
-    const s = sidebarSummaries(data.sidebar).find((x) => x.id === conversationId);
-    if (s) return conversationLabel(s);
-  }
-  return null;
 }

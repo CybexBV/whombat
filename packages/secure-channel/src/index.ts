@@ -15,6 +15,8 @@ export {
   MAX_MESSAGE_BYTES,
   NOISE_MAX_FRAME_BYTES,
   openInitiator,
+  openPairingInitiator,
+  type PairingInitiatorOptions,
   RECORD_COST_OVERHEAD,
   type RekeyPolicy,
   type ResponderOptions,

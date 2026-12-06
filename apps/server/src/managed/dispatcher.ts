@@ -49,6 +49,8 @@ import { DESK_SESSION_HANDLERS } from '../desk/ops';
 import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
+import { HOME_BOX_SESSION_HANDLERS } from '../home-box/ops';
+import type { HomeBoxService } from '../home-box/service';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
 import { errorForLog, sqlState } from '../lib/db-errors';
 import { ApiError, UnknownOutcomeError, unauthorized, validationError } from '../lib/errors';
@@ -191,6 +193,8 @@ export interface SessionOpContext {
   pushTokens?: PushTokens | undefined;
   /** Email through Whombat Link: the owner's choices (link-email.md). */
   linkEmail?: LinkEmail | undefined;
+  /** Whombat Home box pairing and encrypted LAN link (docs/decisions/home.md). */
+  homeBox?: HomeBoxService | undefined;
 }
 
 /**
@@ -732,6 +736,8 @@ export class SessionDispatcher {
   link: LinkService | undefined;
   pushTokens: PushTokens | undefined;
   linkEmail: LinkEmail | undefined;
+  /** Whombat Home box pairing and encrypted LAN link (the runtime sets it). */
+  homeBox: HomeBoxService | undefined;
   private readonly ephemeralLimiter: RateLimiter;
   /** Per screen op of `SCREEN_READS_PER_MINUTE`, per key. */
   private readonly screenLimiters: ReadonlyMap<string, RateLimiter>;
@@ -845,6 +851,10 @@ export class SessionDispatcher {
       // budget.
       if (!this.ephemeralLimiter.take(principal.peerId))
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
+      return this.run(spec, principal, request.input, control.session);
+    }
+    if (spec.op === 'homeBox.call') {
+      // Whombat Home keeps no Postgres receipts or tables; pairing carries its own backoff on the Home box.
       return this.run(spec, principal, request.input, control.session);
     }
     // The enrollment budget: every request of a device that isn't enrolled, and every enrollment request of one that
@@ -1167,7 +1177,8 @@ export class SessionDispatcher {
       (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (PERSONAL_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
-      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
+      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      (HOME_BOX_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.
     // A community box's passkeys work only on its Tailscale page while that has HTTPS (HE-S230).
@@ -1195,6 +1206,7 @@ export class SessionDispatcher {
         link: this.link,
         pushTokens: this.pushTokens,
         linkEmail: this.linkEmail,
+        homeBox: this.homeBox,
       },
       input,
     );
