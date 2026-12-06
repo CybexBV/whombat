@@ -284,7 +284,7 @@ describe('a live council', () => {
     const elders = card.querySelector('[data-council-room] [aria-hidden="true"]') as HTMLElement;
     const seats = [...elders.children] as HTMLElement[];
     expect(seats.map((e) => e.dataset.pose)).toEqual(['thinking', 'answered', 'resting']);
-    expect(seats.map((e) => e.dataset.elderName)).toEqual(['scholar', 'tinker', 'weaver']);
+    expect(seats.map((e) => e.dataset.elderName)).toEqual(['weaver', 'tinker', 'wanderer']);
     const plaques = within(card)
       .getAllByRole('listitem')
       .filter((li) => li.dataset.member);

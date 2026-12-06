@@ -28,6 +28,7 @@ import {
   refreshCollected,
   type Share,
   type SoftwareParts,
+  seatElders,
   seatName,
   softwareView,
   type Tally,
@@ -335,9 +336,9 @@ describe('the threads at work and the council', () => {
     expect(parts.council?.topic).toBe('How to build the dev flows screen');
     // Seated in the order of their makers' lanes, each with the elder its maker has on the card.
     expect(parts.council?.seats.map((s) => [s.name, s.who, s.elder, s.pose])).toEqual([
-      ['Neon', 'gemini', 'weaver', 'thinking'],
-      ['Sol', 'openai', 'scholar', 'answered'],
-      ['Opus', 'claude', 'tinker', 'thinking'],
+      ['Neon', 'gemini', 'scholar', 'thinking'],
+      ['Sol', 'openai', 'tinker', 'answered'],
+      ['Opus', 'claude', 'weaver', 'thinking'],
     ]);
   });
 
@@ -580,9 +581,20 @@ describe('a T3 Code council', () => {
     );
     expect(c?.round).toBeUndefined();
     expect(c?.seats.map((s) => [s.name, s.who, s.elder])).toEqual([
-      ['Neon', 'gemini', 'weaver'],
-      ['Sol', 'openai', 'scholar'],
-      ['Opus', 'claude', 'tinker'],
+      ['Neon', 'gemini', 'scholar'],
+      ['Sol', 'openai', 'tinker'],
+      ['Opus', 'claude', 'weaver'],
+    ]);
+  });
+
+  it('dresses each seat in its maker’s colours, a second seat of one maker in a free elder', () => {
+    expect(seatElders(['claude', 'openai', 'gemini'])).toEqual(['weaver', 'tinker', 'scholar']);
+    expect(seatElders(['claude', 'claude', 'other'])).toEqual(['weaver', 'wanderer', 'scholar']);
+    expect(seatElders(['other', 'gemini', 'openai', 'claude'])).toEqual([
+      'wanderer',
+      'scholar',
+      'tinker',
+      'weaver',
     ]);
   });
 

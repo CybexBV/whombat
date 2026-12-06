@@ -1,4 +1,4 @@
-import { elderAt, elderMarkSvg } from '@whombat/avatars';
+import { councilElders, type ElderName, elderMakerOf, elderMarkSvg } from '@whombat/avatars';
 import { COUNCIL_ROOM_URL, ELDER_URLS, elderSrcSet } from '@whombat/avatars/elder-urls';
 import { BrandMark } from '@whombat/brand/react';
 import {
@@ -216,7 +216,8 @@ function LiveDetails({
 }
 
 /**
- * The council's room: each member a painted elder at one table (`@whombat/avatars` `elderAt`, by seat), in front of the
+ * The council's room: each member a painted elder in its maker's colours at one table (`@whombat/avatars`
+ * `councilElders`), in front of the
  * burrow's painted wall, and in front of each its plaque: its model's name (a link to its thread in T3 Code), its
  * company's mark and name, the builder's tag and step on a council from before its plans became delegations, and how it
  * is doing (Working and how long, its score and verdict, or its state). The paintings are decorative; the plaques say it
@@ -230,6 +231,7 @@ function CouncilRoom({ members, reading }: { members: readonly CouncilMemberView
   const [openId, setOpenId] = useState<string | null>(null);
   const open = reading && !still ? members.find((m) => m.id === openId && m.answer) : undefined;
   const answerId = `${id}-answer`;
+  const elders = councilElders(members.map((m) => elderMakerOf(m.mark, m.provider, m.name)));
   return (
     <div className={c.council} data-council-room="" data-still={still || undefined}>
       <div
@@ -240,7 +242,7 @@ function CouncilRoom({ members, reading }: { members: readonly CouncilMemberView
       >
         <div className={c.elders} aria-hidden="true">
           {members.map((m, i) => (
-            <Elder key={m.id} seat={i} pose={m.pose} />
+            <Elder key={m.id} elder={elders[i] ?? 'wanderer'} pose={m.pose} />
           ))}
         </div>
         <ul className={c.bench}>
@@ -273,8 +275,7 @@ function CouncilRoom({ members, reading }: { members: readonly CouncilMemberView
 }
 
 /** One painted elder in its pose, with the dots or the z the app draws over its shoulder. */
-function Elder({ seat, pose }: { seat: number; pose: CouncilMemberView['pose'] }) {
-  const elder = elderAt(seat);
+function Elder({ elder, pose }: { elder: ElderName; pose: CouncilMemberView['pose'] }) {
   const files = ELDER_URLS[elder][pose];
   const mark = elderMarkSvg(pose);
   return (

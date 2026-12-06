@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- The council's wombats wear their maker's colours: Claude in orange, ChatGPT in green and Gemini in blue.
 - The Software page's flowing lines run smoothly: they no longer jump when the numbers update.
 - Whombat settles the T3 Code threads a project starts once it is done with them, so your T3 Code list stays tidy.
 - A software project runs on its own once you approve its roadmap: designs and contracts carry on after their
