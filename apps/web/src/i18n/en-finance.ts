@@ -5,6 +5,7 @@
  */
 import { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
+import { EN_FINANCE_ASSISTANT } from './en-finance-assistant';
 import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_GROUPS } from './en-finance-groups';
 import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
@@ -1386,4 +1387,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_GROUPS,
   ...EN_FINANCE_SUPPLIER_CHOICE,
   ...EN_FINANCE_SETUP,
+  ...EN_FINANCE_ASSISTANT,
 } as const;

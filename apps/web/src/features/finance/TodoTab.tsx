@@ -47,6 +47,7 @@ import { type ComponentType, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
+import { AskAssistantTodo } from './AskAssistantTodo';
 import { readDismissedAiHints, todoAiHintRows, writeDismissedAiHints } from './aiReadingModel';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
@@ -374,6 +375,7 @@ export function TodoTab({
 
   return (
     <div className={fin.body} data-finance-todo="">
+      <AskAssistantTodo burrow={burrow} show={loaded && !empty} fmt={fmt} />
       {strips.map((strip) => (
         <BusinessStrip
           key={strip.administrationId}

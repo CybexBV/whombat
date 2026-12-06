@@ -3,6 +3,7 @@ import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_AI_READING } from './nl-finance-ai-reading';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
+import { NL_FINANCE_ASSISTANT } from './nl-finance-assistant';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
 import { NL_FINANCE_GROUPS } from './nl-finance-groups';
 import { NL_FINANCE_ICP_KOR } from './nl-finance-icp-kor';
@@ -1423,4 +1424,5 @@ export const NL_FINANCE = {
   ...NL_FINANCE_GROUPS,
   ...NL_FINANCE_SUPPLIER_CHOICE,
   ...NL_FINANCE_SETUP,
+  ...NL_FINANCE_ASSISTANT,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;
