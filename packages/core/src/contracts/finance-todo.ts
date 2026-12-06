@@ -18,6 +18,7 @@ import {
 import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
 import { FinanceTodoBeforeStart } from '../domain/finance-before-start.js';
 import { FinanceBusinessFigures } from '../domain/finance-figures.js';
+import { FinanceReceiptGroup } from '../domain/finance-receipt-types.js';
 import {
   FINANCE_SETUP_MAX,
   FinanceSetupDismissed,
@@ -82,6 +83,11 @@ export const FinanceTodoList = z.object({
    * (from session minor 90). Their drafts the card covers are left out of `items` and `counts` while it waits.
    */
   supplierCards: z.array(FinanceSupplierCard).max(FINANCE_SUPPLIER_CARDS_MAX).optional(),
+  /**
+   * Per business, its receipts that ask how they were paid, answered together (from session minor 108): on the first
+   * page of everything or of the `choice` group. Their rows are left out of `items` and `counts` while the group shows.
+   */
+  receiptGroups: z.array(FinanceReceiptGroup).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
   /** On the first page: what stands in the way of each business's next return, not left out (from session minor 93). */
   setup: z.array(FinanceSetupFact).max(FINANCE_SETUP_MAX).optional(),
   /** On the first page: each business's next VAT return and how much of To do books in it (from session minor 93). */

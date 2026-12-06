@@ -83,8 +83,17 @@ export const FinanceReceiptTyped = z.object({
   typingSeconds: z.number().int().min(0).max(3600),
   /** The form opened with what AI read filled in: its seconds were spent checking that, not typing. */
   aiPrefilled: z.boolean().optional(),
+  /**
+   * How it was paid, when the owner knew it while typing (from session minor 108): *Business card* waits for the card
+   * payment in the bank as that answer does; *My own money* and *Cash* ask straight away with that answer ready, also
+   * before the bank's statements cover the day. Left out, the bank's statements decide whether it asks.
+   */
+  paidWith: z.enum(['card', 'own_money', 'cash']).optional(),
 });
 export type FinanceReceiptTyped = z.infer<typeof FinanceReceiptTyped>;
+
+/** How the owner said a receipt was paid, on its form or with *Business card* (`FinanceReceiptTyped.paidWith`). */
+export type ReceiptPaidWith = NonNullable<FinanceReceiptTyped['paidWith']>;
 
 /** A case the receipt row leaves to the accountant (listed on *For your accountant*). */
 export const ReceiptCheck = z.enum([
@@ -111,9 +120,16 @@ export const FinanceReceiptFacts = FinanceReceiptTyped.extend({
 });
 export type FinanceReceiptFacts = z.infer<typeof FinanceReceiptFacts>;
 
-/** How an open receipt or invoice was paid, when the bank shows no payment (`finance.itemAnswer`). */
-export const ItemAnswer = z.enum(['own_money', 'cash', 'not_receipt', 'later']);
+/**
+ * How an open receipt or invoice was paid, when the bank shows no payment (`finance.itemAnswer`). `card` (from session
+ * minor 108): the business's card paid it, so it waits for the card payment in the bank and points to it once it fits.
+ */
+export const ItemAnswer = z.enum(['own_money', 'cash', 'not_receipt', 'later', 'card']);
 export type ItemAnswer = z.infer<typeof ItemAnswer>;
+
+/** The answers one press gives many receipts at once (`finance.itemAnswers`, from session minor 108). */
+export const ItemAnswerMany = z.enum(['card', 'own_money', 'cash']);
+export type ItemAnswerMany = z.infer<typeof ItemAnswerMany>;
 
 /** Why *Paid with my own money* can't be given yet. */
 export const OwnMoneyBlocked = z.enum(['form_unconfirmed', 'form_other', 'no_account']);
@@ -168,8 +184,28 @@ export const FinanceItemAsk = z.object({
    * question would ask: it may be the payment, so the row points to it instead of asking.
    */
   paidBy: FinanceItemPaidBy.nullable().optional(),
+  /**
+   * How the owner said it was paid (from session minor 108): on the receipt's form, or *Business card* whose payment
+   * didn't come by the day it waited for. The row offers that answer first.
+   */
+  said: ItemAnswerMany.optional(),
 });
 export type FinanceItemAsk = z.infer<typeof FinanceItemAsk>;
+
+/** The most receipts one group card lists: more stay rows of their own until the first are answered. */
+export const FINANCE_RECEIPT_GROUP_MAX = 100;
+
+/**
+ * The receipts of one business that ask how they were paid, answered together (To do's `receiptGroups`, from session
+ * minor 108): their rows are left out of the list and its counts while the group shows them, oldest first.
+ */
+export const FinanceReceiptGroup = z.object({
+  administrationId: z.string(),
+  /** All the receipts that ask, also past the ones listed. */
+  count: z.number().int().min(2),
+  receipts: z.array(FinanceItemAsk).min(2).max(FINANCE_RECEIPT_GROUP_MAX),
+});
+export type FinanceReceiptGroup = z.infer<typeof FinanceReceiptGroup>;
 
 /** A *Later* put-off of an item's question, until statements cover `until`. */
 export const FinanceItemWait = z.object({ itemRef: Text(140), until: FinanceDate });

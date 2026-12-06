@@ -827,6 +827,13 @@
       "when": 1796571883741,
       "tag": "0117_project_shots",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1796583905019,
+      "tag": "0121_finance_item_card",
+      "breakpoints": true
     }
   ]
 }

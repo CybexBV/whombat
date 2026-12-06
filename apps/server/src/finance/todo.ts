@@ -100,7 +100,7 @@ import { toFinanceQuestion } from './documents/views';
 import { businessGroupsOf, readsBusinessGroups, toBusinessGroups } from './documents/which-business';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
-import { loadItemAsks } from './receipts/asks';
+import { loadItemAsks, receiptGroupsOf, withoutSaid } from './receipts/asks';
 import { toFinanceDifference } from './reports/comparison';
 import { yearEndTodo } from './reports/year-end';
 import { type PairPlan, planPair } from './todo-pair-plan';
@@ -120,6 +120,7 @@ import {
   readsFinanceAnswers,
   readsFinanceArrivalLookup,
   readsFinanceDeadlines,
+  readsFinanceDocumentGuesses,
   readsFinanceForms,
   readsFinanceGuards,
   readsFinanceNoDraftReason,
@@ -705,7 +706,9 @@ export async function financeTodo(
       readsFinanceReceipts(protocolMinor) && !query.staging
         ? await loadItemAsks(snapshot, burrowId, { today: today ?? (await burrowToday(snapshot, burrowId)) })
         : [];
-    const itemAsks = new Map(asks.map((a) => [a.place.key, a.ask]));
+    // An app from before *Business card* doesn't read what the owner said of how a receipt was paid.
+    const guessesOn = readsFinanceDocumentGuesses(protocolMinor);
+    const itemAsks = new Map(asks.map((a) => [a.place.key, guessesOn ? a.ask : withoutSaid(a.ask)]));
     const askFacts = asks.map(
       (a): TodoItemAskFacts => ({
         key: a.place.key,
@@ -812,9 +815,23 @@ export async function financeTodo(
       i.questionId !== null &&
       reasonOf.get(i.questionId) === 'choose_administration';
     const groupsStandIn = grouped.size > 0 && !query.reason && !period;
+    // Receipts that ask how they were paid, one card per business (an app that reads it): the card stands for their rows
+    // and counts as one choice, beside everything or the choices; beside a filter their rows show instead.
+    const scopedKeys = new Set(scoped.map((i) => i.key));
+    const receiptGroups = guessesOn
+      ? receiptGroupsOf(
+          asks
+            .filter((a) => scopedKeys.has(a.place.key))
+            .map((a) => ({ ...a, ask: itemAsks.get(a.place.key) ?? a.ask })),
+        )
+      : [];
+    const inReceiptGroup = new Set(receiptGroups.flatMap((g) => g.receipts.map((r) => `i:${r.dossierId}`)));
+    const receiptsStandIn = !query.reason && !query.only && !period;
+    const receiptGroupsSent = receiptsStandIn && !query.cursor && (!query.group || query.group === 'choice');
     const shown = (period ? scopedIn(period) : scoped).filter(
       (i) =>
         !(groupsStandIn && inGroup(i)) &&
+        !(receiptsStandIn && inReceiptGroup.has(i.key)) &&
         (!query.group || i.group === query.group) &&
         (!query.reason || (i.questionId !== null && reasonOf.get(i.questionId) === query.reason)) &&
         (!query.only ||
@@ -983,8 +1000,11 @@ export async function financeTodo(
     return {
       items,
       nextCursor: page.nextCursor,
-      // A group's questions are counted as its card, which the app counts as one choice.
-      counts: todoCounts(groupsHide ? scoped.filter((i) => !inGroup(i)) : scoped, reading),
+      // A group's questions, and a receipts' card's receipts, are counted as its card: the app counts it as one choice.
+      counts: todoCounts(
+        scoped.filter((i) => !(groupsHide && inGroup(i)) && !inReceiptGroup.has(i.key)),
+        reading,
+      ),
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
       ...(links !== undefined ? { bankLinks: links } : {}),
@@ -992,6 +1012,7 @@ export async function financeTodo(
         ? { supplierCards: withPayments(cards).map((c) => supplierCardForMinor(c, protocolMinor)) }
         : {}),
       ...(groups ? { businessGroups: toBusinessGroups(groups, pairs.paymentOfDossier) } : {}),
+      ...(receiptGroupsSent && receiptGroups.length > 0 ? { receiptGroups } : {}),
       ...(setup !== undefined
         ? {
             setup: setup

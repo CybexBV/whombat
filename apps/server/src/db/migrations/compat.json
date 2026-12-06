@@ -717,6 +717,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects (docs/decisions/projects.md): table project_shots, the pictures a project's builder sends of the screens it builds, kept until the step's next word to the person carries them. The release before it never reads or writes the table, so its uploads stop and nothing else changes. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0121_finance_item_card": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Finance (docs/decisions/finance.md): nullable finance_item_waits.paid_by, 'card' when the owner said the business's card paid a receipt, so it waits for the card payment and points to it once it fits. The release before it reads and writes past it and treats the row as Later, as it always did. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

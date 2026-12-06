@@ -1,0 +1,1 @@
+ALTER TABLE "finance_item_waits" ADD COLUMN "paid_by" text;
