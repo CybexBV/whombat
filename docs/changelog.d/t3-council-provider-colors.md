@@ -1,1 +1,0 @@
-- The council's wombats wear their maker's colours: Claude in orange, ChatGPT in green and Gemini in blue.
