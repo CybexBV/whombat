@@ -8,14 +8,20 @@ import {
   ribbonPath,
   ribbonWidth,
   seatOrder,
+  spotlightNodes,
   streamsOf,
   UPPER_H,
   UPPER_Y,
+  WAY_X0,
+  WAY_XT,
+  wayRowY,
+  wayStreamsOf,
   X0,
   XT,
 } from './flowsLayout';
 import { etaText, jobEtaS, newsText, nowSentence, shortCount } from './flowsText';
 import type { DeskFlowSeat, DeskFlowThread } from './types';
+import { changesInOrder } from './wayText';
 import { screenWords } from './words';
 
 describe('the Software page’s flow streams', () => {
@@ -245,5 +251,132 @@ describe('the Software page’s numbers', () => {
     expect(shortCount(41_200)).toBe('41k');
     expect(shortCount(1_250_000)).toBe('1.3\u00a0M');
     expect(shortCount(1240, 'nl')).toBe('1,2k');
+  });
+});
+
+describe('the Software page’s delivery, fix-loop, counsel and release streams', () => {
+  it('builds check/join left-to-right, amber fix loops right-to-left, counsel arcs and vertical drops', () => {
+    const way = FIXTURE_FLOWS_VIEW.ship;
+    const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false);
+    const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
+    const shownChanges = way?.changes ? changesInOrder(way.changes).slice(0, 3) : [];
+    const streams = wayStreamsOf({
+      threads: FIXTURE_FLOWS_VIEW.threads,
+      threadRows,
+      councilActive: true,
+      councilBox: mid.council,
+      way,
+      shownChanges,
+    });
+
+    const counsel = streams.find((s) => s.kind === 'counsel');
+    expect(counsel).toBeDefined();
+    expect(counsel?.tone).toBe('warn');
+    expect(counsel?.dashed).toBe(true);
+    expect(counsel?.p0.x).toBe(WAY_X0);
+    expect(counsel?.p3.x).toBe(WAY_X0);
+    expect(counsel?.nodes).toEqual(['row:th_council', 'council']);
+
+    const join = streams.find((s) => s.kind === 'join');
+    expect(join).toBeDefined();
+    expect(join?.tone).toBe('ok');
+    expect(join?.comets).toBe(2);
+    expect(join?.p0.x).toBe(WAY_X0);
+    expect(join?.p3.x).toBe(WAY_XT);
+    expect(join?.p3.y).toBe(wayRowY(1));
+
+    const fix = streams.find((s) => s.kind === 'fix');
+    expect(fix).toBeDefined();
+    expect(fix?.tone).toBe('warn');
+    expect(fix?.reverseBadge).toBe(true);
+    expect(fix?.p0.x).toBe(WAY_XT);
+    expect(fix?.p3.x).toBe(WAY_X0);
+    expect(fix?.p0.y).toBe(wayRowY(2));
+
+    const rel = streams.find((s) => s.kind === 'release');
+    expect(rel).toBeDefined();
+    expect(rel?.tone).toBe('ok');
+    expect(rel?.short).toBe(true);
+    expect(rel?.dashed).toBe(false);
+
+    const apps = streams.filter((s) => s.kind === 'app');
+    expect(apps.map((a) => a.nodes[1]).sort()).toEqual(['app:android', 'app:ios']);
+  });
+
+  it('draws waiting dashed filaments, drops nothing into a failed release, and stays quiet when nothing moves', () => {
+    const base = FIXTURE_FLOWS_VIEW.ship;
+    if (!base) throw new Error('expected ship fixture');
+    const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false);
+    const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
+    const stoppedWay = {
+      ...base,
+      changes: [
+        {
+          id: 'c_wait',
+          title: 'Waiting change',
+          thread: 'th_finance',
+          stop: 'join' as const,
+          state: 'waiting' as const,
+        },
+      ],
+      release: { ...base.release, candidate: { label: 'r', state: 'failed' as const } },
+      apps: base.apps.map((a) => ({ ...a, job: { ...a.job, state: 'passed' as const } })),
+    };
+    const streams = wayStreamsOf({
+      threads: FIXTURE_FLOWS_VIEW.threads,
+      threadRows,
+      councilActive: false,
+      councilBox: mid.council,
+      way: stoppedWay,
+      shownChanges: stoppedWay.changes,
+    });
+    expect(streams.map((s) => s.kind)).toEqual(['wait']);
+    expect(streams[0]?.dashed).toBe(true);
+    expect(streams[0]?.tone).toBe('warn');
+
+    const quiet = wayStreamsOf({
+      threads: [],
+      threadRows: new Map(),
+      councilActive: false,
+      councilBox: mid.council,
+      way: {
+        ...stoppedWay,
+        changes: [],
+        release: { beta: base.release.beta, production: base.release.production },
+      },
+      shownChanges: [],
+    });
+    expect(quiet).toEqual([]);
+  });
+
+  it('traces end-to-end upstream and downstream chains without bleeding across sibling branches', () => {
+    const edges: [string, string][] = [
+      ['maker:claude', 'row:th_a'],
+      ['maker:claude', 'row:th_b'],
+      ['maker:openai', 'row:th_b'],
+      ['row:th_a', 'change:c_a'],
+      ['change:c_a', 'release'],
+      ['release', 'app:ios'],
+      ['release', 'app:android'],
+      ['row:th_b', 'change:c_b'],
+    ];
+    expect([...spotlightNodes('app:ios', edges)].sort()).toEqual([
+      'app:ios',
+      'change:c_a',
+      'maker:claude',
+      'release',
+      'row:th_a',
+    ]);
+    expect([...spotlightNodes('change:c_b', edges)].sort()).toEqual([
+      'change:c_b',
+      'maker:claude',
+      'maker:openai',
+      'row:th_b',
+    ]);
+    expect([...spotlightNodes('maker:openai', edges)].sort()).toEqual([
+      'change:c_b',
+      'maker:openai',
+      'row:th_b',
+    ]);
   });
 });

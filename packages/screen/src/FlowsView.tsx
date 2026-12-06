@@ -5,9 +5,10 @@
  *   newest event pill.
  * - Left column (AI models): spacious cards for Claude, ChatGPT and Gemini with real marks, active count, models, big
  *   tabular tok/s, smooth 60-minute live sparkline, combined weekly capacity bar and glowing exit ports.
- * - Central Flow River (60 fps HiDPI `<canvas>`): 100% pure left-to-right glowing cubic Bézier streams with comets,
- *   drifting particles and radial arrival flares. Falls back cleanly to static guide paths under
- *   `prefers-reduced-motion: reduce` (software rendering on VMs) or `editing` (Settings previews).
+ * - Central & Delivery Flow Rivers (two cropped 60 fps HiDPI `<canvas>` overlays sharing one frame loop): pure
+ *   left-to-right glowing cubic Bézier token streams on the left, plus right-hand testing/joining streams, amber
+ *   reverse fix loops, quiet counsel arcs and vertical release/app drops on the right. Falls back cleanly to static
+ *   guide paths under `prefers-reduced-motion: reduce` (software rendering on VMs) or `editing` (Settings previews).
  * - Middle column: T3 Code coding threads (adapting row height cleanly from 0 to 6 threads), dedicated Whombat (Dusty)
  *   card right below T3 Code, horizontal split Council Chamber with painted burrow wall and elders, and calm Done Today
  *   list when quiet.
@@ -30,6 +31,7 @@ import {
   CODE_W,
   CODE_X,
   DASH_SECONDS,
+  evalCubic,
   FLOWS_STAGE,
   type Flow,
   type FlowStream,
@@ -53,9 +55,12 @@ import {
   SHIP_X,
   STAGE_W,
   seatOrder,
+  spotlightNodes,
   streamsOf,
   UPPER_H,
   UPPER_Y,
+  type WayStream,
+  wayStreamsOf,
   weekOf,
 } from './flowsLayout';
 import {
@@ -70,7 +75,7 @@ import {
 } from './flowsText';
 import { cx, Face, keyed, Mark, useEnv, useScreenWords } from './parts';
 import type { DeskFlowDone, DeskFlowMaker, DeskFlowMakerId, DeskFlowsView, DeskFlowThread } from './types';
-import { type ChangeLook, wayAlert } from './wayText';
+import { type ChangeLook, changesInOrder, wayAlert } from './wayText';
 import { agoText, clockText, fillWords, screenNumberText } from './words';
 
 const WHOMBAT = 'Whombat';
@@ -94,11 +99,16 @@ export const FlowsView = memo(function FlowsView({
 
   const now = Number.isFinite(parse(v.at)) ? parse(v.at) : Date.now();
 
+  // With the changes on their way, only what needs people is red: a problem a check caught is amber.
+  const way = v.ship?.changes ? v.ship : undefined;
+
   // Clear stale spotlight if the highlighted target disappears on refresh.
   useEffect(() => {
     if (!spotlight) return;
     if (spotlight.type === 'thread' && !v.threads.some((t) => t.id === spotlight.id)) setSpotlight(null);
-  }, [spotlight, v.threads]);
+    if (spotlight.type === 'change' && !(way?.changes ?? []).some((c) => c.id === spotlight.id))
+      setSpotlight(null);
+  }, [spotlight, v.threads, way]);
 
   // “How it works” closes with Escape, and isn't there while the page is edited.
   useEffect(() => {
@@ -175,9 +185,39 @@ export const FlowsView = memo(function FlowsView({
   const flowingCount = MAKERS.filter((id) => streams.some((s) => s.who === id)).length;
   const noThreads = v.threads.length === 0;
   const hasMakers = v.makers.length > 0;
-  // With the changes on their way, only what needs people is red: a problem a check caught is amber.
-  const way = v.ship?.changes ? v.ship : undefined;
   const failedBuild = way ? wayAlert(way) : shipFailed(v.ship);
+  const shownChanges = useMemo(() => (way ? changesInOrder(way.changes ?? []).slice(0, 3) : []), [way]);
+  const wayStreams = useMemo(
+    () =>
+      wayStreamsOf({
+        threads: v.threads,
+        threadRows: threadRowMap,
+        councilActive: Boolean(v.council),
+        councilBox: mid.council,
+        way,
+        shownChanges,
+      }),
+    [v.threads, threadRowMap, v.council, mid.council, way, shownChanges],
+  );
+  const threadOut = useMemo(() => {
+    const map = new Map<string, 'ok' | 'fix' | 'wait' | 'counsel'>();
+    for (const s of wayStreams) {
+      const rowNode = s.nodes.find((n) => n.startsWith('row:'));
+      if (!rowNode) continue;
+      const id = rowNode.slice(4);
+      if (s.kind === 'counsel') {
+        if (!map.has(id)) map.set(id, 'counsel');
+      } else if (s.kind === 'fix') {
+        map.set(id, 'fix');
+      } else if (s.kind === 'wait') {
+        map.set(id, 'wait');
+      } else if (s.kind === 'check' || s.kind === 'join') {
+        map.set(id, 'ok');
+      }
+    }
+    return map;
+  }, [wayStreams]);
+  const councilLinked = wayStreams.some((s) => s.kind === 'counsel');
   const chips = useMemo(
     () =>
       way
@@ -192,42 +232,47 @@ export const FlowsView = memo(function FlowsView({
     setSpotlight((prev) => {
       if (!prev || prev.type !== next.type) return next;
       if ('id' in prev && 'id' in next && prev.id !== next.id) return next;
+      if ('platform' in prev && 'platform' in next && prev.platform !== next.platform) return next;
       return null;
     });
   };
 
-  // Spotlight dimming logic: when a maker/thread/whombat/council is focused, dim unrelated cards.
-  const dimState = useMemo(() => {
+  // End-to-end directional tap tracing across makers, threads, Whombat, council, changes, release and phone apps.
+  const activeNodes = useMemo(() => {
     if (!spotlight) return null;
-    const activeMakers = new Set<DeskFlowMakerId>();
-    const activeTargets = new Set<string>();
-    let activeWhombat = false;
-    let activeCouncil = false;
-    for (const s of streams) {
-      const hit =
-        (spotlight.type === 'maker' && s.who === spotlight.id) ||
-        (spotlight.type === 'thread' && s.at === `row:${spotlight.id}`) ||
-        (spotlight.type === 'whombat' && s.kind === 'whombat') ||
-        (spotlight.type === 'council' && s.kind === 'council');
-      if (hit) {
-        activeMakers.add(s.who);
-        activeTargets.add(s.at);
-        if (s.kind === 'whombat') activeWhombat = true;
-        if (s.kind === 'council') activeCouncil = true;
+    const start =
+      spotlight.type === 'maker'
+        ? `maker:${spotlight.id}`
+        : spotlight.type === 'thread'
+          ? `row:${spotlight.id}`
+          : spotlight.type === 'change'
+            ? `change:${spotlight.id}`
+            : spotlight.type === 'app'
+              ? `app:${spotlight.platform}`
+              : spotlight.type;
+    const edges: [string, string][] = [];
+    for (const s of streams) edges.push([`maker:${s.who}`, s.at]);
+    for (const s of wayStreams) {
+      if (s.kind === 'release') continue;
+      const from = s.nodes[0];
+      const to = s.nodes[1];
+      if (from && to) edges.push([from, to]);
+    }
+    if (way) {
+      for (const c of way.changes ?? []) {
+        if (c.thread && threadRowMap.has(c.thread)) edges.push([`row:${c.thread}`, `change:${c.id}`]);
+        if (c.stop === 'release' && c.ships !== false) edges.push([`change:${c.id}`, 'release']);
       }
     }
-    if (spotlight.type === 'maker') activeMakers.add(spotlight.id);
-    if (spotlight.type === 'thread') activeTargets.add(`row:${spotlight.id}`);
-    if (spotlight.type === 'whombat') activeWhombat = true;
-    if (spotlight.type === 'council') activeCouncil = true;
-    return { activeMakers, activeTargets, activeWhombat, activeCouncil };
-  }, [spotlight, streams]);
+    return spotlightNodes(start, edges);
+  }, [spotlight, streams, wayStreams, way, threadRowMap]);
 
   const ambientStyle: CSSProperties = {
     '--glow-claude': (makersById.get('claude')?.rate ?? 0) >= 0.5 ? '0.13' : '0.02',
     '--glow-openai': (makersById.get('openai')?.rate ?? 0) >= 0.5 ? '0.10' : '0.015',
     '--glow-gemini': (makersById.get('gemini')?.rate ?? 0) >= 0.5 ? '0.12' : '0.015',
     '--glow-council': v.council ? '0.11' : '0.025',
+    '--glow-way': wayStreams.some((s) => s.tone === 'ok') ? '0.065' : '0.015',
   } as CSSProperties;
 
   return (
@@ -269,7 +314,7 @@ export const FlowsView = memo(function FlowsView({
           MAKERS.map((id, i) => {
             const maker = makersById.get(id);
             const live = streams.some((s) => s.who === id);
-            const dim = dimState ? !dimState.activeMakers.has(id) : false;
+            const dim = activeNodes ? !activeNodes.has(`maker:${id}`) : false;
             return (
               <MakerCard
                 key={id}
@@ -318,7 +363,8 @@ export const FlowsView = memo(function FlowsView({
               height={placed.h}
               compact={mid.compact}
               inflow={inflowOf(`row:${thread.id}`)}
-              dim={dimState ? !dimState.activeTargets.has(`row:${thread.id}`) : false}
+              outTone={threadOut.get(thread.id)}
+              dim={activeNodes ? !activeNodes.has(`row:${thread.id}`) : false}
               locked={v.locked === true}
               change={chips.get(thread.id)}
               onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'thread', id: thread.id })}
@@ -350,7 +396,7 @@ export const FlowsView = memo(function FlowsView({
           elsewhereIn={elsewhereIn}
           box={mid.whombat}
           compact={mid.compact}
-          dim={dimState ? !dimState.activeWhombat : false}
+          dim={activeNodes ? !activeNodes.has('whombat') : false}
           onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'whombat' })}
           words={fw}
           locale={env.locale}
@@ -360,9 +406,10 @@ export const FlowsView = memo(function FlowsView({
           v={v}
           seats={seats}
           inflow={councilIn}
+          linked={councilLinked}
           box={mid.council}
           compact={mid.compact}
-          dim={dimState ? !dimState.activeCouncil : false}
+          dim={activeNodes ? !activeNodes.has('council') : false}
           onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'council' })}
           words={words}
           now={now}
@@ -374,6 +421,7 @@ export const FlowsView = memo(function FlowsView({
             items={v.doneList}
             totalDone={v.done ?? v.doneList.length}
             box={mid.done}
+            dim={activeNodes !== null}
             words={fw}
             timeZone={env.timeZone}
             locale={env.locale}
@@ -395,6 +443,9 @@ export const FlowsView = memo(function FlowsView({
           <Way
             ship={way}
             threads={v.threads}
+            wayStreams={wayStreams}
+            activeNodes={activeNodes}
+            onSpotlight={env.editing ? undefined : toggleSpotlight}
             words={words}
             now={now}
             at={v.at}
@@ -422,7 +473,7 @@ export const FlowsView = memo(function FlowsView({
         {/* 5. Full-width bottom band: The Dragon & The Beast */}
         <Machines v={v} words={words} still={env.editing} locale={env.locale} />
 
-        {/* 6. Flow River: static SVG fallback (SSR & reduced-motion) + 60 fps HiDPI GPU `<canvas>` */}
+        {/* 6. Flow Rivers: static SVG fallback (SSR & reduced-motion) + 60 fps HiDPI GPU `<canvas>` overlays */}
         <svg
           className={f.wires}
           width={FLOWS_STAGE.width}
@@ -431,10 +482,13 @@ export const FlowsView = memo(function FlowsView({
           aria-hidden="true"
         >
           <StaticStreams streams={streams} />
+          <StaticWayStreams streams={wayStreams} />
         </svg>
         <FlowRiverCanvas
           streams={streams}
+          wayStreams={wayStreams}
           spotlight={spotlight}
+          activeNodes={activeNodes}
           still={env.editing}
           className={f.flowCanvas}
         />
@@ -469,6 +523,44 @@ function StaticStreams({ streams }: { streams: readonly FlowStream[] }) {
         );
       })}
     </>
+  );
+}
+
+function StaticWayStreams({ streams }: { streams: readonly WayStream[] }) {
+  if (streams.length === 0) return null;
+  return (
+    <g data-way-streams="">
+      {streams.map((s) => {
+        const mid = s.reverseBadge ? evalCubic(s.p0, s.p1, s.p2, s.p3, 0.5) : null;
+        return (
+          <g
+            key={s.key}
+            className={f.ribbon}
+            data-way-stream={s.kind}
+            data-way-tone={s.tone}
+            style={{ '--flow': s.tone === 'ok' ? 'var(--ok)' : 'var(--warn)' } as CSSProperties}
+          >
+            <path d={s.d} className={cx(f.track, s.dashed && f.trackDashed)} pathLength={1} />
+            <path
+              d={s.d}
+              className={cx(f.dash, s.short && f.dashShort)}
+              pathLength={100}
+              strokeDashoffset={Math.round(12 - 112 * s.phase)}
+              style={{ animationDelay: `${-Math.round(s.phase * DASH_SECONDS * 100) / 100}s` }}
+            />
+            <circle cx={s.p3.x} cy={s.p3.y} r={s.short ? '2.2' : '2.8'} className={f.inletDot} />
+            {mid && (
+              <g className={f.revBadge}>
+                <circle cx={r1(mid.x)} cy={r1(mid.y)} r="8" />
+                <path
+                  d={`M ${r1(mid.x + 2.2)} ${r1(mid.y - 3)} L ${r1(mid.x - 2.2)} ${r1(mid.y)} L ${r1(mid.x + 2.2)} ${r1(mid.y + 3)}`}
+                />
+              </g>
+            )}
+          </g>
+        );
+      })}
+    </g>
   );
 }
 
@@ -658,6 +750,7 @@ function ThreadRow({
   height,
   compact,
   inflow,
+  outTone,
   dim,
   locked,
   change,
@@ -672,6 +765,7 @@ function ThreadRow({
   height: number;
   compact: boolean;
   inflow: readonly Flow[];
+  outTone?: 'ok' | 'fix' | 'wait' | 'counsel' | undefined;
   dim: boolean;
   locked: boolean;
   /** How the change it works on is getting on, when the builds say. */
@@ -694,6 +788,7 @@ function ThreadRow({
       data-state={t.state}
       data-thread={t.id}
       data-fed={fed}
+      data-out={outTone}
       data-dim={dim || undefined}
       style={
         {
@@ -713,6 +808,7 @@ function ThreadRow({
           onClick={onSelect}
         />
       )}
+      {outTone && <span className={f.portRight} aria-hidden="true" />}
       <div className={f.rowTop}>
         <span className={f.dot} />
         <span className={cx(f.title, locked && f.hidden)}>{t.title}</span>
@@ -832,6 +928,7 @@ function DonePanel({
   items,
   totalDone,
   box,
+  dim,
   words,
   timeZone,
   locale,
@@ -839,6 +936,7 @@ function DonePanel({
   items: readonly DeskFlowDone[];
   totalDone: number;
   box: { y: number; h: number };
+  dim: boolean;
   words: FlowWords;
   timeZone: string | undefined;
   locale: string | undefined;
@@ -848,6 +946,7 @@ function DonePanel({
   return (
     <div
       className={cx(f.card, f.donePanel)}
+      data-dim={dim || undefined}
       style={{ left: CODE_X, top: box.y, width: CODE_W, height: box.h }}
     >
       <div className={f.doneHead}>
