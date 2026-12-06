@@ -827,6 +827,13 @@
       "when": 1796571883741,
       "tag": "0117_project_shots",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1796583496862,
+      "tag": "0120_finance_bank_rules",
+      "breakpoints": true
     }
   ]
 }

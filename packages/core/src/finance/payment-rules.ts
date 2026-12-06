@@ -12,12 +12,13 @@
  * - **A likely invoice**: a payment to a supplier that sends invoices waits two weeks for one before it asks.
  * - **A customer's payment** whose invoice isn't in Whombat is split at the rate the owner names.
  */
-import type { FinanceDate } from '../domain/finance.js';
+import type { DraftOrigin, FinanceDate, ProposalLine } from '../domain/finance.js';
 import type {
   CustomerPaidVat,
   FinancePaymentRuleWait,
   PaymentDirection,
 } from '../domain/finance-payment-rules.js';
+import type { FinanceSameWayAnswer } from '../domain/finance-same-way.js';
 import { bankLineName, readCardPayment } from './card-payments.js';
 import { normalizeName } from './fields.js';
 import { collectedByProvider } from './payment-pairs.js';
@@ -202,4 +203,88 @@ export function customerPaidSplit(
   const sign = gross < 0 ? -1 : 1;
   const base = sign * Math.round((Math.abs(gross) * 100) / (100 + r));
   return { base, vat: gross - base };
+}
+
+/** The VAT code a customer's payment books its turnover at, by the rate the owner named. */
+const CUSTOMER_PAID_CODE = { '21': 'nl_high', '9': 'nl_low', '0': 'nl_zero' } as const;
+
+/** The VAT code of a customer's payment at a rate: 21% high, 9% low, 0% zero. */
+export function customerPaidVatCode(
+  rate: Exclude<CustomerPaidVat, 'unknown'>,
+): (typeof CUSTOMER_PAID_CODE)[keyof typeof CUSTOMER_PAID_CODE] {
+  return CUSTOMER_PAID_CODE[rate];
+}
+
+/** A chart account as the turnover of a customer's payment is placed on it. */
+export interface TurnoverAccount {
+  code: string;
+  type: string;
+  role: string | null;
+  defaultVatCode: string | null;
+  activeFrom: string | null;
+  activeUntil: string | null;
+}
+
+const openOn = (a: TurnoverAccount, day: FinanceDate) =>
+  (a.activeFrom === null || a.activeFrom <= day) && (a.activeUntil === null || a.activeUntil >= day);
+
+/**
+ * Where a customer's payment books its turnover: the account this customer's sales usually go to when that is a
+ * turnover account open on the day, else the open turnover account whose own VAT code is the rate's (the lowest code);
+ * null when the chart has none, so the owner is told rather than a guess made.
+ */
+export function customerPaidAccount<A extends TurnoverAccount>(
+  chart: readonly A[],
+  day: FinanceDate,
+  rate: Exclude<CustomerPaidVat, 'unknown'>,
+  usual: string | null,
+): A | null {
+  const turnover = chart.filter((a) => a.type === 'revenue' && a.role === null && openOn(a, day));
+  const theirs = usual ? turnover.find((a) => a.code === usual) : undefined;
+  if (theirs) return theirs;
+  const code = customerPaidVatCode(rate);
+  return (
+    turnover
+      .filter((a) => a.defaultVatCode === code)
+      .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))[0] ?? null
+  );
+}
+
+/**
+ * The answer a bank line's draft or booking carries, as the same answer and a rule take it: a tax without its period,
+ * a payroll part (never pension), a cost answer with the account it booked on (its line other than the bank's). Null
+ * for a draft that isn't an answer's, or an answer neither takes (money in that needs its invoice or a check).
+ */
+export function draftSameWayAnswer(
+  origin: DraftOrigin | null | undefined,
+  lines: readonly Pick<ProposalLine, 'accountCode' | 'bankLineId'>[],
+): FinanceSameWayAnswer | null {
+  if (origin?.kind !== 'answer') return null;
+  switch (origin.answer) {
+    case 'vat':
+    case 'vpb':
+      return { answer: origin.answer };
+    case 'payroll': {
+      const part = origin.payroll?.part;
+      return part === 'net_salary' || part === 'payroll_tax' ? { answer: 'payroll', part } : null;
+    }
+    case 'receipt_lost':
+    case 'no_receipt_kind': {
+      const cost = lines.find((l) => !l.bankLineId);
+      return cost ? { answer: origin.answer, accountCode: cost.accountCode } : null;
+    }
+    case 'customer_paid':
+    case 'supplier_refund':
+      return null;
+    default:
+      return { answer: origin.answer };
+  }
+}
+
+/** Whether two same answers are the same: the answer, and a payroll part's or a cost answer's account. */
+export function sameAnswer(a: FinanceSameWayAnswer, b: FinanceSameWayAnswer): boolean {
+  if (a.answer !== b.answer) return false;
+  if (a.answer === 'payroll' && b.answer === 'payroll') return a.part === b.part;
+  if ('accountCode' in a && 'accountCode' in b) return a.accountCode === b.accountCode;
+  return true;
 }

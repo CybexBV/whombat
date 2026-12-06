@@ -717,6 +717,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects (docs/decisions/projects.md): table project_shots, the pictures a project's builder sends of the screens it builds, kept until the step's next word to the person carries them. The release before it never reads or writes the table, so its uploads stop and nothing else changes. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0120_finance_bank_rules": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Finance (docs/decisions/finance.md): table finance_bank_rules, the owner's rules for a party's payments (\"Also for new payments from {party}\"). The release before it never reads or writes the table, so no rule books anything and every payment asks as before. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

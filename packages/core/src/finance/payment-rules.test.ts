@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  customerPaidAccount,
   customerPaidSplit,
+  draftSameWayAnswer,
   type GroupableLine,
   invoiceAsksOn,
   paymentGroupKey,
@@ -10,6 +12,7 @@ import {
   ruleAmountFits,
   ruleFor,
   ruleWaits,
+  sameAnswer,
   waitsForInvoice,
 } from './payment-rules.js';
 
@@ -128,5 +131,62 @@ describe('customerPaidSplit', () => {
     const odd = customerPaidSplit(1_000, '21');
     expect(odd.base + odd.vat).toBe(1_000);
     expect(odd.base).toBe(826);
+  });
+});
+
+describe('customerPaidAccount', () => {
+  const acc = (code: string, defaultVatCode: string | null, over: Record<string, unknown> = {}) => ({
+    code,
+    type: 'revenue',
+    role: null,
+    defaultVatCode,
+    activeFrom: null,
+    activeUntil: null,
+    ...over,
+  });
+  const chart = [acc('8000', 'nl_high'), acc('8010', 'nl_low'), acc('8020', 'nl_zero'), acc('8100', null)];
+
+  it('takes the customer’s usual turnover account, else the one for the rate', () => {
+    expect(customerPaidAccount(chart, '2026-11-04', '21', null)?.code).toBe('8000');
+    expect(customerPaidAccount(chart, '2026-11-04', '9', null)?.code).toBe('8010');
+    expect(customerPaidAccount(chart, '2026-11-04', '0', null)?.code).toBe('8020');
+    expect(customerPaidAccount(chart, '2026-11-04', '21', '8100')?.code).toBe('8100');
+  });
+
+  it('never takes a closed account, a role’s or one that isn’t turnover', () => {
+    const closed = [acc('8000', 'nl_high', { activeUntil: '2026-01-01' }), acc('4000', 'nl_high', { type: 'expense' })];
+    expect(customerPaidAccount(closed, '2026-11-04', '21', '4000')).toBe(null);
+  });
+});
+
+describe('draftSameWayAnswer', () => {
+  const bank = { accountCode: '1100', bankLineId: 'fbn_1' };
+  const cost = { accountCode: '4400', bankLineId: null };
+  it('reads the answer a draft carries, as a rule takes it', () => {
+    expect(draftSameWayAnswer({ kind: 'answer', answer: 'vat', vatPeriod: '2026-Q3' }, [bank])).toEqual({
+      answer: 'vat',
+    });
+    expect(draftSameWayAnswer({ kind: 'answer', answer: 'receipt_lost' }, [bank, cost])).toEqual({
+      answer: 'receipt_lost',
+      accountCode: '4400',
+    });
+    expect(
+      draftSameWayAnswer({ kind: 'answer', answer: 'payroll', payroll: { part: 'pension', period: '2026-03' } }, [
+        bank,
+      ]),
+    ).toBe(null);
+    expect(draftSameWayAnswer({ kind: 'answer', answer: 'customer_paid', vatRate: '21' }, [bank])).toBe(null);
+    expect(draftSameWayAnswer({ kind: 'match' }, [bank])).toBe(null);
+  });
+
+  it('compares answers with their part and account', () => {
+    expect(sameAnswer({ answer: 'receipt_lost', accountCode: '4400' }, { answer: 'receipt_lost', accountCode: '4400' })).toBe(
+      true,
+    );
+    expect(sameAnswer({ answer: 'receipt_lost', accountCode: '4400' }, { answer: 'receipt_lost', accountCode: '4500' })).toBe(
+      false,
+    );
+    expect(sameAnswer({ answer: 'payroll', part: 'net_salary' }, { answer: 'payroll', part: 'payroll_tax' })).toBe(false);
+    expect(sameAnswer({ answer: 'for_accountant' }, { answer: 'for_accountant' })).toBe(true);
   });
 });
