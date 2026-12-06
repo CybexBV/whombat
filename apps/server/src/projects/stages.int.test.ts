@@ -354,6 +354,49 @@ describe('the second reviewer', () => {
   });
 });
 
+describe('settling in T3 Code', () => {
+  /** The threads the project let go did so over a minute ago. */
+  const aMinuteLater = (projectId: string) =>
+    db()
+      .update(projectLaunches)
+      .set({ endedAt: new Date(t.services.clock().getTime() - 2 * 60_000) })
+      .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.state, 'ended')));
+
+  it('settles a thread the project is done with, but not one it still uses or one of a paused project', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    const review = await thread(projectId, 'review');
+    await reviewed(projectId, b1, '- The export has no tests.\n[whombat: review failed]');
+    // Its verdict is in; it is settled a minute later, so a stop it was sent reaches it first.
+    expect(t3.threads.get(review)?.settled).toBe(false);
+    await aMinuteLater(projectId);
+    await projectsPass(t.services);
+    expect(t3.threads.get(review)?.settled).toBe(true);
+    // The lead was sent back to fix it: still the project's.
+    expect(t3.threads.get(lead)?.settled).toBe(false);
+
+    // A paused project's ended lead stays open for the person to look at; once the project is over it is settled.
+    t3.finish(lead, 'Stopped.');
+    await db().update(projects).set({ state: 'paused' }).where(eq(projects.id, projectId));
+    await db()
+      .update(projectLaunches)
+      .set({ state: 'ended', endedAt: t.services.clock() })
+      .where(eq(projectLaunches.threadId, lead));
+    await aMinuteLater(projectId);
+    await projectsPass(t.services);
+    expect(t3.threads.get(lead)?.settled).toBe(false);
+    await db()
+      .update(projects)
+      .set({ state: 'withdrawn', endedAt: t.services.clock() })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    expect(t3.threads.get(lead)?.settled).toBe(true);
+  });
+});
+
 describe('the checks', () => {
   it('fails a stage on a failing commit status, also with no check runs', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });

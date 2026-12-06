@@ -252,6 +252,10 @@ export const projectLaunches = pgTable(
     sentAt: ts('sent_at').notNull(),
     answeredAt: ts('answered_at'),
     endedAt: ts('ended_at'),
+    /** When Whombat settled its thread in T3 Code, or found T3 Code no longer has it (`projects/settle.ts`). */
+    settledAt: ts('settled_at'),
+    /** When a settle of its ended thread last had to wait (the thread still at work): looked at again a minute later. */
+    settleLookedAt: ts('settle_looked_at'),
   },
   (t) => [
     index('project_launches_project_idx').on(t.projectId, t.sentAt),
