@@ -16,7 +16,11 @@ import {
 const prompt = (title: string, extra: Partial<Prompt> = {}): Prompt => ({
   id: `prm_${title.toLowerCase().replace(/[^a-z]/g, '')}xxxxxx`.slice(0, 16),
   title,
+  description: null,
   text: `${title} words`,
+  group: 'yours',
+  ask: null,
+  skills: [],
   onRepository: true,
   ownIt: false,
   merge: false,
@@ -88,17 +92,44 @@ describe('the editor’s draft', () => {
     expect(promptDraftOf(null, '', false).onRepository).toBe(false);
   });
 
-  it('sends ownership, the merge and the AI only for a repository, and refuses empty fields', () => {
+  it('sends ownership, the merge, the AI and the question only for a repository, and refuses empty fields', () => {
     const ai = { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high', fast: null };
-    const draft = { title: ' T ', text: ' words ', onRepository: false, ownIt: true, merge: true, ai };
+    const draft = {
+      title: ' T ',
+      description: '',
+      text: ' words ',
+      ask: ' Which branch? ',
+      onRepository: false,
+      ownIt: true,
+      merge: true,
+      ai,
+    };
     expect(promptSaveBody(draft)).toEqual({
-      body: { title: 'T', text: 'words', onRepository: false, ownIt: false, merge: false, ai: null },
+      body: {
+        title: 'T',
+        description: null,
+        text: 'words',
+        ask: null,
+        onRepository: false,
+        ownIt: false,
+        merge: false,
+        ai: null,
+      },
     });
-    expect(promptSaveBody({ ...draft, onRepository: true })).toMatchObject({
-      body: { ownIt: true, merge: true, ai },
+    expect(promptSaveBody({ ...draft, onRepository: true, description: ' One line. ' })).toMatchObject({
+      body: { description: 'One line.', ask: 'Which branch?', ownIt: true, merge: true, ai },
+    });
+    expect(promptSaveBody({ ...draft, onRepository: true, ask: '  ' })).toMatchObject({
+      body: { ask: null },
     });
     expect(promptSaveBody({ ...draft, title: ' ' })).toEqual({ problem: 'title' });
     expect(promptSaveBody({ ...draft, text: '' })).toEqual({ problem: 'text' });
+  });
+
+  it('keeps a prompt’s description and question in its draft', () => {
+    const asks = prompt('Swarm', { description: 'Many hands.', ask: { question: 'What task?', hint: null } });
+    expect(promptDraftOf(asks)).toMatchObject({ description: 'Many hands.', ask: 'What task?' });
+    expect(promptDraftOf(prompt('Plain'))).toMatchObject({ description: '', ask: '' });
   });
 
   it('names the chosen AI as T3 Code does, and nothing for its default', () => {

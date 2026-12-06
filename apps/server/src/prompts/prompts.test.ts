@@ -16,7 +16,9 @@ const row = (over: Partial<Parameters<typeof promptList>[0][number]> = {}) => ({
   id: 'prm_x',
   starterKey: null,
   title: null,
+  description: null,
   text: null,
+  ask: null,
   onRepository: true,
   ownIt: false,
   merge: false,
@@ -54,6 +56,29 @@ describe('the list', () => {
     expect(audit).toMatchObject({ title: 'Look it over', text: STARTER_PROMPTS[0]?.text, edited: true });
     expect(list.some((p) => p.id === 'starter-bugs')).toBe(false);
     expect(list.find((p) => p.id === 'starter-docs')).toMatchObject({ edited: false, updatedAt: null });
+  });
+
+  it('gives each prompt its description, group, question and skills, and never lets a big swing merge', () => {
+    const list = promptList([
+      row({ id: 'prm_1', starterKey: 'docs', description: '' }),
+      row({ id: 'prm_2', starterKey: 'challenge-idea', merge: true }),
+      row({ id: 'prm_own', title: 'Mine', text: 'Use the swarm skill on it.', ask: 'Which branch?' }),
+    ]);
+    const shipped = list.find((p) => p.id === 'starter-faster-100x');
+    expect(shipped).toMatchObject({ group: 'speed', ask: null });
+    expect(shipped?.description).toBeTruthy();
+    expect(shipped?.skills).toEqual(['delusional-mode', 'swarm', 'council']);
+    // Cleared by the person: none, though Whombat ships one.
+    expect(list.find((p) => p.id === 'starter-docs')).toMatchObject({ description: null, edited: true });
+    const idea = list.find((p) => p.id === 'starter-challenge-idea');
+    expect(idea).toMatchObject({ group: 'big', merge: false });
+    expect(idea?.ask?.question).toBeTruthy();
+    expect(list.find((p) => p.id === 'prm_own')).toMatchObject({
+      group: 'yours',
+      description: null,
+      ask: { question: 'Which branch?', hint: null },
+      skills: ['swarm'],
+    });
   });
 
   it('remembers one run per project, the latest first', () => {

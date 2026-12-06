@@ -6,6 +6,8 @@
 import { delegationAiLine, promptRanWord, type SlashCommand, slashCommandsFor } from '@whombat/client';
 import {
   type CouncilProviderOption,
+  PROMPT_ASK_MAX,
+  PROMPT_DESCRIPTION_MAX,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
   type Prompt,
@@ -75,7 +77,11 @@ export function restoreOffered(
 /** The editor's draft. */
 export interface PromptDraft {
   title: string;
+  /** One line under the title; empty: none. */
+  description: string;
   text: string;
+  /** The question asked before it runs, for a repository; empty: none. */
+  ask: string;
   onRepository: boolean;
   ownIt: boolean;
   merge: boolean;
@@ -87,7 +93,9 @@ export function promptDraftOf(prompt: Prompt | null, text = '', defaultOnReposit
   if (prompt)
     return {
       title: prompt.title,
+      description: prompt.description ?? '',
       text: prompt.text,
+      ask: prompt.ask?.question ?? '',
       onRepository: prompt.onRepository,
       ownIt: prompt.ownIt,
       merge: prompt.merge,
@@ -96,7 +104,9 @@ export function promptDraftOf(prompt: Prompt | null, text = '', defaultOnReposit
   const words = text.trim().slice(0, PROMPT_TEXT_MAX);
   return {
     title: words ? promptTitleFrom(words) : '',
+    description: '',
     text: words,
+    ask: '',
     // Without T3 Code or when saving from a message, a new prompt starts as an everyday prompt.
     onRepository: !words && defaultOnRepository,
     ownIt: false,
@@ -105,16 +115,23 @@ export function promptDraftOf(prompt: Prompt | null, text = '', defaultOnReposit
   };
 }
 
-/** What Save sends, or which field is missing. `ownIt`, the merge and the AI count only for a repository. */
+/**
+ * What Save sends, or which field is missing. `ownIt`, the merge, the AI and the question count only for a repository;
+ * an empty description or question is sent as none.
+ */
 export function promptSaveBody(draft: PromptDraft): { body: SavePromptBody } | { problem: 'title' | 'text' } {
   const title = draft.title.trim().slice(0, PROMPT_TITLE_MAX);
   const text = draft.text.trim().slice(0, PROMPT_TEXT_MAX);
   if (!title) return { problem: 'title' };
   if (!text) return { problem: 'text' };
+  const description = draft.description.trim().slice(0, PROMPT_DESCRIPTION_MAX);
+  const ask = draft.ask.trim().slice(0, PROMPT_ASK_MAX);
   return {
     body: {
       title,
+      description: description || null,
       text,
+      ask: (draft.onRepository && ask) || null,
       onRepository: draft.onRepository,
       ownIt: draft.onRepository && draft.ownIt,
       merge: draft.onRepository && draft.merge,

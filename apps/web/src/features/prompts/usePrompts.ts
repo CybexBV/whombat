@@ -145,6 +145,8 @@ export interface UsePromptOverrides {
   ai?: PromptAi | null;
   ownIt?: boolean;
   merge?: boolean;
+  /** The person's answer to the prompt's question (`Prompt.ask`); the server refuses one that asks without it. */
+  answer?: string;
 }
 
 /**
@@ -172,6 +174,7 @@ export function useUsePrompt(burrow: string) {
             ...(overrides?.ai !== undefined ? { ai: overrides.ai } : {}),
             ...(overrides?.ownIt !== undefined ? { ownIt: overrides.ownIt } : {}),
             ...(overrides?.merge !== undefined ? { merge: overrides.merge } : {}),
+            ...(overrides?.answer?.trim() ? { answer: overrides.answer.trim() } : {}),
           },
         }),
       );

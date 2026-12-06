@@ -1,5 +1,11 @@
 import { queryHook } from '@whombat/client/react';
-import { PROMPT_TEXT_MAX, PROMPT_TITLE_MAX, type Prompt } from '@whombat/core';
+import {
+  PROMPT_ASK_MAX,
+  PROMPT_DESCRIPTION_MAX,
+  PROMPT_TEXT_MAX,
+  PROMPT_TITLE_MAX,
+  type Prompt,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { ChevronDown } from 'lucide-react';
 import { type FormEvent, useId, useRef, useState } from 'react';
@@ -37,8 +43,8 @@ export interface PromptEditorProps {
 }
 
 /**
- * Keeping or changing a prompt (docs/app/decisions/prompts-web.md): its title, its words, whether it is for a
- * repository and then whether the AI may reshape the code, whether Whombat merges the work into main and which AI runs
+ * Keeping or changing a prompt (docs/app/decisions/prompts-web.md): its title, its one-line description, its words,
+ * whether it is for a repository and then the question it asks first, whether the AI may improve nearby code, whether Whombat merges the work into main and which AI runs
  * it; Save, Cancel and, for one that exists,
  * Remove, which asks first in the same place. In the plan dialog's language (labelled fields, 560px).
  */
@@ -150,6 +156,23 @@ function PromptForm({
       </div>
 
       <div className={styles.field}>
+        <SectionLabel as="label" htmlFor={`${ids}-description`}>
+          {PROMPT_WORDS.fieldDescription}
+        </SectionLabel>
+        <Input
+          id={`${ids}-description`}
+          value={draft.description}
+          maxLength={PROMPT_DESCRIPTION_MAX}
+          aria-describedby={`${ids}-description-hint`}
+          onChange={(e) => set({ description: e.target.value })}
+          data-prompt-description=""
+        />
+        <span id={`${ids}-description-hint`} className={styles.hint}>
+          {PROMPT_WORDS.fieldDescriptionHint}
+        </span>
+      </div>
+
+      <div className={styles.field}>
         <SectionLabel as="label" htmlFor={`${ids}-text`}>
           {PROMPT_WORDS.fieldText}
         </SectionLabel>
@@ -163,6 +186,25 @@ function PromptForm({
           onChange={(e) => set({ text: e.target.value })}
         />
       </div>
+
+      {draft.onRepository && (
+        <div className={styles.field}>
+          <SectionLabel as="label" htmlFor={`${ids}-ask`}>
+            {PROMPT_WORDS.fieldAsk}
+          </SectionLabel>
+          <Input
+            id={`${ids}-ask`}
+            value={draft.ask}
+            maxLength={PROMPT_ASK_MAX}
+            aria-describedby={`${ids}-ask-hint`}
+            onChange={(e) => set({ ask: e.target.value })}
+            data-prompt-ask=""
+          />
+          <span id={`${ids}-ask-hint`} className={styles.hint}>
+            {PROMPT_WORDS.fieldAskHint}
+          </span>
+        </div>
+      )}
 
       {(t3Enabled || draft.onRepository) && (
         <div className={styles.switches}>

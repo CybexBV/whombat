@@ -5,7 +5,7 @@
  * (`STARTER_PROMPTS`), which the person changes or removes like their own.
  */
 import { z } from 'zod';
-import { coreTranslator, tCore } from '../i18n/catalog.js';
+import { type CoreMessageKey, coreTranslator, tCore } from '../i18n/catalog.js';
 import { idSchema } from '../ids.js';
 import { Timestamp } from './common.js';
 
@@ -16,6 +16,12 @@ export const PROMPT_TEXT_MAX = 3000;
 export const PROMPTS_MAX = 60;
 /** The projects a prompt remembers running on, the latest first. */
 export const PROMPT_RUNS_MAX = 12;
+/** One line under the title on what the prompt does. */
+export const PROMPT_DESCRIPTION_MAX = 200;
+/** The question a prompt asks before it runs. */
+export const PROMPT_ASK_MAX = 160;
+/** The person's answer to it: it goes to the thread with the words, inside the agent's brief. */
+export const PROMPT_ANSWER_MAX = 2000;
 
 /** A shipped prompt's id: `starter-<key>`. It stays the same after the person changed the prompt. */
 export const STARTER_PROMPT_ID = /^starter-[a-z][a-z0-9-]{0,39}$/;
@@ -33,6 +39,22 @@ export const PromptAi = z.strictObject({
 });
 export type PromptAi = z.infer<typeof PromptAi>;
 
+/**
+ * Where a prompt sits in the pickers: the shipped ones by what they do, the person's own under `yours`. `big` holds the
+ * ambitious ones, which experiment on a branch and never merge by themselves.
+ */
+export const PROMPT_GROUPS = ['clean', 'correct', 'speed', 'docs', 'big', 'yours'] as const;
+export const PromptGroup = z.enum(PROMPT_GROUPS);
+export type PromptGroup = z.infer<typeof PromptGroup>;
+
+/** A question the person answers before the prompt runs, for prompts that need to know what to work on. */
+export const PromptAsk = z.object({
+  question: z.string().min(1).max(PROMPT_ASK_MAX),
+  /** The answer field's placeholder; null: a plain one. */
+  hint: z.string().max(PROMPT_ASK_MAX).nullable(),
+});
+export type PromptAsk = z.infer<typeof PromptAsk>;
+
 /** A T3 Code project a prompt ran on, and when. */
 export const PromptRun = z.object({
   projectId: z.string().min(1).max(200),
@@ -45,7 +67,15 @@ export type PromptRun = z.infer<typeof PromptRun>;
 export const Prompt = z.object({
   id: PromptId,
   title: z.string().min(1).max(PROMPT_TITLE_MAX),
+  /** One line on what it does, shown under the title; null: the apps show the words' first line. Absent from an older Whombat. */
+  description: z.string().max(PROMPT_DESCRIPTION_MAX).nullable().default(null),
   text: z.string().min(1).max(PROMPT_TEXT_MAX),
+  /** Its group in the pickers (`yours` for the person's own). Absent from an older Whombat. */
+  group: PromptGroup.default('yours'),
+  /** The question answered before it runs; null: none. Absent from an older Whombat. */
+  ask: PromptAsk.nullable().default(null),
+  /** The coding agent's skills its words name (`PROMPT_SKILLS`), for the pickers to show. Absent from an older Whombat. */
+  skills: z.array(z.string().max(40)).max(8).default([]),
   /**
    * For a repository: choosing it asks which project, and its words go to a new T3 Code thread there. Otherwise its
    * words go into the draft, for the person to send as they are or change first.
@@ -101,8 +131,26 @@ export const PROMPT_COUNCIL_LINES = promptCouncilLines('en');
 export interface StarterPrompt {
   key: string;
   title: string;
+  description: string;
   text: string;
   onRepository: boolean;
+  group: Exclude<PromptGroup, 'yours'>;
+  skills: readonly string[];
+  ask: PromptAsk | null;
+}
+
+/** The coding agent's skills the pickers name when a prompt's words ask for them. */
+export const PROMPT_SKILLS = ['delusional-mode', 'swarm', 'council'] as const;
+
+/** The skills of `PROMPT_SKILLS` that words ask for (“the swarm skill”, “je council-skill”), in that order. */
+export function promptSkillsIn(text: string): string[] {
+  const lower = text.toLowerCase();
+  return PROMPT_SKILLS.filter((name) => new RegExp(`(^|[^a-z-])${name}[- ]skill`).test(lower));
+}
+
+/** Whether a prompt may merge into main by itself: the ambitious ones experiment, and their work waits for the person. */
+export function promptMayMerge(prompt: { group?: PromptGroup | undefined }): boolean {
+  return prompt.group !== 'big';
 }
 
 /**
@@ -112,29 +160,55 @@ export interface StarterPrompt {
  * so improving one here improves it everywhere. The ones that used to end with a list for the person to review end
  * with `PROMPT_COUNCIL_LINES` instead.
  */
-const STARTER_PROMPT_KEYS = [
-  'audit',
-  'prune-tests',
-  'simplify',
-  'refactor',
-  'bugs',
-  'security',
-  'dependencies',
-  'faster',
-  'faster-build',
-  'docs',
-  'agent-instructions',
-] as const;
+const STARTER_PROMPT_KEYS: readonly { key: string; group: StarterPrompt['group']; asks?: true }[] = [
+  { key: 'audit', group: 'correct' },
+  { key: 'prune-tests', group: 'clean' },
+  { key: 'simplify', group: 'clean' },
+  { key: 'refactor', group: 'clean' },
+  { key: 'bugs', group: 'correct' },
+  { key: 'security', group: 'correct' },
+  { key: 'dependencies', group: 'correct' },
+  { key: 'faster', group: 'speed' },
+  { key: 'faster-build', group: 'speed' },
+  { key: 'docs', group: 'docs' },
+  { key: 'agent-instructions', group: 'docs' },
+  // The ambitious set (`i18n/messages/prompt-starters.ts`): they name the delusional-mode, swarm and council skills.
+  { key: 'purge-tests', group: 'clean' },
+  { key: 'delete-half', group: 'clean' },
+  { key: 'bug-properties', group: 'correct' },
+  { key: 'invariants', group: 'correct' },
+  { key: 'faster-100x', group: 'speed' },
+  { key: 'less-transfer', group: 'speed' },
+  { key: 'smaller', group: 'speed' },
+  { key: 'instant', group: 'speed' },
+  { key: 'cheaper', group: 'speed' },
+  { key: 'agent-ready', group: 'docs' },
+  { key: 'ai-evals', group: 'docs' },
+  { key: 'infrastructure', group: 'big' },
+  { key: 'design', group: 'big' },
+  { key: 'extract-wins', group: 'big', asks: true },
+  { key: 'prove-wrong', group: 'big', asks: true },
+  { key: 'challenge-idea', group: 'big', asks: true },
+  { key: 'swarm', group: 'big', asks: true },
+  { key: 'delusional', group: 'big', asks: true },
+];
 
 /** The shipped prompts in a locale: their titles and the words a thread is given. */
 export function starterPrompts(locale?: string | null): readonly StarterPrompt[] {
   const tr = coreTranslator(locale);
   const council = tr.t('starter.council');
-  return STARTER_PROMPT_KEYS.map((key) => ({
+  const councilEn = tCore('en', 'starter.council');
+  const k = (key: string, part: string) => `starter.${key}.${part}` as CoreMessageKey;
+  return STARTER_PROMPT_KEYS.map(({ key, group, asks }) => ({
     key,
-    title: tr.t(`starter.${key}.title`),
-    text: tr.t(`starter.${key}.text`, { council }),
+    title: tr.t(k(key, 'title')),
+    description: tr.t(k(key, 'description')),
+    text: tr.t(k(key, 'text'), { council }),
     onRepository: true,
+    group,
+    // Read from the English words, so the skills named stay the same in every language.
+    skills: promptSkillsIn(tCore('en', k(key, 'text'), { council: councilEn })),
+    ask: asks ? { question: tr.t(k(key, 'ask')), hint: tr.t(k(key, 'askHint')) } : null,
   }));
 }
 
@@ -153,15 +227,23 @@ export function starterPromptOf(id: string, locale?: string | null): StarterProm
 
 const day = (iso: string) => iso.slice(0, 10);
 
+/** The person's answer to a prompt's question, as the thread is given it. */
+export interface PromptAnswer {
+  question: string;
+  answer: string;
+}
+
 /**
- * What the T3 Code thread is given: the prompt's words as they are, then the ownership line and the merge lines when
- * they are on, then when it last ran on this project, so a thread can start from what changed since.
+ * What the T3 Code thread is given: the prompt's words as they are, the person's answer under the prompt's question,
+ * then the ownership line and the merge lines when they are on, then when it last ran on this project, so a thread
+ * can start from what changed since.
  */
 export function promptTask(
-  prompt: Pick<Prompt, 'text' | 'ownIt'> & { merge?: boolean },
+  prompt: Pick<Prompt, 'text' | 'ownIt'> & { merge?: boolean; answer?: PromptAnswer | null },
   lastRunAt: string | null | undefined = null,
 ): string {
   const parts = [prompt.text.trim()];
+  if (prompt.answer) parts.push(`${prompt.answer.question.trim()}\n${prompt.answer.answer.trim()}`);
   if (prompt.ownIt) parts.push(PROMPT_OWN_IT_LINE);
   if (prompt.merge) parts.push(PROMPT_MERGE_LINES);
   if (lastRunAt) parts.push(`(This prompt last ran on this repository on ${day(lastRunAt)}.)`);

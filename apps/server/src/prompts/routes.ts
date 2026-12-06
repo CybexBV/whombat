@@ -108,6 +108,7 @@ export const promptRoutes: RouteDef[] = [
       ai,
       ...(ctx.body.ownIt !== undefined ? { ownIt: ctx.body.ownIt } : {}),
       ...(ctx.body.merge !== undefined ? { merge: ctx.body.merge } : {}),
+      ...(ctx.body.answer ? { answer: ctx.body.answer } : {}),
     });
     return used as UsePromptResponse;
   }),
