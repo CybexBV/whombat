@@ -107,6 +107,7 @@
 import { COMMAND_SCOPES } from '@whombat/core/commands';
 import {
   AgentFace,
+  AgentLook,
   CatalogIdText,
   DESK_BOX_PARTS,
   DESK_BOX_POINTS,
@@ -406,11 +407,8 @@ export const DeskPerson = z.object({
   tone: z.number().int().min(1).max(5),
 });
 
-/** The agent: its name (from the runtime, never written in) and the face to draw (`@whombat/avatars`, OA-08). */
-export const DeskAssistant = z.object({
-  name: text(40),
-  face: AgentFace,
-});
+/** The agent: its name (from the runtime), way of talking (OA-08) and look (`@whombat/avatars`; absent: Dusty). */
+export const DeskAssistant = z.object({ name: text(40), face: AgentFace, look: AgentLook.optional() });
 
 /** Who the screen is paired with and their choices (DK-03, DK-06, DK-09). */
 export const DeskPaired = z.object({

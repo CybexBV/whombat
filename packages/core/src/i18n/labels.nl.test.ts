@@ -114,7 +114,7 @@ describe('label tables in Dutch', () => {
     expect(nl.map((s) => s.key)).toEqual(STARTER_PROMPTS.map((s) => s.key));
     expect(nl[0]?.title).toBe('Zoek wat stuk is');
     expect(nl[0]?.text).toContain('raad');
-    expect(nl.every((s) => !s.text.includes('{council}'))).toBe(true);
+    expect(nl.every((s) => !s.text.includes('{council}') && !s.text.includes('{swarm}'))).toBe(true);
     expect(starterPromptOf('starter-audit', 'nl')?.title).toBe('Zoek wat stuk is');
     expect(starterPromptOf('starter-audit')?.title).toBe('Find what’s broken');
   });

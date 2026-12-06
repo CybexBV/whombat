@@ -5,6 +5,14 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- On the Software page, each change in *On its way* now runs along a slim three-stop rail with a scanning comet inside
+  the active check part, hand-off streams blend from the coding AI's colour into green or amber, joined changes ride the
+  Release bar as coloured beads, and passing a check, joining a release, landing in Beta or shipping a phone app triggers
+  a brief ring, sweep or glow along with a pop on today's safety-net counts.
+- Find what’s broken, Hunt for bugs, Review the security and Make the docs match the code split a big repository
+  over helpers working side by side, and a council checks the bug and security fixes before they’re done.
+- On the Software page, the Council card now links only to the thread running that council, rests once a council's
+  reviewers have finished and the thread moves on, and no longer treats ordinary code-review subagents as a council.
 - A software project no longer stops for your Go ahead when a step changes sensitive files: its reviewer checks
   those changes line by line, and you get a quiet note with a link as it lands.
 - Starting a prompt in `/code` now goes in three steps: the prompt, then the project, then the AI, where you pick the

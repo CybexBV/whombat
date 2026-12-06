@@ -185,6 +185,7 @@ export function Way({
   ship,
   threads,
   wayStreams,
+  countPop,
   activeNodes,
   onSpotlight,
   words,
@@ -197,6 +198,7 @@ export function Way({
   ship: DeskFlowShip;
   threads: readonly DeskFlowThread[];
   wayStreams?: readonly WayStream[] | undefined;
+  countPop?: readonly [number, number, number, number] | undefined;
   activeNodes?: ReadonlySet<string> | null | undefined;
   onSpotlight?: ((next: Exclude<Spotlight, null>) => void) | undefined;
   words: Words;
@@ -212,6 +214,7 @@ export function Way({
   const rel = releaseLook(ship, fw, { now, timeZone, locale });
   const cand = ship.release.candidate;
   const relPct = rel.pct ?? (rel.tone === 'done' ? 100 : undefined);
+  const hasReleaseCargo = (ship.changes ?? []).some((c) => c.stop === 'release' && c.ships !== false);
   const firstHidden = hidden[0];
 
   const changePorts = new Map<string, WayStreamTone>();
@@ -310,9 +313,11 @@ export function Way({
             )}
           </em>
         </div>
-        {(relPct !== undefined || (rel.tone === 'live' && cand)) && (
+        {(relPct !== undefined || (rel.tone === 'live' && cand) || hasReleaseCargo) && (
           <div className={cx(m.tone, m.relTrack)} data-tone={rel.tone}>
-            <i style={{ width: `${relPct ?? 38}%` }} />
+            {(relPct !== undefined || (rel.tone === 'live' && cand)) && (
+              <i style={{ width: `${relPct ?? 38}%` }} />
+            )}
           </div>
         )}
         <div className={m.relSay}>{rel.say}</div>
@@ -409,18 +414,20 @@ export function Way({
       </div>
 
       {/* 4. The safety net today */}
-      <SafetyNet ship={ship} dim={activeNodes !== null} words={fw} t={t} />
+      <SafetyNet ship={ship} countPop={countPop} dim={activeNodes !== null} words={fw} t={t} />
     </div>
   );
 }
 
 function SafetyNet({
   ship,
+  countPop,
   dim,
   words,
   t,
 }: {
   ship: DeskFlowShip;
+  countPop?: readonly [number, number, number, number] | undefined;
   dim?: boolean | undefined;
   words: FlowWords;
   t: TimeOpts;
@@ -460,19 +467,27 @@ function SafetyNet({
       {today && (
         <div className={m.netStats}>
           <span>
-            <b>{today.checked}</b>
+            <b key={countPop?.[0] ?? 0} data-pop={(countPop?.[0] ?? 0) > 0 ? '' : undefined}>
+              {today.checked}
+            </b>
             {words.today.checked}
           </span>
           <span className={m.caught}>
-            <b>{today.caught}</b>
+            <b key={countPop?.[1] ?? 0} data-pop={(countPop?.[1] ?? 0) > 0 ? '' : undefined}>
+              {today.caught}
+            </b>
             {today.caught === 1 ? words.today.caughtOne : words.today.caughtMany}
           </span>
           <span>
-            <b>{today.joined}</b>
+            <b key={countPop?.[2] ?? 0} data-pop={(countPop?.[2] ?? 0) > 0 ? '' : undefined}>
+              {today.joined}
+            </b>
             {words.today.joined}
           </span>
           <span>
-            <b>{today.released}</b>
+            <b key={countPop?.[3] ?? 0} data-pop={(countPop?.[3] ?? 0) > 0 ? '' : undefined}>
+              {today.released}
+            </b>
             {today.released === 1 ? words.today.releasedOne : words.today.releasedMany}
           </span>
         </div>

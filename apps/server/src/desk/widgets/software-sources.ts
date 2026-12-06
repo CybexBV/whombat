@@ -21,6 +21,12 @@ import { getJson, withDeadline } from '../../things/kinds/read';
 /** A build feed that stops answering keeps showing its last builds this long. */
 const SHIP_KEEP_MS = 2 * 60_000;
 
+export const MAKER_NAMES: Readonly<Record<DeskFlowMakerId, string>> = {
+  claude: 'Claude',
+  openai: 'ChatGPT',
+  gemini: 'Gemini',
+};
+
 /* Who makes a model ---------------------------------------------------------------------------------------------------- */
 
 /** The maker of a model by its id (`claude-opus-5-5`, `gpt-6.2-sol`, `gemini-4-neon`), else null. */

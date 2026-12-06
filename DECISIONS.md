@@ -141,7 +141,7 @@ decision gets a row in the section it belongs to.
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
 | DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
-| SWP-01…SWP-44 | A GPU-native Software page streams model tokens, checks, fix loops, council, releases and apps with end-to-end tap tracing, and shows servers. (`software-page.md`) |
+| SWP-01…SWP-46 | A GPU-native Software page streams model tokens, checks, fix loops, council, releases and apps with transit rails, release beads, live moments and tap tracing. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -281,7 +281,7 @@ decision gets a row in the section it belongs to.
 | PG-01…PG-12 | A folder of pages is shown as one file on a message (`show_pages`). (`page-sets.md`) |
 | SHL-01…SHL-10 | A thread can be shared by link as a sealed copy that control can't read. (`share-links.md`) |
 | WTR-01…WTR-18 | A Link person reports a problem or an idea to the Whombat Team from inside Whombat. (`team-reports.md`) |
-| PRL-01…PRL-21 | `/` lists default commands; `/code` picks a described prompt and answers its question, then a project, then provider, model and effort; big swings never merge. (`prompts.md`) |
+| PRL-01…PRL-22 | `/` lists default commands; `/code` picks a described prompt and answers its question, then a project, then provider, model and effort; big swings never merge; wide reads swarm. (`prompts.md`) |
 | KS-01…KS-15 | The agent can keep one website signed in between its turns, only when it asks. (`kept-sites.md`) |
 | C-17 | **A person's name and title belong to the account** (`me.updateProfile`, a signed event). |
 | C-10 | The owner's rooms are theirs with the agent; a channel is everyone's or only the picked members' (the owner and admins see all). (`membership.md`, `members-channels.md`) |

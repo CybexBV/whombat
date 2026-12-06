@@ -8,6 +8,7 @@
 import type {
   DeskElderPose,
   DeskFlowChange,
+  DeskFlowCouncil,
   DeskFlowElder,
   DeskFlowMaker,
   DeskFlowMakerId,
@@ -84,10 +85,17 @@ export const WAY_APPS_H = 50;
 export const WAY_NET_GAP = 8;
 export const WAY_NET_Y = WAY_APPS_Y + WAY_APPS_H + WAY_NET_GAP;
 export const WAY_NET_H = UPPER_Y + UPPER_H - WAY_NET_Y;
-/** Top offset inside the Changes card (padding + stops header) before the first change row. */
-export const WAY_ROW_TOP_OFFSET = 25;
-/** Fixed height of each active change row so river ports align cleanly with every row. */
+/** Top offset inside the Changes card (1 px border + 6 px padding + 19 px stops header) before the first change row. */
+export const WAY_ROW_TOP_OFFSET = 26;
+/** Height of the “Nothing on its way now” banner shown above recent changes when quiet. */
+export const WAY_QUIET_H = 24;
+/** Fixed height of each change row so river ports and canvas transit rails align cleanly with every row. */
 export const WAY_ROW_H = 53;
+/** Horizontal inset inside the Changes and Release cards (1 px border + 12 px padding). */
+export const WAY_CARD_INSET = 13;
+/** Vertical offset from a change row's top edge to its 8 px transit rail (5 px pad + 16 px title + 3 px gap). */
+export const WAY_RAIL_TOP = 24;
+export const WAY_RAIL_H = 8;
 /** Horizontal centre of the Release drop under the “3 Release” stop, clear of the Release card's ETA. */
 export const WAY_RELEASE_CONDUIT_X = SHIP_X + Math.round(SHIP_W * 0.72);
 export const WAY_APP_GAP = 8;
@@ -95,6 +103,72 @@ export const WAY_APP_W = (SHIP_W - WAY_APP_GAP) / 2;
 export const WAY_ANDROID_X = SHIP_X + WAY_APP_W / 2;
 export const WAY_IOS_X = SHIP_X + SHIP_W - WAY_APP_W / 2;
 export const WAY_APP_FORK_X = SHIP_X + SHIP_W / 2;
+
+export interface StageRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Exact stage rect of change row `index` inside the Changes card (`quiet` shifts down below the quiet banner). */
+export function wayRowBox(index: number, quiet = false): StageRect {
+  return {
+    x: SHIP_X + WAY_CARD_INSET,
+    y: UPPER_Y + WAY_ROW_TOP_OFFSET + (quiet ? WAY_QUIET_H : 0) + index * WAY_ROW_H,
+    w: SHIP_W - WAY_CARD_INSET * 2,
+    h: WAY_ROW_H,
+  };
+}
+
+/** Exact stage rect of the 3-stop transit rail inside change row `index`. */
+export function wayRailBox(index: number, quiet = false): StageRect {
+  const row = wayRowBox(index, quiet);
+  return { x: row.x, y: row.y + WAY_RAIL_TOP, w: row.w, h: WAY_RAIL_H };
+}
+
+/** Exact stage rect of the Next Whombat release card. */
+export const WAY_RELEASE_BOX: StageRect = {
+  x: SHIP_X,
+  y: WAY_RELEASE_Y,
+  w: SHIP_W,
+  h: WAY_RELEASE_H,
+};
+/** Exact stage rect of the Release card's progress bar (1 px border + 7 px pad + 18 px head + 3 px gap). */
+export const WAY_RELEASE_BAR: StageRect = {
+  x: SHIP_X + WAY_CARD_INSET,
+  y: WAY_RELEASE_Y + 29,
+  w: SHIP_W - WAY_CARD_INSET * 2,
+  h: 5,
+};
+/** Exact stage rect of the Beta tile inside the Release card's bottom channels grid. */
+export const WAY_BETA_BOX: StageRect = {
+  x: SHIP_X + WAY_CARD_INSET - 4,
+  y: WAY_RELEASE_Y + 63,
+  w: Math.round((SHIP_W - WAY_CARD_INSET * 2 - 8) / 2) + 8,
+  h: 42,
+};
+/** Stage centre of the green Beta dot inside the Release card. */
+export const WAY_BETA_DOT = {
+  x: SHIP_X + WAY_CARD_INSET + 3,
+  y: WAY_RELEASE_Y + 70,
+} as const;
+
+/** Exact stage rect of the Android or iPhone card. */
+export function wayAppBox(platform: 'android' | 'ios'): StageRect {
+  return {
+    x: platform === 'android' ? SHIP_X : SHIP_X + WAY_APP_W + WAY_APP_GAP,
+    y: WAY_APPS_Y,
+    w: WAY_APP_W,
+    h: WAY_APPS_H,
+  };
+}
+
+/** Exact stage rect of the progress bar inside the Android or iPhone card. */
+export function wayAppBar(platform: 'android' | 'ios'): StageRect {
+  const card = wayAppBox(platform);
+  return { x: card.x + 11, y: card.y + 24, w: card.w - 22, h: 5 };
+}
 
 /** Full-width bottom band: wide side-by-side server cards (The Dragon & The Beast). */
 export const BAND_Y = 546;
@@ -524,6 +598,8 @@ export interface WayStream {
   key: string;
   kind: WayStreamKind;
   tone: WayStreamTone;
+  /** Thread maker colour on the left end of a thread <-> change stream, blending into `tone` at the change. */
+  who?: DeskFlowMakerId | undefined;
   /** Logical upstream → downstream node pair (or release drop nodes) for end-to-end spotlighting. */
   nodes: readonly string[];
   intensity: number;
@@ -572,6 +648,19 @@ const pathOf = (p0: Point, p1: Point, p2: Point, p3: Point) =>
   `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y} ${p2.x} ${p2.y} ${p3.x} ${p3.y}`;
 
 /**
+ * Which thread row owns the council shown in the Council Chamber: the runtime's explicit `council.thread`, else on an
+ * older runtime the sole `council` thread or the unique one whose title matches the council's topic. Never links an
+ * unrelated thread when two councils sit at once.
+ */
+function councilLeadId(council: DeskFlowCouncil, threads: readonly DeskFlowThread[]): string | undefined {
+  if (council.thread) return council.thread;
+  const leads = threads.filter((t) => t.state === 'council');
+  if (leads.length === 1) return leads[0]?.id;
+  const byTopic = leads.filter((t) => t.title === council.topic);
+  return byTopic.length === 1 ? byTopic[0]?.id : undefined;
+}
+
+/**
  * Turns the live council lead, active changes on their way, the next Whombat release and building phone apps into
  * right-hand delivery and counsel streams. Drawn behind-to-front (quiet counsel arcs first, active checks/joins/fixes
  * on top). Quiet states produce no streams.
@@ -579,24 +668,23 @@ const pathOf = (p0: Point, p1: Point, p2: Point, p3: Point) =>
 export function wayStreamsOf(input: {
   threads: readonly DeskFlowThread[];
   threadRows: ReadonlyMap<string, { y: number; h: number }>;
-  councilActive: boolean;
+  council: DeskFlowCouncil | undefined;
   councilBox: { y: number; h: number };
   way: DeskFlowShip | undefined;
   shownChanges: readonly DeskFlowChange[];
 }): WayStream[] {
   const out: WayStream[] = [];
-  const { threads, threadRows, councilActive, councilBox, way, shownChanges } = input;
+  const { threads, threadRows, council, councilBox, way, shownChanges } = input;
 
-  // 1. Quiet dashed warm-gold counsel arc from any live council lead thread down into the Council Chamber.
-  if (councilActive) {
-    const councilY = councilBox.y + councilBox.h * 0.52;
-    for (const t of threads) {
-      if (t.state !== 'council') continue;
-      const row = threadRows.get(t.id);
-      if (!row) continue;
+  // 1. Quiet dashed warm-gold counsel arc from the thread leading the sitting council down into the Council Chamber.
+  if (council) {
+    const leadId = councilLeadId(council, threads);
+    const row = leadId ? threadRows.get(leadId) : undefined;
+    if (leadId && row) {
+      const councilY = councilBox.y + councilBox.h * 0.52;
       const y0 = r1(row.y + row.h / 2);
       const y1 = r1(councilY);
-      const key = `counsel|row:${t.id}|council`;
+      const key = `counsel|row:${leadId}|council`;
       const p0: Point = { x: WAY_X0, y: y0 };
       const p1: Point = { x: r1(WAY_X0 + 28), y: r1(y0 + Math.min(32, Math.max(12, (y1 - y0) * 0.16))) };
       const p2: Point = { x: r1(WAY_X0 + 28), y: r1(y1 - Math.min(36, Math.max(12, (y1 - y0) * 0.18))) };
@@ -605,7 +693,7 @@ export function wayStreamsOf(input: {
         key,
         kind: 'counsel',
         tone: 'warn',
-        nodes: [`row:${t.id}`, 'council'],
+        nodes: [`row:${leadId}`, 'council'],
         intensity: 0.42,
         phase: dashPhase(key),
         comets: 1,
@@ -624,6 +712,7 @@ export function wayStreamsOf(input: {
   if (!way) return out;
 
   // 2. Thread <-> Change streams across the right river (only for visible on-their-way changes with a visible thread).
+  const threadById = new Map(threads.map((t) => [t.id, t]));
   const hasGoing = shownChanges.some(onItsWay);
   if (hasGoing) {
     for (let i = 0; i < shownChanges.length; i++) {
@@ -631,6 +720,8 @@ export function wayStreamsOf(input: {
       if (!c || !onItsWay(c) || !c.thread) continue;
       const row = threadRows.get(c.thread);
       if (!row) continue;
+      const th = threadById.get(c.thread);
+      const who = th && th.who !== 'other' ? th.who : undefined;
       const ty = row.y + row.h / 2;
       const cy = wayRowY(i);
       const nodes = [`row:${c.thread}`, `change:${c.id}`] as const;
@@ -642,6 +733,7 @@ export function wayStreamsOf(input: {
           key,
           kind: 'fix',
           tone: 'warn',
+          ...(who ? { who } : {}),
           nodes,
           intensity: 0.78,
           phase: dashPhase(key),
@@ -663,6 +755,7 @@ export function wayStreamsOf(input: {
           key,
           kind,
           tone: 'ok',
+          ...(who ? { who } : {}),
           nodes,
           intensity: joining ? 0.82 : 0.72,
           phase: dashPhase(key),
@@ -681,6 +774,7 @@ export function wayStreamsOf(input: {
           key,
           kind: 'wait',
           tone: 'warn',
+          ...(who ? { who } : {}),
           nodes,
           intensity: 0.34,
           phase: dashPhase(key),

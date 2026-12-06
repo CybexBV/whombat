@@ -12,14 +12,22 @@ import {
   streamsOf,
   UPPER_H,
   UPPER_Y,
+  WAY_BETA_BOX,
+  WAY_BETA_DOT,
+  WAY_RELEASE_BAR,
+  WAY_RIVER_BOX,
   WAY_X0,
   WAY_XT,
+  wayAppBar,
+  wayRailBox,
+  wayRowBox,
   wayRowY,
   wayStreamsOf,
   X0,
   XT,
 } from './flowsLayout';
 import { etaText, jobEtaS, newsText, nowSentence, shortCount } from './flowsText';
+import { type WayVisuals, wayVisualsNeedFrames } from './flowsWayDraw';
 import type { DeskFlowSeat, DeskFlowThread } from './types';
 import { changesInOrder } from './wayText';
 import { screenWords } from './words';
@@ -263,7 +271,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const streams = wayStreamsOf({
       threads: FIXTURE_FLOWS_VIEW.threads,
       threadRows,
-      councilActive: true,
+      council: FIXTURE_FLOWS_VIEW.council,
       councilBox: mid.council,
       way,
       shownChanges,
@@ -280,6 +288,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const join = streams.find((s) => s.kind === 'join');
     expect(join).toBeDefined();
     expect(join?.tone).toBe('ok');
+    expect(join?.who).toBe('claude');
     expect(join?.comets).toBe(2);
     expect(join?.p0.x).toBe(WAY_X0);
     expect(join?.p3.x).toBe(WAY_XT);
@@ -288,6 +297,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const fix = streams.find((s) => s.kind === 'fix');
     expect(fix).toBeDefined();
     expect(fix?.tone).toBe('warn');
+    expect(fix?.who).toBe('openai');
     expect(fix?.reverseBadge).toBe(true);
     expect(fix?.p0.x).toBe(WAY_XT);
     expect(fix?.p3.x).toBe(WAY_X0);
@@ -325,7 +335,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const streams = wayStreamsOf({
       threads: FIXTURE_FLOWS_VIEW.threads,
       threadRows,
-      councilActive: false,
+      council: undefined,
       councilBox: mid.council,
       way: stoppedWay,
       shownChanges: stoppedWay.changes,
@@ -337,7 +347,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const quiet = wayStreamsOf({
       threads: [],
       threadRows: new Map(),
-      councilActive: false,
+      council: undefined,
       councilBox: mid.council,
       way: {
         ...stoppedWay,
@@ -347,6 +357,49 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
       shownChanges: [],
     });
     expect(quiet).toEqual([]);
+  });
+
+  it('connects only the council’s own lead thread and never links unrelated council threads', () => {
+    const twoLeads: DeskFlowThread[] = [
+      { id: 'th_a', title: '10x speedup', who: 'gemini', state: 'council' },
+      { id: 'th_b', title: 'Reduce transfers', who: 'gemini', state: 'council' },
+    ];
+    const mid = middleLayout(twoLeads, false);
+    const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
+    const baseCouncil = FIXTURE_FLOWS_VIEW.council;
+    if (!baseCouncil) throw new Error('expected council fixture');
+
+    // Explicit council.thread links only that lead thread (even on a locked screen where titles match).
+    const explicit = wayStreamsOf({
+      threads: twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
+      threadRows,
+      council: { ...baseCouncil, topic: 'Unlock to see it', thread: 'th_b' },
+      councilBox: mid.council,
+      way: undefined,
+      shownChanges: [],
+    });
+    expect(explicit.map((s) => s.nodes)).toEqual([['row:th_b', 'council']]);
+
+    // Older runtime without council.thread matches uniquely by topic, and draws nothing when ambiguous (locked).
+    const byTopic = wayStreamsOf({
+      threads: twoLeads,
+      threadRows,
+      council: { ...baseCouncil, topic: 'Reduce transfers', thread: undefined },
+      councilBox: mid.council,
+      way: undefined,
+      shownChanges: [],
+    });
+    expect(byTopic.map((s) => s.nodes)).toEqual([['row:th_b', 'council']]);
+
+    const ambiguousLocked = wayStreamsOf({
+      threads: twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
+      threadRows,
+      council: { ...baseCouncil, topic: 'Unlock to see it', thread: undefined },
+      councilBox: mid.council,
+      way: undefined,
+      shownChanges: [],
+    });
+    expect(ambiguousLocked).toEqual([]);
   });
 
   it('traces end-to-end upstream and downstream chains without bleeding across sibling branches', () => {
@@ -378,5 +431,51 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
       'maker:openai',
       'row:th_b',
     ]);
+  });
+
+  it('keeps right-column rails, bars and Beta coordinates inside WAY_RIVER_BOX and pauses when quiet', () => {
+    const inside = (x: number, y: number, w = 0, h = 0) => {
+      expect(x).toBeGreaterThanOrEqual(WAY_RIVER_BOX.x);
+      expect(y).toBeGreaterThanOrEqual(WAY_RIVER_BOX.y);
+      expect(x + w).toBeLessThanOrEqual(WAY_RIVER_BOX.x + WAY_RIVER_BOX.width);
+      expect(y + h).toBeLessThanOrEqual(WAY_RIVER_BOX.y + WAY_RIVER_BOX.height);
+    };
+    for (const quiet of [false, true]) {
+      for (const i of [0, 1, 2]) {
+        const row = wayRowBox(i, quiet);
+        const rail = wayRailBox(i, quiet);
+        inside(row.x, row.y, row.w, row.h);
+        inside(rail.x, rail.y, rail.w, rail.h);
+        expect(rail.y).toBeGreaterThan(row.y);
+        expect(rail.y + rail.h).toBeLessThan(row.y + row.h);
+      }
+    }
+    inside(WAY_RELEASE_BAR.x, WAY_RELEASE_BAR.y, WAY_RELEASE_BAR.w, WAY_RELEASE_BAR.h);
+    inside(WAY_BETA_BOX.x, WAY_BETA_BOX.y, WAY_BETA_BOX.w, WAY_BETA_BOX.h);
+    inside(WAY_BETA_DOT.x, WAY_BETA_DOT.y);
+    for (const p of ['android', 'ios'] as const) {
+      const bar = wayAppBar(p);
+      inside(bar.x, bar.y, bar.w, bar.h);
+    }
+
+    const quietVisuals: WayVisuals = {
+      quiet: true,
+      rails: [{ id: 'c1', index: 0, stop: 'out', state: 'passed', who: 'claude' }],
+      release: { tone: 'idle', pct: undefined, running: false, cargo: [] },
+      apps: [
+        { platform: 'android', tone: 'done', pct: 100, running: false },
+        { platform: 'ios', tone: 'done', pct: 100, running: false },
+      ],
+    };
+    expect(wayVisualsNeedFrames(quietVisuals, 0, false)).toBe(false);
+    expect(wayVisualsNeedFrames(quietVisuals, 1, false)).toBe(true);
+    expect(wayVisualsNeedFrames(quietVisuals, 0, true)).toBe(true);
+    expect(
+      wayVisualsNeedFrames(
+        { ...quietVisuals, release: { ...quietVisuals.release, cargo: ['claude'] } },
+        0,
+        false,
+      ),
+    ).toBe(true);
   });
 });

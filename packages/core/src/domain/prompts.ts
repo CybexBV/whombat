@@ -128,6 +128,17 @@ export function promptCouncilLines(locale?: string | null): string {
 
 export const PROMPT_COUNCIL_LINES = promptCouncilLines('en');
 
+/**
+ * How a shipped prompt that reads a whole repository splits the reading: parallel helpers that only read and report,
+ * through the swarm skill when the thread's T3 Code has one, and the thread itself checking each report and making
+ * every change, so no two agents edit the same files and a cheap model's guess never becomes a change unchecked.
+ */
+export function promptSwarmLines(locale?: string | null): string {
+  return tCore(locale, 'starter.swarmLines');
+}
+
+export const PROMPT_SWARM_LINES = promptSwarmLines('en');
+
 export interface StarterPrompt {
   key: string;
   title: string;
@@ -158,7 +169,8 @@ export function promptMayMerge(prompt: { group?: PromptGroup | undefined }): boo
  * it (Alex Albert), the second is as its author wrote it (Peter Steinberger, with the guard rails of his test audit),
  * and so is the first line of the refactor one (Steinberger); a starter the person never changed follows these words,
  * so improving one here improves it everywhere. The ones that used to end with a list for the person to review end
- * with `PROMPT_COUNCIL_LINES` instead.
+ * with `PROMPT_COUNCIL_LINES` instead, and the ones that read the whole repository split the reading with
+ * `PROMPT_SWARM_LINES`.
  */
 const STARTER_PROMPT_KEYS: readonly { key: string; group: StarterPrompt['group']; asks?: true }[] = [
   { key: 'audit', group: 'correct' },
@@ -196,18 +208,18 @@ const STARTER_PROMPT_KEYS: readonly { key: string; group: StarterPrompt['group']
 /** The shipped prompts in a locale: their titles and the words a thread is given. */
 export function starterPrompts(locale?: string | null): readonly StarterPrompt[] {
   const tr = coreTranslator(locale);
-  const council = tr.t('starter.council');
-  const councilEn = tCore('en', 'starter.council');
+  const lines = { council: tr.t('starter.council'), swarm: tr.t('starter.swarmLines') };
+  const linesEn = { council: PROMPT_COUNCIL_LINES, swarm: PROMPT_SWARM_LINES };
   const k = (key: string, part: string) => `starter.${key}.${part}` as CoreMessageKey;
   return STARTER_PROMPT_KEYS.map(({ key, group, asks }) => ({
     key,
     title: tr.t(k(key, 'title')),
     description: tr.t(k(key, 'description')),
-    text: tr.t(k(key, 'text'), { council }),
+    text: tr.t(k(key, 'text'), lines),
     onRepository: true,
     group,
     // Read from the English words, so the skills named stay the same in every language.
-    skills: promptSkillsIn(tCore('en', k(key, 'text'), { council: councilEn })),
+    skills: promptSkillsIn(tCore('en', k(key, 'text'), linesEn)),
     ask: asks ? { question: tr.t(k(key, 'ask')), hint: tr.t(k(key, 'askHint')) } : null,
   }));
 }

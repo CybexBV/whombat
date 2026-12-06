@@ -484,6 +484,7 @@ function parseFlowCouncil(v: unknown): DeskFlowCouncil | undefined {
   if (!topic || seats.length === 0) return undefined;
   return defined({
     topic,
+    thread: matching(v.thread, DESK_FLOW_THREAD_ID_RE),
     round: int(v.round, 1, 99),
     rounds: int(v.rounds, 1, 99),
     since: time(v.since),
