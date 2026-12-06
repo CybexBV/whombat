@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- The Software page’s Council card now shows scores, verdicts and per-seat timers for T3 Code councils too, lets you
+  switch when multiple councils run at once, shows when a council is wrapping up, and displays the last council’s
+  result and today’s count while resting.
 - Mail that Finance had already put in To do but that isn’t an invoice, such as a notary deed or meeting minutes, and
   that nobody touched yet, moves out of To do once. It stays in your archive, where Reopen brings it back.
 - Projects (Beta): one roadmap can span more than one repository, with each step working in its own.

@@ -786,4 +786,106 @@ describe('the Software page', () => {
     expect(plain).toContain('Finance books receipts from mail');
     expect(plain).not.toContain('aria-label="the-falcon"');
   });
+
+  it('renders council switcher, project, tok/s, per-seat timer, wrapping consensus and resting summary', () => {
+    const active: DeskFlowsView = {
+      ...FIXTURE_FLOWS_VIEW,
+      council: {
+        topic: 'Dusty - Hunt for bugs',
+        project: 'acme-app',
+        thread: 't_plan000001',
+        round: 4,
+        since: '2026-10-27T14:24:00Z',
+        seats: [
+          { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
+          { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'doubts', score: 7 },
+          {
+            name: 'Neon',
+            model: 'Gemini 4 Neon',
+            who: 'gemini',
+            elder: 'scholar',
+            pose: 'thinking',
+            since: '2026-10-27T14:29:00Z',
+          },
+        ],
+        inflow: [{ from: 'gemini', rate: 35 }],
+      },
+      councils: [
+        {
+          topic: 'Dusty - Hunt for bugs',
+          project: 'acme-app',
+          thread: 't_plan000001',
+          round: 4,
+          since: '2026-10-27T14:24:00Z',
+          seats: [
+            { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
+            { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'doubts', score: 7 },
+            {
+              name: 'Neon',
+              model: 'Gemini 4 Neon',
+              who: 'gemini',
+              elder: 'scholar',
+              pose: 'thinking',
+              since: '2026-10-27T14:29:00Z',
+            },
+          ],
+          inflow: [{ from: 'gemini', rate: 35 }],
+        },
+        {
+          topic: 'Release prep',
+          project: 'Whombat',
+          round: 2,
+          wrapping: true,
+          seats: [
+            { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
+          ],
+        },
+      ],
+    };
+    const html = page(active);
+    expect(html).toContain('1/2 ▾');
+    expect(html).toContain('acme-app');
+    expect(html).toContain('35 tok/s');
+    expect(html).toContain('9/10');
+    expect(html).toContain('7/10');
+    expect(html).toContain('3m');
+    // Singular Dutch form when 1 elder is thinking.
+    expect(page(active, { locale: 'nl-NL' })).toContain('1 denkt na');
+
+    const wrapping = page({
+      ...FIXTURE_FLOWS_VIEW,
+      council: {
+        topic: 'Release prep',
+        project: 'Whombat',
+        round: 2,
+        wrapping: true,
+        seats: [
+          { name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 },
+          { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'agrees', score: 9 },
+        ],
+      },
+    });
+    expect(wrapping).toContain('data-consensus="ok"');
+    expect(wrapping).toContain(SCREEN_WORDS.flows.wrapping);
+    expect(wrapping).toContain(SCREEN_WORDS.flows.allAgreed);
+
+    const resting = page({
+      ...FIXTURE_FLOWS_VIEW,
+      council: undefined,
+      councilsToday: 4,
+      councilLast: {
+        topic: 'Prompt badges',
+        at: '2026-10-27T14:20:00Z',
+        agreed: true,
+        scores: [
+          { who: 'claude', score: 9 },
+          { who: 'openai', score: 9 },
+          { who: 'gemini', score: 8 },
+        ],
+      },
+    });
+    expect(resting).toContain('4 today');
+    expect(resting).toContain('Prompt badges');
+    expect(resting).toContain(SCREEN_WORDS.flows.allAgreed);
+  });
 });

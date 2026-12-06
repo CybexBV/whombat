@@ -617,7 +617,7 @@ export type DeskFlowThread = z.infer<typeof DeskFlowThread>;
 export const DESK_FLOW_ELDERS = ['scholar', 'tinker', 'weaver', 'wanderer'] as const;
 export const DESK_FLOW_POSES = ['waiting', 'thinking', 'answered', 'agrees', 'doubts'] as const;
 
-/** A council seat: its name, model and maker, the elder its seat has on the council card, its pose and its score. */
+/** A council seat: its name, model and maker, the elder its seat has on the council card, its pose, score and start time. */
 export const DeskFlowSeat = z.object({
   name: line(24),
   model: line(40),
@@ -625,12 +625,19 @@ export const DeskFlowSeat = z.object({
   elder: z.enum(DESK_FLOW_ELDERS),
   pose: z.enum(DESK_FLOW_POSES),
   score: z.number().int().min(0).max(10).optional(),
+  /** When this seat started working in the current round. */
+  since: Timestamp.optional(),
 });
 export type DeskFlowSeat = z.infer<typeof DeskFlowSeat>;
+
+/** The most active councils the Software page sends at once. */
+export const DESK_FLOW_COUNCILS_MAX = 4;
 
 /** The council at work, one for Whombat's and T3 Code's: what it is about, its round, when it started and its seats. */
 export const DeskFlowCouncil = z.object({
   topic: line(120),
+  /** The project its lead thread works in; absent on a locked screen. */
+  project: line(40).optional(),
   /** The thread leading this council (a `DeskFlowThread`'s id), when the Whombat found it. */
   thread: z
     .string()
@@ -639,11 +646,28 @@ export const DeskFlowCouncil = z.object({
   round: z.number().int().min(1).max(99).optional(),
   rounds: z.number().int().min(1).max(99).optional(),
   since: Timestamp.optional(),
+  /** True once every seat in the current round has answered and the lead is wrapping up. */
+  wrapping: z.boolean().optional(),
   seats: z.array(DeskFlowSeat).min(1).max(4),
   /** The tokens of its seats' makers flowing into it now, while those seats work. */
   inflow: Inflows.optional(),
 });
 export type DeskFlowCouncil = z.infer<typeof DeskFlowCouncil>;
+
+/** Summary of the most recently finished council, shown while the chamber rests. */
+export const DeskFlowCouncilLast = z.object({
+  topic: line(120),
+  project: line(40).optional(),
+  at: Timestamp,
+  /** True when every verdicted seat agreed, false when changes were requested, absent when unscored. */
+  agreed: z.boolean().optional(),
+  /** Final-round scores with each seat's maker, in seat order. */
+  scores: z
+    .array(z.object({ who: DeskFlowWho, score: z.number().int().min(0).max(10) }))
+    .max(4)
+    .optional(),
+});
+export type DeskFlowCouncilLast = z.infer<typeof DeskFlowCouncilLast>;
 
 /**
  * A build step: who or what does it (`label`: “The Dragon”, “Buildbot”, a release's id), on what (`what`: a branch), how
@@ -1041,6 +1065,12 @@ export const DeskWidgetView = z.discriminatedUnion('kind', [
     done: Count.optional(),
     doneList: z.array(DeskFlowDone).max(4).optional(),
     council: DeskFlowCouncil.optional(),
+    /** All active councils when more than one sits at once (newest first; index 0 matches `council`). */
+    councils: z.array(DeskFlowCouncil).min(1).max(DESK_FLOW_COUNCILS_MAX).optional(),
+    /** Most recently finished council, shown while the chamber rests. */
+    councilLast: DeskFlowCouncilLast.optional(),
+    /** How many councils ran today (shown while the chamber rests). */
+    councilsToday: Count.optional(),
     ship: DeskFlowShip.optional(),
     sinks: DeskFlowSinks.optional(),
     whombat: DeskFlowWhombat.optional(),

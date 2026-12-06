@@ -31,6 +31,7 @@ import {
   type SoftwareParts,
   seatElders,
   seatName,
+  seatResultOf,
   softwareView,
   type Tally,
   t3Council,
@@ -39,6 +40,7 @@ import {
   weeksOf,
   whoOf,
 } from './software';
+import { noteCouncilHistory, readSeatResults } from './software-council';
 
 /** A Claude or ChatGPT subscription with its week. */
 const account = (provider: 'claude' | 'codex', plan: string, used: number): GatewayAccountUsage => ({
@@ -761,6 +763,177 @@ describe('a T3 Code council', () => {
     );
     expect(r4?.round).toBe(4);
     expect(r4?.seats).toHaveLength(2);
+  });
+
+  it('parses scores and verdicts from strict and loose T3 council replies without guessing', () => {
+    expect(seatResultOf('Great diff.\n\nScore: 9/10\nVerdict: agree')).toEqual({
+      score: 9,
+      verdict: 'agree',
+    });
+    expect(
+      seatResultOf('Issues remain.\n**Overall score:** 7.4/10\nRecommendation: Changes requested'),
+    ).toEqual({
+      score: 7,
+      verdict: 'changes',
+    });
+    expect(seatResultOf('## 8/10\nVerdict: No blockers — ready to land')).toEqual({
+      score: 8,
+      verdict: 'agree',
+    });
+    expect(seatResultOf('Reviewed 2/10 files and left notes.')).toEqual({ score: null, verdict: null });
+  });
+
+  it('caches completed reviewer reads by thread and update time, and tracks multiple councils and resting history', async () => {
+    const cache = new Map();
+    let reads = 0;
+    const rev1 = child('Council r2 · Opus', 'claudeAgent', 'claude-opus-5-5', 2, 'completed');
+    const rev2 = child('Council r2 · Sol', 'codex', 'gpt-6.2-sol', 3, 'completed');
+    const readAnswer = async (c: { threadId: string }) => {
+      reads++;
+      return c.threadId === rev1.threadId
+        ? 'Score: 9/10\nVerdict: agree'
+        : 'Overall score: 7/10\nVerdict: changes needed';
+    };
+    const first = await readSeatResults('con_t3', [rev1, rev2], readAnswer, NOW.getTime(), cache);
+    const second = await readSeatResults('con_t3', [rev1, rev2], readAnswer, NOW.getTime() + 10_000, cache);
+    expect(reads).toBe(2);
+    expect(first.get(rev1.threadId)).toEqual({ score: 9, verdict: 'agree' });
+    expect(second.get(rev2.threadId)).toEqual({ score: 7, verdict: 'changes' });
+
+    const c = t3Council({ title: 'Billing fixes' }, [rev1, rev2], words, {
+      project: 'Whombat',
+      results: first,
+    });
+    expect(c?.project).toBe('Whombat');
+    expect(c?.wrapping).toBe(true);
+    expect(c?.seats.map((s) => [s.name, s.pose, s.score])).toEqual([
+      ['Sol', 'doubts', 7],
+      ['Opus', 'agrees', 9],
+    ]);
+    expect(c?.seats.every((s) => !!s.since)).toBe(true);
+
+    // Multi-council view + locked redaction + resting history.
+    const t0 = NOW.getTime();
+    const rawThreads = [
+      {
+        threadId: 'lead-1',
+        projectId: 'p1',
+        title: 'Bug hunt',
+        status: 'waiting',
+        providerInstanceId: 'antigravity',
+        model: 'gemini-4-neon',
+        createdAt: new Date(t0 - 10 * 60_000).toISOString(),
+        updatedAt: new Date(t0 - 5_000).toISOString(),
+      },
+      {
+        threadId: 'lead-1-r1',
+        projectId: 'p1',
+        title: 'Council R4 · Neon',
+        status: 'running',
+        providerInstanceId: 'antigravity',
+        model: 'gemini-4-neon',
+        parentThreadId: 'lead-1',
+        relationshipToParent: 'subagent',
+        creationSource: 'mcp',
+        createdAt: new Date(t0 - 3 * 60_000).toISOString(),
+        updatedAt: new Date(t0 - 5_000).toISOString(),
+      },
+      {
+        threadId: 'lead-2',
+        projectId: 'p2',
+        title: 'Release prep',
+        status: 'waiting',
+        providerInstanceId: 'claudeAgent',
+        model: 'claude-opus-5-5',
+        createdAt: new Date(t0 - 8 * 60_000).toISOString(),
+        updatedAt: new Date(t0 - 20_000).toISOString(),
+      },
+      {
+        threadId: 'lead-2-r1',
+        projectId: 'p2',
+        title: 'Council R2 · Opus',
+        status: 'completed',
+        providerInstanceId: 'claudeAgent',
+        model: 'claude-opus-5-5',
+        parentThreadId: 'lead-2',
+        relationshipToParent: 'subagent',
+        creationSource: 'mcp',
+        createdAt: new Date(t0 - 4 * 60_000).toISOString(),
+        updatedAt: new Date(t0 - 30_000).toISOString(),
+      },
+    ];
+    const code = {
+      connectionId: 'con_t3',
+      threads: rawThreads.map((t) => ({
+        id: t.threadId,
+        projectId: t.projectId,
+        title: t.title,
+        status: t.status,
+        program: t.providerInstanceId,
+        model: t.model,
+        parent: t.parentThreadId ?? null,
+        byAgent: false,
+        items: 5,
+        createdAt: t.createdAt,
+        updatedAt: t.updatedAt,
+      })),
+      bodies: [{ threads: rawThreads }],
+      projects: new Map([
+        ['p1', 'acme-app'],
+        ['p2', 'Whombat'],
+      ]),
+      snapshot: null,
+      movedAt: new Map(rawThreads.map((t) => [t.threadId, Date.parse(t.updatedAt)])),
+    };
+    const parts = codeParts(code, null, 'en', t0, new Map([['lead-2-r1', { score: 9, verdict: 'agree' }]]));
+    expect(parts.councils).toHaveLength(2);
+    expect(parts.councils[0]?.topic).toBe('Bug hunt');
+    expect(parts.councils[0]?.project).toBe('acme-app');
+    expect(parts.councils[1]?.topic).toBe('Release prep');
+    expect(parts.councils[1]?.wrapping).toBe(true);
+    expect(parts.councils[1]?.seats[0]?.score).toBe(9);
+
+    const view = softwareView('w_sw', {
+      title: 'Software',
+      models: null,
+      modelsMissing: true,
+      modelsDown: false,
+      code,
+      codeMissing: false,
+      codeDown: false,
+      whombatCouncil: null,
+      seatResults: new Map([['lead-2-r1', { score: 9, verdict: 'agree' }]]),
+      ship: null,
+      buildsMissing: true,
+      buildsDown: false,
+      now: NOW,
+      timeZone: 'UTC',
+    }).view;
+    expect(view.kind).toBe('flows');
+    if (view.kind === 'flows') {
+      expect(view.councils).toHaveLength(2);
+      expect(view.councilsToday).toBe(2);
+      const locked = lockedFlows(view, 'Hidden');
+      expect(locked.council?.topic).toBe('Hidden');
+      expect(locked.council?.project).toBeUndefined();
+      expect(locked.councils?.every((x) => x.topic === 'Hidden' && x.project === undefined)).toBe(true);
+    }
+
+    // History captures a finished council's summary when it leaves the active set.
+    const store = new Map();
+    noteCouncilHistory('k1', parts.councils, {}, NOW, 'UTC', store);
+    const after = noteCouncilHistory(
+      'k1',
+      parts.councils.slice(0, 1),
+      {},
+      new Date(t0 + 60_000),
+      'UTC',
+      store,
+    );
+    expect(after.today).toBe(2);
+    expect(after.last?.topic).toBe('Release prep');
+    expect(after.last?.agreed).toBe(true);
+    expect(after.last?.scores).toEqual([{ who: 'claude', score: 9 }]);
   });
 });
 
