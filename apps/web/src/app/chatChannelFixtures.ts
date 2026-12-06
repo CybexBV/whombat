@@ -80,6 +80,7 @@ import {
   delegationThreads,
   pressDelegation,
 } from './delegationFixtures';
+import { financeAssistantWorld } from './financeFixtureAssistant';
 import { FIRST_DAY_ROOT_ID, type FirstDayFixture, firstDayWelcome } from './firstDayFixtures';
 import { ASSISTANT_NAME, DEFAULT_CHAT_ID, WHOMBAT_ID } from './oneFixtures';
 
@@ -248,6 +249,8 @@ export function createChatChannelFixtures(
     delegation?: DelegationFixture | null;
     /** Software work (`codeFixtures.ts`): five threads with a council, a checklist or a T3 Code job. Off, none. */
     code?: boolean;
+    /** The assistant going through Finance's To do, with its card of answers (`financeFixtureAssistant.ts`). */
+    financeAssistant?: boolean;
   } = {},
 ): ChatChannelFixtures {
   const clock = options.now ?? (() => Date.now());
@@ -478,6 +481,8 @@ export function createChatChannelFixtures(
   if (options.handoff) messages = [...messages, ...handoffThread()];
   if (options.tasks) messages = [...messages, ...taskThread()];
   if (options.council) messages = [...messages, ...councilThreads({ made, person, bot, message })];
+  const finance = options.financeAssistant ? financeAssistantWorld({ made, at, message, now: clock }) : null;
+  if (finance) messages = [...messages, ...finance.messages];
   if (options.delegation)
     messages = [...messages, ...delegationThreads({ made, person, bot, message, which: options.delegation })];
   // Software work: its threads, their councils' and checklists' progress, and T3 Code's hand-overs.
@@ -1000,7 +1005,7 @@ export function createChatChannelFixtures(
     const fresh = messages.map((m) =>
       m.card?.kind === 'approval' && m.card.approval.number === ZFS_APPROVAL
         ? { ...m, card: { kind: 'approval', approval } as MessageCard }
-        : m,
+        : (finance?.fresh(m) ?? m),
     );
     return fresh.map((m) => {
       if (m.threadRootId) return m;
@@ -1510,6 +1515,8 @@ export function createChatChannelFixtures(
       return json({ delegationId: sent.delegationId, stage: next.stage });
     }
 
+    const financeAnswer = finance ? await finance.handle(req, rest) : null;
+    if (financeAnswer) return financeAnswer;
     const decide = new RegExp(`^/approvals/${ZFS_APPROVAL}(/decide)?$`).exec(rest);
     if (decide) {
       if (req.method === 'GET' && !decide[1]) return json({ approval, eventId: null });

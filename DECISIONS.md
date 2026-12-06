@@ -216,6 +216,11 @@ decision gets a row in the section it belongs to.
 | FIN-2502 | Setup asks for the export opening on the start date with a copyable email; XAF accepts the closing eve as the opening day and `opening_date` refusals name both dates. (`finance.md`) |
 | FIN-2503 | Standard account roles apply automatically from the form's chart template; To do's strip hides role dropdowns, leaving role editing under Settings → For your accountant. (`finance.md`) |
 | FIN-2504, FIN-2505 | Settings → Finance folds accounts, months and accountant imports under *For your accountant*; the header *Add* menu keeps invoices/receipts and bank statements only. (`finance.md`) |
+| FIN-2520 | The assistant reads where the money stands per business and what waits in To do by kind, from what the owner's screens read. (`finance.md`) |
+| FIN-2521…FIN-2525 | The assistant puts many To do answers on one card, checked first; the owner's yes runs each as their tap, a changed one left and named. (`finance.md`) |
+| FIN-2526, FIN-2527 | After the yes the assistant hears what was used; rules for new payments, *for good* and booking stay the owner's own. (`finance.md`) |
+| FIN-2528 | A file the owner sends the assistant goes into Finance as their upload, no card; a receipt is placed only in their only business. (`finance.md`) |
+| FIN-2529…FIN-2531 | *Ask {assistant} to help* on To do (minor 111) starts the owner's own Finance turn; the four tools follow every Finance tool's rules. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

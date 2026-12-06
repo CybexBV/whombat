@@ -784,7 +784,7 @@ const FIELD_LABELS = [
 const blank = (v: unknown) => v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
 /** A day of the books as the owner reads it (“1 April 2026”, “1 april 2026”). */
-function cardDay(day: string, locale: string | null | undefined): string {
+export function cardDay(day: string, locale: string | null | undefined): string {
   const at = new Date(`${day}T00:00:00Z`);
   if (Number.isNaN(at.getTime())) return day;
   return at.toLocaleDateString(isEnglish(locale) ? 'en-GB' : 'nl-NL', {

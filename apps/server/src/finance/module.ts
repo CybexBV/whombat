@@ -631,6 +631,42 @@ async function financeRequirement<I>(
   };
 }
 
+type FinanceWork = (tx: Tx, ctx: ApplyContext, input: unknown, finance: FinanceApply) => Promise<unknown>;
+
+/**
+ * Each Finance command's own work, past its actor check: what one card of many answers runs for each answer. Made on
+ * first use, never at load: Finance's modules import each other in a loop, so a command may be defined before this
+ * module's own lines have run.
+ */
+function ownWork(): WeakMap<CommandDef, FinanceWork> {
+  const held = ownWork as { works?: WeakMap<CommandDef, FinanceWork> };
+  held.works ??= new WeakMap();
+  return held.works;
+}
+
+/**
+ * A Finance command's own work, as the owner's press runs it, inside a command whose own actor check let it through
+ * already (one card of many answers the owner said yes to). Its input is read by the command's own schema, and every
+ * check of its own work runs as it does for the owner.
+ */
+export async function financeOwnWork<S extends z.ZodType, R>(
+  command: CommandDef<S, R>,
+  tx: Tx,
+  ctx: ApplyContext,
+  input: z.input<S>,
+  finance: FinanceApply,
+): Promise<R> {
+  const work = ownWork().get(command as unknown as CommandDef);
+  if (!work) throw new Error(`${command.name} is not a Finance command`);
+  return (await work(tx, ctx, command.schema.parse(input), finance)) as R;
+}
+
+/** The owner's language, for words the box says to them outside a card. */
+export async function financeOwnerLocale(db: Db, burrowId: string): Promise<string | null> {
+  const owner = await thePerson(db, burrowId);
+  return owner ? ownerLocale(db, owner) : null;
+}
+
 /**
  * A Finance command: the actor is checked (`financeActor`) and, unless `whileOff`, the module must be on; then
  * `apply` runs with the owner's id. `assistant` says what the assistant may run of it (nothing when absent).
@@ -643,7 +679,7 @@ export function financeCommand<S extends z.ZodType, R>(def: {
   apply: (tx: Tx, ctx: ApplyContext, input: z.output<S>, finance: FinanceApply) => Promise<R>;
 }): CommandDef<S, R> {
   const assistant = def.assistant;
-  return defineCommand({
+  const made = defineCommand({
     name: def.name,
     schema: def.schema,
     ...(assistant && assistant !== 'direct'
@@ -663,6 +699,8 @@ export function financeCommand<S extends z.ZodType, R>(def: {
       return def.apply(tx, ctx, input, { ownerId });
     },
   });
+  ownWork().set(made as unknown as CommandDef, def.apply as FinanceWork);
+  return made;
 }
 
 /**

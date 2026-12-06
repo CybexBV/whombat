@@ -1,0 +1,978 @@
+/**
+ * One card for many of To do's answers (`finance_propose_answers`, docs/architecture/finance.md, “The assistant”): the
+ * assistant puts answers the owner gave it in Chat on one card. The box checks each against what waits now and turns it
+ * into what the owner's own tap sends (the draft it replaces, the version it saw, the open amount); the card lists them
+ * grouped by answer with counts and amounts, and every item of a group under it. Only the owner's yes uses them: each
+ * then runs the command the owner's own tap runs, with its own checks under the write lock, in a savepoint of its own,
+ * so one that changed since is left as it is and named, and the rest go on. Remembering an answer for new payments and
+ * booking stay the owner's own in Finance.
+ */
+import {
+  FinanceAdministrationId,
+  FinanceAnswerGroupBody,
+  type FinanceAnswersDone,
+  FinanceBankAnswerBody,
+  FinanceBankLineId,
+  FinanceCounterpartyId,
+  FinanceDossierId,
+  FinanceItemAnswerBody,
+  type FinanceProposeAnswersInput,
+  type FinanceProposedAnswer,
+  type FinanceProposedPaymentAnswer,
+  FinanceSetupKey,
+  FinanceSupplierChoiceBody,
+  type JsonObject,
+  type JsonValue,
+} from '@whombat/core';
+import {
+  type AnswerLine,
+  FINANCE_ANSWERS_MAX,
+  groupAnswerLines,
+  readCardPayment,
+  repeatedSubjects,
+} from '@whombat/core/finance';
+import { SESSION_PROTOCOL } from '@whombat/protocol/session';
+import { and, eq, inArray, or } from 'drizzle-orm';
+import { z } from 'zod';
+import { answerAfterApproval, grantedResult } from '../../approvals/result';
+import { approvalThread } from '../../approvals/wake';
+import type { ApplyContext } from '../../commit/types';
+import type { Db, Tx } from '../../db/client';
+import {
+  approvals,
+  financeAccounts,
+  financeAdministrations,
+  financeBankLines,
+  financeCounterparties,
+  financeDossiers,
+  financeQuestions,
+} from '../../db/schema/index';
+import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
+import { ApiError } from '../../lib/errors';
+import type { Services } from '../../services';
+import { readBankLineAnswers } from '../booking/answers-read';
+import { financeSupplierChoice, loadSupplierCards } from '../booking/supplier-choice';
+import { financeBankAnswer } from '../commands/booking';
+import { financeSetupDismiss } from '../commands/setup';
+import { financeRouteDossier } from '../documents/commands';
+import { toFinanceDossierSummary } from '../documents/views';
+import { businessGroupsOf, financeAnswerGroup, toBusinessGroups } from '../documents/which-business';
+import {
+  type FinanceAsk,
+  type FinanceAskContext,
+  type FinanceCard,
+  financeCommand,
+  financeError,
+  financeOwnerLocale,
+  financeOwnWork,
+} from '../module';
+import { loadItemAsks } from '../receipts/asks';
+import { financeItemAnswer } from '../receipts/items';
+import { financeTodo } from '../todo';
+import { cardDay, cardMoney, shortName } from './cards';
+
+/* What the card carries ------------------------------------------------------------------------------------------- */
+
+/**
+ * What the card shows of an item, read by the box when the assistant proposed it, never the assistant's own words: who,
+ * which day, how much. A payment's are the bank's and never change; a document's are checked again by its version.
+ */
+const Shown = z.object({
+  party: z.string().max(200).nullable(),
+  date: z.string().max(10).nullable(),
+  amount: z.number().int().nullable(),
+  currency: z.string().max(3).nullable(),
+});
+type Shown = z.infer<typeof Shown>;
+
+const NOTHING_SHOWN: Shown = { party: null, date: null, amount: null, currency: null };
+
+/** One answer as the owner's own command takes it, with what the card shows of its item. */
+const ReadyAnswer = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('payment'),
+    bankLineId: FinanceBankLineId,
+    administrationId: FinanceAdministrationId,
+    direction: z.enum(['in', 'out']),
+    body: FinanceBankAnswerBody,
+    shown: Shown,
+  }),
+  z.object({
+    kind: z.literal('supplier'),
+    counterpartyId: FinanceCounterpartyId,
+    body: FinanceSupplierChoiceBody,
+    shown: Shown,
+  }),
+  z.object({
+    kind: z.literal('business'),
+    dossierId: FinanceDossierId,
+    expectedVersion: z.number().int().min(1),
+    administrationId: FinanceAdministrationId,
+    shown: Shown,
+  }),
+  z.object({ kind: z.literal('business_group'), body: FinanceAnswerGroupBody, shown: Shown }),
+  z.object({ kind: z.literal('receipt'), body: FinanceItemAnswerBody, shown: Shown }),
+  z.object({
+    kind: z.literal('setup_later'),
+    administrationId: FinanceAdministrationId,
+    key: FinanceSetupKey,
+    shown: Shown,
+  }),
+]);
+type ReadyAnswer = z.infer<typeof ReadyAnswer>;
+
+export const FinanceAnswerBatch = z.object({
+  answers: z.array(ReadyAnswer).min(1).max(FINANCE_ANSWERS_MAX),
+});
+export type FinanceAnswerBatch = z.infer<typeof FinanceAnswerBatch>;
+
+/* Checking what the assistant proposed ------------------------------------------------------------------------------ */
+
+/** An answer that can't go on the card: its place in the call, why, in a few words the assistant reads. */
+export interface AnswerProblem {
+  at: number;
+  code: string;
+  reason: string;
+}
+
+const PROBLEM = {
+  twice: 'This item is on the card twice: give it one answer.',
+  gone: 'This doesn’t wait in To do any more.',
+  not_offered: 'To do doesn’t offer this answer for it.',
+  not_available: 'This answer can’t be used for it now: the owner can see why in Finance.',
+  period_not_offered: 'To do doesn’t offer that period for it.',
+  category_needed: 'Name the category: there is no usual one for this.',
+  category_not_offered: 'That category can’t take this.',
+  category_only_with_other: 'A category goes only with the choice other.',
+  no_business: 'That business isn’t in Finance.',
+  paid_by_line: 'A bank payment may be this one: the owner pairs it in Finance.',
+  own_money_blocked: 'Paid with own money can’t be used for this business yet.',
+} as const;
+
+const problem = (at: number, code: keyof typeof PROBLEM): AnswerProblem => ({
+  at,
+  code,
+  reason: PROBLEM[code],
+});
+
+function problemOf(at: number, error: unknown): AnswerProblem {
+  if (!(error instanceof ApiError)) throw error;
+  const details = (error.extra.details ?? {}) as JsonObject;
+  const code = typeof details.code === 'string' ? details.code : error.code;
+  return { at, code: code.slice(0, 60), reason: error.message.slice(0, 200) };
+}
+
+/** What To do knows now, read once per check and only the parts the answers need. */
+class Waiting {
+  private groups?: Promise<ReturnType<typeof toBusinessGroups>>;
+  private asks?: ReturnType<typeof loadItemAsks>;
+  private readonly setup = new Map<string, ReturnType<typeof financeTodo>>();
+  private costs?: Promise<boolean>;
+  private roles?: Promise<boolean>;
+
+  constructor(
+    readonly services: Services,
+    readonly burrowId: string,
+    readonly today: string,
+    readonly now: Date,
+  ) {}
+
+  get db(): Db {
+    return this.services.db;
+  }
+
+  costAnswers(): Promise<boolean> {
+    this.costs ??= this.services.newerAutomations.financeCostAnswersReady();
+    return this.costs;
+  }
+
+  businessGroups() {
+    this.groups ??= businessGroupsOf(this.db, this.burrowId).then((g) => toBusinessGroups(g, new Map()));
+    return this.groups;
+  }
+
+  itemAsks() {
+    this.asks ??= loadItemAsks(this.db, this.burrowId, { today: this.today });
+    return this.asks;
+  }
+
+  setupOf(administrationId: string) {
+    let found = this.setup.get(administrationId);
+    if (!found) {
+      this.roles ??= this.services.newerAutomations.financeRolesReady();
+      found = this.roles.then((rolesReady) =>
+        financeTodo(
+          this.db,
+          this.burrowId,
+          { administrationId, limit: 1 },
+          SESSION_PROTOCOL.minor,
+          rolesReady,
+          this.today,
+          this.now,
+        ),
+      );
+      this.setup.set(administrationId, found);
+    }
+    return found;
+  }
+
+  async business(administrationId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: financeAdministrations.id })
+      .from(financeAdministrations)
+      .where(
+        and(
+          eq(financeAdministrations.id, administrationId),
+          eq(financeAdministrations.burrowId, this.burrowId),
+        ),
+      );
+    return row !== undefined;
+  }
+
+  async account(administrationId: string, code: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ code: financeAccounts.code })
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, administrationId), eq(financeAccounts.code, code)));
+    return row !== undefined;
+  }
+}
+
+type Checked = { ok: ReadyAnswer } | { problem: AnswerProblem };
+
+async function checkPayment(
+  w: Waiting,
+  at: number,
+  p: Extract<FinanceProposedAnswer, { kind: 'payment' }>,
+): Promise<Checked> {
+  const [line] = await w.db
+    .select({
+      adminId: financeBankLines.adminId,
+      bookingDate: financeBankLines.bookingDate,
+      amount: financeBankLines.amount,
+      currency: financeBankLines.currency,
+      counterpartyName: financeBankLines.counterpartyName,
+      description: financeBankLines.description,
+    })
+    .from(financeBankLines)
+    .where(and(eq(financeBankLines.id, p.bankLineId), eq(financeBankLines.burrowId, w.burrowId)));
+  if (!line) return { problem: problem(at, 'gone') };
+  const offer = await readBankLineAnswers(
+    w.db,
+    w.burrowId,
+    p.bankLineId,
+    w.today,
+    SESSION_PROTOCOL.minor,
+    await w.costAnswers(),
+  );
+  const given = p.answer;
+  const choice = offer.choices.find((c) => c.answer === given.answer);
+  if (!choice) return { problem: problem(at, 'not_offered') };
+  if (!choice.available) return { problem: problem(at, 'not_available') };
+  let answer: FinanceProposedPaymentAnswer = given;
+  if (choice.answer === 'vat' && given.answer === 'vat' && !choice.periods.includes(given.vatPeriod))
+    return { problem: problem(at, 'period_not_offered') };
+  if (
+    choice.answer === 'vpb' &&
+    given.answer === 'vpb' &&
+    !choice.fiscalYears.some((y) => y.from === given.fiscalYear.from && y.to === given.fiscalYear.to)
+  )
+    return { problem: problem(at, 'period_not_offered') };
+  if (choice.answer === 'payroll' && given.answer === 'payroll') {
+    const part = choice.parts.find((x) => x.part === given.part);
+    if (!part?.canTap) return { problem: problem(at, 'not_available') };
+    if (!part.periods.includes(given.period)) return { problem: problem(at, 'period_not_offered') };
+  }
+  if (
+    (choice.answer === 'receipt_lost' || choice.answer === 'no_receipt_kind') &&
+    (given.answer === 'receipt_lost' || given.answer === 'no_receipt_kind')
+  ) {
+    // The card names the category, so the usual one is written out: the yes books exactly what it named.
+    const code = given.accountCode ?? choice.accountCode;
+    if (!code) return { problem: problem(at, 'category_needed') };
+    if (!choice.accounts.some((a) => a.code === code))
+      return { problem: problem(at, 'category_not_offered') };
+    answer = { answer: given.answer, accountCode: code };
+  }
+  const card = readCardPayment(line.description);
+  return {
+    ok: {
+      kind: 'payment',
+      bankLineId: p.bankLineId,
+      administrationId: line.adminId,
+      direction: line.amount < 0 ? 'out' : 'in',
+      body: { ...answer, expectedDraft: offer.currentDraft } as FinanceBankAnswerBody,
+      shown: {
+        party: (card?.merchant ?? line.counterpartyName?.trim()) || null,
+        date: line.bookingDate,
+        amount: line.amount,
+        currency: line.currency,
+      },
+    },
+  };
+}
+
+async function checkSupplier(
+  w: Waiting,
+  at: number,
+  p: Extract<FinanceProposedAnswer, { kind: 'supplier' }>,
+): Promise<Checked> {
+  const { cards } = await loadSupplierCards(w.db, w.burrowId, {
+    adminId: p.administrationId,
+    counterpartyId: p.counterpartyId,
+  });
+  const card = cards[0];
+  if (!card) return { problem: problem(at, 'gone') };
+  if (p.choice === 'other') {
+    if (!p.accountCode) return { problem: problem(at, 'category_needed') };
+    if (!(await w.account(p.administrationId, p.accountCode)))
+      return { problem: problem(at, 'category_not_offered') };
+  } else {
+    if (p.accountCode !== undefined) return { problem: problem(at, 'category_only_with_other') };
+    if (!card.options.some((o) => o.choice === p.choice)) return { problem: problem(at, 'not_offered') };
+  }
+  return {
+    ok: {
+      kind: 'supplier',
+      counterpartyId: p.counterpartyId,
+      body: {
+        administrationId: p.administrationId,
+        choice: p.choice,
+        ...(p.choice === 'other' ? { accountCode: p.accountCode } : {}),
+        expected: card.chosen ? { choice: card.chosen.choice, accountCode: card.chosen.accountCode } : null,
+      },
+      shown: { ...NOTHING_SHOWN, party: card.name },
+    },
+  };
+}
+
+async function checkBusiness(
+  w: Waiting,
+  at: number,
+  p: Extract<FinanceProposedAnswer, { kind: 'business' }>,
+): Promise<Checked> {
+  const [row] = await w.db
+    .select({ dossier: financeDossiers, counterparty: financeCounterparties.name })
+    .from(financeDossiers)
+    .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
+    .where(and(eq(financeDossiers.id, p.dossierId), eq(financeDossiers.burrowId, w.burrowId)));
+  if (!row || row.dossier.adminId !== null) return { problem: problem(at, 'gone') };
+  const [asks] = await w.db
+    .select({ id: financeQuestions.id })
+    .from(financeQuestions)
+    .where(
+      and(
+        eq(financeQuestions.dossierId, p.dossierId),
+        eq(financeQuestions.reason, 'choose_administration'),
+        eq(financeQuestions.status, 'open'),
+      ),
+    );
+  if (!asks) return { problem: problem(at, 'gone') };
+  if (!(await w.business(p.administrationId))) return { problem: problem(at, 'no_business') };
+  const s = toFinanceDossierSummary(row.dossier, row.counterparty, 0);
+  return {
+    ok: {
+      kind: 'business',
+      dossierId: p.dossierId,
+      expectedVersion: row.dossier.version,
+      administrationId: p.administrationId,
+      shown: {
+        party: s.counterpartyName ?? null,
+        date: s.issueDate ?? null,
+        amount: s.totalGross ?? null,
+        currency: s.currency ?? null,
+      },
+    },
+  };
+}
+
+async function checkGroup(
+  w: Waiting,
+  at: number,
+  p: Extract<FinanceProposedAnswer, { kind: 'business_group' }>,
+): Promise<Checked> {
+  const group = (await w.businessGroups()).find((g) => g.by === p.by && g.key === p.key);
+  if (!group) return { problem: problem(at, 'gone') };
+  if (p.answer.to === 'business' && !(await w.business(p.answer.administrationId)))
+    return { problem: problem(at, 'no_business') };
+  return {
+    ok: {
+      kind: 'business_group',
+      body: {
+        by: p.by,
+        key: p.key,
+        answer: p.answer,
+        dossiers: group.dossiers.map((d) => ({ id: d.id, version: d.version })),
+      },
+      shown: { ...NOTHING_SHOWN, party: group.name },
+    },
+  };
+}
+
+async function checkReceipt(
+  w: Waiting,
+  at: number,
+  p: Extract<FinanceProposedAnswer, { kind: 'receipt' }>,
+): Promise<Checked> {
+  const found = (await w.itemAsks()).find((f) => f.ask.dossierId === p.dossierId);
+  if (!found?.place.administrationId) return { problem: problem(at, 'gone') };
+  if (found.ask.paidBy) return { problem: problem(at, 'paid_by_line') };
+  if (p.answer === 'own_money' && found.ask.ownMoneyBlocked)
+    return { problem: problem(at, 'own_money_blocked') };
+  const { ask } = found;
+  return {
+    ok: {
+      kind: 'receipt',
+      body: {
+        administrationId: found.place.administrationId,
+        dossierId: p.dossierId,
+        itemRef: ask.itemRef,
+        answer: p.answer,
+        open: ask.open,
+      },
+      shown: {
+        party: ask.counterpartyName,
+        date: ask.documentDate,
+        amount: ask.open,
+        currency: ask.currency,
+      },
+    },
+  };
+}
+
+async function checkSetup(
+  w: Waiting,
+  at: number,
+  p: Extract<FinanceProposedAnswer, { kind: 'setup_later' }>,
+): Promise<Checked> {
+  const todo = await w.setupOf(p.administrationId);
+  const fact = todo.setup?.find((s) => s.administrationId === p.administrationId && s.key === p.key);
+  if (!fact) return { problem: problem(at, 'gone') };
+  return {
+    ok: {
+      kind: 'setup_later',
+      administrationId: p.administrationId,
+      key: p.key,
+      shown: { ...NOTHING_SHOWN, party: 'bankAccountName' in fact ? fact.bankAccountName : null },
+    },
+  };
+}
+
+function checkOne(w: Waiting, at: number, p: FinanceProposedAnswer): Promise<Checked> {
+  switch (p.kind) {
+    case 'payment':
+      return checkPayment(w, at, p);
+    case 'supplier':
+      return checkSupplier(w, at, p);
+    case 'business':
+      return checkBusiness(w, at, p);
+    case 'business_group':
+      return checkGroup(w, at, p);
+    case 'receipt':
+      return checkReceipt(w, at, p);
+    case 'setup_later':
+      return checkSetup(w, at, p);
+  }
+}
+
+/** How many answers are checked at once. */
+const AT_ONCE = 8;
+
+/**
+ * The proposed answers as the owner's own taps would send them now, or what is wrong with each that can't go on the
+ * card. Reads only: nothing changes before the owner's yes.
+ */
+export async function readyAnswers(
+  services: Services,
+  burrowId: string,
+  day: { today: string; now: Date },
+  input: FinanceProposeAnswersInput,
+): Promise<{ answers: ReadyAnswer[]; problems: AnswerProblem[] }> {
+  const w = new Waiting(services, burrowId, day.today, day.now);
+  const twice = new Set(repeatedSubjects(input.answers));
+  const results: Checked[] = [];
+  for (let from = 0; from < input.answers.length; from += AT_ONCE) {
+    const slice = input.answers.slice(from, from + AT_ONCE);
+    results.push(
+      ...(await Promise.all(
+        slice.map((p, i): Promise<Checked> => {
+          const at = from + i;
+          if (twice.has(at)) return Promise.resolve({ problem: problem(at, 'twice') });
+          return checkOne(w, at, p).catch((error: unknown) => ({ problem: problemOf(at, error) }));
+        }),
+      )),
+    );
+  }
+  const answers: ReadyAnswer[] = [];
+  const problems: AnswerProblem[] = [];
+  for (const r of results) {
+    if ('ok' in r) answers.push(r.ok);
+    else problems.push(r.problem);
+  }
+  return { answers, problems };
+}
+
+/* The card ---------------------------------------------------------------------------------------------------------- */
+
+type Words = (key: ServerMessageKey, vars?: Record<string, string | number>) => string;
+type Counted = (key: ServerMessageKey, count: number, vars?: Record<string, string | number>) => string;
+
+/** The names the card writes: every business it names and every category, as Finance has them now. */
+interface Names {
+  businesses: Record<string, string>;
+  /** `<business>|<code>` → the category's name. */
+  categories: Record<string, string>;
+}
+
+const categoryKey = (administrationId: string, code: string) => `${administrationId}|${code}`;
+
+/** The businesses and categories the answers name. */
+async function namesOf(db: Db | Tx, burrowId: string, answers: readonly ReadyAnswer[]): Promise<Names> {
+  const businesses = await db
+    .select({ id: financeAdministrations.id, name: financeAdministrations.name })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId));
+  const wanted: { adminId: string; code: string }[] = [];
+  for (const a of answers) {
+    if (a.kind === 'payment' && 'accountCode' in a.body && a.body.accountCode)
+      wanted.push({ adminId: a.administrationId, code: a.body.accountCode });
+    if (a.kind === 'supplier' && a.body.accountCode)
+      wanted.push({ adminId: a.body.administrationId, code: a.body.accountCode });
+  }
+  const categories: Record<string, string> = {};
+  if (wanted.length > 0) {
+    const ids = [...new Set(wanted.map((x) => x.adminId))];
+    const rows = await db
+      .select({ adminId: financeAccounts.adminId, code: financeAccounts.code, name: financeAccounts.name })
+      .from(financeAccounts)
+      .where(
+        and(
+          inArray(financeAccounts.adminId, ids),
+          or(...[...new Set(wanted.map((x) => x.code))].map((code) => eq(financeAccounts.code, code))),
+        ),
+      );
+    for (const r of rows) categories[categoryKey(r.adminId, r.code)] = r.name;
+  }
+  // Only the businesses this card names (in a line, or as the one it is for), so renaming another leaves its yes standing.
+  const named = new Set([
+    ...answers.flatMap(businessesNamed),
+    ...answers.map(businessOfAnswer).filter((id): id is string => id !== null),
+  ]);
+  return {
+    businesses: Object.fromEntries(businesses.filter((b) => named.has(b.id)).map((b) => [b.id, b.name])),
+    categories,
+  };
+}
+
+/** The businesses an answer's line names. */
+function businessesNamed(a: ReadyAnswer): string[] {
+  switch (a.kind) {
+    case 'payment':
+      return a.body.answer === 'current_account' ? [a.administrationId] : [];
+    case 'supplier':
+      return [a.body.administrationId];
+    case 'business':
+      return [a.administrationId];
+    case 'business_group':
+      return a.body.answer.to === 'business' ? [a.body.answer.administrationId] : [];
+    case 'receipt':
+      return [];
+    case 'setup_later':
+      return [a.administrationId];
+  }
+}
+
+/** The businesses an answer changes something in: one business, and the card is for it. */
+function businessOfAnswer(a: ReadyAnswer): string | null {
+  switch (a.kind) {
+    case 'payment':
+      return a.administrationId;
+    case 'supplier':
+      return a.body.administrationId;
+    case 'business':
+      return a.administrationId;
+    case 'business_group':
+      return a.body.answer.to === 'business' ? a.body.answer.administrationId : null;
+    case 'receipt':
+      return a.body.administrationId;
+    case 'setup_later':
+      return a.administrationId;
+  }
+}
+
+/** A period key as the owner reads it: “Q3 2026”, “July 2026”, “2026”. */
+function periodWords(period: string, locale: string | null): string {
+  const quarter = /^(\d{4})-Q([1-4])$/.exec(period);
+  if (quarter) return `Q${quarter[2]} ${quarter[1]}`;
+  const month = /^(\d{4})-(\d{2})$/.exec(period);
+  if (month) {
+    const at = new Date(`${period}-01T00:00:00Z`);
+    if (!Number.isNaN(at.getTime()))
+      return at.toLocaleDateString(locale?.startsWith('nl') ? 'nl-NL' : 'en-GB', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+  }
+  return period;
+}
+
+/** What an answer says in the owner's words. */
+function answerWords(a: ReadyAnswer, names: Names, t: Words, locale: string | null): string {
+  const business = (id: string) => names.businesses[id] ?? '';
+  const category = (id: string, code: string | undefined) =>
+    (code ? names.categories[categoryKey(id, code)] : undefined) ?? t('finance.card.answers.a.usual');
+  switch (a.kind) {
+    case 'payment': {
+      const b = a.body;
+      switch (b.answer) {
+        case 'vat':
+          return t('finance.card.answers.a.vat', { period: periodWords(b.vatPeriod, locale) });
+        case 'vpb':
+          return t('finance.card.answers.a.vpb', {
+            year:
+              b.fiscalYear.from.slice(5) === '01-01' && b.fiscalYear.to.slice(5) === '12-31'
+                ? b.fiscalYear.from.slice(0, 4)
+                : `${cardDay(b.fiscalYear.from, locale)} – ${cardDay(b.fiscalYear.to, locale)}`,
+          });
+        case 'payroll':
+          return t(`finance.card.answers.a.payroll.${b.part}` as ServerMessageKey, {
+            period: periodWords(b.period, locale),
+          });
+        case 'current_account':
+          return t('finance.card.answers.a.current_account', { business: business(a.administrationId) });
+        case 'receipt_lost':
+        case 'no_receipt_kind':
+          return t(`finance.card.answers.a.${b.answer}` as ServerMessageKey, {
+            category: category(a.administrationId, b.accountCode),
+          });
+        default:
+          return t(`finance.card.answers.a.${b.answer}` as ServerMessageKey);
+      }
+    }
+    case 'supplier':
+      return a.body.choice === 'other'
+        ? category(a.body.administrationId, a.body.accountCode)
+        : t(`finance.card.answers.c.${a.body.choice}` as ServerMessageKey);
+    case 'business':
+      return business(a.administrationId);
+    case 'business_group':
+      return a.body.answer.to === 'business'
+        ? business(a.body.answer.administrationId)
+        : t('finance.card.answers.private');
+    case 'receipt':
+      return t(`finance.card.answers.r.${a.body.answer}` as ServerMessageKey);
+    case 'setup_later':
+      return t('finance.card.answers.s.later');
+  }
+}
+
+/** The fact a setup answer puts off, in the owner's words. */
+function setupWords(a: Extract<ReadyAnswer, { kind: 'setup_later' }>, t: Words): string {
+  const kind = a.key.split(':')[0];
+  const account = a.shown.party ? shortName(a.shown.party) : t('finance.card.answers.s.account');
+  switch (kind) {
+    case 'no_statements':
+      return t('finance.card.answers.s.no_statements', { account });
+    case 'statements_stop':
+      return t('finance.card.answers.s.statements_stop', { account });
+    case 'opening_balance':
+      return t('finance.card.answers.s.opening_balance');
+    default:
+      return t('finance.card.answers.s.earlier_returns');
+  }
+}
+
+/** An item as one short part of a line: who, which day, how much. */
+function itemWords(shown: Shown, t: Words, locale: string | null): string {
+  const parts = [
+    shown.party ? shortName(shown.party, 40) : null,
+    shown.date ? cardDay(shown.date, locale) : null,
+    shown.amount !== null ? cardMoney(Math.abs(shown.amount), shown.currency ?? 'EUR') : null,
+  ].filter((p): p is string => !!p);
+  return parts.length ? parts.join(' · ') : t('finance.card.answers.unknown');
+}
+
+/** Where an answer falls on the card, and the line its group gets for a count. */
+interface Placed extends AnswerLine {
+  line: (count: number) => string;
+  item: string;
+  /** Alone in its group it shows as its item (who, which day, how much): “1 document” wouldn't say which. */
+  single?: boolean;
+}
+
+function place(
+  a: ReadyAnswer,
+  at: number,
+  names: Names,
+  t: Words,
+  tp: Counted,
+  locale: string | null,
+): Placed {
+  const answer = answerWords(a, names, t, locale);
+  const item = t('finance.card.answers.item', { what: itemWords(a.shown, t, locale), answer });
+  const money = (shown: Shown) => ({
+    amount: shown.amount === null ? null : Math.abs(shown.amount),
+    currency: shown.currency,
+  });
+  switch (a.kind) {
+    case 'payment': {
+      const party = a.shown.party ? shortName(a.shown.party, 40) : t('finance.card.answers.someone');
+      return {
+        group: `p|${a.direction}|${(a.shown.party ?? '').toLowerCase()}|${answer}`,
+        ...money(a.shown),
+        item,
+        single: true,
+        line: (count) =>
+          tp(
+            a.direction === 'out' ? 'finance.card.answers.paymentsOut' : 'finance.card.answers.paymentsIn',
+            count,
+            { party, answer },
+          ),
+      };
+    }
+    case 'business':
+      return {
+        group: `b|${a.administrationId}`,
+        ...money(a.shown),
+        item,
+        single: true,
+        line: (count) => tp('finance.card.answers.documents', count, { answer }),
+      };
+    case 'receipt':
+      return {
+        group: `r|${a.body.answer}`,
+        ...money(a.shown),
+        item,
+        single: true,
+        line: (count) => tp('finance.card.answers.receipts', count, { answer }),
+      };
+    case 'supplier':
+      return {
+        group: `s|${at}`,
+        amount: null,
+        currency: null,
+        item,
+        line: () =>
+          t('finance.card.answers.supplier', {
+            party: shortName(a.shown.party ?? ''),
+            business: names.businesses[a.body.administrationId] ?? '',
+            answer,
+          }),
+      };
+    case 'business_group': {
+      const name = a.shown.party ? shortName(a.shown.party) : t('finance.card.answers.someone');
+      return {
+        group: `g|${at}`,
+        count: a.body.dossiers.length,
+        amount: null,
+        currency: null,
+        item,
+        line: (count) =>
+          tp(
+            a.body.by === 'addressee' ? 'finance.card.answers.groupTo' : 'finance.card.answers.groupFrom',
+            count,
+            { name, answer },
+          ),
+      };
+    }
+    case 'setup_later':
+      return {
+        group: `u|${at}`,
+        amount: null,
+        currency: null,
+        item,
+        line: () =>
+          t('finance.card.answers.setup', {
+            business: names.businesses[a.administrationId] ?? '',
+            what: setupWords(a, t),
+            answer,
+          }),
+      };
+  }
+}
+
+/** The card's lines: one per group with its count and total, then every item of the groups that hold more than one. */
+export function answerCardLines(
+  answers: readonly ReadyAnswer[],
+  names: Names,
+  locale: string | null,
+): string[] {
+  const t: Words = (key, vars) => tServer(locale, key, vars);
+  const tp: Counted = (key, count, vars) => tpServer(locale, key, count, { ...vars, count });
+  const placed = answers.map((a, at) => place(a, at, names, t, tp, locale));
+  const groups = groupAnswerLines(placed);
+  const lines: string[] = [];
+  for (const g of groups) {
+    const first = placed[g.lines[0] as number] as Placed;
+    if (g.lines.length === 1 && first.single) {
+      lines.push(first.item);
+      continue;
+    }
+    const line = first.line(g.count);
+    lines.push(
+      g.total !== null && g.lines.length > 1
+        ? t('finance.card.answers.total', { line, total: cardMoney(g.total, g.currency ?? 'EUR') })
+        : line,
+    );
+  }
+  const many = groups.filter((g) => g.lines.length > 1);
+  if (many.length > 0) {
+    lines.push(t('finance.card.answers.each'));
+    for (const g of many) for (const at of g.lines) lines.push((placed[at] as Placed).item);
+  }
+  return lines;
+}
+
+/** The one card for many answers: every item and its answer, in the owner's words. */
+export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: FinanceAskContext) => {
+  const names = await namesOf(ask.db, ask.burrowId, input.answers);
+  const t: Words = (key, vars) => tServer(ask.locale, key, vars);
+  const count = input.answers.length;
+  const only = [...new Set(input.answers.map(businessOfAnswer))];
+  const business = only.length === 1 && only[0] ? (names.businesses[only[0]] ?? null) : null;
+  const card: FinanceCard = {
+    attempt: 'answer questions in Finance',
+    act: 'answers',
+    title: tpServer(ask.locale, 'finance.card.answers.title', count, { count }),
+    question: t('finance.card.answers.question'),
+    target: business ?? t('finance.card.finance'),
+    whatHappens: answerCardLines(input.answers, names, ask.locale),
+    explainer: `${t('finance.card.explainer', { agent: ask.agent })} ${t('finance.card.answers.after')}`,
+    cardText: tpServer(ask.locale, 'finance.card.answers.ask', count, { count }),
+    // What the yes does is the answers as the box read them when they were proposed; the names are what the card
+    // wrote them with, so a business or a category renamed since asks again.
+    facts: JSON.parse(JSON.stringify({ answers: input.answers, names })) as JsonValue,
+  };
+  return card;
+};
+
+/* The yes ----------------------------------------------------------------------------------------------------------- */
+
+/** One answer, as the owner's own tap gives it: its own command's work, with its own checks. */
+async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: string): Promise<void> {
+  const finance = { ownerId };
+  switch (a.kind) {
+    case 'payment':
+      await financeOwnWork(financeBankAnswer, tx, ctx, { bankLineId: a.bankLineId, body: a.body }, finance);
+      return;
+    case 'supplier':
+      await financeOwnWork(
+        financeSupplierChoice,
+        tx,
+        ctx,
+        { counterpartyId: a.counterpartyId, body: a.body },
+        finance,
+      );
+      return;
+    case 'business':
+      await financeOwnWork(
+        financeRouteDossier,
+        tx,
+        ctx,
+        { dossierId: a.dossierId, expectedVersion: a.expectedVersion, administrationId: a.administrationId },
+        finance,
+      );
+      return;
+    case 'business_group': {
+      const done = await financeOwnWork(financeAnswerGroup, tx, ctx, a.body, finance);
+      // Every document of it answered elsewhere or changed: nothing of what the card showed is left to answer.
+      if (done.done === 0) throw financeError('stale', 'These documents changed since.');
+      return;
+    }
+    case 'receipt':
+      await financeOwnWork(financeItemAnswer, tx, ctx, a.body, finance);
+      return;
+    case 'setup_later':
+      await financeOwnWork(
+        financeSetupDismiss,
+        tx,
+        ctx,
+        { administrationId: a.administrationId, key: a.key, later: true },
+        finance,
+      );
+      return;
+  }
+}
+
+function refusalOf(at: number, error: ApiError): FinanceAnswersDone['refused'][number] {
+  const details = (error.extra.details ?? {}) as JsonObject;
+  const code = typeof details.code === 'string' ? details.code : error.code;
+  return { at, code: code.slice(0, 60), reason: error.message.slice(0, 200) || null };
+}
+
+/**
+ * What the assistant reads after the yes (how many were used, and each one left as it was: who, which day, why), and
+ * the one line posted in the owner's language when it can't be woken.
+ */
+function resultText(
+  locale: string | null,
+  answers: readonly ReadyAnswer[],
+  done: FinanceAnswersDone,
+): { text: string; line: string } {
+  const t: Words = (key, vars) => tServer(null, key, vars);
+  const left = done.refused.map((r) =>
+    t('finance.answers.refused', {
+      what: itemWords((answers[r.at] as ReadyAnswer).shown, t, null),
+      reason: r.reason ?? r.code,
+    }),
+  );
+  const line = (lang: string | null) =>
+    [
+      tpServer(lang, 'finance.answers.result', done.done, { count: done.done }),
+      left.length ? tpServer(lang, 'finance.answers.leftCount', left.length, { count: left.length }) : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  return { text: [line(null), ...left].join(' '), line: line(locale) };
+}
+
+/**
+ * Many of To do's answers at once, on the owner's yes to the one card: each through the owner's own command, in a
+ * savepoint of its own, so one refused leaves nothing behind and the rest go on. The assistant is then woken with what
+ * was used and what was left, so it carries on with the owner where they were.
+ */
+export const financeAnswerBatch = financeCommand({
+  name: 'finance_answer_batch',
+  schema: FinanceAnswerBatch,
+  assistant: askAnswers,
+  async apply(tx, ctx, input, { ownerId }): Promise<FinanceAnswersDone> {
+    let done = 0;
+    const refused: FinanceAnswersDone['refused'] = [];
+    for (const [at, answer] of input.answers.entries()) {
+      try {
+        await ctx.attempt(() => useAnswer(tx, ctx, answer, ownerId));
+        done++;
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        refused.push(refusalOf(at, error));
+      }
+    }
+    const outcome = { done, refused };
+    const approvalId = ctx.approvalId;
+    if (approvalId && ctx.actor.kind === 'agent') {
+      const services = ctx.services;
+      const burrowId = ctx.burrow.id;
+      const agentId = ctx.actor.id;
+      ctx.after(async () => {
+        const [row] = await services.db
+          .select({ conversationId: approvals.conversationId })
+          .from(approvals)
+          .where(eq(approvals.id, approvalId));
+        if (!row?.conversationId) return;
+        const locale = await financeOwnerLocale(services.db, burrowId);
+        const said = resultText(locale, input.answers, outcome);
+        await answerAfterApproval(services, {
+          burrowId,
+          agentId,
+          approvalId,
+          postIn: row.conversationId,
+          threadRootId: await approvalThread(services.db, approvalId, row.conversationId).catch(() => null),
+          result: grantedResult('done', said.text),
+          fallback: said.line,
+        });
+      });
+    }
+    return outcome;
+  },
+});

@@ -6,6 +6,7 @@
  */
 export * from './address.js';
 export * from './ai-reading.js';
+export * from './answer-batch.js';
 export * from './answers.js';
 export * from './banks.js';
 export * from './booking.js';

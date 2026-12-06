@@ -47,6 +47,7 @@ import { ChevronRight } from 'lucide-react';
 import { type ComponentType, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { AskAssistantTodo } from './AskAssistantTodo';
 import { readDismissedAiHints, todoAiHintRows, writeDismissedAiHints } from './aiReadingModel';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
 import { BeforeStartGroup } from './BeforeStartTodo';
@@ -656,6 +657,7 @@ export function TodoTab({
 
   return (
     <div className={fin.body} data-finance-todo="">
+      <AskAssistantTodo burrow={burrow} show={loaded && !empty} fmt={fmt} />
       {loaded && !empty && !filtered ? (
         <div className={calm.topRow}>
           <ReviewLink search={search.admin ? { admin: search.admin } : {}} className={cx(fin.btn, fin.small)}>

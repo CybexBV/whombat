@@ -1,0 +1,152 @@
+/**
+ * The words of the assistant's help with To do (`finance/assistant/answers.ts`, `add-document.ts`): the card that carries
+ * many of To do's answers at once, and what the box tells the assistant after the owner's yes. As every Finance card:
+ * its title and the assistant's line above it name no amounts or names, its question names nothing at all, and the
+ * lines name every item and its answer in plain words a non-bookkeeper reads (no account numbers, no codes).
+ */
+import { splitPairs } from './pairs';
+
+export const FINANCE_HELP = splitPairs({
+  'finance.card.answers.title': [
+    { one: 'Answer {count} question in Finance', other: 'Answer {count} questions in Finance' },
+    { one: '{count} vraag in Financiën beantwoorden', other: '{count} vragen in Financiën beantwoorden' },
+  ],
+  'finance.card.answers.question': ['Use these answers?', 'Deze antwoorden gebruiken?'],
+  'finance.card.answers.ask': [
+    {
+      one: 'I put your answer on one card. Check it and say yes. To change it, say no and tell me how.',
+      other:
+        'I put your {count} answers on one card. Check them and say yes. To change one, say no and tell me which.',
+    },
+    {
+      one: 'Ik heb je antwoord op één kaart gezet. Kijk het na en zeg ja. Wil je het anders? Zeg nee en vertel me hoe.',
+      other:
+        'Ik heb je {count} antwoorden op één kaart gezet. Kijk ze na en zeg ja. Wil je er een anders? Zeg nee en vertel me welke.',
+    },
+  ],
+  // In the card's explainer, after what every Finance card says.
+  'finance.card.answers.after': [
+    'Each answer is used as your own tap would. One that changed since is left as it is.',
+    'Elk antwoord wordt gebruikt zoals je eigen tik. Wat intussen veranderd is, blijft zoals het is.',
+  ],
+  'finance.card.answers.each': ['One by one:', 'Een voor een:'],
+
+  // Group lines: how many items take one answer, with their total when they share a currency.
+  'finance.card.answers.paymentsOut': [
+    { one: '{count} payment to {party} → {answer}', other: '{count} payments to {party} → {answer}' },
+    { one: '{count} betaling aan {party} → {answer}', other: '{count} betalingen aan {party} → {answer}' },
+  ],
+  'finance.card.answers.paymentsIn': [
+    { one: '{count} payment from {party} → {answer}', other: '{count} payments from {party} → {answer}' },
+    { one: '{count} betaling van {party} → {answer}', other: '{count} betalingen van {party} → {answer}' },
+  ],
+  'finance.card.answers.documents': [
+    { one: '{count} document → {answer}', other: '{count} documents → {answer}' },
+    { one: '{count} document → {answer}', other: '{count} documenten → {answer}' },
+  ],
+  'finance.card.answers.receipts': [
+    { one: '{count} receipt → {answer}', other: '{count} receipts → {answer}' },
+    { one: '{count} bon → {answer}', other: '{count} bonnen → {answer}' },
+  ],
+  'finance.card.answers.groupTo': [
+    {
+      one: '{count} document addressed to {name} → {answer}',
+      other: '{count} documents addressed to {name} → {answer}',
+    },
+    {
+      one: '{count} document gericht aan {name} → {answer}',
+      other: '{count} documenten gericht aan {name} → {answer}',
+    },
+  ],
+  'finance.card.answers.groupFrom': [
+    { one: '{count} document from {name} → {answer}', other: '{count} documents from {name} → {answer}' },
+    { one: '{count} document van {name} → {answer}', other: '{count} documenten van {name} → {answer}' },
+  ],
+  'finance.card.answers.supplier': [
+    'Invoices from {party} in {business} → {answer}',
+    'Facturen van {party} in {business} → {answer}',
+  ],
+  'finance.card.answers.setup': ['{business}: {what} → {answer}', '{business}: {what} → {answer}'],
+  'finance.card.answers.total': ['{line} · {total}', '{line} · {total}'],
+  // One item under the groups.
+  'finance.card.answers.item': ['{what} → {answer}', '{what} → {answer}'],
+  'finance.card.answers.someone': ['someone', 'iemand'],
+  'finance.card.answers.unknown': ['a document', 'een document'],
+
+  // A payment's answers, in the owner's words.
+  'finance.card.answers.a.own_transfer': ['between your own accounts', 'tussen je eigen rekeningen'],
+  'finance.card.answers.a.vat': ['VAT for {period}', 'btw over {period}'],
+  'finance.card.answers.a.vpb': ['corporate tax for {year}', 'vennootschapsbelasting over {year}'],
+  'finance.card.answers.a.payroll.net_salary': ['salary for {period}', 'salaris over {period}'],
+  'finance.card.answers.a.payroll.payroll_tax': ['payroll tax for {period}', 'loonheffing over {period}'],
+  'finance.card.answers.a.payroll.pension': ['pension for {period}', 'pensioen over {period}'],
+  'finance.card.answers.a.money_to_you': ['money to you', 'geld naar jou'],
+  'finance.card.answers.a.money_from_you': ['money from you', 'geld van jou'],
+  'finance.card.answers.a.current_account': [
+    'money between you and {business}',
+    'geld tussen jou en {business}',
+  ],
+  'finance.card.answers.a.for_accountant': [
+    'to sort out with your accountant',
+    'uitzoeken met je boekhouder',
+  ],
+  'finance.card.answers.a.decide_later': ['decide later', 'later beslissen'],
+  'finance.card.answers.a.receipt_lost': ['{category}, receipt lost', '{category}, bon kwijt'],
+  'finance.card.answers.a.no_receipt_kind': [
+    '{category}, no receipt for this',
+    '{category}, hier hoort geen bon bij',
+  ],
+  'finance.card.answers.a.usual': ['its usual category', 'de gewone categorie'],
+
+  // A supplier's choices.
+  'finance.card.answers.c.software': ['Software', 'Software'],
+  'finance.card.answers.c.hosting': ['Hosting', 'Hosting'],
+  'finance.card.answers.c.phone_internet': ['Phone and internet', 'Telefoon en internet'],
+  'finance.card.answers.c.accountant': ['Accountant', 'Boekhouder'],
+  'finance.card.answers.c.energy': ['Energy', 'Energie'],
+  'finance.card.answers.c.office': ['Office supplies', 'Kantoorartikelen'],
+  'finance.card.answers.c.equipment': ['Equipment', 'Apparatuur'],
+  'finance.card.answers.c.travel': ['Travel', 'Reizen'],
+  'finance.card.answers.c.insurance': ['Insurance', 'Verzekering'],
+  'finance.card.answers.c.for_accountant': [
+    'to sort out with your accountant',
+    'uitzoeken met je boekhouder',
+  ],
+
+  // A document's business, and how a receipt was paid.
+  'finance.card.answers.private': ['private, not for a business', 'privé, niet voor een bedrijf'],
+  'finance.card.answers.r.own_money': ['paid with my own money', 'betaald met mijn eigen geld'],
+  'finance.card.answers.r.cash': ['paid from the business’s cash', 'betaald uit de kas van het bedrijf'],
+  'finance.card.answers.r.later': ['ask again later', 'later nog eens vragen'],
+
+  // A setup question put off.
+  'finance.card.answers.s.later': ['ask again in four weeks', 'over vier weken weer vragen'],
+  'finance.card.answers.s.no_statements': ['bank statements of {account}', 'afschriften van {account}'],
+  'finance.card.answers.s.statements_stop': [
+    'newer bank statements of {account}',
+    'nieuwere afschriften van {account}',
+  ],
+  'finance.card.answers.s.opening_balance': ['starting figures', 'beginstand'],
+  'finance.card.answers.s.earlier_returns': ['VAT returns already filed', 'al ingediende btw-aangiftes'],
+  'finance.card.answers.s.account': ['a bank account', 'een bankrekening'],
+
+  // After the yes: what the assistant reads, and the line posted in its place when it can't be woken.
+  'finance.answers.result': [
+    { one: 'Used {count} answer.', other: 'Used {count} answers.' },
+    { one: '{count} antwoord gebruikt.', other: '{count} antwoorden gebruikt.' },
+  ],
+  'finance.answers.leftCount': [
+    {
+      one: 'One changed since and was left as it was.',
+      other: '{count} changed since and were left as they were.',
+    },
+    {
+      one: 'Eén was intussen veranderd en is gelaten zoals het was.',
+      other: '{count} waren intussen veranderd en zijn gelaten zoals ze waren.',
+    },
+  ],
+  'finance.answers.refused': [
+    'Left as it was: {what} ({reason}).',
+    'Gelaten zoals het was: {what} ({reason}).',
+  ],
+});

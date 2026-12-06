@@ -29,6 +29,10 @@ by the same rules (`servesTool`), reading only what that tool's rule needs; each
 person once. Writes that belong to the account rather than the burrow use
 `transactAccount`.
 
+A command that does several independent pieces of work may run each in a savepoint (`ctx.attempt(work)`): when one
+throws, the database rolls back to before it, and the events, ids and hooks it queued are dropped with it, so a refused
+piece leaves nothing behind while the rest commits. Finance's card of many answers runs each answer this way.
+
 Posting a message queues its agent turns in the same transaction, after attachments and model choice are stored.
 “More detail” and an answer resuming a waiting run save their markers and jobs together. A crash after the commit
 leaves a durable turn for the runner; retrying the message does not create another one.

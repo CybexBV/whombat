@@ -163,6 +163,31 @@ class Session implements TxSession {
     this.backgroundHooks.push({ what, hook, key });
   }
 
+  async attempt<R>(work: () => Promise<R>): Promise<R> {
+    const mark = {
+      outbox: this.outbox.length,
+      ids: this.ids.length,
+      before: this.beforeHooks.length,
+      beforePublish: this.beforePublishHooks.length,
+      completions: this.completions.length,
+      hooks: this.hooks.length,
+      background: this.backgroundHooks.length,
+    };
+    try {
+      return await this.tx.transaction(() => work());
+    } catch (error) {
+      // The savepoint took its rows back: the events, frames and hooks it gathered go with them.
+      this.outbox.length = mark.outbox;
+      this.ids.length = mark.ids;
+      this.beforeHooks.length = mark.before;
+      this.beforePublishHooks.length = mark.beforePublish;
+      this.completions.length = mark.completions;
+      this.hooks.length = mark.hooks;
+      this.backgroundHooks.length = mark.background;
+      throw error;
+    }
+  }
+
   /**
    * Snapshots committed frames for after-commit delivery on the in-process realtime bus without writing
    * to the retired Postgres `outbox` table. Deep-copies each payload via JSON so post-commit mutations
@@ -459,6 +484,7 @@ export function applyContext(session: TxSession, parts: ContextParts): ApplyCont
     complete: (hook) => session.complete(hook),
     after: (hook) => session.after(hook),
     background: (what, hook, key) => session.background(what, hook, key),
+    attempt: (work) => session.attempt(work),
     get eventIds() {
       return session.eventIds;
     },

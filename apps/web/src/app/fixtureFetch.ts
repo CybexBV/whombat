@@ -51,6 +51,7 @@ import { createEssentialsSettingsFixtures } from './essentialsSettingsFixtures';
 import { createExposureFixtures } from './exposureFixtures';
 import { createFeedbackChatFixtures } from './feedbackChatFixtures';
 import { createFilesWorld, type FilesWorld, handleFilesRequest, markMessageFiles } from './filesFixtures';
+import { financeAssistantSeeded } from './financeFixtureAssistant';
 import { createFinanceFixtures, type FinanceFixtureKind } from './financeFixtures';
 import { type FirstDayFixture, firstDayFixtureOf } from './firstDayFixtures';
 import { createGatewayFixtures, type GatewayFixtureKind } from './gatewayFixtures';
@@ -850,6 +851,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       council: councilSeeded(options.council),
       delegation: delegationSeeded(options.delegation),
       code: codeSeeded(options.code),
+      financeAssistant: financeAssistantSeeded(),
       ...(firstDay ? { firstDay } : {}),
     });
     const discussPath = `/burrows/${burrow.slug}/needs-you/discuss`;
