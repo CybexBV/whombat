@@ -226,6 +226,11 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
               enabled: true,
               quarterReport: { ...data.euKor.quarterReport, required: true },
             },
+            distanceSales: {
+              ...data.distanceSales,
+              thisYear: 750_000,
+              status: 'near',
+            },
           });
         }
         return res;

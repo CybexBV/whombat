@@ -104,6 +104,11 @@ export const FinancePackageFileSource = z.discriminatedUnion('kind', [
     from: FinanceDate,
     to: FinanceDate,
   }),
+  z.object({
+    kind: z.literal('missing_invoices'),
+    from: FinanceDate,
+    to: FinanceDate,
+  }),
 ]);
 export type FinancePackageFileSource = z.infer<typeof FinancePackageFileSource>;
 

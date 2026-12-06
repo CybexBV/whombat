@@ -71,6 +71,7 @@ import {
 } from './financeFixtureIcpKor';
 import { seedItemPayment } from './financeFixtureItemPayment';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
+import { enrichFixtureOverviewFigures } from './financeFixtureMoneyPicture';
 import {
   fixtureAnswerSameSupplier,
   fixtureSameSupplier,
@@ -853,8 +854,28 @@ export function createFinanceFixtures(
             deadlines,
           });
           const thresholds = fixtureOverviewThresholds(a, day);
-          const shown = figures ? { ...figures, setAside: vatFiling.setAside(a.id) } : figures;
-          businesses.push(shown && thresholds.length > 0 ? { ...shown, thresholds } : shown);
+          const enriched = figures
+            ? enrichFixtureOverviewFigures(
+                world,
+                a,
+                {
+                  ...figures,
+                  setAside: vatFiling.setAside(a.id, {
+                    vat5g,
+                    result: figures.result.amount,
+                    beforeCorporateTax: figures.result.beforeCorporateTax,
+                    today: day,
+                  }),
+                },
+                {
+                  today: day,
+                  items: open.items,
+                  isFiled: (p) => vatFiling.isFiled(a.id, p),
+                  toReview: a.id === TRADE ? 0 : vat.toReview.length,
+                },
+              )
+            : figures;
+          businesses.push(enriched && thresholds.length > 0 ? { ...enriched, thresholds } : enriched);
         }
         return json({ businesses });
       }

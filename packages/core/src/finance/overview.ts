@@ -26,7 +26,7 @@ export interface ProfitAndLoss {
 
 /**
  * Profit and loss over a trial balance's days, from what moved in the period (debit and credit, not the opening):
- * revenue is credit minus debit, an expense debit minus credit. Accounts that didn't move are left out.
+ * revenue is credit minus debit, an expense debit minus credit. Accounts that net to zero are left out.
  */
 export function profitAndLoss(balance: Pick<TrialBalance, 'rows'>): ProfitAndLoss {
   const revenue: ProfitLossRow[] = [];
@@ -34,7 +34,7 @@ export function profitAndLoss(balance: Pick<TrialBalance, 'rows'>): ProfitAndLos
   for (const row of balance.rows) {
     if (row.type !== 'revenue' && row.type !== 'expense') continue;
     const amount = movement(row);
-    if (amount === 0 && row.debit === 0 && row.credit === 0) continue;
+    if (amount === 0) continue;
     (row.type === 'revenue' ? revenue : expenses).push({
       code: row.code,
       name: row.name,

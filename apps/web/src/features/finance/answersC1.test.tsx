@@ -396,6 +396,12 @@ describe('Overview, VAT return, and Reports → For your accountant', () => {
       },
     });
 
+    const whyBtn = await waitFor(() => {
+      const btn = document.querySelector<HTMLButtonElement>('[data-business-why]');
+      if (!btn) throw new Error('missing card why button');
+      return btn;
+    });
+    await userEvent.setup().click(whyBtn);
     await waitFor(() => {
       expect(document.querySelector('[data-result-before-vpb]')).not.toBeNull();
       expect(document.querySelector('[data-result-waiting="3"]')?.textContent).toContain('3');

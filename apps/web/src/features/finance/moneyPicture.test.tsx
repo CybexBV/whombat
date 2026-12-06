@@ -1,0 +1,345 @@
+/**
+ * Web tests for Finance's money picture row, *Why?* breakdown, foreign-currency-only bank balance, fixture per-business
+ * *Keep aside*, *Complete up to {day}*, *Ready for your accountant* checklist with visible package download, and
+ * Reports in 4 views with accountant sub-views, EU B2B ICP gating, VAT details fold, 70 % threshold hiding and
+ * zero-net P&L line omission.
+ */
+import { waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { FinanceBusinessFigures, FinanceVatFilingView, VatThresholdsReport } from '@whombat/core';
+import { FINANCE_MONEY_PICTURE_MINOR } from '@whombat/protocol/session';
+import { describe, expect, it } from 'vitest';
+import type { AppServices } from '../../app/services';
+import { pinMockDate } from '../../test/clock';
+import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
+import { mockedServices, renderApp } from '../../test/renderApp';
+
+pinMockDate();
+
+const HOLD = 'fad_fxholding';
+const TRADE = 'fad_fxtrading';
+
+function withProtocolMinor(services: AppServices, minor: number): AppServices {
+  const session = services.client.session;
+  if (!session) return services;
+  const origState = session.state.bind(session);
+  let lastRaw: ReturnType<typeof origState> | null = null;
+  let lastWrapped: ReturnType<typeof origState> | null = null;
+  session.state = () => {
+    const raw = origState();
+    if (raw === lastRaw && lastWrapped) return lastWrapped;
+    lastRaw = raw;
+    lastWrapped =
+      raw.status === 'open'
+        ? { ...raw, info: { ...raw.info, protocol: { major: raw.info.protocol.major, minor } } }
+        : raw;
+    return lastWrapped;
+  };
+  return services;
+}
+
+function open(
+  url: string,
+  minor = FINANCE_MONEY_PICTURE_MINOR,
+  answer?: (call: RecordedCall, response: Response) => Response | Promise<Response>,
+) {
+  const { fetch, calls } = recordingWorld({ finance: 'seeded' }, answer);
+  const services = withProtocolMinor(mockedServices(fetch, { protocolMinor: minor }), minor);
+  const app = renderApp(url, services);
+  return { app, calls, services };
+}
+
+describe('Overview money picture, completeness, foreign bank balances and per-business Keep aside', () => {
+  it('shows Yours to spend, Keep aside (with rough tax estimate) and Coming in across all businesses, unfolds Why?, and fixes Trading Keep aside', async () => {
+    const user = userEvent.setup();
+    open('/finance');
+
+    const row = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-money-picture]');
+      if (!el) throw new Error('money picture not rendered');
+      return el;
+    });
+
+    const spendable = row.querySelector('[data-money-spendable]');
+    const keepAside = row.querySelector('[data-money-keep-aside]');
+    const comingIn = row.querySelector('[data-money-cell="comingIn"]') as HTMLAnchorElement | null;
+    expect(spendable).toBeTruthy();
+    expect(Number(keepAside?.getAttribute('data-money-keep-aside'))).toBeGreaterThan(0);
+    expect(row.querySelector('[data-money-estimated]')).toBeTruthy();
+    expect(comingIn?.getAttribute('href')).toContain('/finance/reports');
+    expect(comingIn?.getAttribute('href')).toContain('report=open');
+
+    // Why? unfolds the plain arithmetic lines.
+    expect(row.querySelector('[data-money-why-panel]')).toBeNull();
+    await user.click(row.querySelector('[data-money-why]') as HTMLButtonElement);
+    const panel = row.querySelector('[data-money-why-panel]') as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(panel.querySelector('[data-money-why-row="bank"]')).toBeTruthy();
+    expect(panel.querySelector('[data-money-why-row="vat"]')).toBeTruthy();
+    expect(panel.querySelector('[data-money-why-row="tax-estimate"]')).toBeTruthy();
+    expect(panel.querySelector('[data-money-why-row="bills"]')).toBeTruthy();
+    expect(panel.querySelector('[data-money-why-row="total"]')).toBeTruthy();
+
+    // Fixture bug fix: Example Trading shows €0 to keep aside + €214 VAT refund, never Holding's €1,361.
+    const tradeCard = document.querySelector(`[data-finance-business="${TRADE}"]`) as HTMLElement;
+    const tradeAside = tradeCard.querySelector('[data-set-aside]') as HTMLElement;
+    expect(tradeAside.getAttribute('data-set-aside')).toBe('0');
+    expect(tradeCard.querySelector('[data-set-aside-refund="21400"]')).toBeTruthy();
+
+    // Holding shows Complete up to {day}; Trading shows Not complete yet with its one-line blocker.
+    const holdCard = document.querySelector(`[data-finance-business="${HOLD}"]`) as HTMLElement;
+    const holdComplete = holdCard.querySelector('[data-complete-up-to]');
+    expect(holdComplete?.getAttribute('data-complete-up-to')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const tradeComplete = tradeCard.querySelector('[data-complete-up-to]');
+    expect(tradeComplete?.getAttribute('data-complete-up-to')).toBe('none');
+    expect(tradeComplete?.getAttribute('data-complete-blocker')).toBeTruthy();
+  });
+
+  it('shows No euro balance and the foreign currency balance on a EUR business with only a USD bank account', async () => {
+    open(`/finance?admin=${HOLD}`, FINANCE_MONEY_PICTURE_MINOR, async (call, res) => {
+      if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
+        const body = (await res.json()) as { businesses: FinanceBusinessFigures[] };
+        return jsonAnswer({
+          businesses: body.businesses.map((b) =>
+            b.administrationId === HOLD
+              ? {
+                  ...b,
+                  bank: {
+                    amount: 0,
+                    at: null,
+                    accounts: 0,
+                    unexplained: null,
+                    withoutStatements: 0,
+                    otherCurrencies: [
+                      {
+                        currency: 'USD',
+                        amount: 125_000,
+                        at: '2026-09-10',
+                        accounts: 1,
+                        withoutStatements: 0,
+                      },
+                    ],
+                  },
+                }
+              : b,
+          ),
+        });
+      }
+      return res;
+    });
+
+    const bankTile = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-bank-foreign-only]');
+      if (!el) throw new Error('foreign-only bank tile not rendered');
+      return el;
+    });
+    expect(bankTile.textContent).toMatch(/No euro balance/i);
+    expect(bankTile.textContent).toContain('1,250.00');
+    expect(document.querySelector('[data-money-foreign-only]')?.textContent).toMatch(/No euro balance/i);
+  });
+
+  it('shows stale bank balance warning when statements are older than 7 days and renders Ready for your accountant on Overview', async () => {
+    open(`/finance?admin=${HOLD}`, FINANCE_MONEY_PICTURE_MINOR, async (call, res) => {
+      if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
+        const body = (await res.json()) as { businesses: FinanceBusinessFigures[] };
+        return jsonAnswer({
+          businesses: body.businesses.map((b) =>
+            b.administrationId === HOLD
+              ? {
+                  ...b,
+                  bank: {
+                    amount: 2_841_250,
+                    at: '2026-08-10',
+                    accounts: 1,
+                    unexplained: null,
+                    withoutStatements: 0,
+                  },
+                  periodReadiness: {
+                    period: '2026-Q3',
+                    from: '2026-07-01',
+                    to: '2026-09-30',
+                    due: '2026-10-31',
+                    packagePeriod: '2026-Q3',
+                    filed: false,
+                    statementsCovered: true,
+                    statementGapsCount: 0,
+                    noBankAccounts: false,
+                    unexplainedPayments: 2,
+                    waitingDocuments: 1,
+                    reviewLines: 0,
+                    hasAccountantFigures: true,
+                    differencesOpen: 1,
+                    vatGuesses: 3,
+                    ready: false,
+                  },
+                }
+              : b,
+          ),
+        });
+      }
+      return res;
+    });
+
+    await waitFor(() => expect(document.querySelector('[data-money-stale="2026-08-10"]')).toBeTruthy());
+    const readiness = document.querySelector('[data-period-readiness="2026-Q3"]') as HTMLElement;
+    expect(readiness).toBeTruthy();
+    expect(
+      readiness.querySelector('[data-readiness-item="statements"]')?.getAttribute('data-readiness-ok'),
+    ).toBe('1');
+    expect(readiness.querySelector('[data-readiness-item="payments"]')?.textContent).toContain('2');
+    expect(readiness.querySelector('[data-readiness-item="documents"]')?.textContent).toContain('1');
+    expect(readiness.querySelector('[data-readiness-item="differences"]')?.textContent).toContain('1');
+    expect(readiness.querySelector('[data-readiness-item="vat-guesses"]')?.textContent).toContain('3');
+    expect(readiness.querySelector('[data-export-package="2026-Q3"]')).toBeTruthy();
+  });
+});
+
+describe('Simpler Reports: 4 views, accountant sub-views, ICP gating, VAT details fold, 70% thresholds and P&L zero-net', () => {
+  it('shows 4 top-level report views, omits €0.00 P&L rows, and shows Opgaaf ICP only for EU B2B businesses', async () => {
+    const user = userEvent.setup();
+    const first = open(`/finance/reports?admin=${HOLD}`);
+
+    const topNav = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-report-top-nav]');
+      if (!el) throw new Error('top nav missing');
+      return el;
+    });
+    const topButtons = within(topNav).getAllByRole('button');
+    expect(topButtons).toHaveLength(4);
+
+    // Profit and loss omits 4500 Printing and paper which netted to €0.00.
+    await waitFor(() => expect(document.querySelector('[data-account="8000"]')).toBeTruthy());
+    expect(document.querySelector('[data-account="4500"]')).toBeNull();
+
+    // Open invoices labels sections "Money coming in" and "Bills to pay".
+    await user.click(topNav.querySelector('[data-report="open"]') as HTMLButtonElement);
+    await waitFor(() => expect(document.querySelector('[data-open-items="receivable"]')).toBeTruthy());
+    expect(document.querySelector('[data-open-items="receivable"]')?.textContent).toMatch(/Money coming in/i);
+    expect(document.querySelector('[data-open-items="payable"]')?.textContent).toMatch(/Bills to pay/i);
+
+    // For your accountant on Holding (no EU B2B sales): shows 4 sub-views and hides Opgaaf ICP.
+    await user.click(topNav.querySelector('[data-report-group="accountant"]') as HTMLButtonElement);
+    const subNav = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-accountant-subnav]');
+      if (!el) throw new Error('subnav missing');
+      return el;
+    });
+    expect(subNav.querySelector('[data-report-sub="accountant"]')).toBeTruthy();
+    expect(subNav.querySelector('[data-report-sub="trial"]')).toBeTruthy();
+    expect(subNav.querySelector('[data-report-sub="bookings"]')).toBeTruthy();
+    expect(subNav.querySelector('[data-report-sub="compare"]')).toBeTruthy();
+    await waitFor(() => expect(subNav.querySelector('[data-report-sub="icp"]')).toBeNull());
+    first.app.unmount();
+
+    // For your accountant on Trading (has EU B2B sales): shows Opgaaf ICP.
+    open(`/finance/reports?admin=${TRADE}&report=accountant`);
+    await waitFor(() =>
+      expect(document.querySelector('[data-accountant-subnav] [data-report-sub="icp"]')).toBeTruthy(),
+    );
+  });
+
+  it('keeps old report URLs working (?report=trial, ?report=compare, /finance/journal)', async () => {
+    const a = open(`/finance/reports?admin=${HOLD}&report=trial`);
+    await waitFor(() => expect(document.querySelector('[data-finance-report="trial"]')).toBeTruthy());
+    expect(
+      document
+        .querySelector('[data-accountant-subnav] [data-report-sub="trial"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true');
+    a.app.unmount();
+
+    open(`/finance/journal?admin=${HOLD}`);
+    await waitFor(() => expect(document.querySelector('[data-finance-report="bookings"]')).toBeTruthy());
+  });
+
+  it('shows Ready for your accountant checklist on VAT return, folds debit/credit preview behind Accounting details, and hides thresholds below 70%', async () => {
+    const user = userEvent.setup();
+    open(
+      `/finance/reports?admin=${HOLD}&report=vat&period=2026-Q2`,
+      FINANCE_MONEY_PICTURE_MINOR,
+      async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/finance/reports/thresholds')) {
+          const data = (await res.json()) as VatThresholdsReport;
+          return jsonAnswer({
+            ...data,
+            kor: {
+              ...data.kor,
+              thisYear: 500_000, // 25 % of €20,000 -> hidden
+              status: 'ok',
+              thisYearExceeded: false,
+              previousYearExceeded: false,
+              crossingSale: null,
+              korEndedOn: null,
+              needsVat: { count: 0, amount: 0, entries: [] },
+              exemptToCheck: { count: 0, amount: 0, entries: [] },
+              incomeToCheck: { count: 0, amount: 0, entries: [] },
+              toReview: { count: 0, amount: 0, entries: [] },
+            },
+            euKor: {
+              ...data.euKor,
+              enabled: false,
+              appliedQuarters: [],
+              thisYear: 0,
+              status: 'ok',
+              thisYearExceeded: false,
+              previousYearExceeded: false,
+            },
+            distanceSales: {
+              ...data.distanceSales,
+              thisYear: 100_000, // 10 % of €10,000 -> hidden
+              status: 'ok',
+              thisYearExceeded: false,
+              previousYearExceeded: false,
+              optedForeign: false,
+              foreignVat: false,
+              toCheck: { count: 0, amount: 0, entries: [] },
+            },
+          });
+        }
+        if (call.method === 'GET' && call.path.endsWith('/finance/vat/filings')) {
+          const view = (await res.json()) as FinanceVatFilingView;
+          return jsonAnswer({
+            ...view,
+            readiness: {
+              period: '2026-Q2',
+              from: '2026-04-01',
+              to: '2026-06-30',
+              due: '2026-07-31',
+              packagePeriod: '2026-Q2',
+              filed: false,
+              statementsCovered: true,
+              statementGapsCount: 0,
+              noBankAccounts: false,
+              unexplainedPayments: 0,
+              waitingDocuments: 0,
+              reviewLines: 0,
+              hasAccountantFigures: true,
+              differencesOpen: 0,
+              vatGuesses: 1,
+              ready: true,
+            },
+          });
+        }
+        return res;
+      },
+    );
+
+    const readiness = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-period-readiness="2026-Q2"]');
+      if (!el) throw new Error('readiness card missing');
+      return el;
+    });
+    expect(readiness.getAttribute('data-readiness-ready')).toBe('1');
+    expect(readiness.querySelector('[data-readiness-item="vat-guesses"]')?.textContent).toContain('1');
+    expect(readiness.querySelector('[data-export-package="2026-Q2"]')).toBeTruthy();
+
+    // Debit/credit table is folded until Accounting details is clicked.
+    const filingCard = document.querySelector('[data-vat-filing="open"]') as HTMLElement;
+    expect(filingCard.querySelector('[data-vat-preview="lines"]')).toBeNull();
+    await user.click(filingCard.querySelector('[data-vat-accounting-details]') as HTMLButtonElement);
+    expect(filingCard.querySelector('[data-vat-preview="lines"]')).toBeTruthy();
+
+    // All three thresholds are below 70 % and have no warnings -> threshold card stays hidden.
+    expect(document.querySelector('[data-vat-thresholds]')).toBeNull();
+  });
+});

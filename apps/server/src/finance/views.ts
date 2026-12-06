@@ -39,6 +39,7 @@ import {
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_ICP_MINOR,
+  FINANCE_MONEY_PICTURE_MINOR,
   FINANCE_NAME_MATCH_MINOR,
   FINANCE_NO_DRAFT_REASON_MINOR,
   FINANCE_NUMBERLESS_MINOR,
@@ -212,6 +213,14 @@ export const readsFinanceSetupLater = (minor: number | undefined): boolean =>
 /** Whether the caller reads foreign-receipt rate suggestions (`suggestedRate`) and grouped pre-start documents (`beforeStart`). */
 export const readsFinanceRatesBeforeStart = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_RATES_BEFORE_START_MINOR;
+
+/**
+ * Whether the caller reads Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough
+ * tax estimate (`payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales`, `bank.otherCurrencies`,
+ * `setAside.estimate`, and `readiness` on `finance.vatFiling`).
+ */
+export const readsFinanceMoneyPicture = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_MONEY_PICTURE_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

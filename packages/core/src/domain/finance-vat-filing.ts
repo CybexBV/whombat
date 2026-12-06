@@ -21,6 +21,7 @@ import {
   VatRubric,
   VatRubricRow,
 } from './finance.js';
+import { FinancePeriodReadiness } from './finance-money-picture.js';
 import { FinanceTaxAssessmentKind } from './finance-set-aside.js';
 
 const Name = z.string().trim().min(1).max(200);
@@ -260,6 +261,8 @@ export const FinanceVatFilingView = z.object({
   periods: z.array(PeriodKey).max(240),
   /** For a filed return whose 5g changed since. */
   correction: VatFilingCorrection.nullable(),
+  /** Short accountant-readiness checklist for this period (omitted below FINANCE_MONEY_PICTURE_MINOR). */
+  readiness: FinancePeriodReadiness.optional(),
 });
 export type FinanceVatFilingView = z.infer<typeof FinanceVatFilingView>;
 

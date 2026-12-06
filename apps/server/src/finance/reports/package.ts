@@ -83,6 +83,11 @@ import {
 } from './csv';
 import { type ExifStripResult, preparePackageCopy } from './exif-strip';
 import {
+  formatMissingInvoicesCsv,
+  type MissingInvoicePackageRow,
+  type MissingInvoicesReader,
+} from './missing-invoices-package';
+import {
   formatEvidenceCsv,
   loadPackageOriginals,
   type PackagedOriginalOutcome,
@@ -139,6 +144,8 @@ export interface PeriodPackageOptions {
   journalPageRows?: number;
   /** Additional package sections to include (the download passes the filed VAT returns' `vat_filing` and the `icp`). */
   extraSections?: readonly PeriodPackageSection[];
+  /** Seam for Builder C's “Missing invoices” read: when provided and non-empty, adds `accountant/missing-invoices.csv`. */
+  readMissingInvoices?: MissingInvoicesReader;
 }
 
 /** One VAT return (and comparison) in the package, with its dates. */
@@ -784,6 +791,12 @@ export async function* streamPeriodPackage(
       extraData.set(sec.id, await sec.readSnapshot(tx, sectionCtx));
     }
 
+    let missingInvoices: readonly MissingInvoicePackageRow[] = [];
+    if (options.readMissingInvoices) {
+      stop();
+      missingInvoices = await options.readMissingInvoices(tx, sectionCtx);
+    }
+
     return {
       chartMap,
       maxEntryNumber,
@@ -795,6 +808,7 @@ export async function* streamPeriodPackage(
       accountantData,
       originals,
       extraData,
+      missingInvoices,
     };
   });
 
@@ -923,6 +937,14 @@ export async function* streamPeriodPackage(
         ...(snapshot.waitingPeriods.length > 0 ? { waitingPeriods: snapshot.waitingPeriods } : {}),
       },
     );
+    if (snapshot.missingInvoices.length > 0) {
+      yield csvEntry(
+        'accountant/missing-invoices.csv',
+        'accountant',
+        formatMissingInvoicesCsv(snapshot.missingInvoices, exp),
+        { kind: 'missing_invoices', from: bounds.from, to: bounds.to },
+      );
+    }
 
     // 6. The originals by folder, one at a time: each is opened (and a photo checked) before its entry starts, so a
     // file that can't be read or cleaned is listed as left out rather than written empty or with its metadata.

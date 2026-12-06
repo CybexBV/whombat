@@ -205,6 +205,13 @@ decision gets a row in the section it belongs to.
 | FIN-2423, FIN-2424 | Each To do row and Bank payment has one main button, its likeliest answer, and ⋯ with the rest, from one model. (`finance.md`) |
 | FIN-2425…FIN-2428 | To do also walks one card at a time: Book all first, then what clears most and the next return, with Skip, Back and progress. (`finance.md`) |
 | FIN-2429 | To do's number counts what the owner sees, rows and cards each once, the same on the tab and the Overview; Inbox items stay per reason. (`finance.md`) |
+| FIN-2480 | Overview opens with Yours to spend, Keep aside and Coming in (never adding open sales or VAT refunds), a Why? sum and one-line business tiles. (`finance.md`) |
+| FIN-2481 | Without a provisional tax bill for the current year, Keep aside adds a labelled rough tax estimate (VPB 19 %/25.8 %, IB 30 %) on positive euro profit. (`finance.md`) |
+| FIN-2482 | A business whose only bank accounts are in another currency shows “No euro balance” and each account in its own currency (`bank.otherCurrencies`). (`finance.md`) |
+| FIN-2483 | Each business card shows Complete up to `{day}` across statements, payments and documents, or its one-line blocker when nothing is complete yet. (`finance.md`) |
+| FIN-2484 | Each VAT period shows a Ready for your accountant checklist and a visible Download package button; the package leaves a missing-invoices CSV seam. (`finance.md`) |
+| FIN-2485 | Reports shows four views (accountant views grouped, ICP only for EU B2B), folds VAT debit/credit, hides thresholds below 70 % and omits €0.00 P&L rows. (`finance.md`) |
+| FIN-2486 | Session minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) gates the money picture, completeness, readiness, rough tax estimate and foreign bank fields. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

@@ -21,11 +21,13 @@ import type {
 } from '@whombat/core';
 import {
   addDays,
+  estimateTax,
   fiscalYearOf,
   fiscalYearRange,
   periodRange,
   VAT_NL_RUBRIC_COVERAGE,
 } from '@whombat/core/finance';
+import { fixturePeriodReadiness } from './financeFixtureMoneyPicture';
 import { RUBRIC_ROWS, TRADE, type World } from './financeFixtureWorld';
 
 /** Holding's energy bill, whose mail's own date Finance still looks up. */
@@ -123,6 +125,9 @@ export function createVatFilingFixture(world: World) {
         : [],
       filing,
       correction: null,
+      ...(admin.baseCurrency === 'EUR'
+        ? { readiness: fixturePeriodReadiness(world, admin, period, { filed: filing !== null }) }
+        : {}),
     };
   }
 
@@ -190,11 +195,23 @@ export function createVatFilingFixture(world: World) {
     return taxAssessments(body.administrationId, today);
   }
 
-  function setAside(adminId: string): FinanceSetAside {
+  function setAside(
+    adminId: string,
+    options?: {
+      vat5g?: number;
+      result?: number;
+      beforeCorporateTax?: boolean;
+      today?: string;
+    },
+  ): FinanceSetAside {
     const admin = world.admins.find((a) => a.id === adminId);
     const stoppedBeforeBooks = Boolean(admin?.endedOn && admin.endedOn < admin.startDate);
-    const owed = stoppedBeforeBooks ? 0 : Math.max(0, vat('5g'));
-    const items = (assessments.get(adminId) ?? []).map((a) => ({
+    // Per-business VAT: Example Trading claims VAT back (−€214), never borrowing Holding's €1,361.
+    const netVat = options?.vat5g ?? (adminId === TRADE ? -21400 : vat('5g'));
+    const owed = stoppedBeforeBooks ? 0 : Math.max(0, netVat);
+    const vatRefund = stoppedBeforeBooks ? 0 : Math.max(0, -netVat);
+    const saved = assessments.get(adminId) ?? [];
+    const items = saved.map((a) => ({
       kind: a.kind,
       from: a.from,
       to: a.to,
@@ -202,12 +219,38 @@ export function createVatFilingFixture(world: World) {
       paid: a.paid,
       open: Math.max(0, a.amount - a.paid),
     }));
+    let estimate: FinanceSetAside['estimate'] = null;
+    if (admin && options?.result !== undefined && options.today) {
+      const taxKind =
+        admin.formKind === 'bv' ? 'vpb' : admin.formKind === 'eenmanszaak' ? 'income_tax' : null;
+      if (taxKind) {
+        const startMonth = taxKind === 'vpb' ? admin.fiscalYearStartMonth : 1;
+        const yearRange = fiscalYearRange(fiscalYearOf(options.today, startMonth), startMonth);
+        const hasCurrent = saved.some((a) => a.kind === taxKind && a.from === yearRange.from);
+        estimate = estimateTax({
+          formKind: admin.formKind ?? null,
+          currency: admin.baseCurrency,
+          from: yearRange.from,
+          to: yearRange.to,
+          resultCents: options.result,
+          beforeCorporateTax: options.beforeCorporateTax,
+          hasAssessmentForCurrentYear: hasCurrent,
+          paidCents: 0,
+          stoppedBeforeBooks,
+        });
+      }
+    }
     return {
-      amount: owed + items.reduce((n, a) => n + a.open, 0),
+      amount: owed + items.reduce((n, a) => n + a.open, 0) + (estimate?.amount ?? 0),
       vat: owed,
-      vatRefund: 0,
+      vatRefund,
       assessments: items,
+      estimate,
     };
+  }
+
+  function isFiled(adminId: string, period: string): boolean {
+    return filed.has(`${adminId}|${period}`);
   }
 
   /** The day a purchase invoice arrived: the first of each business's came in after its quarter and asks. */
@@ -277,5 +320,5 @@ export function createVatFilingFixture(world: World) {
     return arrival(body.dossierId, today);
   }
 
-  return { view, file, undo, taxAssessments, setAssessment, setAside, arrival, setArrival };
+  return { view, file, undo, isFiled, taxAssessments, setAssessment, setAside, arrival, setArrival };
 }

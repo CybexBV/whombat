@@ -1,0 +1,539 @@
+/**
+ * Integration tests for Finance's money picture, completeness, period readiness, foreign bank balances, rough tax
+ * estimate, zero-net P&L omission, minor 109 gating, and the period package's missing-invoices seam. Needs Postgres:
+ * reads real journal lines, bank statements, bank lines, dossiers, assessments and comparisons.
+ */
+import { randomBytes } from 'node:crypto';
+import {
+  FinanceBusinessFigures,
+  FinancePackageManifest,
+  FinanceVatFilingView,
+  newId,
+  type ProposalLine,
+} from '@whombat/core';
+import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
+import { FINANCE_MONEY_PICTURE_MINOR } from '@whombat/protocol/session';
+import { eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  financeAdministrations,
+  financeBankLines,
+  financeBankStatements,
+  financeCounterparties,
+  financeDocuments,
+  financeDossiers,
+  financeReferenceVat,
+} from '../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { useTestServer } from '../test/harness';
+import { sessionFor } from '../test/tokens';
+import { readZipEntries } from '../test/zip';
+import { financeArchive } from './archive';
+import { financeOverview } from './overview';
+import { financeCsv } from './reports/csv';
+import { streamPeriodPackage } from './reports/package';
+import { financeTaxAssessmentSet } from './vat-filing/commands';
+import { vatFilingView } from './vat-filing/view';
+
+const t = useTestServer({ seed: true, app: true });
+const BASE = '/api/v1/burrows/burrow-hq/finance';
+let owner = '';
+
+const db = () => t.services.db;
+
+const call = (method: string, path: string, payload?: unknown) =>
+  t.api.inject({
+    method,
+    url: `${BASE}${path}`,
+    headers: { cookie: owner },
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+function line(
+  accountCode: string,
+  debit: number,
+  credit: number,
+  extra: Partial<ProposalLine> = {},
+): ProposalLine {
+  return {
+    accountCode,
+    debit,
+    credit,
+    description: 'Test',
+    vatCode: null,
+    vatRate: null,
+    vatBase: null,
+    sourceCurrency: null,
+    sourceAmount: null,
+    fxRate: null,
+    fxSource: null,
+    counterpartyId: null,
+    itemRef: null,
+    documentId: null,
+    bankLineId: null,
+    ...extra,
+  };
+}
+
+async function book(
+  name: string,
+  administrationId: string,
+  entryDate: string,
+  lines: ProposalLine[],
+  extra: Record<string, unknown> = {},
+) {
+  const made = await call('POST', '/proposals', {
+    administrationId,
+    kind: 'memorial',
+    entryDate,
+    description: name,
+    lines,
+    ...extra,
+  });
+  expect(made.statusCode, made.body).toBe(201);
+  const id = made.json().proposal.id as string;
+  const approved = await call('POST', `/proposals/${id}/approve`, {
+    expectedVersion: 1,
+    idempotencyKey: `k-${id}`,
+  });
+  expect(approved.statusCode, approved.body).toBe(200);
+  return approved.json().entry as { id: string; number: number };
+}
+
+async function createBusiness(name: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const res = await call('POST', '/administrations', {
+    name,
+    legalName: `${name} B.V.`,
+    legalForm: 'B.V.',
+    country: 'NL',
+    registrationId: '12345678',
+    vatId: 'NL000099998B57',
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate: '2026-01-01',
+    vatPeriod: 'quarter',
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+    formKind: 'bv',
+    vatFiling: 'returns',
+    ...extra,
+  });
+  expect(res.statusCode, res.body).toBe(201);
+  return res.json().administration.id as string;
+}
+
+async function addBank(adminId: string, iban: string, name: string, currency = 'EUR'): Promise<string> {
+  const res = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
+    iban,
+    name,
+    currency,
+    accountCode: '1100',
+  });
+  expect(res.statusCode, res.body).toBe(200);
+  return res.json().bankAccount.id as string;
+}
+
+async function insertStatement(
+  adminId: string,
+  bankAccountId: string,
+  fromDate: string,
+  toDate: string,
+  openingBalance: number,
+  closingBalance: number,
+  currency = 'EUR',
+): Promise<string> {
+  const documentId = newId('financeDocument');
+  const sha = randomBytes(32).toString('hex');
+  const now = new Date();
+  await db()
+    .insert(financeDocuments)
+    .values({
+      id: documentId,
+      burrowId: TEST_BURROW_ID,
+      sha256: sha,
+      size: 100,
+      mediaType: 'application/xml',
+      originalName: `st-${fromDate}.xml`,
+      path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
+      firstSource: 'upload',
+      receivedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+  const id = newId('financeStatement');
+  await db()
+    .insert(financeBankStatements)
+    .values({
+      id,
+      burrowId: TEST_BURROW_ID,
+      adminId,
+      bankAccountId,
+      documentId,
+      statementRef: `ST-${fromDate}-${toDate}`,
+      fromDate,
+      toDate,
+      openingBalance,
+      closingBalance,
+      currency,
+      createdAt: now,
+    });
+  return id;
+}
+
+beforeAll(async () => {
+  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+});
+
+describe('Overview money picture, foreign bank balances, tax estimates, complete-up-to and readiness', () => {
+  it('shows foreign-currency bank accounts on a EUR business instead of pretending €0.00', async () => {
+    const admin = await createBusiness('ForeignOnly');
+    const usdBank = await addBank(admin, 'NL91ABNA0417164300', 'USD Account', 'USD');
+    await insertStatement(admin, usdBank, '2026-01-01', '2026-04-08', 0, 125_000, 'USD');
+
+    const overview = await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin);
+    const biz = overview.businesses[0];
+    expect(biz?.bank).toMatchObject({
+      accounts: 0,
+      amount: 0,
+      at: null,
+      otherCurrencies: [
+        { currency: 'USD', amount: 125_000, at: '2026-04-08', accounts: 1, withoutStatements: 0 },
+      ],
+    });
+
+    // Older apps below minor 109 omit otherCurrencies.
+    const older = await financeOverview(
+      db(),
+      TEST_BURROW_ID,
+      '2026-04-10',
+      admin,
+      FINANCE_MONEY_PICTURE_MINOR - 1,
+    );
+    expect(older.businesses[0]?.bank?.otherCurrencies).toBeUndefined();
+  });
+
+  it('computes rough corporate-tax estimate, replaces it when a tax bill is entered, and separates bills due within 30 days', async () => {
+    const admin = await createBusiness('EstimateBV');
+    const bank = await addBank(admin, 'NL02RABO0123456789', 'Business account', 'EUR');
+    await insertStatement(admin, bank, '2026-01-01', '2026-04-08', 0, 2_000_000, 'EUR');
+
+    const now = new Date('2026-04-01T10:00:00Z');
+    const supplier = newId('financeCounterparty');
+    await db().insert(financeCounterparties).values({
+      id: supplier,
+      burrowId: TEST_BURROW_ID,
+      name: 'Acme Supplier B.V.',
+      nameNorm: 'acme supplier b.v.',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Sales €10,000 + €2,100 VAT -> profit €10,000 (rough VPB 19% = €1,900).
+    await book('Sale Q1', admin, '2026-03-10', [
+      line('1100', 1_210_000, 0),
+      line('8000', 0, 1_000_000, { vatCode: 'nl_high', vatRate: '21', vatBase: 1_000_000 }),
+      line('1500', 0, 210_000, { vatCode: 'nl_high', vatRate: '21', vatBase: 1_000_000 }),
+    ]);
+
+    // Bill due in 10 days (€1,000 open) vs bill due in 60 days (€2,500 open).
+    const dueSoonDossier = newId('financeDossier');
+    const dueLaterDossier = newId('financeDossier');
+    await db()
+      .insert(financeDossiers)
+      .values([
+        {
+          id: dueSoonDossier,
+          burrowId: TEST_BURROW_ID,
+          adminId: admin,
+          kind: 'purchase_invoice',
+          status: 'ready',
+          fields: {
+            ...emptyInvoiceFields(),
+            invoiceNumber: 'SOON-1',
+            issueDate: '2026-03-20',
+            dueDate: '2026-04-20',
+            totalGross: 100_000,
+          },
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: dueLaterDossier,
+          burrowId: TEST_BURROW_ID,
+          adminId: admin,
+          kind: 'purchase_invoice',
+          status: 'ready',
+          fields: {
+            ...emptyInvoiceFields(),
+            invoiceNumber: 'LATER-1',
+            issueDate: '2026-03-25',
+            dueDate: '2026-06-15',
+            totalGross: 250_000,
+          },
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+
+    await book(
+      'Due soon bill',
+      admin,
+      '2026-03-20',
+      [
+        line('1100', 100_000, 0),
+        line('1600', 0, 100_000, { counterpartyId: supplier, itemRef: itemRefFor(supplier, 'SOON-1') }),
+      ],
+      { dossierId: dueSoonDossier },
+    );
+    await book(
+      'Due later bill',
+      admin,
+      '2026-03-25',
+      [
+        line('1100', 250_000, 0),
+        line('1600', 0, 250_000, { counterpartyId: supplier, itemRef: itemRefFor(supplier, 'LATER-1') }),
+      ],
+      { dossierId: dueLaterDossier },
+    );
+
+    const first = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(first?.payable.amount).toBe(350_000);
+    expect(first?.payableDueSoon).toEqual({ amount: 100_000, invoices: 1, counterparties: 1 });
+    expect(first?.setAside?.vat).toBe(210_000);
+    expect(first?.setAside?.estimate).toEqual({
+      kind: 'vpb',
+      from: '2026-01-01',
+      to: '2026-12-31',
+      profit: 1_000_000,
+      amount: 190_000,
+      paid: 0,
+    });
+    expect(first?.setAside?.amount).toBe(400_000);
+
+    // Below minor 109: estimate is omitted and setAside.amount counts only VAT + assessments.
+    const older = (
+      await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin, FINANCE_MONEY_PICTURE_MINOR - 1)
+    ).businesses[0];
+    expect(older?.setAside?.estimate).toBeUndefined();
+    expect(older?.setAside?.amount).toBe(210_000);
+    expect(older?.payableDueSoon).toBeUndefined();
+    expect(older?.completeUpTo).toBeUndefined();
+    expect(older?.periodReadiness).toBeUndefined();
+    expect(older?.hasEuB2bSales).toBeUndefined();
+
+    // Entering a provisional tax bill for 2026 replaces the rough estimate.
+    const setBill = await t.commit(IDS.mara, financeTaxAssessmentSet, {
+      administrationId: admin,
+      kind: 'vpb',
+      from: '2026-01-01',
+      to: '2026-12-31',
+      amount: 250_000,
+    });
+    expect(setBill.status).toBe('ok');
+    const afterBill = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(afterBill?.setAside?.estimate).toBeNull();
+    expect(afterBill?.setAside?.amount).toBe(210_000 + 250_000);
+
+    // Eenmanszaak gets a 30 % rough income-tax estimate on positive profit.
+    const ez = await createBusiness('EstimateEZ', {
+      legalName: 'EstimateEZ',
+      legalForm: 'Eenmanszaak',
+      formKind: 'eenmanszaak',
+    });
+    await book('EZ sale', ez, '2026-03-10', [
+      line('1100', 605_000, 0),
+      line('8000', 0, 500_000, { vatCode: 'nl_high', vatRate: '21', vatBase: 500_000 }),
+      line('1500', 0, 105_000, { vatCode: 'nl_high', vatRate: '21', vatBase: 500_000 }),
+    ]);
+    const ezBiz = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', ez)).businesses[0];
+    expect(ezBiz?.setAside?.estimate).toEqual({
+      kind: 'income_tax',
+      from: '2026-01-01',
+      to: '2026-12-31',
+      profit: 500_000,
+      amount: 150_000,
+      paid: 0,
+    });
+    expect(ezBiz?.setAside?.amount).toBe(105_000 + 150_000);
+  });
+
+  it('tracks completeUpTo, periodReadiness on Overview and VAT return, hasEuB2bSales, and omits €0.00 P&L lines', async () => {
+    const admin = await createBusiness('ReadinessBV');
+    const bank = await addBank(admin, 'NL20INGB0001234567', 'Main account', 'EUR');
+    const stId = await insertStatement(admin, bank, '2026-01-01', '2026-03-31', 0, 500_000, 'EUR');
+    const now = new Date('2026-03-21T10:00:00Z');
+
+    // One unexplained bank line on 2026-03-15 caps completeUpTo at 2026-03-14 and shows in Q1 readiness.
+    await db()
+      .insert(financeBankLines)
+      .values({
+        id: newId('financeBankLine'),
+        burrowId: TEST_BURROW_ID,
+        adminId: admin,
+        bankAccountId: bank,
+        statementId: stId,
+        lineHash: randomBytes(16).toString('hex'),
+        bookingDate: '2026-03-15',
+        amount: -4_500,
+        currency: 'EUR',
+        counterpartyName: 'Unknown Vendor',
+        description: 'Card payment',
+        status: 'new',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+    // One waiting document on 2026-03-20 shows in Q1 readiness.
+    await db()
+      .insert(financeDossiers)
+      .values({
+        id: newId('financeDossier'),
+        burrowId: TEST_BURROW_ID,
+        adminId: admin,
+        kind: 'purchase_invoice',
+        status: 'needs_review',
+        fields: {
+          ...emptyInvoiceFields(),
+          invoiceNumber: 'WAIT-1',
+          issueDate: '2026-03-20',
+          totalGross: 12_100,
+        },
+        createdAt: now,
+        updatedAt: now,
+      });
+
+    // Accountant's VAT figure for Q1 differs from ours -> differencesOpen >= 1.
+    await db().insert(financeReferenceVat).values({
+      burrowId: TEST_BURROW_ID,
+      adminId: admin,
+      periodKey: '2026-Q1',
+      rubric: '1a',
+      base: 100_000,
+      vat: 21_000,
+      source: 'import',
+      updatedAt: now,
+    });
+
+    // EU B2B sale + zero-net reversed expense.
+    const rev = await book('Reversed cost', admin, '2026-02-10', [
+      line('4500', 15_000, 0, { vatCode: 'none' }),
+      line('1100', 0, 15_000),
+    ]);
+    await book('Undo reversed cost', admin, '2026-02-11', [
+      line('1100', 15_000, 0),
+      line('4500', 0, 15_000, { vatCode: 'none' }),
+    ]);
+    expect(rev.id).toBeTruthy();
+
+    await book('EU B2B service', admin, '2026-03-05', [
+      line('1100', 200_000, 0),
+      line('8000', 0, 200_000, { vatCode: 'eu_services', vatRate: '0', vatBase: 200_000 }),
+    ]);
+
+    // On 2026-04-10, 2026-Q1 VAT return is due 2026-04-30 (within 30 days!).
+    const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(ov).toBeDefined();
+    expect(FinanceBusinessFigures.parse(ov)).toBeTruthy();
+    expect(ov?.completeUpTo).toEqual({
+      upTo: '2026-03-14',
+      blocker: { kind: 'unexplained_payments', count: 1, firstDay: '2026-03-15' },
+    });
+    expect(ov?.hasEuB2bSales).toBe(true);
+    expect(ov?.periodReadiness).toMatchObject({
+      period: '2026-Q1',
+      packagePeriod: '2026-Q1',
+      due: '2026-04-30',
+      filed: false,
+      statementsCovered: true,
+      unexplainedPayments: 1,
+      waitingDocuments: 1,
+      hasAccountantFigures: true,
+      differencesOpen: 3,
+      vatGuesses: 0,
+      ready: false,
+    });
+
+    // `vatFilingView` carries the same readiness checklist at minor 109 and omits it at minor 108.
+    const [adminRow] = await db()
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, admin));
+    if (!adminRow) throw new Error('missing admin');
+    const vf = await vatFilingView(
+      db(),
+      { burrowId: TEST_BURROW_ID, timeZone: 'Europe/Amsterdam', today: '2026-04-10' },
+      adminRow,
+      '2026-Q1',
+    );
+    expect(FinanceVatFilingView.parse(vf).readiness).toMatchObject({
+      period: '2026-Q1',
+      statementsCovered: true,
+      unexplainedPayments: 1,
+      waitingDocuments: 1,
+      differencesOpen: 3,
+      ready: false,
+    });
+    const vfOlder = await vatFilingView(
+      db(),
+      {
+        burrowId: TEST_BURROW_ID,
+        timeZone: 'Europe/Amsterdam',
+        today: '2026-04-10',
+        protocolMinor: FINANCE_MONEY_PICTURE_MINOR - 1,
+      },
+      adminRow,
+      '2026-Q1',
+    );
+    expect(vfOlder.readiness).toBeUndefined();
+
+    // Profit and loss CSV leaves out 4500 which netted to €0.00.
+    const plCsv = await financeCsv(
+      db(),
+      adminRow,
+      { report: 'profit_loss', from: '2026-01-01', to: '2026-04-10' },
+      '2026-04-10',
+    );
+    expect(plCsv.csv).not.toContain('4500');
+    expect(plCsv.csv).toContain('8000');
+
+    // Period package seam: when `readMissingInvoices` returns rows, writes `accountant/missing-invoices.csv`.
+    const chunks: Buffer[] = [];
+    for await (const chunk of streamPeriodPackage(
+      db(),
+      financeArchive(t.services),
+      TEST_BURROW_ID,
+      adminRow,
+      '2026-Q1',
+      '2026-04-10',
+      'Europe/Amsterdam',
+      {
+        readMissingInvoices: async () => [
+          {
+            bookingDate: '2026-03-15',
+            counterpartyName: 'Acme Supplier B.V.',
+            amount: -4_500,
+            currency: 'EUR',
+            description: 'Monthly hosting',
+            daysWaiting: 26,
+            bankLineId: 'fbl_test0001',
+          },
+        ],
+      },
+    )) {
+      chunks.push(Buffer.from(chunk));
+    }
+    const zip = readZipEntries(Buffer.concat(chunks));
+    const missingCsv = zip.get('accountant/missing-invoices.csv')?.bytes.toString('utf8');
+    expect(missingCsv).toContain('Acme Supplier B.V.');
+    expect(missingCsv).toContain('-45.00');
+    const manifest = FinancePackageManifest.parse(
+      JSON.parse(zip.get('manifest.json')?.bytes.toString('utf8') ?? '{}'),
+    );
+    expect(manifest.files.some((f) => f.path === 'accountant/missing-invoices.csv')).toBe(true);
+  });
+});

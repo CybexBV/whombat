@@ -102,6 +102,58 @@ export function statementGaps<T extends Bounds>(
 }
 
 /**
+ * The last day in `[startDate, horizon]` that one bank account's statements cover continuously from `startDate`
+ * without an unexplained gap, using the same ordering and balance-join rules as `statementGaps`. Returns `null` when
+ * coverage does not even reach `startDate`.
+ */
+export function coveredThroughFromStart<T extends Bounds>(
+  statements: readonly T[],
+  startDate: FinanceDate,
+  horizon: FinanceDate,
+): {
+  through: FinanceDate | null;
+  blocker: 'no_statements' | 'before' | 'between' | 'after' | null;
+  gapDay: FinanceDate | null;
+} {
+  if (statements.length === 0) return { through: null, blocker: 'no_statements', gapDay: null };
+  const runs = runsOf(statements);
+  const firstRun = runs[0] as Run<T>;
+  const first = firstOf(firstRun.items.filter((i) => i.fromDate === firstRun.fromDate));
+  if (firstRun.fromDate > startDate && !(first.known && first.item?.opening === 0)) {
+    return { through: null, blocker: 'before', gapDay: firstRun.fromDate };
+  }
+  for (let i = 1; i < runs.length; i++) {
+    const prev = runs[i - 1] as Run<T>;
+    const next = runs[i] as Run<T>;
+    const sameDay = prev.toDate === next.fromDate;
+    if (sameDay) {
+      if (prev.toDate < startDate) continue;
+      if (prev.toDate > horizon) break;
+    } else {
+      if (next.fromDate <= startDate) continue;
+      if (prev.toDate >= horizon) break;
+    }
+    if (joins(prev, next)) continue;
+    const through = sameDay ? addDays(prev.toDate, -1) : prev.toDate;
+    return {
+      through: through >= startDate ? through : null,
+      blocker: 'between',
+      gapDay: prev.toDate,
+    };
+  }
+  const lastRun = runs[runs.length - 1] as Run<T>;
+  const last = lastOf(lastRun.items.filter((i) => i.toDate === lastRun.toDate));
+  const closedBefore = last.known && last.item?.closing === 0 && lastRun.toDate < startDate;
+  if (closedBefore || lastRun.toDate >= horizon) {
+    return { through: horizon, blocker: null, gapDay: null };
+  }
+  if (lastRun.toDate < startDate) {
+    return { through: null, blocker: 'after', gapDay: lastRun.toDate };
+  }
+  return { through: lastRun.toDate, blocker: 'after', gapDay: lastRun.toDate };
+}
+
+/**
  * The last day the statements cover, at most `cap` (a period's last day: an account whose statements start only after
  * the period is confirmed quiet up to that day), or null without any.
  */

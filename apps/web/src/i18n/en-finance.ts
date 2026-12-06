@@ -9,6 +9,7 @@ import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_GROUPS } from './en-finance-groups';
 import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
 import { EN_FINANCE_LINK } from './en-finance-link';
+import { EN_FINANCE_MONEY_PICTURE } from './en-finance-money-picture';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_PLAIN } from './en-finance-plain';
@@ -1391,4 +1392,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_SETUP,
   ...EN_FINANCE_PLAIN,
   ...EN_FINANCE_TODO_CALM,
+  ...EN_FINANCE_MONEY_PICTURE,
 } as const;

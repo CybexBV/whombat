@@ -1,0 +1,264 @@
+/**
+ * Short “Ready for your accountant” checklist for one VAT period, with a visible button to download the accountant
+ * package. Rendered as a standalone card on Reports → VAT return and as a compact section on Overview's business card
+ * when a VAT return is due within 30 days.
+ */
+import { useSessionProtocol } from '@whombat/client/react';
+import type { FinanceAdministration, FinancePeriodReadiness, PackagePeriodKey } from '@whombat/core';
+import { FINANCE_PERIOD_PACKAGE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { AlertCircle, Check, ClipboardCheck, Download, Info } from 'lucide-react';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import type { FinanceFormat } from './format';
+import css from './PeriodReadiness.module.css';
+import { fin, StatusChip, TabLink } from './parts';
+import { usePackageDownload } from './usePackageDownload';
+
+export function PeriodReadiness({
+  burrow,
+  admin,
+  readiness,
+  compact = false,
+  fmt,
+}: {
+  burrow: string;
+  admin: Pick<FinanceAdministration, 'id' | 'name' | 'fiscalYearStartMonth'>;
+  readiness: FinancePeriodReadiness;
+  /** Compact embeds inside Overview's business card; default renders its own card on VAT return. */
+  compact?: boolean;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const packageOn = protocolAtLeast(useSessionProtocol(), FINANCE_PERIOD_PACKAGE_MINOR);
+  const pkg = usePackageDownload(burrow, admin, fmt);
+  const pkgPeriod = readiness.packagePeriod as PackagePeriodKey;
+  const periodName = fmt.period(readiness.period);
+  const subtitle = readiness.filed
+    ? t('fin.ready.filed')
+    : readiness.due
+      ? t('fin.ready.due', { day: fmt.dayShort(readiness.due) })
+      : null;
+
+  const list = (
+    <>
+      <ul className={css.list}>
+        {/* Statements */}
+        <li
+          className={css.item}
+          data-readiness-item="statements"
+          data-readiness-ok={readiness.statementsCovered ? '1' : '0'}
+        >
+          <span className={cx(css.itemIcon, readiness.statementsCovered ? css.iconOk : css.iconWarn)}>
+            <Icon icon={readiness.statementsCovered ? Check : AlertCircle} size={15} />
+          </span>
+          <span className={cx(css.itemText, !readiness.statementsCovered && css.itemWarn)}>
+            {readiness.noBankAccounts
+              ? t('fin.ready.noBank')
+              : readiness.statementsCovered
+                ? t('fin.ready.statementsOk', { day: fmt.dayShort(readiness.to) })
+                : t('fin.ready.statementsMissing', { day: fmt.dayShort(readiness.to) })}
+          </span>
+          {!readiness.statementsCovered && !readiness.noBankAccounts ? (
+            <TabLink
+              tab="import"
+              search={{ admin: admin.id, kind: 'camt053' }}
+              className={cx(fin.linkish, css.itemLink)}
+            >
+              {t('fin.ready.openImport')}
+            </TabLink>
+          ) : null}
+        </li>
+
+        {/* Unexplained payments */}
+        <li
+          className={css.item}
+          data-readiness-item="payments"
+          data-readiness-ok={readiness.unexplainedPayments === 0 ? '1' : '0'}
+        >
+          <span className={cx(css.itemIcon, readiness.unexplainedPayments === 0 ? css.iconOk : css.iconWarn)}>
+            <Icon icon={readiness.unexplainedPayments === 0 ? Check : AlertCircle} size={15} />
+          </span>
+          <span className={cx(css.itemText, readiness.unexplainedPayments !== 0 && css.itemWarn)}>
+            {readiness.unexplainedPayments === 0
+              ? t('fin.ready.paymentsOk')
+              : fmt.tp('fin.ready.paymentsWait', readiness.unexplainedPayments)}
+          </span>
+          {readiness.unexplainedPayments > 0 ? (
+            <TabLink
+              tab="todo"
+              search={{ admin: admin.id, needs: readiness.period }}
+              className={cx(fin.linkish, css.itemLink)}
+            >
+              {t('fin.ready.openTodo')}
+            </TabLink>
+          ) : null}
+        </li>
+
+        {/* Waiting documents */}
+        <li
+          className={css.item}
+          data-readiness-item="documents"
+          data-readiness-ok={readiness.waitingDocuments === 0 ? '1' : '0'}
+        >
+          <span className={cx(css.itemIcon, readiness.waitingDocuments === 0 ? css.iconOk : css.iconWarn)}>
+            <Icon icon={readiness.waitingDocuments === 0 ? Check : AlertCircle} size={15} />
+          </span>
+          <span className={cx(css.itemText, readiness.waitingDocuments !== 0 && css.itemWarn)}>
+            {readiness.waitingDocuments === 0
+              ? t('fin.ready.docsOk')
+              : fmt.tp('fin.ready.docsWait', readiness.waitingDocuments)}
+          </span>
+          {readiness.waitingDocuments > 0 ? (
+            <TabLink
+              tab="todo"
+              search={{ admin: admin.id, needs: readiness.period }}
+              className={cx(fin.linkish, css.itemLink)}
+            >
+              {t('fin.ready.openTodo')}
+            </TabLink>
+          ) : null}
+        </li>
+
+        {/* VAT lines waiting for a decision */}
+        {readiness.reviewLines > 0 ? (
+          <li className={css.item} data-readiness-item="review" data-readiness-ok="0">
+            <span className={cx(css.itemIcon, css.iconWarn)}>
+              <Icon icon={AlertCircle} size={15} />
+            </span>
+            <span className={cx(css.itemText, css.itemWarn)}>
+              {fmt.tp('fin.ready.vatLinesWait', readiness.reviewLines)}
+            </span>
+          </li>
+        ) : null}
+
+        {/* Differences with the accountant's figures */}
+        <li
+          className={css.item}
+          data-readiness-item="differences"
+          data-readiness-ok={readiness.differencesOpen === 0 ? '1' : '0'}
+        >
+          <span
+            className={cx(
+              css.itemIcon,
+              readiness.differencesOpen > 0
+                ? css.iconWarn
+                : readiness.hasAccountantFigures
+                  ? css.iconOk
+                  : css.iconInfo,
+            )}
+          >
+            <Icon
+              icon={
+                readiness.differencesOpen > 0 ? AlertCircle : readiness.hasAccountantFigures ? Check : Info
+              }
+              size={15}
+            />
+          </span>
+          <span className={cx(css.itemText, readiness.differencesOpen > 0 && css.itemWarn)}>
+            {readiness.differencesOpen > 0
+              ? fmt.tp('fin.ready.diffWait', readiness.differencesOpen)
+              : readiness.hasAccountantFigures
+                ? t('fin.ready.diffOk')
+                : t('fin.ready.diffNone')}
+          </span>
+          {readiness.differencesOpen > 0 ? (
+            <TabLink
+              tab="reports"
+              search={{ admin: admin.id, report: 'compare', period: readiness.period }}
+              className={cx(fin.linkish, css.itemLink)}
+            >
+              {t('fin.ready.openCompare')}
+            </TabLink>
+          ) : null}
+        </li>
+
+        {/* VAT guesses for the accountant to check (seam for Builder D) */}
+        {readiness.vatGuesses > 0 ? (
+          <li className={css.item} data-readiness-item="vat-guesses">
+            <span className={cx(css.itemIcon, css.iconInfo)}>
+              <Icon icon={Info} size={15} />
+            </span>
+            <span className={css.itemText}>{fmt.tp('fin.ready.vatGuesses', readiness.vatGuesses)}</span>
+          </li>
+        ) : null}
+      </ul>
+
+      {pkg.busy ? (
+        <div className={css.status} role="status" data-package-busy={pkg.busy}>
+          <span>{t('fin.rep.packageBusy', { dates: pkg.datesOf(pkg.busy) })}</span>
+          <button type="button" className={cx(fin.btn, fin.small)} onClick={pkg.abort}>
+            {t('fin.cancel')}
+          </button>
+        </div>
+      ) : null}
+      {pkg.failed ? (
+        <p className={fin.formError} data-package-error={pkg.failed}>
+          {t(pkg.failed === 'too_large' ? 'fin.rep.packageTooLarge' : 'fin.rep.packageFailed')}
+        </p>
+      ) : null}
+    </>
+  );
+
+  const downloadBtn = packageOn ? (
+    <button
+      type="button"
+      className={cx(fin.btn, fin.small, css.dlBtn)}
+      disabled={pkg.busy !== null}
+      data-export-package={pkgPeriod}
+      data-readiness-package=""
+      onClick={() => void pkg.download(pkgPeriod)}
+    >
+      <Icon icon={Download} size={14} />
+      <span>{t('fin.ready.downloadPackage')}</span>
+    </button>
+  ) : null;
+
+  if (compact) {
+    return (
+      <div
+        className={css.section}
+        data-period-readiness={readiness.period}
+        data-readiness-ready={readiness.ready ? '1' : '0'}
+      >
+        <div className={css.head}>
+          <div className={css.headText}>
+            <h3 className={css.title}>{t('fin.ready.title', { period: periodName })}</h3>
+            {subtitle ? <small className={css.sub}>{subtitle}</small> : null}
+          </div>
+          <div className={css.acts}>
+            <StatusChip tone={readiness.ready ? 'ok' : 'warn'}>
+              {t(readiness.ready ? 'fin.ready.statusReady' : 'fin.ready.statusNotReady')}
+            </StatusChip>
+            {downloadBtn}
+          </div>
+        </div>
+        {list}
+      </div>
+    );
+  }
+
+  return (
+    <section
+      className={cx(fin.card, !readiness.ready && fin.qcard)}
+      data-period-readiness={readiness.period}
+      data-readiness-ready={readiness.ready ? '1' : '0'}
+    >
+      <div className={cx(fin.ch, css.cardHead)}>
+        <span className={cx(fin.ic, !readiness.ready && fin.icWarn)}>
+          <Icon icon={ClipboardCheck} size={18} />
+        </span>
+        <div>
+          <h3>{t('fin.ready.title', { period: periodName })}</h3>
+          {subtitle ? <small>{subtitle}</small> : null}
+        </div>
+        <div className={cx(fin.chRight, css.acts)}>
+          <StatusChip tone={readiness.ready ? 'ok' : 'warn'}>
+            {t(readiness.ready ? 'fin.ready.statusReady' : 'fin.ready.statusNotReady')}
+          </StatusChip>
+          {downloadBtn}
+        </div>
+      </div>
+      <div className={css.cardBody}>{list}</div>
+    </section>
+  );
+}

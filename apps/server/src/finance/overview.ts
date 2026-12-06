@@ -8,27 +8,37 @@
 import type {
   FinanceBusinessFigures,
   FinanceDeadlineItem,
+  FinanceForeignBankBalance,
   FinanceOwed,
   OverviewThresholdNote,
   VatFiling,
   VatSchemePeriod,
 } from '@whombat/core';
 import {
+  addDays,
+  BILLS_DUE_SOON_DAYS,
   dateOf,
   isCalendarDate,
+  isDueWithinDays,
   isNoVatReturns,
   isNoVatScheme,
   periodRange,
   profitAndLoss,
+  READINESS_DUE_SOON_DAYS,
   sumMinor,
   vatFilingFromSchemes,
   vatPeriodOf,
   vatSchemeForRange,
   vatSchemeRefDay,
 } from '@whombat/core/finance';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { financeAdministrations, financeBankAccounts } from '../db/schema/index';
+import {
+  financeAdministrations,
+  financeBankAccounts,
+  financeEntries,
+  financeLines,
+} from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
 import { applyReservations, loadItemReservations, type ReservationResult } from './booking/reservations';
@@ -45,6 +55,7 @@ import { overviewThresholdsForAdmins } from './reports/thresholds';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
 import { liveFilings } from './vat-filing/facts';
+import { completeUpToOf, periodReadinessOf } from './vat-filing/readiness';
 import { setAsideOf } from './vat-filing/set-aside';
 import { loadVatSchemes } from './vat-schemes';
 import {
@@ -53,6 +64,7 @@ import {
   readsFinanceDeadlines,
   readsFinanceForms,
   readsFinanceIcp,
+  readsFinanceMoneyPicture,
   readsFinanceTodoSetup,
   readsFinanceVatFiled,
   readsFinanceVatScheme,
@@ -115,6 +127,31 @@ async function bankFigures(
     s.gap && (!admin.endedOn || s.toDate <= admin.endedOn) ? [s.gap.amount] : [],
   );
   const days = withStatement.map((s) => s.toDate).sort();
+  // Accounts in currencies other than the books' own currency, grouped so a foreign-only business still shows its money.
+  const otherCurrencies: FinanceForeignBankBalance[] = [];
+  if (readsFinanceMoneyPicture(protocolMinor)) {
+    const foreignByCurrency = new Map<string, typeof accounts>();
+    for (const a of accounts) {
+      if (a.currency === admin.baseCurrency) continue;
+      const list = foreignByCurrency.get(a.currency) ?? [];
+      list.push(a);
+      foreignByCurrency.set(a.currency, list);
+    }
+    for (const [currency, list] of [...foreignByCurrency.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const sts = list.flatMap((a) => {
+        const s = statementOf.get(a.id);
+        return s ? [s] : [];
+      });
+      const curDays = sts.map((s) => s.toDate).sort();
+      otherCurrencies.push({
+        currency,
+        amount: sts.length > 0 ? exact(() => sumMinor(sts.map((s) => s.closingBalance))) : null,
+        at: curDays[0] ?? null,
+        accounts: list.length,
+        withoutStatements: list.length - sts.length,
+      });
+    }
+  }
   return {
     amount: exact(() =>
       sumMinor([
@@ -129,7 +166,26 @@ async function bankFigures(
     ...(readsFinanceTodoSetup(protocolMinor)
       ? { withoutStatements: counted.filter((a) => !statementOf.has(a.id)).length }
       : {}),
+    ...(otherCurrencies.length > 0 ? { otherCurrencies } : {}),
   };
+}
+
+/** Businesses among `adminIds` that have at least one non-reversed posted box 3b (EU B2B sales) line. */
+async function adminsWithEuB2bSales(db: Db, adminIds: readonly string[]): Promise<Set<string>> {
+  if (adminIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ adminId: financeLines.adminId })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .where(
+      and(
+        inArray(financeLines.adminId, [...adminIds]),
+        inArray(financeLines.vatCode, ['eu_goods', 'eu_services']),
+        isNull(financeEntries.reversesEntryId),
+        sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})`,
+      ),
+    );
+  return new Set(rows.map((r) => r.adminId));
 }
 
 async function figuresOf(
@@ -137,17 +193,20 @@ async function figuresOf(
   burrowId: string,
   admin: AdministrationRow,
   today: string,
+  timeZone: string,
   open: readonly OpenItemRow[],
   schemes: readonly VatSchemePeriod[],
   thresholds: readonly OverviewThresholdNote[] | undefined,
   loaded: Pick<LoadedBusiness, 'deadlines' | 'vatPeriodToday' | 'vatPeriodAtEnd' | 'finalVat'> | undefined,
   receivableReservations: ReservationResult | null,
+  euB2bAdmins: ReadonlySet<string>,
   protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
   const adminDeadlines = loaded?.deadlines ?? [];
   const stopped = admin.endedOn !== null && today > admin.endedOn;
   const resultEnd = stopped ? (admin.endedOn as string) : today;
   const stoppedBeforeBooks = stopped && resultEnd < admin.startDate;
+  const moneyPictureOn = readsFinanceMoneyPicture(protocolMinor);
   // The fiscal year that holds `resultEnd` (or the books' first day when later; zero result when stopped before books).
   const yearStart = fiscalYearStart(resultEnd, admin.fiscalYearStartMonth);
   const from = stoppedBeforeBooks
@@ -176,7 +235,7 @@ async function figuresOf(
   // their days. Once stopped past its final period without an open VAT return, Overview hides the VAT tile calmly. A
   // return is done when its deadline is marked done or when it is marked filed, as the VAT filing reads it. The final
   // return (the period holding the stop day, by the cadence in force then) stays until then, however late it is.
-  const filed = stopped ? await liveFilings(db, admin.id) : null;
+  const filed = stopped || moneyPictureOn ? await liveFilings(db, admin.id) : null;
   const openVat = (d: FinanceDeadlineItem): d is FinanceDeadlineItem & { dueDate: string } =>
     d.kind === 'vat' &&
     d.doneAt === null &&
@@ -254,14 +313,55 @@ async function figuresOf(
   const receivableAfterPending = receivableReservations
     ? applyReservations(receivableItems, receivableReservations)
     : receivableItems;
+  const payableItems = open.filter(
+    (i) => i.administrationId === admin.id && i.side === 'payable' && i.documentKind !== 'receipt',
+  );
+  const dueSoonCutoff = addDays(today, BILLS_DUE_SOON_DAYS);
+  const payableDueSoonItems = payableItems.filter(
+    (i) => i.open > 0 && (i.dueDate === null || i.dueDate <= dueSoonCutoff),
+  );
+  const resultAmount = stoppedBeforeBooks ? 0 : profitAndLoss({ rows: movements.map(toRow) }).result;
+  // Earliest open VAT return due within 30 days (including overdue), for Overview's readiness checklist.
+  const dueSoonVat =
+    moneyPictureOn && admin.baseCurrency === 'EUR' && !stoppedBeforeBooks
+      ? [...adminDeadlines, ...(finalVat ? [finalVat] : [])]
+          .filter(
+            (d): d is FinanceDeadlineItem & { dueDate: string } =>
+              openVat(d) &&
+              periodRange(d.period).from <= today &&
+              isDueWithinDays(d.dueDate, today, READINESS_DUE_SOON_DAYS),
+          )
+          .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.period.localeCompare(b.period))[0]
+      : undefined;
+  const [bank, setAside, completeUpTo, periodReadiness] = await Promise.all([
+    bankFigures(db, burrowId, admin, ledgerClosing, protocolMinor),
+    readsFinanceVatFiled(protocolMinor)
+      ? setAsideOf(db, admin, today, {
+          resultCents: resultAmount,
+          beforeCorporateTax: resultNotes?.beforeCorporateTax,
+          stoppedBeforeBooks,
+          includeEstimate: moneyPictureOn,
+        })
+      : Promise.resolve(undefined),
+    moneyPictureOn ? completeUpToOf(db, admin, today, timeZone) : Promise.resolve(undefined),
+    dueSoonVat
+      ? periodReadinessOf(db, timeZone, admin, dueSoonVat.period, {
+          due: dueSoonVat.dueDate,
+          filed: false,
+        })
+      : Promise.resolve(moneyPictureOn ? null : undefined),
+  ]);
+  const hasEuB2bSales = moneyPictureOn
+    ? euB2bAdmins.has(admin.id) || admin.icpPeriod !== null || admin.icpYearlyPermit === true
+    : undefined;
   return {
     administrationId: admin.id,
     currency: admin.baseCurrency,
-    bank: await bankFigures(db, burrowId, admin, ledgerClosing, protocolMinor),
+    bank,
     result: {
       from,
       to: resultEnd,
-      amount: stoppedBeforeBooks ? 0 : profitAndLoss({ rows: movements.map(toRow) }).result,
+      amount: resultAmount,
       lastYear,
       ...(resultNotes
         ? {
@@ -273,11 +373,7 @@ async function figuresOf(
     vat,
     // Receipt items stay apart from “owed” until private/cash settlement is wired (they may already be paid in cash).
     receivable: owed(receivableItems),
-    payable: owed(
-      open.filter(
-        (i) => i.administrationId === admin.id && i.side === 'payable' && i.documentKind !== 'receipt',
-      ),
-    ),
+    payable: owed(payableItems),
     ...(thresholds && thresholds.length > 0 ? { thresholds: [...thresholds] } : {}),
     ...(deadlinesOn
       ? {
@@ -285,7 +381,15 @@ async function figuresOf(
           nextDeadline: pickNextDeadline(adminDeadlines, today),
         }
       : {}),
-    ...(readsFinanceVatFiled(protocolMinor) ? { setAside: await setAsideOf(db, admin, today) } : {}),
+    ...(readsFinanceVatFiled(protocolMinor) ? { setAside } : {}),
+    ...(moneyPictureOn
+      ? {
+          payableDueSoon: owed(payableDueSoonItems),
+          completeUpTo,
+          periodReadiness,
+          hasEuB2bSales,
+        }
+      : {}),
   };
 }
 
@@ -296,6 +400,7 @@ export async function financeOverview(
   today: string,
   administrationId?: string,
   protocolMinor?: number,
+  timeZone = 'UTC',
 ): Promise<{ businesses: FinanceBusinessFigures[] }> {
   const admins = await db
     .select()
@@ -311,7 +416,7 @@ export async function financeOverview(
   if (!isCalendarDate(today)) throw new RangeError('today is not a day');
   // Open items as the reports read them: every one of them, on today. The drafts reserving receivables are read in
   // the same snapshot, so an approval in between never counts a settled invoice as overdue.
-  const [{ open, receivableReservations }, loadedDeadlines, schemesByAdmin] = await Promise.all([
+  const [{ open, receivableReservations }, loadedDeadlines, schemesByAdmin, euB2bAdmins] = await Promise.all([
     inSnapshot(db, async (snapshot) => {
       const items = await openItems(
         snapshot,
@@ -327,6 +432,12 @@ export async function financeOverview(
     }),
     loadBusinessDeadlines(db, burrowId, today, administrationId, { allowMissing: true }),
     loadVatSchemes(db, admins),
+    readsFinanceMoneyPicture(protocolMinor)
+      ? adminsWithEuB2bSales(
+          db,
+          admins.map((a) => a.id),
+        )
+      : Promise.resolve(new Set<string>()),
   ]);
   const thresholdsByAdmin = readsFinanceIcp(protocolMinor)
     ? await overviewThresholdsForAdmins(db, admins, schemesByAdmin, today)
@@ -339,11 +450,13 @@ export async function financeOverview(
         burrowId,
         admin,
         today,
+        timeZone,
         open,
         schemesByAdmin.get(admin.id) ?? [],
         thresholdsByAdmin.get(admin.id),
         loadedDeadlines.byAdmin.get(admin.id),
         receivableReservations,
+        euB2bAdmins,
         protocolMinor,
       ),
     );

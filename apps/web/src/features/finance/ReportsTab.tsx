@@ -1,10 +1,9 @@
 /**
- * Finance → Reports (Whombat finance.md): six views of the business the header picked, as segments (one select at phone
- * width). Profit and loss first (revenue and costs and the result, an account opens to its lines), the VAT return (the
- * answer first, then the lines it waits on and the boxes with an amount), open invoices on a day with when each is due,
- * the balances (the trial balance; an account opens to its lines), all bookings (the journal and its drafts) and the
- * comparison with the accountant's figures, each difference with Explain until explained and then its explanation.
- * Every view but All bookings saves as CSV from ⋯.
+ * Finance → Reports (Whombat finance.md): four top-level views of the business the header picked — Profit and loss,
+ * VAT return, Open invoices (money coming in and bills to pay), and *For your accountant* (Accountant's list, Account
+ * totals, All bookings, With your accountant, and Opgaaf ICP only when the business sells to EU businesses). Every
+ * existing `?report=…` address keeps working. The accountant package download is a visible button in the toolbar; CSV
+ * stays in `⋯`.
  */
 
 import { financeRefusal } from '@whombat/client/finance';
@@ -16,18 +15,12 @@ import {
   useFinanceDeadlines,
   useFinanceDocument,
   useFinanceIcpReport,
-  useFinancePeriodPackage,
+  useFinanceOverview,
   useFinanceTrialBalance,
   useFinanceVatFiling,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
-import type {
-  ComparisonRow,
-  FinanceAdministration,
-  OpenItem,
-  PackagePeriodKey,
-  VatRubric,
-} from '@whombat/core';
+import type { ComparisonRow, FinanceAdministration, OpenItem, VatRubric } from '@whombat/core';
 import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contracts';
 import {
   fiscalYearOf,
@@ -42,14 +35,15 @@ import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_ICP_MINOR,
+  FINANCE_MONEY_PICTURE_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
-import { Check, Ellipsis, Info } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Check, Download, Ellipsis, Info } from 'lucide-react';
+import { Fragment, useState } from 'react';
 import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -75,17 +69,10 @@ import {
 } from './model';
 import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
-import {
-  openPackageSink,
-  PackageTooLargeForBrowser,
-  packageDownloadFileName,
-  packagePeriodFor,
-  packageRange,
-  packageSaveMethod,
-  sweepPackageCopies,
-} from './periodPackage';
+import { packagePeriodFor } from './periodPackage';
 import rt from './ReportsTab.module.css';
-import { FINANCE_REPORTS, type FinanceReport, type FinanceSearch, STAGING } from './search';
+import { type FinanceReport, type FinanceSearch, STAGING } from './search';
+import { usePackageDownload } from './usePackageDownload';
 import { notEuro, VatReturn } from './VatReturn';
 import { YearEndChecklists } from './YearEnd';
 
@@ -119,6 +106,11 @@ export function trialRange(
   return upToDay({ from: from < start ? start : from, to });
 }
 
+const ACCOUNTANT_SUBVIEWS = ['accountant', 'trial', 'bookings', 'compare', 'icp'] as const;
+type AccountantSubview = (typeof ACCOUNTANT_SUBVIEWS)[number];
+const isAccountantSubview = (r: FinanceReport): r is AccountantSubview =>
+  (ACCOUNTANT_SUBVIEWS as readonly string[]).includes(r);
+
 export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: Props) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -129,29 +121,52 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     admins[0] ??
     null;
   const protocol = useSessionProtocol();
-  // Profit and loss as CSV is a newer box's; so are For your accountant and the period package (their own minors).
+  // Profit and loss as CSV is a newer box's; so are For your accountant, the period package, ICP and EU B2B gating.
   const plCsv = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const packageOn = protocolAtLeast(protocol, FINANCE_PERIOD_PACKAGE_MINOR);
   const icpOn = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
-  const reports = FINANCE_REPORTS.filter((r) => (r !== 'accountant' || answersOn) && (r !== 'icp' || icpOn));
+  const moneyPictureOn = protocolAtLeast(protocol, FINANCE_MONEY_PICTURE_MINOR);
   const report: FinanceReport =
     search.report && (answersOn || search.report !== 'accountant') && (icpOn || search.report !== 'icp')
       ? search.report
       : 'profit_loss';
+  const accountantDefault: FinanceReport = answersOn ? 'accountant' : 'trial';
+  const inAccountant = isAccountantSubview(report);
+  // Read overview for this business when inside *For your accountant* so Opgaaf ICP shows only for EU B2B sellers.
+  const overview = useFinanceOverview(
+    inAccountant && icpOn && moneyPictureOn && admin
+      ? { params: { burrow }, query: { administrationId: admin.id } }
+      : null,
+  );
+  const adminFigures = admin
+    ? overview.data?.businesses.find((b) => b.administrationId === admin.id)
+    : undefined;
+  const showIcp =
+    icpOn &&
+    (report === 'icp' ||
+      Boolean(admin?.icpPeriod) ||
+      admin?.icpYearlyPermit === true ||
+      adminFigures?.hasEuB2bSales === true ||
+      (!moneyPictureOn && adminFigures?.hasEuB2bSales === undefined));
+  const accountantTabs: AccountantSubview[] = ACCOUNTANT_SUBVIEWS.filter(
+    (r) => (r !== 'accountant' || answersOn) && (r !== 'icp' || showIcp),
+  );
+  const topViews: {
+    id: 'profit_loss' | 'vat' | 'open' | 'accountant_group';
+    target: FinanceReport;
+    label: string;
+  }[] = [
+    { id: 'profit_loss', target: 'profit_loss', label: t('fin.rep.seg.profit_loss') },
+    { id: 'vat', target: 'vat', label: t('fin.rep.seg.vat') },
+    { id: 'open', target: 'open', label: t('fin.rep.seg.open') },
+    { id: 'accountant_group', target: accountantDefault, label: t('fin.rep.group.accountant') },
+  ];
+  const activeTop = inAccountant ? 'accountant_group' : report;
   const csv = useFinanceCsv(burrow);
-  const downloadPackage = useFinancePeriodPackage(burrow);
+  const pkg = usePackageDownload(burrow, admin, fmt);
   const [menu, setMenu] = useState(false);
   const [csvFailed, setCsvFailed] = useState(false);
-  // The period being downloaded (the picker can move on meanwhile), and why the last one failed.
-  const [pkgBusy, setPkgBusy] = useState<PackagePeriodKey | null>(null);
-  const [pkgFailed, setPkgFailed] = useState<'failed' | 'too_large' | null>(null);
-  const pkgAbortRef = useRef<AbortController | null>(null);
-  // Set from the click on, through the save dialog: a second click before the download shows does nothing.
-  const pkgStarted = useRef(false);
-  useEffect(() => () => pkgAbortRef.current?.abort(), []);
-  // A copy of an earlier package a closed tab left in the browser's own storage goes when Reports next opens after an hour.
-  useEffect(() => void sweepPackageCopies(), []);
   // The VAT report offers the periods of the cadence in force for each, whatever the filing: the box lists them.
   const returnsOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR) && report === 'vat' && !!admin;
   const returns = useFinanceDeadlines(
@@ -263,13 +278,6 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const csvName = CSV_NAMES[report];
   const canCsv = !!csvName && (report !== 'profit_loss' || plCsv) && !waitingForReturns && !waitingForIcp;
   const pkgPeriod = packagePeriodFor(period, report, day, admin);
-  // The package names the days it covers, the year beside the first one when they're in different years.
-  const packageDays = (p: PackagePeriodKey) => {
-    const r = packageRange(p, admin.fiscalYearStartMonth);
-    const from = r.from.slice(0, 4) === r.to.slice(0, 4) ? fmt.dayShort(r.from) : fmt.day(r.from);
-    return `${from} – ${fmt.day(r.to)}`;
-  };
-  const showMenu = canCsv || packageOn;
   // All bookings keeps months of its own: crossing into it or out of it starts with no period.
   const choose = (r: FinanceReport) =>
     onSearch({
@@ -299,44 +307,6 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     }
   };
 
-  const exportPackage = async () => {
-    setMenu(false);
-    if (pkgStarted.current) return;
-    pkgStarted.current = true;
-    setPkgFailed(null);
-    const target = pkgPeriod;
-    const ac = new AbortController();
-    pkgAbortRef.current = ac;
-    try {
-      // The save dialog opens first, straight from the click, as the browser asks.
-      let sink: Awaited<ReturnType<typeof openPackageSink>>;
-      try {
-        sink = await openPackageSink(
-          packageSaveMethod(),
-          packageDownloadFileName(admin.name, target),
-          t('fin.rep.packageFileDescription'),
-        );
-      } catch (err) {
-        if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError') setPkgFailed('failed');
-        return;
-      }
-      if (ac.signal.aborted) {
-        await Promise.resolve(sink.abort()).catch(() => {});
-        return;
-      }
-      setPkgBusy(target);
-      await downloadPackage({ administrationId: admin.id, period: target }, sink, { signal: ac.signal });
-    } catch (err) {
-      if (err instanceof PackageTooLargeForBrowser) setPkgFailed('too_large');
-      else if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError')
-        setPkgFailed('failed');
-    } finally {
-      if (pkgAbortRef.current === ac) pkgAbortRef.current = null;
-      pkgStarted.current = false;
-      setPkgBusy(null);
-    }
-  };
-
   return (
     <div className={fin.body} data-finance-report={report}>
       <div className={fin.filters}>
@@ -345,26 +315,37 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           className={cx(fin.seg, fin.wideOnly, ans.reportSeg)}
           role="group"
           aria-label={t('fin.rep.label')}
+          data-report-top-nav=""
         >
-          {reports.map((r) => (
+          {topViews.map((v) => (
             <button
-              key={r}
+              key={v.id}
               type="button"
-              aria-pressed={report === r}
-              data-report={r}
-              onClick={() => choose(r)}
+              aria-pressed={activeTop === v.id}
+              data-report={v.target}
+              data-report-group={v.id === 'accountant_group' ? 'accountant' : undefined}
+              onClick={() => {
+                if (v.id === 'accountant_group' && inAccountant) return;
+                choose(v.target);
+              }}
             >
-              {t(`fin.rep.seg.${r}`)}
+              {v.label}
             </button>
           ))}
         </div>
-        {/* At phone width the segments don't fit in a row: one select says the same. */}
+        {/* At phone width the segments don't fit in a row: one select says the same four views. */}
         <span className={cx(pg.reportSelect, fin.narrowOnly)}>
           <PlainSelect
             label={t('fin.rep.label')}
-            value={report}
-            onChange={(next) => choose(next as FinanceReport)}
-            options={reports.map((r) => ({ value: r, label: t(`fin.rep.seg.${r}`) }))}
+            value={activeTop}
+            onChange={(next) => {
+              if (next === 'accountant_group') {
+                if (!inAccountant) choose(accountantDefault);
+              } else {
+                choose(next as FinanceReport);
+              }
+            }}
+            options={topViews.map((v) => ({ value: v.id, label: v.label }))}
           />
         </span>
         <span className={ans.reportRight}>
@@ -387,7 +368,21 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
               }
             />
           )}
-          {showMenu ? (
+          {packageOn ? (
+            <button
+              type="button"
+              className={cx(fin.btn, rt.pkgBtn)}
+              disabled={pkg.busy !== null}
+              title={t('fin.rep.package', { dates: pkg.datesOf(pkgPeriod) })}
+              aria-label={t('fin.rep.package', { dates: pkg.datesOf(pkgPeriod) })}
+              data-export-package={pkgPeriod}
+              onClick={() => void pkg.download(pkgPeriod)}
+            >
+              <Icon icon={Download} size={15} />
+              <span>{t('fin.rep.packageBtn')}</span>
+            </button>
+          ) : null}
+          {canCsv ? (
             <span className={fin.menuWrap}>
               <button
                 type="button"
@@ -401,44 +396,45 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
               </button>
               {menu ? (
                 <span className={fin.menu} role="menu">
-                  {canCsv ? (
-                    <button type="button" role="menuitem" onClick={() => void exportCsv()} data-export-csv="">
-                      {t('fin.rep.export')}
-                    </button>
-                  ) : null}
-                  {packageOn ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={pkgBusy !== null}
-                      onClick={() => void exportPackage()}
-                      data-export-package={pkgPeriod}
-                    >
-                      {t('fin.rep.package', { dates: packageDays(pkgPeriod) })}
-                    </button>
-                  ) : null}
+                  <button type="button" role="menuitem" onClick={() => void exportCsv()} data-export-csv="">
+                    {t('fin.rep.export')}
+                  </button>
                 </span>
               ) : null}
             </span>
           ) : null}
         </span>
       </div>
+      {inAccountant ? (
+        // biome-ignore lint/a11y/useSemanticElements: a group of sub-view buttons, not form fields
+        <div className={rt.subNav} role="group" aria-label={t('fin.rep.sub.label')} data-accountant-subnav="">
+          {accountantTabs.map((sub) => (
+            <button
+              key={sub}
+              type="button"
+              className={fin.chip}
+              aria-pressed={report === sub}
+              data-report-sub={sub}
+              data-report={sub}
+              onClick={() => choose(sub)}
+            >
+              {t(`fin.rep.sub.${sub}`)}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
-      {pkgBusy ? (
-        <div className={rt.packageStatus} role="status" data-package-busy={pkgBusy}>
-          <span>{t('fin.rep.packageBusy', { dates: packageDays(pkgBusy) })}</span>
-          <button
-            type="button"
-            className={cx(fin.btn, fin.small)}
-            onClick={() => pkgAbortRef.current?.abort()}
-          >
+      {pkg.busy ? (
+        <div className={rt.packageStatus} role="status" data-package-busy={pkg.busy}>
+          <span>{t('fin.rep.packageBusy', { dates: pkg.datesOf(pkg.busy) })}</span>
+          <button type="button" className={cx(fin.btn, fin.small)} onClick={pkg.abort}>
             {t('fin.cancel')}
           </button>
         </div>
       ) : null}
-      {pkgFailed ? (
-        <p className={fin.formError} data-package-error={pkgFailed}>
-          {t(pkgFailed === 'too_large' ? 'fin.rep.packageTooLarge' : 'fin.rep.packageFailed')}
+      {pkg.failed ? (
+        <p className={fin.formError} data-package-error={pkg.failed}>
+          {t(pkg.failed === 'too_large' ? 'fin.rep.packageTooLarge' : 'fin.rep.packageFailed')}
         </p>
       ) : null}
       {report === 'profit_loss' ? (
@@ -701,8 +697,8 @@ function OpenItems({
         </p>
       ) : null}
       <div className={fin.two}>
-        {group('receivable', t('fin.rep.owedToYou'))}
-        {group('payable', t('fin.rep.youOwe'))}
+        {group('receivable', t('fin.rep.openComingIn'))}
+        {group('payable', t('fin.rep.openBillsToPay'))}
       </div>
       {receipts.length > 0 ? (
         <section className={fin.card} data-open-items="receipts">
