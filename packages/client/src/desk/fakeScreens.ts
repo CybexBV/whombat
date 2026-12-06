@@ -264,7 +264,7 @@ export function fakeScreensSeed(now: number, home = false): FakeScreen[] {
     ...(home
       ? [
           {
-            id: 'scr_kwall01',
+            id: 'scr_kitchenwall',
             kind: 'device' as const,
             name: 'Kitchen wall',
             popups: 'none' as const,
@@ -273,7 +273,7 @@ export function fakeScreensSeed(now: number, home = false): FakeScreen[] {
             online: true,
             lastSeenAt: seen,
             device: 'Shelly Wall Display XL',
-            endpoint: 'end_kwall',
+            endpoint: 'end_kitchenwall',
           },
         ]
       : []),
