@@ -1,6 +1,6 @@
 /**
  * The changelog's days an update brought (docs/decisions/update-notes.md): `docs/changelog.md`, built into the runtime,
- * read once, and the days dated after the earlier release's day up to this release's day (that day's own when both are
+ * read once, and the days from the earlier release's day up to this release's day (that day's own when both are
  * the same day). Pure but for reading the file.
  */
 import { readFileSync } from 'node:fs';
