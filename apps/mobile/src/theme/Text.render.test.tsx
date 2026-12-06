@@ -1,6 +1,6 @@
 /**
- * A mono figure's decimal comma: on Android in the sans font beside the digits, on iOS kept in DM Mono and pulled in,
- * since a run in another font there draws the whole number in that font.
+ * A mono figure's decimal comma: on Android in the sans font beside the digits; on iOS the figure stays one DM Mono
+ * string, since any nested run around a comma there draws the whole number in the sans font.
  */
 import { nativeFontFamilies } from '@whombat/tokens';
 import { Platform } from 'react-native';
@@ -45,12 +45,10 @@ async function drawn(platform: 'ios' | 'android', words: string) {
 }
 
 describe('a mono figure’s decimal comma', () => {
-  it('stays in DM Mono on iOS, every digit with it', async () => {
+  it('stays one DM Mono string on iOS, with nothing nested in it', async () => {
     const ios = await drawn('ios', '21,8 °C');
     expect(ios.text).toBe('21,8 °C');
-    // Each run inside names DM Mono itself: one that names no font, or another, turns the whole number sans there.
-    expect(ios.inner.length).toBeGreaterThan(0);
-    expect(ios.inner.every((f) => f === nativeFontFamilies.mono[500])).toBe(true);
+    expect(ios.inner).toEqual([]);
   });
 
   it('is drawn in the sans font on Android', async () => {
