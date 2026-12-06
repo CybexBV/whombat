@@ -52,6 +52,10 @@ export const FINANCE_EN = {
   'finance.snap.adding': { one: 'Adding the receipt…', other: 'Adding {count} receipts…' },
   'finance.snap.addedTo': { one: 'Added to {business}', other: '{count} added to {business}' },
   'finance.snap.added': { one: 'Added to Finance', other: '{count} added to Finance' },
+  'finance.snap.already': {
+    one: 'That one was already in Finance',
+    other: 'Those {count} were already in Finance',
+  },
   'finance.snap.failed': 'The receipt didn’t go in. Try again.',
   'finance.snap.unreadable': 'That photo couldn’t be read. Try another one.',
 
@@ -268,6 +272,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.snap.adding': { one: 'Bonnetje toevoegen…', other: '{count} bonnetjes toevoegen…' },
   'finance.snap.addedTo': { one: 'Toegevoegd aan {business}', other: '{count} toegevoegd aan {business}' },
   'finance.snap.added': { one: 'Toegevoegd aan Finance', other: '{count} toegevoegd aan Finance' },
+  'finance.snap.already': { one: 'Die stond al in Finance', other: 'Die {count} stonden al in Finance' },
   'finance.snap.failed': 'Het bonnetje is niet toegevoegd. Probeer het opnieuw.',
   'finance.snap.unreadable': 'Die foto kon niet gelezen worden. Probeer een andere.',
 

@@ -36,7 +36,7 @@ function purposeOf(file: PickedFile, receipts: boolean): 'receipt' | 'dossier' {
 export function useAddToFinance(options: { onDone?: (note: string) => void } = {}) {
   const { slug } = useBurrowBase();
   const { rawLocale } = useI18n();
-  const { t } = useMobileT();
+  const { t, tp } = useMobileT();
   const theme = useTheme();
   const finance = useFinanceUpload(slug);
   const receipts = protocolAtLeast(useSessionProtocol(), FINANCE_RECEIPTS_MINOR);
@@ -54,16 +54,19 @@ export function useAddToFinance(options: { onDone?: (note: string) => void } = {
       if (!files.length) return;
       setBusy(true);
       let added = 0;
+      // Bytes the box already has come back as the document that is there: said as such, not as added.
+      let already = 0;
       try {
         for (const file of files) {
           // Read by offset from the file, one chunk at a time, as every other upload from the phone.
           const source = fileChunkSource(expoFileApi, file, rawLocale);
           try {
-            await finance.upload(source, {
+            const sent = await finance.upload(source, {
               purpose: purposeOf(file, receipts),
               ...(business ? { administrationId: business.id } : {}),
             });
-            added += 1;
+            if (sent.duplicate) already += 1;
+            else added += 1;
           } finally {
             source.close();
           }
@@ -73,13 +76,13 @@ export function useAddToFinance(options: { onDone?: (note: string) => void } = {
       } finally {
         setBusy(false);
       }
-      if (added > 0) {
-        const note = snapDone(business, added, rawLocale);
+      if (added > 0 || already > 0) {
+        const note = added > 0 ? snapDone(business, added, rawLocale) : tp('finance.snap.already', already);
         showNotice(note);
         onDone.current?.(note);
       }
     },
-    [finance, rawLocale, receipts, t],
+    [finance, rawLocale, receipts, t, tp],
   );
 
   const add = useCallback(

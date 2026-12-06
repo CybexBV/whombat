@@ -4145,7 +4145,7 @@ spend comes first. Amounts and days are written by `data/financeFormat.ts`, in t
 a clean JPEG (`prepareFinancePhotos`, as Files does), and asks which business only when more than one trades today
 (`snapChoice`), with *Not sure* sending it without one. Each goes up as `receipt` (`dossier` before
 `FINANCE_RECEIPTS_MINOR`) with `useFinanceUpload`, read from the file a chunk at a time, and a short notice says where
-it went (`snapDone`). The share screen offers the same as *Add to Finance* (`ShareToFinance.tsx`) for a share with
+it went (`snapDone`), or that it was already in Finance. The share screen offers the same as *Add to Finance* (`ShareToFinance.tsx`) for a share with
 photos or PDFs (`financeShareFiles`), and closes when they are in.
 
 *Answer questions* opens `screens/finance/FinanceQuestionsScreen.tsx`, To do one card at a time. `financeQuestionCards`
