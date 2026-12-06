@@ -886,6 +886,15 @@ the others were answered elsewhere, but not one a new bill put in a person's gro
 a supplier's group then marks the supplier (`markPrivate`) when none of its documents waits for the question any more;
 a person's group never marks one. The answer says `{ done, changed, supplierPrivate }`.
 
+**Why Whombat leans to an answer** (from minor 108; core's `finance/which-business-reasons.ts`, the box's
+`groupReasons` and `dossierBusinessReasons`). Each group carries `why`, and a document's page carries
+`businessReasons` while it asks: reasons for a business, or for *Private*, each with how many documents it rests on.
+They are the business whose account paid them, the business whose own address they are sent to, where the supplier's
+earlier documents went (a business, or put aside as private) and, for *Private*, a person who is none of the businesses
+as the addressee. The likely answer is the business that paid most of them, else the one business they were sent to,
+else the one business (or *Private*) all earlier documents went to; none when the reasons point both ways. The apps
+show the reasons beside each choice and outline the likely one first; nothing is answered by them.
+
 **Who it is from** (`documents/supplier-hint.ts`, `documents/supplier-fill.ts`, core's `finance/supplier-hint.ts`). A
 purchase invoice, credit note or receipt whose text names no supplier (its name only in the logo) can't be ready.
 Core's `supplierHint` weighs two clues and gives nothing, a sure name or a suggestion, with what it rests on:
@@ -2387,7 +2396,8 @@ date, the currency the receipt is printed in (confirmed or picked; left out, the
 *No deductible VAT*), what was bought with the questions that choice asks (food and drink in horeca or elsewhere, a
 gift for a relation or staff, a hotel's food or that there is none (a hotel bill with neither is refused `food_needed`,
 and one with a second VAT rate `hotel_one_rate`: the room has one), and whose stay), whether the receipt shows the
-shop's address and whether the shop is abroad. It works on a receipt dossier (`expectedVersion`, refused with words for
+shop's address and whether the shop is abroad, and from minor 108 how it was paid (`paidWith`: `card`, `own_money` or
+`cash`, left out when the owner isn't sure; kept on the facts). It works on a receipt dossier (`expectedVersion`, refused with words for
 another kind) or on a document just uploaded, making its dossier when intake hasn't yet. A PDF is read before the
 command (`receipts/routes.ts`, `readIntoDossier`), so what it says of its shop decides its VAT; one still unread then
 is refused `still_reading`. The same file uploaded again
@@ -2427,7 +2437,8 @@ abroad starts with *abroad* ticked, and the outcome says why when the owner unti
 business's `vatSchemes` on the receipt's day as the box does (`receiptOutcomeKey`). Each VAT group reading found starts with its own rate and amount; with
 only a total, the rate waits for the owner. The address box starts unticked. In the field editor a typed receipt's
 amounts and currency are greyed out with a *Type receipt* button, and a receipt the box wants typed first (`typeFirst`)
-offers *Type receipt* where *Looks right* and *The fields are right* would be, on its page and in To do.
+offers *Type receipt* where *Looks right* and *The fields are right* would be, on its page and in To do. From minor 108
+the form typing a receipt dossier asks “How was it paid?” (*Not sure* first) and sends the answer as `paidWith`.
 
 **Paying from a bank line.** `finance.bankPayItems` with `receipts` lists only the business's open receipt items whose
 open amount after pending drafts is what the line pays. `finance.receiptType` with `bankLineId` keeps the line on the
@@ -2462,7 +2473,12 @@ lines add up to its closing balance from there, so a file without an opening bal
 new); an account
 closed since, with statements up to its last open day, covers every day after, and when every account did, coverage is
 unbounded while it keeps the last statement day as the real day *Later* reckons from. A business without statements
-never asks. To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
+never asks, except about what the owner said. What the owner said counts first (from minor 108): a receipt the
+business's card paid (answered *Business card*, or typed with `paidWith: card`) waits for the card payment until the day
+*Later* would put it off to, its row showing only once a line may be that payment (`pointOnly`) and then pointing to
+it; afterwards it asks again. A receipt typed as paid with own money or cash asks once it is booked, also without
+statements and unless put off. Either way the question carries what the owner said (`said`), which the apps offer
+first; an app below 108 gets it without. To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
 pickers decide (`computeCanPaysItem`) and held by no other receipt, sits between the document's day and that ask day (for an invoice, from 14 days before its date for a purchase paid up
 front, `INVOICE_PAID_BEFORE_DAYS`, up to the last day statements cover, so a late payment counts; a card payment by the
 card's day, `bankLinePaidOn`), the row points to it (`paidBy`) instead of asking. A line is one item's at most (core's
@@ -2496,6 +2512,16 @@ answers (`finance.itemAnswer`, owner only, `receipts/items.ts`) read the questio
   date plus three days, an invoice until they cover 14 days after the day they cover now; always past what they cover
   now, so the question comes back with a later statement, or on that day once every account closed; then a day already
 past today counts from today (the end of the month after it plus three days, or 14 days), so the row goes. A wait is removed once its item is settled.
+- *Business card* (receipts only, from minor 108) puts it off as *Later* does with `paid_by = 'card'`: it waits for the
+  card payment as above and points to it once it comes in.
+
+**Many receipts at once** (from minor 108). To do's first page of everything or of the choices, without a `reason`,
+`only` or `period` filter, carries `receiptGroups`: per business with two or more, the receipts whose question asks how
+they were paid (not one a line may pay, not one waiting for its card payment), oldest first, at most 100
+(`receiptGroupsOf`). The card stands for their rows and their counts, and the app counts it as one choice; beside a
+filter the rows show. `finance.itemAnswers` (owner only, no assistant form) answers the receipts the owner left ticked
+with *Business card*, *My own money* or *Cash*, each against its item and open amount as `finance.itemAnswer` answers
+one (fuel with own money takes its VAT out); one that refuses is named in `refused` and keeps its row, the rest go on.
 
 A drafted answer is dated the document's day, moved to the books' start and then to the first open day after a closed
 month (`memorialDay`; the accounts are looked up on that day), has `origin: item_answer` with the answer, made by the
@@ -2830,22 +2856,33 @@ business whose purchase invoices or credit notes wait in Whombat's own draft (`m
 after (`approvedAt` later than the choice). In a business that stopped, only drafts dated on or before its `endedOn`
 count (`beforeBusinessStop`): a later or undated one is routing's to move. Each names the supplier, how many such
 drafts the choice makes again, the first and last day they book on (`firstDay`, `lastDay`), the choice made (while it
-can still change), a suggestion from the same supplier's choice or learned account in another
-business (an account for *Something else…* only when this chart has it, without a role and open on every day the card's
-drafts book on, as the picker lists it), and its options: the plain choices, each on one account of the chart template found in this chart by code and
-name, else by name, open on every day the card's drafts book on, as the choice finds it (`accountCode: null` when the
-chart has none such: the choice adds one), then *Let my accountant decide* on the suspense account; *Something else…* is
-the chart's own picker. Most drafts first, at most 200 cards. While a card waits for its first choice the drafts it
-covers and their documents leave the list and the counts.
+can still change), a suggestion (`suggested`, core's `suggestSupplierChoice`) with where it comes from
+(`suggestedFrom`): the same supplier's choice or learned account in another business (an account for *Something else…*
+only when this chart has it, open on every day the card's drafts book on, as the picker lists it), else Whombat's list
+of well-known suppliers (core's `known-suppliers.ts`: by VAT id, then an email address's domain, then the name's first
+words, a short or common name only whole; a supermarket, streaming service or health insurer suggests *Private*), else
+the words on its drafts' invoice lines (core's `invoice-words.ts`: each word once per choice, the choice with the most
+words, none on a tie, never *Private*; the words AI reading put in count like any other, and nothing else goes to a
+model), with the word it rests on (`suggestedWord`). Then its options: the plain choices, the most common first (from
+software to bank costs), each on one account of the chart template found in this chart by code and name, else by name
+(bank costs on the chart's `bank_costs` account), open on every day the card's drafts book on, as the choice finds it
+(`accountCode: null` when the chart has none such: the choice adds one), then *Private*, then *Let my accountant
+decide* on the suspense account; *Something else…* is the chart's own picker. Most drafts first, at most 200 cards.
+While a card waits for its first choice the drafts it covers and their documents leave the list and the counts. Below
+`FINANCE_DOCUMENT_GUESSES_MINOR` (108) a card goes out as an older app knows it (`supplierCardForMinor`): a newer
+choice made as *Something else…* on its account (*Private* as none), the newer options left out, and only a suggestion
+from another business.
 
 `finance.supplierChoice` (`financeSupplierChoice`, owner only, no assistant form) locks the supplier, reads the card
 again and refuses as `stale` unless it shows the choice and account the app sent as `expected` (what the card showed as
 `chosen`; null while it waited). A plain choice books on its account, added to the chart when missing
-(`addTemplateAccount`, the next free code, no role); `other` on a chosen open cost or asset account without a role. The
-VAT follows where the supplier is (`supplierChoiceVat`): a Dutch one keeps the Dutch code most of its drafts show,
-Insurance `nl_exempt`, one in the EU reverse charge at 21% (`eu_services`, goods `eu_goods`), one outside it services
-only (`non_eu_services`), nothing for a supplier nothing places, for Insurance from abroad or for Travel from abroad (its
-rule is `local`: taxed where it happens, never reverse charged). An account picked with *Something else…* takes the
+(`addTemplateAccount`: the account the template of the business's legal form has, `supplierChoiceTemplateAccount`, at
+the next free code when another holds it); `other` on a chosen open cost or asset account without a role, or the
+`bank_costs` account (the one role a supplier may learn, `fitsSupplierAccount`). The VAT follows where the supplier is
+(`supplierChoiceVat`): a Dutch one keeps the Dutch code most of its drafts show, Insurance and Bank costs `nl_exempt`,
+one in the EU reverse charge at 21% (`eu_services`, goods `eu_goods`), one outside it services only
+(`non_eu_services`), nothing for a supplier nothing places, for Insurance or Bank costs from abroad, or for Travel, Car
+and fuel, Rent or Food and drinks from abroad (their rule is `local`: taxed where it happens, never reverse charged). An account picked with *Something else…* takes the
 rule of the plain choice it stands for (`choiceOfAccount`), else that of a service (goods for an asset). The account, the code and the rate go where a booking
 teaches them; a choice that teaches no code leaves each invoice's VAT question open rather than the account's default
 answering it; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
@@ -2856,7 +2893,13 @@ invoices and credit notes in that business again (in a stopped business only tho
 reverse-charge code fits only the invoices from where it says, so a Swiss invoice of a supplier that learned
 `eu_services` from its Belgian ones keeps its VAT on `review`; the answer counts them and those core's `placeTodo` puts in *Ready*
 (`ready`: no problem, no look reason, nothing approval refuses, no open question about the document), and the event
-`finance.supplier_chosen` carries ids, the choice and those counts.
+`finance.supplier_chosen` carries ids, the choice and those counts. *Private* (from minor 108) instead puts every
+invoice the card covers aside as private (refused as `stale` unless each is still Whombat's untouched draft), forgets
+what an earlier choice taught in that business, marks the supplier as one that sent private invoices, and the card
+goes; the answer counts them (`private`). `finance.supplierChoices` (`financeSupplierChoices`, from minor 108, owner
+only, no assistant form, at most 200) makes the choices the owner left ticked under *Use all suggestions*, each as
+`finance.supplierChoice` makes it against its own `expected`; a card that refuses is named in `refused` with its code
+and left as it is, and the rest go on.
 
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
 query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its
@@ -2980,7 +3023,9 @@ proposal; else none.
   there are in all (`toReviewCount`) and a cursor to the rest (`toReviewNext`, `date|number|line`); the figures are the
   same on every page. The return is `closed` when every month of the period is. From minor 40 it also carries
   `incomingWaiting` and `incomingOtherAnswers` (incoming bank lines waiting or answered outside sales invoices, excluding
-  own-IBAN transfers).
+  own-IBAN transfers), and from minor 108 `vatGuesses`: how many bookings dated in the period still wait on the suspense
+  account as of its last day with a VAT code on their suspense line (`vatGuessCount`), VAT taken from the document while
+  the account is the accountant's to choose (*Let my accountant decide*, or Whombat's draft that didn't know it).
 - **For your accountant** (`finance.reportsAccountant`, `reports/accountant.ts` and `accountant-checks.ts`, gated on
   `FINANCE_ANSWERS_MINOR` 40): lists every item in the chosen date range that needs the accountant's attention, in one
   snapshot — uncleared `for_accountant` / `decide_later` suspense payments and unpaired clearing memorials (with
@@ -3010,7 +3055,8 @@ proposal; else none.
   posted one as its entry holds it while that stands, also after *Not filed after all*, gone once reversed; a draft's
   only while its filing and the draft are live), a filed return that changed since with its correction rule, and
   purchase documents that arrived after their period (with the period of their invoice date and their booking day).
-  Also available as CSV (`accountant`) and through the assistant's `finance_report` (`kind: 'accountant'`).
+  From minor 108 an open suspense item whose suspense line carries a VAT code is marked `vatGuess` and the report counts
+  them (`vatGuesses`): its VAT is a guess for the accountant to check. Also available as CSV (`accountant`) and through the assistant's `finance_report` (`kind: 'accountant'`).
 - **Year-end checklist** (`finance.yearEnd`, `finance.yearEndSave`, `reports/year-end.ts`, `commands/year-end.ts`, gated
   on `FINANCE_YEAR_END_MINOR` 48): the facts an accountant asks once a year, stored per business and fiscal year in
   `finance_year_ends` and shown above the list for your accountant. The questions follow the confirmed legal form (core's
@@ -3881,23 +3927,36 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   From minor 90, without an Inbox item's filter, the *Suppliers* card (`SupplierCards.tsx`) shows each of To do's
   `supplierCards` (beside *Only what Q4 needs*, those the box sends for that period): the
   supplier, how many invoices, “What is this for?”, the plain choices as toggle buttons, *Something else…* (an account
-  picker of the chart's cost and asset accounts without a role, open from the card's `firstDay` to its `lastDay`,
-  core's `supplierAccountOpen`) and *Let my accountant decide*, with the suggestion
-  selected and marked as chosen in another business; under them what the choice does (“24 invoices get 4220 Software en
-  abonnementen”) and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how
-  many invoices were drafted again and how many are ready, or “Choice saved.” when none were (another choice on the
-  same account). After it the card shows the choice with *Change* until something is booked with it. From minor 99 the
-  card's line says how many payments wait under it (“3 payments wait for these”). The tab and the overview's bar count
-  each card still waiting as one choice (`withSupplierCards`).
+  picker of the chart's cost and asset accounts without a role, by name, open from the card's `firstDay` to its
+  `lastDay`, core's `supplierAccountOpen`) and *Let my accountant decide*, with the suggestion selected and where it
+  comes from; under them what the choice does in categories (“24 invoices go under Software.”, never an account code)
+  and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how many are ready
+  to book and how many need a look, or “Choice saved.” when none were drafted again (another choice on the same
+  account). From minor 99 the card's line says how many payments wait under it (“3 payments wait for these”). From
+  minor 108 a card with a suggestion is one line (“Phone and internet?”, where it comes from, *Use* and *Something
+  else*, which opens the choices), a chosen card is one quiet line naming the choice with *Change* until something is
+  booked with it, the choices add *Private*, and the card's head says “4 suggestions ready · Check and use all”: a list
+  of the suggested cards (not *Something else…*), ticked, whose *Use 4 suggestions* sends them to
+  `finance.supplierChoices` and names any that refused. Before 108 the card shows the choice with *Change* the same way
+  but in full. The tab and the overview's bar count each card still waiting as one choice (`withSupplierCards`).
   From minor 91, with no filter or only “Which business?” (not beside *Only what Q4 needs*), a card per
   `businessGroups` group follows
   (`BusinessGroups.tsx`, `whichBusinessModel.ts`): “23 invoices are addressed to Sam de Vries, not to a business” with
   its suppliers, or “Example Webshop B.V. · 12 invoices”; three invoices that open to all with ticks (*Leave some out*),
   a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
-  with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
+  with how many it paid) and *Private*. From minor 108 the box's reasons (`why`) replace the paid count: a line per
+  reason under the business or *Private* it speaks for (“12 paid from Example Trading’s account”), and the likely
+  answer outlined and first. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
   a toast says how many it did and how many had changed, and a refusal shows in the card. From minor 99 the tab and the
   overview's bar count each group as one choice (`withBusinessGroups`), as the box leaves its questions out of its
   counts and its list.
+  From minor 108, beside everything or the choices without a narrowing filter, a card per `receiptGroups` group follows
+  (`ReceiptGroups.tsx`): “4 receipts · How were they paid?” for its business, the first three receipts with shop, day
+  and amount (*Show all*, ticks to leave some out), a note on fuel receipts' VAT, and *Business card*, *My own money*
+  and *Cash*, which send the ticked receipts with their item and open amount to `finance.itemAnswers`; a toast says how
+  many were answered and how many changed. The tab and the overview's bar count each card as one choice
+  (`withReceiptGroups`). A receipt's own row offers *Business card* first and, when the owner said how it was paid, that
+  answer first with a line saying so.
   From minor 94, without a filter, *Before your books start* (`BeforeStartTodo.tsx`) shows each of To do's
   `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
   (`withBeforeStart`), as the box leaves its documents out of its counts.
@@ -3923,7 +3982,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   with *Private, not for a business* last, the `private` action; from minor 74 the same offer as To do's takes its place
   once the answer carries `sameSupplier`). From minor 91 the choice says the payment (`paidFrom`: “Paid from
   {business}’s account on {day}.”) with that business first among the choices, and for a conflict which business each
-  of the buyer's name, VAT id and KVK number points to (`buyerPointers`); *Private* is offered beside Whombat's own
+  of the buyer's name, VAT id and KVK number points to (`buyerPointers`). From minor 108 each choice has the box's
+  reasons under it (`businessReasons`, “Its 24 earlier invoices went to Example Trading”), the likely one outlined and
+  first, and the paid line goes when a reason says it; *Private* is offered beside Whombat's own
   draft too, and when choosing another business for an invoice in one (“It leaves {business} and stays out of the
   books.”). Then *What gets booked*:
   who made the draft and when, whether its month is open, each line by its account's name and the open item last as
@@ -4015,7 +4076,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
 - **Reports**: one business's (the header's, passed as `admin`), in seven segments (`report=`; six below minor 40):
   Profit and loss (the default), VAT return, Open invoices, Balances, All bookings, With your accountant, and For your
-  accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint, and from minor 44
+  accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint, from minor 108 a
+  notice counting the bookings whose VAT is a guess and “VAT is a guess” on each, and from minor 44
   the year-end checklists above it, `YearEnd.tsx`: one card per fiscal year, which from minor 97 says while the year
   runs that the owner can fill it in now and the day To do asks for it (`yearEndAsksOn`), with the form's questions as yes/no and
   choice buttons pressed again to clear, number, amount, day and text fields, a BV's current account (so far, until
@@ -4057,7 +4119,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   else the standard date of the cadence and filing in force for it, and who files it; core's `standardVatDueDate` on
   an older box; none in a period whose days are all KOR or exempt; in a `changed` period the regular return's amount
   from its standard days, `split`, with the VAT due on its KOR or exempt days beside it and the accountant warning when
-  those days booked input VAT), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
+  those days booked input VAT), the VAT on sales over what was sold and the VAT to claim back, from minor 108 a line
+  saying how many bookings' VAT is a guess for the accountant to check (`vatGuesses`); then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
   asset line whose VAT is missing or to review (`entriesSetVat`); from minor 72, under the answer, *Mark as filed*
   (`VatFiling.tsx`): what still waits, the settlement Whombat will draft and a dialog for the day, who filed, the 5g

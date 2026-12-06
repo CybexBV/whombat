@@ -195,6 +195,13 @@ decision gets a row in the section it belongs to.
 | FIN-2363, FIN-2364 | After an answer, the party's other waiting lines are offered the same answer, each its own period; the owner's yes answers each as alone and names refusals. (`finance.md`) |
 | FIN-2365 | A new transfer between a business's own accounts is drafted through transit, unless the other leg is booked straight against this side. (`finance.md`) |
 | FIN-2366 | Session minor 100 gates the sure answer, the same-way offer and its yes. (`finance.md`) |
+| FIN-2460…FIN-2463 | A supplier card suggests the owner's choice elsewhere, else a well-known supplier's, else its invoices' words; no AI guess, and only the owner's press uses it. (`finance.md`) |
+| FIN-2464…FIN-2466 | Supplier cards add car and fuel, marketing, rent, food, training, freelancers, bank costs and Private, each on its template account; Private puts the invoices aside. (`finance.md`) |
+| FIN-2467…FIN-2469 | A suggested card is one line with Use; Use all suggestions makes each ticked choice as its own card would; results speak in categories, never account codes. (`finance.md`) |
+| FIN-2470…FIN-2473 | Receipts asking how they were paid group per business for one answer; Business card waits for the card payment; the receipt form asks how it was paid. (`finance.md`) |
+| FIN-2474 | “Which business?” shows Whombat's reasons beside each choice and outlines the likely one; nothing is answered by them. (`finance.md`) |
+| FIN-2475 | A booking left on suspense with VAT taken from the document is a VAT guess, counted on the VAT return and marked on the accountant's list. (`finance.md`) |
+| FIN-2476, FIN-2477 | Session minor 108 gates first guesses and answers for many at once; migration 0121 adds `paid_by` to item waits. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |
