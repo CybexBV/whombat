@@ -168,7 +168,7 @@ export const homeEndpoints = {
     method: 'GET',
     path: '/burrows/:burrow/home/shell',
     summary:
-      'Lightweight Home summary for navigation badges and sidebar health dots without full Inbox items, chats or widgets.',
+      'Lightweight Overview summary for navigation badges and sidebar health dots without full Inbox items, chats or widgets.',
     params: B,
     response: HomeShell,
   }),
