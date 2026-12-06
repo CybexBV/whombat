@@ -121,6 +121,12 @@ export interface CompleteUpToInput {
   /** Earliest waiting document date on or after `startDate` (and on or before `horizon`), or null. */
   earliestWaitingDocument: FinanceDate | null;
   waitingDocumentsCount: number;
+  /** Earliest payment still on suspense as of `horizon` (*For my accountant*, *Decide later*), in the same span, or null. */
+  earliestSetAsidePayment?: FinanceDate | null;
+  setAsidePaymentsCount?: number;
+  /** Earliest document still asking “Which business?”, in the same span, or null. */
+  earliestUnroutedDocument?: FinanceDate | null;
+  unroutedDocumentsCount?: number;
 }
 
 /**
@@ -145,27 +151,19 @@ export function computeCompleteUpTo(input: CompleteUpToInput): FinanceCompleteUp
   let blocker: FinanceCompleteBlocker | null =
     input.statementCeiling < input.horizon ? input.statementBlocker : null;
 
-  if (input.earliestUnexplainedPayment !== null) {
-    const payCap = addDays(input.earliestUnexplainedPayment, -1);
-    if (payCap < cap || (payCap === cap && blocker === null)) {
-      cap = payCap;
-      blocker = {
-        kind: 'unexplained_payments',
-        count: Math.max(1, input.unexplainedPaymentsCount),
-        firstDay: input.earliestUnexplainedPayment,
-      };
-    }
-  }
-
-  if (input.earliestWaitingDocument !== null) {
-    const docCap = addDays(input.earliestWaitingDocument, -1);
-    if (docCap < cap || (docCap === cap && blocker === null)) {
-      cap = docCap;
-      blocker = {
-        kind: 'waiting_documents',
-        count: Math.max(1, input.waitingDocumentsCount),
-        firstDay: input.earliestWaitingDocument,
-      };
+  // Each thing that waits stops the books the day before its first one; the earliest wins, the first named on a tie.
+  const waits = [
+    ['unexplained_payments', input.earliestUnexplainedPayment, input.unexplainedPaymentsCount],
+    ['set_aside_payments', input.earliestSetAsidePayment ?? null, input.setAsidePaymentsCount ?? 0],
+    ['waiting_documents', input.earliestWaitingDocument, input.waitingDocumentsCount],
+    ['unrouted_documents', input.earliestUnroutedDocument ?? null, input.unroutedDocumentsCount ?? 0],
+  ] as const;
+  for (const [kind, firstDay, count] of waits) {
+    if (firstDay === null) continue;
+    const waitCap = addDays(firstDay, -1);
+    if (waitCap < cap || (waitCap === cap && blocker === null)) {
+      cap = waitCap;
+      blocker = { kind, count: Math.max(1, count), firstDay };
     }
   }
 

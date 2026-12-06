@@ -83,6 +83,20 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.complete.block.no_statementsAccount': 'Voeg afschriften toe voor {account}',
   'fin.complete.block.statement_gap': 'Er ontbreekt een stuk in de afschriften',
   'fin.complete.block.statement_gapAccount': 'Afschriften van {account} stoppen of missen dagen',
+  'fin.complete.block.statements_end': 'Afschriften stoppen op {day}',
+  'fin.complete.block.statements_endAccount': 'Afschriften van {account} stoppen op {day}',
+  'fin.complete.block.set_aside_payments': {
+    one: '{n} betaling wacht op je accountant (vanaf {day})',
+    other: '{n} betalingen wachten op je accountant (vanaf {day})',
+  },
+  'fin.complete.block.set_aside_paymentsLater': {
+    one: '{n} betaling wacht tot je kiest (vanaf {day})',
+    other: '{n} betalingen wachten tot je kiest (vanaf {day})',
+  },
+  'fin.complete.block.unrouted_documents': {
+    one: '{n} document wacht op “Voor welk bedrijf?” (vanaf {day})',
+    other: '{n} documenten wachten op “Voor welk bedrijf?” (vanaf {day})',
+  },
   'fin.complete.block.unexplained_payments': {
     one: '{n} betaling niet uitgelegd (vanaf {day})',
     other: '{n} betalingen niet uitgelegd (vanaf {day})',
@@ -105,10 +119,22 @@ export const NL_FINANCE_MONEY_PICTURE = {
     one: '{n} betaling niet uitgelegd',
     other: '{n} betalingen niet uitgelegd',
   },
+  'fin.ready.setAsidePayments': {
+    one: '{n} betaling wacht op je accountant',
+    other: '{n} betalingen wachten op je accountant',
+  },
+  'fin.ready.setAsidePaymentsLater': {
+    one: '{n} betaling wacht tot je kiest',
+    other: '{n} betalingen wachten tot je kiest',
+  },
   'fin.ready.docsOk': 'Geen wachtende documenten',
   'fin.ready.docsWait': {
     one: '{n} document wacht',
     other: '{n} documenten wachten',
+  },
+  'fin.ready.unroutedDocs': {
+    one: '{n} document vraagt nog “Voor welk bedrijf?”',
+    other: '{n} documenten vragen nog “Voor welk bedrijf?”',
   },
   'fin.ready.vatLinesWait': {
     one: '{n} btw-regel te kiezen',

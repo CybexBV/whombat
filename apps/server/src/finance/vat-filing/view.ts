@@ -19,13 +19,13 @@ import {
   periodKind,
   periodRange,
   type VatSettlementPlan,
-  vatDueDate,
   vatSchemeForRange,
   vatSettlementDay,
 } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeEntries, financeProposals, financeReferenceVat } from '../../db/schema/index';
+import { loadBusinessDeadlines } from '../deadlines';
 import { inSnapshot } from '../ledger/snapshot';
 import { accountantReport } from '../reports/accountant';
 import { type VatReviewLine, vatReturnWhole } from '../reports/vat';
@@ -342,6 +342,33 @@ export interface FilingViewContext {
   protocolMinor?: number | undefined;
 }
 
+/** Periods whose return Whombat doesn't draft while one is still due: the checklist for the accountant still applies. */
+const RETURN_ELSEWHERE: ReadonlySet<VatFilingUnavailable> = new Set([
+  'cash_scheme',
+  'no_regular_return',
+  'unity',
+]);
+
+/**
+ * The period's VAT return as Overview and the deadlines resolve it: due on the owner's own date (a postponement, a
+ * notice), else the standard one; none when the period has no return. Done when marked done or filed.
+ */
+async function vatReturnDue(
+  db: Reader,
+  ctx: FilingViewContext,
+  admin: AdministrationRow,
+  period: PeriodKey,
+): Promise<{ due: FinanceDate | null; done: boolean }> {
+  const loaded = await loadBusinessDeadlines(db, ctx.burrowId, ctx.today, admin.id, {
+    period,
+    allowMissing: true,
+  });
+  const row = loaded.byAdmin
+    .get(admin.id)
+    ?.deadlines.find((d) => d.kind === 'vat' && d.period === period && d.dateSource !== 'none');
+  return { due: row?.dueDate ?? null, done: row?.doneAt != null };
+}
+
 /** `finance.vatFiling`: one period's *Filed* panel, read in one snapshot. */
 export async function vatFilingView(
   db: Reader,
@@ -399,7 +426,18 @@ async function readFilingView(
   };
   // Nothing to read in a return Whombat can't give (another currency) unless a filing was kept from before.
   if (admin.baseCurrency !== 'EUR') return base;
-  if (unavailable !== null && unavailable !== 'not_ended' && !filing) return base;
+  const wantsReadiness = readsFinanceMoneyPicture(ctx.protocolMinor);
+  if (unavailable !== null && unavailable !== 'not_ended' && !filing) {
+    // A return the accountant files by other means (the cash scheme, a mixed or split scheme) keeps the checklist
+    // Overview shows for it, with the same due day.
+    if (!wantsReadiness || !RETURN_ELSEWHERE.has(unavailable)) return base;
+    const { due, done } = await vatReturnDue(db, ctx, admin, period);
+    if (due === null) return base;
+    return {
+      ...base,
+      readiness: await periodReadinessOf(db, ctx.timeZone, admin, period, { due, filed: done }),
+    };
+  }
   const facts = await filingFacts(db, admin, period, cadenceOn);
   const ownSettlement = new Set(
     facts.movement.settlements.filter((s) => s.own === period).map((s) => s.entryId),
@@ -444,8 +482,7 @@ async function readFilingView(
     settlementDay: facts.settlementDay,
     lateDocuments: late.map(toLateDocument),
   };
-  const wantsReadiness = readsFinanceMoneyPicture(ctx.protocolMinor);
-  const due = unavailable === 'no_regular_return' || unavailable === 'unity' ? null : vatDueDate(period);
+  const due = wantsReadiness ? (await vatReturnDue(db, ctx, admin, period)).due : null;
   if (filing) {
     const [paidBy, filed, now, readiness] = await Promise.all([
       paidOnPeriod(db, admin.id, facts.chart, [period]),

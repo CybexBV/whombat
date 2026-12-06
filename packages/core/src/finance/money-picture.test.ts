@@ -402,6 +402,29 @@ describe('computeCompleteUpTo', () => {
       }),
     ).toEqual({ upTo: '2026-12-06', blocker: null });
   });
+
+  it('stops at payments set aside for the accountant and documents asking which business', () => {
+    const caughtUp = {
+      startDate: '2026-01-01',
+      horizon: '2026-12-06',
+      bankAccountCount: 1,
+      statementCeiling: '2026-12-06',
+      statementBlocker: null,
+      earliestUnexplainedPayment: null,
+      unexplainedPaymentsCount: 0,
+      earliestWaitingDocument: '2026-11-20',
+      waitingDocumentsCount: 1,
+    };
+    expect(
+      computeCompleteUpTo({ ...caughtUp, earliestSetAsidePayment: '2026-10-02', setAsidePaymentsCount: 2 }),
+    ).toEqual({
+      upTo: '2026-10-01',
+      blocker: { kind: 'set_aside_payments', count: 2, firstDay: '2026-10-02' },
+    });
+    expect(
+      computeCompleteUpTo({ ...caughtUp, earliestUnroutedDocument: '2026-01-01', unroutedDocumentsCount: 5 }),
+    ).toEqual({ upTo: null, blocker: { kind: 'unrouted_documents', count: 5, firstDay: '2026-01-01' } });
+  });
 });
 
 describe('visibleVatThresholds and helpers', () => {

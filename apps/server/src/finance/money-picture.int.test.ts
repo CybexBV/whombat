@@ -13,13 +13,14 @@ import {
 } from '@whombat/core';
 import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import { FINANCE_MONEY_PICTURE_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAdministrations,
   financeBankLines,
   financeBankStatements,
   financeCounterparties,
+  financeDeadlines,
   financeDocuments,
   financeDossiers,
   financeReferenceVat,
@@ -535,5 +536,167 @@ describe('Overview money picture, foreign bank balances, tax estimates, complete
       JSON.parse(zip.get('manifest.json')?.bytes.toString('utf8') ?? '{}'),
     );
     expect(manifest.files.some((f) => f.path === 'accountant/missing-invoices.csv')).toBe(true);
+  });
+});
+
+async function adminRowOf(id: string) {
+  const [row] = await db().select().from(financeAdministrations).where(eq(financeAdministrations.id, id));
+  if (!row) throw new Error('missing admin');
+  return row;
+}
+
+async function bankLine(
+  adminId: string,
+  bankAccountId: string,
+  statementId: string,
+  day: string,
+  amount: number,
+) {
+  const id = newId('financeBankLine');
+  const now = new Date();
+  await db()
+    .insert(financeBankLines)
+    .values({
+      id,
+      burrowId: TEST_BURROW_ID,
+      adminId,
+      bankAccountId,
+      statementId,
+      lineHash: randomBytes(16).toString('hex'),
+      bookingDate: day,
+      amount,
+      currency: 'EUR',
+      counterpartyName: 'Voorbeeld Leverancier',
+      description: 'Betaling',
+      status: 'new',
+      createdAt: now,
+      updatedAt: now,
+    });
+  return id;
+}
+
+/** The owner answers *For my accountant* and posts it: the payment goes onto suspense. */
+async function setAsideForAccountant(bankLineId: string) {
+  const answered = await call('POST', `/bank/lines/${bankLineId}/answer`, {
+    answer: 'for_accountant',
+    expectedDraft: null,
+  });
+  expect(answered.statusCode, answered.body).toBe(200);
+  const proposal = answered.json().proposal as { id: string; version: number };
+  const approved = await call('POST', `/proposals/${proposal.id}/approve`, {
+    expectedVersion: proposal.version,
+    idempotencyKey: `k-${proposal.id}`,
+  });
+  expect(approved.statusCode, approved.body).toBe(200);
+}
+
+/** A document still asking “Which business?” (no business yet), stored on `storedOn`. */
+async function unroutedDocument(issueDate: string, storedOn: string): Promise<string> {
+  const id = newId('financeDossier');
+  await db()
+    .insert(financeDossiers)
+    .values({
+      id,
+      burrowId: TEST_BURROW_ID,
+      adminId: null,
+      kind: 'purchase_invoice',
+      status: 'needs_review',
+      fields: { ...emptyInvoiceFields(), invoiceNumber: `WB-${randomBytes(3).toString('hex')}`, issueDate },
+      createdAt: new Date(storedOn),
+      updatedAt: new Date(storedOn),
+    });
+  return id;
+}
+
+describe('everything counted before the books are complete or ready', () => {
+  it('counts payments set aside for the accountant: they stop *Complete up to* and are named on the checklist', async () => {
+    const admin = await createBusiness('SetAsideBV');
+    const bank = await addBank(admin, 'NL61INGB0001234568', 'Main account');
+    const st = await insertStatement(admin, bank, '2026-01-01', '2026-03-31', 0, 0);
+    const line = await bankLine(admin, bank, st, '2026-02-10', -12_100);
+    await setAsideForAccountant(line);
+
+    const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(FinanceBusinessFigures.parse(ov)).toBeTruthy();
+    expect(ov?.completeUpTo).toEqual({
+      upTo: '2026-02-09',
+      blocker: { kind: 'set_aside_payments', count: 1, firstDay: '2026-02-10' },
+    });
+    expect(ov?.periodReadiness).toMatchObject({
+      period: '2026-Q1',
+      unexplainedPayments: 0,
+      setAsidePayments: 1,
+      statementsCovered: true,
+    });
+  });
+
+  it('counts documents asking “Which business?” for every business, by their date or the day they came', async () => {
+    const admin = await createBusiness('UnroutedBV');
+    const bank = await addBank(admin, 'NL86INGB0001234569', 'Main account');
+    await insertStatement(admin, bank, '2026-01-01', '2026-04-10', 0, 0);
+    // An empty invoice date is no date: that one counts on the day it was stored.
+    const ids = [
+      await unroutedDocument('', '2026-03-03T09:00:00Z'),
+      await unroutedDocument('2026-03-20', '2026-03-21T09:00:00Z'),
+    ];
+
+    const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(ov?.completeUpTo).toEqual({
+      upTo: '2026-03-02',
+      blocker: { kind: 'unrouted_documents', count: 2, firstDay: '2026-03-03' },
+    });
+    expect(ov?.periodReadiness).toMatchObject({ waitingDocuments: 0, unroutedDocuments: 2, ready: false });
+    // They count apart from the business's own documents, and leave the other tests' businesses alone.
+    await db().delete(financeDossiers).where(inArray(financeDossiers.id, ids));
+  });
+
+  it('says statements stop on their last day rather than calling it a gap', async () => {
+    const admin = await createBusiness('StopsBV');
+    const bank = await addBank(admin, 'NL15INGB0001234570', 'Main account');
+    await insertStatement(admin, bank, '2026-01-01', '2026-02-28', 0, 10_000);
+    const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(ov?.completeUpTo).toEqual({
+      upTo: '2026-02-28',
+      blocker: { kind: 'statements_end', accountName: 'Main account', day: '2026-02-28' },
+    });
+  });
+
+  it('lets a business that starts within the quarter be ready from its own first day', async () => {
+    const admin = await createBusiness('MidQuarterBV', { startDate: '2026-02-01' });
+    const bank = await addBank(admin, 'NL37INGB0001234571', 'Main account');
+    await insertStatement(admin, bank, '2026-02-01', '2026-03-31', 50_000, 50_000);
+    const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(ov?.periodReadiness).toMatchObject({
+      period: '2026-Q1',
+      statementsCovered: true,
+      statementGapsCount: 0,
+    });
+  });
+
+  it('gives Reports the checklist Overview shows, for the cash scheme too, with the owner’s own due day', async () => {
+    const admin = await createBusiness('CashSchemeBV', { vatCashScheme: true });
+    const bank = await addBank(admin, 'NL59INGB0001234572', 'Main account');
+    await insertStatement(admin, bank, '2026-01-01', '2026-03-31', 0, 0);
+    const now = new Date();
+    await db()
+      .insert(financeDeadlines)
+      .values({
+        id: newId('financeDeadline'),
+        burrowId: TEST_BURROW_ID,
+        adminId: admin,
+        kind: 'vat',
+        period: '2026-Q1',
+        dueDate: '2026-05-15',
+        note: null,
+        doneAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    const ctx = { burrowId: TEST_BURROW_ID, timeZone: 'Europe/Amsterdam', today: '2026-04-20' };
+    const vf = FinanceVatFilingView.parse(await vatFilingView(db(), ctx, await adminRowOf(admin), '2026-Q1'));
+    expect(vf.unavailable).toBe('cash_scheme');
+    const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-20', admin)).businesses[0];
+    expect(ov?.periodReadiness?.due).toBe('2026-05-15');
+    expect(vf.readiness).toEqual(ov?.periodReadiness);
   });
 });

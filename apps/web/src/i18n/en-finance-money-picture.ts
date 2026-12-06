@@ -80,6 +80,20 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.complete.block.no_statementsAccount': 'Add statements for {account}',
   'fin.complete.block.statement_gap': 'Statements have a gap',
   'fin.complete.block.statement_gapAccount': 'Statements for {account} stop or have a gap',
+  'fin.complete.block.statements_end': 'Statements stop on {day}',
+  'fin.complete.block.statements_endAccount': 'Statements for {account} stop on {day}',
+  'fin.complete.block.set_aside_payments': {
+    one: '{n} payment waits for your accountant (from {day})',
+    other: '{n} payments wait for your accountant (from {day})',
+  },
+  'fin.complete.block.set_aside_paymentsLater': {
+    one: '{n} payment waits until you decide (from {day})',
+    other: '{n} payments wait until you decide (from {day})',
+  },
+  'fin.complete.block.unrouted_documents': {
+    one: '{n} document waits for “Which business?” (from {day})',
+    other: '{n} documents wait for “Which business?” (from {day})',
+  },
   'fin.complete.block.unexplained_payments': {
     one: '{n} payment not explained (from {day})',
     other: '{n} payments not explained (from {day})',
@@ -102,10 +116,22 @@ export const EN_FINANCE_MONEY_PICTURE = {
     one: '{n} payment not explained',
     other: '{n} payments not explained',
   },
+  'fin.ready.setAsidePayments': {
+    one: '{n} payment waits for your accountant',
+    other: '{n} payments wait for your accountant',
+  },
+  'fin.ready.setAsidePaymentsLater': {
+    one: '{n} payment waits until you decide',
+    other: '{n} payments wait until you decide',
+  },
   'fin.ready.docsOk': 'No documents waiting',
   'fin.ready.docsWait': {
     one: '{n} document waits',
     other: '{n} documents wait',
+  },
+  'fin.ready.unroutedDocs': {
+    one: '{n} document still asks “Which business?”',
+    other: '{n} documents still ask “Which business?”',
   },
   'fin.ready.vatLinesWait': {
     one: '{n} VAT line to decide',

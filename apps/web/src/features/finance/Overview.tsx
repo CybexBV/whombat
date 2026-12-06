@@ -332,7 +332,9 @@ function FiguresCard({
   return (
     <section className={fin.card} aria-label={summary.legalName} data-finance-business={summary.id}>
       <BusinessHead summary={summary} admin={admin} fmt={fmt} />
-      {figures?.completeUpTo ? <CompleteStrip complete={figures.completeUpTo} fmt={fmt} /> : null}
+      {figures?.completeUpTo ? (
+        <CompleteStrip complete={figures.completeUpTo} filer={summary.officialFiler} fmt={fmt} />
+      ) : null}
       {figures ? (
         <div className={fin.tiles}>
           <BankTile
@@ -550,7 +552,11 @@ function FiguresCard({
   );
 }
 
-function completeBlockerWords(blocker: FinanceCompleteBlocker, fmt: FinanceFormat): string {
+function completeBlockerWords(
+  blocker: FinanceCompleteBlocker,
+  fmt: FinanceFormat,
+  filer: FinanceAdministrationSummary['officialFiler'],
+): string {
   const { t } = fmt;
   switch (blocker.kind) {
     case 'before_start':
@@ -565,6 +571,25 @@ function completeBlockerWords(blocker: FinanceCompleteBlocker, fmt: FinanceForma
       return blocker.accountName
         ? t('fin.complete.block.statement_gapAccount', { account: blocker.accountName })
         : t('fin.complete.block.statement_gap');
+    case 'statements_end':
+      return blocker.accountName
+        ? t('fin.complete.block.statements_endAccount', {
+            account: blocker.accountName,
+            day: fmt.dayShort(blocker.day),
+          })
+        : t('fin.complete.block.statements_end', { day: fmt.dayShort(blocker.day) });
+    case 'set_aside_payments':
+      return fmt.tp(
+        filer === 'accountant'
+          ? 'fin.complete.block.set_aside_payments'
+          : 'fin.complete.block.set_aside_paymentsLater',
+        blocker.count,
+        { day: fmt.dayShort(blocker.firstDay) },
+      );
+    case 'unrouted_documents':
+      return fmt.tp('fin.complete.block.unrouted_documents', blocker.count, {
+        day: fmt.dayShort(blocker.firstDay),
+      });
     case 'unexplained_payments':
       return fmt.tp('fin.complete.block.unexplained_payments', blocker.count, {
         day: fmt.dayShort(blocker.firstDay),
@@ -576,7 +601,15 @@ function completeBlockerWords(blocker: FinanceCompleteBlocker, fmt: FinanceForma
   }
 }
 
-function CompleteStrip({ complete, fmt }: { complete: FinanceCompleteUpTo; fmt: FinanceFormat }) {
+function CompleteStrip({
+  complete,
+  filer,
+  fmt,
+}: {
+  complete: FinanceCompleteUpTo;
+  filer: FinanceAdministrationSummary['officialFiler'];
+  fmt: FinanceFormat;
+}) {
   const { t } = fmt;
   if (complete.upTo) {
     return (
@@ -596,7 +629,7 @@ function CompleteStrip({ complete, fmt }: { complete: FinanceCompleteUpTo; fmt: 
       <Dot tone={tone} />
       <b>{t('fin.complete.none')}</b>
       {complete.blocker ? (
-        <span className={extraCss.completeBlock}>· {completeBlockerWords(complete.blocker, fmt)}</span>
+        <span className={extraCss.completeBlock}>· {completeBlockerWords(complete.blocker, fmt, filer)}</span>
       ) : null}
     </div>
   );
