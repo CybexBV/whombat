@@ -3,7 +3,14 @@
  * prompts `/` offers for what was typed, the projects a prompt can run on in the order the picker lists them, and how
  * long ago it ran there.
  */
-import { PROMPT_GROUPS, type Prompt, type PromptGroup, type PromptProject } from '@whombat/core';
+import {
+  type CouncilProviderOption,
+  PROMPT_GROUPS,
+  type Prompt,
+  type PromptGroup,
+  type PromptProject,
+} from '@whombat/core';
+import { aiModelKey, type DelegationAiDraft, withAiModel } from './delegationAi';
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from './i18n/catalog';
 import { ASKS_AREA_WORDS } from './i18n/messages/chatWork/asks';
@@ -280,4 +287,42 @@ export function promptRanWord(at: string, now: Date = new Date(), locale?: strin
   if (days < 14) return interpolate(w.ranDaysAgo, { days });
   const year = then.getFullYear() === now.getFullYear() ? '' : ` ${then.getFullYear()}`;
   return interpolate(w.ranOn, { date: `${then.getDate()} ${months[then.getMonth()] ?? ''}${year}` });
+}
+
+/** The `/code` launcher's last step: the provider first, then that provider's models (Whombat docs/decisions/prompts.md). */
+export interface PromptAiProviders {
+  /** T3 Code's own providers in its order, the one chosen now marked; none marked: T3 Code's default. */
+  providers: { id: string; name: string; on: boolean }[];
+  /** The chosen provider's models in T3 Code's order, the one chosen now marked; empty while it is T3 Code's default. */
+  models: { key: string; label: string; on: boolean }[];
+}
+
+export function promptAiProviders(
+  options: readonly CouncilProviderOption[],
+  draft: DelegationAiDraft,
+): PromptAiProviders {
+  const chosen = aiModelKey(draft.provider, draft.model);
+  const provider = options.find((p) => p.id === draft.provider) ?? null;
+  return {
+    providers: options.map((p) => ({ id: p.id, name: p.name, on: p.id === provider?.id })),
+    models: (provider?.models ?? []).map((m) => {
+      const key = aiModelKey(provider?.id ?? null, m.id);
+      return { key, label: m.label, on: key === chosen };
+    }),
+  };
+}
+
+/**
+ * The draft with another provider: the same one keeps its model, another one starts on its first model (T3 Code lists
+ * its best first), with the effort kept when that model takes it. Null is T3 Code's default.
+ */
+export function withAiProvider(
+  options: readonly CouncilProviderOption[],
+  draft: DelegationAiDraft,
+  providerId: string | null,
+): DelegationAiDraft {
+  if (!providerId) return { provider: null, model: null, effort: null, fast: null };
+  if (draft.provider === providerId && draft.model) return draft;
+  const first = options.find((p) => p.id === providerId)?.models[0];
+  return first ? withAiModel(options, draft, aiModelKey(providerId, first.id)) : draft;
 }
