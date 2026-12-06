@@ -93,7 +93,7 @@ describe('Finance questions on the phone', () => {
     // Then the cards that settle the most: the supplier's suggestion, a business's four receipts, then the documents
     // addressed to one person.
     expect(kind()).toBe(t('finance.kind.supplier'));
-    expect(phone.texts()).toContain(t('finance.supplier.suggested'));
+    expect(phone.texts()).toContain(t('finance.supplier.from.invoice_words', { word: 'Hosting' }));
     await press((label) => label.includes('Hosting'));
     expect(kind()).toBe(t('finance.kind.receipts'));
     expect(phone.texts()).toContain(tp('finance.rg.title', 4));

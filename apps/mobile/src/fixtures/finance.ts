@@ -484,6 +484,9 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
       chosen: null,
       suggested: 'hosting',
       suggestedAccountCode: null,
+      // A box from minor 108 says where its suggestion comes from: here the words on the supplier's invoices.
+      suggestedFrom: 'invoice_words',
+      suggestedWord: 'Hosting',
       options: (
         [
           ['software', '4510', 'Software'],

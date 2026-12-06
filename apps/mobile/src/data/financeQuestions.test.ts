@@ -154,8 +154,7 @@ describe('the phone’s Finance questions', () => {
     expect(card?.more.map((m) => m.id)).not.toContain('supplier:hosting');
     expect(card?.more.length).toBeGreaterThan(0);
     expect(card?.review.clears).toBe(5);
-    // An older box's suggestion is the owner's own choice elsewhere.
-    expect(card?.answers[0]?.hint).toBe(t('finance.supplier.suggested'));
+    expect(card?.answers[0]?.hint).toBe(t('finance.supplier.from.invoice_words', { word: 'Hosting' }));
   });
 
   it('says where a supplier’s suggestion comes from, in the web’s words', () => {
@@ -168,6 +167,10 @@ describe('the phone’s Finance questions', () => {
     expect(hint({ suggestedFrom: 'known_supplier' })).toBe(t('finance.supplier.from.known_supplier'));
     expect(hint({ suggestedFrom: 'other_business' })).toBe(t('finance.supplier.from.other_business'));
     expect(hint({ suggestedFrom: 'invoice_words', suggestedWord: 'Hosting' })).toContain('“Hosting”');
+    // An older box's suggestion is the owner's own choice elsewhere.
+    expect(hint({ suggestedFrom: undefined, suggestedWord: undefined })).toBe(
+      t('finance.supplier.suggested'),
+    );
   });
 
   it('asks how a receipt was paid with the business card first on today’s box', () => {
