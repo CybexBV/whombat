@@ -6,10 +6,22 @@
  */
 
 import type { CSSProperties } from 'react';
+import type { Spotlight } from './FlowsCanvas';
 import { LiveEta } from './FlowsParts';
 import { whenText } from './FlowsShip';
 import f from './flows.module.css';
-import { FLOWS_STAGE, LABEL_Y, MAKER_COLOUR, SHIP_W, SHIP_X, UPPER_H, UPPER_Y } from './flowsLayout';
+import {
+  FLOWS_STAGE,
+  LABEL_Y,
+  MAKER_COLOUR,
+  SHIP_W,
+  SHIP_X,
+  UPPER_H,
+  UPPER_Y,
+  WAY_RELEASE_CONDUIT_X,
+  type WayStream,
+  type WayStreamTone,
+} from './flowsLayout';
 import { type FlowWords, jobEtaS, releaseName, type Words } from './flowsText';
 import { cx, Mark } from './parts';
 import type { DeskFlowChange, DeskFlowShip, DeskFlowsView, DeskFlowThread } from './types';
@@ -73,19 +85,43 @@ function whoColour(c: DeskFlowChange, threads: readonly DeskFlowThread[]): strin
   return t.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[t.who];
 }
 
-function Journey({ look }: { look: ChangeLook }) {
+const JUNCTIONS = ['check-join', 'join-release'] as const;
+
+function Journey({ look, parts }: { look: ChangeLook; parts?: number | undefined }) {
   return (
     <div className={m.journey} aria-hidden="true">
       {WAY_STOPS.map((stop, i) => {
         const tone: WayTone = i < look.stop ? 'done' : i === look.stop ? look.tone : 'idle';
         const pct = i < look.stop ? 100 : i === look.stop ? look.pct : 0;
         const unknown = i === look.stop && look.pct === undefined && look.tone === 'live';
+        const ticks =
+          parts !== undefined &&
+          parts >= 2 &&
+          parts <= 8 &&
+          i === look.stop &&
+          (tone === 'live' || tone === 'fix')
+            ? Array.from({ length: parts - 1 }, (_, k) => `t${k}`)
+            : null;
         return (
           <div key={stop} className={cx(m.tone, m.seg)} data-tone={tone} data-unknown={unknown || undefined}>
             {(pct ?? 0) > 0 || unknown ? <i style={unknown ? undefined : { width: `${pct}%` }} /> : null}
+            {ticks && (
+              <span className={m.jTicks} data-ticks={parts}>
+                {ticks.map((key) => (
+                  <i key={key} />
+                ))}
+              </span>
+            )}
           </div>
         );
       })}
+      <div className={m.jNodes} data-junctions="">
+        {JUNCTIONS.map((key, idx) => {
+          const state =
+            look.stop > idx ? 'done' : look.stop === idx && look.tone === 'fix' ? 'fix' : undefined;
+          return <i key={key} className={m.jNode} data-junction={key} data-state={state} />;
+        })}
+      </div>
     </div>
   );
 }
@@ -101,32 +137,42 @@ function ChangeRow({
   c,
   look,
   colour,
+  portTone,
+  dim,
+  onSelect,
   words,
   t,
 }: {
   c: DeskFlowChange;
   look: ChangeLook;
   colour: string | undefined;
+  portTone?: WayStreamTone | undefined;
+  dim?: boolean | undefined;
+  onSelect?: (() => void) | undefined;
   words: FlowWords;
   t: TimeOpts;
 }) {
+  const title = c.title ?? words.change.hidden;
   return (
     <div
-      className={cx(m.tone, m.change)}
+      className={cx(m.tone, m.change, onSelect && f.interactive)}
       data-tone={look.tone}
       data-change={c.id}
       data-stop={c.stop}
+      data-dim={dim || undefined}
       style={colour ? ({ '--who': colour } as CSSProperties) : undefined}
     >
+      {onSelect && <button type="button" className={f.hit} aria-label={title} onClick={onSelect} />}
+      {portTone && <span className={m.changePort} data-port-tone={portTone} aria-hidden="true" />}
       <div className={m.changeTop}>
         <span className={m.whoDot} />
-        <b className={m.changeTitle}>{c.title ?? words.change.hidden}</b>
+        <b className={m.changeTitle}>{title}</b>
         {c.project && <span className={m.proj}>{c.project}</span>}
         <em className={m.changeRight}>
           <Right look={look} words={words} t={t} />
         </em>
       </div>
-      <Journey look={look} />
+      <Journey look={look} parts={c.of} />
       <div className={m.changeSay}>
         <span>{look.say}</span>
         {look.where && <span className={m.where}>{look.where}</span>}
@@ -138,6 +184,9 @@ function ChangeRow({
 export function Way({
   ship,
   threads,
+  wayStreams,
+  activeNodes,
+  onSpotlight,
   words,
   now,
   at,
@@ -147,6 +196,9 @@ export function Way({
 }: {
   ship: DeskFlowShip;
   threads: readonly DeskFlowThread[];
+  wayStreams?: readonly WayStream[] | undefined;
+  activeNodes?: ReadonlySet<string> | null | undefined;
+  onSpotlight?: ((next: Exclude<Spotlight, null>) => void) | undefined;
   words: Words;
 } & TimeOpts) {
   const fw = words.flows;
@@ -162,10 +214,32 @@ export function Way({
   const relPct = rel.pct ?? (rel.tone === 'done' ? 100 : undefined);
   const firstHidden = hidden[0];
 
+  const changePorts = new Map<string, WayStreamTone>();
+  let relStream: WayStream | undefined;
+  const appLive: Record<'android' | 'ios', boolean> = { android: false, ios: false };
+  for (const s of wayStreams ?? []) {
+    if (s.kind === 'release') {
+      relStream = s;
+    } else if (s.kind === 'app') {
+      if (s.nodes.includes('app:android')) appLive.android = true;
+      if (s.nodes.includes('app:ios')) appLive.ios = true;
+    } else if (s.kind === 'check' || s.kind === 'join' || s.kind === 'fix' || s.kind === 'wait') {
+      const ch = s.nodes.find((n) => n.startsWith('change:'));
+      if (ch) changePorts.set(ch.slice(7), s.tone);
+    }
+  }
+  const changesAnyActive = activeNodes ? shown.some((c) => activeNodes.has(`change:${c.id}`)) : true;
+  const changesCardDim = Boolean(activeNodes && !changesAnyActive);
+
   return (
     <div className={m.stack} style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: UPPER_H }}>
       {/* 1. The changes on their way */}
-      <div className={cx(f.card, m.changes)} data-station="changes">
+      <div
+        className={cx(f.card, m.changes)}
+        data-station="changes"
+        data-going={going.length > 0 || undefined}
+        data-dim={changesCardDim || undefined}
+      >
         <div className={m.stopsHead}>
           {WAY_STOPS.map((s, i) => (
             <span key={s}>
@@ -181,7 +255,17 @@ export function Way({
           </div>
         )}
         {shown.map((c) => (
-          <ChangeRow key={c.id} c={c} look={look(c)} colour={whoColour(c, threads)} words={fw} t={t} />
+          <ChangeRow
+            key={c.id}
+            c={c}
+            look={look(c)}
+            colour={whoColour(c, threads)}
+            portTone={changePorts.get(c.id)}
+            dim={activeNodes && !changesCardDim ? !activeNodes.has(`change:${c.id}`) : false}
+            onSelect={onSpotlight ? () => onSpotlight({ type: 'change', id: c.id }) : undefined}
+            words={fw}
+            t={t}
+          />
         ))}
         {firstHidden && (
           <div className={m.more}>
@@ -193,7 +277,28 @@ export function Way({
       </div>
 
       {/* 2. Whombat's releases */}
-      <div className={cx(f.card, m.tone, m.release)} data-tone={rel.tone} data-station="release">
+      <div
+        className={cx(f.card, m.tone, m.release, onSpotlight && f.interactive)}
+        data-tone={rel.tone}
+        data-station="release"
+        data-dim={activeNodes ? !activeNodes.has('release') : undefined}
+      >
+        {onSpotlight && (
+          <button
+            type="button"
+            className={f.hit}
+            aria-label={rel.title}
+            onClick={() => onSpotlight({ type: 'release' })}
+          />
+        )}
+        {relStream && (
+          <span
+            className={m.relPortTop}
+            data-port-tone={relStream.tone}
+            style={{ left: WAY_RELEASE_CONDUIT_X - SHIP_X }}
+            aria-hidden="true"
+          />
+        )}
         <div className={m.relHead}>
           <i className={m.toneDot} />
           <b>{rel.title}</b>
@@ -214,7 +319,7 @@ export function Way({
         <div className={m.channels}>
           <div data-station="beta">
             <span className={m.chanName}>
-              <i className={m.chanDot} />
+              <i className={cx(m.chanDot, rel.tone === 'live' && m.chanPulse)} />
               {fw.beta}
             </span>
             <b>{releaseName(ship.release.beta?.version, fw, locale)}</b>
@@ -269,7 +374,22 @@ export function Way({
               ? 100
               : Math.max(0, Math.min(100, app.job.progress ?? (running ? 38 : 0)));
           return (
-            <div key={platform} className={cx(f.card, m.tone, m.app)} data-tone={tone} data-app={platform}>
+            <div
+              key={platform}
+              className={cx(f.card, m.tone, m.app, onSpotlight && f.interactive)}
+              data-tone={tone}
+              data-app={platform}
+              data-dim={activeNodes ? !activeNodes.has(`app:${platform}`) : undefined}
+            >
+              {onSpotlight && (
+                <button
+                  type="button"
+                  className={f.hit}
+                  aria-label={fw.apps[platform]}
+                  onClick={() => onSpotlight({ type: 'app', platform })}
+                />
+              )}
+              {appLive[platform] && <span className={m.appPortTop} aria-hidden="true" />}
               <div className={m.appHead}>
                 <Mark
                   mark={platform === 'android' ? 'android' : 'iphone'}
@@ -289,12 +409,22 @@ export function Way({
       </div>
 
       {/* 4. The safety net today */}
-      <SafetyNet ship={ship} words={fw} t={t} />
+      <SafetyNet ship={ship} dim={activeNodes !== null} words={fw} t={t} />
     </div>
   );
 }
 
-function SafetyNet({ ship, words, t }: { ship: DeskFlowShip; words: FlowWords; t: TimeOpts }) {
+function SafetyNet({
+  ship,
+  dim,
+  words,
+  t,
+}: {
+  ship: DeskFlowShip;
+  dim?: boolean | undefined;
+  words: FlowWords;
+  t: TimeOpts;
+}) {
   const today = ship.today;
   const night = ship.night;
   const w = words.night;
@@ -318,9 +448,15 @@ function SafetyNet({ ship, words, t }: { ship: DeskFlowShip; words: FlowWords; t
         : clock
           ? fillWords(w.passed, { clock })
           : fillWords(w.passed, { clock: '' }).replace(/\s*·\s*$/, '');
-  if (!today && !night) return <div className={cx(f.card, m.tone, m.net)} data-tone="idle" />;
+  if (!today && !night)
+    return <div className={cx(f.card, m.tone, m.net)} data-tone="idle" data-dim={dim || undefined} />;
   return (
-    <div className={cx(f.card, m.tone, m.net)} data-tone={tone} data-station="today">
+    <div
+      className={cx(f.card, m.tone, m.net)}
+      data-tone={tone}
+      data-station="today"
+      data-dim={dim || undefined}
+    >
       {today && (
         <div className={m.netStats}>
           <span>

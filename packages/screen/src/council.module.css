@@ -6,7 +6,7 @@
 
 .chamber {
   display: grid;
-  grid-template-columns: 204px 1fr;
+  grid-template-columns: 186px 1fr;
   overflow: hidden;
   background: var(--room-wall);
 }
@@ -45,6 +45,20 @@
 
 .chamber[data-dim="true"] {
   opacity: 0.28;
+}
+
+.portR {
+  position: absolute;
+  top: 52%;
+  right: 0;
+  z-index: 6;
+  width: 3px;
+  height: 24px;
+  border-radius: 3px 0 0 3px;
+  background: color-mix(in srgb, var(--warn) 84%, var(--line2));
+  box-shadow: 0 0 10px 1px color-mix(in srgb, var(--warn) 65%, transparent);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .roomBg {
@@ -245,6 +259,44 @@
 
 .elder[data-pose="thinking"] .aura {
   opacity: 0.9;
+  animation: aura-breathe 2.8s ease-in-out infinite;
+}
+
+.elder[data-pose="agrees"] .aura {
+  background: radial-gradient(circle, color-mix(in srgb, var(--ok) 36%, transparent) 0%, transparent 70%);
+  opacity: 0.55;
+}
+
+.elder[data-pose="thinking"] .mark circle[data-dot="1"] {
+  animation: thought-dot 1.8s ease-in-out 0s infinite;
+}
+.elder[data-pose="thinking"] .mark circle[data-dot="2"] {
+  animation: thought-dot 1.8s ease-in-out 0.28s infinite;
+}
+.elder[data-pose="thinking"] .mark circle[data-dot="3"] {
+  animation: thought-dot 1.8s ease-in-out 0.56s infinite;
+}
+
+@keyframes aura-breathe {
+  0%,
+  100% {
+    opacity: 0.62;
+    transform: translateX(-50%) scale(0.95);
+  }
+  50% {
+    opacity: 0.96;
+    transform: translateX(-50%) scale(1.04);
+  }
+}
+
+@keyframes thought-dot {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  42% {
+    opacity: 1;
+  }
 }
 
 .elderImg {
@@ -366,12 +418,22 @@
   font-weight: 600;
 }
 
+:global([data-still]) .elder[data-pose="thinking"] .aura,
+:global([data-still]) .elder[data-pose="thinking"] .mark circle {
+  animation: none;
+}
+
 /* Reduced motion / software fallback */
 @media (prefers-reduced-motion: reduce) {
   .chamber[data-active="true"] {
     box-shadow: none;
   }
-  .chamber[data-active="true"]::before {
+  .chamber[data-active="true"]::before,
+  .portR {
     box-shadow: none;
+  }
+  .elder[data-pose="thinking"] .aura,
+  .elder[data-pose="thinking"] .mark circle {
+    animation: none;
   }
 }

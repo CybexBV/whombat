@@ -37,6 +37,7 @@ export function Council({
   v,
   seats,
   inflow,
+  linked,
   box,
   compact,
   dim,
@@ -49,6 +50,8 @@ export function Council({
   seats: BenchSeat[];
   /** The makers' tokens flowing into the council now, the most first. */
   inflow: readonly Flow[];
+  /** True when a live counsel arc links a council-lead thread into this chamber. */
+  linked?: boolean | undefined;
   box: { y: number; h: number };
   compact: boolean;
   dim: boolean;
@@ -112,6 +115,7 @@ export function Council({
           onClick={onSelect}
         />
       )}
+      {linked && <span className={fc.portR} aria-hidden="true" />}
 
       <div className={fc.info}>
         <div className={fc.head}>

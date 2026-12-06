@@ -55,6 +55,11 @@
       480px 260px at 48% 64%,
       color-mix(in srgb, var(--warn) calc(var(--glow-council, 0.06) * 100%), transparent),
       transparent 72%
+    ),
+    radial-gradient(
+      440px 280px at 84% 38%,
+      color-mix(in srgb, var(--ok) calc(var(--glow-way, 0.04) * 100%), transparent),
+      transparent 72%
     );
 }
 
@@ -588,6 +593,34 @@
   opacity: 0.28;
 }
 
+.portRight {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 3px;
+  height: 18px;
+  border-radius: 3px 0 0 3px;
+  background: var(--line2);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.row[data-out="ok"] .portRight {
+  background: var(--ok);
+  box-shadow: 0 0 10px 1px var(--ok);
+}
+
+.row[data-out="fix"] .portRight {
+  background: var(--warn);
+  box-shadow: 0 0 10px 1px var(--warn);
+}
+
+.row[data-out="wait"] .portRight,
+.row[data-out="counsel"] .portRight {
+  background: color-mix(in srgb, var(--warn) 72%, var(--line2));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 48%, transparent);
+}
+
 .rowTop {
   display: flex;
   align-items: center;
@@ -862,6 +895,10 @@
   overflow: hidden;
 }
 
+.donePanel[data-dim="true"] {
+  opacity: 0.28;
+}
+
 .doneHead {
   display: flex;
   align-items: center;
@@ -933,6 +970,10 @@
   stroke-opacity: 0.32;
 }
 
+.trackDashed {
+  stroke-dasharray: 4 5;
+}
+
 .dash {
   fill: none;
   stroke: var(--flow);
@@ -942,9 +983,27 @@
   animation: dash-move 1.8s linear infinite;
 }
 
+.dashShort {
+  stroke-width: 1.75;
+}
+
 .inletDot {
   fill: var(--flow);
   fill-opacity: 0.85;
+}
+
+.revBadge circle {
+  fill: var(--sf);
+  stroke: var(--warn);
+  stroke-width: 1.25;
+}
+
+.revBadge path {
+  fill: none;
+  stroke: var(--on-solid);
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 @keyframes dash-move {
@@ -963,6 +1022,10 @@
 
 :global([data-theme="light"]) .card {
   box-shadow: 0 4px 16px -10px var(--shade);
+}
+
+:global([data-theme="light"]) .revBadge path {
+  stroke: var(--ink);
 }
 
 /* Reduced motion & Settings editor preview */
@@ -984,6 +1047,7 @@
   .maker[data-live="true"] .portOut,
   .row[data-fed]::before,
   .row[data-state="waiting"]::before,
+  .portRight,
   .whombat[data-fed]::before,
   .beacon[data-busy] .beaconDot,
   .newsDot {

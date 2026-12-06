@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- The Software page now animates the rest of a change's journey — flowing streams into checks and joins, amber fix
+  loops flowing back to the thread fixing them, counsel arcs into the Council Chamber, and vertical drops into the next
+  Whombat release and building phone apps — and tapping any card traces the whole chain end to end.
 - Choosing a prompt in `/code` is easier: each prompt says what it does, they're grouped with your recent ones on
   top, and you can read a prompt's words before you start it.
 - Eighteen new ambitious prompts, from making everything 100× faster to challenging your idea. The ones that need to
