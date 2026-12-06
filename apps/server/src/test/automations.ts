@@ -5,6 +5,9 @@
  * through the commit pipeline, then the dispatch completes) — no provider, no model.
  */
 import { createHash } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   type AutomationDefinitionInput,
   type AutomationGrant,
@@ -92,6 +95,7 @@ export const START = '2026-09-24T08:00:00.000Z';
 export function useAutomationWorld(options: { env?: Record<string, string> } = {}): AutomationWorld {
   const testDb = useTestDb();
   let services: Services | undefined;
+  let filesDir: string | undefined;
   let now = Date.parse(START);
   const make = () => {
     const config = loadConfig({
@@ -100,6 +104,7 @@ export function useAutomationWorld(options: { env?: Record<string, string> } = {
       LOG_LEVEL: 'silent',
       WHOMBAT_OUTBOUND_ALLOW_PRIVATE: '1',
       ...options.env,
+      WHOMBAT_FILES_DIR: options.env?.WHOMBAT_FILES_DIR || filesDir,
     });
     return createServices({
       config,
@@ -110,16 +115,23 @@ export function useAutomationWorld(options: { env?: Record<string, string> } = {
     });
   };
   beforeAll(async () => {
+    // The attachment sweep decides what to keep from this world's database.
+    if (!options.env?.WHOMBAT_FILES_DIR)
+      filesDir = await mkdtemp(join(tmpdir(), 'whombat-automation-files-'));
     services = make();
     await loadSeedWorld(services, testWorld());
   });
   afterAll(async () => {
-    await services?.mailTriggers.stop();
-    await services?.automations.close();
-    await services?.background.settle();
-    services?.runtime.close();
-    services?.typing.close();
-    await services?.github.close();
+    try {
+      await services?.mailTriggers.stop();
+      await services?.automations.close();
+      await services?.background.settle();
+      services?.runtime.close();
+      services?.typing.close();
+      await services?.github.close();
+    } finally {
+      if (filesDir) await rm(filesDir, { recursive: true, force: true });
+    }
   });
   const get = () => {
     if (!services) throw new Error('not ready');
