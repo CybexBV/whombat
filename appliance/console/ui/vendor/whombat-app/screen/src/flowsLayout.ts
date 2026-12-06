@@ -414,12 +414,22 @@ export interface Flow {
   rate: number | undefined;
 }
 
+/** All active councils in the view, newest first (falls back to `v.council` on older runtimes). */
+export function activeCouncilsOf(v: Pick<DeskFlowsView, 'council' | 'councils'>): DeskFlowCouncil[] {
+  if (v.councils && v.councils.length > 0) return v.councils;
+  return v.council ? [v.council] : [];
+}
+
 /**
  * Where the makers' tokens flow now: the runtime says it (`inflow` on the threads and the council, and `sinks`). An
  * older runtime doesn't: each maker's coding tokens are shared over its threads at work and its thinking seats, and the
  * rest of its outlets go to *Whombat* and *Elsewhere*. Nothing flows where a maker sends no tokens.
  */
-export function flowsOf(v: DeskFlowsView, seats: readonly { who: DeskFlowWho; pose: string }[]): Flow[] {
+export function flowsOf(
+  v: DeskFlowsView,
+  seats: readonly { who: DeskFlowWho; pose: string }[],
+  shownCouncil?: DeskFlowCouncil | undefined,
+): Flow[] {
   const makers = new Map(v.makers.map((m) => [m.id, m]));
   const out = new Map<string, Flow>();
   const add = (who: DeskFlowWho, to: FlowTo, rate: number | undefined) => {
@@ -434,8 +444,9 @@ export function flowsOf(v: DeskFlowsView, seats: readonly { who: DeskFlowWho; po
     });
   };
   if (v.sinks) {
+    const activeCouncil = shownCouncil ?? v.council;
     for (const t of v.threads) for (const i of t.inflow ?? []) add(i.from, `row:${t.id}`, i.rate);
-    for (const i of v.council?.inflow ?? []) add(i.from, 'council', i.rate);
+    for (const i of activeCouncil?.inflow ?? []) add(i.from, 'council', i.rate);
     for (const i of v.sinks.whombat) add(i.from, 'whombat', i.rate);
     for (const i of v.sinks.elsewhere) add(i.from, 'elsewhere', i.rate);
     return [...out.values()];
@@ -676,7 +687,8 @@ export function wayStreamsOf(input: {
   const out: WayStream[] = [];
   const { threads, threadRows, council, councilBox, way, shownChanges } = input;
 
-  // 1. Quiet dashed warm-gold counsel arc from the thread leading the sitting council down into the Council Chamber.
+  // 1. Counsel arc between the lead thread and the Council Chamber: flows down while elders think, and flows back up
+  //    to the lead (in calm green when all agreed) once every seat has answered and the lead is wrapping up.
   if (council) {
     const leadId = councilLeadId(council, threads);
     const row = leadId ? threadRows.get(leadId) : undefined;
@@ -684,22 +696,31 @@ export function wayStreamsOf(input: {
       const councilY = councilBox.y + councilBox.h * 0.52;
       const y0 = r1(row.y + row.h / 2);
       const y1 = r1(councilY);
+      const wrapping =
+        council.wrapping === true ||
+        (council.seats.length > 0 &&
+          council.seats.every((s) => s.pose !== 'thinking' && s.pose !== 'waiting'));
+      const allAgreed =
+        wrapping &&
+        council.seats.some((s) => s.pose === 'agrees') &&
+        !council.seats.some((s) => s.pose === 'doubts');
       const key = `counsel|row:${leadId}|council`;
-      const p0: Point = { x: WAY_X0, y: y0 };
-      const p1: Point = { x: r1(WAY_X0 + 28), y: r1(y0 + Math.min(32, Math.max(12, (y1 - y0) * 0.16))) };
-      const p2: Point = { x: r1(WAY_X0 + 28), y: r1(y1 - Math.min(36, Math.max(12, (y1 - y0) * 0.18))) };
-      const p3: Point = { x: WAY_X0, y: y1 };
+      const topPt: Point = { x: WAY_X0, y: y0 };
+      const topCtrl: Point = { x: r1(WAY_X0 + 28), y: r1(y0 + Math.min(32, Math.max(12, (y1 - y0) * 0.16))) };
+      const botCtrl: Point = { x: r1(WAY_X0 + 28), y: r1(y1 - Math.min(36, Math.max(12, (y1 - y0) * 0.18))) };
+      const botPt: Point = { x: WAY_X0, y: y1 };
+      const [p0, p1, p2, p3] = wrapping ? [botPt, botCtrl, topCtrl, topPt] : [topPt, topCtrl, botCtrl, botPt];
       out.push({
         key,
         kind: 'counsel',
-        tone: 'warn',
+        tone: allAgreed ? 'ok' : 'warn',
         nodes: [`row:${leadId}`, 'council'],
-        intensity: 0.42,
+        intensity: wrapping ? 0.56 : 0.42,
         phase: dashPhase(key),
         comets: 1,
-        speed: 0.28,
+        speed: wrapping ? 0.34 : 0.28,
         sparks: 4,
-        dashed: true,
+        dashed: !wrapping,
         p0,
         p1,
         p2,

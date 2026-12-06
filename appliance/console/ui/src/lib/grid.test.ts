@@ -867,6 +867,53 @@ describe('the screen of widgets as the page reads it', () => {
       undefined,
       2,
     ]);
+    // Multi-council list, project/wrapping/seat.since and resting summary parse cleanly.
+    const multi = parseView({
+      ...flows,
+      council: {
+        topic: 'Bug hunt',
+        project: 'acme-app',
+        thread: 'k_bank',
+        round: 4,
+        wrapping: true,
+        seats: [
+          {
+            name: 'Opus',
+            model: 'Opus 5.5',
+            who: 'claude',
+            elder: 'weaver',
+            pose: 'agrees',
+            score: 9,
+            since: '2026-10-27T12:55:00Z',
+          },
+        ],
+      },
+      councils: [
+        {
+          topic: 'Bug hunt',
+          project: 'acme-app',
+          seats: [{ name: 'Opus', model: 'Opus 5.5', who: 'claude', elder: 'weaver', pose: 'agrees', score: 9 }],
+        },
+        {
+          topic: 'Release prep',
+          seats: [{ name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'tinker', pose: 'thinking' }],
+        },
+      ],
+      councilLast: {
+        topic: 'Prompt badges',
+        project: 'Whombat',
+        at: '2026-10-27T12:40:00Z',
+        agreed: true,
+        scores: [{ who: 'claude', score: 9 }],
+      },
+      councilsToday: 4,
+    });
+    expect(multi?.kind === 'flows' && multi.council?.project).toBe('acme-app');
+    expect(multi?.kind === 'flows' && multi.council?.wrapping).toBe(true);
+    expect(multi?.kind === 'flows' && multi.council?.seats[0]?.since).toBe('2026-10-27T12:55:00Z');
+    expect(multi?.kind === 'flows' && multi.councils?.length).toBe(2);
+    expect(multi?.kind === 'flows' && multi.councilLast?.agreed).toBe(true);
+    expect(multi?.kind === 'flows' && multi.councilsToday).toBe(4);
     // Without its makers and threads lists it is still the page, saying what isn't connected.
     expect(parseView({ kind: 'flows', id: 'w_software', title: 'Software', missing: ['models'] })).toEqual({
       kind: 'flows',
