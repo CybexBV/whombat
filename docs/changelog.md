@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 6 December 2026
+
+- When two news sites carry the same story, it can still appear in your news if one site has filled its share of
+  headlines.
+
 ## 5 December 2026
 
 - Your assistant can look like Dusty or one of his four friends, Penny, Clover, Bram and Romy: pick one when you set
