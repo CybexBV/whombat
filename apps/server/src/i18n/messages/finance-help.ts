@@ -99,7 +99,7 @@ export const FINANCE_HELP = splitPairs({
   ],
   'finance.card.answers.a.for_accountant': [
     'to sort out with your accountant',
-    'uitzoeken met je boekhouder',
+    'uitzoeken met je accountant',
   ],
   'finance.card.answers.a.decide_later': ['decide later', 'later beslissen'],
   'finance.card.answers.a.receipt_lost': ['{category}, receipt lost', '{category}, bon kwijt'],
@@ -118,7 +118,7 @@ export const FINANCE_HELP = splitPairs({
   'finance.card.answers.c.software': ['Software', 'Software'],
   'finance.card.answers.c.hosting': ['Hosting', 'Hosting'],
   'finance.card.answers.c.phone_internet': ['Phone and internet', 'Telefoon en internet'],
-  'finance.card.answers.c.accountant': ['Accountant', 'Boekhouder'],
+  'finance.card.answers.c.accountant': ['Accountant', 'Accountant'],
   'finance.card.answers.c.energy': ['Energy', 'Energie'],
   'finance.card.answers.c.office': ['Office supplies', 'Kantoorartikelen'],
   'finance.card.answers.c.equipment': ['Equipment', 'Apparatuur'],
@@ -126,7 +126,7 @@ export const FINANCE_HELP = splitPairs({
   'finance.card.answers.c.insurance': ['Insurance', 'Verzekering'],
   'finance.card.answers.c.for_accountant': [
     'to sort out with your accountant',
-    'uitzoeken met je boekhouder',
+    'uitzoeken met je accountant',
   ],
   'finance.card.answers.c.car': ['Car and fuel', 'Auto en brandstof'],
   'finance.card.answers.c.marketing': ['Marketing and ads', 'Marketing en advertenties'],

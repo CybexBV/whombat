@@ -334,7 +334,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.kind.invoice': 'FACTUUR',
   'finance.kind.document': 'DOCUMENT',
   'finance.kind.deadline': 'DEADLINE',
-  'finance.kind.accountant': 'VAN JE BOEKHOUDER',
+  'finance.kind.accountant': 'VAN JE ACCOUNTANT',
   'finance.kind.suggestion': 'VOORSTEL',
   'finance.kind.same': 'HETZELFDE ANTWOORD?',
 
