@@ -315,9 +315,9 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   motion between views, `flowsMotion.ts`, so a new view never makes it jump) — model tokens flowing left-to-right into
   T3 Code threads, a dedicated Whombat card and a split Council Chamber in the middle (reading cached T3 Code reviewer
   scores and verdicts, switching across multiple active councils, showing per-seat timers, open-ended round pips,
-  wrapping synthesis with upward counsel arcs and last-council resting summaries), and maker-to-status hand-off
-  streams, reverse amber fix loops, quiet counsel arcs and vertical release and phone-app drops flowing into *On its
-  way* on the right (with canvas 3-stop transit rails and scanning check comets, maker-coloured cargo beads on the
+  wrapping synthesis, last-council resting summaries, and a matching lantern glow with live seat dots on the active
+  council's lead thread), and maker-to-status hand-off streams, reverse amber fix loops and vertical release and
+  phone-app drops flowing into *On its way* on the right (with canvas 3-stop transit rails and scanning check comets, maker-coloured cargo beads on the
   Release bar, one-off transition moments diffed between snapshots for passed parts/stops, fixes turning green, conduit
   bead drops, Beta landings, phone-app completions and safety-net counter pops, end-to-end tap tracing across both
   rivers, the next release, the apps, the day's safety net and a “How it works” panel over the page; a feed without

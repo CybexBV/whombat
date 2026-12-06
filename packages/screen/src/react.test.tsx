@@ -715,13 +715,17 @@ describe('the Software page', () => {
     expect(html).not.toContain('Sorting receipts from mail');
     expect(html.match(/data-thread=/g)).toHaveLength(open.threads.length);
     expect(html.match(/data-from=/g)?.length).toBe(page(open).match(/data-from=/g)?.length);
-    // Delivery, fix-loop, counsel and release streams render the same shapes on a locked screen without leaking titles.
+    // Delivery, fix-loop and release streams, plus the council-lead highlight, stay intact on a locked screen.
     expect(html.match(/data-way-stream=/g)?.length).toBe(page(open).match(/data-way-stream=/g)?.length);
+    expect(html).toContain('data-council-lead="warn"');
   });
 
-  it('draws right-hand delivery, fix-loop, counsel and vertical release streams, part ticks and milestone nodes', () => {
+  it('draws right-hand delivery, fix-loop and vertical release streams and links the council lead with glow and seat dots', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
-    expect(html).toContain('data-way-stream="counsel"');
+    expect(html).not.toContain('data-way-stream="counsel"');
+    expect(html).toContain('data-council-lead="warn"');
+    expect(html).toContain('data-seat-pose="thinking"');
+    expect(html).toContain('data-seat-pose="agrees"');
     expect(html).toContain('data-way-stream="join"');
     expect(html).toContain('data-way-stream="fix"');
     expect(html).toContain('data-way-stream="release"');
@@ -814,7 +818,7 @@ describe('the Software page', () => {
         {
           topic: 'Dusty - Hunt for bugs',
           project: 'acme-app',
-          thread: 't_plan000001',
+          thread: 'th_council',
           round: 4,
           since: '2026-10-27T14:24:00Z',
           seats: [
@@ -834,6 +838,7 @@ describe('the Software page', () => {
         {
           topic: 'Release prep',
           project: 'Whombat',
+          thread: 'th_notes',
           round: 2,
           wrapping: true,
           seats: [
@@ -844,6 +849,10 @@ describe('the Software page', () => {
     };
     const html = page(active);
     expect(html).toContain('1/2 ▾');
+    expect(html).toContain('Council 1/2');
+    expect(html).toContain('Council 2/2');
+    expect(html).toContain('data-council-other=""');
+    expect(html).toContain('data-seat-pose="doubts"');
     expect(html).toContain('acme-app');
     expect(html).toContain('35 tok/s');
     expect(html).toContain('9/10');
@@ -857,6 +866,7 @@ describe('the Software page', () => {
       council: {
         topic: 'Release prep',
         project: 'Whombat',
+        thread: 'th_council',
         round: 2,
         wrapping: true,
         seats: [
@@ -866,6 +876,7 @@ describe('the Software page', () => {
       },
     });
     expect(wrapping).toContain('data-consensus="ok"');
+    expect(wrapping).toContain('data-council-lead="ok"');
     expect(wrapping).toContain(SCREEN_WORDS.flows.wrapping);
     expect(wrapping).toContain(SCREEN_WORDS.flows.allAgreed);
 
