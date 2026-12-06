@@ -49,7 +49,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   [docs.md](../decisions/docs.md)).
   `pnpm test:server` runs the integration tests (`*.int.test.ts`) against a throwaway database per file; they boot as
   `pnpm dev` does (`useTestServer`) and call operations in-process as the person, through the dispatcher's allowlist,
-  guards, parsing and contract checks.
+  guards, parsing and contract checks. Each automation test world (`useAutomationWorld`) keeps its attachments in
+  its own temporary directory across simulated restarts.
   `pnpm test:cli` runs `schema-check` and `migrate`. Run one repository's checks at a time.
 - Unit-test logic; check the facts a prompt or message carries, not its sentences; wait on events instead of
   sleeping ([test-speed.md](../decisions/test-speed.md)).

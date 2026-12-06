@@ -44,6 +44,7 @@ import { mailKit } from './testing/mail';
 import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
+const sweepingWorld = useAutomationWorld();
 settleUntilQuiet(w);
 const { mail, pollAndSettle, createMailAutomation, runsOf, fakeService, deliverInvoice, claimedTurn } =
   mailKit(w);
@@ -200,13 +201,14 @@ describe('mail-arrives automations that act', () => {
       // Deliver an invoice email with a PDF attachment.
       w.advance(10_000);
       const pdfBytes = Buffer.from('%PDF-1.4\nInvoice INV-2042 from Acme BV Total EUR 420.00\n%%EOF');
+      // The mailbox remembers delivered mail across Vitest retries. Each automation gets new message IDs.
       fake.deliverMail(FAKE_ACCESS_TOKEN, {
-        id: 'msg_invoice_e2e',
+        id: `msg_invoice_e2e_${autoId}`,
         from: 'Acme Billing <billing@example.com>',
         to: ['you@example.com'],
         subject: 'Invoice INV-2042',
         body: 'Attached is invoice INV-2042 for €420.',
-        messageId: '<inv-2042@example.com>',
+        messageId: `<inv-2042-${autoId}@example.com>`,
         date: w.now(),
         labelIds: ['INBOX', 'UNREAD'],
         attachments: [
@@ -338,6 +340,9 @@ describe('mail-arrives automations that act', () => {
       expect(calls(seenPaperless)).toEqual(['GET /api/tags/7/']);
       expect(calls(seenMoneybird)).toEqual(['GET /api/v2/12345/contacts/424242.json']);
 
+      // Another test database can sweep its attachments while this invoice is waiting for approval.
+      await sweepingWorld.services.files.sweep();
+
       // Mara approves the card -> Step 2 executes both calls against the fake services!
       const decided = await w.ok(IDS.mara, decideApproval, {
         number: cardRow?.number as number,
@@ -347,7 +352,7 @@ describe('mail-arrives automations that act', () => {
       await w.settle();
 
       const runDone = await w.run(runRow?.id as string);
-      expect(runDone.status).toBe('succeeded');
+      expect(runDone.status, runDone.error ?? undefined).toBe('succeeded');
       expect(runDone.steps[1]?.state).toBe('succeeded');
 
       // The names weren't read again once approved.
@@ -389,12 +394,12 @@ describe('mail-arrives automations that act', () => {
       // Verify declining the card blocks all outbound writes.
       w.advance(10_000);
       fake.deliverMail(FAKE_ACCESS_TOKEN, {
-        id: 'msg_invoice_decline',
+        id: `msg_invoice_decline_${autoId}`,
         from: 'Acme Billing <billing@example.com>',
         to: ['you@example.com'],
         subject: 'Invoice INV-2043',
         body: 'Declined invoice.',
-        messageId: '<inv-2043@example.com>',
+        messageId: `<inv-2043-${autoId}@example.com>`,
         date: w.now(),
         labelIds: ['INBOX', 'UNREAD'],
         attachments: [
@@ -453,12 +458,12 @@ describe('mail-arrives automations that act', () => {
       // A tag the person's Paperless-ngx doesn't have: no card, and the run page says why in plain words.
       w.advance(10_000);
       fake.deliverMail(FAKE_ACCESS_TOKEN, {
-        id: 'msg_invoice_no_tag',
+        id: `msg_invoice_no_tag_${autoId}`,
         from: 'Acme Billing <billing@example.com>',
         to: ['you@example.com'],
         subject: 'Invoice INV-2044',
         body: 'Attached is invoice INV-2044.',
-        messageId: '<inv-2044@example.com>',
+        messageId: `<inv-2044-${autoId}@example.com>`,
         date: w.now(),
         labelIds: ['INBOX', 'UNREAD'],
         attachments: [
