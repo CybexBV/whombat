@@ -1,0 +1,458 @@
+/**
+ * Finance's questions on the phone, one at a time (docs/decisions/finance.md, “Finance on the phone”): To do as cards,
+ * ready bookings first, then the cards that settle the most, then the rest oldest first (`financeQuestions.ts`). Each
+ * card asks one thing with big buttons; the answer is the same command the web's To do sends, and the next card comes.
+ * A card that needs a form says so and offers the web. After an answer the box may offer to answer the others the same
+ * way: that offer is the next card. *Skip* passes a card for now, *Previous* goes back to one passed.
+ */
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
+import {
+  useApproveProposal,
+  useBookPair,
+  useFinanceAdministrations,
+  useFinanceBankAnswers,
+  useFinanceChange,
+  useFinanceTodo,
+} from '@whombat/client/finance/react';
+import { useWhombat } from '@whombat/client/react';
+import { api, FINANCE_LIST_MAX, QuestionReason } from '@whombat/core';
+import { useMemo, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { useBurrowBase } from '../../data/BurrowProvider';
+import { phoneToday } from '../../data/financePhone';
+import {
+  type AnswerButton,
+  bookAllSteps,
+  financeQuestionCards,
+  type PhoneAnswer,
+  type QuestionCard,
+  questionCounts,
+  runBookAll,
+  sameSupplierCard,
+  sameWayCard,
+  withQuickAnswers,
+} from '../../data/financeQuestions';
+import { usePhoneFinance } from '../../data/usePhoneFinance';
+import { useI18n, useMobileT } from '../../i18n';
+import { backWordUnder } from '../../navigation/backWord';
+import type { RootStackParamList } from '../../navigation/routes';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { BackBar, Screen } from '../../ui/headers';
+import { PlacesButton } from '../../ui/places';
+import { Button, ErrorState, Loading } from '../../ui/primitives';
+import { useBottomRoom } from '../../ui/screenBottom';
+import { errorText, showFailure, showNotice } from '../feedback';
+import { openFinanceWeb } from './FinanceScreen';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'FinanceQuestions'>;
+
+const f = api.finance;
+
+/** What a refusal of one press means here: a ready booking that now needs a look, or one made again meanwhile. */
+function passOver(error: unknown): boolean {
+  const code = financeRefusal(error)?.code;
+  return code === 'needs_look' || code === 'draft_outdated';
+}
+
+export function FinanceQuestionsScreen({ navigation, route }: Props) {
+  const theme = useTheme();
+  const bottomRoom = useBottomRoom();
+  const { slug } = useBurrowBase();
+  const { client } = useWhombat();
+  const { rawLocale } = useI18n();
+  const { t, tp } = useMobileT();
+  const on = usePhoneFinance();
+  const today = phoneToday();
+  const params = route.params;
+
+  const query = useMemo(() => {
+    const reason = QuestionReason.safeParse(params?.reason);
+    return {
+      limit: FINANCE_LIST_MAX,
+      ...(params?.admin === 'staging'
+        ? { staging: true }
+        : params?.admin
+          ? { administrationId: params.admin }
+          : {}),
+      ...(reason.success ? { reason: reason.data } : {}),
+      ...(params?.only === 'bank' ? { only: 'bank' as const } : {}),
+    };
+  }, [params?.admin, params?.reason, params?.only]);
+  const todo = useFinanceTodo(on ? { params: { burrow: slug }, query } : null);
+  const admins = useFinanceAdministrations(on ? { params: { burrow: slug } } : null);
+  const businesses = useMemo(() => admins.data?.administrations ?? [], [admins.data]);
+  const cards = useMemo(
+    () =>
+      todo.data && admins.data
+        ? financeQuestionCards({
+            items: todo.data.items,
+            supplierCards: todo.data.supplierCards,
+            businessGroups: todo.data.businessGroups,
+            businesses,
+            today,
+            locale: rawLocale,
+          })
+        : [],
+    [todo.data, admins.data, businesses, today, rawLocale],
+  );
+
+  /** The cards answered or skipped, in the order they went; offers to answer the rest the same way, first. */
+  const [passed, setPassed] = useState<string[]>([]);
+  const [offers, setOffers] = useState<QuestionCard[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const remaining = cards.filter((c) => !passed.includes(c.key));
+  const asked = offers[0] ?? remaining[0] ?? null;
+  // A payment's quick answers as the box lists them for it, once read; the answers every payment takes until then.
+  const answers = useFinanceBankAnswers(
+    asked?.kind === 'payment' && asked.bankLineId
+      ? { params: { burrow: slug, bankLineId: asked.bankLineId } }
+      : null,
+  );
+  const card = asked && answers.data ? withQuickAnswers(asked, answers.data, rawLocale) : asked;
+  const total = passed.length + remaining.length;
+  const back = params?.back ?? backWordUnder(navigation.getState(), route.key, rawLocale);
+  const previous = [...passed].reverse().find((key) => cards.some((c) => c.key === key)) ?? null;
+
+  const approve = useApproveProposal(slug);
+  const bookPair = useBookPair(slug);
+  const routeTo = useFinanceChange(slug, f.dossiersRoute);
+  const act = useFinanceChange(slug, f.dossiersAct);
+  const group = useFinanceChange(slug, f.dossiersAnswerGroup);
+  const supplier = useFinanceChange(slug, f.supplierChoice);
+  const item = useFinanceChange(slug, f.itemAnswer);
+  const bank = useFinanceChange(slug, f.bankAnswer);
+  const sameWay = useFinanceChange(slug, f.bankAnswerSame);
+  const sameSupplier = useFinanceChange(slug, f.dossiersSameSupplier);
+
+  /** A dossier's change goes against its version, which To do doesn't carry: read it first, as the web does. */
+  const version = async (dossierId: string) => {
+    const res = await client.request(f.dossiersGet, { params: { burrow: slug, dossierId } });
+    if (res.status !== 'ok') throw new Error(res.status);
+    return res.data.dossier.version;
+  };
+
+  /** Sends one answer; what comes back that asks something more (an offer) is returned as the next card. */
+  const send = async (answer: PhoneAnswer): Promise<QuestionCard | null> => {
+    switch (answer.kind) {
+      case 'book':
+        await approve.mutateAsync(answer.proposal);
+        showNotice(tp('finance.q.booked', 1));
+        return null;
+      case 'book_pair':
+        await bookPair.mutateAsync(answer);
+        showNotice(tp('finance.q.booked', 2));
+        return null;
+      case 'book_all': {
+        const pressId = newBookAllPressId();
+        const out = await runBookAll(
+          bookAllSteps(todo.data?.items ?? [], rawLocale),
+          (p) => approve.mutateAsync({ ...p, bookAll: { pressId } }),
+          passOver,
+        );
+        // Every ready card had its turn: the ones that now need a look wait in To do with their reason.
+        setPassed((list) => [...list, ...cards.filter((c) => c.kind === 'ready').map((c) => c.key)]);
+        if (out.stopped)
+          showFailure(
+            t('finance.q.bookAllStopped', { booked: out.booked, name: out.stopped.name }),
+            rawLocale,
+          );
+        else
+          showNotice(
+            out.skipped
+              ? tp('finance.q.bookedSkipped', out.skipped, { booked: out.booked })
+              : tp('finance.q.booked', out.booked),
+          );
+        return null;
+      }
+      case 'route': {
+        const reply = await routeTo.mutateAsync({
+          params: { dossierId: answer.dossierId },
+          body: {
+            expectedVersion: await version(answer.dossierId),
+            administrationId: answer.administrationId,
+          },
+        });
+        return reply.sameSupplier ? sameSupplierCard(answer.dossierId, reply.sameSupplier, rawLocale) : null;
+      }
+      case 'private':
+      case 'not_invoice': {
+        const reply = await act.mutateAsync({
+          params: { dossierId: answer.dossierId },
+          body: { action: answer.kind, expectedVersion: await version(answer.dossierId) },
+        });
+        return answer.kind === 'private' && reply.sameSupplier
+          ? sameSupplierCard(answer.dossierId, reply.sameSupplier, rawLocale)
+          : null;
+      }
+      case 'group': {
+        const reply = await group.mutateAsync({ body: answer.body });
+        showNotice(tp('finance.q.answered', reply.done));
+        return null;
+      }
+      case 'supplier':
+        await supplier.mutateAsync({ params: { counterpartyId: answer.counterpartyId }, body: answer.body });
+        return null;
+      case 'item':
+        await item.mutateAsync({ body: answer.body });
+        return null;
+      case 'bank': {
+        const reply = await bank.mutateAsync({
+          params: { bankLineId: answer.bankLineId },
+          body: answer.body,
+        });
+        return reply.sameWay ? sameWayCard(reply.sameWay, rawLocale) : null;
+      }
+      case 'same_way': {
+        const reply = await sameWay.mutateAsync({
+          params: { bankLineId: answer.bankLineId },
+          body: answer.body,
+        });
+        showNotice(tp('finance.q.answered', reply.done));
+        return reply.next ? sameWayCard(reply.next, rawLocale) : null;
+      }
+      case 'same_supplier': {
+        const reply = await sameSupplier.mutateAsync({
+          params: { dossierId: answer.dossierId },
+          body: answer.body,
+        });
+        showNotice(tp('finance.q.answered', reply.done));
+        return reply.next ? sameSupplierCard(answer.dossierId, reply.next, rawLocale) : null;
+      }
+      case 'no':
+        return null;
+      case 'web':
+        openFinanceWeb(answer.path);
+        return null;
+    }
+  };
+
+  /** The card is done with: an offer goes, any other card is passed. */
+  const done = (shown: QuestionCard, next: QuestionCard | null) => {
+    setMore(false);
+    if (offers[0]?.key === shown.key) setOffers((list) => [...(next ? [next] : []), ...list.slice(1)]);
+    else {
+      setPassed((list) => (list.includes(shown.key) ? list : [...list, shown.key]));
+      if (next) setOffers((list) => [next, ...list]);
+    }
+  };
+
+  const press = async (shown: QuestionCard, button: AnswerButton) => {
+    if (busy) return;
+    setBusy(button.id);
+    try {
+      done(shown, await send(button.answer));
+    } catch (error) {
+      // Changed meanwhile (answered elsewhere, made again): the card shows it as it is now.
+      if (financeRefusal(error)?.code === 'stale') showNotice(t('finance.q.stale'));
+      else showFailure(errorText(error, rawLocale), rawLocale);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const skip = (shown: QuestionCard) => done(shown, null);
+  const goPrevious = () => {
+    if (!previous) return;
+    setMore(false);
+    setOffers([]);
+    setPassed((list) => list.filter((key) => key !== previous));
+  };
+
+  const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Finance'));
+  const title = t('finance.q.title');
+  const loading = on && (todo.isLoading || admins.isLoading);
+  const failed = (!!todo.error && !todo.data) || (!!admins.error && !admins.data);
+  // What is left once every card had its turn: the ones that need the web, and the ones skipped here.
+  const webLeft = questionCounts(cards).web;
+  const skipped = cards.filter((c) => c.native && passed.includes(c.key)).length;
+
+  return (
+    <Screen>
+      <BackBar label={back} onPress={goBack} right={<PlacesButton current="finance" here={title} />} />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: bottomRoom + 24, gap: 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 36, paddingTop: 6 }}>
+          <Text size={20} weight={700} tracking={-0.01} accessibilityRole="header" style={{ flex: 1 }}>
+            {title}
+          </Text>
+          {card && !offers.length && total > 1 ? (
+            <Text size={12.5} mono color={theme.colors.mut}>
+              {t('finance.q.progress', { n: Math.min(passed.length + 1, total), count: total })}
+            </Text>
+          ) : null}
+        </View>
+        {!on ? (
+          <View style={{ gap: 12 }}>
+            <Text size={14.5} color={theme.colors.mut}>
+              {t('finance.notHere')}
+            </Text>
+            <Button
+              label={t('finance.web')}
+              variant="secondary"
+              onPress={() => openFinanceWeb('/finance/todo')}
+            />
+          </View>
+        ) : loading ? (
+          <Loading label={t('finance.q.loading')} />
+        ) : failed ? (
+          <ErrorState
+            text={t('finance.q.failed')}
+            onRetry={() => {
+              void todo.refetch();
+              void admins.refetch();
+            }}
+          />
+        ) : card ? (
+          <>
+            <QuestionView
+              card={card}
+              busy={busy}
+              more={more}
+              onMore={() => setMore((m) => !m)}
+              onPress={(button) => void press(card, button)}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {previous && !offers.length ? (
+                <Button
+                  label={t('finance.q.previous')}
+                  variant="quiet"
+                  onPress={goPrevious}
+                  disabled={!!busy}
+                  style={{ flex: 1 }}
+                />
+              ) : null}
+              {card.kind === 'same_way' || card.kind === 'same_supplier' ? null : (
+                <Button
+                  label={t('finance.q.skip')}
+                  variant="secondary"
+                  onPress={() => skip(card)}
+                  disabled={!!busy}
+                  style={{ flex: 1 }}
+                />
+              )}
+            </View>
+            {card.native ? (
+              <Button
+                label={t('finance.q.openWeb')}
+                variant="quiet"
+                onPress={() => openFinanceWeb(card.web)}
+                accessibilityHint={card.title}
+              />
+            ) : null}
+          </>
+        ) : (
+          <View style={{ gap: 10, paddingTop: 12 }}>
+            <Text size={17} weight={600}>
+              {t(skipped ? 'finance.q.endTitle' : 'finance.q.doneTitle')}
+            </Text>
+            <Text size={14} color={theme.colors.mut}>
+              {skipped ? tp('finance.q.skipped', skipped) : t('finance.q.doneLine')}
+            </Text>
+            {previous ? (
+              <Button label={t('finance.q.previous')} variant="secondary" onPress={goPrevious} />
+            ) : null}
+            {webLeft > 0 ? (
+              <>
+                <Text size={14} color={theme.colors.mut}>
+                  {tp('finance.q.doneWeb', webLeft)}
+                </Text>
+                <Button
+                  label={t('finance.q.openTodo')}
+                  variant="secondary"
+                  onPress={() => openFinanceWeb('/finance/todo')}
+                />
+              </>
+            ) : null}
+          </View>
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}
+
+/** One card: what it is, its title and amount, the facts, the question, and an answer button each (44 tall or more). */
+function QuestionView({
+  card,
+  busy,
+  more,
+  onMore,
+  onPress,
+}: {
+  card: QuestionCard;
+  busy: string | null;
+  more: boolean;
+  onMore: () => void;
+  onPress: (button: AnswerButton) => void;
+}) {
+  const theme = useTheme();
+  const { t } = useMobileT();
+  const button = (b: AnswerButton) => (
+    <Button
+      key={b.id}
+      label={b.label}
+      variant={b.main ? 'primary' : 'secondary'}
+      wrap
+      busy={busy === b.id}
+      disabled={!!busy && busy !== b.id}
+      onPress={() => onPress(b)}
+    />
+  );
+  const hints = card.answers.filter((a) => a.hint).map((a) => a.hint as string);
+  return (
+    <View
+      style={{
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: theme.colors.line,
+        backgroundColor: theme.colors.sf,
+        padding: 16,
+        gap: 12,
+      }}
+    >
+      <View style={{ gap: 4 }} accessible accessibilityRole="header">
+        <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut}>
+          {card.kicker}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+          <Text size={18} weight={600} style={{ flex: 1 }}>
+            {card.title}
+          </Text>
+          {card.amount ? (
+            <Text size={16} weight={500} mono>
+              {card.amount}
+            </Text>
+          ) : null}
+        </View>
+        {card.facts.map((fact) => (
+          <Text key={fact} size={13.5} lh={1.45} color={theme.colors.mut}>
+            {fact}
+          </Text>
+        ))}
+      </View>
+      <Text size={15.5} weight={600}>
+        {card.question}
+      </Text>
+      <View style={{ gap: 10 }}>
+        {card.answers.map(button)}
+        {hints.map((hint) => (
+          <Text key={hint} size={12.5} color={theme.colors.mut}>
+            {hint}
+          </Text>
+        ))}
+        {card.more.length ? (
+          <>
+            <Button
+              label={t('finance.q.more')}
+              variant="quiet"
+              onPress={onMore}
+              accessibilityState={{ expanded: more }}
+            />
+            {more ? card.more.map(button) : null}
+          </>
+        ) : null}
+      </View>
+    </View>
+  );
+}

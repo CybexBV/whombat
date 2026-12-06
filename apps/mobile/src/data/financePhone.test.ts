@@ -9,8 +9,10 @@ import { financeDay, financeMoney, financePeriod, financeWhole } from './finance
 import {
   financeMoneyCards,
   financePhoneOn,
+  financeShareFiles,
   financeWebPath,
   type PhoneBusiness,
+  phoneToday,
   snapChoice,
   snapDone,
 } from './financePhone';
@@ -135,6 +137,23 @@ describe('a snapped receipt’s business', () => {
     });
     expect(snapChoice([stopped], '2026-12-06')).toEqual({ kind: 'none' });
     expect(snapChoice([], '2026-12-06')).toEqual({ kind: 'none' });
+  });
+
+  it('takes a share’s photos and PDFs, and says how many other files stay out', () => {
+    const file = (type: string) => ({ type });
+    const taken = financeShareFiles([
+      file('image/heic'),
+      file('application/pdf'),
+      file('text/plain'),
+      file('image/png'),
+    ]);
+    expect(taken.photos).toHaveLength(2);
+    expect(taken.pdfs).toHaveLength(1);
+    expect(taken.left).toBe(1);
+  });
+
+  it('knows today by the phone’s own calendar', () => {
+    expect(phoneToday(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
   });
 
   it('says where it went', () => {

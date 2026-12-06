@@ -25,6 +25,7 @@ import {
   sheetPlaces,
 } from '../data/places';
 import { type Tab, tabWords } from '../data/shell';
+import { usePhoneFinance } from '../data/usePhoneFinance';
 import { usePlaceLists } from '../data/usePlaceLists';
 import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
@@ -42,6 +43,7 @@ import {
   MessageCircle,
   MessageSquare,
   Plug,
+  ReceiptEuro,
   Server,
   Settings as SettingsIcon,
   X,
@@ -63,6 +65,7 @@ export const PLACE_ICONS: Record<PlaceId, LucideIcon> = {
   servers: Server,
   connections: Plug,
   automations: Zap,
+  finance: ReceiptEuro,
   files: Folder,
   vault: Lock,
   settings: SettingsIcon,
@@ -283,9 +286,10 @@ function SheetRows({
   const { rawLocale } = useI18n();
   const words = placeWords(rawLocale);
   const lists = usePlaceLists();
+  const finance = usePhoneFinance();
   return (
     <>
-      {sheetPlaces({ ...lists.shown, feedback }).map((place) => {
+      {sheetPlaces({ ...lists.shown, feedback, finance }).map((place) => {
         const badge = counts[place];
         const count = badge?.count ?? 0;
         const Icon = PLACE_ICONS[place];

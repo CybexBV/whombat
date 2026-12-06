@@ -226,3 +226,20 @@ export function snapDone(
 export function financeWebPath(administrationId?: string | null): string {
   return administrationId ? `/finance?admin=${encodeURIComponent(administrationId)}` : '/finance';
 }
+
+/** What of a share Finance takes: photos (made clean JPEGs first) and PDFs; how many other files are left out. */
+export function financeShareFiles<T extends { type: string }>(
+  files: readonly T[],
+): { photos: T[]; pdfs: T[]; left: number } {
+  const photos = files.filter((f) => f.type.startsWith('image/'));
+  const pdfs = files.filter((f) => f.type === 'application/pdf');
+  return { photos, pdfs, left: files.length - photos.length - pdfs.length };
+}
+
+/** Today on the phone's calendar (`YYYY-MM-DD`), for which businesses trade. */
+export function phoneToday(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}

@@ -54,6 +54,7 @@ import { PushAskSheet } from '../push/PushAskSheet';
 import { NotificationShadeBridge } from '../push/ShadeBridge';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
 import { codeFor, ElsewhereBridge, pushAddress } from '../push/useElsewhere';
+import { FinanceLinkBridge } from '../screens/finance/FinanceLinkBridge';
 import { HostTasksBridge } from '../screens/HostTasksBridge';
 import { useTheme } from '../theme/theme';
 import { TabRootContext } from '../ui/headers';
@@ -553,6 +554,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           <NotificationShadeBridge />
           <ElsewhereBridge />
           <HostTasksBridge />
+          <FinanceLinkBridge />
         </>
       ) : null}
       <AllDataProvider>
@@ -691,6 +693,23 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             getComponent={() =>
               (require('../screens/FinanceFilesScreen') as typeof import('../screens/FinanceFilesScreen'))
                 .FinanceFilesScreen
+            }
+          />
+          {/* Finance on the phone: the owner's money, *Snap receipt* and To do's questions, one at a time. */}
+          <Stack.Screen
+            name="Finance"
+            getComponent={() =>
+              (
+                require('../screens/finance/FinanceScreen') as typeof import('../screens/finance/FinanceScreen')
+              ).FinanceScreen
+            }
+          />
+          <Stack.Screen
+            name="FinanceQuestions"
+            getComponent={() =>
+              (
+                require('../screens/finance/FinanceQuestionsScreen') as typeof import('../screens/finance/FinanceQuestionsScreen')
+              ).FinanceQuestionsScreen
             }
           />
           {/* Servers and Connections as places (servers-connections-places.md): one list screen for both. */}

@@ -75,6 +75,11 @@ export const FINANCE_EN = {
   'finance.q.stale': 'That changed meanwhile. Here it is as it is now.',
   'finance.q.doneTitle': 'All done here',
   'finance.q.doneLine': 'Nothing else waits for an answer on the phone.',
+  'finance.q.endTitle': 'That was the last one',
+  'finance.q.skipped': {
+    one: 'You skipped one. Previous brings it back.',
+    other: 'You skipped {count}. Previous brings them back.',
+  },
   'finance.q.doneWeb': {
     one: 'One question needs the web.',
     other: '{count} questions need the web.',
@@ -286,6 +291,11 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.q.stale': 'Dat is intussen veranderd. Hier is het zoals het nu is.',
   'finance.q.doneTitle': 'Hier is alles gedaan',
   'finance.q.doneLine': 'Er wacht op de telefoon niets meer op een antwoord.',
+  'finance.q.endTitle': 'Dat was de laatste',
+  'finance.q.skipped': {
+    one: 'Je hebt er één overgeslagen. Met Vorige komt hij terug.',
+    other: 'Je hebt er {count} overgeslagen. Met Vorige komen ze terug.',
+  },
   'finance.q.doneWeb': {
     one: 'Eén vraag heeft het web nodig.',
     other: '{count} vragen hebben het web nodig.',
