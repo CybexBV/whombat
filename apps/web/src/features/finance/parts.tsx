@@ -237,6 +237,7 @@ export function DossierLink({
   className?: string;
   children: ReactNode;
   'aria-label'?: string;
+  role?: string;
 }) {
   return (
     <Link

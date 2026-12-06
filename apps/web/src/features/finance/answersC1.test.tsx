@@ -26,6 +26,7 @@ import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { openMore } from './todoTestKit';
 
 pinMockDate();
 
@@ -260,9 +261,13 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     const row = await screen.findByText(/Belastingdienst/);
     const rowEl = row.closest('[data-todo-row]') as HTMLElement;
     expect(within(rowEl).queryByRole('button', { name: 'Make a booking' })).toBeNull();
-    expect(within(rowEl).getByRole('button', { name: 'For my accountant' })).toBeTruthy();
+    // The quick answer is the row's main button; For my accountant waits under ⋯.
+    const more = await openMore(user, rowEl);
+    expect(within(more).getByRole('menuitem', { name: 'For my accountant' })).toBeTruthy();
+    expect(within(more).queryByRole('menuitem', { name: 'Make a booking' })).toBeNull();
+    await user.keyboard('{Escape}');
 
-    await user.click(within(rowEl).getByRole('button', { name: 'Quick answer…' }));
+    await user.click(within(rowEl).getByRole('button', { name: 'What was this for?' }));
 
     // Payment reference shown in modal.
     const refEl = await screen.findByText(/1234 5678 9012 3456/);

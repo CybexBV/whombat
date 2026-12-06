@@ -146,9 +146,19 @@ const dropsOf = (spy: ReturnType<typeof readingThenDone>) =>
       return `${params.documentId}/${body.uploadId}`;
     });
 
+/** Add receipt on the first payment that offers it: its main button, else under its ⋯. */
 async function openAddReceipt(user: ReturnType<typeof userEvent.setup>) {
-  await waitFor(() => expect(document.querySelector('[data-receipt-open]')).not.toBeNull());
-  await user.click(document.querySelector('[data-receipt-open]') as HTMLElement);
+  await waitFor(() => expect(document.querySelector('[data-bank-line] [data-todo-more]')).not.toBeNull());
+  for (const row of document.querySelectorAll<HTMLElement>('[data-bank-line]')) {
+    const more = row.querySelector<HTMLElement>('[data-todo-more]');
+    if (!row.querySelector('[data-receipt-open]') && more) await user.click(more);
+    const add = row.querySelector<HTMLElement>('[data-receipt-open]');
+    if (add) {
+      await user.click(add);
+      break;
+    }
+    if (more) await user.click(more);
+  }
   await waitFor(() => expect(document.querySelector('[data-receipt-file]')).not.toBeNull());
 }
 

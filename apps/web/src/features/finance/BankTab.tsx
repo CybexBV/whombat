@@ -65,6 +65,8 @@ import { draftTitle, titleWords } from './pageModel';
 import { DossierLink, EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
 import { ReceiptModal } from './ReceiptModal';
 import { type FinanceSearch, STAGING } from './search';
+import { type ButtonLook, TodoButtons } from './todoAnswers';
+import { bankLineActions, rowButtons, type TodoAction } from './todoModel';
 
 export function BankTab({
   burrow,
@@ -366,6 +368,35 @@ function AccountCard({
   );
 }
 
+/** The Bank tab's own words for its ways out, and the marks its lines had, beside To do's answers. */
+function bankLook(fmt: FinanceFormat): ButtonLook {
+  const { t } = fmt;
+  const words: Partial<Record<TodoAction['kind'], string>> = {
+    propose: 'fin.bank.propose',
+    ignore: 'fin.bank.ignore',
+    reject: 'fin.dos.reject',
+    book: 'fin.bank.book',
+  };
+  const marks: Partial<Record<TodoAction['kind'], string>> = {
+    pays_item: 'data-pays-open',
+    add_receipt: 'data-receipt-open',
+    quick_answer: 'data-answer-open',
+    book: 'data-book',
+  };
+  return {
+    words: (a) => {
+      const key = words[a.kind];
+      return key ? t(key as never) : undefined;
+    },
+    data: (a) => {
+      if (a.kind === 'suspense_answer') return { 'data-bank-action': a.answer };
+      if (a.kind === 'own_transfer' || a.kind === 'ignore') return { 'data-bank-action': a.kind };
+      const mark = marks[a.kind];
+      return mark ? { [mark]: '' } : {};
+    },
+  };
+}
+
 function BankRow({
   burrow,
   line,
@@ -408,7 +439,6 @@ function BankRow({
   const bankAnswer = useFinanceChange(burrow, api.finance.bankAnswer);
   const approve = useApproveProposal(burrow);
   const reject = useFinanceChange(burrow, api.finance.proposalsReject);
-  const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const [paying, setPaying] = useState(false);
   const [answering, setAnswering] = useState(false);
@@ -477,6 +507,35 @@ function BankRow({
       body: { answer: suspenseKind, expectedDraft },
     });
   const [asking, setAsking] = useState(false);
+  const onRun = (a: TodoAction) => {
+    switch (a.kind) {
+      case 'pays_item':
+        return setPaying(true);
+      case 'add_receipt':
+        return setReceipting(true);
+      case 'quick_answer':
+        return setAnswering(true);
+      case 'suspense_answer':
+        return runSuspenseAnswer();
+      case 'own_transfer':
+        return runOwnTransfer();
+      case 'book':
+        return approve.mutate({ id: a.proposal.id, version: a.proposal.version });
+      case 'edit_draft':
+        return setEditing(a.proposal);
+      case 'reject':
+        approve.reset();
+        return reject.mutate({
+          params: { proposalId: a.proposal.id },
+          body: { expectedVersion: a.proposal.version },
+        });
+      case 'propose':
+        return foreign ? setAsking(true) : run('propose');
+      case 'ignore':
+      case 'restore':
+        return run(a.kind);
+    }
+  };
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
   const paymentRef = extractTaxPaymentReference(line);
@@ -591,217 +650,33 @@ function BankRow({
       </td>
       <td>{business}</td>
       <td className={fin.right}>
-        {ignored ? (
-          <button
-            type="button"
-            className={cx(fin.btn, fin.small)}
-            disabled={act.isPending}
-            onClick={() => run('restore')}
-          >
-            {t('fin.bank.restore')}
-          </button>
-        ) : (
-          <span className={fin.lineActs}>
-            {paysItemOn && line.canPaysItem ? (
-              <button
-                type="button"
-                className={cx(fin.btn, fin.small)}
-                data-pays-open=""
-                onClick={() => setPaying(true)}
-              >
-                {t('fin.pays.action')}
-              </button>
-            ) : null}
-            {receiptsOn && paysItemOn && line.canPaysItem && line.amount < 0 ? (
-              <button
-                type="button"
-                className={cx(fin.btn, fin.small)}
-                data-receipt-open=""
-                onClick={() => setReceipting(true)}
-              >
-                {t('fin.rc.add')}
-              </button>
-            ) : null}
-            {answersOn && line.canAnswer ? (
-              <button
-                type="button"
-                className={cx(fin.btn, fin.small)}
-                data-answer-open=""
-                onClick={() => setAnswering(true)}
-              >
-                {t('fin.ans.action')}
-              </button>
-            ) : null}
-            {answersOn && line.paidByOtherAnswer && !proposal ? (
-              <button
-                type="button"
-                className={cx(fin.btn, fin.small)}
-                disabled={bankAnswer.isPending}
-                data-bank-action={suspenseKind}
-                onClick={runSuspenseAnswer}
-              >
-                {t(
-                  suspenseKind === 'for_accountant'
-                    ? 'fin.ans.for_accountant.inBiz'
-                    : 'fin.ans.decide_later.inBiz',
-                  { business },
-                )}
-              </button>
-            ) : null}
-            {ready && proposal ? (
-              <button
-                type="button"
-                className={cx(fin.btn, fin.small)}
-                disabled={approve.isPending}
-                data-book=""
-                onClick={() => approve.mutate({ id: proposal.id, version: proposal.version })}
-              >
-                {t('fin.bank.book')}
-              </button>
-            ) : null}
-            {choices ? (
-              <span className={fin.menuWrap}>
-                <button
-                  type="button"
-                  className={cx(fin.btn, fin.small)}
-                  aria-expanded={menu}
-                  aria-haspopup="menu"
-                  onClick={() => setMenu((m) => !m)}
-                >
-                  {t('fin.bank.chooseMenu')}
-                </button>
-                {menu ? (
-                  <span className={fin.menu} role="menu">
-                    {!proposal && hasAlreadyBookedNote ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-bank-action="ignore"
-                        onClick={() => {
-                          setMenu(false);
-                          run('ignore');
-                        }}
-                      >
-                        {t('fin.bank.ignore')}
-                      </button>
-                    ) : null}
-                    {canOwnTransfer && (hasOwnAccountNote || hasAlreadyBookedNote) ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-bank-action="own_transfer"
-                        onClick={() => {
-                          setMenu(false);
-                          runOwnTransfer();
-                        }}
-                      >
-                        {t('fin.todo.ownTransfer')}
-                      </button>
-                    ) : null}
-                    {proposal ? (
-                      <>
-                        {canOwnTransfer && !hasOwnAccountNote && !hasAlreadyBookedNote ? (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            data-bank-action="own_transfer"
-                            onClick={() => {
-                              setMenu(false);
-                              runOwnTransfer();
-                            }}
-                          >
-                            {t('fin.todo.ownTransfer')}
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenu(false);
-                            setEditing(proposal);
-                          }}
-                        >
-                          {t('fin.editDraft')}
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenu(false);
-                            approve.reset();
-                            reject.mutate({
-                              params: { proposalId: proposal.id },
-                              body: { expectedVersion: proposal.version },
-                            });
-                          }}
-                        >
-                          {t('fin.dos.reject')}
-                        </button>
-                      </>
-                    ) : blockedLine ? null : (
-                      <>
-                        {answersOn && (line.canAnswer || line.paidByOtherAnswer) ? (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            data-bank-action={suspenseKind}
-                            onClick={() => {
-                              setMenu(false);
-                              runSuspenseAnswer();
-                            }}
-                          >
-                            {t(
-                              suspenseKind === 'for_accountant'
-                                ? 'fin.ans.for_accountant'
-                                : 'fin.ans.decide_later',
-                            )}
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenu(false);
-                            if (foreign) setAsking(true);
-                            else run('propose');
-                          }}
-                        >
-                          {t('fin.bank.propose')}
-                        </button>
-                        {canOwnTransfer && !hasOwnAccountNote && !hasAlreadyBookedNote ? (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            data-bank-action="own_transfer"
-                            onClick={() => {
-                              setMenu(false);
-                              runOwnTransfer();
-                            }}
-                          >
-                            {t('fin.todo.ownTransfer')}
-                          </button>
-                        ) : null}
-                      </>
-                    )}
-                    {!proposal && hasAlreadyBookedNote ? null : (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-bank-action="ignore"
-                        onClick={() => {
-                          setMenu(false);
-                          run('ignore');
-                        }}
-                      >
-                        {t('fin.bank.ignore')}
-                      </button>
-                    )}
-                  </span>
-                ) : null}
-              </span>
-            ) : null}
-          </span>
-        )}
+        {/* The same payment's answers as To do's row: one main button, the rest under ⋯. */}
+        <span className={fin.lineActs}>
+          <TodoButtons
+            buttons={rowButtons(
+              bankLineActions({
+                line,
+                proposal,
+                invoice,
+                suspense: suspenseKind,
+                business,
+                ready,
+                choices,
+                canOwnTransfer,
+                ownTransferNote: hasOwnAccountNote,
+                alreadyBookedNote: hasAlreadyBookedNote,
+                blocked: blockedLine,
+                paysItemOn,
+                answersOn,
+                receiptsOn,
+              }),
+            )}
+            pending={act.isPending || bankAnswer.isPending || approve.isPending || reject.isPending}
+            onRun={onRun}
+            look={bankLook(fmt)}
+            fmt={fmt}
+          />
+        </span>
         {editing ? (
           <EditDraft
             burrow={burrow}

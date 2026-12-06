@@ -82,7 +82,7 @@ export function BusinessGroups({
   );
 }
 
-function GroupCard({
+export function GroupCard({
   burrow,
   group,
   admins,

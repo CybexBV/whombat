@@ -4,11 +4,12 @@
  * Add, and five tabs: Overview, To do, Documents, Bank and Reports; Import is a page of its own, reached from Add. Only
  * the box's owner sees it, and only once it is on (Settings → Finance); a member, an older box or Finance switched off
  * get a quiet card instead. A box from before To do (session minor below 32) shows its questions under To do and what
- * waits per business on the Overview. Every change goes through the box's commit pipeline
- * (`@whombat/client/finance/react`).
+ * waits per business on the Overview. To do also walks one card at a time (`/finance/todo/review`, *Start*). Every change
+ * goes through the box's commit pipeline (`@whombat/client/finance/react`).
  */
 import { type FinanceView, financeSettingsHref } from '@whombat/client/finance';
 import { useFinanceAdministrations, useFinanceTodo } from '@whombat/client/finance/react';
+import { todoCountsShown, todoTotal } from '@whombat/client/finance/review';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceStatus, FinanceTodoCounts } from '@whombat/core';
@@ -16,12 +17,13 @@ import {
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_TODO_SETUP_MINOR,
+  FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { useNavigateHref } from '../../app/routing/navigation';
+import { useBankLinkOn } from './BankLink';
 import { BankTab } from './BankTab';
-import { withBeforeStart } from './BeforeStartTodo';
-import { withBusinessGroups } from './BusinessGroups';
 import { DocumentsTab } from './DocumentsTab';
 import { DossierScreen } from './DossierScreen';
 import { FinanceHeader, shownBusiness } from './FinanceHeader';
@@ -31,8 +33,9 @@ import { Overview } from './Overview';
 import { EmptyCard, fin } from './parts';
 import { QuestionsTab } from './QuestionsTab';
 import { ReportsTab } from './ReportsTab';
-import { useSupplierCardsOn, withSupplierCards } from './SupplierCards';
+import { useSupplierCardsOn } from './SupplierCards';
 import type { FinanceSearch } from './search';
+import { TodoReview } from './TodoReview';
 import { TodoTab, todoFilter } from './TodoTab';
 
 export interface FinanceScreenProps {
@@ -43,9 +46,11 @@ export interface FinanceScreenProps {
   search: FinanceSearch;
   /** Replaces the address's search (a filter, the business), keeping the page. */
   onSearch: (next: FinanceSearch) => void;
+  /** To do one card at a time (`/finance/todo/review`), under To do. */
+  review?: boolean | undefined;
 }
 
-export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: FinanceScreenProps) {
+export function FinanceScreen({ burrow, tab, dossierId, search, onSearch, review }: FinanceScreenProps) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
   const status = useFinanceStatus(burrow);
@@ -62,15 +67,16 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
       : null,
   );
   const cardsOn = useSupplierCardsOn();
-  // What To do shows above its groups but the box leaves out of its counts: each supplier card, each business's
-  // documents from before its books and each “Which business?” group.
-  const counts = withBusinessGroups(
-    withBeforeStart(
-      withSupplierCards(todo.data?.counts ?? null, cardsOn ? todo.data?.supplierCards : undefined),
-      protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR) ? todo.data?.beforeStart : undefined,
-    ),
-    protocolAtLeast(protocol, FINANCE_ONE_PAYMENT_ROW_MINOR) ? todo.data?.businessGroups : undefined,
-  );
+  const linkOn = useBankLinkOn();
+  // What the owner sees in To do, rows and cards each once: the same number on the tab and the overview's bar.
+  const counts = todoCountsShown(todo.data, {
+    supplierCards: cardsOn,
+    businessGroups: protocolAtLeast(protocol, FINANCE_ONE_PAYMENT_ROW_MINOR),
+    beforeStart: protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR),
+    setup: protocolAtLeast(protocol, FINANCE_TODO_SETUP_MINOR),
+    bankLinks: linkOn,
+    yearEnd: protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR),
+  });
 
   if (!status.available) {
     return (
@@ -115,9 +121,15 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
   const openQuestions = data
     ? data.staging.openQuestions + data.administrations.reduce((n, a) => n + a.counts.openQuestions, 0)
     : 0;
-  const todoCount = todoBox ? (counts ? counts.ready + counts.choice + counts.look : null) : openQuestions;
-  // A document's page sits under the list it was opened from: To do's, else Documents'.
-  const view: FinanceView = dossierId ? (search.from === 'todo' ? 'todo' : 'documents') : tab;
+  const todoCount = todoBox ? (counts ? todoTotal(counts) : null) : openQuestions;
+  // A document's page sits under the list it was opened from: To do's, else Documents'; the walk under To do.
+  const view: FinanceView = review
+    ? 'todo'
+    : dossierId
+      ? search.from === 'todo'
+        ? 'todo'
+        : 'documents'
+      : tab;
 
   return (
     <Frame>
@@ -147,6 +159,8 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
         </div>
       ) : dossierId ? (
         <DossierScreen key={dossierId} burrow={burrow} dossierId={dossierId} admins={admins} />
+      ) : review && todoBox ? (
+        <TodoReview key={search.admin ?? ''} burrow={burrow} admins={admins} search={search} />
       ) : (
         <TabBody
           burrow={burrow}

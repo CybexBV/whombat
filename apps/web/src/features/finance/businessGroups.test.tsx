@@ -11,11 +11,12 @@ import userEvent from '@testing-library/user-event';
 import type { FinanceBusinessGroup } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { FINANCE_BUSINESS_GROUPS_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { withBusinessGroups } from './BusinessGroups';
+import { openTodoFolds } from './todoTestKit';
 import { buyerPointers, groupSuppliers, paidByBusiness } from './whichBusinessModel';
 
 pinMockDate();
@@ -46,6 +47,9 @@ const cardOf = (key: string) =>
     if (!el) throw new Error(`no group ${key} yet`);
     return el;
   });
+
+// The owner opened To do's folded sections once on this browser.
+beforeEach(() => openTodoFolds());
 
 describe('To do’s “Which business?” groups', () => {
   it('shows a card for the person’s invoices first, then the supplier’s, the paying business first', async () => {

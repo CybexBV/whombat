@@ -8,10 +8,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FINANCE_SUPPLIER_CHOICE_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { openTodoFolds } from './todoTestKit';
 
 pinMockDate();
 
@@ -24,6 +25,9 @@ const choicesOf = (card: HTMLElement) =>
   [...card.querySelectorAll('[data-supplier-choice]')].map((b) => b.getAttribute('data-supplier-choice'));
 const effectOf = (card: HTMLElement) => card.querySelector('[data-supplier-effect]')?.textContent ?? '';
 const choiceCalls = (calls: RecordedCall[]) => calls.filter((c) => c.path.endsWith('/choice'));
+
+// The owner opened To do's folded sections once on this browser.
+beforeEach(() => openTodoFolds());
 
 describe('supplier cards in To do', () => {
   it('offers the plain choices, and a choice teaches the supplier and can be changed', async () => {

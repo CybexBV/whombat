@@ -39,6 +39,7 @@ import stripCss from './BusinessStrip.module.css';
 import { deadlinePeriodLabel, type FinanceFormat } from './format';
 import { waitingRows } from './model';
 import { businessesWords, Chevron, Dot, fin, readingWords, TabLink, today } from './parts';
+import { ReviewLink } from './ReviewLink';
 import { SetAside } from './SetAside';
 import { type FinanceSearch, STAGING } from './search';
 
@@ -143,9 +144,9 @@ function WaitBar({
         </div>
         {reading}
       </div>
-      <TabLink tab="todo" search={search} className={cx(fin.btn, fin.primary, fin.startBtn)}>
+      <ReviewLink search={search} className={cx(fin.btn, fin.primary, fin.startBtn)}>
         {t('fin.ov.start')}
-      </TabLink>
+      </ReviewLink>
     </section>
   );
 }

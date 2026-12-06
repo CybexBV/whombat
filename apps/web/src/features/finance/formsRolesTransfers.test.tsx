@@ -25,6 +25,7 @@ import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { answersOf } from './todoTestKit';
 
 pinMockDate();
 
@@ -864,25 +865,18 @@ describe('Own transfer button order & rules in TodoTab', () => {
     const [row0, row1, row2, row3] = [...choice.querySelectorAll<HTMLElement>('[data-todo-row]')];
     if (!row0 || !row1 || !row2 || !row3) throw new Error('expected 4 rows');
 
-    // Row 0 (own_account_transfer): Own transfer is FIRST button!
-    const btns0 = within(row0)
-      .getAllByRole('button')
-      .map((b) => b.textContent);
-    expect(btns0[0]).toBe('Own transfer');
+    // Row 0 (own_account_transfer): Own transfer is the main button!
+    expect((await answersOf(user, row0))[0]).toBe('Own transfer');
 
-    // Row 1 (transfer_already_booked): Not to book is FIRST button, Own transfer second!
-    const btns1 = within(row1)
-      .getAllByRole('button')
-      .map((b) => b.textContent);
-    expect(btns1[0]).toBe('Not to book');
-    expect(btns1).toContain('Own transfer');
+    // Row 1 (transfer_already_booked): Not to book is the main button, Own transfer second!
+    expect((await answersOf(user, row1)).slice(0, 2)).toEqual(['Not to book', 'Own transfer']);
 
     // Row 2 (other_business_account): Own transfer hidden, names the other business!
-    expect(within(row2).queryByRole('button', { name: 'Own transfer' })).toBeNull();
+    expect(await answersOf(user, row2)).not.toContain('Own transfer');
     expect(row2.textContent).toContain('Trading');
 
     // Row 3 (missing_transit_role): Own transfer hidden, note names transit role!
-    expect(within(row3).queryByRole('button', { name: 'Own transfer' })).toBeNull();
+    expect(await answersOf(user, row3)).not.toContain('Own transfer');
     expect(row3.textContent).toContain('Transfers between own accounts');
 
     // Clicking Own transfer on Row 0 posts finance.bankAnswer!

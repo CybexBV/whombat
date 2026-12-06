@@ -63,7 +63,7 @@ export function BeforeStartTodo({
   );
 }
 
-function BeforeStartGroup({
+export function BeforeStartGroup({
   burrow,
   group,
   admin,

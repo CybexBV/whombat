@@ -79,7 +79,7 @@ export function SupplierCards({
   );
 }
 
-function SupplierCard({
+export function SupplierCard({
   burrow,
   card,
   business,
