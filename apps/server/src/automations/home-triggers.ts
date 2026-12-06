@@ -643,10 +643,11 @@ class HomeFollower {
 const SIGHTING_FRESH_MS = 2 * 60_000;
 const SIGHTINGS_REMEMBERED = 500;
 const TICK_MS = 30_000;
+const RECONCILE_MS = 5 * 60_000;
 
 /**
- * The server's smart home triggers: Home Assistant followers for the entities live automations name (each tick, and
- * when an automation changes), and Protect's sightings signed for the connections they listen to.
+ * The server's smart home triggers: Home Assistant followers for the entities live automations name, and Protect's
+ * sightings signed for the connections they listen to. Changes refresh the subscriptions, with a periodic safety read.
  */
 export class SmartHomeTriggers {
   readonly #followers = new Map<string, HomeFollower>();
@@ -658,6 +659,9 @@ export class SmartHomeTriggers {
   #stops: (() => void)[] = [];
   #closed = false;
   #ticking: Promise<void> | null = null;
+  #needsReconcile = false;
+  #nextReconcileAt = 0;
+  #ready: boolean | undefined;
 
   constructor(private readonly services: Services) {}
 
@@ -673,30 +677,58 @@ export class SmartHomeTriggers {
   start(): void {
     if (this.#stops.length || this.#closed) return;
     this.#stops.push(
-      this.services.housekeeping.add('smart home triggers', TICK_MS, () => this.tick(), { first: 'tick' }),
+      this.services.housekeeping.add('smart home triggers', TICK_MS, () => this.#maintain(), {
+        first: 'tick',
+      }),
       onConnectionLifecycle(this.services, (event) => {
         if (event.type === 'tiers') return;
         this.#followers.get(event.connectionId)?.close();
         this.#followers.delete(event.connectionId);
         if (event.type === 'removed') this.#excludedByConn.delete(event.connectionId);
-        void this.tick();
+        if (this.#ticking || this.#listened.home.has(event.connectionId)) void this.tick();
       }),
     );
   }
 
+  async #maintain(): Promise<void> {
+    if (this.#closed || this.services.schemaAccess === 'read-only') return;
+    if (
+      this.services.clock().getTime() >= this.#nextReconcileAt ||
+      (await this.services.newerAutomations.directReady()) !== this.#ready
+    ) {
+      await this.tick();
+      return;
+    }
+    this.retryDueExclusions();
+  }
+
   /** Follows what live automations name now (opens, changes and closes followers). */
   tick(): Promise<void> {
-    this.#ticking ??= this.#tick()
-      .catch((err: unknown) =>
-        this.services.log.warn(
-          { err: err instanceof Error ? err.name : 'error' },
-          'smart home triggers: a pass failed',
-        ),
-      )
-      .finally(() => {
-        this.#ticking = null;
-      });
+    this.#needsReconcile = true;
+    this.#ticking ??= this.#reconcile();
     return this.#ticking;
+  }
+
+  async #reconcile(): Promise<void> {
+    // Let tick store the running promise before any pass can finish.
+    await Promise.resolve();
+    try {
+      while (this.#needsReconcile && !this.#closed) {
+        this.#needsReconcile = false;
+        try {
+          await this.#tick();
+          this.#nextReconcileAt = this.services.clock().getTime() + RECONCILE_MS;
+        } catch (err) {
+          this.#nextReconcileAt = 0;
+          this.services.log.warn(
+            { err: err instanceof Error ? err.name : 'error' },
+            'smart home triggers: a pass failed',
+          );
+        }
+      }
+    } finally {
+      this.#ticking = null;
+    }
   }
 
   async #tick(): Promise<void> {
@@ -705,6 +737,7 @@ export class SmartHomeTriggers {
     // While the release the box would go back to can't run these automations, nothing is followed or signed.
     const ready = await services.newerAutomations.directReady();
     this.#listened = ready ? await listenedHome(services.db) : { home: new Map(), protect: new Map() };
+    this.#ready = ready;
     const ids = [...this.#listened.home.keys()];
     const rows = ids.length
       ? await services.db

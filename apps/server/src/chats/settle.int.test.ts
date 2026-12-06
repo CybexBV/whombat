@@ -21,13 +21,13 @@ import {
   dispatches,
   events,
   messages,
-  outbox,
   principals,
   pullRequests,
   runs,
   trackerFixes,
 } from '../db/schema/index';
 import { type Step, suggestionStep } from '../guides/flows';
+import type { BusFrame } from '../realtime/bus';
 import { runInDispatchScope } from '../runtime/dispatch-scope';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -47,6 +47,7 @@ let mine: PersonalSetup;
 let cookie: string;
 let accountId: string;
 const DAY = 24 * 60 * 60_000;
+const publishedFrames: BusFrame[] = [];
 
 /** A guide card that states a setting rather than asks (`standing`), as older cards in a Chat do. */
 const standing =
@@ -66,10 +67,14 @@ beforeAll(async () => {
   ({ cookie } = await sessionFor(t.services, IDS.mara));
   const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
   accountId = person?.accountId ?? '';
+  t.services.bus.onFrame((frame) => {
+    publishedFrames.push(frame);
+  });
 });
 
 /** Each case starts with every turn ended and the threads of earlier cases settled, so the round sees only its own. */
 beforeEach(async () => {
+  publishedFrames.length = 0;
   await finishTurns();
   await t.services.db
     .update(messages)
@@ -157,23 +162,19 @@ async function lastEvent(type: string) {
 }
 
 async function lastHomeChanged() {
-  const [frame] = await t.services.db
-    .select({ topic: outbox.topic, event: outbox.event })
-    .from(outbox)
-    .where(sql`${outbox.event}->>'type' = 'home.changed'`)
-    .orderBy(desc(outbox.id))
-    .limit(1);
-  return frame;
+  for (let i = publishedFrames.length - 1; i >= 0; i--) {
+    const f = publishedFrames[i];
+    if (f && f.event.type === 'home.changed') return { topic: f.topic, event: f.event };
+  }
+  return undefined;
 }
 
 async function lastFrame() {
-  const [frame] = await t.services.db
-    .select({ topic: outbox.topic, event: outbox.event })
-    .from(outbox)
-    .where(sql`${outbox.event}->>'type' = 'chat.settled'`)
-    .orderBy(desc(outbox.id))
-    .limit(1);
-  return frame;
+  for (let i = publishedFrames.length - 1; i >= 0; i--) {
+    const f = publishedFrames[i];
+    if (f && f.event.type === 'chat.settled') return { topic: f.topic, event: f.event };
+  }
+  return undefined;
 }
 
 describe('settling a thread by hand', () => {

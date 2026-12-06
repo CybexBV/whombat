@@ -863,13 +863,22 @@ describe('limits and visibility', () => {
     const id = await w.publish(def([{ id: 'note', kind: 'post_message', text: 'Room-only.' }]), {
       name: 'Frames',
     });
-    const runId = await start(id);
+    const runFrames: { runId: string; room: string | null }[] = [];
+    const off = w.services.bus.onFrame((f) => {
+      if (f.event.type === 'automation.run.updated') {
+        runFrames.push({ runId: f.event.run.id, room: f.event.run.conversationId ?? null });
+      }
+    });
+    let runId: string;
+    try {
+      runId = await start(id);
+    } finally {
+      off();
+    }
     // The run's room is Mara's Chat (automations/rooms.ts).
     expect((await w.run(runId)).conversationId).toBe(IDS.dmDusty);
-    const frames = await w.services.db.execute<{ room: string | null }>(
-      sql`select event->'run'->>'conversationId' as room from outbox where event->>'type' = 'automation.run.updated' and event->'run'->>'id' = ${runId}`,
-    );
-    expect(frames.length).toBeGreaterThan(0);
-    for (const f of frames) expect(f.room).toBe(IDS.dmDusty);
+    const matched = runFrames.filter((f) => f.runId === runId);
+    expect(matched.length).toBeGreaterThan(0);
+    for (const f of matched) expect(f.room).toBe(IDS.dmDusty);
   });
 });

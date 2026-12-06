@@ -42,19 +42,21 @@ export async function burrowAccess(
 ): Promise<BurrowAccess> {
   const account = auth.account;
   if (!account) throw unauthorized();
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.slug, slug));
-  if (!burrow) throw notFound('Whombat');
-  const [person] = await services.db
-    .select()
-    .from(principals)
-    .where(
+  const [row] = await services.db
+    .select({ burrow: burrows, principal: principals })
+    .from(burrows)
+    .leftJoin(
+      principals,
       and(
-        eq(principals.burrowId, burrow.id),
+        eq(principals.burrowId, burrows.id),
         eq(principals.accountId, account.id),
         eq(principals.kind, 'person'),
       ),
-    );
+    )
+    .where(eq(burrows.slug, slug));
+  if (!row?.burrow) throw notFound('Whombat');
+  const person = row.principal;
   // A member the owner removed is on it no longer (their devices went with the removal).
   if (!person || person.memberRemovedAt) throw forbidden('You’re not on this Whombat.');
-  return { burrow, principal: person };
+  return { burrow: row.burrow, principal: person };
 }

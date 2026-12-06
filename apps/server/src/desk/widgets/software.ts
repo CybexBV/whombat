@@ -611,10 +611,17 @@ export function modelsOf(
 
 async function readModels(services: Services, row: CatalogConnectionRow, now: Date): Promise<ModelsRead> {
   const [log, usage, collected, accounts] = await Promise.all([
-    withDeadline(
-      getJson(services, row, 'Fusebox', '/api/requests', { limit: String(REQUESTS_READ) }),
-      SOURCE_DEADLINE_MS,
-      'Fusebox didn’t answer in time.',
+    cachedRead(
+      services,
+      `software-requests:${row.id}`,
+      row,
+      () =>
+        withDeadline(
+          getJson(services, row, 'Fusebox', '/api/requests', { limit: String(REQUESTS_READ) }),
+          SOURCE_DEADLINE_MS,
+          'Fusebox didn’t answer in time.',
+        ),
+      SOFTWARE_REFRESH_S * 1000,
     ),
     gatewayUsageOf(services.db, row.id).catch(() => null),
     refreshCollected(
@@ -980,9 +987,20 @@ export async function readSoftware(
       () => ({ value: null, down: true }),
     );
   const burrowId = ctx.viewer.burrowId;
+  // Only a screen asking for a Software widget starts these reads. Screens that overlap share the upstream requests.
   const [models, code, council, whombatWork, ship, fleet] = await Promise.all([
     fusebox ? settle(readModels(services, fusebox, ctx.now)) : null,
-    t3 ? settle(readCode(services, t3, ctx.now)) : null,
+    t3
+      ? settle(
+          cachedRead(
+            services,
+            `software-code:${t3.id}`,
+            t3,
+            () => readCode(services, t3, ctx.now),
+            SOFTWARE_REFRESH_S * 1000,
+          ),
+        )
+      : null,
     readWhombatCouncil(services, burrowId).catch(() => null),
     readWhombatWork(services, burrowId).catch(() => null),
     builds ? settle(readBuilds(services, builds, SOURCE_DEADLINE_MS)) : null,

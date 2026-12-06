@@ -32,6 +32,7 @@ import {
   type McpToolName,
   mcpToolConnector,
   mcpToolPersonalOnly,
+  parseTopic,
   projectsOn,
   TRACKER_RUN_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
@@ -39,7 +40,12 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { commandsTurn } from '../agent-commands/context';
-import { type AgentAuth, slideAgentToken, verifyAgentToken } from '../auth/agent-tokens';
+import {
+  type AgentAuth,
+  type AgentAuthWithDispatch,
+  slideAgentToken,
+  verifyAgentToken,
+} from '../auth/agent-tokens';
 import { bearerOf } from '../auth/request';
 import { assessesInTurn, NOT_AN_ASSESSMENT } from '../automations/assessment';
 import { NOT_PROPOSING_ACTIONS, proposesInTurn } from '../automations/proposed-actions';
@@ -53,7 +59,7 @@ import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
 import { NOT_PERSONAL_GUIDE_TEXT } from '../guides/commands';
 import { ApiError, zodFields } from '../lib/errors';
-import { looksInTurn, NOT_A_LOOK } from '../looks/research';
+import { NOT_A_LOOK, researchOfTurn } from '../looks/research';
 import { aheadDocSources } from '../looks-ahead/docs';
 import {
   AHEAD_TOOL_REFUSED,
@@ -73,13 +79,13 @@ import { withToolActivity } from '../runtime/activity-mcp';
 import { askedByMember } from '../runtime/asker';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
-import { outsidersTurn } from '../runtime/person';
+import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
 import { teamReportsOffered } from '../team-reports/tool';
 import { NOT_A_TRACKER_TURN, trackerToolsInTurn } from '../trackers/access';
 import { unlandedFixOf } from '../trackers/unlanded';
 import { NOT_AN_UPDATE_NOTE, UPDATE_NOTE_TOOL_REFUSED } from '../update-notes/commands';
-import { vaultToolList } from '../vault/context';
+import { vaultless } from '../vault/context';
 import { toolFailureLog } from './failure-log';
 import { financeTurnPostRefusal, financeTurnToolRefusal } from './finance-turn';
 import { imageOf } from './image';
@@ -89,6 +95,7 @@ import {
   type SelectionLoaders,
   type ServedSelection,
   servedTools,
+  servedVaultTools,
   servesToolLazily,
   type TurnShape,
   toolEntry,
@@ -214,13 +221,21 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
  * each read from the database once and only when it is first asked for. It lives for that request alone, so what a
  * turn is served is always read fresh.
  */
-function turnFacts(services: Services, agentId: string, dispatchId: string | undefined) {
+function turnFacts(
+  services: Services,
+  agentId: string,
+  dispatchId: string | undefined,
+  loadedDispatch?: () => Promise<DispatchRow | undefined>,
+) {
   const db = services.db;
-  const dispatch = once(async (): Promise<DispatchRow | undefined> => {
-    if (!dispatchId) return undefined;
-    const [row] = await db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
-    return row;
-  });
+  const dispatch = once(
+    loadedDispatch ??
+      (async () => {
+        if (!dispatchId) return undefined;
+        const [row] = await db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
+        return row;
+      }),
+  );
   const agent = once(() => loadPrincipalRow(db, agentId));
   // The person's account; none in an outsiders' turn (one-person.md OP-S51).
   const account = once(async () => (await dispatch())?.onBehalfOfAccountId ?? null);
@@ -229,7 +244,13 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     // The person's turn (one-person.md OP-S41): their guides and devices are served, whatever they connected.
     return turnShape(services, agentId, row, agentRow, accountId !== null);
   });
-  const tracker = once(() => trackerToolsInTurn(db, agentId, dispatchId));
+  const isAutomation = async () => {
+    const row = await dispatch();
+    return row?.trigger === 'automation' && row.agentId === agentId;
+  };
+  const tracker = once(async () =>
+    (await isAutomation()) ? trackerToolsInTurn(db, agentId, dispatchId) : { report: false, read: false },
+  );
   const council = once(async () => {
     const agentRow = await agent();
     return !!agentRow && !!(await councilConnection(db, agentRow.burrowId));
@@ -254,14 +275,12 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
       const [row, agentRow] = await Promise.all([dispatch(), agent()]);
       return seesActiveConnection(db, agentId, row, agentRow);
     }),
-    assesses: once(() => assessesInTurn(db, agentId, dispatchId)),
-    proposes: once(async () => {
+    assesses: once(async () => (await isAutomation()) && assessesInTurn(db, agentId, dispatchId)),
+    proposes: once(async () => (await isAutomation()) && proposesInTurn(db, agentId, dispatchId)),
+    looks: once(async () => {
       const row = await dispatch();
-      return row?.trigger === 'automation' && row.agentId === agentId
-        ? proposesInTurn(db, agentId, dispatchId)
-        : false;
+      return !!row && row.agentId === agentId && (await researchOfTurn(db, row)) !== null;
     }),
-    looks: once(() => looksInTurn(db, agentId, dispatchId)),
     aheadThread: once(async () => {
       const row = await dispatch();
       return !!row && row.agentId === agentId && (await aheadThreadOf(db, row)) !== null;
@@ -329,9 +348,11 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
   // The Vault's own: saving and adding servers in a person's own turns (vault-self-serve.md VS-12), never an outsiders'
   // or a Looks ahead check's.
   const vault = once(async () => {
-    const [shape, tools] = await Promise.all([turn(), vaultToolList(db, agentId, dispatchId)]);
-    // Nor a turn a member who may only ask started, or a quiet update note / Finance read turn.
-    return shape.outside || shape.ahead || shape.updateNote || shape.financeRead || shape.capped ? [] : tools;
+    const row = await dispatch();
+    if (!row || row.agentId !== agentId || row.capped || vaultless(row) || outsidersTurn(row)) return [];
+    return (await agent())?.kind === 'agent' && (await dispatchPerson(db, row))
+      ? servedVaultTools(VAULT_SELF_SERVE_TOOL_NAMES)
+      : [];
   });
   // Whether the turn is a Finance turn: only Finance's short list runs in it. An agent sees the owner's books through
   // its prompt, a Finance call, `read_conversation` or a file on an answer, and each marks the turn first, so the mark
@@ -382,9 +403,55 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
  * personal agent, and the personal actions of `request_approval` / `perform_action` only in the person's turn, for a
  * service they connected. This list is also what the turn may call (`callTool`).
  */
-export async function mcpToolList(services: Services, agentId: string, dispatchId?: string): Promise<Tool[]> {
-  return turnFacts(services, agentId, dispatchId).list();
+export async function mcpToolList(
+  services: Services,
+  agentId: string,
+  dispatchId?: string,
+  verified?: DispatchRow,
+): Promise<Tool[]> {
+  const read = () => turnFacts(services, agentId, dispatchId, verified && (async () => verified)).list();
+  const cache = toolLists.get(services);
+  if (!cache || !verified || verified.id !== dispatchId || verified.agentId !== agentId) return read();
+  const now = services.clock().getTime();
+  const kept = cache.get(verified.id);
+  cache.delete(verified.id);
+  if (
+    kept &&
+    kept.tokenHash === verified.tokenHash &&
+    kept.finance === verified.finance &&
+    now < kept.until
+  ) {
+    cache.set(verified.id, kept);
+    return kept.list;
+  }
+  const entry = {
+    burrowId: verified.burrowId,
+    tokenHash: verified.tokenHash,
+    finance: verified.finance,
+    until: now + TOOL_LIST_KEEP_MS,
+    list: read().catch((err: unknown) => {
+      if (cache.get(verified.id) === entry) cache.delete(verified.id);
+      throw err;
+    }),
+  };
+  cache.set(verified.id, entry);
+  if (cache.size > TOOL_LIST_MAX) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
+  return entry.list;
 }
+
+const TOOL_LIST_KEEP_MS = 30_000;
+const TOOL_LIST_MAX = 128;
+interface KeptToolList {
+  burrowId: string;
+  tokenHash: string | null;
+  finance: boolean;
+  until: number;
+  list: Promise<Tool[]>;
+}
+const toolLists = new WeakMap<Services, Map<string, KeptToolList>>();
 
 /**
  * The answer to a tool the turn isn't served, which never runs: a connector tool's own refusal with what would fix it
@@ -517,11 +584,50 @@ export async function callTool(
   auth: AgentAuth,
   name: string,
   args: unknown,
+  verified?: DispatchRow,
 ): Promise<CallToolResult> {
   // What this call reads about its turn, once (the served check and the tool share it).
-  const facts = turnFacts(services, auth.agentId, auth.dispatchId);
+  const facts = turnFacts(
+    services,
+    auth.agentId,
+    auth.dispatchId,
+    verified &&
+      (async () => {
+        // The body can take time to arrive, and recording the call itself can mark the turn as Finance.
+        // Read the fields that gate the call again before using the authenticated row.
+        const [current] = await services.db
+          .select({
+            finance: dispatches.finance,
+            waitsOn: dispatches.waitsOn,
+            state: dispatches.state,
+            providerSessionId: dispatches.providerSessionId,
+            tokenHash: dispatches.tokenHash,
+            tokenExpiresAt: dispatches.tokenExpiresAt,
+          })
+          .from(dispatches)
+          .where(eq(dispatches.id, verified.id));
+        if (
+          !current ||
+          current.tokenHash !== verified.tokenHash ||
+          !current.tokenExpiresAt ||
+          current.tokenExpiresAt <= services.clock() ||
+          (current.state !== 'queued' && current.state !== 'claimed' && current.state !== 'running')
+        )
+          throw new ApiError('unauthorized', 'A live agent token is required.');
+        return { ...verified, ...current };
+      }),
+  );
+  if (verified) {
+    try {
+      await facts.dispatch();
+    } catch (err) {
+      if (err instanceof ApiError) return errorResult(err.code, err.message);
+      throw err;
+    }
+  }
   const result = await runToolCall(services, auth, name, args, facts);
   if (!auth.dispatchId || !(await facts.financeTurnAfter())) return result;
+  if (verified && !verified.finance) toolLists.get(services)?.delete(verified.id);
   return { ...result, _meta: { ...(result._meta ?? {}), [FINANCE_TURN_META]: true } };
 }
 
@@ -648,7 +754,7 @@ async function runToolCall(
   }
 }
 
-function buildServer(services: Services, auth: AgentAuth): Server {
+function buildServer(services: Services, auth: AgentAuthWithDispatch): Server {
   const server = new Server(
     { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
     {
@@ -663,19 +769,19 @@ function buildServer(services: Services, auth: AgentAuth): Server {
     },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: await mcpToolList(services, auth.agentId, auth.dispatchId),
+    tools: await mcpToolList(services, auth.agentId, auth.dispatchId, auth.dispatch),
   }));
   // The server's own record of the call is its activity row (the runner reports only other tools).
   server.setRequestHandler(CallToolRequestSchema, async (req) =>
     withToolActivity(services, auth, req.params.name, req.params.arguments, () =>
-      callTool(services, auth, req.params.name, req.params.arguments),
+      callTool(services, auth, req.params.name, req.params.arguments, auth.dispatch),
     ),
   );
   return server;
 }
 
 /** The agent a request authenticated as, set by the `onRequest` hook before the body is read. */
-const authenticated = new WeakMap<FastifyRequest, AgentAuth>();
+const authenticated = new WeakMap<FastifyRequest, AgentAuthWithDispatch>();
 
 /**
  * Runs before Fastify reads the body (security review SEC-MCP-BODY): anything but POST gets 405 and a request
@@ -692,7 +798,7 @@ async function authenticate(services: Services, req: FastifyRequest, reply: Fast
       .send({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null });
   }
   const token = bearerOf(req.headers);
-  const auth = token ? await verifyAgentToken(services, token) : null;
+  const auth = token ? await verifyAgentToken(services, token, true) : null;
   if (!auth) {
     return (
       reply
@@ -709,7 +815,7 @@ async function authenticate(services: Services, req: FastifyRequest, reply: Fast
   }
   authenticated.set(req, auth);
   // A tool call keeps a long turn's token alive (docs/decisions/essentials-agents.md EA-04); never fails the call.
-  await slideAgentToken(services, auth.dispatchId).catch((err: unknown) =>
+  await slideAgentToken(services, auth.dispatch).catch((err: unknown) =>
     services.log.warn({ err: String(err), dispatchId: auth.dispatchId }, 'could not slide an agent token'),
   );
 }
@@ -747,6 +853,29 @@ async function handle(services: Services, req: FastifyRequest, reply: FastifyRep
 }
 
 export function registerMcp(app: FastifyInstance, services: Services): void {
+  const cache = new Map<string, KeptToolList>();
+  toolLists.set(services, cache);
+  const off = services.bus.onFrame(({ topic, event, eventId }) => {
+    if (event.type === 'dispatch.updated') {
+      cache.delete(event.dispatch.id);
+    } else if (
+      event.type === 'finance.changed' ||
+      event.type === 'vault.updated' ||
+      event.type === 'channels.changed' ||
+      (eventId && event.type === 'run.updated')
+    ) {
+      cache.clear();
+    } else {
+      const scope = parseTopic(topic);
+      if (scope?.kind === 'burrow')
+        for (const [id, entry] of cache) if (entry.burrowId === scope.id) cache.delete(id);
+    }
+  });
+  app.addHook('onClose', async () => {
+    off();
+    cache.clear();
+    toolLists.delete(services);
+  });
   app.route({
     method: ['POST', 'GET', 'DELETE'],
     url: MCP_PATH,

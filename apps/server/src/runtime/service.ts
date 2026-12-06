@@ -38,6 +38,7 @@ import {
   type RunnerStatus,
   type runnerApi,
   type TurnFailureReport,
+  TYPING_TTL_MS,
   topics,
   unrunnableReply,
 } from '@whombat/core';
@@ -145,8 +146,8 @@ export interface RuntimeOptions {
   /** Claims per dispatch: 2 = one retry after a crash. */
   maxAttempts: number;
   /**
-   * Long-poll safety re-check (SV-03): every dispatch change (`dispatch.updated`, a new turn's “thinking”) wakes
-   * waiting claims at once; this only catches what nothing announces (a `notBefore` passing, a drain ending).
+   * Safety re-check for waiting claims. Dispatch frames wake them at once, and the timer catches changes
+   * without a frame, such as a scheduled start becoming due.
    */
   pollMs: number;
   /** MCP tool-call rate limits per agent and per dispatch. */
@@ -226,7 +227,7 @@ export class RunnerRuntime {
    * The turn whose beat last showed “{name} is thinking”, per indicator. A run's turn may run beside the turn that
    * started it, in its thread (health-run-start.md HRS-01): only the turn that shows the indicator clears it (HRS-04).
    */
-  private readonly thinkingTurns = new Map<string, string>();
+  private readonly thinkingTurns = new Map<string, { id: string; refresh: NodeJS.Timeout }>();
   /** Same-person follow-ups offered to running turns and merged into them (steering.md). */
   private readonly followUps: FollowUps;
   /** Removes the sweep from housekeeping. */
@@ -245,13 +246,10 @@ export class RunnerRuntime {
     this.options = { ...DEFAULT_RUNTIME_OPTIONS, ...options };
     this.mcpLimiter = new McpRateLimiter(this.options.mcp);
     this.followUps = new FollowUps(services);
-    // A new dispatch starts a "thinking" indicator, and every dispatch change (queued, ended, cancelled) is a
-    // `dispatch.updated` frame: wake waiting claims instead of waiting for the safety re-check (SV-03). A queued one
-    // is checked for a runner that can take it once `unrunnableMs` has passed.
+    // Wake waiting claims when the queue may have changed. Typing updates also come from the runner's own beats.
     this.offBus = services.bus.onFrame((frame) => {
       const event = frame.event;
-      if (event.type === 'typing' && event.active) this.wake();
-      else if (event.type === 'dispatch.updated') {
+      if (event.type === 'dispatch.updated') {
         this.wake();
         if (event.dispatch.state === 'queued') this.unrunnableSoon();
       }
@@ -802,13 +800,20 @@ export class RunnerRuntime {
   private showThinking(row: DispatchRow, on: boolean) {
     const key = this.typingKey(row);
     const indicator = `${key.conversationId}|${key.threadRootId ?? ''}|${key.principalId}`;
+    const holder = this.thinkingTurns.get(indicator);
+    if (!on && holder && holder.id !== row.id) return;
+    clearTimeout(holder?.refresh);
     if (on) {
-      this.thinkingTurns.set(indicator, row.id);
-      this.services.typing.start(key, stoppableTurn(row) ? row.id : null);
+      const dispatchId = stoppableTurn(row) ? row.id : null;
+      // Bridge the gap between lease beats using the existing typing lifetime and no database read.
+      const refresh = setTimeout(() => {
+        if (this.services.typing.isActive(key)) this.services.typing.start(key, dispatchId);
+      }, TYPING_TTL_MS - 1_000);
+      refresh.unref?.();
+      this.thinkingTurns.set(indicator, { id: row.id, refresh });
+      this.services.typing.start(key, dispatchId);
       return;
     }
-    const holder = this.thinkingTurns.get(indicator);
-    if (holder !== undefined && holder !== row.id) return;
     this.thinkingTurns.delete(indicator);
     this.services.typing.stop(key);
   }
@@ -1485,6 +1490,8 @@ export class RunnerRuntime {
     this.unrunnableTimer = null;
     this.offBus?.();
     this.offBus = null;
+    for (const { refresh } of this.thinkingTurns.values()) clearTimeout(refresh);
+    this.thinkingTurns.clear();
     this.wake();
   }
 }

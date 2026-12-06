@@ -103,10 +103,13 @@ export async function unreadCounts(
         .where(and(inArray(conversations.id, ids), eq(conversations.kind, 'channel')))
     ).map((r) => r.id),
   );
-  const rows = await db.execute<{ conversation_id: string; unread: number; mentions: number }>(sql`
+  // A channel's badge is all its threads' (below): its top-level messages aren't counted here.
+  const topLevel = ids.filter((id) => !channelIds.has(id));
+  const rows = topLevel.length
+    ? await db.execute<{ conversation_id: string; unread: number; mentions: number }>(sql`
     select c.id as conversation_id, x.unread, x.mentions
       from unnest(array[${sql.join(
-        ids.map((i) => sql`${i}`),
+        topLevel.map((i) => sql`${i}`),
         sql`, `,
       )}]::text[]) as c(id)
       left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${viewerId}
@@ -118,7 +121,8 @@ export async function unreadCounts(
            and m.thread_root_id is null
            and m.deleted_at is null
            and m.author_id <> ${viewerId}
-           and m.ord > coalesce(rs.last_read_ord, -1)) x`);
+           and m.ord > coalesce(rs.last_read_ord, -1)) x`)
+    : [];
   for (const r of rows) out.set(r.conversation_id, { unread: r.unread, mentions: r.mentions });
   // The person's Chat and Feedback rooms count their threads with something new instead: every answer there is a reply
   // in a thread (docs/decisions/thread-unread.md).

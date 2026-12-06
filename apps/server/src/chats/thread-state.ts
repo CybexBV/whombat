@@ -8,10 +8,8 @@
  */
 import { type ChatThreadJob, QUESTION_LATER_AFTER_MS } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
-import { activeCouncilThreads } from '../council/context';
 import type { Db } from '../db/client';
-import { dispatches, projects, t3Watches } from '../db/schema/index';
-import { liveDelegationThreads } from '../delegate/commands';
+import { dispatches, t3Watches } from '../db/schema/index';
 import { iso } from '../lib/time';
 import { jobEndOf } from '../t3code/status';
 
@@ -69,19 +67,7 @@ export async function workingThreads(
   opts: { handedOver?: boolean } = {},
 ): Promise<Set<string>> {
   if (rootIds && !rootIds.length) return new Set();
-  if (opts.handedOver) {
-    const [turns, handed, councils, delegated, open] = await Promise.all([
-      workingThreads(db, room, rootIds),
-      handedOverThreads(db, room, rootIds),
-      // A council at work, also while it waits for the person's go-ahead (council.md CNL-43).
-      activeCouncilThreads(db, room.conversationId, rootIds ? [...rootIds] : null),
-      // A delegation's checklist waiting for the person, or its tasks at work (delegate.md).
-      liveDelegationThreads(db, room.conversationId, rootIds ? [...rootIds] : null),
-      // A project runs for weeks in its thread: it stays out until the project ends (projects.md).
-      openProjectThreads(db, room.conversationId, rootIds),
-    ]);
-    return new Set([...turns, ...handed, ...councils, ...delegated, ...open]);
-  }
+  if (opts.handedOver) return (await threadActivity(db, room, rootIds)).held;
   const rows = await db
     .select({ threadRootId: dispatches.threadRootId })
     .from(dispatches)
@@ -96,45 +82,56 @@ export async function workingThreads(
   return new Set(rows.flatMap((r) => (r.threadRootId ? [r.threadRootId] : [])));
 }
 
-/** The threads of a conversation with a project that hasn't ended. */
-async function openProjectThreads(db: Db, conversationId: string, rootIds: Roots): Promise<string[]> {
-  const rows = await db
-    .select({ threadRootId: projects.threadRootId })
-    .from(projects)
-    .where(
-      and(
-        eq(projects.conversationId, conversationId),
-        isNull(projects.endedAt),
-        rootIds ? inArray(projects.threadRootId, [...rootIds]) : isNotNull(projects.threadRootId),
-      ),
-    );
-  return rows.flatMap((r) => (r.threadRootId ? [r.threadRootId] : []));
-}
-
-/** The threads whose work the agent handed to T3 Code still goes on there (a watch still watching). */
-async function handedOverThreads(
+/**
+ * Both of `workingThreads`' answers in one query: `working`, the threads a turn of the agent is at work in, and `held`,
+ * those plus every thread whose work goes on elsewhere: a T3 Code job still watched, a council at work (also while it
+ * waits for the person's go-ahead, council.md), a delegation's checklist waiting for the person or its tasks at
+ * work (delegate.md), and a project that hasn't ended (it runs for weeks in its thread, projects.md).
+ */
+export async function threadActivity(
   db: Db,
   room: Pick<ThreadRoom, 'conversationId' | 'agentId'>,
   rootIds: Roots,
-): Promise<Set<string>> {
-  const rows = await db
-    .select({ threadRootId: t3Watches.threadRootId })
-    .from(t3Watches)
-    .where(
-      and(
-        eq(t3Watches.conversationId, room.conversationId),
-        eq(t3Watches.agentId, room.agentId),
-        eq(t3Watches.state, 'watching'),
-        rootIds ? inArray(t3Watches.threadRootId, [...rootIds]) : isNotNull(t3Watches.threadRootId),
-      ),
-    );
-  return new Set(rows.flatMap((r) => (r.threadRootId ? [r.threadRootId] : [])));
+): Promise<{ working: Set<string>; held: Set<string> }> {
+  const working = new Set<string>();
+  const held = new Set<string>();
+  if (rootIds && !rootIds.length) return { working, held };
+  const rows = await db.execute<{ root_id: string; turn: boolean }>(sql`
+    select thread_root_id as root_id, true as turn from dispatches
+     where agent_id = ${room.agentId} and conversation_id = ${room.conversationId}
+       and state in (${sql.join(
+         WORKING_STATES.map((s) => sql`${s}`),
+         sql`, `,
+       )})
+       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
+    union
+    select thread_root_id, false from t3_watches
+     where conversation_id = ${room.conversationId} and agent_id = ${room.agentId} and state = 'watching'
+       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
+    union
+    select thread_root_id, false from councils
+     where conversation_id = ${room.conversationId} and state = 'active'
+       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
+    union
+    select thread_root_id, false from delegations
+     where conversation_id = ${room.conversationId} and stage in ('offer', 'working')
+       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
+    union
+    select thread_root_id, false from projects
+     where conversation_id = ${room.conversationId} and ended_at is null
+       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}`);
+  for (const r of rows) {
+    held.add(r.root_id);
+    if (r.turn) working.add(r.root_id);
+  }
+  return { working, held };
 }
 
 /**
  * How the latest job each thread handed to T3 Code ended (`ChatThread.job`), for threads nobody has written in since
  * (the person, or in a channel anyone in it): its row then says Done, Didn’t finish or Stopped. A council's or a checklist's threads are their cards'.
- * A thread whose latest job still goes on, or that has none, isn't in the map.
+ * A thread whose latest job still goes on, or that has none, isn't in the map. One query: each job comes with when a
+ * person last wrote in its thread.
  */
 export async function endedJobs(
   db: Db,
@@ -142,35 +139,30 @@ export async function endedJobs(
   rootIds: readonly string[],
 ): Promise<Map<string, ChatThreadJob>> {
   if (!rootIds.length) return new Map();
-  const [watches, written] = await Promise.all([
-    db
-      .select({
-        threadRootId: t3Watches.threadRootId,
-        state: t3Watches.state,
-        status: t3Watches.status,
-        prs: t3Watches.prs,
-        progress: t3Watches.progress,
-        runEndedAt: t3Watches.runEndedAt,
-      })
-      .from(t3Watches)
-      .where(
-        and(
-          eq(t3Watches.conversationId, room.conversationId),
-          eq(t3Watches.agentId, room.agentId),
-          inArray(t3Watches.threadRootId, [...rootIds]),
-          isNull(t3Watches.councilId),
-          isNull(t3Watches.delegationTaskId),
-        ),
-      )
-      .orderBy(desc(t3Watches.armedAt)),
-    db.execute<{ root_id: string; at: string | Date }>(sql`
-      select coalesce(m.thread_root_id, m.id) as root_id, max(m.created_at) as at
-        from messages m join principals p on p.id = m.author_id
-       where m.conversation_id = ${room.conversationId} and p.kind = 'person' and m.deleted_at is null
-         and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
-       group by 1`),
-  ]);
-  const lastWritten = new Map(written.map((r) => [r.root_id, new Date(r.at).getTime()]));
+  const watches = await db
+    .select({
+      threadRootId: t3Watches.threadRootId,
+      state: t3Watches.state,
+      status: t3Watches.status,
+      prs: t3Watches.prs,
+      progress: t3Watches.progress,
+      runEndedAt: t3Watches.runEndedAt,
+      wroteAt: sql<string | Date | null>`(
+        select max(m.created_at) from messages m join principals p on p.id = m.author_id
+         where m.conversation_id = ${room.conversationId} and p.kind = 'person' and m.deleted_at is null
+           and (m.id = ${t3Watches.threadRootId} or m.thread_root_id = ${t3Watches.threadRootId}))`,
+    })
+    .from(t3Watches)
+    .where(
+      and(
+        eq(t3Watches.conversationId, room.conversationId),
+        eq(t3Watches.agentId, room.agentId),
+        inArray(t3Watches.threadRootId, [...rootIds]),
+        isNull(t3Watches.councilId),
+        isNull(t3Watches.delegationTaskId),
+      ),
+    )
+    .orderBy(desc(t3Watches.armedAt));
   const out = new Map<string, ChatThreadJob>();
   const seen = new Set<string>();
   for (const w of watches) {
@@ -179,8 +171,7 @@ export async function endedJobs(
     seen.add(w.threadRootId);
     const end = jobEndOf(w);
     if (!end) continue;
-    const wrote = lastWritten.get(w.threadRootId);
-    if (wrote !== undefined && wrote > end.endedAt.getTime()) continue;
+    if (w.wroteAt !== null && new Date(w.wroteAt).getTime() > end.endedAt.getTime()) continue;
     out.set(w.threadRootId, { outcome: end.outcome, endedAt: iso(end.endedAt) });
   }
   return out;
@@ -201,14 +192,31 @@ export async function waitingThreads(
   now: Date = new Date(),
   opts: { questions?: boolean } = {},
 ): Promise<Set<string>> {
-  if (rootIds && !rootIds.length) return new Set();
+  const found = await waitingThreadSets(db, room, rootIds, now, opts);
+  return opts.questions === false ? found.answerDue : found.waiting;
+}
+
+/**
+ * `waitingThreads` with and without the agent's questions in one query: `waiting`, every thread that waits for the
+ * person, and `answerDue`, those that wait for something besides a question of the agent's.
+ */
+export async function waitingThreadSets(
+  db: Db,
+  room: ThreadRoom,
+  rootIds: Roots,
+  now: Date = new Date(),
+  opts: { questions?: boolean } = {},
+): Promise<{ waiting: Set<string>; answerDue: Set<string> }> {
+  const waiting = new Set<string>();
+  const answerDue = new Set<string>();
+  if (rootIds && !rootIds.length) return { waiting, answerDue };
   const asked = new Date(now.getTime() - QUESTION_LATER_AFTER_MS);
   const questions =
     opts.questions === false
       ? sql``
       : sql`
     union
-    select coalesce(q.thread_root_id, q.id)
+    select coalesce(q.thread_root_id, q.id), true
       from messages q
      where q.conversation_id = ${room.conversationId} and q.author_id = ${room.agentId} and q.asks
        and q.deleted_at is null and ${among(sql`coalesce(q.thread_root_id, q.id)`, rootIds)}
@@ -218,19 +226,19 @@ export async function waitingThreads(
        and not exists (select 1 from messages r join principals p on p.id = r.author_id
              where r.conversation_id = q.conversation_id and p.kind = 'person' and r.ord > q.ord
                and r.deleted_at is null and r.thread_root_id = coalesce(q.thread_root_id, q.id))`;
-  const rows = await db.execute<{ root_id: string }>(sql`
-    select coalesce(m.thread_root_id, m.id) as root_id
+  const rows = await db.execute<{ root_id: string; question: boolean }>(sql`
+    select coalesce(m.thread_root_id, m.id) as root_id, false as question
       from approvals a join messages m on m.id = a.message_id
      where a.burrow_id = ${room.burrowId} and a.state = 'pending' and m.conversation_id = ${room.conversationId}
        and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
     ${questions}
     union
-    select coalesce(f.thread_root_id, f.id)
+    select coalesce(f.thread_root_id, f.id), false
       from feature_requests r join messages f on f.id = r.message_id
      where r.burrow_id = ${room.burrowId} and r.state = 'waiting' and f.conversation_id = ${room.conversationId}
        and ${among(sql`coalesce(f.thread_root_id, f.id)`, rootIds)}
     union
-    select coalesce(g.thread_root_id, g.id)
+    select coalesce(g.thread_root_id, g.id), false
       from messages g
      where g.conversation_id = ${room.conversationId}
        and g.card->>'kind' = 'guide' and g.card->>'state' = 'open'
@@ -239,7 +247,11 @@ export async function waitingThreads(
        and not exists (select 1 from messages r join principals p on p.id = r.author_id
              where r.conversation_id = g.conversation_id and p.kind = 'person' and r.ord > g.ord
                and r.deleted_at is null and r.thread_root_id = coalesce(g.thread_root_id, g.id))`);
-  return new Set(rows.map((r) => r.root_id));
+  for (const r of rows) {
+    waiting.add(r.root_id);
+    if (!r.question) answerDue.add(r.root_id);
+  }
+  return { waiting, answerDue };
 }
 
 /** The threads with a pinned message, their first one or a reply. */

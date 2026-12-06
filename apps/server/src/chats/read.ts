@@ -14,28 +14,20 @@ import {
   type StoredCard,
   threadPreview,
 } from '@whombat/core';
-import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { approvals, conversations, messages } from '../db/schema/index';
-import { personalDmId } from '../domain/personal-dm';
+import { approvals, conversations, messages, principals } from '../db/schema/index';
 import { repoIconKey, storedRepoIcons } from '../github/repo-icons';
 import { iso } from '../lib/time';
 import { memberCardText } from '../members/approval-view';
 import { type ConversationRow, unreadCounts } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, type PrincipalRow, shortName } from '../read/principals';
 import { toApproval } from '../read/work';
-import {
-  type ChatRoom,
-  chatRoomOf,
-  FEEDBACK_ROOM_KEY,
-  FEEDBACK_ROOM_TITLE,
-  feedbackRoomId,
-  roomByKey,
-} from './rooms';
+import { type ChatRoom, chatRoomOf, FEEDBACK_ROOM_KEY, FEEDBACK_ROOM_TITLE, roomByKey } from './rooms';
 import { threadSettleOf } from './settle-rules';
 import { repoShortName, threadRepos } from './thread-repo';
 import { threadChoices } from './thread-runtime';
-import { endedJobs, waitingThreads, workingThreads } from './thread-state';
+import { endedJobs, threadActivity, waitingThreadSets } from './thread-state';
 import { roomTopic } from './title';
 import { chatContextTopic, chatSubjectOf, messageSubjectOf } from './view';
 import { threadWorks, withWork } from './work';
@@ -74,6 +66,14 @@ export async function turnTopic(
 
 /** Longest `lastText` (a one-line preview). */
 const LAST_TEXT_MAX = 200;
+
+/**
+ * How much of a message's text a list reads from Postgres to make its one-line preview: ten times the longest preview,
+ * room enough for the Markdown marks and link addresses the preview drops, without carrying a long message's whole
+ * prose for a line of it.
+ */
+const PREVIEW_SOURCE_MAX = 2000;
+const previewSource = (text: SQL) => sql<string>`left(${text}, ${sql.raw(String(PREVIEW_SOURCE_MAX))})`;
 
 /** One line of a message for the list: its first line, plain, clipped. */
 function previewOf(text: string, max = LAST_TEXT_MAX): string | undefined {
@@ -186,7 +186,7 @@ export async function listChats(
 /** The newest top-level message text of each conversation (one lateral query). */
 async function lastTexts(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
   const rows = await db.execute<{ conversation_id: string; text: string | null }>(sql`
-    select c.id as conversation_id, m.text
+    select c.id as conversation_id, ${previewSource(sql`m.text`)} as text
       from unnest(array[${sql.join(
         ids.map((i) => sql`${i}`),
         sql`, `,
@@ -262,7 +262,7 @@ async function lastReplies(
     created_at: Date | string;
     approval_id: string | null;
   }>(sql`
-    select r.id as root_id, m.author_id, m.text, cardinality(m.attachment_ids)::int as files, m.created_at,
+    select r.id as root_id, m.author_id, ${previewSource(sql`m.text`)} as text, cardinality(m.attachment_ids)::int as files, m.created_at,
            case when m.card->>'kind' = 'approval' then m.card->>'approvalId' end as approval_id
       from unnest(array[${sql.join(
         rootIds.map((i) => sql`${i}`),
@@ -306,20 +306,31 @@ export async function roomIdOf(
   person: Pick<PrincipalRow, 'id' | 'burrowId'>,
   room: ChatRoom,
 ): Promise<{ id: string; agentId: string } | null> {
-  const agent = await loadAgentRow(db, person.burrowId);
-  if (!agent) return null;
-  const id =
-    room === 'chat'
-      ? await personalDmId(db, agent.id, person.id)
-      : await feedbackRoomId(db, agent.id, person.id);
-  return id ? { id, agentId: agent.id } : null;
+  // The room and the burrow's agent in one query (the agent's id alone: never its keys).
+  const [row] = await db
+    .select({ id: conversations.id, agentId: principals.id })
+    .from(conversations)
+    .innerJoin(principals, eq(principals.id, conversations.dmAgentId))
+    .where(
+      and(
+        eq(principals.burrowId, person.burrowId),
+        eq(principals.kind, 'agent'),
+        eq(conversations.kind, 'dm'),
+        eq(conversations.dmPersonId, person.id),
+        // The Chat is the default DM, not a task chat (one-whombat.md).
+        room === 'chat' ? isNull(conversations.taskKey) : eq(conversations.taskKey, FEEDBACK_ROOM_KEY),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
 }
 
 /** The columns of a thread's first message a `ChatThread` is made of. */
 const threadColumns = {
   id: messages.id,
   authorId: messages.authorId,
-  text: messages.text,
+  // A row shows the first line of it (`threadText`).
+  text: previewSource(sql`${messages.text}`),
   attachmentIds: messages.attachmentIds,
   card: messages.card,
   subjectKind: messages.subjectKind,
@@ -367,13 +378,13 @@ async function threadsOf(
   };
   const replied = rows.filter((r) => r.replyCount > 0).map((r) => r.id);
   const now = new Date();
-  const [working, held, waiting, answerDue, choices, works, lasts, repoOf, jobs] = await Promise.all([
-    workingThreads(db, where, ids),
-    // Work handed over from it still goes on (T3 Code, a council, a delegation): it doesn't settle (DLG-31).
-    workingThreads(db, where, ids, { handedOver: true }),
-    waitingThreads(db, where, ids, now),
-    // What waits besides the agent's questions: only those keep the person from settling it.
-    waitingThreads(db, where, ids, now, { questions: false }),
+  const [{ working, held }, { waiting, answerDue }, choices, works, lasts, repoOf, jobs] = await Promise.all([
+    // Its turns at work, and with them work handed over from it that still goes on (T3 Code, a council, a delegation):
+    // it doesn't settle (delegate.md).
+    threadActivity(db, where, ids),
+    // What waits for the person, and apart from it what waits besides the agent's questions: only those keep the
+    // person from settling it.
+    waitingThreadSets(db, where, ids, now),
     // What answers each thread of the Chat, the person's own choice (chat-runtime.md); null: the assistant's.
     room.room === 'chat' ? threadChoices(db, ids) : new Map(),
     // The council or checklist going on from it, for its row.

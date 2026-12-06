@@ -13,7 +13,10 @@ import {
   type ChainHead,
   type EventDraft,
   fingerprintOf,
+  hashEnvelope,
+  hexToBytes,
   type SignedEvent,
+  verifyBytes,
 } from '@whombat/core';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -46,6 +49,14 @@ function compact<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
+const appendListeners = new Set<(burrowId: string) => void>();
+
+/** Calls `listener` with the burrow whenever an event is appended to its chain (before the insert). */
+export function onEventAppended(listener: (burrowId: string) => void): () => void {
+  appendListeners.add(listener);
+  return () => appendListeners.delete(listener);
+}
+
 /**
  * Signs `draft` with the actor's custodied key and appends it after the current head.
  * The caller must hold the burrow lock (the commit pipeline takes it when the transaction starts).
@@ -71,6 +82,8 @@ export async function appendSignedEvent(
   const head = await chainHead(tx, draft.burrowId);
   const clean = compact({ ...draft, createdAt: normalizeIso(draft.createdAt), payload: draft.payload ?? {} });
   const signed = appendEvent(head, clean, secretKey);
+  // What was read of the burrow's log before is out of date from this event on (whether it commits or not).
+  for (const listener of appendListeners) listener(signed.burrowId);
   await tx.insert(events).values({
     id: signed.id,
     burrowId: signed.burrowId,
@@ -143,4 +156,59 @@ export async function loadEventRow(db: Db, burrowId: string, id: string): Promis
     .from(events)
     .where(and(eq(events.burrowId, burrowId), eq(events.id, id)));
   return row;
+}
+
+/** How many Ed25519 verdicts the log's lists keep (a few MB at most). */
+export const SIGNATURE_VERDICTS_MAX = 10_000;
+
+/** Ed25519 verdicts by `${hash}|${signature}|${publicKeyHex}`, least recently used first. */
+const signatureVerdicts = new Map<string, boolean>();
+
+/**
+ * Whether `signature` is `publicKeyHex`'s Ed25519 signature over the hash bytes. The verdict is a pure function of the
+ * three values, so lists of the log keep it: paging the same events again doesn't verify them again. The full chain
+ * check (`audit.verify`, `verifyChain`) never reads this: it verifies every signature itself.
+ */
+export function verifySignature(hash: string, signature: string, publicKeyHex: string): boolean {
+  const key = `${hash}|${signature}|${publicKeyHex}`;
+  const known = signatureVerdicts.get(key);
+  if (known !== undefined) {
+    signatureVerdicts.delete(key);
+    signatureVerdicts.set(key, known);
+    return known;
+  }
+  let ok: boolean;
+  try {
+    ok = verifyBytes(signature, hexToBytes(hash), publicKeyHex);
+  } catch {
+    // A hash that isn't hex signs nothing.
+    ok = false;
+  }
+  signatureVerdicts.set(key, ok);
+  if (signatureVerdicts.size > SIGNATURE_VERDICTS_MAX) {
+    const oldest = signatureVerdicts.keys().next().value;
+    if (oldest !== undefined) signatureVerdicts.delete(oldest);
+  }
+  return ok;
+}
+
+/** Forgets every kept signature verdict (tests). */
+export function clearSignatureVerdicts(): void {
+  signatureVerdicts.clear();
+}
+
+/** How many signature verdicts are kept now (tests). */
+export function signatureVerdictCount(): number {
+  return signatureVerdicts.size;
+}
+
+/**
+ * One event on its own, as a list of the log checks it on every read: the hash computed again from the envelope (so an
+ * edited row never passes), the signer the actor's key, and the signature valid (`verifySignature`). The same verdict
+ * as core's `verifyEvent(event, actorKey).ok`.
+ */
+export function verifyListedEvent(event: SignedEvent, actorKey: string | undefined): boolean {
+  if (hashEnvelope(event) !== event.hash) return false;
+  if (!actorKey || event.signer !== actorKey) return false;
+  return verifySignature(event.hash, event.sig, event.signer);
 }

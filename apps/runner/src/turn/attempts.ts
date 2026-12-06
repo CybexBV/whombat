@@ -88,7 +88,10 @@ export async function runProvider(
         case 'timing':
           break;
         case 'session':
-          session.id = ev.sessionId;
+          if (session.id !== ev.sessionId) {
+            session.id = ev.sessionId;
+            progress.flushSoon();
+          }
           if (input.freshIfSessionGone && ev.sessionId !== input.resumeSessionId)
             deps.log('info', `${ctx.agent.name} · its session was gone on this host; a fresh one started`, {
               dispatchId: id,

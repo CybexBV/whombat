@@ -1082,10 +1082,14 @@ describe('the pool and the alerts (AIG-11, AIG-13, AIG-14)', () => {
     );
 
     // Read again with nothing new: no frame, no alert.
+    const usageRow = () =>
+      t.services.db.select().from(gatewayUsage).where(eq(gatewayUsage.connectionId, connectionId));
+    const stored = await usageRow();
     frames.length = 0;
     const again = await t.services.gateway.pollNow(connectionId);
     expect(again).toMatchObject({ changed: false, alerts: [] });
     expect(frames.filter((f) => f.event.type === 'usage.gateway_updated')).toHaveLength(0);
+    expect(await usageRow()).toEqual(stored);
 
     // Dismissed in Fusebox's dashboard, one and then both, the faults still hold: nothing changed, no “room is back”.
     const [quota, provider] = fusebox.faults;

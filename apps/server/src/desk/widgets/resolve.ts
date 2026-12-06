@@ -42,7 +42,14 @@ import { HOME_WIDGET_REFRESH_S, homeWidgetView, type ScreenHomeWidget, screenHom
 import { comingView, doneView, workView } from './own';
 import { SERVER_PARTS_KEEP_MS, serverPartOf, serverPartRange, serverPartView } from './server-parts';
 import { readServerLine, SERVER_HISTORY_KEEP_MS, type ServerLine, serverRange, serverView } from './servers';
-import { lockedFlows, readSoftware, SOFTWARE_REFRESH_S, type SoftwareParts, softwareView } from './software';
+import {
+  lockedFlows,
+  readSoftware,
+  SOFTWARE_REFRESH_S,
+  type SoftwareParts,
+  softwarePageKey,
+  softwareView,
+} from './software';
 import type { Resolved, ThingWidgets, WidgetCtx } from './types';
 import { NEWS_KEEP_MS, readNews, readWeather, WEATHER_KEEP_MS } from './weather-news';
 
@@ -172,6 +179,10 @@ export class Kept {
     this.#entries.clear();
   }
 
+  forget(match: (key: string) => boolean): void {
+    for (const key of this.#entries.keys()) if (match(key)) this.#entries.delete(key);
+  }
+
   /** Once every read going on now has ended. */
   async idle(): Promise<void> {
     await Promise.all([...this.#entries.values()].flatMap((e) => (e.pending ? [e.pending] : [])));
@@ -204,8 +215,8 @@ export function widgetKey(viewer: string, spec: DeskWidgetSpec): string {
 }
 
 /** The Software page's read: the viewer's, and the build feed its widget names. */
-const softwareKey = (viewer: string, opts: Readonly<Record<string, string>>) =>
-  `software\n${viewer}\n${opts.builds ?? ''}\n${opts.machines ?? ''}`;
+const softwareKey = (ctx: WidgetCtx, opts: Readonly<Record<string, string>>) =>
+  `software\n${softwarePageKey(ctx, opts)}`;
 
 const idOf = (ref: string | undefined) => (ref ? ref.slice(ref.indexOf(':') + 1) : '');
 
@@ -243,6 +254,18 @@ export class WidgetResolver {
   /** The person's accounts' widgets (their catalogue groups too). */
   get accounts(): AccountWidgets {
     return this.#accounts;
+  }
+
+  invalidateHome(personId: string): void {
+    this.#kept.forget((key) => key.startsWith('home\n') && key.endsWith(`\n${personId}`));
+  }
+
+  invalidateFleet(burrowId: string): void {
+    this.#kept.forget((key) => key === `fleet\n${burrowId}`);
+  }
+
+  invalidateBurrow(burrowId: string): void {
+    this.#kept.forget((key) => key.split('\n', 2)[1] === burrowId);
   }
 
   /**
@@ -324,7 +347,7 @@ export class WidgetResolver {
           break;
         // The Software page: what the viewer's connections say, one read per build feed for every such widget.
         case 'software': {
-          const key = softwareKey(viewer, spec.opts);
+          const key = softwareKey(ctx, spec.opts);
           keys.push(key);
           if (this.#kept.due(key))
             this.#kept.start([key], async () => {
@@ -466,7 +489,7 @@ export class WidgetResolver {
         return newsDeskView(spec.id, kept.value ?? null, ctx.now, ctx.timeZone);
       }
       case 'software': {
-        const kept = this.#kept.peek<SoftwareParts>(softwareKey(viewer, spec.opts));
+        const kept = this.#kept.peek<SoftwareParts>(softwareKey(ctx, spec.opts));
         if (!kept.value)
           return kept.failed
             ? failedView(spec, deskScreenWords(ctx.locale).own.software.name, resolveWords(ctx.locale).failed)
@@ -587,6 +610,26 @@ const DESK_VIEW_KEEP = keepFields(
 /** A picture as `viewPictures` keeps it: what it belongs to and its signed ref. */
 export function pictureKey(thing: string, ref: string): string {
   return `${thing}\n${ref}`;
+}
+
+export interface ScreenPictures {
+  view: DeskCalmView;
+  at: number;
+  pictures: ReadonlySet<string>;
+}
+
+/** The pictures a screen's views name now, kept with the lock view they were drawn for. */
+export function rememberScreenPictures(
+  shown: Map<string, ScreenPictures>,
+  id: string,
+  view: DeskCalmView,
+  at: number,
+  views: readonly DeskWidgetView[],
+): ReadonlySet<string> {
+  const pictures = viewPictures(views);
+  if (shown.size >= 64 && !shown.has(id)) shown.clear();
+  shown.set(id, { view, at, pictures });
+  return pictures;
 }
 
 /**

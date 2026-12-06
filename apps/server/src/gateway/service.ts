@@ -60,7 +60,9 @@ import {
   gatewayName,
   gatewayUsageOf,
   isGatewayCatalogId,
+  rememberGatewayPoll,
   switchesOf,
+  withGatewayPollTimes,
 } from './store';
 
 /** Each answer may be this large (a pool of 64 accounts with their quota and models). */
@@ -240,8 +242,10 @@ export class GatewayService {
     );
     // Whose own sign-ins take the turns while it doesn't answer, for the alert that says so: read only then.
     const fallback = reading.ok ? undefined : fallbackSignIns(await ownSignIns(this.services), now);
-    const result = await this.services.pipeline.transactAccount(async (tx) => {
-      const before = await lockUsage(tx, row.id, burrowId);
+    const db = this.services.db;
+    const { stored, times, ...result } = await this.services.pipeline.transactAccount(async (tx) => {
+      const stored = await lockUsage(tx, row.id, burrowId);
+      const before = withGatewayPollTimes(db, stored);
       const [burrow] = await tx
         .select({ aiGateway: burrows.aiGateway })
         .from(burrows)
@@ -283,14 +287,21 @@ export class GatewayService {
         alerts: due.keys,
         updatedAt: now,
       };
-      await tx.update(gatewayUsage).set(next).where(eq(gatewayUsage.connectionId, row.id));
-      const changed =
+      const visibleChanged =
         json(before.accounts) !== json(next.accounts) ||
         json(faultsByKey(before.faults)) !== json(faultsByKey(next.faults)) ||
         before.reachable !== next.reachable ||
         before.error !== next.error;
-      return { changed, alerts: due.alerts, reachable: next.reachable };
+      const changed =
+        visibleChanged ||
+        before.failures !== next.failures ||
+        json(before.alerts) !== json(next.alerts) ||
+        (stored.observedAt === null && next.observedAt !== null);
+      if (changed) await tx.update(gatewayUsage).set(next).where(eq(gatewayUsage.connectionId, row.id));
+      const times = changed ? null : { observedAt: next.observedAt, checkedAt: now, updatedAt: now };
+      return { stored, times, changed: visibleChanged, alerts: due.alerts, reachable: next.reachable };
     });
+    rememberGatewayPoll(db, stored, times);
     if (result.changed) this.publish(burrowId, row.id);
     if (result.alerts.length) this.#track(() => this.postAlerts(row, result.alerts));
     return result;
@@ -381,21 +392,25 @@ export async function noteRelayFailure(
   burrowId: string,
 ): Promise<void> {
   const now = services.clock();
-  const changed = await services.pipeline.transactAccount(async (tx) => {
-    const before = await lockUsage(tx, connectionId, burrowId);
-    if (unreachable(before)) return false;
+  const { changed, stored } = await services.pipeline.transactAccount(async (tx) => {
+    const stored = await lockUsage(tx, connectionId, burrowId);
+    const before = withGatewayPollTimes(services.db, stored);
+    if (unreachable(before)) return { changed: false, stored };
     await tx
       .update(gatewayUsage)
       .set({
         failures: GATEWAY_UNREACHABLE_FAILURES,
         failingSince: before.failingSince ?? now,
         reachable: false,
+        observedAt: before.observedAt,
+        checkedAt: before.checkedAt,
         updatedAt: now,
       })
       .where(eq(gatewayUsage.connectionId, connectionId));
-    return true;
+    return { changed: true, stored };
   });
   if (!changed) return;
+  rememberGatewayPoll(services.db, stored, null);
   services.log.warn(
     { connectionId },
     'ai gateway: a turn couldn’t reach it, so it counts as unreachable now',
