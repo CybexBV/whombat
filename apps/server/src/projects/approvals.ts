@@ -42,8 +42,8 @@ export async function projectForPlan(ctx: ApplyContext, plan: PlanRow): Promise<
 }
 
 /**
- * Go ahead on a project's waiting step: the roadmap's approval (as drafted, by its fingerprint), or the sensitive yes
- * the step waits for (a design or contract ask only on a record from before they went on by themselves). Stored in the
+ * Go ahead on a project's waiting step: the roadmap's approval (as drafted, by its fingerprint), or a design, contract
+ * or sensitive ask left on a record from before those went on by themselves. Stored in the
  * project; the step goes back to what the record says.
  */
 export async function projectGoAhead(
@@ -68,7 +68,7 @@ export async function projectGoAhead(
     )
       set.pausedFrom = 'running';
     // A milestone Cancel stopped starts again where it was, under the new approval; one whose lead wasn't told to land
-    // yet goes through the gate again, as the roadmap now says (its sensitive files, its councils).
+    // yet goes through the gate again, as the roadmap now says (its councils).
     // Who builds and reviews each stage, as Settings and the project say now, for the milestones not started yet.
     const setup = softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null;
     milestones = withModels(milestones, stageModelsOf(setup, project.brief)).map((m) =>
@@ -80,7 +80,7 @@ export async function projectGoAhead(
     );
     set.milestones = milestones;
   } else {
-    // A milestone's design, contract or sensitive change, approved as the commit it was offered at.
+    // A milestone's design, contract or sensitive change from before, approved as the commit it was offered at.
     milestones = milestones.map((m) =>
       m.stepId === stepId
         ? { ...m, handoffs: { ...m.handoffs, [`${ask.kind}Approved`]: ask.commit ?? true } }

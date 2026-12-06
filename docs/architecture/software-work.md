@@ -142,14 +142,14 @@ mustn't be on the default branch yet (then the project pauses): a second T3 Code
 the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
 the target (`project.stage_check`). Nothing there waits for the person: the roadmap was their approval.
 `project.stage_advance` then keeps the commit as the stage's, posts a quiet line (a design or contract with a link to its
-commit) and tells the same lead to go on (`project.lead_told`); a sensitive ask moves a buried plan card to the end of
-the thread. A stage starts only once the one before it passed. A failed review or check sends the lead back with what
+commit) and tells the same lead to go on (`project.lead_told`). A stage starts only once the one before it passed. A failed review or check sends the lead back with what
 was wrong and counts toward that stage's three tries; a failed try that starts the stage over keeps why and what the
 lead said, for the turn that tells the person. Starting a milestone's lead posts a
 quiet kickoff line, and active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`).
 The last stage's commit goes through the gate
-(`projects/gate.ts`): GitHub's compare of the whole branch with the default branch, sensitive files waiting for the
-person's Go ahead on that commit (`project.gate`), a council the roadmap named for the milestone done, then the lead is
+(`projects/gate.ts`): GitHub's compare of the whole branch with the default branch (`project.gate`); a change to a
+sensitive file lands too, with a quiet line to the person and its commit, because the lead's and reviewer's briefs
+named those files and the reviewer checked them line by line. Then a council the roadmap named for the milestone done, then the lead is
 told to land exactly it, with a fixed request id on each message so a resend is never a second order. Its “landed”
 commit must hold the approved one, every commit in between must be a merge of what the default branch held before the
 landing or a commit of What's new, translations or the lockfile, what it merged as the default branch must be the
