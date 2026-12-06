@@ -38,14 +38,20 @@ export function useScreenImages(burrow?: string): ((image: DeskImage) => Promise
 }
 
 /**
- * Pictures for a screen elsewhere (`screen.image`): each read once and kept as an object URL while the page shows,
- * revoked when it goes.
+ * How many pictures a screen elsewhere keeps read: more than one screen shows at once, few enough that a camera's new
+ * snapshot every few seconds doesn't pile up in memory.
+ */
+export const SCREEN_IMAGES_KEPT = 48;
+
+/**
+ * Pictures for a screen elsewhere (`screen.image`): each read once and kept as an object URL while the page shows, the
+ * `SCREEN_IMAGES_KEPT` used last; one older than those, and all when the page goes, are revoked.
  */
 export function useScreenModeImages(api: () => ScreenApi | null): (image: DeskImage) => Promise<string> {
   const held = useMemo(() => new Map<string, Promise<string>>(), []);
   useEffect(
     () => () => {
-      for (const url of held.values()) void url.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+      for (const url of held.values()) revokeLater(url);
       held.clear();
     },
     [held],
@@ -54,18 +60,35 @@ export function useScreenModeImages(api: () => ScreenApi | null): (image: DeskIm
     (image: DeskImage) => {
       const key = `${image.thing}\n${image.ref}`;
       let url = held.get(key);
-      if (!url) {
-        const now = api();
-        if (!now) return Promise.reject(new Error('Not connected.'));
-        url = now
-          .image({ thing: image.thing, ref: image.ref })
-          .then(({ type, bytes }) => URL.createObjectURL(new Blob([bytes as BlobPart], { type })));
-        // A picture that couldn't be read is asked again next time.
-        url.catch(() => held.delete(key));
+      if (url) {
+        // Used again: the newest, so the last to go.
+        held.delete(key);
         held.set(key, url);
+        return url;
+      }
+      const now = api();
+      if (!now) return Promise.reject(new Error('Not connected.'));
+      const read = now
+        .image({ thing: image.thing, ref: image.ref })
+        .then(({ type, bytes }) => URL.createObjectURL(new Blob([bytes as BlobPart], { type })));
+      url = read;
+      // A picture that couldn't be read is asked again next time.
+      read.catch(() => {
+        if (held.get(key) === read) held.delete(key);
+      });
+      held.set(key, read);
+      for (const [oldest, kept] of held) {
+        if (held.size <= SCREEN_IMAGES_KEPT) break;
+        held.delete(oldest);
+        revokeLater(kept);
       }
       return url;
     },
     [api, held],
   );
+}
+
+/** Revokes an object URL once its read is done (nothing for one that failed). */
+function revokeLater(url: Promise<string>): void {
+  void url.then((u) => URL.revokeObjectURL(u)).catch(() => {});
 }

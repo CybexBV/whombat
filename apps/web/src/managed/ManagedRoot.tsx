@@ -85,14 +85,12 @@ import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
 import { AccountMobilePage, PhoneLinkPage, PublicMobilePage } from '../features/mobile';
 import { isAllPath } from '../features/unified/allContext';
-import { WHATS_NEW_MARKDOWN } from '../features/whatsNew/changelog';
 import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords';
 import { claimantLocale } from '../i18n/locale';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, useWebLocaleControl, WebI18nProvider } from '../i18n/provider';
 import { LEGAL_PAGES, LegalPage } from '../legal/LegalPage';
 import { ApplianceApp } from './ApplianceApp';
-import { BringBackFlow } from './BringBack';
 import { type ManagedEnvironment, WEB_CLIENT } from './connect';
 import { HomeFlow } from './Home';
 import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './HostedDirectEnroll';
@@ -154,6 +152,13 @@ import { clearPushWhombatNames, localPushStore } from './webPush';
 
 /** The demo world (docs/app/decisions/look-around.md): its chunks, with the mock world's, load only when opened. */
 const DemoWorld = lazy(() => import('./DemoWorld').then((m) => ({ default: m.DemoWorld })));
+/** Pages few opens show, loaded when shown so the sign-in and the app don't wait for them. */
+const BringBackFlow = lazy(() => import('./BringBack').then((m) => ({ default: m.BringBackFlow })));
+const WhatsNewPage = lazy(() =>
+  import('../features/whatsNew/changelog').then((m) => ({
+    default: () => <LegalPage text={m.WHATS_NEW_MARKDOWN} governing={false} />,
+  })),
+);
 
 /** The magic link's fragment (`#token=…&next=…`), when this page is `/auth/verify`. */
 export function readVerifyFragment(
@@ -410,7 +415,11 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   if (legal) return <LegalPage text={legal} />;
   // What's new is public too: the phone opens it in the browser, and a link to it works for anyone.
   if (whatsNewPage && url.pathname === WHATS_NEW_PATH)
-    return <LegalPage text={WHATS_NEW_MARKDOWN} governing={false} />;
+    return (
+      <Suspense fallback={null}>
+        <WhatsNewPage />
+      </Suspense>
+    );
   // A phone sign-in QR code opened in a browser (AP-526): public, and never redeemed here; its fragment stays on this
   // page (never a sign-in's `next`).
   if (url.pathname === PHONE_SIGNIN_PATH) return <PhoneLinkPage loadDownload={loadAndroid} />;
@@ -1564,19 +1573,21 @@ function StartFlow({
   const session = useAppSession(env, keyPair, known, 'app');
   if (!session) return null;
   return (
-    <BringBackFlow
-      session={session}
-      control={env.control}
-      platform={webAuthnExists() ? PASSKEYS : null}
-      email={email}
-      thisPeerId={known.peerId}
-      thisName={known.name ?? null}
-      device={known.device}
-      {...(later ? { later } : {})}
-      onFresh={onFresh}
-      onOpenChat={onOpenChat}
-      onList={onList}
-    />
+    <Suspense fallback={null}>
+      <BringBackFlow
+        session={session}
+        control={env.control}
+        platform={webAuthnExists() ? PASSKEYS : null}
+        email={email}
+        thisPeerId={known.peerId}
+        thisName={known.name ?? null}
+        device={known.device}
+        {...(later ? { later } : {})}
+        onFresh={onFresh}
+        onOpenChat={onOpenChat}
+        onList={onList}
+      />
+    </Suspense>
   );
 }
 

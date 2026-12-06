@@ -6,7 +6,7 @@
  * (`LanguageBoundary`), so every read picks the new language.
  */
 import type { MessageVars } from '@whombat/core/i18n';
-import { EN } from './en';
+import { catalogPartsVersion, englishWords } from './parts';
 import {
   currentLocale,
   loadedDutch,
@@ -15,14 +15,15 @@ import {
   webTranslator,
 } from './provider';
 
-let cached: { tag: string; dutch: boolean; tr: WebTranslator } | null = null;
+let cached: { tag: string; dutch: boolean; parts: number; tr: WebTranslator } | null = null;
 
 /** The web catalog's translator for the language the page shows now. */
 export function liveTranslator(): WebTranslator {
   const tag = currentLocale() ?? 'en-GB';
   const dutch = loadedDutch() !== null;
-  if (!cached || cached.tag !== tag || cached.dutch !== dutch)
-    cached = { tag, dutch, tr: webTranslator(tag) };
+  const parts = catalogPartsVersion();
+  if (!cached || cached.tag !== tag || cached.dutch !== dutch || cached.parts !== parts)
+    cached = { tag, dutch, parts, tr: webTranslator(tag) };
   return cached.tr;
 }
 
@@ -31,7 +32,7 @@ export function liveT(key: WebMessageKey, vars?: MessageVars): string {
   return liveTranslator().t(key, vars);
 }
 
-const hasKey = (key: string): key is WebMessageKey => Object.hasOwn(EN, key);
+const hasKey = (key: string): key is WebMessageKey => Object.hasOwn(englishWords(), key);
 
 /**
  * The same words, read in the page's language. `params` names each template function's arguments in order, so
@@ -103,7 +104,7 @@ export function liveWordsGaps(
   const visit = (value: unknown, key: string) => {
     if (keep.includes(key)) return;
     if (typeof value === 'string') {
-      if (!hasKey(key) || EN[key] !== value) gaps.push(key);
+      if (!hasKey(key) || englishWords()[key] !== value) gaps.push(key);
     } else if (typeof value === 'function') {
       // A function that already reads the catalog itself has no key of its own.
       if (hasKey(key) && !params[key]) gaps.push(`${key} (no params)`);

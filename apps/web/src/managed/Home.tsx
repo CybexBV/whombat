@@ -4,7 +4,7 @@
  * account at `/account` (Whombat Link, email, the phone app, signing out, deleting the account). Both under one top bar
  * with the logo and the account's menu. The containers talk to control; the screens only show what they are given.
  */
-import { WhombatLogo } from '@whombat/brand/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import {
   type ApplianceRegistry,
   type ApplianceSummary,

@@ -48,7 +48,16 @@ import {
 } from '@whombat/client/session';
 import type { DirectIdentity } from '@whombat/protocol/direct';
 import { type Edition, pairingFingerprint } from '@whombat/protocol/session';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
@@ -58,10 +67,8 @@ import { liveT, liveText } from '../i18n/live';
 import { COPY } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
 import { ApplianceApp } from './ApplianceApp';
-import { BoxSetup } from './BoxSetup';
 import type { BoxEnvironment } from './boxEnv';
 import { WEB_CLIENT } from './connect';
-import { InviteJoinScreen } from './InviteJoin';
 import {
   deleteEndpointKey,
   type EndpointKey,
@@ -74,7 +81,7 @@ import {
 import styles from './managed.module.css';
 import { PASSKEYS } from './passkeyEnv';
 import { personalPasskeyHere, spendPasskeyAsk, takePasskeyAsk } from './personalPasskey';
-import { ScreenModeRoot, screenModeOn, startScreenMode } from './ScreenModeRoot';
+import { screenModeOn, startScreenMode } from './screenModeStore';
 import {
   ConnectionGate,
   ErrorLine,
@@ -84,6 +91,11 @@ import {
   RecoverScreen,
   ScreenSignInScreen,
 } from './screens';
+
+// Pages most opens of the box's page never show: each loads when it is shown, so the first paint doesn't wait for them.
+const BoxSetup = lazy(() => import('./BoxSetup').then((m) => ({ default: m.BoxSetup })));
+const InviteJoinScreen = lazy(() => import('./InviteJoin').then((m) => ({ default: m.InviteJoinScreen })));
+const ScreenModeRoot = lazy(() => import('./ScreenModeRoot').then((m) => ({ default: m.ScreenModeRoot })));
 
 /** A page on the developer's own machine (`localhost`, a loopback address), where `enroll.dev` may answer (DC-17). */
 export function onThisMachine(hostname: string = window.location.hostname): boolean {
@@ -366,17 +378,19 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
   if (phase.kind === 'screen') {
     const peerId = phase.known.peerId;
     return (
-      <ScreenModeRoot
-        whombat={peerId}
-        connect={(key) =>
-          createSecureSession({
-            connector: env.connector({ peerId, key }),
-            client: WEB_CLIENT,
-            expect: 'any',
-          })
-        }
-        onLeave={() => setAttempt((n) => n + 1)}
-      />
+      <Suspense fallback={null}>
+        <ScreenModeRoot
+          whombat={peerId}
+          connect={(key) =>
+            createSecureSession({
+              connector: env.connector({ peerId, key }),
+              client: WEB_CLIENT,
+              expect: 'any',
+            })
+          }
+          onLeave={() => setAttempt((n) => n + 1)}
+        />
+      </Suspense>
     );
   }
   if (phase.kind === 'unreachable')
@@ -621,7 +635,9 @@ function BoxEnrol({
     // An invitation (members-channels.md): who it is from, the person's name, Join.
     if (link.kind === 'invite')
       return (
-        <InviteJoinScreen session={session} secret={link.secret} onEnrolled={onEnrolled} onBack={back} />
+        <Suspense fallback={null}>
+          <InviteJoinScreen session={session} secret={link.secret} onEnrolled={onEnrolled} onBack={back} />
+        </Suspense>
       );
     // A box with its own address: only continue if it was started there or in the app (design §7.3).
     const address = link.own ? ownAddressText(link.own) : ownHost;
@@ -846,24 +862,26 @@ function ClaimGate({
   if (!ownClaimHere(probe)) return <>{fallback}</>;
   return (
     <WebI18nProvider scope="visitor">
-      <BoxSetup
-        env={env}
-        keyPair={keyPair}
-        known={known}
-        atAddress={ownHost !== null}
-        claimLink={claimLink}
-        prefill={prefill}
-        // Too many tries on the letters showing: the setup stays, and says what to do at the box.
-        notice={probe === 'new_letters' ? COMMUNITY_TEXT.claim.errors.newLetters : notice}
-        onReread={onReread}
-        tailscaleName={tailscalePageName(window.location.hostname)}
-        onClaimed={(accountId) => {
-          leaveClaimLinkPage();
-          onClaimed(accountId);
-        }}
-        onTaken={onOther}
-        onDone={onDone}
-      />
+      <Suspense fallback={null}>
+        <BoxSetup
+          env={env}
+          keyPair={keyPair}
+          known={known}
+          atAddress={ownHost !== null}
+          claimLink={claimLink}
+          prefill={prefill}
+          // Too many tries on the letters showing: the setup stays, and says what to do at the box.
+          notice={probe === 'new_letters' ? COMMUNITY_TEXT.claim.errors.newLetters : notice}
+          onReread={onReread}
+          tailscaleName={tailscalePageName(window.location.hostname)}
+          onClaimed={(accountId) => {
+            leaveClaimLinkPage();
+            onClaimed(accountId);
+          }}
+          onTaken={onOther}
+          onDone={onDone}
+        />
+      </Suspense>
     </WebI18nProvider>
   );
 }

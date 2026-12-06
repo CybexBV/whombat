@@ -21,7 +21,7 @@ import {
 import { type DeskApi, deskApi } from '@whombat/client/desk';
 import { DESK_QUERY_KEY, DESK_SCREENS_CHANGED } from '@whombat/client/desk/react';
 import type { ControlApi, ManagedWhombats, PasskeyPlatform } from '@whombat/client/managed';
-import { createQueries, type WhombatQueries } from '@whombat/client/query';
+import { applyLiveQueryDefaults, createQueries, type WhombatQueries } from '@whombat/client/query';
 import {
   type ApplianceSession,
   type CommandTracker,
@@ -230,9 +230,11 @@ export function fixturesFromEnv(): boolean {
 }
 
 export function createQueryClient(): QueryClient {
-  return new QueryClient({
+  const qc = new QueryClient({
     defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false } },
   });
+  applyLiveQueryDefaults(qc);
+  return qc;
 }
 
 export function createAppServices(options: CreateServicesOptions = {}): AppServices {

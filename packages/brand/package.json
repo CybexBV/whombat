@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./react": "./src/react.tsx",
+    "./logo": "./src/logo.tsx",
     "./files": "./src/files.ts",
     "./assets/*": "./assets/*"
   },
@@ -24,6 +25,10 @@
       "./react": {
         "types": "./dist/react.d.ts",
         "default": "./dist/react.js"
+      },
+      "./logo": {
+        "types": "./dist/logo.d.ts",
+        "default": "./dist/logo.js"
       },
       "./files": {
         "types": "./dist/files.d.ts",

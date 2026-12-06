@@ -1,6 +1,6 @@
 /**
  * The Dutch of `en-servers.ts` (docs/decisions/i18n.md): informal “je”, the glossary's terms, Whombat's typography.
- * Part of `NL` (`nl.ts`), so it loads with the Dutch chunk only.
+ * Loaded with `en-servers.ts` when Dutch is shown (`parts.ts`).
  */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_SERVERS } from './en-servers';
@@ -173,7 +173,6 @@ export const NL_SERVERS = {
   'srv.theOldestIsFromToday': 'De oudste is van vandaag',
   'srv.theOldestIsValueOld': 'De oudste is {value} oud',
   'srv.aDay': 'een dag',
-  'srv.details': 'Details',
   'srv.firmwareOfName': 'Firmware van {name}',
   'srv.addAnEFIDiskTooOr':
     'Voeg ook een EFI-schijf toe, anders gaan de UEFI-instellingen bij elke start verloren.',
@@ -237,7 +236,6 @@ export const NL_SERVERS = {
   'srv.proxmoxTunesAFewSettingsFor':
     'Proxmox stemt er een paar instellingen op af (de klok, de aanwijzer, drivers).',
   'srv.options': 'Opties',
-  'srv.fillThisIn': 'Vul dit in.',
   'srv.startNameWithTheServer': '{name} starten met de server',
   'srv.guestsStartInTurnLowestFirst':
     'Gasten starten na elkaar, de laagste eerst, en sluiten in omgekeerde volgorde af. Lege velden gebruiken de standaard van Proxmox.',
@@ -571,7 +569,6 @@ export const NL_SERVERS = {
   'srv.oneServer': 'één server',
   'srv.instances': 'Instances',
   'srv.pools': 'Pools',
-  'srv.running': 'Actief',
   'srv.operations': 'Bewerkingen',
   'srv.runningAndTheLast48Hours': 'Bezig, en de laatste 48 uur',
   'srv.operation': 'Bewerking',
@@ -966,7 +963,6 @@ export const NL_SERVERS = {
   'srv.makingIt': 'Aanmaken…',
   'srv.showTheInstallCommand': 'Toon installatieopdracht',
   'srv.titleCanYouLookIntoIt': '{title}. Kun je ernaar kijken?',
-  'srv.thatDidntWork': 'Dat lukte niet.',
   'srv.waitingForTheFirstLineOf': 'Wachten op de eerste regel van het log…',
   'srv.thisTaskWroteNoLog': 'Deze taak schreef geen log.',
   'srv.stopping': 'Stoppen…',
@@ -1116,7 +1112,6 @@ export const NL_SERVERS = {
   'srv.theyApplyNextRestart': 'Ze gaan in bij de volgende herstart.',
   'srv.highAvailability': 'Hoge beschikbaarheid',
   'srv.guestAgent': 'Gastagent',
-  'srv.notRunning': 'Draait niet',
   'srv.onNotReporting': 'Aan, meldt niets',
   'srv.installGuestAgentHint':
     'Installeer qemu-guest-agent in de VM en start hem (apt install qemu-guest-agent). Proxmox ziet dan zijn adressen en zet hem netjes uit.',

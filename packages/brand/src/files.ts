@@ -2,7 +2,7 @@
  * Text files generated from the logo geometry (written by `scripts/export-icons.ts`; tests fail when a
  * committed copy is stale). Pure: no I/O.
  */
-import { renderLogoSvg, SYMBOL_HEIGHT, SYMBOL_MASK, SYMBOL_SMALL_PATH, SYMBOL_WIDTH } from './index.js';
+import { renderLogoSvg, SYMBOL_HEIGHT, SYMBOL_MASK, SYMBOL_SMALL_PATH, SYMBOL_WIDTH } from './logoShapes.js';
 import { BRAND_MARK_DEFINITIONS, type BrandMarkName, buildBrandMark } from './marks.js';
 
 /**

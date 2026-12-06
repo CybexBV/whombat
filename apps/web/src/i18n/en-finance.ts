@@ -1,6 +1,6 @@
 /**
- * Whombat Finance's English words on the web (`features/finance`, keys `fin.*`; Whombat finance.md), spread into
- * `en.ts`. The screens say “business”, the word an owner uses; code and contracts keep “administration”. The mock's
+ * Whombat Finance's English words on the web (`features/finance`, keys `fin.*`; Whombat finance.md): a part of their
+ * own, loaded with Finance's screens (`parts.ts`). The screens say “business”, the word an owner uses; code and contracts keep “administration”. The mock's
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
 import { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
@@ -23,7 +23,6 @@ import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
 
 export const EN_FINANCE = {
   // The place, its header and tabs
-  'fin.place': 'Finance',
   'fin.allBusinesses': 'All businesses',
   'fin.businessFilter': 'Business',
   'fin.addDocuments': 'Add documents',

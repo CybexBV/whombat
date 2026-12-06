@@ -2,16 +2,19 @@
  * The web app's English words (docs/decisions/i18n.md): plain data, one stable key each, checked against `nl.ts` by
  * `scripts/i18n/check.ts`. English is the source and the fallback for every key; these strings are the ones the
  * design references use, verbatim.
+ *
+ * `EN_BOOT` is what every page loads with. Finance's words (`en-finance.ts`) and the servers' (`en-servers.ts`) are
+ * parts of their own that load with the screens showing them (`parts.ts`); `catalog.ts` puts all of them together.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_ACTIONS } from './en-actions';
-import { EN_FINANCE } from './en-finance';
+import type { EN_FINANCE } from './en-finance';
 import { EN_MEMBERS } from './en-members';
-import { EN_SERVERS } from './en-servers';
+import type { EN_SERVERS } from './en-servers';
 import { EN_SOFTWARE } from './en-software';
 import { EN_VAULT } from './en-vault';
 
-export const EN = {
+export const EN_BOOT = {
   // Common words
   'common.tryAgain': 'Try again',
   'common.cancel': 'Cancel',
@@ -3152,11 +3155,19 @@ export const EN = {
   'search.type.PLAN': 'PLAN',
   'search.type.DECISION': 'DECISION',
   'search.type.AUTOMATION': 'AUTOMATION',
+  // Finance's and the servers' words that screens outside them show too (the chat's cards, the sidebar).
+  'srv.details': 'Details',
+  'srv.fillThisIn': 'Fill this in.',
+  'srv.running': 'Running',
+  'srv.notRunning': 'Not running',
+  'srv.thatDidntWork': 'That didn’t work.',
+  'fin.place': 'Finance',
   // @end
-  ...EN_SERVERS,
   ...EN_MEMBERS,
   ...EN_VAULT,
   ...EN_ACTIONS,
-  ...EN_FINANCE,
   ...EN_SOFTWARE,
 } as const satisfies MessageCatalog;
+
+/** Every key of the web app's words: the page's own and those of its parts. */
+export type WebCatalog = typeof EN_BOOT & typeof EN_FINANCE & typeof EN_SERVERS;

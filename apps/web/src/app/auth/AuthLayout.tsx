@@ -1,6 +1,6 @@
 import type { FigureName } from '@whombat/avatars/figures';
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { WhombatLogo } from '@whombat/brand/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import type { ReactNode } from 'react';
 import { DustyFigure } from '../../components/DustyFigure';
 import ob from '../../features/onboarding/OnboardingScreen.module.css';
