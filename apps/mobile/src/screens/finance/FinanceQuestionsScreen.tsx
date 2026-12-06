@@ -3,7 +3,8 @@
  * ready bookings first, then the cards that settle the most, then the rest oldest first (`financeQuestions.ts`). Each
  * card asks one thing with big buttons; the answer is the same command the web's To do sends, and the next card comes.
  * A card that needs a form says so and offers the web. After an answer the box may offer to answer the others the same
- * way: that offer is the next card. *Skip* passes a card for now, *Previous* goes back to one passed.
+ * way: that offer is the next card. *Skip* passes a card for now, *Previous* goes back to one passed. A business's
+ * receipts that ask how they were paid are one card, answered all at once (`finance.itemAnswers`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
@@ -15,16 +16,17 @@ import {
   useFinanceChange,
   useFinanceTodo,
 } from '@whombat/client/finance/react';
-import { useWhombat } from '@whombat/client/react';
+import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import { api, FINANCE_LIST_MAX, QuestionReason } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
-import { phoneToday } from '../../data/financePhone';
+import { financeCardOn, phoneToday } from '../../data/financePhone';
 import {
   type AnswerButton,
   bookAllSteps,
   financeQuestionCards,
+  type ListedReceipt,
   type PhoneAnswer,
   type QuestionCard,
   questionCounts,
@@ -64,6 +66,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   const { rawLocale } = useI18n();
   const { t, tp } = useMobileT();
   const on = usePhoneFinance();
+  const cardOn = financeCardOn(useSessionProtocol());
   const today = phoneToday();
   const params = route.params;
 
@@ -90,12 +93,15 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
             items: todo.data.items,
             supplierCards: todo.data.supplierCards,
             businessGroups: todo.data.businessGroups,
+            receiptGroups: todo.data.receiptGroups,
+            vatLines: todo.data.vatLines,
+            cardOn,
             businesses,
             today,
             locale: rawLocale,
           })
         : [],
-    [todo.data, admins.data, businesses, today, rawLocale],
+    [todo.data, admins.data, businesses, today, rawLocale, cardOn],
   );
 
   /** The cards answered or skipped, in the order they went; offers to answer the rest the same way, first. */
@@ -123,6 +129,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   const group = useFinanceChange(slug, f.dossiersAnswerGroup);
   const supplier = useFinanceChange(slug, f.supplierChoice);
   const item = useFinanceChange(slug, f.itemAnswer);
+  const items = useFinanceChange(slug, f.itemAnswers);
   const bank = useFinanceChange(slug, f.bankAnswer);
   const sameWay = useFinanceChange(slug, f.bankAnswerSame);
   const sameSupplier = useFinanceChange(slug, f.dossiersSameSupplier);
@@ -198,6 +205,19 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
       case 'item':
         await item.mutateAsync({ body: answer.body });
         return null;
+      case 'items': {
+        const reply = await items.mutateAsync({ body: answer.body });
+        // A receipt that changed since the card was read is refused and keeps its own question.
+        showNotice(
+          [
+            tp('finance.rg.done', reply.done),
+            reply.refused.length ? tp('finance.rg.refused', reply.refused.length) : null,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+        return null;
+      }
       case 'bank': {
         const reply = await bank.mutateAsync({
           params: { bankLineId: answer.bankLineId },
@@ -336,8 +356,9 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
             {/* An offer is answered here or not at all: it has no page on the web. */}
             {card.native && card.kind !== 'same_way' && card.kind !== 'same_supplier' ? (
               <Button
-                label={t('finance.q.openWeb')}
+                label={card.webLabel ?? t('finance.q.openWeb')}
                 variant="quiet"
+                wrap
                 onPress={() => openFinanceWeb(card.web)}
                 accessibilityHint={card.title}
               />
@@ -396,7 +417,7 @@ function QuestionView({
       variant={b.main ? 'primary' : 'secondary'}
       wrap
       busy={busy === b.id}
-      disabled={!!busy && busy !== b.id}
+      disabled={!!b.disabled || (!!busy && busy !== b.id)}
       onPress={() => onPress(b)}
     />
   );
@@ -432,14 +453,15 @@ function QuestionView({
           </Text>
         ))}
       </View>
+      {card.list?.length ? <ReceiptList list={card.list} /> : null}
       <Text size={15.5} weight={600}>
         {card.question}
       </Text>
       <View style={{ gap: 10 }}>
         {card.answers.map(button)}
-        {hints.map((hint) => (
-          <Text key={hint} size={12.5} color={theme.colors.mut}>
-            {hint}
+        {[...hints, ...(card.notes ?? [])].map((line) => (
+          <Text key={line} size={12.5} lh={1.45} color={theme.colors.mut}>
+            {line}
           </Text>
         ))}
         {card.more.length ? (
@@ -454,6 +476,38 @@ function QuestionView({
           </>
         ) : null}
       </View>
+    </View>
+  );
+}
+
+/** The receipts a card lists: each one's shop and day, and what is open of it. */
+function ReceiptList({ list }: { list: ListedReceipt[] }) {
+  const theme = useTheme();
+  return (
+    <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line }}>
+      {list.map((r) => (
+        <View
+          key={r.key}
+          accessible
+          accessibilityLabel={[r.name, r.day, r.amount].filter(Boolean).join(', ')}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'baseline',
+            gap: 10,
+            paddingVertical: 9,
+            borderBottomWidth: 1,
+            borderBottomColor: theme.colors.line,
+          }}
+        >
+          <Text size={14} numberOfLines={1} style={{ flex: 1 }}>
+            {r.name}
+            {r.day ? <Text size={12.5} color={theme.colors.mut}>{`  ${r.day}`}</Text> : null}
+          </Text>
+          <Text size={14} mono>
+            {r.amount}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }

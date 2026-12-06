@@ -13,8 +13,8 @@ import {
   foldShown,
   itemAnswerChoices,
   localDay,
-  receiptGroupItems,
   type ReviewEntry,
+  receiptGroupItems,
   reviewEntries,
   reviewLater,
   reviewOrder,
@@ -270,13 +270,17 @@ describe('a receipt’s “How was it paid?”', () => {
     list.map((c) => (c.keepVat ? `${c.answer}+vat` : c.answer));
 
   it('offers the business card first on a box that knows it, and only on a receipt', () => {
-    expect(answers(itemAnswerChoices(ask(), true))).toEqual(['card', 'own_money', 'cash', 'not_receipt', 'later']);
-    expect(answers(itemAnswerChoices(ask()))).toEqual(['own_money', 'cash', 'not_receipt', 'later']);
-    expect(answers(itemAnswerChoices(ask({ documentKind: 'purchase_invoice', canNotReceipt: false }), true))).toEqual([
+    expect(answers(itemAnswerChoices(ask(), true))).toEqual([
+      'card',
       'own_money',
       'cash',
+      'not_receipt',
       'later',
     ]);
+    expect(answers(itemAnswerChoices(ask()))).toEqual(['own_money', 'cash', 'not_receipt', 'later']);
+    expect(
+      answers(itemAnswerChoices(ask({ documentKind: 'purchase_invoice', canNotReceipt: false }), true)),
+    ).toEqual(['own_money', 'cash', 'later']);
   });
 
   it('puts what the owner already said first, and own money twice for fuel', () => {

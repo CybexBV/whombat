@@ -73,9 +73,10 @@ describe('Finance on the phone', () => {
     // Each business's figures: in the bank first, with the demo world's balance.
     expect(texts.filter((text) => text === t('finance.money.bank').toLocaleUpperCase())).toHaveLength(2);
     expect(texts.some((text) => text.includes('8,185'))).toBe(true);
-    // Twelve things wait in the demo's To do; nine of its questions are answered here.
-    expect(texts).toContain(tp('finance.todo.count', 12));
-    expect(texts).toContain(t('finance.todo.here', { count: 9 }));
+    // Eleven things wait in the demo's To do, each card once as the web counts them (eight rows, a supplier, a group
+    // and a business's receipts); ten of them are answered here.
+    expect(texts).toContain(tp('finance.todo.count', 11));
+    expect(texts).toContain(t('finance.todo.here', { count: 10 }));
 
     await press(t('finance.snap.button'));
     await press(t('finance.snap.library'));

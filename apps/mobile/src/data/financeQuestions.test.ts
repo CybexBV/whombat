@@ -1,9 +1,10 @@
 /**
  * Finance's questions on the phone: which To do items the phone answers in place and with which commands, which go to
- * the web, the order it asks them in, *Book all*, and the box's offers. Built over the demo world's To do, so the
- * cards are checked against data that parses with the contract.
+ * the web, the order it asks them in (the web's walk), *Book all*, a business's receipts at once, and the box's offers.
+ * Built over the demo world's To do, so the cards are checked against data that parses with the contract.
  */
-import type { FinanceBankAnswers, FinanceTodoItem } from '@whombat/core';
+import { reviewEntries, reviewOrder } from '@whombat/client/finance/review';
+import type { FinanceBankAnswers, FinanceItemAsk, FinanceReceiptGroup, FinanceTodoItem } from '@whombat/core';
 import { api } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
@@ -11,6 +12,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { demoClient } from '../demo/session';
 import { DEMO_HOLDING, DEMO_TRADING } from '../fixtures/finance';
 import { createFixtureServer } from '../fixtures/fixture-server';
+import { mobileTranslator } from '../i18n/translate';
 import { createClock } from '../lib/time';
 import { orderFinanceQuestions } from './financeQuestionOrder';
 import {
@@ -29,6 +31,7 @@ import {
 } from './financeQuestions';
 
 const burrow = 'burrow-hq';
+const { t, tp } = mobileTranslator('en');
 let input: QuestionInput;
 
 beforeAll(async () => {
@@ -42,6 +45,10 @@ beforeAll(async () => {
     items: todo.data.items,
     supplierCards: todo.data.supplierCards,
     businessGroups: todo.data.businessGroups,
+    receiptGroups: todo.data.receiptGroups,
+    vatLines: todo.data.vatLines,
+    // The demo world is today's box: receipts' cards and the business card.
+    cardOn: true,
     businesses: admins.data.administrations,
     today: now().toISOString().slice(0, 10),
     locale: 'en',
@@ -52,15 +59,43 @@ const byKind = (cards: QuestionCard[], kind: QuestionCard['kind']) => cards.filt
 const kinds = (card: QuestionCard | undefined) => card?.answers.map((a) => a.answer.kind);
 
 describe('the phone’s Finance questions', () => {
-  it('asks what is ready first, then the cards that settle the most, then the rest oldest first', () => {
+  it('walks To do in the web’s own order, with what it can’t answer in place last', () => {
     const cards = financeQuestionCards(input);
-    const stages = cards.map((c) => c.stage);
-    expect(stages.indexOf('card')).toBeGreaterThan(stages.lastIndexOf('ready'));
-    expect(stages.indexOf('rest')).toBeGreaterThan(stages.lastIndexOf('card'));
-    const cardClears = cards.filter((c) => c.stage === 'card').map((c) => c.clears);
-    expect(cardClears).toEqual([...cardClears].sort((a, b) => b - a));
-    const restDays = cards.filter((c) => c.stage === 'rest').map((c) => c.date ?? '9999');
-    expect(restDays).toEqual([...restDays].sort());
+    const web = reviewOrder(
+      reviewEntries({
+        items: input.items,
+        bookAll: null,
+        supplierCards: input.supplierCards ?? [],
+        businessGroups: input.businessGroups ?? [],
+        receiptGroups: input.receiptGroups ?? [],
+      }),
+      input.vatLines,
+    ).map((e) => e.key);
+    const here = cards.filter((c) => c.native).map((c) => c.key);
+    expect(here).toEqual(web.filter((key) => here.includes(key)));
+    // Ready first, then the cards by how much they clear: the supplier (3 invoices, 2 payments), the 4 receipts, the
+    // 3 documents for one person.
+    expect(cards.slice(0, 6).map((c) => c.kind)).toEqual([
+      'ready',
+      'ready',
+      'ready',
+      'supplier',
+      'receipt_group',
+      'business_group',
+    ]);
+    const native = cards.map((c) => c.native);
+    expect(native.indexOf(false)).toBeGreaterThan(native.lastIndexOf(true));
+  });
+
+  it('leaves out what only a later statement or document settles, as the web’s walk does', () => {
+    const overdue = {
+      ...(input.items[0] as FinanceTodoItem),
+      key: 'o:fds_late',
+      kind: 'overdue_invoice',
+      group: 'look',
+    } as FinanceTodoItem;
+    const cards = financeQuestionCards({ ...input, items: [...input.items, overdue] });
+    expect(cards.map((c) => c.key)).not.toContain('o:fds_late');
   });
 
   it('answers the simple kinds in place and sends the rest to the web', () => {
@@ -118,17 +153,107 @@ describe('the phone’s Finance questions', () => {
     });
     expect(card?.more.map((m) => m.id)).not.toContain('supplier:hosting');
     expect(card?.more.length).toBeGreaterThan(0);
-    expect(card?.clears).toBe(5);
+    expect(card?.review.clears).toBe(5);
+    // An older box's suggestion is the owner's own choice elsewhere.
+    expect(card?.answers[0]?.hint).toBe(t('finance.supplier.suggested'));
   });
 
-  it('asks how a receipt was paid with the answers the box offers for it', () => {
+  it('says where a supplier’s suggestion comes from, in the web’s words', () => {
+    const [supplier] = input.supplierCards ?? [];
+    const hint = (extra: object) =>
+      byKind(
+        financeQuestionCards({ ...input, supplierCards: [{ ...supplier, ...extra } as never] }),
+        'supplier',
+      )[0]?.answers[0]?.hint;
+    expect(hint({ suggestedFrom: 'known_supplier' })).toBe(t('finance.supplier.from.known_supplier'));
+    expect(hint({ suggestedFrom: 'other_business' })).toBe(t('finance.supplier.from.other_business'));
+    expect(hint({ suggestedFrom: 'invoice_words', suggestedWord: 'Hosting' })).toContain('“Hosting”');
+  });
+
+  it('asks how a receipt was paid with the business card first on today’s box', () => {
     const [paid] = byKind(financeQuestionCards(input), 'how_paid');
     expect(paid?.answers.map((a) => a.id)).toEqual([
+      'item:card',
       'item:own_money',
       'item:cash',
       'item:not_receipt',
       'item:later',
     ]);
+    expect(paid?.answers[0]).toMatchObject({
+      main: true,
+      answer: { kind: 'item', body: { answer: 'card' } },
+    });
+    // An older box doesn't know the card.
+    const [older] = byKind(financeQuestionCards({ ...input, cardOn: false }), 'how_paid');
+    expect(older?.answers.map((a) => a.id)).toEqual([
+      'item:own_money',
+      'item:cash',
+      'item:not_receipt',
+      'item:later',
+    ]);
+  });
+
+  it('puts the answer the owner already gave first, and says so', () => {
+    const asked = input.items.find((i) => i.itemAsk) as FinanceTodoItem;
+    const said = {
+      ...asked,
+      itemAsk: { ...(asked.itemAsk as FinanceItemAsk), said: 'cash', fuelVat: 900 },
+    } as FinanceTodoItem;
+    const [paid] = byKind(financeQuestionCards({ ...input, items: [said] }), 'how_paid');
+    expect(paid?.answers.map((a) => a.id)).toEqual([
+      'item:cash',
+      'item:card',
+      'item:own_money',
+      'item:own_money:vat',
+      'item:not_receipt',
+      'item:later',
+    ]);
+    expect(paid?.facts).toContain(t('finance.paid.said.cash'));
+  });
+
+  it('answers a business’s receipts all at once with Business card, My own money or Cash', () => {
+    const [card] = byKind(financeQuestionCards(input), 'receipt_group');
+    const group = input.receiptGroups?.[0] as FinanceReceiptGroup;
+    expect(card?.title).toBe(tp('finance.rg.title', 4));
+    expect(card?.answers.map((a) => a.id)).toEqual(['items:card', 'items:own_money', 'items:cash']);
+    expect(card?.answers[0]?.main).toBe(true);
+    // Every receipt it stands for, each with its item and the open amount shown.
+    expect(card?.answers[1]?.answer).toEqual({
+      kind: 'items',
+      body: {
+        answer: 'own_money',
+        items: group.receipts.map((r) => ({
+          administrationId: group.administrationId,
+          dossierId: r.dossierId,
+          itemRef: r.itemRef,
+          open: r.open,
+        })),
+      },
+    });
+    // The first three by name, the fourth counted; the fuel receipt's VAT said.
+    expect(card?.list?.map((r) => r.key)).toEqual(group.receipts.slice(0, 3).map((r) => r.dossierId));
+    expect(card?.notes).toContain(tp('finance.rg.andMore', 1));
+    expect(card?.notes).toContain(tp('finance.rg.fuelVat', 1));
+    // Leaving some out is the web's.
+    expect(card?.webLabel).toBe(t('finance.rg.web'));
+    expect(card?.web).toBe(`/finance/todo?admin=${DEMO_TRADING}`);
+  });
+
+  it('keeps My own money off while one of the receipts can’t take it', () => {
+    const group = input.receiptGroups?.[0] as FinanceReceiptGroup;
+    const [first, ...rest] = group.receipts;
+    const blocked = {
+      ...group,
+      receipts: [{ ...(first as FinanceItemAsk), ownMoney: null, ownMoneyBlocked: 'no_account' }, ...rest],
+    } as FinanceReceiptGroup;
+    const [card] = byKind(financeQuestionCards({ ...input, receiptGroups: [blocked] }), 'receipt_group');
+    expect(card?.answers.find((a) => a.id === 'items:own_money')?.disabled).toBe(true);
+    expect(card?.answers.find((a) => a.id === 'items:card')?.disabled).toBeUndefined();
+    expect(card?.notes).toContain(t('finance.paid.blocked.no_account'));
+  });
+
+  it('shows no receipts’ card for an older box', () => {
+    expect(byKind(financeQuestionCards({ ...input, cardOn: false }), 'receipt_group')).toEqual([]);
   });
 
   it('puts a payment’s sure answer first, then the answers that need no form', () => {
@@ -214,6 +339,7 @@ describe('the phone’s Finance questions', () => {
       items: [before as FinanceTodoItem, foreign],
       supplierCards: [],
       businessGroups: [],
+      receiptGroups: [],
     });
     expect(cards.map((c) => c.kind)).toEqual(['web', 'web']);
   });
@@ -304,15 +430,36 @@ describe('Book all on the phone', () => {
 });
 
 describe('the order of the phone’s questions', () => {
-  it('keeps ties in the order they came', () => {
+  const card = (
+    key: string,
+    kind: string,
+    group: FinanceTodoItem['group'] | null,
+    clears: number,
+    date: string | null,
+    native = true,
+  ) => ({ key, native, review: { kind, clears, date, group, administrationId: DEMO_HOLDING } });
+
+  it('is the web’s walk, with the cards it can’t answer moved last', () => {
     const cards = [
-      { key: 'r1', stage: 'rest' as const, clears: 1, date: '2026-03-01' },
-      { key: 'c1', stage: 'card' as const, clears: 2, date: null },
-      { key: 'r0', stage: 'rest' as const, clears: 1, date: null },
-      { key: 'c2', stage: 'card' as const, clears: 2, date: null },
-      { key: 'y', stage: 'ready' as const, clears: 1, date: '2026-04-01' },
-      { key: 'r2', stage: 'rest' as const, clears: 1, date: '2026-02-01' },
+      card('look', 'row', 'look', 1, '2026-01-01'),
+      card('web', 'row', 'choice', 1, '2026-01-02', false),
+      card('q2', 'row', 'choice', 1, '2026-03-01'),
+      card('few', 'supplier', null, 2, null),
+      card('q1', 'row', 'choice', 1, '2026-02-01'),
+      card('many', 'receipt_group', null, 12, '2026-05-01'),
+      card('ready', 'row', 'ready', 1, '2026-04-01'),
+      card('vat', 'row', 'choice', 1, '2026-08-01'),
     ];
-    expect(orderFinanceQuestions(cards).map((c) => c.key)).toEqual(['y', 'c1', 'c2', 'r2', 'r1', 'r0']);
+    const vatLines = [{ administrationId: DEMO_HOLDING, period: '2026-Q3', due: '2026-10-31' }];
+    expect(orderFinanceQuestions(cards, vatLines).map((c) => c.key)).toEqual([
+      'ready',
+      'many',
+      'few',
+      'vat',
+      'q1',
+      'q2',
+      'look',
+      'web',
+    ]);
   });
 });

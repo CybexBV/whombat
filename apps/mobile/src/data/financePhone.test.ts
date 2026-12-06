@@ -2,17 +2,25 @@
  * Finance on the phone: when its place shows, the money at a glance per business, which business a snapped receipt
  * goes to, and how amounts, days and periods read in English and Dutch.
  */
+import { todoCountsShown } from '@whombat/client/finance/review';
 import type { FinanceBusinessFigures } from '@whombat/core';
-import { FINANCE_SAME_WAY_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
+import {
+  FINANCE_DOCUMENT_GUESSES_MINOR,
+  FINANCE_ONE_PAYMENT_ROW_MINOR,
+  FINANCE_SAME_WAY_MINOR,
+  SESSION_PROTOCOL,
+} from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { financeDay, financeMoney, financePeriod, financeWhole } from './financeFormat';
 import {
+  financeCardOn,
   financeMoneyCards,
   financePhoneOn,
   financeShareFiles,
   financeWebPath,
   type PhoneBusiness,
   phoneToday,
+  phoneTodoCountsOn,
   snapChoice,
   snapDone,
 } from './financePhone';
@@ -179,5 +187,39 @@ describe('Finance’s values on the phone', () => {
     expect(financePeriod('2026-Q4', 'nl')).toBe('K4 2026');
     expect(financePeriod('2026-10', 'en')).toBe('October 2026');
     expect(financePeriod('2026', 'en')).toBe('2026');
+  });
+});
+
+describe('To do’s number on the phone', () => {
+  const at = (minor: number) => ({ major: SESSION_PROTOCOL.major, minor });
+  const list = {
+    counts: { ready: 2, choice: 5, look: 1, reading: 0 },
+    supplierCards: [{ chosen: null }, { chosen: { choice: 'hosting' } }],
+    businessGroups: [{}],
+    receiptGroups: [{}, {}],
+    setup: [{}],
+    beforeStart: [],
+    bankLinks: [],
+    yearEnd: [],
+  } as never;
+
+  it('counts each card once, switched on by the minors the web uses', () => {
+    // Today's box: a waiting supplier, a group, two receipts' cards and a setup fact on top of the rows.
+    expect(todoCountsShown(list, phoneTodoCountsOn(SESSION_PROTOCOL))).toMatchObject({
+      ready: 2,
+      choice: 10,
+      look: 1,
+    });
+    // Before receipts' cards there are none to count, and before the one-payment-row minor a group's rows count.
+    expect(phoneTodoCountsOn(at(FINANCE_DOCUMENT_GUESSES_MINOR - 1)).receiptGroups).toBe(false);
+    expect(phoneTodoCountsOn(at(FINANCE_DOCUMENT_GUESSES_MINOR)).receiptGroups).toBe(true);
+    expect(phoneTodoCountsOn(at(FINANCE_ONE_PAYMENT_ROW_MINOR - 1)).businessGroups).toBe(false);
+    expect(todoCountsShown(list, phoneTodoCountsOn(at(FINANCE_SAME_WAY_MINOR)))).toMatchObject({ choice: 8 });
+  });
+
+  it('knows the business card from the same box', () => {
+    expect(financeCardOn(at(FINANCE_DOCUMENT_GUESSES_MINOR - 1))).toBe(false);
+    expect(financeCardOn(at(FINANCE_DOCUMENT_GUESSES_MINOR))).toBe(true);
+    expect(financeCardOn(null)).toBe(false);
   });
 });

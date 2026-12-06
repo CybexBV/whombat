@@ -1,47 +1,30 @@
 /**
- * The order the phone asks Finance's questions in, one at a time: what is ready to book first (one press each, or all
- * at once), then the cards that settle the most at once (a supplier with 24 invoices, 23 documents for one person),
- * then the rest, oldest first. One small function, so the phone can take To do's own order for going through it one
- * at a time when the apps share one. Pure.
+ * The order the phone asks Finance's questions in, one at a time: To do's own walk order, the web's (`reviewOrder` in
+ * `@whombat/client/finance/review`). What is ready first, then the cards that clear the most rows (a supplier, a
+ * group, a business's receipts), then what each business's next VAT return needs, then the rest, questions before
+ * what needs a look, oldest first. Where the phone differs: a card it can't answer in place (it opens the web) comes
+ * after every card it can, in the same order among themselves. Pure.
  */
+import { type ReviewEntry, reviewOrder } from '@whombat/client/finance/review';
+import type { FinanceTodoVatLine } from '@whombat/core';
 
 /** What the order needs of a card. */
 export interface OrderedQuestion {
   key: string;
-  /** `ready`: booked in one press; `card`: one answer settles several; `rest`: everything else. */
-  stage: 'ready' | 'card' | 'rest';
-  /** How many things one answer settles. */
-  clears: number;
-  /** The day it is about (`YYYY-MM-DD`); null when it has none. */
-  date: string | null;
+  /** Where it stands in To do's walk. */
+  review: Omit<ReviewEntry, 'key'>;
+  /** Whether the phone answers it in place. */
+  native: boolean;
 }
 
-const STAGES = { ready: 0, card: 1, rest: 2 } as const;
-
-/**
- * Ready first, in To do's order; then the cards that settle the most; then the rest, oldest first (a card without a
- * day after those with one). Ties keep the order they came in, so a list read again doesn't shuffle.
- */
-export function orderFinanceQuestions<T extends OrderedQuestion>(cards: readonly T[]): T[] {
-  return cards
-    .map((card, index) => ({ card, index }))
-    .sort((a, b) => {
-      const stage = STAGES[a.card.stage] - STAGES[b.card.stage];
-      if (stage !== 0) return stage;
-      if (a.card.stage === 'card') {
-        const clears = b.card.clears - a.card.clears;
-        if (clears !== 0) return clears;
-      }
-      if (a.card.stage === 'rest') {
-        const ad = a.card.date;
-        const bd = b.card.date;
-        if (ad !== bd) {
-          if (ad === null) return 1;
-          if (bd === null) return -1;
-          return ad < bd ? -1 : 1;
-        }
-      }
-      return a.index - b.index;
-    })
-    .map(({ card }) => card);
+export function orderFinanceQuestions<T extends OrderedQuestion>(
+  cards: readonly T[],
+  vatLines: readonly Pick<FinanceTodoVatLine, 'administrationId' | 'period' | 'due'>[] = [],
+): T[] {
+  const byKey = new Map(cards.map((card) => [card.key, card] as const));
+  const walk = reviewOrder(
+    cards.map((card) => ({ key: card.key, ...card.review })),
+    vatLines,
+  ).flatMap((entry) => byKey.get(entry.key) ?? []);
+  return [...walk.filter((card) => card.native), ...walk.filter((card) => !card.native)];
 }

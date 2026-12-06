@@ -4,8 +4,20 @@
  * the web; the phone shows the money, takes receipts and answers simple questions one at a time. Pure: no React Native
  * imports, unit-tested.
  */
+import type { TodoCountsOn } from '@whombat/client/finance/review';
 import type { FinanceAdministration, FinanceBusinessFigures } from '@whombat/core';
-import { FINANCE_SAME_WAY_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_BANK_LINK_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
+  FINANCE_ONE_PAYMENT_ROW_MINOR,
+  FINANCE_RATES_BEFORE_START_MINOR,
+  FINANCE_SAME_WAY_MINOR,
+  FINANCE_SUPPLIER_CHOICE_MINOR,
+  FINANCE_TODO_SETUP_MINOR,
+  FINANCE_YEAR_END_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { mobileTranslator } from '../i18n/translate';
 import { financeDay, financeWhole } from './financeFormat';
 
@@ -22,6 +34,31 @@ export function financePhoneOn(input: {
   shown: boolean;
 }): boolean {
   return input.shown && protocolAtLeast(input.protocol, FINANCE_PHONE_MINOR);
+}
+
+/**
+ * Which of To do's cards count, each from the session minor the web's own To do counts it from, so the phone's number
+ * is the web's tab and Overview number (`todoCountsShown`).
+ */
+export function phoneTodoCountsOn(protocol: ProtocolVersion | null | undefined): TodoCountsOn {
+  const at = (minor: number) => protocolAtLeast(protocol, minor);
+  return {
+    supplierCards: at(FINANCE_SUPPLIER_CHOICE_MINOR),
+    businessGroups: at(FINANCE_ONE_PAYMENT_ROW_MINOR),
+    beforeStart: at(FINANCE_RATES_BEFORE_START_MINOR),
+    setup: at(FINANCE_TODO_SETUP_MINOR),
+    bankLinks: at(FINANCE_BANK_LINK_MINOR),
+    yearEnd: at(FINANCE_YEAR_END_MINOR),
+    receiptGroups: at(FINANCE_DOCUMENT_GUESSES_MINOR),
+  };
+}
+
+/**
+ * Whether the box answers receipts together and knows *Business card* (`receiptGroups`, `finance.itemAnswers`, the
+ * `card` answer and `said`), as on the web.
+ */
+export function financeCardOn(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, FINANCE_DOCUMENT_GUESSES_MINOR);
 }
 
 /** The businesses as the phone needs them: their short name and when they stopped. */
