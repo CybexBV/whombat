@@ -507,10 +507,19 @@ async function checks(
         : undefined;
     const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
     const missing = required.filter((name) => !reported.has(name));
-    if (missing.length)
-      return longLate
-        ? fail(services, project, m, s, commit, 'ci', { detail: `${missing.join(', ')} didn’t run` })
-        : undefined;
+    if (missing.length) {
+      if (longLate)
+        return fail(services, project, m, s, commit, 'ci', { detail: `${missing.join(', ')} didn’t run` });
+      // Named once the review is done, so the agent tells the person which check holds the step rather than guessing.
+      if (stageWaits(m) !== 'checks') return;
+      const names = missing.join(', ').slice(0, 120);
+      return noteWaiting(
+        services,
+        project,
+        m,
+        `Waiting for the required check ${names}: it hasn’t reported yet`,
+      );
+    }
     const ok = (more: { before?: number | null; after?: number | null; base?: string } = {}) =>
       services.pipeline.commit(
         stageChecked,
