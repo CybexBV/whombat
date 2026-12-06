@@ -7,8 +7,8 @@
  *   tabular tok/s, smooth 60-minute live sparkline, combined weekly capacity bar and glowing exit ports.
  * - Central & Delivery Flow Rivers (two cropped 60 fps HiDPI `<canvas>` overlays sharing one frame loop): pure
  *   left-to-right glowing cubic Bézier token streams on the left, plus right-hand testing/joining streams, amber
- *   reverse fix loops, quiet counsel arcs and vertical release/app drops on the right. Falls back cleanly to static
- *   guide paths under `prefers-reduced-motion: reduce` (software rendering on VMs) or `editing` (Settings previews).
+ *   reverse fix loops and vertical release/app drops on the right. Falls back cleanly to static guide paths under
+ *   `prefers-reduced-motion: reduce` (software rendering on VMs) or `editing` (Settings previews).
  * - Middle column: T3 Code coding threads (adapting row height cleanly from 0 to 6 threads), dedicated Whombat (Dusty)
  *   card right below T3 Code, horizontal split Council Chamber with painted burrow wall and elders, and calm Done Today
  *   list when quiet.
@@ -38,6 +38,8 @@ import {
   activeCouncilsOf,
   CODE_W,
   CODE_X,
+  councilLeadId,
+  councilStateOf,
   DASH_SECONDS,
   evalCubic,
   FLOWS_STAGE,
@@ -83,7 +85,14 @@ import {
   whole,
 } from './flowsText';
 import { cx, Face, keyed, Mark, useEnv, useScreenWords } from './parts';
-import type { DeskFlowDone, DeskFlowMaker, DeskFlowMakerId, DeskFlowsView, DeskFlowThread } from './types';
+import type {
+  DeskFlowDone,
+  DeskFlowMaker,
+  DeskFlowMakerId,
+  DeskFlowSeat,
+  DeskFlowsView,
+  DeskFlowThread,
+} from './types';
 import { appTone, type ChangeLook, changesInOrder, onItsWay, releaseLook, wayAlert } from './wayText';
 import { agoText, clockText, fillWords, screenNumberText } from './words';
 
@@ -286,22 +295,44 @@ export const FlowsView = memo(function FlowsView({
       wayStreamsOf({
         threads: v.threads,
         threadRows: threadRowMap,
-        council: shownCouncil,
-        councilBox: mid.council,
         way,
         shownChanges,
       }),
-    [v.threads, threadRowMap, shownCouncil, mid.council, way, shownChanges],
+    [v.threads, threadRowMap, way, shownChanges],
   );
+  const { shownCouncilLeadId, councilLinks } = useMemo(() => {
+    const links = new Map<string, ThreadCouncilLink>();
+    let shownId: string | undefined;
+    for (let i = 0; i < activeCouncils.length; i++) {
+      const c = activeCouncils[i];
+      if (!c) continue;
+      const leadId = councilLeadId(c, v.threads);
+      if (!leadId) continue;
+      if (i === councilIndex) {
+        shownId = leadId;
+        const st = councilStateOf(c);
+        links.set(leadId, {
+          shown: true,
+          tone: st.tone,
+          wrapping: st.wrapping,
+          round: c.round,
+          index: i,
+          count: activeCouncils.length,
+          seats: seatOrder(c.seats),
+        });
+      } else if (!links.has(leadId)) {
+        links.set(leadId, { shown: false, index: i, count: activeCouncils.length });
+      }
+    }
+    return { shownCouncilLeadId: shownId, councilLinks: links };
+  }, [activeCouncils, councilIndex, v.threads]);
   const threadOut = useMemo(() => {
-    const map = new Map<string, 'ok' | 'fix' | 'wait' | 'counsel'>();
+    const map = new Map<string, 'ok' | 'fix' | 'wait'>();
     for (const s of wayStreams) {
       const rowNode = s.nodes.find((n) => n.startsWith('row:'));
       if (!rowNode) continue;
       const id = rowNode.slice(4);
-      if (s.kind === 'counsel') {
-        if (!map.has(id)) map.set(id, 'counsel');
-      } else if (s.kind === 'fix') {
+      if (s.kind === 'fix') {
         map.set(id, 'fix');
       } else if (s.kind === 'wait') {
         map.set(id, 'wait');
@@ -311,7 +342,6 @@ export const FlowsView = memo(function FlowsView({
     }
     return map;
   }, [wayStreams]);
-  const councilLinked = wayStreams.some((s) => s.kind === 'counsel');
   const chips = useMemo(
     () =>
       way
@@ -358,6 +388,9 @@ export const FlowsView = memo(function FlowsView({
               : spotlight.type;
     const edges: [string, string][] = [];
     for (const s of streams) edges.push([`maker:${s.who}`, s.at]);
+    if (shownCouncilLeadId && threadRowMap.has(shownCouncilLeadId)) {
+      edges.push([`row:${shownCouncilLeadId}`, 'council']);
+    }
     for (const s of wayStreams) {
       if (s.kind === 'release') continue;
       const from = s.nodes[0];
@@ -371,7 +404,7 @@ export const FlowsView = memo(function FlowsView({
       }
     }
     return spotlightNodes(start, edges);
-  }, [spotlight, streams, wayStreams, way, threadRowMap]);
+  }, [spotlight, streams, wayStreams, way, threadRowMap, shownCouncilLeadId]);
 
   const ambientStyle: CSSProperties = {
     '--glow-claude': (makersById.get('claude')?.rate ?? 0) >= 0.5 ? '0.13' : '0.02',
@@ -470,6 +503,7 @@ export const FlowsView = memo(function FlowsView({
               compact={mid.compact}
               inflow={inflowOf(`row:${thread.id}`)}
               outTone={threadOut.get(thread.id)}
+              councilLink={councilLinks.get(thread.id)}
               dim={activeNodes ? !activeNodes.has(`row:${thread.id}`) : false}
               locked={v.locked === true}
               change={chips.get(thread.id)}
@@ -516,7 +550,6 @@ export const FlowsView = memo(function FlowsView({
           onNextCouncil={env.editing ? undefined : nextCouncil}
           seats={seats}
           inflow={councilIn}
-          linked={councilLinked}
           box={mid.council}
           compact={mid.compact}
           dim={activeNodes ? !activeNodes.has('council') : false}
@@ -857,6 +890,22 @@ function MakerCard({
   );
 }
 
+type ThreadCouncilLink =
+  | {
+      shown: true;
+      tone: 'ok' | 'warn';
+      wrapping: boolean;
+      round?: number | undefined;
+      index: number;
+      count: number;
+      seats: readonly DeskFlowSeat[];
+    }
+  | {
+      shown: false;
+      index: number;
+      count: number;
+    };
+
 function ThreadRow({
   t,
   top,
@@ -864,6 +913,7 @@ function ThreadRow({
   compact,
   inflow,
   outTone,
+  councilLink,
   dim,
   locked,
   change,
@@ -878,7 +928,9 @@ function ThreadRow({
   height: number;
   compact: boolean;
   inflow: readonly Flow[];
-  outTone?: 'ok' | 'fix' | 'wait' | 'counsel' | undefined;
+  outTone?: 'ok' | 'fix' | 'wait' | undefined;
+  /** Live council link when this thread leads an active council (warm glow + seat dots when shown in the chamber). */
+  councilLink?: ThreadCouncilLink | undefined;
   dim: boolean;
   locked: boolean;
   /** How the change it works on is getting on, when the builds say. */
@@ -894,6 +946,18 @@ function ThreadRow({
   const helpers = Math.min(6, t.helpers ?? 0);
   const fed = inflow.find((x) => x.who === t.who)?.who ?? inflow[0]?.who;
   const others = inflow.filter((x) => x.who !== t.who).map((x) => x.who);
+  const shownCouncil = councilLink?.shown ? councilLink : undefined;
+  const pillText = shownCouncil
+    ? shownCouncil.count > 1
+      ? `${fw.thread.council} ${shownCouncil.index + 1}/${shownCouncil.count}`
+      : shownCouncil.wrapping
+        ? fw.wrapping
+        : shownCouncil.round
+          ? `${fw.thread.council} · ${fillWords(fw.roundShort, { i: shownCouncil.round })}`
+          : fw.thread.council
+    : councilLink
+      ? `${fw.thread.council} ${councilLink.index + 1}/${councilLink.count}`
+      : fw.thread[t.state];
 
   return (
     <div
@@ -902,6 +966,7 @@ function ThreadRow({
       data-thread={t.id}
       data-fed={fed}
       data-out={outTone}
+      data-council-lead={shownCouncil?.tone}
       data-dim={dim || undefined}
       style={
         {
@@ -925,7 +990,16 @@ function ThreadRow({
       <div className={f.rowTop}>
         <span className={f.dot} />
         <span className={cx(f.title, locked && f.hidden)}>{t.title}</span>
-        <span className={f.statePill}>{fw.thread[t.state]}</span>
+        <span className={f.statePill} data-council-other={councilLink && !councilLink.shown ? '' : undefined}>
+          {pillText}
+          {shownCouncil && shownCouncil.seats.length > 0 && (
+            <span className={f.seatDots} aria-hidden="true">
+              {keyed(shownCouncil.seats, (s) => `${s.who}:${s.elder}:${s.name}`).map(([key, seat]) => (
+                <i key={key} className={f.seatDot} data-seat-pose={seat.pose} />
+              ))}
+            </span>
+          )}
+        </span>
         {since && <span className={f.since}>{since}</span>}
       </div>
       <div className={f.rowBottom}>
