@@ -8,7 +8,9 @@ import { useNavigate } from '@tanstack/react-router';
 import { FINANCE_TABS, type FinanceTab, type FinanceView } from '@whombat/client/finance';
 import { financeFileSource } from '@whombat/client/finance/photo';
 import { useFinanceUpload } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_DOCUMENT_MAX_BYTES, type FinanceAdministration, type FinanceStatus } from '@whombat/core';
+import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronDown, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,6 +19,7 @@ import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
 import { BusinessSelect, fin, TabLink, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
+import { addedFilePurpose } from './uploadPurpose';
 
 /** What the business picker offers on a page: every business together, and what waits for a business. */
 export function pickerRules(view: FinanceView): { all: boolean; staging: boolean } {
@@ -250,6 +253,8 @@ function AddMenu({
   const input = useRef<HTMLInputElement>(null);
   const { upload } = useFinanceUpload(burrow);
   const refusal = useRefusalWords();
+  // A photo goes as a receipt once the box knows receipts, as from Files.
+  const receiptsOn = protocolAtLeast(useSessionProtocol(), FINANCE_RECEIPTS_MINOR);
   const setState = onSend;
   // The file field stays once made, so the files chosen in it arrive after the menu closed.
   const [armed, setArmed] = useState(false);
@@ -268,7 +273,9 @@ function AddMenu({
         continue;
       }
       financeFileSource(file)
-        .then((source) => upload(source, { purpose: 'dossier', administrationId: business }))
+        .then((source) =>
+          upload(source, { purpose: addedFilePurpose(file, receiptsOn), administrationId: business }),
+        )
         .then(
           () => setState((s) => (s ? { ...s, sending: s.sending - 1, sent: s.sent + 1 } : s)),
           (error) => failed(refusal(error)),
