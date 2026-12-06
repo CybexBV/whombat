@@ -64,25 +64,6 @@
   opacity: 0.28;
 }
 
-.portR {
-  position: absolute;
-  top: 52%;
-  right: 0;
-  z-index: 6;
-  width: 3px;
-  height: 24px;
-  border-radius: 3px 0 0 3px;
-  background: color-mix(in srgb, var(--warn) 84%, var(--line2));
-  box-shadow: 0 0 10px 1px color-mix(in srgb, var(--warn) 65%, transparent);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.chamber[data-consensus="ok"] .portR {
-  background: color-mix(in srgb, var(--ok) 85%, var(--line2));
-  box-shadow: 0 0 10px 1px color-mix(in srgb, var(--ok) 65%, transparent);
-}
-
 .roomBg {
   position: absolute;
   inset: 0;
@@ -795,8 +776,7 @@
     box-shadow: none;
   }
   .chamber[data-active="true"]::before,
-  .chamber[data-consensus="ok"]::before,
-  .portR {
+  .chamber[data-consensus="ok"]::before {
     box-shadow: none;
   }
   .elder[data-pose="thinking"] .aura,

@@ -9,7 +9,15 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import fc from './council.module.css';
 import f from './flows.module.css';
-import { type BenchSeat, CODE_W, CODE_X, type Flow, MAKER_COLOUR, MAKER_NAME } from './flowsLayout';
+import {
+  type BenchSeat,
+  CODE_W,
+  CODE_X,
+  councilStateOf,
+  type Flow,
+  MAKER_COLOUR,
+  MAKER_NAME,
+} from './flowsLayout';
 import { elapsed, parse, shortCount, type Words } from './flowsText';
 import { cx, keyed, useEnv } from './parts';
 import type { DeskFlowCouncil, DeskFlowsView, DeskFlowWho } from './types';
@@ -60,7 +68,6 @@ export function Council({
   onNextCouncil,
   seats,
   inflow,
-  linked,
   box,
   compact,
   dim,
@@ -81,8 +88,6 @@ export function Council({
   seats: BenchSeat[];
   /** The makers' tokens flowing into this council now, the most first. */
   inflow: readonly Flow[];
-  /** True when a live counsel arc links a council-lead thread into this chamber. */
-  linked?: boolean | undefined;
   box: { y: number; h: number };
   compact: boolean;
   dim: boolean;
@@ -98,10 +103,9 @@ export function Council({
   const inflowRate = inflow.reduce((sum, x) => sum + (x.rate ?? 0), 0);
   const inflowMeasured = inflow.some((x) => x.rate !== undefined);
   const thinking = c ? seats.filter((s) => s.pose === 'thinking').length : 0;
-  const wrapping =
-    !!c && (c.wrapping === true || (thinking === 0 && seats.every((s) => s.pose !== 'waiting')));
-  const allAgreed =
-    wrapping && seats.some((s) => s.pose === 'agrees') && !seats.some((s) => s.pose === 'doubts');
+  const cState = c ? councilStateOf(c) : undefined;
+  const wrapping = cState?.wrapping ?? false;
+  const allAgreed = cState?.allAgreed ?? false;
   const consensus = allAgreed ? 'ok' : undefined;
 
   // One-off transition moments: elder answer ring burst & new-round sweep (never on first mount or while editing).
@@ -209,7 +213,6 @@ export function Council({
           onClick={onSelect}
         />
       )}
-      {linked && <span className={fc.portR} aria-hidden="true" />}
 
       <div className={fc.info}>
         <div className={fc.head}>

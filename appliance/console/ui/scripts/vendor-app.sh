@@ -49,7 +49,8 @@ show packages/avatars/README.md >"$out/avatars/README.md"
 # (osMarks.ts). The desk's server cards draw the mark the runtime names (proxmox, unraid, debian, linux…; CG-41), so
 # every mark is in the bundle; SOURCES.md says where each comes from and under which licence (THIRD_PARTY_NOTICES.md
 # has the notices).
-for f in index.ts marks.ts connectionMarks.ts osMarks.ts platformMarks.ts react.tsx; do
+for f in index.ts logoShapes.ts renderNode.ts logo.tsx marks.ts connectionMarks.ts osMarks.ts platformMarks.ts react.tsx; do
+  git -C "$repo" cat-file -e "$commit:packages/brand/src/$f" 2>/dev/null || continue
   show "packages/brand/src/$f" >"$out/brand/src/$f"
 done
 show packages/brand/assets/marks/SOURCES.md >"$out/brand/MARKS.md"
