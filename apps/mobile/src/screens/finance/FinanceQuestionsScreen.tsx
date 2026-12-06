@@ -333,7 +333,8 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
                 />
               )}
             </View>
-            {card.native ? (
+            {/* An offer is answered here or not at all: it has no page on the web. */}
+            {card.native && card.kind !== 'same_way' && card.kind !== 'same_supplier' ? (
               <Button
                 label={t('finance.q.openWeb')}
                 variant="quiet"
