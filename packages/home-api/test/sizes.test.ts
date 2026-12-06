@@ -28,7 +28,8 @@ describe('sizes', () => {
   });
 
   it('counts UTF-8 bytes, not characters', () => {
-    expect(homeJsonBytes('°C')).toBe(5);
+    for (const text of ['°C', 'Küche', '🏠', '\ud800', 'a\udc00b'])
+      expect(homeJsonBytes(text)).toBe(new TextEncoder().encode(JSON.stringify(text)).length);
   });
 
   it('leaves room around the largest answer for the link frame that carries it', () => {

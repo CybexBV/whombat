@@ -111,7 +111,8 @@ export const CpaceConfirm = B64U(PAIR_CONFIRM_TAG_BYTES);
 export const PairId = B64U(16);
 export type PairId = z.infer<typeof PairId>;
 
-const utf8 = (text: string) => new TextEncoder().encode(text);
+/** The bytes of text the schemas keep to ASCII (letters, peer ids, base64url), without `TextEncoder`. */
+const ascii = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
 
 /** CPace's `lv_cat`: each part after its length as LEB128. */
 function lvCat(...parts: Uint8Array[]): Uint8Array {
@@ -142,9 +143,13 @@ export function homePairCpaceInputs(pairing: {
   pairId: PairId;
 }): HomePairCpaceInputs {
   return {
-    prs: utf8(PairLetters.parse(pairing.letters)),
-    ci: lvCat(utf8(HOME_PAIR_CI_TAG), utf8(pairing.homeBoxPeerId), utf8(pairing.whombatPeerId)),
-    sid: utf8(PairId.parse(pairing.pairId)),
+    prs: ascii(PairLetters.parse(pairing.letters)),
+    ci: lvCat(
+      ascii(HOME_PAIR_CI_TAG),
+      ascii(PeerIdString.parse(pairing.homeBoxPeerId)),
+      ascii(PeerIdString.parse(pairing.whombatPeerId)),
+    ),
+    sid: ascii(PairId.parse(pairing.pairId)),
   };
 }
 

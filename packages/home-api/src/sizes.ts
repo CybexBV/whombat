@@ -14,9 +14,28 @@ export const HOME_LINK_FRAME_MAX_BYTES = 65_514;
  */
 export const HOME_MESSAGE_MAX_BYTES = 60_000;
 
-const encoder = new TextEncoder();
+/**
+ * The UTF-8 length of a string, counted by hand: the phone app's JavaScript engine may lack `TextEncoder`. A lone
+ * surrogate counts as U+FFFD (3 bytes), as `TextEncoder` writes it.
+ */
+function utf8Length(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+      const d = text.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        n += 4;
+        i++;
+      } else n += 3;
+    } else n += 3;
+  }
+  return n;
+}
 
 /** The size of a value as UTF-8 JSON, the way it goes over the link and the session. */
 export function homeJsonBytes(value: unknown): number {
-  return encoder.encode(JSON.stringify(value)).length;
+  return utf8Length(JSON.stringify(value));
 }
