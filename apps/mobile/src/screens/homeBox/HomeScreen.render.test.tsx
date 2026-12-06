@@ -6,7 +6,6 @@
 import { homeBoxWords } from '@whombat/client/home-box';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
-import { Text } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
@@ -15,6 +14,7 @@ import { sheetPlaces } from '../../data/places';
 import { demoHomeBox } from '../../fixtures/homeBox';
 import { useHomeHere } from '../../managed/useHomeBox';
 import { renderOnPhone } from '../../test/render';
+import { Text } from '../../theme/Text';
 import { HomeScreen } from './HomeScreen';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));

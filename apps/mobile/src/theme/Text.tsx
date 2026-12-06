@@ -1,7 +1,7 @@
 import { monoFigureParts } from '@whombat/client/i18n';
 import { nativeFontFamilies } from '@whombat/tokens';
 import type { ReactNode } from 'react';
-import { Text as RNText, type TextProps as RNTextProps } from 'react-native';
+import { Platform, Text as RNText, type TextProps as RNTextProps } from 'react-native';
 import { useTheme } from './theme';
 import { type FontFamily, type FontWeight, textMetrics } from './type';
 
@@ -47,13 +47,49 @@ export function Text({
         style,
       ]}
     >
-      {mono ? plainFigureMarks(children, nativeFontFamilies.sans[weight]) : children}
+      {mono
+        ? Platform.OS === 'ios'
+          ? tightCommas(children, size)
+          : plainFigureMarks(children, nativeFontFamilies.sans[weight])
+        : children}
     </RNText>
   );
 }
 
 /**
- * A mono text's decimal commas and lone zeros in the sans font: DM Mono's comma reads as a gap (“21 , 4”) and its
+ * On iOS a mono text's decimal commas stay in DM Mono, pulled in to the digits beside them: a nested run in another
+ * font there draws the whole number in it, not just the comma. The digit before a comma and the comma are tightened,
+ * which closes the gap on both sides of it. A lone zero keeps DM Mono's slash.
+ */
+function tightCommas(children: ReactNode, size: number): ReactNode {
+  const one = (child: ReactNode, key?: number): ReactNode => {
+    if (typeof child !== 'string' && typeof child !== 'number') return child;
+    const parts = monoFigureParts(String(child));
+    if (!parts.some((p) => p.plain && p.text === ',')) return child;
+    const out: ReactNode[] = [];
+    parts.forEach((part, i) => {
+      if (!(part.plain && part.text === ',')) {
+        out.push(part.text);
+        return;
+      }
+      // A decimal comma always follows a digit, so the part before it is text ending in one.
+      const before = out.pop();
+      const digits = typeof before === 'string' ? before : '';
+      if (digits.length > 1) out.push(digits.slice(0, -1));
+      out.push(
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, in their order
+        <RNText key={`${key ?? 0}:${i}`} style={{ letterSpacing: Math.round(-0.22 * size * 100) / 100 }}>
+          {`${digits.slice(-1)},`}
+        </RNText>,
+      );
+    });
+    return out;
+  };
+  return Array.isArray(children) ? children.map((child, i) => one(child, i)) : one(children);
+}
+
+/**
+ * On Android, a mono text's decimal commas and lone zeros in the sans font: DM Mono's comma reads as a gap (“21 , 4”) and its
  * slashed zero as “Ø” (“Ø kWh”). Only plain strings are looked at; anything else is left as it is.
  */
 function plainFigureMarks(children: ReactNode, sans: string): ReactNode {
