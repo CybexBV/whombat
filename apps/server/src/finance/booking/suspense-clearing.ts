@@ -48,6 +48,11 @@ export interface SuspenseEntryInput {
   description: string;
   answer: DraftAnswer | null;
   isFallback: boolean;
+  /**
+   * Its suspense line carries a VAT code: the VAT was taken from the document while the account is the accountant's to
+   * choose (*Let my accountant decide*, or Whombat's own draft that didn't know the account), so the VAT is a guess.
+   */
+  vatGuess?: boolean;
 }
 
 export interface ClearingMemorialLineInput {
@@ -206,6 +211,7 @@ export async function loadSuspenseClearing(
       debit: financeLines.debit,
       credit: financeLines.credit,
       lineDescription: financeLines.description,
+      vatCode: financeLines.vatCode,
       bankLineId: financeLines.bankLineId,
       documentId: financeLines.documentId,
       postingProposalVersion: financePostings.proposalVersion,
@@ -293,6 +299,9 @@ export async function loadSuspenseClearing(
         description: first.entryDescription,
         answer,
         isFallback,
+        vatGuess: entryRows.some(
+          (r) => r.accountId === accountId && r.vatCode !== null && r.vatCode !== 'none',
+        ),
       });
     }
   }
@@ -543,4 +552,22 @@ export async function vatIncomingPaymentCounts(
   }
 
   return { incomingWaiting: waitingIds.size, incomingOtherAnswers };
+}
+
+/**
+ * How many bookings dated in `[from, to]` still wait on suspense as of `to` with VAT Whombat took from the document
+ * (`vatGuess`): their VAT is a guess for the accountant to check.
+ */
+export async function vatGuessCount(
+  db: Reader,
+  adminId: string,
+  from: FinanceDate,
+  to: FinanceDate,
+): Promise<number> {
+  const suspense = await loadSuspenseClearing(db, adminId);
+  return new Set(
+    suspense.entries
+      .filter((e) => e.vatGuess && e.entryDate >= from && e.entryDate <= to && isSuspenseUnclearedAsOf(e, to))
+      .map((e) => e.entryId),
+  ).size;
 }

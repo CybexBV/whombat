@@ -289,6 +289,8 @@ export interface TodoContext {
   deadlinesOn?: boolean;
   /** Whether the box offers foreign receipt rate suggestions and before-start grouping. */
   ratesBeforeStartOn?: boolean;
+  /** Whether a receipt's question offers *Business card* (session minor 108+). */
+  cardOn?: boolean;
 }
 
 /** The account a row's draft books on, as the owner's screens name it; null without one. */
@@ -587,7 +589,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
               : { kind: 'pays_item', bankLine: asked.paidBy, itemRef: asked.itemRef },
             ...openAction,
           ]
-        : [...itemAnswerActions(asked, item.administrationId), ...openAction],
+        : [...itemAnswerActions(asked, item.administrationId, ctx.cardOn), ...openAction],
     );
   }
   // *Add receipt* sits beside *Pays an invoice* on money going out.

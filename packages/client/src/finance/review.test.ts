@@ -85,6 +85,7 @@ describe('todoCountsShown', () => {
         setup: [fact('opening_balance'), fact('earlier_returns:2026-Q3')],
         bankLinks: [{} as never],
         yearEnd: [{} as never, {} as never],
+        receiptGroups: [{ administrationId: TRADE, count: 4, receipts: [] } as never],
       },
       {
         supplierCards: true,
@@ -93,11 +94,13 @@ describe('todoCountsShown', () => {
         setup: true,
         bankLinks: true,
         yearEnd: true,
+        receiptGroups: true,
       },
     );
-    // One waiting supplier card (the chosen one is rows again), two groups, two setup facts: five more choices.
-    expect(shown).toEqual({ ready: 3, choice: 15, look: 8, reading: 2 });
-    expect(todoTotal(shown as FinanceTodoCounts)).toBe(26);
+    // One waiting supplier card (the chosen one is rows again), two groups, one receipts' card, two setup facts: six
+    // more choices.
+    expect(shown).toEqual({ ready: 3, choice: 16, look: 8, reading: 2 });
+    expect(todoTotal(shown as FinanceTodoCounts)).toBe(27);
   });
 
   it('leaves out what this app doesn’t show, and adds other parts’ cards', () => {

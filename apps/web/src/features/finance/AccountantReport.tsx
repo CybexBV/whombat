@@ -73,6 +73,8 @@ export function AccountantReport({
           ]
             .filter(Boolean)
             .join(' · '),
+          // Left for the accountant with the invoice's own VAT: that VAT is a guess for them to check.
+          ...(item.vatGuess ? { warn: t('fin.acct.vatGuess') } : {}),
           amount: { cents: item.debit - item.credit, currency },
         };
       case 'suspense_unpaired_memorial':
@@ -378,7 +380,10 @@ export function AccountantReport({
 
   return (
     <div data-finance-accountant="">
-      {report.suspenseZeroHint || report.suspensePairedByAmount || report.korTurnoverNote ? (
+      {report.suspenseZeroHint ||
+      report.suspensePairedByAmount ||
+      report.korTurnoverNote ||
+      report.vatGuesses ? (
         <div className={css.acctNotes}>
           {report.suspenseZeroHint ? (
             <Notice warn>
@@ -393,6 +398,13 @@ export function AccountantReport({
           {report.korTurnoverNote ? (
             <Notice warn>
               <span data-acct-kor-note="">{t('fin.fig.vatKorLimit')}</span>
+            </Notice>
+          ) : null}
+          {report.vatGuesses ? (
+            <Notice>
+              <span data-acct-vat-guesses={report.vatGuesses}>
+                {fmt.tp('fin.vatGuesses', report.vatGuesses)}
+              </span>
             </Notice>
           ) : null}
         </div>

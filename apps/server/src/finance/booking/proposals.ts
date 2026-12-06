@@ -20,6 +20,7 @@ import type {
 import {
   creditNoteTakesNoInputVat,
   documentVatTotal,
+  fitsSupplierAccount,
   isNoVatScheme,
   isReverseCharge,
   reverseChargeRateOf,
@@ -895,8 +896,9 @@ async function learnDefaults(
   const accountOf = new Map(chart.map((a) => [a.code, a]));
   const onSide = (code: string) => {
     const account = accountOf.get(code);
-    if (!account || account.role !== null) return false;
-    return sale ? account.type === 'revenue' : account.type === 'expense' || account.type === 'asset';
+    if (!account) return false;
+    // A purchase may teach the bank-costs account too: a payment provider's invoices are bank costs.
+    return sale ? account.role === null && account.type === 'revenue' : fitsSupplierAccount(account);
   };
   const main = proposal.lines
     .filter((l) => !l.itemRef && onSide(l.accountCode))

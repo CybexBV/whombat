@@ -60,6 +60,7 @@ import { vatAccountantItems } from '../vat-filing/accountant';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import {
   type AdministrationRow,
+  readsFinanceDocumentGuesses,
   readsFinanceReceipts,
   readsFinanceRematch,
   readsFinanceVatFiled,
@@ -162,6 +163,9 @@ async function readAccountantReport(
   const openSuspenseInPeriod = suspense.entries.filter(
     (e) => e.entryDate >= from && e.entryDate <= to && isSuspenseUnclearedAsOf(e, to),
   );
+  // A booking whose VAT was taken from the document while its account waits says so, and is counted (an app that reads it).
+  const guessesOn = readsFinanceDocumentGuesses(protocolMinor);
+  const vatGuesses = new Set(openSuspenseInPeriod.flatMap((e) => (e.vatGuess ? [e.entryId] : []))).size;
   for (const e of openSuspenseInPeriod) {
     items.push({
       kind: 'suspense_open',
@@ -177,6 +181,7 @@ async function readAccountantReport(
       description: e.description,
       answer: e.answer,
       isFallback: e.isFallback,
+      ...(guessesOn && e.vatGuess ? { vatGuess: true as const } : {}),
     });
   }
 
@@ -265,6 +270,7 @@ async function readAccountantReport(
       admin.startDate,
     ),
     items,
+    ...(guessesOn ? { vatGuesses } : {}),
   };
 }
 

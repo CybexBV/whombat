@@ -1291,6 +1291,11 @@ export const VatReport = z.object({
   vatScheme: VatPeriodScheme.nullable().optional(),
   /** A `changed` period's regular return and incidental VAT apart (only for such a period; omitted below FINANCE_VAT_SCHEME_MINOR). */
   split: VatReturnSplit.optional(),
+  /**
+   * Bookings of the period waiting on suspense whose VAT was taken from the document, a guess for the accountant to
+   * check (*Let my accountant decide*; omitted below FINANCE_DOCUMENT_GUESSES_MINOR).
+   */
+  vatGuesses: z.number().int().min(0).optional(),
 });
 export type VatReport = z.infer<typeof VatReport>;
 

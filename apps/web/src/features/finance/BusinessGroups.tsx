@@ -4,7 +4,8 @@
  * businesses (“23 invoices are addressed to Sam de Vries, not to a business”), else invoices from the same supplier
  * (“Zonneplan Energie · 12 invoices”). The card names the suppliers, lists a few invoices and opens to all of them, where
  * the owner unticks the ones that aren't alike; each business and *Private* answer the ticked ones in one tap
- * (`finance.dossiersAnswerGroup`). The business whose account paid the most of them comes first, as evidence only.
+ * (`finance.dossiersAnswerGroup`). The business whose account paid the most of them comes first, as evidence only; from
+ * session minor 108 the card says Whombat's reasons for each choice (`why`) and the likely one comes first, outlined.
  * A card stands for its questions (a box from `FINANCE_ONE_PAYMENT_ROW_MINOR`): they leave the list, which shows them as
  * rows only where it is narrowed to that question or to one return's period. An older box keeps them as rows too.
  */
@@ -19,7 +20,11 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { administrationActiveOn } from '@whombat/core/finance';
-import { FINANCE_BUSINESS_GROUPS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_BUSINESS_GROUPS_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
@@ -27,7 +32,14 @@ import css from './BusinessGroups.module.css';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
 import { DossierLink, fin, useRefusalWords } from './parts';
-import { businessesToOffer, groupAnswerDossiers, groupSuppliers, paidByBusiness } from './whichBusinessModel';
+import {
+  businessesToOffer,
+  groupAnswerDossiers,
+  groupSuppliers,
+  likelyChoice,
+  paidByBusiness,
+  reasonLines,
+} from './whichBusinessModel';
 
 const f = api.finance;
 
@@ -120,10 +132,14 @@ export function GroupCard({
   const line = by === 'addressee' ? t('fin.group.from', { suppliers: list }) : t('fin.group.supplierLine');
   const [topPayer] = paidByBusiness(group);
   const payer = topPayer ? admins.find((a) => a.id === topPayer[0]) : undefined;
+  // Whombat's reasons, when the box gives them, name the payer among others and point to the likely choice.
+  const why = protocolAtLeast(useSessionProtocol(), FINANCE_DOCUMENT_GUESSES_MINOR) ? group.why : undefined;
+  const reasons = reasonLines(why, admins, (key, n, values) => tp(key as never, n, values));
+  const likely = why ? likelyChoice(why) : (payer?.id ?? null);
   // Only businesses each of its invoices can be for: one stopped before any of their days is left out.
   const offered = businessesToOffer(
     admins.filter((a) => group.dossiers.every((d) => administrationActiveOn(a, d.issueDate))),
-    payer?.id ?? null,
+    likely,
   );
   const ticked = groupAnswerDossiers(group, leftOut);
   const shown = open ? dossiers : dossiers.slice(0, SHORT);
@@ -239,7 +255,13 @@ export function GroupCard({
         ) : null}
       </div>
       <div className={css.notes}>
-        {payer && topPayer ? (
+        {why ? (
+          reasons.map((r) => (
+            <p key={r.key} data-group-why={r.for}>
+              {r.words}
+            </p>
+          ))
+        ) : payer && topPayer ? (
           <p data-group-paid={payer.id}>{tp('fin.group.paid', topPayer[1], { business: payer.name })}</p>
         ) : null}
         {waiting > dossiers.length ? <p>{tp('fin.group.bound', dossiers.length)}</p> : null}
@@ -265,7 +287,7 @@ export function GroupCard({
           <button
             key={a.id}
             type="button"
-            className={cx(fin.btn, a.id === payer?.id && fin.suggested)}
+            className={cx(fin.btn, a.id === likely && fin.suggested)}
             disabled={pending || ticked.length === 0}
             data-group-business={a.id}
             onClick={() => void answer({ to: 'business', administrationId: a.id })}
@@ -275,7 +297,7 @@ export function GroupCard({
         ))}
         <button
           type="button"
-          className={cx(fin.btn, pg.ghost)}
+          className={cx(fin.btn, pg.ghost, likely === 'private' && fin.suggested)}
           disabled={pending || ticked.length === 0}
           data-group-private=""
           onClick={() => void answer({ to: 'private' })}

@@ -8,6 +8,7 @@ import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_ASSISTANT } from './en-finance-assistant';
 import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_GROUPS } from './en-finance-groups';
+import { EN_FINANCE_GUESSES } from './en-finance-guesses';
 import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
 import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_MONEY_PICTURE } from './en-finance-money-picture';
@@ -1397,4 +1398,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_MONEY_PICTURE,
   ...EN_FINANCE_START,
   ...EN_FINANCE_ASSISTANT,
+  ...EN_FINANCE_GUESSES,
 } as const;

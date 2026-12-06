@@ -220,6 +220,8 @@ export const AccountantReportItem = z.discriminatedUnion('kind', [
     description: Text(200),
     answer: DraftAnswer.nullable(),
     isFallback: z.boolean(),
+    /** Its VAT was taken from the document while the account waits: a guess to check (from session minor 108). */
+    vatGuess: z.literal(true).optional(),
   }),
   z.object({
     kind: z.literal('suspense_unpaired_memorial'),
@@ -482,5 +484,7 @@ export const FinanceAccountantReport = z.object({
   /** True when `vatFiling === 'kor'` so the list reminds about the €20,000 turnover limit. */
   korTurnoverNote: z.boolean(),
   items: z.array(AccountantReportItem),
+  /** How many of the bookings waiting on suspense have VAT that is a guess to check (from session minor 108). */
+  vatGuesses: z.number().int().min(0).optional(),
 });
 export type FinanceAccountantReport = z.infer<typeof FinanceAccountantReport>;

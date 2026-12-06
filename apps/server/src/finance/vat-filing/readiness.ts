@@ -13,6 +13,7 @@ import { computeCompleteUpTo, packagePeriodForVatPeriod, periodRange } from '@wh
 import { and, eq, gte, inArray, isNull, lte, not, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeBankLines, financeDossiers } from '../../db/schema/index';
+import { vatGuessCount } from '../booking/suspense-clearing';
 import { dayIn } from '../dates';
 import { datedBeforeStartSql } from '../documents/before-start';
 import { compareFigures, comparisonView, storedDifferences } from '../reports/comparison';
@@ -27,19 +28,6 @@ import { type CadenceOn, vatCadence } from './movement';
 type StatementSpanAccount = Awaited<ReturnType<typeof bankStatementSpans>>[number];
 
 type Reader = Db | Tx;
-
-/**
- * Seam for counting posted bookings in `[from, to]` whose VAT is a guess for the accountant to check (wired at merge
- * when builder D's VAT-guess marker lands). Returns 0 until then.
- */
-export async function periodVatGuessCount(
-  _db: Reader,
-  _adminId: string,
-  _from: FinanceDate,
-  _to: FinanceDate,
-): Promise<number> {
-  return 0;
-}
 
 /** Days of a VAT period up to the stop day of a business that stopped within it. */
 function periodDays(
@@ -139,7 +127,7 @@ export async function periodReadinessOf(
     loadWaitingDocs(),
     loadReviewLines(),
     comparisonReadiness(db, admin, period),
-    periodVatGuessCount(db, admin.id, days.from, days.to),
+    vatGuessCount(db, admin.id, days.from, days.to),
   ]);
 
   const noBankAccounts = spans.length === 0;

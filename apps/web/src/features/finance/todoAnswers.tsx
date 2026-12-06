@@ -20,6 +20,7 @@ import { sureAnswerBody } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
@@ -739,6 +740,7 @@ export function useTodoContext(
     receiptsOn: protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR),
     deadlinesOn: protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR),
     ratesBeforeStartOn: protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR),
+    cardOn: protocolAtLeast(protocol, FINANCE_DOCUMENT_GUESSES_MINOR),
   };
 }
 

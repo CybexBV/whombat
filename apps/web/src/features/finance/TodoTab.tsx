@@ -36,6 +36,7 @@ import {
   FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -57,11 +58,12 @@ import { runBookAll } from './bookAll';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { EmptyCard, fin, Notice, useRefusalWords } from './parts';
+import { ReceiptGroups, useReceiptGroupsOn } from './ReceiptGroups';
 import { ReviewLink } from './ReviewLink';
 import { bookAllCount, bookAllFollowers } from './receiptModel';
 import { SameSupplierOffer, withSame } from './SameSupplierOffer';
 import { isSameWayAsk, SameWayOffer, sameWayAsk } from './SameWayOffer';
-import { SupplierCard, useSupplierCardsOn } from './SupplierCards';
+import { SupplierCard, SupplierSuggestions, useSupplierCardsOn, useSupplierGuessesOn } from './SupplierCards';
 import { type FinanceSearch, STAGING } from './search';
 import calm from './TodoCalm.module.css';
 import { SetupTodo, VatReturnTodo } from './TodoTop';
@@ -155,14 +157,15 @@ export interface TodoCardProps {
 
 /**
  * The grouped work other parts of Finance put in To do, after *Ready to book*, each in its own folded section
- * (`TodoFold`), in this order: the suppliers' cards, the “Which business?” groups, then (other parts add theirs here)
- * the payment groups and the receipts asking how they were paid, and last the documents from before each business's
- * books. Each decides whether it shows beside a filter and renders nothing when it has nothing to say.
+ * (`TodoFold`), in this order: the suppliers' cards, the “Which business?” groups, (the payment groups mount here) the
+ * receipts asking how they were paid, and last the documents from before each business's books. Each decides whether
+ * it shows beside a filter and renders nothing when it has nothing to say.
  */
 export const TODO_CARDS: readonly { name: string; Card: ComponentType<TodoCardProps> }[] = [
   { name: 'SupplierCards', Card: SupplierCardsSlot },
   { name: 'BusinessGroupCards', Card: BusinessGroupCards },
-  // Payment groups by party mount here, then the receipts asking how they were paid.
+  // Payment groups by party mount here.
+  { name: 'ReceiptGroupCards', Card: ReceiptGroupCards },
   { name: 'BeforeStartCards', Card: BeforeStartCards },
 ];
 
@@ -282,10 +285,13 @@ function BeforeStartCards({ burrow, admins, search, first, fmt, folds }: TodoCar
  */
 function SupplierCardsSlot({ burrow, admins, search, first, fmt, folds }: TodoCardProps) {
   const on = useSupplierCardsOn();
+  const guessesOn = useSupplierGuessesOn();
   if (!on || search.reason || search.only) return null;
   const cards = first.find((p) => p.supplierCards)?.supplierCards ?? [];
   if (cards.length === 0) return null;
   const invoices = cards.reduce((n, c) => n + c.documents, 0);
+  const businessOf = (card: (typeof cards)[number]) =>
+    !search.admin ? (admins.find((a) => a.id === card.administrationId)?.name ?? null) : null;
   return (
     <TodoFold
       name="suppliers"
@@ -294,15 +300,15 @@ function SupplierCardsSlot({ burrow, admins, search, first, fmt, folds }: TodoCa
       items={cards}
       folds={folds}
       fmt={fmt}
+      lead={<SupplierSuggestions burrow={burrow} cards={cards} businessOf={businessOf} fmt={fmt} />}
       render={(shown) =>
         shown.map((card) => (
           <SupplierCard
             key={`${card.administrationId}|${card.counterpartyId}`}
             burrow={burrow}
             card={card}
-            business={
-              !search.admin ? (admins.find((a) => a.id === card.administrationId)?.name ?? null) : null
-            }
+            business={businessOf(card)}
+            folds={guessesOn}
             fmt={fmt}
           />
         ))
@@ -332,6 +338,37 @@ function BusinessGroupCards({ burrow, admins, search, first, fmt, folds }: TodoC
       folds={folds}
       fmt={fmt}
       render={(shown) => <BusinessGroups burrow={burrow} groups={shown} admins={admins} fmt={fmt} />}
+    />
+  );
+}
+
+/**
+ * The receipts that ask how they were paid, one card per business (from the guesses minor); not beside an Inbox item's
+ * filter, where the box shows their rows instead.
+ */
+function ReceiptGroupCards({ burrow, admins, search, first, fmt, folds }: TodoCardProps) {
+  const on = useReceiptGroupsOn();
+  if (!on || search.reason || search.only) return null;
+  const groups = first.find((p) => p.receiptGroups)?.receiptGroups ?? [];
+  if (groups.length === 0) return null;
+  const receipts = groups.reduce((n, g) => n + g.count, 0);
+  return (
+    <TodoFold
+      name="receipt_groups"
+      title={fmt.t('fin.calm.receipts.title')}
+      count={fmt.tp('fin.calm.receipts', receipts)}
+      items={groups}
+      folds={folds}
+      fmt={fmt}
+      render={(shown) => (
+        <ReceiptGroups
+          burrow={burrow}
+          groups={shown}
+          admins={admins}
+          showBusiness={!search.admin}
+          fmt={fmt}
+        />
+      )}
     />
   );
 }
@@ -577,6 +614,11 @@ export function TodoTab({
     !needs
       ? (first.find((p) => p.businessGroups)?.businessGroups ?? [])
       : [];
+  // The receipts' cards, as `ReceiptGroupCards` shows them: a card stands for its receipts.
+  const receiptGroups =
+    useReceiptGroupsOn() && !search.reason && !search.only
+      ? (first.find((p) => p.receiptGroups)?.receiptGroups ?? [])
+      : [];
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -602,6 +644,7 @@ export function TodoTab({
     bankLinks.length === 0 &&
     supplierCards.length === 0 &&
     (businessGroups.length === 0 || admins.length === 0) &&
+    receiptGroups.length === 0 &&
     setup.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.

@@ -13,7 +13,7 @@ import { FINANCE_BANK_LINK_COMMANDS } from '../bank-link/commands';
 import { financePairPayments, financePurchasePair } from '../booking/pairs-command';
 import { financeRematchItems } from '../booking/rematch';
 import { financeStoreFxRates } from '../fx/rates';
-import { financeItemAnswer } from '../receipts/items';
+import { financeItemAnswer, financeItemAnswers } from '../receipts/items';
 import { financeReceiptType } from '../receipts/type';
 import { FINANCE_VAT_FILING_COMMANDS } from '../vat-filing/commands';
 import { FINANCE_BANK_COMMANDS } from './bank';
@@ -43,6 +43,7 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   ...FINANCE_SETUP_COMMANDS,
   financeReceiptType,
   financeItemAnswer,
+  financeItemAnswers,
   financeRematchItems,
   financePurchasePair,
   financePairPayments,

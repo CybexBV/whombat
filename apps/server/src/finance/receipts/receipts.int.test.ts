@@ -30,7 +30,7 @@ import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { startFinance } from '../start';
 import { bookedEntryOf } from './items';
-import { askFor, receiptsWorld, typed } from './receipts-world';
+import { receiptsWorld, typed } from './receipts-world';
 
 const t = useTestServer({ seed: true, app: true });
 const {
@@ -44,6 +44,7 @@ const {
   seedBankLine,
   accountByCode,
   todo,
+  askOf,
   answer,
   book,
   bookedLines,
@@ -169,7 +170,7 @@ describe('typing a receipt', () => {
     );
     await approve(after);
     // Paid from the bank: nothing asks how it was paid.
-    expect(askFor((await todo()).items, out.dossier.id)).toBeUndefined();
+    expect(await askOf(out.dossier.id)).toBeUndefined();
   });
 
   it('lists a typed receipt of the line’s amount in the line’s picker of receipts', async () => {
@@ -218,9 +219,8 @@ describe('how a receipt was paid', () => {
   });
 
   it('asks once statements cover the receipt, and not an app before minor 62', async () => {
-    const asks = (await todo()).items.filter((i) => i.kind === 'item');
-    for (const id of [ownMoney, cash, cashAgain, notReceipt, fuel]) expect(askFor(asks, id)).toBeTruthy();
-    expect(askFor(asks, ownMoney)?.itemAsk).toMatchObject({
+    for (const id of [ownMoney, cash, cashAgain, notReceipt, fuel]) expect(await askOf(id)).toBeTruthy();
+    expect(await askOf(ownMoney)).toMatchObject({
       documentKind: 'receipt',
       open: 3630,
       ownMoney: { role: 'current_account' },
@@ -228,7 +228,7 @@ describe('how a receipt was paid', () => {
       fuelVat: null,
       paidBy: null,
     });
-    expect(askFor(asks, fuel)?.itemAsk?.fuelVat).toBe(1050);
+    expect((await askOf(fuel))?.fuelVat).toBe(1050);
     const old = await todo(FINANCE_RECEIPTS_MINOR - 1);
     expect(old.items.some((i) => (i.kind as string) === 'item')).toBe(false);
   });
@@ -240,7 +240,7 @@ describe('how a receipt was paid', () => {
     expect(proposal.origin).toEqual({ kind: 'item_answer', answer: 'own_money' });
     expect(proposal.lines.map((l: { accountCode: string }) => l.accountCode)).toContain('0700');
     // The draft reserves the item: the question is gone.
-    expect(askFor((await todo()).items, ownMoney)).toBeUndefined();
+    expect(await askOf(ownMoney)).toBeUndefined();
     await approve(proposal);
   });
 
@@ -300,7 +300,7 @@ describe('how a receipt was paid', () => {
     expect(row?.status).toBe('not_invoice');
     const reversals = await db().select().from(financeEntries).where(eq(financeEntries.adminId, w.adminId));
     expect(reversals.some((e) => e.reversesEntryId !== null)).toBe(true);
-    expect(askFor((await todo()).items, notReceipt)).toBeUndefined();
+    expect(await askOf(notReceipt)).toBeUndefined();
   });
 
   it('takes fuel’s VAT out only when its own-money payment is booked', async () => {
@@ -316,7 +316,7 @@ describe('how a receipt was paid', () => {
     const rejected = await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: draft.version });
     expect(rejected.statusCode, rejected.body).toBe(200);
     expect(await entries()).toBe(before);
-    expect(askFor((await todo()).items, fuel)?.itemAsk?.fuelVat).toBe(1050);
+    expect((await askOf(fuel))?.fuelVat).toBe(1050);
     expect((await bookedLines(fuel)).some((l) => l.vatCode === 'nl_high')).toBe(true);
 
     const again = await answer(fuel, { answer: 'own_money' });
@@ -369,7 +369,7 @@ describe('how a receipt was paid', () => {
   });
 
   it('refuses an answer when what is open changed', async () => {
-    const ask = askFor((await todo()).items, wrongOpen)?.itemAsk;
+    const ask = await askOf(wrongOpen);
     expect(ask).toBeTruthy();
     const res = await call('POST', '/items/answer', {
       administrationId: w.adminId,

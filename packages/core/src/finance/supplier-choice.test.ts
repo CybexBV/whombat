@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InvoiceFields, ProposalLine } from '../domain/finance.js';
+import { SUPPLIER_CHOICE_KEYS_BEFORE_MORE } from '../domain/finance-supplier-choice.js';
 import {
   type BookingAccount,
   type BookingCounterparty,
@@ -12,11 +13,13 @@ import {
   choiceOfAccount,
   commonDutchCode,
   fitsSupplierAccount,
+  isPlainSupplierChoice,
   reverseChargeRateOf,
   SUPPLIER_CHOICE_ACCOUNTS,
   SUPPLIER_CHOICE_ORDER,
   supplierAccountOpen,
   supplierChoiceRule,
+  supplierChoiceTemplateAccount,
   supplierChoiceVat,
 } from './supplier-choice.js';
 
@@ -76,15 +79,30 @@ function afterChoice(
 
 describe('the plain choices', () => {
   it('each books on an account of the chart template that a supplier’s invoice may take', () => {
-    const template = chartTemplate('nl_small_business');
-    for (const choice of SUPPLIER_CHOICE_ORDER) {
-      if (choice === 'other' || choice === 'for_accountant') continue;
-      const wanted = SUPPLIER_CHOICE_ACCOUNTS[choice];
-      const there = template.find((a) => a.code === wanted.code);
-      expect(there, choice).toMatchObject({ name: wanted.name, type: wanted.type, role: null });
-      expect(fitsSupplierAccount({ type: wanted.type, role: null }), choice).toBe(true);
+    for (const form of ['bv', 'eenmanszaak', null] as const) {
+      const template = chartTemplate(form === 'eenmanszaak' ? 'nl_eenmanszaak' : 'nl_small_business');
+      for (const choice of SUPPLIER_CHOICE_ORDER) {
+        if (!isPlainSupplierChoice(choice)) continue;
+        const wanted = SUPPLIER_CHOICE_ACCOUNTS[choice];
+        const there = template.find((a) => a.code === wanted.code);
+        expect(there, `${form} ${choice}`).toMatchObject({ name: wanted.name, type: wanted.type });
+        expect(fitsSupplierAccount(there as NonNullable<typeof there>), `${form} ${choice}`).toBe(true);
+        expect(supplierChoiceTemplateAccount(choice, form)).toMatchObject({
+          code: wanted.code,
+          name: wanted.name,
+        });
+      }
     }
-    expect(SUPPLIER_CHOICE_ORDER.slice(-2)).toEqual(['other', 'for_accountant']);
+    expect(SUPPLIER_CHOICE_ORDER.slice(-3)).toEqual(['private', 'other', 'for_accountant']);
+    expect(SUPPLIER_CHOICE_ORDER).toHaveLength(19);
+  });
+
+  it('offers the newer choices only from minor 108, and none of them books for *Private*', () => {
+    const newer = SUPPLIER_CHOICE_ORDER.filter((c) => !SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(c));
+    expect(newer.sort()).toEqual(
+      ['bank_costs', 'car', 'food', 'freelancers', 'marketing', 'private', 'rent', 'training'].sort(),
+    );
+    expect(isPlainSupplierChoice('private')).toBe(false);
   });
 
   it('names an account by the template’s code and name, else by its name, else not at all', () => {
@@ -93,10 +111,12 @@ describe('the plain choices', () => {
     expect(choiceOfAccount({ code: '4220', name: 'Something of my own' })).toBeNull();
   });
 
-  it('takes no account with a role as a supplier’s account, as a booking never teaches one', () => {
+  it('takes no account with a role as a supplier’s account but bank costs, as a booking teaches them', () => {
     expect(fitsSupplierAccount({ type: 'asset', role: 'suspense' })).toBe(false);
     expect(fitsSupplierAccount({ type: 'asset', role: 'bank' })).toBe(false);
-    expect(fitsSupplierAccount({ type: 'expense', role: 'bank_costs' })).toBe(false);
+    // The bank's own costs are an ordinary cost: a payment provider's invoices book there.
+    expect(fitsSupplierAccount({ type: 'expense', role: 'bank_costs' })).toBe(true);
+    expect(fitsSupplierAccount({ type: 'asset', role: 'bank_costs' })).toBe(false);
     expect(fitsSupplierAccount({ type: 'revenue', role: null })).toBe(false);
     expect(fitsSupplierAccount({ type: 'asset', role: null })).toBe(true);
   });

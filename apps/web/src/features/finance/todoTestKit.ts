@@ -9,7 +9,14 @@ import { burrow } from '@whombat/fixtures';
 type User = ReturnType<typeof userEvent.setup>;
 
 /** Every folded part of To do and of the line of what comes up. */
-export const TODO_FOLDS = ['suppliers', 'business_groups', 'before_start', 'setup', 'vat_return'] as const;
+export const TODO_FOLDS = [
+  'suppliers',
+  'business_groups',
+  'receipt_groups',
+  'before_start',
+  'setup',
+  'vat_return',
+] as const;
 
 /** Opens To do's folded sections on this browser before the app renders, as an owner who opened them once. */
 export function openTodoFolds(names: readonly string[] = TODO_FOLDS, slug: string = burrow.slug) {

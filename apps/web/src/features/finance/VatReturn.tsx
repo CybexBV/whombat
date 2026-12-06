@@ -229,6 +229,12 @@ export function VatReturn({
           </span>
         </Notice>
       ) : null}
+      {/* Bookings left for the accountant with the invoice's own VAT: their VAT is counted, but only as a guess. */}
+      {report.vatGuesses ? (
+        <Notice>
+          <span data-vat-guesses={report.vatGuesses}>{fmt.tp('fin.vatGuesses', report.vatGuesses)}</span>
+        </Notice>
+      ) : null}
       {/* Ready for your accountant checklist for this period (minor 109+), including open periods. */}
       {filingView.data?.readiness ? (
         <PeriodReadiness burrow={burrow} admin={admin} readiness={filingView.data.readiness} fmt={fmt} />

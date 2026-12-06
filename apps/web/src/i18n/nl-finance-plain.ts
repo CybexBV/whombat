@@ -44,6 +44,8 @@ export const NL_FINANCE_PLAIN = {
   'fin.cat.1450': 'Nog te ontvangen bedragen',
   'fin.cat.1700': 'Nog te betalen kosten',
   'fin.cat.4030': 'Overige personeelskosten',
+  'fin.cat.4040': 'Opleidingskosten',
+  'fin.cat.4050': 'Inhuur van derden',
   'fin.cat.4100': 'Huur',
   'fin.cat.4110': 'Gas, water en elektra',
   'fin.cat.4200': 'Kantoorbenodigdheden',

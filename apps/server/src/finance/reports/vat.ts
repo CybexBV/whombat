@@ -27,13 +27,18 @@ import {
 import { and, eq, gte, inArray, lte, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
-import { vatIncomingPaymentCounts } from '../booking/suspense-clearing';
+import { vatGuessCount, vatIncomingPaymentCounts } from '../booking/suspense-clearing';
 import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { entryInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError } from '../module';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import { type AdministrationRow, readsFinanceAnswers, readsFinanceVatScheme } from '../views';
+import {
+  type AdministrationRow,
+  readsFinanceAnswers,
+  readsFinanceDocumentGuesses,
+  readsFinanceVatScheme,
+} from '../views';
 
 type Reader = Db | Tx;
 
@@ -134,8 +139,13 @@ export async function vatReport(
   const rest = afterReviewCursor(review, cursor);
   const page = rest.slice(0, REVIEW_PAGE);
   const last = page.at(-1);
+  // The bookings whose VAT the accountant still has to check, for the return's one line about them.
+  const vatGuesses = readsFinanceDocumentGuesses(protocolMinor)
+    ? await vatGuessCount(db, administration.id, report.from, report.to)
+    : undefined;
   return {
     ...report,
+    ...(vatGuesses !== undefined ? { vatGuesses } : {}),
     toReview: page.map(({ lineId, entryId, reason }) => ({ lineId, entryId, reason })),
     toReviewCount: review.length,
     toReviewNext: rest.length > page.length && last ? reviewCursor(last) : null,

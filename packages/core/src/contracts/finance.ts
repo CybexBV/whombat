@@ -103,7 +103,11 @@ import { financeSupplierChoiceEndpoints } from './finance-supplier-choice.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
 import { financeVatFilingEndpoints } from './finance-vat-filing.js';
-import { FinancePaidFrom, financeWhichBusinessEndpoints } from './finance-which-business.js';
+import {
+  FinanceBusinessReasons,
+  FinancePaidFrom,
+  financeWhichBusinessEndpoints,
+} from './finance-which-business.js';
 import { financeYearEndEndpoints } from './finance-year-end.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
@@ -527,6 +531,8 @@ export const FinanceDossierAnswer = z.object({
    * as To do pairs them. Evidence only, never an answer. Absent otherwise and below `FINANCE_BUSINESS_GROUPS_MINOR`.
    */
   paidFrom: FinancePaidFrom.optional(),
+  /** Why each “Which business?” choice, while it asks; absent otherwise and below `FINANCE_DOCUMENT_GUESSES_MINOR`. */
+  businessReasons: FinanceBusinessReasons.optional(),
   /**
    * AI-reading consent state from the document's source businesses while it still waits for a business: consented
    * across every business the source serves, off for named businesses, or differing in model or place (omitted once

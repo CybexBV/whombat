@@ -43,6 +43,8 @@ export const EN_FINANCE_PLAIN = {
   'fin.cat.1450': 'Amounts still to come in',
   'fin.cat.1700': 'Costs still to pay',
   'fin.cat.4030': 'Other staff costs',
+  'fin.cat.4040': 'Training and courses',
+  'fin.cat.4050': 'Freelancers and contractors',
   'fin.cat.4100': 'Rent',
   'fin.cat.4110': 'Energy and water',
   'fin.cat.4200': 'Office supplies',

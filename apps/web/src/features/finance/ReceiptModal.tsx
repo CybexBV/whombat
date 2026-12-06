@@ -26,11 +26,16 @@ import type {
   FinanceAdministration,
   FinanceAiReadState,
   FinanceDossier,
+  ReceiptPaidWith,
   ReceiptRate,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { bankLineName, CURRENCY_EXPONENTS } from '@whombat/core/finance';
-import { FINANCE_AI_READING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_AI_READING_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import {
@@ -403,6 +408,8 @@ function DossierReceipt({
 }) {
   const { t } = fmt;
   const type = useFinanceChange(burrow, f.receiptType);
+  // From the guesses minor the form asks how it was paid, when the owner knows it.
+  const paidWithOn = protocolAtLeast(useSessionProtocol(), FINANCE_DOCUMENT_GUESSES_MINOR);
   const [business, setBusiness] = useState<string | undefined>(dossier.administrationId ?? undefined);
   const [noBusiness, setNoBusiness] = useState(false);
   const chosen = admin ?? admins.find((a) => a.id === business);
@@ -445,6 +452,7 @@ function DossierReceipt({
         busy={type.isPending}
         error={type.error}
         fmt={fmt}
+        paidWith={paidWithOn ? (dossier.receipt?.paidWith ?? 'unknown') : undefined}
         onCancel={onClose}
         onSave={(receipt) => {
           if (!chosen) return setNoBusiness(true);
@@ -487,6 +495,7 @@ function ReceiptFields({
   busy,
   error,
   fmt,
+  paidWith: paidWithFirst,
   onCancel,
   onSave,
 }: {
@@ -511,10 +520,16 @@ function ReceiptFields({
   busy: boolean;
   error: unknown;
   fmt: FinanceFormat;
+  /**
+   * How it was paid, as the form starts: the question shows only with it (a receipt's own form on a box from the
+   * guesses minor; *Add receipt* knows its bank line already).
+   */
+  paidWith?: ReceiptPaidWith | 'unknown' | undefined;
   onCancel: () => void;
   onSave: (receipt: Typed) => void;
 }) {
   const { t } = fmt;
+  const [paidWith, setPaidWith] = useState(paidWithFirst);
   const tr = (key: string, values?: Record<string, string>) => t(key as never, values);
   const [form, setForm] = useState(initial);
   const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(() => new Set(aiFields ?? []));
@@ -601,7 +616,7 @@ function ReceiptFields({
     const read = readReceiptForm(form, (Date.now() - opened.current) / 1000, aiUsed);
     if (!read.ok) return setProblem(tr(RECEIPT_PROBLEM_KEY[read.problem]));
     setProblem(null);
-    onSave(read.receipt);
+    onSave(paidWith && paidWith !== 'unknown' ? { ...read.receipt, paidWith } : read.receipt);
   };
 
   const seg = <V extends string>(
@@ -777,6 +792,19 @@ function ReceiptFields({
           </select>
         </div>
       </div>
+      {paidWith ? (
+        <div className={cx(fin.fld, css.full)} data-receipt-paid-with={paidWith}>
+          <span className={fin.fldLabel}>{t('fin.rc.paidWith')}</span>
+          {seg(
+            t('fin.rc.paidWith'),
+            paidWith,
+            ['unknown', 'card', 'own_money', 'cash'] as const,
+            (v) => tr(`fin.rc.paidWith.${v}`),
+            setPaidWith,
+          )}
+          <small className={fin.hint}>{t('fin.rc.paidWithHint')}</small>
+        </div>
+      ) : null}
       {foreign ? (
         <p className={cx(fin.hint, css.full)} data-receipt-currency={foreign}>
           {t('fin.rc.currency', { currency: foreign })}

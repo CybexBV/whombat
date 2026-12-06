@@ -13,6 +13,7 @@ import {
   groupEntryKey,
   type ReviewEntry,
   type ReviewState,
+  receiptGroupEntryKey,
   reviewEntries,
   reviewLater,
   reviewOrder,
@@ -23,7 +24,7 @@ import {
   supplierEntryKey,
 } from '@whombat/client/finance/review';
 import { useSessionProtocol } from '@whombat/client/react';
-import type { FinanceAdministration, FinanceTodoItem, TodoGroup } from '@whombat/core';
+import type { FinanceAdministration, FinanceReceiptGroup, FinanceTodoItem, TodoGroup } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
   FINANCE_GUARDS_MINOR,
@@ -38,10 +39,11 @@ import { BeforeStartGroup } from './BeforeStartTodo';
 import { GroupCard, useBusinessGroupsOn } from './BusinessGroups';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { fin, TabLink, useRefusalWords } from './parts';
+import { ReceiptGroups, useReceiptGroupsOn } from './ReceiptGroups';
 import { bookAllFollowers } from './receiptModel';
 import { SameSupplierOffer } from './SameSupplierOffer';
 import { isSameWayAsk, SameWayOffer, sameWayAsk } from './SameWayOffer';
-import { SupplierCard, useSupplierCardsOn } from './SupplierCards';
+import { SupplierCard, useSupplierCardsOn, useSupplierGuessesOn } from './SupplierCards';
 import type { FinanceSearch } from './search';
 import calm from './TodoCalm.module.css';
 import { bookIds, todoFilter, useBookAll } from './TodoTab';
@@ -90,6 +92,7 @@ export function TodoReview({
   // A group stands for its questions only from the one-payment-row minor; before it they are rows too.
   const groupsOn = useBusinessGroupsOn() && protocolAtLeast(protocol, FINANCE_ONE_PAYMENT_ROW_MINOR);
   const beforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
+  const receiptGroupsOn = useReceiptGroupsOn();
   const query = (group: TodoGroup) => ({
     params: { burrow },
     query: { limit: REVIEW_PAGE, group, ...todoFilter(search.admin) },
@@ -115,6 +118,7 @@ export function TodoReview({
   const supplierCards = cardsOn ? (first.find((p) => p.supplierCards)?.supplierCards ?? []) : [];
   const businessGroups =
     groupsOn && admins.length > 0 ? (first.find((p) => p.businessGroups)?.businessGroups ?? []) : [];
+  const receiptGroups = receiptGroupsOn ? (first.find((p) => p.receiptGroups)?.receiptGroups ?? []) : [];
   const beforeStart = beforeStartOn ? (first.find((p) => p.beforeStart)?.beforeStart ?? []) : [];
   const setup = setupOn ? (first.find((p) => p.setup)?.setup ?? []) : [];
   const vatLines = setupOn ? (first.find((p) => p.vatLines)?.vatLines ?? []) : [];
@@ -128,6 +132,7 @@ export function TodoReview({
       },
       supplierCards,
       businessGroups,
+      receiptGroups,
       beforeStart,
       setup,
     }),
@@ -240,6 +245,7 @@ export function TodoReview({
               }}
               supplierCard={supplierCards.find((c) => supplierEntryKey(c) === entry.key) ?? null}
               businessGroup={businessGroups.find((g) => groupEntryKey(g) === entry.key) ?? null}
+              receiptGroup={receiptGroups.find((g) => receiptGroupEntryKey(g) === entry.key) ?? null}
               beforeStart={beforeStart.find((g) => beforeStartEntryKey(g) === entry.key) ?? null}
               setupFact={setup.find((s) => setupEntryKey(s) === entry.key) ?? null}
               guardsOn={guardsOn}
@@ -289,6 +295,7 @@ function ReviewCard({
   onBookAll,
   supplierCard,
   businessGroup,
+  receiptGroup,
   beforeStart,
   setupFact,
   guardsOn,
@@ -307,6 +314,7 @@ function ReviewCard({
   onBookAll: () => void;
   supplierCard: Parameters<typeof SupplierCard>[0]['card'] | null;
   businessGroup: Parameters<typeof GroupCard>[0]['group'] | null;
+  receiptGroup: FinanceReceiptGroup | null;
   beforeStart: Parameters<typeof BeforeStartGroup>[0]['group'] | null;
   setupFact: Parameters<typeof SetupTodo>[0]['facts'][number] | null;
   guardsOn: boolean;
@@ -314,6 +322,7 @@ function ReviewCard({
   fmt: FinanceFormat;
 }) {
   const { t, tp } = fmt;
+  const guessesOn = useSupplierGuessesOn();
   const business = (id: string | null) =>
     !search.admin ? (admins.find((a) => a.id === id)?.name ?? null) : null;
   if (entry.kind === 'book_all') {
@@ -363,6 +372,7 @@ function ReviewCard({
           burrow={burrow}
           card={supplierCard}
           business={business(supplierCard.administrationId)}
+          folds={guessesOn}
           fmt={fmt}
         />
       </div>
@@ -372,6 +382,19 @@ function ReviewCard({
       <div className={calm.reviewMount} data-review-card="business_group">
         <span className={calm.eyebrow}>{t('fin.calm.groups.title')}</span>
         <GroupCard burrow={burrow} group={businessGroup} admins={admins} fmt={fmt} />
+      </div>
+    );
+  if (receiptGroup)
+    return (
+      <div className={calm.reviewMount} data-review-card="receipt_group">
+        <span className={calm.eyebrow}>{t('fin.calm.receipts.title')}</span>
+        <ReceiptGroups
+          burrow={burrow}
+          groups={[receiptGroup]}
+          admins={admins}
+          showBusiness={!search.admin}
+          fmt={fmt}
+        />
       </div>
     );
   if (beforeStart)

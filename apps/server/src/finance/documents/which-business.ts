@@ -19,6 +19,7 @@ import {
   FinanceAnswerGroupBody,
   type FinanceAnswerGroupDone,
   type FinanceBusinessGroup,
+  type FinanceBusinessReasons,
   type InvoiceParty,
 } from '@whombat/core';
 import {
@@ -26,6 +27,7 @@ import {
   type WhichBusinessWaiting,
   waitingUnderKey,
   whichBusinessGroups,
+  whichBusinessReasons,
 } from '@whombat/core/finance';
 import { FINANCE_BUSINESS_GROUPS_MINOR } from '@whombat/protocol/session';
 import { and, asc, eq, inArray, isNull, not, notInArray, sql } from 'drizzle-orm';
@@ -132,13 +134,128 @@ export async function businessGroupsOf(db: Reader, burrowId: string) {
   return whichBusinessGroups(waiting, businesses).slice(0, FINANCE_BUSINESS_GROUPS_MAX);
 }
 
+/** Where a supplier's earlier documents went: per business, and how many the owner said were private. */
+async function earlierPlaces(
+  db: Reader,
+  burrowId: string,
+  counterpartyIds: readonly string[],
+): Promise<Map<string, { business: Record<string, number>; private: number }>> {
+  const out = new Map<string, { business: Record<string, number>; private: number }>();
+  if (counterpartyIds.length === 0) return out;
+  const rows = await db
+    .select({
+      counterpartyId: financeDossiers.counterpartyId,
+      adminId: financeDossiers.adminId,
+      private: sql<boolean>`${financeDossiers.privateAt} is not null`,
+      n: sql<number>`count(*)::int`,
+    })
+    .from(financeDossiers)
+    .where(
+      and(
+        eq(financeDossiers.burrowId, burrowId),
+        inArray(financeDossiers.counterpartyId, [...counterpartyIds]),
+        inArray(financeDossiers.kind, BOUGHT),
+        isNull(financeDossiers.duplicateOf),
+        sql`(${financeDossiers.privateAt} is not null or (${financeDossiers.adminId} is not null and ${financeDossiers.setAsideAt} is null))`,
+      ),
+    )
+    .groupBy(
+      financeDossiers.counterpartyId,
+      financeDossiers.adminId,
+      sql`${financeDossiers.privateAt} is not null`,
+    );
+  for (const r of rows) {
+    if (!r.counterpartyId) continue;
+    const held = out.get(r.counterpartyId) ?? { business: {}, private: 0 };
+    if (r.private) held.private += Number(r.n);
+    else if (r.adminId) held.business[r.adminId] = (held.business[r.adminId] ?? 0) + Number(r.n);
+    out.set(r.counterpartyId, held);
+  }
+  return out;
+}
+
+/**
+ * Whombat's reasons for the choices of each group, by its key (from session minor 108): which business's account paid
+ * its documents, which business's own address they are sent to, where a supplier group's earlier documents went, and
+ * for *Private* the person they are addressed to.
+ */
+export async function groupReasons(
+  db: Reader,
+  burrowId: string,
+  groups: Awaited<ReturnType<typeof businessGroupsOf>>,
+  paymentOfDossier: ReadonlyMap<string, DossierPayment>,
+): Promise<Map<string, FinanceBusinessReasons>> {
+  if (groups.length === 0) return new Map();
+  const supplierOf = (g: (typeof groups)[number]) =>
+    g.by === 'supplier' ? (g.members[0]?.counterpartyId ?? null) : null;
+  const [businesses, earlier] = await Promise.all([
+    routingAdministrations(db, burrowId),
+    earlierPlaces(
+      db,
+      burrowId,
+      groups.flatMap((g) => supplierOf(g) ?? []),
+    ),
+  ]);
+  return new Map(
+    groups.map((g) => {
+      const paidFrom: Record<string, number> = {};
+      for (const m of g.members) {
+        const by = paymentOfDossier.get(m.dossierId)?.administrationId;
+        if (by) paidFrom[by] = (paidFrom[by] ?? 0) + 1;
+      }
+      const supplier = supplierOf(g);
+      const before = supplier ? earlier.get(supplier) : undefined;
+      return [
+        g.key,
+        whichBusinessReasons(
+          {
+            paidFrom,
+            earlier: before?.business ?? {},
+            earlierPrivate: before?.private ?? 0,
+            buyers: g.members.map((m) => m.buyer),
+          },
+          businesses,
+        ),
+      ] as const;
+    }),
+  );
+}
+
+/**
+ * Whombat's reasons for the choices of one document that waits for “Which business?” (its page, from session minor
+ * 108): the business whose account paid it, its buyer's address, and where its supplier's earlier documents went.
+ */
+export async function dossierBusinessReasons(
+  db: Reader,
+  burrowId: string,
+  dossier: { counterpartyId: string | null; buyer: WhichBusinessWaiting['buyer'] },
+  paidFromAdministrationId: string | null,
+): Promise<FinanceBusinessReasons> {
+  const [businesses, earlier] = await Promise.all([
+    routingAdministrations(db, burrowId),
+    earlierPlaces(db, burrowId, dossier.counterpartyId ? [dossier.counterpartyId] : []),
+  ]);
+  const before = dossier.counterpartyId ? earlier.get(dossier.counterpartyId) : undefined;
+  return whichBusinessReasons(
+    {
+      paidFrom: paidFromAdministrationId ? { [paidFromAdministrationId]: 1 } : {},
+      earlier: before?.business ?? {},
+      earlierPrivate: before?.private ?? 0,
+      buyers: [dossier.buyer],
+    },
+    businesses,
+  );
+}
+
 /** The groups as To do sends them, each document with the business whose account paid it when To do knows. */
 export function toBusinessGroups(
   groups: Awaited<ReturnType<typeof businessGroupsOf>>,
   paymentOfDossier: ReadonlyMap<string, DossierPayment>,
+  reasons?: ReadonlyMap<string, FinanceBusinessReasons>,
 ): FinanceBusinessGroup[] {
   return groups.map((g) => {
     const name = groupName(g.members.map((m) => (g.by === 'addressee' ? m.buyer.name : m.supplierName)));
+    const why = reasons?.get(g.key);
     return {
       by: g.by,
       key: shownKey(g.key),
@@ -155,6 +272,7 @@ export function toBusinessGroups(
         paidFromAdministrationId: paymentOfDossier.get(m.dossierId)?.administrationId ?? null,
       })),
       waiting: g.members.length,
+      ...(why ? { why } : {}),
     };
   });
 }

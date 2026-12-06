@@ -1,8 +1,9 @@
 /**
  * Finance's receipts with their payment and own money (session minor 62, stage 1c): typing a receipt
  * (`finance.receiptType`, which can also draft a bank line's payment of it) and answering how an open receipt or invoice
- * was paid when the bank shows no payment (`finance.itemAnswer`). Owner only; no assistant form. Part of
- * `financeEndpoints`, kept in a file of its own so the Finance contract stays under the file-size cap.
+ * was paid when the bank shows no payment (`finance.itemAnswer`; many at once with `finance.itemAnswers` from session
+ * minor 108). Owner only; no assistant form. Part of `financeEndpoints`, kept in a file of its own so the Finance
+ * contract stays under the file-size cap.
  */
 import { z } from 'zod';
 import {
@@ -15,8 +16,10 @@ import {
   FinanceProposalId,
   FinanceReceiptTyped,
   ItemAnswer,
+  ItemAnswerMany,
   NonNegativeAmount,
 } from '../domain/finance.js';
+import { FINANCE_RECEIPT_GROUP_MAX } from '../domain/finance-receipt-types.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 
 const B = z.object({ burrow: BurrowParam });
@@ -73,6 +76,44 @@ export const FinanceItemAnswerAnswer = z.object({
 });
 export type FinanceItemAnswerAnswer = z.infer<typeof FinanceItemAnswerAnswer>;
 
+/**
+ * One answer for many open receipts at once (from session minor 108, the receipts' group card): each as To do showed it,
+ * answered as `finance.itemAnswer` answers one, against its item and open amount.
+ */
+export const FinanceItemAnswersBody = z.strictObject({
+  answer: ItemAnswerMany,
+  items: z
+    .array(
+      z.strictObject({
+        administrationId: FinanceAdministrationId,
+        dossierId: FinanceDossierId,
+        itemRef: z.string().min(1).max(140),
+        open: NonNegativeAmount,
+      }),
+    )
+    .min(1)
+    .max(FINANCE_RECEIPT_GROUP_MAX)
+    .refine((list) => new Set(list.map((i) => i.dossierId)).size === list.length, 'Each receipt once.'),
+});
+export type FinanceItemAnswersBody = z.infer<typeof FinanceItemAnswersBody>;
+
+/** A receipt the group's answer couldn't take, with why: it keeps its own row. */
+export const FinanceItemAnswerRefusal = z.object({
+  dossierId: FinanceDossierId,
+  code: z.string().max(60),
+  reason: z.string().max(80).nullable(),
+});
+export type FinanceItemAnswerRefusal = z.infer<typeof FinanceItemAnswerRefusal>;
+
+export const FinanceItemAnswersDone = z.object({
+  /** Receipts answered. */
+  done: z.number().int().min(0),
+  /** Of those, the payments drafted (*own money*, *cash*): *Book all* books them. */
+  drafted: z.number().int().min(0),
+  refused: z.array(FinanceItemAnswerRefusal).max(FINANCE_RECEIPT_GROUP_MAX),
+});
+export type FinanceItemAnswersDone = z.infer<typeof FinanceItemAnswersDone>;
+
 export const financeReceiptEndpoints = {
   receiptType: endpoint({
     id: 'finance.receiptType',
@@ -89,9 +130,19 @@ export const financeReceiptEndpoints = {
     method: 'POST',
     path: `${P}/items/answer`,
     summary:
-      'Say how an open receipt or invoice was paid when the bank shows no payment: own money, the business’s cash, not a receipt, or later (owner only, session minor 62).',
+      'Say how an open receipt or invoice was paid when the bank shows no payment: own money, the business’s cash, not a receipt, later, or (from session minor 108) the business’s card (owner only, session minor 62).',
     params: B,
     body: FinanceItemAnswerBody,
     response: FinanceItemAnswerAnswer,
+  }),
+  itemAnswers: endpoint({
+    id: 'finance.itemAnswers',
+    method: 'POST',
+    path: `${P}/items/answers`,
+    summary:
+      'Say how many open receipts were paid at once: the business card, own money or the business’s cash; each is checked and answered as its own answer is, and one that refuses is named (owner only, session minor 108).',
+    params: B,
+    body: FinanceItemAnswersBody,
+    response: FinanceItemAnswersDone,
   }),
 } as const;

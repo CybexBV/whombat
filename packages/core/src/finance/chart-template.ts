@@ -70,6 +70,8 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('4010', 'Sociale lasten', 'expense', 'employer_charges'),
   a('4020', 'Pensioenlasten', 'expense', 'pension_costs'),
   a('4030', 'Overige personeelskosten', 'expense'),
+  a('4040', 'Opleidingskosten', 'expense', null, 'nl_high'),
+  a('4050', 'Inhuur derden', 'expense', null, 'nl_high'),
   a('4100', 'Huur', 'expense'),
   a('4110', 'Gas, water en elektra', 'expense', null, 'nl_high'),
   a('4200', 'Kantoorbenodigdheden', 'expense', null, 'nl_high'),

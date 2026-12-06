@@ -205,6 +205,13 @@ decision gets a row in the section it belongs to.
 | FIN-2423, FIN-2424 | Each To do row and Bank payment has one main button, its likeliest answer, and ⋯ with the rest, from one model. (`finance.md`) |
 | FIN-2425…FIN-2428 | To do also walks one card at a time: Book all first, then what clears most and the next return, with Skip, Back and progress. (`finance.md`) |
 | FIN-2429 | To do's number counts what the owner sees, rows and cards each once, the same on the tab and the Overview; Inbox items stay per reason. (`finance.md`) |
+| FIN-2460…FIN-2463 | A supplier card suggests the owner's choice elsewhere, else a well-known supplier's, else its invoices' words; no AI guess, and only the owner's press uses it. (`finance.md`) |
+| FIN-2464…FIN-2466 | Supplier cards add car and fuel, marketing, rent, food, training, freelancers, bank costs and Private, each on its template account; Private puts the invoices aside. (`finance.md`) |
+| FIN-2467…FIN-2469 | A suggested card is one line with Use; Use all suggestions makes each ticked choice as its own card would; results speak in categories, never account codes. (`finance.md`) |
+| FIN-2470…FIN-2473 | Receipts asking how they were paid group per business for one answer; Business card waits for the card payment; the receipt form asks how it was paid. (`finance.md`) |
+| FIN-2474 | “Which business?” shows Whombat's reasons beside each choice and outlines the likely one; nothing is answered by them. (`finance.md`) |
+| FIN-2475 | A booking left on suspense with VAT taken from the document is a VAT guess, counted on the VAT return and marked on the accountant's list. (`finance.md`) |
+| FIN-2476, FIN-2477 | Session minor 108 gates first guesses and answers for many at once; migration 0118 adds `paid_by` to item waits. (`finance.md`) |
 | FIN-2480 | Overview opens with Yours to spend, Keep aside and Coming in (never adding open sales or VAT refunds), a Why? sum and one-line business tiles. (`finance.md`) |
 | FIN-2481 | Without a provisional tax bill for the current year, Keep aside adds a labelled rough tax estimate (VPB 19 %/25.8 %, IB 30 %) on positive euro profit. (`finance.md`) |
 | FIN-2482 | A business whose only bank accounts are in another currency shows “No euro balance” and each account in its own currency (`bank.otherCurrencies`). (`finance.md`) |

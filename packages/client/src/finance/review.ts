@@ -13,6 +13,7 @@
  */
 import type {
   FinanceBusinessGroup,
+  FinanceReceiptGroup,
   FinanceSetupFact,
   FinanceSupplierCard,
   FinanceTodoBeforeStart,
@@ -29,7 +30,7 @@ export type TodoCountParts = Pick<FinanceTodoList, 'counts'> &
   Partial<
     Pick<
       FinanceTodoList,
-      'supplierCards' | 'businessGroups' | 'beforeStart' | 'setup' | 'bankLinks' | 'yearEnd'
+      'supplierCards' | 'businessGroups' | 'beforeStart' | 'setup' | 'bankLinks' | 'yearEnd' | 'receiptGroups'
     >
   >;
 
@@ -42,14 +43,16 @@ export interface TodoCountsOn {
   setup?: boolean;
   bankLinks?: boolean;
   yearEnd?: boolean;
+  /** Receipts asking how they were paid, one card per business (the box leaves them out of its rows). */
+  receiptGroups?: boolean;
 }
 
 /**
  * To do's counts as the owner sees them: the box's rows, plus each card once where the box leaves what it stands for
- * out of its rows. Choices: a supplier's card still waiting for its first choice, a “Which business?” group, a setup
- * fact. Looks: the documents from before a business's books (one per business), a bank link that needs the owner, a
- * year end still open. Other parts' cards (payment groups, receipts) add theirs with `extra`. The VAT return's lines
- * add nothing: they count rows already counted.
+ * out of its rows. Choices: a supplier's card still waiting for its first choice, a “Which business?” group, a
+ * receipts' card, a setup fact. Looks: the documents from before a business's books (one per business), a bank link
+ * that needs the owner, a year end still open. Other parts' cards add theirs with `extra`. The VAT return's lines add
+ * nothing: they count rows already counted.
  */
 export function todoCountsShown(
   list: TodoCountParts | null | undefined,
@@ -65,7 +68,8 @@ export function todoCountsShown(
   const beforeStart = on.beforeStart ? (list.beforeStart?.length ?? 0) : 0;
   const links = on.bankLinks ? (list.bankLinks?.length ?? 0) : 0;
   const yearEnd = on.yearEnd ? (list.yearEnd?.length ?? 0) : 0;
-  const choice = waitingCards + groups + setup + (extra.choice ?? 0);
+  const receipts = on.receiptGroups ? (list.receiptGroups?.length ?? 0) : 0;
+  const choice = waitingCards + groups + receipts + setup + (extra.choice ?? 0);
   const look = beforeStart + links + yearEnd + (extra.look ?? 0);
   if (choice === 0 && look === 0) return list.counts;
   return { ...list.counts, choice: list.counts.choice + choice, look: list.counts.look + look };
@@ -101,11 +105,12 @@ export function foldShown<T>(items: readonly T[], all: boolean): { shown: readon
   return { shown: items.slice(0, FOLD_FIRST), hidden: items.length - FOLD_FIRST };
 }
 
-/** The kinds of card *Start* walks through. Other parts add their own kinds (a payment group, receipts). */
+/** The kinds of card *Start* walks through. Other parts add their own kinds (a payment group). */
 export type ReviewKind =
   | 'book_all'
   | 'supplier'
   | 'business_group'
+  | 'receipt_group'
   | 'before_start'
   | 'setup'
   | 'row'
@@ -130,6 +135,7 @@ const SECONDS: Record<string, number> = {
   book_all: 20,
   supplier: 40,
   business_group: 40,
+  receipt_group: 30,
   before_start: 30,
   setup: 30,
   ready: 10,
@@ -147,6 +153,8 @@ export function reviewSeconds(entry: Pick<ReviewEntry, 'kind' | 'group'>): numbe
 export const supplierEntryKey = (c: Pick<FinanceSupplierCard, 'administrationId' | 'counterpartyId'>) =>
   `supplier:${c.administrationId}|${c.counterpartyId}`;
 export const groupEntryKey = (g: Pick<FinanceBusinessGroup, 'key'>) => `business_group:${g.key}`;
+export const receiptGroupEntryKey = (g: Pick<FinanceReceiptGroup, 'administrationId'>) =>
+  `receipt_group:${g.administrationId}`;
 export const beforeStartEntryKey = (g: Pick<FinanceTodoBeforeStart, 'administrationId'>) =>
   `before_start:${g.administrationId}`;
 export const setupEntryKey = (f: Pick<FinanceSetupFact, 'administrationId' | 'key'>) =>
@@ -169,6 +177,7 @@ export interface ReviewInput {
   bookAll: { keys: readonly string[]; count: number; key?: string } | null;
   supplierCards?: readonly FinanceSupplierCard[];
   businessGroups?: readonly FinanceBusinessGroup[];
+  receiptGroups?: readonly FinanceReceiptGroup[];
   beforeStart?: readonly FinanceTodoBeforeStart[];
   setup?: readonly FinanceSetupFact[];
   /** Other parts' cards, as entries of their own kinds. */
@@ -209,6 +218,16 @@ export function reviewEntries(input: ReviewInput): ReviewEntry[] {
       date: oldest(g.dossiers.map((d) => d.issueDate)),
       group: null,
       administrationId: null,
+    });
+  }
+  for (const g of input.receiptGroups ?? []) {
+    out.push({
+      key: receiptGroupEntryKey(g),
+      kind: 'receipt_group',
+      clears: g.count,
+      date: oldest(g.receipts.map((r) => r.documentDate)),
+      group: null,
+      administrationId: g.administrationId,
     });
   }
   for (const g of input.beforeStart ?? []) {

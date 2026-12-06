@@ -31,7 +31,9 @@ import type {
 import {
   api,
   type FinanceAdministrationChange,
+  type FinanceItemAnswersBody,
   type FinanceSupplierChoiceBody,
+  type FinanceSupplierChoicesBody,
   matchPath,
 } from '@whombat/core/contracts';
 import {
@@ -63,6 +65,16 @@ import { fixtureForget, fixtureLinksAnswer, fixtureSaveLink, seedBankLinks } fro
 import { createFixtureDeadlines, fixtureOpenItems } from './financeFixtureDeadlines';
 import { fixtureAtRate, fixtureEcbRate, fixtureSuggestedRate } from './financeFixtureFx';
 import {
+  financeGuessesSeeded,
+  fixtureBusinessReasons,
+  fixtureItemAnswers,
+  fixtureReceiptGroups,
+  fixtureVatGuesses,
+  seedGuesses,
+  withFixtureReasons,
+  withFixtureVatGuesses,
+} from './financeFixtureGuesses';
+import {
   fixtureEuKorCsv,
   fixtureIcpCsv,
   fixtureIcpReport,
@@ -84,7 +96,11 @@ import {
   seedSameWay,
 } from './financeFixtureSameWay';
 import { applyFixtureStartMode } from './financeFixtureStart';
-import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
+import {
+  fixtureSupplierChoice,
+  fixtureSupplierChoices,
+  seedSupplierCards,
+} from './financeFixtureSupplierChoice';
 import {
   financeSupplierHintOn,
   fixtureSupplierHint,
@@ -223,6 +239,7 @@ export function createFinanceFixtures(
     itemPayment?: boolean;
     supplierHint?: boolean;
     sameWay?: boolean;
+    guesses?: boolean;
   } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
@@ -238,6 +255,11 @@ export function createFinanceFixtures(
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   applyFixtureStartMode(world, links);
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
+  // First guesses and answers for many at once, behind their own switch.
+  const guesses =
+    kind === 'seeded' && financeGuessesSeeded(options.guesses)
+      ? seedGuesses(world, suppliers, startedAt)
+      : null;
   const adminChanges = new Map<string, FinanceAdministrationChange[]>();
   const today = () => new Date().toISOString().slice(0, 10);
 
@@ -652,6 +674,8 @@ export function createFinanceFixtures(
         const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
         const admin = adminOf(d.administrationId ?? undefined);
         const supplierHint = fixtureSupplierHint(world, d);
+        const businessReasons =
+          guesses && asks ? fixtureBusinessReasons(d, paidFrom?.administrationId ?? null) : null;
         return json({
           dossier: d,
           payment: paymentOf(d),
@@ -660,6 +684,7 @@ export function createFinanceFixtures(
           ...(paidFrom ? { paidFrom } : {}),
           ...(aiConsent ? { aiConsent } : {}),
           ...(supplierHint ? { supplierHint } : {}),
+          ...(businessReasons ? { businessReasons } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {
@@ -810,7 +835,10 @@ export function createFinanceFixtures(
             ? []
             : fixtureBusinessGroups(world, () => null).flatMap((g) => g.dossiers.map((d) => d.id)),
         );
-        const page = todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed, grouped);
+        const page = {
+          ...todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed, grouped),
+          ...(guesses ? fixtureReceiptGroups(guesses, query) : {}),
+        };
         // “Which business?” in groups, on the first page of everything or of that question's own list; not beside the
         // filter to a VAT period.
         const groupsShown =
@@ -822,11 +850,20 @@ export function createFinanceFixtures(
           (!q('reason') || q('reason') === 'choose_administration');
         if (!groupsShown) return json(page);
         const paid = paidFromOf();
+        const businessGroups = fixtureBusinessGroups(world, (d) => paid.get(d.id)?.administrationId ?? null);
         return json({
           ...page,
-          businessGroups: fixtureBusinessGroups(world, (d) => paid.get(d.id)?.administrationId ?? null),
+          businessGroups: guesses ? withFixtureReasons(businessGroups) : businessGroups,
         });
       }
+      case f.supplierChoices.id:
+        return json(
+          fixtureSupplierChoices(suppliers, world.accounts, await body<FinanceSupplierChoicesBody>(req)),
+        );
+      case f.itemAnswers.id:
+        return guesses
+          ? json(fixtureItemAnswers(guesses, await body<FinanceItemAnswersBody>(req)))
+          : notFound();
       case f.supplierChoice.id: {
         const b = await body<FinanceSupplierChoiceBody>(req);
         const done = fixtureSupplierChoice(suppliers, world.accounts, params.counterpartyId ?? '', b);
@@ -1630,6 +1667,7 @@ export function createFinanceFixtures(
           from: range.from,
           to: range.to,
           ...(vatScheme ? { vatScheme } : {}),
+          ...(guesses ? fixtureVatGuesses(adminId) : {}),
           rubrics,
           // Two of the business's purchase lines, as the mock's review card has them.
           // Lines answered from the page leave it: their entry is reversed and its corrected copy is fine.
@@ -1656,7 +1694,7 @@ export function createFinanceFixtures(
           q('from') as string,
           q('to') as string,
         );
-        return rep ? json(rep) : notFound();
+        return rep ? json(guesses ? withFixtureVatGuesses(rep) : rep) : notFound();
       }
       case f.reportsIcp.id: {
         const admin = adminOf(q('administrationId') as string);

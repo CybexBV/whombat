@@ -34,6 +34,7 @@ import {
   FINANCE_BUSINESS_STOP_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
@@ -191,6 +192,14 @@ export const readsFinanceSupplierChoice = (minor: number | undefined): boolean =
  */
 export const readsFinanceSupplierHint = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_SUPPLIER_HINT_MINOR;
+
+/**
+ * Whether the caller reads Finance's better first guesses and answers in bulk: the newer supplier choices and where a
+ * suggestion comes from, the receipts' group and *Business card*, how a receipt was paid, “Which business?” reasons and
+ * the count of VAT left as a guess.
+ */
+export const readsFinanceDocumentGuesses = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR;
 
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>

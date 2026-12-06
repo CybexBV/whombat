@@ -45,6 +45,7 @@ import {
   sumMinor,
 } from './money.js';
 import { isInClosedMonths } from './periods.js';
+import { fitsSupplierAccount } from './supplier-choice.js';
 import {
   dutchRateCode,
   dutchVatMisfits,
@@ -413,8 +414,7 @@ function defaultsFor(
   const account = accounts.find((a) => a.code === code);
   const fits =
     !!account &&
-    account.role === null &&
-    (side === 'sale' ? account.type === 'revenue' : account.type === 'expense' || account.type === 'asset');
+    (side === 'sale' ? account.role === null && account.type === 'revenue' : fitsSupplierAccount(account));
   return fits
     ? counterparty
     : { ...counterparty, defaultAccountCode: null, defaultVatCode: null, reverseChargeRate: null };

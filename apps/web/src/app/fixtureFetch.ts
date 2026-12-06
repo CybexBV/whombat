@@ -394,6 +394,12 @@ export interface WebFixtureOptions {
    */
   financeItemPayment?: boolean;
   /**
+   * Finance's first guesses (`financeFixtureGuesses.ts`): suggested supplier cards, a receipts' group, reasons for
+   * “Which business?” and VAT guesses. Default: `VITE_FIXTURE_FINANCE_GUESSES`, else the switch
+   * `whombat:fixture-finance-guesses`, else off.
+   */
+  financeGuesses?: boolean;
+  /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
    * calm (tests off, the machines' pages as drawn).
@@ -1085,6 +1091,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       ...(options.financeAiShared === undefined ? {} : { aiShared: options.financeAiShared }),
       ...(options.financeItemPayment === undefined ? {} : { itemPayment: options.financeItemPayment }),
       ...(options.financeSupplierHint === undefined ? {} : { supplierHint: options.financeSupplierHint }),
+      ...(options.financeGuesses === undefined ? {} : { guesses: options.financeGuesses }),
     });
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);

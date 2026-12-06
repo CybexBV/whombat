@@ -54,6 +54,7 @@ const {
   proposal,
   seedBankLine,
   todo,
+  askOf,
   answer,
   book,
 } = receiptsWorld(t);
@@ -507,7 +508,7 @@ describe('a line a receipt holds', () => {
     const booked = await book({ shop: 'Drukkerij Voorbeeld', date: '2026-03-23', total: 5687 });
 
     // To do doesn't point the booked receipt to the line another receipt holds.
-    const ask = (await todo()).items.find((i) => i.itemAsk?.dossierId === booked)?.itemAsk;
+    const ask = await askOf(booked);
     expect(ask).toBeTruthy();
     expect(ask?.paidBy ?? null).toBeNull();
 
