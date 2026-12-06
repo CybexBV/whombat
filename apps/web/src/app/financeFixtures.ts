@@ -82,6 +82,7 @@ import {
   fixtureSameWayOffer,
   seedSameWay,
 } from './financeFixtureSameWay';
+import { applyFixtureStartMode } from './financeFixtureStart';
 import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
 import {
   financeSupplierHintOn,
@@ -234,6 +235,7 @@ export function createFinanceFixtures(
   if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
+  applyFixtureStartMode(world, links);
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
   const adminChanges = new Map<string, FinanceAdministrationChange[]>();
   const today = () => new Date().toISOString().slice(0, 10);

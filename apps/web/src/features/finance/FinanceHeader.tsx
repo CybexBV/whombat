@@ -8,19 +8,25 @@ import { useNavigate } from '@tanstack/react-router';
 import { FINANCE_TABS, type FinanceTab, type FinanceView } from '@whombat/client/finance';
 import { financeFileSource } from '@whombat/client/finance/photo';
 import { useFinanceUpload } from '@whombat/client/finance/react';
-import { FINANCE_DOCUMENT_MAX_BYTES, type FinanceAdministration, type FinanceStatus } from '@whombat/core';
+import {
+  FINANCE_DOCUMENT_MAX_BYTES,
+  type FinanceAdministration,
+  type FinanceSetupFact,
+  type FinanceStatus,
+} from '@whombat/core';
 import { ChevronDown, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
+import { useGuidedStart } from './GuidedStart';
 import { BusinessSelect, fin, TabLink, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 
 /** What the business picker offers on a page: every business together, and what waits for a business. */
 export function pickerRules(view: FinanceView): { all: boolean; staging: boolean } {
-  if (view === 'reports' || view === 'import') return { all: false, staging: false };
+  if (view === 'reports' || view === 'import' || view === 'setup') return { all: false, staging: false };
   return { all: true, staging: view === 'todo' || view === 'documents' };
 }
 
@@ -81,6 +87,7 @@ export function FinanceHeader({
   admins,
   status,
   todoCount,
+  todoSetup,
 }: {
   burrow: string;
   view: FinanceView;
@@ -91,6 +98,8 @@ export function FinanceHeader({
   status: FinanceStatus | undefined;
   /** To do's count beside its tab; null while unknown. */
   todoCount: number | null;
+  /** Setup facts from To do, used to decide whether the Set up link stays visible. */
+  todoSetup?: readonly FinanceSetupFact[] | undefined;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -115,7 +124,7 @@ export function FinanceHeader({
         } as never)
       : onSearch({ ...search, admin, reason: undefined, needs: undefined });
   const picker = (className?: string) =>
-    admins.length > 0 ? (
+    admins.length > 0 && view !== 'setup' ? (
       <span className={className}>
         <BusinessSelect
           admins={admins}
@@ -130,6 +139,8 @@ export function FinanceHeader({
       </span>
     ) : null;
   const count = todoCount ? <small className={fin.tabCount}>{todoCount}</small> : null;
+  const guide = useGuidedStart(burrow, Boolean(status?.enabled), admins, todoSetup);
+  const setupOpen = guide.setupOpen;
 
   return (
     <>
@@ -156,10 +167,21 @@ export function FinanceHeader({
             {id === 'todo' ? count : null}
           </TabLink>
         ))}
+        {setupOpen || view === 'setup' ? (
+          <TabLink
+            tab="setup"
+            search={{}}
+            className={fin.tab}
+            aria-current={view === 'setup' ? 'page' : undefined}
+            data-finance-tab="setup"
+          >
+            {t('fin.tab.setup')}
+          </TabLink>
+        ) : null}
       </nav>
       {dossierId ? null : (
         <>
-          <PhoneTabs view={view} search={search} count={count} />
+          <PhoneTabs view={view} search={search} count={count} setupOpen={setupOpen} />
           {picker(cx(fin.narrowOnly, fin.phonePick))}
         </>
       )}
@@ -167,11 +189,25 @@ export function FinanceHeader({
   );
 }
 
-/** The phone's four: Overview, To do, Bank, and More with Documents, Reports and Import. */
-function PhoneTabs({ view, search, count }: { view: FinanceView; search: FinanceSearch; count: ReactNode }) {
+/** The phone's four: Overview, To do, Bank, and More with Documents, Reports, Import and Set up (while open). */
+function PhoneTabs({
+  view,
+  search,
+  count,
+  setupOpen,
+}: {
+  view: FinanceView;
+  search: FinanceSearch;
+  count: ReactNode;
+  setupOpen: boolean;
+}) {
   const { t } = useFinanceFormat();
   const more = useMenu();
-  const inMore = view === 'documents' || view === 'reports' || view === 'import';
+  const inMore = view === 'documents' || view === 'reports' || view === 'import' || view === 'setup';
+  const moreTabs: readonly FinanceView[] =
+    setupOpen || view === 'setup'
+      ? ['documents', 'reports', 'import', 'setup']
+      : ['documents', 'reports', 'import'];
   const link = (id: FinanceTab, children: ReactNode) => (
     <TabLink
       tab={id}
@@ -206,7 +242,7 @@ function PhoneTabs({ view, search, count }: { view: FinanceView; search: Finance
         </button>
         {more.open ? (
           <span className={cx(fin.menu, fin.addMenu)} role="menu">
-            {(['documents', 'reports', 'import'] as const).map((id) => (
+            {moreTabs.map((id) => (
               <TabLink
                 key={id}
                 tab={id}
@@ -321,15 +357,6 @@ function AddMenu({
             onClick={() => menu.setOpen(false)}
           >
             {t('fin.add.statement')}
-          </TabLink>
-          <TabLink
-            tab="import"
-            search={importSearch()}
-            className={fin.menuLink}
-            role="menuitem"
-            onClick={() => menu.setOpen(false)}
-          >
-            {t('fin.add.other')}
           </TabLink>
         </span>
       ) : null}

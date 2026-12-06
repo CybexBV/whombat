@@ -327,47 +327,28 @@ describe('To do business setup strip', () => {
       return el;
     });
 
-    // Transit exact match 1190 is prefilled!
-    const transitSelect = await waitFor(() => {
-      const sel = stripEl.querySelector('[data-strip-role="transit"] select') as HTMLSelectElement | null;
-      if (sel?.value !== 'pick:1190') throw new Error('transit not prefilled');
-      return sel;
-    });
-    expect(transitSelect.value).toBe('pick:1190');
+    // No role dropdowns for the owner: one click applies the template's standard accounts and roles.
+    expect(stripEl.querySelectorAll('select')).toHaveLength(0);
+    const saveBtn = stripEl.querySelector<HTMLButtonElement>('[data-strip-roles-save]');
+    if (!saveBtn) throw new Error('missing save button');
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+    await user.click(saveBtn);
 
-    // vat_settlement offers add_template because 1540 is missing.
-    const vatSelect = stripEl.querySelector('[data-strip-role="vat_settlement"] select') as HTMLSelectElement;
-    expect([...vatSelect.options].some((o) => o.value === 'add_template')).toBe(true);
-    await user.selectOptions(vatSelect, 'add_template');
-
-    // vpb_payable: 1800 is taken -> offers add_new:1801 and skip; pick skip!
-    const vpbSelect = stripEl.querySelector('[data-strip-role="vpb_payable"] select') as HTMLSelectElement;
-    expect([...vpbSelect.options].some((o) => o.value === 'add_new:1801')).toBe(true);
-    await user.selectOptions(vpbSelect, 'skip');
-
-    await user.click(stripEl.querySelector('[data-strip-roles-save]') as HTMLElement);
-
-    // Chained sequential versions: 10 -> 11 for the two accountsUpsert calls, plus PATCH for skippedRoles!
+    // One atomic accountsUpsert with exact match 1190, template 1540, and next free code 1801.
     await waitFor(() =>
       expect(
         calls.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`))
           .length,
-      ).toBe(2),
+      ).toBe(1),
     );
-    const puts = calls.filter(
-      (c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`),
-    );
-    expect((puts[0]?.body as { expectedVersion?: number } | undefined)?.expectedVersion).toBe(10);
-    expect((puts[1]?.body as { expectedVersion?: number } | undefined)?.expectedVersion).toBe(11);
-    await waitFor(() =>
-      expect(calls.some((c) => c.method === 'PATCH' && c.path.endsWith(`/administrations/${HOLD}`))).toBe(
-        true,
-      ),
-    );
-    const skipPatch = calls.find((c) => c.method === 'PATCH' && c.path.endsWith(`/administrations/${HOLD}`));
-    expect(skipPatch?.body).toMatchObject({
-      expectedVersion: 12,
-      changes: { skippedRoles: ['vpb_payable'] },
+    const put = calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`));
+    expect(put?.body).toMatchObject({
+      expectedVersion: 10,
+      accounts: [
+        { code: '1190', role: 'transit' },
+        { code: '1540', role: 'vat_settlement' },
+        { code: '1801', role: 'vpb_payable' },
+      ],
     });
   });
 });
@@ -914,6 +895,7 @@ describe('AccountsModal roles per legal form', () => {
       },
     });
 
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
     const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
       ?.parentElement as HTMLElement;

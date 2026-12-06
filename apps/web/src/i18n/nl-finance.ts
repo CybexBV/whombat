@@ -13,6 +13,7 @@ import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
 import { NL_FINANCE_SAME_SUPPLIER } from './nl-finance-same-supplier';
 import { NL_FINANCE_SAME_WAY } from './nl-finance-same-way';
 import { NL_FINANCE_SETUP } from './nl-finance-setup';
+import { NL_FINANCE_START } from './nl-finance-start';
 import { NL_FINANCE_SUPPLIER_CHOICE } from './nl-finance-supplier-choice';
 import { NL_FINANCE_SUPPLIER_HINT } from './nl-finance-supplier-hint';
 import { NL_FINANCE_VAT_FILING } from './nl-finance-vat-filing';
@@ -1423,4 +1424,5 @@ export const NL_FINANCE = {
   ...NL_FINANCE_GROUPS,
   ...NL_FINANCE_SUPPLIER_CHOICE,
   ...NL_FINANCE_SETUP,
+  ...NL_FINANCE_START,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

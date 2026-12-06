@@ -282,6 +282,21 @@ function ForgetAccount({
 
 /* Linking --------------------------------------------------------------------------------------------------------- */
 
+/** Opens the Ponto bank-link setup dialog from outside Settings (e.g. Guided Start). */
+export function BankLinkSetupModal({
+  burrow,
+  links,
+  fmt,
+  onClose,
+}: {
+  burrow: string;
+  links: FinanceBankLinks | undefined;
+  fmt: FinanceFormat;
+  onClose: () => void;
+}) {
+  return <LinkSetup burrow={burrow} links={links} linkId={null} fmt={fmt} onClose={onClose} />;
+}
+
 /** Link a bank, or give a link a new secret: Ponto's own steps first, the client ID and secret after them. */
 function LinkSetup({
   burrow,

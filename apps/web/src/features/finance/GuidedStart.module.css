@@ -1,0 +1,413 @@
+/*
+ * Finance's guided first-hour start (docs/architecture/finance.md): a calm four-step flow with clear done/now/later
+ * states, inline business creation, bank download instructions, copyable accountant email and end-state card.
+ * Tokens only — no hex colours.
+ */
+
+.wrap {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.intro h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.intro p {
+  margin: 4px 0 0;
+  color: var(--mut);
+  font-size: 14.5px;
+}
+
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepCard {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.stepNow {
+  border-color: var(--line2);
+}
+
+.stepHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stepHead:hover:not(:disabled) {
+  background: var(--sel);
+}
+
+.stepHead:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.stepHead:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--line2);
+  border-radius: 50%;
+  color: var(--ink2);
+  font: 600 13px var(--font-mono);
+}
+
+.numDone {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--btnfg);
+}
+
+.numNow {
+  border-color: var(--ink);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.stepTitles {
+  flex: 1;
+  min-width: 0;
+}
+
+.stepTitles b {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.stepTitles small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.stepBody {
+  display: grid;
+  gap: 16px;
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+
+.choiceGroup {
+  display: grid;
+  gap: 6px;
+}
+
+.cutoffRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.preset {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 13px var(--font-sans);
+  cursor: pointer;
+}
+
+.preset:hover {
+  background: var(--sel);
+}
+
+.preset[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--btn);
+  color: var(--btnfg);
+  font-weight: 600;
+}
+
+.preset:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.startPreview {
+  margin: 4px 0 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.fold {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+}
+
+.foldToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.foldToggle:hover {
+  background: var(--sel);
+}
+
+.foldToggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.foldToggle > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.foldRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  white-space: nowrap;
+}
+
+.settingsFoldToggle {
+  padding: 14px 20px;
+}
+
+.foldToggle b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.foldToggle small {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.foldBody {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding: 12px 14px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.bankBox {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+}
+
+.bankBox h4 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.bankText {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.emailCard {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+}
+
+.emailCardCompact {
+  margin-top: 10px;
+  grid-column: 1 / -1;
+}
+
+.emailHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.emailHead b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.emailSubject {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.emailBody {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--sf);
+  color: var(--ink);
+  font: 400 13.5px / 1.55 var(--font-sans);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.endCard {
+  display: grid;
+  gap: 14px;
+  padding: 24px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.endHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.endHead h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.endLine {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.quietList {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quietItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  font-size: 14px;
+}
+
+.quietItem small {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .fieldGrid,
+  .foldBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stepHead {
+    min-height: 60px;
+    padding: 14px 16px;
+  }
+
+  .stepBody {
+    padding: 14px 16px 18px;
+  }
+
+  .preset {
+    min-height: 44px;
+    padding: 0 14px;
+  }
+
+  .actions > a,
+  .actions > button {
+    min-height: 44px;
+  }
+}

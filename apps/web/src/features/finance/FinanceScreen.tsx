@@ -11,7 +11,12 @@ import { type FinanceView, financeSettingsHref } from '@whombat/client/finance';
 import { useFinanceAdministrations, useFinanceTodo } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useSessionProtocol } from '@whombat/client/react';
-import type { FinanceAdministration, FinanceStatus, FinanceTodoCounts } from '@whombat/core';
+import type {
+  FinanceAdministration,
+  FinanceSetupFact,
+  FinanceStatus,
+  FinanceTodoCounts,
+} from '@whombat/core';
 import {
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -26,6 +31,7 @@ import { DocumentsTab } from './DocumentsTab';
 import { DossierScreen } from './DossierScreen';
 import { FinanceHeader, shownBusiness } from './FinanceHeader';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { GuidedStart } from './GuidedStart';
 import { ImportTab } from './ImportTab';
 import { Overview } from './Overview';
 import { EmptyCard, fin } from './parts';
@@ -118,33 +124,36 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
   const todoCount = todoBox ? (counts ? counts.ready + counts.choice + counts.look : null) : openQuestions;
   // A document's page sits under the list it was opened from: To do's, else Documents'.
   const view: FinanceView = dossierId ? (search.from === 'todo' ? 'todo' : 'documents') : tab;
+  const noBusiness = Boolean(data) && admins.length === 0 && adminsQuery.isSuccess;
 
   return (
     <Frame>
-      <FinanceHeader
-        burrow={burrow}
-        view={view}
-        dossierId={dossierId}
-        search={search}
-        onSearch={onSearch}
-        admins={admins}
-        status={data}
-        todoCount={todoCount}
-      />
+      {noBusiness ? (
+        <h1 className={fin.title}>{t('fin.place')}</h1>
+      ) : (
+        <FinanceHeader
+          burrow={burrow}
+          view={view}
+          dossierId={dossierId}
+          search={search}
+          onSearch={onSearch}
+          admins={admins}
+          status={data}
+          todoCount={todoCount}
+          todoSetup={todo.data?.setup}
+        />
+      )}
       {!data ? (
         <div className={fin.body} aria-busy="true" />
-      ) : admins.length === 0 && adminsQuery.isSuccess ? (
-        <div className={fin.body}>
-          <EmptyCard title={t('fin.noBusinessTitle')} line={t('fin.noBusinessLine')}>
-            <button
-              type="button"
-              className={fin.btn}
-              onClick={() => navigateHref(financeSettingsHref('new'))}
-            >
-              {t('fin.noBusinessAction')}
-            </button>
-          </EmptyCard>
-        </div>
+      ) : noBusiness ? (
+        <GuidedStart
+          burrow={burrow}
+          admins={admins}
+          status={data}
+          counts={counts}
+          todoSetup={todo.data?.setup}
+          fmt={fmt}
+        />
       ) : dossierId ? (
         <DossierScreen key={dossierId} burrow={burrow} dossierId={dossierId} admins={admins} />
       ) : (
@@ -157,6 +166,7 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
           onSearch={onSearch}
           todoBox={todoBox}
           counts={counts}
+          todoSetup={todo.data?.setup}
           fmt={fmt}
         />
       )}
@@ -181,6 +191,7 @@ function TabBody({
   onSearch,
   todoBox,
   counts,
+  todoSetup,
   fmt,
 }: {
   burrow: string;
@@ -191,10 +202,22 @@ function TabBody({
   onSearch: (next: FinanceSearch) => void;
   todoBox: boolean;
   counts: FinanceTodoCounts | null;
+  todoSetup: readonly FinanceSetupFact[] | undefined;
   fmt: FinanceFormat;
 }) {
   const props = { burrow, admins, search, onSearch };
   switch (tab) {
+    case 'setup':
+      return (
+        <GuidedStart
+          burrow={burrow}
+          admins={admins}
+          status={status}
+          counts={counts}
+          todoSetup={todoSetup}
+          fmt={fmt}
+        />
+      );
     case 'overview':
       return (
         <Overview

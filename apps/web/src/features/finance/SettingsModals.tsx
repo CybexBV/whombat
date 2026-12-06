@@ -415,17 +415,19 @@ export function BankAccountModal({
   burrow,
   admins,
   account,
+  defaultAdminId,
   onClose,
 }: {
   burrow: string;
   admins: FinanceAdministration[];
   account: FinanceBankAccount | null;
+  defaultAdminId?: string | undefined;
   onClose: () => void;
 }) {
   const { t } = useFinanceFormat();
   // The account as this form opened it: a change another device made meanwhile is refused as stale, not overwritten.
   const [opened] = useState(account);
-  const [adminId, setAdminId] = useState(account?.administrationId ?? admins[0]?.id ?? '');
+  const [adminId, setAdminId] = useState(account?.administrationId ?? defaultAdminId ?? admins[0]?.id ?? '');
   const [iban, setIban] = useState(account?.iban ?? '');
   const [name, setName] = useState(account?.name ?? '');
   const [code, setCode] = useState(account?.accountCode ?? '');
@@ -593,6 +595,7 @@ export function MailSourceModal({
   admins,
   source,
   sources = [],
+  defaultFrom,
   onClose,
 }: {
   burrow: string;
@@ -600,6 +603,8 @@ export function MailSourceModal({
   source: FinanceMailSource | null;
   /** Every source there is, so adding shows the folders already read and never changes one of them. */
   sources?: readonly FinanceMailSource[];
+  /** Default start date when adding a mailbox (falls back to the earliest business's books start date). */
+  defaultFrom?: string | undefined;
   onClose: () => void;
 }) {
   const { t, tp } = useFinanceFormat();
@@ -623,7 +628,13 @@ export function MailSourceModal({
     ...saved,
   ]);
   const [ids, setIds] = useState<string[]>(source?.administrationIds ?? admins.map((a) => a.id));
-  const [from, setFrom] = useState(source?.activeFrom ?? `${today().slice(0, 4)}-01-01`);
+  const earliestAdminStart = admins.reduce<string | undefined>(
+    (min, a) => (!min || a.startDate < min ? a.startDate : min),
+    undefined,
+  );
+  const [from, setFrom] = useState(
+    source?.activeFrom ?? defaultFrom ?? earliestAdminStart ?? `${today().slice(0, 4)}-01-01`,
+  );
   const [enabled, setEnabled] = useState(source?.enabled ?? true);
   const [backfill, setBackfill] = useState('');
   const upsert = useFinanceChange(burrow, f.mailSourcesUpsert);
