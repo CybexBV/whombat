@@ -5,7 +5,12 @@
  */
 import { and, eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
-import { type ProjectMilestone, type ProjectRow, projectLaunches } from '../db/schema/index';
+import {
+  type ProjectMilestone,
+  type ProjectRow,
+  type ProjectStage,
+  projectLaunches,
+} from '../db/schema/index';
 import type { GitHubAdapter } from '../github/adapter';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
@@ -22,6 +27,7 @@ import {
   onlyLandingFiles,
   sendRequestId,
   sensitiveOf,
+  stageLine,
 } from './record';
 import { roadmapApproved } from './roadmap';
 
@@ -32,12 +38,13 @@ const sameSha = (a: string, b: string) => {
   return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x));
 };
 
-/** What the lead is told once its commit passed the gate. */
-export function landNow(commit: string): string {
+/** What the lead is told once its commit passed the gate; `stage` is the milestone's last. */
+export function landNow(commit: string, stage: ProjectStage): string {
   return [
     `Whombat checked commit ${commit}. Land exactly that commit now with the repository's landing command.`,
     'Change nothing else: no new commits besides what the landing adds by itself (the default branch merged in, What’s new, translations).',
     `When it landed, end with a line of its own: ${LANDED_MARK} <the commit the landing pushed>]`,
+    `If the landing can’t run because of something in the branch (a new repository without its landing set up, a check the landing runs that fails), fix only that on the same branch, push, and end with ${stageLine(stage)} instead. Whombat checks the new commit and tells you to land again. If it is blocked by something outside the branch, say what in a few lines and end without a line.`,
   ].join('\n');
 }
 
@@ -129,14 +136,17 @@ export async function tellLand(
     return;
   const threadId = await leadThread(services, project, stepId);
   if (!threadId) return;
+  // After a landing that didn't go through, the same commit is a new order: T3 Code would drop a send it already took.
+  const again =
+    typeof m.handoffs.landFails === 'number' && m.handoffs.landFails > 0 ? [`${m.handoffs.landFails}`] : [];
   await callT3(
     services,
     connection,
     't3_thread_send',
     {
       threadId,
-      message: landNow(commit),
-      clientRequestId: sendRequestId(project.id, stepId, threadId, 'land', commit),
+      message: landNow(commit, m.stages.at(-1) ?? m.stage ?? 'backend'),
+      clientRequestId: sendRequestId(project.id, stepId, threadId, 'land', commit, ...again),
     },
     'things.action',
   );

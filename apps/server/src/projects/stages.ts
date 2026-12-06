@@ -1,8 +1,8 @@
 /**
  * A milestone's stages, each watcher pass (docs/decisions/projects.md): one lead works through them in order and stops
  * after each with the commit it pushed. Whombat has a second T3 Code thread review that commit, reads the repository's
- * checks on it (for the optimisation stage, the named check's number before and after), asks the person for a
- * design's or contract's Go ahead on exactly that commit, and then tells the same lead to go on, or what to fix.
+ * checks on it (for the optimisation stage, the named check's number before and after), and then tells the same lead to
+ * go on, or what to fix. Nothing here waits for the person: they approved the roadmap.
  */
 import { eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -46,10 +46,10 @@ import {
   REVIEW_FAILED,
   REVIEW_PASSED,
   reviewOf,
-  STAGE_MARK,
   sendRequestId,
   stageDone,
   stageKey,
+  stageLine,
   stageWaits,
   targetMet,
 } from './record';
@@ -64,9 +64,6 @@ export const REQUIRED_WAIT_MS = 3 * 60 * 60_000;
 /** Conclusions that mean a check didn't pass. */
 const RED = ['failure', 'cancelled', 'timed_out', 'action_required', 'stale', 'startup_failure'];
 
-/** The line a lead ends a stage with. Pure. */
-export const stageLine = (s: ProjectStage) => `${STAGE_MARK} ${s} done <the commit you pushed>]`;
-
 /** What each stage is for, as the lead and the reviewer read it. Pure. */
 export function stageWork(m: ProjectMilestone, s: ProjectStage): string {
   const fixed = (e: ProjectStage, what: string) => {
@@ -75,9 +72,9 @@ export function stageWork(m: ProjectMilestone, s: ProjectStage): string {
   };
   switch (s) {
     case 'design':
-      return 'Design: commit the mockups to the repository (HTML or pictures, where the repository keeps its designs). The person approves exactly that commit before the frontend is built.';
+      return 'Design: commit the mockups to the repository (HTML or pictures, where the repository keeps its designs). Once it passes review, the frontend is built against exactly that commit.';
     case 'contract':
-      return 'Contract: commit the contract (the schemas, types or API the parts share) with its tests. The person approves exactly that commit before the backend is built.';
+      return 'Contract: commit the contract (the schemas, types or API the parts share) with its tests. Once it passes review, the backend is built against exactly that commit.';
     case 'backend':
       return `Backend: build it${fixed('contract', 'contract')}, with tests. The repository’s checks must pass on your commit.`;
     case 'frontend':
@@ -100,6 +97,10 @@ const FAIL_WORDS: Record<StageFail, string> = {
   no_check: 'the named check never ran on your commit',
   unknown: 'GitHub doesn’t have that commit: push it',
   base: 'your commit doesn’t build on the stage that passed before it: start from that commit',
+  landing: 'the landing didn’t go through',
+  unfinished: 'the run ended without finishing the stage',
+  refused: 'T3 Code didn’t start the work',
+  gone: 'GitHub doesn’t have the commit to land',
 };
 
 /** What the lead is sent for the record's `tell`: the next stage, or what to fix. Pure. */
@@ -115,6 +116,15 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
   if (what === 'fix') {
     const why = FAIL_WORDS[(m.handoffs.fixWhy as StageFail) ?? 'review'] ?? FAIL_WORDS.review;
     const detail = typeof m.handoffs.fixDetail === 'string' ? m.handoffs.fixDetail : '';
+    // What blocked the landing is fixed on the branch, and nothing else; the work that passed stays as it is.
+    if (m.handoffs.fixWhy === 'landing')
+      return [
+        'The landing didn’t go through. What you said:',
+        ...(detail ? ['', detail, ''] : []),
+        'Fix what blocked it on the same branch: only that, nothing else changes. When the repository has no landing set up yet (a new repository), set it up the way its other repositories do. If nothing in the branch needs to change, hand on the same commit again.',
+        `Then push, stop and end with a line of its own: ${stageLine(stage)}`,
+        'Whombat checks that commit and tells you to land again.',
+      ].join('\n');
     return [
       `The ${stage} stage didn’t pass: ${why}.`,
       ...(detail ? ['', detail, ''] : []),

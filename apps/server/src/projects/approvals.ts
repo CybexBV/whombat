@@ -42,8 +42,9 @@ export async function projectForPlan(ctx: ApplyContext, plan: PlanRow): Promise<
 }
 
 /**
- * Go ahead on a project's waiting step: the roadmap's approval (as drafted, by its fingerprint), or the design,
- * contract or sensitive yes the step waits for. Stored in the project; the step goes back to what the record says.
+ * Go ahead on a project's waiting step: the roadmap's approval (as drafted, by its fingerprint), or the sensitive yes
+ * the step waits for (a design or contract ask only on a record from before they went on by themselves). Stored in the
+ * project; the step goes back to what the record says.
  */
 export async function projectGoAhead(
   ctx: ApplyContext,

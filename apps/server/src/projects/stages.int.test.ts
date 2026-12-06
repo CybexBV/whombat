@@ -1,7 +1,7 @@
 /**
  * A milestone's stages (docs/decisions/projects.md), against a real Postgres, a stand-in T3 Code and the in-memory
- * FakeGitHub: the backend never starts before the person approved the contract's commit, nor the frontend before the
- * design's; an optimisation that misses its target fails and one that meets it hands on its numbers; a failed review
+ * FakeGitHub: a design or contract goes on once its review passed, without waiting for the person, and its next stage
+ * builds on exactly that commit; an optimisation that misses its target fails and one that meets it hands on its numbers; a failed review
  * sends the same lead back and the third failed try stops the milestone; and a project's own wake starts only a council
  * its roadmap names, which no council time-out ends while the project runs. Postgres because each step is a commit.
  */
@@ -203,58 +203,64 @@ describe('the order of stages', () => {
   it.each([
     ['contract', 'backend'],
     ['design', 'frontend'],
-  ] as const)('starts the %s’s next stage only after the person approved its commit', async (first, then) => {
-    const { projectId, planId, stepId } = await aProject({ stages: [first, then] });
-    await projectsPass(t.services);
-    const lead = await thread(projectId, 'lead');
-    expect(String((await launchOf(lead))?.args.message)).toContain(`[whombat: stage ${first} done`);
+  ] as const)(
+    'goes on from the %s once its review passed, without waiting for the person',
+    async (first, then) => {
+      const { projectId, stepId } = await aProject({ stages: [first, then] });
+      await projectsPass(t.services);
+      const lead = await thread(projectId, 'lead');
+      expect(String((await launchOf(lead))?.args.message)).toContain(`[whombat: stage ${first} done`);
 
-    const c1 = await push([`docs/${first}.md`]);
-    await hand(projectId, first, c1);
-    // The reviewer works on exactly that commit, in a worktree of its own.
-    const review = await thread(projectId, 'review');
-    expect((await launchOf(review))?.args.workspaceStrategy).toMatchObject({ type: 'worktree', baseRef: c1 });
-    await reviewed(projectId, c1);
-    let { project, m } = await milestone(projectId);
-    expect(project.ask).toMatchObject({ kind: first, stepId, commit: c1 });
-    const told = await db()
-      .select({ text: messages.text })
-      .from(messages)
-      .where(and(eq(messages.conversationId, IDS.dmDusty), eq(messages.authorId, IDS.dusty)));
-    expect(told.some((x) => x.text.includes(`github.com/${REPO}/commit/${c1}`))).toBe(true);
-    expect(sends(lead)).toEqual([]);
+      const c1 = await push([`docs/${first}.md`]);
+      await hand(projectId, first, c1);
+      // The reviewer works on exactly that commit, in a worktree of its own.
+      const review = await thread(projectId, 'review');
+      expect((await launchOf(review))?.args.workspaceStrategy).toMatchObject({
+        type: 'worktree',
+        baseRef: c1,
+      });
 
-    // The lead jumps ahead while the person hasn't approved: refused, and the stage at work keeps its commit.
-    const early = await push();
-    t3.runAgain(lead);
-    await hand(projectId, then, early);
-    ({ m } = await milestone(projectId));
-    expect(m.stage).toBe(first);
-    expect(m.handoffs[`${then}Commit`]).toBeUndefined();
-    expect(m.handoffs[`${first}Commit`]).toBe(c1);
-    expect(m.fails[first] ?? 0).toBe(0);
-    expect(sends(lead)).toEqual([]);
+      // The lead jumps ahead while its commit is with the reviewer: nothing moves, and it isn't a failed try.
+      const early = await push();
+      t3.runAgain(lead);
+      await hand(projectId, then, early);
+      let { project, m } = await milestone(projectId);
+      expect(m.stage).toBe(first);
+      expect(m.handoffs[`${then}Commit`]).toBeUndefined();
+      expect(m.handoffs[`${first}Commit`]).toBe(c1);
+      expect(m.fails[first] ?? 0).toBe(0);
+      expect(sends(lead)).toEqual([]);
 
-    // Only the person's Go ahead approves it: then the same lead goes on, against that commit.
-    await expect(t.commit(IDS.dusty, startPlanStep, { planId, stepId })).rejects.toMatchObject({
-      code: 'forbidden',
-    });
-    expect((await t.commit(IDS.mara, startPlanStep, { planId, stepId })).status).toBe('ok');
-    await projectsPass(t.services);
-    ({ m } = await milestone(projectId));
-    expect(m).toMatchObject({ stage: then, state: 'running' });
-    expect(m.handoffs).toMatchObject({ [`${first}Done`]: c1, [`${first}Approved`]: c1 });
-    expect(sends(lead)).toHaveLength(1);
-    expect(sends(lead)[0]).toContain(`[whombat: stage ${then} done`);
-    expect(sends(lead)[0]).toContain(c1);
+      // A Go ahead asked for before designs and contracts went on by themselves is withdrawn once the stage passed.
+      await db()
+        .update(projects)
+        .set({
+          ask: { kind: first, stepId, fingerprint: null, commit: c1, at: t.services.clock().toISOString() },
+        })
+        .where(eq(projects.id, projectId));
+      await reviewed(projectId, c1);
+      ({ project, m } = await milestone(projectId));
+      expect(project.ask).toBeNull();
+      expect(m).toMatchObject({ stage: then, state: 'running' });
+      expect(m.handoffs).toMatchObject({ [`${first}Done`]: c1 });
+      expect(sends(lead)).toHaveLength(1);
+      expect(sends(lead)[0]).toContain(`[whombat: stage ${then} done`);
+      expect(sends(lead)[0]).toContain(c1);
+      // The person is told where to look, without a notification or a question.
+      const told = await db()
+        .select({ text: messages.text })
+        .from(messages)
+        .where(and(eq(messages.conversationId, IDS.dmDusty), eq(messages.authorId, IDS.dusty)));
+      expect(told.some((x) => x.text.includes(`github.com/${REPO}/commit/${c1}`))).toBe(true);
 
-    // The last stage passes its review and checks: the milestone goes to the gate with its commit.
-    const c2 = await push(undefined, c1);
-    await hand(projectId, then, c2);
-    await reviewed(projectId, c2);
-    ({ m } = await milestone(projectId));
-    expect(m).toMatchObject({ state: 'gate', handoffs: { ready: c2, [`${then}Done`]: c2 } });
-  });
+      // The last stage passes its review and checks: the milestone goes to the gate with its commit.
+      const c2 = await push(undefined, c1);
+      await hand(projectId, then, c2);
+      await reviewed(projectId, c2);
+      ({ m } = await milestone(projectId));
+      expect(m).toMatchObject({ state: 'gate', handoffs: { ready: c2, [`${then}Done`]: c2 } });
+    },
+  );
 });
 
 describe('optimisation', () => {

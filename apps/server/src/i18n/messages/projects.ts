@@ -1,7 +1,7 @@
 /**
  * What Whombat tells the person about a project it runs (docs/decisions/projects.md): a short line in the project's
- * thread when it pauses or stops one, or when a step waits for their yes. `{title}` is the project's, `{step}` the
- * step's number on its plan.
+ * thread when it pauses or stops one, when a step waits for their yes, or when a design or contract passed.
+ * `{title}` is the project's, `{step}` the step's number on its plan.
  */
 import { splitPairs } from './pairs';
 
@@ -50,13 +50,13 @@ export const PROJECTS = splitPairs({
     'Step {step} of “{title}” changes sensitive files. It lands only after your Go ahead on the plan.',
     'Stap {step} van “{title}” verandert gevoelige bestanden. Het komt pas binnen na jouw Ga je gang op het plan.',
   ],
-  'project.ask.design': [
-    'The design for step {step} of “{title}” is ready: {link}. Go ahead on the plan approves it as it is; the frontend is built against it.',
-    'Het ontwerp voor stap {step} van “{title}” is klaar: {link}. Ga je gang op het plan keurt het goed zoals het is; de frontend wordt erop gebouwd.',
+  'project.passed.design': [
+    'The design for step {step} of “{title}” passed its review, so I’m carrying on with it: {link}',
+    'Het ontwerp voor stap {step} van “{title}” is door de controle gekomen, dus ik ga ermee verder: {link}',
   ],
-  'project.ask.contract': [
-    'The contract for step {step} of “{title}” is ready: {link}. Go ahead on the plan approves it as it is; the backend is built against it.',
-    'Het contract voor stap {step} van “{title}” is klaar: {link}. Ga je gang op het plan keurt het goed zoals het is; de backend wordt erop gebouwd.',
+  'project.passed.contract': [
+    'The contract for step {step} of “{title}” passed its review, so I’m carrying on with it: {link}',
+    'Het contract voor stap {step} van “{title}” is door de controle gekomen, dus ik ga ermee verder: {link}',
   ],
   'project.finished': [
     '“{title}” is finished: every step landed, and what changes Whombat itself is on Beta. Production stays yours to choose.',
@@ -93,6 +93,7 @@ export const PROJECTS = splitPairs({
     'Go ahead approves the whole roadmap.',
     'Ga je gang keurt het hele stappenplan goed.',
   ],
+  // Only a project waiting from before designs and contracts went on by themselves shows these.
   'project.ask.design.label': ['Approve the design', 'Keur het ontwerp goed'],
   'project.ask.design.note': [
     'Go ahead approves the design as committed.',

@@ -207,6 +207,9 @@ export const stageTriesOf = (m: Pick<ProjectMilestone, 'fails'>, stage: ProjectS
  */
 export const STAGE_MARK = '[whombat: stage';
 export const LANDED_MARK = '[whombat: landed';
+
+/** The line a lead ends a stage with. Pure. */
+export const stageLine = (s: ProjectStage) => `${STAGE_MARK} ${s} done <the commit you pushed>]`;
 const MARK =
   /^[\s`*_]*\[whombat: (?:stage (design|contract|backend|frontend|optimisation) done|(landed)) `?([0-9a-f]{7,64})`?\][\s`*_.]*$/gim;
 
@@ -243,15 +246,15 @@ export function reviewOf(answer: string | null | undefined): { passed: boolean; 
 
 /* Stages --------------------------------------------------------------------------------------------- */
 
-/** Stages whose result waits for the person's Go ahead on its commit. */
-const APPROVED_STAGES: readonly ProjectStage[] = ['design', 'contract'];
 /** Stages whose commit must pass the repository's checks (the optimisation stage: its named check). */
 const CHECKED_STAGES: readonly ProjectStage[] = ['backend', 'frontend', 'optimisation'];
 
-export const needsApproval = (s: ProjectStage) => APPROVED_STAGES.includes(s);
 export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
 
-/** A handoff key of one stage: its commit, the review's, the checks', the person's approval, its end. */
+/**
+ * A handoff key of one stage: its commit, the review's, the checks', its end. `Approved` is only read from records
+ * made while a design or contract still waited for the person.
+ */
 export const stageKey = (
   s: ProjectStage,
   what: 'Commit' | 'Reviewed' | 'Checked' | 'Approved' | 'Done' | 'Round' | 'At',
@@ -267,36 +270,28 @@ export const stageDone = (m: Pick<ProjectMilestone, 'handoffs'>, s: ProjectStage
   handoff(m, stageKey(s, 'Done'));
 
 /**
- * Whether a stage may start: every stage before it in the milestone is done, the backend only once the contract is
- * approved and the frontend only once the design is (when the milestone has them). Pure.
+ * Whether a stage may start: every stage before it in the milestone is done (a design or contract is done once its
+ * review passed: the person approved the roadmap, not each stage). Pure.
  */
 export function stageMayStart(m: Pick<ProjectMilestone, 'stages' | 'handoffs'>, s: ProjectStage): boolean {
   const at = m.stages.indexOf(s);
   if (at < 0) return false;
-  if (m.stages.slice(0, at).some((e) => !stageDone(m, e))) return false;
-  const approved = (e: ProjectStage) => {
-    const done = stageDone(m, e);
-    return !!done && handoff(m, stageKey(e, 'Approved')) === done;
-  };
-  if (s === 'backend' && m.stages.includes('contract') && !approved('contract')) return false;
-  if (s === 'frontend' && m.stages.includes('design') && !approved('design')) return false;
-  return true;
+  return m.stages.slice(0, at).every((e) => !!stageDone(m, e));
 }
 
 /**
  * What the stage at work still waits for, on the commit its lead handed on: nothing yet to look at (`work`), the
- * second reviewer, the checks, the person's approval, or nothing (`passed`). Pure.
+ * second reviewer, the checks, or nothing (`passed`). Pure.
  */
 export function stageWaits(
   m: Pick<ProjectMilestone, 'stage' | 'handoffs'>,
-): 'work' | 'review' | 'checks' | 'approval' | 'passed' {
+): 'work' | 'review' | 'checks' | 'passed' {
   const s = m.stage;
   if (!s) return 'work';
   const commit = handoff(m, stageKey(s, 'Commit'));
   if (!commit) return 'work';
   if (handoff(m, stageKey(s, 'Reviewed')) !== commit) return 'review';
   if (needsChecks(s) && handoff(m, stageKey(s, 'Checked')) !== commit) return 'checks';
-  if (needsApproval(s) && handoff(m, stageKey(s, 'Approved')) !== commit) return 'approval';
   return 'passed';
 }
 
