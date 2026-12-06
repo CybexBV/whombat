@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- Prompts in `/code` show how they work: Swarm (many small, fast helpers), Subagents (a few strong ones) or Council
+  (three AI reviewers), and their words now ask for exactly that.
 - Software projects keep going on their own through long days and tough reviews: higher daily limits with honest
   status if a limit is ever reached, automatic fresh-builder handover from the last commit after repeated review rounds,
   builder switching between stages, and smooth landings for app version bumps and lockfile updates.
