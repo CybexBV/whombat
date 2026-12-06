@@ -20,12 +20,14 @@ import type {
   FinanceDossierSummary,
   FinanceItemAsk,
   FinanceOverdueInvoice,
+  FinancePaymentHint,
   FinanceProposal,
   FinanceRouting,
   FinanceSetupFact,
   FinanceSupplierCard,
   FinanceSureAnswer,
   FinanceTodoBeforeStart,
+  FinanceTodoCounts,
   FinanceTodoItem,
   FinanceTodoPair,
   PeriodKey,
@@ -89,6 +91,9 @@ import { CHOICE_KINDS, readyDossierTodoDetails } from './booking/dossiers';
 import { dayBlockedReason, notAboutLineAfterBusinessEnd, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
+import { todoPayments } from './booking/payment-groups';
+import { paymentHints } from './booking/payment-facts';
+import { ruleBookedSummary } from './booking/payment-rules';
 import { withProblems } from './booking/proposals';
 import { loadSupplierCards, type SupplierCards } from './booking/supplier-choice';
 import { computeSureAnswers } from './booking/sure-answers';
@@ -125,6 +130,7 @@ import {
   readsFinanceNoDraftReason,
   readsFinanceOnePaymentRow,
   readsFinancePaymentPairs,
+  readsFinancePaymentRules,
   readsFinancePaysItem,
   readsFinanceRatesBeforeStart,
   readsFinanceReceipts,
@@ -812,9 +818,29 @@ export async function financeTodo(
       i.questionId !== null &&
       reasonOf.get(i.questionId) === 'choose_administration';
     const groupsStandIn = grouped.size > 0 && !query.reason && !period;
+    // A party's waiting payments as one group, and payments waiting quietly for their supplier's invoice: their rows
+    // leave the list (each group counts as one choice), beside a reason, a return's period or one kind of row they show.
+    const paymentsOn =
+      readsFinancePaymentRules(protocolMinor) && !query.staging && !query.reason && !period && !query.only;
+    const lineRowById = new Map(gathered.lineRows.map((l) => [l.id, l]));
+    const payments = paymentsOn
+      ? await todoPayments(
+          snapshot,
+          burrowId,
+          scoped.flatMap((i) => {
+            const row = i.kind === 'bank_line' && i.bankLineId ? lineRowById.get(i.bankLineId) : undefined;
+            return row ? [row] : [];
+          }),
+          todayDay,
+          protocolMinor,
+        )
+      : null;
+    const paymentStandsIn = (i: TodoPlace) =>
+      payments !== null && i.kind === 'bank_line' && i.bankLineId !== null && payments.standIn.has(i.bankLineId);
     const shown = (period ? scopedIn(period) : scoped).filter(
       (i) =>
         !(groupsStandIn && inGroup(i)) &&
+        !paymentStandsIn(i) &&
         (!query.group || i.group === query.group) &&
         (!query.reason || (i.questionId !== null && reasonOf.get(i.questionId) === query.reason)) &&
         (!query.only ||
@@ -929,6 +955,14 @@ export async function financeTodo(
         ? setupList(snapshot, burrowId, loadedDeadlines, returns.next, returns.filed, todayDay)
         : undefined,
     ]);
+    // What the owner's rules booked lately rides on the first page, as a quiet line.
+    const ruleBooked =
+      paymentsOn && !query.cursor
+        ? await ruleBookedSummary(snapshot, burrowId, query.administrationId, {
+            today: todayDay,
+            timeZone: await burrowTimeZone(snapshot, burrowId),
+          })
+        : null;
     // The bank link's needs ride on the first page, for the business asked about (an app from before the link has no
     // place for them).
     const links =
@@ -983,13 +1017,23 @@ export async function financeTodo(
     return {
       items,
       nextCursor: page.nextCursor,
-      // A group's questions are counted as its card, which the app counts as one choice.
-      counts: todoCounts(groupsHide ? scoped.filter((i) => !inGroup(i)) : scoped, reading),
+      // A group's questions are counted as its card, which the app counts as one choice; a payment group is one choice.
+      counts: withPaymentGroups(
+        todoCounts(
+          scoped.filter((i) => !(groupsHide && inGroup(i)) && !paymentStandsIn(i)),
+          reading,
+        ),
+        payments?.groupCount ?? 0,
+      ),
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
       ...(links !== undefined ? { bankLinks: links } : {}),
       ...(cards && !query.cursor ? { supplierCards: withPayments(cards) } : {}),
       ...(groups ? { businessGroups: toBusinessGroups(groups, pairs.paymentOfDossier) } : {}),
+      ...(payments && !query.cursor && (!query.group || query.group === 'choice')
+        ? { paymentGroups: payments.groups, invoiceWaits: payments.invoiceWaits }
+        : {}),
+      ...(ruleBooked ? { ruleBooked } : {}),
       ...(setup !== undefined
         ? {
             setup: setup
@@ -1012,6 +1056,11 @@ export async function financeTodo(
       ...(beforeStart !== undefined ? { beforeStart } : {}),
     };
   });
+}
+
+/** The counts with each payment group as one choice. */
+function withPaymentGroups(counts: FinanceTodoCounts, groups: number): FinanceTodoCounts {
+  return groups > 0 ? { ...counts, choice: counts.choice + groups } : counts;
 }
 
 /** The page's items with their objects, line notes, draft account, routing hint, copy's original and other half. */
@@ -1217,6 +1266,17 @@ async function fill(
           ctx.today,
         )
       : new Map<string, FinanceSureAnswer>();
+  // What Whombat knows of a waiting payment's party (its last answer, a rule's, a likely invoice), for its row.
+  const paymentHintOf = readsFinancePaymentRules(protocolMinor)
+    ? await paymentHints(
+        db,
+        burrowId,
+        places.flatMap((place) => {
+          const row = place.kind === 'bank_line' && place.bankLineId ? lineRowOf.get(place.bankLineId) : undefined;
+          return row ? [row] : [];
+        }),
+      )
+    : new Map<string, FinancePaymentHint>();
   const noDraftByDossier = readyDetails.reasons;
   const suggestedRateByDossier = readyDetails.suggestedRates;
 
@@ -1315,6 +1375,9 @@ async function fill(
         : {}),
       ...(place.kind === 'bank_line' && place.bankLineId && sureAnswers.has(place.bankLineId)
         ? { sureAnswer: sureAnswers.get(place.bankLineId) }
+        : {}),
+      ...(place.kind === 'bank_line' && place.bankLineId && paymentHintOf.has(place.bankLineId)
+        ? { paymentHint: paymentHintOf.get(place.bankLineId) }
         : {}),
       ...(pair ? { pair } : {}),
       ...(place.questionId && place.dossierId && whoFrom.has(place.dossierId)

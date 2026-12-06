@@ -10,7 +10,9 @@ import {
   paymentPartyKey,
   type RuleFacts,
   ruleAmountFits,
+  ruleAnswerAllowed,
   ruleFor,
+  ruleTax,
   ruleWaits,
   sameAnswer,
   waitsForInvoice,
@@ -73,6 +75,12 @@ describe('paymentGroups', () => {
     expect(g?.key).toBe(paymentGroupKey(a));
   });
 
+  it('keeps a salary apart from other payments to the same person', () => {
+    const salary = line({ description: 'Salaris oktober 2026', bookingDate: '2026-10-25' });
+    expect(paymentGroupKey(salary)).not.toBe(paymentGroupKey(line()));
+    expect(paymentGroupKey(salary)).toMatch(/\|salary$/);
+  });
+
   it('puts the group with the most payments first', () => {
     const kpn = [line(), line()];
     const print = [1, 2, 3].map(() => line({ counterpartyIban: PRINT, counterpartyName: 'Voorbeeld Print' }));
@@ -106,12 +114,13 @@ describe('rules', () => {
   });
 
   it('says why a payment waits, the day first, then a document, then the amount', () => {
-    const fine = { blocked: null, documentFits: false, amountFits: true, answerReads: true } as const;
+    const fine = { blocked: null, documentFits: false, amountFits: true, answerReads: true, earlier: false } as const;
     expect(ruleWaits(fine)).toBe(null);
     expect(ruleWaits({ ...fine, blocked: 'closed_period', documentFits: true })).toBe('closed_period');
     expect(ruleWaits({ ...fine, documentFits: true, amountFits: false })).toBe('document');
     expect(ruleWaits({ ...fine, amountFits: false })).toBe('amount');
     expect(ruleWaits({ ...fine, answerReads: false })).toBe('answer');
+    expect(ruleWaits({ ...fine, earlier: true })).toBe('earlier');
   });
 });
 
@@ -188,5 +197,16 @@ describe('draftSameWayAnswer', () => {
     );
     expect(sameAnswer({ answer: 'payroll', part: 'net_salary' }, { answer: 'payroll', part: 'payroll_tax' })).toBe(false);
     expect(sameAnswer({ answer: 'for_accountant' }, { answer: 'for_accountant' })).toBe(true);
+  });
+});
+
+describe('rule answers', () => {
+  it('remembers every answer but putting it off, and reads a tax answer’s tax', () => {
+    expect(ruleAnswerAllowed({ answer: 'decide_later' })).toBe(false);
+    expect(ruleAnswerAllowed({ answer: 'for_accountant' })).toBe(true);
+    expect(ruleTax({ answer: 'vat' })).toBe('vat');
+    expect(ruleTax({ answer: 'payroll', part: 'payroll_tax' })).toBe('payroll_tax');
+    expect(ruleTax({ answer: 'payroll', part: 'net_salary' })).toBe(null);
+    expect(ruleTax({ answer: 'receipt_lost', accountCode: '4400' })).toBe(null);
   });
 });

@@ -26,6 +26,7 @@ import { loadOwnTransferSnapshot } from '../bank/own-transfers';
 import { type StatementRow, toFinanceBankLine, toFinanceBankStatement } from '../bank/views';
 import { computeBankAnswerFlags, readBankLineAnswers } from '../booking/answers-read';
 import { openItems, postingBounds } from '../booking/facts';
+import { paymentHints } from '../booking/payment-facts';
 import { loadLookSnapshot } from '../booking/look';
 import { computeCanPaysItem, readBankPayItems } from '../booking/pays-item';
 import { proposalView, withProblems } from '../booking/proposals';
@@ -46,6 +47,7 @@ import {
   readsFinanceAnswers,
   readsFinanceCostAnswers,
   readsFinanceGuards,
+  readsFinancePaymentRules,
   readsFinancePaysItem,
   readsFinanceSameWay,
   toFinanceProposal,
@@ -337,8 +339,12 @@ export const financeBankRoutes: RouteDef[] = [
           answerFlagsByLine?.get(r.id),
         ),
       );
-      if (!query.open) return { lines, nextCursor };
-      return { lines, nextCursor, waiting, proposals };
+      // What Whombat knows of each waiting payment's party, for its row (an app that reads it).
+      const hints = readsFinancePaymentRules(protocolMinor)
+        ? { hints: [...(await paymentHints(snap, access.burrow.id, page)).values()] }
+        : {};
+      if (!query.open) return { lines, nextCursor, ...hints };
+      return { lines, nextCursor, waiting, proposals, ...hints };
     }),
   ),
 
@@ -421,6 +427,7 @@ export const financeBankRoutes: RouteDef[] = [
       undefined,
       protocolMinor,
       readsFinanceCostAnswers(protocolMinor) && (await services.newerAutomations.financeCostAnswersReady()),
+      readsFinancePaymentRules(protocolMinor) && (await services.newerAutomations.financeMoneyInReady()),
     ),
   ),
 

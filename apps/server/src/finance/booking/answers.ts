@@ -170,7 +170,13 @@ export function expectedAnswerAccountCode(
       return uniqueOpenRoleAccount(accounts, 'suspense', day, ['asset', 'liability'])?.code ?? null;
     case 'receipt_lost':
     case 'no_receipt_kind':
+    case 'supplier_refund':
       return null;
+    case 'customer_paid':
+      // A rate the owner named books turnover and VAT, checked line by line; without one it waits on suspense.
+      return origin.vatRate === 'unknown'
+        ? (uniqueOpenRoleAccount(accounts, 'suspense', day, ['asset', 'liability'])?.code ?? null)
+        : null;
     case 'payroll': {
       const part = origin.payroll?.part;
       if (!part) return null;
@@ -199,7 +205,14 @@ export function answerDraftStillFits(
   accounts: readonly AnswerChartAccount[],
 ): boolean {
   if (!isChartBoundAnswerDraft(draft) || !draft.origin) return true;
-  if (draft.origin.kind === 'answer' && isCostAnswer(draft.origin.answer)) {
+  if (draft.origin.kind === 'answer' && draft.origin.answer === 'customer_paid' && draft.origin.vatRate !== 'unknown') {
+    return customerPaidStillFits(draft, accounts);
+  }
+  // A supplier's refund goes back on the cost the owner picked, as a cost answer does.
+  if (
+    draft.origin.kind === 'answer' &&
+    (isCostAnswer(draft.origin.answer) || draft.origin.answer === 'supplier_refund')
+  ) {
     // The owner's pick follows no role, but a chart change must not leave a cost on a balance account.
     const counter = draft.lines.filter((l) => l.bankLineId === null);
     const account =
@@ -231,6 +244,27 @@ export function answerDraftStillFits(
     );
   }
   return false;
+}
+
+/**
+ * Whether a customer's payment booked at a rate still fits the chart: its turnover on an open turnover account without
+ * a role, its VAT (when there is any) on the one open VAT payable account.
+ */
+function customerPaidStillFits(
+  draft: Pick<ProposalRow, 'entryDate' | 'lines'>,
+  accounts: readonly AnswerChartAccount[],
+): boolean {
+  const counter = draft.lines.filter((l) => l.bankLineId === null);
+  const vat = uniqueOpenRoleAccount(accounts, 'vat_payable', draft.entryDate);
+  return (
+    counter.length > 0 &&
+    counter.every((l) => {
+      const account = accounts.find((a) => a.code === l.accountCode);
+      if (!account || !isAccountOpenOn(account, draft.entryDate)) return false;
+      if (account.type === 'revenue' && account.role === null) return true;
+      return vat !== null && account.code === vat.code;
+    })
+  );
 }
 
 /**

@@ -8,7 +8,7 @@
  *   hands in payments that may take one answer together (no document or open invoice fits, not the tax office's).
  * - **A rule** answers new payments of its party, business and direction by itself, unless the payment waits: before
  *   the books' first day, in a closed month, a document fits it (pairing comes first), it is more than twice the largest
- *   payment the rule has answered, or its own words don't give the answer (a tax's period).
+ *   payment the rule has answered, its own words don't give the answer (a tax's period), or it came before the rule.
  * - **A likely invoice**: a payment to a supplier that sends invoices waits two weeks for one before it asks.
  * - **A customer's payment** whose invoice isn't in Whombat is split at the rate the owner names.
  */
@@ -18,12 +18,12 @@ import type {
   FinancePaymentRuleWait,
   PaymentDirection,
 } from '../domain/finance-payment-rules.js';
-import type { FinanceSameWayAnswer } from '../domain/finance-same-way.js';
+import type { FinanceLineTax, FinanceSameWayAnswer } from '../domain/finance-same-way.js';
 import { bankLineName, readCardPayment } from './card-payments.js';
 import { normalizeName } from './fields.js';
 import { collectedByProvider } from './payment-pairs.js';
 import { addDays } from './periods.js';
-import { sameWayParty } from './sure-answers.js';
+import { readSalaryMonth, sameWayParty } from './sure-answers.js';
 
 /** How long a payment to a supplier that sends invoices waits quietly for its invoice before it asks. */
 export const INVOICE_WAIT_DAYS = 14;
@@ -79,11 +79,15 @@ export interface PaymentGroupOf<L extends GroupableLine> {
   total: number;
 }
 
-/** The key of the group a payment would be in, or null when it can't be in one. */
+/**
+ * The key of the group a payment would be in, or null when it can't be in one. A salary is never grouped with another
+ * payment to the same person: it is a group of its own.
+ */
 export function paymentGroupKey(line: GroupableLine): string | null {
   const party = paymentPartyKey(line);
   if (!party || line.amount === 0) return null;
-  return `${line.administrationId}|${paymentDirection(line.amount)}|${line.currency}|${party}`;
+  const salary = readSalaryMonth(line.description ?? '', line.bookingDate) !== null ? '|salary' : '';
+  return `${line.administrationId}|${paymentDirection(line.amount)}|${line.currency}|${party}${salary}`;
 }
 
 /**
@@ -169,6 +173,8 @@ export interface RuleWaitFacts {
   amountFits: boolean;
   /** Its own words give the answer (a tax's period, a salary's month). */
   answerReads: boolean;
+  /** It came before the rule, or the owner took the rule's booking of it back: the rule leaves it to the owner. */
+  earlier: boolean;
 }
 
 /** Why a rule's payment waits for the owner (the first that holds), or null when the rule books it by itself. */
@@ -177,6 +183,7 @@ export function ruleWaits(facts: RuleWaitFacts): FinancePaymentRuleWait | null {
   if (facts.documentFits) return 'document';
   if (!facts.amountFits) return 'amount';
   if (!facts.answerReads) return 'answer';
+  if (facts.earlier) return 'earlier';
   return null;
 }
 
@@ -287,4 +294,25 @@ export function sameAnswer(a: FinanceSameWayAnswer, b: FinanceSameWayAnswer): bo
   if (a.answer === 'payroll' && b.answer === 'payroll') return a.part === b.part;
   if ('accountCode' in a && 'accountCode' in b) return a.accountCode === b.accountCode;
   return true;
+}
+
+/**
+ * Whether an answer may be remembered as a rule: every answer the same answer takes but *Decide later*, which is the
+ * owner putting the question off, not an answer for new payments.
+ */
+export function ruleAnswerAllowed(answer: FinanceSameWayAnswer): boolean {
+  return answer.answer !== 'decide_later';
+}
+
+/** The tax a rule's answer is about, as `sameWayBody` reads each new payment's own words against it; null for none. */
+export function ruleTax(answer: FinanceSameWayAnswer): FinanceLineTax | null {
+  switch (answer.answer) {
+    case 'vat':
+    case 'vpb':
+      return answer.answer;
+    case 'payroll':
+      return answer.part === 'payroll_tax' ? 'payroll_tax' : null;
+    default:
+      return null;
+  }
 }

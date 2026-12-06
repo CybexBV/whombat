@@ -25,6 +25,7 @@ import {
   canHoldBankAccount,
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
+  customerPaidAccount,
   documentFitsBankLine,
   extractTaxPaymentReference,
   fiscalYearOf,
@@ -72,10 +73,12 @@ import {
   type ProposalRow,
   readsFinanceCostAnswers,
   readsFinanceEenmanszaak,
+  readsFinancePaymentRules,
   readsFinanceVatFiled,
 } from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
-import { costAnswerChoice, readCostAnswerSetup } from './answers-cost';
+import { costAnswerChoice, readCostAnswerSetup, usualAccountCode } from './answers-cost';
+import type { MoneyInChartAccount } from './answers-money-in';
 import {
   hasRecentPayroll,
   NOT_REVERSED_ENTRY_SQL,
@@ -380,6 +383,8 @@ export async function readBankLineAnswers(
   protocolMinor?: number,
   /** Whether the release gate allows the cost answers; they are offered only to a session that reads them too. */
   costAnswers = false,
+  /** Whether the release gate allows the money-in answers; offered only to a session that reads them too. */
+  moneyInAnswers = false,
 ): Promise<FinanceBankAnswers> {
   const today = todayOverride ?? dayIn(new Date(), 'Europe/Amsterdam');
 
@@ -424,6 +429,7 @@ export async function readBankLineAnswers(
             name: financeAccounts.name,
             type: financeAccounts.type,
             role: financeAccounts.role,
+            defaultVatCode: financeAccounts.defaultVatCode,
             activeFrom: financeAccounts.activeFrom,
             activeUntil: financeAccounts.activeUntil,
           })
@@ -567,6 +573,14 @@ export async function readBankLineAnswers(
       !isOtherBusiness &&
       !isTaxOffice &&
       line.amount < 0;
+    const offersMoneyIn =
+      moneyInAnswers &&
+      readsFinancePaymentRules(protocolMinor) &&
+      !isOwnAccount &&
+      !isOtherBusiness &&
+      !isTaxOffice &&
+      line.amount > 0;
+    const moneyIn = offersMoneyIn ? await moneyInChoices(snap, burrowId, line, accountRows) : [];
     const [vatMatchInfo, payrollActive, payrollOptions, currentAccountPreview, costSetup] = await Promise.all(
       [
         !isOwnAccount &&
@@ -652,7 +666,8 @@ export async function readBankLineAnswers(
       ? standardYears
       : [defaultFy, ...standardYears].sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
 
-    const choices: BankAnswerChoice[] = [];
+    // Money in from a customer or a supplier comes first: it is what most money in is.
+    const choices: BankAnswerChoice[] = [...moneyIn];
     for (const answer of referenceFirst(ordered, pick)) {
       switch (answer) {
         case 'own_transfer':
@@ -750,6 +765,40 @@ export async function readBankLineAnswers(
       choices,
     };
   });
+}
+
+/**
+ * *A customer paid (the invoice isn't in Whombat)* and *A refund from a supplier* for money in: the first with the
+ * turnover account this customer's sales usually go to (else the one at 21 %), offered while it or suspense (for *I
+ * don't know*) can take it; the second with the cost categories a refund may go back on.
+ */
+async function moneyInChoices(
+  db: Reader,
+  burrowId: string,
+  line: { adminId: string; bookingDate: FinanceDate; counterpartyIban: string | null; counterpartyName: string | null },
+  accounts: readonly MoneyInChartAccount[],
+): Promise<BankAnswerChoice[]> {
+  const [usual, setup] = await Promise.all([
+    usualAccountCode(db, burrowId, line.adminId, line),
+    readCostAnswerSetup(db, burrowId, line.adminId, line, accounts),
+  ]);
+  const turnover = customerPaidAccount(accounts, line.bookingDate, '21', usual);
+  const suspense = uniqueOpenRoleAccount(accounts, 'suspense', line.bookingDate, ['asset', 'liability']);
+  const refund = costAnswerChoice('receipt_lost', setup) as Extract<BankAnswerChoice, { answer: 'receipt_lost' }>;
+  return [
+    {
+      answer: 'customer_paid',
+      available: turnover !== null || suspense !== null,
+      accountName: turnover?.name.slice(0, 200) ?? null,
+    },
+    {
+      answer: 'supplier_refund',
+      available: refund.available,
+      accountCode: refund.accountCode,
+      accountName: refund.accountName,
+      accounts: refund.accounts,
+    },
+  ];
 }
 
 async function checkLastEndedVat5gMatch(

@@ -57,10 +57,17 @@ export type FinanceBankRule = z.infer<typeof FinanceBankRule>;
 
 /**
  * Why a rule's payment waits for the owner instead of booking by itself: a document fits it (pairing first), it is far
- * larger than the rule has seen, its month is closed, it is before the books' first day, or its own words don't give the
- * answer (a tax's period that doesn't read).
+ * larger than the rule has seen, its month is closed, it is before the books' first day, its own words don't give the
+ * answer (a tax's period that doesn't read), or it came before the rule (or the owner took the rule's booking back).
  */
-export const FinancePaymentRuleWait = z.enum(['document', 'amount', 'closed_period', 'before_start', 'answer']);
+export const FinancePaymentRuleWait = z.enum([
+  'document',
+  'amount',
+  'closed_period',
+  'before_start',
+  'answer',
+  'earlier',
+]);
 export type FinancePaymentRuleWait = z.infer<typeof FinancePaymentRuleWait>;
 
 /** What Whombat knows of a waiting payment, for its row. */
