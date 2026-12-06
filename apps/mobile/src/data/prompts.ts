@@ -8,9 +8,12 @@ import {
   type DelegationAiDraft,
   delegationAiChoice,
   delegationAiLine,
+  type PromptSection,
   promptPreview,
   promptProjectRows,
   promptRanWord,
+  promptSections,
+  promptSummary,
   promptsFor,
   promptWords,
   type SlashCommand,
@@ -19,6 +22,8 @@ import {
 import {
   type CouncilProviderOption,
   type DelegationAi,
+  PROMPT_ASK_MAX,
+  PROMPT_DESCRIPTION_MAX,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
   type Prompt,
@@ -41,7 +46,10 @@ export function slashQuery(draft: string): string | null {
   return m ? (m[1] ?? '') : null;
 }
 
-/** A prompt as a row of the `/` list and the Prompts sheet: its title, its first line, and what a screen reader says. */
+/**
+ * A prompt as a row of the `/` list and the Prompts sheet: its title, the line under it (its description, else its
+ * words' first line), and what a screen reader says.
+ */
 export interface PromptRow {
   id: string;
   title: string;
@@ -49,8 +57,10 @@ export interface PromptRow {
   label: string;
 }
 
-export function promptRow(p: Pick<Prompt, 'id' | 'title' | 'text'>): PromptRow {
-  const preview = promptPreview(p.text);
+export function promptRow(
+  p: Pick<Prompt, 'id' | 'title' | 'text'> & Partial<Pick<Prompt, 'description'>>,
+): PromptRow {
+  const preview = promptSummary(p);
   return { id: p.id, title: p.title, preview, label: `${p.title}. ${preview}` };
 }
 
@@ -73,6 +83,102 @@ export function slashCommandRows(commands: readonly SlashCommand[], draft: strin
 /** What choosing a prompt does: its words into the draft, or (for a repository) the picker. */
 export function promptChoice(p: Pick<Prompt, 'onRepository'>): 'draft' | 'repository' {
   return p.onRepository ? 'repository' : 'draft';
+}
+
+/* `/code`: the list and a prompt's own view ------------------------------------------------------------------------ */
+
+/** What the group chips over `/code`'s list show: everything, or one section. */
+export type CodePromptFilter = 'all' | PromptSection<Prompt>['id'];
+
+export interface CodePromptLine {
+  /** Unique in the list: a recently run prompt shows in its group too. */
+  key: string;
+  id: string;
+  title: string;
+  /** Its description, else its words' first line. */
+  summary: string;
+  /** The question it asks before it runs; null: none. */
+  asks: string | null;
+  /** A big swing: marked with a dot. */
+  big: boolean;
+  label: string;
+}
+
+export interface CodePromptGroup {
+  id: PromptSection<Prompt>['id'];
+  label: string;
+  lines: CodePromptLine[];
+}
+
+export interface CodePromptChip {
+  id: CodePromptFilter;
+  label: string;
+  on: boolean;
+}
+
+/**
+ * `/code`'s list on the phone: the chips (All, then each section there is, the same while something is typed) and the
+ * sections for what was typed and the chip that is on. A chip whose section is gone counts as All.
+ */
+export function codePromptList(
+  prompts: readonly Prompt[],
+  query: string,
+  filter: CodePromptFilter,
+  locale?: string,
+): { chips: CodePromptChip[]; groups: CodePromptGroup[] } {
+  const w = promptWords(locale).code;
+  const ids = promptSections(prompts).map((s) => s.id);
+  const on: CodePromptFilter = filter === 'all' || ids.includes(filter) ? filter : 'all';
+  const chips: CodePromptChip[] = [
+    { id: 'all', label: w.all, on: on === 'all' },
+    ...ids.map((id) => ({ id, label: w.groups[id], on: on === id })),
+  ];
+  const groups = promptSections(prompts, query)
+    .filter((s) => on === 'all' || s.id === on)
+    .map((s) => ({
+      id: s.id,
+      label: w.groups[s.id],
+      lines: s.prompts.map((p) => {
+        const summary = promptSummary(p);
+        const asks = p.ask?.question ?? null;
+        const big = p.group === 'big';
+        return {
+          key: `${s.id}-${p.id}`,
+          id: p.id,
+          title: p.title,
+          summary,
+          asks,
+          big,
+          label: [p.title, summary, asks, big ? w.bigTag : null].filter(Boolean).join('. '),
+        };
+      }),
+    }));
+  return { chips, groups };
+}
+
+/** A prompt's own view in `/code`: its group, what it does, the skills its words name and where it ran. */
+export interface CodePromptDetail {
+  group: string;
+  big: boolean;
+  title: string;
+  /** Null: it has none, and the view says so before its words' first line. */
+  description: string | null;
+  firstLine: string;
+  skills: string[];
+  /** “Fusebox · Ran 3 days ago”, the latest first. */
+  ran: string[];
+}
+
+export function codePromptDetail(p: Prompt, now: Date, locale?: string): CodePromptDetail {
+  return {
+    group: promptWords(locale).code.groups[p.group],
+    big: p.group === 'big',
+    title: p.title,
+    description: p.description?.trim() || null,
+    firstLine: promptPreview(p.text),
+    skills: p.skills,
+    ran: p.runs.map((r) => [r.title.trim(), promptRanWord(r.at, now, locale)].filter(Boolean).join(' · ')),
+  };
 }
 
 /* Which repository ------------------------------------------------------------------------------------------------- */
@@ -134,7 +240,7 @@ const loadingView = (locale?: string): PromptPickerView => ({
 export interface PromptListLine {
   id: string;
   title: string;
-  /** Its first line. */
+  /** Its description, else its words' first line. */
   preview: string;
   /** “Ran 3 days ago · Fusebox”, when it ran. */
   ran: string | null;
@@ -146,7 +252,7 @@ export function promptListLine(p: Prompt, now: Date, locale?: string): PromptLis
   const ran = latest
     ? [promptRanWord(latest.at, now, locale), latest.title.trim()].filter(Boolean).join(' · ')
     : null;
-  const preview = promptPreview(p.text);
+  const preview = promptSummary(p);
   return {
     id: p.id,
     title: p.title,
@@ -173,7 +279,11 @@ export function canRestorePrompts(
 
 export interface PromptDraft {
   title: string;
+  /** One line on what it does; empty: none. */
+  description: string;
   text: string;
+  /** The question it asks before it runs (a prompt for a repository only); empty: none. */
+  ask: string;
   onRepository: boolean;
   ownIt: boolean;
   merge: boolean;
@@ -189,7 +299,9 @@ export function promptDraftFor(
   if (prompt)
     return {
       title: prompt.title,
+      description: prompt.description ?? '',
       text: prompt.text,
+      ask: prompt.ask?.question ?? '',
       onRepository: prompt.onRepository,
       ownIt: prompt.ownIt,
       merge: prompt.merge,
@@ -199,7 +311,9 @@ export function promptDraftFor(
   // Without T3 Code or when saving from a message, a new prompt starts as an everyday prompt.
   return {
     title: text ? promptTitleFrom(text) : '',
+    description: '',
     text,
+    ask: '',
     onRepository: !text && defaultOnRepository,
     ownIt: false,
     merge: false,
@@ -210,7 +324,9 @@ export function promptDraftFor(
 export function samePromptDraft(a: PromptDraft, b: PromptDraft): boolean {
   return (
     a.title === b.title &&
+    a.description === b.description &&
     a.text === b.text &&
+    a.ask === b.ask &&
     a.onRepository === b.onRepository &&
     a.ownIt === b.ownIt &&
     a.merge === b.merge &&
@@ -223,11 +339,16 @@ export function samePromptAi(a: PromptAi | null, b: PromptAi | null): boolean {
   return a.provider === b.provider && a.model === b.model && a.effort === b.effort && a.fast === b.fast;
 }
 
-/** What Save sends: trimmed, and “Let it reshape the code”, the merge and the AI only on a prompt for a repository. */
+/**
+ * What Save sends: trimmed, an empty description or question as none, and the question, “Let it improve nearby code”,
+ * the merge and the AI only on a prompt for a repository.
+ */
 export function promptDraftBody(d: PromptDraft): SavePromptBody {
   return {
     title: d.title.trim(),
+    description: d.description.trim() || null,
     text: d.text.trim(),
+    ask: (d.onRepository && d.ask.trim()) || null,
     onRepository: d.onRepository,
     ownIt: d.onRepository && d.ownIt,
     merge: d.onRepository && d.merge,
@@ -235,11 +356,13 @@ export function promptDraftBody(d: PromptDraft): SavePromptBody {
   };
 }
 
-/** Save is there to press: a title and words that fit, and something changed (a new one: always). */
+/** Save is there to press: a title and words that fit, a description and a question that fit, and something changed (a new one: always). */
 export function promptCanSave(draft: PromptDraft, original: PromptDraft | null): boolean {
   const title = draft.title.trim();
   const text = draft.text.trim();
   if (!title || !text || title.length > PROMPT_TITLE_MAX || text.length > PROMPT_TEXT_MAX) return false;
+  if (draft.description.trim().length > PROMPT_DESCRIPTION_MAX || draft.ask.trim().length > PROMPT_ASK_MAX)
+    return false;
   return !original || !samePromptDraft(draft, original);
 }
 

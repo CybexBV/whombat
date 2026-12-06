@@ -5,7 +5,16 @@
  * Whombat without them answers `unknown_op`, and the apps then show no prompts.
  */
 import { z } from 'zod';
-import { PROMPT_TEXT_MAX, PROMPT_TITLE_MAX, Prompt, PromptAi, PromptId } from '../domain/prompts.js';
+import {
+  PROMPT_ANSWER_MAX,
+  PROMPT_ASK_MAX,
+  PROMPT_DESCRIPTION_MAX,
+  PROMPT_TEXT_MAX,
+  PROMPT_TITLE_MAX,
+  Prompt,
+  PromptAi,
+  PromptId,
+} from '../domain/prompts.js';
 import { ConversationId, MessageId } from '../ids.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 
@@ -21,7 +30,11 @@ export type PromptsResponse = z.infer<typeof PromptsResponse>;
 /** A prompt's words as the person keeps them. */
 export const SavePromptBody = z.strictObject({
   title: z.string().trim().min(1).max(PROMPT_TITLE_MAX),
+  /** One line on what it does; null or empty: none. Absent (an app from before it): the prompt keeps what it had. */
+  description: z.string().trim().max(PROMPT_DESCRIPTION_MAX).nullable().optional(),
   text: z.string().trim().min(1).max(PROMPT_TEXT_MAX),
+  /** The question it asks before it runs; null or empty: none. Absent (an app from before it): kept as it was. */
+  ask: z.string().trim().max(PROMPT_ASK_MAX).nullable().optional(),
   onRepository: z.boolean(),
   ownIt: z.boolean(),
   /** Absent (an app from before it): the prompt keeps what it had. */
@@ -55,7 +68,7 @@ export type PromptProjectsResponse = z.infer<typeof PromptProjectsResponse>;
 /**
  * Use a prompt on a project: in `conversationId` (the person's Chat), as a new thread or, with `rootId`, as a reply in
  * that thread. Optional `ai`, `ownIt` and `merge` override the saved prompt's own settings for this run only (`ai: null`
- * uses T3 Code's default).
+ * uses T3 Code's default). A prompt with a question (`Prompt.ask`) needs `answer`, which goes to the thread under it.
  */
 export const UsePromptBody = z.strictObject({
   conversationId: ConversationId,
@@ -64,6 +77,7 @@ export const UsePromptBody = z.strictObject({
   ai: PromptAi.nullable().optional(),
   ownIt: z.boolean().optional(),
   merge: z.boolean().optional(),
+  answer: z.string().trim().min(1).max(PROMPT_ANSWER_MAX).optional(),
 });
 export type UsePromptBody = z.infer<typeof UsePromptBody>;
 

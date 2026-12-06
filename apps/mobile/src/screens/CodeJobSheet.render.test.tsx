@@ -1,0 +1,174 @@
+/**
+ * `/code` on the phone, drawn over the fixture world: the group chips filter the list, a prompt that asks goes on only
+ * once answered and sends its answer with `prompts.use`, and a big swing has no merge switch.
+ */
+import { promptWords } from '@whombat/client';
+import { type Prompt, STARTER_PROMPTS, starterPromptId } from '@whombat/core';
+import { createFixtureFetch } from '@whombat/fixtures/fetch';
+import { act, type ReactTestInstance } from 'react-test-renderer';
+import { describe, expect, it, vi } from 'vitest';
+import { BurrowProvider } from '../data/BurrowProvider';
+import { FIXTURE_BURROW } from '../data/config';
+import { DEFAULT_CHAT_ID } from '../fixtures/assistant';
+import { renderOnPhone } from '../test/render';
+import { CodeJobSheet } from './CodeJobSheet';
+
+vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+// The chat's runtime sheet beside the model rows reaches for the navigator, which isn't there in a test.
+vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => ({ navigate: () => {} }) }));
+vi.mock('react-native-svg', async () => {
+  const { createElement } = await import('react');
+  const shape = (name: string) => (props: object) => createElement(name, props);
+  return { default: shape('Svg'), Path: shape('Path'), Circle: shape('Circle'), G: shape('G') };
+});
+
+const w = promptWords('en');
+
+const PROMPTS: Prompt[] = STARTER_PROMPTS.map((s) => ({
+  id: starterPromptId(s.key),
+  title: s.title,
+  description: s.description,
+  text: s.text,
+  group: s.group,
+  ask: s.ask,
+  skills: [...s.skills],
+  onRepository: true,
+  ownIt: false,
+  merge: false,
+  ai: null,
+  starter: true,
+  edited: false,
+  runs: [],
+  updatedAt: null,
+}));
+
+async function drawSheet() {
+  const uses: unknown[] = [];
+  const onUsed = vi.fn();
+  const screen = await renderOnPhone(
+    <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
+      <CodeJobSheet
+        visible
+        opening={1}
+        prompts={PROMPTS}
+        conversationId={DEFAULT_CHAT_ID}
+        threadRootId={null}
+        onClose={() => {}}
+        onUsed={onUsed}
+      />
+    </BurrowProvider>,
+    {
+      inner: createFixtureFetch(),
+      onRequest: (url, init) => {
+        if (url.includes('/prompts/') && url.endsWith('/use') && typeof init?.body === 'string')
+          uses.push(JSON.parse(init.body));
+      },
+    },
+  );
+  await screen.settle();
+  const byId = (id: string) => screen.all('Pressable').find((n) => n.props.testID === id);
+  const has = (id: string) => screen.all('View').some((n) => n.props.testID === id);
+  const switches = () => screen.all('Switch').map((n) => String(n.props.testID));
+  const press = async (node: ReactTestInstance | undefined) => {
+    if (!node) throw new Error('not drawn');
+    await act(async () => {
+      node.props.onPress?.({});
+    });
+    await screen.settle();
+  };
+  const rows = () =>
+    screen
+      .all('Pressable')
+      .map((n) => String(n.props.testID ?? ''))
+      .filter((id) => id.startsWith('code-prompt-'));
+  const button = (label: string) => screen.buttons().find((b) => b.label === label);
+  return { screen, uses, onUsed, byId, has, switches, press, rows, button };
+}
+
+describe('/code on the phone', () => {
+  it('filters the list by the group chips', async () => {
+    const { screen, press, rows } = await drawSheet();
+    const chips = () => screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'tab');
+    const chip = (label: string) => chips().find((n) => n.props.accessibilityLabel === label);
+    expect(chip(w.code.all)?.props.accessibilityState.selected).toBe(true);
+    const groupsShown = () => new Set(rows().map((id) => id.split('-')[2]));
+    expect(groupsShown().size).toBeGreaterThan(1);
+
+    await press(chip(w.code.groups.big));
+    expect(chip(w.code.groups.big)?.props.accessibilityState.selected).toBe(true);
+    expect([...groupsShown()]).toEqual(['big']);
+    expect(rows()).toContain(`code-prompt-big-${starterPromptId('swarm')}`);
+
+    await press(chip(w.code.all));
+    expect(groupsShown().size).toBeGreaterThan(1);
+    await screen.unmount();
+  });
+
+  it('a prompt that asks goes on only once answered, sends the answer, and a big swing has no merge switch', async () => {
+    const { screen, uses, onUsed, byId, has, switches, press, button } = await drawSheet();
+    const id = starterPromptId('challenge-idea');
+    expect(has(`code-prompt-asks-big-${id}`)).toBe(true);
+    expect(has(`code-prompt-dot-big-${id}`)).toBe(true);
+
+    await press(byId(`code-prompt-big-${id}`));
+    expect(has('code-prompt-big-tag')).toBe(true);
+    await button(w.code.useOnProject)?.press();
+    await screen.settle();
+    // Still on the prompt, saying the answer is needed.
+    expect(screen.texts()).toContain(w.code.askNeeded);
+    expect(switches()).toEqual([]);
+
+    const field = screen.all('TextInput').find((n) => n.props.testID === 'code-prompt-answer');
+    await act(async () => {
+      field?.props.onChangeText('Sell the shop');
+    });
+    expect(screen.texts()).toContain(w.code.askGoes);
+    await button(w.code.useOnProject)?.press();
+    await screen.settle();
+
+    // The run: no merge switch for a big swing, the note in its place.
+    expect(switches()).toEqual(['code-own-it']);
+    expect(has('code-merge-note')).toBe(true);
+    expect(button(w.code.start)?.disabled).toBe(true);
+    await press(byId('code-project-proj-shop'));
+    expect(button(w.code.start)?.disabled).toBe(false);
+    await button(w.code.start)?.press();
+    await screen.settle();
+    expect(uses).toEqual([
+      expect.objectContaining({
+        answer: 'Sell the shop',
+        merge: false,
+        project: { id: 'proj-shop', title: 'Shop' },
+      }),
+    ]);
+    expect(onUsed).toHaveBeenCalledTimes(1);
+    await screen.unmount();
+  });
+
+  it('a prompt that doesn’t ask goes straight on, with the merge switch and no answer', async () => {
+    const { screen, uses, byId, has, switches, press, button } = await drawSheet();
+    const id = starterPromptId('bugs');
+    await press(byId(`code-prompt-correct-${id}`));
+    expect(screen.all('TextInput').some((n) => n.props.testID === 'code-prompt-answer')).toBe(false);
+    await button(w.code.useOnProject)?.press();
+    await screen.settle();
+    expect(switches()).toEqual(['code-own-it', 'code-merge']);
+    expect(has('code-merge-note')).toBe(false);
+
+    // Back goes to the prompt, then to the list.
+    await press(byId('code-back'));
+    expect(button(w.code.useOnProject)).toBeTruthy();
+    await press(byId('code-back'));
+    expect(byId(`code-prompt-correct-${id}`)).toBeTruthy();
+
+    await press(byId(`code-prompt-correct-${id}`));
+    await button(w.code.useOnProject)?.press();
+    await screen.settle();
+    await press(byId('code-project-proj-shop'));
+    await button(w.code.start)?.press();
+    await screen.settle();
+    expect(uses).toHaveLength(1);
+    expect(uses[0]).not.toHaveProperty('answer');
+    await screen.unmount();
+  });
+});

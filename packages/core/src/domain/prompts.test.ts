@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   PROMPT_COUNCIL_LINES,
+  PROMPT_DESCRIPTION_MAX,
   PROMPT_MERGE_MARK,
   PROMPT_OWN_IT_LINE,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
   PromptId,
   promptLastRun,
+  promptMayMerge,
+  promptSkillsIn,
   promptTask,
   promptTitleFrom,
   STARTER_PROMPTS,
@@ -26,6 +29,21 @@ describe('the shipped prompts', () => {
     }
     expect(starterPromptOf('starter-nothing')).toBeNull();
     expect(starterPromptOf('prm_abcdefghijkl')).toBeNull();
+  });
+
+  it('each say what they do, sit in a group and name the skills their words ask for', () => {
+    for (const s of STARTER_PROMPTS) {
+      expect(s.description.length, s.key).toBeGreaterThan(0);
+      expect(s.description.length, s.key).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
+    }
+    const of = (key: string) => starterPromptOf(starterPromptId(key));
+    expect(of('swarm')).toMatchObject({ group: 'big', skills: ['delusional-mode', 'swarm', 'council'] });
+    expect(of('swarm')?.ask?.question).toBeTruthy();
+    expect(of('audit')).toMatchObject({ group: 'correct', skills: ['council'], ask: null });
+    expect(promptMayMerge({ group: 'big' })).toBe(false);
+    expect(promptMayMerge({ group: 'speed' })).toBe(true);
+    expect(promptSkillsIn('Gebruik de swarm-skill en je council-skill.')).toEqual(['swarm', 'council']);
+    expect(promptSkillsIn('A swarm of bees and the council of elders.')).toEqual([]);
   });
 
   it('give their open points to a council, not to the person', () => {
@@ -53,6 +71,18 @@ describe('what a thread is given', () => {
     expect(task.startsWith('Do it.\n\n')).toBe(true);
     expect(task).toContain(PROMPT_MERGE_MARK);
     expect(task).toContain('pull request');
+  });
+
+  it('puts the person’s answer under the prompt’s question, right after the words', () => {
+    const task = promptTask({
+      text: 'Challenge my idea, described below.',
+      ownIt: true,
+      answer: { question: 'What’s your idea?', answer: ' Drop the worker. ' },
+    });
+    expect(
+      task.startsWith('Challenge my idea, described below.\n\nWhat’s your idea?\nDrop the worker.\n\n'),
+    ).toBe(true);
+    expect(task).toContain(PROMPT_OWN_IT_LINE);
   });
 
   it('finds when it last ran on a project', () => {

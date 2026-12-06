@@ -705,6 +705,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Projects (docs/decisions/projects.md): nullable project_launches.settled_at and settle_looked_at, when Whombat settled a project's ended thread in T3 Code and when such a settle last had to wait. The release before it reads and writes past both and settles nothing, as it always did. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0116_prompt_description_ask": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Prompts (docs/decisions/prompts.md): nullable prompts.description and prompts.ask, a prompt's one-line description and the question it asks before it runs (on a shipped prompt's row null follows the shipped one). The release before it reads and writes past both and shows neither, as it always did. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

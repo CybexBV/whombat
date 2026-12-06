@@ -22,7 +22,11 @@ export const prompts = pgTable(
     starterKey: text('starter_key'),
     /** Null on a shipped prompt's row while its words are as shipped. */
     title: text('title'),
+    /** One line on what it does. On a shipped prompt's row null follows the shipped one and '' means none. */
+    description: text('description'),
     text: text('text'),
+    /** The question it asks before it runs. On a shipped prompt's row null follows the shipped one and '' means none. */
+    ask: text('ask'),
     onRepository: boolean('on_repository').notNull().default(true),
     ownIt: boolean('own_it').notNull().default(false),
     /** Whombat merges the thread's pull request into the default branch once it is done (`t3_watches.merge`). */

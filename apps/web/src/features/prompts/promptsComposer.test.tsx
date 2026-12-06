@@ -13,7 +13,11 @@ import type { PromptModelsState, PromptProjectsState } from './usePrompts';
 const prompt = (id: string, title: string, extra: Partial<Prompt> = {}): Prompt => ({
   id,
   title,
+  description: null,
   text: `${title}: the words.\nSecond line.`,
+  group: 'yours',
+  ask: null,
+  skills: [],
   onRepository: true,
   ownIt: false,
   merge: false,
@@ -145,7 +149,7 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     expect(box().value).toBe(PROMPTS[2]?.text);
   });
 
-  it('opens the /code modal with Prompt → Project → T3 Code model + effort, and sends overrides', async () => {
+  it('opens the /code modal: Prompt, then Project and T3 Code model + effort, and sends overrides', async () => {
     const user = userEvent.setup();
     const use = vi.fn(async () => true);
     const onCodeOpen = vi.fn();
@@ -155,10 +159,10 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     expect(onCodeOpen).toHaveBeenLastCalledWith(true);
 
     const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
-    const start = within(dialog).getByRole('button', { name: promptWords().code.start });
-    expect(start.hasAttribute('disabled')).toBe(true);
+    const form = dialog.querySelector('[data-code-job-modal]') as HTMLElement;
+    expect(form.getAttribute('data-code-step')).toBe('1');
 
-    // 1. Pick a repository prompt (only repository prompts appear in /code).
+    // 1. Pick a repository prompt (only repository prompts appear in /code); the preview follows.
     const promptOpts = within(
       within(dialog).getByRole('listbox', { name: promptWords().code.promptLabel }),
     ).getAllByRole('option');
@@ -167,6 +171,13 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
       'starter-bugs',
     ]);
     await user.click(promptOpts[0] as HTMLElement);
+    expect(dialog.querySelector('[data-code-preview]')?.getAttribute('data-code-preview')).toBe(
+      'starter-audit',
+    );
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
+    expect(form.getAttribute('data-code-step')).toBe('2');
+    const start = within(dialog).getByRole('button', { name: promptWords().code.start });
+    expect(start.hasAttribute('disabled')).toBe(true);
 
     // 2. Pick a T3 Code project (recently run projects come first).
     const projectOpts = within(
@@ -207,8 +218,9 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     await user.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
 
-    // Selecting a prompt with saved AI/switches pre-fills them.
+    // Choosing a prompt with saved AI and switches pre-fills them.
     await user.click(within(dialog).getByRole('option', { name: /Hunt for bugs/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
     expect(
       within(dialog).getByRole('switch', { name: promptWords().ownIt }).getAttribute('aria-checked'),
     ).toBe('true');
@@ -219,12 +231,16 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
       (within(dialog).getByRole('radio', { name: /Claude Opus 5\.5/ }) as HTMLInputElement).checked,
     ).toBe(true);
 
-    // Switch to Custom prompt, type text, pick project and start.
+    // Back to the prompt, Custom words, then the project and start.
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.back }));
     await user.click(within(dialog).getByRole('tab', { name: promptWords().code.customTab }));
+    const choose = within(dialog).getByRole('button', { name: promptWords().code.choose });
+    expect(choose.hasAttribute('disabled')).toBe(true);
     await user.type(
       within(dialog).getByPlaceholderText(promptWords().code.customPlaceholder),
       'Add a health endpoint',
     );
+    await user.click(choose);
     await user.click(within(dialog).getByRole('option', { name: /Fusebox/ }));
     await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(runCustom).toHaveBeenCalledTimes(1));
@@ -234,6 +250,104 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
         project: expect.objectContaining({ id: 'p-fusebox' }),
         ai: expect.objectContaining({ provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high' }),
       }),
+    );
+  });
+
+  it('keeps a prompt that asks on its first step until it is answered, then sends the answer', async () => {
+    const user = userEvent.setup();
+    const use = vi.fn(async () => true);
+    const swarm = prompt('starter-swarm', 'Unleash the swarm', {
+      group: 'big',
+      ask: { question: 'What should the swarm do?', hint: 'The task' },
+    });
+    render(<Harness use={use} list={[...PROMPTS, swarm]} />);
+    await user.type(box(), '/code');
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
+    const form = dialog.querySelector('[data-code-job-modal]') as HTMLElement;
+
+    const row = dialog.querySelector('[data-code-prompt="starter-swarm"]') as HTMLElement;
+    expect(row.querySelector('[data-code-asks]')).toBeTruthy();
+    await user.click(row);
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
+    expect(form.getAttribute('data-code-step')).toBe('1');
+    const answer = within(dialog).getByRole('textbox', { name: 'What should the swarm do?' });
+    expect(document.activeElement).toBe(answer);
+    expect(dialog.querySelector('[data-code-ask]')?.getAttribute('data-code-ask')).toBe('needed');
+
+    await user.type(answer, 'Make the sync faster');
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
+    expect(form.getAttribute('data-code-step')).toBe('2');
+    expect(dialog.querySelector('[data-code-chosen]')?.textContent).toContain('Make the sync faster');
+    await user.click(within(dialog).getByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
+    await waitFor(() => expect(use).toHaveBeenCalledTimes(1));
+    expect(use).toHaveBeenCalledWith(
+      swarm,
+      expect.objectContaining({ id: 'p-fusebox' }),
+      expect.objectContaining({ answer: 'Make the sync faster', merge: false }),
+    );
+  });
+
+  it('hides the merge switch for a big swing and never merges it', async () => {
+    const user = userEvent.setup();
+    const use = vi.fn(async () => true);
+    const big = prompt('starter-design', 'Redesign it', { group: 'big', merge: true });
+    render(<Harness use={use} list={[...PROMPTS, big]} />);
+    await user.type(box(), '/code');
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
+    await user.click(dialog.querySelector('[data-code-prompt="starter-design"]') as HTMLElement);
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.choose }));
+    expect(within(dialog).queryByRole('switch', { name: promptWords().merge })).toBeNull();
+    expect(dialog.querySelector('[data-code-no-merge]')).toBeTruthy();
+    await user.click(within(dialog).getByRole('option', { name: /Fusebox/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
+    await waitFor(() => expect(use).toHaveBeenCalledTimes(1));
+    expect(use).toHaveBeenCalledWith(big, expect.anything(), expect.objectContaining({ merge: false }));
+  });
+
+  it('groups the prompts, finds one by its description and moves with the arrow keys through Recent', async () => {
+    const user = userEvent.setup();
+    const use = vi.fn(async () => true);
+    const ran = new Date(Date.now() - 86_400_000).toISOString();
+    const list = [
+      prompt('starter-simplify', 'Remove needless complexity', {
+        group: 'clean',
+        description: 'Takes out wrappers that do nothing.',
+        runs: [{ projectId: 'p-fusebox', title: 'Fusebox', at: ran }],
+      }),
+      prompt('starter-faster', 'Make it faster', { group: 'speed', skills: ['delusional-mode'] }),
+      ...PROMPTS,
+    ];
+    render(<Harness use={use} list={list} />);
+    await user.type(box(), '/code');
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
+    const groups = () =>
+      [...dialog.querySelectorAll('[data-code-group]')].map((g) => g.getAttribute('data-code-group'));
+    expect(groups()).toEqual(['recent', 'clean', 'speed', 'yours']);
+
+    // The recent prompt shows in Recent and in its own group; the arrows move on from one to the other.
+    const search = within(dialog).getByRole('combobox', { name: promptWords().code.promptSearch });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    const activeRow = () => dialog.querySelector('[role="option"][aria-selected="true"]');
+    expect(activeRow()?.getAttribute('data-code-prompt')).toBe('starter-simplify');
+    expect(activeRow()?.getAttribute('data-code-section')).toBe('recent');
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(activeRow()?.getAttribute('data-code-prompt')).toBe('starter-simplify');
+    expect(activeRow()?.getAttribute('data-code-section')).toBe('clean');
+    await user.keyboard('{ArrowDown}');
+    expect(activeRow()?.getAttribute('data-code-prompt')).toBe('starter-faster');
+    expect(dialog.querySelector('[data-code-skills]')?.textContent).toContain('delusional-mode');
+
+    // A word of a description finds its prompt.
+    await user.type(search, 'wrappers');
+    const found = within(within(dialog).getByRole('listbox')).getAllByRole('option');
+    expect(found.map((o) => o.getAttribute('data-code-prompt'))).toEqual(['starter-simplify']);
+    await user.keyboard('{Enter}');
+    expect(dialog.querySelector('[data-code-chosen]')?.getAttribute('data-code-chosen')).toBe(
+      'starter-simplify',
     );
   });
 });
