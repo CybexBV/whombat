@@ -183,7 +183,8 @@ export function TodoReview({
           ) : (
             <span />
           )}
-          {toList}
+          {/* The end has its own way back. */}
+          {walk && walk.at === null ? null : toList}
         </div>
         {!walk ? (
           <section className={calm.reviewCard} aria-busy="true">
@@ -357,6 +358,7 @@ function ReviewCard({
   if (supplierCard)
     return (
       <div className={calm.reviewMount} data-review-card="supplier">
+        <span className={calm.eyebrow}>{t('fin.sup.title')}</span>
         <SupplierCard
           burrow={burrow}
           card={supplierCard}
@@ -520,7 +522,7 @@ function ReviewDone({
   return (
     <section className={cx(calm.reviewCard, calm.done)} data-review-done="" role="status">
       <h2>{t('fin.calm.review.done')}</h2>
-      <p className={calm.reviewLine}>{t('fin.calm.review.doneLine')}</p>
+      {later.skipped === 0 ? <p className={calm.reviewLine}>{t('fin.calm.review.doneLine')}</p> : null}
       {lines.length > 0 ? (
         <>
           <span className={calm.eyebrow}>{t('fin.calm.review.later')}</span>

@@ -411,11 +411,6 @@ function UpNext({
     <section aria-label={t('fin.calm.upNext')} className={cx(fin.card)} data-todo-group="up_next">
       <div className={calm.upNext}>
         {setup.length > 0 ? part('setup', setupOpen, tp('fin.calm.setup', setup.length)) : null}
-        {setup.length > 0 && vatLines.length > 0 ? (
-          <span className={calm.upNextSep} aria-hidden="true">
-            ·
-          </span>
-        ) : null}
         {vatLines.length > 0
           ? part(
               'vat_return',

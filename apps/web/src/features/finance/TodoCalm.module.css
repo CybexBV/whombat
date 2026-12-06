@@ -113,7 +113,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 4px;
+  gap: 6px 16px;
   padding: 12px 20px;
   color: var(--ink2);
   font-size: 14px;
@@ -151,10 +151,6 @@
 
 .upNextPart[aria-expanded="true"] svg {
   transform: rotate(90deg);
-}
-
-.upNextSep {
-  color: var(--mut);
 }
 
 .upNextRows {
