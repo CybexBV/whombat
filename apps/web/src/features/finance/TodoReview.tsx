@@ -532,6 +532,12 @@ function ReviewRow({
             fmt={fmt}
           />
         ))}
+        {/* Open before More answers: on a row that only needs a look, Open is the answer. */}
+        {open && open.kind === 'open' ? (
+          <TargetLink target={open.target} className={cx(fin.btn, calm.bigBtn)}>
+            {t('fin.open')}
+          </TargetLink>
+        ) : null}
         {more.length > 0 ? (
           <MoreMenu
             label={moreLabel(row.title, fmt)}
@@ -542,11 +548,6 @@ function ReviewRow({
             onRun={run}
             fmt={fmt}
           />
-        ) : null}
-        {open && open.kind === 'open' ? (
-          <TargetLink target={open.target} className={cx(fin.btn, calm.bigBtn)}>
-            {t('fin.open')}
-          </TargetLink>
         ) : null}
       </div>
       <TodoForms

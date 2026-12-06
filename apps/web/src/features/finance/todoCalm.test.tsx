@@ -225,6 +225,8 @@ describe('the walk’s answers and count', () => {
         for (const b of big.slice(1)) expect(QUIET).not.toContain(b.dataset.todoAction);
         const more = acts.querySelector<HTMLElement>('[data-todo-more]');
         if (more) {
+          // More answers comes last, after Open.
+          expect(acts.lastElementChild?.contains(more)).toBe(true);
           await user.click(more);
           const items = within(c).getAllByRole('menuitem');
           quietUnder += items.filter((m) => QUIET.includes(m.dataset.todoAction ?? '')).length;
