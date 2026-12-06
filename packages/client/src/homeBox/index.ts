@@ -8,18 +8,42 @@ import { formatLocaleOf } from '@whombat/core/i18n';
 import {
   type BoxHandle,
   type BoxStatus,
+  type Compare,
+  type CompareDay,
+  type CompareState,
+  type DeviceKind,
+  type DevicePage,
+  type DeviceRow,
+  type DevicesList,
+  type Difference,
+  type Energy,
+  type Floor,
+  type History,
   HOME_API,
+  type HomeBoxSettings,
   type HomeCallInput,
   type HomeCallName,
   type HomeCallOutput,
   type HomeError,
+  type HomeLiveMessage,
   homeAnswerOutput,
+  type Maker,
   normalizeLetters,
+  type Overview,
   PAIR_LETTERS_ALPHABET,
   PAIR_LETTERS_LENGTH,
   type PairedBox,
   type PairLetters,
+  type Reading,
+  type RoomCard,
+  type RoomFact,
+  type RoomGroup,
+  type RoomPage,
+  type SameWhen,
+  type Source,
   shortFingerprint,
+  type Value,
+  type ValueGroup,
 } from '@whombat/home-api';
 import { HOME_BOX_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
@@ -29,7 +53,51 @@ import { sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 
 export { formatLetters, PAIR_LETTERS_LENGTH } from '@whombat/home-api';
-export type { BoxHandle, BoxStatus, HomeError, PairedBox, PairLetters };
+export {
+  formatCompareState,
+  formatHomeBytes,
+  formatHomeKind,
+  formatHomeKwh,
+  formatHomeMaker,
+  formatHomeNumber,
+  formatHomeReading,
+  formatHomeStateWord,
+  formatHomeWatts,
+  formatRoomGroup,
+  formatValueGroup,
+  homeHeaderLine,
+} from './format';
+export type {
+  BoxHandle,
+  BoxStatus,
+  Compare,
+  CompareDay,
+  CompareState,
+  DeviceKind,
+  DevicePage,
+  DeviceRow,
+  DevicesList,
+  Difference,
+  Energy,
+  Floor,
+  History,
+  HomeBoxSettings,
+  HomeError,
+  HomeLiveMessage,
+  Maker,
+  Overview,
+  PairedBox,
+  PairLetters,
+  Reading,
+  RoomCard,
+  RoomFact,
+  RoomGroup,
+  RoomPage,
+  SameWhen,
+  Source,
+  Value,
+  ValueGroup,
+};
 
 /** The Home API's calls through this Whombat's session: the output checked against the call's own schema. */
 export interface HomeBoxApi {
@@ -92,6 +160,17 @@ export function homeBoxSettingsShown(input: {
   owner: boolean;
 }): boolean {
   return input.owner && protocolAtLeast(input.protocol, HOME_BOX_MINOR);
+}
+
+/**
+ * The Home place in the sidebar and phone Places: shown to everyone on the Whombat (owners and invited members alike),
+ * and only while a Home box is paired on a Whombat that speaks Whombat Home (session minor 104).
+ */
+export function homePlaceShown(input: {
+  protocol: ProtocolVersion | null | undefined;
+  status: BoxStatus | null | undefined;
+}): boolean {
+  return protocolAtLeast(input.protocol, HOME_BOX_MINOR) && input.status?.paired === true;
 }
 
 const ALPHABET = new Set(PAIR_LETTERS_ALPHABET);
@@ -201,6 +280,18 @@ export function homeBoxErrorText(
       return w.notPaired;
     case 'unreachable':
       return w.unreachable;
+    case 'not_found':
+      return w.notFound;
+    case 'expired':
+      return w.expired;
+    case 'unknown_call':
+      return w.unknownCall;
+    case 'home_assistant':
+      return e.problem === 'not_connected'
+        ? w.haNotConnected
+        : e.problem === 'unreachable'
+          ? w.haUnreachable
+          : w.haRefused;
     default:
       return w.failed;
   }

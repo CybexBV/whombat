@@ -64,10 +64,28 @@ describe('Whombat Home over the encrypted session', () => {
     fakeBox = await startFakeHomeBox({
       initialLetters: 'KXQMTR',
       onAsk: async (frame) => {
-        if (frame.call === 'overview') {
-          return { ok: true, output: CALL_EXAMPLES.overview.output };
+        switch (frame.call) {
+          case 'overview':
+            return { ok: true, output: CALL_EXAMPLES.overview.output };
+          case 'room':
+            return { ok: true, output: CALL_EXAMPLES.room.output };
+          case 'devices':
+            return { ok: true, output: CALL_EXAMPLES.devices.output };
+          case 'device':
+            return { ok: true, output: CALL_EXAMPLES.device.output };
+          case 'history':
+            return { ok: true, output: CALL_EXAMPLES.history.output };
+          case 'energy':
+            return { ok: true, output: CALL_EXAMPLES.energy.output };
+          case 'compare':
+            return { ok: true, output: CALL_EXAMPLES.compare.output };
+          case 'compare.homeIsRight':
+            return { ok: true, output: CALL_EXAMPLES['compare.homeIsRight'].output };
+          case 'settings':
+            return { ok: true, output: CALL_EXAMPLES.settings.output };
+          default:
+            return { ok: false, error: { code: 'unknown_call', call: frame.call } };
         }
-        return { ok: false, error: { code: 'unknown_call', call: frame.call } };
       },
     });
     m.runtime.trust.ways = () => TEST_WAYS;
@@ -177,14 +195,55 @@ describe('Whombat Home over the encrypted session', () => {
         homeBoxMsg(x.event)?.paired === true,
     );
 
-    // Member can call `overview` (read-only), refused on `settings` and `unpair`.
-    const memberOverview = (await member.request('homeBox.call', {
-      api: HOME_API,
-      lang: 'en',
-      call: 'overview',
-      input: {},
-    })) as unknown as Ok;
-    expect(memberOverview.output).toMatchObject({ ok: true, output: { mode: 'watching' } });
+    // Member can call every read-only Home section call, refused on owner-only calls (`compare.homeIsRight`, `settings`, `unpair`).
+    for (const [call, input] of [
+      ['overview', {}],
+      ['room', CALL_EXAMPLES.room.input],
+      ['devices', CALL_EXAMPLES.devices.input],
+      ['device', CALL_EXAMPLES.device.input],
+      ['history', CALL_EXAMPLES.history.input],
+      ['energy', {}],
+      ['compare', {}],
+    ] as const) {
+      const ownerRes = (await owner.request('homeBox.call', {
+        api: HOME_API,
+        lang: 'en',
+        call,
+        input,
+      })) as unknown as Ok;
+      expect(ownerRes.output, `owner ${call}`).toMatchObject({ ok: true });
+      const memberRes = (await member.request('homeBox.call', {
+        api: HOME_API,
+        lang: 'en',
+        call,
+        input,
+      })) as unknown as Ok;
+      expect(memberRes.output, `member ${call}`).toMatchObject({ ok: true });
+    }
+
+    for (const [call, input] of [
+      ['compare.homeIsRight', CALL_EXAMPLES['compare.homeIsRight'].input],
+      ['settings', {}],
+    ] as const) {
+      const ownerRes = (await owner.request('homeBox.call', {
+        api: HOME_API,
+        lang: 'en',
+        call,
+        input,
+      })) as unknown as Ok;
+      expect(ownerRes.output, `owner ${call}`).toMatchObject({ ok: true });
+      const memberRes = (await member.request('homeBox.call', {
+        api: HOME_API,
+        lang: 'en',
+        call,
+        input,
+      })) as unknown as Ok;
+      expect(memberRes.output, `member ${call}`).toEqual({
+        ok: false,
+        api: HOME_API,
+        error: { code: 'owners_only' },
+      });
+    }
 
     const memberUnpair = (await member.request('homeBox.call', {
       api: HOME_API,
@@ -194,7 +253,36 @@ describe('Whombat Home over the encrypted session', () => {
     })) as unknown as Ok;
     expect(memberUnpair.output).toEqual({ ok: false, api: HOME_API, error: { code: 'owners_only' } });
 
-    // Live Home box message flows to BOTH owner and member on `homebox:<burrowId>`.
+    // Live Home box messages (`values`, `changed`) flow to BOTH owner and member on `homebox:<burrowId>`
+    // without bumping Postgres read-cache revision (`bus.globalRevision`).
+    const revBefore = m.t.services.bus.globalRevision();
+    const cursorBeforeLive = (ownerSub as { cursor?: string }).cursor;
+    await fakeBox.sendLive({
+      kind: 'values',
+      at: '2026-12-12T14:35:00+01:00',
+      changes: [
+        {
+          value: 'kitchen-thermostat.temperature',
+          device: 'kitchen-thermostat',
+          reading: { kind: 'number', value: 22.3, unit: '°C' },
+          compare: 'matches',
+        },
+      ],
+    });
+    await owner.waitFor(
+      (x) =>
+        x.t === 'event' &&
+        x.topic === topics.homebox(TEST_BURROW_ID) &&
+        homeBoxMsg(x.event)?.kind === 'values',
+    );
+    await member.waitFor(
+      (x) =>
+        x.t === 'event' &&
+        x.topic === topics.homebox(TEST_BURROW_ID) &&
+        homeBoxMsg(x.event)?.kind === 'values',
+    );
+    expect(m.t.services.bus.globalRevision()).toBe(revBefore);
+
     await fakeBox.sendLive({ kind: 'changed', what: ['devices'] });
     await owner.waitFor(
       (x) =>
@@ -209,7 +297,7 @@ describe('Whombat Home over the encrypted session', () => {
         homeBoxMsg(x.event)?.kind === 'changed',
     );
 
-    // Unpair from Whombat side: deletes pairing file and notifies owner + member.
+    // Unpair from Whombat side: deletes pairing file, purges buffered `homebox:` frames, and notifies owner + member.
     const unpaired = (await owner.request('homeBox.call', {
       api: HOME_API,
       lang: 'en',
@@ -218,6 +306,35 @@ describe('Whombat Home over the encrypted session', () => {
     })) as unknown as Ok;
     expect(unpaired.output).toEqual({ ok: true, api: HOME_API, output: { unpaired: true } });
     expect(existsSync(pairingFile)).toBe(false);
+
+    // After unpair, Home section calls answer `not_paired`, and resuming `homebox:` from before the live
+    // values replays zero erased Home frames.
+    const afterUnpairOverview = (await owner.request('homeBox.call', {
+      api: HOME_API,
+      lang: 'en',
+      call: 'overview',
+      input: {},
+    })) as unknown as Ok;
+    expect(afterUnpairOverview.output).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'not_paired' },
+    });
+
+    const replayedHomeEvents: unknown[] = [];
+    owner.send({
+      t: 'subscribe',
+      sub: 's-owner-after-unpair',
+      topics: [topics.homebox(TEST_BURROW_ID)],
+      after: cursorBeforeLive,
+    });
+    const afterSub = await owner.waitFor((x) => x.t === 'subscribed' && x.sub === 's-owner-after-unpair');
+    expect(afterSub).toMatchObject({ denied: [] });
+    await m.runtime.events.flushed();
+    for (const f of owner.received) {
+      if (f.t === 'event' && f.sub === 's-owner-after-unpair') replayedHomeEvents.push(f);
+    }
+    expect(replayedHomeEvents).toEqual([]);
 
     await owner.waitFor(
       (x) =>

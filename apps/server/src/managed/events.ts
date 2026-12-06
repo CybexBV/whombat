@@ -155,7 +155,11 @@ function matchesErase(
   spec: BusErase,
   burrowTopic: string,
   convTopics: ReadonlySet<string>,
+  homeboxTopic: string | null,
 ): boolean {
+  if (homeboxTopic && row.topic === homeboxTopic) {
+    return true;
+  }
   if (spec.runIds?.length && row.topic === burrowTopic && row.event.type === 'automation.run.updated') {
     const runId = (row.event as { run?: { id?: string } }).run?.id;
     if (runId && spec.runIds.includes(runId)) return true;
@@ -245,17 +249,19 @@ export class SessionEventLog {
   erase(spec: BusErase): number {
     const burrowTopic = topicBuilders.burrow(spec.burrowId);
     const convTopics = new Set((spec.rooms ?? []).map((r) => topicBuilders.conversation(r)));
+    const homeboxTopic = spec.homebox ? topicBuilders.homebox(spec.burrowId) : null;
     let removed = 0;
     const targetTopics = new Set<string>([
       ...(spec.runIds?.length ? [burrowTopic] : []),
       ...(spec.messageIds?.length ? convTopics : []),
+      ...(homeboxTopic ? [homeboxTopic] : []),
     ]);
     for (const topic of targetTopics) {
       const list = this.byTopic.get(topic);
       if (!list?.length) continue;
       const kept: RingEntry[] = [];
       for (const entry of list) {
-        if (!entry.erased && matchesErase(entry, spec, burrowTopic, convTopics)) {
+        if (!entry.erased && matchesErase(entry, spec, burrowTopic, convTopics, homeboxTopic)) {
           entry.erased = true;
           entry.event = { type: 'erased' } as unknown as RealtimeEvent;
           this.ringBytes = Math.max(0, this.ringBytes - entry.bytes);
@@ -270,10 +276,10 @@ export class SessionEventLog {
     }
     for (const sub of this.subs) {
       if (sub.buffer?.length) {
-        sub.buffer = sub.buffer.filter((r) => !matchesErase(r, spec, burrowTopic, convTopics));
+        sub.buffer = sub.buffer.filter((r) => !matchesErase(r, spec, burrowTopic, convTopics, homeboxTopic));
       }
       for (const row of sub.inFlight) {
-        if (!row.erased && matchesErase(row, spec, burrowTopic, convTopics)) {
+        if (!row.erased && matchesErase(row, spec, burrowTopic, convTopics, homeboxTopic)) {
           row.erased = true;
           row.event = { type: 'erased' } as unknown as RealtimeEvent;
           if (row.id !== null) this.erasedIds.add(row.id);

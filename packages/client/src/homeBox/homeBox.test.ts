@@ -1,10 +1,23 @@
+import { QueryClient } from '@tanstack/query-core';
 import { CALL_EXAMPLES } from '@whombat/home-api/examples';
 import { HOME_BOX_MINOR } from '@whombat/protocol/session';
 import { afterEach, describe, expect, it } from 'vitest';
+import { applyHomeBoxMessage } from '../query/homeBox';
 import { createFakeSession } from '../session/fake-session';
 import type { ApplianceSession } from '../session/types';
-import { createFakeHomeBox, type FakeHomeBox, type FakeHomeBoxWorld } from './fake';
+import { createFakeHomeBox, type FakeHomeBox, type FakeHomeBoxWorld, fakeHomeBoxApi } from './fake';
 import {
+  formatCompareState,
+  formatHomeBytes,
+  formatHomeKind,
+  formatHomeKwh,
+  formatHomeMaker,
+  formatHomeNumber,
+  formatHomeReading,
+  formatHomeStateWord,
+  formatHomeWatts,
+  formatRoomGroup,
+  formatValueGroup,
   HomeBoxError,
   homeBoxApi,
   homeBoxCardView,
@@ -12,11 +25,14 @@ import {
   homeBoxErrorText,
   homeBoxSettingsShown,
   homeBoxWords,
+  homeHeaderLine,
   homeLang,
   homeLettersInput,
   homeLettersReady,
+  homePlaceShown,
   type PairedBox,
 } from './index';
+import { homeBoxQueryKey } from './react';
 
 const NOW = new Date('2026-12-12T14:32:00+01:00');
 const TZ = 'Europe/Amsterdam';
@@ -205,5 +221,120 @@ describe('refusals in plain words', () => {
       homeBoxWords('nl').errors.wrongLetters,
     );
     expect(homeBoxWords('nl').errors.wrongLetters).not.toBe(w.wrongLetters);
+    expect(text(new HomeBoxError({ code: 'not_found', what: 'room' }))).toBe(w.notFound);
+    expect(text(new HomeBoxError({ code: 'home_assistant', problem: 'not_connected' }))).toBe(
+      w.haNotConnected,
+    );
+  });
+});
+
+describe('Home place visibility and formatting', () => {
+  const speaks = { major: 5, minor: HOME_BOX_MINOR };
+  const paired: PairedBox = CALL_EXAMPLES['box.status'].output;
+
+  it('shows the Home place only when paired on a box speaking Whombat Home', () => {
+    expect(homePlaceShown({ protocol: speaks, status: paired })).toBe(true);
+    expect(homePlaceShown({ protocol: speaks, status: { paired: false } })).toBe(false);
+    expect(homePlaceShown({ protocol: speaks, status: null })).toBe(false);
+    expect(homePlaceShown({ protocol: { major: 5, minor: HOME_BOX_MINOR - 1 }, status: paired })).toBe(false);
+  });
+
+  it('formats numbers, watts, readings, state words, and header lines in EN and NL with true minus', () => {
+    expect(formatHomeNumber(-1.9, 1, 'en-GB')).toBe('−1.9');
+    expect(formatHomeNumber(-1.9, 1, 'nl-NL')).toBe('−1,9');
+    expect(formatHomeWatts(412, 'en-GB')).toBe('412 W');
+    expect(formatHomeWatts(1900, 'en-GB')).toBe('1.9 kW');
+    expect(formatHomeWatts(1900, 'nl-NL')).toBe('1,9 kW');
+    expect(formatHomeWatts(-1200, 'en-GB')).toBe('−1.2 kW');
+    expect(formatHomeKwh(3.1, 'nl-NL')).toBe('3,1 kWh');
+    expect(formatHomeReading({ kind: 'number', value: 21.8, unit: '°C' }, 'nl-NL')).toBe('21,8 °C');
+    expect(formatHomeReading({ kind: 'on', on: true }, 'nl-NL')).toBe('Aan');
+    expect(formatHomeReading({ kind: 'open', open: false }, 'en-GB')).toBe('Closed');
+    expect(formatHomeReading({ kind: 'presence', present: true }, 'en-GB')).toBe('Someone here');
+    expect(formatHomeReading({ kind: 'state', state: 'change_soon' }, 'nl-NL')).toBe('Binnenkort vervangen');
+    expect(formatHomeStateWord('custom_future_mode', 'en-GB')).toBe('Custom future mode');
+    expect(formatHomeReading(null, 'en-GB')).toBe(homeBoxWords('en').device.notReadYet);
+    expect(formatHomeMaker('charger', 'nl-NL')).toBe('Laadpaal');
+    expect(formatHomeKind('blind', 'nl-NL')).toBe('Zonwering');
+    expect(formatRoomGroup('lights', 'nl-NL')).toBe('Lampen');
+    expect(formatValueGroup('heat_pump', 'nl-NL')).toBe('Warmtepomp');
+    expect(formatCompareState('differs', 'nl-NL')).toBe('Wijkt af');
+    expect(formatHomeBytes(3_221_225_472, 'en-GB')).toBe('3.0 GB');
+
+    expect(
+      homeHeaderLine(paired, { devices: 145, values: 312 }, { locale: 'en-GB', now: NOW, timeZone: TZ }),
+    ).toBe('Home box connected · Live · 145 devices · 312 values');
+    expect(
+      homeHeaderLine(
+        { ...paired, link: { state: 'unreachable', since: '2026-12-12T14:20:00+01:00' } },
+        { devices: 145, values: 312 },
+        { locale: 'en-GB', now: NOW, timeZone: TZ },
+      ),
+    ).toContain('14:20');
+  });
+});
+
+describe('made-up Home box answers all read-only Home section calls and emits live updates', () => {
+  it('answers overview, room, devices, device, history, energy, compare, homeIsRight, settings, and streams live changes', async () => {
+    const box = createFakeHomeBox({ world: 'paired', owner: 'Mara Okafor', now: () => NOW });
+    const api = fakeHomeBoxApi(box);
+
+    const overview = await api.call('overview', {});
+    expect(overview.mode).toBe('watching');
+    expect(overview.floors.length).toBe(4);
+    expect(overview.tiles.open.count).toBeGreaterThan(0);
+
+    const kitchen = await api.call('room', { room: 'kitchen' });
+    expect(kitchen.room.id).toBe('kitchen');
+    expect(kitchen.groups.length).toBeGreaterThan(0);
+    await expect(api.call('room', { room: 'no-such-room' })).rejects.toMatchObject({ code: 'not_found' });
+
+    const allDevices = await api.call('devices', {});
+    expect(allDevices.rows.length).toBe(allDevices.total);
+    const knxOnly = await api.call('devices', { maker: 'knx', limit: 3 });
+    expect(knxOnly.rows).toHaveLength(3);
+    expect(knxOnly.next).toBeTruthy();
+    const differsOnly = await api.call('devices', { differs: true });
+    expect(differsOnly.rows.length).toBe(2);
+
+    const ventilation = await api.call('device', { device: 'menerga-ventilation' });
+    expect(ventilation.values).toHaveLength(16);
+    expect(ventilation.groups).toHaveLength(5);
+    expect(ventilation.source.sends).toBe('nothing');
+
+    const history = await api.call('history', {
+      values: ['kitchen-thermostat.temperature'],
+      day: '2026-12-12',
+    });
+    expect(history.series[0]?.home.length).toBeGreaterThan(0);
+
+    const energy = await api.call('energy', {});
+    expect(energy.now.using).toBe(1900);
+    expect(energy.shellys.length).toBeGreaterThan(0);
+
+    const compare = await api.call('compare', {});
+    expect(compare.check.day).toBe(4);
+    expect(compare.differences.length).toBe(2);
+
+    const marked = await api.call('compare.homeIsRight', { difference: 'gate-today' });
+    expect(marked.difference.homeWasRight?.by).toBe('Mara Okafor');
+    expect(marked.day.toExplain).toBe(1);
+
+    const settings = await api.call('settings', {});
+    expect(settings.reads.length).toBeGreaterThan(0);
+
+    // Live value update through subscribeLive patches the query cache at once.
+    const qc = new QueryClient();
+    qc.setQueryData(homeBoxQueryKey('room', { room: 'kitchen' }), kitchen);
+    const off = box.subscribeLive?.((msg) => applyHomeBoxMessage(qc, msg));
+    box.setValue?.('kitchen-thermostat.temperature', { kind: 'number', value: 23.1, unit: '°C' });
+    off?.();
+    expect(
+      (qc.getQueryData(homeBoxQueryKey('room', { room: 'kitchen' })) as typeof kitchen).room.temperature,
+    ).toBe(23.1);
+
+    // Unpairing leaves every Home section call returning not_paired.
+    await api.call('unpair', {});
+    await expect(api.call('overview', {})).rejects.toMatchObject({ code: 'not_paired' });
   });
 });
