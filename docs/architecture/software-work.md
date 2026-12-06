@@ -107,6 +107,10 @@ limit touches them, the agent's own sends to them are refused (`projects/guards.
 never put away as quiet while the project is open (`chats/thread-state.ts`). Once Whombat let a milestone land, the pass
 follows it (`projects/follow.ts`) until this box's build has it, with no time limit; a milestone that changes none of the
 runtime's files, or another repository's, is done once it landed, and the project finishes when every milestone is.
+A thread the project is done with (`ended`: a review whose verdict is in, a lead whose milestone landed or whose try
+failed, work the person withdrew) is settled in T3 Code by the pass a minute later (`projects/settle.ts`), once it
+waits for nothing (`t3code/settle.ts` `settleRefusal`); a paused project's threads stay open, and after a day Whombat
+leaves one it couldn't settle to T3 Code's own auto-settle (`project_launches.settled_at`, `settle_looked_at`).
 
 Projects are switched on per Whombat (`burrows.projects`, Beta only), and only while software development is on (below); off, nothing below runs. The interview happens in
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
