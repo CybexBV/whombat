@@ -4344,13 +4344,16 @@ The phone shows Finance for the box's owner while Finance is on, on a box at ses
 sheet after Automations and before Files, and among Search's places. Everywhere else the sheet is as before and
 Finance's links open the web app.
 
-The place (`screens/finance/FinanceScreen.tsx`) has *Snap receipt* and *From your photos* first, then To do's count
+The place (`screens/finance/FinanceScreen.tsx`) has *Snap receipt* and *From your photos* first, then To do's number
 from `finance.todo` with *Answer questions* (To do on the web when the phone can answer none of it), the money per
 business, and links to Files' Finance folder and to Finance on the web. Each business's money is a card of tiles made
 by `financeMoneyCards` from `finance.overview`: in the bank and its day (from the books when there is no statement
 yet), the result this year, the VAT of this period with to pay or to claim back and its due day, and what to keep
 aside; a stopped business says when it stopped. `YoursToSpend` is where a figure the box gives for what is the owner's to
-spend comes first. Amounts and days are written by `data/financeFormat.ts`, in the web's form.
+spend comes first. Amounts and days are written by `data/financeFormat.ts`, in the web's form. To do's number is the
+web's: `todoCountsShown` from `@whombat/client/finance/review`, with each card switched on by the session minor the
+web's To do uses (`phoneTodoCountsOn`), so a supplier's card, a group or a business's receipts count once each like the
+rows; under it, how many of them the phone answers in place.
 
 *Snap receipt* (`screens/finance/snap.tsx`) takes a photo with the camera or up to ten from the library, makes each
 a clean JPEG (`prepareFinancePhotos`, as Files does), and asks which business only when more than one trades today
@@ -4360,15 +4363,22 @@ it went (`snapDone`), or that it was already in Finance. The share screen offers
 photos or PDFs (`financeShareFiles`), and closes when they are in.
 
 *Answer questions* opens `screens/finance/FinanceQuestionsScreen.tsx`, To do one card at a time. `financeQuestionCards`
-(`data/financeQuestions.ts`) turns To do's rows, supplier cards and business groups into cards, each with its kind,
-title, amount, a few facts, its question and its answers as `PhoneAnswer`s, and orders them with
-`orderFinanceQuestions` (`data/financeQuestionOrder.ts`): ready rows first, then the cards that settle the most, then
-the rest oldest first. The phone answers ready rows (`finance.proposalsApprove`, `finance.bookPair`, *Book all* one at a
-time with one press key, passing over `needs_look` and `draft_outdated`), “Which business?” (`finance.dossiersRoute`,
-`finance.dossiersAct` with `private` or `not_invoice`, at the dossier's version read first), a group
-(`finance.dossiersAnswerGroup`), a supplier's category (`finance.supplierChoice`), “How was it paid?”
-(`finance.itemAnswer`) and a payment's answers that need no form (`finance.bankAnswer`; the sure answer first, then
-those `finance.bankAnswers` lists for the line). Any other card says what it needs and opens on the web. An answer's
+(`data/financeQuestions.ts`) turns To do's rows, supplier cards, business groups and receipts' cards into cards, each
+with its place in To do's walk (`review`, a `ReviewEntry` under the web's key), kind, title, amount, a few facts, its
+question and its answers as `PhoneAnswer`s. `orderFinanceQuestions` (`data/financeQuestionOrder.ts`) orders them with
+the web's `reviewOrder` (ready rows oldest first, the cards that clear the most, the rows the next VAT return needs,
+then questions before what needs a look, oldest first) and puts the cards the phone can't answer in place after the
+rest; rows only a later statement or document settles stay out, as in the web's walk. The phone answers ready rows
+(`finance.proposalsApprove`, `finance.bookPair`, *Book all* one at a time with one press key, passing over
+`needs_look` and `draft_outdated`), “Which business?” (`finance.dossiersRoute`, `finance.dossiersAct` with `private`
+or `not_invoice`, at the dossier's version read first), a group (`finance.dossiersAnswerGroup`), a supplier's category
+(`finance.supplierChoice`, its hint saying where a suggestion comes from, `suggestedFrom`), “How was it paid?”
+(`finance.itemAnswer`, with `itemAnswerChoices`' answers and order from `@whombat/client/finance/review`, the web's
+too: *Business card* first from minor 108, what the owner already said first of all), a business's receipts at once on
+a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash* through `finance.itemAnswers` for
+every receipt the card lists, with its item and open amount, `receiptGroupItems`; *My own money* off while one can't
+take it; leaving some out opens To do on the web) and a payment's answers that need no form (`finance.bankAnswer`; the
+sure answer first, then those `finance.bankAnswers` lists for the line). Any other card says what it needs and opens on the web. An answer's
 `sameWay` or `sameSupplier` offer becomes the next card, and *Yes* sends it back (`finance.bankAnswerSame`,
 `finance.dossiersSameSupplier`). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
 were answered or skipped, for *Previous* and the count.
@@ -4381,7 +4391,8 @@ in All Whombats open the web app (`financeWebUrl`).
 
 The demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`, or `finance: true` for
 `createFixtureServer`): `fixtures/finance.ts` holds two made-up businesses, their figures, and a To do with each kind
-of card the phone answers, its answers changing what it holds. It also answers `me.get` with Mara as the burrow's
+of card the phone answers (a business's four receipts among them), counted as a box counts it (rows only), its answers
+changing what it holds. It also answers `me.get` with Mara as the burrow's
 owner, which the rest of the demo world leaves unanswered and Finance needs to know.
 
 ## Tests
