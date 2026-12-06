@@ -120,6 +120,29 @@ describe('thirty sources', () => {
     expect(newsShare(10, 30)).toBe(3);
   });
 
+  it('lets a source show a shared story when the other source has filled its share', () => {
+    const shared = { title: 'Rail service resumes', link: 'https://example.com/rail', at: 100 };
+    const sources = [
+      {
+        source: SITE_A,
+        items: [
+          { title: 'Storm warning', link: 'https://a.example.com/storm', at: 500 },
+          { title: 'School opens', link: 'https://a.example.com/school', at: 400 },
+          { title: 'Match postponed', link: 'https://a.example.com/match', at: 300 },
+          { ...shared, at: 200 },
+        ],
+      },
+      { source: SITE_B, items: [shared] },
+    ];
+    const headlines = mergeHeadlines(sources, 6, newsShare(6, sources.length));
+    expect(headlines.map((h) => [h.sourceId, h.title])).toEqual([
+      [SITE_A.id, 'Storm warning'],
+      [SITE_A.id, 'School opens'],
+      [SITE_A.id, 'Match postponed'],
+      [SITE_B.id, shared.title],
+    ]);
+  });
+
   it('are read a few at a time, each answer in its place', async () => {
     let running = 0;
     let most = 0;

@@ -82,12 +82,12 @@ export function mergeHeadlines(
   const counts = new Map<string, number>();
   const out: NewsHeadline[] = [];
   for (const h of all) {
+    const count = counts.get(h.sourceId) ?? 0;
+    if (count >= perSource) continue;
     const words = h.title.toLowerCase();
     if (links.has(h.link) || titles.has(words)) continue;
     links.add(h.link);
     titles.add(words);
-    const count = counts.get(h.sourceId) ?? 0;
-    if (count >= perSource) continue;
     counts.set(h.sourceId, count + 1);
     out.push({ ...h, at: new Date(h.at).toISOString() });
     if (out.length >= max) break;
