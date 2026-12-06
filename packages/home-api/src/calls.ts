@@ -1,0 +1,438 @@
+/**
+ * Every call of the Home API: its input, its output, who answers it, whether only owners may make it and what it
+ * changes. The apps make each one through Whombat's one session request for Home (`HOME_IN_WHOMBAT.op`). Whombat's box
+ * answers the four about pairing itself and passes the rest over the link to the Home box, saying who asks.
+ *
+ * In major 1 no call changes a device or Home Assistant: Home only watches. A call changes nothing, the Home box's own
+ * records (Compare's answers, what was brought in), or the pairing.
+ */
+import { z } from 'zod';
+import {
+  Bytes,
+  Count,
+  Day,
+  DeviceId,
+  DeviceKind,
+  DifferenceId,
+  KilowattHours,
+  Label,
+  Maker,
+  Name,
+  Percent,
+  PreviewId,
+  Reading,
+  RoomId,
+  Seconds,
+  StateWord,
+  Timestamp,
+  Unit,
+  ValueId,
+  Version,
+  Watts,
+} from './common.js';
+import {
+  Comparison,
+  DeviceRow,
+  Floor,
+  KnxGroupAddress,
+  RoomCard,
+  RoomGroup,
+  SameWhen,
+  Source,
+  Value,
+  ValueGroup,
+} from './model.js';
+import { BoxHandle, Fingerprint, PairLetters, PeerIdString } from './pairing.js';
+import { HomeApiVersion } from './version.js';
+import { HomeWidgetRef, HomeWidgetView } from './widgets.js';
+
+const Nothing = z.object({});
+
+/* Pairing, answered by Whombat ---------------------------------------------------------------------------------- */
+
+/** While Home only watches; a later minor adds `switching`, sent only to askers at that minor. */
+export const HomeMode = z.literal('watching');
+
+export const PairedBox = z.object({
+  paired: z.literal(true),
+  homeBox: z.object({
+    key: PeerIdString,
+    fingerprint: Fingerprint,
+    /** Null until Whombat has reached it once after pairing. */
+    version: Version.nullable(),
+    api: HomeApiVersion.nullable(),
+  }),
+  pairedAt: Timestamp,
+  /** The owner who paired it, by the name they have on this Whombat. */
+  pairedBy: Name,
+  link: z.object({ state: z.enum(['connected', 'unreachable']), since: Timestamp }),
+  mode: HomeMode,
+});
+export type PairedBox = z.infer<typeof PairedBox>;
+
+/** Whether a Home box is paired. The apps show the Home place only when it is. */
+export const BoxStatus = z.discriminatedUnion('paired', [z.object({ paired: z.literal(false) }), PairedBox]);
+export type BoxStatus = z.infer<typeof BoxStatus>;
+
+export const PairBeginOutput = z.object({
+  /** Home boxes showing letters on the home network now; usually one. */
+  waiting: z.array(z.object({ box: BoxHandle, address: z.ipv4(), since: Timestamp })).max(8),
+});
+
+export const PairProveInput = z.object({ box: BoxHandle, letters: PairLetters });
+
+/* Rooms ---------------------------------------------------------------------------------------------------------- */
+
+export const Overview = z.object({
+  mode: HomeMode,
+  devices: Count,
+  values: Count,
+  tiles: z.object({
+    lights: z.object({ on: Count, of: Count, rooms: Count }),
+    /** Windows, doors and gates open now, and the first of them. */
+    open: z.object({
+      count: Count,
+      first: z.object({ device: DeviceId, name: Name, room: Name.nullable() }).nullable(),
+    }),
+    using: z.object({ watts: Watts, fromSun: Watts }).nullable(),
+    /** Plus while it charges, minus while it gives. */
+    battery: z.object({ percent: Percent, watts: Watts }).nullable(),
+    outside: z
+      .object({ temperature: z.number(), humidity: Percent.nullable(), room: RoomId, roomName: Name })
+      .nullable(),
+  }),
+  floors: z.array(Floor).max(16),
+  /** Devices without a room, by maker and kind (the KNX/IP interface, scene buttons, meters). */
+  noRoom: z.object({
+    devices: Count,
+    kinds: z.array(z.object({ maker: Maker, kind: DeviceKind, count: Count })).max(32),
+  }),
+  /** Compare's count of today's differences still to explain; null once the check has ended. */
+  compare: z.object({ toExplain: Count }).nullable(),
+});
+export type Overview = z.infer<typeof Overview>;
+
+export const RoomPage = z.object({
+  room: RoomCard,
+  floorName: Name,
+  tiles: z.object({
+    temperature: z.object({ now: z.number(), setTo: z.number().nullable() }).nullable(),
+    humidity: Percent.nullable(),
+    lights: z.object({ on: Count, of: Count, since: Timestamp.nullable() }).nullable(),
+    power: z.object({ watts: Watts, from: z.array(Name).max(4) }).nullable(),
+  }),
+  groups: z.array(z.object({ group: RoomGroup, devices: z.array(DeviceRow).min(1).max(64) })).max(5),
+});
+export type RoomPage = z.infer<typeof RoomPage>;
+
+/* Devices -------------------------------------------------------------------------------------------------------- */
+
+export const Cursor = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+export const DevicesInput = z.object({
+  maker: Maker.optional(),
+  /** Only devices with a value that differs from Home Assistant's now. */
+  differs: z.boolean().optional(),
+  /** Find a device by its name or its room's. */
+  find: z.string().trim().min(1).max(80).optional(),
+  after: Cursor.optional(),
+  limit: z.number().int().min(1).max(200).default(50),
+});
+
+export const DevicesList = z.object({
+  /**
+   * By floor, room and name; devices without a room last. Fewer than `limit` when more would make the answer bigger
+   * than `HOME_MESSAGE_MAX_BYTES`; `next` goes on from there.
+   */
+  rows: z.array(DeviceRow).max(200),
+  /** How many match the filters. */
+  total: Count,
+  /** The filter chips' counts, whatever is chosen now. */
+  counts: z.object({
+    all: Count,
+    differs: Count,
+    makers: z.array(z.object({ maker: Maker, count: Count })).max(16),
+  }),
+  next: Cursor.nullable(),
+});
+export type DevicesList = z.infer<typeof DevicesList>;
+
+export const DevicePage = z.object({
+  device: DeviceRow,
+  values: z.array(Value).min(1).max(64),
+  /** How its page groups its values (the ventilation's); empty when it shows them as one list. */
+  groups: z.array(z.object({ group: ValueGroup, values: z.array(ValueId).min(1).max(16) })).max(8),
+  source: Source,
+  comparison: Comparison.nullable(),
+  /** The values its page charts for today. */
+  chart: z.array(ValueId).max(4),
+});
+export type DevicePage = z.infer<typeof DevicePage>;
+
+export const HistoryInput = z.object({
+  /** Values that read numbers. */
+  values: z.array(ValueId).min(1).max(4),
+  day: Day,
+});
+
+/** Points in a day's series: five-minute steps over 25 hours, the day the clocks go back. */
+export const HISTORY_POINTS_MAX = 300;
+
+/** A day of values, one point per `step` from `start`; null where nothing was read. */
+export const History = z.object({
+  day: Day,
+  start: Timestamp,
+  step: Seconds,
+  series: z
+    .array(
+      z.object({
+        value: ValueId,
+        unit: Unit,
+        home: z.array(z.number().nullable()).max(HISTORY_POINTS_MAX),
+        /** Home Assistant's readings of the same, while Compare runs. */
+        homeAssistant: z.array(z.number().nullable()).max(HISTORY_POINTS_MAX).nullable(),
+      }),
+    )
+    .min(1)
+    .max(4),
+});
+export type History = z.infer<typeof History>;
+
+/* Energy --------------------------------------------------------------------------------------------------------- */
+
+export const Energy = z.object({
+  now: z.object({
+    sun: Watts,
+    battery: z.object({ percent: Percent, watts: Watts }).nullable(),
+    /** Plus from the grid, minus to it. */
+    grid: Watts,
+    using: Watts,
+  }),
+  today: z.object({ sun: KilowattHours, grid: KilowattHours, using: KilowattHours }),
+  batteryLowest: z.object({ percent: Percent, at: Timestamp }).nullable(),
+  victron: z.object({ device: DeviceId, values: z.array(Value).max(32) }).nullable(),
+  charger: z
+    .object({
+      device: DeviceId,
+      state: StateWord,
+      watts: Watts,
+      lastCharge: z.object({ kWh: KilowattHours, ended: Timestamp }).nullable(),
+    })
+    .nullable(),
+  shellys: z.array(z.object({ device: DeviceId, name: Name, room: Name.nullable(), watts: Watts })).max(64),
+  /** How often Home reads each Modbus device. */
+  readEvery: z.array(z.object({ maker: Maker, seconds: Seconds })).max(8),
+  /** What the page's charts read, through `history`. */
+  chart: z.object({ using: ValueId.nullable(), sun: ValueId.nullable(), battery: ValueId.nullable() }),
+});
+export type Energy = z.infer<typeof Energy>;
+
+/* Compare -------------------------------------------------------------------------------------------------------- */
+
+export const CompareDay = z.object({
+  day: Day,
+  /** Clean: every value matched, or each difference was Home being right. */
+  state: z.enum(['clean', 'not_clean', 'today', 'later']),
+  homeWasRight: Count,
+  toExplain: Count,
+});
+export type CompareDay = z.infer<typeof CompareDay>;
+
+/** One of today's differences between Home and Home Assistant. */
+export const Difference = z.object({
+  id: DifferenceId,
+  device: DeviceId,
+  value: ValueId,
+  /** What differs (`Gate`, `Exhaust filter`) and where (`Garden`, `Ventilation`). */
+  name: Name,
+  place: Name.nullable(),
+  maker: Maker,
+  where: Label,
+  home: Reading.nullable(),
+  homeAssistant: Reading.nullable(),
+  since: Timestamp,
+  /** When they matched again; null while it still differs. */
+  until: Timestamp.nullable(),
+  /** An owner said Home was right. */
+  homeWasRight: z.object({ by: Name, at: Timestamp }).nullable(),
+});
+export type Difference = z.infer<typeof Difference>;
+
+export const COMPARE_DAYS = 7;
+
+/** Compare's page; `after` reads the differences that didn't fit on the one before. */
+export const CompareInput = z.object({ after: Cursor.optional() });
+
+export const Compare = z.object({
+  check: z.object({
+    /** Day 1 to 7 of the week drawn. */
+    day: z.number().int().min(1).max(COMPARE_DAYS),
+    cleanInARow: Count,
+    /** When seven clean days in a row ended the check; null while it runs. */
+    ended: Timestamp.nullable(),
+  }),
+  week: z.array(CompareDay).length(COMPARE_DAYS),
+  values: z.object({ total: Count, match: Count, differ: Count }),
+  /**
+   * Today's differences, newest first: at most 100, and fewer when more would make the answer bigger than
+   * `HOME_MESSAGE_MAX_BYTES`. `next` reads the rest.
+   */
+  differences: z.array(Difference).max(100),
+  next: Cursor.nullable(),
+  sameWhen: SameWhen,
+});
+export type Compare = z.infer<typeof Compare>;
+
+/* Bring in from Home Assistant ------------------------------------------------------------------------------------ */
+
+export const ImportPreview = z.object({
+  preview: PreviewId,
+  readAt: Timestamp,
+  /** Bring in this preview before then. */
+  until: Timestamp,
+  floors: Count,
+  rooms: Count,
+  devices: Count,
+  values: Count,
+  makers: z
+    .array(
+      z.object({
+        maker: Maker,
+        devices: Count,
+        values: Count,
+        kinds: z.array(z.object({ kind: DeviceKind, count: Count })).max(16),
+      }),
+    )
+    .max(8),
+  /** The KNX/IP interface Home will listen through, on a tunnel of its own. */
+  knxInterface: z.ipv4().nullable(),
+  needsLook: z
+    .array(
+      z.discriminatedUnion('look', [
+        z.object({ look: z.literal('no_room'), devices: Count }),
+        z.object({
+          look: z.literal('address_twice'),
+          addresses: z.array(KnxGroupAddress).min(1).max(16),
+          names: z.array(Name).min(1).max(16),
+        }),
+      ]),
+    )
+    .max(32),
+  /** What Home leaves out for now; Home Assistant keeps it. */
+  leftOut: z
+    .array(z.object({ what: z.enum(['zigbee', 'cloud', 'automations', 'scenes', 'other']), count: Count }))
+    .max(8),
+  /** The devices this brings in: all of them the first time, only new ones later. */
+  adds: Count,
+});
+export type ImportPreview = z.infer<typeof ImportPreview>;
+
+/* Settings ------------------------------------------------------------------------------------------------------- */
+
+export const HomeBoxSettings = z.object({
+  homeBox: z.object({
+    version: Version,
+    api: HomeApiVersion,
+    startedAt: Timestamp,
+    storage: z.object({ used: Bytes, total: Bytes }),
+  }),
+  reads: z
+    .array(
+      z.object({
+        maker: Maker,
+        devices: Count,
+        /** How often it reads them; null where it listens (KNX). */
+        every: Seconds.nullable(),
+      }),
+    )
+    .max(8),
+  updates: z.object({
+    channel: z.enum(['stable', 'beta']),
+    state: z.enum(['up_to_date', 'available', 'installing', 'went_back']),
+    available: Version.nullable(),
+    checkedAt: Timestamp.nullable(),
+  }),
+  backups: z.object({ last: z.object({ at: Timestamp, bytes: Bytes }).nullable(), next: Timestamp }),
+  /** The Home Assistant Compare reads; null before Bring in. */
+  homeAssistant: z.object({ url: z.url({ protocol: /^https?$/ }), reachable: z.boolean() }).nullable(),
+});
+export type HomeBoxSettings = z.infer<typeof HomeBoxSettings>;
+
+/* The table ------------------------------------------------------------------------------------------------------ */
+
+export interface HomeCallSpec {
+  readonly input: z.ZodType;
+  readonly output: z.ZodType;
+  /** Whombat's box itself, or the Home box through the link. */
+  readonly answeredBy: 'whombat' | 'home_box';
+  /** Only owners may make it: Whombat refuses others, and the Home box checks the asker again. */
+  readonly owners: boolean;
+  /** One of Whombat's screens may ask it, for a widget; a screen's other calls are `owners_only`. */
+  readonly screens: boolean;
+  /** Nothing (it may be asked again after a lost answer), the Home box's own records, or the pairing. */
+  readonly changes: 'nothing' | 'home_records' | 'pairing';
+  /** Whombat hands the Home box its Home Assistant connection with this call (Bring in). */
+  readonly homeAssistant: boolean;
+  /** The minor that brought it. */
+  readonly since: number;
+}
+
+/** A call anyone on the Whombat may make, answered by the Home box, that changes nothing. */
+function read<I extends z.ZodType, O extends z.ZodType>(input: I, output: O) {
+  return {
+    input,
+    output,
+    answeredBy: 'home_box' as 'whombat' | 'home_box',
+    owners: false,
+    screens: false,
+    changes: 'nothing' as HomeCallSpec['changes'],
+    homeAssistant: false,
+    since: 0,
+  };
+}
+
+export const HOME_CALLS = {
+  'box.status': { ...read(Nothing, BoxStatus), answeredBy: 'whombat' },
+  'pair.begin': { ...read(Nothing, PairBeginOutput), answeredBy: 'whombat', owners: true },
+  'pair.prove': {
+    ...read(PairProveInput, PairedBox),
+    answeredBy: 'whombat',
+    owners: true,
+    changes: 'pairing',
+  },
+  unpair: {
+    ...read(Nothing, z.object({ unpaired: z.literal(true) })),
+    answeredBy: 'whombat',
+    owners: true,
+    changes: 'pairing',
+  },
+  overview: read(Nothing, Overview),
+  room: read(z.object({ room: RoomId }), RoomPage),
+  devices: read(DevicesInput, DevicesList),
+  device: read(z.object({ device: DeviceId }), DevicePage),
+  history: read(HistoryInput, History),
+  energy: read(Nothing, Energy),
+  compare: read(CompareInput, Compare),
+  'compare.homeIsRight': {
+    ...read(z.object({ difference: DifferenceId }), z.object({ difference: Difference, day: CompareDay })),
+    owners: true,
+    changes: 'home_records',
+  },
+  'import.preview': { ...read(Nothing, ImportPreview), owners: true, homeAssistant: true },
+  'import.commit': {
+    ...read(z.object({ preview: PreviewId }), z.object({ added: Count, rooms: Count })),
+    owners: true,
+    changes: 'home_records',
+  },
+  settings: { ...read(Nothing, HomeBoxSettings), owners: true },
+  widget: { ...read(z.object({ ref: HomeWidgetRef }), HomeWidgetView), screens: true },
+} as const satisfies Record<string, HomeCallSpec>;
+
+export type HomeCallName = keyof typeof HOME_CALLS;
+export const HOME_CALL_NAMES = Object.keys(HOME_CALLS) as HomeCallName[];
+export type HomeCallInput<N extends HomeCallName> = z.input<(typeof HOME_CALLS)[N]['input']>;
+export type HomeCallOutput<N extends HomeCallName> = z.output<(typeof HOME_CALLS)[N]['output']>;
+
+export function isHomeCallName(name: string): name is HomeCallName {
+  return Object.hasOwn(HOME_CALLS, name);
+}

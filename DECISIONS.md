@@ -204,6 +204,16 @@ decision gets a row in the section it belongs to.
 | HRM-18, HRM-19 | Every House-era box was checked to hold no House state before landing; an older app may still offer House until it updates, and is refused. (`house-removed.md`) |
 | HRM-20, HRM-21 | House's What's new lines are gone and its decision files, plan and research archived; one line says the Beta trial ended. (`house-removed.md`) |
 
+## Whombat Home
+
+| # | Decision |
+|---|---|
+| HOM-01…HOM-05 | Whombat Home runs on a Home box of its own, never on the internet, paired by six letters on its screen; each side keeps only the other's key. (`home.md`) |
+| HOM-06…HOM-11, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
+| HOM-12…HOM-14 | Whombat keeps no table, backup kind or reserved name for Home; the Home box's backups and updates pass through Whombat unread. (`home.md`) |
+| HOM-15, HOM-17, HOM-18 | Home is a place only while a Home box is paired; its widgets show on Screens, and doors and gates open without unlocking only where an owner chose so. (`home.md`) |
+| HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
+
 ## Conversations and behaviour
 
 | # | Decision |

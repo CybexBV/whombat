@@ -1,0 +1,629 @@
+/**
+ * Examples of every call, error, widget view, live message, frame and ask of the Home box, taken from the design's
+ * made-up home (the Kitchen, the gate, the ventilation). Each fits this definition; the ones under `REFUSED` must not.
+ * Whombat's apps and the Home box test their own code against the same examples.
+ */
+import type { HomeCallName } from './calls.js';
+import type { HomeErrorCode } from './errors.js';
+import type { BoxAskName } from './link.js';
+import type { Value } from './model.js';
+import type { HomeWidgetViewName } from './widgets.js';
+
+const AT = '2026-12-12T14:32:00+01:00';
+/** The Home box's made-up peer id (its public key), as `box.status` shows it, and its fingerprint and handle. */
+const HOME_BOX_PEER_ID = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
+const HOME_BOX_FINGERPRINT = 'NHZRP-4ZBFM-2NR2L-4L5XF-4M4GB';
+const HOME_BOX_HANDLE = 'nhzrp4zb';
+const v = (id: string, name: string, reading: Value['reading'], since = AT): Value => ({
+  id,
+  name,
+  reading,
+  since,
+  compare: 'matches',
+});
+const temp = (value: number) => ({ kind: 'number', value, unit: '°C' }) as const;
+
+const thermostat = {
+  id: 'kitchen-thermostat',
+  name: 'Thermostat',
+  room: 'kitchen',
+  roomName: 'Kitchen',
+  kind: 'climate',
+  maker: 'knx',
+  where: '3/1/2',
+  main: v('kitchen-thermostat.temperature', 'Temperature', temp(21.8)),
+  more: [
+    v('kitchen-thermostat.set-to', 'Set to', temp(21.5), '2026-12-12T06:30:00+01:00'),
+    v('kitchen-thermostat.heating', 'Heating', { kind: 'number', value: 12, unit: '%' }),
+  ],
+  compare: 'matches',
+} as const;
+/** The thermostat's fourth value: its mode, on its page but not on its row. */
+const thermostatMode = v('kitchen-thermostat.mode', 'Mode', { kind: 'state', state: 'comfort' });
+
+const kitchenCard = {
+  id: 'kitchen',
+  name: 'Kitchen',
+  floor: 'ground-floor',
+  outside: false,
+  temperature: 21.8,
+  facts: [
+    { fact: 'lights', on: 3, of: 6 },
+    { fact: 'blinds', closed: 0 },
+    { fact: 'humidity', percent: 49 },
+    { fact: 'someone_here', since: '2026-12-12T14:21:00+01:00' },
+    { fact: 'power', watts: 412 },
+  ],
+  devices: 14,
+} as const;
+
+const gate = {
+  id: 'gate-today',
+  device: 'garden-gate',
+  value: 'garden-gate.open',
+  name: 'Gate',
+  place: 'Garden',
+  maker: 'knx',
+  where: '4/3/1',
+  home: { kind: 'open', open: false },
+  homeAssistant: { kind: 'open', open: true },
+  since: '2026-12-12T09:14:00+01:00',
+  until: null,
+  homeWasRight: null,
+} as const;
+
+const paired = {
+  paired: true,
+  homeBox: {
+    key: HOME_BOX_PEER_ID,
+    fingerprint: HOME_BOX_FINGERPRINT,
+    version: '0.1.0',
+    api: { major: 1, minor: 0 },
+  },
+  pairedAt: '2026-12-09T10:02:00+01:00',
+  pairedBy: 'Mara Okafor',
+  link: { state: 'connected', since: '2026-12-12T03:12:00+01:00' },
+  mode: 'watching',
+} as const;
+
+const week = [
+  { day: '2026-12-09', state: 'clean', homeWasRight: 0, toExplain: 0 },
+  { day: '2026-12-10', state: 'clean', homeWasRight: 0, toExplain: 0 },
+  { day: '2026-12-11', state: 'clean', homeWasRight: 1, toExplain: 0 },
+  { day: '2026-12-12', state: 'today', homeWasRight: 0, toExplain: 3 },
+  { day: '2026-12-13', state: 'later', homeWasRight: 0, toExplain: 0 },
+  { day: '2026-12-14', state: 'later', homeWasRight: 0, toExplain: 0 },
+  { day: '2026-12-15', state: 'later', homeWasRight: 0, toExplain: 0 },
+] as const;
+
+/** One input and one answer for every call. */
+export const CALL_EXAMPLES = {
+  'box.status': { input: {}, output: paired },
+  'pair.begin': {
+    input: {},
+    output: {
+      waiting: [{ box: HOME_BOX_HANDLE, address: '10.100.20.40', since: '2026-12-09T09:58:00+01:00' }],
+    },
+  },
+  'pair.prove': { input: { box: HOME_BOX_HANDLE, letters: 'KXQMTR' }, output: paired },
+  unpair: { input: {}, output: { unpaired: true } },
+  overview: {
+    input: {},
+    output: {
+      mode: 'watching',
+      devices: 145,
+      values: 312,
+      tiles: {
+        lights: { on: 8, of: 60, rooms: 5 },
+        open: { count: 1, first: { device: 'bathroom-window', name: 'Window', room: 'Bathroom' } },
+        using: { watts: 1900, fromSun: 600 },
+        battery: { percent: 64, watts: 400 },
+        outside: { temperature: 4.2, humidity: 89, room: 'garden', roomName: 'Garden' },
+      },
+      floors: [{ id: 'ground-floor', name: 'Ground floor', rooms: [kitchenCard] }],
+      noRoom: {
+        devices: 6,
+        kinds: [
+          { maker: 'knx', kind: 'interface', count: 1 },
+          { maker: 'knx', kind: 'button', count: 2 },
+          { maker: 'shelly', kind: 'power', count: 3 },
+        ],
+      },
+      compare: { toExplain: 3 },
+    },
+  },
+  room: {
+    input: { room: 'kitchen' },
+    output: {
+      room: kitchenCard,
+      floorName: 'Ground floor',
+      tiles: {
+        temperature: { now: 21.8, setTo: 21.5 },
+        humidity: 49,
+        lights: { on: 3, of: 6, since: '2026-12-12T13:58:00+01:00' },
+        power: { watts: 412, from: ['Dishwasher', 'Fridge'] },
+      },
+      groups: [{ group: 'climate', devices: [thermostat] }],
+    },
+  },
+  devices: {
+    input: { maker: 'knx', limit: 1 },
+    output: {
+      rows: [thermostat],
+      total: 124,
+      counts: {
+        all: 145,
+        differs: 2,
+        makers: [
+          { maker: 'knx', count: 124 },
+          { maker: 'shelly', count: 18 },
+        ],
+      },
+      next: 'a1',
+    },
+  },
+  device: {
+    input: { device: 'kitchen-thermostat' },
+    output: {
+      device: thermostat,
+      values: [thermostat.main, ...thermostat.more, thermostatMode],
+      groups: [],
+      source: {
+        via: 'knx',
+        interface: '10.100.20.2',
+        groups: [
+          { value: 'kitchen-thermostat.temperature', address: '3/1/2', type: '9.001' },
+          { value: 'kitchen-thermostat.set-to', address: '3/2/2', type: '9.001' },
+          { value: 'kitchen-thermostat.heating', address: '3/3/2', type: '5.001' },
+          { value: 'kitchen-thermostat.mode', address: '3/4/2', type: '20.102' },
+        ],
+        sends: 'nothing',
+      },
+      comparison: {
+        entities: ['climate.kitchen'],
+        matchNow: 4,
+        of: 4,
+        week: { readings: 1616, differed: 0, since: '2026-12-09T00:00:00+01:00' },
+      },
+      chart: ['kitchen-thermostat.temperature'],
+    },
+  },
+  history: {
+    input: { values: ['kitchen-thermostat.temperature'], day: '2026-12-12' },
+    output: {
+      day: '2026-12-12',
+      start: '2026-12-12T00:00:00+01:00',
+      step: 900,
+      series: [
+        {
+          value: 'kitchen-thermostat.temperature',
+          unit: '°C',
+          home: [19.4, 19.3, null, 19.3],
+          homeAssistant: [19.4, 19.3, 19.3, 19.2],
+        },
+      ],
+    },
+  },
+  energy: {
+    input: {},
+    output: {
+      now: { sun: 600, battery: { percent: 64, watts: 400 }, grid: 1700, using: 1900 },
+      today: { sun: 3.1, grid: 18.4, using: 21 },
+      batteryLowest: { percent: 41, at: '2026-12-12T08:30:00+01:00' },
+      victron: {
+        device: 'victron-gx',
+        values: [v('victron-gx.battery', 'Battery', { kind: 'number', value: 64, unit: '%' })],
+      },
+      charger: {
+        device: 'car-charger',
+        state: 'connected',
+        watts: 0,
+        lastCharge: { kWh: 18.2, ended: '2026-12-10T07:15:00+01:00' },
+      },
+      shellys: [{ device: 'utility-room-heat-pump', name: 'Heat pump', room: 'Utility room', watts: 820 }],
+      readEvery: [
+        { maker: 'victron', seconds: 5 },
+        { maker: 'charger', seconds: 10 },
+        { maker: 'menerga', seconds: 30 },
+      ],
+      chart: { using: 'victron-gx.using', sun: 'victron-gx.sun', battery: 'victron-gx.battery' },
+    },
+  },
+  compare: {
+    input: {},
+    output: {
+      check: { day: 4, cleanInARow: 3, ended: null },
+      week,
+      values: { total: 312, match: 310, differ: 2 },
+      differences: [gate],
+      next: null,
+      sameWhen: {
+        temperature: { within: 0.2 },
+        humidity: { within: 2 },
+        power: { withinPercent: 2, orWatts: 10 },
+        positions: { within: 2 },
+        states: { within: 10 },
+      },
+    },
+  },
+  'compare.homeIsRight': {
+    input: { difference: 'gate-today' },
+    output: {
+      difference: { ...gate, homeWasRight: { by: 'Mara Okafor', at: AT } },
+      day: { ...week[3], homeWasRight: 1, toExplain: 2 },
+    },
+  },
+  'import.preview': {
+    input: {},
+    output: {
+      preview: 'first-bring-in',
+      readAt: '2026-12-09T10:12:00+01:00',
+      until: '2026-12-09T10:42:00+01:00',
+      floors: 4,
+      rooms: 15,
+      devices: 145,
+      values: 312,
+      makers: [{ maker: 'knx', devices: 124, values: 254, kinds: [{ kind: 'light', count: 52 }] }],
+      knxInterface: '10.100.20.2',
+      needsLook: [
+        { look: 'no_room', devices: 6 },
+        { look: 'address_twice', addresses: ['1/5/2', '1/5/3'], names: ['Barn lights'] },
+      ],
+      leftOut: [
+        { what: 'zigbee', count: 12 },
+        { what: 'cloud', count: 9 },
+        { what: 'automations', count: 38 },
+        { what: 'scenes', count: 11 },
+      ],
+      adds: 145,
+    },
+  },
+  'import.commit': { input: { preview: 'first-bring-in' }, output: { added: 145, rooms: 15 } },
+  settings: {
+    input: {},
+    output: {
+      homeBox: {
+        version: '0.1.0',
+        api: { major: 1, minor: 0 },
+        startedAt: '2026-12-12T03:11:00+01:00',
+        storage: { used: 3_221_225_472, total: 128_035_676_160 },
+      },
+      reads: [
+        { maker: 'knx', devices: 124, every: null },
+        { maker: 'victron', devices: 1, every: 5 },
+      ],
+      updates: {
+        channel: 'stable',
+        state: 'up_to_date',
+        available: null,
+        checkedAt: '2026-12-12T04:00:00+01:00',
+      },
+      backups: {
+        last: { at: '2026-12-12T03:10:00+01:00', bytes: 224_395_264 },
+        next: '2026-12-13T03:10:00+01:00',
+      },
+      homeAssistant: { url: 'http://10.100.20.10:8123', reachable: true },
+    },
+  },
+  widget: {
+    input: { ref: 'homebox:lights:kitchen' },
+    output: {
+      view: 'lights',
+      at: AT,
+      place: { kind: 'room', id: 'kitchen', name: 'Kitchen' },
+      on: 3,
+      of: 6,
+      rows: [
+        { row: 'light', device: 'kitchen-ceiling', name: 'Ceiling', on: true, level: 80 },
+        { row: 'light', device: 'kitchen-pantry', name: 'Pantry', on: false, level: null },
+      ],
+    },
+  },
+} as const satisfies Record<HomeCallName, { input: unknown; output: unknown }>;
+
+/** The wall screen's widgets in the design, each with its ref: one of every view. */
+export const WIDGET_EXAMPLES = [
+  {
+    ref: 'homebox:room:kitchen',
+    view: {
+      view: 'room',
+      at: AT,
+      room: 'kitchen',
+      roomName: 'Kitchen',
+      temperature: 21.8,
+      humidity: 49,
+      setTo: 21.5,
+      heating: 12,
+      someoneHere: true,
+      lights: {
+        on: 3,
+        of: 4,
+        rows: [
+          { row: 'light', device: 'kitchen-ceiling', name: 'Ceiling', on: true, level: 80 },
+          { row: 'light', device: 'kitchen-island', name: 'Kitchen island', on: true, level: null },
+          { row: 'light', device: 'kitchen-cupboards', name: 'Under the cupboards', on: true, level: 60 },
+          { row: 'light', device: 'kitchen-dining-table', name: 'Dining table', on: false, level: null },
+        ],
+      },
+    },
+  },
+  {
+    ref: 'homebox:lights',
+    view: {
+      view: 'lights',
+      at: AT,
+      place: { kind: 'home' },
+      on: 8,
+      of: 21,
+      rows: [
+        { row: 'room', room: 'living-room', name: 'Living room', on: 2, of: 5 },
+        { row: 'room', room: 'kitchen', name: 'Kitchen', on: 3, of: 4 },
+        { row: 'room', room: 'hall', name: 'Hall', on: 1, of: 1 },
+        { row: 'room', room: 'garden', name: 'Garden', on: 0, of: 3 },
+      ],
+    },
+  },
+  {
+    ref: 'homebox:blinds:ground-floor',
+    view: {
+      view: 'blinds',
+      at: AT,
+      place: { kind: 'floor', id: 'ground-floor', name: 'Ground floor' },
+      rows: [
+        { row: 'room', room: 'living-room', name: 'Living room', closed: 30, blinds: 3 },
+        { row: 'room', room: 'kitchen', name: 'Kitchen', closed: 0, blinds: 2 },
+        { row: 'room', room: 'office', name: 'Office', closed: 60, blinds: 1 },
+      ],
+    },
+  },
+  {
+    ref: 'homebox:blinds:living-room',
+    view: {
+      view: 'blinds',
+      at: AT,
+      place: { kind: 'room', id: 'living-room', name: 'Living room' },
+      rows: [
+        { row: 'blind', device: 'living-room-blind-left', name: 'Blind left', closed: 30 },
+        { row: 'blind', device: 'living-room-blind-right', name: 'Blind right', closed: null },
+      ],
+    },
+  },
+  {
+    ref: 'homebox:climate:kitchen',
+    view: {
+      view: 'climate',
+      at: AT,
+      room: 'kitchen',
+      roomName: 'Kitchen',
+      temperature: 21.8,
+      setTo: 21.5,
+      heating: 12,
+      humidity: 49,
+    },
+  },
+  {
+    ref: 'homebox:energy',
+    view: { view: 'energy', at: AT, sun: 600, battery: { percent: 64, watts: 400 }, grid: 1700, using: 1900 },
+  },
+  {
+    ref: 'homebox:charger',
+    view: {
+      view: 'charger',
+      at: AT,
+      state: 'connected',
+      watts: 0,
+      lastCharge: { kWh: 18.2, ended: '2026-12-10T07:15:00+01:00' },
+    },
+  },
+  {
+    ref: 'homebox:ventilation',
+    view: {
+      view: 'ventilation',
+      at: AT,
+      state: 'normal',
+      temperature: 21.2,
+      attention: [
+        {
+          id: 'ventilation.exhaust-filter',
+          name: 'Exhaust filter',
+          reading: { kind: 'state', state: 'change_soon' },
+          since: '2026-12-12T06:00:00+01:00',
+          compare: 'differs',
+        },
+      ],
+      differs: ['Exhaust filter'],
+    },
+  },
+  {
+    ref: 'homebox:door:garden-gate',
+    view: {
+      view: 'door',
+      at: AT,
+      device: 'garden-gate',
+      name: 'Gate',
+      roomName: 'Garden',
+      open: false,
+      since: '2026-12-12T09:14:00+01:00',
+      compare: 'differs',
+    },
+  },
+] as const satisfies readonly { ref: string; view: { view: HomeWidgetViewName; [field: string]: unknown } }[];
+
+/** One of each live message kind. */
+export const LIVE_EXAMPLES = [
+  { kind: 'pairing', paired: true },
+  { kind: 'link', state: 'unreachable', since: '2026-12-12T14:20:00+01:00' },
+  {
+    kind: 'values',
+    at: AT,
+    changes: [
+      {
+        value: 'kitchen-thermostat.temperature',
+        device: 'kitchen-thermostat',
+        reading: temp(21.9),
+        compare: 'matches',
+      },
+    ],
+  },
+  { kind: 'compare', toExplain: 2, values: { total: 312, match: 310, differ: 2 }, cleanInARow: 3 },
+  {
+    kind: 'box',
+    version: '0.1.0',
+    updates: 'up_to_date',
+    lastBackup: { at: '2026-12-12T03:10:00+01:00', bytes: 224_395_264 },
+  },
+  { kind: 'changed', what: ['rooms', 'devices'] },
+] as const;
+
+/** One frame of each kind on the link, and of the pairing. */
+export const LINK_EXAMPLES = [
+  { t: 'hello', api: { major: 1, minor: 0 }, whombat: { version: '3.253.0' } },
+  { t: 'welcome', api: { major: 1, minor: 0 }, homeBox: { version: '0.1.0', mode: 'watching' } },
+  { t: 'refused', reason: 'unsupported_version', api: { major: 2, minor: 0 }, whoMustUpdate: 'whombat' },
+  {
+    t: 'ask',
+    id: 'ask-00000001',
+    asker: { who: 'person', person: 'p_mara', name: 'Mara Okafor', role: 'owner' },
+    minor: 0,
+    lang: 'en',
+    call: 'room',
+    input: { room: 'kitchen' },
+    deadlineMs: 10_000,
+  },
+  { t: 'answer', id: 'ask-00000001', result: { ok: false, error: { code: 'not_found', what: 'room' } } },
+  { t: 'live', seq: 0, message: { kind: 'changed', what: ['settings'] } },
+  {
+    t: 'box_ask',
+    id: 'box-00000001',
+    ask: 'backup.put',
+    input: { name: 'home-20261212T021000Z.backup', bytes: 3, sha256: 'a'.repeat(64) },
+  },
+  { t: 'chunk', id: 'box-00000001', seq: 0, last: true, data: 'AAEC' },
+  { t: 'box_answer', id: 'box-00000001', result: { ok: true, output: { kept: true, at: AT } } },
+  { t: 'ping', n: 7 },
+  { t: 'pong', n: 7 },
+] as const;
+
+/**
+ * One whole pairing, to check an implementation against: the Home box and Whombat as they see each other in Noise, the
+ * letters, the `pairId`, the two CPace scalars (the 32 bytes each side's random source gave, as hex), and what each side
+ * sends. Whombat's peer id is the made-up one of the test world's community box.
+ */
+export const PAIR_VECTOR = {
+  homeBoxPeerId: HOME_BOX_PEER_ID,
+  whombatPeerId: '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH',
+  letters: 'KXQMTR',
+  pairId: 'oaKjpKWmp6ipqqusra6vsA',
+  whombatScalar: '11'.repeat(32),
+  homeBoxScalar: '22'.repeat(32),
+  whombatShare: 'aufjYtsVn9DVCKG2es2Q9UqUGTvz8ufgiC2QL3_jw0k',
+  homeBoxShare: 'DF6c8kSyPnaqU-slPkEtPLtbx1s80aMQFPvrJcDmOEs',
+  whombatConfirm: 'BRIiSLa83ihtv-OEIVZsWxpO7mrrS66dNFpOYkT7rk4',
+  homeBoxConfirm: 'V7uTWgdtf-2jxkaA9s-LXLVkhMT7nykO-8d9dNou3FE',
+} as const;
+
+/** The pairing's frames in order, from `PAIR_VECTOR`, then every way the Home box refuses. */
+export const PAIR_EXAMPLES = [
+  { t: 'pair_ready', api: { major: 1, minor: 0 }, pairId: PAIR_VECTOR.pairId },
+  {
+    t: 'pair_start',
+    api: { major: 1, minor: 0 },
+    suite: 'CPACE-RISTR255-SHA512',
+    share: PAIR_VECTOR.whombatShare,
+  },
+  { t: 'pair_share', share: PAIR_VECTOR.homeBoxShare },
+  { t: 'pair_confirm', confirm: PAIR_VECTOR.whombatConfirm },
+  {
+    t: 'pair_done',
+    confirm: PAIR_VECTOR.homeBoxConfirm,
+    homeBox: { version: '0.1.0', api: { major: 1, minor: 0 } },
+  },
+  { t: 'pair_refused', reason: 'wrong_letters' },
+  { t: 'pair_refused', reason: 'too_many_tries', until: '2026-12-09T10:05:00+01:00' },
+  { t: 'pair_refused', reason: 'already_paired' },
+  {
+    t: 'pair_refused',
+    reason: 'unsupported_version',
+    api: { major: 2, minor: 0 },
+    whoMustUpdate: 'whombat',
+  },
+] as const;
+
+const SHA = 'a'.repeat(64);
+const BACKUP = 'home-20261212T021000Z.backup';
+
+/** One input and one answer for everything the Home box asks Whombat. */
+export const BOX_ASK_EXAMPLES = {
+  'backup.put': {
+    input: { name: BACKUP, bytes: 224_395_264, sha256: SHA },
+    output: { kept: true, at: '2026-12-12T03:10:00+01:00' },
+  },
+  'backup.list': {
+    input: {},
+    output: {
+      backups: [
+        { name: 'home-20261211T021000Z.backup', bytes: 224_002_048, at: '2026-12-11T03:10:00+01:00' },
+        { name: BACKUP, bytes: 224_395_264, at: '2026-12-12T03:10:00+01:00' },
+      ],
+    },
+  },
+  'backup.get': { input: { name: BACKUP }, output: { name: BACKUP, bytes: 224_395_264, sha256: SHA } },
+  'update.check': {
+    input: { channel: 'stable', current: '0.1.0' },
+    output: { available: { version: '0.1.1', bytes: 41_943_040, sha256: SHA } },
+  },
+  'update.get': {
+    input: { channel: 'stable', version: '0.1.1' },
+    output: { version: '0.1.1', bytes: 41_943_040, sha256: SHA },
+  },
+  time: { input: {}, output: { now: AT } },
+} as const satisfies Record<BoxAskName, { input: unknown; output: unknown }>;
+
+/** One of every reason a call gets no answer. */
+export const ERROR_EXAMPLES = {
+  not_paired: { code: 'not_paired' },
+  unreachable: { code: 'unreachable', since: '2026-12-12T14:20:00+01:00' },
+  unsupported_version: {
+    code: 'unsupported_version',
+    homeBox: { major: 2, minor: 0 },
+    whoMustUpdate: 'whombat',
+  },
+  unknown_call: { code: 'unknown_call', call: 'lights.switch' },
+  owners_only: { code: 'owners_only' },
+  not_found: { code: 'not_found', what: 'room' },
+  invalid_input: { code: 'invalid_input', paths: ['room'] },
+  no_box_waiting: { code: 'no_box_waiting' },
+  wrong_letters: { code: 'wrong_letters' },
+  too_many_tries: { code: 'too_many_tries', until: '2026-12-09T10:05:00+01:00' },
+  already_paired: { code: 'already_paired' },
+  expired: { code: 'expired' },
+  busy: { code: 'busy', until: '2026-12-09T10:15:00+01:00' },
+  home_assistant: { code: 'home_assistant', problem: 'refused' },
+  too_big: { code: 'too_big' },
+} as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
+
+/** Inputs every answering side must refuse with `invalid_input`. */
+export const REFUSED = [
+  { call: 'room', input: {}, why: 'a room page names its room' },
+  { call: 'room', input: { room: 'Kitchen' }, why: 'ids are lowercase' },
+  { call: 'device', input: { device: 'kitchen thermostat' }, why: 'ids have no spaces' },
+  { call: 'devices', input: { maker: 'zigbee' }, why: 'Zigbee is left out' },
+  { call: 'devices', input: { limit: 500 }, why: 'at most 200 rows at a time' },
+  { call: 'compare', input: { after: 'not a cursor' }, why: 'a cursor is one the answer gave' },
+  { call: 'history', input: { values: [], day: '2026-12-12' }, why: 'at least one value' },
+  {
+    call: 'history',
+    input: { values: ['a.b', 'c.d', 'e.f', 'g.h', 'i.j'], day: '2026-12-12' },
+    why: 'at most four values on a chart',
+  },
+  { call: 'pair.prove', input: { box: HOME_BOX_HANDLE, letters: 'KXQMT' }, why: 'six letters' },
+  {
+    call: 'pair.prove',
+    input: { box: HOME_BOX_HANDLE, letters: 'KXQMTO' },
+    why: 'O is not one of the letters',
+  },
+  { call: 'widget', input: { ref: 'homebox:room' }, why: 'a Room widget names its room' },
+  { call: 'widget', input: { ref: 'homebox:energy:kitchen' }, why: 'Energy is the whole home' },
+  { call: 'widget', input: { ref: 'server:kitchen' }, why: 'not a Home widget' },
+  { call: 'widget', input: { ref: 'homebox:door' }, why: 'a Door widget names its door' },
+] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];

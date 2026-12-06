@@ -1,0 +1,113 @@
+/**
+ * The small shapes every part of the Home API uses: ids, names, figures and readings.
+ *
+ * Ids are the Home box's own: lowercase words joined by hyphens, kept for the life of the thing they name. A value's id
+ * is its device's id, a dot and the value's own word (`kitchen-thermostat.temperature`), so a value always says which
+ * device it belongs to.
+ */
+import { z } from 'zod';
+
+/** A moment, written as Whombat writes them: ISO 8601 with its offset. */
+export const Timestamp = z.iso.datetime({ offset: true });
+export type Timestamp = z.infer<typeof Timestamp>;
+
+/** A day in the home's own time zone. */
+export const Day = z.iso.date();
+export type Day = z.infer<typeof Day>;
+
+const ID_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+export const FloorId = z.string().regex(ID_RE);
+export type FloorId = z.infer<typeof FloorId>;
+export const RoomId = z.string().regex(ID_RE);
+export type RoomId = z.infer<typeof RoomId>;
+export const DeviceId = z.string().regex(ID_RE);
+export type DeviceId = z.infer<typeof DeviceId>;
+export const DifferenceId = z.string().regex(ID_RE);
+export type DifferenceId = z.infer<typeof DifferenceId>;
+export const PreviewId = z.string().regex(ID_RE);
+export type PreviewId = z.infer<typeof PreviewId>;
+
+export const VALUE_ID_RE = /^([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)$/;
+export const ValueId = z.string().regex(VALUE_ID_RE);
+export type ValueId = z.infer<typeof ValueId>;
+
+/** The device a value belongs to. */
+export function deviceOfValue(value: ValueId): DeviceId {
+  return value.slice(0, value.indexOf('.'));
+}
+
+/** A name as people see it: a room's, a device's, a value's. */
+export const Name = z.string().trim().min(1).max(80);
+export type Name = z.infer<typeof Name>;
+
+/** A short label shown small in mono: a KNX group address (`1/1/4`) or a model (`Shelly Plug S`). */
+export const Label = z.string().trim().min(1).max(40);
+
+export const Count = z.number().int().min(0).max(1_000_000);
+export const Percent = z.number().min(0).max(100);
+export const Watts = z.number().min(-1_000_000).max(1_000_000);
+export const KilowattHours = z.number().min(0).max(10_000_000);
+export const Bytes = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+export const Seconds = z.number().int().min(1).max(86_400);
+
+/** The language the asker reads: the Home box names its own things (the ventilation's values, states) in it. */
+export const Lang = z.enum(['en', 'nl']);
+export type Lang = z.infer<typeof Lang>;
+
+/** A Home box's release, `major.minor.patch`. */
+export const Version = z.string().regex(/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,5})$/);
+export type Version = z.infer<typeof Version>;
+
+/** Where a device comes from. A maker the product draws with its own logo where one exists. */
+export const MAKERS = ['knx', 'shelly', 'victron', 'menerga', 'charger'] as const;
+export const Maker = z.enum(MAKERS);
+export type Maker = z.infer<typeof Maker>;
+
+/** What a device is. A room page shows lights, blinds, climate, sensors (contacts, sensors, buttons) and power. */
+export const DEVICE_KINDS = [
+  'light',
+  'blind',
+  'climate',
+  'contact',
+  'sensor',
+  'button',
+  'power',
+  'energy',
+  'ventilation',
+  'charger',
+  'interface',
+] as const;
+export const DeviceKind = z.enum(DEVICE_KINDS);
+export type DeviceKind = z.infer<typeof DeviceKind>;
+
+/** Units the Home box reads in. The apps write them for people: W below 1 kW, kW with one decimal above. */
+export const UNITS = ['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h'] as const;
+export const Unit = z.enum(UNITS);
+export type Unit = z.infer<typeof Unit>;
+
+/**
+ * A word for a state the Home box reads (`comfort`, `change_soon`, `charging`). The apps' catalogs say each in plain
+ * words; a word an app doesn't know yet it shows as it comes, with the underscores as spaces.
+ */
+export const StateWord = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
+export type StateWord = z.infer<typeof StateWord>;
+
+/** What a value reads now. */
+export const Reading = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('number'), value: z.number(), unit: Unit }),
+  z.object({ kind: z.literal('on'), on: z.boolean() }),
+  z.object({ kind: z.literal('open'), open: z.boolean() }),
+  z.object({ kind: z.literal('presence'), present: z.boolean() }),
+  z.object({ kind: z.literal('state'), state: StateWord }),
+]);
+export type Reading = z.infer<typeof Reading>;
+
+/**
+ * How a value stands against Home Assistant's while Home only watches: it matches, it differs now, it differed
+ * earlier today and matches again, or Home Assistant has nothing to compare it with.
+ */
+export const CompareState = z.enum(['matches', 'differs', 'matches_again', 'not_compared']);
+export type CompareState = z.infer<typeof CompareState>;
+
+/** A Home Assistant entity id, only ever read (`climate.kitchen`). */
+export const HaEntityId = z.string().regex(/^[a-z_]{1,40}\.[a-z0-9_]{1,120}$/);
