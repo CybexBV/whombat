@@ -4,10 +4,13 @@ import {
   PROMPT_DESCRIPTION_MAX,
   PROMPT_MERGE_MARK,
   PROMPT_OWN_IT_LINE,
+  PROMPT_SUBAGENT_LINES,
   PROMPT_SWARM_LINES,
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
   PromptId,
+  promptBadgesIn,
+  promptBadgesShown,
   promptLastRun,
   promptMayMerge,
   promptSkillsIn,
@@ -57,16 +60,28 @@ describe('the shipped prompts', () => {
     expect(text('agent-instructions')).not.toContain(PROMPT_COUNCIL_LINES);
   });
 
-  it('split the reading of a whole repository over helpers, and let a council check the security fixes', () => {
-    const of = (key: string) => starterPromptOf(starterPromptId(key));
-    for (const key of ['audit', 'bugs', 'security', 'docs']) {
-      expect(of(key)?.text, key).toContain(PROMPT_SWARM_LINES);
-      expect(of(key)?.skills, key).toEqual(['swarm', 'council']);
+  it('carry the badges their words keep to', () => {
+    // A swarm's words ask for the swarm skill; a few strong helpers' words never do; a council's name the council.
+    for (const s of STARTER_PROMPTS) {
+      const words = s.text;
+      expect(promptBadgesShown(s.badges), s.key).toEqual(s.badges);
+      expect(words.includes('swarm skill'), s.key).toBe(s.badges.includes('swarm'));
+      if (s.badges.includes('subagents'))
+        expect(words.includes(PROMPT_SUBAGENT_LINES) || /\bsubagents\b/.test(words), s.key).toBe(true);
+      if (s.badges.includes('council')) expect(words, s.key).toContain('council skill');
     }
     expect(PROMPT_SWARM_LINES).toContain('swarm skill');
-    // One mind, step by step, or timings parallel helpers would skew: these stay single.
-    for (const key of ['refactor', 'faster', 'faster-build', 'prune-tests', 'dependencies'])
-      expect(of(key)?.text, key).not.toContain(PROMPT_SWARM_LINES);
+    // Timings helpers would skew: only the thread measures.
+    expect(starterPromptOf(starterPromptId('faster'))?.text).toContain(PROMPT_SUBAGENT_LINES);
+  });
+
+  it('show only the badges an app knows, in one order, and read the person’s own from the skills their words ask for', () => {
+    expect(promptBadgesShown(['council', 'later-badge', 'swarm', 'subagents'])).toEqual([
+      'swarm',
+      'subagents',
+    ]);
+    expect(promptBadgesIn('Use the council skill, then the swarm skill.')).toEqual(['swarm', 'council']);
+    expect(promptBadgesIn('Ask a few subagents.')).toEqual([]);
   });
 });
 

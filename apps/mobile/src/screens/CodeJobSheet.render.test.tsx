@@ -33,6 +33,7 @@ const PROMPTS: Prompt[] = STARTER_PROMPTS.map((s) => ({
   group: s.group,
   ask: s.ask,
   skills: [...s.skills],
+  badges: [...s.badges],
   onRepository: true,
   ownIt: false,
   merge: false,

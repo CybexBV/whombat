@@ -20,7 +20,9 @@ import {
   PROMPT_TEXT_MAX,
   type Prompt,
   type PromptAi,
+  type PromptBadge,
   type PromptProject,
+  promptBadgesShown,
   promptMayMerge,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
@@ -77,6 +79,13 @@ export interface CodeJobModalProps {
  * project. Then T3 Code's own provider, model and effort (never Whombat's chat models) and the improve-nearby and
  * merge switches.
  */
+/** Each badge's colour class; Swarm keeps the base tone. */
+const BADGE_TONE: Record<PromptBadge, 'badgeSubagents' | 'badgeCouncil' | null> = {
+  swarm: null,
+  subagents: 'badgeSubagents',
+  council: 'badgeCouncil',
+};
+
 export function CodeJobModal(props: CodeJobModalProps) {
   return (
     <Modal open={props.open} onOpenChange={props.onOpenChange} padded={false} className={styles.modal}>
@@ -365,6 +374,21 @@ function CodeJobForm({
           )}
         </p>
         <dl className={styles.facts}>
+          {promptBadgesShown(prompt.badges).length > 0 && (
+            <>
+              <dt>{w.builtFor}</dt>
+              <dd className={styles.badgeFacts} data-code-built-for="">
+                {promptBadgesShown(prompt.badges).map((badge) => (
+                  <span key={badge} className={styles.badgeFact}>
+                    <span className={cx(styles.badge, BADGE_TONE[badge] && styles[BADGE_TONE[badge]])}>
+                      {w.badges[badge]}
+                    </span>
+                    <span className={styles.quietText}>{w.badgeHints[badge]}</span>
+                  </span>
+                ))}
+              </dd>
+            </>
+          )}
           <dt>{w.uses}</dt>
           <dd data-code-skills="">
             {prompt.skills.length ? (
@@ -513,6 +537,16 @@ function CodeJobForm({
                                 {w.asksMark}
                               </span>
                             )}
+                            {promptBadgesShown(p.badges).map((badge) => (
+                              <span
+                                key={badge}
+                                className={cx(styles.badge, BADGE_TONE[badge] && styles[BADGE_TONE[badge]])}
+                                title={w.badgeHints[badge]}
+                                data-code-badge={badge}
+                              >
+                                {w.badges[badge]}
+                              </span>
+                            ))}
                           </span>
                           <span
                             className={cx(

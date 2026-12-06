@@ -28,7 +28,9 @@ import {
   PROMPT_TITLE_MAX,
   type Prompt,
   type PromptAi,
+  type PromptBadge,
   type PromptProjectsResponse,
+  promptBadgesShown,
   promptTitleFrom,
   type SavePromptBody,
   STARTER_PROMPTS,
@@ -101,6 +103,8 @@ export interface CodePromptLine {
   asks: string | null;
   /** A big swing: marked with a dot. */
   big: boolean;
+  /** How it is built to work, each with its word. */
+  badges: { id: PromptBadge; word: string }[];
   label: string;
 }
 
@@ -142,6 +146,7 @@ export function codePromptList(
         const summary = promptSummary(p);
         const asks = p.ask?.question ?? null;
         const big = p.group === 'big';
+        const badges = promptBadgesShown(p.badges).map((id) => ({ id, word: w.badges[id] }));
         return {
           key: `${s.id}-${p.id}`,
           id: p.id,
@@ -149,7 +154,8 @@ export function codePromptList(
           summary,
           asks,
           big,
-          label: spokenParts([p.title, summary, asks, big ? w.bigTag : null]),
+          badges,
+          label: spokenParts([p.title, summary, asks, ...badges.map((b) => b.word), big ? w.bigTag : null]),
         };
       }),
     }));
@@ -176,6 +182,8 @@ export interface CodePromptDetail {
   /** Null: it has none, and the view says so before its words' first line. */
   description: string | null;
   firstLine: string;
+  /** How it is built to work: each badge's word and what it means. */
+  badges: { id: PromptBadge; word: string; hint: string }[];
   skills: string[];
   /** “Fusebox · Ran 3 days ago”, the latest first. */
   ran: string[];
@@ -188,6 +196,11 @@ export function codePromptDetail(p: Prompt, now: Date, locale?: string): CodePro
     title: p.title,
     description: p.description?.trim() || null,
     firstLine: promptPreview(p.text),
+    badges: promptBadgesShown(p.badges).map((id) => ({
+      id,
+      word: promptWords(locale).code.badges[id],
+      hint: promptWords(locale).code.badgeHints[id],
+    })),
     skills: p.skills,
     ran: p.runs.map((r) => [r.title.trim(), promptRanWord(r.at, now, locale)].filter(Boolean).join(' · ')),
   };

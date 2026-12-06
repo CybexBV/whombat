@@ -8,6 +8,7 @@ import {
   type Prompt,
   type PromptAsk,
   type PromptRun,
+  promptBadgesIn,
   promptMayMerge,
   promptSkillsIn,
   STARTER_PROMPTS,
@@ -69,6 +70,8 @@ export function starterView(starter: StarterPrompt, row: Row | null): Prompt {
     group: starter.group,
     ask: askOf(row?.ask, starter.ask),
     skills: row?.text ? promptSkillsIn(text) : [...starter.skills],
+    // Set by hand on a shipped prompt: changed words keep what it is built for.
+    badges: [...starter.badges],
     onRepository: row ? row.onRepository : starter.onRepository,
     ownIt: row?.ownIt ?? false,
     // The ambitious prompts experiment on a branch: their work waits for the person, whatever a row says.
@@ -91,6 +94,7 @@ export function ownView(row: Row): Prompt {
     group: 'yours',
     ask: row.ask?.trim() ? { question: row.ask.trim(), hint: null } : null,
     skills: promptSkillsIn(row.text ?? ''),
+    badges: promptBadgesIn(row.text ?? ''),
     onRepository: row.onRepository,
     ownIt: row.ownIt,
     merge: row.merge,

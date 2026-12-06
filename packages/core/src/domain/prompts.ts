@@ -77,6 +77,11 @@ export const Prompt = z.object({
   /** The coding agent's skills its words name (`PROMPT_SKILLS`), for the pickers to show. Absent from an older Whombat. */
   skills: z.array(z.string().max(40)).max(8).default([]),
   /**
+   * How it is built to work (`PROMPT_BADGES`), for the pickers to show as badges; plain strings, so a badge added later
+   * doesn't break an older app, which shows only the ones it knows. Absent from an older Whombat.
+   */
+  badges: z.array(z.string().max(40)).max(4).default([]),
+  /**
    * For a repository: choosing it asks which project, and its words go to a new T3 Code thread there. Otherwise its
    * words go into the draft, for the person to send as they are or change first.
    */
@@ -139,6 +144,41 @@ export function promptSwarmLines(locale?: string | null): string {
 
 export const PROMPT_SWARM_LINES = promptSwarmLines('en');
 
+/**
+ * How a shipped prompt whose parts need judgment splits the reading: a few strong helpers that only read and report,
+ * not a swarm of small ones, and the thread itself checking each report and making every change.
+ */
+export function promptSubagentLines(locale?: string | null): string {
+  return tCore(locale, 'starter.subagentLines');
+}
+
+export const PROMPT_SUBAGENT_LINES = promptSubagentLines('en');
+
+/**
+ * How a prompt is built to work, shown as badges in the pickers: `swarm`, many helpers on small, fast models, each with
+ * a small piece; `subagents`, a few strong helpers, each with a bigger part; `council`, three independent reviewers on
+ * different AI models as a main step, not only the check at the end that many prompts have.
+ */
+export const PROMPT_BADGES = ['swarm', 'subagents', 'council'] as const;
+export type PromptBadge = (typeof PROMPT_BADGES)[number];
+
+/** At most this many badges on a prompt: more would say nothing about which way it works. */
+export const PROMPT_BADGES_MAX = 2;
+
+/** The badges an app shows: the ones it knows, in `PROMPT_BADGES` order, at most `PROMPT_BADGES_MAX`. */
+export function promptBadgesShown(badges: readonly string[]): PromptBadge[] {
+  return PROMPT_BADGES.filter((b) => badges.includes(b)).slice(0, PROMPT_BADGES_MAX);
+}
+
+/**
+ * The badges of the person's own words: the swarm and council skills they ask for. A shipped prompt's badges are set by
+ * hand instead, because most shipped words end with the council's check and that alone doesn't make one a council's.
+ */
+export function promptBadgesIn(text: string): PromptBadge[] {
+  const skills = promptSkillsIn(text);
+  return PROMPT_BADGES.filter((b) => skills.includes(b));
+}
+
 export interface StarterPrompt {
   key: string;
   title: string;
@@ -147,6 +187,7 @@ export interface StarterPrompt {
   onRepository: boolean;
   group: Exclude<PromptGroup, 'yours'>;
   skills: readonly string[];
+  badges: readonly PromptBadge[];
   ask: PromptAsk | null;
 }
 
@@ -170,48 +211,63 @@ export function promptMayMerge(prompt: { group?: PromptGroup | undefined }): boo
  * and so is the first line of the refactor one (Steinberger); a starter the person never changed follows these words,
  * so improving one here improves it everywhere. The ones that used to end with a list for the person to review end
  * with `PROMPT_COUNCIL_LINES` instead, and the ones that read the whole repository split the reading with
- * `PROMPT_SWARM_LINES`.
+ * `PROMPT_SWARM_LINES` (many small helpers) or `PROMPT_SUBAGENT_LINES` (a few strong ones). Each says how it is built to
+ * work with its badges, set here by hand and matched by its words.
  */
-const STARTER_PROMPT_KEYS: readonly { key: string; group: StarterPrompt['group']; asks?: true }[] = [
-  { key: 'audit', group: 'correct' },
-  { key: 'prune-tests', group: 'clean' },
-  { key: 'simplify', group: 'clean' },
-  { key: 'refactor', group: 'clean' },
-  { key: 'bugs', group: 'correct' },
-  { key: 'security', group: 'correct' },
-  { key: 'dependencies', group: 'correct' },
-  { key: 'faster', group: 'speed' },
-  { key: 'faster-build', group: 'speed' },
-  { key: 'docs', group: 'docs' },
-  { key: 'agent-instructions', group: 'docs' },
-  // The ambitious set (`i18n/messages/prompt-starters.ts`): they name the delusional-mode, swarm and council skills.
-  { key: 'purge-tests', group: 'clean' },
-  { key: 'delete-half', group: 'clean' },
-  { key: 'bug-properties', group: 'correct' },
-  { key: 'invariants', group: 'correct' },
-  { key: 'faster-100x', group: 'speed' },
-  { key: 'less-transfer', group: 'speed' },
-  { key: 'smaller', group: 'speed' },
-  { key: 'instant', group: 'speed' },
-  { key: 'cheaper', group: 'speed' },
-  { key: 'agent-ready', group: 'docs' },
-  { key: 'ai-evals', group: 'docs' },
-  { key: 'infrastructure', group: 'big' },
-  { key: 'design', group: 'big' },
-  { key: 'extract-wins', group: 'big', asks: true },
-  { key: 'prove-wrong', group: 'big', asks: true },
-  { key: 'challenge-idea', group: 'big', asks: true },
-  { key: 'swarm', group: 'big', asks: true },
-  { key: 'delusional', group: 'big', asks: true },
+const STARTER_PROMPT_KEYS: readonly {
+  key: string;
+  group: StarterPrompt['group'];
+  badges: readonly PromptBadge[];
+  asks?: true;
+}[] = [
+  { key: 'audit', group: 'correct', badges: ['swarm'] },
+  { key: 'prune-tests', group: 'clean', badges: ['swarm'] },
+  { key: 'simplify', group: 'clean', badges: ['subagents'] },
+  { key: 'refactor', group: 'clean', badges: [] },
+  { key: 'bugs', group: 'correct', badges: ['subagents'] },
+  { key: 'security', group: 'correct', badges: ['subagents'] },
+  { key: 'dependencies', group: 'correct', badges: ['swarm'] },
+  { key: 'faster', group: 'speed', badges: ['subagents'] },
+  { key: 'faster-build', group: 'speed', badges: [] },
+  { key: 'docs', group: 'docs', badges: ['swarm'] },
+  { key: 'agent-instructions', group: 'docs', badges: [] },
+  // The ambitious set (`i18n/messages/prompt-starters.ts`): they name the delusional-mode and council skills, and the
+  // swarm skill where they are swarm work.
+  { key: 'purge-tests', group: 'clean', badges: ['swarm'] },
+  { key: 'delete-half', group: 'clean', badges: ['subagents'] },
+  { key: 'bug-properties', group: 'correct', badges: ['swarm'] },
+  { key: 'invariants', group: 'correct', badges: ['subagents'] },
+  { key: 'faster-100x', group: 'speed', badges: ['subagents'] },
+  { key: 'less-transfer', group: 'speed', badges: ['subagents'] },
+  { key: 'smaller', group: 'speed', badges: ['subagents'] },
+  { key: 'instant', group: 'speed', badges: ['subagents'] },
+  { key: 'cheaper', group: 'speed', badges: ['subagents'] },
+  { key: 'agent-ready', group: 'docs', badges: ['subagents'] },
+  { key: 'ai-evals', group: 'docs', badges: ['swarm'] },
+  { key: 'infrastructure', group: 'big', badges: ['subagents'] },
+  { key: 'design', group: 'big', badges: ['subagents', 'council'] },
+  { key: 'extract-wins', group: 'big', asks: true, badges: ['subagents'] },
+  { key: 'prove-wrong', group: 'big', asks: true, badges: ['subagents', 'council'] },
+  { key: 'challenge-idea', group: 'big', asks: true, badges: ['council'] },
+  { key: 'swarm', group: 'big', asks: true, badges: ['swarm'] },
+  { key: 'delusional', group: 'big', asks: true, badges: ['subagents'] },
 ];
 
 /** The shipped prompts in a locale: their titles and the words a thread is given. */
 export function starterPrompts(locale?: string | null): readonly StarterPrompt[] {
   const tr = coreTranslator(locale);
-  const lines = { council: tr.t('starter.council'), swarm: tr.t('starter.swarmLines') };
-  const linesEn = { council: PROMPT_COUNCIL_LINES, swarm: PROMPT_SWARM_LINES };
+  const lines = {
+    council: tr.t('starter.council'),
+    swarm: tr.t('starter.swarmLines'),
+    subagents: tr.t('starter.subagentLines'),
+  };
+  const linesEn = {
+    council: PROMPT_COUNCIL_LINES,
+    swarm: PROMPT_SWARM_LINES,
+    subagents: PROMPT_SUBAGENT_LINES,
+  };
   const k = (key: string, part: string) => `starter.${key}.${part}` as CoreMessageKey;
-  return STARTER_PROMPT_KEYS.map(({ key, group, asks }) => ({
+  return STARTER_PROMPT_KEYS.map(({ key, group, badges, asks }) => ({
     key,
     title: tr.t(k(key, 'title')),
     description: tr.t(k(key, 'description')),
@@ -220,6 +276,7 @@ export function starterPrompts(locale?: string | null): readonly StarterPrompt[]
     group,
     // Read from the English words, so the skills named stay the same in every language.
     skills: promptSkillsIn(tCore('en', k(key, 'text'), linesEn)),
+    badges,
     ask: asks ? { question: tr.t(k(key, 'ask')), hint: tr.t(k(key, 'askHint')) } : null,
   }));
 }
