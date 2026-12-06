@@ -65,28 +65,16 @@ describe('stages', () => {
   const at = (stages: ('design' | 'contract' | 'backend' | 'frontend' | 'optimisation')[], handoffs = {}) =>
     newMilestone({ stepId: 'a', stages, doneCheck: 'x', handoffs });
 
-  it('start in order: the backend after the contract’s approval, the frontend after the design’s', () => {
+  it('start in order, each once the one before it passed, without the person’s approval', () => {
     expect(stageMayStart(at(['contract', 'backend']), 'contract')).toBe(true);
     expect(stageMayStart(at(['contract', 'backend']), 'backend')).toBe(false);
-    // Done but approved on another commit: still no.
-    expect(
-      stageMayStart(
-        at(['contract', 'backend'], { contractDone: SHA, contractApproved: '1234567' }),
-        'backend',
-      ),
-    ).toBe(false);
-    expect(
-      stageMayStart(at(['contract', 'backend'], { contractDone: SHA, contractApproved: SHA }), 'backend'),
-    ).toBe(true);
-    expect(stageMayStart(at(['design', 'frontend']), 'frontend')).toBe(false);
-    expect(
-      stageMayStart(at(['design', 'frontend'], { designDone: SHA, designApproved: SHA }), 'frontend'),
-    ).toBe(true);
+    expect(stageMayStart(at(['contract', 'backend'], { contractDone: SHA }), 'backend')).toBe(true);
+    expect(stageMayStart(at(['design', 'frontend'], { designDone: SHA }), 'frontend')).toBe(true);
     expect(stageMayStart(at(['backend', 'frontend']), 'frontend')).toBe(false);
     expect(stageMayStart(at(['backend']), 'frontend')).toBe(false);
   });
 
-  it('wait for the review, then the checks, then the person, on the commit handed on', () => {
+  it('wait for the review, then the checks, on the commit handed on', () => {
     const m = (handoffs: Record<string, string>, stage: 'contract' | 'backend') => ({
       ...at([stage], handoffs),
       stage,
@@ -97,10 +85,8 @@ describe('stages', () => {
     expect(stageWaits(m({ backendCommit: SHA, backendReviewed: SHA, backendChecked: SHA }, 'backend'))).toBe(
       'passed',
     );
-    expect(stageWaits(m({ contractCommit: SHA, contractReviewed: SHA }, 'contract'))).toBe('approval');
-    expect(
-      stageWaits(m({ contractCommit: SHA, contractReviewed: SHA, contractApproved: SHA }, 'contract')),
-    ).toBe('passed');
+    // A contract has no checks of its own: its review is enough.
+    expect(stageWaits(m({ contractCommit: SHA, contractReviewed: SHA }, 'contract'))).toBe('passed');
     // A review of an earlier commit doesn't count for this one.
     expect(stageWaits(m({ backendCommit: SHA, backendReviewed: '1234567' }, 'backend'))).toBe('review');
   });
@@ -232,6 +218,22 @@ describe('milestones', () => {
     expect(failLine).toContain('Try 2 of 3');
     expect(failLine).toContain('design stage');
     expect(failLine).toContain('Phone cell overflows');
+
+    // A landing that didn't go through wakes once, with what the lead said; it isn't a failed try of the stage.
+    const blocked = {
+      ...running,
+      handoffs: {
+        ...running.handoffs,
+        progressAt: recentEvent,
+        landFails: 1,
+        fixWhy: 'landing',
+        fixDetail: 'No landing setup',
+      },
+    };
+    expect(wakeEvents({ ...project, milestones: [blocked] }, now)).toEqual([
+      { stepId: 's1', key: 'woke:landing:1' },
+    ]);
+    expect(wakeLine({ milestones: [blocked] }, 's1', 'woke:landing:1')).toContain('No landing setup');
 
     // Old failed tries don't re-wake while waiting on the person, after the stage moved on, or on legacy wake keys.
     expect(

@@ -353,7 +353,7 @@ describe('landing', () => {
     await projectsPass(t.services);
     r = await row(projectId);
     expect(r.milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
-    expect(sends(thread)).toEqual([landNow(commit)]);
+    expect(sends(thread)).toEqual([landNow(commit, 'backend')]);
 
     // The default branch moves on meanwhile; Whombat notes it before the landing.
     const moved = await fake().simulateCommitOn({
@@ -463,7 +463,7 @@ describe('landing', () => {
     await handOn(projectId, thread, commit);
     await projectsPass(t.services);
     expect((await row(projectId)).milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
-    expect(sends(thread)).toEqual([landNow(commit)]);
+    expect(sends(thread)).toEqual([landNow(commit, 'backend')]);
     await projectsPass(t.services);
 
     // The landing carries a commit nobody checked.
@@ -532,6 +532,78 @@ describe('landing', () => {
     expect(r.state).toBe('running');
     // What landed is the merge that brought it to the default branch, read there.
     expect(r.milestones[0]).toMatchObject({ state: 'landed', landedCommit: merged });
+  });
+
+  it('keeps what passed when the landing doesn’t go through: the same lead fixes it and is told to land again', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const c1 = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-8',
+      parent: await mainHead(),
+      files: ['apps/web/src/report.tsx'],
+    });
+    await handOn(projectId, thread, c1);
+    await projectsPass(t.services);
+    expect(sends(thread)).toEqual([landNow(c1, 'backend')]);
+
+    // The landing command refuses: the run ends without landing. No new lead, no failed try, the review still stands.
+    t3.finish(thread, 'The landing command needs a test setup this repository doesn’t have yet.');
+    await projectsPass(t.services);
+    let r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({
+      state: 'running',
+      stage: 'backend',
+      approvedCommit: null,
+      fails: {},
+      handoffs: { landFails: 1, backendCommit: null, backendReviewed: c1 },
+    });
+    expect(await leads(projectId)).toHaveLength(1);
+    expect(sends(thread)).toHaveLength(2);
+    expect(sends(thread)[1]).toContain('needs a test setup');
+
+    // It sets the landing up on the same branch and hands that on: reviewed, checked, then the landing again.
+    const c2 = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'project-branch-8',
+      parent: c1,
+      files: ['.fast-test.json'],
+    });
+    await handOn(projectId, thread, c2);
+    await projectsPass(t.services);
+    expect((await row(projectId)).milestones[0]).toMatchObject({ state: 'landing', approvedCommit: c2 });
+    expect(sends(thread)[2]).toBe(landNow(c2, 'backend'));
+
+    // Blocked again by something outside the branch, it hands on the same commit in that run: what passed on it
+    // stands, so it is told to land again at once, as a new order.
+    t3.finish(thread, `Nothing in the branch needed changing.\n[whombat: stage backend done ${c2}]`);
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    r = await row(projectId);
+    expect(r.milestones[0]).toMatchObject({
+      state: 'landing',
+      approvedCommit: c2,
+      handoffs: { landFails: 2 },
+    });
+    const lands = t3.calls.filter(
+      (c) => c.name === 't3_thread_send' && c.args.threadId === thread && String(c.args.message).includes(c2),
+    );
+    expect(lands).toHaveLength(2);
+    expect(lands[0]?.args.clientRequestId).not.toBe(lands[1]?.args.clientRequestId);
+
+    const landed = await fake().simulateCommitOn({
+      repo: REPO,
+      branch: 'main',
+      message: 'Merge the project branch',
+      parent: await mainHead(),
+      merge: c2,
+      files: [],
+    });
+    t3.finish(thread, `${LANDED_MARK} ${landed}]`);
+    await projectsPass(t.services);
+    expect((await row(projectId)).milestones[0]).toMatchObject({ state: 'landed', landedCommit: landed });
   });
 
   it('counts a commit GitHub doesn’t have as a failed try, and tells the same lead to push it', async () => {

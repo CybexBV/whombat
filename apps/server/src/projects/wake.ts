@@ -37,9 +37,12 @@ export function wakeEvents(
   for (const m of project.milestones) {
     const before = events.length;
     if (LANDED.includes(m.state)) add(m, 'woke:landed');
-    // A stage that passed its review and checks (and the person's approval): the moment for a council it names.
+    // A stage that passed its review and checks: the moment for a council it names.
     else if (AT_WORK.includes(m.state))
       for (const st of m.stages) if (stageDone(m, st)) add(m, `woke:stage:${st}`);
+    // A landing that didn't go through: the lead fixes what blocked it.
+    const landFails = typeof m.handoffs.landFails === 'number' ? m.handoffs.landFails : 0;
+    if (m.state === 'running' && landFails > 0) add(m, `woke:landing:${landFails}`);
     if (m.state === 'running' && !waitsOnPerson(project)) {
       const st = m.stage ?? m.stages[0] ?? 'backend';
       const count = m.fails[st];
@@ -78,6 +81,27 @@ export function wakeEvents(
 const cut = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 
+/** Why a try failed and what happens next, in plain words for the turn that tells the person. */
+const FAILED: Record<string, string> = {
+  review: 'the second reviewer found problems; the builder is fixing them',
+  ci: 'the repository’s checks failed; the builder is fixing them',
+  target: 'the check didn’t reach its target; the builder is working on it',
+  no_number: 'the check printed no number; the builder is fixing it',
+  no_check: 'the named check never ran; the builder is fixing it',
+  unknown: 'GitHub didn’t have the commit; the builder is pushing it',
+  base: 'the commit didn’t build on the stage before it; the builder is redoing it on top',
+  order: 'the builder reported a stage out of turn; it is back on the right one',
+  unfinished: 'the builder stopped without finishing; a new builder starts the stage again',
+  refused: 'T3 Code didn’t start the builder; a new one starts',
+  gone: 'GitHub didn’t have the commit to land; a new builder starts the stage again',
+};
+
+/** What the milestone keeps of its last failure, on one line. Pure. */
+const fixDetailOf = (m: ProjectMilestone | undefined) =>
+  typeof m?.handoffs.fixDetail === 'string' && m.handoffs.fixDetail.trim()
+    ? m.handoffs.fixDetail.replace(/\s+/g, ' ').trim()
+    : null;
+
 function phaseOf(m: ProjectMilestone): string {
   if (m.state === 'landing') return 'landing on main';
   if (m.state === 'gate') return 'checking before landing';
@@ -101,12 +125,14 @@ export function wakeLine(project: Pick<ProjectRow, 'milestones'>, stepId: string
     const stage = parts.length === 2 ? (parts[0] as ProjectStage) : (m?.stage ?? null);
     const count = parts.length === 2 ? parts[1] : parts[0];
     const why = typeof m?.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
-    const detail =
-      typeof m?.handoffs.fixDetail === 'string' && m.handoffs.fixDetail.trim()
-        ? m.handoffs.fixDetail.replace(/\s+/g, ' ').trim()
-        : null;
-    const head = `Try ${count} of ${MAX_TRIES} for step ${n}${stage ? `’s ${stage} stage` : ''} failed${why ? ` (${why})` : ''}; Whombat sent it back to fix.`;
+    const detail = fixDetailOf(m);
+    const head = `Try ${count} of ${MAX_TRIES} for step ${n}${stage ? `’s ${stage} stage` : ''} failed: ${(why && FAILED[why]) ?? 'it is being fixed'}.`;
     return cut(detail ? `${head} What failed: ${detail}` : head, 580);
+  }
+  if (key.startsWith('woke:landing:')) {
+    const detail = fixDetailOf(m);
+    const head = `Step ${n} passed but couldn’t land yet (${key.slice('woke:landing:'.length)} of ${MAX_TRIES}); the builder is fixing what blocked the landing, and the work that passed stays.`;
+    return cut(detail ? `${head} What the builder said: ${detail}` : head, 580);
   }
   if (key.startsWith('woke:progress:')) {
     const phase = m ? phaseOf(m) : 'working';
