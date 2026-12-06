@@ -1,9 +1,9 @@
 /**
  * A file the owner sent the assistant in their Chat goes into Finance (`finance_add_document`, docs/architecture/
  * finance.md, “The assistant”): a photo or a till receipt as a receipt they type in Finance, an invoice as a document
- * Finance reads, for the business they named or the one Finance reads it is for. It is stored as their own upload is
- * (an upload row of theirs, the same source and archive, the same checks on photos browsers can't show), so everything
- * after it (reading, routing, a receipt to type) is what their own upload gets. Nothing is booked, so it needs no card.
+ * Finance reads with the business they named as a hint. It is stored as their own upload is (an upload row of theirs, the
+ * same source and archive, the same checks on photos browsers can't show), so everything after it (reading, routing, a
+ * receipt to type) is what their own upload gets. Nothing is booked, so it needs no card.
  */
 import { AttachmentId, FinanceAdministrationId, newId, Sha256Hex } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -19,6 +19,21 @@ import { financeTurnNow } from '../../runtime/finance-view';
 import { financeArchive, storeDocument } from '../archive';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import { isHeifPhoto, UNSUPPORTED_PHOTO } from '../receipts/photo';
+
+/**
+ * The business a receipt goes in. A receipt added in a business is placed there as the owner's own choice, so the
+ * assistant places one only where there is nothing to choose: the owner's only business. With more, it waits for the
+ * owner's answer, which only they give (on To do, or on the assistant's card). An invoice's business is a hint routing
+ * weighs, as a mail folder's is.
+ */
+async function onlyBusiness(tx: Tx, burrowId: string): Promise<string | null> {
+  const found = await tx
+    .select({ id: financeAdministrations.id })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId))
+    .limit(2);
+  return found.length === 1 ? (found[0]?.id ?? null) : null;
+}
 
 /** What a stored upload is for: a receipt to type, or a document Finance reads. */
 const PURPOSE = { receipt: 'receipt', document: 'dossier' } as const;
@@ -39,8 +54,9 @@ export const financeAddDocument = financeCommand({
   }),
   // In the owner's own turn only, and it books nothing: their file goes where their own upload of it would.
   assistant: 'direct',
-  async apply(tx: Tx, ctx, input, { ownerId }): Promise<{ duplicate: boolean }> {
-    const adminId = input.administrationId ?? null;
+  async apply(tx: Tx, ctx, input, { ownerId }): Promise<{ duplicate: boolean; waitsForBusiness: boolean }> {
+    const adminId =
+      input.as === 'receipt' ? await onlyBusiness(tx, ctx.burrow.id) : (input.administrationId ?? null);
     if (adminId) {
       const [admin] = await tx
         .select({ id: financeAdministrations.id })
@@ -79,7 +95,7 @@ export const financeAddDocument = financeCommand({
       .set({ status: 'stored', documentId: document.id, storedAt: ctx.now })
       .where(eq(financeUploads.id, upload.id));
     publishFinanceChanged(ctx, ownerId, adminId, ['documents']);
-    return { duplicate };
+    return { duplicate, waitsForBusiness: input.as === 'receipt' && !adminId };
   },
 });
 

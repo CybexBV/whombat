@@ -311,7 +311,7 @@ export type FinanceAnswersDone = z.infer<typeof FinanceAnswersDone>;
 export const FinanceAddDocumentInput = z.object({
   attachmentId: AttachmentId.describe('A file the owner sent you in this chat'),
   administrationId: FinanceAdministrationId.optional().describe(
-    'The business the owner named; left out, Finance reads which one it is for',
+    'The business the owner named, for an invoice: Finance reads it as a hint and asks them when unsure',
   ),
   as: z
     .enum(['receipt', 'document'])
@@ -324,6 +324,8 @@ export const FinanceAddDocumentOutput = commitOutcome({
   /** In Finance now: a new document, or the same file Finance had already. */
   added: z.enum(['new', 'already_there']),
   as: z.enum(['receipt', 'document']),
+  /** A receipt where the owner has more than one business: it waits for them to choose its business in Finance. */
+  waitsForBusiness: z.boolean(),
 });
 export type FinanceAddDocumentOutput = z.infer<typeof FinanceAddDocumentOutput>;
 
@@ -374,7 +376,7 @@ export const FINANCE_HELP_MCP_TOOLS = {
   finance_add_document: write({
     name: 'finance_add_document',
     title: 'Put a file from this chat into Finance',
-    description: `Puts a file the owner sent you in this chat into Finance, as their own upload would: a photo or a receipt as a receipt (they type it in Finance), an invoice as a document Finance reads and books as a suggestion. Give the business they named; left out, Finance reads which one it is for and asks them when it can't tell. Only when they ask for it. No card: nothing is booked. Say in a line where it went.`,
+    description: `Puts a file the owner sent you in this chat into Finance, as their own upload would: a photo or a receipt as a receipt (they type it in Finance), an invoice as a document Finance reads and books as a suggestion. For an invoice give the business they named; Finance takes it as a hint and asks them when it can't tell. A receipt goes in their only business; with more than one it waits for them to choose (waitsForBusiness), so tell them. Only when they ask for it. No card: nothing is booked. Say in a line where it went.`,
     input: FinanceAddDocumentInput,
     output: FinanceAddDocumentOutput,
   }),

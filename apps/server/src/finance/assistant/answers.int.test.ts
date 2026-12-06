@@ -353,14 +353,21 @@ describe('a file from Chat', () => {
 
   it('goes into Finance as the owner’s own upload, a photo as a receipt, once', async () => {
     const { auth, attachmentId } = await turnWithPicture();
+    // The owner has more than one business here, so the receipt isn't placed in the one the assistant named: placing
+    // it is the owner's choice.
+    const businesses = await db()
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.burrowId, auth.burrowId));
+    expect(businesses.length).toBeGreaterThan(1);
     const added = await call(auth, 'finance_add_document', { attachmentId, administrationId: biz });
     expect(added.isError, added.text).toBe(false);
-    expect(added.body).toMatchObject({ status: 'ok', added: 'new', as: 'receipt' });
+    expect(added.body).toMatchObject({ status: 'ok', added: 'new', as: 'receipt', waitsForBusiness: true });
     const [row] = await db()
       .select()
       .from(financeUploads)
-      .where(and(eq(financeUploads.personId, IDS.mara), eq(financeUploads.adminId, biz)));
-    expect(row).toMatchObject({ purpose: 'receipt', status: 'stored' });
+      .where(and(eq(financeUploads.personId, IDS.mara), eq(financeUploads.purpose, 'receipt')));
+    expect(row).toMatchObject({ status: 'stored', adminId: null });
     const sources = await db()
       .select()
       .from(financeDocumentSources)
@@ -369,6 +376,21 @@ describe('a file from Chat', () => {
 
     const again = await call(auth, 'finance_add_document', { attachmentId, administrationId: biz });
     expect(again.body).toMatchObject({ status: 'ok', added: 'already_there' });
+  });
+
+  it('keeps the business the owner named for an invoice as its hint', async () => {
+    const { auth, attachmentId } = await turnWithPicture();
+    const added = await call(auth, 'finance_add_document', {
+      attachmentId,
+      administrationId: biz,
+      as: 'document',
+    });
+    expect(added.body).toMatchObject({ status: 'ok', as: 'document', waitsForBusiness: false });
+    const [row] = await db()
+      .select()
+      .from(financeUploads)
+      .where(and(eq(financeUploads.personId, IDS.mara), eq(financeUploads.purpose, 'dossier')));
+    expect(row?.adminId).toBe(biz);
   });
 
   it('takes only a file the owner sent', async () => {

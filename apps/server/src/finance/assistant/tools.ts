@@ -785,7 +785,11 @@ async function addFile(
 ): Promise<Out<'finance_add_document'>> {
   await ownTurn(ctx);
   const { res, as } = await addDocument(ctx, input);
-  return outcome(res, (r) => ({ added: r.duplicate ? ('already_there' as const) : ('new' as const), as }));
+  return outcome(res, (r) => ({
+    added: r.duplicate ? ('already_there' as const) : ('new' as const),
+    as,
+    waitsForBusiness: r.waitsForBusiness,
+  }));
 }
 
 export const FINANCE_TOOL_HANDLERS = {
