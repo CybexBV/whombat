@@ -493,7 +493,52 @@ export interface DeskFlowsView extends DeskViewBase {
   down?: ('models' | 'code' | 'builds')[] | undefined;
 }
 
+/* A Home box's widgets (Whombat home.md HOM-17) ------------------------------------------------------------------ */
+
+export type DeskHomeboxShow =
+  | 'room'
+  | 'lights'
+  | 'blinds'
+  | 'climate'
+  | 'energy'
+  | 'charger'
+  | 'ventilation'
+  | 'door';
+export type DeskHomeboxSign = 'sun' | 'battery' | 'grid' | 'using';
+
+/** A light, a blind, or a room's lights or blinds: its name, what it is now, and a light's dot. */
+export interface DeskHomeboxRow {
+  title: string;
+  value: string;
+  lit?: boolean | undefined;
+}
+
+export interface DeskHomeboxFigure {
+  sign: DeskHomeboxSign;
+  label: string;
+  value: string;
+}
+
+export interface DeskHomeboxShare {
+  label: string;
+  parts: { sign: DeskHomeboxSign; label: string; pct: number }[];
+}
+
+export interface DeskHomeboxView extends DeskViewBase {
+  kind: 'homebox';
+  show: DeskHomeboxShow;
+  side?: string | undefined;
+  big?: { value: string; unit?: string | undefined; rest?: string | undefined } | undefined;
+  line?: string | undefined;
+  figures?: DeskHomeboxFigure[] | undefined;
+  share?: DeskHomeboxShare | undefined;
+  rows?: DeskHomeboxRow[] | undefined;
+  empty?: string | undefined;
+  asOf?: string | undefined;
+}
+
 export type DeskWidgetView =
+  | DeskHomeboxView
   | DeskFlowsView
   | DeskFiguresView
   | DeskListView

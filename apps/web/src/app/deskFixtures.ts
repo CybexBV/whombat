@@ -23,6 +23,7 @@ import type { DeskApi, DeskDisplay } from '@whombat/client/desk';
 import { DEFAULT_DESK_SETTINGS, DESK_VOICES } from '@whombat/client/desk';
 import {
   createFakeDesk,
+  defaultFakeDeskWorld,
   type FakeDesk,
   type FakeDeskOptions,
   type FakeDeskPerson,
@@ -30,6 +31,7 @@ import {
   fakeDeskApi,
 } from '@whombat/client/desk/fake';
 import { mara } from '@whombat/fixtures';
+import { homeBoxFixtureWorld } from './homeBoxFixtures';
 
 const KINDS = [
   'unpaired',
@@ -106,10 +108,18 @@ const CAMERA: readonly DeskFixtureKind[] = ['auto', 'pinned', 'monitor', 'presen
 export function deskSeed(
   kind: DeskFixtureKind | null,
   now: number,
-): Pick<FakeDeskOptions, 'hardware' | 'display' | 'screens'> & { initial: FakeDeskSnapshot | null } {
+): Pick<FakeDeskOptions, 'hardware' | 'display' | 'screens' | 'world'> & {
+  initial: FakeDeskSnapshot | null;
+} {
   if (!kind) return { hardware: NO_SCREEN, initial: null };
-  // Screens of widgets (3.6): the Z13 with Mara's PIN, an office monitor and a kitchen tablet.
-  if (kind === 'screens') return { ...deskSeed('pinned', now), screens: true };
+  // Screens of widgets (3.6): the Z13 with Mara's PIN, an office monitor and a kitchen tablet; with the fixture's Home
+  // box paired, Home's widgets and the kitchen wall too.
+  if (kind === 'screens')
+    return {
+      ...deskSeed('pinned', now),
+      screens: true,
+      world: { ...defaultFakeDeskWorld(), home: homeBoxFixtureWorld() === 'paired' },
+    };
   const display = DISPLAYS[kind];
   const hardware: FakeDeskOptions['hardware'] =
     kind === 'nomic'

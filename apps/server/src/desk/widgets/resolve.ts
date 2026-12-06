@@ -11,7 +11,9 @@
  *   own screen reads, once per server and range for all its parts; a **Home widget** from Home, a minute; a **connection's or device's** through
  *   `ThingWidgets`, in one call for all that are due, each kept its own `refreshS`; one of the **person's own
  *   accounts** (`account:` refs) through `AccountWidgets`, what it read kept and drawn for now at each widget's pace;
- *   the **weather** and the **news** (weather-news.md) once per burrow, from what their own services keep.
+ *   the **weather** and the **news** (weather-news.md) once per burrow, from what their own services keep; a paired
+ *   **Home box**'s widgets (`homebox:` refs) from the Home box, each a few seconds and at once when it says something
+ *   changed, so a wall screen shows the home as it is.
  * - **The lock** (DK-138): `trimView` leaves out what *A summary* hides.
  */
 import {
@@ -39,6 +41,16 @@ import { readServerParts, type ServerParts } from '../server-page';
 import type { DeskServer } from '../shapes';
 import { type AccountReads, AccountWidgets, isAccountRef } from './accounts';
 import { HOME_WIDGET_REFRESH_S, homeWidgetView, type ScreenHomeWidget, screenHomeWidgets } from './home';
+import {
+  HOMEBOX_KEEP_MS,
+  HOMEBOX_RETRY_MS,
+  type HomeboxAnswer,
+  type HomeboxKept,
+  homeboxKey,
+  homeboxLang,
+  homeboxResolved,
+  isHomeboxRef,
+} from './homebox';
 import { comingView, doneView, workView } from './own';
 import { SERVER_PARTS_KEEP_MS, serverPartOf, serverPartRange, serverPartView } from './server-parts';
 import { readServerLine, SERVER_HISTORY_KEEP_MS, type ServerLine, serverRange, serverView } from './servers';
@@ -84,6 +96,8 @@ interface Entry {
   /** When it's to be read again (ms). */
   until: number;
   failed: boolean;
+  /** Made due by news that it changed: the next ask waits for its read as for one never read. */
+  stale: boolean;
   pending: Promise<void> | null;
   used: number;
 }
@@ -98,7 +112,15 @@ export class Kept {
     let e = this.#entries.get(key);
     if (!e) {
       if (this.#entries.size >= KEPT_MAX) this.#evict();
-      e = { value: undefined, has: false, until: 0, failed: false, pending: null, used: this.clock() };
+      e = {
+        value: undefined,
+        has: false,
+        until: 0,
+        failed: false,
+        stale: false,
+        pending: null,
+        used: this.clock(),
+      };
       this.#entries.set(key, e);
     }
     e.used = this.clock();
@@ -149,6 +171,7 @@ export class Kept {
           e.failed = true;
           e.until = now + RETRY_MS;
         }
+        e.stale = false;
         e.pending = null;
       });
     };
@@ -158,12 +181,12 @@ export class Kept {
     for (const e of entries) e.pending = pending;
   }
 
-  /** Waits at most `waitMs` for those of `keys` never read yet. */
+  /** Waits at most `waitMs` for those of `keys` never read yet, or made stale since. */
   async settled(keys: readonly string[], waitMs: number): Promise<void> {
     if (waitMs <= 0) return;
     const waiting = keys.flatMap((k) => {
       const e = this.#entries.get(k);
-      return e && !e.has && e.pending ? [e.pending] : [];
+      return e && (!e.has || e.stale) && e.pending ? [e.pending] : [];
     });
     if (waiting.length === 0) return;
     let timer: NodeJS.Timeout | undefined;
@@ -181,6 +204,18 @@ export class Kept {
 
   forget(match: (key: string) => boolean): void {
     for (const key of this.#entries.keys()) if (match(key)) this.#entries.delete(key);
+  }
+
+  /**
+   * Makes what `match` names due now and stale, keeping what it holds: the next ask reads it again and waits for that
+   * read as for one never read, and shows what it held should the read be slow or fail.
+   */
+  expire(match: (key: string) => boolean): void {
+    for (const [key, e] of this.#entries)
+      if (match(key)) {
+        e.until = 0;
+        e.stale = true;
+      }
   }
 
   /** Once every read going on now has ended. */
@@ -238,6 +273,8 @@ export class WidgetResolver {
       weather?: (burrowId: string) => Promise<WeatherRead>;
       news?: (burrowId: string) => Promise<NewsRead>;
       software?: (ctx: WidgetCtx, opts: Readonly<Record<string, string>>) => Promise<SoftwareParts>;
+      /** A paired Home box's widget now (`HomeBoxService.screenWidget`); without one, no Home box is paired. */
+      homebox?: (ref: string, lang: 'en' | 'nl') => Promise<HomeboxAnswer>;
     } = {},
   ) {
     this.#kept = new Kept(() => services.clock().getTime());
@@ -266,6 +303,16 @@ export class WidgetResolver {
 
   invalidateBurrow(burrowId: string): void {
     this.#kept.forget((key) => key.split('\n', 2)[1] === burrowId);
+  }
+
+  /**
+   * The Home box said something changed (`changed`: read its widgets again at once, still showing what they had) or it
+   * was paired, unpaired, or its link came or went (forget them).
+   */
+  invalidateHomebox(burrowId: string, how: 'changed' | 'paired'): void {
+    const match = (key: string) => key.startsWith(`homebox\n${burrowId}\n`);
+    if (how === 'changed') this.#kept.expire(match);
+    else this.#kept.forget(match);
   }
 
   /**
@@ -364,6 +411,10 @@ export class WidgetResolver {
             keys.push(...this.#accounts.start(this.#kept, ctx, spec, viewer));
             break;
           }
+          if (isHomeboxRef(spec.ref)) {
+            keys.push(this.#startHomebox(ctx, spec.ref));
+            break;
+          }
           keys.push(widgetKey(viewer, spec));
           things.push(spec);
           break;
@@ -424,6 +475,35 @@ export class WidgetResolver {
       );
     }
     return [...new Set(keys)];
+  }
+
+  /** Asks the Home box for one widget when it's due, keeping the view it had while the Home box doesn't answer. */
+  #startHomebox(ctx: WidgetCtx, ref: string): string {
+    const lang = homeboxLang(ctx.locale);
+    const key = homeboxKey(ctx.viewer.burrowId, lang, ref);
+    if (!this.#kept.due(key)) return key;
+    this.#kept.start(
+      [key],
+      async () => {
+        const answer: HomeboxAnswer = this.reads.homebox
+          ? await this.reads.homebox(ref, lang)
+          : { ok: false, error: { code: 'not_paired' } };
+        const before = this.#kept.peek<HomeboxKept>(key).value;
+        const value: HomeboxKept = answer.ok
+          ? { view: answer.view, error: null }
+          : {
+              // What it showed stays, with when it was read, while the Home box doesn't answer; not what's gone.
+              view:
+                answer.error.code === 'not_found' || answer.error.code === 'not_paired'
+                  ? null
+                  : (before?.view ?? null),
+              error: answer.error,
+            };
+        return new Map([[key, { value, keepMs: answer.ok ? HOMEBOX_KEEP_MS : HOMEBOX_RETRY_MS }]]);
+      },
+      (): HomeboxKept => ({ view: null, error: { code: 'unreachable', since: ctx.now.toISOString() } }),
+    );
+    return key;
   }
 
   /** A widget's resolution from what's kept and the glance; null when it has none (yet). */
@@ -510,6 +590,17 @@ export class WidgetResolver {
       case 'figures':
       case 'panel': {
         if (isAccountRef(spec.ref)) return this.#accounts.now(this.#kept, ctx, spec, viewer);
+        if (isHomeboxRef(spec.ref)) {
+          const kept = this.#kept.peek<HomeboxKept>(
+            homeboxKey(ctx.viewer.burrowId, homeboxLang(ctx.locale), spec.ref),
+          );
+          if (!kept.value) return null;
+          return homeboxResolved(spec.id, spec.ref, kept.value, {
+            locale: ctx.locale ?? null,
+            timeZone: ctx.timeZone,
+            now: ctx.now,
+          });
+        }
         const kept = this.#kept.peek<Resolved>(widgetKey(viewer, spec));
         if (!kept.value) return null;
         // Kept by what it shows: the same widget elsewhere has its own id.
@@ -573,6 +664,9 @@ export function trimView(
     case 'flows':
       // The flows and the states still show; what the work is about doesn't.
       return lockedFlows(v, HIDDEN);
+    case 'homebox':
+      // A Home widget names no person, so it is never private; should one be marked so, only its title shows.
+      return { kind: 'homebox', ...base, show: v.show };
   }
 }
 
@@ -580,7 +674,7 @@ export function trimView(
  * A screen view's machine fields: what kind it is, its shape and the server it names stay as they are; so do the
  * Software page's makers, elders and poses, where the makers' output goes (`to`: programs by their names), the names
  * of the work (models, branches, versions, projects), its machines (names, processors, what runs there) and its news,
- * which the screen says in its own words.
+ * which the screen says in its own words; and a Home widget's view and its figures' signs.
  */
 const DESK_VIEW_KEEP = keepFields(
   'shape',
@@ -605,6 +699,8 @@ const DESK_VIEW_KEEP = keepFields(
   'to',
   'machines',
   'news',
+  'show',
+  'sign',
 );
 
 /** A picture as `viewPictures` keeps it: what it belongs to and its signed ref. */

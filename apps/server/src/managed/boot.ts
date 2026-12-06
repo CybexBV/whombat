@@ -504,6 +504,8 @@ async function startDesk(
     power: runtime.power,
     push: runtime.trust.push,
     remoteHelp: runtime.remoteHelp,
+    // A paired Home box's widgets on the screens.
+    homeBox: runtime.homeBox,
     // The top bar's *Updating* (DK-118) from what the manager last pushed about its update.
     calmSources: createDeskCalmSources(services, { updateFacts: () => runtime.dispatcher.facts.update }),
   });

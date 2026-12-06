@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   deviceKind,
   lettersShown,
+  POLL_HOME_MS,
   POLL_MS,
   POLL_TOUCHED_MS,
   pollDelay,
   relockDue,
   screenDeviceLabel,
   screenRemoved,
+  showsHome,
 } from './model';
 
 const IPAD =
@@ -29,6 +31,10 @@ describe('a device as a screen', () => {
     expect(pollDelay(1_000_000, null)).toBe(POLL_MS);
     expect(pollDelay(1_000_000, 1_000_000 - 60_000)).toBe(POLL_TOUCHED_MS);
     expect(pollDelay(1_000_000, 1_000_000 - 121_000)).toBe(POLL_MS);
+    // A Home box's widgets keep it asking often, touched or not.
+    expect(pollDelay(1_000_000, null, true)).toBe(POLL_HOME_MS);
+    expect(showsHome([{ kind: 'clock' }, { kind: 'homebox' }])).toBe(true);
+    expect(showsHome([{ kind: 'server' }])).toBe(false);
   });
 
   it('locks itself two minutes after the last touch while unlocked', () => {

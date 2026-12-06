@@ -8,11 +8,15 @@ import {
   catalogSections,
   catalogServers,
   catalogViewName,
+  homeboxChoice,
+  homeboxTarget,
   sameWidget,
   serverParts,
+  showsItem,
 } from './catalog';
 import type { DeskCatalog, DeskCatalogItem } from './contract';
 import { setWidgetSpec } from './editor';
+import { fakeHomeboxGroup } from './fakeHomebox';
 
 const server = (id: string, show?: string): DeskCatalogItem => ({
   type: 'server',
@@ -251,5 +255,40 @@ describe('Add a widget lists each service once (DK-163)', () => {
     expect(catalogGroupOf(withPanels, { type: 'figures', ref: 'account:con_g' })?.label).toContain('Google');
     expect(catalogGroupOf(withPanels, { type: 'clock' })).toBeNull();
     expect(catalogGroupOf(withPanels, { type: 'widget', ref: 'widget:w1' })).toBeNull();
+  });
+});
+
+describe('a paired Home box in Add a widget', () => {
+  const home: DeskCatalog = {
+    groups: [{ key: 'own', label: 'Whombat and Dusty', items: [] }, fakeHomeboxGroup()],
+  };
+  const item = (ref: string) => fakeHomeboxGroup().items.find((i) => i.ref === ref) as DeskCatalogItem;
+  const office = { type: 'panel' as const, ref: 'homebox:room:office', opts: {} };
+
+  it('is one service row whose views are What it shows, a widget of another room being its view’s', () => {
+    const rows = catalogRows(home, '', [office]);
+    const row = rows.flatMap((r) => r.rows).find((r) => r.group.key === 'homebox');
+    expect(row).toMatchObject({ name: 'Home', service: true, here: true });
+    expect(row?.item.ref).toBe('homebox:room:kitchen');
+    expect(catalogGroupOf(home, office)?.key).toBe('homebox');
+    expect(catalogFind(home, office)?.item.name).toBe('Room');
+    expect(showsItem(office, item('homebox:room:kitchen'))).toBe(true);
+    expect(showsItem(office, item('homebox:climate:kitchen'))).toBe(false);
+    expect(sameWidget(office, item('homebox:room:kitchen'))).toBe(false);
+  });
+
+  it('keeps the room or floor a widget shows when another view takes one, else starts the view afresh', () => {
+    expect(homeboxChoice(office.ref, item('homebox:climate:kitchen')).ref).toBe('homebox:climate:office');
+    expect(homeboxChoice(office.ref, item('homebox:lights')).ref).toBe('homebox:lights:office');
+    expect(homeboxChoice(office.ref, item('homebox:energy')).ref).toBe('homebox:energy');
+    expect(homeboxChoice('homebox:blinds:ground-floor', item('homebox:lights')).ref).toBe(
+      'homebox:lights:ground-floor',
+    );
+    // A floor isn't a room: Room starts in its own room.
+    expect(homeboxChoice('homebox:lights:ground-floor', item('homebox:room:kitchen')).ref).toBe(
+      'homebox:room:kitchen',
+    );
+    expect(homeboxTarget('homebox:lights')).toEqual({ view: 'lights', id: null, takes: 'place' });
+    expect(homeboxTarget('homebox:room')).toBeNull();
   });
 });

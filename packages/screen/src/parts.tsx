@@ -134,6 +134,14 @@ const ICONS = {
       <path d="M8 7.75h.01M8 16.25h.01" />
     </>
   ),
+  // A Home box's widgets (Whombat home.md HOM-17): Home's own sign, and a door's.
+  home: <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />,
+  door: (
+    <>
+      <path d="M6.5 20.5v-16a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M4 20.5h16" />
+      <path d="M14.5 12.5h.01" />
+    </>
+  ),
 } as const;
 export type IconName = keyof typeof ICONS;
 
