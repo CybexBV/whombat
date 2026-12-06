@@ -299,6 +299,26 @@ export async function noteWaiting(
   );
 }
 
+/** Notes which checks a stage waits on, only when the wording changes, so stuck checks still trigger a stall. */
+async function noteCheckWaiting(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  activity: string,
+): Promise<void> {
+  if (m.handoffs.activity === activity) return;
+  await services.pipeline.commit(
+    leadActive,
+    {
+      projectId: project.id,
+      stepId: m.stepId,
+      items: typeof m.handoffs.items === 'number' ? m.handoffs.items : 0,
+      activity,
+    },
+    projectCommit(project),
+  );
+}
+
 /** Starts the stage's review once (a thread per handed-on commit), then reads its verdict when its run ended. */
 async function review(
   services: Services,
@@ -495,31 +515,9 @@ async function checks(
     const late = services.clock().getTime() - handedAt >= NO_CHECKS_MS;
     // What the default branch requires before a merge must have reported on the commit: a green check beside it isn't
     // the required one. Some run only on a schedule (hourly) or at the end of a long run, so one not there yet waits
-    // like a check still running, for longer than the half hour; so does a list GitHub doesn't give, then it fails.
+    // like a check still running, for longer than the half hour; when other checks ran and passed, pause rather than
+    // looping the builder on an external check it can't fix.
     const longLate = services.clock().getTime() - handedAt >= REQUIRED_WAIT_MS;
-    const required = await adapter
-      .getRepo(repo)
-      .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
-      .catch(() => null);
-    if (!required)
-      return longLate
-        ? fail(services, project, m, s, commit, 'ci', { detail: 'the required checks couldn’t be read' })
-        : undefined;
-    const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
-    const missing = required.filter((name) => !reported.has(name));
-    if (missing.length) {
-      if (longLate)
-        return fail(services, project, m, s, commit, 'ci', { detail: `${missing.join(', ')} didn’t run` });
-      // Named once the review is done, so the agent tells the person which check holds the step rather than guessing.
-      if (stageWaits(m) !== 'checks') return;
-      const names = missing.join(', ').slice(0, 120);
-      return noteWaiting(
-        services,
-        project,
-        m,
-        `Waiting for the required check ${names}: it hasn’t reported yet`,
-      );
-    }
     const ok = (more: { before?: number | null; after?: number | null; base?: string } = {}) =>
       services.pipeline.commit(
         stageChecked,
@@ -536,6 +534,76 @@ async function checks(
         ...statuses.filter((x) => RED_STATUS.includes(x.state)).map((x) => x.context),
       ];
     };
+    const pendingNames = () => [
+      ...runs.filter((r) => r.status !== 'completed').map((r) => r.name),
+      ...statuses.filter((x) => x.state === 'pending').map((x) => x.context),
+    ];
+    // Fail fast on red checks even when a required external check hasn't reported yet or branch rules can't be read.
+    const allRed = s === 'optimisation' ? null : others(null);
+    if (allRed?.length) return fail(services, project, m, s, commit, 'ci', { detail: allRed.join(', ') });
+    const required = await adapter
+      .getRepo(repo)
+      .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
+      .catch(() => null);
+    if (!required) {
+      if (longLate) {
+        if (!runs.length && !statuses.length)
+          return fail(services, project, m, s, commit, 'ci', {
+            detail: 'the required checks couldn’t be read',
+          });
+        await services.pipeline.commit(
+          pauseProject,
+          {
+            projectId: project.id,
+            why: 'missing_check',
+            stepId: m.stepId,
+            vars: { checks: 'the repository’s required checks' },
+          },
+          projectCommit(project),
+        );
+        return;
+      }
+      if (stageWaits(m) === 'checks')
+        await noteCheckWaiting(
+          services,
+          project,
+          m,
+          'Waiting to read the repository’s required checks from GitHub',
+        );
+      return;
+    }
+    const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
+    const missing = required.filter((name) => !reported.has(name));
+    if (missing.length) {
+      if (longLate) {
+        if (!runs.length && !statuses.length)
+          return fail(services, project, m, s, commit, 'ci', { detail: `${missing.join(', ')} didn’t run` });
+        await services.pipeline.commit(
+          pauseProject,
+          {
+            projectId: project.id,
+            why: 'missing_check',
+            stepId: m.stepId,
+            vars: { checks: missing.join(', ').slice(0, 120) },
+          },
+          projectCommit(project),
+        );
+        return;
+      }
+      // Named once the review is done, so the agent tells the person which check holds the step rather than guessing.
+      if (stageWaits(m) !== 'checks') return;
+      const pending = pendingNames();
+      const names = missing.join(', ').slice(0, 100);
+      const passed =
+        runs.filter((r) => r.status === 'completed' && !isRed(r)).length +
+        statuses.filter((x) => x.state === 'success').length;
+      const note = pending.length
+        ? `Waiting for checks still running (${pending.join(', ').slice(0, 80)}) and required check ${names}`
+        : passed > 0
+          ? `Waiting for the required check ${names}: it hasn’t reported yet (${passed} other check${passed === 1 ? '' : 's'} passed)`
+          : `Waiting for the required check ${names}: it hasn’t reported yet`;
+      return noteCheckWaiting(services, project, m, note.slice(0, 200));
+    }
     if (s === 'optimisation' && !m.check)
       return fail(services, project, m, s, commit, 'no_check', { detail: 'no named check' });
     if (s === 'optimisation' && m.check) {
@@ -543,13 +611,31 @@ async function checks(
       const run = runs.find((r) => r.name === named);
       if (!run)
         return late ? fail(services, project, m, s, commit, 'no_check', { detail: named }) : undefined;
-      if (run.status !== 'completed') return;
+      if (run.status !== 'completed') {
+        if (stageWaits(m) === 'checks')
+          await noteCheckWaiting(
+            services,
+            project,
+            m,
+            `Waiting for checks still running: ${named}`.slice(0, 200),
+          );
+        return;
+      }
       const after = checkNumber(run.outputSummary) ?? checkNumber(run.outputTitle);
       if (isRed(run)) return fail(services, project, m, s, commit, 'ci', { detail: named, after });
       if (after === null) return fail(services, project, m, s, commit, 'no_number', { detail: named });
       // Faster but broken isn't better: the other checks on the commit must pass too.
       const broken = others(named);
-      if (!broken) return;
+      if (!broken) {
+        if (stageWaits(m) === 'checks')
+          await noteCheckWaiting(
+            services,
+            project,
+            m,
+            `Waiting for checks still running: ${pendingNames().join(', ')}`.slice(0, 200),
+          );
+        return;
+      }
       if (broken.length)
         return fail(services, project, m, s, commit, 'ci', { detail: broken.join(', '), after });
       // Before: the version the stage started from, kept once read so it doesn't move: the stage before it, or where
@@ -581,9 +667,23 @@ async function checks(
         });
       return ok({ before, after, base });
     }
-    if (!runs.length && !statuses.length) return late ? ok() : undefined;
-    const red = others(null);
-    if (!red) return;
+    if (!runs.length && !statuses.length) {
+      if (late) return ok();
+      if (stageWaits(m) === 'checks')
+        await noteCheckWaiting(services, project, m, 'Waiting for the repository’s checks to start');
+      return;
+    }
+    const red = allRed ?? others(null);
+    if (!red) {
+      if (stageWaits(m) === 'checks')
+        await noteCheckWaiting(
+          services,
+          project,
+          m,
+          `Waiting for checks still running: ${pendingNames().join(', ')}`.slice(0, 200),
+        );
+      return;
+    }
     if (red.length) return fail(services, project, m, s, commit, 'ci', { detail: red.join(', ') });
     return ok();
   });
@@ -628,12 +728,20 @@ export async function driveStage(
   const s = m.stage;
   const commit = s ? m.handoffs[stageKey(s, 'Commit')] : null;
   if (!s || typeof commit !== 'string') return;
-  const waits = stageWaits(m);
+  let cur = m;
+  let waits = stageWaits(cur);
   // The review and the checks run side by side; whichever fails first sends the lead back.
-  if (waits === 'review') await review(services, connection, project, m, s, commit, stepTitle);
-  const checked = m.handoffs[stageKey(s, 'Checked')] === commit;
+  if (waits === 'review') {
+    await review(services, connection, project, cur, s, commit, stepTitle);
+    const fresh = await loadProject(services.db, project.burrowId, project.id);
+    const now = fresh?.state === 'running' ? milestoneOf(fresh, m.stepId) : null;
+    if (!now || now.stage !== s || now.handoffs[stageKey(s, 'Commit')] !== commit) return;
+    cur = now;
+    waits = stageWaits(cur);
+  }
+  const checked = cur.handoffs[stageKey(s, 'Checked')] === commit;
   if ((waits === 'review' || waits === 'checks') && needsChecks(s) && !checked)
-    await checks(services, project, m, s, commit);
+    await checks(services, project, cur, s, commit);
   const moved = await services.pipeline.commit(
     stageAdvance,
     { projectId: project.id, stepId: m.stepId },

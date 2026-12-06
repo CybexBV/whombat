@@ -5,7 +5,7 @@ import { projectSummary } from './context';
 import { decidedLines, leadBrief, leadSummaryOf, pictureLines } from './drive';
 import { newMilestone, phaseOf } from './record';
 import { roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
-import { wakeLine } from './wake';
+import { phaseWords, wakeLine } from './wake';
 
 const step = (id: string): StoredStep =>
   ({ id, title: `Step ${id}`, state: 'queued', stateLabel: null, note: null }) as unknown as StoredStep;
@@ -166,5 +166,16 @@ describe('a project’s progress', () => {
       leadSummaryOf('Built the rooms list.\nYou can try it under Rooms.\n[whombat: stage backend abc1234]'),
     ).toBe('Built the rooms list. You can try it under Rooms.');
     expect(leadSummaryOf('')).toBeNull();
+  });
+
+  it('says review already passed while waiting on checks', () => {
+    const waiting = ms('c', {
+      state: 'running',
+      stage: 'backend',
+      handoffs: { backendCommit: 'abc1234', backendReviewed: 'abc1234' },
+    });
+    const words = phaseWords(waiting);
+    expect(words).toContain('review passed');
+    expect(words).toContain('checks');
   });
 });

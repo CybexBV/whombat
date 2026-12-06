@@ -46,6 +46,7 @@ export async function pause(
   project: ProjectRow,
   why: string,
   stepId?: string | null,
+  vars?: Record<string, string>,
 ): Promise<boolean> {
   if (project.state === 'paused' || isEnded(project)) return false;
   await tx
@@ -53,7 +54,7 @@ export async function pause(
     .set({ state: 'paused', pausedWhy: why, pausedFrom: project.state, updatedAt: ctx.now })
     .where(eq(projects.id, project.id));
   const notice = PAUSE_NOTICE[why];
-  if (notice && ctx.actor.kind === 'agent') await tellProject(ctx, project, notice, stepId);
+  if (notice && ctx.actor.kind === 'agent') await tellProject(ctx, project, notice, stepId, vars);
   return true;
 }
 

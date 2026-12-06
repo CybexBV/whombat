@@ -28,6 +28,7 @@ export type ProjectNotice =
   | 'project.paused.landedEarly'
   | 'project.paused.model'
   | 'project.paused.stalled'
+  | 'project.paused.missingCheck'
   | 'project.capped.launches'
   | 'project.model.fellBack'
   | 'project.model.gone'
@@ -116,6 +117,7 @@ export const PAUSE_NOTICE: Record<string, ProjectNotice> = {
   landed_early: 'project.paused.landedEarly',
   model: 'project.paused.model',
   stalled: 'project.paused.stalled',
+  missing_check: 'project.paused.missingCheck',
 };
 
 /**

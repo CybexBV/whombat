@@ -135,7 +135,7 @@ const PHASE_WORDS: Record<MilestonePhase, string> = {
   building: 'the builder is building',
   fixing: 'the builder is fixing what the review or checks found',
   review: 'the second reviewer is checking',
-  checks: 'waiting on the repository’s checks',
+  checks: 'review passed, waiting on the repository’s checks',
   capped: 'waiting for tomorrow’s launch limit (it carries on by itself)',
   gate: 'Whombat is checking it before it lands',
   landing: 'landing on the main branch',

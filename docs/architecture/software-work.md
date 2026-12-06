@@ -146,7 +146,7 @@ and stops after each, naming the commit it pushed (a run that ended while its ow
 with a draft pull request so the repository's checks run (`projects/stages.ts`); the commit must hold the stage before's commit and
 mustn't be on the default branch yet (then the project pauses): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
 the pass reads GitHub's check runs and commit statuses on it (including every check the default branch requires), or for the optimisation stage the named check's number before and after against
-the target (`project.stage_check`). Nothing there waits for the person: the roadmap was their approval.
+the target (`project.stage_check`): red checks fail the stage immediately even while a required check hasn't reported yet, once review passed `activity` names running checks or missing required checks (with how many other checks passed) without resetting the stall clock, and if a required check still hasn't reported after three hours while other checks ran the project pauses (`missing_check`) keeping the commit and review until the person resumes (only zero checks at all sends the builder back). Nothing there waits for the person: the roadmap was their approval.
 `project.stage_advance` then keeps the commit as the stage's (with how many rounds it took and what the last was about)
 and either tells the same lead to go on (`project.lead_told`) or, when the next stage has a different configured
 builder (`sameBuilder`), ends the current lead so the next stage's builder launches from that passed commit. A stage
