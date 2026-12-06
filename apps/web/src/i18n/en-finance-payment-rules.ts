@@ -11,7 +11,7 @@ export const EN_FINANCE_PAYMENT_RULES = {
     other: '{name} · {n} payments · {total} · {months}',
   },
   'fin.pr.groupNoName': { one: '1 payment · {total} · {months}', other: '{n} payments · {total} · {months}' },
-  'fin.pr.groupLine': 'One answer for all of them. Untick the ones that are different.',
+  'fin.pr.groupLine': 'One answer for all of them.',
   'fin.pr.groupBound': {
     one: 'The newest payment is listed. The rest come next.',
     other: 'The newest {n} are listed. The rest come next.',

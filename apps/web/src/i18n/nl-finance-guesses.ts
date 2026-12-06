@@ -48,8 +48,8 @@ export const NL_FINANCE_GUESSES = {
   'fin.rg.cardNote':
     'Zakelijke pas wacht op de betaling met de pas bij de bank en koppelt die zodra hij binnenkomt.',
   'fin.rg.fuelVat': {
-    one: '1 tankbon: met Mijn eigen geld gaat de btw ervan uit de aangifte.',
-    other: '{n} tankbonnen: met Mijn eigen geld gaat de btw ervan uit de aangifte.',
+    one: '1 tankbon. Met je eigen geld betaald? Dan krijg je de btw op deze brandstof niet terug.',
+    other: '{n} tankbonnen. Met je eigen geld betaald? Dan krijg je de btw op deze brandstof niet terug.',
   },
   'fin.rg.pick': 'Een paar weglaten',
   'fin.rg.showAll': { one: 'Toon 1 bon', other: 'Toon alle {n}' },

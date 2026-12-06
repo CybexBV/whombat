@@ -43,8 +43,8 @@ export const EN_FINANCE_GUESSES = {
   'fin.rg.cash': 'Cash',
   'fin.rg.cardNote': 'Business card waits for the card payment in the bank and pairs it when it comes in.',
   'fin.rg.fuelVat': {
-    one: '1 fuel receipt: with My own money its VAT comes out of the return.',
-    other: '{n} fuel receipts: with My own money their VAT comes out of the return.',
+    one: '1 fuel receipt. Paid with your own money? Then you don’t get the VAT on this fuel back.',
+    other: '{n} fuel receipts. Paid with your own money? Then you don’t get the VAT on this fuel back.',
   },
   'fin.rg.pick': 'Leave some out',
   'fin.rg.showAll': { one: 'Show 1 receipt', other: 'Show all {n}' },
