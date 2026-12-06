@@ -25,6 +25,7 @@ import { DeskService } from '../desk/service';
 import { DeskSocket } from '../desk/socket';
 import { registerBoxBackupSource } from '../home/box-backup';
 import { registerLooksAheadSource } from '../looks-ahead/inbox';
+import { projectShotUploads } from '../projects/upload';
 import type { Services } from '../services';
 import { useShares } from '../shares/publish';
 import { startShareRound } from '../shares/round';
@@ -294,8 +295,9 @@ export async function startManaged(
             // Pages only over HTTPS: a plain-HTTP visitor is told these.
             httpsAddresses: () => httpsAddresses(runtime),
             web,
-            // A council's builder sends its pictures here.
-            posts: shotUploads(services),
+            // A council's builder, a delegation's tasks and a project's leads send their pictures here.
+            posts: (req, res, path) =>
+              shotUploads(services)(req, res, path) || projectShotUploads(services)(req, res, path),
             tls: (name) => tailscale.certificate(name),
           },
         }

@@ -8,14 +8,17 @@ import type { SoftwareModel } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { leadName, placeArgs } from '../council/run';
+import { councilWays } from '../council/ways';
 import {
   catalogConnections,
   type ProjectLaunchRow,
   type ProjectMilestone,
   type ProjectRow,
+  type ProjectStage,
   plans,
   projectLaunches,
 } from '../db/schema/index';
+import { SHOT_SIZE, SHOTS_DIR } from '../delegate/briefs';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { chooseModel, modelWords, t3Caps } from '../software/choose';
@@ -32,29 +35,34 @@ import {
   leadReported,
   nextMilestone,
   pauseProject,
+  stageStalled,
   startMilestone,
 } from './commands';
 import { councilsPending } from './councils';
 import { followLanding, landingOnMain, runGate, sensitiveFor } from './gate';
-import { launchProjectThread, projectCommit, send, stillWorking } from './launch';
+import { answerQuestions, launchProjectThread, projectCommit, send, stillWorking } from './launch';
 import { modelNoted } from './model-note';
 import { stageSetup } from './models';
 import { sendBundle } from './questions';
 import {
+  AT_WORK,
   leadReportOf,
   loadProject,
   milestoneOf,
   milestoneRepo,
   milestoneT3ProjectId,
+  projectRequestId,
   stageDone,
   stageKey,
   stageLine,
   stageTriesOf,
 } from './record';
-import { roadmapApproved } from './roadmap';
-import { driveStage, previousDone, stageWork } from './stages';
+import { roadmapApproved, workGoesOn } from './roadmap';
+import { PROJECT_SHOTS_MAX } from './shots';
+import { driveStage, noteWaiting, previousDone, stageWork } from './stages';
 import { stepNumber } from './tell';
-import { wakeFor } from './wake';
+import { picturePath } from './upload';
+import { isLaunchCapped, STALL_MS, wakeFor } from './wake';
 
 /** A lead at work is noted as active at most this often. */
 const ACTIVE_NOTE_MS = 5 * 60_000;
@@ -74,12 +82,64 @@ const BRIEF_LINES: [keyof ProjectRow['brief'], string][] = [
   ['success', 'Success'],
 ];
 
+/** Most decisions and answers a lead's brief carries: the newest. */
+const DECIDED_SHOWN = 12;
+
+/**
+ * What the project decided so far, for a lead or a reviewer: the person's answers to the questions Whombat sent them,
+ * and the decisions logged (small ones, a council's), newest last. Empty when there are none. Pure.
+ */
+export function decidedLines(project: Partial<Pick<ProjectRow, 'decisions' | 'questions'>>): string[] {
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+  const answered = (project.questions ?? [])
+    .filter((q) => q.answer !== null)
+    .map((q) => ({
+      at: q.answeredAt ?? q.askedAt,
+      line: `- The person: ${cut(q.question, 160)} → ${cut(q.answer ?? '', 200)}`,
+    }));
+  // A person's decision repeats an answer already shown above.
+  const logged = (project.decisions ?? [])
+    .filter((d) => d.level !== 'person')
+    .map((d) => ({ at: d.at, line: `- ${d.level}: ${cut(d.title, 120)} → ${cut(d.choice ?? '', 200)}` }));
+  const all = [...answered, ...logged].sort((a, b) => a.at.localeCompare(b.at)).slice(-DECIDED_SHOWN);
+  return all.length ? ['Decided so far (keep to these):', ...all.map((x) => x.line)] : [];
+}
+
+/** Where a lead sends its pictures: the box's addresses it may reach, and its own link's path. */
+export interface PictureLink {
+  bases: readonly string[];
+  path: string;
+}
+
+/**
+ * How a lead sends pictures of what it builds, so the person sees the step in the project's thread: a design's mockups
+ * as after pictures, a changed screen before and after, a new screen after alone. Pure.
+ */
+export function pictureLines(link: PictureLink | null): string[] {
+  if (!link?.bases.length) return [];
+  const [base] = link.bases;
+  return [
+    'Pictures, only when your work is something people see (a screen, a page, a mockup), so the person sees the step in their chat:',
+    `- A design stage: take a screenshot of each mockup screen (${SHOT_SIZE}, in light and dark where it has both) and send it as an after picture.`,
+    `- Building or changing screens: before you change anything, take a screenshot of each screen you will change; when you are done, take the same screenshots again (same size, same state). A new screen has only an after picture. At most ${PROJECT_SHOTS_MAX} screens.`,
+    `- Save them as PNG in ${SHOTS_DIR}/ and add \`.whombat/\` to .git/info/exclude. Name each screen in a few plain words (“Rooms · light”).`,
+    `- Send each one to Whombat, trying these addresses in order until one answers: ${link.bases.join(', ')}`,
+    `  curl -sS --fail -X POST -H 'content-type: image/png' --data-binary @<file> '<address>${link.path}/shot?when=<before or after>&view=<screen name, URL-encoded>'`,
+    '  The answer to an after picture of a screen that has a before lists the numbered areas that changed.',
+    '- Then send one short note per number, in plain words for someone who isn’t a developer (“The rooms list is new.”):',
+    `  curl -sS --fail -X POST -H 'content-type: application/json' --data '{"view":"<screen name>","notes":{"1":"…"}}' '${base}${link.path}/notes'`,
+    '- When no address answers, say so in your report and go on: pictures never hold a stage up.',
+  ];
+}
+
 /** The lead's brief for a milestone: the step, the project's brief, its stages and the rules of landing. Pure. */
 export function leadBrief(
-  project: Pick<ProjectRow, 'title' | 'brief' | 'milestones' | 'sensitive' | 'repo'>,
+  project: Pick<ProjectRow, 'title' | 'brief' | 'milestones' | 'sensitive' | 'repo'> &
+    Partial<Pick<ProjectRow, 'decisions' | 'questions'>>,
   m: ProjectMilestone,
   stepTitle: string,
   attempt: number,
+  pictures: PictureLink | null = null,
 ): string {
   const sensitive = sensitiveFor(project, m);
   const stage = m.stage ?? m.stages[0] ?? 'backend';
@@ -110,9 +170,11 @@ export function leadBrief(
       : retry
         ? [`This is try ${attempt}: an earlier try didn't finish.`]
         : []),
+    ...(m.byHand ? [`Left for the person by hand once it is built (never wait for it): ${m.byHand}`] : []),
     '',
     'The project:',
     ...BRIEF_LINES.flatMap(([k, name]) => (project.brief[k] ? [`${name}: ${project.brief[k]}`] : [])),
+    ...(decidedLines(project).length ? ['', ...decidedLines(project)] : []),
     '',
     'Rules:',
     '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
@@ -129,6 +191,8 @@ export function leadBrief(
       ? ['- These rules always hold:', ...sensitive.rules.map((r) => `  - ${r}`)]
       : []),
     "- If you can't finish, say why in a few lines and end without a stage line.",
+    '- Before each stage line, say in two or three plain sentences what you built and what the person can try, and what is left for them by hand, if anything.',
+    ...(pictureLines(pictures).length ? ['', ...pictureLines(pictures)] : []),
     '',
     `Start with this stage. ${stageWork(m, stage)}`,
     `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
@@ -206,6 +270,12 @@ async function readLead(
   const state = threadStateOf(raw);
   if (!state) return;
   const needs = needsOf(state);
+  // Nobody watches a project's lead live: a question it asks is answered with its own first choice, else told to
+  // decide from the brief, so it never waits for a person who isn't there.
+  if (needs.kind === 'pending' && state.activity.asks)
+    await answerQuestions(services, connection, launch.threadId).catch((err: unknown) =>
+      services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: a lead’s question'),
+    );
   if (needs.kind !== 'ended') {
     // Work going on is a job event: a long run isn't a stall. Noted at most every few minutes.
     const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
@@ -221,8 +291,12 @@ async function readLead(
   }
   const runId = needs.runId ?? '-';
   if (m.handoffs.leadRun === runId) return;
-  // A lead waiting on its own tests or helpers hasn't answered yet: its report comes in the run they start.
-  if (await stillWorking(services, connection, launch.threadId)) return;
+  // A lead waiting on its own tests or helpers hasn't answered yet: its report comes in the run they start. That wait
+  // is work going on, so a long build isn't taken for a stall.
+  if (await stillWorking(services, connection, launch.threadId)) {
+    await noteWaiting(services, project, m, 'Builder waiting on its own long command');
+    return;
+  }
   const answer = await readLastAnswer(services, connection, launch.threadId, state.items);
   let report = leadReportOf(answer);
   // Told to land, it didn't say what landed: when the default branch holds the approved commit, it landed all the
@@ -238,14 +312,34 @@ async function readLead(
     if (!full) return;
     report = { ...report, commit: full };
   }
-  // What the lead said is kept only when it didn't finish what it was told: the person hears why.
+  // What the lead said: why, when it didn't finish what it was told (the person hears it); else what it built and what
+  // is left by hand, for the agent's word when the step lands and at the end.
   const unfinished = report.kind === 'none' || (m.state === 'landing' && report.kind !== 'landed');
   const said = unfinished ? answer?.trim().slice(0, 2000) : undefined;
+  const summary = unfinished ? undefined : leadSummaryOf(answer);
   await services.pipeline.commit(
     leadReported,
-    { projectId: project.id, stepId: m.stepId, runId, report, ...(said ? { detail: said } : {}) },
+    {
+      projectId: project.id,
+      stepId: m.stepId,
+      runId,
+      report,
+      ...(said ? { detail: said } : {}),
+      ...(summary ? { summary } : {}),
+    },
     projectCommit(project),
   );
+}
+
+/** What a lead said before its stage or landing line, short, for the agent: the last few lines of prose. Pure. */
+export function leadSummaryOf(answer: string | null | undefined): string | null {
+  const lines = (answer ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^\[whombat:/i.test(l.replace(/^[`*_\s]+/, '')) && !l.startsWith('```'));
+  const text = lines.slice(-6).join(' ').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  return text.length > 600 ? `…${text.slice(-599)}` : text;
 }
 
 async function stepTitles(services: Services, project: ProjectRow): Promise<Map<string, string>> {
@@ -296,6 +390,31 @@ async function earlierLeadWorks(
   if (!(await stillWorking(services, connection, prev.threadId).catch(() => true))) return false;
   await stopThreads(services, project, [prev]);
   return true;
+}
+
+/**
+ * The picture link of a lead launch: the box's addresses the person's computer may reach, and the launch's own path.
+ * Made from the launch's request id, so the call sent again after a restart carries the same link. Null when the box
+ * has no address to give.
+ */
+function pictureLink(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  stage: ProjectStage,
+  attempt: number,
+): PictureLink | null {
+  const bases = councilWays(services, connection.baseUrl);
+  if (!bases.length) return null;
+  const requestId = projectRequestId({
+    projectId: project.id,
+    milestoneId: m.stepId,
+    stage,
+    attempt,
+    kind: 'lead',
+  });
+  return { bases, path: picturePath(services, requestId) };
 }
 
 /** Starts the lead of the milestone at work when it has none. */
@@ -380,7 +499,13 @@ async function lead(
         baseRef,
       }),
       title: launchTitle(await leadName(services.db, project.agentId), title),
-      message: leadBrief(project, m, title, attempt),
+      message: leadBrief(
+        project,
+        m,
+        title,
+        attempt,
+        pictureLink(services, connection, project, m, stage, attempt),
+      ),
       // Nobody is there to approve its commands: a narrower mode stalls on the first one.
       runtimeMode: 'full-access',
       ...(choice.use === 'model' ? { modelSelection: choice.selection } : {}),
@@ -393,6 +518,26 @@ async function lead(
       { projectId: project.id, stepId: m.stepId, kind: 'lead' },
       projectCommit(project),
     );
+}
+
+/**
+ * Work that had no news for six hours starts over once by itself (a fresh builder or reviewer); the second time the
+ * milestone stops and the person is told. A step waiting for the person's own Go ahead, or for tomorrow's launch limit,
+ * isn't stalled.
+ */
+async function recoverStalls(services: Services, project: ProjectRow): Promise<void> {
+  const now = services.clock();
+  for (const m of project.milestones) {
+    if (!AT_WORK.includes(m.state) || isLaunchCapped(m, now) || project.ask?.stepId === m.stepId) continue;
+    const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
+    if (!since || now.getTime() - Date.parse(since) < STALL_MS) continue;
+    const res = await services.pipeline.commit(
+      stageStalled,
+      { projectId: project.id, stepId: m.stepId, since },
+      projectCommit(project),
+    );
+    if (res.status === 'ok' && res.result.stop.length) await stopThreads(services, project, res.result.stop);
+  }
 }
 
 /** One pass over one running project. */
@@ -421,10 +566,14 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       );
     for (const l of leads) await readLead(services, connection, start, l);
     let project = await reload();
-    // Nothing starts or goes on without the roadmap's approval as it stands now.
-    if (project?.state !== 'running' || !roadmapApproved(project)) return;
+    // Nothing starts without the roadmap's approval as it stands now; while a redraft waits for it, the milestone at
+    // work goes on under the approval it started with.
+    if (project?.state !== 'running') return;
+    const live = project;
+    if (!roadmapApproved(live) && !live.milestones.some((m) => workGoesOn(live, m))) return;
     const titles = await stepTitles(services, project);
     for (const m of project.milestones) {
+      if (!workGoesOn(project, m)) continue;
       if (m.state === 'running')
         await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
       // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask.
@@ -436,6 +585,9 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
         await runGate(services, connection, project, m);
       else if (m.state === 'landing') await followLanding(services, connection, project, m);
     }
+    project = await reload();
+    if (project?.state !== 'running') return;
+    await recoverStalls(services, project);
     project = await reload();
     if (project?.state !== 'running') return;
     const next = nextMilestone(project);

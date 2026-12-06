@@ -27,6 +27,8 @@ export type ProjectBriefField = (typeof PROJECT_BRIEF_FIELDS)[number];
 /** Longest brief field, milestone text and summary a turn is given. */
 export const PROJECT_FIELD_MAX = 2000;
 export const PROJECT_SUMMARY_MAX = 1500;
+/** Longest event a project's wake reads, its pictures included. */
+export const PROJECT_EVENT_MAX = 2000;
 /** Most milestones a roadmap has: a plan's steps. */
 export const PROJECT_MILESTONES_MAX = 30;
 
@@ -45,8 +47,11 @@ export const ProjectTurnContext = z.object({
   state: z.string(),
   /** Where it stands in a few lines, made by Whombat and cut at `PROJECT_SUMMARY_MAX`. */
   summary: z.string().max(PROJECT_SUMMARY_MAX),
-  /** In the project's own wake: what woke the agent (a step landed or failed, a stall, a check-in), in a line. */
-  event: z.string().max(600).nullable().optional(),
+  /**
+   * In the project's own wake: what woke the agent (a step landed, a hard try failed, a stall, a check-in, the end) in
+   * a few lines, with the step's pictures to put on its update when there are any.
+   */
+  event: z.string().max(PROJECT_EVENT_MAX).nullable().optional(),
 });
 export type ProjectTurnContext = z.infer<typeof ProjectTurnContext>;
 
@@ -109,6 +114,11 @@ export const ProjectMilestoneInput = z.object({
   doneCheck: Text,
   /** What it uses of the milestone before it (the link kept with it); null for the first. */
   uses: Text.nullable().optional(),
+  /**
+   * What the person does by hand once it is built, if anything (installing on real hardware, a week of live readings),
+   * in a plain sentence: said before the Go ahead and again at the end. Whombat never waits for it.
+   */
+  byHand: z.string().trim().min(1).max(300).optional(),
   /** Optional T3 Code project name when this milestone runs in a different repository than the project's default. */
   project: z.string().trim().min(1).max(300).optional(),
   /** Repo-relative file or folder paths (e.g. `src/auth/` or `package.json`) that are sensitive for this milestone. */

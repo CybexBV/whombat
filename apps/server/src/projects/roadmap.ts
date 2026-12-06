@@ -20,6 +20,19 @@ import { commandWriter, newStep, type PlanRow, type StoredStep, savePlan } from 
 import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { ownModelsKey } from './models';
+import { AT_WORK, type MilestonePhase, phaseOf, stageTriesOf } from './record';
+
+/** What the plan card says of a milestone at work, live: the phase it is in. */
+const PHASE_LABEL: Record<MilestonePhase, ServerMessageKey> = {
+  building: 'project.phase.building',
+  fixing: 'project.phase.fixing',
+  review: 'project.phase.review',
+  checks: 'project.phase.checks',
+  capped: 'project.phase.capped',
+  gate: 'project.step.gate',
+  landing: 'project.step.landing',
+  beta: 'project.phase.beta',
+};
 
 /** What the interview hasn't filled yet: brief fields, and the T3 Code project the work happens in. Pure. */
 export function missingOf(project: Pick<ProjectRow, 'brief' | 't3ProjectId' | 'repo'>): string[] {
@@ -32,7 +45,7 @@ export function missingOf(project: Pick<ProjectRow, 'brief' | 't3ProjectId' | 'r
 export function roadmapFingerprint(
   milestones: readonly Pick<
     ProjectMilestone,
-    'stepId' | 'stages' | 'doneCheck' | 'uses' | 'sensitive' | 'check' | 'councils' | 'repo'
+    'stepId' | 'stages' | 'doneCheck' | 'uses' | 'sensitive' | 'check' | 'councils' | 'repo' | 'byHand'
   >[],
   titles: ReadonlyMap<string, string>,
   sensitive: readonly string[],
@@ -50,6 +63,8 @@ export function roadmapFingerprint(
       check: checkKey(m.check),
       councils: m.councils.map((c) => ({ title: c.title, question: c.question })),
       ...(m.repo ? { repo: m.repo } : {}),
+      // Only a milestone that names it has it, so a roadmap from before keeps its fingerprint.
+      ...(m.byHand ? { byHand: m.byHand } : {}),
     })),
     sensitive: [...sensitive].sort(),
     // Only a project with its own builders has the key, so a roadmap from before keeps its fingerprint.
@@ -70,6 +85,18 @@ export function roadmapApproved(project: Pick<ProjectRow, 'approval' | 'fingerpr
   return !!project.approval && !!project.fingerprint && project.approval.fingerprint === project.fingerprint;
 }
 
+/**
+ * Whether a milestone's work may go on: under the roadmap as approved now, or, while a redraft waits for the person's
+ * Go ahead, the milestone already at work under the approval it started with (a started milestone can't change in a
+ * redraft, so what was approved for it still holds). Nothing new starts until the Go ahead. Pure.
+ */
+export function workGoesOn(
+  project: Pick<ProjectRow, 'approval' | 'fingerprint'>,
+  m: Pick<ProjectMilestone, 'state'> | null | undefined,
+): boolean {
+  return roadmapApproved(project) || (!!project.approval && !!m && AT_WORK.includes(m.state));
+}
+
 /** The order stages run in, whatever order the roadmap named them. Pure. */
 const STAGE_ORDER = ['design', 'contract', 'backend', 'frontend', 'optimisation'] as const;
 export function orderedStages(stages: readonly ProjectMilestoneInput['stages'][number][]) {
@@ -82,7 +109,7 @@ const STATE_STEP: Record<MilestoneState, { state: StoredStep['state']; label: Se
   running: { state: 'active', label: 'project.step.running' },
   gate: { state: 'active', label: 'project.step.gate' },
   landing: { state: 'active', label: 'project.step.landing' },
-  landed: { state: 'active', label: 'project.step.landed' },
+  landed: { state: 'active', label: 'project.phase.beta' },
   in_beta: { state: 'done', label: 'project.step.inBeta' },
   done: { state: 'done', label: 'project.step.done' },
   failed: { state: 'blocked', label: 'project.step.stopped' },
@@ -108,15 +135,15 @@ const ASK_LABEL: Record<
 };
 
 /**
- * The plan's steps as the record says, in the Whombat's language: each milestone's state, and the one step that waits
- * for the person. Pure.
+ * The plan's steps as the record says, in the Whombat's language: each milestone's state (the one at work with the
+ * phase it is in, so the card shows how far it is), and the one step that waits for the person. Pure.
  */
 export function stepsFromRecord(
   project: Pick<ProjectRow, 'milestones' | 'ask'>,
   steps: readonly StoredStep[],
   locale: string | null = null,
 ): StoredStep[] {
-  const t = (key: ServerMessageKey) => tServer(locale, key);
+  const t = (key: ServerMessageKey, vars?: Record<string, string | number>) => tServer(locale, key, vars);
   return steps.map((step) => {
     const m = project.milestones.find((x) => x.stepId === step.id);
     if (!m) return step.state === 'cancelled' ? { ...step, stateLabel: t('project.step.cancelled') } : step;
@@ -125,8 +152,12 @@ export function stepsFromRecord(
       return { ...step, state: 'gate', stateLabel: t(ask.label), note: t(ask.note) };
     }
     const shown = STATE_STEP[m.state];
-    const label = m.state === 'running' && m.stage ? STAGE_LABEL[m.stage] : shown.label;
-    return { ...step, state: shown.state, stateLabel: t(label), note: null };
+    const phase = phaseOf(m);
+    const label = t(phase ? PHASE_LABEL[phase] : shown.label, {
+      round: m.stage ? Math.max(1, stageTriesOf(m, m.stage)) : 1,
+    });
+    const stateLabel = m.state === 'running' && m.stage ? `${t(STAGE_LABEL[m.stage])} · ${label}` : label;
+    return { ...step, state: shown.state, stateLabel, note: null };
   });
 }
 

@@ -246,12 +246,12 @@ describe('the order of stages', () => {
       expect(sends(lead)).toHaveLength(1);
       expect(sends(lead)[0]).toContain(`[whombat: stage ${then} done`);
       expect(sends(lead)[0]).toContain(c1);
-      // The person is told where to look, without a notification or a question.
+      // Nothing is posted for it: the plan card shows the stage at work, and the agent's word tells the person.
       const told = await db()
         .select({ text: messages.text })
         .from(messages)
         .where(and(eq(messages.conversationId, IDS.dmDusty), eq(messages.authorId, IDS.dusty)));
-      expect(told.some((x) => x.text.includes(`github.com/${REPO}/commit/${c1}`))).toBe(true);
+      expect(told.some((x) => x.text.includes(`github.com/${REPO}/commit/${c1}`))).toBe(false);
 
       // The last stage passes its review and checks: the milestone goes to the gate with its commit.
       const c2 = await push(undefined, c1);
@@ -325,7 +325,8 @@ describe('the second reviewer', () => {
     await projectsPass(t.services);
     const lead1 = await thread(projectId, 'lead');
 
-    // Round 1 fails with findings; round 2 passes those findings to the reviewer and counts a missing verdict as failed.
+    // Round 1 fails with findings; round 2 passes those findings to the reviewer. A review without a verdict said
+    // nothing about the commit: the same commit gets a fresh review, as a hard try, and the builder is sent nothing.
     const b1 = await push();
     await hand(projectId, 'backend', b1);
     await reviewed(projectId, b1, '- The export has no tests.\n[whombat: review failed]');
@@ -341,6 +342,11 @@ describe('the second reviewer', () => {
     expect(String(review2Call?.args.message)).toContain('review round 2');
     expect(String(review2Call?.args.message)).toContain('The export has no tests.');
     await reviewed(projectId, b2, 'Looks fine to me.');
+    ({ m } = await milestone(projectId));
+    expect(m).toMatchObject({ state: 'running', fails: { backend: 1 }, handoffs: { backendHard: 1 } });
+    expect(sends(lead1)).toHaveLength(1);
+    await projectsPass(t.services);
+    await reviewed(projectId, b2, '- Still broken in round 2.\n[whombat: review failed]');
     ({ m } = await milestone(projectId));
     expect(m).toMatchObject({ state: 'running', fails: { backend: 2 } });
 
@@ -376,7 +382,8 @@ describe('the second reviewer', () => {
     expect(project).toMatchObject({ state: 'paused', pausedWhy: 'stage_tries' });
     const all = await db().select().from(projectLaunches).where(eq(projectLaunches.projectId, projectId));
     expect(all.filter((l) => l.kind === 'lead')).toHaveLength(2);
-    expect(all.filter((l) => l.kind === 'review')).toHaveLength(MAX_STAGE_FIXES);
+    // One more review than rounds: the one that gave no verdict.
+    expect(all.filter((l) => l.kind === 'review')).toHaveLength(MAX_STAGE_FIXES + 1);
   });
 });
 
@@ -578,7 +585,7 @@ describe('paused before Go ahead', () => {
     expect(await thread(projectId, 'lead')).toBeTruthy();
   });
   it('stops the milestone at the third refusal and starts the stage over, without the stopped lead’s commit', async () => {
-    const { projectId } = await aProject({ stages: ['backend'], fails: { backend: 2 } });
+    const { projectId } = await aProject({ stages: ['backend'], handoffs: { backendHard: 2 } });
     await projectsPass(t.services);
     const b1 = await push();
     t3.knobs.missingBases = [b1];
@@ -589,7 +596,7 @@ describe('paused before Go ahead', () => {
     }
     const { project, m } = await milestone(projectId);
     expect(project).toMatchObject({ state: 'paused', pausedWhy: 'tries' });
-    expect(m).toMatchObject({ state: 'failed', fails: { backend: 3 } });
+    expect(m).toMatchObject({ state: 'failed', fails: {}, handoffs: { backendHard: 3 } });
     expect(m.handoffs.backendCommit ?? null).toBeNull();
   });
 });

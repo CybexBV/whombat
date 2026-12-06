@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import type { ProjectMilestone } from '../db/schema/index';
+import type { StoredStep } from '../domain/plans';
+import { projectSummary } from './context';
+import { decidedLines, leadBrief, leadSummaryOf, pictureLines } from './drive';
+import { newMilestone, phaseOf } from './record';
+import { roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
+import { wakeLine } from './wake';
+
+const step = (id: string): StoredStep =>
+  ({ id, title: `Step ${id}`, state: 'queued', stateLabel: null, note: null }) as unknown as StoredStep;
+
+const ms = (stepId: string, more: Partial<ProjectMilestone> = {}) =>
+  newMilestone({ stepId, stages: ['backend', 'frontend'], doneCheck: 'works', ...more });
+
+describe('a project’s progress', () => {
+  it('shows the step at work live on the plan card: its stage and phase', () => {
+    const building = ms('a', { state: 'running', stage: 'backend' });
+    const review = ms('b', {
+      state: 'running',
+      stage: 'frontend',
+      fails: { frontend: 1 },
+      handoffs: { frontendCommit: 'abc1234', frontendRound: 2 },
+    });
+    const fixing = ms('c', { state: 'running', stage: 'backend', fails: { backend: 2 } });
+    const landed = ms('d', { state: 'landed' });
+    expect(phaseOf(building)).toBe('building');
+    expect(phaseOf(review)).toBe('review');
+    expect(phaseOf(fixing)).toBe('fixing');
+    expect(phaseOf(landed)).toBe('beta');
+    const steps = stepsFromRecord(
+      { milestones: [building, review, fixing, landed], ask: null },
+      ['a', 'b', 'c', 'd'].map(step),
+    );
+    expect(steps.map((s) => s.stateLabel)).toEqual([
+      'Backend · Building',
+      'Frontend · Being reviewed',
+      'Backend · Fix round 2',
+      'Landed · waiting for Beta',
+    ]);
+  });
+
+  it('puts the step at work first in the agent’s summary, past a long brief and many steps', () => {
+    const long = 'x'.repeat(400);
+    const milestones = [
+      ...Array.from({ length: 8 }, (_, i) => ms(`d${i}`, { state: 'in_beta' })),
+      ms('now', {
+        state: 'running',
+        stage: 'frontend',
+        handoffs: { activity: 'Writing the rooms page', backendDone: 'abcdef1234' },
+      }),
+      ms('q1'),
+      ms('q2'),
+    ];
+    const summary = projectSummary(
+      {
+        title: 'Home',
+        state: 'running',
+        pausedWhy: null,
+        brief: { goal: long, audience: long, constraints: long, success: long },
+        milestones,
+        ask: null,
+        approval: { fingerprint: 'fp', at: '2026-12-06', by: 'p1' },
+        fingerprint: 'fp',
+        questions: [],
+        t3ProjectId: 'p',
+        repo: 'o/r',
+        decisions: [],
+      },
+      new Map(milestones.map((m) => [m.stepId, `Title ${m.stepId}`])),
+    );
+    expect(summary).toContain('Now: step 9. Title now');
+    expect(summary).toContain('Writing the rooms page');
+    // Finished steps fold into one line.
+    expect(summary).toContain('1–8. done');
+    expect(summary.indexOf('Now:')).toBeLessThan(summary.indexOf('Goal:'));
+  });
+
+  it('lets the step at work go on while a redraft waits, and starts nothing new', () => {
+    const project = { approval: { fingerprint: 'old', at: '', by: 'p' }, fingerprint: 'new' };
+    expect(workGoesOn(project, ms('a', { state: 'running' }))).toBe(true);
+    expect(workGoesOn(project, ms('a', { state: 'landing' }))).toBe(true);
+    expect(workGoesOn(project, ms('b'))).toBe(false);
+    expect(workGoesOn({ ...project, approval: null }, ms('a', { state: 'running' }))).toBe(false);
+  });
+
+  it('keeps a roadmap’s fingerprint unless a step names what is left by hand', () => {
+    const titles = new Map([['a', 'A']]);
+    const place = { brief: {}, repo: 'o/r' };
+    const before = roadmapFingerprint([ms('a')], titles, [], place);
+    expect(roadmapFingerprint([ms('a', { byHand: null })], titles, [], place)).toBe(before);
+    expect(roadmapFingerprint([ms('a', { byHand: 'Install it on the panel' })], titles, [], place)).not.toBe(
+      before,
+    );
+  });
+
+  it('tells the agent what a landed step took and leaves by hand, and what the end leaves', () => {
+    const done = ms('a', {
+      state: 'landed',
+      byHand: 'Plug the stick in',
+      fails: { backend: 2 },
+      handoffs: { backendLastFix: 'review: a missing test', leadSaid: 'The rooms list works.' },
+    });
+    const line = wakeLine({ milestones: [done, ms('b')] }, 'a', 'woke:landed');
+    expect(line).toContain('2 extra rounds');
+    expect(line).toContain('a missing test');
+    expect(line).toContain('The rooms list works.');
+    expect(line).toContain('Plug the stick in');
+    expect(line).toContain('Step 2 starts next');
+    const end = wakeLine({ milestones: [{ ...done, state: 'in_beta' }] }, 'a', 'woke:finished');
+    expect(end).toContain('finished');
+    expect(end).toContain('step 1: Plug the stick in');
+  });
+
+  it('briefs the builder with what was decided and how to send pictures', () => {
+    const lines = decidedLines({
+      questions: [
+        {
+          id: 'q1',
+          question: 'Which colour?',
+          recommendation: 'Blue',
+          bundle: 'b1',
+          answer: 'Green',
+          askedAt: '2026-12-05T10:00:00Z',
+          answeredAt: '2026-12-05T11:00:00Z',
+        },
+      ],
+      decisions: [
+        {
+          id: 'd1',
+          level: 'small',
+          title: 'Use SQLite',
+          choice: 'SQLite',
+          why: 'small',
+          at: '2026-12-05T12:00:00Z',
+        },
+        {
+          id: 'd2',
+          level: 'person',
+          title: 'Which colour?',
+          choice: 'Green',
+          why: null,
+          at: '2026-12-05T11:00:00Z',
+        },
+      ],
+    });
+    expect(lines.join('\n')).toContain('Green');
+    expect(lines.join('\n')).toContain('Use SQLite');
+    // The person's own decision repeats their answer: shown once.
+    expect(lines.filter((l) => l.includes('Which colour?'))).toHaveLength(1);
+    expect(pictureLines(null)).toEqual([]);
+    const link = { bases: ['http://203.0.113.5:4480'], path: '/project-shots/wbp-1/key' };
+    const brief = leadBrief(
+      { title: 'Home', brief: {}, milestones: [ms('a')], sensitive: [], repo: 'o/r' },
+      ms('a', { byHand: 'Plug the stick in' }),
+      'Rooms',
+      1,
+      link,
+    );
+    expect(brief).toContain('http://203.0.113.5:4480/project-shots/wbp-1/key');
+    expect(brief).toContain('Plug the stick in');
+  });
+
+  it('keeps what a builder said it built, without its finish line', () => {
+    expect(
+      leadSummaryOf('Built the rooms list.\nYou can try it under Rooms.\n[whombat: stage backend abc1234]'),
+    ).toBe('Built the rooms list. You can try it under Rooms.');
+    expect(leadSummaryOf('')).toBeNull();
+  });
+});

@@ -32,10 +32,11 @@ import {
   stageChecked,
 } from './commands';
 import { leadThread, sensitiveFor } from './gate';
-import { launchProjectThread, projectCommit, stillWorking } from './launch';
+import { answerQuestions, launchProjectThread, projectCommit, stillWorking } from './launch';
 import { stageSetup } from './models';
 import {
   checkNumber,
+  hasVerdict,
   loadProject,
   milestoneOf,
   milestoneRepo,
@@ -101,6 +102,7 @@ const FAIL_WORDS: Record<StageFail, string> = {
   unfinished: 'the run ended without finishing the stage',
   refused: 'T3 Code didn’t start the work',
   gone: 'GitHub doesn’t have the commit to land',
+  stalled: 'the earlier builder had no news for six hours: start from its last pushed commit',
 };
 
 /** What the lead is sent for the record's `tell`: the next stage, or what to fix. Pure. */
@@ -275,6 +277,28 @@ async function onDefaultBranch(
   });
 }
 
+/** Notes that a lead or reviewer waits on its own long command: work going on, at most every few minutes. */
+export async function noteWaiting(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  activity: string,
+): Promise<void> {
+  const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
+  if (services.clock().getTime() - at < 5 * 60_000) return;
+  await services.pipeline.commit(
+    leadActive,
+    {
+      projectId: project.id,
+      stepId: m.stepId,
+      items: typeof m.handoffs.items === 'number' ? m.handoffs.items : 0,
+      activity,
+      moved: true,
+    },
+    projectCommit(project),
+  );
+}
+
 /** Starts the stage's review once (a thread per handed-on commit), then reads its verdict when its run ended. */
 async function review(
   services: Services,
@@ -365,7 +389,13 @@ async function review(
   );
   const state = threadStateOf(raw);
   if (!state) return;
-  if (needsOf(state).kind !== 'ended') {
+  const needs = needsOf(state);
+  // A reviewer's question waits for nobody: it is answered as a lead's is.
+  if (needs.kind === 'pending' && state.activity.asks)
+    await answerQuestions(services, connection, existing.threadId).catch((err: unknown) =>
+      services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: a reviewer’s question'),
+    );
+  if (needs.kind !== 'ended') {
     const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
     if (services.clock().getTime() - at >= 5 * 60_000) {
       const steps = shownSteps(mergeSteps([], raw));
@@ -387,8 +417,22 @@ async function review(
     }
     return;
   }
-  if (await stillWorking(services, connection, existing.threadId)) return;
+  // A reviewer waiting on its own long build is work going on, not a stall.
+  if (await stillWorking(services, connection, existing.threadId)) {
+    await noteWaiting(services, project, m, 'Second reviewer waiting on its own long build');
+    return;
+  }
   const answer = await readLastAnswer(services, connection, existing.threadId, state.items);
+  // A run that ended without a verdict line (it crashed, or was stopped) said nothing about the commit: the same
+  // commit gets a new review, counted as a hard try, rather than the builder fixing findings nobody wrote.
+  if (!hasVerdict(answer)) {
+    await services.pipeline.commit(
+      launchRefused,
+      { projectId: project.id, stepId: m.stepId, kind: 'review', round, refused: true, why: 'no_verdict' },
+      projectCommit(project),
+    );
+    return;
+  }
   const { passed, findings } = reviewOf(answer);
   await services.pipeline.commit(
     reviewReported,

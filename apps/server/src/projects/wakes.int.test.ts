@@ -1,8 +1,8 @@
 /**
  * A project's decisions, its questions for the person and its wakes (docs/decisions/projects.md), against a real
  * Postgres, a stand-in T3 Code and the in-memory FakeGitHub: decisions show with their level, questions go out at most
- * once a day, the same event wakes the agent once, a paused project wakes nobody, a stall wakes once, waiting for the
- * person is never a stall, a project wake's turn reads its event, and the person's unasked-for messages count as
+ * once a day, the same event wakes the agent once, a paused project wakes nobody, stalled work starts over once by itself
+ * and stops the second time, a project wake's turn reads its event, and the person's unasked-for messages count as
  * nudges. Postgres because each step is a commit.
  */
 import { api, buildPath } from '@whombat/core';
@@ -279,15 +279,32 @@ describe('wakes', () => {
     expect((await projectWakes()).length).toBe(before);
   });
 
-  it('wakes once for a stall, and never while it waits for the person', async () => {
+  it('starts stalled work over once by itself, tells the agent once, and stops the second time', async () => {
     const old = new Date(t.services.clock().getTime() - STALL_MS - 60_000).toISOString();
     const stalled = {
       state: 'landing' as const,
       approvedCommit: 'c'.repeat(40),
       handoffs: { landTold: 'c'.repeat(40), eventAt: old },
     };
-    // Waiting for the person's answer: not a stall.
-    const waiting = await aProject(stalled, {
+    // Waiting for the person's Go ahead holds the agent's word back, but not the work starting over.
+    const asked = await aProject(stalled, {
+      ask: { kind: 'sensitive', stepId: 'x', fingerprint: null, commit: 'c'.repeat(40), at: old },
+    });
+    const before = (await projectWakes()).length;
+    await projectsPass(t.services);
+    expect((await row(asked.projectId)).milestones[0]).toMatchObject({
+      state: 'running',
+      handoffs: { stalls: 1 },
+    });
+    expect((await projectWakes()).length).toBe(before);
+    await db()
+      .update(projects)
+      .set({ state: 'withdrawn', endedAt: t.services.clock() })
+      .where(eq(projects.id, asked.projectId));
+
+    // Questions sent to the person don't stop the work, so they don't hold it back either: a fresh builder starts from
+    // the commit that passed, and the agent hears of it once, however many passes.
+    const { projectId } = await aProject(stalled, {
       questions: [
         {
           id: 'q-1',
@@ -300,34 +317,29 @@ describe('wakes', () => {
         },
       ],
     });
-    const before = (await projectWakes()).length;
     await projectsPass(t.services);
-    expect((await projectWakes()).length).toBe(before);
-    expect(Object.keys((await row(waiting.projectId)).milestones[0]?.handoffs ?? {})).not.toContain(
-      `woke:stall:${old}`,
-    );
-    await db()
-      .update(projects)
-      .set({ state: 'withdrawn', endedAt: t.services.clock() })
-      .where(eq(projects.id, waiting.projectId));
-
-    // Waiting for the person's Go ahead: not a stall either.
-    const asked = await aProject(stalled, {
-      ask: { kind: 'sensitive', stepId: 'x', fingerprint: null, commit: 'c'.repeat(40), at: old },
+    await projectsPass(t.services);
+    const m = (await row(projectId)).milestones[0];
+    expect(m).toMatchObject({
+      state: 'running',
+      approvedCommit: null,
+      handoffs: { stalls: 1, backendHard: 1, backendResumeCommit: 'c'.repeat(40), fixWhy: 'stalled' },
     });
-    await projectsPass(t.services);
-    expect((await projectWakes()).length).toBe(before);
+    expect(Object.keys(m?.handoffs ?? {}).filter((k) => k.startsWith('woke:hard:backend:'))).toHaveLength(1);
+    expect((await projectWakes()).length).toBe(before + 1);
+
+    // The second stall stops the milestone and tells the person.
+    const [r] = await db().select().from(projects).where(eq(projects.id, projectId));
     await db()
       .update(projects)
-      .set({ state: 'withdrawn', endedAt: t.services.clock() })
-      .where(eq(projects.id, asked.projectId));
-
-    // Nothing for six hours and nobody to wait for: one wake, however many passes.
-    const { projectId } = await aProject(stalled);
+      .set({
+        milestones: (r?.milestones ?? []).map((x) => ({ ...x, handoffs: { ...x.handoffs, eventAt: old } })),
+      })
+      .where(eq(projects.id, projectId));
     await projectsPass(t.services);
-    await projectsPass(t.services);
-    expect((await projectWakes()).length).toBe(before + 1);
-    expect((await row(projectId)).milestones[0]?.handoffs[`woke:stall:${old}`]).toBeTruthy();
+    const stopped = await row(projectId);
+    expect(stopped).toMatchObject({ state: 'paused', pausedWhy: 'stalled' });
+    expect(stopped.milestones[0]?.state).toBe('failed');
   });
 
   it('wakes once per periodic check-in window and advances progressAt', async () => {
@@ -349,7 +361,7 @@ describe('wakes', () => {
     const woken = wakes.at(-1);
     if (!woken) throw new Error('no progress wake');
     const ctx = await buildDispatchContext(t.services, woken);
-    expect(ctx.project?.event).toContain('Periodic check-in');
+    expect(ctx.project?.event).toContain('Check-in');
     expect(ctx.project?.event).toContain('Running the tests');
   });
 

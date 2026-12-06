@@ -1,8 +1,9 @@
 /**
  * Failed tries of a milestone (docs/decisions/projects.md): a stage that didn't pass sends the same lead back up to
  * `MAX_FIX_TRIES`, then hands over automatically once to a fresh lead from the last pushed commit for `HANDOVER_TRIES`
- * more rounds before pausing; a try that ended unfinished starts the stage again with a new lead (three strikes); a
- * landing that didn't go through keeps what passed (three strikes).
+ * more rounds before pausing; a try that ended unfinished or stopped moving starts the stage again with a new lead
+ * (three hard tries, counted apart from the review and check rounds); a landing that didn't go through keeps what
+ * passed (three strikes).
  */
 import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
@@ -10,6 +11,7 @@ import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
 import {
   attemptOf,
   clearStage,
+  hardTriesOf,
   type LeadReport,
   MAX_FIX_TRIES,
   MAX_STAGE_FIXES,
@@ -31,11 +33,12 @@ export type StageFail =
   | 'base'
   /** Told to land, it didn't. */
   | 'landing'
-  /** Failed tries whose stage starts again with a new lead: the run ended unfinished, T3 Code refused the launch, or
-   * GitHub didn't have the commit to land. */
+  /** Hard tries, whose stage starts again with a new lead: the run ended unfinished, T3 Code refused the launch,
+   * GitHub didn't have the commit to land, or the work had no news for six hours. */
   | 'unfinished'
   | 'refused'
-  | 'gone';
+  | 'gone'
+  | 'stalled';
 
 /**
  * A stage that didn't pass (a failed review, red checks, a missed target, a commit GitHub doesn't have, a stage
@@ -90,28 +93,29 @@ export async function failStage(
 }
 
 /**
- * A failed try: counted on the stage, whose work starts again with a new lead; the third stops the milestone and pauses
- * the project for the person. Why, and what the lead said, are kept for the turn that tells the person.
+ * A hard try: counted on the stage apart from its review and check rounds, whose work starts again with a new lead;
+ * the third stops the milestone and pauses the project for the person. Why, and what the lead said, are kept for the
+ * turn that tells the person.
  */
 export async function failTry(
   tx: Tx,
   ctx: ApplyContext,
   project: ProjectRow,
   m: ProjectMilestone,
-  why: Extract<StageFail, 'unfinished' | 'refused' | 'gone'>,
+  why: Extract<StageFail, 'unfinished' | 'refused' | 'gone' | 'stalled'>,
   detail: string | null = null,
 ): Promise<'retry' | 'stopped'> {
   await endLeads(tx, ctx, project.id, m.stepId);
   const stage = m.stage ?? m.stages[0] ?? 'backend';
-  const fails = { ...m.fails, [stage]: (m.fails[stage] ?? 0) + 1 };
-  const stopped = stageTriesOf({ fails }, stage) >= MAX_TRIES;
+  const hard = hardTriesOf(m, stage) + 1;
+  const stopped = hard >= MAX_TRIES;
   const next: ProjectMilestone = {
     ...m,
-    fails,
     state: stopped ? 'failed' : 'running',
     approvedCommit: null,
     handoffs: {
       ...clearStage(m, stage),
+      [stageKey(stage, 'Hard')]: hard,
       // If T3 Code refused to check out a saved resume commit, drop it so the next try starts cleanly from previousDone/main.
       ...(why === 'refused' ? { [stageKey(stage, 'ResumeCommit')]: null } : {}),
       attempt: attemptOf(m) + 1,
@@ -174,6 +178,8 @@ export async function landingFailed(
       approvedCommit: null,
       handoffs: {
         ...clearStage({ ...m, handoffs }, s),
+        // Once the person lets it go on, the new lead starts from the work that passed, not from scratch.
+        ...(m.approvedCommit ? { [stageKey(s, 'ResumeCommit')]: m.approvedCommit } : {}),
         attempt: attemptOf(m) + 1,
         landFails: null,
         tell: null,
