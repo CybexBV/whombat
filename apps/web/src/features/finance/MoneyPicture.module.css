@@ -192,3 +192,17 @@ a.cell:focus-visible {
     padding: 14px 18px 16px;
   }
 }
+
+/* Yours to spend with an old bank balance's day right beside it (wraps under it on narrow screens). */
+.figRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+
+.age {
+  margin-bottom: 4px;
+  color: var(--warn-text);
+  font: 500 13px var(--font-sans);
+}

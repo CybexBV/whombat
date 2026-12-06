@@ -180,7 +180,14 @@ describe('Overview money picture, completeness, foreign bank balances and per-bu
       return res;
     });
 
-    await waitFor(() => expect(document.querySelector('[data-money-stale="2026-08-10"]')).toBeTruthy());
+    // The balance's day sits with the spending figure, which drops its cents while the balance is old.
+    const figure = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-money-figure]');
+      if (!el?.querySelector('[data-money-stale="2026-08-10"]'))
+        throw new Error('no stale day by the figure');
+      return el;
+    });
+    expect(figure.querySelector('[data-money-spendable]')?.textContent).not.toMatch(/[.,]\d{2}$/);
     const readiness = document.querySelector('[data-period-readiness="2026-Q3"]') as HTMLElement;
     expect(readiness).toBeTruthy();
     expect(
@@ -191,6 +198,81 @@ describe('Overview money picture, completeness, foreign bank balances and per-bu
     expect(readiness.querySelector('[data-readiness-item="differences"]')?.textContent).toContain('1');
     expect(readiness.querySelector('[data-readiness-item="vat-guesses"]')?.textContent).toContain('3');
     expect(readiness.querySelector('[data-export-package="2026-Q3"]')).toBeTruthy();
+  });
+});
+
+/** The seeded overview with one business's bank replaced. */
+function withBank(admin: string, bank: FinanceBusinessFigures['bank']) {
+  return async (call: RecordedCall, res: Response) => {
+    if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
+      const body = (await res.json()) as { businesses: FinanceBusinessFigures[] };
+      return jsonAnswer({
+        businesses: body.businesses.map((b) => (b.administrationId === admin ? { ...b, bank } : b)),
+      });
+    }
+    return res;
+  };
+}
+
+describe('Yours to spend says what it leaves out', () => {
+  it('works it out only from businesses whose bank is known and names the one left out', async () => {
+    const user = userEvent.setup();
+    open(
+      '/finance',
+      FINANCE_MONEY_PICTURE_MINOR,
+      withBank(TRADE, { amount: 0, at: null, accounts: 1, unexplained: null, withoutStatements: 1 }),
+    );
+    const row = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-money-not-counted]');
+      if (!el) throw new Error('no line naming the business left out');
+      return el.closest('[data-money-picture]') as HTMLElement;
+    });
+    const left = row.querySelector('[data-money-not-counted]') as HTMLElement;
+    expect(left.getAttribute('data-money-not-counted')).toBe(TRADE);
+    expect(left.textContent).toContain('Example Trading');
+    expect(left.querySelector('a[href*="/finance/import"]')).toBeTruthy();
+
+    // Why? adds up only Holding's money, tax and bills, and says Trading isn't in it.
+    await user.click(row.querySelector('[data-money-why]') as HTMLButtonElement);
+    const panel = row.querySelector('[data-money-why-panel]') as HTMLElement;
+    const spendable = Number(
+      row.querySelector('[data-money-spendable]')?.getAttribute('data-money-spendable'),
+    );
+    const total = panel.querySelector('[data-money-why-row="total"]')?.textContent ?? '';
+    expect(total.replace(/[^\d]/g, '')).toBe(String(Math.abs(spendable)));
+    expect(panel.querySelector('[data-money-why-note="no_statements"]')?.textContent).toContain(
+      'Example Trading',
+    );
+  });
+
+  it('says when an account without statements isn’t counted, for one business', async () => {
+    open(
+      `/finance?admin=${TRADE}`,
+      FINANCE_MONEY_PICTURE_MINOR,
+      withBank(TRADE, {
+        amount: 3_500_000,
+        at: '2026-09-20',
+        accounts: 2,
+        unexplained: null,
+        withoutStatements: 1,
+        fromBooks: 500_000,
+      }),
+    );
+    const line = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-money-accounts-not-counted]');
+      if (!el) throw new Error('no line about the account without statements');
+      return el;
+    });
+    expect(line.getAttribute('data-money-accounts-not-counted')).toBe('1');
+    expect(line.querySelector('a[href*="/finance/import"]')).toBeTruthy();
+    // The books' part never reaches Yours to spend.
+    const spendable = Number(
+      document.querySelector('[data-money-spendable]')?.getAttribute('data-money-spendable'),
+    );
+    expect(spendable).toBeLessThanOrEqual(3_000_000);
+    // The bank tile says which part of its figure the books give.
+    const tile = document.querySelector(`[data-finance-business="${TRADE}"] [data-finance-tile="bank"]`);
+    expect(tile?.textContent).toContain('from the books');
   });
 });
 
