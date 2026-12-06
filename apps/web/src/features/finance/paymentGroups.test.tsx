@@ -117,7 +117,7 @@ describe('a party’s waiting payments as one group on To do', () => {
     expect(refused.textContent).toContain(EN_FINANCE['fin.pr.why.document_fits']);
   });
 
-  it('asks the VAT on a customer’s payments and sends it for the group', async () => {
+  it('asks the VAT on a customer’s payments, never as a rule, and sends it for the group', async () => {
     const user = userEvent.setup();
     const { sent } = open('/finance/todo');
     const group = await card('iban:NL16BUNQ2034567890');
@@ -130,7 +130,10 @@ describe('a party’s waiting payments as one group on To do', () => {
       return el;
     });
     expect(first.dataset.answerChoice).toBe('customer_paid');
+    expect(dialog.querySelector('[data-remember-rule]')).toBeTruthy();
     await user.click(within(first).getByRole('button', { name: /A customer paid/ }));
+    // A customer's payment is never kept as a rule: its open panel hides the tick.
+    expect(dialog.querySelector('[data-remember-rule]')).toBeNull();
     await user.click(dialog.querySelector('[data-customer-paid-rate="9"]') as HTMLElement);
     await user.click(dialog.querySelector('[data-answer-submit="customer_paid"]') as HTMLElement);
     await waitFor(() => expect(sent('/group-answer')).toHaveLength(1));

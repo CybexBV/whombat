@@ -199,7 +199,7 @@ describe('the owner’s rules', () => {
     await kit.seedDossier({
       adminId,
       issueDate: '2026-05-01',
-      invoiceNumber: 'VT-2026-05',
+      invoiceNumber: 'INV-TEL-05',
       net: 2_000,
       vat: 420,
       vatRate: '21',
@@ -305,7 +305,7 @@ describe('payments to suppliers that send invoices', () => {
       adminId,
       counterpartyId: party,
       issueDate: '2026-02-01',
-      invoiceNumber: 'VP-2026-02',
+      invoiceNumber: 'INV-PRINT-02',
       net: 10_000,
       vat: 2_100,
       vatRate: '21',

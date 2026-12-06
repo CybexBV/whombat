@@ -184,6 +184,36 @@ explain it (`lines {amount}, total {amount}` · `regels {amount}, totaal {amount
 | Check these fields · Whombat isn’t sure it read these right. Check them. | Controleer deze velden · Whombat weet niet zeker of het deze goed las. Controleer ze. |
 | Paid by another business · {business} paid this. The invoice stays where it is. | Betaald door een ander bedrijf · {business} heeft dit betaald. De factuur blijft waar hij is. |
 
+**A party’s waiting payments, the owner’s rules and money in** (from session minor 107; `PaymentGroups.tsx`). Each
+group is a card in To do’s card slot, after the suppliers’ and businesses’ cards, with three of its payments, a tick
+on each once opened, the party’s last answer as its one button and the answer dialog behind the other; the quiet
+lines sit under the groups. A waiting payment’s row adds what Whombat knows to its line. The answer dialog has two
+answers for money in.
+
+| English | Nederlands |
+| --- | --- |
+| {name} · {n} payments · {total} · {months} | {name} · {n} betalingen · {total} · {months} |
+| One answer for all of them. Untick the ones that are different. | Eén antwoord voor allemaal. Vink uit wat anders is. |
+| Show all {n} · Choose which · Close the list | Toon alle {n} · Kies welke · Lijst sluiten |
+| What were these for? · Something else… | Waar waren deze voor? · Iets anders… |
+| Also for new payments from {name} | Ook voor nieuwe betalingen van {name} |
+| Whombat books them by itself. You see them on To do and can undo each one. | Whombat boekt ze dan zelf. Je ziet ze in Te doen en kunt ze een voor een terugdraaien. |
+| {n} payments weren’t answered and stay in To do: | {n} betalingen zijn niet beantwoord en blijven in Te doen: |
+| {shop} · card · {day} {time} | {shop} · pin · {day} {time} |
+| Last time: {answer} | Vorige keer: {answer} |
+| Probably a {name} invoice | Waarschijnlijk een factuur van {name} |
+| No invoice from {name} for this payment yet | Nog geen factuur van {name} voor deze betaling |
+| Add the invoice · There is no invoice · For my accountant | Factuur toevoegen · Er is geen factuur · Voor mijn accountant |
+| Your rule says {answer}, but this one is much larger | Je regel zegt {answer}, maar deze is veel hoger |
+| Your rules booked {n} payments since {day} · See them | Je regels boekten {n} betalingen sinds {day} · Bekijken |
+| {n} payments wait for their invoice | {n} betalingen wachten op hun factuur |
+| Booked by your rules · Undo puts a payment back in To do. Your rule stays. | Geboekt door je regels · Terugdraaien zet een betaling terug in Te doen. Je regel blijft. |
+| Undo · Taken back | Terugdraaien · Teruggedraaid |
+| What was this for? · Use this answer | Waar was dit voor? · Dit antwoord gebruiken |
+| A customer paid (the invoice isn’t in Whombat) · Booked as turnover. Choose the VAT on it. | Een klant betaalde (de factuur staat niet in Whombat) · Geboekt als omzet. Kies de btw erop. |
+| 21 % · 9 % · 0 % · I don’t know · Your accountant sorts it out. | 21 % · 9 % · 0 % · Weet ik niet · Je boekhouder zoekt het uit. |
+| A refund from a supplier · Booked back on a category, without VAT. Your accountant checks it. | Geld terug van een leverancier · Terug op een categorie, zonder btw. Je boekhouder kijkt het na. |
+
 ### 3 · Documents
 
 | English | Nederlands |
@@ -501,6 +531,17 @@ Open invoices, Balances and With your accountant:
 | You, from these books | Jij, vanuit deze boekhouding |
 | Someone else | Iemand anders |
 | Save · Cancel | Opslaan · Annuleren |
+
+*What Whombat does by itself* follows the bank link’s group (from session minor 107; `BankRulesSection.tsx`):
+
+| English | Nederlands |
+| --- | --- |
+| What Whombat does by itself | Wat Whombat zelf doet |
+| Payments Whombat books by itself, because you asked it to. Stopping a rule keeps what it booked. | Betalingen die Whombat zelf boekt, omdat jij dat vroeg. Stoppen laat staan wat al geboekt is. |
+| {party} · {answer} | {party} · {answer} |
+| {business} · Money out · Booked {n} payments · last on {day} | {business} · Geld eruit · {n} betalingen geboekt · laatst op {day} |
+| Stopped on {day} · Stop | Gestopt op {day} · Stoppen |
+| See what your rules booked | Bekijk wat je regels boekten |
 
 ### 10 · Inbox
 

@@ -6,7 +6,8 @@
  *   sales usually go to, else the turnover account of that rate, and the VAT due on the VAT payable account, so the
  *   return counts both. *I don't know* parks it on suspense for the accountant, like *For my accountant*.
  * - A supplier's refund goes back on the cost category the owner picks (where this party's bookings usually go first),
- *   without VAT: the refund's VAT, if any, is the accountant's to correct, and the accountant's list names it.
+ *   without VAT: the refund's VAT, if any, is the accountant's to correct, and its draft's origin says it was a refund
+ *   so the accountant's list can find it.
  *
  * Both are offered only once the release the box would go back to knows them (`financeMoneyInReady`), so an older
  * release never reads an answer it can't parse.

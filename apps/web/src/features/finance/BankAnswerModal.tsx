@@ -52,6 +52,8 @@ type ExpandableAnswer =
   | 'customer_paid'
   | 'supplier_refund';
 
+/** Answers a rule never takes: a customer's payment needs its invoice's VAT, a refund the accountant's check. */
+const NEVER_KEPT: ReadonlySet<string> = new Set(['customer_paid', 'supplier_refund']);
 export function BankAnswerModal({
   burrow,
   bankLine,
@@ -108,6 +110,8 @@ export function BankAnswerModal({
 
   // A party Whombat can tell apart (a name or an account) can have a rule; the box refuses one for a payment naming none.
   const canRemember = rulesOn && (bankLineName(bankLine) !== null || bankLine.counterpartyIban !== null);
+  // Money in that needs its invoice or the accountant's check is never kept as a rule, so its open panel hides the tick.
+  const rememberShown = canRemember && !(selected !== null && NEVER_KEPT.has(selected));
   const partyNamed = bankLineName(bankLine);
   const onRefused = (err: Error) => {
     if (financeRefusal(err)?.code === 'stale') void read.refetch();
@@ -116,10 +120,10 @@ export function BankAnswerModal({
   const submit = (body: FinanceBankAnswerBody) => {
     if (pending) return;
     // Ticked, the answer is kept as the owner's rule when it can be one (not Decide later, not money in).
-    const kept = remember && canRemember ? sameWayAnswerOf(body) : null;
+    const kept = remember && rememberShown ? sameWayAnswerOf(body) : null;
     const keeps = kept !== null && ruleAnswerAllowed(kept);
     const saidNo = () => {
-      if (remember && !keeps) toast.show(t('fin.pr.notRemembered'));
+      if (remember && rememberShown && !keeps) toast.show(t('fin.pr.notRemembered'));
     };
     const saved = () =>
       toast.show(partyNamed ? t('fin.pr.ruleSaved', { name: partyNamed }) : t('fin.pr.ruleSavedNoName'));
@@ -687,7 +691,7 @@ export function BankAnswerModal({
         </div>
       ) : null}
 
-      {canRemember && choices.length > 0 ? (
+      {rememberShown && choices.length > 0 ? (
         <RememberRule
           name={partyNamed}
           checked={remember}
