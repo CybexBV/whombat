@@ -5,6 +5,15 @@
   margin-right: auto;
 }
 
+/* On a phone it takes its own row, a full touch target, with Cancel and Save together under it. */
+@media (max-width: 480px) {
+  .linesLink {
+    flex-basis: 100%;
+    min-height: 44px;
+    text-align: left;
+  }
+}
+
 /* The checks before a booking exists: what was read from the invoice, not a pass. */
 .facts {
   padding: 12px 20px 0;

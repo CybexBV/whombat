@@ -129,8 +129,9 @@ export function PlainDraftForm({
               ))}
             </select>
           </div>
-          <div className={cx(fin.fld, fin.full, fin.vatGrid)}>
-            <span className={fin.fldLabel} id={`${id}-vat`}>
+          {/* Not a field wrapper: its label rule would turn each choice into a block. */}
+          <div className={cx(fin.full, fin.vatGrid)}>
+            <span className={fin.fldLabel} aria-hidden="true">
               {t('fin.plain.vat')}
             </span>
             <ChoiceList label={t('fin.plain.vat')} flush>
