@@ -38,6 +38,7 @@ import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
 import { badRequest, notFound } from '../../lib/errors';
 import { openItems } from '../booking/facts';
+import { vatGuessCount } from '../booking/suspense-clearing';
 import { financeError } from '../module';
 import { vatAccountantCsvRow } from '../vat-filing/csv';
 import { loadAdminVatSchemes } from '../vat-schemes';
@@ -223,6 +224,11 @@ export function formatOpenItemsCsv(items: readonly OpenItem[], exp: number): str
 /** The dated VAT scheme over a return's period, as `vatSchemeForRange` and `rangeIncludesKor` read it. */
 export type VatCsvScheme = { periodScheme: VatPeriodScheme | null; includesKor: boolean };
 
+/** The line the VAT and accountant files carry for bookings whose VAT is a guess, as the screens say it. */
+export function vatGuessesNote(count: number): string {
+  return `${count} ${count === 1 ? 'booking has' : 'bookings have'} VAT that is a guess: please check ${count === 1 ? 'it' : 'them'}.`;
+}
+
 export function formatVatCsv(
   vat: Pick<VatReport, 'rubrics'>,
   review: readonly { reason: string; lineId: string }[],
@@ -230,6 +236,8 @@ export function formatVatCsv(
   cashScheme: boolean | null,
   exp: number,
   scheme?: VatCsvScheme,
+  /** Bookings in the period whose VAT is a guess for the accountant to check (`vatGuessCount`). */
+  vatGuesses = 0,
 ): string {
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
   const periodScheme = scheme?.periodScheme;
@@ -240,9 +248,12 @@ export function formatVatCsv(
       ? periodScheme
       : (filing ?? null);
   const filingRow: Cell[][] = filingNote ? [['vat filing', label, null, null, null, null, filingNote]] : [];
+  const guessRow: Cell[][] =
+    vatGuesses > 0 ? [['vat guesses', null, null, null, null, vatGuesses, vatGuessesNote(vatGuesses)]] : [];
   return toCsv([
     ['rubric', 'base', 'vat', 'base whole euros', 'vat whole euros', 'lines', 'coverage'],
     ...filingRow,
+    ...guessRow,
     ...vat.rubrics.map((r) => [
       r.rubric,
       money(r.base),
@@ -330,6 +341,21 @@ export function formatAccountantCsv(
   }
   if (rep.korTurnoverNote) {
     noteRows.push(['note', null, null, null, null, null, null, null, null, null, KOR_NOTE]);
+  }
+  if ((rep.vatGuesses ?? 0) > 0) {
+    noteRows.push([
+      'note',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      vatGuessesNote(rep.vatGuesses ?? 0),
+    ]);
   }
   return toCsv([
     header,
@@ -575,6 +601,8 @@ async function csvOf(
         vatReturnWhole(db, administration, period),
         loadAdminVatSchemes(db, administration),
       ]);
+      // The bookings whose VAT is a guess, counted as the VAT return on screen counts them.
+      const guesses = await vatGuessCount(db, administration.id, vat.from, vat.to);
       if (review.length > limits.maxRows) tooManyLines();
       const filing = (administration.vatFiling as VatFiling | null) ?? null;
       const scheme: VatCsvScheme = {
@@ -582,7 +610,7 @@ async function csvOf(
         includesKor: rangeIncludesKor(schemes, vat.from, vat.to, filing, administration.startDate),
       };
       return {
-        csv: formatVatCsv(vat, review, filing, administration.vatCashScheme, exp, scheme),
+        csv: formatVatCsv(vat, review, filing, administration.vatCashScheme, exp, scheme, guesses),
         fileName: `finance-vat-${period}.csv`,
       };
     }
@@ -642,18 +670,31 @@ async function csvOf(
   return { csv: toCsv(rows), fileName: `finance-${name}.csv` };
 }
 
-/** A cost without a receipt: a row for each line of its posting but the bank's. */
+/** What a cost booked without a document is called in the file, and what the accountant should know of it. */
+const COST_ANSWER_CSV: Record<
+  Extract<AccountantReportItem, { kind: 'cost_answer' }>['answer'],
+  { section: string; words: string }
+> = {
+  receipt_lost: { section: 'cost without receipt (lost)', words: 'Booked as a cost: the receipt is lost.' },
+  no_receipt_kind: {
+    section: 'cost without receipt (none given)',
+    words: 'Booked as a cost: this kind of payment comes without a receipt.',
+  },
+  supplier_refund: {
+    section: 'refund from a supplier',
+    words: 'Booked back on a cost without VAT: check the VAT on its credit note.',
+  },
+};
+
+/** A cost without a receipt, or a supplier's refund booked back on one: a row for each line of its posting but the bank's. */
 function costAnswerCsvRows(
   item: Extract<AccountantReportItem, { kind: 'cost_answer' }>,
   money: (n: number | null) => string | null,
 ): Cell[][] {
-  const words = `${
-    item.answer === 'receipt_lost'
-      ? 'Booked as a cost: the receipt is lost.'
-      : 'Booked as a cost: this kind of payment comes without a receipt.'
-  }${item.edited ? ' Changed by hand.' : ''}`;
+  const { section, words: said } = COST_ANSWER_CSV[item.answer];
+  const words = `${said}${item.edited ? ' Changed by hand.' : ''}`;
   return item.lines.map((line) => [
-    item.answer === 'receipt_lost' ? 'cost without receipt (lost)' : 'cost without receipt (none given)',
+    section,
     item.entryDate,
     item.entryNumber,
     `${line.accountCode} ${line.accountName}`,
@@ -684,7 +725,9 @@ function accountantItemCsvRow(
         null,
         null,
         item.description,
-        item.isFallback ? 'Fallback suspense line' : 'Waiting for your accountant or for you',
+        `${item.isFallback ? 'Fallback suspense line' : 'Waiting for your accountant or for you'}${
+          item.vatGuess ? '. VAT is a guess: please check.' : ''
+        }`,
       ];
     case 'suspense_unpaired_memorial':
       return [

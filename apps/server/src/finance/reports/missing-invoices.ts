@@ -1,8 +1,9 @@
 /**
  * “Missing invoices” (docs/architecture/finance.md, “Payment groups and rules”): payments to suppliers that send
  * invoices, in a business over a span, that have no invoice. One still waiting past its two weeks, one the owner said
- * has none (*There is no invoice*, a cost answer) and one left to the accountant (*For my accountant*). The accountant's
- * package reads it; a payment still inside its two weeks isn't missing yet.
+ * has none (*There is no invoice*, a cost answer) and one set aside on suspense (*For my accountant*, or *Decide later*
+ * where the owner keeps the books). The accountant's package reads it; a payment still inside its two weeks isn't
+ * missing yet.
  */
 import type { FinanceDate, FinanceMissingInvoice } from '@whombat/core';
 import { invoiceAsksOn, isCostAnswer } from '@whombat/core/finance';
@@ -60,7 +61,8 @@ export async function missingInvoices(
       if (invoiceAsksOn(r.line.bookingDate) <= today && !fits.get(r.line.id)?.documentFits) state = 'waiting';
     } else if (r.origin?.kind === 'answer' && r.status !== 'superseded' && r.status !== 'rejected') {
       if (isCostAnswer(r.origin.answer)) state = 'no_invoice';
-      else if (r.origin.answer === 'for_accountant') state = 'for_accountant';
+      else if (r.origin.answer === 'for_accountant' || r.origin.answer === 'decide_later')
+        state = 'for_accountant';
     }
     if (!state) continue;
     out.push({
