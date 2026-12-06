@@ -797,7 +797,6 @@ export function answerCardLines(
   answers: readonly ReadyAnswer[],
   names: Names,
   locale: string | null,
-  agent: string,
 ): string[] {
   const t: Words = (key, vars) => tServer(locale, key, vars);
   const tp: Counted = (key, count, vars) => tpServer(locale, key, count, { ...vars, count });
@@ -822,7 +821,6 @@ export function answerCardLines(
     lines.push(t('finance.card.answers.each'));
     for (const g of many) for (const at of g.lines) lines.push((placed[at] as Placed).item);
   }
-  lines.push(t('finance.card.answers.after', { agent }));
   return lines;
 }
 
@@ -839,8 +837,8 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
     title: tpServer(ask.locale, 'finance.card.answers.title', count, { count }),
     question: t('finance.card.answers.question'),
     target: business ?? t('finance.card.finance'),
-    whatHappens: answerCardLines(input.answers, names, ask.locale, ask.agent),
-    explainer: t('finance.card.explainer', { agent: ask.agent }),
+    whatHappens: answerCardLines(input.answers, names, ask.locale),
+    explainer: `${t('finance.card.explainer', { agent: ask.agent })} ${t('finance.card.answers.after')}`,
     cardText: tpServer(ask.locale, 'finance.card.answers.ask', count, { count }),
     // What the yes does is the answers as the box read them when they were proposed; the names are what the card
     // wrote them with, so a business or a category renamed since asks again.

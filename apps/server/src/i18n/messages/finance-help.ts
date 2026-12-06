@@ -14,17 +14,20 @@ export const FINANCE_HELP = splitPairs({
   'finance.card.answers.question': ['Use these answers?', 'Deze antwoorden gebruiken?'],
   'finance.card.answers.ask': [
     {
-      one: 'I put your answer on one card. Check it and say yes.',
-      other: 'I put your {count} answers on one card. Check them and say yes.',
+      one: 'I put your answer on one card. Check it and say yes. To change it, say no and tell me how.',
+      other:
+        'I put your {count} answers on one card. Check them and say yes. To change one, say no and tell me which.',
     },
     {
-      one: 'Ik heb je antwoord op één kaart gezet. Kijk het na en zeg ja.',
-      other: 'Ik heb je {count} antwoorden op één kaart gezet. Kijk ze na en zeg ja.',
+      one: 'Ik heb je antwoord op één kaart gezet. Kijk het na en zeg ja. Wil je het anders? Zeg nee en vertel me hoe.',
+      other:
+        'Ik heb je {count} antwoorden op één kaart gezet. Kijk ze na en zeg ja. Wil je er een anders? Zeg nee en vertel me welke.',
     },
   ],
+  // In the card's explainer, after what every Finance card says.
   'finance.card.answers.after': [
-    'Each answer is used as your own tap would. One that changed since is left as it is. To change one, say no and tell {agent} which.',
-    'Elk antwoord wordt gebruikt zoals je eigen tik. Wat intussen veranderd is, blijft zoals het is. Wil je er een anders? Zeg nee en vertel {agent} welke.',
+    'Each answer is used as your own tap would. One that changed since is left as it is.',
+    'Elk antwoord wordt gebruikt zoals je eigen tik. Wat intussen veranderd is, blijft zoals het is.',
   ],
   'finance.card.answers.each': ['One by one:', 'Een voor een:'],
 
