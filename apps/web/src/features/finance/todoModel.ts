@@ -18,12 +18,14 @@ import type {
   FinanceWhoFrom,
   PeriodKey,
   SamePurchaseReason,
+  VatRubric,
 } from '@whombat/core';
 import {
   administrationActiveOn,
   bankLineName,
   extractTaxPaymentReference,
   readCardPayment,
+  rubricColumns,
   suspenseAnswerFor,
 } from '@whombat/core/finance';
 import { copyQuestion } from './copyModel';
@@ -148,7 +150,9 @@ const QUIET_KINDS: ReadonlySet<TodoAction['kind']> = new Set(['not_invoice', 'pr
  * A row's one main button (the likeliest answer) and the rest, for its ⋯ menu, with *Open* last. The likeliest: a
  * payment booked with its invoice, the answer a payment's own words make sure of, the suggested supplier or rate, *Book*;
  * the business Whombat thinks likely (else *Choose…* with every business); on a payment nothing fits, “What was this
- * for?” before *Pays an invoice*; else the row's first answer, but *Open* before one that only puts it aside.
+ * for?” before *Pays an invoice*; else the row's first answer, but *Open* before one that only puts it aside. A payment
+ * to a supplier that sends invoices keeps *Add the invoice* first: the invoice most likely exists, and “There is no
+ * invoice” would give up its VAT.
  */
 export function rowButtons(actions: readonly TodoAction[]): RowButtons {
   const routes = actions.filter((a): a is RouteAction => a.kind === 'route');
@@ -162,14 +166,47 @@ export function rowButtons(actions: readonly TodoAction[]): RowButtons {
   const first = rest[0];
   const strong = FIRST_KINDS.map((k) => rest.find((a) => a.kind === k)).find((a) => a !== undefined);
   const quick = rest.find((a) => a.kind === 'quick_answer');
+  const addsInvoice = first?.kind === 'add_receipt' && first.label !== undefined;
   const primary: TodoAction | null =
     strong ??
-    (quick && (first?.kind === 'pays_item' || first?.kind === 'add_receipt') ? quick : null) ??
+    (quick && !addsInvoice && (first?.kind === 'pays_item' || first?.kind === 'add_receipt')
+      ? quick
+      : null) ??
     (first && QUIET_KINDS.has(first.kind) && open[0] ? open[0] : null) ??
     first ??
     open[0] ??
     null;
   return { primary, more: [...rest, ...open].filter((a) => a !== primary) };
+}
+
+/** The walk's big buttons: the main answer and at most this many others. */
+const REVIEW_OTHERS = 2;
+
+/** A row as a card of the walk: the answers shown big, and the rest under *More answers*. */
+export interface ReviewButtons {
+  big: TodoAction[];
+  more: TodoAction[];
+}
+
+/**
+ * A row's answers in the walk, one card at a time: the main answer big (with no likely business, up to three
+ * businesses), then at most two likely others; the rest under *More answers*, always with the ones that only put it
+ * aside (*Reject*, *Not an invoice*, *Private*, *Not to book*), as the list keeps them off its main button. *Open* is
+ * the card's own link and isn't among them.
+ */
+export function reviewButtons(actions: readonly TodoAction[]): ReviewButtons {
+  const { primary, more } = rowButtons(actions);
+  const rest = more.filter((a) => a.kind !== 'open');
+  const main: TodoAction[] =
+    primary?.kind === 'choose' ? primary.routes : primary && primary.kind !== 'open' ? [primary] : [];
+  const routesBig = main.slice(0, REVIEW_OTHERS + 1);
+  const routesLeft = main.slice(REVIEW_OTHERS + 1);
+  const room = primary?.kind === 'choose' ? 0 : REVIEW_OTHERS;
+  const others = rest.filter((a) => !QUIET_KINDS.has(a.kind)).slice(0, room);
+  return {
+    big: [...routesBig, ...others],
+    more: [...routesLeft, ...rest.filter((a) => !others.includes(a))],
+  };
 }
 
 /** What a payment on the Bank tab can take, as `bankLineActions` reads it. */
@@ -282,6 +319,8 @@ export interface TodoContext {
   account?: (administrationId: string, code: string) => { name: string; type: string } | null;
   /** An account as the owner's screens name it (`accountNames.ts`); its own name when left out. */
   accountName?: (account: { code: string; name: string }) => string;
+  /** This browser's *Show account numbers*: off (or left out) keeps account and box numbers off the rows. */
+  accountNumbers?: boolean;
   /** Whether the box takes Private as the answer which business a document is for. */
   privateOn?: boolean;
   /** Whether the box speaks Finance guards (session minor 36+): false keeps the earlier subtitle. */
@@ -1046,7 +1085,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   }
   if (item.difference) {
     const d = item.difference;
-    const what = t(`fin.todo.diff.${d.scope}`, { key: d.key });
+    const what = differenceWhat(d, ctx);
     const line = [
       t('fin.todo.diffLine', { what, difference: ctx.money(d.ours - d.theirs, 'EUR') }),
       admin(d.administrationId)?.name,
@@ -1056,6 +1095,32 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     return row(line, openAction);
   }
   return row('', openAction);
+}
+
+/**
+ * What a difference with the accountant is about, as the owner's screens say it: a VAT return's line by its name on the
+ * return (“VAT you can claim back”, with its column when the line has two), an account by its plain name once the chart
+ * is read. Numbers only with *Show account numbers* on; before the chart is read, “A category”.
+ */
+function differenceWhat(d: NonNullable<FinanceTodoItem['difference']>, ctx: TodoContext): string {
+  const { t } = ctx;
+  if (d.scope === 'vat_rubric') {
+    const rubric = d.key.split('.')[0] ?? d.key;
+    const columns = rubricColumns(rubric as VatRubric);
+    const name = t(`fin.rub.${rubric}`);
+    const column =
+      columns.base && columns.vat
+        ? t(d.key.endsWith('.base') ? 'fin.rep.col.turnover' : 'fin.rep.col.vat')
+        : null;
+    const named = column ? `${name} · ${column}` : name;
+    return ctx.accountNumbers ? `${rubric} ${named}` : named;
+  }
+  const chart = ctx.account?.(d.administrationId, d.key);
+  if (chart) {
+    const account = { code: d.key, name: chart.name };
+    return ctx.accountName ? ctx.accountName(account) : chart.name;
+  }
+  return ctx.accountNumbers ? t('fin.todo.diff.account', { key: d.key }) : t('fin.todo.diff.category');
 }
 
 /** What a `ready` dossier without a draft says in To do, and the action that settles it when there is one. */

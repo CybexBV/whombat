@@ -16,6 +16,7 @@ import {
   type BankLineFacts,
   bankLineActions,
   purchasePairBody,
+  reviewButtons,
   rowButtons,
   type TodoAction,
   type TodoContext,
@@ -1337,5 +1338,139 @@ describe('a payment on the Bank tab', () => {
     expect(
       bankLineActions(facts({ blocked: true, canOwnTransfer: false, line: line() })).map((a) => a.kind),
     ).toEqual(['ignore']);
+  });
+});
+
+describe('a payment that waits for its invoice', () => {
+  const waiting = item({
+    group: 'choice',
+    kind: 'bank_line',
+    bankLine: line({ canAnswer: true, canPaysItem: true }),
+    paymentHint: {
+      bankLineId: 'fbn_1',
+      last: null,
+      rule: null,
+      invoice: { name: 'Voorbeeld Hosting B.V.', asksOn: '2027-04-24' },
+    },
+  });
+  const on = { ...ctx, answersOn: true, paysItemOn: true, receiptsOn: true, today: '2027-05-01' };
+
+  it('keeps Add the invoice as the main button, and There is no invoice under ⋯', () => {
+    const { primary, more } = rowButtons(todoRow(waiting, on).actions);
+    expect(primary).toMatchObject({ kind: 'add_receipt', label: 'fin.pr.addInvoice' });
+    expect(more).toContainEqual(expect.objectContaining({ kind: 'quick_answer', label: 'fin.pr.noInvoice' }));
+  });
+
+  it('still answers “What was this for?” first on a payment that only might pay an invoice', () => {
+    const bank = line();
+    expect(
+      rowButtons([
+        { kind: 'add_receipt', bankLine: bank },
+        { kind: 'quick_answer', bankLine: bank },
+      ]).primary?.kind,
+    ).toBe('quick_answer');
+  });
+});
+
+describe('a row as one card of the walk', () => {
+  const bank = line();
+  const open: TodoAction = { kind: 'open', target: { tab: 'bank', search: {} } };
+  const kinds = (b: ReturnType<typeof reviewButtons>) => ({
+    big: b.big.map((a) => a.kind),
+    more: b.more.map((a) => a.kind),
+  });
+
+  it('shows the main answer and at most two others big, and puts the ones that set aside under More answers', () => {
+    const b = reviewButtons([
+      { kind: 'pays_item', bankLine: bank },
+      { kind: 'add_receipt', bankLine: bank },
+      { kind: 'quick_answer', bankLine: bank },
+      { kind: 'suspense_answer', bankLineId: bank.id, answer: 'for_accountant', expectedDraft: null },
+      { kind: 'ignore', bankLineId: bank.id },
+      open,
+    ]);
+    expect(kinds(b)).toEqual({
+      big: ['quick_answer', 'pays_item', 'add_receipt'],
+      more: ['suspense_answer', 'ignore'],
+    });
+  });
+
+  it('never shows Reject, Not an invoice or Private big beside the main answer', () => {
+    const b = reviewButtons([
+      { kind: 'book', proposal: { id: 'fpr_1', version: 1 } },
+      { kind: 'reject', proposal: { id: 'fpr_1', version: 1 } },
+      { kind: 'not_invoice', dossierId: 'fds_1' },
+      { kind: 'private', dossierId: 'fds_1' },
+      open,
+    ]);
+    expect(kinds(b)).toEqual({ big: ['book'], more: ['reject', 'not_invoice', 'private'] });
+  });
+
+  it('shows the businesses big when none is the likely one, up to three', () => {
+    const route = (administrationId: string): TodoAction => ({
+      kind: 'route',
+      dossierId: 'fds_1',
+      administrationId,
+      label: administrationId,
+      suggested: false,
+    });
+    const b = reviewButtons([
+      route('fad_a'),
+      route('fad_b'),
+      route('fad_c'),
+      route('fad_d'),
+      { kind: 'private', dossierId: 'fds_1' },
+    ]);
+    expect(b.big.map((a) => (a.kind === 'route' ? a.administrationId : a.kind))).toEqual([
+      'fad_a',
+      'fad_b',
+      'fad_c',
+    ]);
+    expect(kinds(b).more).toEqual(['route', 'private']);
+  });
+});
+
+describe('a difference with the accountant, in plain words', () => {
+  const difference = (scope: 'account' | 'vat_rubric', key: string) =>
+    item({
+      kind: 'difference',
+      difference: {
+        id: 'fdf_1',
+        administrationId: 'fad_hold',
+        period: '2027-Q1',
+        scope,
+        key,
+        ours: 132300,
+        theirs: 136800,
+        status: 'open',
+        explanation: null,
+        explainedAt: null,
+      },
+    });
+
+  it('names a box of the VAT return by its line on the return, without its number', () => {
+    const row = todoRow(difference('vat_rubric', '5b'), ctx);
+    expect(row.line).toContain('fin.rub.5b');
+    expect(row.line).not.toContain('"key"');
+    expect(row.line).not.toContain('fin.todo.diff.vat_rubric');
+    const turnover = todoRow(difference('vat_rubric', '1a.base'), ctx);
+    expect(turnover.line).toContain('fin.rub.1a');
+    expect(turnover.line).toContain('fin.rep.col.turnover');
+  });
+
+  it('names an account by its plain name once the chart is read, and never by its number while numbers are off', () => {
+    const named = todoRow(difference('account', '1520'), {
+      ...ctx,
+      account: (_admin, code) => (code === '1520' ? { name: 'VAT to claim back', type: 'asset' } : null),
+      accountName: (a) => `plain:${a.name}`,
+    });
+    expect(named.line).toContain('plain:VAT to claim back');
+    expect(named.line).not.toContain('1520');
+    const unread = todoRow(difference('account', '1520'), { ...ctx, accountNumbers: false });
+    expect(unread.line).not.toContain('1520');
+    expect(unread.line).toContain('fin.todo.diff.category');
+    // With account numbers on, the number may show.
+    const numbers = todoRow(difference('account', '1520'), { ...ctx, accountNumbers: true });
+    expect(numbers.line).toContain('1520');
   });
 });

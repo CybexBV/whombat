@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { afterAcmeArrived } from './todoTestKit';
 
 pinMockDate();
 
@@ -25,13 +26,16 @@ type TodoBody = Record<string, unknown> & {
   vatLines?: { administrationId: string; due: string | null }[];
 };
 
-/** The seeded world, its To do's first page changed by `todo`. */
+/**
+ * The seeded world after the owner said when Acme's invoice arrived (its draft is one of the three ready to book), its
+ * To do's first page changed by `todo`.
+ */
 function open(url: string, todo?: (body: TodoBody) => TodoBody) {
   const world = recordingWorld({ finance: 'seeded' }, async (call, res) => {
     if (!todo || call.method !== 'GET' || !call.path.endsWith('/finance/todo')) return res;
     return jsonAnswer(todo((await res.json()) as TodoBody));
   });
-  const app = renderApp(url, mockedServices(world.fetch));
+  const app = renderApp(url, mockedServices(afterAcmeArrived(world.fetch)));
   return { ...world, app };
 }
 
@@ -197,5 +201,122 @@ describe('To do one card at a time', () => {
     await waitFor(() => expect(calls.some((c) => c.path.endsWith('/route'))).toBe(true));
     await waitFor(() => expect(card()?.dataset.todoRow).not.toBe(key));
     expect(Number(at()?.dataset.reviewAt ?? 0)).toBeGreaterThan(Number(before));
+  });
+});
+
+describe('the walk’s answers and count', () => {
+  const card = () => document.querySelector<HTMLElement>('[data-review-card]');
+  const at = () => document.querySelector<HTMLElement>('[data-review-at]');
+  const QUIET = ['ignore', 'reject', 'not_invoice', 'private'];
+
+  it('shows the main answer and at most two others big, the ones that set aside under More answers', async () => {
+    const user = userEvent.setup();
+    open('/finance/todo/review');
+    await waitFor(() => expect(card()).not.toBeNull());
+    let rows = 0;
+    let quietUnder = 0;
+    for (let i = 0; i < 40 && !document.querySelector('[data-review-done]'); i += 1) {
+      const c = card() as HTMLElement;
+      if (c.dataset.reviewCard === 'row') {
+        rows += 1;
+        const acts = c.querySelector('[data-review-acts]') as HTMLElement;
+        const big = [...acts.querySelectorAll<HTMLElement>(':scope > [data-todo-action]')];
+        expect(big.length).toBeLessThanOrEqual(3);
+        for (const b of big.slice(1)) expect(QUIET).not.toContain(b.dataset.todoAction);
+        const more = acts.querySelector<HTMLElement>('[data-todo-more]');
+        if (more) {
+          await user.click(more);
+          const items = within(c).getAllByRole('menuitem');
+          quietUnder += items.filter((m) => QUIET.includes(m.dataset.todoAction ?? '')).length;
+          await user.keyboard('{Escape}');
+        }
+      }
+      await user.click(document.querySelector('[data-review-skip]') as HTMLElement);
+    }
+    expect(rows).toBeGreaterThan(3);
+    expect(quietUnder).toBeGreaterThan(0);
+  });
+
+  it('counts a payment group once', async () => {
+    const line = {
+      id: 'fbn_walkgroup1',
+      administrationId: 'fad_fxholding',
+      bankAccountId: 'fbk_walkgroup',
+      statementId: 'fsm_walkgroup',
+      bookingDate: '2026-09-14',
+      valueDate: '2026-09-14',
+      amount: -7_636,
+      currency: 'EUR',
+      counterpartyName: 'Voorbeeld Telecom B.V.',
+      counterpartyIban: 'NL02ABNA0123456789',
+      description: 'Abonnement',
+      endToEndId: null,
+      status: 'new',
+      proposalId: null,
+    };
+    const group = {
+      key: 'fad_fxholding|out|EUR|iban:NL02ABNA0123456789',
+      administrationId: 'fad_fxholding',
+      name: 'Voorbeeld Telecom B.V.',
+      direction: 'out',
+      currency: 'EUR',
+      waiting: 2,
+      total: -15_272,
+      from: '2026-08-14',
+      to: '2026-09-14',
+      line,
+      lines: [
+        { id: 'fbn_walkgroup0', bookingDate: '2026-08-14', amount: -7_636, description: 'Abonnement' },
+        { id: 'fbn_walkgroup1', bookingDate: '2026-09-14', amount: -7_636, description: 'Abonnement' },
+      ],
+      hint: { bankLineId: line.id, last: null, rule: null, invoice: null },
+    };
+    const about = async () => {
+      await waitFor(() => expect(at()).not.toBeNull());
+      return Number(at()?.dataset.reviewAbout);
+    };
+    open('/finance/todo/review');
+    const without = await about();
+    cleanup();
+    // The box counts each group as one choice, and sends the group beside its rows.
+    open('/finance/todo/review', (body) => {
+      const counts = body.counts as { choice: number };
+      return { ...body, counts: { ...counts, choice: counts.choice + 1 }, paymentGroups: [group] };
+    });
+    await waitFor(() => expect(document.querySelector('[data-review-at]')).not.toBeNull());
+    expect(await about()).toBe(without + 1);
+  });
+});
+
+describe('a row’s ⋯ menu', () => {
+  it('is named after its row, takes focus, moves with the arrow keys and gives focus back on Escape', async () => {
+    const user = userEvent.setup();
+    open('/finance/todo');
+    const more = await waitFor(() => {
+      const all = [...document.querySelectorAll<HTMLElement>('[data-todo-row] [data-todo-more]')];
+      if (all.length < 2) throw new Error('no rows yet');
+      return all;
+    });
+    const names = more.map((m) => m.getAttribute('aria-label') ?? '');
+    expect(new Set(names).size).toBe(names.length);
+    const button = more[0] as HTMLElement;
+    const row = button.closest('[data-todo-row]') as HTMLElement;
+    const title = row.querySelector('[data-todo-title], b, a')?.textContent ?? '';
+    expect(button.getAttribute('aria-label')).toContain(title.trim());
+
+    await user.click(button);
+    const items = within(row).getAllByRole('menuitem');
+    expect(document.activeElement).toBe(items[0]);
+    if (items.length > 1) {
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(items[1]);
+      await user.keyboard('{ArrowUp}');
+      expect(document.activeElement).toBe(items[0]);
+      await user.keyboard('{End}');
+      expect(document.activeElement).toBe(items.at(-1));
+    }
+    await user.keyboard('{Escape}');
+    expect(within(row).queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 });

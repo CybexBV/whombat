@@ -15,7 +15,7 @@ import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import { openMore, openTodoFolds } from './todoTestKit';
+import { openMore, openTodoFolds, press } from './todoTestKit';
 
 pinMockDate();
 
@@ -66,9 +66,14 @@ describe('a party’s waiting payments as one group on To do', () => {
     expect(group.querySelector('[data-payment-hint]')?.textContent).toContain('Telephone and internet');
     expect(group.querySelector('[data-remember-rule]')?.getAttribute('data-remember-rule')).toBe('off');
 
+    // “Untick” only where the ticks show.
+    const untick = EN_FINANCE['fin.pr.untick'];
+    expect(group.querySelectorAll('[data-group-line] input[type="checkbox"]')).toHaveLength(0);
+    expect(group.textContent).not.toContain(untick);
     // Open the list and leave the oldest out.
     await user.click(within(group).getByRole('button', { name: /Show all/ }));
     const ticks = within(group).getAllByRole('checkbox');
+    expect(group.textContent).toContain(untick);
     const lines = [...group.querySelectorAll<HTMLElement>('[data-group-line]')].map(
       (l) => l.dataset.groupLine,
     );
@@ -183,14 +188,14 @@ describe('a party’s waiting payments as one group on To do', () => {
       if (!el) throw new Error('no asking row yet');
       return el;
     });
-    // “There is no invoice” is the row's main button; the other two wait under ⋯.
-    expect(within(row).getByRole('button', { name: EN_FINANCE['fin.pr.noInvoice'] })).toBeTruthy();
+    // *Add the invoice* is the row's main button (it most likely exists); the other two wait under ⋯.
+    expect(within(row).getByRole('button', { name: EN_FINANCE['fin.pr.addInvoice'] })).toBeTruthy();
     const more = await openMore(user, row);
-    expect(within(more).getByRole('menuitem', { name: EN_FINANCE['fin.pr.addInvoice'] })).toBeTruthy();
+    expect(within(more).getByRole('menuitem', { name: EN_FINANCE['fin.pr.noInvoice'] })).toBeTruthy();
     expect(within(more).getByRole('menuitem', { name: EN_FINANCE['fin.ans.for_accountant'] })).toBeTruthy();
   });
 
-  it('offers “no invoice” first for a missing invoice, and keeps the rule after one answer when ticked', async () => {
+  it('offers “no invoice” first in its menu for a missing invoice, and keeps the rule after one answer when ticked', async () => {
     const user = userEvent.setup();
     const { sent } = open('/finance/todo');
     const row = await waitFor(() => {
@@ -200,7 +205,7 @@ describe('a party’s waiting payments as one group on To do', () => {
       if (!el) throw new Error('no asking row yet');
       return el;
     });
-    await user.click(within(row).getByRole('button', { name: EN_FINANCE['fin.pr.noInvoice'] }));
+    await press(user, row, EN_FINANCE['fin.pr.noInvoice']);
     const dialog = await screen.findByRole('dialog');
     const first = await waitFor(() => {
       const el = dialog.querySelector<HTMLElement>('[data-answer-choice]');

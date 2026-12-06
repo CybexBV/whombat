@@ -49,6 +49,7 @@ import { useState } from 'react';
 import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useAccountLabel } from './accountNames';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkLine, useBankLinks } from './BankLink';
 import { EditDraft } from './EditDraft';
@@ -451,6 +452,7 @@ function BankRow({
   const [paying, setPaying] = useState(false);
   const [answering, setAnswering] = useState(false);
   const [receipting, setReceipting] = useState(false);
+  const accountName = useAccountLabel();
   const ignored = line.status === 'ignored';
   const refused = proposal?.refuses === true;
   const ready = !!proposal && proposal.status === 'draft' && proposal.problems.length === 0 && !refused;
@@ -568,7 +570,7 @@ function BankRow({
   ));
   // A card payment's shop as its name and its moment below, and the hints, on a waiting payment (from the payment rules
   // minor, which sends the hints).
-  const pw = paymentWords(fmt);
+  const pw = paymentWords(fmt, accountName);
   const shop = hint ? cardShopName(line) : null;
   const card = hint ? cardMomentWords(line.description, line.bookingDate, pw) : null;
   const hintsView = !proposal
@@ -698,6 +700,7 @@ function BankRow({
             pending={act.isPending || bankAnswer.isPending || approve.isPending || reject.isPending}
             onRun={onRun}
             look={bankLook(fmt)}
+            name={shop ?? bankLineName(line) ?? t('fin.bank.unknownWho')}
             fmt={fmt}
           />
         </span>

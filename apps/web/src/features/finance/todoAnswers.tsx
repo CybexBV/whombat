@@ -31,12 +31,12 @@ import {
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Ellipsis } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
-import { useAccountLabel } from './accountNames';
+import { useAccountLabel, useAccountNumbers } from './accountNames';
 import { BankAnswerModal } from './BankAnswerModal';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
@@ -499,19 +499,22 @@ export function ActionButton({
 
 /**
  * A row's buttons: its one main button and ⋯ with the rest. A business choice without a likely one is one *Choose…*
- * listing the businesses. Every button is 44 px high at phone width.
+ * listing the businesses. Every button is 44 px high at phone width. `name` (the row's title) names its ⋯ for screen
+ * readers, so a list of rows doesn't read as many identical “More answers”.
  */
 export function TodoButtons({
   buttons,
   pending,
   onRun,
   look,
+  name,
   fmt,
 }: {
   buttons: RowButtons;
   pending: boolean;
   onRun: (a: TodoAction) => void;
   look?: ButtonLook | undefined;
+  name?: string | undefined;
   fmt: FinanceFormat;
 }) {
   const { primary, more } = buttons;
@@ -532,7 +535,7 @@ export function TodoButtons({
       ) : null}
       {more.length > 0 ? (
         <MoreMenu
-          label={fmt.t('fin.calm.more')}
+          label={moreLabel(name, fmt)}
           items={more}
           pending={pending}
           onRun={onRun}
@@ -544,9 +547,19 @@ export function TodoButtons({
   );
 }
 
+/** A row's ⋯ as screen readers hear it: “More answers for {row}”, or just “More answers” without a name. */
+export function moreLabel(name: string | null | undefined, fmt: FinanceFormat): string {
+  const what = name?.trim();
+  return what ? fmt.t('fin.calm.moreFor', { what }) : fmt.t('fin.calm.more');
+}
+
+const MENU_ITEMS = '[role="menuitem"]';
+
 /**
- * A menu of answers: ⋯ (or *Choose…* with the businesses, the likely one first). Closes on a choice, Escape or a press
- * outside it; its items are real buttons and links.
+ * A menu of answers: ⋯ (or *Choose…* with the businesses, the likely one first, or the walk's *More answers*). It works
+ * as the app's other menus do (`ContextMenu`): opening puts focus on its first item, the arrow keys, Home and End move
+ * between its items, and Escape or Tab closes it with focus back on its button; a press outside closes it too. Its
+ * items are real buttons and links.
  */
 export function MoreMenu({
   label,
@@ -556,6 +569,8 @@ export function MoreMenu({
   look,
   fmt,
   chooser,
+  text,
+  big,
 }: {
   label: string;
   items: readonly TodoAction[];
@@ -565,43 +580,84 @@ export function MoreMenu({
   fmt: FinanceFormat;
   /** *Choose…*: the label shows; else ⋯ with the label for screen readers. */
   chooser?: boolean;
+  /** Words shown on the button instead of ⋯ (the walk's *More answers*); `label` stays its full name. */
+  text?: string;
+  /** The walk's big button. */
+  big?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLSpanElement>(null);
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) button.current?.focus();
+  };
   useEffect(() => {
     if (!open) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !wrap.current?.contains(e.target as Node))
-        setOpen(false);
+    menu.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
+    const outside = (e: Event) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', close);
+    // Escape while focus is still on the button (the menu takes it on open; a press may have moved it).
+    const onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      if (wrap.current?.contains(document.activeElement)) button.current?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', onEscape);
     return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', onEscape);
     };
   }, [open]);
+  const onKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
+    const all = [...(menu.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? [])];
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const move = (to: number) => {
+      event.preventDefault();
+      all[(to + all.length) % all.length]?.focus();
+    };
+    if (event.key === 'ArrowDown') move(at + 1);
+    else if (event.key === 'ArrowUp') move(at - 1);
+    else if (event.key === 'Home') move(0);
+    else if (event.key === 'End') move(all.length - 1);
+    else if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    }
+  };
   const sorted = chooser
     ? [...items].sort(
         (a, b) =>
           Number((b as RouteAction).suggested ?? false) - Number((a as RouteAction).suggested ?? false),
       )
     : items;
+  const shown = chooser ? label : text;
   return (
-    <span className={cx(fin.menuWrap, calm.menuWrap, !chooser && calm.moreWrap)} ref={wrap}>
+    <span className={cx(fin.menuWrap, calm.menuWrap, !chooser && !text && calm.moreWrap)} ref={wrap}>
       <button
+        ref={button}
         type="button"
-        className={cx(fin.btn, fin.small, !chooser && calm.moreBtn)}
+        className={cx(fin.btn, big ? calm.bigBtn : fin.small, !chooser && !text && calm.moreBtn)}
         aria-expanded={open}
         aria-haspopup="menu"
         {...(chooser ? { 'data-todo-choose': '' } : { 'aria-label': label, 'data-todo-more': '' })}
         disabled={pending}
         onClick={() => setOpen((o) => !o)}
       >
-        {chooser ? label : <Icon icon={Ellipsis} size={18} />}
+        {shown ?? <Icon icon={Ellipsis} size={18} />}
       </button>
       {open ? (
-        <span className={cx(fin.menu, calm.menu)} role="menu">
+        <span
+          ref={menu}
+          className={cx(fin.menu, calm.menu)}
+          role="menu"
+          aria-label={label}
+          onKeyDown={onKeyDown}
+        >
           {sorted.map((a) =>
             a.kind === 'open' || a.kind === 'settings' ? (
               <TargetLink
@@ -617,10 +673,12 @@ export function MoreMenu({
                 key={actionKey(a)}
                 type="button"
                 role="menuitem"
+                tabIndex={-1}
                 {...actionData(a)}
                 {...look?.data?.(a)}
                 onClick={() => {
-                  setOpen(false);
+                  // Back on the button first, so a form the answer opens gives focus back there when it closes.
+                  close(true);
                   onRun(a);
                 }}
               >
@@ -726,9 +784,11 @@ export function useTodoContext(
   const { words } = useTheAgent(burrow);
   const protocol = useSessionProtocol();
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
-  // From the Finance guards minor, To do carries each draft's account code and name from the server.
-  const charts = useCharts(burrow, guardsOn ? [] : items);
+  // From the Finance guards minor, To do carries each draft's account code and name from the server; a difference with
+  // the accountant carries only its account's number, so its business's chart names it.
+  const charts = useCharts(burrow, items, guardsOn);
   const accountName = useAccountLabel();
+  const accountNumbers = useAccountNumbers();
   return {
     t: (key, values) => t(key as never, values),
     tp: (key, count, values) => fmt.tp(key as never, count, values),
@@ -741,6 +801,7 @@ export function useTodoContext(
     assistant: words.name,
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,
     accountName,
+    accountNumbers,
     privateOn: protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR),
     guardsOn,
     paysItemOn: protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR),
@@ -754,12 +815,21 @@ export function useTodoContext(
 }
 
 /**
- * The charts of the businesses the ready drafts book for, to name the cost or revenue account of each invoice; read
- * once per business and kept as every other Finance read.
+ * The charts of the businesses whose rows name an account: the ready drafts' (before the guards minor), to name the
+ * cost or revenue account of each invoice, and the accountant's differences; read once per business and kept as every
+ * other Finance read.
  */
-function useCharts(burrow: string, items: readonly FinanceTodoItem[]) {
+function useCharts(burrow: string, items: readonly FinanceTodoItem[], guardsOn: boolean) {
   const ids = [
-    ...new Set(items.flatMap((i) => (i.proposal && i.dossier ? [i.proposal.administrationId] : []))),
+    ...new Set(
+      items.flatMap((i) =>
+        i.difference?.scope === 'account'
+          ? [i.difference.administrationId]
+          : !guardsOn && i.proposal && i.dossier
+            ? [i.proposal.administrationId]
+            : [],
+      ),
+    ),
   ];
   // At most the businesses there are; hooks need a fixed count, so a few slots are kept and the rest left empty.
   const a = useFinanceChart(burrow, ids[0]);

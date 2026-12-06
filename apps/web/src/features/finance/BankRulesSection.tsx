@@ -11,6 +11,7 @@ import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
+import { useAccountLabel } from './accountNames';
 import type { FinanceFormat } from './format';
 import { RuleBookedModal, usePaymentRulesOn } from './PaymentGroups';
 import css from './PaymentGroups.module.css';
@@ -46,7 +47,7 @@ function Rules({
   fmt: FinanceFormat;
 }) {
   const { t, tp } = fmt;
-  const w = paymentWords(fmt);
+  const w = paymentWords(fmt, useAccountLabel());
   const toast = useToast();
   const read = useFinanceBankRules({ params: { burrow }, query: {} });
   const stop = useFinanceChange(burrow, f.bankRuleStop);
@@ -83,7 +84,7 @@ function Rules({
               data-rule-state={r.stoppedAt ? 'stopped' : 'on'}
             >
               <span className={fin.tx}>
-                <b>{`${partyName(r.name, w.t)} · ${answerName(r.answer, r.accountName, w.t)}`}</b>
+                <b>{`${partyName(r.name, w.t)} · ${answerName(r.answer, r.accountName, w.t, w.accountName)}`}</b>
                 <small>
                   {[
                     business(r),
