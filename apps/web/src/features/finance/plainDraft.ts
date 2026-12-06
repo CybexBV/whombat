@@ -1,5 +1,5 @@
 /**
- * The plain booking form's model (Whombat finance.md, “The document page”): an invoice's booking as the four things an
+ * The plain booking form's model (Whombat finance.md, “Plain words”): an invoice's booking as the four things an
  * owner knows (its category, how its VAT is counted, its date and its amount with VAT) and back into the booking's
  * lines, as Whombat drafts an invoice itself (`buildInvoiceProposal`): the cost or revenue line, the VAT line beside it
  * (or under reverse charge the VAT you charge yourself, as VAT due and VAT to claim back), and the amount to pay or
@@ -199,7 +199,7 @@ export function plainDraftLines(
     if (!out.ok) return null;
     // The open item stays last, as Whombat drafts it.
     const [first, ...rest] = out.lines;
-    const itemAt = rest.findIndex((l) => l === item);
+    const itemAt = rest.indexOf(item);
     const pair = rest.filter((_, i) => i !== itemAt);
     return [first as ProposalLine, ...pair, item];
   }

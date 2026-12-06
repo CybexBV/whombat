@@ -1,5 +1,5 @@
 /**
- * Finance for an owner who isn't a bookkeeper (Whombat finance.md, “Plain words”, “The document page”): a document that
+ * Finance for an owner who isn't a bookkeeper (Whombat finance.md, “Plain words”): a document that
  * waits for its business asks only that, its checks read as what was read from it; a booking shows categories by name,
  * numbers only once this browser shows them; *Change* asks category, VAT, date and amount, and books the lines again; a
  * photo added in Finance itself goes as a receipt.

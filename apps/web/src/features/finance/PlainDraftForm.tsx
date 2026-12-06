@@ -1,5 +1,5 @@
 /**
- * *Change* on a document's booking, first in plain words (Whombat finance.md, “The document page”): its category by
+ * *Change* on a document's booking, first in plain words (Whombat finance.md, “Plain words”): its category by
  * name, how its VAT is counted (21 %, 9 %, 0 %, no VAT, VAT shifted to you), its date and its amount with VAT. *Edit the
  * booking lines* opens the line editor (`EditDraft.tsx`) for those who want it. It saves the draft through the same
  * command as the line editor, against the version the owner saw; the lines are worked out in `plainDraft.ts`.

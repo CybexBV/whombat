@@ -1,5 +1,5 @@
 /**
- * The plain booking form's model (Whombat finance.md, “The document page”): a simple invoice's booking read as
+ * The plain booking form's model (Whombat finance.md, “Plain words”): a simple invoice's booking read as
  * category, VAT and amount, the lines made again as Whombat drafts them, and anything not simple left to the line
  * editor.
  */
