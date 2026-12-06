@@ -105,6 +105,8 @@ export interface BookedLine {
   code: string;
   /** The account's name from the chart; the code while the chart isn't read. */
   name: string;
+  /** The role the account plays, which names it on the owner's screens (`accountNames.ts`). */
+  role: FinanceAccount['role'];
   /** What the line books, debit or credit, as a positive amount. */
   amount: number;
   /** The open item the invoice leaves: to pay (credited) or to receive (debited). Null for any other line. */
@@ -129,6 +131,7 @@ export function bookedLines(
       index,
       code: l.accountCode,
       name: account?.name ?? l.accountCode,
+      role: account?.role ?? null,
       amount: l.debit || l.credit,
       item: onItem ? (l.credit > 0 ? 'pay' : 'receive') : null,
       review: l.vatCode === 'review',

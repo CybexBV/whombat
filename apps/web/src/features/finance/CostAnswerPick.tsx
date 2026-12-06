@@ -6,6 +6,7 @@
 import type { BankAnswerChoice } from '@whombat/core';
 import { useId, useState } from 'react';
 import { cx } from '../../components/cx';
+import { useAccountLabel } from './accountNames';
 import css from './BankAnswerModal.module.css';
 import type { FinanceFormat } from './format';
 import { fin, PlainSelect } from './parts';
@@ -29,12 +30,13 @@ export function CostAnswerPick({
 }) {
   const { t } = fmt;
   const selectId = useId();
+  const label = useAccountLabel();
   // The owner's own pick, once made; until then the box's preselection, which a refetch may change.
   const [picked, setPicked] = useState<string | null>(null);
   const value = picked ?? choice.accountCode ?? '';
   const options = [
     ...(choice.accountCode ? [] : [{ value: '', label: t('fin.ans.cost.pick') }]),
-    ...choice.accounts.map((a) => ({ value: a.code, label: `${a.code} ${a.name}` })),
+    ...choice.accounts.map((a) => ({ value: a.code, label: label(a) })),
   ];
   const known = choice.accounts.some((a) => a.code === value);
   return (
@@ -50,7 +52,7 @@ export function CostAnswerPick({
         <span className={css.itemHead}>
           <b>{t(`fin.ans.${choice.answer}`)}</b>
           {choice.accountCode && choice.accountName ? (
-            <span className={css.badge}>{`${choice.accountCode} ${choice.accountName}`}</span>
+            <span className={css.badge}>{label({ code: choice.accountCode, name: choice.accountName })}</span>
           ) : null}
         </span>
         <span className={choice.available ? css.sub : css.warn}>

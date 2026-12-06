@@ -47,6 +47,7 @@ import { type ComponentType, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
+import { useAccountLabel } from './accountNames';
 import { readDismissedAiHints, todoAiHintRows, writeDismissedAiHints } from './aiReadingModel';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
@@ -596,6 +597,7 @@ function TodoSection({
   const ratesBeforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
   // From the Finance guards minor, To do carries each draft's account code and name from the server.
   const charts = useCharts(burrow, guardsOn ? [] : items);
+  const accountName = useAccountLabel();
   const ctx: TodoContext = {
     t: (key, values) => t(key as never, values),
     tp: (key, count, values) => fmt.tp(key as never, count, values),
@@ -607,6 +609,7 @@ function TodoSection({
     admins,
     assistant: words.name,
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,
+    accountName,
     privateOn,
     guardsOn,
     paysItemOn,

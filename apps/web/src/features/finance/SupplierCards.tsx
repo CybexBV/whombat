@@ -20,6 +20,7 @@ import { FINANCE_SUPPLIER_CHOICE_MINOR, protocolAtLeast } from '@whombat/protoco
 import { useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
+import { useAccountLabel } from './accountNames';
 import type { FinanceFormat } from './format';
 import { ChartCut, fin, PlainSelect, useRefusalWords } from './parts';
 import css from './SupplierCards.module.css';
@@ -94,6 +95,7 @@ function SupplierCard({
   const toast = useToast();
   const words = useRefusalWords();
   const selectId = useId();
+  const accountLabel = useAccountLabel();
   const change = useFinanceChange(burrow, f.supplierChoice);
   // Choosing again after a choice: the choices show, starting at the one made.
   const [changing, setChanging] = useState(false);
@@ -113,7 +115,8 @@ function SupplierCard({
     '';
   const otherAccount = fitting.find((a) => a.code === otherCode) ?? null;
   const option = selected ? card.options.find((o) => o.choice === selected) : undefined;
-  const label = (code: string | null, name: string) => (code ? `${code} ${name}` : name);
+  // Account numbers stay out of sight unless this browser shows them (`accountNames.ts`).
+  const label = (code: string | null, name: string) => (code ? accountLabel({ code, name }) : name);
 
   const effect =
     selected === 'other'
@@ -223,7 +226,7 @@ function SupplierCard({
                 onChange={setAccount}
                 options={[
                   ...(otherAccount ? [] : [{ value: '', label: t('fin.sup.pick') }]),
-                  ...fitting.map((a) => ({ value: a.code, label: `${a.code} ${a.name}` })),
+                  ...fitting.map((a) => ({ value: a.code, label: accountLabel(a) })),
                 ]}
               />
               <ChartCut chart={chart.data} />

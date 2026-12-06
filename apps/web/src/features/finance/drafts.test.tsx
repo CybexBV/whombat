@@ -42,7 +42,7 @@ describe('a draft booking the owner changes', () => {
     const account = within(parked).getByRole('combobox', { name: 'Account' }) as HTMLSelectElement;
     expect(account.disabled).toBe(false);
     expect(account.value).toBe('');
-    await waitFor(() => expect(within(account).getByRole('option', { name: /^1800/ })).toBeTruthy());
+    await waitFor(() => expect(account.querySelector('option[value="1800"]')).toBeTruthy());
     await user.selectOptions(account, '1800');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(row().querySelector('[data-book]')).toBeTruthy());
