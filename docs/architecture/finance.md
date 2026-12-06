@@ -2025,7 +2025,7 @@ listed line that still fits as answering it alone does (its checks run before it
 `done`, each refusal by line (`code`, `reason`, the line stays as it was), `left` and a `next` offer for the rest
 without the refused ones.
 **Payment groups and rules** (`booking/payment-groups.ts`, `booking/payment-facts.ts`, `booking/payment-rules.ts`,
-core's `finance/payment-rules.ts`, from `FINANCE_PAYMENT_RULES_MINOR` 107; table `finance_bank_rules`, migration `0120`).
+core's `finance/payment-rules.ts`, from `FINANCE_PAYMENT_RULES_MINOR` 107; table `finance_bank_rules`, migration `0119`).
 The party of a payment is its counterparty IBAN, else its normalised name, and a card payment without either its shop
 (`readCardPayment`); a payment a provider collected has none. To do's first page of choices (without a reason, period,
 kind or staging filter) carries `paymentGroups`: two or more waiting payments (`new`, no draft, taking quick answers) of
@@ -2055,10 +2055,10 @@ do's first page carries `ruleBooked` (how many in the last 30 days, from which d
 only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back in To
 do, where its rule leaves it to the owner (`earlier`). **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
 lists, for a business and span, the payments to suppliers that send invoices that have none: past their two weeks,
-answered *There is no invoice* (a cost answer) or *For my accountant*. It is a read for the accountant's package.
+answered *There is no invoice* (a cost answer) or *For my accountant*. The accountant's period package writes it as `accountant/missing-invoices.csv` (`readPackageMissingInvoices`).
 **Money in** (`booking/answers-money-in.ts`, from minor 107): money in that isn't from an own account, another business
 on the box or the tax office, and that nobody paid for another, gets two answers first in the menu, offered only while
-the release the box would go back to recorded migration `0120` (`financeMoneyInReady`); before that the command refuses
+the release the box would go back to recorded migration `0119` (`financeMoneyInReady`); before that the command refuses
 with a note that they come with the next update. *A customer paid (the invoice isn't in Whombat)* (`customer_paid`)
 asks the VAT on it: at 21 %, 9 % or 0 % it is split (`customerPaidSplit`) into turnover, on the account this customer's
 sales usually go to or else the turnover account of that rate, and the VAT due on the VAT payable account, so the
@@ -3234,7 +3234,8 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   year's `reports/comparison.csv` agree with `differences.csv`. When an explanation is written, a trigger on
   `finance_differences` copies the row's figures into `explained_ours` and `explained_theirs` (whichever release writes
   it; Compare's refreshes leave them), so an explanation given before the figures moved reports the figures it was given
-  for;
+  for; and, when there are any, `missing-invoices.csv`: the period's payments to suppliers that send invoices with none
+  yet, said to have none or left for the accountant, with their days waiting (`readPackageMissingInvoices`);
 - `originals/`: the business's originals for the period in Files' folders (`purchases`, `sales`, `receipts`, `other`,
   `imports`, placed by `shelf.ts`, without a duplicate's copy or mail put aside), every document the period's journal
   cites, and the statements and imports of the period, plus `originals/evidence.csv` linking each file to its dossiers,

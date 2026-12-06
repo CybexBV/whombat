@@ -144,7 +144,7 @@ export interface PeriodPackageOptions {
   journalPageRows?: number;
   /** Additional package sections to include (the download passes the filed VAT returns' `vat_filing` and the `icp`). */
   extraSections?: readonly PeriodPackageSection[];
-  /** Seam for Builder C's “Missing invoices” read: when provided and non-empty, adds `accountant/missing-invoices.csv`. */
+  /** The payments with no invoice (`readPackageMissingInvoices`): when it finds any, adds `accountant/missing-invoices.csv`. */
   readMissingInvoices?: MissingInvoicesReader;
 }
 

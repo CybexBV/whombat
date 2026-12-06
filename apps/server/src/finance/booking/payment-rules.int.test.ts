@@ -22,6 +22,7 @@ import { financeBankLines, financeBankRules, financeProposals } from '../../db/s
 import { TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
+import { readPackageMissingInvoices } from '../reports/missing-invoices-package';
 import { matchStoredBankLines } from './bank-lines';
 
 const t = useTestServer({ seed: true });
@@ -347,6 +348,16 @@ describe('payments to suppliers that send invoices', () => {
       MINOR,
     );
     expect(after.invoices).toMatchObject([{ bankLineId: old, state: 'no_invoice' }]);
+    // The accountant's period package lists the same payment.
+    const rows = await readPackageMissingInvoices(t.services.db, {
+      administration: { id: adminId, burrowId: TEST_BURROW_ID },
+      from,
+      to,
+      today,
+    } as Parameters<typeof readPackageMissingInvoices>[1]);
+    expect(rows).toMatchObject([
+      { bankLineId: old, counterpartyName: print.name, amount: -5_000, daysWaiting: 20 },
+    ]);
   });
 });
 

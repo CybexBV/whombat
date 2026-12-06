@@ -32,6 +32,7 @@ import {
 import { financeCsv } from '../reports/csv';
 import { icpReport } from '../reports/icp';
 import { icpPackageSection } from '../reports/icp-package';
+import { readPackageMissingInvoices } from '../reports/missing-invoices-package';
 import { packageFileName, packagePeriodBounds, streamPeriodPackage } from '../reports/package';
 import { vatThresholdsReport } from '../reports/thresholds';
 import { vatReport } from '../reports/vat';
@@ -177,6 +178,7 @@ export const financeReportRoutes: RouteDef[] = [
             signal,
             locale,
             pieceBytes: STREAM_DATA_CHUNK_BYTES,
+            readMissingInvoices: readPackageMissingInvoices,
             extraSections: [
               vatFilingPackageSection(locale),
               ...(readsFinanceIcp(protocolMinor) ? [icpPackageSection] : []),

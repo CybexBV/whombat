@@ -9,6 +9,7 @@ import type {
   FinanceDigestPayment,
   FinanceDigestPaymentGroup,
   FinanceDossierSummary,
+  FinancePaymentGroup,
   FinanceTodoDigestInput,
   FinanceTodoDigestOutput,
   FinanceTodoItem,
@@ -152,6 +153,37 @@ export function paymentGroups(items: readonly FinanceTodoItem[]): FinanceDigestP
     .slice(0, FINANCE_DIGEST_GROUPS_MAX);
 }
 
+/**
+ * A party's payments To do shows as one group (from the payment-rules minor): they leave To do's rows, so the digest
+ * takes the group as To do made it.
+ */
+export function fromPaymentGroup(g: FinancePaymentGroup): FinanceDigestPaymentGroup {
+  const card = readCardPayment(g.line.description) !== null;
+  const party = g.name?.slice(0, 200) ?? null;
+  return {
+    administrationId: g.administrationId,
+    party,
+    direction: g.direction,
+    count: g.waiting,
+    total: g.total,
+    currency: g.currency,
+    first: g.from,
+    last: g.to,
+    card,
+    sure: null,
+    bankLineIds: g.lines.slice(0, FINANCE_DIGEST_GROUP_LINES_MAX).map((l) => l.id),
+    samples: g.lines.slice(-3).map((l) => ({
+      bankLineId: l.id,
+      date: l.bookingDate,
+      amount: l.amount,
+      currency: g.currency,
+      party,
+      card,
+      words: card ? null : wordsOf(l.description, party),
+    })),
+  };
+}
+
 /** What waits in To do, by kind, for the assistant. */
 export async function todoDigest(
   r: TodoReader,
@@ -167,6 +199,9 @@ export async function todoDigest(
   const { first, items } = choices;
   const payments = items.filter(paymentItem);
   const receipts = items.filter(receiptItem);
+  // Payments and receipts To do shows as one card each leave its rows: they wait all the same.
+  const grouped = (first.paymentGroups ?? []).map(fromPaymentGroup);
+  const receiptGroups = first.receiptGroups ?? [];
   const which = items.filter(whichBusinessItem);
   const groups = first.businessGroups ?? [];
   const cards = first.supplierCards ?? [];
@@ -181,7 +216,12 @@ export async function todoDigest(
       waiting: first.counts.ready,
       samples: ready.items.flatMap((item) => (item.dossier ? [documentOf(item.dossier)] : [])).slice(0, 5),
     },
-    payments: { waiting: payments.length, groups: paymentGroups(payments) },
+    payments: {
+      waiting: payments.length + grouped.reduce((n, g) => n + g.count, 0),
+      groups: [...grouped, ...paymentGroups(payments)]
+        .sort((a, b) => b.count - a.count || Math.abs(b.total) - Math.abs(a.total))
+        .slice(0, FINANCE_DIGEST_GROUPS_MAX),
+    },
     suppliers: {
       waiting: cards.filter((c) => c.chosen === null).length,
       cards: cards.slice(0, FINANCE_DIGEST_GROUPS_MAX).map((c) => ({
@@ -208,18 +248,25 @@ export async function todoDigest(
       })),
     },
     receipts: {
-      waiting: receipts.length,
-      samples: receipts.slice(0, FINANCE_DIGEST_GROUPS_MAX).map((item) => {
-        const ask = item.itemAsk as NonNullable<FinanceTodoItem['itemAsk']>;
-        return {
-          dossierId: ask.dossierId,
+      waiting: receipts.length + receiptGroups.reduce((n, g) => n + g.count, 0),
+      samples: [
+        ...receiptGroups.flatMap((g) =>
+          g.receipts.map((ask) => ({ ask, administrationId: g.administrationId })),
+        ),
+        ...receipts.map((item) => ({
+          ask: item.itemAsk as NonNullable<FinanceTodoItem['itemAsk']>,
           administrationId: item.administrationId,
+        })),
+      ]
+        .slice(0, FINANCE_DIGEST_GROUPS_MAX)
+        .map(({ ask, administrationId }) => ({
+          dossierId: ask.dossierId,
+          administrationId,
           party: ask.counterpartyName,
           date: ask.documentDate,
           total: ask.open,
           currency: ask.currency,
-        };
-      }),
+        })),
     },
     setup: (first.setup ?? []).slice(0, FINANCE_DIGEST_GROUPS_MAX).map((s) => ({
       administrationId: s.administrationId,

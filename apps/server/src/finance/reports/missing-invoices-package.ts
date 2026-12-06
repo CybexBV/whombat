@@ -1,10 +1,11 @@
 /**
- * Seam for including Builder C's “Missing invoices” list in the accountant's period package
- * (`accountant/missing-invoices.csv`). Wire the reader in `routes/reports.ts` once Builder C's read lands.
+ * The missing invoices in the accountant's period package (`accountant/missing-invoices.csv`): payments to suppliers
+ * that send invoices with no invoice yet, from the same read as To do's (`missing-invoices.ts`).
  */
-import { type FinanceDate, toCsv } from '@whombat/core';
-import { currencyExponent, minorToDecimal } from '@whombat/core/finance';
+import { type FinanceDate, type FinanceMissingInvoice, toCsv } from '@whombat/core';
+import { currencyExponent, daysBetween, minorToDecimal } from '@whombat/core/finance';
 import type { Db, Tx } from '../../db/client';
+import { missingInvoices } from './missing-invoices';
 import type { PeriodPackageSectionContext } from './package';
 
 export interface MissingInvoicePackageRow {
@@ -17,7 +18,7 @@ export interface MissingInvoicePackageRow {
   bankLineId: string;
 }
 
-/** Reader supplied to `streamPeriodPackage` (`options.readMissingInvoices`) when Builder C's read is present. */
+/** Reader supplied to `streamPeriodPackage` (`options.readMissingInvoices`). */
 export type MissingInvoicesReader = (
   tx: Db | Tx,
   ctx: PeriodPackageSectionContext,
@@ -41,3 +42,31 @@ export function formatMissingInvoicesCsv(
     ]),
   ]);
 }
+
+/** What each missing invoice's row says in the accountant's file. */
+const STATE_WORDS: Record<FinanceMissingInvoice['state'], string> = {
+  waiting: 'no invoice yet',
+  no_invoice: 'owner says there is no invoice',
+  for_accountant: 'left for the accountant',
+};
+
+/** The package's missing invoices: the period's payments of the business that have no invoice, as of today. */
+export const readPackageMissingInvoices: MissingInvoicesReader = async (tx, ctx) => {
+  const list = await missingInvoices(
+    tx,
+    ctx.administration.burrowId,
+    ctx.administration.id,
+    ctx.from,
+    ctx.to,
+    ctx.today,
+  );
+  return list.map((m) => ({
+    bookingDate: m.bookingDate,
+    counterpartyName: m.name,
+    amount: m.amount,
+    currency: m.currency,
+    description: STATE_WORDS[m.state],
+    daysWaiting: Math.max(0, daysBetween(m.bookingDate, ctx.today)),
+    bankLineId: m.bankLineId,
+  }));
+};
