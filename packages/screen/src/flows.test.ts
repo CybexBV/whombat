@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER, FIXTURE_FLOWS_VIEW_PIPELINE } from './fixtures';
 import {
   activeCouncilsOf,
+  councilLeadId,
+  councilStateOf,
   dashPhase,
   evalCubic,
   flowsOf,
@@ -263,8 +265,8 @@ describe('the Software page’s numbers', () => {
   });
 });
 
-describe('the Software page’s delivery, fix-loop, counsel and release streams', () => {
-  it('builds check/join left-to-right, amber fix loops right-to-left, counsel arcs and vertical drops', () => {
+describe('the Software page’s delivery, fix-loop and release streams', () => {
+  it('builds check/join left-to-right, amber fix loops right-to-left and vertical drops without a counsel arc', () => {
     const way = FIXTURE_FLOWS_VIEW.ship;
     const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false);
     const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
@@ -272,19 +274,9 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const streams = wayStreamsOf({
       threads: FIXTURE_FLOWS_VIEW.threads,
       threadRows,
-      council: FIXTURE_FLOWS_VIEW.council,
-      councilBox: mid.council,
       way,
       shownChanges,
     });
-
-    const counsel = streams.find((s) => s.kind === 'counsel');
-    expect(counsel).toBeDefined();
-    expect(counsel?.tone).toBe('warn');
-    expect(counsel?.dashed).toBe(true);
-    expect(counsel?.p0.x).toBe(WAY_X0);
-    expect(counsel?.p3.x).toBe(WAY_X0);
-    expect(counsel?.nodes).toEqual(['row:th_council', 'council']);
 
     const join = streams.find((s) => s.kind === 'join');
     expect(join).toBeDefined();
@@ -336,8 +328,6 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const streams = wayStreamsOf({
       threads: FIXTURE_FLOWS_VIEW.threads,
       threadRows,
-      council: undefined,
-      councilBox: mid.council,
       way: stoppedWay,
       shownChanges: stoppedWay.changes,
     });
@@ -348,8 +338,6 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const quiet = wayStreamsOf({
       threads: [],
       threadRows: new Map(),
-      council: undefined,
-      councilBox: mid.council,
       way: {
         ...stoppedWay,
         changes: [],
@@ -360,47 +348,32 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     expect(quiet).toEqual([]);
   });
 
-  it('connects only the council’s own lead thread and never links unrelated council threads', () => {
+  it('links only the council’s own lead thread and never matches unrelated council threads', () => {
     const twoLeads: DeskFlowThread[] = [
       { id: 'th_a', title: '10x speedup', who: 'gemini', state: 'council' },
       { id: 'th_b', title: 'Reduce transfers', who: 'gemini', state: 'council' },
     ];
-    const mid = middleLayout(twoLeads, false);
-    const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
     const baseCouncil = FIXTURE_FLOWS_VIEW.council;
     if (!baseCouncil) throw new Error('expected council fixture');
 
     // Explicit council.thread links only that lead thread (even on a locked screen where titles match).
-    const explicit = wayStreamsOf({
-      threads: twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
-      threadRows,
-      council: { ...baseCouncil, topic: 'Unlock to see it', thread: 'th_b' },
-      councilBox: mid.council,
-      way: undefined,
-      shownChanges: [],
-    });
-    expect(explicit.map((s) => s.nodes)).toEqual([['row:th_b', 'council']]);
+    expect(
+      councilLeadId(
+        { ...baseCouncil, topic: 'Unlock to see it', thread: 'th_b' },
+        twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
+      ),
+    ).toBe('th_b');
 
-    // Older runtime without council.thread matches uniquely by topic, and draws nothing when ambiguous (locked).
-    const byTopic = wayStreamsOf({
-      threads: twoLeads,
-      threadRows,
-      council: { ...baseCouncil, topic: 'Reduce transfers', thread: undefined },
-      councilBox: mid.council,
-      way: undefined,
-      shownChanges: [],
-    });
-    expect(byTopic.map((s) => s.nodes)).toEqual([['row:th_b', 'council']]);
-
-    const ambiguousLocked = wayStreamsOf({
-      threads: twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
-      threadRows,
-      council: { ...baseCouncil, topic: 'Unlock to see it', thread: undefined },
-      councilBox: mid.council,
-      way: undefined,
-      shownChanges: [],
-    });
-    expect(ambiguousLocked).toEqual([]);
+    // Older runtime without council.thread matches uniquely by topic, and returns undefined when ambiguous (locked).
+    expect(councilLeadId({ ...baseCouncil, topic: 'Reduce transfers', thread: undefined }, twoLeads)).toBe(
+      'th_b',
+    );
+    expect(
+      councilLeadId(
+        { ...baseCouncil, topic: 'Unlock to see it', thread: undefined },
+        twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
+      ),
+    ).toBeUndefined();
   });
 
   it('traces end-to-end upstream and downstream chains without bleeding across sibling branches', () => {
@@ -480,7 +453,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     ).toBe(true);
   });
 
-  it('supports multiple active councils and reverses the counsel arc upward while wrapping up', () => {
+  it('supports multiple active councils and derives wrapping/consensus tone for the lead highlight', () => {
     const leadThreadId = FIXTURE_FLOWS_VIEW.threads[0]?.id;
     const second: NonNullable<DeskFlowsView['council']> = {
       topic: 'Release prep',
@@ -504,21 +477,15 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
       { who: 'claude', to: 'council', rate: 24 },
     ]);
 
-    const mid = middleLayout(multi.threads, false);
-    const rowMap = new Map(mid.threads.map((r) => [r.id, r]));
-    const streams = wayStreamsOf({
-      threads: multi.threads,
-      threadRows: rowMap,
-      council: second,
-      councilBox: mid.council,
-      way: undefined,
-      shownChanges: [],
+    expect(councilStateOf(FIXTURE_FLOWS_VIEW.council as NonNullable<DeskFlowsView['council']>)).toEqual({
+      wrapping: false,
+      allAgreed: false,
+      tone: 'warn',
     });
-    const arc = streams.find((s) => s.kind === 'counsel');
-    expect(arc).toBeDefined();
-    expect(arc?.tone).toBe('ok');
-    expect(arc?.dashed).toBe(false);
-    // Flows upward from the Council Chamber back to the lead thread.
-    expect(arc?.p0.y).toBeGreaterThan(arc?.p3.y ?? 0);
+    expect(councilStateOf(second)).toEqual({
+      wrapping: true,
+      allAgreed: true,
+      tone: 'ok',
+    });
   });
 });

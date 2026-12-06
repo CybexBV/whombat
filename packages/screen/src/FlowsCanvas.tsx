@@ -2,9 +2,8 @@
  * GPU-accelerated HiDPI `<canvas>` renderers for the Software page, tuned for low CPU/GPU/power draw on always-on
  * appliances (including high-refresh panels like 180 Hz displays):
  * - `FlowRiverCanvas`: two tightly cropped canvases — `RIVER_BOX` (`120 × 490`) for model tokens and `WAY_RIVER_BOX`
- *   (`480 × 474`) for checks, joins, reverse amber fix loops, counsel arcs and vertical release/app drops — driven by
- *   one shared display-paced frame loop at up to 60 fps (`framePacer`), pre-baking settled Bézier ribbons and radial-
- *   glow sprite stamps into offscreen canvases so each frame does minimal drawImage blits with zero per-frame gradient
+ *   (`480 × 474`) for checks, joins, reverse amber fix loops and vertical release/app drops — driven by one shared
+ *   display-paced frame loop at up to 60 fps (`framePacer`), pre-baking settled Bézier ribbons and radial-glow sprite stamps into offscreen canvases so each frame does minimal drawImage blits with zero per-frame gradient
  *   allocations, and pausing when both rivers are empty or the document is hidden. How the streams move between frames
  *   and views is `flowsMotion.ts`.
  * - `SparkCanvas`: smooth 60-minute area sparkline drawn once per data change (no animation loop, no `shadowBlur`).
@@ -208,7 +207,7 @@ interface Ribbon {
   level: number;
 }
 
-/** What one right-hand delivery/counsel stream's faint line needs. */
+/** What one right-hand delivery stream's faint line needs. */
 interface WayRibbon {
   stream: WayStream;
   pts: Quad;
@@ -250,7 +249,7 @@ function drawRibbon(
   ctx.stroke();
 }
 
-/** Draws one right-hand delivery/counsel stream's ambient glow and filament (maker-to-status gradient when linked). */
+/** Draws one right-hand delivery stream's ambient glow and filament (maker-to-status gradient when linked). */
 function drawWayRibbon(
   ctx: CanvasRenderingContext2D,
   { stream: r, pts: [p0, p1, p2, p3], level }: WayRibbon,
@@ -343,7 +342,7 @@ function bakeStaticLayer(
   return layer;
 }
 
-/** Pre-bakes settled right delivery/counsel ribbons onto an offscreen canvas. */
+/** Pre-bakes settled right delivery ribbons onto an offscreen canvas. */
 function bakeWayStaticLayer(
   ribbons: readonly WayRibbon[],
   activeNodes: ReadonlySet<string> | null,
@@ -434,7 +433,7 @@ function drawStill(
   ctx.globalAlpha = 1;
 }
 
-/** The right delivery/counsel canvas standing still (Settings' previews, reduced motion). */
+/** The right delivery canvas standing still (Settings' previews, reduced motion). */
 function drawWayStill(
   canvas: HTMLCanvasElement,
   streams: readonly WayStream[],
@@ -477,7 +476,7 @@ function drawWayStill(
   ctx.globalAlpha = 1;
 }
 
-/* 1. GPU Flow River Canvas (Left Token River + Right Delivery & Counsel River) ------------------------------------ */
+/* 1. GPU Flow River Canvas (Left Token River + Right Delivery River) ---------------------------------------------- */
 
 export interface MomentBatch {
   seq: number;
@@ -487,7 +486,7 @@ export interface MomentBatch {
 interface RiverScene {
   /** Left token streams as shown now, by key; preserved across views so nothing jumps. */
   shown: Map<string, Shown>;
-  /** Right delivery, fix-loop, counsel and release streams as shown now, by key. */
+  /** Right delivery, fix-loop and release streams as shown now, by key. */
   wayShown: Map<string, WayShown>;
   /** Right-column transit rails, release cargo beads and app bars drawn on the right canvas. */
   wayVisuals: WayVisuals | null;

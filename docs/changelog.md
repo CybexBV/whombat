@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- On the Software page, the curved flow between a coding thread and the Council card is replaced by a matching warm glow
+  (green once all elders agree) and live reviewer dots on the linked thread, keeping the right river clear for changes on
+  their way.
 - Settings has a Whombat Home page: pair a Home box by typing the six letters on its screen, see whether Whombat
   reaches it, and unpair it again from either box.
 - Software projects react faster to GitHub checks: failing checks send the builder straight back without waiting on

@@ -183,9 +183,9 @@ export const cometAt = (e: Shown, c: 0 | 1) => (e.travel + e.stream.phase + c * 
 /** Where spark `k` is along its path, in [0, 1). */
 export const sparkAt = (e: Shown, k: number) => (e.travel * sparkPace(k) + sparkStart(k, e.stream.phase)) % 1;
 
-/* Right-hand delivery, fix-loop, counsel and release streams in motion -------------------------------------------- */
+/* Right-hand delivery, fix-loop and release streams in motion ----------------------------------------------------- */
 
-/** One delivery/counsel stream as the right canvas shows it now. */
+/** One delivery stream as the right canvas shows it now. */
 export interface WayShown {
   stream: WayStream;
   goal: Quad;
@@ -264,7 +264,7 @@ export function syncWayMotion(
   return changed;
 }
 
-/** Moves every right-hand delivery/counsel stream on by `dt` seconds. */
+/** Moves every right-hand delivery stream on by `dt` seconds. */
 export function advanceWayMotion(shown: Map<string, WayShown>, dt: number): { settled: boolean } {
   let settled = true;
   const fade = dt / FADE_SECONDS;
