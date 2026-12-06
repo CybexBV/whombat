@@ -522,6 +522,15 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
               <Text size={13.5} weight={600}>
                 {opened.ask.question}
               </Text>
+              <Text
+                testID={missing ? 'code-prompt-ask-needed' : 'code-prompt-ask-goes'}
+                size={12}
+                lh={1.4}
+                color={missing ? theme.colors.warnText : theme.colors.mut}
+                accessibilityLiveRegion="polite"
+              >
+                {missing ? w.code.askNeeded : w.code.askGoes}
+              </Text>
               <TextInput
                 ref={answerField}
                 testID="code-prompt-answer"
@@ -551,20 +560,11 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
                   fontSize: 13.5,
                 }}
               />
-              <Text
-                testID={missing ? 'code-prompt-ask-needed' : 'code-prompt-ask-goes'}
-                size={12}
-                lh={1.4}
-                color={missing ? theme.colors.warnText : theme.colors.mut}
-                accessibilityLiveRegion="polite"
-              >
-                {missing ? w.code.askNeeded : w.code.askGoes}
-              </Text>
+              {/* Right under the field: the sheet keeps the field and the 72pt below it above the keyboard. */}
+              <View style={{ paddingTop: 2 }}>
+                <Button label={w.code.useOnProject} size="lg" onPress={goOn} />
+              </View>
             </View>
-          ) : null}
-          {opened.ask ? (
-            // Under the answer, in the scrolling part: the sheet keeps the field and this button above the keyboard.
-            <Button label={w.code.useOnProject} size="lg" onPress={goOn} />
           ) : null}
         </SheetScrollView>
         {opened.ask ? null : (
