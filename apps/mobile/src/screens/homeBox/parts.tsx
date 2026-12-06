@@ -405,21 +405,14 @@ export function HomeTiles({
         >
           {row.map((tile, c) => {
             const TileIcon = icons[tile.id];
-            const label = (
-              <Text size={10.5} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
-                {tile.label}
-              </Text>
-            );
             const inner = (
               <>
-                {TileIcon ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <TileIcon size={12} color={theme.colors.mut} strokeWidth={1.75} />
-                    {label}
-                  </View>
-                ) : (
-                  label
-                )}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  {TileIcon ? <TileIcon size={12} color={theme.colors.mut} strokeWidth={1.75} /> : null}
+                  <Text size={10.5} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
+                    {tile.label}
+                  </Text>
+                </View>
                 <Figure figure={tile.figure} after={tile.after} />
                 {tile.sub ? (
                   <Text size={12.5} lh={1.45} color={theme.colors.mut}>
