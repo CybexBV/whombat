@@ -42,4 +42,5 @@ export * from './vat-nl.js';
 export * from './vat-scheme.js';
 export * from './vat-thresholds.js';
 export * from './which-business.js';
+export * from './which-business-reasons.js';
 export * from './year-end.js';

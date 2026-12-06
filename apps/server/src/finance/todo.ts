@@ -97,7 +97,12 @@ import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { isDateBeforeStart, isUntouchedRuleDraft } from './documents/before-start';
 import { whoFromFor } from './documents/supplier-hint';
 import { toFinanceQuestion } from './documents/views';
-import { businessGroupsOf, readsBusinessGroups, toBusinessGroups } from './documents/which-business';
+import {
+  businessGroupsOf,
+  groupReasons,
+  readsBusinessGroups,
+  toBusinessGroups,
+} from './documents/which-business';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
 import { loadItemAsks, receiptGroupsOf, withoutSaid } from './receipts/asks';
@@ -1011,7 +1016,15 @@ export async function financeTodo(
       ...(cards && !query.cursor
         ? { supplierCards: withPayments(cards).map((c) => supplierCardForMinor(c, protocolMinor)) }
         : {}),
-      ...(groups ? { businessGroups: toBusinessGroups(groups, pairs.paymentOfDossier) } : {}),
+      ...(groups
+        ? {
+            businessGroups: toBusinessGroups(
+              groups,
+              pairs.paymentOfDossier,
+              guessesOn ? await groupReasons(snapshot, burrowId, groups, pairs.paymentOfDossier) : undefined,
+            ),
+          }
+        : {}),
       ...(receiptGroupsSent && receiptGroups.length > 0 ? { receiptGroups } : {}),
       ...(setup !== undefined
         ? {
