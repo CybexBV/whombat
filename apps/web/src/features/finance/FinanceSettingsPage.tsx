@@ -34,6 +34,7 @@ import { useNow } from '../messaging/useRoom';
 import { SplitNudgeBanner } from '../unified/PurposePicker';
 import { AiReadingSection } from './AiReadingSection';
 import { BankLinkSettings } from './BankLink';
+import { BankRulesSection } from './BankRulesSection';
 import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { lastClosed, nextToClose } from './model';
@@ -114,6 +115,7 @@ function FinanceSettings({ burrow }: { burrow: string }) {
               <Accounts burrow={burrow} admins={list} fmt={fmt} />
               <BankAccounts burrow={burrow} admins={list} fmt={fmt} />
               <BankLinkSettings burrow={burrow} fmt={fmt} />
+              <BankRulesSection burrow={burrow} admins={list} fmt={fmt} />
               <Mailboxes burrow={burrow} admins={list} fmt={fmt} />
               {aiReadingOn ? <AiReadingSection burrow={burrow} admins={list} fmt={fmt} /> : null}
               <Months burrow={burrow} admins={list} fmt={fmt} />

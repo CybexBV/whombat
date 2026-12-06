@@ -8,8 +8,8 @@ import { api } from '@whombat/core';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { toFinanceBankLine } from '../bank/views';
-import { financeBankAnswerGroup } from '../booking/payment-groups';
 import { accountNamesOf, toFinanceBankRule } from '../booking/payment-facts';
+import { financeBankAnswerGroup } from '../booking/payment-groups';
 import {
   financeBankRuleAdd,
   financeBankRuleStop,

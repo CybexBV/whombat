@@ -61,7 +61,6 @@ import { closeQuestions } from '../documents/questions';
 import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
-import { applyStoredBankRules } from './payment-rules';
 import { endLineHold } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
@@ -76,6 +75,7 @@ import {
   postingBounds,
 } from './facts';
 import { bankCostsLines, decideBankLine } from './match';
+import { applyStoredBankRules } from './payment-rules';
 import { applyReservations, clampTowardZero, loadItemReservations } from './reservations';
 import { fullyReservedSettledItems, type SettledItemFacts, settledItems, twoYearsBefore } from './settled';
 

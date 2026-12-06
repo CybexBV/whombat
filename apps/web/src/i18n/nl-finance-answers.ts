@@ -45,8 +45,8 @@ export const NL_FINANCE_ANSWERS = {
   'fin.ans.refLabel': 'Kenmerk: {ref}',
 
   // Quick answer labels, buttons and modal copy
-  'fin.ans.action': 'Snel antwoorden…',
-  'fin.ans.title': 'Snel antwoorden',
+  'fin.ans.action': 'Iets anders…',
+  'fin.ans.title': 'Waar was dit voor?',
   'fin.ans.loading': 'Antwoorden laden…',
   'fin.ans.empty': 'Er zijn geen snelle antwoorden beschikbaar voor deze betaling.',
   'fin.ans.for_accountant': 'Voor mijn accountant',
@@ -107,7 +107,7 @@ export const NL_FINANCE_ANSWERS = {
   'fin.ans.current_account.confirm':
     'Alleen geld tussen jou en de bv op je rekening-courant. Op deze manier geld opnemen in plaats van loon voorkomt niet het gebruikelijk loon dat de Belastingdienst van je verwacht. Geen loon — dat hoort in een loonrun — en geen dividend. Is dit dividend, dan zijn een aandeelhoudersbesluit en de uitkeringstoets van het bestuur nodig, en moet de dividendbelasting binnen een maand na beschikbaarstelling worden aangegeven en betaald: geef het door aan je accountant.',
   'fin.ans.current_account.balanceLabel': 'Saldo na deze betaling',
-  'fin.ans.submit': 'Concept maken',
+  'fin.ans.submit': 'Dit antwoord gebruiken',
   'fin.ans.confirmCurrentAccount': 'Bevestigen en concept maken',
   'fin.ans.draftOnQuestion': 'Concept gemaakt voor {business}',
 

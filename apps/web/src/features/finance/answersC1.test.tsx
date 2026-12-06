@@ -262,7 +262,7 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     expect(within(rowEl).queryByRole('button', { name: 'Make a booking' })).toBeNull();
     expect(within(rowEl).getByRole('button', { name: 'For my accountant' })).toBeTruthy();
 
-    await user.click(within(rowEl).getByRole('button', { name: 'Quick answer…' }));
+    await user.click(within(rowEl).getByRole('button', { name: 'Something else…' }));
 
     // Payment reference shown in modal.
     const refEl = await screen.findByText(/1234 5678 9012 3456/);

@@ -381,6 +381,8 @@ export interface WebFixtureOptions {
    * `whombat:fixture-finance-supplier-hint`, else off.
    */
   financeSupplierHint?: boolean;
+  /** Payment groups, the owner's rules and the invoice waits (`whombat:fixture-finance-payment-rules`). */
+  financePaymentRules?: boolean;
   /**
    * Finance's “Which business?” groups (`financeFixtureWhichBusiness.ts`): household bills addressed to one person and a
    * webshop's invoices waiting beside the mock's documents. Default: `VITE_FIXTURE_FINANCE_GROUPS`, else the switch
@@ -1083,6 +1085,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       ...(options.financeAiShared === undefined ? {} : { aiShared: options.financeAiShared }),
       ...(options.financeItemPayment === undefined ? {} : { itemPayment: options.financeItemPayment }),
       ...(options.financeSupplierHint === undefined ? {} : { supplierHint: options.financeSupplierHint }),
+      ...(options.financePaymentRules === undefined ? {} : { paymentRules: options.financePaymentRules }),
     });
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);

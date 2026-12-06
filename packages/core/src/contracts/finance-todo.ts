@@ -18,6 +18,7 @@ import {
 import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
 import { FinanceTodoBeforeStart } from '../domain/finance-before-start.js';
 import { FinanceBusinessFigures } from '../domain/finance-figures.js';
+import { FinanceRuleBooked } from '../domain/finance-payment-rules.js';
 import {
   FINANCE_SETUP_MAX,
   FinanceSetupDismissed,
@@ -25,7 +26,6 @@ import {
   FinanceSetupKey,
   FinanceTodoVatLine,
 } from '../domain/finance-setup.js';
-import { FinanceRuleBooked } from '../domain/finance-payment-rules.js';
 import { FINANCE_SUPPLIER_CARDS_MAX, FinanceSupplierCard } from '../domain/finance-supplier-choice.js';
 import { PeriodKey } from '../domain/finance-types.js';
 import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';

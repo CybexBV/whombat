@@ -20,6 +20,7 @@ import {
 import { invalidateFinance, queryKeys } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
 import type {
+  BankAnswerChoice,
   FinanceAdministration,
   FinanceBankLine,
   FinanceDossierSummary,
@@ -57,6 +58,7 @@ import { runBookAll } from './bookAll';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
+import { PaymentGroupCards, paymentGroupsShown, usePaymentRulesOn } from './PaymentGroups';
 import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
 import { ReceiptModal } from './ReceiptModal';
@@ -126,12 +128,14 @@ export interface TodoCardProps {
 /**
  * The cards other parts of Finance put at the top of To do, below the next VAT return's lines and above the year end,
  * in this order: the suppliers' cards (`SupplierCards`), the cards of each group of businesses (`BusinessGroupCards`),
- * then the documents from before each business's books (`BeforeStartCards`). Each card decides whether it shows beside a
+ * a party's waiting payments as one group (`PaymentGroupCards`), then the documents from before each business's books
+ * (`BeforeStartCards`). Each card decides whether it shows beside a
  * filter and renders nothing when it has nothing to say.
  */
 export const TODO_CARDS: readonly { name: string; Card: ComponentType<TodoCardProps> }[] = [
   { name: 'SupplierCards', Card: SupplierCardsSlot },
   { name: 'BusinessGroupCards', Card: BusinessGroupCards },
+  { name: 'PaymentGroupCards', Card: PaymentGroupCards },
   { name: 'BeforeStartCards', Card: BeforeStartCards },
 ];
 
@@ -342,6 +346,8 @@ export function TodoTab({
     !needs
       ? (first.find((p) => p.businessGroups)?.businessGroups ?? [])
       : [];
+  // A party's waiting payments as one group, as `PaymentGroupCards` shows them: a group's card stands for its payments.
+  const paymentGroups = paymentGroupsShown(first, { ...search, needs }, usePaymentRulesOn());
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -367,6 +373,7 @@ export function TodoTab({
     bankLinks.length === 0 &&
     supplierCards.length === 0 &&
     (businessGroups.length === 0 || admins.length === 0) &&
+    paymentGroups.length === 0 &&
     setup.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
@@ -586,6 +593,7 @@ function TodoSection({
     bankLine: FinanceBankLine;
     rowKey: string;
     index: number;
+    suggested?: { answer: BankAnswerChoice['answer'] } | undefined;
   } | null>(null);
   const [receipting, setReceipting] = useState<ReceiptBankLine | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
@@ -652,7 +660,9 @@ function TodoSection({
                 stripAdminIds={stripAdminIds}
                 skippedReason={skipped[r.key]}
                 onPay={setPaying}
-                onAnswer={(bankLine) => setAnswering({ bankLine, rowKey: r.key, index })}
+                onAnswer={(bankLine, suggested) =>
+                  setAnswering({ bankLine, rowKey: r.key, index, suggested })
+                }
                 onReceipt={setReceipting}
                 onType={setTyping}
                 onSame={(ask) => onSame(ask ? { ...ask, rowKey: r.key, group, index } : null)}
@@ -698,6 +708,7 @@ function TodoSection({
         <BankAnswerModal
           burrow={burrow}
           bankLine={answering.bankLine}
+          suggested={answering.suggested ?? null}
           fmt={fmt}
           onClose={() => setAnswering(null)}
           onAnswered={(reply) => {
@@ -1072,7 +1083,7 @@ function TodoRowView({
   stripAdminIds: ReadonlySet<string>;
   skippedReason?: string | undefined;
   onPay: (target: PaysTarget) => void;
-  onAnswer: (bankLine: FinanceBankLine) => void;
+  onAnswer: (bankLine: FinanceBankLine, suggested?: { answer: BankAnswerChoice['answer'] }) => void;
   onReceipt: (bankLine: ReceiptBankLine) => void;
   onType: (dossierId: string) => void;
   /** After a “Which business?” answer: the offer for the supplier's other invoices, or null. */
@@ -1090,13 +1101,13 @@ function TodoRowView({
       case 'pays_item':
         return t('fin.pays.action');
       case 'add_receipt':
-        return t('fin.rc.add');
+        return a.label ?? t('fin.rc.add');
       case 'type_receipt':
         return t('fin.rc.type');
       case 'item_answer':
         return t(itemAnswerLabel(a) as never);
       case 'quick_answer':
-        return t('fin.ans.action');
+        return a.label ?? t('fin.ans.action');
       case 'sure_answer':
         return sureAnswerLabel(a.sure, {
           t: (key, values) => t(key as never, values),
@@ -1212,7 +1223,7 @@ function TodoRowView({
           } else if (a.kind === 'type_receipt') {
             onType(a.dossierId);
           } else if (a.kind === 'quick_answer') {
-            onAnswer(a.bankLine);
+            onAnswer(a.bankLine, a.suggested);
           } else {
             void answer(a);
           }

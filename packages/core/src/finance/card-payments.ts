@@ -160,3 +160,54 @@ export function bankLinePaidOn(line: { bookingDate: FinanceDate; description: st
   // The card's day comes before the booking; a day after it would be words of something else.
   return card && card.day <= line.bookingDate ? card.day : line.bookingDate;
 }
+
+/** A card payment as a waiting payment's row names it: “Voorbeeld Print, Utrecht · card · 4 Nov 10:42”. */
+export interface CardShop {
+  /** The shop, in plain capitals (the network writes it in upper case). */
+  shop: string;
+  /** The place, when the network wrote it apart from the shop's name (two spaces or more between them). */
+  place: string | null;
+  /** The day and the time (`HH:MM`) the card was used. */
+  day: FinanceDate;
+  time: string;
+}
+
+/** The moment in a card payment's words: `DD-MM-YYYY HH:MM`. */
+const MOMENT = /\s(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2})\b/;
+
+/**
+ * The shop, its place and the moment a card payment's words give, for its row; null for words of any other kind. The
+ * network writes the shop's name and place in fixed columns, so a run of spaces parts them; with single spaces the place
+ * stays in the name.
+ */
+export function readCardShop(description: string | null | undefined): CardShop | null {
+  const card = readCardPayment(description);
+  if (!card || !description) return null;
+  const moment = MOMENT.exec(description);
+  if (!moment) return null;
+  const [, , , , hh, mm] = moment as unknown as [string, string, string, string, string, string];
+  const descriptor = description
+    .slice(0, moment.index)
+    .replace(/^\s*\[?/, '')
+    .trim();
+  const columns = descriptor.split(/\s{2,}/).filter(Boolean);
+  const place =
+    columns.length > 1 && !descriptor.includes('*')
+      ? withoutCountry(columns.slice(1).join(' ')) || null
+      : null;
+  const shop = place ? (merchantOf(columns[0] as string) ?? card.merchant) : card.merchant;
+  return {
+    shop: plainCapitals(shop),
+    place: place ? plainCapitals(place) : null,
+    day: card.day,
+    time: `${hh}:${mm}`,
+  };
+}
+
+/** Words written all in capitals as a name is (“VOORBEELD PRINT” → “Voorbeeld Print”); other words stay as written. */
+export function plainCapitals(text: string): string {
+  if (text !== text.toUpperCase() || !/[A-Z]/.test(text)) return text;
+  return text
+    .toLowerCase()
+    .replace(/(^|[\s\-'./&(])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase());
+}

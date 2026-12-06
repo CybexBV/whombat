@@ -23,6 +23,7 @@ import {
   type FinanceSameWayRefusal,
 } from '@whombat/core';
 import {
+  invoiceAsksOn,
   isTaxOfficeLine,
   paymentGroupKey,
   paymentGroups,
@@ -30,7 +31,6 @@ import {
   sameWayAnswerOf,
   sameWayBody,
   waitsForInvoice,
-  invoiceAsksOn,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';

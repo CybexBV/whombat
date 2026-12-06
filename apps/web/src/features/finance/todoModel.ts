@@ -4,6 +4,7 @@
  * item, apart from the screen so it is tested on its own. Pure: the words come from the formatter it is given.
  */
 import type {
+  BankAnswerChoice,
   DeadlineKind,
   FinanceAdministration,
   FinanceBankLine,
@@ -34,6 +35,7 @@ import {
   lookReasonText,
   readyNoteText,
 } from './lookWords';
+import { groupSuggestion, invoiceAsks, localDay, paymentRowWords } from './paymentRulesModel';
 import { type ItemAnswerAction, itemAnswerActions, itemAskLine, type ReceiptBankLine } from './receiptModel';
 import type { FinanceReport, FinanceSearch } from './search';
 import { supplierHintLine } from './supplierHintModel';
@@ -64,10 +66,17 @@ export type TodoAction =
       /** The item the picker shows first: an open invoice whose payment this line may be. */
       itemRef?: string;
     }
-  | { kind: 'add_receipt'; bankLine: ReceiptBankLine }
+  /** `label`: the button's own words where it adds an invoice rather than a receipt. */
+  | { kind: 'add_receipt'; bankLine: ReceiptBankLine; label?: string }
   | { kind: 'type_receipt'; dossierId: string }
   | ItemAnswerAction
-  | { kind: 'quick_answer'; bankLine: FinanceBankLine }
+  /** `label`: the button's own words; `suggested`: the answer the menu offers first (the party's last, or no invoice). */
+  | {
+      kind: 'quick_answer';
+      bankLine: FinanceBankLine;
+      label?: string;
+      suggested?: { answer: BankAnswerChoice['answer'] };
+    }
   /** The answer the line's own words make sure of, filled in: one press drafts it. */
   | { kind: 'sure_answer'; bankLineId: string; sure: FinanceSureAnswer }
   | {
@@ -163,6 +172,8 @@ export interface TodoContext {
   deadlinesOn?: boolean;
   /** Whether the box offers foreign receipt rate suggestions and before-start grouping. */
   ratesBeforeStartOn?: boolean;
+  /** The day it is (`YYYY-MM-DD`); the browser's own when absent. */
+  today?: string;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -821,9 +832,13 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ? t('fin.todo.pairItem', { day: day(line.bookingDate), number: pairNumber })
         : t('fin.todo.pairItemUnnamed', { day: day(line.bookingDate) })
       : null;
+    // What Whombat knows of the payment (a box from the payment rules minor): the card's shop, the party's rule or last
+    // answer, the invoice it probably pays.
+    const today = ctx.today ?? localDay();
+    const known = paymentRowWords(line, item.paymentHint, today, ctx);
     const text =
-      pairText || extraNotes.length > 0
-        ? [pairText ?? day(line.bookingDate), ...extraNotes].filter(Boolean).join(' · ')
+      pairText || extraNotes.length > 0 || known.length > 0
+        ? [pairText ?? day(line.bookingDate), ...extraNotes, ...known].filter(Boolean).join(' · ')
         : t('fin.todo.noMatch', { day: day(line.bookingDate) });
     const bankRow = (words: string, actions: TodoAction[]) =>
       row(words, pairAction && pair?.item ? [pairAction, ...actions] : actions);
@@ -845,7 +860,30 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       if (ownTransfer) {
         return bankRow(text, [...ownAction, ignoreAction, suspenseAction]);
       }
-      const quickAction: TodoAction = { kind: 'quick_answer', bankLine: line };
+      const suggested = item.paymentHint ? groupSuggestion(item.paymentHint) : null;
+      const quickAction: TodoAction = {
+        kind: 'quick_answer',
+        bankLine: line,
+        ...(suggested ? { suggested: suggested.answer } : {}),
+      };
+      // Paid to a supplier that sends invoices, and two weeks on there is none: add it, say there is none, or leave it
+      // to the accountant.
+      const invoice = item.paymentHint?.invoice;
+      if (invoice && invoiceAsks(invoice, today) && line.amount < 0 && !item.sureAnswer) {
+        return bankRow(text, [
+          ...(ctx.receiptsOn
+            ? [{ kind: 'add_receipt' as const, bankLine: line, label: t('fin.pr.addInvoice') }]
+            : []),
+          {
+            kind: 'quick_answer',
+            bankLine: line,
+            label: t('fin.pr.noInvoice'),
+            suggested: { answer: 'no_receipt_kind' },
+          },
+          { kind: 'suspense_answer', bankLineId: line.id, answer: 'for_accountant', expectedDraft: null },
+          ignoreAction,
+        ]);
+      }
       // The answer its own words make sure of comes first, the menu beside it; a sure answer for the accountant takes
       // the place of the plain one.
       const sure = item.sureAnswer;

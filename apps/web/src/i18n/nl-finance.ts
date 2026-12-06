@@ -9,6 +9,7 @@ import { NL_FINANCE_ICP_KOR } from './nl-finance-icp-kor';
 import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
+import { NL_FINANCE_PAYMENT_RULES } from './nl-finance-payment-rules';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
 import { NL_FINANCE_SAME_SUPPLIER } from './nl-finance-same-supplier';
 import { NL_FINANCE_SAME_WAY } from './nl-finance-same-way';
@@ -1420,6 +1421,7 @@ export const NL_FINANCE = {
   ...NL_FINANCE_SAME_SUPPLIER,
   ...NL_FINANCE_SUPPLIER_HINT,
   ...NL_FINANCE_SAME_WAY,
+  ...NL_FINANCE_PAYMENT_RULES,
   ...NL_FINANCE_GROUPS,
   ...NL_FINANCE_SUPPLIER_CHOICE,
   ...NL_FINANCE_SETUP,

@@ -41,8 +41,8 @@ export const EN_FINANCE_ANSWERS = {
   'fin.ans.refLabel': 'Reference: {ref}',
 
   // Quick answer labels, buttons and modal copy
-  'fin.ans.action': 'Quick answer…',
-  'fin.ans.title': 'Quick answer',
+  'fin.ans.action': 'Something else…',
+  'fin.ans.title': 'What was this for?',
   'fin.ans.loading': 'Loading answers…',
   'fin.ans.empty': 'No quick answers are available for this payment.',
   'fin.ans.for_accountant': 'For my accountant',
@@ -101,7 +101,7 @@ export const EN_FINANCE_ANSWERS = {
   'fin.ans.current_account.confirm':
     'Only money between you and the BV on your current account. Taking money this way instead of a salary doesn’t avoid the customary salary (gebruikelijk loon) the tax office expects of you. Not a salary, which belongs in a payroll run, and not a dividend. If this is a dividend, it needs a shareholders’ resolution and the board’s payout test, and the dividend tax is filed and paid within a month of making it available: tell your accountant.',
   'fin.ans.current_account.balanceLabel': 'Balance after this payment',
-  'fin.ans.submit': 'Draft answer',
+  'fin.ans.submit': 'Use this answer',
   'fin.ans.confirmCurrentAccount': 'Confirm and draft',
   'fin.ans.draftOnQuestion': 'Drafted for {business}',
 
