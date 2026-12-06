@@ -1,32 +1,46 @@
 /**
  * Finance's questions on the phone, one at a time (Whombat docs/decisions/finance.md, “Finance on the phone”): To do's
- * items and cards as one card each, with big buttons for the answers that need no form, in the order
- * `financeQuestionOrder.ts` gives. Each answer is one of the box's own commands, the same the web's To do sends; a
+ * items and cards as one card each, with big buttons for the answers that need no form, in To do's own walk order
+ * (`financeQuestionOrder.ts`). Each answer is one of the box's own commands, the same the web's To do sends; a
  * question that needs a form says so and opens the web. Pure: no React Native imports, unit-tested.
  *
  * What the phone answers in place:
  * - a ready suggestion: *Book* (with its payment when the two fit only each other), and *Book all*;
  * - “Which business?” for a document, and for a group of documents: the businesses and *Private*;
  * - a supplier's card: its suggestion (*Use …*) or one of the plain choices;
- * - a receipt or invoice the bank shows no payment of: how it was paid;
+ * - a receipt or invoice the bank shows no payment of: how it was paid (the business card first on a newer box);
+ * - a business's receipts that ask how they were paid, all at once: *Business card*, *My own money* or *Cash*;
  * - a payment: the answer its own words make sure of, the invoice it pays, and the quick answers that need nothing more;
  * - after an answer, the box's offer to answer the others the same way.
  */
+import {
+  groupEntryKey,
+  itemAnswerChoices,
+  type ReviewEntry,
+  receiptGroupEntryKey,
+  receiptGroupItems,
+  supplierEntryKey,
+  waitsForLater,
+} from '@whombat/client/finance/review';
 import type {
   FinanceBankAnswers,
   FinanceBankLine,
   FinanceBusinessGroup,
+  FinanceReceiptGroup,
   FinanceSameSupplier,
   FinanceSameWay,
   FinanceSupplierCard,
   FinanceSureAnswer,
   FinanceTodoItem,
+  FinanceTodoVatLine,
+  ItemAnswerMany,
   OfficialFiler,
 } from '@whombat/core';
 import type {
   FinanceAnswerGroupBody,
   FinanceBankAnswerBody,
   FinanceItemAnswerBody,
+  FinanceItemAnswersBody,
   FinanceSameSupplierBody,
   FinanceSameWayBody,
   FinanceSupplierChoiceBody,
@@ -54,6 +68,8 @@ export type PhoneAnswer =
   | { kind: 'group'; body: FinanceAnswerGroupBody }
   | { kind: 'supplier'; counterpartyId: string; body: FinanceSupplierChoiceBody }
   | { kind: 'item'; body: FinanceItemAnswerBody }
+  /** A business's receipts all paid the same way (`finance.itemAnswers`). */
+  | { kind: 'items'; body: FinanceItemAnswersBody }
   | { kind: 'bank'; bankLineId: string; body: FinanceBankAnswerBody }
   | { kind: 'same_way'; bankLineId: string; body: FinanceSameWayBody }
   | { kind: 'same_supplier'; dossierId: string; body: FinanceSameSupplierBody }
@@ -69,6 +85,8 @@ export interface AnswerButton {
   main: boolean;
   /** A short line under the buttons about where this one comes from (“What you chose in your other business”). */
   hint?: string | undefined;
+  /** Shown but not pressable: one of the receipts can't take it yet (a note under the buttons says why). */
+  disabled?: boolean | undefined;
 }
 
 export type QuestionKind =
@@ -77,18 +95,26 @@ export type QuestionKind =
   | 'business_group'
   | 'supplier'
   | 'how_paid'
+  | 'receipt_group'
   | 'payment'
   | 'same_way'
   | 'same_supplier'
   | 'web';
 
+/** One receipt a receipts' card lists: its shop, day and open amount. */
+export interface ListedReceipt {
+  key: string;
+  name: string;
+  day: string | null;
+  amount: string;
+}
+
 export interface QuestionCard {
+  /** To do's own key for it, the web's walk's too (a row's key, `supplier:…`, `business_group:…`, `receipt_group:…`). */
   key: string;
   kind: QuestionKind;
-  stage: 'ready' | 'card' | 'rest';
-  /** How many things one answer settles. */
-  clears: number;
-  date: string | null;
+  /** Where it stands in To do's walk: its kind there, how many rows one answer settles, its day, section and business. */
+  review: Omit<ReviewEntry, 'key'>;
   /** The small mono line above the title: what it is (“PAYMENT”, “WHICH BUSINESS?”). */
   kicker: string;
   title: string;
@@ -100,8 +126,15 @@ export interface QuestionCard {
   answers: AnswerButton[];
   /** More plain answers, behind *Something else* (a supplier's other choices). */
   more: AnswerButton[];
+  /** The first few receipts a receipts' card stands for, and how many more it answers with them (“and 1 more”). */
+  list?: ListedReceipt[] | undefined;
+  listMore?: string | undefined;
+  /** Short lines under the buttons: what an answer does, why one can't be pressed. */
+  notes?: string[] | undefined;
   /** Where the web takes everything the phone doesn't ask. */
   web: string;
+  /** The words of the way to the web, where a card has its own (“Some paid another way? Open on the web”). */
+  webLabel?: string | undefined;
   /** Whether the phone answers it in place; false: it says so and offers the web. */
   native: boolean;
   /** A payment whose quick answers the box lists (`finance.bankAnswers`), read once the card shows. */
@@ -113,6 +146,12 @@ export interface QuestionInput {
   items: readonly FinanceTodoItem[];
   supplierCards?: readonly FinanceSupplierCard[] | undefined;
   businessGroups?: readonly FinanceBusinessGroup[] | undefined;
+  /** A business's receipts that ask how they were paid, one card each (a box from the document-guesses minor). */
+  receiptGroups?: readonly FinanceReceiptGroup[] | undefined;
+  /** Each business's next VAT return, which the walk puts the rows of its period before the rest for. */
+  vatLines?: readonly Pick<FinanceTodoVatLine, 'administrationId' | 'period' | 'due'>[] | undefined;
+  /** The box knows *Business card* and receipts' cards (`financeCardOn`). */
+  cardOn?: boolean | undefined;
   businesses: readonly (PhoneBusiness & { officialFiler?: OfficialFiler | undefined })[];
   /** Today on the box's calendar (`YYYY-MM-DD`). */
   today: string;
@@ -307,6 +346,10 @@ function supplierCard(
   const { t, tp } = mobileTranslator(input.locale);
   const business = input.businesses.find((b) => b.id === card.administrationId);
   const plain = supplierButtons(card, input.locale);
+  // Where the suggestion comes from, in the web's words; an older box only ever suggests the owner's own choice.
+  const from = card.suggestedFrom
+    ? t(`finance.supplier.from.${card.suggestedFrom}`, { word: card.suggestedWord ?? '' })
+    : t('finance.supplier.suggested');
   const suggestion: AnswerButton | null =
     card.suggested === 'other'
       ? card.suggestedAccountCode
@@ -324,7 +367,7 @@ function supplierCard(
               },
             },
             main: true,
-            hint: t('finance.supplier.suggested'),
+            hint: from,
           }
         : null
       : card.suggested
@@ -337,7 +380,7 @@ function supplierCard(
               body: { administrationId: card.administrationId, choice: card.suggested, expected: null },
             },
             main: true,
-            hint: t('finance.supplier.suggested'),
+            hint: from,
           }
         : null;
   const facts = [
@@ -346,11 +389,15 @@ function supplierCard(
     several && business ? business.name : null,
   ].filter((f): f is string => !!f);
   return {
-    key: `s:${card.administrationId}:${card.counterpartyId}`,
+    key: supplierEntryKey(card),
     kind: 'supplier',
-    stage: 'card',
-    clears: card.documents + (card.payments ?? 0),
-    date: card.firstDay,
+    review: {
+      kind: 'supplier',
+      clears: card.documents + (card.payments ?? 0),
+      date: card.firstDay,
+      group: null,
+      administrationId: card.administrationId,
+    },
     kicker: t('finance.kind.supplier'),
     title: card.name,
     amount: null,
@@ -381,11 +428,15 @@ function groupCard(group: FinanceBusinessGroup, input: QuestionInput): QuestionC
   });
   const name = group.name ?? t('finance.group.someone');
   return {
-    key: `g:${group.by}:${group.key}`,
+    key: groupEntryKey(group),
     kind: 'business_group',
-    stage: 'card',
-    clears: dossiers.length,
-    date: oldest,
+    review: {
+      kind: 'business_group',
+      clears: group.waiting,
+      date: oldest,
+      group: null,
+      administrationId: null,
+    },
     kicker: t('finance.kind.which'),
     title: t(group.by === 'addressee' ? 'finance.group.addressee' : 'finance.group.supplier', { name }),
     amount: null,
@@ -417,6 +468,72 @@ function groupCard(group: FinanceBusinessGroup, input: QuestionInput): QuestionC
     ],
     more: [],
     web: '/finance/todo',
+    native: true,
+  };
+}
+
+/** Receipts a receipts' card lists by name; the rest are counted under them. */
+const LISTED = 3;
+
+/**
+ * A business's receipts that ask how they were paid, answered all at once as the web's card answers them: *Business
+ * card*, *My own money* or *Cash* for every receipt it lists, each with its item and open amount. *My own money* stays
+ * off while one of them can't take it. Leaving some out is the web's: the card says so and opens it there.
+ */
+function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, several: boolean): QuestionCard {
+  const { t, tp } = mobileTranslator(input.locale);
+  const business = input.businesses.find((b) => b.id === group.administrationId);
+  const { receipts, count } = group;
+  const items = receiptGroupItems(group);
+  const blocked = receipts.find((r) => r.ownMoney === null);
+  const fuel = receipts.filter((r) => r.ownMoney !== null && r.fuelVat).length;
+  const days = receipts.map((r) => r.documentDate).filter((d): d is string => !!d);
+  const answer = (to: ItemAnswerMany, label: string): AnswerButton => ({
+    id: `items:${to}`,
+    label,
+    answer: { kind: 'items', body: { answer: to, items } },
+    main: to === 'card',
+    ...(to === 'own_money' && blocked ? { disabled: true } : {}),
+  });
+  const shown = receipts.slice(0, LISTED);
+  return {
+    key: receiptGroupEntryKey(group),
+    kind: 'receipt_group',
+    review: {
+      kind: 'receipt_group',
+      clears: count,
+      date: days.length ? days.reduce((a, b) => (a < b ? a : b)) : null,
+      group: null,
+      administrationId: group.administrationId,
+    },
+    kicker: t('finance.kind.receipts'),
+    title: tp('finance.rg.title', count),
+    amount: null,
+    facts: [several && business ? business.name : null, t('finance.rg.line')].filter((f): f is string => !!f),
+    list: shown.map((r) => ({
+      key: r.dossierId,
+      name: r.counterpartyName?.trim() || t('finance.q.unnamed'),
+      day: r.documentDate ? financeDate(r.documentDate, input.locale) : null,
+      amount: financeMoney(r.open, r.currency, input.locale),
+    })),
+    ...(receipts.length > shown.length
+      ? { listMore: tp('finance.rg.andMore', receipts.length - shown.length) }
+      : {}),
+    question: tp('finance.rg.ask', count),
+    answers: [
+      answer('card', t('finance.rg.card')),
+      answer('own_money', t('finance.rg.own')),
+      answer('cash', t('finance.rg.cash')),
+    ],
+    more: [],
+    notes: [
+      t('finance.rg.cardNote'),
+      fuel > 0 ? tp('finance.rg.fuelVat', fuel) : null,
+      blocked?.ownMoneyBlocked ? t(`finance.paid.blocked.${blocked.ownMoneyBlocked}`) : null,
+      count > receipts.length ? tp('finance.rg.later', count - receipts.length) : null,
+    ].filter((n): n is string => !!n),
+    web: `/finance/todo?admin=${enc(group.administrationId)}`,
+    webLabel: t('finance.rg.web'),
     native: true,
   };
 }
@@ -577,7 +694,14 @@ export function itemCard(
   const date = item.date ?? item.bankLine?.bookingDate ?? item.dossier?.issueDate ?? null;
   const base = {
     key: item.key,
-    date,
+    // Where the web's walk puts the row (`reviewEntries`): its own day, section and business.
+    review: {
+      kind: 'row',
+      clears: 1 + (item.paymentsHere ?? 0),
+      date: item.date,
+      group: item.group,
+      administrationId: item.administrationId,
+    },
     kicker: itemKicker(item, input.locale),
     title: itemTitle(item, input.locale),
     amount: itemAmount(item, input.locale),
@@ -599,8 +723,6 @@ export function itemCard(
   const web = (question = webQuestion(item, input.locale)): QuestionCard => ({
     ...base,
     kind: 'web',
-    stage: 'rest',
-    clears: 1,
     facts: facts(),
     question,
     answers: [
@@ -618,8 +740,6 @@ export function itemCard(
     return {
       ...base,
       kind: 'ready',
-      stage: 'ready',
-      clears: 1 + (item.bookAfter?.length ?? 0),
       facts: facts(
         item.draftAccount ? t('finance.ready.bookedAs', { category: item.draftAccount.name }) : null,
       ),
@@ -654,8 +774,6 @@ export function itemCard(
     return {
       ...base,
       kind: 'which_business',
-      stage: 'rest',
-      clears: 1,
       facts: [
         dayFact,
         payer && item.paidFrom
@@ -705,8 +823,6 @@ export function itemCard(
       return {
         ...base,
         kind: 'how_paid',
-        stage: 'rest',
-        clears: 2,
         facts: facts(),
         question: t('finance.paid.paidBy', { day: financeDate(ask.paidBy.bookingDate, input.locale) }),
         answers: [{ id: 'pair', label: t('finance.paid.yesBook'), answer: pairAnswer, main: true }],
@@ -729,22 +845,26 @@ export function itemCard(
       },
       main: false,
     });
-    const answers: AnswerButton[] = [
-      ...(ask.ownMoney ? [one('own_money', t('finance.paid.ownMoney'))] : []),
-      ...(ask.ownMoney && ask.fuelVat ? [one('own_money', t('finance.paid.ownMoneyKeepVat'), true)] : []),
-      one('cash', t('finance.paid.cash')),
-      ...(ask.canNotReceipt ? [one('not_receipt', t('finance.paid.notReceipt'))] : []),
-      one('later', t(receipt ? 'finance.paid.later' : 'finance.paid.notPaidYet')),
-    ];
+    const label: Record<FinanceItemAnswerBody['answer'], string> = {
+      card: t('finance.paid.card'),
+      own_money: t('finance.paid.ownMoney'),
+      cash: t('finance.paid.cash'),
+      not_receipt: t('finance.paid.notReceipt'),
+      later: t(receipt ? 'finance.paid.later' : 'finance.paid.notPaidYet'),
+    };
+    // The web's order: the business card first on a newer box, what the owner already said first of all.
+    const answers = itemAnswerChoices(ask, input.cardOn).map((c) =>
+      one(c.answer, c.keepVat ? t('finance.paid.ownMoneyKeepVat') : label[c.answer], c.keepVat),
+    );
     return {
       ...base,
       kind: 'how_paid',
-      stage: 'rest',
-      clears: 1,
       facts: facts(
+        ask.said ? t(`finance.paid.said.${ask.said}`) : null,
         ask.ownMoney && ask.fuelVat
           ? t('finance.paid.fuelVat', { vat: financeMoney(ask.fuelVat, ask.currency, input.locale) })
           : null,
+        ask.ownMoneyBlocked ? t(`finance.paid.blocked.${ask.ownMoneyBlocked}`) : null,
       ),
       question,
       answers: answers.map((a, i) => ({ ...a, main: i === 0 })),
@@ -808,8 +928,6 @@ export function itemCard(
     return {
       ...base,
       kind: 'payment',
-      stage: 'rest',
-      clears: 1 + (item.paymentsHere ?? 0),
       facts: facts(line.description?.trim() ? line.description.trim().slice(0, 80) : null),
       question,
       answers: answers.map((a, i) => ({ ...a, main: i === 0 })),
@@ -829,9 +947,7 @@ export function sameWayCard(offer: FinanceSameWay, locale?: string | null): Ques
   return {
     key: `same-way:${offer.bankLineId}`,
     kind: 'same_way',
-    stage: 'card',
-    clears: n,
-    date: null,
+    review: { kind: 'offer', clears: n, date: null, group: null, administrationId: null },
     kicker: t('finance.kind.same'),
     title: offer.name
       ? tp('finance.same.wayAsk', n, { n, name: offer.name })
@@ -870,9 +986,7 @@ export function sameSupplierCard(
   return {
     key: `same-supplier:${dossierId}`,
     kind: 'same_supplier',
-    stage: 'card',
-    clears: n,
-    date: null,
+    review: { kind: 'offer', clears: n, date: null, group: null, administrationId: null },
     kicker: t('finance.kind.same'),
     title: offer.name
       ? tp('finance.same.supplierAsk', n, { n, name: offer.name })
@@ -900,13 +1014,16 @@ export function sameSupplierCard(
 }
 
 /**
- * Every card To do's first pages hold, in the order the phone asks them: one per item, supplier card and “Which
- * business?” group (an item a group stands for is asked once, in its group).
+ * Every card To do's first pages hold, in the order the phone asks them: one per item, supplier card, “Which
+ * business?” group and receipts' card (an item a group stands for is asked once, in its group). Rows only a later
+ * statement or document settles (an unpaid invoice, one still to arrive) stay out, as in the web's walk.
  */
 export function financeQuestionCards(input: QuestionInput): QuestionCard[] {
   const steps = bookAllSteps(input.items, input.locale);
   const context = { readyCount: steps.length, bookAllCount: bookAllCount(steps) };
   const grouped = new Set((input.businessGroups ?? []).flatMap((g) => g.dossiers.map((d) => d.id)));
+  const receiptGroups = input.cardOn ? (input.receiptGroups ?? []) : [];
+  const inReceiptGroup = new Set(receiptGroups.flatMap((g) => g.receipts.map((r) => r.dossierId)));
   const several = input.businesses.length > 1;
   const seen = new Set<string>();
   const cards: QuestionCard[] = [];
@@ -918,11 +1035,14 @@ export function financeQuestionCards(input: QuestionInput): QuestionCard[] {
   for (const item of input.items) {
     if (item.dossier && grouped.has(item.dossier.id) && item.question?.reason === 'choose_administration')
       continue;
+    if (item.itemAsk && inReceiptGroup.has(item.itemAsk.dossierId)) continue;
+    if (waitsForLater(item)) continue;
     add(itemCard(item, input, context));
   }
   for (const card of input.supplierCards ?? []) add(supplierCard(card, input, several));
   for (const group of input.businessGroups ?? []) add(groupCard(group, input));
-  return orderFinanceQuestions(cards);
+  for (const group of receiptGroups) add(receiptGroupCard(group, input, several));
+  return orderFinanceQuestions(cards, input.vatLines);
 }
 
 /** How many cards the phone answers in place, and how many need the web. */

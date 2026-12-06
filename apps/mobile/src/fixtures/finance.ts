@@ -1,7 +1,7 @@
 /**
  * Finance in the phone's demo world (Whombat docs/decisions/finance.md, “Finance on the phone”): Mara's two made-up
  * businesses, their money at a glance and a To do with one of each question the phone answers in place, plus one it
- * sends to the web. Answers take the item off To do, as the box does; the offers to answer the rest the same way come
+ * sends to the web. Its counts are the box's: rows only, the cards counted by the app (`todoCountsShown`). Answers take the item off To do, as the box does; the offers to answer the rest the same way come
  * back as the box sends them. Off unless asked for (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`, or the `finance` option), so the
  * rest of the demo world's screens stay as drawn.
  *
@@ -17,7 +17,9 @@ import type {
   FinanceDossier,
   FinanceDossierSummary,
   FinanceEntry,
+  FinanceItemAsk,
   FinanceProposal,
+  FinanceReceiptGroup,
   FinanceSupplierCard,
   FinanceTodoItem,
 } from '@whombat/core';
@@ -482,6 +484,9 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
       chosen: null,
       suggested: 'hosting',
       suggestedAccountCode: null,
+      // A box from minor 108 says where its suggestion comes from: here the words on the supplier's invoices.
+      suggestedFrom: 'invoice_words',
+      suggestedWord: 'Hosting',
       options: (
         [
           ['software', '4510', 'Software'],
@@ -518,12 +523,52 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
     },
   ];
 
+  // Four receipts of one business that ask how they were paid: one card for all four (a box from minor 108).
+  const receipt = (
+    dossierId: string,
+    counterpartyName: string,
+    days: number,
+    open: number,
+    fuelVat: number | null = null,
+  ): FinanceItemAsk => ({
+    itemRef: `fcp_${dossierId.slice(4)}:${dossierId}`,
+    dossierId,
+    documentKind: 'receipt',
+    counterpartyName,
+    invoiceNumber: null,
+    documentDate: shift(today, days),
+    dueDate: null,
+    open,
+    currency: 'EUR',
+    ownMoney: {
+      role: 'current_account',
+      accountCode: '1800',
+      accountName: 'Money between you and the business',
+    },
+    ownMoneyBlocked: null,
+    cashAccount: null,
+    canNotReceipt: true,
+    fuelVat,
+    putOff: false,
+    paidBy: null,
+  });
+  let receiptGroups: FinanceReceiptGroup[] = [
+    {
+      administrationId: DEMO_TRADING,
+      count: 4,
+      receipts: [
+        receipt('fds_demofuel', 'Example Fuel B.V.', -20, 6240, 1083),
+        receipt('fds_democoffee', 'Voorbeeld Koffie', -18, 875),
+        receipt('fds_demooffice', 'Example Office Store B.V.', -14, 2399),
+        receipt('fds_demogarage', 'Example Parking B.V.', -11, 650),
+      ],
+    },
+  ];
+
+  // The box's counts are its rows: what a card stands for is left out, and the app counts each card once.
   const counts = () => ({
     ready: items.filter((i) => i.group === 'ready').length,
-    choice:
-      items.filter((i) => i.group === 'choice').length +
-      supplierCards.length +
-      businessGroups.reduce((n, g) => n + g.dossiers.length, 0),
+    choice: items.filter((i) => i.group === 'choice').length,
     look: items.filter((i) => i.group === 'look').length,
     reading: 1,
   });
@@ -710,7 +755,14 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
         case 'finance.todo': {
           // One page holds everything in this small world; a later page is empty.
           if (url.searchParams.get('cursor')) return json({ items: [], nextCursor: null, counts: counts() });
-          return json({ items, nextCursor: null, counts: counts(), supplierCards, businessGroups });
+          return json({
+            items,
+            nextCursor: null,
+            counts: counts(),
+            supplierCards,
+            businessGroups,
+            receiptGroups,
+          });
         }
         case 'finance.bankAnswers': {
           const answers = bankAnswers(params.bankLineId ?? '');
@@ -813,6 +865,20 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
           const answered = body<{ dossierId: string }>(init);
           drop((i) => i.itemAsk?.dossierId === answered.dossierId);
           return json({ proposal: null });
+        }
+        case 'finance.itemAnswers': {
+          const sent = body<{ answer: string; items: { dossierId: string }[] }>(init);
+          const answered = new Set(sent.items.map((i) => i.dossierId));
+          // A card keeps only what is left, and goes once fewer than two still ask.
+          receiptGroups = receiptGroups
+            .map((g) => ({ ...g, receipts: g.receipts.filter((r) => !answered.has(r.dossierId)) }))
+            .map((g) => ({ ...g, count: g.receipts.length }))
+            .filter((g) => g.receipts.length >= 2);
+          return json({
+            done: answered.size,
+            drafted: sent.answer === 'card' ? 0 : answered.size,
+            refused: [],
+          });
         }
         case 'finance.bankAnswer': {
           const lineId = params.bankLineId ?? '';

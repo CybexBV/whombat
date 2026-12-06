@@ -81,25 +81,30 @@ describe('Finance questions on the phone', () => {
     const { phone, labels, press, kind } = await draw();
     // Ready bookings first, with Book and Book all.
     expect(kind()).toBe(t('finance.kind.ready'));
-    expect(phone.texts()).toContain(t('finance.q.progress', { n: 1, count: 10 }));
+    expect(phone.texts()).toContain('Acme Supplies B.V. · 2027-0412');
+    expect(phone.texts()).toContain(t('finance.q.progress', { n: 1, count: 11 }));
     await press(t('finance.ready.book'));
     expect(notices.shown).toEqual([tp('finance.q.booked', 1)]);
+    // Oldest first, as the web's walk: Acme's invoice went first, Book all books the other two.
     expect(kind()).toBe(t('finance.kind.ready'));
     await press((label) => label.startsWith(t('finance.ready.bookAll', { n: '' }).trim()));
-    expect(notices.shown.at(-1)).toBe(tp('finance.q.booked', 3));
+    expect(notices.shown.at(-1)).toBe(tp('finance.q.booked', 2));
 
-    // Then the cards that settle the most: the supplier's suggestion, then the documents addressed to one person.
+    // Then the cards that settle the most: the supplier's suggestion, a business's four receipts, then the documents
+    // addressed to one person.
     expect(kind()).toBe(t('finance.kind.supplier'));
+    expect(phone.texts()).toContain(t('finance.supplier.from.invoice_words', { word: 'Hosting' }));
     await press((label) => label.includes('Hosting'));
+    expect(kind()).toBe(t('finance.kind.receipts'));
+    expect(phone.texts()).toContain(tp('finance.rg.title', 4));
+    expect(labels()).toContain(t('finance.rg.web'));
+    await press(t('finance.rg.card'));
+    expect(notices.shown.at(-1)).toBe(tp('finance.rg.done', 4));
     expect(kind()).toBe(t('finance.kind.which'));
     await press('Voorbeeld Holding');
     expect(notices.shown.at(-1)).toBe(tp('finance.q.answered', 3));
 
-    // An unreadable invoice needs the web: skipped.
-    expect(phone.texts()).toContain(t('finance.web.unreadable'));
-    await press(t('finance.q.skip'));
-
-    // Which business, then the offer for the supplier's other invoice; No keeps them waiting.
+    // The questions oldest first: which business, then the offer for the supplier's other invoice; No keeps them.
     expect(kind()).toBe(t('finance.kind.which'));
     await press('Voorbeeld Holding');
     expect(kind()).toBe(t('finance.kind.same'));
@@ -112,12 +117,17 @@ describe('Finance questions on the phone', () => {
     await press(tp('finance.same.yes', 2, { n: 2 }));
     expect(notices.shown.at(-1)).toBe(tp('finance.q.answered', 2));
 
-    // A receipt, then a tax payment with its one sure answer first.
+    // A receipt, the business card first; then a tax payment with its one sure answer first.
     expect(kind()).toBe(t('finance.kind.receipt'));
+    expect(labels()[0]).toBe(t('finance.paid.card'));
     await press(t('finance.paid.ownMoney'));
     expect(kind()).toBe(t('finance.kind.payment'));
     expect(labels()[0]).toContain('VAT');
     await press(labels()[0] as string);
+
+    // Last, what the phone can't answer: an unreadable invoice, for the web. Skipped.
+    expect(phone.texts()).toContain(t('finance.web.unreadable'));
+    await press(t('finance.q.skip'));
 
     // The end: only the unreadable invoice is left, for the web.
     expect(phone.texts()).toContain(t('finance.q.doneTitle'));
@@ -132,7 +142,7 @@ describe('Finance questions on the phone', () => {
     const { phone, press, kind } = await draw();
     const first = phone.texts();
     await press(t('finance.q.skip'));
-    expect(phone.texts()).toContain(t('finance.q.progress', { n: 2, count: 10 }));
+    expect(phone.texts()).toContain(t('finance.q.progress', { n: 2, count: 11 }));
     await press(t('finance.q.previous'));
     expect(phone.texts()).toEqual(first);
     expect(kind()).toBe(t('finance.kind.ready'));

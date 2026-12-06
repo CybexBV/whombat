@@ -30,4 +30,5 @@
   answers on one card you check before anything changes. It can also say where the money stands, and a receipt photo
   you send it goes into Finance.
 - Finance is on the phone: see each business's money, snap a receipt, and answer To do's questions one at a time with
-  big buttons. Share a photo or PDF from another app and choose Add to Finance.
+  big buttons, in the same order and with the same count as the web. Share a photo or PDF from another app and choose
+  Add to Finance.

@@ -1,5 +1,6 @@
 import type {
   FinanceBusinessGroup,
+  FinanceItemAsk,
   FinanceSetupFact,
   FinanceSupplierCard,
   FinanceTodoCounts,
@@ -10,8 +11,10 @@ import {
   BOOK_ALL_KEY,
   FOLD_FIRST,
   foldShown,
+  itemAnswerChoices,
   localDay,
   type ReviewEntry,
+  receiptGroupItems,
   reviewEntries,
   reviewLater,
   reviewOrder,
@@ -252,5 +255,57 @@ describe('the walk', () => {
       counts,
     );
     expect(later).toEqual({ skipped: 1, reading: 2, unpaid: 1, arriving: 1 });
+  });
+});
+
+describe('a receipt’s “How was it paid?”', () => {
+  const ask = (extra: Partial<FinanceItemAsk> = {}) => ({
+    documentKind: 'receipt' as const,
+    ownMoney: { role: 'current_account' as const, accountCode: '1800', accountName: 'Owner' },
+    fuelVat: null,
+    canNotReceipt: true,
+    ...extra,
+  });
+  const answers = (list: ReturnType<typeof itemAnswerChoices>) =>
+    list.map((c) => (c.keepVat ? `${c.answer}+vat` : c.answer));
+
+  it('offers the business card first on a box that knows it, and only on a receipt', () => {
+    expect(answers(itemAnswerChoices(ask(), true))).toEqual([
+      'card',
+      'own_money',
+      'cash',
+      'not_receipt',
+      'later',
+    ]);
+    expect(answers(itemAnswerChoices(ask()))).toEqual(['own_money', 'cash', 'not_receipt', 'later']);
+    expect(
+      answers(itemAnswerChoices(ask({ documentKind: 'purchase_invoice', canNotReceipt: false }), true)),
+    ).toEqual(['own_money', 'cash', 'later']);
+  });
+
+  it('puts what the owner already said first, and own money twice for fuel', () => {
+    expect(answers(itemAnswerChoices(ask({ said: 'cash' }), true))[0]).toBe('cash');
+    expect(answers(itemAnswerChoices(ask({ fuelVat: 1050, said: 'own_money' }), true))).toEqual([
+      'own_money',
+      'card',
+      'own_money+vat',
+      'cash',
+      'not_receipt',
+      'later',
+    ]);
+    // Own money it can't take yet is left out.
+    expect(answers(itemAnswerChoices(ask({ ownMoney: null }), true))).not.toContain('own_money');
+  });
+});
+
+describe('a receipts’ card', () => {
+  it('sends each receipt it lists but those left out, with the open amount the card showed', () => {
+    const receipt = (dossierId: string, open: number) => ({ dossierId, itemRef: `fcp_x:${dossierId}`, open });
+    const group = { administrationId: HOLD, receipts: [receipt('fds_a', 1200), receipt('fds_b', 450)] };
+    expect(receiptGroupItems(group as never)).toEqual([
+      { administrationId: HOLD, dossierId: 'fds_a', itemRef: 'fcp_x:fds_a', open: 1200 },
+      { administrationId: HOLD, dossierId: 'fds_b', itemRef: 'fcp_x:fds_b', open: 450 },
+    ]);
+    expect(receiptGroupItems(group as never, new Set(['fds_a'])).map((i) => i.dossierId)).toEqual(['fds_b']);
   });
 });

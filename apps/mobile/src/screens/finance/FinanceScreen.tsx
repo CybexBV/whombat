@@ -7,18 +7,22 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFinanceAdministrations, useFinanceOverview, useFinanceTodo } from '@whombat/client/finance/react';
+import { todoCountsShown, todoTotal } from '@whombat/client/finance/review';
 import { invalidateFinance } from '@whombat/client/query';
+import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_LIST_MAX } from '@whombat/core';
 import { businessMoneyPicture } from '@whombat/core/finance';
 import { useMemo, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import {
+  financeCardOn,
   financeMoneyCards,
   financeWebPath,
   type MoneyCard,
   type MoneyTile,
   phoneToday,
+  phoneTodoCountsOn,
 } from '../../data/financePhone';
 import { financeQuestionCards, questionCounts } from '../../data/financeQuestions';
 import { usePhoneFinance } from '../../data/usePhoneFinance';
@@ -52,6 +56,8 @@ export function FinanceScreen({ navigation, route }: Props) {
   const { t, tp } = useMobileT();
   const qc = useQueryClient();
   const on = usePhoneFinance();
+  const protocol = useSessionProtocol();
+  const cardOn = financeCardOn(protocol);
   const today = phoneToday();
   const title = t('finance.title');
 
@@ -74,8 +80,9 @@ export function FinanceScreen({ navigation, route }: Props) {
         : [],
     [overview.data, businesses, today, rawLocale],
   );
-  const counts = todo.data?.counts;
-  const waiting = counts ? counts.ready + counts.choice + counts.look : 0;
+  // What the owner sees in To do, rows and cards each once: the web's tab and Overview say the same number.
+  const counts = todoCountsShown(todo.data, phoneTodoCountsOn(protocol));
+  const waiting = counts ? todoTotal(counts) : 0;
   const here = useMemo(
     () =>
       todo.data
@@ -84,13 +91,16 @@ export function FinanceScreen({ navigation, route }: Props) {
               items: todo.data.items,
               supplierCards: todo.data.supplierCards,
               businessGroups: todo.data.businessGroups,
+              receiptGroups: todo.data.receiptGroups,
+              vatLines: todo.data.vatLines,
+              cardOn,
               businesses,
               today,
               locale: rawLocale,
             }),
           ).here
         : 0,
-    [todo.data, businesses, today, rawLocale],
+    [todo.data, businesses, today, rawLocale, cardOn],
   );
   const snap = useSnapReceipt();
   const [refreshing, setRefreshing] = useState(false);

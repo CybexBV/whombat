@@ -8,6 +8,7 @@
  * one choice per card (`todoCountsShown`).
  */
 import { useQueryClient } from '@tanstack/react-query';
+import { receiptGroupItems } from '@whombat/client/finance/review';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import type {
@@ -33,18 +34,6 @@ const SHORT = 3;
 /** Whether the box answers receipts in groups and offers *Business card* (a session from the guesses minor). */
 export function useReceiptGroupsOn(): boolean {
   return protocolAtLeast(useSessionProtocol(), FINANCE_DOCUMENT_GUESSES_MINOR);
-}
-
-/** The ticked receipts' items as the answer sends them, each with the open amount its card showed. */
-export function receiptGroupItems(group: FinanceReceiptGroup, leftOut: ReadonlySet<string>) {
-  return group.receipts
-    .filter((r) => !leftOut.has(r.dossierId))
-    .map((r) => ({
-      administrationId: group.administrationId,
-      dossierId: r.dossierId,
-      itemRef: r.itemRef,
-      open: r.open,
-    }));
 }
 
 export function ReceiptGroups({

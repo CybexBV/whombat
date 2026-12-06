@@ -237,8 +237,12 @@ decision gets a row in the section it belongs to.
 | FIN-2528 | A file the owner sends the assistant goes into Finance as their upload, no card; a receipt is placed only in their only business. (`finance.md`) |
 | FIN-2529…FIN-2531 | *Ask {assistant} to help* on To do (minor 111) starts the owner's own Finance turn; the four tools follow every Finance tool's rules. (`finance.md`) |
 | FIN-2540, FIN-2541 | The owner's phone shows Finance as a place (Finance on, minor 100): Snap receipt, To do's count, the money per business, Files and the web. (`finance.md`) |
+| FIN-2560 | The phone's To do number is the web's: rows plus each card once, switched on by the web's minors, the same on the place, the tab and the Overview. (`finance.md`) |
 | FIN-2542, FIN-2543 | Snap receipt and Add to Finance from the share sheet send clean JPEGs or PDFs, asking the business only when more than one trades. (`finance.md`) |
-| FIN-2544…FIN-2548 | The phone answers To do one card at a time with big buttons, ready rows first, offers as the next card; anything with a form opens on the web. (`finance.md`) |
+| FIN-2544, FIN-2546…FIN-2548 | The phone answers To do one card at a time with big buttons, offers as the next card; anything with a form opens on the web. (`finance.md`) |
+| FIN-2561, FIN-2562 | The phone answers a business's receipts as one card (Business card, My own money, Cash) and asks a single receipt in the web's order. (`finance.md`) |
+| FIN-2563 | A supplier card's suggestion on the phone says where it comes from, in the web's words. (`finance.md`) |
+| FIN-2564 | The phone walks To do in the web's order (`reviewOrder`); only cards it can't answer in place move to the end. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
