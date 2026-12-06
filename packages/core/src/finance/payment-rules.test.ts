@@ -50,10 +50,12 @@ describe('paymentPartyKey', () => {
   });
 
   it('has none for a provider’s payment or one that names no one', () => {
-    expect(paymentPartyKey(line({ counterpartyName: 'Stichting Mollie Payments', counterpartyIban: null }))).toBe(
+    expect(
+      paymentPartyKey(line({ counterpartyName: 'Stichting Mollie Payments', counterpartyIban: null })),
+    ).toBe(null);
+    expect(paymentPartyKey(line({ counterpartyName: null, counterpartyIban: null, description: 'x' }))).toBe(
       null,
     );
-    expect(paymentPartyKey(line({ counterpartyName: null, counterpartyIban: null, description: 'x' }))).toBe(null);
   });
 });
 
@@ -114,7 +116,13 @@ describe('rules', () => {
   });
 
   it('says why a payment waits, the day first, then a document, then the amount', () => {
-    const fine = { blocked: null, documentFits: false, amountFits: true, answerReads: true, earlier: false } as const;
+    const fine = {
+      blocked: null,
+      documentFits: false,
+      amountFits: true,
+      answerReads: true,
+      earlier: false,
+    } as const;
     expect(ruleWaits(fine)).toBe(null);
     expect(ruleWaits({ ...fine, blocked: 'closed_period', documentFits: true })).toBe('closed_period');
     expect(ruleWaits({ ...fine, documentFits: true, amountFits: false })).toBe('document');
@@ -163,7 +171,10 @@ describe('customerPaidAccount', () => {
   });
 
   it('never takes a closed account, a role’s or one that isn’t turnover', () => {
-    const closed = [acc('8000', 'nl_high', { activeUntil: '2026-01-01' }), acc('4000', 'nl_high', { type: 'expense' })];
+    const closed = [
+      acc('8000', 'nl_high', { activeUntil: '2026-01-01' }),
+      acc('4000', 'nl_high', { type: 'expense' }),
+    ];
     expect(customerPaidAccount(closed, '2026-11-04', '21', '4000')).toBe(null);
   });
 });
@@ -180,22 +191,31 @@ describe('draftSameWayAnswer', () => {
       accountCode: '4400',
     });
     expect(
-      draftSameWayAnswer({ kind: 'answer', answer: 'payroll', payroll: { part: 'pension', period: '2026-03' } }, [
-        bank,
-      ]),
+      draftSameWayAnswer(
+        { kind: 'answer', answer: 'payroll', payroll: { part: 'pension', period: '2026-03' } },
+        [bank],
+      ),
     ).toBe(null);
     expect(draftSameWayAnswer({ kind: 'answer', answer: 'customer_paid', vatRate: '21' }, [bank])).toBe(null);
     expect(draftSameWayAnswer({ kind: 'match' }, [bank])).toBe(null);
   });
 
   it('compares answers with their part and account', () => {
-    expect(sameAnswer({ answer: 'receipt_lost', accountCode: '4400' }, { answer: 'receipt_lost', accountCode: '4400' })).toBe(
-      true,
-    );
-    expect(sameAnswer({ answer: 'receipt_lost', accountCode: '4400' }, { answer: 'receipt_lost', accountCode: '4500' })).toBe(
-      false,
-    );
-    expect(sameAnswer({ answer: 'payroll', part: 'net_salary' }, { answer: 'payroll', part: 'payroll_tax' })).toBe(false);
+    expect(
+      sameAnswer(
+        { answer: 'receipt_lost', accountCode: '4400' },
+        { answer: 'receipt_lost', accountCode: '4400' },
+      ),
+    ).toBe(true);
+    expect(
+      sameAnswer(
+        { answer: 'receipt_lost', accountCode: '4400' },
+        { answer: 'receipt_lost', accountCode: '4500' },
+      ),
+    ).toBe(false);
+    expect(
+      sameAnswer({ answer: 'payroll', part: 'net_salary' }, { answer: 'payroll', part: 'payroll_tax' }),
+    ).toBe(false);
     expect(sameAnswer({ answer: 'for_accountant' }, { answer: 'for_accountant' })).toBe(true);
   });
 });

@@ -74,9 +74,7 @@ export type FinancePaymentRuleWait = z.infer<typeof FinancePaymentRuleWait>;
 export const FinancePaymentHint = z.object({
   bankLineId: FinanceBankLineId,
   /** The party's last answered payment in this business and direction: its answer and the day of that payment. */
-  last: z
-    .object({ answer: FinanceSameWayAnswer, accountName: Name.nullable(), on: FinanceDate })
-    .nullable(),
+  last: z.object({ answer: FinanceSameWayAnswer, accountName: Name.nullable(), on: FinanceDate }).nullable(),
   /** The party's active rule, whose answer comes first, and why this payment waits for the owner. */
   rule: z
     .object({

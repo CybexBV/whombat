@@ -205,7 +205,11 @@ export function answerDraftStillFits(
   accounts: readonly AnswerChartAccount[],
 ): boolean {
   if (!isChartBoundAnswerDraft(draft) || !draft.origin) return true;
-  if (draft.origin.kind === 'answer' && draft.origin.answer === 'customer_paid' && draft.origin.vatRate !== 'unknown') {
+  if (
+    draft.origin.kind === 'answer' &&
+    draft.origin.answer === 'customer_paid' &&
+    draft.origin.vatRate !== 'unknown'
+  ) {
     return customerPaidStillFits(draft, accounts);
   }
   // A supplier's refund goes back on the cost the owner picked, as a cost answer does.

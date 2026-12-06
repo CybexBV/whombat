@@ -836,7 +836,10 @@ export async function financeTodo(
         )
       : null;
     const paymentStandsIn = (i: TodoPlace) =>
-      payments !== null && i.kind === 'bank_line' && i.bankLineId !== null && payments.standIn.has(i.bankLineId);
+      payments !== null &&
+      i.kind === 'bank_line' &&
+      i.bankLineId !== null &&
+      payments.standIn.has(i.bankLineId);
     const shown = (period ? scopedIn(period) : scoped).filter(
       (i) =>
         !(groupsStandIn && inGroup(i)) &&
@@ -1272,7 +1275,8 @@ async function fill(
         db,
         burrowId,
         places.flatMap((place) => {
-          const row = place.kind === 'bank_line' && place.bankLineId ? lineRowOf.get(place.bankLineId) : undefined;
+          const row =
+            place.kind === 'bank_line' && place.bankLineId ? lineRowOf.get(place.bankLineId) : undefined;
           return row ? [row] : [];
         }),
       )

@@ -152,7 +152,8 @@ function bodyFor(
   biz: Awaited<ReturnType<typeof sureAnswerBusiness>>,
   tax: ReturnType<typeof lineTax>,
 ): FinanceBankAnswerBody | null {
-  if (given.answer === 'customer_paid' || given.answer === 'supplier_refund') return { ...given, expectedDraft: null };
+  if (given.answer === 'customer_paid' || given.answer === 'supplier_refund')
+    return { ...given, expectedDraft: null };
   if (!answer || !biz || tax === undefined) return null;
   return sameWayBody(answer, sureLine(row), {
     sourceTax: tax,
@@ -182,7 +183,12 @@ export async function todoPayments(
   today: FinanceDate,
   protocolMinor?: number,
 ): Promise<TodoPayments> {
-  const empty = { groups: [], invoiceWaits: { waiting: 0, lines: [] }, standIn: new Set<string>(), groupCount: 0 };
+  const empty = {
+    groups: [],
+    invoiceWaits: { waiting: 0, lines: [] },
+    standIn: new Set<string>(),
+    groupCount: 0,
+  };
   const waiting = rows.filter(
     (r) => r.status === 'new' && r.proposalId === null && r.amount !== 0 && !isTaxOfficeLine(r),
   );

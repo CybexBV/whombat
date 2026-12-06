@@ -101,7 +101,8 @@ export async function moneyInDraft(
   const description = input.description || 'Payment from a customer';
   if (rate === 'unknown') {
     const suspense = uniqueOpenRoleAccount(chart, 'suspense', line.bookingDate, ['asset', 'liability']);
-    if (!suspense) throw missingRole('suspense', 'Set the suspense role on one open asset or liability account first.');
+    if (!suspense)
+      throw missingRole('suspense', 'Set the suspense role on one open asset or liability account first.');
     return {
       lines: [
         proposalLine(bankCode, line.amount, { description, vatCode: 'none', bankLineId: line.id }),

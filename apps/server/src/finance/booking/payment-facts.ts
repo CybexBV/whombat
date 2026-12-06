@@ -76,7 +76,9 @@ export function answerAccountName(
   adminId: string,
   names: ReadonlyMap<string, string>,
 ): string | null {
-  return 'accountCode' in answer ? (names.get(`${adminId}|${answer.accountCode}`)?.slice(0, 200) ?? null) : null;
+  return 'accountCode' in answer
+    ? (names.get(`${adminId}|${answer.accountCode}`)?.slice(0, 200) ?? null)
+    : null;
 }
 
 /** A rule as the apps read it. */
@@ -337,7 +339,11 @@ export async function paymentHints(
     out.set(line.id, {
       bankLineId: line.id,
       last: last
-        ? { answer: last.answer, accountName: answerAccountName(last.answer, line.adminId, facts.names), on: last.on }
+        ? {
+            answer: last.answer,
+            accountName: answerAccountName(last.answer, line.adminId, facts.names),
+            on: last.on,
+          }
         : null,
       rule: ruleHint,
       invoice: sender ? { name: sender.name.slice(0, 200), asksOn: invoiceAsksOn(line.bookingDate) } : null,

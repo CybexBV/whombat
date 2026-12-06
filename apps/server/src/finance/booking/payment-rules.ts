@@ -82,7 +82,11 @@ const RULE_BOOKED_DAYS = 30;
 async function answerOnLine(db: Reader, line: BankLineRow, answer: FinanceSameWayAnswer): Promise<boolean> {
   if (!line.proposalId || (line.status !== 'proposed' && line.status !== 'booked')) return false;
   const [draft] = await db
-    .select({ status: financeProposals.status, origin: financeProposals.origin, lines: financeProposals.lines })
+    .select({
+      status: financeProposals.status,
+      origin: financeProposals.origin,
+      lines: financeProposals.lines,
+    })
     .from(financeProposals)
     .where(eq(financeProposals.id, line.proposalId));
   if (!draft || draft.status === 'superseded' || draft.status === 'rejected') return false;
@@ -104,7 +108,8 @@ export async function storeRule(
 ): Promise<BankRuleRow> {
   if (!ruleAnswerAllowed(answer)) throw badRequest('This answer can’t be used for new payments.');
   const partyKey = paymentPartyKey(line);
-  if (!partyKey) throw badRequest('This payment doesn’t name who it is from or to, so it can’t be remembered.');
+  if (!partyKey)
+    throw badRequest('This payment doesn’t name who it is from or to, so it can’t be remembered.');
   const direction = paymentDirection(line.amount);
   const [existing] = await tx
     .select()
@@ -279,13 +284,9 @@ export const financeApplyBankRules = financeCommand({
       // Answered and booked as the owner's own answer and *Book* would: a check that refuses leaves the payment as it
       // was (or, after the answer, its draft for the owner), and the others go on.
       try {
-        const { proposal } = await applyBankLineAnswer(
-          tx,
-          ctx,
-          { bankLineId: line.id, body },
-          ownerId,
-          { ruleId: rule.row.id },
-        );
+        const { proposal } = await applyBankLineAnswer(tx, ctx, { bankLineId: line.id, body }, ownerId, {
+          ruleId: rule.row.id,
+        });
         await approveDraft(
           tx,
           ctx,
@@ -312,7 +313,8 @@ export const financeApplyBankRules = financeCommand({
         .where(eq(financeBankRules.id, ruleId));
     }
     if (booked.length > 0) {
-      for (const adminId of adminIds) publishFinanceChanged(ctx, ownerId, adminId, ['bank', 'proposals', 'entries']);
+      for (const adminId of adminIds)
+        publishFinanceChanged(ctx, ownerId, adminId, ['bank', 'proposals', 'entries']);
       publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return { booked };
@@ -497,7 +499,9 @@ export const financeBankRuleUndo = financeCommand({
     );
     if (!out.replay) {
       const freed = await afterReversal(tx, ctx, out.reversedEntryId, ownerId);
-      publishFinanceChanged(ctx, ownerId, row.adminId, [...new Set([...freed, 'bank' as const, 'entries' as const])]);
+      publishFinanceChanged(ctx, ownerId, row.adminId, [
+        ...new Set([...freed, 'bank' as const, 'entries' as const]),
+      ]);
       publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     const [line] = await tx.select().from(financeBankLines).where(eq(financeBankLines.id, row.line.id));

@@ -775,7 +775,12 @@ export async function readBankLineAnswers(
 async function moneyInChoices(
   db: Reader,
   burrowId: string,
-  line: { adminId: string; bookingDate: FinanceDate; counterpartyIban: string | null; counterpartyName: string | null },
+  line: {
+    adminId: string;
+    bookingDate: FinanceDate;
+    counterpartyIban: string | null;
+    counterpartyName: string | null;
+  },
   accounts: readonly MoneyInChartAccount[],
 ): Promise<BankAnswerChoice[]> {
   const [usual, setup] = await Promise.all([
@@ -784,7 +789,10 @@ async function moneyInChoices(
   ]);
   const turnover = customerPaidAccount(accounts, line.bookingDate, '21', usual);
   const suspense = uniqueOpenRoleAccount(accounts, 'suspense', line.bookingDate, ['asset', 'liability']);
-  const refund = costAnswerChoice('receipt_lost', setup) as Extract<BankAnswerChoice, { answer: 'receipt_lost' }>;
+  const refund = costAnswerChoice('receipt_lost', setup) as Extract<
+    BankAnswerChoice,
+    { answer: 'receipt_lost' }
+  >;
   return [
     {
       answer: 'customer_paid',

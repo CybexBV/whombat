@@ -182,7 +182,8 @@ export const financePaymentRuleEndpoints = {
     id: 'finance.bankRules',
     method: 'GET',
     path: `${P}/bank/rules`,
-    summary: 'The owner’s rules for parties’ payments, with how often and when last each booked one (session minor 107).',
+    summary:
+      'The owner’s rules for parties’ payments, with how often and when last each booked one (session minor 107).',
     params: B,
     query: FinanceBankRulesQuery,
     response: FinanceBankRules,
@@ -201,7 +202,8 @@ export const financePaymentRuleEndpoints = {
     id: 'finance.bankRuleStop',
     method: 'POST',
     path: `${P}/bank/rules/:ruleId/stop`,
-    summary: 'Stop a rule: new payments ask again; what it booked stays booked (owner only, session minor 107).',
+    summary:
+      'Stop a rule: new payments ask again; what it booked stays booked (owner only, session minor 107).',
     params: B.extend({ ruleId: FinanceBankRuleId }),
     response: FinanceBankRule,
   }),
@@ -209,7 +211,8 @@ export const financePaymentRuleEndpoints = {
     id: 'finance.bankRuleBooked',
     method: 'GET',
     path: `${P}/bank/rules/booked`,
-    summary: 'The payments the owner’s rules booked by themselves since a day, newest first (session minor 107).',
+    summary:
+      'The payments the owner’s rules booked by themselves since a day, newest first (session minor 107).',
     params: B,
     query: FinanceRuleBookedQuery,
     response: FinanceRuleBookedList,

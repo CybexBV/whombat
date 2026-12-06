@@ -183,13 +183,21 @@ export async function answerFacts(
           (match.signals.includes('invoice_number') || match.signals.includes('payment_reference'));
         return reference || match.signals.includes('iban') || match.signals.includes('name');
       });
-    out.set(row.id, { canAnswer: !!flags.get(row.id)?.canAnswer, drafted: drafted.has(row.id), documentFits });
+    out.set(row.id, {
+      canAnswer: !!flags.get(row.id)?.canAnswer,
+      drafted: drafted.has(row.id),
+      documentFits,
+    });
   }
   return out;
 }
 
 /** Whether the answer is still on the answered line: its live draft is that answer's. */
-export async function inEffect(db: Reader, source: BankLineRow, answer: FinanceSameWayAnswer): Promise<boolean> {
+export async function inEffect(
+  db: Reader,
+  source: BankLineRow,
+  answer: FinanceSameWayAnswer,
+): Promise<boolean> {
   if (source.status !== 'proposed' || !source.proposalId) return false;
   const [draft] = await db
     .select({ status: financeProposals.status, origin: financeProposals.origin })

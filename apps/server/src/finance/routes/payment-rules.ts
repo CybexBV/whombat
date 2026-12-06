@@ -25,9 +25,18 @@ const F = api.finance;
 
 export const financePaymentRuleRoutes: RouteDef[] = [
   financeRoute(F.bankAnswerGroup, async (ctx) => {
-    const out = await commitAs(ctx, financeBankAnswerGroup, { bankLineId: ctx.params.bankLineId, ...ctx.body });
-    const names = out.rule ? await accountNamesOf(ctx.services.db, [out.rule.adminId]) : new Map<string, string>();
-    return { done: out.done, refused: out.refused, rule: out.rule ? toFinanceBankRule(out.rule, names) : null };
+    const out = await commitAs(ctx, financeBankAnswerGroup, {
+      bankLineId: ctx.params.bankLineId,
+      ...ctx.body,
+    });
+    const names = out.rule
+      ? await accountNamesOf(ctx.services.db, [out.rule.adminId])
+      : new Map<string, string>();
+    return {
+      done: out.done,
+      refused: out.refused,
+      rule: out.rule ? toFinanceBankRule(out.rule, names) : null,
+    };
   }),
 
   financeRoute(F.bankRules, async ({ access, services, query }) => ({

@@ -124,9 +124,7 @@ export function paymentGroups<L extends GroupableLine>(
   }
   return groups.sort(
     (a, b) =>
-      b.lines.length - a.lines.length ||
-      Math.abs(b.total) - Math.abs(a.total) ||
-      a.key.localeCompare(b.key),
+      b.lines.length - a.lines.length || Math.abs(b.total) - Math.abs(a.total) || a.key.localeCompare(b.key),
   );
 }
 
