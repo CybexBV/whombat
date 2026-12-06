@@ -2,8 +2,8 @@
  * Fixture mode's first guesses and answers for many at once (`whombat:fixture-finance-guesses`, or
  * `VITE_FIXTURE_FINANCE_GUESSES=1`), beside the seeded world: supplier cards with a suggestion from each source (a
  * supplier Whombat knows, a word on the invoices, the owner's choice in another business, a supermarket as *Private?*),
- * a group of Trading's receipts asking how they were paid, Whombat's reasons on “Which business?”, and bookings whose
- * VAT is a guess for the accountant. Suppliers, shops and amounts are made up.
+ * a group of Trading's receipts asking how they were paid and one still to type, Whombat's reasons on “Which
+ * business?”, and bookings whose VAT is a guess for the accountant. Suppliers, shops and amounts are made up.
  */
 import type {
   AccountantReportItem,
@@ -128,6 +128,18 @@ export function seedGuesses(world: World, suppliers: FixtureSupplierCards, now: 
       paidBy: null,
     };
   });
+  // A photo of a receipt still to be typed, whose form asks how it was paid.
+  addDossier(world, {
+    key: 'rg_bakery',
+    sup: 'Voorbeeld Bakkerij',
+    no: null,
+    date: dayOf(last, 20),
+    gross: 1450,
+    rate: '9',
+    admin: TRADE,
+    status: 'needs_review',
+    kind: 'receipt',
+  });
   return { receipts };
 }
 
@@ -235,7 +247,10 @@ export function fixtureVatGuesses(administrationId: string): { vatGuesses: numbe
   return administrationId === TRADE ? { vatGuesses: 2 } : {};
 }
 
-/** The accountant's list with its first two bookings for the accountant marked as a VAT guess, and their count. */
+/**
+ * The accountant's list with its first two bookings for the accountant marked as a VAT guess, and their count; Trading's
+ * list, which has none, gets a made-up one.
+ */
 export function withFixtureVatGuesses(report: FinanceAccountantReport): FinanceAccountantReport {
   let marked = 0;
   const items = report.items.map((item): AccountantReportItem => {
@@ -243,5 +258,24 @@ export function withFixtureVatGuesses(report: FinanceAccountantReport): FinanceA
     marked++;
     return { ...item, vatGuess: true };
   });
+  if (marked === 0 && report.administrationId === TRADE) {
+    items.unshift({
+      kind: 'suspense_open',
+      entryId: 'fen_fxvatguess',
+      entryNumber: 41,
+      entryDate: report.to,
+      bankLineId: null,
+      accountCode: '1990',
+      accountName: 'To sort out',
+      debit: 12100,
+      credit: 0,
+      counterpartyName: 'Example Cloud Ltd',
+      description: 'Example Cloud Ltd',
+      answer: 'for_accountant',
+      isFallback: false,
+      vatGuess: true,
+    });
+    marked = 1;
+  }
   return marked > 0 ? { ...report, items, vatGuesses: marked } : report;
 }

@@ -240,7 +240,25 @@
 .what > .meta::before,
 .what > .guess::before,
 .what > .chosen::before {
-  content: "· ";
+  content: "·";
+  margin-right: 6px;
   color: var(--mut);
   font-weight: 400;
+}
+
+.what {
+  column-gap: 6px;
+}
+
+/* On a phone the suggestion or the choice gets a line of its own, without a dot in front. */
+@media (max-width: 720px) {
+  .what > .guess,
+  .what > .chosen {
+    flex-basis: 100%;
+  }
+
+  .what > .guess::before,
+  .what > .chosen::before {
+    content: none;
+  }
 }
