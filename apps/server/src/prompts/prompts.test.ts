@@ -67,7 +67,7 @@ describe('the list', () => {
     const shipped = list.find((p) => p.id === 'starter-faster-100x');
     expect(shipped).toMatchObject({ group: 'speed', ask: null });
     expect(shipped?.description).toBeTruthy();
-    expect(shipped?.skills).toEqual(['delusional-mode', 'swarm', 'council']);
+    expect(shipped).toMatchObject({ skills: ['delusional-mode', 'council'], badges: ['subagents'] });
     // Cleared by the person: none, though Whombat ships one.
     expect(list.find((p) => p.id === 'starter-docs')).toMatchObject({ description: null, edited: true });
     const idea = list.find((p) => p.id === 'starter-challenge-idea');
@@ -78,6 +78,7 @@ describe('the list', () => {
       description: null,
       ask: { question: 'Which branch?', hint: null },
       skills: ['swarm'],
+      badges: ['swarm'],
     });
   });
 
