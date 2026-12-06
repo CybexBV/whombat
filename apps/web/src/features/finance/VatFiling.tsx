@@ -6,7 +6,7 @@
  * changed since; a filed return stays in view after the business's VAT settings change. Whombat files nothing:
  * *Filed* records that the owner or the accountant did. A box at session minor 72.
  */
-import { useFinanceChange, useFinanceVatFiling } from '@whombat/client/finance/react';
+import { useFinanceChange, useFinanceChart, useFinanceVatFiling } from '@whombat/client/finance/react';
 import type {
   FinanceAdministration,
   FinanceVatFilingView,
@@ -20,6 +20,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, Info, Stamp } from 'lucide-react
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useAccountLabel } from './accountNames';
 import type { FinanceFormat } from './format';
 import { DossierLink, FinanceModal, fin, Notice, Refusal, StatusChip, TabLink } from './parts';
 import css from './VatFiling.module.css';
@@ -61,7 +62,7 @@ export function VatFiling({
       {view.filing ? (
         <Filed burrow={burrow} admin={admin} view={view} filing={view.filing} fmt={fmt} />
       ) : (
-        <NotFiled admin={admin} view={view} fmt={fmt} onMark={() => setMarking(true)} />
+        <NotFiled burrow={burrow} admin={admin} view={view} fmt={fmt} onMark={() => setMarking(true)} />
       )}
       <LateDocuments view={view} fmt={fmt} />
       {marking && !view.filing ? (
@@ -107,11 +108,13 @@ function blockWords(block: VatFilingBlock, fmt: FinanceFormat): string {
 }
 
 function NotFiled({
+  burrow,
   admin,
   view,
   fmt,
   onMark,
 }: {
+  burrow: string;
   admin: FinanceAdministration;
   view: FinanceVatFilingView;
   fmt: FinanceFormat;
@@ -119,6 +122,13 @@ function NotFiled({
 }) {
   const { t } = fmt;
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // The VAT accounts named as the owner's screens name them: by name, their numbers only when this browser shows them.
+  const chart = useFinanceChart(burrow, view.openingBalance ? admin.id : null);
+  const label = useAccountLabel();
+  const accountName = (code: string) => {
+    const account = chart.data?.accounts.find((a) => a.code === code);
+    return account ? label(account) : code;
+  };
   // An account without statements up to the end is confirmed in the dialog; anything else waits.
   const waits = view.blocks.some((b) => !quietBlock(b));
   return (
@@ -185,13 +195,14 @@ function NotFiled({
             </span>
           </p>
         ) : null}
-        {view.openingBalance ? (
+        {/* Said once the chart is in, so a number never stands in for a name. */}
+        {view.openingBalance && !chart.isPending ? (
           <p className={fin.shadow} data-vat-opening={view.openingBalance.balance}>
             <Icon icon={Info} size={16} />
             <span>
               {t('fin.vf.opening', {
                 accounts: view.openingBalance.accounts
-                  .map((a) => `${a.accountCode} ${fmt.money(a.balance, admin.baseCurrency)}`)
+                  .map((a) => `${accountName(a.accountCode)} ${fmt.money(a.balance, admin.baseCurrency)}`)
                   .join(', '),
                 day: fmt.dayShort(view.openingBalance.asOf),
               })}

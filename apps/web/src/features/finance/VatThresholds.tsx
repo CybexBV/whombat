@@ -11,6 +11,7 @@ import { monthOf, periodKind, quarterOfPeriod, visibleVatThresholds } from '@who
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { saveBlob } from '../../lib/saveBlob';
+import { useAccountLabel } from './accountNames';
 import { EndKorDialog, type KorEnded } from './EndKor';
 import type { FinanceFormat } from './format';
 import { Dot, fin, PlainSelect, TabLink, today } from './parts';
@@ -40,6 +41,7 @@ export function VatThresholds({
   const [confirmEndDay, setConfirmEndDay] = useState<string | null>(null);
   const [ended, setEnded] = useState<KorEnded | null>(null);
   const [csvFailed, setCsvFailed] = useState(false);
+  const label = useAccountLabel();
 
   const report = query.data;
   if (!report) return null;
@@ -100,7 +102,7 @@ export function VatThresholds({
     const text = fmt.tp(key as never, b.count, { amount: fmt.money(b.amount, cur) });
     const accounts = b.accounts ?? [];
     if (accounts.length === 0) return text;
-    const names = accounts.map((a) => `${a.code} ${a.name}`).join(', ');
+    const names = accounts.map((a) => label(a)).join(', ');
     return `${text} ${fmt.tp('fin.thr.setAccounts', accounts.length, { accounts: names })}`;
   };
 
@@ -115,7 +117,7 @@ export function VatThresholds({
 
       {/* KOR (€20,000) */}
       {vis.kor ? (
-        <div className={fin.row} data-threshold-kor={kor.status}>
+        <div className={cx(fin.row, fin.rowWrapNarrow)} data-threshold-kor={kor.status}>
           <div className={fin.tx}>
             <div className={fin.stateLine}>
               <Dot tone={kor.status === 'ok' ? 'ok' : 'warn'} />
@@ -220,7 +222,10 @@ export function VatThresholds({
       {/* EU-KOR (€100,000) and the quarterly turnover report */}
       {vis.euKor ? (
         <>
-          <div className={fin.row} data-threshold-eu-kor={euKorShown ? euKor.status : 'off'}>
+          <div
+            className={cx(fin.row, fin.rowWrapNarrow)}
+            data-threshold-eu-kor={euKorShown ? euKor.status : 'off'}
+          >
             <div className={fin.tx}>
               <div className={fin.stateLine}>
                 <Dot tone={!euKorShown ? 'off' : euKor.status === 'ok' ? 'ok' : 'warn'} />
@@ -324,7 +329,7 @@ export function VatThresholds({
 
       {/* Goods sent and digital services sold to private customers in other EU countries (€10,000) */}
       {vis.distanceSales ? (
-        <div className={fin.row} data-threshold-distance-sales={distanceSales.status}>
+        <div className={cx(fin.row, fin.rowWrapNarrow)} data-threshold-distance-sales={distanceSales.status}>
           <div className={fin.tx}>
             <div className={fin.stateLine}>
               <Dot tone={distanceSales.status === 'ok' ? 'ok' : 'warn'} />

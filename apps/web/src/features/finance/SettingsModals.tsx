@@ -43,6 +43,7 @@ import {
 } from '@whombat/protocol/session';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
+import { useAccountLabel, useAccountNumbers } from './accountNames';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { MailTrialButton, MailTrialHint, MailTrialPanel } from './MailTrial';
 import { ChartCut, FinanceModal, fin, Notice, Refusal, today } from './parts';
@@ -441,6 +442,11 @@ export function BankAccountModal({
   const upsert = useFinanceChange(burrow, f.bankAccountsUpsert);
   const choices = (accounts.data?.accounts ?? []).filter((a) => a.type === 'asset');
   const chosen = code || choices.find((a) => a.role === 'bank')?.code || '';
+  // Which category the account books to is set by itself (the business's bank category): the field shows with this
+  // browser's Show account numbers on, or when there is nothing to set it to by itself.
+  const numbers = useAccountNumbers();
+  const label = useAccountLabel();
+  const askAccount = numbers || (accounts.isSuccess && !chosen);
   return (
     <FinanceModal onClose={onClose} title={t('fin.bka.title')}>
       <form
@@ -535,21 +541,23 @@ export function BankAccountModal({
             ))}
           </select>
         </div>
-        <div className={fin.fld}>
-          <label htmlFor="fin-bka-account">{t('fin.bka.account')}</label>
-          <select
-            id="fin-bka-account"
-            className={fin.inp}
-            value={chosen}
-            onChange={(e) => setCode(e.target.value)}
-          >
-            {choices.map((a) => (
-              <option key={a.code} value={a.code}>
-                {a.code} {a.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        {askAccount ? (
+          <div className={fin.fld}>
+            <label htmlFor="fin-bka-account">{t('fin.bka.account')}</label>
+            <select
+              id="fin-bka-account"
+              className={fin.inp}
+              value={chosen}
+              onChange={(e) => setCode(e.target.value)}
+            >
+              {choices.map((a) => (
+                <option key={a.code} value={a.code}>
+                  {label(a)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
         <ChartCut chart={accounts.data} />
         {bankVat(upsert.error) ? <BankRefusal error={upsert.error} /> : <Refusal error={upsert.error} />}
         <Actions pending={upsert.isPending} onCancel={onClose} />
