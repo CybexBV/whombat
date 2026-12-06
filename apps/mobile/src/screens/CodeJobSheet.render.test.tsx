@@ -16,14 +16,6 @@ import { CodeJobSheet } from './CodeJobSheet';
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 // The chat's runtime sheet beside the model rows reaches for the navigator, which isn't there in a test.
 vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => ({ navigate: () => {} }) }));
-// The keyboard is never up in a test: a view that keeps clear of it is a plain view.
-vi.mock('../ui/keyboard', async () => {
-  const { createElement } = await import('react');
-  return {
-    KeyboardAvoidingView: ({ children, style }: { children: import('react').ReactNode; style: unknown }) =>
-      createElement('View', { style }, children),
-  };
-});
 vi.mock('react-native-svg', async () => {
   const { createElement } = await import('react');
   const shape = (name: string) => (props: object) => createElement(name, props);

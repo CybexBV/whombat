@@ -48,7 +48,6 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { haptic } from '../ui/haptics';
 import { ChevronDown, ChevronLeft, ChevronRight } from '../ui/icons';
-import { KeyboardAvoidingView } from '../ui/keyboard';
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
@@ -386,15 +385,16 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
                 textAlignVertical="top"
                 style={[fieldStyle, { minHeight: 120 }]}
               />
+              {/* Right under the field, in the scrolling part: the sheet keeps both above the keyboard. */}
+              <View style={{ paddingTop: 12 }}>
+                <Button
+                  label={w.code.useOnProject}
+                  size="lg"
+                  disabled={!customText.trim()}
+                  onPress={goOnCustom}
+                />
+              </View>
             </SheetScrollView>
-            <Footer>
-              <Button
-                label={w.code.useOnProject}
-                size="lg"
-                disabled={!customText.trim()}
-                onPress={goOnCustom}
-              />
-            </Footer>
           </>
         )}
       </Frame>
@@ -472,6 +472,42 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
               </Text>
             </Fact>
           </View>
+          <View>
+            <Touchable
+              onPress={() => setWordsOpen((o) => !o)}
+              feedback="wash"
+              ringRadius={8}
+              accessibilityRole="button"
+              accessibilityLabel={showWords}
+              accessibilityState={{ expanded: wordsOpen }}
+              style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}
+            >
+              {wordsOpen ? (
+                <ChevronDown size={16} color={theme.colors.ink2} strokeWidth={2} />
+              ) : (
+                <ChevronRight size={16} color={theme.colors.ink2} strokeWidth={2} />
+              )}
+              <Text size={13} weight={600} color={theme.colors.ink2}>
+                {showWords}
+              </Text>
+            </Touchable>
+            {wordsOpen ? (
+              <View
+                style={{
+                  paddingVertical: 10,
+                  paddingHorizontal: 12,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: theme.colors.line,
+                  backgroundColor: theme.colors.bg,
+                }}
+              >
+                <Text size={12} mono lh={1.55} color={theme.colors.ink2} selectable>
+                  {opened.text}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           {opened.ask ? (
             <View
               style={{
@@ -526,46 +562,16 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
               </Text>
             </View>
           ) : null}
-          <View>
-            <Touchable
-              onPress={() => setWordsOpen((o) => !o)}
-              feedback="wash"
-              ringRadius={8}
-              accessibilityRole="button"
-              accessibilityLabel={showWords}
-              accessibilityState={{ expanded: wordsOpen }}
-              style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}
-            >
-              {wordsOpen ? (
-                <ChevronDown size={16} color={theme.colors.ink2} strokeWidth={2} />
-              ) : (
-                <ChevronRight size={16} color={theme.colors.ink2} strokeWidth={2} />
-              )}
-              <Text size={13} weight={600} color={theme.colors.ink2}>
-                {showWords}
-              </Text>
-            </Touchable>
-            {wordsOpen ? (
-              <View
-                style={{
-                  paddingVertical: 10,
-                  paddingHorizontal: 12,
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor: theme.colors.line,
-                  backgroundColor: theme.colors.bg,
-                }}
-              >
-                <Text size={12} mono lh={1.55} color={theme.colors.ink2} selectable>
-                  {opened.text}
-                </Text>
-              </View>
-            ) : null}
-          </View>
+          {opened.ask ? (
+            // Under the answer, in the scrolling part: the sheet keeps the field and this button above the keyboard.
+            <Button label={w.code.useOnProject} size="lg" onPress={goOn} />
+          ) : null}
         </SheetScrollView>
-        <Footer>
-          <Button label={w.code.useOnProject} size="lg" onPress={goOn} />
-        </Footer>
+        {opened.ask ? null : (
+          <Footer>
+            <Button label={w.code.useOnProject} size="lg" onPress={goOn} />
+          </Footer>
+        )}
       </Frame>
     );
   }
@@ -1075,11 +1081,12 @@ function GroupChip({
 }
 
 /**
- * A view of the sheet: as tall as the sheet gets, and clear of the keyboard, so the button under a field stays above
- * it while the answer is typed.
+ * A view of the sheet, as tall as the sheet gets so it doesn't jump between views. The sheet itself makes room for the
+ * keyboard in its scrolling part and keeps the field being typed in, and the button right under it, above it; so a
+ * view with a field puts its button there, not in the footer.
  */
 function Frame({ height, children }: { height: number; children: ReactNode }) {
-  return <KeyboardAvoidingView style={{ height, flexShrink: 1 }}>{children}</KeyboardAvoidingView>;
+  return <View style={{ height, flexShrink: 1 }}>{children}</View>;
 }
 
 /** Under the scrolling part, always in view: the view's one button. */
