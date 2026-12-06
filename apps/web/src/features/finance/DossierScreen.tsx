@@ -14,6 +14,7 @@ import {
   useApproveProposal,
   useFinanceChange,
   useFinanceDossier,
+  useFinanceDossierArrival,
   useFinancePages,
   useFinanceProposal,
 } from '@whombat/client/finance/react';
@@ -57,7 +58,7 @@ import {
 import { useBusinessGroupsOn } from './BusinessGroups';
 import groups from './BusinessGroups.module.css';
 import { copyFactsOf, copyQuestion, offersKeepBoth } from './copyModel';
-import { DossierArrival } from './DossierArrival';
+import { arrivalCard, DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import { EndKorDialog } from './EndKor';
 import pg from './FinancePages.module.css';
@@ -161,6 +162,21 @@ export function DossierScreen({
   const groupsOn = useBusinessGroupsOn();
   // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
   const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
+  const arrivalShown =
+    !!dossier &&
+    arrivalOn &&
+    !dossier.setAside &&
+    !dossier.beforeStart &&
+    !!dossier.administrationId &&
+    (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note');
+  // While the page asks when it arrived, that answer comes first and booking waits for it (the box refuses it too).
+  const arrivalRead = useFinanceDossierArrival(
+    arrivalShown ? { params: { burrow }, query: { dossierId } } : null,
+  );
+  const arrivalAsked =
+    arrivalShown &&
+    !!arrivalRead.data &&
+    arrivalCard(arrivalRead.data, dossier?.status === 'booked') === 'ask';
   const error = act.error ?? route.error ?? readAi.error ?? useName.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
@@ -179,6 +195,7 @@ export function DossierScreen({
     proposal.status === 'draft' &&
     proposal.problems.length === 0 &&
     proposal.refuses !== true &&
+    !arrivalAsked &&
     checksOk &&
     !!totals?.balanced;
   // Until the page reads the booked draft again, the one just approved still shows: a second press would only be refused
@@ -258,6 +275,18 @@ export function DossierScreen({
       params: { dossierId },
       body: body.action === 'ready' && confirmsAi ? { ...body, confirmAi: true } : body,
     });
+  // When it arrived: the first thing to answer while it is asked, else after what gets booked.
+  const arrival = arrivalShown ? (
+    <DossierArrival
+      key={dossier.id}
+      burrow={burrow}
+      dossierId={dossier.id}
+      issueDate={dossier.fields.issueDate}
+      fiscalYearStartMonth={admin?.fiscalYearStartMonth ?? 1}
+      booked={dossier.status === 'booked'}
+      fmt={fmt}
+    />
+  ) : null;
   const business = (
     <BusinessCard
       dossier={dossier}
@@ -549,6 +578,11 @@ export function DossierScreen({
             onClose={() => setConfirmKorEndDay(null)}
           />
         ) : null}
+        {arrivalAsked && proposal?.status === 'draft' ? (
+          <Notice>
+            <span data-books-after-arrival="">{t('fin.arr.booksAfter')}</span>
+          </Notice>
+        ) : null}
         {readyNotes.length > 0 ? (
           <Notice>
             <span data-ready-notes="">
@@ -579,6 +613,7 @@ export function DossierScreen({
               onClose={() => setSame(null)}
             />
           ) : null}
+          {arrivalAsked ? arrival : null}
           {/* What is put aside or from before the books gets no booking; the notice above says why. */}
           {dossier.setAside || dossier.beforeStart ? null : (
             <WhatGetsBooked
@@ -599,23 +634,10 @@ export function DossierScreen({
                 doAct({ action: 'ready', expectedVersion: dossier.version, ...(fxRate ? { fxRate } : {}) })
               }
               onTypeReceipt={canType ? () => setTyping(true) : null}
+              arrivalAsked={arrivalAsked}
             />
           )}
-          {arrivalOn &&
-          !dossier.setAside &&
-          !dossier.beforeStart &&
-          dossier.administrationId &&
-          (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note') ? (
-            <DossierArrival
-              key={dossier.id}
-              burrow={burrow}
-              dossierId={dossier.id}
-              issueDate={dossier.fields.issueDate}
-              fiscalYearStartMonth={admin?.fiscalYearStartMonth ?? 1}
-              booked={dossier.status === 'booked'}
-              fmt={fmt}
-            />
-          ) : null}
+          {arrivalAsked ? null : arrival}
           <section className={fin.card} data-finance-fields="">
             <div className={fin.ch}>
               <h3>{t('fin.dos.read')}</h3>

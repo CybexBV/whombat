@@ -77,6 +77,7 @@ export function WhatGetsBooked({
   pending,
   onLooksRight,
   onTypeReceipt = null,
+  arrivalAsked = false,
 }: {
   burrow: string;
   dossier: FinanceDossier;
@@ -104,6 +105,8 @@ export function WhatGetsBooked({
    * where a receipt's AI suggestion is checked and confirmed.
    */
   onTypeReceipt?: (() => void) | null;
+  /** The page asks when the invoice arrived: booking waits for the answer. */
+  arrivalAsked?: boolean;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -163,7 +166,7 @@ export function WhatGetsBooked({
     dossier.status === 'needs_review' &&
     dossier.questions.some((q) => q.status === 'open' && q.reason === 'credit_link');
   const party = partyOf(dossier) ?? t('fin.docs.unnamed');
-  const chips = checkChips(dossier.checks);
+  const chips = checkChips(dossier.checks, { arrivalAsked });
   // The business comes first: until it is chosen nothing else on the page moves the document on.
   const asksBusiness = !adminId || dossier.routing?.decision === 'ask';
 

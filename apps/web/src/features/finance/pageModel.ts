@@ -156,6 +156,7 @@ export interface CheckChip {
     | 'fin.dos.chip.vat'
     | 'fin.dos.chip.dates'
     | 'fin.dos.chip.required'
+    | 'fin.dos.chip.arrivalOff'
     | 'fin.ck.sumsOff'
     | 'fin.ck.vatOff'
     | 'fin.ck.datesOff'
@@ -186,9 +187,13 @@ const CHIP_OFF = {
 
 /**
  * The checks as short chips: the four the page always shows (totals, VAT per rate, dates, nothing missing, in that
- * order), passing or not, and any other check only when it fails, in its own failing words.
+ * order), passing or not, and any other check only when it fails, in its own failing words. While the page asks when
+ * the invoice arrived, “Nothing missing” would be untrue: that chip asks for the day instead.
  */
-export function checkChips(checks: readonly { id: string; ok: boolean }[]): CheckChip[] {
+export function checkChips(
+  checks: readonly { id: string; ok: boolean }[],
+  options: { arrivalAsked?: boolean } = {},
+): CheckChip[] {
   const out: CheckChip[] = [];
   // The four in the page's own order, whatever order the box checked them in; the others after them.
   const place = (id: string) => {
@@ -196,6 +201,10 @@ export function checkChips(checks: readonly { id: string; ok: boolean }[]): Chec
     return i === -1 ? Object.keys(CHIP_OK).length : i;
   };
   for (const c of [...checks].sort((a, b) => place(a.id) - place(b.id))) {
+    if (c.ok && c.id === 'required' && options.arrivalAsked) {
+      out.push({ id: c.id, ok: false, key: 'fin.dos.chip.arrivalOff' });
+      continue;
+    }
     if (c.ok) {
       const key = CHIP_OK[c.id as keyof typeof CHIP_OK];
       if (key) out.push({ id: c.id, ok: true, key });

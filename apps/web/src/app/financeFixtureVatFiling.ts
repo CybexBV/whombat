@@ -315,10 +315,18 @@ export function createVatFilingFixture(world: World) {
     };
   }
 
+  /** What an unbooked purchase invoice's draft waits on: the day asked on its page, or the mailbox's date looked up. */
+  function hold(dossierId: string, today: string): 'arrival' | 'arrival_lookup' | null {
+    const d = world.dossiers.find((x) => x.id === dossierId);
+    if (!d || d.status === 'booked') return null;
+    const state = arrival(dossierId, today)?.state;
+    return state === 'ask' ? 'arrival' : state === 'looking_up' ? 'arrival_lookup' : null;
+  }
+
   function setArrival(body: FinanceDossierArrivalSetBody, today: string): FinanceDossierArrival | null {
     arrived.set(body.dossierId, body.arrivedOn);
     return arrival(body.dossierId, today);
   }
 
-  return { view, file, undo, isFiled, taxAssessments, setAssessment, setAside, arrival, setArrival };
+  return { view, file, undo, isFiled, taxAssessments, setAssessment, setAside, arrival, setArrival, hold };
 }
