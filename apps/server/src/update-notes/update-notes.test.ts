@@ -64,9 +64,9 @@ describe('the changelog between two releases', () => {
     expect(releaseDate('0.320.0')).toBeNull();
   });
 
-  it('takes the days after the earlier release’s day up to this one’s, newest first, or that day’s own', () => {
+  it('takes the days from the earlier release’s day up to this one’s, newest first, or that day’s own', () => {
     const picked = changelogBetween(days, 'whombat-20261127.4', 'whombat-20261129.1');
-    expect(picked.map((d) => d.day)).toEqual(['29 November 2026', '28 November 2026']);
+    expect(picked.map((d) => d.day)).toEqual(['29 November 2026', '28 November 2026', '27 November 2026']);
     // Both on one day: that day's own; the earlier can't be dated: only this day's.
     expect(changelogBetween(days, 'whombat-20261128.1', 'whombat-20261128.2').map((d) => d.day)).toEqual([
       '28 November 2026',

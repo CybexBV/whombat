@@ -88,8 +88,10 @@ const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 
 /**
- * The days between two releases: dated after `from`'s day up to `to`'s day, newest first; both on the same day, that
- * day's. Without `to`'s day nothing (an id Whombat can't date); without `from`'s day only `to`'s own day.
+ * The days between two releases: from `from`'s day up to `to`'s day, newest first; both on the same day, that day's.
+ * `from`'s own day counts too: a day's lines can't tell which release of that day took them, and a release promoted
+ * from Beta in the morning would otherwise leave out everything that landed later that day. Without `to`'s day nothing
+ * (an id Whombat can't date); without `from`'s day only `to`'s own day.
  */
 export function changelogBetween(
   days: readonly ChangelogDay[],
@@ -101,7 +103,7 @@ export function changelogBetween(
   const start = releaseDate(from);
   const picked =
     start && start < end
-      ? days.filter((d) => d.date > start && d.date <= end)
+      ? days.filter((d) => d.date >= start && d.date <= end)
       : days.filter((d) => d.date === end);
   return [...picked]
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))

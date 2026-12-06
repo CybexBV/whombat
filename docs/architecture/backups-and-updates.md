@@ -21,8 +21,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - **The note about an update** (`update-notes/`, [update-notes.md](../decisions/update-notes.md)): a one-minute job
   keeps what the box runs with its release (`runtime_releases.runs`: Whombat, the assistant's Hermes once a runner says
   it, the system's version and build, the kernel). When the manager's last update is to this release, it starts one note
-  (`update_notes`): the parts that changed since the earlier release and the changelog's days in between
-  (`app/changelog.md` in the runtime). With an AI ready the assistant writes it in a quiet turn (trigger `update_note`,
+  (`update_notes`): the parts that changed since the earlier release and the changelog's days from the earlier release's day to this
+  one's (`app/changelog.md` in the runtime). With an AI ready the assistant writes it in a quiet turn (trigger `update_note`,
   served only the `update_note` tool, its Hermes policy allowing only that); without one, or after a failed turn or 15
   minutes, the Inbox says it in Whombat's own words. The Inbox shows the newest update's note for a week as a calm
   heads-up, “Whombat was updated”, with *See what’s new*; an unread note and the next update become one.
