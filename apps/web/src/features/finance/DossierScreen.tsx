@@ -21,6 +21,7 @@ import { useSessionProtocol, useTheAgent } from '@whombat/client/react';
 import type {
   DossierKind,
   FinanceAdministration,
+  FinanceBusinessReasons,
   FinanceDossier,
   FinancePaidFrom,
   FinanceProposal,
@@ -31,6 +32,7 @@ import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
 import {
   FINANCE_AI_READING_MINOR,
   FINANCE_AI_SHARED_MAIL_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -97,7 +99,7 @@ import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { supplierHintLine } from './supplierHintModel';
 import { WhatGetsBooked } from './WhatGetsBooked';
-import { businessesOn, buyerPointers } from './whichBusinessModel';
+import { businessesOn, buyerPointers, likelyChoice, reasonLines } from './whichBusinessModel';
 
 const f = api.finance;
 
@@ -149,6 +151,7 @@ export function DossierScreen({
   const sharedAiMinor = protocolAtLeast(protocol, FINANCE_AI_SHARED_MAIL_MINOR);
   const ratesBeforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
   const supplierHintOn = protocolAtLeast(protocol, FINANCE_SUPPLIER_HINT_MINOR);
+  const reasonsOn = protocolAtLeast(protocol, FINANCE_DOCUMENT_GUESSES_MINOR);
   const [typing, setTyping] = useState(false);
   // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
   const sameOn = useSameSupplierOn();
@@ -271,6 +274,7 @@ export function DossierScreen({
         )
       }
       paidFrom={groupsOn ? (query.data?.paidFrom ?? null) : null}
+      reasons={reasonsOn ? (query.data?.businessReasons ?? null) : null}
       privateLeaves={groupsOn}
       onPrivate={
         privateOn &&
@@ -859,6 +863,7 @@ function BusinessCard({
   fmt,
   pending,
   paidFrom,
+  reasons: given,
   privateLeaves,
   onChoose,
   onPrivate,
@@ -869,14 +874,18 @@ function BusinessCard({
   fmt: FinanceFormat;
   pending: boolean;
   paidFrom: FinancePaidFrom | null;
+  /** Whombat's reasons for each choice while it asks (session minor 108). */
+  reasons: FinanceBusinessReasons | null;
   privateLeaves: boolean;
   onChoose: (administrationId: string) => void;
   onPrivate: (() => void) | null;
 }) {
-  const { t } = fmt;
+  const { t, tp } = fmt;
   const [choosing, setChoosing] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
+  // The reasons speak to the question as it was asked, not to choosing another business afterwards.
+  const reasons = choosing ? null : given;
   const routing = dossier.routing;
   // A dossier in a business can still ask, when what was filled in later points to another one.
   if (admin && !choosing && routing?.decision !== 'ask') {
@@ -922,11 +931,20 @@ function BusinessCard({
     routing?.candidates.length && !choosing
       ? active.filter((a) => routing.candidates.includes(a.id))
       : active.filter((a) => a.id !== dossier.administrationId);
-  const candidates = [...listed].sort((a, b) => Number(b.id === payer?.id) - Number(a.id === payer?.id));
+  // The likely choice comes first and keeps its outline; without reasons, the business whose account paid it.
+  const likely = reasons ? likelyChoice(reasons) : (payer?.id ?? null);
+  const candidates = [...listed].sort((a, b) => Number(b.id === likely) - Number(a.id === likely));
+  const why = (forChoice: string) => {
+    const lines = reasonLines(reasons, admins, (key, n, values) => tp(key as never, n, values), forChoice);
+    return lines.length > 0 ? (
+      <small data-why-for={forChoice}>{lines.map((l) => l.words).join(' · ')}</small>
+    ) : null;
+  };
   const ask = routing?.reason ?? 'no_evidence';
   const pointers = !choosing && ask === 'conflict' ? buyerPointers(dossier.fields.buyer, admins) : [];
+  // A reason that it was paid from a business's account says so already.
   const paidLine =
-    payer && paidFrom
+    payer && paidFrom && !reasons?.reasons.some((r) => r.why === 'paid_from')
       ? t(paidFrom.bankLine.amount < 0 ? 'fin.todo.paidFrom' : 'fin.todo.paidInto', {
           business: payer.name,
           day: fmt.dayShort(paidFrom.bankLine.bookingDate),
@@ -974,19 +992,23 @@ function BusinessCard({
             key={a.id}
             name={`business-${dossier.id}`}
             checked={choice === a.id}
+            likely={reasons !== null && a.id === likely}
             onChoose={() => setChoice(a.id)}
           >
             {a.legalName}
             {a.registrationId ? <small>{t('fin.kvk', { number: a.registrationId })}</small> : null}
+            {why(a.id)}
           </ChoiceOption>
         ))}
         {privateOffered ? (
           <ChoiceOption
             name={`business-${dossier.id}`}
             checked={choice === PRIVATE}
+            likely={reasons !== null && likely === 'private'}
             onChoose={() => setChoice(PRIVATE)}
           >
             {t('fin.dos.private')}
+            {why('private')}
             {choosing && admin ? (
               <small>{t('fin.dos.privateLeaves', { business: admin.name })}</small>
             ) : dossier.counterpartyId ? (

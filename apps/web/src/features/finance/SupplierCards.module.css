@@ -1,6 +1,7 @@
 /*
  * To do's supplier cards: the supplier and its count on one line, the plain choices as a row of toggle buttons, then
- * what the choice does and its button. Tokens only.
+ * what the choice does and its button. A suggestion or a choice made folds the card to one line with its buttons at
+ * the right; *Check and use all* lists the suggestions with a tick each. Tokens only.
  */
 .card {
   display: grid;
@@ -103,9 +104,127 @@
   font-weight: 500;
 }
 
+/* A suggestion's or a choice's one line: what it is at the left, its buttons at the right. */
+.folded {
+  padding: 12px 20px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.what {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.guess {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.from {
+  flex-basis: 100%;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.acts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.refused {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13.5px;
+}
+
+/* *Check and use all*: one row per suggestion, ticked, its category at the right. */
+.useAll {
+  display: grid;
+  gap: 10px;
+  padding: 12px 20px 16px;
+}
+
+.useList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.useList li {
+  border-top: 1px solid var(--line);
+}
+
+.useList li:first-child {
+  border-top: 0;
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.tick input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.tick input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.useText {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
 @media (max-width: 720px) {
   .card {
     padding: 14px 16px;
+  }
+
+  .folded,
+  .useAll {
+    padding: 12px 16px;
+  }
+
+  .acts {
+    flex-basis: 100%;
+  }
+
+  .acts > button {
+    height: 44px;
+  }
+
+  .tick {
+    min-height: 44px;
+  }
+
+  .tick input {
+    width: 20px;
+    height: 20px;
   }
 
   .choice {
@@ -115,4 +234,13 @@
   .foot > button {
     height: 44px;
   }
+}
+
+/* The one line reads “KPN · 12 invoices · Phone and internet?”: the dots are drawn, not words. */
+.what > .meta::before,
+.what > .guess::before,
+.what > .chosen::before {
+  content: "· ";
+  color: var(--mut);
+  font-weight: 400;
 }

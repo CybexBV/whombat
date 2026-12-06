@@ -333,8 +333,16 @@ export interface ItemAnswerAction {
   keepVat?: true;
 }
 
-/** The buttons an item's question offers: own money (twice for fuel), the cash box, not a receipt, later. */
-export function itemAnswerActions(ask: FinanceItemAsk, administrationId: string): ItemAnswerAction[] {
+/**
+ * The buttons an item's question offers: on a receipt, with `card` (a box from session minor 108), the business card
+ * first; own money (twice for fuel), the cash box, not a receipt, later. What the owner said it was paid with comes
+ * first.
+ */
+export function itemAnswerActions(
+  ask: FinanceItemAsk,
+  administrationId: string,
+  card = false,
+): ItemAnswerAction[] {
   const one = (answer: ItemAnswer, keepVat?: true): ItemAnswerAction => ({
     kind: 'item_answer',
     ask,
@@ -342,13 +350,16 @@ export function itemAnswerActions(ask: FinanceItemAsk, administrationId: string)
     answer,
     ...(keepVat ? { keepVat } : {}),
   });
-  return [
+  const actions = [
+    ...(card && ask.documentKind === 'receipt' ? [one('card')] : []),
     ...(ask.ownMoney ? [one('own_money')] : []),
     ...(ask.ownMoney && ask.fuelVat ? [one('own_money', true)] : []),
     one('cash'),
     ...(ask.canNotReceipt ? [one('not_receipt')] : []),
     one('later'),
   ];
+  const said = actions.findIndex((a) => a.answer === ask.said && !a.keepVat);
+  return said > 0 ? [actions[said] as ItemAnswerAction, ...actions.filter((_, i) => i !== said)] : actions;
 }
 
 /** The words key of what `readReceiptForm` couldn't send. */
@@ -365,6 +376,7 @@ export const RECEIPT_PROBLEM_KEY: Record<ReceiptFormProblem, string> = {
 export function itemAnswerLabel(a: ItemAnswerAction): string {
   if (a.answer === 'own_money') return a.keepVat ? 'fin.item.ownMoneyKeepVat' : 'fin.item.ownMoney';
   if (a.answer === 'cash') return 'fin.item.cash';
+  if (a.answer === 'card') return 'fin.item.card';
   if (a.answer === 'not_receipt') return 'fin.item.notReceipt';
   return a.ask.documentKind === 'receipt' ? 'fin.item.later' : 'fin.item.notPaidYet';
 }
@@ -390,6 +402,7 @@ export function itemAskLine(
     date: day ? ctx.dayShort(day) : '',
   });
   const notes = [
+    ...(ask.said ? [ctx.t(`fin.item.said.${ask.said}`)] : []),
     ...(ask.ownMoney && ask.fuelVat
       ? [ctx.t('fin.item.fuelVat', { vat: ctx.money(ask.fuelVat, ask.currency) })]
       : []),

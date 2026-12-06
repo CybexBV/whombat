@@ -5,6 +5,7 @@ import { NL_FINANCE_AI_READING } from './nl-finance-ai-reading';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
 import { NL_FINANCE_GROUPS } from './nl-finance-groups';
+import { NL_FINANCE_GUESSES } from './nl-finance-guesses';
 import { NL_FINANCE_ICP_KOR } from './nl-finance-icp-kor';
 import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
@@ -1423,4 +1424,5 @@ export const NL_FINANCE = {
   ...NL_FINANCE_GROUPS,
   ...NL_FINANCE_SUPPLIER_CHOICE,
   ...NL_FINANCE_SETUP,
+  ...NL_FINANCE_GUESSES,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

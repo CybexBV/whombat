@@ -33,6 +33,7 @@ import {
   FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
@@ -59,6 +60,7 @@ import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
+import { ReceiptGroups, useReceiptGroupsOn } from './ReceiptGroups';
 import { ReceiptModal } from './ReceiptModal';
 import {
   bookAllCount,
@@ -126,12 +128,14 @@ export interface TodoCardProps {
 /**
  * The cards other parts of Finance put at the top of To do, below the next VAT return's lines and above the year end,
  * in this order: the suppliers' cards (`SupplierCards`), the cards of each group of businesses (`BusinessGroupCards`),
- * then the documents from before each business's books (`BeforeStartCards`). Each card decides whether it shows beside a
- * filter and renders nothing when it has nothing to say.
+ * the receipts asking how they were paid (`ReceiptGroupCards`), then the documents from before each business's books
+ * (`BeforeStartCards`). Each card decides whether it shows beside a filter and renders nothing when it has nothing to
+ * say.
  */
 export const TODO_CARDS: readonly { name: string; Card: ComponentType<TodoCardProps> }[] = [
   { name: 'SupplierCards', Card: SupplierCardsSlot },
   { name: 'BusinessGroupCards', Card: BusinessGroupCards },
+  { name: 'ReceiptGroupCards', Card: ReceiptGroupCards },
   { name: 'BeforeStartCards', Card: BeforeStartCards },
 ];
 
@@ -184,6 +188,23 @@ function BusinessGroupCards({ burrow, admins, search, first, fmt }: TodoCardProp
       burrow={burrow}
       groups={first.find((p) => p.businessGroups)?.businessGroups ?? []}
       admins={admins}
+      fmt={fmt}
+    />
+  );
+}
+
+/**
+ * The receipts that ask how they were paid, one card per business (from the guesses minor); not beside an Inbox item's
+ * filter, where the box shows their rows instead.
+ */
+function ReceiptGroupCards({ burrow, admins, search, first, fmt }: TodoCardProps) {
+  if (search.reason || search.only) return null;
+  return (
+    <ReceiptGroups
+      burrow={burrow}
+      groups={first.find((p) => p.receiptGroups)?.receiptGroups ?? []}
+      admins={admins}
+      showBusiness={!search.admin}
       fmt={fmt}
     />
   );
@@ -342,6 +363,11 @@ export function TodoTab({
     !needs
       ? (first.find((p) => p.businessGroups)?.businessGroups ?? [])
       : [];
+  // The receipts' cards, as `ReceiptGroupCards` shows them: a card stands for its receipts.
+  const receiptGroups =
+    useReceiptGroupsOn() && !search.reason && !search.only
+      ? (first.find((p) => p.receiptGroups)?.receiptGroups ?? [])
+      : [];
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -367,6 +393,7 @@ export function TodoTab({
     bankLinks.length === 0 &&
     supplierCards.length === 0 &&
     (businessGroups.length === 0 || admins.length === 0) &&
+    receiptGroups.length === 0 &&
     setup.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
@@ -615,6 +642,7 @@ function TodoSection({
     receiptsOn,
     deadlinesOn,
     ratesBeforeStartOn,
+    cardOn: protocolAtLeast(protocol, FINANCE_DOCUMENT_GUESSES_MINOR),
   };
   const rows = items.map((i) => todoRow(i, ctx));
   return (

@@ -10,7 +10,12 @@ import type {
   FinanceSupplierOption,
   SupplierChoiceKey,
 } from '@whombat/core';
-import type { FinanceSupplierChoiceBody, FinanceSupplierChoiceDone } from '@whombat/core/contracts';
+import type {
+  FinanceSupplierChoiceBody,
+  FinanceSupplierChoiceDone,
+  FinanceSupplierChoicesBody,
+  FinanceSupplierChoicesDone,
+} from '@whombat/core/contracts';
 import {
   fitsSupplierAccount,
   isPlainSupplierChoice,
@@ -31,13 +36,15 @@ export interface FixtureSupplierCards {
   cards: FinanceSupplierCard[];
 }
 
-function optionsFor(chart: readonly FinanceAccount[]): FinanceSupplierOption[] {
+/** The choices a card offers in a business with `chart`, as the box gives them: *Private* with no account. */
+export function fixtureSupplierOptions(chart: readonly FinanceAccount[]): FinanceSupplierOption[] {
   return SUPPLIER_CHOICE_ORDER.flatMap((choice): FinanceSupplierOption[] => {
     if (isPlainSupplierChoice(choice)) {
       const template = SUPPLIER_CHOICE_ACCOUNTS[choice];
       const own = chart.find((a) => a.code === (FIXTURE_CODES[choice] ?? template.code));
       return [{ choice, accountCode: own?.code ?? null, accountName: own?.name ?? template.name }];
     }
+    if (choice === 'private') return [{ choice, accountCode: null, accountName: '' }];
     if (choice !== 'for_accountant') return [];
     const suspense = chart.find((a) => a.role === 'suspense');
     return suspense ? [{ choice, accountCode: suspense.code, accountName: suspense.name }] : [];
@@ -67,7 +74,7 @@ export function seedSupplierCards(
     chosen: null,
     suggested,
     suggestedAccountCode: null,
-    options: optionsFor(accounts.filter((a) => a.administrationId === administrationId)),
+    options: fixtureSupplierOptions(accounts.filter((a) => a.administrationId === administrationId)),
   });
   return {
     cards: [
@@ -107,6 +114,11 @@ export function fixtureSupplierChoice(
       : shown.choice !== expected.choice || shown.accountCode !== expected.accountCode)
   )
     return 'stale';
+  // *Private* takes the invoices out of the business: the card goes.
+  if (body.choice === 'private') {
+    store.cards = store.cards.filter((c) => c !== card);
+    return { redrafted: 0, ready: 0, private: card.documents, card: null };
+  }
   let accountCode: string | null;
   let accountName: string | null;
   if (body.choice === 'other') {
@@ -132,4 +144,30 @@ export function fixtureSupplierChoice(
   card.suggested = null;
   const redrafted = unchanged ? 0 : card.documents;
   return { redrafted, ready: redrafted, card };
+}
+
+/** *Use all suggestions*: each card's choice as its own card makes it; one that refuses is named and left as it is. */
+export function fixtureSupplierChoices(
+  store: FixtureSupplierCards,
+  accounts: readonly FinanceAccount[],
+  body: FinanceSupplierChoicesBody,
+): FinanceSupplierChoicesDone {
+  const done: FinanceSupplierChoicesDone = { done: 0, redrafted: 0, ready: 0, private: 0, refused: [] };
+  for (const { counterpartyId, ...choice } of body.choices) {
+    const one = fixtureSupplierChoice(store, accounts, counterpartyId, choice);
+    if (one === 'stale' || one === 'bad_account') {
+      done.refused.push({
+        administrationId: choice.administrationId,
+        counterpartyId,
+        code: one,
+        reason: null,
+      });
+      continue;
+    }
+    done.done++;
+    done.redrafted += one.redrafted;
+    done.ready += one.ready;
+    done.private += one.private ?? 0;
+  }
+  return done;
 }

@@ -223,6 +223,12 @@ export function VatReturn({
           </span>
         </Notice>
       ) : null}
+      {/* Bookings left for the accountant with the invoice's own VAT: their VAT is counted, but only as a guess. */}
+      {report.vatGuesses ? (
+        <Notice>
+          <span data-vat-guesses={report.vatGuesses}>{fmt.tp('fin.vatGuesses', report.vatGuesses)}</span>
+        </Notice>
+      ) : null}
       {/* A return marked filed stays in view after its period went over to KOR or exemption; without one, the panel
           shows nothing for such a period. */}
       {filing ? <VatFiling burrow={burrow} admin={admin} period={period} fmt={fmt} /> : null}

@@ -30,6 +30,7 @@ import { ImportTab } from './ImportTab';
 import { Overview } from './Overview';
 import { EmptyCard, fin } from './parts';
 import { QuestionsTab } from './QuestionsTab';
+import { useReceiptGroupsOn, withReceiptGroups } from './ReceiptGroups';
 import { ReportsTab } from './ReportsTab';
 import { useSupplierCardsOn, withSupplierCards } from './SupplierCards';
 import type { FinanceSearch } from './search';
@@ -64,12 +65,16 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
   const cardsOn = useSupplierCardsOn();
   // What To do shows above its groups but the box leaves out of its counts: each supplier card, each business's
   // documents from before its books and each “Which business?” group.
-  const counts = withBusinessGroups(
-    withBeforeStart(
-      withSupplierCards(todo.data?.counts ?? null, cardsOn ? todo.data?.supplierCards : undefined),
-      protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR) ? todo.data?.beforeStart : undefined,
+  const receiptGroupsOn = useReceiptGroupsOn();
+  const counts = withReceiptGroups(
+    withBusinessGroups(
+      withBeforeStart(
+        withSupplierCards(todo.data?.counts ?? null, cardsOn ? todo.data?.supplierCards : undefined),
+        protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR) ? todo.data?.beforeStart : undefined,
+      ),
+      protocolAtLeast(protocol, FINANCE_ONE_PAYMENT_ROW_MINOR) ? todo.data?.businessGroups : undefined,
     ),
-    protocolAtLeast(protocol, FINANCE_ONE_PAYMENT_ROW_MINOR) ? todo.data?.businessGroups : undefined,
+    receiptGroupsOn ? todo.data?.receiptGroups : undefined,
   );
 
   if (!status.available) {
