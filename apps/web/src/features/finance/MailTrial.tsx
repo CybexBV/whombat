@@ -235,11 +235,34 @@ function Group({
   const shown = all ? group.items : group.items.slice(0, TRIAL_ROWS_SHOWN);
   const hidden = group.items.length - shown.length;
   const keys = trialRowKeys(shown);
+  const byBusiness =
+    group.outcome === 'in'
+      ? admins
+          .map((a) => ({
+            id: a.id,
+            name: a.name,
+            count: group.items.filter((item) => item.administrationIds[0] === a.id).length,
+          }))
+          .filter((entry) => entry.count > 0)
+      : [];
   return (
     <section className={styles.group} data-trial-group={group.outcome}>
       <h3>
         {fmt.t(`fin.trial.group.${group.outcome}`)} <span>{group.count}</span>
       </h3>
+      {byBusiness.length > 0 ? (
+        <section
+          className={styles.chips}
+          data-trial-by-business=""
+          aria-label={fmt.t('fin.trial.byBusiness')}
+        >
+          {byBusiness.map((entry) => (
+            <StatusChip key={entry.id} tone="ok">
+              {fmt.t('fin.trial.perBusiness', { business: entry.name, n: entry.count })}
+            </StatusChip>
+          ))}
+        </section>
+      ) : null}
       <ul className={styles.rows}>
         {shown.map((item, i) => (
           <Row key={keys[i]} item={item} admins={admins} fmt={fmt} />

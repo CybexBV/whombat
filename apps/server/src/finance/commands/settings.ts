@@ -29,14 +29,16 @@ import {
   isAllowedDeadlineYear,
   isCalendarDate,
   MULTI_ROLES,
+  planDefaultRoles,
   ROLE_ACCOUNT_TYPES,
   roleFitsAccountType,
   rolesFor,
+  stripRolesFor,
   templateAccountsToAdd,
   templateForForm,
   vatFilingFromSchemes,
 } from '@whombat/core/finance';
-import { and, count, eq, inArray, ne } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -48,6 +50,7 @@ import {
   financeBankStatements,
   financeEntries,
   financeImports,
+  financeLines,
   financeModule,
   financeOpeningGaps,
 } from '../../db/schema/index';
@@ -643,6 +646,100 @@ export const financeUpdateAdministration = financeCommand({
             { schemes: finalSchemes, vatFiling: (updated.vatFiling as VatFiling | null) ?? null },
           )
         : 0;
+    // When a business's legal form is confirmed or changed on a non-empty chart, apply the chart template's standard
+    // accounts for any missing strip roles automatically so the owner never has to pick account roles.
+    let rolesApplied = false;
+    let adminAccountsAfterForm: AccountRow[] | null = null;
+    if (changed.formKind && updated.formKind) {
+      const formKind = updated.formKind as FormKind;
+      adminAccountsAfterForm = await tx
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.adminId, row.id));
+      if (adminAccountsAfterForm.length > 0 || updated.chartTemplate !== null) {
+        const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
+        const allowed = allowedTemplateRoles(formKind, rolesReady);
+        const skipped = new Set(updated.skippedRoles ?? []);
+        const targetRoles = stripRolesFor(formKind).filter(
+          (r) => allowed.has(r) && !skipped.has(r) && roleVisibleTo(r, input.protocolMinor),
+        );
+        if (targetRoles.length > 0) {
+          const accountIds = adminAccountsAfterForm.map((a) => a.id);
+          const assetIds = adminAccountsAfterForm.filter((a) => a.type === 'asset').map((a) => a.id);
+          const [mappedIds, vatBlockedRows] = await Promise.all([
+            mappedAccountIds(tx, row.id, accountIds),
+            assetIds.length === 0
+              ? []
+              : tx
+                  .selectDistinct({ accountId: financeLines.accountId })
+                  .from(financeLines)
+                  .where(
+                    and(
+                      eq(financeLines.adminId, row.id),
+                      inArray(financeLines.accountId, assetIds),
+                      or(
+                        and(isNotNull(financeLines.vatCode), ne(financeLines.vatCode, 'none')),
+                        isNotNull(financeLines.vatBase),
+                      ),
+                    ),
+                  ),
+          ]);
+          const vatBlockedIds = new Set(vatBlockedRows.map((r) => r.accountId));
+          const bankMappedCodes = new Set(
+            adminAccountsAfterForm.filter((a) => mappedIds.has(a.id)).map((a) => a.code),
+          );
+          const vatBlockedCodes = new Set(
+            adminAccountsAfterForm.filter((a) => vatBlockedIds.has(a.id)).map((a) => a.code),
+          );
+          const plan = planDefaultRoles({
+            formKind,
+            roles: targetRoles,
+            accounts: adminAccountsAfterForm.map((a) => ({
+              code: a.code,
+              name: a.name,
+              type: a.type as AccountRow['type'] & ('asset' | 'liability' | 'equity' | 'revenue' | 'expense'),
+              role: (a.role as AccountRole | null) ?? null,
+            })),
+            bankMappedCodes,
+            vatBlockedCodes,
+          });
+          if (plan.length > 0) {
+            rolesApplied = true;
+            const toInsert: z.output<typeof FinanceAccountInput>[] = [];
+            for (const step of plan) {
+              if (step.kind === 'assign') {
+                await tx
+                  .update(financeAccounts)
+                  .set({ role: step.role, updatedAt: ctx.now })
+                  .where(and(eq(financeAccounts.adminId, row.id), eq(financeAccounts.code, step.code)));
+                changed[`accounts.${step.code}`] = { from: { role: null }, to: { role: step.role } };
+              } else {
+                const accountInput: z.output<typeof FinanceAccountInput> = {
+                  code: step.code,
+                  name: step.name,
+                  type: step.type,
+                  rgsCode: null,
+                  defaultVatCode: step.defaultVatCode,
+                  role: step.role,
+                  activeFrom: null,
+                  activeUntil: null,
+                };
+                toInsert.push(accountInput);
+                changed[`accounts.${step.code}`] = {
+                  from: null,
+                  to: accountInput as unknown as JsonValue,
+                };
+              }
+            }
+            if (toInsert.length > 0) await insertAccounts(tx, ctx, row.id, toInsert);
+            adminAccountsAfterForm = await tx
+              .select()
+              .from(financeAccounts)
+              .where(eq(financeAccounts.adminId, row.id));
+          }
+        }
+      }
+    }
     await recordChange(tx, ctx, row, updated.version, changed, from);
     // Moving the books' first day earlier opens `new` bank lines and `ready` dossiers in the newly open span, and brings
     // back what was set aside as before the books and is inside them now. That goes last: each that comes back ready is
@@ -682,10 +779,9 @@ export const financeUpdateAdministration = financeCommand({
     // Changing the form supersedes unedited pending answer drafts that no longer fit.
     let freedAnswerDrafts = 0;
     if (changed.formKind) {
-      const adminAccounts = await tx
-        .select()
-        .from(financeAccounts)
-        .where(eq(financeAccounts.adminId, row.id));
+      const adminAccounts =
+        adminAccountsAfterForm ??
+        (await tx.select().from(financeAccounts).where(eq(financeAccounts.adminId, row.id)));
       freedAnswerDrafts = await supersedeUnfittingAnswerDrafts(
         tx,
         ctx,
@@ -708,12 +804,11 @@ export const financeUpdateAdministration = financeCommand({
         ...(redraftedDrafts > 0 ? { redraftedDrafts } : {}),
       },
     });
-    publishFinanceChanged(
-      ctx,
-      ownerId,
-      row.id,
-      changed.endedOn ? ['administrations', 'bank', 'reports'] : ['administrations'],
-    );
+    const areas: ('administrations' | 'accounts' | 'bank' | 'reports')[] = changed.endedOn
+      ? ['administrations', 'bank', 'reports']
+      : ['administrations'];
+    if (rolesApplied) areas.push('accounts');
+    publishFinanceChanged(ctx, ownerId, row.id, areas);
     if (routeAgain) routeWaitingAgainAfter(ctx);
     if (Object.keys(changed).some((f) => HOME_REFRESH_ADMIN_FIELDS.has(f))) {
       publishHomeChanged(ctx, [ownerId], ['needsYou']);

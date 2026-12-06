@@ -486,6 +486,43 @@ describe('an audit file', () => {
     });
     expect(again).toMatchObject({ id: reference.id, status: 'done' });
   });
+
+  it('takes an audit file opening on the books’ first day (including opBalDate one day before) and refuses the prior year’s file', async () => {
+    const adminId = await administration('OpeningDateCheck', '2026-01-01', FIXTURE_COMPANY);
+    const base = fixture('xaf32-opening-two-journals.xaf').toString('utf8');
+
+    // A 2025 export (the year before) opens on 2025-01-01 and is refused with opening_date.
+    const priorYear = Buffer.from(
+      base
+        .replace('<fiscalYear>2026</fiscalYear>', '<fiscalYear>2025</fiscalYear>')
+        .replace('<startDate>2026-01-01</startDate>', '<startDate>2025-01-01</startDate>')
+        .replace('<endDate>2026-12-31</endDate>', '<endDate>2025-12-31</endDate>')
+        .replace('<opBalDate>2026-01-01</opBalDate>', '<opBalDate>2025-01-01</opBalDate>'),
+    );
+    const bad = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-2025.xaf', priorYear),
+    });
+    expect(bad.preview.problems).toContainEqual({
+      code: 'opening_date',
+      at: '2025-01-01',
+      blocking: true,
+    });
+    expect((await call('POST', `/imports/${bad.id}/run`)).statusCode).toBe(409);
+
+    // A 2026 export whose package dates opBalDate on 2025-12-31 (the day before 2026-01-01) opens on 2026-01-01 and imports cleanly.
+    const dayBefore = Buffer.from(
+      base.replace('<opBalDate>2026-01-01</opBalDate>', '<opBalDate>2025-12-31</opBalDate>'),
+    );
+    const ok = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-2026-day-before.xaf', dayBefore),
+    });
+    expect(ok.preview.problems).toEqual([]);
+    expect(await run(ok.id)).toMatchObject({ status: 'done', summary: { entries: 1 } });
+  });
 });
 
 describe('an audit file that isn’t the business’s own', () => {

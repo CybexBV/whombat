@@ -286,4 +286,35 @@ describe('open items as a difference from what is posted', () => {
     const xafFigs = itemFigures(xaf.items ?? [], { receivables: '1300', payables: '1600' }, () => 'cp_ex');
     expect(xafFigs.figures[0]?.dueDate).toBe('2025-12-20');
   });
+
+  it('reads an XAF opening dated on the file’s first day or the day before it as the file’s first day, never a prior year', () => {
+    const makeXaf = (start: string, end: string, opBalDate: string) =>
+      openingFromXaf(
+        parseXaf(`<?xml version="1.0" encoding="UTF-8"?>
+<auditfile xmlns="http://www.auditfiles.nl/XAF/3.2">
+  <header>
+    <fiscalYear>${start.slice(0, 4)}</fiscalYear>
+    <startDate>${start}</startDate>
+    <endDate>${end}</endDate>
+    <curCode>EUR</curCode>
+  </header>
+  <company>
+    <companyName>Example B.V.</companyName>
+    <generalLedger>
+      <ledgerAccount><accID>1100</accID><accDesc>Bank</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>0500</accID><accDesc>Eigen vermogen</accDesc><accTp>B</accTp></ledgerAccount>
+    </generalLedger>
+    <openingBalance>
+      <opBalDate>${opBalDate}</opBalDate>
+      <obLine><nr>1</nr><accID>1100</accID><amnt>100.00</amnt><amntTp>D</amntTp></obLine>
+      <obLine><nr>2</nr><accID>0500</accID><amnt>100.00</amnt><amntTp>C</amntTp></obLine>
+    </openingBalance>
+  </company>
+</auditfile>`),
+      );
+    expect(makeXaf('2026-01-01', '2026-12-31', '2026-01-01').date).toBe('2026-01-01');
+    expect(makeXaf('2026-01-01', '2026-12-31', '2025-12-31').date).toBe('2026-01-01');
+    expect(makeXaf('2026-10-01', '2026-12-31', '2026-09-30').date).toBe('2026-10-01');
+    expect(makeXaf('2025-01-01', '2025-12-31', '2025-01-01').date).toBe('2025-01-01');
+  });
 });

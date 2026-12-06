@@ -208,6 +208,7 @@ describe('closing a month the bank link hasn’t brought in yet', () => {
     }) as typeof services.client.request;
     const user = userEvent.setup();
     renderApp('/settings?tab=finance', services);
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     // Months' own Close button for the next month (“Close November”).
     const close = await waitFor(() => {
       const el = [...document.querySelectorAll('button')].find((b) =>

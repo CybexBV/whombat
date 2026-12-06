@@ -21,6 +21,7 @@ import type {
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
 import {
+  accountantCutoffPresets,
   type ChartTemplateId,
   dutchPostcode,
   HOUSE_NUMBER_MAX,
@@ -29,6 +30,7 @@ import {
   isNoVatReturns,
   SHORT_NAME_MAX,
   shortNameOf,
+  startDateFromAccountantDay,
   streetParts,
   templateForForm,
   vatFilingForScheme,
@@ -53,6 +55,7 @@ import { Toggle } from '../../components/Toggle';
 import { BusinessDeadlines } from './BusinessDeadlines';
 import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import startCss from './GuidedStart.module.css';
 import { IcpKorFields } from './IcpKorFields';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
 import { useSettled } from './settled';
@@ -110,8 +113,8 @@ const VAT_FIELDS: readonly (keyof Draft)[] = [
 /** The most addresses a business has (the contract's limit). */
 const ADDRESSES_MAX = 5;
 
-/** A new business's first draft: the books start on the first of this year. */
-export function newBusinessDraft(day: string): Draft {
+/** A new business's first draft: starts the day after the accountant finished, or 1 January of this year. */
+export function newBusinessDraft(day: string, accountantDoneUpTo?: string | null): Draft {
   return {
     name: '',
     legalName: '',
@@ -125,7 +128,7 @@ export function newBusinessDraft(day: string): Draft {
     formerNames: [],
     baseCurrency: 'EUR',
     fiscalYearStartMonth: 1,
-    startDate: `${day.slice(0, 4)}-01-01`,
+    startDate: startDateFromAccountantDay(accountantDoneUpTo, day),
     vatPeriod: 'quarter',
     officialFiler: 'accountant',
     officialFilerNote: null,
@@ -269,6 +272,8 @@ function Form({
         },
   );
   const [emptyChart, setEmptyChart] = useState(false);
+  const [vatAskAccountant, setVatAskAccountant] = useState(false);
+  const [accountantCutoff, setAccountantCutoff] = useState('');
   const formTemplate: ChartTemplateId = eenmanszaakOn
     ? templateForForm(draft.formKind ?? null)
     : 'nl_small_business';
@@ -322,11 +327,18 @@ function Form({
   const chooseVatFiling = (filing: VatFiling) => {
     setSaved(false);
     setFreedCount(0);
+    setVatAskAccountant(false);
     setDraft((d) => ({
       ...d,
       vatFiling: filing,
       ...(vatSchemeOnBox ? { vatSchemes: admin?.vatSchemes ?? [] } : {}),
     }));
+  };
+  const chooseVatAsk = () => {
+    setSaved(false);
+    setFreedCount(0);
+    setVatAskAccountant(true);
+    setDraft((d) => ({ ...d, vatFiling: null }));
   };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
   if (!matchOn) delete changes.matchByAddress;
@@ -370,8 +382,7 @@ function Form({
       formsOn &&
       (draft.formKind === null ||
         draft.formKind === undefined ||
-        draft.vatFiling === null ||
-        draft.vatFiling === undefined);
+        (!vatAskAccountant && (draft.vatFiling === null || draft.vatFiling === undefined)));
     const vatSchemesMissing =
       admin !== null && vatSchemesEdited && (draft.vatSchemes?.length ?? 0) === 0 && draft.vatFiling !== null;
     const lacking = {
@@ -539,15 +550,28 @@ function Form({
                   key={filing}
                   type="button"
                   className={stripCss.choice}
-                  aria-pressed={draft.vatFiling === filing}
+                  aria-pressed={!vatAskAccountant && draft.vatFiling === filing}
                   data-vat-filing={filing}
                   onClick={() => chooseVatFiling(filing)}
                 >
                   {t(`fin.biz.vatFiling.${filing}`)}
                 </button>
               ))}
+              {!admin ? (
+                <button
+                  type="button"
+                  className={stripCss.choice}
+                  aria-pressed={vatAskAccountant}
+                  data-vat-filing="ask"
+                  onClick={chooseVatAsk}
+                >
+                  {t('fin.start.s1.vatAsk')}
+                </button>
+              ) : null}
             </div>
-            <div className={fin.hint}>{t('fin.biz.vatFilingHint')}</div>
+            <div className={fin.hint}>
+              {t(vatAskAccountant ? 'fin.start.s1.vatAskHint' : 'fin.biz.vatFilingHint')}
+            </div>
             {draft.vatFiling && hidesVatDueDate(draft.vatFiling) ? (
               <p className={stripCss.note} data-biz-no-due="">
                 {t('fin.biz.vatNoDueDates')}
@@ -747,6 +771,63 @@ function Form({
             </select>
           )}
         </Field>
+        {admin === null ? (
+          <Field
+            label={t(draft.officialFiler === 'whombat' ? 'fin.start.s1.cutoffMe' : 'fin.start.s1.cutoff')}
+            hint={t('fin.start.s1.cutoffHint')}
+            full
+          >
+            {(id) => {
+              const day = today();
+              const presets = accountantCutoffPresets(day);
+              const pickCutoff = (next: string) => {
+                setAccountantCutoff(next);
+                set('startDate', startDateFromAccountantDay(next || null, day));
+              };
+              return (
+                <div className={startCss.cutoffRow}>
+                  <input
+                    id={id}
+                    className={cx(fin.inp, fin.dateNarrow)}
+                    type="date"
+                    value={accountantCutoff}
+                    data-business-cutoff=""
+                    onChange={(e) => pickCutoff(e.target.value)}
+                  />
+                  {presets.map((preset) => {
+                    const label =
+                      preset.kind === 'last_year'
+                        ? t('fin.start.s1.cutoffPresetLastYear', { year: preset.date.slice(0, 4) })
+                        : t('fin.start.s1.cutoffPresetQuarter', {
+                            period: fmt.period(
+                              `${preset.date.slice(0, 4)}-Q${Math.ceil(Number(preset.date.slice(5, 7)) / 3)}`,
+                            ),
+                          });
+                    return (
+                      <button
+                        key={preset.date}
+                        type="button"
+                        className={startCss.preset}
+                        aria-pressed={accountantCutoff === preset.date}
+                        onClick={() => pickCutoff(preset.date)}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className={startCss.preset}
+                    aria-pressed={accountantCutoff === ''}
+                    onClick={() => pickCutoff('')}
+                  >
+                    {t('fin.start.s1.cutoffUnknown')}
+                  </button>
+                </div>
+              );
+            }}
+          </Field>
+        ) : null}
         <Field label={t('fin.biz.startDate')} hint={t('fin.biz.startDateHint')} full>
           {(id) => (
             <input
@@ -756,7 +837,10 @@ function Form({
               value={draft.startDate}
               required
               aria-invalid={missing?.startDate || undefined}
-              onChange={(e) => set('startDate', e.target.value)}
+              onChange={(e) => {
+                setAccountantCutoff('');
+                set('startDate', e.target.value);
+              }}
             />
           )}
         </Field>

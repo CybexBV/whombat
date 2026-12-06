@@ -9,11 +9,14 @@ import { useFinanceChange } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceSetupFact, FinanceTodoVatLine, ImportKind } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { accountantEmailSpec } from '@whombat/core/finance';
 import { FINANCE_SETUP_LATER_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
+import { AccountantEmailBox } from './GuidedStart';
 import { fin, Refusal, TabLink } from './parts';
 import type { FinanceSearch } from './search';
 
@@ -61,8 +64,8 @@ export function setupWords(fact: FinanceSetupFact, business: string, fmt: Financ
     case 'opening_balance':
       return {
         title: t('fin.setup.opening_balance', { business, day: fmt.day(fact.startDate) }),
-        // The accountant's file of the year before the books start.
-        line: t('fin.setup.opening_balance.line', { year: Number(fact.startDate.slice(0, 4)) - 1 }),
+        // The accountant's export (auditfile) that opens on the books' first day.
+        line: t('fin.setup.opening_balance.line', { day: fmt.day(fact.startDate) }),
         kind: 'xaf',
         action: t('fin.setup.importFile'),
         dismiss: t('fin.setup.dismissNo'),
@@ -104,15 +107,19 @@ export function SetupTodo({
         <span>{fmt.t('fin.setup.line')}</span>
       </div>
       <div className={cx(fin.card, fin.todoCard)}>
-        {facts.map((fact) => (
-          <SetupRow
-            key={`${fact.administrationId}|${fact.key}`}
-            burrow={burrow}
-            fact={fact}
-            business={admins.find((a) => a.id === fact.administrationId)?.name ?? ''}
-            fmt={fmt}
-          />
-        ))}
+        {facts.map((fact) => {
+          const admin = admins.find((a) => a.id === fact.administrationId);
+          return (
+            <SetupRow
+              key={`${fact.administrationId}|${fact.key}`}
+              burrow={burrow}
+              fact={fact}
+              admin={admin}
+              business={admin?.name ?? ''}
+              fmt={fmt}
+            />
+          );
+        })}
       </div>
     </section>
   );
@@ -121,20 +128,34 @@ export function SetupTodo({
 function SetupRow({
   burrow,
   fact,
+  admin,
   business,
   fmt,
 }: {
   burrow: string;
   fact: FinanceSetupFact;
+  admin: FinanceAdministration | undefined;
   business: string;
   fmt: FinanceFormat;
 }) {
   const dismiss = useFinanceChange(burrow, f.setupDismiss);
   const toast = useToast();
+  const [emailOpen, setEmailOpen] = useState(false);
   // *Later* only for a box that brings the fact back: an older one knows only leaving it out for good.
   const laterOn = protocolAtLeast(useSessionProtocol(), FINANCE_SETUP_LATER_MINOR);
   const words = setupWords(fact, business, fmt);
   const busy = dismiss.isPending || dismiss.isSuccess;
+  const canShowEmail = fact.kind === 'opening_balance' || fact.kind === 'earlier_returns';
+  const emailSpec =
+    canShowEmail && (fact.kind === 'opening_balance' || admin)
+      ? accountantEmailSpec({
+          businessName: admin?.legalName ?? business,
+          startDate: fact.kind === 'opening_balance' ? fact.startDate : (admin?.startDate ?? ''),
+          fiscalYearStartMonth: admin?.fiscalYearStartMonth ?? 1,
+          vatFiling: admin?.vatFiling ?? undefined,
+          earlierPeriods: fact.kind === 'earlier_returns' ? [fact.first, fact.last] : undefined,
+        })
+      : null;
   const answer = (later: boolean) =>
     dismiss.mutate(
       {
@@ -153,7 +174,7 @@ function SetupRow({
     );
   return (
     <div
-      className={cx(fin.todoRow, dismiss.error ? fin.todoRowWrap : undefined)}
+      className={cx(fin.todoRow, dismiss.error || emailOpen ? fin.todoRowWrap : undefined)}
       data-todo-row={`setup:${fact.administrationId}:${fact.key}`}
       data-setup={fact.kind}
     >
@@ -161,6 +182,19 @@ function SetupRow({
       <div className={fin.todoMain}>
         <b className={fin.todoTitle}>{words.title}</b>
         <small className={fin.todoLine}>{words.line}</small>
+        {emailSpec ? (
+          <div>
+            <button
+              type="button"
+              className={fin.linkish}
+              aria-expanded={emailOpen}
+              data-setup-email={fact.key}
+              onClick={() => setEmailOpen((o) => !o)}
+            >
+              {fmt.t(emailOpen ? 'fin.start.s4.emailHide' : 'fin.start.s4.emailToggle')}
+            </button>
+          </div>
+        ) : null}
       </div>
       <div className={fin.todoActs}>
         <TabLink
@@ -192,6 +226,9 @@ function SetupRow({
           {words.dismiss}
         </button>
       </div>
+      {emailOpen && emailSpec ? (
+        <AccountantEmailBox spec={emailSpec} fmt={fmt} includeVatReturns compact />
+      ) : null}
       <Refusal error={dismiss.error} />
     </div>
   );

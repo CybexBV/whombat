@@ -212,6 +212,10 @@ decision gets a row in the section it belongs to.
 | FIN-2484 | Each VAT period shows a Ready for your accountant checklist and a visible Download package button; the package leaves a missing-invoices CSV seam. (`finance.md`) |
 | FIN-2485 | Reports shows four views (accountant views grouped, ICP only for EU B2B), folds VAT debit/credit, hides thresholds below 70 % and omits €0.00 P&L rows. (`finance.md`) |
 | FIN-2486 | Session minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) gates the money picture, completeness, readiness, rough tax estimate and foreign bank fields. (`finance.md`) |
+| FIN-2500, FIN-2501 | Finance opens on a four-step guided start (and *Set up* while open), starting books the day after the accountant finished (default 1 January), with mail defaulting there. (`finance.md`) |
+| FIN-2502 | Setup asks for the export opening on the start date with a copyable email; XAF accepts the closing eve as the opening day and `opening_date` refusals name both dates. (`finance.md`) |
+| FIN-2503 | Standard account roles apply automatically from the form's chart template; To do's strip hides role dropdowns, leaving role editing under Settings → For your accountant. (`finance.md`) |
+| FIN-2504, FIN-2505 | Settings → Finance folds accounts, months and accountant imports under *For your accountant*; the header *Add* menu keeps invoices/receipts and bank statements only. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

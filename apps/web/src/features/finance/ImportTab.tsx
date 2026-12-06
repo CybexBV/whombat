@@ -27,6 +27,7 @@ import {
   type ImportPreview,
 } from '@whombat/core';
 import { api, FINANCE_ERROR_CODES } from '@whombat/core/contracts';
+import { isCalendarDate } from '@whombat/core/finance';
 import { ChevronLeft, Copy, FileText, Landmark, Upload } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -344,6 +345,7 @@ function ImportPage({
         <PreviewCard
           imp={imp}
           business={admins.find((a) => a.id === imp.administrationId)?.name ?? ''}
+          startDate={admins.find((a) => a.id === imp.administrationId)?.startDate ?? admin.startDate}
           currency={previewCurrency(
             imp,
             banks.data?.bankAccounts.find((b) => b.iban === imp.preview?.bank?.iban)?.currency,
@@ -415,6 +417,7 @@ const PROBLEMS_FIRST = 8;
 function PreviewCard({
   imp,
   business,
+  startDate,
   currency,
   fmt,
   running,
@@ -423,6 +426,7 @@ function PreviewCard({
 }: {
   imp: FinanceImport;
   business: string;
+  startDate: string;
   /**
    * What the file's amounts are in: the business's own currency, or a statement file's (its accounts'); null for a
    * statement file whose money has no one currency, which shows no total.
@@ -521,16 +525,38 @@ function PreviewCard({
           </span>
           <div className={fin.tx}>
             <b>{fmt.tp('fin.imp.problems', problems.length)}</b>
-            {shown.map((x, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a preview's list never reorders, and one kept before may say two problems in the same words
-              <small key={`${i}:${x.code}`} className={x.blocking ? fin.warnText : undefined}>
-                {t(`fin.imp.problem.${x.code}`)}
-                {x.at ? ` · ${x.at}` : ''}
-                {/* The line its run starts on: two runs whose references read alike are never said alike. */}
-                {x.line ? ` · ${t('fin.imp.problemLine', { line: x.line })}` : ''}
-                {x.blocking ? ` · ${t('fin.imp.blocking')}` : ''}
-              </small>
-            ))}
+            {shown.map((x, i) => {
+              const openingDateLine =
+                x.code === 'opening_date'
+                  ? x.at && isCalendarDate(x.at)
+                    ? t(imp.kind === 'opening_csv' ? 'fin.imp.openingDate.csv' : 'fin.imp.openingDate.xaf', {
+                        fileDate: fmt.day(x.at),
+                        startDate: fmt.day(startDate),
+                        business,
+                      })
+                    : t('fin.imp.openingDate.noFileDate', { startDate: fmt.day(startDate) })
+                  : null;
+              return (
+                <small
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a preview's list never reorders, and one kept before may say two problems in the same words
+                  key={`${i}:${x.code}`}
+                  className={x.blocking ? fin.warnText : undefined}
+                  data-import-problem={x.code}
+                >
+                  {openingDateLine ? (
+                    openingDateLine
+                  ) : (
+                    <>
+                      {t(`fin.imp.problem.${x.code}`)}
+                      {x.at ? ` · ${x.at}` : ''}
+                      {/* The line its run starts on: two runs whose references read alike are never said alike. */}
+                      {x.line ? ` · ${t('fin.imp.problemLine', { line: x.line })}` : ''}
+                      {x.blocking ? ` · ${t('fin.imp.blocking')}` : ''}
+                    </>
+                  )}
+                </small>
+              );
+            })}
             {shown.length < problems.length ? (
               <button
                 type="button"

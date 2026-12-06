@@ -22,8 +22,8 @@ export const FINANCE_PATH = '/finance';
 export const FINANCE_TABS = ['overview', 'todo', 'documents', 'bank', 'reports'] as const;
 export type FinanceTab = (typeof FINANCE_TABS)[number];
 
-/** Finance's pages: its tabs, and Import, a page of its own reached from the header's Add menu and the Bank cards. */
-export const FINANCE_VIEWS = [...FINANCE_TABS, 'import'] as const;
+/** Finance's pages: its tabs, Import, and the guided start (Setup), pages of their own without a tab. */
+export const FINANCE_VIEWS = [...FINANCE_TABS, 'import', 'setup'] as const;
 export type FinanceView = (typeof FINANCE_VIEWS)[number];
 
 export function isFinanceTab(value: unknown): value is FinanceTab {

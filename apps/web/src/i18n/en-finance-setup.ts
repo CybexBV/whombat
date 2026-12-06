@@ -16,7 +16,7 @@ export const EN_FINANCE_SETUP = {
   'fin.setup.statements_stop.lineNewer': 'Import newer ones of {account}, so their payments can be matched.',
   'fin.setup.opening_balance': 'Did {business} exist before {day}?',
   'fin.setup.opening_balance.line':
-    'Then import your accountant’s {year} file, so the books start from its balances.',
+    'Then import your accountant’s export (auditfile) that opens on {day}, so your books start from those starting figures.',
   'fin.setup.earlier_returns': 'Did your accountant file {periods} for {business}?',
   'fin.setup.earlier_returns.line': 'Then import those returns, so Whombat counts on from what was filed.',
   'fin.setup.periods': '{first} to {last}',

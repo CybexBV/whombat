@@ -483,6 +483,7 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
 describe('Settings → Accounts: what a revenue account holds', () => {
   const editAccount = async (code: string) => {
     const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
     const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
       ?.parentElement as HTMLElement;

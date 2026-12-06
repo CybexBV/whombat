@@ -345,12 +345,12 @@ describe('the header', () => {
     expect((document.querySelector('[data-business-select]') as HTMLSelectElement).value).toBe(HOLD);
   });
 
-  it('adds through one menu: documents, a bank statement or something else to import', async () => {
+  it('adds through one menu: documents or a bank statement', async () => {
     const user = userEvent.setup({ delay: null });
     const { app } = open('/finance');
     await user.click(await screen.findByRole('button', { name: 'Add' }));
     const menu = screen.getByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').length).toBe(3);
+    expect(within(menu).getAllByRole('menuitem').length).toBe(2);
     await user.click(within(menu).getByRole('menuitem', { name: 'A bank statement' }));
     await waitFor(() => expect(app.location()).toBe('/finance/import?kind=camt053'));
   });
