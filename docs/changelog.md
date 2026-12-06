@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- Software projects react faster to GitHub checks: failing checks send the builder straight back without waiting on
+  missing required checks, the assistant names which checks are still running after review passes, and a missing
+  external required check pauses cleanly without losing the passed review.
 - When a software project's step waits for a check on GitHub, the assistant says which check it is.
 - Software projects show their progress as they go: the plan shows what each step is doing right now, and Whombat
   posts screenshots of the screens it builds and a mockup with the roadmap.

@@ -371,12 +371,17 @@ export const launchEnded = defineCommand({
 
 export const pauseProject = defineCommand({
   name: 'project.pause',
-  schema: z.object({ projectId: Id, why: z.string().min(1).max(40), stepId: Id.optional() }),
+  schema: z.object({
+    projectId: Id,
+    why: z.string().min(1).max(40),
+    stepId: Id.optional(),
+    vars: z.record(z.string().max(40), z.string().max(200)).optional(),
+  }),
   async apply(tx, ctx, input): Promise<{ paused: boolean }> {
     const project = await lockProject(tx, ctx, input.projectId);
     if (ctx.actor.kind === 'person' && ctx.actor.id !== project.personId)
       throw forbidden('Only the person the project is for pauses it.');
-    return { paused: await pause(tx, ctx, project, input.why, input.stepId) };
+    return { paused: await pause(tx, ctx, project, input.why, input.stepId, input.vars) };
   },
 });
 
@@ -429,6 +434,12 @@ export const resumeProject = defineCommand({
         return {
           ...m,
           software: stageModelsOf(softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null, project.brief),
+        };
+      // Paused because a required check never reported: keep commit and review, and give checks a fresh wait window.
+      if (project.pausedWhy === 'missing_check' && m.state === 'running' && m.stage)
+        return {
+          ...m,
+          handoffs: { ...m.handoffs, [stageKey(m.stage, 'At')]: ctx.at, activity: null },
         };
       if (m.state !== 'running' || project.pausedWhy !== 'launch_lost') return m;
       const round = m.stage ? stageKey(m.stage, 'Round') : null;

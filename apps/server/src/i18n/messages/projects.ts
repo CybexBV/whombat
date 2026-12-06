@@ -34,6 +34,10 @@ export const PROJECTS = splitPairs({
     'I stopped “{title}” at step {step}: twice its work had no news for six hours. Tell me how you want to go on.',
     'Ik ben met “{title}” gestopt bij stap {step}: twee keer gebeurde er zes uur lang niets. Zeg maar hoe je verder wilt.',
   ],
+  'project.paused.missingCheck': [
+    'I paused “{title}” at step {step}: the required check {checks} never reported while other checks ran. Have a look, then tell me to carry on.',
+    'Ik heb “{title}” gepauzeerd bij stap {step}: de verplichte controle {checks} heeft niets gemeld terwijl andere controles wel liepen. Kijk even en zeg dan dat ik verder kan.',
+  ],
   'project.paused.model': [
     'I paused “{title}” at step {step}: the AI set to build it can’t run in T3 Code now and has no fallback. Tell me to wait, or pick another in Settings → Software development, then tell me to carry on.',
     'Ik heb “{title}” gepauzeerd bij stap {step}: de AI die het moet bouwen kan nu niet draaien in T3 Code en er is geen vervanger. Zeg dat ik moet wachten, of kies een andere bij Instellingen → Softwareontwikkeling en zeg dan dat ik verder kan.',
