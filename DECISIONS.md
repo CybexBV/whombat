@@ -183,6 +183,11 @@ decision gets a row in the section it belongs to.
 | FIN-2382 | A mailed document's first page with text says whether it is an invoice; a deed, minutes or a contract named there is none, whatever later pages say. (`finance.md`) |
 | FIN-2383 | Once after that update, untouched mail documents stored before it that don't read like an invoice now are put aside by Finance; Reopen brings one back. (`finance.md`) |
 | FIN-2384 | To do's rows of a document Finance can't place or read offer Not an invoice. (`finance.md`) |
+| FIN-2400 | Owner screens use the plain-words glossary; the accountant's views, Settings' chart, the Journal and exports keep bookkeeping terms. (`finance.md`) |
+| FIN-2401, FIN-2402 | Owner screens name accounts without numbers; Show account numbers in Settings → Finance shows them in that browser. (`finance.md`) |
+| FIN-2403 | A document waiting for its business asks only that: no Looks right, and its checks read as facts from the invoice. (`finance.md`) |
+| FIN-2404, FIN-2405 | Change on a simple booking asks category, VAT, date and amount and books the lines as Whombat drafts them; the line editor stays one step away. (`finance.md`) |
+| FIN-2406 | A photo added through Finance's Add or Documents' drop zone goes as a receipt once the box knows receipts, as from Files. (`finance.md`) |
 | FIN-2340…FIN-2342 | A bank line is one booked item's payment at most (best fit, a tie none) and waits under its row with one press; an invoice's window opens 14 days before. (`finance.md`) |
 | FIN-2343 | A card payment without a name is named by the shop its words name and dated by the card's day; it never teaches an IBAN. (`finance.md`) |
 | FIN-2344, FIN-2345 | A payment behind a supplier's card waits under the card; a “Which business?” group's card stands for its questions, unless the list is narrowed. (`finance.md`) |

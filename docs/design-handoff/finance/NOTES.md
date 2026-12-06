@@ -54,10 +54,38 @@ Phone width, both themes (`<screen>-phone-<theme>.png`): `finance`, `todo`, `doc
 | 17 | Each business on Overview is a card of four tiles: In the bank, Result this year, VAT this period, Owed to you · you owe. Each tile opens what explains it (Bank; Reports on Profit and loss, the VAT return or Open invoices, for that business). A positive result is green with “+”; a loss stays in normal ink with “−”. The VAT tile is left out for books not in euros. The card ends with the last closed month and who files. |
 | 18 | Coming in sits on Overview below the businesses. Documents that wait for a business are rows in To do (and a choice in the picker), not a card on Overview. |
 | 19 | To do’s rows carry a kind on the left in mono capitals (INVOICE, CREDIT NOTE, RECEIPT, BANK, BOOKING, ACCOUNTANT, DOCUMENT), the amount right-aligned in cents, and the answer as buttons on the right. A business choice shows one button per business (up to three, else “Choose…”); the one Whombat thinks likely has an ink outline. A row’s title opens its page when it has one. |
-| 20 | The document page’s right column starts with What gets booked: the lines in plain words with their codes, the line to pay or receive under a rule, who proposed it, the payment it will be matched with (green dot) and the four checks as chips. From To do it shows “{i} of {n}” with ‹ › through To do’s documents, and Approve and book opens the next one. |
+| 20 | The document page’s right column starts with How Whombat books this: the lines in plain words by name (their codes only with Show account numbers in Settings → Finance), the line to pay or receive under a rule, who proposed it, the payment it will be matched with (green dot) and the four checks as chips. From To do it shows “{i} of {n}” with ‹ › through To do’s documents, and Approve and book opens the next one. |
 | 21 | Reports has six views in one segmented row (a select at phone width), period and ⋯ (CSV) at its right: Profit and loss (first and the default), VAT return, Open invoices, Balances (the trial balance), All bookings (the journal, with its drafts and New entry), With your accountant. The business comes from the header. |
 | 22 | The VAT return starts with the answer: a hero of To pay or To claim back (large), VAT on sales and VAT to claim back. Then the lines to decide first, each with Open and, for a cost line without a VAT code, “No VAT on it”. Then only the boxes that hold something, plus 5g; the empty ones fold behind one link. |
 | 23 | A draft’s name tells an invoice from its payment: “Invoice from Acme Supplies B.V. · 2027-0412” and “Paid Acme Supplies B.V. · 2027-0412”. Bank and All bookings use the same names. On Bank, a line whose invoice still waits says “Probably invoice {number}, which waits for you” as a link to it. |
+
+## Plain words (the glossary)
+
+The owner’s screens speak to someone who isn’t a bookkeeper. Reports’ accountant views, the chart in Settings, the
+Journal and exports keep the exact terms. “Book”, “Ready to book” and “Boeken” stay: owners know them. Accounts show
+by name only; Settings → Finance has *Show account numbers* (per browser, off by default) for those who want the codes.
+
+| Bookkeeping term | On the owner’s screens | Nederlands |
+| --- | --- | --- |
+| ledger account | category | categorie |
+| VAT code | how VAT is counted | hoe de btw telt |
+| suspense / Vraagposten / for the accountant | To sort out with your accountant | Uitzoeken met je boekhouder |
+| Decide later hint | It waits in To do until you decide. | Het wacht in Te doen tot je kiest. |
+| current account (owner ↔ BV) | money between you and {business} | geld tussen jou en {business} |
+| current account (bank name placeholder) | Business account | Zakelijke rekening |
+| opening balance | starting figures | beginstand |
+| audit file (XAF) | your accountant’s export (auditfile) | export van je boekhouder (auditfile) |
+| earlier returns | VAT returns already filed | al ingediende btw-aangiftes |
+| Balances (trial balance) | Account totals | Saldi per categorie |
+| draft (Whombat’s proposal) | suggestion | voorstel |
+| Draft answer | Use this answer | Dit antwoord gebruiken |
+| Quick answer… / Choose… | Something else… | Iets anders… |
+| Not to book | Leave out of the books | Niet in de boeken |
+| What gets booked | How Whombat books this | Zo boekt Whombat dit |
+| reverse charge | VAT shifted to you | btw verlegd naar jou |
+| Assessments | Tax bills | Aanslagen |
+| BANK (row chip) | PAYMENT | BETALING |
+| box 5g | To pay / To claim back | Te betalen / Terug te krijgen |
 
 ## Copy, English and Dutch
 
@@ -222,7 +250,7 @@ explain it (`lines {amount}, total {amount}` · `regels {amount}, totaal {amount
 | More choices (⋯ button name) | Meer keuzes |
 | {file} · page {n} of {m} | {file} · pagina {n} van {m} |
 | Open original | Origineel openen |
-| What gets booked | Wat er geboekt wordt |
+| How Whombat books this | Zo boekt Whombat dit |
 | Like {party}’s earlier invoices | Zoals de eerdere facturen van {party} |
 | Proposed by {assistant} | Voorgesteld door {assistant} |
 | Made by you | Door jou gemaakt |
@@ -232,7 +260,16 @@ explain it (`lines {amount}, total {amount}` · `regels {amount}, totaal {amount
 | To receive from {party} | Te ontvangen van {party} |
 | Whombat makes the booking once the fields look right. | Whombat maakt de boeking zodra de velden kloppen. |
 | Looks right | Klopt |
-| Whombat proposes the booking once you’ve chosen the business. | Whombat stelt de boeking voor zodra je het bedrijf hebt gekozen. |
+| Once you’ve chosen the business, Whombat suggests how to book it. (no Looks right while the business is asked) | Zodra je het bedrijf hebt gekozen, stelt Whombat voor hoe het geboekt wordt. |
+| Read from the invoice · Read from the receipt (the checks before a booking exists) | Gelezen uit de factuur · Gelezen uit de bon |
+| Change the booking (the plain form’s title) | Boeking wijzigen |
+| Category · Choose a category | Categorie · Kies een categorie |
+| How VAT is counted | Hoe de btw telt |
+| 21 % VAT · 9 % VAT · 0 % VAT · No VAT · VAT shifted to you | 21 % btw · 9 % btw · 0 % btw · Geen btw · Btw verlegd naar jou |
+| You pay the VAT here, not the supplier. | Jij draagt de btw hier af, niet de leverancier. |
+| Date · Amount with VAT | Datum · Bedrag met btw |
+| {net} plus {vat} VAT | {net} plus {vat} btw |
+| Edit the booking lines | De boekingsregels wijzigen |
 | Already paid on {day} | Al betaald op {day} |
 | Paid on {day} | Betaald op {day} |
 | {amount} from {iban} · matched when you approve | {amount} van {iban} · wordt gekoppeld als je goedkeurt |
@@ -443,6 +480,9 @@ Open invoices, Balances and With your accountant:
 | Settings (back) | Instellingen |
 | Finance | Financiën |
 | Books for your businesses, next to your accountant’s. Only you see them. | Boekhouding voor je bedrijven, naast die van je accountant. Alleen jij ziet die. |
+| In this browser | In deze browser |
+| Show account numbers | Grootboeknummers tonen |
+| Shows your accountant’s number beside each category, like 4210. Only in this browser. | Toont het nummer van je boekhouder bij elke categorie, zoals 4210. Alleen in deze browser. |
 | Keep books in Whombat | Boekhouden in Whombat |
 | Turn it off to hide Finance. Nothing is deleted. | Zet het uit om Financiën te verbergen. Er wordt niets verwijderd. |
 | This Whombat’s disk isn’t encrypted. Your books and payroll files are stored on it as they are, so keep the box somewhere safe. | De schijf van deze Whombat is niet versleuteld. Je boekhouding en loonbestanden staan er zoals ze zijn, dus zet de box op een veilige plek. |
