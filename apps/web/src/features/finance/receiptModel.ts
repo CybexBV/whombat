@@ -4,6 +4,7 @@
  * paid (`finance.itemAnswer`), and which payments *Book all* books right after the receipt they wait for. Pure, so it is
  * tested apart from the screens; the words come from the formatter it is given.
  */
+import { itemAnswerChoices } from '@whombat/client/finance/review';
 import type {
   FinanceBankLine,
   FinanceDossier,
@@ -334,32 +335,22 @@ export interface ItemAnswerAction {
 }
 
 /**
- * The buttons an item's question offers: on a receipt, with `card` (a box from session minor 108), the business card
- * first; own money (twice for fuel), the cash box, not a receipt, later. What the owner said it was paid with comes
- * first.
+ * The buttons an item's question offers, in the order web and phone share (`itemAnswerChoices`): on a receipt, with
+ * `card` (a box from session minor 108), the business card first; own money (twice for fuel), the cash box, not a
+ * receipt, later. What the owner said it was paid with comes first.
  */
 export function itemAnswerActions(
   ask: FinanceItemAsk,
   administrationId: string,
   card = false,
 ): ItemAnswerAction[] {
-  const one = (answer: ItemAnswer, keepVat?: true): ItemAnswerAction => ({
+  return itemAnswerChoices(ask, card).map((c) => ({
     kind: 'item_answer',
     ask,
     administrationId,
-    answer,
-    ...(keepVat ? { keepVat } : {}),
-  });
-  const actions = [
-    ...(card && ask.documentKind === 'receipt' ? [one('card')] : []),
-    ...(ask.ownMoney ? [one('own_money')] : []),
-    ...(ask.ownMoney && ask.fuelVat ? [one('own_money', true)] : []),
-    one('cash'),
-    ...(ask.canNotReceipt ? [one('not_receipt')] : []),
-    one('later'),
-  ];
-  const said = actions.findIndex((a) => a.answer === ask.said && !a.keepVat);
-  return said > 0 ? [actions[said] as ItemAnswerAction, ...actions.filter((_, i) => i !== said)] : actions;
+    answer: c.answer,
+    ...(c.keepVat ? { keepVat: c.keepVat } : {}),
+  }));
 }
 
 /** The words key of what `readReceiptForm` couldn't send. */

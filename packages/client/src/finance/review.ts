@@ -10,9 +10,12 @@
  *   with what still waits as the lists are read again.
  * - `reviewProgress`: “{i} of about {n} · about {m} minutes left”.
  * - `reviewLater`: what is left that only a later statement or document can settle.
+ * - `itemAnswerChoices`: the answers a receipt's or invoice's “How was it paid?” offers, in their order.
+ * - `receiptGroupItems`: what a receipts' card's answer sends for the receipts it lists.
  */
 import type {
   FinanceBusinessGroup,
+  FinanceItemAsk,
   FinanceReceiptGroup,
   FinanceSetupFact,
   FinanceSupplierCard,
@@ -21,6 +24,7 @@ import type {
   FinanceTodoItem,
   FinanceTodoList,
   FinanceTodoVatLine,
+  ItemAnswer,
   TodoGroup,
 } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
@@ -463,4 +467,50 @@ export function reviewLater(
     unpaid: items.filter((i) => i.kind === 'overdue_invoice').length,
     arriving: items.filter((i) => i.waitsOn === 'arrival_lookup').length,
   };
+}
+
+/** One answer a receipt's or invoice's “How was it paid?” offers. */
+export interface ItemAnswerChoice {
+  answer: ItemAnswer;
+  /** Fuel paid with own money: keep its VAT in the return. */
+  keepVat?: true;
+}
+
+/**
+ * The answers an open receipt's or invoice's question offers, in order: on a receipt, with `card` (a box from the
+ * document-guesses minor), the business card first; own money (twice for fuel, the second keeping its VAT), the
+ * business's cash, not a receipt, later. What the owner already said it was paid with (`said`) comes first of all.
+ */
+export function itemAnswerChoices(
+  ask: Pick<FinanceItemAsk, 'documentKind' | 'ownMoney' | 'fuelVat' | 'canNotReceipt' | 'said'>,
+  card = false,
+): ItemAnswerChoice[] {
+  const choices: ItemAnswerChoice[] = [
+    ...(card && ask.documentKind === 'receipt' ? [{ answer: 'card' as const }] : []),
+    ...(ask.ownMoney ? [{ answer: 'own_money' as const }] : []),
+    ...(ask.ownMoney && ask.fuelVat ? [{ answer: 'own_money' as const, keepVat: true as const }] : []),
+    { answer: 'cash' },
+    ...(ask.canNotReceipt ? [{ answer: 'not_receipt' as const }] : []),
+    { answer: 'later' },
+  ];
+  const said = choices.findIndex((c) => c.answer === ask.said && !c.keepVat);
+  return said > 0 ? [choices[said] as ItemAnswerChoice, ...choices.filter((_, i) => i !== said)] : choices;
+}
+
+/**
+ * What a receipts' card's answer sends (`finance.itemAnswers`): each receipt it lists but those left out, with its item
+ * and the open amount the card showed, so a receipt that changed since is refused and keeps its row.
+ */
+export function receiptGroupItems(
+  group: Pick<FinanceReceiptGroup, 'administrationId' | 'receipts'>,
+  leftOut: ReadonlySet<string> = new Set(),
+) {
+  return group.receipts
+    .filter((r) => !leftOut.has(r.dossierId))
+    .map((r) => ({
+      administrationId: group.administrationId,
+      dossierId: r.dossierId,
+      itemRef: r.itemRef,
+      open: r.open,
+    }));
 }
