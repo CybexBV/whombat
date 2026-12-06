@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- On the Software page, the Council card now links only to the thread running that council, rests once a council's
+  reviewers have finished and the thread moves on, and no longer treats ordinary code-review subagents as a council.
 - A software project no longer stops for your Go ahead when a step changes sensitive files: its reviewer checks
   those changes line by line, and you get a quiet note with a link as it lands.
 - Starting a prompt in `/code` now goes in three steps: the prompt, then the project, then the AI, where you pick the

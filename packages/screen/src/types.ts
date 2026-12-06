@@ -314,6 +314,8 @@ export interface DeskFlowSeat {
 
 export interface DeskFlowCouncil {
   topic: string;
+  /** The thread leading this council (a `DeskFlowThread`'s id), when the Whombat found it. */
+  thread?: string | undefined;
   round?: number | undefined;
   rounds?: number | undefined;
   since?: string | undefined;

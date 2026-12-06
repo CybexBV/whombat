@@ -192,7 +192,7 @@ export const FlowsView = memo(function FlowsView({
       wayStreamsOf({
         threads: v.threads,
         threadRows: threadRowMap,
-        councilActive: Boolean(v.council),
+        council: v.council,
         councilBox: mid.council,
         way,
         shownChanges,

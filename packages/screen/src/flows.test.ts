@@ -263,7 +263,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const streams = wayStreamsOf({
       threads: FIXTURE_FLOWS_VIEW.threads,
       threadRows,
-      councilActive: true,
+      council: FIXTURE_FLOWS_VIEW.council,
       councilBox: mid.council,
       way,
       shownChanges,
@@ -325,7 +325,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const streams = wayStreamsOf({
       threads: FIXTURE_FLOWS_VIEW.threads,
       threadRows,
-      councilActive: false,
+      council: undefined,
       councilBox: mid.council,
       way: stoppedWay,
       shownChanges: stoppedWay.changes,
@@ -337,7 +337,7 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
     const quiet = wayStreamsOf({
       threads: [],
       threadRows: new Map(),
-      councilActive: false,
+      council: undefined,
       councilBox: mid.council,
       way: {
         ...stoppedWay,
@@ -347,6 +347,49 @@ describe('the Software page’s delivery, fix-loop, counsel and release streams'
       shownChanges: [],
     });
     expect(quiet).toEqual([]);
+  });
+
+  it('connects only the council’s own lead thread and never links unrelated council threads', () => {
+    const twoLeads: DeskFlowThread[] = [
+      { id: 'th_a', title: '10x speedup', who: 'gemini', state: 'council' },
+      { id: 'th_b', title: 'Reduce transfers', who: 'gemini', state: 'council' },
+    ];
+    const mid = middleLayout(twoLeads, false);
+    const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
+    const baseCouncil = FIXTURE_FLOWS_VIEW.council;
+    if (!baseCouncil) throw new Error('expected council fixture');
+
+    // Explicit council.thread links only that lead thread (even on a locked screen where titles match).
+    const explicit = wayStreamsOf({
+      threads: twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
+      threadRows,
+      council: { ...baseCouncil, topic: 'Unlock to see it', thread: 'th_b' },
+      councilBox: mid.council,
+      way: undefined,
+      shownChanges: [],
+    });
+    expect(explicit.map((s) => s.nodes)).toEqual([['row:th_b', 'council']]);
+
+    // Older runtime without council.thread matches uniquely by topic, and draws nothing when ambiguous (locked).
+    const byTopic = wayStreamsOf({
+      threads: twoLeads,
+      threadRows,
+      council: { ...baseCouncil, topic: 'Reduce transfers', thread: undefined },
+      councilBox: mid.council,
+      way: undefined,
+      shownChanges: [],
+    });
+    expect(byTopic.map((s) => s.nodes)).toEqual([['row:th_b', 'council']]);
+
+    const ambiguousLocked = wayStreamsOf({
+      threads: twoLeads.map((t) => ({ ...t, title: 'Unlock to see it' })),
+      threadRows,
+      council: { ...baseCouncil, topic: 'Unlock to see it', thread: undefined },
+      councilBox: mid.council,
+      way: undefined,
+      shownChanges: [],
+    });
+    expect(ambiguousLocked).toEqual([]);
   });
 
   it('traces end-to-end upstream and downstream chains without bleeding across sibling branches', () => {

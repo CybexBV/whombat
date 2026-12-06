@@ -8,6 +8,7 @@
 import type {
   DeskElderPose,
   DeskFlowChange,
+  DeskFlowCouncil,
   DeskFlowElder,
   DeskFlowMaker,
   DeskFlowMakerId,
@@ -572,6 +573,19 @@ const pathOf = (p0: Point, p1: Point, p2: Point, p3: Point) =>
   `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y} ${p2.x} ${p2.y} ${p3.x} ${p3.y}`;
 
 /**
+ * Which thread row owns the council shown in the Council Chamber: the runtime's explicit `council.thread`, else on an
+ * older runtime the sole `council` thread or the unique one whose title matches the council's topic. Never links an
+ * unrelated thread when two councils sit at once.
+ */
+function councilLeadId(council: DeskFlowCouncil, threads: readonly DeskFlowThread[]): string | undefined {
+  if (council.thread) return council.thread;
+  const leads = threads.filter((t) => t.state === 'council');
+  if (leads.length === 1) return leads[0]?.id;
+  const byTopic = leads.filter((t) => t.title === council.topic);
+  return byTopic.length === 1 ? byTopic[0]?.id : undefined;
+}
+
+/**
  * Turns the live council lead, active changes on their way, the next Whombat release and building phone apps into
  * right-hand delivery and counsel streams. Drawn behind-to-front (quiet counsel arcs first, active checks/joins/fixes
  * on top). Quiet states produce no streams.
@@ -579,24 +593,23 @@ const pathOf = (p0: Point, p1: Point, p2: Point, p3: Point) =>
 export function wayStreamsOf(input: {
   threads: readonly DeskFlowThread[];
   threadRows: ReadonlyMap<string, { y: number; h: number }>;
-  councilActive: boolean;
+  council: DeskFlowCouncil | undefined;
   councilBox: { y: number; h: number };
   way: DeskFlowShip | undefined;
   shownChanges: readonly DeskFlowChange[];
 }): WayStream[] {
   const out: WayStream[] = [];
-  const { threads, threadRows, councilActive, councilBox, way, shownChanges } = input;
+  const { threads, threadRows, council, councilBox, way, shownChanges } = input;
 
-  // 1. Quiet dashed warm-gold counsel arc from any live council lead thread down into the Council Chamber.
-  if (councilActive) {
-    const councilY = councilBox.y + councilBox.h * 0.52;
-    for (const t of threads) {
-      if (t.state !== 'council') continue;
-      const row = threadRows.get(t.id);
-      if (!row) continue;
+  // 1. Quiet dashed warm-gold counsel arc from the thread leading the sitting council down into the Council Chamber.
+  if (council) {
+    const leadId = councilLeadId(council, threads);
+    const row = leadId ? threadRows.get(leadId) : undefined;
+    if (leadId && row) {
+      const councilY = councilBox.y + councilBox.h * 0.52;
       const y0 = r1(row.y + row.h / 2);
       const y1 = r1(councilY);
-      const key = `counsel|row:${t.id}|council`;
+      const key = `counsel|row:${leadId}|council`;
       const p0: Point = { x: WAY_X0, y: y0 };
       const p1: Point = { x: r1(WAY_X0 + 28), y: r1(y0 + Math.min(32, Math.max(12, (y1 - y0) * 0.16))) };
       const p2: Point = { x: r1(WAY_X0 + 28), y: r1(y1 - Math.min(36, Math.max(12, (y1 - y0) * 0.18))) };
@@ -605,7 +618,7 @@ export function wayStreamsOf(input: {
         key,
         kind: 'counsel',
         tone: 'warn',
-        nodes: [`row:${t.id}`, 'council'],
+        nodes: [`row:${leadId}`, 'council'],
         intensity: 0.42,
         phase: dashPhase(key),
         comets: 1,
