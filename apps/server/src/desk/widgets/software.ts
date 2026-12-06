@@ -77,6 +77,7 @@ import {
   estimateJobEta,
   flowKey,
   keptShip,
+  MAKER_NAMES,
   makerOfModel,
   makerOfProgram,
   modelWords,
@@ -121,11 +122,6 @@ const THREADS_LATEST = 60;
 const PROJECTS_KEEP_MS = 5 * 60_000;
 const MIN = 60_000;
 
-const MAKER_NAMES: Readonly<Record<DeskFlowMakerId, string>> = {
-  claude: 'Claude',
-  openai: 'ChatGPT',
-  gemini: 'Gemini',
-};
 const MAKERS: readonly DeskFlowMakerId[] = ['claude', 'openai', 'gemini'];
 
 /* The makers' output, from Fusebox ------------------------------------------------------------------------------------- */
