@@ -479,7 +479,10 @@ describe('a purchase invoice', () => {
       account('1190', 'asset', 'transit'),
       account('4900', 'expense', 'bank_costs'),
     ];
-    for (const code of ['1190', '1100', '4900']) {
+    // The bank's own costs are an ordinary cost a payment provider's invoices book on.
+    const fee = { ...SUPPLIER, defaultAccountCode: '4900', defaultVatCode: 'nl_exempt' as const };
+    expect(ok(book({ accounts, counterparty: fee })).lines[0]?.accountCode).toBe('4900');
+    for (const code of ['1190', '1100']) {
       const party = { ...SUPPLIER, defaultAccountCode: code, defaultVatCode: 'nl_exempt' as const };
       const draft = ok(
         book({

@@ -13,7 +13,9 @@ import { FinanceAdministrationId, FinanceCounterpartyId, FinanceDate } from './f
 /**
  * What a supplier's invoices are for, in the owner's words. The plain ones each book on one account of the chart
  * template; `other` is an account the owner picks from the chart; `for_accountant` books on the suspense account on
- * purpose, with the invoice's own VAT, for the accountant to sort out later.
+ * purpose, with the invoice's own VAT, for the accountant to sort out later; `private` (session minor 108) takes the
+ * invoices out of the business, as they aren't its. The keys from `car` on come with minor 108
+ * (`SUPPLIER_CHOICE_KEYS_BEFORE_MORE`): an older app never gets them.
  */
 export const SupplierChoiceKey = z.enum([
   'software',
@@ -27,8 +29,38 @@ export const SupplierChoiceKey = z.enum([
   'insurance',
   'other',
   'for_accountant',
+  'car',
+  'marketing',
+  'rent',
+  'food',
+  'training',
+  'freelancers',
+  'bank_costs',
+  'private',
 ]);
 export type SupplierChoiceKey = z.infer<typeof SupplierChoiceKey>;
+
+/** The choices an app below session minor 108 knows: the rest are sent to it as an account or left out. */
+export const SUPPLIER_CHOICE_KEYS_BEFORE_MORE: ReadonlySet<SupplierChoiceKey> = new Set<SupplierChoiceKey>([
+  'software',
+  'hosting',
+  'phone_internet',
+  'accountant',
+  'energy',
+  'office',
+  'equipment',
+  'travel',
+  'insurance',
+  'other',
+  'for_accountant',
+]);
+
+/**
+ * Where a card's suggestion comes from (session minor 108), in the order they count: what the owner chose for the same
+ * supplier in another business, Whombat's own list of well-known suppliers, then the words on its invoices.
+ */
+export const SupplierSuggestionSource = z.enum(['other_business', 'known_supplier', 'invoice_words']);
+export type SupplierSuggestionSource = z.infer<typeof SupplierSuggestionSource>;
 
 /** The owner's choice on a supplier's card in one business, and what it set (`finance_counterparties.supplier_choice`). */
 export interface SupplierChoiceRecord {
@@ -81,11 +113,21 @@ export const FinanceSupplierCard = z.object({
       accountName: z.string().max(200).nullable(),
     })
     .nullable(),
-  /** The choice made for the same supplier in another business: shown selected, never applied by itself. */
+  /**
+   * Whombat's suggestion: the choice made for the same supplier in another business, else (from session minor 108) one
+   * from its list of well-known suppliers or from the words on the invoices. Shown first, never applied by itself.
+   */
   suggested: SupplierChoiceKey.nullable(),
   /** The account `other` starts at when the suggestion is one of this chart's accounts. */
   suggestedAccountCode: AccountCode.nullable(),
-  /** The plain choices, then `for_accountant`, each with its account here. `other` is the chart's own picker. */
-  options: z.array(FinanceSupplierOption).max(20),
+  /** Where the suggestion comes from (from session minor 108; omitted without one). */
+  suggestedFrom: SupplierSuggestionSource.optional(),
+  /** With `invoice_words`: the word on its invoices it rests on, as printed (from session minor 108). */
+  suggestedWord: z.string().max(40).optional(),
+  /**
+   * The plain choices, then `for_accountant`, each with its account here, and (from session minor 108) `private` with no
+   * account. `other` is the chart's own picker.
+   */
+  options: z.array(FinanceSupplierOption).max(24),
 });
 export type FinanceSupplierCard = z.infer<typeof FinanceSupplierCard>;
