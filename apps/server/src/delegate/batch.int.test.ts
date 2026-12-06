@@ -1218,7 +1218,7 @@ describe('one thread leading the list', () => {
       expect(brief).toContain(fact);
     expect(brief).not.toContain('Read every label.');
     expect(brief).toContain('You may start subagents.');
-    expect(brief).toContain('At most 2 at a time');
+    expect(brief).toContain('At most 2 code-writing subagents at a time');
     expect(brief).toMatch(/^Item 2: </m);
     expect(brief).toMatch(/Other threads change this project/);
     expect(String(lead?.args.title)).toContain('Simplify the Exams page (3 items)');

@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 6 December 2026
 
+- Coding prompts that split their reading, such as Hunt for bugs and Unleash the swarm, now start as many reading
+  helpers as the work needs instead of three, on small fast models for simple parts and stronger ones where it matters.
 - The apps and your Whombat transfer much less data while you browse, chat and watch your servers, so pages open faster and stay lighter on mobile networks.
 - On the Software page, each change in *On its way* now runs along a slim three-stop rail with a scanning comet inside
   the active check part, hand-off streams blend from the coding AI's colour into green or amber, joined changes ride the

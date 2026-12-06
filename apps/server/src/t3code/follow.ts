@@ -550,7 +550,7 @@ export async function t3ThreadsOf(
   return told.length ? told : null;
 }
 
-/** How many subagents a thread the agent hands work to may run at once (as a checklist's default). */
+/** How many code-writing subagents a thread the agent hands work to may run at once (as a checklist's default). */
 const HANDOVER_SUBAGENTS = 3;
 
 /** The turn whose call goes out: its agent, its dispatch and whether it works on a customer's report. */
