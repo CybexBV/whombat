@@ -20,13 +20,13 @@ describes how its part is built today. The reasons are in `DECISIONS.md` and the
                                                                   (local network, Tailscale)
                                                                             │
  the box ───────────────────────────────────────────────────────────────────▼──────────────────────
-   server     the session endpoint: enrolment, the dispatcher, durable commands, events, streams
+   server     the session endpoint: enrolment, the dispatcher, durable commands, in-memory event ring, streams
               loopback HTTP: /internal/runner/* (runner token) · /mcp (agent token)
                              /ai-gateway/* (a turn's model calls) · /internal/demo/*
               unix sockets: admin (manager, backups), sign-in (runner), desk screen
    runner     claims turns and runs them in Hermes Agent or Digger inside a sandbox (one long-lived pod)
    agent-net  the network proxy for the agent's commands (its own user)
-   Postgres   all durable state, full-text search, canvas documents, the session event log
+   Postgres   all durable state, full-text search, canvas documents
    beside it  (from appliance/ and hosts/) the manager, rootless Podman for the agent's
               containers, the hosts service (monitored servers), the support service (remote help),
               presence, voice (speech and its model fetcher) and Bluetooth services

@@ -1,7 +1,7 @@
 /** Mobile inbox, notifications, device registration and live activities. */
 import { z } from 'zod';
 import { Approval } from '../domain/approval.js';
-import { Count } from '../domain/common.js';
+import { Count, Cursor } from '../domain/common.js';
 import {
   Device,
   DevicePlatform,
@@ -36,6 +36,8 @@ export const InboxResponse = z.object({
   sections: z.array(z.object({ kind: NotificationKind, title: z.string(), items: z.array(InboxItem) })),
   counts: z.object({ all: Count, needs_you: Count, mentions: Count, agents: Count }),
   unread: Count,
+  /** Cursor (`createdAt`) for loading older notifications when paginated. */
+  next: Cursor.nullable().optional(),
 });
 export type InboxResponse = z.infer<typeof InboxResponse>;
 
@@ -62,7 +64,11 @@ export const notificationEndpoints = {
     path: '/burrows/:burrow/inbox',
     summary: 'Mobile inbox: NEEDS YOU / MENTIONS / FROM AGENTS for a filter chip.',
     params: B,
-    query: z.object({ filter: InboxFilter.default('all') }),
+    query: z.object({
+      filter: InboxFilter.default('all'),
+      limit: z.coerce.number().int().min(1).max(200).optional(),
+      before: Cursor.optional(),
+    }),
     response: InboxResponse,
   }),
   markRead: endpoint({

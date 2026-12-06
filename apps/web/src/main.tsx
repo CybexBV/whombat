@@ -4,8 +4,6 @@ import { createRoot } from 'react-dom/client';
 // Fonts from this origin in every build (strict CSP, AP-23; no Google Fonts, WE-05).
 import './app/fonts/fonts.css';
 import './app/global.css';
-import { App } from './app/App';
-import { WebI18nProvider } from './i18n/provider';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
@@ -26,6 +24,9 @@ async function start(target: HTMLElement) {
     return;
   }
   if (import.meta.env.VITE_FIXTURES) {
+    // Imported here, not at the top: a static import would put the whole app in every page's first chunk, also where
+    // fixture mode is compiled out.
+    const { App } = await import('./app/App');
     createRoot(target).render(
       <StrictMode>
         <App />
@@ -46,9 +47,10 @@ async function start(target: HTMLElement) {
     );
     return;
   }
-  const [{ BoxRoot }, { loadBoxEnvironment }] = await Promise.all([
+  const [{ BoxRoot }, { loadBoxEnvironment }, { WebI18nProvider }] = await Promise.all([
     import('./managed/BoxRoot'),
     import('./managed/boxEnv'),
+    import('./i18n/provider'),
   ]);
   const env = await loadBoxEnvironment();
   createRoot(target).render(

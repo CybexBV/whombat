@@ -65,7 +65,7 @@ type frameJSON struct {
 }
 
 var frameTypes = map[string]uint8{
-	"control": FrameTypeControl, "data": FrameTypeData, "credit": FrameTypeCredit, "end": FrameTypeEnd, "reset": FrameTypeReset,
+	"control": FrameTypeControl, "controlDeflate": FrameTypeControlDeflate, "data": FrameTypeData, "credit": FrameTypeCredit, "end": FrameTypeEnd, "reset": FrameTypeReset,
 }
 
 func TestFrameVectors(t *testing.T) {

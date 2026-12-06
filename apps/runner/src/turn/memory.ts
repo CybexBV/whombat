@@ -28,7 +28,7 @@ export interface MemorySummary {
   samples: number;
 }
 
-const DEFAULT_SAMPLE_INTERVAL_MS = 200;
+const DEFAULT_SAMPLE_INTERVAL_MS = 2_000;
 
 async function readBytesFile(filePath: string): Promise<number | null> {
   let raw: string;
@@ -53,7 +53,7 @@ export async function readCgroupMemory(dir: string): Promise<CgroupMemoryReading
 }
 
 export interface PodMemorySamplerOptions {
-  /** Sampling interval in ms (default 200). Zero or negative disables periodic sampling (start/end only). */
+  /** Sampling interval in ms (default 2,000). Zero or negative disables periodic sampling (start/end only). */
   intervalMs?: number;
   /** True when this turn opened the pod, so `memory.peak` reflects only this turn's life. */
   opened?: boolean;

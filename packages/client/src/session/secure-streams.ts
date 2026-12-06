@@ -119,6 +119,8 @@ export function createStreams(core: StreamsCore) {
             size: m.meta.size ?? null,
             name: m.meta.name ?? null,
             sha256: null,
+            ...(m.meta.encoding ? { encoding: m.meta.encoding } : {}),
+            ...(m.meta.rawSize !== undefined ? { rawSize: m.meta.rawSize } : {}),
           });
         else if (m.t === 'stream_done') summary = { size: m.size, sha256: m.sha256 };
       },
@@ -191,7 +193,12 @@ export function createStreams(core: StreamsCore) {
                   },
                   ...range,
                 }
-              : { kind: 'export' as const, op: ref.op, input: ref.input as never };
+              : {
+                  kind: 'export' as const,
+                  op: ref.op,
+                  input: ref.input as never,
+                  ...(ref.acceptEncoding ? { acceptEncoding: ref.acceptEncoding } : {}),
+                };
     let meta: ResourceMeta;
     try {
       meta = await new Promise<ResourceMeta>((resolve, reject) => {

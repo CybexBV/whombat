@@ -19,7 +19,7 @@
  *    the name and agent start as “Mara’s Whombat” and Dusty, changed in Settings.
  */
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { WhombatLogo } from '@whombat/brand/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import {
   type HostTailscaleOutput,
   readLoginServer,

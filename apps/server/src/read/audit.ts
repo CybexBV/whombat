@@ -12,10 +12,9 @@ import {
   type AuditPage,
   auditCsv,
   GENESIS_HASH,
-  verifyEvent,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, lt, or, type SQL, sql } from 'drizzle-orm';
-import { rowToSignedEvent, toAuditEvent } from '../audit/events';
+import { onEventAppended, rowToSignedEvent, toAuditEvent, verifyListedEvent } from '../audit/events';
 import type { BurrowRow } from '../commit/types';
 import type { Db } from '../db/client';
 import { approvals, events, principals } from '../db/schema/index';
@@ -39,7 +38,17 @@ export interface AuditFilterInput {
 }
 
 async function baseConditions(db: Db, burrowId: string, filter: AuditFilterInput): Promise<SQL[] | null> {
+  return (await baseFilter(db, burrowId, filter))?.where ?? null;
+}
+
+/** The filter's conditions, and a key naming them for the counts cache (the person filtered on by id). */
+async function baseFilter(
+  db: Db,
+  burrowId: string,
+  filter: AuditFilterInput,
+): Promise<{ where: SQL[]; key: string } | null> {
   const where: SQL[] = [eq(events.burrowId, burrowId), isNotNull(events.text)];
+  let whoId = '';
   if (filter.actor !== 'everyone') {
     const kind = filter.actor === 'agents' ? 'agent' : 'person';
     where.push(
@@ -52,10 +61,103 @@ async function baseConditions(db: Db, burrowId: string, filter: AuditFilterInput
       .from(principals)
       .where(and(eq(principals.burrowId, burrowId), eq(principals.handle, filter.who)));
     if (!who) return null;
+    whoId = who.id;
     const match = or(eq(events.actorId, who.id), eq(events.aboutId, who.id));
     if (match) where.push(match);
   }
-  return where;
+  return { where, key: `${filter.actor}|${whoId}` };
+}
+
+/* Chip counts, kept per burrow -------------------------------------------------------------------- */
+
+/** How many filters' counts a burrow keeps (everyone, people, agents, and the people filtered on one by one). */
+const COUNTS_KEPT_MAX = 64;
+
+/**
+ * The chip counts of each burrow's log by filter, with the chain head they were counted at, per database. An append
+ * forgets the burrow's counts; a read takes kept counts only while the chain head is still the one they were counted
+ * at, so counts read while an append was not yet committed (or was rolled back) are never kept past the next change.
+ */
+type KeptCounts = Map<string, Map<string, { head: number; counts: AuditCounts }>>;
+let keptCounts = new WeakMap<Db, KeptCounts>();
+/** Every database's kept counts, for an append (which doesn't say its database) to forget its burrow's. */
+const keptCountsAll = new Set<WeakRef<KeptCounts>>();
+
+/** Forgets the kept counts of a burrow's log (every burrow's without one). */
+export function forgetAuditCounts(burrowId?: string): void {
+  if (burrowId === undefined) {
+    keptCounts = new WeakMap();
+    keptCountsAll.clear();
+    return;
+  }
+  for (const ref of keptCountsAll) {
+    const kept = ref.deref();
+    if (kept) kept.delete(burrowId);
+    else keptCountsAll.delete(ref);
+  }
+}
+
+onEventAppended(forgetAuditCounts);
+
+function keepCounts(db: Db, burrowId: string, key: string, head: number, counts: AuditCounts) {
+  let byBurrow = keptCounts.get(db);
+  if (!byBurrow) {
+    byBurrow = new Map();
+    keptCounts.set(db, byBurrow);
+    keptCountsAll.add(new WeakRef(byBurrow));
+  }
+  let kept = byBurrow.get(burrowId);
+  if (!kept) {
+    kept = new Map();
+    byBurrow.set(burrowId, kept);
+  }
+  // A burrow keeps the counts of its most used filters; the oldest goes first.
+  if (!kept.has(key) && kept.size >= COUNTS_KEPT_MAX) {
+    const oldest = kept.keys().next().value;
+    if (oldest !== undefined) kept.delete(oldest);
+  }
+  kept.set(key, { head, counts: { ...counts } });
+}
+
+/** The burrow's chain head (0 before its first event): one look at the chain's index. */
+async function chainHeadSeq(db: Db, burrowId: string): Promise<number> {
+  const [row] = await db
+    .select({ seq: events.seq })
+    .from(events)
+    .where(eq(events.burrowId, burrowId))
+    .orderBy(desc(events.seq))
+    .limit(1);
+  return row?.seq ?? 0;
+}
+
+/**
+ * The chip counts for a filter: kept ones while the chain hasn't moved since they were counted, else counted again
+ * (one grouped scan, in the same statement as the head it is counted at).
+ */
+async function auditCounts(
+  db: Db,
+  burrowId: string,
+  base: { where: SQL[]; key: string },
+): Promise<AuditCounts> {
+  const kept = keptCounts.get(db)?.get(burrowId)?.get(base.key);
+  if (kept && kept.head === (await chainHeadSeq(db, burrowId))) return { ...kept.counts };
+  const countRows = await db
+    .select({
+      kind: events.kind,
+      n: sql<number>`count(*)::int`,
+      head: sql<number>`(select coalesce(max(h.seq), 0)::int from ${events} h where h.burrow_id = ${burrowId})`,
+    })
+    .from(events)
+    .where(and(...base.where))
+    .groupBy(events.kind);
+  const counts: AuditCounts = { all: 0, code: 0, asks: 0, keys: 0, vault: 0, messages: 0, blocked: 0 };
+  for (const r of countRows) {
+    counts.all += r.n;
+    for (const [f, k] of Object.entries(KIND_OF)) if (k === r.kind) counts[f as keyof AuditCounts] += r.n;
+  }
+  const head = countRows[0]?.head;
+  if (head !== undefined) keepCounts(db, burrowId, base.key, Number(head), counts);
+  return counts;
 }
 
 /** Verifies events against their actors' keys and the predecessor of each in the chain. */
@@ -99,8 +201,8 @@ async function verified(
   );
   return rows.map((row) => {
     const event = rowToSignedEvent(row);
-    const key = keys.get(row.actorId);
-    const single = key ? verifyEvent(event, key).ok : false;
+    // The hash is computed again on every read; only the Ed25519 verdict for the same hash, signature and key is kept.
+    const single = verifyListedEvent(event, keys.get(row.actorId));
     const expectedPrev = row.seq === 1 ? GENESIS_HASH : prevHash.get(row.seq - 1);
     const linked = expectedPrev !== undefined && expectedPrev === row.prevHash;
     const approval =
@@ -123,27 +225,21 @@ export async function auditPage(
     before: null,
     hasMore: false,
   };
-  const base = await baseConditions(db, burrowId, filter);
+  const base = await baseFilter(db, burrowId, filter);
   if (!base) return empty;
-  const countRows = await db
-    .select({ kind: events.kind, n: sql<number>`count(*)::int` })
-    .from(events)
-    .where(and(...base))
-    .groupBy(events.kind);
-  const counts: AuditCounts = { all: 0, code: 0, asks: 0, keys: 0, vault: 0, messages: 0, blocked: 0 };
-  for (const r of countRows) {
-    counts.all += r.n;
-    for (const [f, k] of Object.entries(KIND_OF)) if (k === r.kind) counts[f as keyof AuditCounts] += r.n;
-  }
-  const where = [...base];
+  const where = [...base.where];
   if (filter.kind !== 'all') where.push(eq(events.kind, KIND_OF[filter.kind] as never));
   if (filter.before && /^\d+$/.test(filter.before)) where.push(lt(events.seq, Number(filter.before)));
-  const rows = await db
-    .select()
-    .from(events)
-    .where(and(...where))
-    .orderBy(desc(events.seq))
-    .limit(filter.limit + 1);
+  // Every page says the counts; a later page (and a first page again) takes them kept while the log hasn't moved.
+  const [counts, rows] = await Promise.all([
+    auditCounts(db, burrowId, base),
+    db
+      .select()
+      .from(events)
+      .where(and(...where))
+      .orderBy(desc(events.seq))
+      .limit(filter.limit + 1),
+  ]);
   const hasMore = rows.length > filter.limit;
   const page = rows.slice(0, filter.limit);
   const last = page[page.length - 1];

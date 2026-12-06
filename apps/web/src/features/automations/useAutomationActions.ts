@@ -5,7 +5,7 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { type CommitResult, talkAboutText } from '@whombat/client';
-import { queryKeys } from '@whombat/client/query';
+import { patchEndpoint, queryKeys } from '@whombat/client/query';
 import { useApiMutation, useChatRooms, useWhombat } from '@whombat/client/react';
 import { type Automation, type AutomationDetail, type AutomationTalk, chatThreadHref } from '@whombat/core';
 import { type AutomationSample, api } from '@whombat/core/contracts';
@@ -33,15 +33,16 @@ export function useApplyAutomation(burrow: string) {
   return useCallback(
     (next: AutomationDetail) => {
       qc.setQueryData(queryKeys.automations.get({ params: { burrow, id: next.automation.id } }), next);
-      qc.setQueryData(
-        queryKeys.automations.list({ params: { burrow } }),
-        (old: { automations: Automation[] } | undefined) =>
-          old && {
-            ...old,
-            automations: old.automations.some((x) => x.id === next.automation.id)
-              ? old.automations.map((x) => (x.id === next.automation.id ? next.automation : x))
-              : [next.automation, ...old.automations],
-          },
+      patchEndpoint<{ automations: Automation[] }>(
+        qc,
+        'automations.list',
+        (old) => ({
+          ...old,
+          automations: old.automations.some((x) => x.id === next.automation.id)
+            ? old.automations.map((x) => (x.id === next.automation.id ? next.automation : x))
+            : [next.automation, ...old.automations],
+        }),
+        { burrow },
       );
     },
     [qc, burrow],

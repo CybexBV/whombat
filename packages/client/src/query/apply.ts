@@ -37,6 +37,7 @@ import {
   conversationLabel,
   conversationLink,
   type HomeOverview,
+  type HomeShell,
   type InboxFilter,
   type InboxResponse,
   type MeResponse,
@@ -45,6 +46,7 @@ import {
   mergeBlock,
   type NotifyLevel,
   PR_STATUS_TONES,
+  type Preferences,
   type PullRequest,
   type PullRequestDetail,
   prStatus,
@@ -773,7 +775,13 @@ const handlers: Handlers = {
   // the reads behind them refetch. Streams WS and WT may patch the cache instead. Every turn of the assistant sends
   // `working`, so the overview refetches at most once a second however many come (`calm.ts`).
   'home.changed': (ctx, e) => {
+    if (e.summary) {
+      const summary = e.summary;
+      patchEndpoint<HomeOverview>(ctx.qc, 'home.overview', (d) => ({ ...d, summary }));
+      patchEndpoint<HomeShell>(ctx.qc, 'home.shell', (d) => ({ ...d, summary }));
+    }
     invalidateCalmly(ctx.qc, ctx.state.calm, 'home.overview');
+    invalidateCalmly(ctx.qc, ctx.state.calm, 'home.shell');
     if (e.parts.includes('watch')) void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('watch.list') });
     // A thing changed, or what the assistant found out about one (look-research.md LR-S18): an open page reads again,
     // so its research card says “Zigbee works again” without waiting for its next minute.
@@ -800,6 +808,11 @@ const handlers: Handlers = {
   },
   // Servers (stream WT, AP-1304): rows and guest states patch in place, the rest refetches (`hosts/apply.ts`).
   'hosts.server': (ctx, e) => HOSTS_APPLIERS['hosts.server'](ctx.qc, e),
+  'hosts.metrics': (ctx, e) => {
+    const updates = e.updates.filter((u) => fresh(ctx, `hosts-metrics:${u.serverId}`));
+    if (!updates.length) return false;
+    return HOSTS_APPLIERS['hosts.metrics'](ctx.qc, { ...e, updates });
+  },
   'hosts.guest': (ctx, e) => HOSTS_APPLIERS['hosts.guest'](ctx.qc, e),
   'hosts.alert': (ctx) => HOSTS_APPLIERS['hosts.alert'](ctx.qc),
   'hosts.task': (ctx) => HOSTS_APPLIERS['hosts.task'](ctx.qc),
@@ -910,6 +923,13 @@ const handlers: Handlers = {
       },
       cacheSyncState(ctx.qc).tombstones,
     );
+    return true;
+  },
+  // Account preferences updated on another device (topic `me`): patch preferences and bootstrap in place.
+  'preferences.updated': (ctx, { preferences }) => {
+    if (!fresh(ctx, 'preferences')) return false;
+    patchEndpoint<Preferences>(ctx.qc, 'me.getPreferences', () => preferences);
+    patchEndpoint<Bootstrap>(ctx.qc, 'conversations.bootstrap', (d) => ({ ...d, preferences }));
     return true;
   },
 };

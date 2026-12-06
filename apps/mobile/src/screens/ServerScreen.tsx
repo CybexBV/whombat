@@ -62,6 +62,7 @@ import {
   useFindMyConnectionOf,
   useFindMyOnMac,
   useHostGuests,
+  useHostMetricsLive,
   useHostsFleet,
   useHostsLive,
   useHostsStatus,
@@ -165,6 +166,7 @@ export function ServerScreen({
   const now = useNow().getTime();
   const navigation = useAppNavigation();
   useHostsLive(currentBootstrap().burrow.id);
+  useHostMetricsLive(currentBootstrap().burrow.id);
   const status = useHostsStatus({ params: { burrow: slug } }, { retry: false });
   const fleet = useHostsFleet({ params: { burrow: slug } }, { retry: false });
   // The Summary (DS-02): the server's page, its history for the range and its busiest guests', as panels.

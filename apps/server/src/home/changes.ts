@@ -20,7 +20,7 @@ import {
   chatThreadHref,
   thingId,
 } from '@whombat/core';
-import { and, desc, eq, inArray, isNotNull, isNull, lt, notLike, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, notLike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { roomByKey } from '../chats/rooms';
 import { defineCommand } from '../commit/types';
@@ -46,8 +46,26 @@ const visibleWhere = (viewer: PrincipalRow) => eq(changes.burrowId, viewer.burro
  * `ChangeEntry` of a row, with its actor's name; `chat`: the viewer's own chat it was made in (HR-08) — `true` for a
  * task chat, or the room it is (Chat, Feedback), whose link is the thread it was made in (chat-channel.md CHT-08).
  */
+type ChangeListRow = Pick<
+  ChangeRow,
+  | 'id'
+  | 'burrowId'
+  | 'actorId'
+  | 'title'
+  | 'detail'
+  | 'subjectKind'
+  | 'subjectId'
+  | 'undoKind'
+  | 'undoUntil'
+  | 'undoneAt'
+  | 'link'
+  | 'conversationId'
+  | 'threadRootId'
+  | 'createdAt'
+> & { undoEnc: string | null };
+
 export function toChangeEntry(
-  row: ChangeRow,
+  row: ChangeListRow,
   actorName: string | null,
   actorKind: 'whombat' | 'person',
   now: Date,
@@ -109,7 +127,7 @@ export async function viewersChats(
 async function entries(
   db: Db | Tx,
   viewer: Pick<PrincipalRow, 'id'>,
-  rows: ChangeRow[],
+  rows: ChangeListRow[],
   now: Date,
 ): Promise<ChangeEntry[]> {
   const ids = [...new Set(rows.map((r) => r.actorId))];
@@ -132,7 +150,7 @@ async function entries(
 }
 
 /** A `changes.list` cursor: the last row's time and id. */
-function cursorOf(row: ChangeRow): string {
+function cursorOf(row: Pick<ChangeRow, 'createdAt' | 'id'>): string {
   return `${row.createdAt.toISOString()}|${row.id}`;
 }
 
@@ -164,7 +182,24 @@ export async function listChanges(
       }
     : null;
   const rows = await db
-    .select()
+    .select({
+      id: changes.id,
+      burrowId: changes.burrowId,
+      actorId: changes.actorId,
+      title: changes.title,
+      detail: changes.detail,
+      subjectKind: changes.subjectKind,
+      subjectId: changes.subjectId,
+      undoKind: changes.undoKind,
+      // Avoid transferring encrypted undo recipes over the wire from Postgres; only presence matters for list state.
+      undoEnc: sql<string | null>`case when ${changes.undoEnc} is not null then '1' else null end`,
+      undoUntil: changes.undoUntil,
+      undoneAt: changes.undoneAt,
+      link: changes.link,
+      conversationId: changes.conversationId,
+      threadRootId: changes.threadRootId,
+      createdAt: changes.createdAt,
+    })
     .from(changes)
     .where(
       and(

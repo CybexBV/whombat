@@ -43,8 +43,9 @@ import {
   liveDefinition,
   loadAutomationRow,
   loadRunRow,
-  recentRunSummaries,
+  RUN_LIST_COLUMNS,
   toAutomation,
+  toAutomations,
   toRun,
   toRuns,
 } from './store';
@@ -255,21 +256,20 @@ async function runIdByNumber(services: Services, burrowId: string, number: numbe
 }
 
 export const automationRoutes = [
-  route(api.automations.list, async ({ access, services }) => {
+  route(api.automations.list, async ({ access, query, services }) => {
     const rows = await services.db
       .select()
       .from(automations)
       // Deleted ones left every list (automation-recipes.md).
       .where(and(eq(automations.burrowId, access.burrow.id), isNull(automations.deletedAt)))
       .orderBy(desc(automations.updatedAt));
-    // Every row's run history in one query (automation-list.md AL-S02).
-    const recent = await recentRunSummaries(
-      services.db,
-      rows.map((r) => r.id),
-    );
+    // Every row's run history and related rows in a few queries for the whole list (automation-list.md).
     return {
-      automations: await Promise.all(
-        rows.map((r) => toAutomation(services.db, r, { recentRuns: recent.get(r.id) ?? [] })),
+      automations: await toAutomations(
+        services.db,
+        rows,
+        undefined,
+        query?.view ? { view: query.view } : undefined,
       ),
     };
   }),
@@ -381,13 +381,14 @@ export const automationRoutes = [
     const where = [eq(automationRuns.burrowId, access.burrow.id)];
     if (query.automation) where.push(eq(automationRuns.automationId, query.automation));
     if (query.status) where.push(inArray(automationRuns.status, [query.status]));
+    // Only what the answer carries: not the definition each run froze, nor its whole scope.
     const rows = await services.db
-      .select()
+      .select(RUN_LIST_COLUMNS)
       .from(automationRuns)
       .where(and(...where))
       .orderBy(desc(automationRuns.createdAt))
       .limit(query.limit);
-    return { runs: await toRuns(services.db, rows) };
+    return { runs: await toRuns(services.db, rows, query.summary ? { summary: true } : undefined) };
   }),
 
   route(api.automations.run, async ({ access, params, services }) =>

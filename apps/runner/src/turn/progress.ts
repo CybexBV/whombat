@@ -50,7 +50,7 @@ export class TurnProgress {
 
   /** Beats every `progressMs` from now until `stopTimers`. */
   start(): void {
-    this.#interval = setInterval(() => void this.beat(), this.#turn.deps.progressMs ?? 2000);
+    this.#interval = setInterval(() => void this.beat(), this.#turn.deps.progressMs ?? 10_000);
   }
 
   stopTimers(): void {

@@ -18,6 +18,31 @@ import type { Services } from '../services';
 
 export type GatewayUsageRow = typeof gatewayUsage.$inferSelect;
 
+type PollTimes = Pick<GatewayUsageRow, 'checkedAt' | 'observedAt' | 'updatedAt'>;
+const pollTimes = new WeakMap<Db, Map<string, { storedAt: number; times: PollTimes }>>();
+const POLL_TIMES_MAX = 64;
+
+/** When the reading itself stayed the same, only its freshness needs to move. */
+export function rememberGatewayPoll(db: Db, row: GatewayUsageRow, times: PollTimes | null): void {
+  let kept = pollTimes.get(db);
+  if (!kept) {
+    kept = new Map();
+    pollTimes.set(db, kept);
+  }
+  kept.delete(row.connectionId);
+  if (!times) return;
+  kept.set(row.connectionId, { storedAt: row.updatedAt.getTime(), times });
+  if (kept.size > POLL_TIMES_MAX) {
+    const oldest = kept.keys().next();
+    if (!oldest.done) kept.delete(oldest.value);
+  }
+}
+
+export function withGatewayPollTimes(db: Db, row: GatewayUsageRow): GatewayUsageRow {
+  const kept = pollTimes.get(db)?.get(row.connectionId);
+  return kept && kept.storedAt === row.updatedAt.getTime() ? { ...row, ...kept.times } : row;
+}
+
 /** Whether a catalog entry is one of the gateway entries (`use: 'gateway'`, AIG-01). */
 export function isGatewayCatalogId(catalogId: string): catalogId is GatewayKind {
   return (GATEWAY_KINDS as readonly string[]).includes(catalogId);
@@ -154,5 +179,5 @@ export function gatewayKeyOf(
 /** What the poller last read of a gateway connection, or null before its first poll. */
 export async function gatewayUsageOf(db: Db, connectionId: string): Promise<GatewayUsageRow | null> {
   const [row] = await db.select().from(gatewayUsage).where(eq(gatewayUsage.connectionId, connectionId));
-  return row ?? null;
+  return row ? withGatewayPollTimes(db, row) : null;
 }

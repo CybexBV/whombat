@@ -15,10 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LegalPage } from '../legal/LegalPage';
 import { ClaimLinkForm } from '../managed/BoxRoot';
 import { fixtureServices, renderApp } from '../test/renderApp';
+import { EN, NL } from './catalog';
 import { BACKUP_OPTIONS_TEXT } from './clientWords';
-import { EN } from './en';
 import { claimantLocale, LOCALE_LAST_KEY, LOCALE_OVERRIDE_KEY, localeBoxKey } from './locale';
-import { NL } from './nl';
 import {
   currentLocale,
   useOwnerLocaleSync,

@@ -20,7 +20,12 @@ import { useManagedRuntime } from '../test/managed';
 import { SoftwareAuthenticator } from '../test/webauthn';
 import type { SessionTransport } from './direct/transport';
 import { FakeSupport } from './fake-support';
-import { LABEL_DRAWS_MAX, OwnAddressService, spkiSha256 } from './own-address/state';
+import {
+  LABEL_DRAWS_MAX,
+  OWN_ADDRESS_SOON_POLL_MS,
+  OwnAddressService,
+  spkiSha256,
+} from './own-address/state';
 import { ManagerCallError } from './ports';
 import { RemoteHelpService, remoteHelpPasskeys } from './remote-help';
 import {
@@ -136,6 +141,32 @@ beforeAll(async () => {
 });
 
 describe('the A3 flag', () => {
+  it('wakes once a minute when steady and promptly after a move that needs a certificate', async () => {
+    const manager = new FakeManager();
+    const service = new OwnAddressService({
+      services: { ...m.t.services, clock: () => new Date() },
+      manager,
+      drawsLabel: () => false,
+    });
+    const tick = vi.spyOn(service, 'tick');
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      await service.start();
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(tick).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(tick).toHaveBeenCalledTimes(1);
+      manager.ownAddress = { v: 1, enabled: true, label: LABEL, host: HOST, acme: { state: 'ordering' } };
+      await service.accept(manager.ownAddress);
+      await vi.advanceTimersByTimeAsync(OWN_ADDRESS_SOON_POLL_MS);
+      expect(tick).toHaveBeenCalledTimes(2);
+      await service.poll();
+    } finally {
+      service.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it('is set at the first start from the manager’s answer, and never changes after', async () => {
     expect(own().sharedRouteOff).toBe(true);
     const [row] = await m.t.services.db.select().from(applianceState).where(eq(applianceState.id, 1));

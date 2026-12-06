@@ -44,6 +44,42 @@ afterAll(async () => {
 });
 
 describe('MCP server', () => {
+  it('serves byte-identical tool lists from the cache and refreshes the list on a Finance mark', async () => {
+    const { token, dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing);
+    const list = () =>
+      fetch(new URL(MCP_PATH, t.baseUrl), {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      });
+    const selects = vi.spyOn(t.services.db, 'select');
+    const writes = vi.spyOn(t.services.pipeline, 'transactAccount');
+    try {
+      const first = await list();
+      expect(first.status).toBe(200);
+      const listed = await first.text();
+      expect(JSON.parse(listed).result.tools.length).toBeGreaterThan(0);
+      const coldSelects = selects.mock.calls.length;
+      selects.mockClear();
+      expect(await (await list()).text()).toBe(listed);
+      expect(selects).toHaveBeenCalledTimes(1);
+      expect(coldSelects).toBeGreaterThan(1);
+      expect(writes).not.toHaveBeenCalled();
+
+      await t.services.db.update(dispatches).set({ finance: true }).where(eq(dispatches.id, dispatchId));
+      selects.mockClear();
+      expect(await (await list()).text()).toBe(listed);
+      expect(selects.mock.calls.length).toBe(coldSelects);
+    } finally {
+      selects.mockRestore();
+      writes.mockRestore();
+    }
+  });
+
   it('refuses requests without a live agent token', async () => {
     const res = await fetch(new URL(MCP_PATH, t.baseUrl), {
       method: 'POST',

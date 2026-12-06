@@ -1,7 +1,15 @@
 /**
- * The web app's catalogs for the repository's i18n checks and exports (`scripts/i18n/registry.ts`). Runtime code never
- * imports this file: it would put the Dutch words in every English page. The app reads `en.ts` directly and loads
- * `nl.ts` only when Dutch is shown (`provider.tsx`).
+ * The web app's catalogs for the repository's i18n checks and exports (`scripts/i18n/registry.ts`): the page's own words
+ * and its parts, all together. Runtime code never imports this file: it would put every part and the Dutch words in
+ * every English page. The app reads `en.ts` directly and loads the parts and the Dutch only when shown (`parts.ts`,
+ * `provider.tsx`).
  */
-export { EN } from './en';
-export { NL } from './nl';
+import { EN_BOOT } from './en';
+import { EN_FINANCE } from './en-finance';
+import { EN_SERVERS } from './en-servers';
+import { NL as NL_BOOT } from './nl';
+import { NL_FINANCE } from './nl-finance';
+import { NL_SERVERS } from './nl-servers';
+
+export const EN = { ...EN_BOOT, ...EN_SERVERS, ...EN_FINANCE } as const;
+export const NL = { ...NL_BOOT, ...NL_SERVERS, ...NL_FINANCE } as const;

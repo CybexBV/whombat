@@ -2,7 +2,8 @@
  * What Whombat follows of Home Assistant for automations that start on it (docs/decisions/direct-automations.md): only
  * the entities and states live automations name, and only changes into or out of those states are signed.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { Services } from '../services';
 import { clockAheadOf } from '../things/kinds/ha-socket';
 import {
   forgetUnwatched,
@@ -11,10 +12,53 @@ import {
   homeGoneOf,
   type KnownEntity,
   listenedOf,
+  SmartHomeTriggers,
 } from './home-triggers';
 
 const HA = 'con_homeassist1';
 const PROTECT = 'con_protect0001';
+
+describe('trigger subscriptions', () => {
+  it('skips unchanged safety beats and reconciles mutations that arrive during a read', async () => {
+    let finishFirst!: () => void;
+    const first = new Promise<never[]>((resolve) => {
+      finishFirst = () => resolve([]);
+    });
+    const where = vi.fn().mockReturnValueOnce(first).mockResolvedValue([]);
+    const select = vi.fn(() => ({ from: () => ({ innerJoin: () => ({ where }) }) }));
+    const add = vi.fn((_label: string, _ms: number, _tick: () => Promise<void>) => () => {});
+    let now = Date.now();
+    const services = {
+      db: { select },
+      clock: () => new Date(now),
+      housekeeping: { add },
+      newerAutomations: { directReady: async () => true },
+    } as unknown as Services;
+    const watcher = new SmartHomeTriggers(services);
+    try {
+      watcher.start();
+      const beat = add.mock.calls[0]?.[2];
+      if (!beat) throw new Error('No safety beat.');
+      const startup = beat();
+      await vi.waitFor(() => expect(select).toHaveBeenCalledTimes(1));
+      const mutation = watcher.tick();
+      finishFirst();
+      await Promise.all([startup, mutation]);
+      expect(select).toHaveBeenCalledTimes(2);
+      for (let i = 0; i < 9; i++) {
+        now += 30_000;
+        await beat();
+      }
+      expect(select).toHaveBeenCalledTimes(2);
+      now += 30_000;
+      await beat();
+      expect(select).toHaveBeenCalledTimes(3);
+    } finally {
+      finishFirst();
+      await watcher.close();
+    }
+  });
+});
 
 describe('listenedOf', () => {
   it('collects the entities, states and Protect events that live definitions name', () => {

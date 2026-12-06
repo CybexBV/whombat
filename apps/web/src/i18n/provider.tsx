@@ -1,7 +1,8 @@
 /**
  * The web app's language (docs/decisions/i18n.md): which language is shown, its words, and keeping it in step with the
  * box owner's choice (`accounts.preferences.locale`). English is part of the page; Dutch is a chunk of its own, loaded
- * only when Dutch is shown, so English sessions never fetch it.
+ * only when Dutch is shown, so English sessions never fetch it. Finance's and the servers' words are parts that load
+ * with their screens (`parts.ts`).
  */
 import type { QueryClient } from '@tanstack/react-query';
 import { I18nProvider, type RichSlots, renderRichTemplate, useI18n } from '@whombat/client/i18n/react';
@@ -24,9 +25,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { setServiceWorkerLanguage } from '../push/webPush';
-import { EN } from './en';
+import type { WebCatalog } from './en';
 import {
   browserLocale,
   cleanLocaleTag,
@@ -35,9 +37,19 @@ import {
   readLocaleOverride,
   writeCachedLocale,
 } from './locale';
+import {
+  catalogPartsVersion,
+  dutchPartWords,
+  englishWords,
+  loadCatalogPart,
+  loadDutchParts,
+  onCatalogPart,
+  partOfKey,
+} from './parts';
 
-export type WebMessageKey = keyof typeof EN;
-export type DutchCatalog = Readonly<Record<WebMessageKey, MessageValue>>;
+export type WebMessageKey = keyof WebCatalog;
+/** The page's own Dutch words (`nl.ts`); the parts' Dutch comes with the parts. */
+export type DutchCatalog = Readonly<Partial<Record<WebMessageKey, MessageValue>>>;
 
 /** The language tag the page shows now, for code outside React components (`currentLocale`). */
 let activeTag: string = DEFAULT_LOCALE;
@@ -65,11 +77,11 @@ export function resetLocaleForTests(): void {
 let dutch: DutchCatalog | null = null;
 let dutchLoading: Promise<DutchCatalog> | null = null;
 
-/** Loads the Dutch words once (its own chunk); later calls share the first load. */
+/** Loads the Dutch words once (its own chunk), with the Dutch of the parts here; later calls share the first load. */
 export function loadDutch(): Promise<DutchCatalog> {
   if (dutch) return Promise.resolve(dutch);
-  dutchLoading ??= import('./nl').then(
-    (m) => {
+  dutchLoading ??= Promise.all([import('./nl'), loadDutchParts()]).then(
+    ([m]) => {
       dutch = m.NL;
       return m.NL;
     },
@@ -341,27 +353,60 @@ export interface WebTranslator {
   tx(key: WebMessageKey, slots: RichSlots, count?: number): ReactNode;
 }
 
-/** The web catalog's words for a locale tag, with the Dutch words when they are loaded (English for each key otherwise). */
+/** The catalogs a translator reads, made again only when the Dutch words or the parts here change. */
+let catalogs: {
+  nl: DutchCatalog | null;
+  version: number;
+  value: { en: WebCatalog; nl?: WebCatalog };
+} | null = null;
+
+function catalogsNow(nl: DutchCatalog | null): { en: WebCatalog; nl?: WebCatalog } {
+  const version = catalogPartsVersion();
+  if (!catalogs || catalogs.nl !== nl || catalogs.version !== version) {
+    const en = englishWords();
+    const value = nl ? { en, nl: { ...nl, ...dutchPartWords() } as WebCatalog } : { en };
+    catalogs = { nl, version, value };
+  }
+  return catalogs.value;
+}
+
+/**
+ * The web catalog's words for a locale tag, with the Dutch words when they are loaded (English for each key otherwise).
+ * A key of a part that hasn't arrived reads as empty and fetches its part.
+ */
 export function webTranslator(
   tag: string | null | undefined,
   nl: DutchCatalog | null = loadedDutch(),
 ): WebTranslator {
-  const base = createTranslator<typeof EN>(nl ? { en: EN, nl } : { en: EN }, tag ?? DEFAULT_LOCALE);
+  const books = catalogsNow(nl);
+  const base = createTranslator<WebCatalog>(books, tag ?? DEFAULT_LOCALE);
+  const here = (key: WebMessageKey): boolean => {
+    if (Object.hasOwn(books.en, key)) return true;
+    const part = partOfKey(key);
+    if (part) void loadCatalogPart(part).catch(() => undefined);
+    return false;
+  };
+  const raw = (key: WebMessageKey, count?: number) => (here(key) ? base.raw(key, count) : '');
   return {
     locale: base.locale,
     tag: wordsLocaleOf(tag),
     language: base.language === 'nl' ? 'nl' : 'en',
     displayLanguage: base.language,
-    t: base.t,
-    tp: base.tp,
-    raw: base.raw,
-    tx: (key, slots, count) => renderRichTemplate(base.raw(key, count), slots),
+    t: (key, vars) => (here(key) ? base.t(key, vars) : ''),
+    tp: (key, count, vars) => (here(key) ? base.tp(key, count, vars) : ''),
+    raw,
+    tx: (key, slots, count) => renderRichTemplate(raw(key, count), slots),
   };
 }
 
-/** The web app's words in the page's language (English outside a provider). */
+/**
+ * The web app's words in the page's language (English outside a provider). A part of the words that arrives while it's
+ * shown (a screen's, `parts.ts`) draws the component again.
+ */
 export function useWebI18n(): WebTranslator {
   const { rawLocale } = useI18n();
   const nl = useContext(DutchContext);
-  return useMemo(() => webTranslator(rawLocale, nl), [rawLocale, nl]);
+  const parts = useSyncExternalStore(onCatalogPart, catalogPartsVersion, catalogPartsVersion);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a part that arrives makes the translator again
+  return useMemo(() => webTranslator(rawLocale, nl), [rawLocale, nl, parts]);
 }

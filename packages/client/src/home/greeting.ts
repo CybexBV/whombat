@@ -68,6 +68,9 @@ export type StatusInput = Pick<HomeOverview, 'summary'> & {
   needsYou?:
     | readonly (Pick<NeedsYouItem, 'kind' | 'severity' | 'title' | 'research'> & { id?: string })[]
     | undefined;
+  needsYouList?:
+    | readonly (Pick<NeedsYouItem, 'kind' | 'severity' | 'title' | 'research'> & { id?: string })[]
+    | undefined;
   things?: readonly Pick<ThingSummary, 'name' | 'status'>[] | undefined;
   /** Contracts 0.91 (CT-403): the chat the assistant is working in. */
   chats?: readonly Pick<HomeChat, 'title' | 'state' | 'default'>[] | undefined;
@@ -103,7 +106,8 @@ interface StatusClassification {
 function classifyStatus(overview: StatusInput): StatusClassification {
   const needsYou = Math.max(0, overview.summary.needsYou);
   const problems = Math.max(0, overview.summary.problems);
-  const serious = overview.needsYou?.find(
+  const items = overview.needsYouList?.length ? overview.needsYouList : overview.needsYou;
+  const serious = items?.find(
     (i) =>
       i.severity === 'bad' && i.kind !== 'approval' && i.kind !== 'question' && i.research?.state !== 'fixed',
   );

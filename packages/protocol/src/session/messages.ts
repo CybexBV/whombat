@@ -179,6 +179,8 @@ export const RequestMessage = z.object({
   /** Validated against the operation's input schema (`OperationSpec.input`). */
   input: JsonValue,
   deadlineMs: z.number().int().min(SESSION_MIN_DEADLINE_MS).max(SESSION_MAX_DEADLINE_MS),
+  /** Conditional read token from a prior `ResultMessage.etag` (negotiated with `rpc.etag`). */
+  etag: z.string().min(1).max(128).optional(),
 });
 export type RequestMessage = z.infer<typeof RequestMessage>;
 
@@ -204,6 +206,10 @@ export const ResultMessage = z.object({
    */
   kind: z.enum(['ok', 'approval_required']),
   output: JsonValue,
+  /** Opaque revision tag for conditional refetches when `rpc.etag` is negotiated. */
+  etag: z.string().min(1).max(128).optional(),
+  /** True when the client's `RequestMessage.etag` is still current; `output` is `null` and the client keeps its cache. */
+  notModified: z.literal(true).optional(),
 });
 export type ResultMessage = z.infer<typeof ResultMessage>;
 
@@ -434,6 +440,8 @@ export const StreamSpec = z.discriminatedUnion('kind', [
      */
     op: OpName,
     input: JsonValue,
+    /** Opt-in stream compression for allowlisted non-secret JSON exports (requires `wire.deflate_raw`). */
+    acceptEncoding: z.literal('deflate-raw').optional(),
   }),
   z.object({
     kind: z.literal('collab'),
@@ -482,8 +490,12 @@ export const StreamMeta = z.discriminatedUnion('kind', [
     kind: z.literal('export'),
     contentType: z.string().max(255),
     name: z.string().max(1_000).optional(),
-    /** Known size, when the export is materialized before streaming. */
+    /** Known size, when the export is materialized before streaming (wire bytes on the stream). */
     size: ByteCount.optional(),
+    /** Content encoding of the stream DATA bytes when negotiated (`wire.deflate_raw`). */
+    encoding: z.literal('deflate-raw').optional(),
+    /** Uncompressed byte length when `encoding` is set. */
+    rawSize: ByteCount.optional(),
   }),
   z.object({
     kind: z.literal('collab'),

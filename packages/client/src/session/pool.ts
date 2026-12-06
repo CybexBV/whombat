@@ -236,6 +236,30 @@ function channelsToConversations(
     }));
 }
 
+/** Realtime event types that can actually alter a pooled Whombat's overview summary. */
+const POOL_REFRESH_EVENTS: ReadonlySet<string> = new Set([
+  'home.changed',
+  'conversation.unread',
+  'conversation.updated',
+  'channels.changed',
+  'notification.created',
+  'notification.read',
+  'approval.updated',
+  'burrow.updated',
+  'agent.updated',
+  'person.updated',
+  'principal.created',
+  'chat.settled',
+  'chat.cleared',
+  'channel.settled',
+]);
+
+function shouldPoolRefresh(event: unknown): boolean {
+  if (!event || typeof event !== 'object') return true;
+  const type = (event as { type?: unknown }).type;
+  return typeof type !== 'string' || POOL_REFRESH_EVENTS.has(type);
+}
+
 function isOwnerOnlyError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const rec = err as { code?: unknown; status?: unknown };
@@ -368,7 +392,9 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         entry.subscription?.close();
         entry.subscribedTopics = topicsKey;
         entry.subscription = entry.session.subscribe(subTopics, {
-          onEvent: () => scheduleRefresh(entry),
+          onEvent: (e) => {
+            if (shouldPoolRefresh(e.event)) scheduleRefresh(entry);
+          },
           onSnapshotRequired: () => scheduleRefresh(entry),
         });
       }
@@ -464,7 +490,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         principalNames,
         agentPrincipalIds,
         unreadChatCount,
-        updatedAt: boot.serverTime,
+        updatedAt: boot.serverTime || new Date().toISOString(),
         error: null,
       });
 
@@ -486,7 +512,9 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         entry.subscription?.close();
         entry.subscribedTopics = topicsKey;
         entry.subscription = entry.session.subscribe(subTopics, {
-          onEvent: () => scheduleRefresh(entry),
+          onEvent: (e) => {
+            if (shouldPoolRefresh(e.event)) scheduleRefresh(entry);
+          },
           onSnapshotRequired: () => scheduleRefresh(entry),
         });
       }

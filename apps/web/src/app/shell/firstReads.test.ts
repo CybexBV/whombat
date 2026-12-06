@@ -63,12 +63,12 @@ const idle = (services: ReturnType<typeof world>['services']) =>
   vi.waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
 
 describe('warmBurrow', () => {
-  it('asks the bootstrap, the sidebar’s reads and Chat’s rooms, then the room’s conversation and messages', async () => {
+  it('asks the bootstrap, the sidebar’s reads and Chat’s rooms, then the room’s threads without unused messages', async () => {
     const { services, asked, subscribed } = world();
     const burrow = await burrowOf(services);
     asked.length = 0;
     warmBurrow(services, burrow, '/');
-    await vi.waitFor(() => expect(asked.some((p) => p.includes('/messages'))).toBe(true));
+    await vi.waitFor(() => expect(asked.some((p) => p.endsWith('/chats/threads'))).toBe(true));
     const base = `/burrows/${burrow}`;
     expect(asked).toEqual(
       expect.arrayContaining([
@@ -79,25 +79,25 @@ describe('warmBurrow', () => {
         `${base}/chats/threads`,
       ]),
     );
-    // The open room: Chat's conversation and its newest messages, with its live updates asked first.
+    // The open room: Chat's threads with its live updates asked first, without unused conversation/messages fetches.
     const list = await services.queryClient.fetchQuery(
       services.queries.chats.list({ params: { burrow }, query: {} }),
     );
     const chat = chatRoomsOf(list.chats).chat;
     expect(chat).toBeDefined();
-    expect(asked).toEqual(expect.arrayContaining([`${base}/conversations/${chat?.id}`]));
     expect(subscribed).toContain(`conv:${chat?.id}`);
+    expect(asked.some((p) => p.includes('/messages') || p.includes('/conversations/'))).toBe(false);
     expect(asked).not.toContain(`${base}/automations`);
   });
 
-  it('has the room’s live updates on the way before it asks the room’s history', async () => {
+  it('has the room’s live updates on the way before it asks the room’s threads', async () => {
     const { services, wire } = world();
     const burrow = await burrowOf(services);
     warmBurrow(services, burrow, '/chat');
-    await vi.waitFor(() => expect(wire.some((p) => p.includes('/messages'))).toBe(true));
+    await vi.waitFor(() => expect(wire.some((p) => p.endsWith('/chats/threads'))).toBe(true));
     const subscription = wire.findIndex((p) => p.startsWith('subscribe conv:'));
     expect(subscription).toBeGreaterThanOrEqual(0);
-    expect(subscription).toBeLessThan(wire.findIndex((p) => p.includes('/messages')));
+    expect(subscription).toBeLessThan(wire.findIndex((p) => p.endsWith('/chats/threads')));
   });
 
   it('asks the sidebar’s reads once, without retries, as the shell does', async () => {
@@ -113,7 +113,7 @@ describe('warmBurrow', () => {
     const { services, asked } = world();
     const burrow = await burrowOf(services);
     warmBurrow(services, burrow, '/');
-    await vi.waitFor(() => expect(asked.some((p) => p.includes('/messages'))).toBe(true));
+    await vi.waitFor(() => expect(asked.some((p) => p.endsWith('/chats/threads'))).toBe(true));
     await idle(services);
     // Everything is cached by now, so count the asking itself rather than what reaches the box.
     const ensure = vi.spyOn(services.queryClient, 'ensureQueryData');

@@ -2105,6 +2105,31 @@ describe('screens of widgets (DK-126…DK-149)', () => {
     expect(catalog.groups[0]?.items.map((i) => i.type)).toContain('done');
   });
 
+  it('shares the glance between preview ticks and re-reads it after a hosts change', async () => {
+    now += 60_000;
+    const place = vi.spyOn(desk, 'placeOf');
+    const read = () => desk.screenViews(mara, { screen: 'box', widgets: [] });
+    try {
+      await read();
+      for (let i = 0; i < 2; i++) {
+        now += 10_000;
+        await read();
+      }
+      expect(place).toHaveBeenCalledTimes(1);
+      m.t.services.bus.publish({
+        topic: topics.hosts(TEST_BURROW_ID),
+        event: { type: 'hosts.resync' },
+        at: new Date(now).toISOString(),
+        eventId: null,
+        outboxId: null,
+      });
+      await read();
+      expect(place).toHaveBeenCalledTimes(2);
+    } finally {
+      place.mockRestore();
+    }
+  });
+
   it('adds a device in its enrolment’s commit, finds it by its endpoint, and ends it on Remove; at most eight', async () => {
     const tablet = await m.enroll(IDS.mara);
     const { result: added } = await m.t.services.pipeline.transact(TEST_BURROW_ID, (session) =>

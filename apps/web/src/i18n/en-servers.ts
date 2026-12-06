@@ -1,6 +1,6 @@
 /**
  * The web app's English words for the servers' screens (Proxmox, Incus, libvirt, Unraid, the server tabs, the guest
- * console): part of `EN` (`en.ts`), kept in a file of their own because there are many. `nl-servers.ts` has their Dutch.
+ * console): a part of their own, loaded with the screens that show them (`parts.ts`). `nl-servers.ts` has their Dutch.
  */
 export const EN_SERVERS = {
   'srv.screen': 'Screen',
@@ -169,7 +169,6 @@ export const EN_SERVERS = {
   'srv.theOldestIsFromToday': 'The oldest is from today',
   'srv.theOldestIsValueOld': 'The oldest is {value} old',
   'srv.aDay': 'a day',
-  'srv.details': 'Details',
   'srv.firmwareOfName': 'Firmware of {name}',
   'srv.addAnEFIDiskTooOr': 'Add an EFI disk too, or its UEFI settings are lost at every start.',
   'srv.displayOfName': 'Display of {name}',
@@ -229,7 +228,6 @@ export const EN_SERVERS = {
   'srv.osTypeOfName': 'OS type of {name}',
   'srv.proxmoxTunesAFewSettingsFor': 'Proxmox tunes a few settings for it (the clock, the pointer, drivers).',
   'srv.options': 'Options',
-  'srv.fillThisIn': 'Fill this in.',
   'srv.startNameWithTheServer': 'Start {name} with the server',
   'srv.guestsStartInTurnLowestFirst':
     'Guests start in turn, lowest first, and shut down the other way round. Empty fields use Proxmox’s defaults.',
@@ -559,7 +557,6 @@ export const EN_SERVERS = {
   'srv.oneServer': 'one server',
   'srv.instances': 'Instances',
   'srv.pools': 'Pools',
-  'srv.running': 'Running',
   'srv.operations': 'Operations',
   'srv.runningAndTheLast48Hours': 'Running, and the last 48 hours',
   'srv.operation': 'Operation',
@@ -945,7 +942,6 @@ export const EN_SERVERS = {
   'srv.makingIt': 'Making it…',
   'srv.showTheInstallCommand': 'Show the install command',
   'srv.titleCanYouLookIntoIt': '{title}. Can you look into it?',
-  'srv.thatDidntWork': 'That didn’t work.',
   'srv.waitingForTheFirstLineOf': 'Waiting for the first line of its log…',
   'srv.thisTaskWroteNoLog': 'This task wrote no log.',
   'srv.stopping': 'Stopping…',
@@ -1095,7 +1091,6 @@ export const EN_SERVERS = {
   'srv.theyApplyNextRestart': 'They apply at the next restart.',
   'srv.highAvailability': 'High availability',
   'srv.guestAgent': 'Guest agent',
-  'srv.notRunning': 'Not running',
   'srv.onNotReporting': 'On, not reporting',
   'srv.installGuestAgentHint':
     'Install qemu-guest-agent inside the VM and start it (apt install qemu-guest-agent). Proxmox then sees its addresses and shuts it down cleanly.',

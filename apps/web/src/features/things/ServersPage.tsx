@@ -7,7 +7,7 @@
 
 import { placeWords } from '@whombat/client';
 import { fleetLine, isHostsUnavailable } from '@whombat/client/hosts';
-import { useHostsFleet, useHostsLive, useHostsStatus } from '@whombat/client/hosts/react';
+import { useHostMetricsLive, useHostsFleet, useHostsLive, useHostsStatus } from '@whombat/client/hosts/react';
 import { PLACE_HREFS } from '../../app/shell/assistantSidebarModel';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useBurrowContext } from '../messaging/useRoom';
@@ -20,6 +20,7 @@ export function ServersPage({ burrow }: { burrow: string }) {
   const { t } = useWebI18n();
   const { bootstrap } = useBurrowContext(burrow);
   useHostsLive(bootstrap?.burrow.id);
+  useHostMetricsLive(bootstrap?.burrow.id);
   const status = useHostsStatus({ params: { burrow } }, { retry: false });
   const present = status.data?.present === true;
   const fleet = useHostsFleet(present ? { params: { burrow }, query: {} } : null);

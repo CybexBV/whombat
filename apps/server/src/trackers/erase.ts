@@ -279,6 +279,12 @@ async function dropReplayFrames(
   rooms: readonly string[],
   messageIds: readonly string[],
 ): Promise<void> {
+  // Synchronously purge matching frames from the in-memory session event log right after commit and before
+  // post-commit replacement frames publish (never on a rolled-back transaction).
+  const eraseSpec = { burrowId: ctx.burrow.id, runIds, rooms, messageIds };
+  ctx.beforePublish(() => {
+    ctx.services.bus.erase(eraseSpec);
+  });
   if (runIds.length)
     await ctx.tx
       .delete(sessionEvents)

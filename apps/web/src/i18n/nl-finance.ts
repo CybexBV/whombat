@@ -1,4 +1,4 @@
-/** Whombat Finance's Dutch words on the web (`en-finance.ts`), spread into `nl.ts`. */
+/** Whombat Finance's Dutch words on the web (`en-finance.ts`), loaded with them when Dutch is shown (`parts.ts`). */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_AI_READING } from './nl-finance-ai-reading';
@@ -21,7 +21,6 @@ import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
 
 export const NL_FINANCE = {
   // De plek, de kop en de tabbladen
-  'fin.place': 'Financiën',
   'fin.allBusinesses': 'Alle bedrijven',
   'fin.businessFilter': 'Bedrijf',
   'fin.addDocuments': 'Documenten toevoegen',

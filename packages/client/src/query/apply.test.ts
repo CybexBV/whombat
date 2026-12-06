@@ -1863,6 +1863,151 @@ cases.push(
       expect(get<{ run: AutomationRun }>(qc, k.automationRun).run.status).toBe('succeeded');
     },
   },
+  {
+    type: 'hosts.metrics',
+    name: 'patches fleet server metrics and KPIs in place without invalidating',
+    seed: (qc) => {
+      qc.setQueryData(queryKeys.endpoint(api.hosts.fleet, { params: { burrow: BURROW }, query: {} }), {
+        asOf: '2026-09-23T09:00:00.000Z',
+        groups: [],
+        kpis: {
+          serversOnline: 1,
+          serversTotal: 1,
+          cpuAvgPct: 10,
+          memoryPct: 25,
+          memoryUsedGb: 16,
+          memoryTotalGb: 64,
+          storageUsedTb: 1,
+          storageTotalTb: 4,
+          storagePct: 25,
+          disksOver75Wear: 0,
+          openAlerts: 0,
+          openAlertsCritical: 0,
+          openAlertsWarning: 0,
+        },
+        servers: [
+          {
+            id: 'srv-1',
+            name: 'Server 1',
+            group: 'Home',
+            status: 'ok',
+            platform: 'standard',
+            os: 'Linux',
+            cpu: null,
+            uptimeS: 100,
+            cpuPct: 10,
+            memory: { usedPct: 25, usedGb: 16, totalGb: 64 },
+            storage: { usedPct: 25, usedTb: 1, capacityTb: 4 },
+            temperature: { maxC: 40, limitC: 85 },
+            guests: [],
+            agent: { version: '1.0.0', connected: true },
+            lastSeen: '2026-09-23T09:00:00.000Z',
+            cpu24h: [],
+            remoteControl: { console: false, power: false },
+          },
+        ],
+        alerts: [],
+        hints: [],
+        agentsConnected: 1,
+        pendingEnrollments: 0,
+      });
+    },
+    events: [
+      [
+        {
+          type: 'hosts.metrics',
+          updates: [
+            {
+              serverId: 'srv-1',
+              cpuPct: 20,
+              memory: { usedPct: 50, usedGb: 32, totalGb: 64 },
+              storage: { usedPct: 25, usedTb: 1, capacityTb: 4 },
+              temperature: { maxC: 45, limitC: 85 },
+              uptimeS: 110,
+              lastSeen: '2026-09-23T09:01:00.000Z',
+            },
+          ],
+        },
+        1,
+      ],
+      [
+        {
+          type: 'hosts.metrics',
+          updates: [
+            {
+              serverId: 'srv-1',
+              cpuPct: 42,
+              memory: { usedPct: 75, usedGb: 48, totalGb: 64 },
+              storage: { usedPct: 25, usedTb: 1, capacityTb: 4 },
+              temperature: { maxC: 51, limitC: 85 },
+              uptimeS: 120,
+              lastSeen: '2026-09-23T09:02:00.000Z',
+            },
+          ],
+        },
+        2,
+      ],
+    ],
+    check: (qc) => {
+      const fleetKey = queryKeys.endpoint(api.hosts.fleet, { params: { burrow: BURROW }, query: {} });
+      const fleet = get<{
+        servers: { cpuPct: number | null }[];
+        kpis: { cpuAvgPct: number | null; memoryPct: number | null };
+      }>(qc, fleetKey);
+      expect(fleet.servers[0]?.cpuPct).toBe(42);
+      expect(fleet.kpis.cpuAvgPct).toBe(42);
+      expect(fleet.kpis.memoryPct).toBe(75);
+      expect(qc.getQueryState(fleetKey)?.isInvalidated).toBe(false);
+    },
+  },
+  {
+    type: 'preferences.updated',
+    name: 'patches me.getPreferences and bootstrap preferences in place',
+    seed: (qc) => {
+      qc.setQueryData(queryKeys.endpoint(api.me.getPreferences, {}), {
+        theme: 'light',
+        timeZone: 'Europe/Amsterdam',
+        locale: 'en',
+      });
+      qc.setQueryData(
+        k.bootstrap,
+        bootstrap({ preferences: { theme: 'light', timeZone: 'Europe/Amsterdam', locale: 'en' } }),
+      );
+    },
+    events: [
+      [
+        {
+          type: 'preferences.updated',
+          preferences: { theme: 'dark', timeZone: 'Europe/Amsterdam', locale: 'en' },
+        },
+        1,
+      ],
+      [
+        {
+          type: 'preferences.updated',
+          preferences: { theme: 'dark', timeZone: 'Europe/Amsterdam', locale: 'nl' },
+        },
+        2,
+      ],
+    ],
+    check: (qc) => {
+      expect(
+        get<{ theme?: string; timeZone?: string; locale?: string }>(
+          qc,
+          queryKeys.endpoint(api.me.getPreferences, {}),
+        ),
+      ).toEqual({
+        theme: 'dark',
+        timeZone: 'Europe/Amsterdam',
+        locale: 'nl',
+      });
+      expect(get<Bootstrap>(qc, k.bootstrap).preferences).toEqual({
+        theme: 'dark',
+        timeZone: 'Europe/Amsterdam',
+        locale: 'nl',
+      });
+    },
+  },
 );
 
 function run_(c: Case, steps: Step[]) {

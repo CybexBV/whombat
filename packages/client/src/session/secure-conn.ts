@@ -41,6 +41,12 @@ export interface Pending {
   deadlineTimer: ReturnType<typeof setTimeout> | null;
   pollTimer: ReturnType<typeof setTimeout> | null;
   options: CallOptions;
+  /** Stable cache key for conditional ETag reads (`GET`, non-secret ops). */
+  etagKey?: string;
+  /** ETag attached to the in-flight attempt, if any. */
+  sentEtag?: string;
+  /** True after a local-eviction `notModified` miss has been re-issued once without an ETag. */
+  etagRetried?: boolean;
   resolve(r: OperationResponse): void;
   reject(e: unknown): void;
   cleanup(): void;
@@ -87,6 +93,8 @@ export interface Conn {
   initialCredit: number;
   /** Shared per-connection send budget advertised by the box (defaults to 2 MiB on older boxes). */
   sendBudget: number;
+  /** Approximate box-clock offset (`Date.parse(welcome.serverTime) - now()`), used to keep timestamps fresh on 304. */
+  clockOffsetMs: number;
   lastInbound: number;
   heartbeat: ReturnType<typeof setInterval> | null;
   /** When the heartbeat's oldest `ping` still without anything heard after it went out (0: none yet). */

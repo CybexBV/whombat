@@ -1,13 +1,12 @@
 /**
  * The web app's Dutch words (docs/decisions/i18n.md): informal “je”, the glossary's terms, Whombat's typography. A
- * chunk of its own, loaded only when Dutch is shown. Every key of `en.ts`, with the same `{placeholders}`.
+ * chunk of its own, loaded only when Dutch is shown. Every key of `EN_BOOT` (`en.ts`), with the same `{placeholders}`;
+ * Finance's and the servers' Dutch (`nl-finance.ts`, `nl-servers.ts`) load with their English (`parts.ts`).
  */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
-import type { EN } from './en';
+import type { EN_BOOT } from './en';
 import { NL_ACTIONS } from './nl-actions';
-import { NL_FINANCE } from './nl-finance';
 import { NL_MEMBERS } from './nl-members';
-import { NL_SERVERS } from './nl-servers';
 import { NL_SOFTWARE } from './nl-software';
 import { NL_VAULT } from './nl-vault';
 
@@ -3205,11 +3204,16 @@ export const NL = {
   'search.type.PLAN': 'PLAN',
   'search.type.DECISION': 'BESLISSING',
   'search.type.AUTOMATION': 'AUTOMATISERING',
+  // Finance's and the servers' words that screens outside them show too (the chat's cards, the sidebar).
+  'srv.details': 'Details',
+  'srv.fillThisIn': 'Vul dit in.',
+  'srv.running': 'Actief',
+  'srv.notRunning': 'Draait niet',
+  'srv.thatDidntWork': 'Dat lukte niet.',
+  'fin.place': 'Financiën',
   // @end
-  ...NL_SERVERS,
   ...NL_MEMBERS,
   ...NL_VAULT,
   ...NL_ACTIONS,
-  ...NL_FINANCE,
   ...NL_SOFTWARE,
-} as const satisfies Record<keyof typeof EN, MessageEntry>;
+} as const satisfies Record<keyof typeof EN_BOOT, MessageEntry>;

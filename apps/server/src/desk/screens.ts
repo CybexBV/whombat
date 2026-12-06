@@ -33,6 +33,7 @@ import {
   deskEmptyPage,
   deskLayoutProblem,
   parseDeskShapeKey,
+  parseTopic,
 } from '@whombat/core';
 import { DESK_ERROR_STATUS, SCREENS_IN_APP_MINOR } from '@whombat/protocol/session';
 import { sizeOf } from '@whombat/screen';
@@ -47,6 +48,7 @@ import { revokeScreenKey } from '../managed/display';
 import { SessionOpError } from '../managed/session-error';
 import type { Services } from '../services';
 import { loadDeskRow, showOf } from './store';
+import type { WidgetResolver } from './widgets/resolve';
 import type { ScreenRecord } from './widgets/types';
 
 export type ScreenRow = typeof screens.$inferSelect;
@@ -58,6 +60,29 @@ export const NOT_ARRANGED = {};
 export const SCREEN_ONLINE_MS = 2 * 60_000;
 /** A screen's size and when it was seen are written at most this often, unless the size changed. */
 export const SCREEN_SEEN_EVERY_MS = 60_000;
+
+type GlanceOwner = { personId: string; burrowId: string };
+
+/** When the next screen read needs a fresh glance or widget source. */
+export function onScreenChanges(
+  services: Services,
+  widgets: WidgetResolver,
+  invalidate: (match: (owner: GlanceOwner) => boolean, homeChanged?: boolean) => void,
+): () => void {
+  return services.bus.onFrame(({ topic, event }) => {
+    const scope = parseTopic(topic);
+    if (!scope) return;
+    const { kind, id } = scope;
+    if (kind === 'me') {
+      invalidate((owner) => owner.personId === id, event.type === 'home.changed');
+      if (event.type === 'home.changed' || event.type === 'widget.updated') widgets.invalidateHome(id);
+    } else if (kind === 'burrow' || kind === 'hosts' || kind === 'house') {
+      invalidate((owner) => owner.burrowId === id);
+      if (kind === 'hosts') widgets.invalidateFleet(id);
+      if (event.type === 'services.changed' || event.type === 'burrow.updated') widgets.invalidateBurrow(id);
+    }
+  });
+}
 
 /* Refusals (CT-525: the generic code, the desk's own in `details.code`) ------------------------------------------- */
 

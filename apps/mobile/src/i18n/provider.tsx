@@ -3,6 +3,7 @@ import { I18nProvider, useI18n } from '@whombat/client/i18n/react';
 import { usePreferences, useSessionProtocol, useWhombat } from '@whombat/client/react';
 import { api } from '@whombat/core';
 import { DEFAULT_LOCALE, formatLocaleOf } from '@whombat/core/i18n';
+import { protocolAtLeast, WIRE_EFFICIENCY_MINOR } from '@whombat/protocol/session';
 import {
   createContext,
   type ReactNode,
@@ -38,13 +39,17 @@ export function BoxI18nProvider({
   children: ReactNode;
 }) {
   const { client, queries } = useWhombat();
-  const canSave = canSaveBoxLocale(connected, useSessionProtocol());
+  const protocol = useSessionProtocol();
+  const canSave = canSaveBoxLocale(connected, protocol);
+  const hasLivePreferences = protocolAtLeast(protocol, WIRE_EFFICIENCY_MINOR);
   const qc = useQueryClient();
   const preferences = usePreferences(connected ? {} : null, {
     refetchOnMount: 'always',
     refetchOnReconnect: 'always',
     refetchOnWindowFocus: 'always',
-    refetchInterval: 30_000,
+    // Pre-5.103 boxes do not push `preferences.updated`; keep a 60 s foreground fallback only for them.
+    refetchInterval: connected && !hasLivePreferences ? 60_000 : false,
+    refetchIntervalInBackground: false,
   });
   const [confirmed, setConfirmed] = useState<string | undefined>();
   const locale = confirmed ?? initialLocale ?? DEFAULT_LOCALE;

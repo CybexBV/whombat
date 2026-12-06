@@ -16,13 +16,14 @@ import {
   type InboxResponse,
   keysSummary,
   mergeBlock,
+  type NotificationKind,
   type OnboardingState,
   type PullRequestDetail,
   prStatus,
   RUN_LOG_VISIBLE_LINES,
   type RunDetail,
 } from '@whombat/core';
-import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import type { BurrowRow } from '../commit/types';
 import type { Db } from '../db/client';
 import {
@@ -51,7 +52,6 @@ import {
   toAgent,
 } from './principals';
 import {
-  type ApprovalRow,
   approvalForViewer,
   approvalsForViewer,
   loadPlan,
@@ -131,6 +131,27 @@ export async function approvalVisible(db: Db, viewer: PrincipalRow, approval: Ap
   return inBurrow(db, viewer.burrowId, approval.conversationId);
 }
 
+/** `approvalVisible` for a page of approvals, in input order: one query for the conversations they are in. */
+export async function approvalsVisible(
+  db: Db,
+  viewer: PrincipalRow,
+  list: readonly Approval[],
+): Promise<boolean[]> {
+  const seen = list.map((a) => a.requesterId === viewer.id || canDecide(a, deciderOf(viewer)) === null);
+  const asked = [...new Set(list.filter((_, i) => !seen[i]).map((a) => a.conversationId))];
+  const here = asked.length
+    ? new Set(
+        (
+          await db
+            .select({ id: conversations.id })
+            .from(conversations)
+            .where(and(eq(conversations.burrowId, viewer.burrowId), inArray(conversations.id, asked)))
+        ).map((r) => r.id),
+      )
+    : new Set<string>();
+  return list.map((a, i) => !!seen[i] || here.has(a.conversationId));
+}
+
 export async function approvalList(
   db: Db,
   viewer: PrincipalRow,
@@ -147,11 +168,13 @@ export async function approvalList(
     .where(and(...where))
     .orderBy(desc(approvals.number))
     .limit(options.limit + 1);
-  const visible: ApprovalRow[] = [];
-  for (const r of rows.slice(0, options.limit)) {
-    const a = toApproval(r);
-    if (await approvalVisible(db, viewer, a)) visible.push(r);
-  }
+  const page = rows.slice(0, options.limit);
+  const shown = await approvalsVisible(
+    db,
+    viewer,
+    page.map((r) => toApproval(r)),
+  );
+  const visible = page.filter((_, i) => shown[i]);
   const last = rows[options.limit - 1];
   return {
     approvals: await approvalsForViewer(db, viewer.id, visible),
@@ -274,7 +297,7 @@ export async function canvasDetail(db: Db, row: CanvasRow): Promise<CanvasDetail
 
 /* Inbox ------------------------------------------------------------------------------------------ */
 
-const FILTER_KINDS: Record<InboxFilter, readonly string[]> = {
+const FILTER_KINDS: Record<InboxFilter, readonly NotificationKind[]> = {
   all: ['needs_you', 'mention', 'agent_update'],
   needs_you: ['needs_you'],
   mentions: ['mention'],
@@ -293,13 +316,64 @@ function sectionOrder<T extends { kind: string }>(kind: string, items: T[]): T[]
   return kind === 'mention' ? [...items].reverse() : items;
 }
 
-export async function inbox(db: Db, principalId: string, filter: InboxFilter): Promise<InboxResponse> {
-  const rows = await db
-    .select()
-    .from(notifications)
-    .where(eq(notifications.principalId, principalId))
-    .orderBy(desc(notifications.createdAt))
-    .limit(200);
+function parseInboxCursor(before: string | undefined): { at: Date; id: string | null } | null {
+  if (!before) return null;
+  const sep = before.indexOf('|');
+  const rawAt = sep >= 0 ? before.slice(0, sep) : before;
+  const at = new Date(rawAt);
+  if (Number.isNaN(at.getTime())) return null;
+  return { at, id: sep >= 0 ? before.slice(sep + 1) : null };
+}
+
+export async function inbox(
+  db: Db,
+  principalId: string,
+  filter: InboxFilter,
+  options: { limit?: number; before?: string } = {},
+): Promise<InboxResponse> {
+  const paginated = options.limit !== undefined || options.before !== undefined;
+  const limit = Math.min(200, Math.max(1, options.limit ?? 200));
+  const cursor = parseInboxCursor(options.before);
+  const truncAt = sql`date_trunc('milliseconds', ${notifications.createdAt})`;
+  const where = [eq(notifications.principalId, principalId)];
+  if (filter !== 'all') {
+    where.push(inArray(notifications.kind, [...FILTER_KINDS[filter]]));
+  }
+  if (cursor) {
+    const cursorIso = cursor.at.toISOString();
+    const cond = cursor.id
+      ? or(
+          sql`${truncAt} < ${cursorIso}::timestamptz`,
+          and(sql`${truncAt} = ${cursorIso}::timestamptz`, lt(notifications.id, cursor.id)),
+        )
+      : sql`${truncAt} < ${cursorIso}::timestamptz`;
+    if (cond) where.push(cond);
+  }
+  const queryCounts = () =>
+    db
+      .select({
+        kind: notifications.kind,
+        total: sql<number>`count(*)::int`,
+        unread: sql<number>`count(*) filter (where ${notifications.readAt} is null)::int`,
+      })
+      .from(notifications)
+      .where(eq(notifications.principalId, principalId))
+      .groupBy(notifications.kind);
+  let [rawRows, countRows] = await Promise.all([
+    db
+      .select()
+      .from(notifications)
+      .where(and(...where))
+      .orderBy(desc(truncAt), desc(notifications.id))
+      .limit(paginated ? limit + 1 : limit),
+    paginated || filter !== 'all' ? queryCounts() : Promise.resolve(null),
+  ]);
+  // If an unpaginated `all` inbox reaches the 200-row cap, fetch exact totals so counts never drift between paths.
+  if (!countRows && rawRows.length >= limit) countRows = await queryCounts();
+  const hasMore = paginated && rawRows.length > limit;
+  const rows = hasMore ? rawRows.slice(0, limit) : rawRows;
+  const lastRow = hasMore ? rows[rows.length - 1] : undefined;
+  const next = lastRow ? `${iso(lastRow.createdAt)}|${lastRow.id}` : null;
   const approvalIds = rows.map((r) => r.approvalId).filter((x): x is string => !!x);
   const approvalRows = approvalIds.length
     ? await db.select().from(approvals).where(inArray(approvals.id, approvalIds))
@@ -321,6 +395,31 @@ export async function inbox(db: Db, principalId: string, filter: InboxFilter): P
     approval: r.approvalId ? (byApproval.get(r.approvalId) ?? null) : null,
   }));
   const shown = new Set(FILTER_KINDS[filter]);
+  let counts: InboxResponse['counts'];
+  let unread: number;
+  if (countRows) {
+    let all = 0;
+    let needsYou = 0;
+    let mentions = 0;
+    let agents = 0;
+    unread = 0;
+    for (const c of countRows) {
+      all += c.total;
+      unread += c.unread;
+      if (c.kind === 'needs_you') needsYou += c.total;
+      else if (c.kind === 'mention') mentions += c.total;
+      else if (c.kind === 'agent_update') agents += c.total;
+    }
+    counts = { all, needs_you: needsYou, mentions, agents };
+  } else {
+    counts = {
+      all: items.length,
+      needs_you: items.filter((i) => i.kind === 'needs_you').length,
+      mentions: items.filter((i) => i.kind === 'mention').length,
+      agents: items.filter((i) => i.kind === 'agent_update').length,
+    };
+    unread = items.filter((i) => !i.readAt).length;
+  }
   return {
     sections: INBOX_SECTIONS.filter((s) => shown.has(s.kind)).map((s) => ({
       kind: s.kind,
@@ -330,13 +429,9 @@ export async function inbox(db: Db, principalId: string, filter: InboxFilter): P
         items.filter((i) => i.kind === s.kind),
       ),
     })),
-    counts: {
-      all: items.length,
-      needs_you: items.filter((i) => i.kind === 'needs_you').length,
-      mentions: items.filter((i) => i.kind === 'mention').length,
-      agents: items.filter((i) => i.kind === 'agent_update').length,
-    },
-    unread: items.filter((i) => !i.readAt).length,
+    counts,
+    unread,
+    ...(paginated ? { next } : {}),
   };
 }
 

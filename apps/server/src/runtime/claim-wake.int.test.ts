@@ -3,8 +3,9 @@
  * re-check, a new turn and a turn that frees its (agent, conversation) slot both reach a waiting runner at once,
  * because every dispatch change wakes the long-poll.
  */
+import { topics } from '@whombat/core';
 import { eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { dispatches } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
@@ -27,6 +28,30 @@ async function mention(text: string): Promise<string> {
 }
 
 describe('the claim long-poll is woken, not polled (SV-03)', () => {
+  it('leaves a waiting claim alone when the runner refreshes its typing indicator', () => {
+    const wake = vi.spyOn(t.services.runtime, 'wake');
+    const at = t.services.clock().toISOString();
+    try {
+      t.services.bus.publish({
+        topic: topics.conversation(IDS.incidents),
+        event: {
+          type: 'typing',
+          conversationId: IDS.incidents,
+          principalId: IDS.dusty,
+          threadRootId: null,
+          active: true,
+          expiresAt: at,
+        },
+        at,
+        eventId: null,
+        outboxId: null,
+      });
+      expect(wake).not.toHaveBeenCalled();
+    } finally {
+      wake.mockRestore();
+    }
+  });
+
   it('hands a waiting runner a new turn at once', async () => {
     // The default re-check doesn't come round within the wait, so a turn found in time was woken for.
     expect(t.services.runtime.options.pollMs).toBeGreaterThan(WAIT_MS);

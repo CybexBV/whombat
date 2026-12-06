@@ -43,6 +43,7 @@ export const thingRoutes: RouteDef[] = [
       thingParam(ctx.params.thing),
       ctx.access.burrow.timeZone,
       pageRange(ctx.query.range),
+      ctx.query.tab,
     );
   }),
   route(api.things.action, async (ctx) => {

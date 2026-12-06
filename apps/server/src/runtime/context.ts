@@ -19,7 +19,9 @@ import {
   PLAN_MAX_STEPS,
   type Plan,
   type PrincipalLite,
+  projectsOn,
   quietTurn,
+  softwareOn,
 } from '@whombat/core';
 import { DEFAULT_LOCALE, formatLocaleOf, LANGUAGE_DEFAULT_LOCALE, resolveLanguage } from '@whombat/core/i18n';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -87,7 +89,6 @@ import { searchResults } from '../read/search';
 import { loadPlan, loadRun, toApproval } from '../read/work';
 import { scheduleContextOf } from '../schedules/ticker';
 import type { Services } from '../services';
-import { loadSoftware } from '../software/setup';
 import { personWordsFor, t3ThreadsOf } from '../t3code/follow';
 import { t3HandoffsOf } from '../t3code/handoffs';
 import { trackerDispatchContext } from '../trackers/access';
@@ -202,29 +203,23 @@ export async function buildDispatchContext(
 ): Promise<DispatchContextType> {
   const db = services.db;
   const outside = outsidersTurn(row);
+  const documentRead = row.trigger === 'finance_read';
   const now = services.clock();
   // The reads of a turn's claim go side by side on the pool (each its own query on its own connection; nothing here
   // runs in a transaction): only those that need another's answer wait for it, and what writes keeps its place. A few
   // at a time, so one claim never takes the whole pool and the commits behind it wait.
   const side = atMost(CLAIM_READS_AT_ONCE);
-  const [agentRow, principalRows, burrowRow, grants, conversation, person, localOriginRows] =
-    await Promise.all([
-      side(() => loadPrincipalRow(db, row.agentId)),
-      side(() => loadPrincipalRows(db, row.burrowId)),
-      side(() => loadBurrowRow(db, row.burrowId)),
-      // A capped turn's keys at Go ahead are Ask me first, but those that only look (members-channels.md).
-      side(() => loadGrants(db, row.agentId, { capped: row.capped })),
-      side(() => loadConversationRow(db, row.conversationId)),
-      // Who the turn is for: the person, or nobody in an outsiders' turn.
-      side(() => dispatchPerson(db, row)),
-      // A repo created on the Whombat is fetched from and pushed to its origin on this machine.
-      side(async () =>
-        db
-          .select({ fullName: repos.fullName, originPath: repos.originPath })
-          .from(repos)
-          .where(and(eq(repos.burrowId, row.burrowId), eq(repos.source, 'local'))),
-      ),
-    ]);
+  const [loadedAgent, principalRows, burrowRow, grants, conversation, person] = await Promise.all([
+    documentRead ? side(() => loadPrincipalRow(db, row.agentId)) : undefined,
+    documentRead ? [] : side(() => loadPrincipalRows(db, row.burrowId)),
+    side(() => loadBurrowRow(db, row.burrowId)),
+    // A capped turn's keys at Go ahead are Ask me first, but those that only look (members-channels.md).
+    documentRead ? [] : side(() => loadGrants(db, row.agentId, { capped: row.capped })),
+    side(() => loadConversationRow(db, row.conversationId)),
+    // Who the turn is for: the person, or nobody in an outsiders' turn.
+    documentRead || outside ? null : side(() => dispatchPerson(db, row)),
+  ]);
+  const agentRow = loadedAgent ?? principalRows.find((p) => p.id === row.agentId);
   if (agentRow?.kind !== 'agent') throw new Error(`Dispatch ${row.id}: ${row.agentId} is not an agent`);
   const agent = toAgent(agentRow);
   if (!burrowRow) throw new Error(`Dispatch ${row.id}: unknown burrow`);
@@ -236,7 +231,7 @@ export async function buildDispatchContext(
   if (!conversation) throw new Error(`Dispatch ${row.id}: unknown conversation`);
   // A quiet Finance document read sees ONLY that single document — never other books, conversations, notes, memory,
   // Vault, connections, browser, workspace, or other people.
-  if (row.trigger === 'finance_read') {
+  if (documentRead) {
     const turnRuntime = turnRuntimeOf(agent.runtime, row.runtime);
     // The route this turn really takes, worked out once (the address resolved once, the gateway the claim chose): the
     // owner's consent is checked against it, and the runner connects to the addresses checked here.
@@ -316,6 +311,17 @@ export async function buildDispatchContext(
     };
     return services.config.NODE_ENV === 'production' ? context : DispatchContext.parse(context);
   }
+  // Only turns that can get a checkout need paths to the local repository origins.
+  const localOriginRows =
+    row.trigger === 'feedback' ||
+    row.trigger === 'automation' ||
+    (!outside && (row.runId || row.approvalId)) ||
+    (conversation.kind === 'branch' && conversation.repoId)
+      ? await db
+          .select({ fullName: repos.fullName, originPath: repos.originPath })
+          .from(repos)
+          .where(and(eq(repos.burrowId, row.burrowId), eq(repos.source, 'local')))
+      : [];
   const localOrigins = new Map(
     localOriginRows.flatMap((r) => (r.originPath ? [[r.fullName, r.originPath] as const] : [])),
   );
@@ -424,6 +430,8 @@ export async function buildDispatchContext(
     ...window,
     ...(thread ? [thread.root, ...thread.replies] : []),
   ];
+  let memberView: Promise<boolean> | undefined;
+  const readsAsMember = () => (memberView ??= turnReadsAsMember(db, row));
   // A member's turn reads approval cards as the member's card, so its answer can't repeat what they would run: before
   // anything else, since quoting an outsiders' automation's message as a line drops its card and keeps its words.
   const projected = outside
@@ -431,10 +439,7 @@ export async function buildDispatchContext(
         files: await outsidersFileIds(db, row),
         reportRootId: assessing ? row.threadRootId : null,
       })
-    : await forPersonTurn(
-        db,
-        (await turnReadsAsMember(db, row)) ? shown.map((m) => messageForMember(m)) : shown,
-      );
+    : await forPersonTurn(db, (await readsAsMember()) ? shown.map((m) => messageForMember(m)) : shown);
   // What Finance gave back, as read_conversation shows it: in full only to a turn that has it in view and may read it (the
   // owner's private Chat, not a desk question), in its own place; anywhere else one fixed line, so a prompt never
   // carries the owner's books where the turn isn't a Finance turn. The files on them follow the same check.
@@ -484,9 +489,7 @@ export async function buildDispatchContext(
     // A member who asked reads the approval as their card, so the agent can't quote what it ran (a Servers call's
     // command) in the shared thread. The checkout a push needs comes from it in full (`turnWorkspace`).
     const grantedShown =
-      grantedApproval && (await turnReadsAsMember(db, row))
-        ? approvalForMember(grantedApproval)
-        : grantedApproval;
+      grantedApproval && (await readsAsMember()) ? approvalForMember(grantedApproval) : grantedApproval;
     return { grantedApproval, grantedShown, grantedResult };
   });
   // Coding work: an assessment's read-only checkout (or none), else `turnWorkspace`; the agent's gh goes through
@@ -530,7 +533,8 @@ export async function buildDispatchContext(
 
   // A search answer is written in the language it was asked in, even when the person switched languages since: its
   // turn and its results follow the answer, so it isn't written in one language and kept as another.
-  const searchPart = side(async () => searchAnswerOf(services, row));
+  const searchPart =
+    row.search && !outside ? side(() => searchAnswerOf(services, row)) : Promise.resolve(null);
 
   const [
     { run, stalledRun },
@@ -576,25 +580,25 @@ export async function buildDispatchContext(
     // data next to Whombat's fixed handoff message.
     outside ? null : side(async () => feedbackHandoffPart(db, row, trigger)),
     outside ? null : side(async () => planStepContext(db, row)),
-    outside
+    outside || !row.search
       ? null
       : searchPart.then((answer) => side(async () => searchContext(services, row, burrowRow, now, answer))),
     // The failed turn a retry tries again.
     outside ? null : side(async () => retryOriginOf(db, row)),
     // The server tasks it started that ended, for it to tell the person how they went.
-    outside ? null : side(async () => taskFinishedOf(db, row)),
+    outside || row.trigger !== 'task_finished' ? null : side(() => taskFinishedOf(db, row)),
     // The T3 Code threads it handed work to that finished or ask something; for a member, without what only the owner
     // reads: T3 Code's question, its permission, its page and the owner's words to it.
-    outside
+    outside || row.trigger !== 't3_thread'
       ? null
       : side(async () => {
           const threads = await t3ThreadsOf(db, row);
-          return threads && (await turnReadsAsMember(db, row)) ? threads.map(t3ThreadForMember) : threads;
+          return threads && (await readsAsMember()) ? threads.map(t3ThreadForMember) : threads;
         }),
     // The T3 Code threads this thread already handed work to: where a follow-up goes.
     t3HandoffsPart,
     outside ? null : side(async () => councilOfTurn(db, row)),
-    outside ? null : side(async () => projectOfTurn(db, row)),
+    outside || !projectsOn(burrowRow) ? null : side(() => projectOfTurn(db, row)),
     // Tasks it handed to T3 Code that ended, or the delegation card of the thread the person writes in (delegate.md).
     outside ? null : side(async () => delegationOfTurn(db, row, now)),
     // A person's Undo of a change this agent reported, with its own note.
@@ -602,9 +606,11 @@ export async function buildDispatchContext(
     // What needs a look, or the step the person let it take on one.
     outside ? null : side(async () => lookContextOf(db, row)),
     // Something on the person's calendar or inbox to check ahead, or what such a check told them (looks-ahead.md).
-    outside ? null : side(async () => aheadContextOf(services, db, row)),
+    outside || (row.trigger !== 'ahead' && !row.threadRootId)
+      ? null
+      : side(() => aheadContextOf(services, db, row)),
     // What an update brought, for the note the assistant writes about it (update-notes.md).
-    outside ? null : side(async () => updateNoteContextOf(db, row)),
+    outside || row.trigger !== 'update_note' ? null : side(() => updateNoteContextOf(db, row)),
     // The member who asked comes first, so a long list of repositories never cuts it.
     outside
       ? []
@@ -677,9 +683,7 @@ export async function buildDispatchContext(
       : false;
   // Software development: the agent names each job's kind of work, and Whombat picks who builds it.
   const softwareDevelopment =
-    !outside && connectionsOfTurn.connections?.some((c) => c.catalogId === 't3code')
-      ? (await loadSoftware(db, row.burrowId))?.on === true
-      : false;
+    !outside && softwareOn(burrowRow) && connectionsOfTurn.connections?.some((c) => c.catalogId === 't3code');
   // The turn's token, and a run's tracker report: which report, and for a step that
   // asks, the organization access the tracker granted now (or why not). Both write, so they come after the reads.
   const token = await issueDispatchToken(services, row.id);

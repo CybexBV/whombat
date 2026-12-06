@@ -46,7 +46,10 @@ function BoxAutomationsReader({
   onRead: (next: BoxAutomationsRead) => void;
 }) {
   const { tag: uiLocale } = useWebI18n();
-  const { data, error, isPending } = useAutomations({ params: { burrow: box.burrow } });
+  const { data, error, isPending } = useAutomations({
+    params: { burrow: box.burrow },
+    query: { view: 'summary' },
+  });
   const scheduleRead = useAgentSchedules({ params: { burrow: box.burrow } }, { retry: false });
   const viewer = useBurrowViewer(box.burrow);
   const names = useAutomationNames(box.burrow);

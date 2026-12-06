@@ -48,8 +48,10 @@ export const TICKET_CLOCK_SKEW_S = 30;
 
 /** Frame header: u32 length, u8 type, u32 stream id. */
 export const FRAME_HEADER_BYTES = 9;
-/** Largest CONTROL payload (UTF-8 JSON `SessionMessage`), 64 KiB. */
+/** Largest CONTROL payload (UTF-8 JSON `SessionMessage`, or compressed bytes for `0x06`), 64 KiB. */
 export const SESSION_MAX_CONTROL_BYTES = 65_536;
+/** Largest decompressed CONTROL payload carried inside a `0x06` compressed frame (512 KiB). */
+export const SESSION_MAX_DECOMPRESSED_CONTROL_BYTES = 524_288;
 /** Largest DATA payload in one frame, 64 KiB. */
 export const SESSION_MAX_DATA_BYTES = 65_536;
 /** Largest frame body (type + stream id + payload) the decoder accepts. */

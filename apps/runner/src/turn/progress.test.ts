@@ -1,5 +1,6 @@
 import type { UsageObservation } from '@whombat/agent-runtime';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ACTIVITY_FLUSH_MS } from '../activity';
 import type { RunnerApi } from '../api';
 import { testContext } from '../test-context';
 import { testPolicy } from '../test-sandbox';
@@ -81,6 +82,25 @@ const reading = (observedAt: string, usedPct: number): UsageObservation => ({
 });
 
 describe('a turn’s beats', () => {
+  it('renews a quiet turn every ten seconds and sends new activity sooner', async () => {
+    vi.useFakeTimers();
+    const api = new Api();
+    const { progress } = turnOn(api);
+    try {
+      progress.start();
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(api.beats).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(api.beats).toHaveLength(1);
+      progress.flushSoon();
+      await vi.advanceTimersByTimeAsync(ACTIVITY_FLUSH_MS);
+      expect(api.beats).toHaveLength(2);
+    } finally {
+      progress.stopTimers();
+      vi.useRealTimers();
+    }
+  });
+
   it('send a rate-limit reading that came while a beat was on its way with the next one (UI-R08)', async () => {
     const api = new Api();
     const turn = turnOn(api);

@@ -9,11 +9,7 @@ import type { ApplianceSession } from '@whombat/client/session';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/Button';
 import { screenDeviceLabel } from '../features/screens/screenMode/model';
-import {
-  type ScreenModeDeps,
-  ScreenModePage,
-  type ScreenRecord,
-} from '../features/screens/screenMode/ScreenMode';
+import { type ScreenModeDeps, ScreenModePage } from '../features/screens/screenMode/ScreenMode';
 import { COPY } from '../i18n/managed';
 import {
   deleteEndpointKey,
@@ -22,41 +18,8 @@ import {
   type EndpointKeyUnavailableReason,
   loadOrCreateEndpointKey,
 } from './keys';
+import { readScreenMode, writeScreenMode } from './screenModeStore';
 import { ConnectionGate } from './screens';
-
-/** Where this browser keeps a Whombat's screen mode: on, and the screen it became. */
-const storeKey = (whombat: string) => `whombat:screen-mode:${whombat}`;
-
-type Stored = { on: true; screen: ScreenRecord | null };
-
-function read(whombat: string): Stored | null {
-  try {
-    const raw = localStorage.getItem(storeKey(whombat));
-    const v = raw ? (JSON.parse(raw) as Stored) : null;
-    return v?.on === true ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-function write(whombat: string, value: Stored | null) {
-  try {
-    if (value) localStorage.setItem(storeKey(whombat), JSON.stringify(value));
-    else localStorage.removeItem(storeKey(whombat));
-  } catch {
-    // A browser that keeps nothing asks for the letters again after a reload.
-  }
-}
-
-/** Whether this browser was left showing a Whombat's screen (a reload opens it again). */
-export function screenModeOn(whombat: string): boolean {
-  return read(whombat) !== null;
-}
-
-/** Turns screen mode on for a Whombat (its letters next). */
-export function startScreenMode(whombat: string) {
-  write(whombat, { on: true, screen: read(whombat)?.screen ?? null });
-}
 
 export function ScreenModeRoot({
   whombat,
@@ -100,11 +63,11 @@ export function ScreenModeRoot({
         const s = open('screen');
         return { api: screenApi(s), close: () => s.close() };
       },
-      load: () => read(whombat)?.screen ?? null,
-      save: (screen) => write(whombat, { on: true, screen }),
+      load: () => readScreenMode(whombat)?.screen ?? null,
+      save: (screen) => writeScreenMode(whombat, { on: true, screen }),
       label: screenDeviceLabel(navigator.userAgent, navigator.maxTouchPoints > 1),
       onLeave: () => {
-        write(whombat, null);
+        writeScreenMode(whombat, null);
         onLeave();
       },
       // A removed screen's key was revoked: a new one to become a screen again.

@@ -196,7 +196,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   for every enrollment-channel request of one that is.
 - **Requests** go through an allowlisted dispatcher (`managed/dispatcher.ts`) into the handlers in-process (the
   session's `api` operations), with application context only. Runner handlers that need HTTP use an explicit
-  request/reply context. Mutations are durable commands: the receipt (`command_receipts`) commits in the
+  request/reply context. Non-secret allowlisted reads negotiate stateless per-frame raw DEFLATE (`0x06 controlDeflate`
+  and `deflate-raw` exports, capped at 512 KiB decompressed on control frames), conditional ETags (`rpc.etag`), a
+  bounded 15 s `ReadMemoCache` keyed by viewer/authz/locale/protocol after access checks, and a per-session
+  `ExportHandoffCache`, both invalidated synchronously on bus revisions; `home.shell` offers a lightweight summary
+  projection alongside `home.overview`. Mutations are durable commands: the receipt (`command_receipts`) commits in the
   command's own transaction, so a retried command never runs twice. Downloads, resumable uploads, voice typing
   recordings, exports, canvas collaboration and server consoles are credit-paced streams (`managed/resources.ts`).
   Pending opens count toward the stream limit and retain cancellation during permission and resource setup.

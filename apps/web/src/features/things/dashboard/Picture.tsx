@@ -1,10 +1,10 @@
 /**
  * A picture on a thing's page (contracts 0.121 `ThingImage`, CT-1000; Whombat service-dashboards.md SD-06;
  * service-dashboards.md AP-4562, AP-4563): a poster, a camera's snapshot, a thumbnail. It keeps its shape's box (2:3,
- * 16:9, 1:1) from the start, a quiet shimmer while it loads; it is read only once its box comes near the screen, through
- * the session like a managed attachment (`thingImages`, an object URL; drawn at once when already held); one that
- * fails, or an item without one, leaves the box with the title's first letter — nothing else on the page breaks. `alt`
- * names it (empty when the words beside it already say it).
+ * 16:9, 1:1) from the start, a quiet shimmer while it loads; it is read only while its box is near the screen in a
+ * shown tab, through the session like a managed attachment (`thingImages`, an object URL; drawn at once when already
+ * held); one that fails, or an item without one, leaves the box with the title's first letter — nothing else on the
+ * page breaks. `alt` names it (empty when the words beside it already say it).
  */
 import { THING_IMAGE_RATIO, thingImageInitial } from '@whombat/client';
 import { thingImageResource } from '@whombat/client/session';
@@ -19,25 +19,35 @@ const PICTURE_MAX_BYTES = 3 * 1024 * 1024;
 /** How far below the screen a box starts its read. */
 const NEAR_SCREEN = '300px';
 
-/** Whether the box is on or near the screen; once it was, it stays (the read is made). Without an observer: at once. */
-function useNearScreen<T extends Element>(): [React.RefObject<T | null>, boolean] {
+/**
+ * Whether the box is on or near the screen, in a tab that is shown. A picture is read only then: a camera's page names
+ * a new snapshot on every refresh, and a box scrolled away or in a hidden tab waits until it is seen again, then reads
+ * the newest. Without an observer: whenever the tab is shown.
+ */
+function useSeen<T extends Element>(): [React.RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  const [shown, setShown] = useState(() => typeof document === 'undefined' || !document.hidden);
   useEffect(() => {
-    if (near || !ref.current) return;
+    const box = ref.current;
+    if (typeof IntersectionObserver === 'undefined' || !box) return;
     const io = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setNear(true);
-          io.disconnect();
-        }
+        const last = entries.at(-1);
+        if (last) setNear(last.isIntersecting);
       },
       { rootMargin: NEAR_SCREEN },
     );
-    io.observe(ref.current);
+    io.observe(box);
     return () => io.disconnect();
-  }, [near]);
-  return [ref, near];
+  }, []);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onChange = () => setShown(!document.hidden);
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
+  return [ref, near && shown];
 }
 
 type PictureState = { ref: string; src: string } | { ref: string; failed: true } | null;
@@ -102,8 +112,8 @@ export function Picture({
   /** Greyed (an offline camera). */
   muted?: boolean;
 }) {
-  const [box, near] = useNearScreen<HTMLSpanElement>();
-  const { src, failed } = useThingPicture(burrow, thing, image?.ref ?? null, near);
+  const [box, seen] = useSeen<HTMLSpanElement>();
+  const { src, failed } = useThingPicture(burrow, thing, image?.ref ?? null, seen);
   const [broken, setBroken] = useState<string | null>(null);
   const shown = src && broken !== src ? src : null;
   const empty = !image || failed || (src !== null && broken === src);

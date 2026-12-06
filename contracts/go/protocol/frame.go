@@ -39,7 +39,8 @@ func frameErr(code FrameErrorCode, format string, args ...any) error {
 }
 
 func checkStream(t uint8, stream uint32) error {
-	if (t == FrameTypeControl) != (stream == ControlStreamID) {
+	isControl := t == FrameTypeControl || t == FrameTypeControlDeflate
+	if isControl != (stream == ControlStreamID) {
 		return frameErr(FrameBadStream, "type %d on stream %d", t, stream)
 	}
 	return nil
@@ -47,7 +48,7 @@ func checkStream(t uint8, stream uint32) error {
 
 func checkPayload(t uint8, n int) error {
 	switch t {
-	case FrameTypeControl, FrameTypeData:
+	case FrameTypeControl, FrameTypeControlDeflate, FrameTypeData:
 		limit := SessionMaxControlBytes
 		if t == FrameTypeData {
 			limit = SessionMaxDataBytes
@@ -80,7 +81,7 @@ func checkPayload(t uint8, n int) error {
 func EncodeFrame(f Frame) ([]byte, error) {
 	var payload []byte
 	switch f.Type {
-	case FrameTypeControl, FrameTypeData:
+	case FrameTypeControl, FrameTypeControlDeflate, FrameTypeData:
 		payload = f.Payload
 	case FrameTypeCredit:
 		if f.Credit < 1 || f.Credit > SessionMaxStreamCredit {
@@ -115,7 +116,7 @@ func DecodeFrameBody(body []byte) (Frame, error) {
 		return Frame{}, frameErr(FrameTooLarge, "frame too large")
 	}
 	t := body[0]
-	if t < FrameTypeControl || t > FrameTypeReset {
+	if t < FrameTypeControl || t > FrameTypeControlDeflate {
 		return Frame{}, frameErr(FrameUnknownType, "unknown frame type 0x%x", t)
 	}
 	f := Frame{Type: t, StreamID: binary.BigEndian.Uint32(body[1:5])}
@@ -127,7 +128,7 @@ func DecodeFrameBody(body []byte) (Frame, error) {
 		return Frame{}, err
 	}
 	switch t {
-	case FrameTypeControl, FrameTypeData:
+	case FrameTypeControl, FrameTypeControlDeflate, FrameTypeData:
 		f.Payload = append([]byte(nil), payload...)
 	case FrameTypeCredit:
 		f.Credit = binary.BigEndian.Uint32(payload)

@@ -231,16 +231,20 @@ export function needsYouIgnoreDone(ref: Pick<HomeRef, 'kind'>): string {
 }
 
 /** The items left once one is snoozed, ignored or decided (the optimistic Home). */
-export function withoutNeedsYou<T extends { needsYou: NeedsYouItem[]; summary: { needsYou: number } }>(
-  overview: T,
-  ref: HomeRef,
-): T {
-  const needsYou = overview.needsYou.filter((i) => !(i.ref.kind === ref.kind && i.ref.id === ref.id));
-  if (needsYou.length === overview.needsYou.length) return overview;
-  const gone = overview.needsYou.length - needsYou.length;
+export function withoutNeedsYou<
+  T extends { needsYou: NeedsYouItem[]; needsYouList?: NeedsYouItem[]; summary: { needsYou: number } },
+>(overview: T, ref: HomeRef): T {
+  const match = (i: NeedsYouItem) => i.ref.kind === ref.kind && i.ref.id === ref.id;
+  const needsYou = overview.needsYou.filter((i) => !match(i));
+  const needsYouList = overview.needsYouList?.filter((i) => !match(i));
+  const goneLegacy = overview.needsYou.length - needsYou.length;
+  const goneList = (overview.needsYouList?.length ?? 0) - (needsYouList?.length ?? 0);
+  const gone = Math.max(goneLegacy, goneList);
+  if (gone === 0) return overview;
   return {
     ...overview,
     needsYou,
+    ...(needsYouList !== undefined ? { needsYouList } : {}),
     summary: { ...overview.summary, needsYou: Math.max(0, overview.summary.needsYou - gone) },
   };
 }

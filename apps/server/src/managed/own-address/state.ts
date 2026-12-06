@@ -62,6 +62,13 @@ export const OWN_ADDRESS_WAITING_POLL_MS = 30_000;
  */
 export const OWN_ADDRESS_SOON_POLL_MS = 1_000;
 export const OWN_ADDRESS_SOON_FOR_MS = 10 * 60_000;
+const STEADY_TICK_MS = 60_000;
+
+function statePollMs(at: number, soonUntil: number, waiting: boolean, renewing: boolean): number {
+  if (waiting && at < soonUntil) return OWN_ADDRESS_SOON_POLL_MS;
+  if (waiting || renewing) return OWN_ADDRESS_WAITING_POLL_MS;
+  return OWN_ADDRESS_STATE_POLL_S * 1000;
+}
 
 /** Whether the manager's state is due to be read now (`at` and the others in epoch ms). */
 export function ownAddressReadDue(o: {
@@ -71,10 +78,7 @@ export function ownAddressReadDue(o: {
   waiting: boolean;
   renewing: boolean;
 }): boolean {
-  const since = o.at - o.lastPollAt;
-  if (o.waiting && o.at < o.soonUntil) return since >= OWN_ADDRESS_SOON_POLL_MS;
-  if (o.waiting || o.renewing) return since >= OWN_ADDRESS_WAITING_POLL_MS;
-  return since >= OWN_ADDRESS_STATE_POLL_S * 1000;
+  return o.at - o.lastPollAt >= statePollMs(o.at, o.soonUntil, o.waiting, o.renewing);
 }
 /** Draws of a label in a row that control may call used, then a pause. */
 export const LABEL_DRAWS_MAX = 5;
@@ -134,7 +138,8 @@ export class OwnAddressService {
   private draws = 0;
   private pausedUntil = 0;
   private registerAt = 0;
-  private timers: NodeJS.Timeout[] = [];
+  private stateTimer: NodeJS.Timeout | null = null;
+  private ctTimer: NodeJS.Timeout | null = null;
   private polling: Promise<void> | null = null;
   private lastAccepts = '';
   private lastLabel: string | null = null;
@@ -172,20 +177,16 @@ export class OwnAddressService {
     await this.poll();
     await this.readCt();
     if (this.options.timers === false) return;
-    const every = (ms: number, run: () => Promise<void>) => {
-      const timer = setInterval(() => void run().catch(() => {}), ms);
-      timer.unref?.();
-      this.timers.push(timer);
-    };
-    // The regular read, a quicker one while the address waits for its first certificate, and quicker still right
-    // after a start or a move of Link (`soon`).
-    every(OWN_ADDRESS_SOON_POLL_MS, () => this.tick());
-    every(OWN_ADDRESS_CT_POLL_S * 1000, () => this.readCt());
+    this.ctTimer = setInterval(() => void this.readCt().catch(() => {}), OWN_ADDRESS_CT_POLL_S * 1000);
+    this.ctTimer.unref?.();
+    this.scheduleTick();
   }
 
   stop(): void {
-    for (const t of this.timers) clearInterval(t);
-    this.timers = [];
+    if (this.stateTimer) clearTimeout(this.stateTimer);
+    if (this.ctTimer) clearInterval(this.ctTimer);
+    this.stateTimer = null;
+    this.ctTimer = null;
   }
 
   private lastPollAt = 0;
@@ -194,6 +195,27 @@ export class OwnAddressService {
   /** Read the manager quickly for the next minutes while the first certificate is awaited (a start, Link moved). */
   soon(): void {
     this.soonUntil = this.now().getTime() + OWN_ADDRESS_SOON_FOR_MS;
+    this.scheduleTick();
+  }
+
+  private scheduleTick(): void {
+    if (!this.ctTimer) return;
+    if (this.stateTimer) clearTimeout(this.stateTimer);
+    const now = this.now().getTime();
+    const renewal = this.renewalAt();
+    const leaving = this.leaving()?.until.getTime() ?? Infinity;
+    const nextPoll = this.lastPollAt + statePollMs(now, this.soonUntil, this.waiting(), now >= renewal);
+    const due = Math.min(now + STEADY_TICK_MS, leaving, renewal > now ? renewal : Infinity, nextPoll);
+    this.stateTimer = setTimeout(
+      () => {
+        this.stateTimer = null;
+        void this.tick()
+          .catch(() => {})
+          .finally(() => this.scheduleTick());
+      },
+      Math.max(1, Math.ceil(due - now)),
+    );
+    this.stateTimer.unref?.();
   }
 
   /** One beat of the read timer: notices the leaving host's end, and reads the manager's state when it is due. */
@@ -214,11 +236,15 @@ export class OwnAddressService {
    * new one is served, so a short-lived certificate never ends before the runtime saw its renewal.
    */
   private renewing(): boolean {
+    return this.now().getTime() >= this.renewalAt();
+  }
+
+  private renewalAt(): number {
     const host = this.host();
     const s = host ? this.served.get(host) : undefined;
-    if (!s) return false;
+    if (!s) return Infinity;
     const life = s.notAfter.getTime() - s.notBefore.getTime();
-    return this.now().getTime() >= s.notBefore.getTime() + (life * 2) / 3;
+    return s.notBefore.getTime() + (life * 2) / 3;
   }
 
   /** Whether the box has a label but serves no certificate yet. */
@@ -255,6 +281,7 @@ export class OwnAddressService {
   poll(): Promise<void> {
     this.polling ??= this.pollOnce().finally(() => {
       this.polling = null;
+      this.scheduleTick();
     });
     return this.polling;
   }
@@ -311,6 +338,7 @@ export class OwnAddressService {
     this.state = state.enabled ? state : null;
     this.soon();
     await this.settle();
+    this.scheduleTick();
     this.onReady?.();
   }
 

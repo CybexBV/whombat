@@ -116,7 +116,8 @@ decision gets a row in the section it belongs to.
 | OA-20, MD-01…MD-07, TA-80 | One migration history from `0000_baseline`, with each migration's class and floors in `compat.json`. (`managed-db.md`) |
 | MD-13, MD-20 | **Runtime versions** are `0.2.0-<commit time>.<rev>` on appliances and never go down; large reads go through export streams. (`managed-db.md`) |
 | HE-52 | No compatibility code: one contracts major shared by the clients and the box. (`hermes-engine.md`) |
-| MR-01…MR-07 | The session endpoint: Noise XX sessions, enrolled devices, durable commands, a cursor-based event log. (`managed-runtime.md`) |
+| MR-01…MR-06 | The session endpoint: Noise XX sessions, enrolled devices, durable commands, allowlisted dispatcher. (`managed-runtime.md`) |
+| WIR-01…WIR-10 | Protocol 5.103 compresses allowlisted reads/events, adds ETags, read caches, a 16 MiB in-memory event ring, direct bus publish, and opt-in host metrics. (`wire-efficiency.md`) |
 | UW-01…UW-03 | **People keep using the box while an update waits**: sessions are admitted while draining, and a command waits up to 5 s for a drain to end. (`update-wait.md`) |
 | ABU-01…ABU-08 | Ask before updating: the owner's switch, off by default, enforced by the box's manager. (`ask-before-updating.md`) |
 | UNO-01…UNO-10 | After an update the assistant tells the person in the Inbox what it brought. (`update-notes.md`) |

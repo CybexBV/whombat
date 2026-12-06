@@ -3,8 +3,10 @@ import { asc, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { events, principals } from '../db/schema/index';
+import { auditPage, forgetAuditCounts } from '../read/audit';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
+import { appendSignedEvent, clearSignatureVerdicts, lockBurrow, signatureVerdictCount } from './events';
 import { verifyBurrowChain } from './verify';
 
 const t = useTestServer({ seed: true });
@@ -114,5 +116,67 @@ describe('tamper detection', () => {
     expect(report.failures).toContainEqual({ seq: tampered?.seq, id: 'evt_9f02', reason: 'hash_mismatch' });
     // The next event still links to the original hash, so only the edited one fails.
     expect(report.failures.filter((f) => f.reason !== 'hash_mismatch')).toEqual([]);
+  });
+});
+
+describe('audit list reads', () => {
+  const listed = (more: { before?: string; limit?: number } = {}) =>
+    auditPage(t.services.db, t.burrowId, { actor: 'everyone', kind: 'all', limit: 20, ...more });
+
+  it('keeps signature verdicts, still checks every hash, and leaves the full chain check its own', async () => {
+    clearSignatureVerdicts();
+    await verifyBurrowChain(t.services.db, t.burrowId);
+    // The full check verifies every signature itself and keeps nothing.
+    expect(signatureVerdictCount()).toBe(0);
+    const first = await listed();
+    expect(signatureVerdictCount()).toBeGreaterThan(0);
+    const target = first.events.find((e) => e.verified);
+    expect(target).toBeDefined();
+    const sql = t.services.sql;
+    await sql`alter table events disable trigger events_no_update_or_delete`;
+    try {
+      await sql`update events set text = 'Edited after it was read' where id = ${target?.id ?? ''}`;
+    } finally {
+      await sql`alter table events enable trigger events_no_update_or_delete`;
+    }
+    // Its kept verdict is for its signature; the edited content no longer matches its hash.
+    const again = await listed();
+    expect(again.events.find((e) => e.id === target?.id)?.verified).toBe(false);
+  });
+
+  it('reuses the counts while the log hasn’t moved, counts again after an event, and never keeps a rolled-back one', async () => {
+    forgetAuditCounts();
+    const first = await listed({ limit: 2 });
+    expect(first.before).not.toBeNull();
+    const next = await listed({ limit: 2, before: first.before ?? undefined });
+    expect(next.counts).toEqual(first.counts);
+    const append = (id: string) => (tx: Parameters<Parameters<typeof t.services.db.transaction>[0]>[0]) =>
+      appendSignedEvent(tx, t.services.custody, {
+        id,
+        burrowId: t.burrowId,
+        actorId: IDS.mara,
+        type: 'message.posted',
+        kind: 'Messages',
+        text: 'Counted again',
+        where: 'Chat',
+        createdAt: new Date().toISOString(),
+        payload: {},
+      });
+    // An append that rolls back leaves the counts as they were.
+    await expect(
+      t.services.db.transaction(async (tx) => {
+        await lockBurrow(tx, t.burrowId);
+        await append('evt_counts_rolled_back')(tx);
+        throw new Error('roll back');
+      }),
+    ).rejects.toThrow('roll back');
+    expect((await listed({ limit: 2 })).counts).toEqual(first.counts);
+    await t.services.db.transaction(async (tx) => {
+      await lockBurrow(tx, t.burrowId);
+      await append('evt_counts_kept')(tx);
+    });
+    const after = await listed({ limit: 2 });
+    expect(after.counts.messages).toBe(first.counts.messages + 1);
+    expect(after.counts.all).toBe(first.counts.all + 1);
   });
 });

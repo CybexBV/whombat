@@ -59,10 +59,12 @@ import { imageViewer, thingPicture } from '../things/image-route';
 import { DictationError, voiceTypingFor } from '../voice/service';
 import { SESSION_EXPORT_OPS, SESSION_EXPORT_READS, type SessionDispatcher } from './dispatcher';
 import { STREAM_RESET } from './ports';
+import { ExportHandoffCache } from './read-cache';
 import { remoteHelpTranscript } from './remote-help';
 import { BoundedCollabDecoder, CollabBudget } from './session/collab-decoder';
 import { type SessionStream, StreamReset } from './session/streams';
 import { isMemberSession, type SessionPrincipal } from './trust';
+import { compressExportPayload, mayCompressOp } from './wire-compression';
 
 /** What the connection needs to answer an `open`. */
 export interface OpenedStream {
@@ -81,6 +83,10 @@ export interface StreamContext {
   send(message: Record<string, unknown> & { t: string }): Promise<void>;
   /** The session's budget for partially received collaboration messages (MR-33). */
   collabBudget?: CollabBudget;
+  /** Per-session oversized read handoff buffer to avoid double execution on export fallback. */
+  exportHandoff?: ExportHandoffCache;
+  /** True when the session negotiated `wire.deflate_raw`. */
+  supportsDeflate?: boolean;
 }
 
 async function access(
@@ -402,6 +408,57 @@ export async function openExport(
       run: () => pump(ctx, [bytes]),
     };
   }
+  const maybeCompressJson = async (rawBytes: Uint8Array): Promise<OpenedStream> => {
+    if (ctx.supportsDeflate && spec.acceptEncoding === 'deflate-raw' && !op.secret && mayCompressOp(op.op)) {
+      const compressed = await compressExportPayload(rawBytes);
+      if (compressed) {
+        return {
+          meta: {
+            kind: 'export',
+            contentType: 'application/json',
+            size: compressed.length,
+            encoding: 'deflate-raw',
+            rawSize: rawBytes.length,
+          },
+          run: () => pump(ctx, [compressed]),
+        };
+      }
+    }
+    return {
+      meta: { kind: 'export', contentType: 'application/json', size: rawBytes.length },
+      run: () => pump(ctx, [rawBytes]),
+    };
+  };
+  // Serve buffered bytes from a just-rejected oversized non-Finance, non-member read only if bus revision is
+  // unchanged and burrow access still holds right now.
+  if (
+    ctx.exportHandoff &&
+    !op.mutating &&
+    !op.secret &&
+    !op.op.startsWith('finance.') &&
+    !isMemberSession(ctx.principal)
+  ) {
+    const handoffKey = ExportHandoffCache.key(
+      op.op,
+      spec.input,
+      ctx.principal.authzGeneration,
+      ctx.principal.protocolMinor ?? 0,
+    );
+    const params = ((parsed.data as { params?: Record<string, unknown> }).params ?? {}) as Record<
+      string,
+      unknown
+    >;
+    if (typeof params.burrow === 'string') {
+      if (!ctx.principal.account) throw unauthorized();
+      await burrowAccess(ctx.services, { account: ctx.principal.account }, params.burrow);
+    }
+    const buffered = ctx.exportHandoff.take(
+      handoffKey,
+      ctx.services.bus.globalRevision(),
+      ctx.services.clock().getTime(),
+    );
+    if (buffered) return await maybeCompressJson(buffered);
+  }
   const out = await dispatcher.runApi(op, ctx.principal, parsed.data as { params: unknown });
   if (out.raw?.body instanceof RawStream) {
     const rawStream = out.raw.body;
@@ -438,20 +495,16 @@ export async function openExport(
       },
     };
   }
-  let bytes: Uint8Array;
-  let contentType = 'application/json';
-  let name: string | undefined;
   if (out.raw) {
-    bytes = new TextEncoder().encode(String(out.raw.body));
-    contentType = out.raw.headers['content-type'] ?? 'text/plain; charset=utf-8';
-    name = /filename="([^"]+)"/.exec(out.raw.headers['content-disposition'] ?? '')?.[1];
-  } else {
-    bytes = new TextEncoder().encode(JSON.stringify(out.body));
+    const bytes = new TextEncoder().encode(String(out.raw.body));
+    const contentType = out.raw.headers['content-type'] ?? 'text/plain; charset=utf-8';
+    const name = /filename="([^"]+)"/.exec(out.raw.headers['content-disposition'] ?? '')?.[1];
+    return {
+      meta: { kind: 'export', contentType, ...(name ? { name } : {}), size: bytes.length },
+      run: () => pump(ctx, [bytes]),
+    };
   }
-  return {
-    meta: { kind: 'export', contentType, ...(name ? { name } : {}), size: bytes.length },
-    run: () => pump(ctx, [bytes]),
-  };
+  return await maybeCompressJson(new TextEncoder().encode(JSON.stringify(out.body)));
 }
 
 /**

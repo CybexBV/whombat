@@ -529,6 +529,7 @@ export class ManagedRuntime {
     // hold the shutdown for as long as its lease.
     if (!this.services.maintenance.writesHeld) await this.trust.seenWritten();
     this.sessions.close();
+    this.dispatcher.readMemo.close();
     this.events.close();
   }
 }

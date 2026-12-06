@@ -1,9 +1,11 @@
 /**
  * Lazy screen chunks for the web router: every screen lives in its feature's own chunk so the router loads
- * it with its route (and on hover via `defaultPreload: 'intent'`) without suspending the page it replaces.
+ * it with its route (and on hover via `defaultPreload: 'intent'`) without suspending the page it replaces. A screen
+ * that shows Finance's or the servers' words fetches them with its chunk (`withCatalogParts`).
  */
 import { lazyRouteComponent } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { withCatalogParts } from '../../i18n/parts';
 import { fixtureMode } from '../fixtureMode';
 
 export const BranchRoomScreen = lazyRouteComponent(
@@ -32,11 +34,11 @@ export const AuditLogScreen = lazyRouteComponent(
   'AuditLogScreen',
 );
 export const SettingsScreen = lazyRouteComponent(
-  () => import('../../features/settings/SettingsScreen'),
+  withCatalogParts(['finance', 'servers'], () => import('../../features/settings/SettingsScreen')),
   'SettingsScreen',
 );
 export const ScreenEditorPage = lazyRouteComponent(
-  () => import('../../features/screens/editor/ScreenEditor'),
+  withCatalogParts(['servers'], () => import('../../features/screens/editor/ScreenEditor')),
   'ScreenEditorPage',
 );
 export const ScreensPage = lazyRouteComponent(
@@ -51,11 +53,11 @@ function NoFixtureScreen(_: { as?: string | undefined }) {
   return null;
 }
 export const FeedbackNewIntegrationPage = lazyRouteComponent(
-  () => import('../../features/feedback/IntegrationPages'),
+  withCatalogParts(['servers'], () => import('../../features/feedback/IntegrationPages')),
   'FeedbackNewIntegrationPage',
 );
 export const FeedbackIntegrationPage = lazyRouteComponent(
-  () => import('../../features/feedback/IntegrationPages'),
+  withCatalogParts(['servers'], () => import('../../features/feedback/IntegrationPages')),
   'FeedbackIntegrationPage',
 );
 export const SearchScreen = lazyRouteComponent(
@@ -75,11 +77,11 @@ export const FilesSpaceScreen = lazyRouteComponent(
   'FilesSpaceScreen',
 );
 export const FinanceFilesScreen = lazyRouteComponent(
-  () => import('../../features/files/FinanceFilesScreen'),
+  withCatalogParts(['finance'], () => import('../../features/files/FinanceFilesScreen')),
   'FinanceFilesScreen',
 );
 export const FinanceScreen = lazyRouteComponent(
-  () => import('../../features/finance/FinanceScreen'),
+  withCatalogParts(['finance'], () => import('../../features/finance/FinanceScreen')),
   'FinanceScreen',
 );
 export const AutomationsScreen = lazyRouteComponent(
@@ -111,7 +113,7 @@ export const NeedsYouScreen = lazyRouteComponent(
   'NeedsYouScreen',
 );
 export const ConnectionsPages = lazyRouteComponent(
-  () => import('../../features/settings/ConnectionsPages'),
+  withCatalogParts(['servers'], () => import('../../features/settings/ConnectionsPages')),
   'ConnectionsPages',
 );
 export const DoneScreen = lazyRouteComponent(() => import('../../features/home/DoneScreen'), 'DoneScreen');
@@ -128,15 +130,15 @@ export const ChannelRoomScreen = lazyRouteComponent(
   'ChannelRoomScreen',
 );
 export const ThingScreen = lazyRouteComponent(
-  () => import('../../features/things/ThingScreen'),
+  withCatalogParts(['servers'], () => import('../../features/things/ThingScreen')),
   'ThingScreen',
 );
 export const PlaceScreen = lazyRouteComponent(
-  () => import('../../features/things/places/ThingPlace'),
+  withCatalogParts(['servers'], () => import('../../features/things/places/ThingPlace')),
   'PlaceScreen',
 );
 export const ExposureScreen = lazyRouteComponent(
-  () => import('../../features/things/exposure/ExposureScreen'),
+  withCatalogParts(['servers'], () => import('../../features/things/exposure/ExposureScreen')),
   'ExposureScreen',
 );
 export const BrandPage = lazyRouteComponent(() => import('../pages/brand/BrandPage'), 'BrandPage');

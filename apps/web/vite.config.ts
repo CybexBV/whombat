@@ -22,40 +22,75 @@ export function themeNoFlash(): Plugin {
 const NODE_MODULES = (names: string) => new RegExp(`[\\\\/]node_modules[\\\\/](?:${names})[\\\\/]`);
 
 /**
- * Chunks (docs/decisions/web-efficiency.md WE-01). The libraries change only when a dependency or the contracts move, so
+ * Chunks (docs/decisions/web-efficiency.md). The libraries change only when a dependency or the contracts move, so
  * each is a chunk of its own the browser keeps across app releases: React, the router, the query cache, zod, the
  * contracts (`@whombat/core`, `@whombat/protocol`) and the canvas editor's (canvases only). Everything else the first
- * page needs is one `app` chunk; the screens are lazy routes, and what several of them share is merged into chunks of
- * at least 20 kB.
+ * page runs (`isBoot`: what `src/main.tsx` and the page's root import without waiting) is one `app` chunk; the
+ * screens are lazy routes, and what several of them share is merged into chunks of at least 20 kB. Only the first
+ * page's code goes in `app` and `contracts`, so a merge never brings a screen's code into what the page preloads; the
+ * contracts the screens alone use are `contracts-more`.
  */
-export const CODE_SPLITTING = {
-  groups: [
-    { name: 'react', test: NODE_MODULES('react|react-dom|scheduler'), priority: 40 },
-    {
-      name: 'router',
-      test: NODE_MODULES('@tanstack[\\\\/](?:react-router|router-core|history|react-store|store)'),
-      priority: 40,
+export function codeSplitting(isBoot: (id: string) => boolean) {
+  const contracts = /[\\/]packages[\\/](?:core|protocol)[\\/]src[\\/]/;
+  return {
+    groups: [
+      { name: 'react', test: NODE_MODULES('react|react-dom|scheduler'), priority: 40 },
+      {
+        name: 'router',
+        test: NODE_MODULES('@tanstack[\\\\/](?:react-router|router-core|history|react-store|store)'),
+        priority: 40,
+      },
+      { name: 'query', test: NODE_MODULES('@tanstack[\\\\/](?:query-core|react-query)'), priority: 40 },
+      { name: 'zod', test: NODE_MODULES('zod'), priority: 40 },
+      // The contracts are workspace packages: their sources under packages/.
+      { name: 'contracts', test: (id: string) => contracts.test(id) && isBoot(id), priority: 30 },
+      { name: 'contracts-more', test: (id: string) => contracts.test(id) && !isBoot(id), priority: 30 },
+      // The canvas editor's libraries (Tiptap, ProseMirror, Yjs, Hocuspocus): only canvases load them.
+      {
+        name: 'editor',
+        test: NODE_MODULES('@tiptap|prosemirror-[a-z-]+|yjs|y-protocols|lib0'),
+        priority: 30,
+      },
+      // `isBoot` holds everything the roots import already; only Vite's helpers would come along otherwise.
+      { name: 'app', test: isBoot, includeDependenciesRecursively: false, priority: 20 },
+      {
+        name: 'shared',
+        minShareCount: 2,
+        entriesAware: true,
+        entriesAwareMergeThreshold: 20_000,
+        priority: 10,
+      },
+    ],
+  };
+}
+
+/**
+ * The modules the first page runs: `roots` and everything they import statically, read from the module graph once it
+ * is known and before the chunks are made. `has` answers for `codeSplitting`.
+ */
+export function bootModules(roots: readonly string[]): { plugin: Plugin; has: (id: string) => boolean } {
+  const modules = new Set<string>();
+  const plugin: Plugin = {
+    name: 'whombat-boot-modules',
+    apply: 'build',
+    buildEnd() {
+      modules.clear();
+      const queue = [...roots];
+      for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+        if (modules.has(id)) continue;
+        const info = this.getModuleInfo(id);
+        if (!info) continue;
+        modules.add(id);
+        queue.push(...info.importedIds);
+      }
+      if (roots.some((id) => !modules.has(id)))
+        this.error(`bootModules: ${roots.filter((id) => !modules.has(id)).join(', ')} isn't in the build`);
     },
-    { name: 'query', test: NODE_MODULES('@tanstack[\\\\/](?:query-core|react-query)'), priority: 40 },
-    { name: 'zod', test: NODE_MODULES('zod'), priority: 40 },
-    // The contracts are workspace packages: their sources under packages/.
-    { name: 'contracts', test: /[\\/]packages[\\/](?:core|protocol)[\\/]src[\\/]/, priority: 30 },
-    // The canvas editor's libraries (Tiptap, ProseMirror, Yjs, Hocuspocus): only canvases load them.
-    {
-      name: 'editor',
-      test: NODE_MODULES('@tiptap|prosemirror-[a-z-]+|yjs|y-protocols|lib0'),
-      priority: 30,
-    },
-    { name: 'app', tags: ['$initial' as const], priority: 20 },
-    {
-      name: 'shared',
-      minShareCount: 2,
-      entriesAware: true,
-      entriesAwareMergeThreshold: 20_000,
-      priority: 10,
-    },
-  ],
-};
+  };
+  // Vite's own helpers (`\0vite/preload-helper.js`) stay out: the page's script uses them too, and would then import
+  // all of `app` before it knows which page it is.
+  return { plugin, has: (id) => !id.startsWith('\0') && modules.has(id) };
+}
 
 const sharedName = (name: string | undefined) => (name?.startsWith('shared~') ? 'shared' : null);
 
@@ -64,11 +99,36 @@ const FIXTURE_MODE = fileURLToPath(new URL('./src/app/fixtureMode.ts', import.me
 const FIXTURES_PACKAGE = fileURLToPath(new URL('../../packages/fixtures/', import.meta.url));
 const source = (path: string) => fileURLToPath(new URL(`./src/${path}`, import.meta.url));
 
+const EAGER_PARTS = source('i18n/eagerParts.ts');
+
+/**
+ * Finance's and the servers' words are parts of their own that load with the screens showing them
+ * (`src/i18n/parts.ts`). Tests have all of them at once through `src/i18n/eagerParts.ts`; every page Vite serves or
+ * builds gets `null` there, so those words stay out of the first page.
+ */
+export function lazyWordParts(): Plugin {
+  return {
+    name: 'whombat-lazy-word-parts',
+    enforce: 'pre',
+    load(id) {
+      if (id.split('?')[0] === EAGER_PARTS) return 'export const EAGER_PARTS = null;\n';
+      return null;
+    },
+  };
+}
+
 /** What `src/main.tsx` imports for each page once the page's scripts ran: preloaded by `bootPreload`. */
 export const BOOT_MODULES = {
   box: [source('managed/BoxRoot.tsx'), source('managed/boxEnv.ts')],
   hosted: [source('managed/ManagedRoot.tsx'), source('managed/connect.ts')],
 } as const;
+
+/**
+ * Where the first page's code starts: the root `src/main.tsx` opens for each page. Not `main.tsx` itself, whose chunk
+ * a shared link's page loads too, before it decides it needs none of the app.
+ */
+const bootRoots = (target: 'box' | 'hosted', fixtures: boolean): string[] =>
+  fixtures ? [source('app/App.tsx')] : [...BOOT_MODULES[target], source('i18n/provider.tsx')];
 
 /**
  * The fonts are this origin's own in every build (`src/app/fonts/fonts.css`, WE-05): no Google Fonts. The two files
@@ -199,10 +259,13 @@ export default defineConfig(({ mode, command }) => {
   // in development (Whombat direct-connection.md DC-04, DC-17).
   const directTarget = `http://localhost:${env.WHOMBAT_DIRECT_PORT || Number(env.PORT || 4400) + 80}`;
   const directProxy = { '/v1/direct': { target: directTarget, changeOrigin: true, ws: true } };
+  const boot = bootModules(bootRoots(target, Boolean(env.VITE_FIXTURES)));
 
   return {
     plugins: [
       noFixtureMode({ lazyDemo: target === 'hosted' }),
+      lazyWordParts(),
+      boot.plugin,
       react(),
       themeNoFlash(),
       preloadFonts(),
@@ -250,7 +313,7 @@ export default defineConfig(({ mode, command }) => {
       sourcemap: false,
       rolldownOptions: {
         output: {
-          codeSplitting: CODE_SPLITTING,
+          codeSplitting: codeSplitting(boot.has),
           // Merging small shared groups can leave two chunks importing each other with no loop in the source, and
           // then a module can run before one it reads from: a blank page (`styles` still undefined). Rolldown then
           // keeps every module running in source order, for about 4% more gzip (docs/app/decisions/web-efficiency.md).

@@ -388,7 +388,7 @@ function RecentRuns({
 }) {
   const { data, error, isPending, refetch } = useAutomationRuns({
     params: { burrow },
-    query: { automation: automationId, limit: 10 },
+    query: { automation: automationId, limit: 10, summary: true },
   });
   const navigate = useNavigateHref();
   const { t, tag } = useWebI18n();

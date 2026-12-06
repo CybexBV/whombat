@@ -76,7 +76,6 @@ import {
   type DeskShowPatch,
   type DeskWidgetRef,
   type DeskWidgetSpec,
-  type DeskWidgetView,
   deskAttentionFor,
   deskBox,
   deskCalmWords,
@@ -186,6 +185,7 @@ import {
   defaultBoxRecord,
   forgetScreen,
   layoutRefusal,
+  onScreenChanges,
   outputScreenId,
   revokeScreenDevice,
   ScreenStore,
@@ -229,7 +229,14 @@ import { isAccountRef } from './widgets/accounts';
 import { deskCatalog, homeWidgetsGroup, ownGroup, serverGroups } from './widgets/catalog';
 import { type ScreenHomeWidget, screenHomeWidgets } from './widgets/home';
 import { catalogFor, screenDetailFor, viewsFor, withHiddenWidgets } from './widgets/older-apps';
-import { type GlanceFacts, pictureKey, screenViews, viewPictures, WidgetResolver } from './widgets/resolve';
+import {
+  type GlanceFacts,
+  pictureKey,
+  rememberScreenPictures,
+  type ScreenPictures,
+  screenViews,
+  WidgetResolver,
+} from './widgets/resolve';
 import { createThingWidgets } from './widgets/things';
 import type { Resolved, ScreenRecord, ScreensApi, ThingWidgets, WidgetCtx } from './widgets/types';
 
@@ -355,6 +362,7 @@ export interface DeskServiceOptions {
 
 /** How long Settings' live preview waits for a widget never read (`desk.screen.views`); the box's state never waits. */
 export const SCREEN_VIEWS_WAIT_MS = 3_000;
+const SCREEN_VIEW_INPUTS_KEEP_MS = 25_000;
 /** How long a screen elsewhere's state waits for a widget never read. */
 export const SCREEN_DRAW_WAIT_MS = 1_500;
 /** The pictures a screen was last drawn with are what it may load this long; then they're worked out again. */
@@ -373,6 +381,7 @@ interface ReportedOutput {
 
 interface GlanceCache {
   personId: string;
+  burrowId: string;
   place: DeskPlace | null;
   full: FullGlance | null;
   /** What is new for the person in the burrow's scans, and whether the view is away (desk-found.md DF-03, DF-04). */
@@ -394,7 +403,8 @@ export class DeskService {
   /** Where the screen is paired, as last read (undefined before the first read): Talk's `place()` asks it often. */
   #paired: { burrowId: string; personId: string } | null | undefined = undefined;
   #dirty = false;
-  #building: { personId: string; promise: Promise<GlanceCache> } | null = null;
+  #viewsDirty = false;
+  #building: { personId: string; burrowId: string; promise: Promise<GlanceCache> } | null = null;
   #serial: Promise<unknown> = Promise.resolve();
   readonly #timers = new Set<NodeJS.Timeout>();
   readonly #offFrames: () => void;
@@ -444,7 +454,7 @@ export class DeskService {
   /** Each screen's time zone as last read (`#zoneFor`). */
   readonly #zones = new Map<string, { at: number; zone: string | null }>();
   /** Per screen, the pictures its views named when last drawn, for the lock view they were drawn for (DK-142). */
-  readonly #shown = new Map<string, { view: DeskCalmView; at: number; pictures: ReadonlySet<string> }>();
+  readonly #shown = new Map<string, ScreenPictures>();
   /** The outputs the box's page reported last, and the burrow its screens are in (DK-147). */
   #outputs: { burrowId: string | null; list: ReportedOutput[] } | null = null;
   /** Each burrow's screens as last read, for the state's grid (read again with the glance's age, or after a change). */
@@ -496,11 +506,10 @@ export class DeskService {
       wanted: () => this.cameraWanted(this.#now()),
       warn: (message, err) => services.log.warn({ err: String(err) }, message),
     });
-    // Something changed on the person's Home: read the glance again soon (DK-S10).
-    this.#offFrames = services.bus.onFrame((frame) => {
-      const person = this.#cache?.personId;
-      if (person && frame.topic === topics.me(person) && frame.event.type === 'home.changed')
-        this.#dirty = true;
+    this.#offFrames = onScreenChanges(services, this.#resolver, (match, homeChanged) => {
+      if (!((this.#building && match(this.#building)) || (this.#cache && match(this.#cache)))) return;
+      this.#viewsDirty = true;
+      if (homeChanged) this.#dirty = true;
     });
     // Language changed: drop the cached glance so the desk screen switches immediately.
     this.#offLocale = onLocaleChange(services, () => {
@@ -684,14 +693,18 @@ export class DeskService {
     };
   }
 
-  /** The glance for the paired person: the cached one (read again in the background when old), else a fresh one. */
-  async glanceFor(row: Pick<DeskRow, 'burrowId' | 'personId'>): Promise<GlanceCache> {
+  async glanceFor(row: Pick<DeskRow, 'burrowId' | 'personId'>, preview = false): Promise<GlanceCache> {
+    if (preview && this.#viewsDirty && this.#building?.personId === row.personId)
+      await this.#building.promise.catch(() => null);
     const cached = this.#cache;
     if (cached && cached.personId === row.personId) {
-      if (this.#dirty || this.#now() - cached.at >= GLANCE_MAX_AGE_MS)
+      const maxAge = preview ? SCREEN_VIEW_INPUTS_KEEP_MS : GLANCE_MAX_AGE_MS;
+      if ((preview ? this.#viewsDirty : this.#dirty) || this.#now() - cached.at >= maxAge) {
+        if (preview) return this.#rebuild(row);
         void this.#rebuild(row).catch((err) =>
           this.services.log.warn({ err: String(err) }, 'desk: the glance wasn’t read'),
         );
+      }
       return cached;
     }
     return this.#rebuild(row);
@@ -707,6 +720,7 @@ export class DeskService {
     const promise = (async () => {
       if (before) await before.promise.catch(() => null);
       this.#dirty = false;
+      this.#viewsDirty = false;
       const place = await this.placeOf(row);
       // A part of Home that fails keeps the last glance (or an empty one): the screen still shows the clock.
       const last = this.#cache?.personId === row.personId ? this.#cache.full : null;
@@ -742,13 +756,21 @@ export class DeskService {
             return lastFound;
           })
         : null;
-      const next = { personId: row.personId, place, full, found, calm, at: this.#now() };
+      const next = {
+        personId: row.personId,
+        burrowId: row.burrowId,
+        place,
+        full,
+        found,
+        calm,
+        at: this.#now(),
+      };
       this.#cache = next;
       return next;
     })().finally(() => {
       if (this.#building?.promise === promise) this.#building = null;
     });
-    this.#building = { personId: row.personId, promise };
+    this.#building = { personId: row.personId, burrowId: row.burrowId, promise };
     return promise;
   }
 
@@ -2019,7 +2041,7 @@ export class DeskService {
         message,
       );
     const views = screenViews(specs, resolved, view, (message, id) => warn(message, id), ctx.locale);
-    this.#rememberShown(record.id, view, ctx.now.getTime(), views);
+    rememberScreenPictures(this.#shown, record.id, view, ctx.now.getTime(), views);
     return screenGrid({
       record,
       layout,
@@ -2200,19 +2222,6 @@ export class DeskService {
     return { calm, grid };
   }
 
-  /** The pictures a screen's views name now, kept with the lock view they were drawn for. */
-  #rememberShown(
-    id: string,
-    view: DeskCalmView,
-    at: number,
-    views: readonly DeskWidgetView[],
-  ): ReadonlySet<string> {
-    const pictures = viewPictures(views);
-    if (this.#shown.size >= 64 && !this.#shown.has(id)) this.#shown.clear();
-    this.#shown.set(id, { view, at, pictures });
-    return pictures;
-  }
-
   /**
    * Whether the screen's views, as its lock lets it show them now, name this picture: those it was last drawn with (for
    * the same lock view, within `SCREEN_PICTURES_FRESH_MS`), else those worked out now from what's kept.
@@ -2233,15 +2242,11 @@ export class DeskService {
       deskLayoutWidgets(trying?.layout ?? record.layout),
       this.#spotlights.of(record.id, now.getTime()),
       DESK_SCREEN_VIEWS_MAX,
-    );
+    ).filter((spec) => spec.type !== 'software');
     const ctx = this.#widgetCtx(at.place, now);
     const resolved = await this.#resolver.resolve(ctx, specs, this.#factsOf(at.cache, at.place, now), 0);
-    return this.#rememberShown(
-      record.id,
-      view,
-      now.getTime(),
-      screenViews(specs, resolved, view, undefined, ctx.locale),
-    ).has(key);
+    const views = screenViews(specs, resolved, view, undefined, ctx.locale);
+    return rememberScreenPictures(this.#shown, record.id, view, now.getTime(), views).has(key);
   }
 
   /**
@@ -2522,7 +2527,7 @@ export class DeskService {
   ): Promise<DeskScreenViews> {
     const target = await this.#screensTarget(principal);
     const record = await this.#recordOf(target, input.screen);
-    const cache = await this.glanceFor({ burrowId: target.burrowId, personId: target.id });
+    const cache = await this.glanceFor({ burrowId: target.burrowId, personId: target.id }, true);
     const place = cache.place;
     if (!place) throw noOwnAssistant();
     const now = this.services.clock();

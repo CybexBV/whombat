@@ -4,7 +4,7 @@
  * the inbox row and the push follow in the background, and `background.settle()` (shutdown, tests) waits for them.
  */
 import type { PushPayload, RealtimeEvent } from '@whombat/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { notifications, outbox } from '../db/schema/index';
@@ -80,10 +80,11 @@ describe('post-commit work in the background (SV-02)', () => {
     }
   });
 
-  it('writes each frame’s outbox row once, publishes the frame as stored, and prunes rows after a day (SV-05)', async () => {
+  it('publishes committed frames directly without writing outbox rows, and drainOutbox still prunes legacy rows', async () => {
+    const beforeOutbox = await t.services.db.select({ id: outbox.id }).from(outbox);
     const seen: BusFrame[] = [];
     const off = t.services.bus.onFrame((f) => {
-      if (f.outboxId !== null) seen.push(f);
+      seen.push(f);
     });
     try {
       const res = await t.commit(IDS.mara, sendMessage, {
@@ -95,44 +96,30 @@ describe('post-commit work in the background (SV-02)', () => {
       off();
     }
     expect(seen.length).toBeGreaterThan(0);
-    const rows = await t.services.db
-      .select()
-      .from(outbox)
-      .where(
-        inArray(
-          outbox.id,
-          seen.map((f) => f.outboxId as number),
-        ),
-      );
-    expect(rows).toHaveLength(seen.length);
     for (const frame of seen) {
-      const row = rows.find((r) => r.id === frame.outboxId);
-      expect(row?.publishedAt).toBeNull();
-      expect({ topic: frame.topic, event: frame.event, eventId: frame.eventId }).toEqual({
-        topic: row?.topic,
-        event: row?.event,
-        eventId: row?.eventId,
-      });
-      expect(frame.at).toBe(row?.createdAt.toISOString());
+      expect(frame.outboxId).toBeNull();
     }
-    // A day later they go; newer ones stay.
-    await t.services.db.execute(
-      sql`update outbox set created_at = created_at - interval '25 hours' where id in (${sql.join(
-        seen.map((f) => sql`${f.outboxId}`),
-        sql`, `,
-      )})`,
-    );
+    const afterOutbox = await t.services.db.select({ id: outbox.id }).from(outbox);
+    expect(afterOutbox.length).toBe(beforeOutbox.length);
+
+    // Legacy rows from before direct bus fan-out are still pruned once older than a day.
+    const [legacy] = await t.services.db
+      .insert(outbox)
+      .values({
+        topic: 'burrow:legacy',
+        event: { type: 'home.changed' },
+        eventId: 'evt_legacy_outbox_prune',
+        createdAt: new Date(Date.now() - 25 * 60 * 60_000),
+      })
+      .returning({ id: outbox.id });
+    expect(legacy).toBeDefined();
+    if (!legacy) return;
     const pruned = await t.services.pipeline.drainOutbox();
-    expect(pruned.deleted).toBeGreaterThanOrEqual(seen.length);
+    expect(pruned.deleted).toBeGreaterThanOrEqual(1);
     const left = await t.services.db
       .select({ id: outbox.id })
       .from(outbox)
-      .where(
-        inArray(
-          outbox.id,
-          seen.map((f) => f.outboxId as number),
-        ),
-      );
+      .where(inArray(outbox.id, [legacy.id]));
     expect(left).toEqual([]);
   });
 });

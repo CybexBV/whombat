@@ -18,7 +18,7 @@ import {
 import { JsonObject, Timestamp } from '../domain/common.js';
 import { TrackerItemId, TrackerItemKind } from '../domain/tracker.js';
 import { AutomationPlanId, ConnectionId, ConversationId, PrincipalId } from '../ids.js';
-import { BurrowParam, endpoint, limitQuery, NumberParam } from './endpoint.js';
+import { BurrowParam, endpoint, limitQuery, NumberParam, QueryBool } from './endpoint.js';
 
 const B = z.object({ burrow: BurrowParam });
 const A = B.extend({ id: AutomationId });
@@ -130,6 +130,7 @@ export const automationEndpoints = {
     path: '/burrows/:burrow/automations',
     summary: 'Automations in the burrow, with their live trigger and last run.',
     params: B,
+    query: z.object({ view: z.enum(['summary', 'full']).optional() }).optional(),
     response: z.object({ automations: z.array(Automation) }),
   }),
   templates: endpoint({
@@ -290,6 +291,7 @@ export const automationEndpoints = {
       automation: AutomationId.optional(),
       status: AutomationRunStatus.optional(),
       limit: limitQuery(30),
+      summary: QueryBool.optional(),
     }),
     response: z.object({ runs: z.array(AutomationRun) }),
   }),

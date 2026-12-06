@@ -110,8 +110,11 @@ const invalid = (error: string): DecodeResult<ApplianceMessage> => ({ ok: false,
  * A CONTROL payload from the appliance, as protocol's `decodeApplianceMessage` reads it (the same checks and answers),
  * with the lean schema, and a second, tolerant try for a known message that failed it.
  */
-export function decodeControl(payload: Uint8Array): DecodeResult<ApplianceMessage> {
-  if (payload.length > SESSION_MAX_CONTROL_BYTES) return invalid('too large');
+export function decodeControl(
+  payload: Uint8Array,
+  maxBytes: number = SESSION_MAX_CONTROL_BYTES,
+): DecodeResult<ApplianceMessage> {
+  if (payload.length > maxBytes) return invalid('too large');
   let raw: unknown;
   try {
     raw = JSON.parse(utf8.decode(payload));
