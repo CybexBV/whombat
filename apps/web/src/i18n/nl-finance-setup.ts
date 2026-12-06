@@ -21,8 +21,15 @@ export const NL_FINANCE_SETUP = {
     'Importeer nieuwere van {account}, zodat de betalingen gekoppeld kunnen worden.',
   'fin.setup.opening_balance': 'Bestond {business} al vóór {day}?',
   'fin.setup.opening_balance.line':
-    'Importeer dan de export van je boekhouder (auditfile) die opent op {day}, zodat de boeken met die beginstand beginnen.',
+    'Importeer dan de export van je accountant (auditfile) die opent op {day}, zodat de boeken met die beginstand beginnen.',
+  'fin.setup.opening_balance.lineOwn':
+    'Importeer dan de export (auditfile) van je eerdere boeken die opent op {day}, zodat de boeken met die beginstand beginnen.',
+  'fin.setup.opening_balance.lineCsv':
+    'Importeer dan de beginstand per {day} die je accountant stuurt (een CSV), zodat de boeken vanaf daar beginnen.',
+  'fin.setup.opening_balance.lineCsvOwn':
+    'Importeer dan je beginstand per {day} als CSV, zodat de boeken vanaf daar beginnen.',
   'fin.setup.earlier_returns': 'Heeft je accountant de aangifte over {periods} voor {business} gedaan?',
+  'fin.setup.earlier_returnsOwn': 'Heb je de aangifte over {periods} voor {business} gedaan?',
   'fin.setup.earlier_returns.line':
     'Importeer dan die aangiftes, zodat Whombat verder telt vanaf wat is aangegeven.',
   'fin.setup.periods': '{first} t/m {last}',

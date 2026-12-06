@@ -227,7 +227,7 @@ export const FINANCE = splitPairs({
   ],
   'finance.card.look.overpayment_suspense': [
     'This payment is more than what is open: the rest is left to sort out with your accountant.',
-    'Deze betaling is hoger dan wat nog openstaat: de rest blijft over om uit te zoeken met je boekhouder.',
+    'Deze betaling is hoger dan wat nog openstaat: de rest blijft over om uit te zoeken met je accountant.',
   ],
   'finance.card.look.vat_unconfirmed': [
     'Confirm how this business files VAT first, or book it yourself.',
@@ -494,7 +494,7 @@ export const FINANCE = splitPairs({
   ],
   'finance.card.explain.title': [
     'Mark a difference with your accountant as explained',
-    'Een verschil met je boekhouder als verklaard markeren',
+    'Een verschil met je accountant als verklaard markeren',
   ],
   'finance.card.explain.question': [
     'Mark this difference as explained?',
@@ -504,7 +504,7 @@ export const FINANCE = splitPairs({
   'finance.card.explain.vat': ['VAT rubric {key} in {period}', 'Btw-rubriek {key} in {period}'],
   'finance.card.explain.amounts': [
     'Whombat {ours} · your accountant {theirs}',
-    'Whombat {ours} · je boekhouder {theirs}',
+    'Whombat {ours} · je accountant {theirs}',
   ],
   'finance.card.explain.text': ['Explanation: {text}', 'Uitleg: {text}'],
   'finance.card.explain.ask': [

@@ -102,7 +102,7 @@ export const NL_FINANCE_PAYMENT_RULES = {
   'fin.ans.customer_paid.hint': 'Geboekt als omzet. Kies de btw erop.',
   'fin.ans.customer_paid.rate': 'Btw op deze betaling',
   'fin.ans.customer_paid.unknown': 'Weet ik niet',
-  'fin.ans.customer_paid.unknownHint': 'Je boekhouder zoekt het uit.',
+  'fin.ans.customer_paid.unknownHint': 'Je accountant zoekt het uit.',
   'fin.ans.supplier_refund': 'Geld terug van een leverancier',
-  'fin.ans.supplier_refund.hint': 'Terug op een categorie, zonder btw. Je boekhouder kijkt het na.',
+  'fin.ans.supplier_refund.hint': 'Terug op een categorie, zonder btw. Je accountant kijkt het na.',
 } as const satisfies Record<keyof typeof EN_FINANCE_PAYMENT_RULES, MessageEntry>;

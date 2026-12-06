@@ -9,12 +9,7 @@ import { FINANCE_TABS, type FinanceTab, type FinanceView } from '@whombat/client
 import { financeFileSource } from '@whombat/client/finance/photo';
 import { useFinanceUpload } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
-import {
-  FINANCE_DOCUMENT_MAX_BYTES,
-  type FinanceAdministration,
-  type FinanceSetupFact,
-  type FinanceStatus,
-} from '@whombat/core';
+import { FINANCE_DOCUMENT_MAX_BYTES, type FinanceAdministration, type FinanceStatus } from '@whombat/core';
 import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronDown, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -90,7 +85,6 @@ export function FinanceHeader({
   admins,
   status,
   todoCount,
-  todoSetup,
 }: {
   burrow: string;
   view: FinanceView;
@@ -101,8 +95,6 @@ export function FinanceHeader({
   status: FinanceStatus | undefined;
   /** To do's count beside its tab; null while unknown. */
   todoCount: number | null;
-  /** Setup facts from To do, used to decide whether the Set up link stays visible. */
-  todoSetup?: readonly FinanceSetupFact[] | undefined;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -142,7 +134,7 @@ export function FinanceHeader({
       </span>
     ) : null;
   const count = todoCount ? <small className={fin.tabCount}>{todoCount}</small> : null;
-  const guide = useGuidedStart(burrow, Boolean(status?.enabled), admins, todoSetup);
+  const guide = useGuidedStart(burrow, Boolean(status?.enabled), admins);
   const setupOpen = guide.setupOpen;
 
   return (

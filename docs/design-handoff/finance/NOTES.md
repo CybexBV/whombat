@@ -52,7 +52,7 @@ Phone width, both themes (`<screen>-phone-<theme>.png`): `finance`, `todo`, `doc
 | 15 | Add is the header’s one filled button and opens a menu: Invoices or receipts (the file picker) and A bank statement (Import with the bank statement chosen). Accountant and setup imports live under Settings → Finance → For your accountant, the guided start (`/finance/setup`) and To do’s setup rows. Add documents stays as the drop zone’s own button on Documents. |
 | 16 | Overview starts with one wait bar: how many things wait (the same number as To do’s tab: rows and cards, each once), a pill per non-empty section and how many documents are still being read, with Start walking To do one card at a time. With nothing waiting it is a calm row, “Nothing waits for you.” |
 | 17 | Overview puts one three-part money picture row above the business cards (Yours to spend, Keep aside, Coming in, with *Why?* unfolding the sum and Coming in opening Open invoices). Under Yours to spend a warning line names what the figure leaves out (a business without a bank balance, accounts without statements) with *Add statements*; an old balance's day sits right beside the figure in the warning colour, and the figure drops its cents. Each business card opens with *Complete up to {day}* (or its one-line blocker), four one-line tiles (In the bank — showing “No euro balance” and the foreign balance when only foreign accounts exist — Result this year, VAT this period, Owed to you · you owe, with long small print folded behind *Why?*), Keep aside for tax (with *Tax bills* and rough estimates labelled), a *Ready for your accountant* checklist with a visible *Download package* button when a return is due within 30 days, and last closed month and who files. |
-| 18 | Coming in sits on Overview below the businesses. Documents that wait for a business are rows in To do (and a choice in the picker), not a card on Overview. |
+| 18 | *Where invoices arrive* (the mailboxes Finance reads) sits on Overview below the businesses. Documents that wait for a business are rows in To do (and a choice in the picker), not a card on Overview. |
 | 19 | To do’s rows carry a kind on the left in mono capitals (INVOICE, CREDIT NOTE, RECEIPT, BANK, BOOKING, ACCOUNTANT, DOCUMENT), the amount right-aligned in cents, and on the right one main button, its likeliest answer, with ⋯ (More answers) holding the rest. A business choice shows the business Whombat thinks likely as that button, else one “Choose…” listing every business. A row’s title opens its page when it has one. The Bank tab’s payments have the same buttons. |
 | 20 | The document page’s right column starts with How Whombat books this: the lines in plain words by name (their codes only with Show account numbers in Settings → Finance), the line to pay or receive under a rule, who proposed it, the payment it will be matched with (green dot) and the four checks as chips. From To do it shows “{i} of {n}” with ‹ › through To do’s documents, and Approve and book opens the next one. |
 | 21 | Reports has four top-level views in one segmented row (a select at phone width), with the period picker, a visible *Download package* button and ⋯ (CSV) at its right: Profit and loss (omitting €0.00 lines), VAT return, Open invoices (Money coming in and Bills to pay), and *For your accountant* (sub-views: Accountant’s list, Account totals, All bookings, With your accountant, and Opgaaf ICP only for a business with EU B2B sales). The business comes from the header. |
@@ -69,12 +69,12 @@ by name only; Settings → Finance has *Show account numbers* (per browser, off 
 | --- | --- | --- |
 | ledger account | category | categorie |
 | VAT code | how VAT is counted | hoe de btw telt |
-| suspense / Vraagposten / for the accountant | To sort out with your accountant | Uitzoeken met je boekhouder |
+| suspense / Vraagposten / for the accountant | To sort out with your accountant | Uitzoeken met je accountant |
 | Decide later hint | It waits in To do until you decide. | Het wacht in Te doen tot je kiest. |
 | current account (owner ↔ BV) | money between you and {business} | geld tussen jou en {business} |
 | current account (bank name placeholder) | Business account | Zakelijke rekening |
 | opening balance | starting figures | beginstand |
-| audit file (XAF) | your accountant’s export (auditfile) | export van je boekhouder (auditfile) |
+| audit file (XAF) | your accountant’s export (auditfile) | export van je accountant (auditfile) |
 | earlier returns | VAT returns already filed | al ingediende btw-aangiftes |
 | Balances (trial balance) | Account totals | Saldi per categorie |
 | draft (Whombat’s proposal) | suggestion | voorstel |
@@ -86,6 +86,8 @@ by name only; Settings → Finance has *Show account numbers* (per browser, off 
 | Assessments | Tax bills | Aanslagen |
 | BANK (row chip) | PAYMENT | BETALING |
 | box 5g | To pay / To claim back | Te betalen / Terug te krijgen |
+| the owner’s accountant | your accountant | je accountant (never *boekhouder*) |
+| KOR | the small-business scheme (KOR) | de kleineondernemersregeling (KOR) |
 
 ## Copy, English and Dutch
 
@@ -147,7 +149,7 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | No month closed yet | Nog geen maand afgesloten |
 | Files officially: {filer} | Doet de officiële aangifte: {filer} |
 | Your accountant | Je accountant |
-| Coming in | Binnenkomend |
+| Where invoices arrive | Waar facturen binnenkomen |
 | Read only: Whombat never sends, moves or marks mail | Alleen lezen: Whombat verstuurt, verplaatst of markeert nooit mail |
 | Label {label} · both businesses | Label {label} · beide bedrijven |
 | checked {n} min ago | {n} min geleden bekeken |
@@ -259,8 +261,8 @@ answers for money in.
 | Undo · Taken back | Terugdraaien · Teruggedraaid |
 | What was this for? · Use this answer | Waar was dit voor? · Dit antwoord gebruiken |
 | A customer paid (the invoice isn’t in Whombat) · Booked as turnover. Choose the VAT on it. | Een klant betaalde (de factuur staat niet in Whombat) · Geboekt als omzet. Kies de btw erop. |
-| 21 % · 9 % · 0 % · I don’t know · Your accountant sorts it out. | 21 % · 9 % · 0 % · Weet ik niet · Je boekhouder zoekt het uit. |
-| A refund from a supplier · Booked back on a category, without VAT. Your accountant checks it. | Geld terug van een leverancier · Terug op een categorie, zonder btw. Je boekhouder kijkt het na. |
+| 21 % · 9 % · 0 % · I don’t know · Your accountant sorts it out. | 21 % · 9 % · 0 % · Weet ik niet · Je accountant zoekt het uit. |
+| A refund from a supplier · Booked back on a category, without VAT. Your accountant checks it. | Geld terug van een leverancier · Terug op een categorie, zonder btw. Je accountant kijkt het na. |
 
 ### 3 · Documents
 
@@ -532,7 +534,7 @@ Open invoices, Balances and With your accountant:
 | Books for your businesses, next to your accountant’s. Only you see them. | Boekhouding voor je bedrijven, naast die van je accountant. Alleen jij ziet die. |
 | In this browser | In deze browser |
 | Show account numbers | Grootboeknummers tonen |
-| Shows your accountant’s number beside each category, like 4210. Only in this browser. | Toont het nummer van je boekhouder bij elke categorie, zoals 4210. Alleen in deze browser. |
+| Shows your accountant’s number beside each category, like 4210. Only in this browser. | Toont het nummer van je accountant bij elke categorie, zoals 4210. Alleen in deze browser. |
 | Keep books in Whombat | Boekhouden in Whombat |
 | Turn it off to hide Finance. Nothing is deleted. | Zet het uit om Financiën te verbergen. Er wordt niets verwijderd. |
 | This Whombat’s disk isn’t encrypted. Your books and payroll files are stored on it as they are, so keep the box somewhere safe. | De schijf van deze Whombat is niet versleuteld. Je boekhouding en loonbestanden staan er zoals ze zijn, dus zet de box op een veilige plek. |

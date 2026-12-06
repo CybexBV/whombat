@@ -1,7 +1,7 @@
 /**
  * Financiën in gewone woorden (Nederlands, informeel “je”): hoe een rekening heet op de schermen van de eigenaar (een
  * categorie, met naam en nooit met nummer), de schakelaar *Grootboeknummers tonen* per browser, het eenvoudige
- * boekingsformulier op de documentpagina en de regels die één ding tegelijk vragen. De weergaven voor de boekhouder
+ * boekingsformulier op de documentpagina en de regels die één ding tegelijk vragen. De weergaven voor de accountant
  * houden de codes en namen van het rekeningschema. Een eigen bestand, zodat `nl-finance.ts` onder de regelgrens blijft.
  */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
@@ -13,7 +13,7 @@ export const NL_FINANCE_PLAIN = {
   'fin.cat.role.vat_payable': 'Te betalen btw',
   'fin.cat.role.vat_receivable': 'Terug te krijgen btw',
   'fin.cat.role.vat_reverse_charge': 'Btw verlegd naar jou',
-  'fin.cat.role.suspense': 'Uitzoeken met je boekhouder',
+  'fin.cat.role.suspense': 'Uitzoeken met je accountant',
   'fin.cat.role.opening_balance': 'Beginstand',
   'fin.cat.role.rounding': 'Afronding',
   'fin.cat.role.current_account': 'Geld tussen jou en je bedrijf',
@@ -77,7 +77,7 @@ export const NL_FINANCE_PLAIN = {
   'fin.plain.browser': 'In deze browser',
   'fin.plain.numbers': 'Grootboeknummers tonen',
   'fin.plain.numbersLine':
-    'Toont het nummer van je boekhouder bij elke categorie, zoals 4210. Alleen in deze browser.',
+    'Toont het nummer van je accountant bij elke categorie, zoals 4210. Alleen in deze browser.',
   'fin.plain.readInvoice': 'Gelezen uit de factuur',
   'fin.plain.readReceipt': 'Gelezen uit de bon',
   'fin.plain.category': 'Categorie',

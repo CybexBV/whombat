@@ -179,7 +179,7 @@ export function fixturePeriodReadiness(
   world: World,
   admin: FinanceAdministration,
   period: string,
-  options: { filed: boolean; toReview?: number },
+  options: { filed: boolean; toReview?: number; vatGuesses?: number },
 ): FinancePeriodReadiness {
   const { from, to } = periodRange(period);
   const banks = world.banks.filter((b) => b.administrationId === admin.id);
@@ -221,8 +221,9 @@ export function fixturePeriodReadiness(
   const reviewLines = options.toReview ?? (admin.id === HOLD ? 2 : 0);
   const hasAccountantFigures = admin.id === HOLD;
   const differencesOpen = admin.id === HOLD ? 1 : 0;
-  // Builder D seam: show guessed VAT bookings when showcase switch is on (or for Holding when showcase is active).
-  const vatGuesses = isShowcaseOn() && admin.id === HOLD ? 2 : 0;
+  // The VAT return's own count of bookings whose VAT is a guess, as the server counts both the same way; else the
+  // showcase switch's two for Holding.
+  const vatGuesses = options.vatGuesses ?? (isShowcaseOn() && admin.id === HOLD ? 2 : 0);
   const ready =
     banks.length > 0 &&
     statementsCovered &&
@@ -261,9 +262,10 @@ export function enrichFixtureOverviewFigures(
     items: readonly OpenItem[];
     isFiled: (period: string) => boolean;
     toReview: number;
+    vatGuesses?: number;
   },
 ): FinanceBusinessFigures {
-  const { today, items, isFiled, toReview } = options;
+  const { today, items, isFiled, toReview, vatGuesses } = options;
 
   // Foreign-currency bank accounts (bug fix for EUR business with foreign accounts).
   const otherCurrencies = foreignBankBalances(world, admin);
@@ -336,7 +338,9 @@ export function enrichFixtureOverviewFigures(
         admin.id,
         fixturePeriodReadiness(world, admin, candidate, {
           filed: false,
-          toReview: candidate === currPeriod ? toReview : admin.id === HOLD ? 1 : 0,
+          // The VAT return's own lines to decide, as Reports → VAT return counts them for the same period.
+          toReview,
+          ...(vatGuesses !== undefined ? { vatGuesses } : {}),
         }),
       );
       break;

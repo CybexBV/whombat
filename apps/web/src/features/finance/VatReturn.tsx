@@ -229,15 +229,23 @@ export function VatReturn({
           </span>
         </Notice>
       ) : null}
-      {/* Bookings left for the accountant with the invoice's own VAT: their VAT is counted, but only as a guess. */}
-      {report.vatGuesses ? (
+      {/* Bookings left for the accountant with the invoice's own VAT: their VAT is counted, but only as a guess. The
+          checklist below says so itself when it shows. */}
+      {report.vatGuesses && !filingView.data?.readiness ? (
         <Notice>
           <span data-vat-guesses={report.vatGuesses}>{fmt.tp('fin.vatGuesses', report.vatGuesses)}</span>
         </Notice>
       ) : null}
-      {/* Ready for your accountant checklist for this period (minor 109+), including open periods. */}
+      {/* Ready for your accountant checklist for this period (minor 109+), including open periods; the page's bar
+          already has the period's Download package. */}
       {filingView.data?.readiness ? (
-        <PeriodReadiness burrow={burrow} admin={admin} readiness={filingView.data.readiness} fmt={fmt} />
+        <PeriodReadiness
+          burrow={burrow}
+          admin={admin}
+          readiness={filingView.data.readiness}
+          packageButton={false}
+          fmt={fmt}
+        />
       ) : null}
       {/* A return marked filed stays in view after its period went over to KOR or exemption; without one, the panel
           shows nothing for such a period. */}

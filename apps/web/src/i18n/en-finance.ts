@@ -177,7 +177,7 @@ export const EN_FINANCE = {
   'fin.ov.stagingCount': { one: '1 document', other: '{n} documents' },
   'fin.ov.stagingLine':
     'Whombat can’t tell which business these are for. Choose one for each and they carry on.',
-  'fin.ov.coming': 'Coming in',
+  'fin.ov.coming': 'Where invoices arrive',
   'fin.ov.comingLine': 'Read only: Whombat never sends, moves or marks mail',
   'fin.ov.mailLabel': 'Label {label} · {businesses}',
   'fin.ov.checked': 'checked {ago}',
@@ -1261,7 +1261,7 @@ export const EN_FINANCE = {
   'fin.pays.noMatch': 'No open invoice matches that search.',
   'fin.pays.takenByDraft': 'A draft of {date} pays this',
   'fin.pays.partPayment': '{paid} of {open} · {stays} stays open',
-  'fin.pays.overpayment': 'Pays {applied} · {rest} on suspense',
+  'fin.pays.overpayment': 'Pays {applied} · {rest} to sort out with your accountant',
   'fin.pays.due': 'Due {date}',
   'fin.pays.showing': 'Showing {shown} of {total}. Search to find another.',
   'fin.pays.unbookedFirst': 'Probably invoice {number}: book this document first, then pay it here.',
@@ -1310,7 +1310,7 @@ export const EN_FINANCE = {
   'fin.biz.vatFiling.kor': 'no, KOR',
   'fin.biz.vatFiling.exempt': 'no, wholly exempt',
   'fin.biz.vatFilingHint':
-    'A business with some taxed sales, 0 % exports, EU supplies or only reverse-charged sales files returns (yes). KOR means registered for KOR.',
+    'Yes, if it charges VAT, sells at 0 % abroad, or sells with the VAT shifted to the customer. KOR is the small-business scheme (kleineondernemersregeling): no VAT on its sales and no returns.',
   'fin.biz.vatNoDueDates': 'Whombat will stop showing VAT due dates for this business.',
   'fin.biz.vatKorWarning':
     'Whombat can’t keep these books right yet: it handles KOR and exemption later. Your accountant corrects them until then, so book a purchase from its KOR or exempt months at its full amount: in Edit draft, set its VAT to none and add the VAT to the cost, or leave it to your accountant’s answer. When this business leaves KOR or the exemption, change it here at once.',

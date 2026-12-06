@@ -166,6 +166,7 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.ready.openTodo': 'Open To do',
   'fin.ready.openCompare': 'Compare',
   'fin.ready.openImport': 'Import',
+  'fin.ready.openVatReturn': 'Open the VAT return',
   // Simpler Reports (4 views + accountant sub-views + visible package button + VAT fold)
   'fin.rep.group.accountant': 'For your accountant',
   'fin.rep.sub.label': 'Accountant views',
@@ -179,5 +180,6 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.rep.packageBtn': 'Download package',
   'fin.vf.accountingDetails': 'Accounting details',
   'fin.vf.accountingDetailsHide': 'Hide accounting details',
-  'fin.vf.previewSummary': 'Marking this filed prepares the settlement booking for {day}.',
+  'fin.vf.previewSummary':
+    'Once you mark it filed, Whombat suggests the booking of the VAT you pay or get back, on {day}.',
 } as const;

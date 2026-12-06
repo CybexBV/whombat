@@ -894,6 +894,7 @@ export function createFinanceFixtures(
           const vat = (await read(f.reportsVat, { period: vatPeriodOf(day, a.vatPeriod) })) as {
             rubrics: VatRubricRow[];
             toReview: unknown[];
+            vatGuesses?: number;
           };
           const open = (await read(f.reportsOpenItems, {})) as { items: OpenItem[] };
           // Trading claims VAT back this quarter, as the mock has it; Holding pays what its return says.
@@ -923,6 +924,7 @@ export function createFinanceFixtures(
                   items: open.items,
                   isFiled: (p) => vatFiling.isFiled(a.id, p),
                   toReview: a.id === TRADE ? 0 : vat.toReview.length,
+                  ...(vat.vatGuesses !== undefined ? { vatGuesses: vat.vatGuesses } : {}),
                 },
               )
             : figures;
@@ -1912,7 +1914,14 @@ export function createFinanceFixtures(
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));
       // The VAT return, from financeFixtureVatFiling.ts.
       case f.vatFiling.id: {
-        const v = vatFiling.view(q('administrationId') as string, q('period') as string, today());
+        const adminId = q('administrationId') as string;
+        const period = q('period') as string;
+        // The checklist's VAT lines to decide are the return's own, counted as the overview counts them.
+        const vat = (await (
+          await answer(f.reportsVat, {}, new URLSearchParams({ administrationId: adminId, period }), req)
+        ).json()) as { toReview?: unknown[]; vatGuesses?: number };
+        const toReview = adminId === TRADE ? 0 : (vat.toReview?.length ?? 0);
+        const v = vatFiling.view(adminId, period, today(), toReview, vat.vatGuesses);
         return v ? json(v) : notFound();
       }
       case f.vatFile.id:

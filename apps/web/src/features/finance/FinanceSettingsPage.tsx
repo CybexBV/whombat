@@ -13,7 +13,6 @@ import {
   useFinanceChart,
   useFinanceMailSources,
   useFinancePeriods,
-  useFinanceTodo,
 } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useBootstrap, useConnectors, useSessionProtocol } from '@whombat/client/react';
@@ -25,7 +24,7 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { fiscalYearOf, isNoVatScheme, vatSchemeOn, vatSchemeRefDay } from '@whombat/core/finance';
-import { FINANCE_AI_READING_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_AI_READING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import {
   Book,
   Building2,
@@ -45,6 +44,7 @@ import { useNow } from '../messaging/useRoom';
 import { SplitNudgeBanner } from '../unified/PurposePicker';
 import { AccountNumbersSetting } from './AccountNumbersSetting';
 import { AiReadingSection } from './AiReadingSection';
+import { useAccountLabel, useAccountNumbers } from './accountNames';
 import { BankLinkSettings } from './BankLink';
 import { BankRulesSection } from './BankRulesSection';
 import { BusinessForm } from './BusinessForm';
@@ -88,15 +88,11 @@ function FinanceSettings({ burrow }: { burrow: string }) {
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   const protocol = useSessionProtocol();
   const aiReadingOn = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
-  const todoBox = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const toggle = useFinanceChange(burrow, f.setEnabled);
   const enabled = status.data?.enabled ?? false;
   const admins = useFinanceAdministrations(status.data?.enabled ? { params: { burrow } } : null);
   const list = admins.data?.administrations ?? [];
-  const todo = useFinanceTodo(
-    enabled && todoBox && list.length > 0 ? { params: { burrow }, query: { limit: 1 } } : null,
-  );
-  const guide = useGuidedStart(burrow, enabled, list, todo.data?.setup);
+  const guide = useGuidedStart(burrow, enabled, list);
   if (!status.available) return null;
   return (
     <div className={fin.settings} data-finance-settings="">
@@ -466,19 +462,25 @@ function BankRow({
   // The same list the accounts row reads, so one request serves both.
   const accounts = useFinanceChart(burrow, bank.administrationId);
   const account = accounts.data?.accounts.find((a) => a.code === bank.accountCode);
+  const label = useAccountLabel();
+  const numbers = useAccountNumbers();
   return (
-    <div className={cx(fin.row, first && fin.first)}>
+    <div className={cx(fin.row, first && fin.first)} data-settings-bank={bank.id}>
       <span className={fin.ic}>
         <Icon icon={Landmark} size={17} />
       </span>
       <div className={fin.tx}>
         <b>{ibanGroups(bank.iban)}</b>
         <small>
-          {t('fin.set.bankLine', {
-            business: admin?.name ?? '',
-            name: bank.name,
-            account: account ? `${account.code} ${account.name}` : bank.accountCode,
-          })}
+          {/* The category by name, its number only with this browser's Show account numbers on; while the chart
+              isn't known, a bare number only then too. */}
+          {account || numbers
+            ? t('fin.set.bankLine', {
+                business: admin?.name ?? '',
+                name: bank.name,
+                account: account ? label(account) : bank.accountCode,
+              })
+            : t('fin.set.bankLineShort', { business: admin?.name ?? '', name: bank.name })}
         </small>
       </div>
       <button type="button" className={cx(fin.btn, fin.small)} onClick={onChange}>

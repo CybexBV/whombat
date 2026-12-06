@@ -22,6 +22,7 @@ import { Info } from 'lucide-react';
 import { Fragment } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useAccountLabel, useAccountNumbers } from './accountNames';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
 import { Ledger } from './Ledger';
@@ -46,6 +47,9 @@ export function ProfitLoss({
 }) {
   const { t } = fmt;
   const refused = useRefusalWords();
+  // The owner's report: categories by name, with their numbers only when this browser shows them.
+  const numbers = useAccountNumbers();
+  const label = useAccountLabel();
   const trial = useFinanceTrialBalance({
     params: { burrow },
     query: { administrationId: admin.id, from, to },
@@ -91,8 +95,15 @@ export function ProfitLoss({
             }
           }}
         >
-          <td className={fin.code}>{r.code}</td>
-          <td>{r.name}</td>
+          {/* Four columns either way, so a category's lines open under it in the same columns. */}
+          {numbers ? (
+            <>
+              <td className={fin.code}>{r.code}</td>
+              <td>{r.name}</td>
+            </>
+          ) : (
+            <td colSpan={2}>{label(r)}</td>
+          )}
           <td />
           <td className={fin.num}>{fmt.money(r.amount, c)}</td>
         </tr>
@@ -145,8 +156,14 @@ export function ProfitLoss({
           <table className={fin.tbl}>
             <thead>
               <tr>
-                <th>{t('fin.rep.account')}</th>
-                <th />
+                {numbers ? (
+                  <>
+                    <th>{t('fin.rep.account')}</th>
+                    <th />
+                  </>
+                ) : (
+                  <th colSpan={2}>{t('fin.plain.category')}</th>
+                )}
                 <th />
                 <th className={fin.num}>{t('fin.rep.col.amount')}</th>
               </tr>

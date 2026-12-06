@@ -119,7 +119,8 @@ export const EN_FINANCE_VAT_FILING = {
   'fin.vf.fiveG': 'Box 5g as filed, in whole euros',
   'fin.vf.fiveGHint': 'From your books: {amount}. A minus is VAT you get back.',
   'fin.vf.wholeEuros': 'Use whole euros.',
-  'fin.vf.suspense': '{amount} differs from your books. It goes to suspense for your accountant to place.',
+  'fin.vf.suspense':
+    '{amount} differs from your books. Whombat keeps it apart to sort out with your accountant.',
   'fin.vf.quietTitle': 'Bank accounts without statements to the end',
   'fin.vf.quiet': 'No movement on {account} after {day}',
   'fin.vf.quietNone': 'No movement on {account} in this period',

@@ -2,7 +2,7 @@
  * De eerste gokken van Finance en antwoorden voor veel tegelijk (Nederlands, informeel “je”): de nieuwere keuzes op de
  * leverancierskaarten, waar een voorstel vandaan komt en *Alle voorstellen gebruiken*; de groep bonnetjes en
  * *Zakelijke pas*; hoe een bon betaald is op het formulier; waarom Whombat bij “Welk bedrijf?” ergens naar neigt; en de
- * boekingen waarvan de btw een gok is voor je boekhouder. Een eigen bestand, zodat `nl-finance.ts` onder de regelgrens
+ * boekingen waarvan de btw een gok is voor je accountant. Een eigen bestand, zodat `nl-finance.ts` onder de regelgrens
  * blijft.
  */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
@@ -95,8 +95,8 @@ export const NL_FINANCE_GUESSES = {
     other: 'De {n} vorige facturen waren privé',
   },
   'fin.vatGuesses': {
-    one: 'Bij 1 boeking is de btw een gok die je boekhouder nakijkt.',
-    other: 'Bij {n} boekingen is de btw een gok die je boekhouder nakijkt.',
+    one: 'Bij 1 boeking is de btw een gok die je accountant nakijkt.',
+    other: 'Bij {n} boekingen is de btw een gok die je accountant nakijkt.',
   },
   'fin.acct.vatGuess': 'Btw is een gok',
 } as const satisfies Record<keyof typeof EN_FINANCE_GUESSES, MessageEntry>;

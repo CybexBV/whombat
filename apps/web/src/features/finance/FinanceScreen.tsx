@@ -12,12 +12,7 @@ import { useFinanceAdministrations, useFinanceTodo } from '@whombat/client/finan
 import { todoCountsShown, todoTotal } from '@whombat/client/finance/review';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useSessionProtocol } from '@whombat/client/react';
-import type {
-  FinanceAdministration,
-  FinanceSetupFact,
-  FinanceStatus,
-  FinanceTodoCounts,
-} from '@whombat/core';
+import type { FinanceAdministration, FinanceStatus, FinanceTodoCounts } from '@whombat/core';
 import {
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -155,20 +150,12 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch, review
           admins={admins}
           status={data}
           todoCount={todoCount}
-          todoSetup={todo.data?.setup}
         />
       )}
       {!data ? (
         <div className={fin.body} aria-busy="true" />
       ) : noBusiness ? (
-        <GuidedStart
-          burrow={burrow}
-          admins={admins}
-          status={data}
-          counts={counts}
-          todoSetup={todo.data?.setup}
-          fmt={fmt}
-        />
+        <GuidedStart burrow={burrow} admins={admins} counts={counts} fmt={fmt} />
       ) : dossierId ? (
         <DossierScreen key={dossierId} burrow={burrow} dossierId={dossierId} admins={admins} />
       ) : review && todoBox ? (
@@ -183,7 +170,6 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch, review
           onSearch={onSearch}
           todoBox={todoBox}
           counts={counts}
-          todoSetup={todo.data?.setup}
           fmt={fmt}
         />
       )}
@@ -208,7 +194,6 @@ function TabBody({
   onSearch,
   todoBox,
   counts,
-  todoSetup,
   fmt,
 }: {
   burrow: string;
@@ -219,22 +204,12 @@ function TabBody({
   onSearch: (next: FinanceSearch) => void;
   todoBox: boolean;
   counts: FinanceTodoCounts | null;
-  todoSetup: readonly FinanceSetupFact[] | undefined;
   fmt: FinanceFormat;
 }) {
   const props = { burrow, admins, search, onSearch };
   switch (tab) {
     case 'setup':
-      return (
-        <GuidedStart
-          burrow={burrow}
-          admins={admins}
-          status={status}
-          counts={counts}
-          todoSetup={todoSetup}
-          fmt={fmt}
-        />
-      );
+      return <GuidedStart burrow={burrow} admins={admins} counts={counts} fmt={fmt} />;
     case 'overview':
       return (
         <Overview

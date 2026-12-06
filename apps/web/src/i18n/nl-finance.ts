@@ -175,7 +175,7 @@ export const NL_FINANCE = {
   'fin.ov.stagingCount': { one: '1 document', other: '{n} documenten' },
   'fin.ov.stagingLine':
     'Whombat kan niet zien voor welk bedrijf deze zijn. Kies er voor elk een, dan gaan ze verder.',
-  'fin.ov.coming': 'Binnenkomend',
+  'fin.ov.coming': 'Waar facturen binnenkomen',
   'fin.ov.comingLine': 'Alleen lezen: Whombat verstuurt, verplaatst of markeert nooit mail',
   'fin.ov.mailLabel': 'Label {label} · {businesses}',
   'fin.ov.checked': '{ago} bekeken',
@@ -664,9 +664,9 @@ export const NL_FINANCE = {
   'fin.cmp.explainField': 'Uitleg',
   // 8 · Importeren
   'fin.imp.what': 'Wat wil je importeren?',
-  'fin.imp.kind.xaf': 'Export van je boekhouder (auditfile)',
+  'fin.imp.kind.xaf': 'Export van je accountant (auditfile)',
   'fin.imp.kind.xaf.line':
-    'Wat je boekhouder bijhoudt: beginstand, openstaande facturen en totalen per maand.',
+    'Wat je accountant bijhoudt: beginstand, openstaande facturen en totalen per maand.',
   'fin.imp.kind.opening_csv': 'Beginstand',
   'fin.imp.kind.opening_csv.line': 'Het saldo van elke rekening op je startdatum.',
   'fin.imp.kind.camt053': 'Bankafschrift',
@@ -1277,7 +1277,7 @@ export const NL_FINANCE = {
   'fin.look.part_payment_unlinked':
     'Dit betaalt een deel van de factuur en noemt niets wat ze verbindt: kijk of het deze is.',
   'fin.look.overpayment_suspense':
-    'Deze betaling is hoger dan wat nog openstaat: de rest blijft over om uit te zoeken met je boekhouder.',
+    'Deze betaling is hoger dan wat nog openstaat: de rest blijft over om uit te zoeken met je accountant.',
   'fin.readyNote.unseen_supplier_to':
     'Betaald aan een rekening die deze leverancier nog niet eerder gebruikte',
   'fin.readyNote.unseen_supplier_from':
@@ -1293,7 +1293,7 @@ export const NL_FINANCE = {
   'fin.pays.noMatch': 'Geen openstaande factuur past bij die zoekopdracht.',
   'fin.pays.takenByDraft': 'Een concept van {date} betaalt deze',
   'fin.pays.partPayment': '{paid} van {open} · {stays} blijft open',
-  'fin.pays.overpayment': 'Betaalt {applied} · {rest} op Nog uit te zoeken',
+  'fin.pays.overpayment': 'Betaalt {applied} · {rest} om uit te zoeken met je accountant',
   'fin.pays.due': 'Vervalt {date}',
   'fin.pays.showing': 'Toont {shown} van {total}. Zoek om een andere te vinden.',
   'fin.pays.unbookedFirst':
@@ -1344,7 +1344,7 @@ export const NL_FINANCE = {
   'fin.biz.vatFiling.kor': 'nee, KOR',
   'fin.biz.vatFiling.exempt': 'nee, volledig vrijgesteld',
   'fin.biz.vatFilingHint':
-    'Een bedrijf met deels belaste verkopen, 0 %-export, EU-leveringen of alleen verlegde btw doet aangifte (ja). KOR betekent aangemeld voor de KOR.',
+    'Ja, als het btw rekent, met 0 % naar het buitenland verkoopt of verkoopt met de btw verlegd naar de klant. KOR is de kleineondernemersregeling: geen btw op de verkopen en geen aangiftes.',
   'fin.biz.vatNoDueDates': 'Whombat toont geen vervaldatums voor de btw-aangifte meer voor dit bedrijf.',
   'fin.biz.vatKorWarning':
     'Whombat kan deze boekhouding nog niet goed bijhouden: KOR en vrijstelling komen later. Je accountant corrigeert dit tot die tijd, dus boek een inkoop uit de KOR- of vrijgestelde maanden op het volledige bedrag: zet in Boeking wijzigen de btw op geen btw en tel de btw bij de kosten op, of laat het over aan het antwoord van je accountant. Verlaat dit bedrijf de KOR of vrijstelling, pas dat hier dan direct aan.',

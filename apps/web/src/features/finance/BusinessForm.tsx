@@ -67,6 +67,17 @@ const f = api.finance;
 type Draft = FinanceAdministrationInput;
 type Chart = ChartTemplateId | 'empty';
 
+/**
+ * Settings' new business: the kind of the legal form it shows (B.V.) and filing VAT returns, as the guided start
+ * starts one, so Save takes what the owner sees. An older box gets neither.
+ */
+function newDraft(formsOn: boolean): Draft {
+  const draft = newBusinessDraft(today());
+  return formsOn
+    ? { ...draft, formKind: formKindOf(draft.legalForm), vatFiling: 'returns', vatCashScheme: false }
+    : draft;
+}
+
 /** The legal forms offered. */
 const LEGAL_FORMS = [
   'B.V.',
@@ -266,10 +277,7 @@ function Form({
         formsOn && !admin.formKind && formKindOf(admin.legalForm)
         ? { ...draftOf(admin), formKind: formKindOf(admin.legalForm) }
         : draftOf(admin)
-      : {
-          ...newBusinessDraft(today()),
-          ...(formsOn ? { formKind: null, vatFiling: null, vatCashScheme: false } : {}),
-        },
+      : newDraft(formsOn),
   );
   const [emptyChart, setEmptyChart] = useState(false);
   const [vatAskAccountant, setVatAskAccountant] = useState(false);

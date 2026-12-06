@@ -36,4 +36,19 @@
   .chWrap {
     flex-wrap: wrap;
   }
+
+  /* A row whose right side holds a figure or controls puts them under its text, which keeps the row's width. */
+  .rowWrapNarrow {
+    flex-wrap: wrap;
+  }
+
+  .rowWrapNarrow > :first-child {
+    flex: 1 1 100%;
+  }
+
+  .rowWrapNarrow > :last-child:not(:first-child) {
+    margin-left: 0;
+    text-align: left;
+    white-space: normal;
+  }
 }

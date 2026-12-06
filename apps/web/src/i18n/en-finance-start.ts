@@ -101,6 +101,15 @@ export const EN_FINANCE_START = {
   'fin.start.s4.finish': 'Finish setup',
   'fin.start.s4.emailToggle': 'Copy email for your accountant',
   'fin.start.s4.emailHide': 'Hide email',
+  // Step 4 for an owner who keeps the official books: their own starting figures, no accountant to write to
+  'fin.start.s4.titleOwn': 'Your starting figures',
+  'fin.start.s4.lineOwn': 'Import your starting figures as of {day} so Whombat counts on from there.',
+  'fin.start.s4.laterLineOwn': 'Left open for later — you can import them any time.',
+  'fin.start.s4.ownYearStart':
+    'Take them from the program you kept your books in so far: its export (auditfile) for {year} that opens on {day}.',
+  'fin.start.s4.ownMidYear':
+    'Take them from the program you kept your books in so far: the starting figures and open invoices as of {day}, as a CSV.',
+  'fin.start.s4.importOwn': 'Import your starting figures',
   // Ready accountant email template
   'fin.start.email.subject': 'Starting figures for {business} as of {day}',
   'fin.start.email.greeting': 'Hi,',
@@ -121,6 +130,10 @@ export const EN_FINANCE_START = {
   'fin.start.end.reading': {
     one: 'Whombat is reading 1 document. Come back tomorrow for your first questions.',
     other: 'Whombat is reading {n} documents. Come back tomorrow for your first questions.',
+  },
+  'fin.start.end.todo': {
+    one: '1 thing already waits for you in To do.',
+    other: '{n} things already wait for you in To do.',
   },
   'fin.start.end.openLater': {
     one: '1 step is still open for later — come back to Set up any time.',
@@ -149,6 +162,7 @@ export const EN_FINANCE_START = {
   },
   'fin.set.guideOpen': 'Continue setup',
   'fin.set.mailPlain': 'Where invoices arrive',
+  'fin.set.bankLineShort': '{business} · {name}',
   'fin.set.accountant.title': 'For your accountant',
   'fin.set.accountant.line':
     'Chart of accounts, account roles, closing months and imports from your accountant.',

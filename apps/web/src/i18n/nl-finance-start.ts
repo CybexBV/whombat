@@ -24,12 +24,12 @@ export const NL_FINANCE_START = {
   'fin.start.s1.doneLine': '{business} · boekhouding begint op {day}',
   'fin.start.s1.doneMulti': { one: '1 bedrijf ingesteld', other: '{n} bedrijven ingesteld' },
   'fin.start.s1.who': 'Wie doet de officiële boekhouding?',
-  'fin.start.s1.who.accountant': 'Mijn boekhouder',
+  'fin.start.s1.who.accountant': 'Mijn accountant',
   'fin.start.s1.who.accountantHint': 'Whombat werkt ernaast en helpt je vergelijken.',
   'fin.start.s1.who.whombat': 'Ikzelf',
   'fin.start.s1.who.whombatHint':
     'Je doet zelf aangifte vanuit deze boeken. Whombat stuurt zelf nooit iets in.',
-  'fin.start.s1.cutoff': 'Tot en met welke dag heeft je boekhouder alles afgewerkt?',
+  'fin.start.s1.cutoff': 'Tot en met welke dag heeft je accountant alles afgewerkt?',
   'fin.start.s1.cutoffMe': 'Tot en met welke dag is je boekhouding al bijgewerkt?',
   'fin.start.s1.cutoffHint':
     'Whombat begint op de volgende dag, zodat je geen vragen krijgt over maanden die al klaar zijn.',
@@ -38,8 +38,8 @@ export const NL_FINANCE_START = {
   'fin.start.s1.cutoffPresetMonth': 'Eind {month}',
   'fin.start.s1.cutoffUnknown': 'Weet ik nog niet',
   'fin.start.s1.startsOn': 'Je boekhouding begint op {day}.',
-  'fin.start.s1.vatAsk': 'Vraag ik aan mijn boekhouder',
-  'fin.start.s1.vatAskHint': 'Dit vul je later in zodra je boekhouder het je laat weten.',
+  'fin.start.s1.vatAsk': 'Vraag ik aan mijn accountant',
+  'fin.start.s1.vatAskHint': 'Dit vul je later in zodra je accountant het je laat weten.',
   'fin.start.s1.moreTax': 'Meer belastinginstellingen',
   'fin.start.s1.moreTaxHint':
     'KVK-nummer, btw-id, adres en boekjaar — er staan al veilige standaarden klaar.',
@@ -91,23 +91,32 @@ export const NL_FINANCE_START = {
   'fin.start.s3.bank.other': 'Andere bank',
   'fin.start.s3.bank.otherText':
     'Open in de webomgeving van je bank de transacties van je rekening, kies Downloaden of Exporteren en kies CAMT.053 (XML) vanaf {day}.',
-  // Stap 4 · Je boekhouder
-  'fin.start.s4.title': 'Je boekhouder',
+  // Stap 4 · Je accountant
+  'fin.start.s4.title': 'Je accountant',
   'fin.start.s4.line': 'Vraag om je beginstand per {day}, zodat Whombat vanaf daar verder telt.',
   'fin.start.s4.lineGeneric': 'Vraag om je beginstand en eventuele al ingediende btw-aangiftes sindsdien.',
   'fin.start.s4.doneLine': 'Beginstand geregeld',
   'fin.start.s4.laterLine': 'Opengelaten voor later — je kunt deze e-mail altijd nog sturen.',
-  'fin.start.s4.emailTitle': 'Klaarstaande e-mail voor je boekhouder',
+  'fin.start.s4.emailTitle': 'Klaarstaande e-mail voor je accountant',
   'fin.start.s4.emailSubjectLabel': 'Onderwerp',
   'fin.start.s4.copy': 'E-mail kopiëren',
   'fin.start.s4.copied': 'Gekopieerd',
   'fin.start.s4.openMail': 'Openen in mail-app',
-  'fin.start.s4.importFile': 'Export van je boekhouder importeren',
+  'fin.start.s4.importFile': 'Export van je accountant importeren',
   'fin.start.s4.later': 'Later',
   'fin.start.s4.finish': 'Instellen afronden',
-  'fin.start.s4.emailToggle': 'E-mail voor je boekhouder kopiëren',
+  'fin.start.s4.emailToggle': 'E-mail voor je accountant kopiëren',
   'fin.start.s4.emailHide': 'E-mail verbergen',
-  // Klaarstaande e-mail voor de boekhouder
+  // Stap 4 als je de officiële boeken zelf bijhoudt: je eigen beginstand, geen accountant om te mailen
+  'fin.start.s4.titleOwn': 'Je beginstand',
+  'fin.start.s4.lineOwn': 'Importeer je beginstand per {day}, zodat Whombat vanaf daar verder telt.',
+  'fin.start.s4.laterLineOwn': 'Opengelaten voor later — je kunt hem altijd nog importeren.',
+  'fin.start.s4.ownYearStart':
+    'Haal hem uit het programma waarin je je boeken tot nu toe bijhield: de export (auditfile) over {year} die opent op {day}.',
+  'fin.start.s4.ownMidYear':
+    'Haal hem uit het programma waarin je je boeken tot nu toe bijhield: de beginstand en openstaande facturen per {day}, als CSV.',
+  'fin.start.s4.importOwn': 'Je beginstand importeren',
+  // Klaarstaande e-mail voor de accountant
   'fin.start.email.subject': 'Beginstand voor {business} per {day}',
   'fin.start.email.greeting': 'Hoi,',
   'fin.start.email.intro':
@@ -127,6 +136,10 @@ export const NL_FINANCE_START = {
     one: 'Whombat leest 1 document. Kom morgen terug voor je eerste vragen.',
     other: 'Whombat leest {n} documenten. Kom morgen terug voor je eerste vragen.',
   },
+  'fin.start.end.todo': {
+    one: 'Er wacht al 1 ding op je in Te doen.',
+    other: 'Er wachten al {n} dingen op je in Te doen.',
+  },
   'fin.start.end.openLater': {
     one: 'Er staat nog 1 stap open voor later — kom altijd terug via Instellen.',
     other: 'Er staan nog {n} stappen open voor later — kom altijd terug via Instellen.',
@@ -135,16 +148,16 @@ export const NL_FINANCE_START = {
   'fin.start.end.openTodo': 'Naar Te doen',
   // Duidelijke melding bij verkeerde openingsdatum
   'fin.imp.openingDate.xaf':
-    'Dit bestand opent op {fileDate}, terwijl de boekhouding van {business} begint op {startDate}. Vraag je boekhouder om de export (auditfile) die opent op {startDate}, of een beginbalans-CSV op {startDate}.',
+    'Dit bestand opent op {fileDate}, terwijl de boekhouding van {business} begint op {startDate}. Vraag je accountant om de export (auditfile) die opent op {startDate}, of een beginbalans-CSV op {startDate}.',
   'fin.imp.openingDate.csv':
-    'Dit bestand staat op {fileDate}, terwijl de boekhouding van {business} begint op {startDate}. Vraag je boekhouder om de beginstand op {startDate}.',
+    'Dit bestand staat op {fileDate}, terwijl de boekhouding van {business} begint op {startDate}. Vraag je accountant om de beginstand op {startDate}.',
   'fin.imp.openingDate.noFileDate':
-    'Dit bestand opent niet op {startDate}. Vraag je boekhouder om de export (auditfile) die opent op {startDate}.',
+    'Dit bestand opent niet op {startDate}. Vraag je accountant om de export (auditfile) die opent op {startDate}.',
   // Bedrijfsstrook standaardcategorieën (geen rollen kiezen voor de ondernemer)
   'fin.strip.rolesAutoNote':
-    'Whombat gebruikt de standaardcategorieën voor je rechtsvorm. Je boekhouder kan ze aanpassen bij Instellingen → Financiën → Voor je boekhouder.',
+    'Whombat gebruikt de standaardcategorieën voor je rechtsvorm. Je accountant kan ze aanpassen bij Instellingen → Financiën → Voor je accountant.',
   'fin.strip.rolesAutoLine':
-    'Whombat kan de standaardcategorieën voor {business} vanzelf instellen. Je boekhouder kan ze later aanpassen bij Instellingen.',
+    'Whombat kan de standaardcategorieën voor {business} vanzelf instellen. Je accountant kan ze later aanpassen bij Instellingen.',
   'fin.strip.rolesAutoAction': 'Standaardcategorieën gebruiken',
   // Instellingen → Financiën, rustiger
   'fin.set.guideRow': 'Begeleid instellen',
@@ -154,11 +167,12 @@ export const NL_FINANCE_START = {
   },
   'fin.set.guideOpen': 'Verder met instellen',
   'fin.set.mailPlain': 'Waar facturen binnenkomen',
-  'fin.set.accountant.title': 'Voor je boekhouder',
-  'fin.set.accountant.line': 'Grootboekrekeningen, rollen, maanden afsluiten en imports van je boekhouder.',
+  'fin.set.bankLineShort': '{business} · {name}',
+  'fin.set.accountant.title': 'Voor je accountant',
+  'fin.set.accountant.line': 'Grootboekrekeningen, rollen, maanden afsluiten en imports van je accountant.',
   'fin.set.accountant.show': 'Tonen',
   'fin.set.accountant.hide': 'Verbergen',
-  'fin.set.accountant.imports': 'Imports van je boekhouder',
+  'fin.set.accountant.imports': 'Imports van je accountant',
   'fin.set.accountant.importsLine':
     'Beginstand (auditfile of CSV), al ingediende btw-aangiftes en loonjournaals.',
   'fin.set.accountant.importXaf': 'Auditfile (XAF)',
@@ -166,5 +180,5 @@ export const NL_FINANCE_START = {
   'fin.set.accountant.importVat': 'Al ingediende btw-aangiftes',
   'fin.set.accountant.importPayroll': 'Loonjournaal',
   'fin.set.accountant.rolesHint':
-    'Whombat gebruikt automatisch de standaardcategorieën. Pas rollen hieronder bij Grootboekrekeningen aan als je boekhouder andere voorkeuren heeft.',
+    'Whombat gebruikt automatisch de standaardcategorieën. Pas rollen hieronder bij Grootboekrekeningen aan als je accountant andere voorkeuren heeft.',
 } as const satisfies Record<keyof typeof EN_FINANCE_START, MessageEntry>;
