@@ -331,7 +331,9 @@ describe('Simpler Reports: 4 views, accountant sub-views, ICP gating, VAT detail
     });
     expect(readiness.getAttribute('data-readiness-ready')).toBe('1');
     expect(readiness.querySelector('[data-readiness-item="vat-guesses"]')?.textContent).toContain('1');
-    expect(readiness.querySelector('[data-export-package="2026-Q2"]')).toBeTruthy();
+    // One Download package for the period: the page's bar has it, so the checklist doesn't repeat it.
+    expect(readiness.querySelector('[data-export-package]')).toBeNull();
+    expect(document.querySelectorAll('[data-export-package="2026-Q2"]')).toHaveLength(1);
 
     // Debit/credit table is folded until Accounting details is clicked.
     const filingCard = document.querySelector('[data-vat-filing="open"]') as HTMLElement;

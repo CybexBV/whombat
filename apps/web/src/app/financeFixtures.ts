@@ -1912,7 +1912,14 @@ export function createFinanceFixtures(
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));
       // The VAT return, from financeFixtureVatFiling.ts.
       case f.vatFiling.id: {
-        const v = vatFiling.view(q('administrationId') as string, q('period') as string, today());
+        const adminId = q('administrationId') as string;
+        const period = q('period') as string;
+        // The checklist's VAT lines to decide are the return's own, counted as the overview counts them.
+        const vat = (await (
+          await answer(f.reportsVat, {}, new URLSearchParams({ administrationId: adminId, period }), req)
+        ).json()) as { toReview?: unknown[] };
+        const toReview = adminId === TRADE ? 0 : (vat.toReview?.length ?? 0);
+        const v = vatFiling.view(adminId, period, today(), toReview);
         return v ? json(v) : notFound();
       }
       case f.vatFile.id:

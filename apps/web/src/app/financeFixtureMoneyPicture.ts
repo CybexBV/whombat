@@ -332,7 +332,8 @@ export function enrichFixtureOverviewFigures(
       if (isFiled(candidate)) continue;
       periodReadiness = fixturePeriodReadiness(world, admin, candidate, {
         filed: false,
-        toReview: candidate === currPeriod ? toReview : admin.id === HOLD ? 1 : 0,
+        // The VAT return's own lines to decide, as Reports → VAT return counts them for the same period.
+        toReview,
       });
       break;
     }

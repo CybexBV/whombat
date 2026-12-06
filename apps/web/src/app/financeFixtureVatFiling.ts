@@ -61,7 +61,13 @@ export function createVatFilingFixture(world: World) {
     ];
   }
 
-  function view(adminId: string, period: string, today: string): FinanceVatFilingView | null {
+  function view(
+    adminId: string,
+    period: string,
+    today: string,
+    /** The VAT return's lines to decide, so the checklist counts what the return shows. */
+    toReview?: number,
+  ): FinanceVatFilingView | null {
     const admin = world.admins.find((a) => a.id === adminId);
     if (!admin) return null;
     const { from, to } = periodRange(period);
@@ -126,7 +132,12 @@ export function createVatFilingFixture(world: World) {
       filing,
       correction: null,
       ...(admin.baseCurrency === 'EUR'
-        ? { readiness: fixturePeriodReadiness(world, admin, period, { filed: filing !== null }) }
+        ? {
+            readiness: fixturePeriodReadiness(world, admin, period, {
+              filed: filing !== null,
+              ...(toReview !== undefined ? { toReview } : {}),
+            }),
+          }
         : {}),
     };
   }

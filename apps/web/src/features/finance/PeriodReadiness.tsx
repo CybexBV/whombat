@@ -1,7 +1,7 @@
 /**
- * Short “Ready for your accountant” checklist for one VAT period, with a visible button to download the accountant
- * package. Rendered as a standalone card on Reports → VAT return and as a compact section on Overview's business card
- * when a VAT return is due within 30 days.
+ * Short “Ready for your accountant” checklist for one VAT period. Rendered as a standalone card on Reports → VAT return,
+ * where the page's own bar has the button to download the accountant package, and as a compact section on Overview's
+ * business card when a VAT return is due within 30 days, with that button and a link to the period's VAT return.
  */
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinancePeriodReadiness, PackagePeriodKey } from '@whombat/core';
@@ -19,6 +19,7 @@ export function PeriodReadiness({
   admin,
   readiness,
   compact = false,
+  packageButton = true,
   fmt,
 }: {
   burrow: string;
@@ -26,10 +27,15 @@ export function PeriodReadiness({
   readiness: FinancePeriodReadiness;
   /** Compact embeds inside Overview's business card; default renders its own card on VAT return. */
   compact?: boolean;
+  /** Its own *Download package*; off where the page already shows one for the same period. */
+  packageButton?: boolean;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
-  const packageOn = protocolAtLeast(useSessionProtocol(), FINANCE_PERIOD_PACKAGE_MINOR);
+  const protocol = useSessionProtocol();
+  const packageOn = packageButton && protocolAtLeast(protocol, FINANCE_PERIOD_PACKAGE_MINOR);
+  // The period's VAT return, where its lines are decided; linked from the Overview, which doesn't show them.
+  const vatReturn = { admin: admin.id, report: 'vat' as const, period: readiness.period };
   const pkg = usePackageDownload(burrow, admin, fmt);
   const pkgPeriod = readiness.packagePeriod as PackagePeriodKey;
   const periodName = fmt.period(readiness.period);
@@ -128,6 +134,11 @@ export function PeriodReadiness({
             <span className={cx(css.itemText, css.itemWarn)}>
               {fmt.tp('fin.ready.vatLinesWait', readiness.reviewLines)}
             </span>
+            {compact ? (
+              <TabLink tab="reports" search={vatReturn} className={cx(fin.linkish, css.itemLink)}>
+                {t('fin.ready.openVatReturn')}
+              </TabLink>
+            ) : null}
           </li>
         ) : null}
 
@@ -179,6 +190,11 @@ export function PeriodReadiness({
               <Icon icon={Info} size={15} />
             </span>
             <span className={css.itemText}>{fmt.tp('fin.ready.vatGuesses', readiness.vatGuesses)}</span>
+            {compact ? (
+              <TabLink tab="reports" search={vatReturn} className={cx(fin.linkish, css.itemLink)}>
+                {t('fin.ready.openVatReturn')}
+              </TabLink>
+            ) : null}
           </li>
         ) : null}
       </ul>
@@ -222,7 +238,11 @@ export function PeriodReadiness({
       >
         <div className={css.head}>
           <div className={css.headText}>
-            <h3 className={css.title}>{t('fin.ready.title', { period: periodName })}</h3>
+            <h3 className={css.title}>
+              <TabLink tab="reports" search={vatReturn} className={css.titleLink} data-readiness-open="">
+                {t('fin.ready.title', { period: periodName })}
+              </TabLink>
+            </h3>
             {subtitle ? <small className={css.sub}>{subtitle}</small> : null}
           </div>
           <div className={css.acts}>
