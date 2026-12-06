@@ -9,6 +9,7 @@ import type { FinanceBankAccount, FinanceBankLine } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import { press } from './todoTestKit';
 
 const f = api.finance;
 const rowOf = (text: string) =>
@@ -33,11 +34,12 @@ describe('money in another currency on the bank screens', () => {
     renderApp('/finance/bank', services);
     await waitFor(() => expect(rowOf('Transfer')).toBeTruthy());
     const row = () => rowOf('Transfer') as HTMLElement;
-    await user.click(within(row()).getByRole('button', { name: 'Choose…' }));
-    await user.click(within(row()).getByRole('menuitem', { name: 'Propose a booking' }));
+    await press(user, row(), 'Propose a booking');
 
     const rate = await within(row()).findByRole('textbox', { name: 'EUR for 1 USD' });
-    const propose = within(row()).getByRole('button', { name: 'Propose a booking' }) as HTMLButtonElement;
+    const propose = within(row().querySelector('[data-fx-rate]') as HTMLElement).getByRole('button', {
+      name: 'Propose a booking',
+    }) as HTMLButtonElement;
     expect(propose.disabled).toBe(true);
     expect(sent.mock.calls.some(([ep]) => ep.id === f.bankAct.id)).toBe(false);
     await user.type(rate, '0,92');

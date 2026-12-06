@@ -7,6 +7,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import { press } from './todoTestKit';
 
 const rowOf = (selector: string, text: string) =>
   [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.textContent?.includes(text));
@@ -17,16 +18,14 @@ describe('a draft booking the owner changes', () => {
     renderApp('/finance/bank', fixtureServices({ finance: 'seeded' }));
     await waitFor(() => expect(rowOf('[data-bank-line]', 'Transfer')).toBeTruthy());
     const row = () => rowOf('[data-bank-line]', 'Transfer') as HTMLElement;
-    await user.click(within(row()).getByRole('button', { name: 'Choose…' }));
-    await user.click(within(row()).getByRole('menuitem', { name: 'Propose a booking' }));
+    await press(user, row(), 'Propose a booking');
     // Whombat's guess can't be booked as it is.
     await waitFor(() =>
       expect(within(row()).getByText('Waits: the booking has something to fix')).toBeTruthy(),
     );
     expect(row().querySelector('[data-book]')).toBeNull();
 
-    await user.click(within(row()).getByRole('button', { name: 'Choose…' }));
-    await user.click(within(row()).getByRole('menuitem', { name: 'Change the booking' }));
+    await press(user, row(), 'Change the booking');
     const form = await screen.findByRole('dialog');
     // The line on the bank account stays as the bank gave it.
     await waitFor(() => expect(form.querySelector('[data-bank-account-line]')).toBeTruthy());

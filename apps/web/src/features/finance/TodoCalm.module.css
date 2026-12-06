@@ -1,0 +1,403 @@
+/* A calm To do: one main button and ⋯ per row, folded sections, the line of what comes up, and one card at a time. */
+
+/* ⋯ beside a row's main button. */
+.menuWrap {
+  vertical-align: top;
+}
+
+.moreBtn {
+  width: 32px;
+  padding: 0;
+}
+
+.menu {
+  z-index: 20;
+}
+
+.menuLink {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-small);
+  color: var(--ink);
+  font: 400 14px var(--font-sans);
+  text-decoration: none;
+}
+
+.menuLink:hover,
+.menuLink:focus-visible {
+  background: var(--sel);
+  outline: none;
+}
+
+/* A section folded to its heading: the heading is the button that opens it. */
+.foldHead {
+  margin: 10px 0 -6px;
+}
+
+.foldHead h2 {
+  margin: 0;
+}
+
+.foldToggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.foldToggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
+.foldTitle {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.foldCount {
+  color: var(--mut);
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+.foldWord {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  align-self: center;
+  color: var(--brand);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.foldWord svg {
+  transition: transform 0.15s ease;
+}
+
+.foldOpen .foldWord svg {
+  transform: rotate(90deg);
+}
+
+.foldBody {
+  display: grid;
+  gap: 10px;
+}
+
+.foldMore {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+
+.foldMore button {
+  min-height: 36px;
+}
+
+/* What comes up: one line of what to set up and the next VAT returns, each opening its rows. */
+.upNext {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 12px 20px;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.upNextPart {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--ink);
+  font: 500 14px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.upNextPart:hover,
+.upNextPart[aria-expanded="true"] {
+  background: var(--sel);
+}
+
+.upNextPart:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.upNextPart svg {
+  color: var(--mut);
+  transition: transform 0.15s ease;
+}
+
+.upNextPart[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.upNextRows {
+  border-top: 1px solid var(--line);
+}
+
+/* To do's own way into one card at a time. */
+.topRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: -8px;
+}
+
+/* One card at a time. */
+.review {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.reviewTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.progress {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.progressWords {
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.progressWords b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.bar {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+  transition: width 0.2s ease;
+}
+
+.reviewCard {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+/* A card other parts draw (a supplier, a group) sits in the walk as it is in the list. */
+.reviewMount {
+  display: grid;
+  gap: 10px;
+}
+
+.eyebrow {
+  color: var(--mut);
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.reviewHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.reviewTitle {
+  margin: 0;
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+a.reviewTitle:hover {
+  text-decoration: underline;
+}
+
+.reviewAmount {
+  flex: none;
+  font: 500 18px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.reviewLine {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.reviewList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+}
+
+.reviewList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+.reviewList li + li {
+  border-top: 1px solid var(--line);
+}
+
+.reviewList li span:last-child {
+  font: 400 13.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.reviewActs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.reviewActs > :first-child {
+  grid-column: 1 / -1;
+}
+
+.bigBtn {
+  width: 100%;
+  height: auto;
+  min-height: 48px;
+  padding: 8px 16px;
+  font-size: 15px;
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.reviewFoot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.reviewFoot > * {
+  min-height: 44px;
+}
+
+.done {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.done h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.done ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink2);
+  font-size: 14.5px;
+}
+
+@media (max-width: 720px) {
+  /* A row's main button takes the width, ⋯ a square beside it. */
+  .moreWrap {
+    width: 44px;
+  }
+
+  .moreBtn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .menuWrap > button {
+    width: 100%;
+    height: 44px;
+  }
+
+  .menu button,
+  .menuLink {
+    min-height: 44px;
+  }
+
+  .upNext {
+    padding: 10px 12px;
+  }
+
+  .upNextPart {
+    min-height: 44px;
+  }
+
+  .foldToggle {
+    min-height: 44px;
+  }
+
+  .reviewCard {
+    padding: 18px 16px;
+  }
+
+  .reviewHead {
+    flex-wrap: wrap;
+  }
+
+  .reviewActs {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* At phone width a row's main answer fills the line and ⋯ keeps its 44px. */
+@media (max-width: 720px) {
+  div.acts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    width: 100%;
+  }
+}

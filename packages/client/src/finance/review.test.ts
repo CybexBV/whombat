@@ -1,0 +1,253 @@
+import type {
+  FinanceBusinessGroup,
+  FinanceSetupFact,
+  FinanceSupplierCard,
+  FinanceTodoCounts,
+  FinanceTodoItem,
+} from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import {
+  BOOK_ALL_KEY,
+  FOLD_FIRST,
+  foldShown,
+  localDay,
+  type ReviewEntry,
+  reviewEntries,
+  reviewLater,
+  reviewOrder,
+  reviewProgress,
+  reviewStart,
+  reviewStep,
+  supplierEntryKey,
+  todoCountsShown,
+  todoTotal,
+  vatUrgent,
+} from './review';
+
+const HOLD = 'fad_0000000000000000000001';
+const TRADE = 'fad_0000000000000000000002';
+
+const counts: FinanceTodoCounts = { ready: 3, choice: 10, look: 4, reading: 2 };
+
+function item(
+  key: string,
+  group: FinanceTodoItem['group'],
+  date: string | null,
+  extra: Partial<FinanceTodoItem> = {},
+) {
+  return {
+    key,
+    group,
+    kind: 'question',
+    administrationId: HOLD,
+    date,
+    ...extra,
+  } as FinanceTodoItem;
+}
+
+function card(id: string, documents: number, extra: Partial<FinanceSupplierCard> = {}): FinanceSupplierCard {
+  return {
+    administrationId: HOLD,
+    counterpartyId: id,
+    name: id,
+    documents,
+    firstDay: '2026-03-01',
+    lastDay: '2026-11-01',
+    chosen: null,
+    suggested: null,
+    suggestedAccountCode: null,
+    options: [],
+    ...extra,
+  } as FinanceSupplierCard;
+}
+
+function group(key: string, waiting: number, day = '2026-05-01'): FinanceBusinessGroup {
+  return {
+    by: 'supplier',
+    key,
+    name: key,
+    waiting,
+    dossiers: [{ id: `fds_${key}`, issueDate: day } as FinanceBusinessGroup['dossiers'][number]],
+  };
+}
+
+const fact = (key: string, administrationId = HOLD) =>
+  ({ administrationId, key }) as unknown as FinanceSetupFact;
+
+describe('todoCountsShown', () => {
+  it('counts each card once, on top of the box’s rows', () => {
+    const shown = todoCountsShown(
+      {
+        counts,
+        supplierCards: [card('a', 24), card('b', 3, { chosen: {} as never })],
+        businessGroups: [group('g1', 3), group('g2', 2)],
+        beforeStart: [{ administrationId: HOLD } as never],
+        setup: [fact('opening_balance'), fact('earlier_returns:2026-Q3')],
+        bankLinks: [{} as never],
+        yearEnd: [{} as never, {} as never],
+      },
+      {
+        supplierCards: true,
+        businessGroups: true,
+        beforeStart: true,
+        setup: true,
+        bankLinks: true,
+        yearEnd: true,
+      },
+    );
+    // One waiting supplier card (the chosen one is rows again), two groups, two setup facts: five more choices.
+    expect(shown).toEqual({ ready: 3, choice: 15, look: 8, reading: 2 });
+    expect(todoTotal(shown as FinanceTodoCounts)).toBe(26);
+  });
+
+  it('leaves out what this app doesn’t show, and adds other parts’ cards', () => {
+    const list = { counts, businessGroups: [group('g1', 3)], setup: [fact('x')] };
+    expect(todoCountsShown(list, {})).toBe(counts);
+    expect(todoCountsShown(list, { setup: true }, { choice: 2, look: 1 })).toEqual({
+      ...counts,
+      choice: 13,
+      look: 5,
+    });
+    expect(todoCountsShown(null, { setup: true })).toBeNull();
+  });
+});
+
+describe('vatUrgent', () => {
+  it('keeps a return due within two weeks, or overdue, on top', () => {
+    expect(vatUrgent('2027-01-31', '2027-01-17')).toBe(true);
+    expect(vatUrgent('2027-01-31', '2027-01-16')).toBe(false);
+    expect(vatUrgent('2027-01-31', '2027-02-03')).toBe(true);
+    expect(vatUrgent(null, '2027-02-03')).toBe(false);
+    expect(localDay(new Date(2027, 0, 5, 23, 30))).toBe('2027-01-05');
+  });
+});
+
+describe('foldShown', () => {
+  it('shows the first five until all are asked for', () => {
+    const many = Array.from({ length: 12 }, (_, i) => i);
+    expect(foldShown(many, false)).toEqual({ shown: many.slice(0, FOLD_FIRST), hidden: 7 });
+    expect(foldShown(many, true)).toEqual({ shown: many, hidden: 0 });
+    expect(foldShown([1, 2, 3], false)).toEqual({ shown: [1, 2, 3], hidden: 0 });
+  });
+});
+
+describe('reviewOrder', () => {
+  const items = [
+    item('b:old', 'choice', '2026-01-10', { kind: 'bank_line' }),
+    item('d:q4', 'choice', '2026-11-02'),
+    item('d:look-q4', 'look', '2026-10-05'),
+    item('d:look-old', 'look', '2026-02-01'),
+    item('d:undated', 'choice', null),
+    item('p:r1', 'ready', '2026-11-03'),
+    item('p:r2', 'ready', '2026-11-01'),
+    item('o:late', 'look', '2026-09-01', { kind: 'overdue_invoice' }),
+    item('d:trade-q4', 'choice', '2026-10-20', { administrationId: TRADE }),
+  ];
+  const entries = reviewEntries({
+    items,
+    bookAll: { keys: ['p:r1', 'p:r2'], count: 2 },
+    supplierCards: [card('small', 2), card('big', 24, { payments: 3 })],
+    businessGroups: [group('g', 23)],
+    setup: [fact('opening_balance')],
+  });
+  const vat = [
+    { administrationId: HOLD, period: '2026-Q4', due: '2027-01-31' },
+    { administrationId: TRADE, period: '2026-10', due: '2026-11-30' },
+  ];
+
+  it('books what is ready as one card, then the cards that clear the most, then the return’s, then the rest', () => {
+    expect(reviewOrder(entries, vat).map((e) => e.key)).toEqual([
+      BOOK_ALL_KEY,
+      supplierEntryKey(card('big', 24)),
+      'business_group:g',
+      supplierEntryKey(card('small', 2)),
+      // Trading's October return is due first.
+      'd:trade-q4',
+      'setup:' + `${HOLD}|opening_balance`,
+      'd:look-q4',
+      'd:q4',
+      // The rest: questions before what needs a look, oldest first, undated last.
+      'b:old',
+      'd:undated',
+      'd:look-old',
+    ]);
+  });
+
+  it('leaves out what only a later statement settles, and counts what one answer clears', () => {
+    expect(entries.some((e) => e.key === 'o:late')).toBe(false);
+    expect(entries.find((e) => e.kind === 'supplier' && e.clears === 27)).toBeDefined();
+    expect(entries.find((e) => e.key === BOOK_ALL_KEY)?.date).toBe('2026-11-01');
+  });
+
+  it('keeps a lone ready row as itself, first', () => {
+    const lone = reviewEntries({
+      items: [item('d:a', 'choice', '2026-01-01'), item('p:r', 'ready', '2026-12-01')],
+      bookAll: { keys: ['p:r'], count: 1 },
+    });
+    expect(reviewOrder(lone).map((e) => e.key)).toEqual(['p:r', 'd:a']);
+  });
+});
+
+describe('the walk', () => {
+  const order = ['a', 'b', 'c', 'd'];
+  it('goes on after an answer and a skip, and Back brings the skipped one back', () => {
+    let s = reviewStart(order);
+    expect(s.at).toBe('a');
+    s = reviewStep(s, { type: 'answered' });
+    expect(s.at).toBe('b');
+    s = reviewStep(s, { type: 'skip' });
+    expect(s).toMatchObject({ at: 'c', done: ['a'], skipped: ['b'] });
+    s = reviewStep(s, { type: 'back' });
+    expect(s).toMatchObject({ at: 'b', skipped: [] });
+    s = reviewStep(s, { type: 'skip' });
+    s = reviewStep(s, { type: 'answered' });
+    s = reviewStep(s, { type: 'answered' });
+    expect(s).toMatchObject({ at: null, done: ['a', 'c', 'd'], skipped: ['b'] });
+    s = reviewStep(s, { type: 'again' });
+    expect(s).toMatchObject({ at: 'b', skipped: [] });
+  });
+
+  it('follows the lists: a card answered elsewhere goes, a new one joins at the end', () => {
+    let s = reviewStart(order);
+    s = reviewStep(s, { type: 'live', keys: ['b', 'c', 'd'] });
+    expect(s).toMatchObject({ at: 'b', done: ['a'] });
+    s = reviewStep(s, { type: 'live', keys: ['b', 'd', 'e'] });
+    expect(s).toMatchObject({ at: 'b', done: ['a', 'c'], order: ['a', 'b', 'c', 'd', 'e'] });
+    s = reviewStep(s, { type: 'answered' });
+    expect(s.at).toBe('d');
+    // The walk ended; a card that comes later is shown.
+    s = reviewStep(reviewStep(s, { type: 'answered' }), { type: 'answered' });
+    expect(s.at).toBeNull();
+    s = reviewStep(s, { type: 'live', keys: ['f'] });
+    expect(s.at).toBe('f');
+  });
+
+  it('says how far it is and about how long is left', () => {
+    const entries = new Map<string, Pick<ReviewEntry, 'kind' | 'group'>>([
+      ['a', { kind: 'book_all', group: null }],
+      ['b', { kind: 'supplier', group: null }],
+      ['c', { kind: 'row', group: 'choice' }],
+      ['d', { kind: 'row', group: 'look' }],
+    ]);
+    let s = reviewStart(order);
+    expect(reviewProgress(s, entries)).toEqual({ at: 1, about: 4, minutes: 3 });
+    s = reviewStep(s, { type: 'answered' });
+    // 40 + 20 + 60 seconds, and ten rows not read yet at 20 seconds each.
+    expect(reviewProgress(s, entries, 10)).toEqual({ at: 2, about: 14, minutes: 6 });
+    s = reviewStep(reviewStep(reviewStep(s, { type: 'skip' }), { type: 'answered' }), { type: 'answered' });
+    expect(reviewProgress(s, entries)).toEqual({ at: 4, about: 4, minutes: 0 });
+  });
+
+  it('names what only a later statement or document settles', () => {
+    const s = reviewStep(reviewStart(['a', 'b']), { type: 'skip' });
+    const later = reviewLater(
+      s,
+      [
+        item('o:1', 'look', null, { kind: 'overdue_invoice' }),
+        item('p:2', 'look', null, { waitsOn: 'arrival_lookup' }),
+      ],
+      counts,
+    );
+    expect(later).toEqual({ skipped: 1, reading: 2, unpaid: 1, arriving: 1 });
+  });
+});

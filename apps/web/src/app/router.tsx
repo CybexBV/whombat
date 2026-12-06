@@ -1211,7 +1211,7 @@ const automationRunRoute = createRoute({
 
 // Finance (Whombat finance.md): the overview, a tab, one document's dossier. Only the owner gets anything from the box;
 // the screen says so to anyone else.
-function FinancePage({ tab, dossierId }: { tab: FinanceView; dossierId?: string }) {
+function FinancePage({ tab, dossierId, review }: { tab: FinanceView; dossierId?: string; review?: boolean }) {
   const burrow = useOpenBurrow();
   const search = useSearch({ strict: false }) as FinanceSearch;
   const updateSearch = useSearchUpdate();
@@ -1220,6 +1220,7 @@ function FinancePage({ tab, dossierId }: { tab: FinanceView; dossierId?: string 
       burrow={burrow}
       tab={tab}
       dossierId={dossierId}
+      review={review}
       search={search}
       onSearch={(next) => updateSearch(() => ({ ...next }), { replace: true })}
     />
@@ -1243,6 +1244,16 @@ const financeTabRoute = createRoute({
   component: withScreens([FinanceScreen], function FinanceTabRoute() {
     const { tab } = financeTabRoute.useParams();
     return <FinancePage tab={tab as FinanceView} />;
+  }),
+});
+
+// To do one card at a time: under To do, keeping the business picker.
+const financeTodoReviewRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'finance/todo/review',
+  validateSearch: validateFinanceSearch,
+  component: withScreens([FinanceScreen], function FinanceTodoReviewRoute() {
+    return <FinancePage tab="todo" review />;
   }),
 });
 
@@ -1366,6 +1377,7 @@ export const routeTree = rootRoute.addChildren([
     automationRunRoute,
     financeRoute,
     financeTabRoute,
+    financeTodoReviewRoute,
     financeDossierRoute,
     houseRoute,
     houseSetupRoute,

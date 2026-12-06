@@ -17,7 +17,7 @@ import type {
 import { burrow } from '@whombat/fixtures';
 import { FINANCE_SETUP_LATER_MINOR, FINANCE_TODO_SETUP_MINOR } from '@whombat/protocol/session';
 import type { Mock } from 'vitest';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { WebI18nProvider } from '../../i18n/provider';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, recordingWorld } from '../../test/recordingWorld';
@@ -25,6 +25,7 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 import { useFinanceFormat } from './format';
 import { type TodoCardProps, TodoCards } from './TodoTab';
 import { setupWords } from './TodoTop';
+import { openTodoFolds } from './todoTestKit';
 
 pinMockDate();
 
@@ -65,6 +66,9 @@ const answers = (row: HTMLElement) =>
   [...row.querySelectorAll<HTMLElement>('[data-setup-import], [data-setup-later], [data-setup-dismiss]')].map(
     (el) => (el.dataset.setupImport ? 'import' : el.dataset.setupLater ? 'later' : 'no'),
   );
+
+// The owner opened To do's folded sections once on this browser.
+beforeEach(() => openTodoFolds());
 
 describe('what is missing from the books', () => {
   it('lists each fact with its import, Later and a “no” that says what it means, leaves one out for good and puts one off', async () => {
@@ -309,6 +313,7 @@ describe('the cards’ slot', () => {
     onSearch: () => {},
     first: [],
     fmt: {} as TodoCardProps['fmt'],
+    folds: { isOpen: () => false, toggle: () => {} },
   };
 
   it('renders the cards given, in their order, with what To do read', () => {

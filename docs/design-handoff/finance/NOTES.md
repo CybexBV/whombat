@@ -44,16 +44,16 @@ Phone width, both themes (`<screen>-phone-<theme>.png`): `finance`, `todo`, `doc
 | 7 | When Whombat can’t choose the business, the document page’s Business card becomes the question, with the businesses as choices, and there is no booking yet. |
 | 8 | Each field read from a document carries one marker: UBL, PDF, You or the assistant’s name. Clicking a field lights up where it sits on the original. |
 | 9 | Amounts follow the page’s language (`formatLocaleCurrency`): €1,391.50 in English, €1.391,50 in Dutch, minus as “−” before the €. VAT return boxes, the VAT hero and the Overview tiles are whole euros, except “In the bank”, which keeps its cents; everything else shows cents. |
-| 10 | Everything that waits for the owner is one To do list, one row per thing, in three sections by effort: Ready to book, Questions for you, Needs a look; inside a section the oldest first. A question about a document or bank line hides that thing’s own row and draft. The Inbox gets one item per business and reason, and its Open lands on To do. |
+| 10 | Everything that waits for the owner is one To do list, one row per thing. From the top: what can’t wait, open (a bank link that needs the owner, a VAT return due within two weeks or overdue); one line of what comes up (“3 things to set up · Q4 return due 31 Jan, 9 things before it”), each part opening its rows; Ready to book with Book all; the grouped work, each section folded to its heading and count (“47 suppliers · 161 invoices”), opened showing five cards and “Show all {n}”, and staying open on that browser once opened; then Questions for you and Needs a look, inside each the oldest first. A question about a document or bank line hides that thing’s own row and draft. The Inbox gets one item per business and reason, and its Open lands on To do. *One at a time* (and Start on Overview) walks To do one card at a time: “{i} of about {n} · about {m} minutes left”, big buttons, Skip and Back, and “All done for now” with what is left for later. |
 | 11 | The Finance Inbox item is an ordinary needs-you row: title, one line, “Finance · Opened 09:12”, Open, and Settle under More. No amounts, suppliers or numbers, in the row or a push. |
 | 12 | The disk note lives on Settings → Finance only, as a grey info note. Nothing is refused or repeated elsewhere. |
 | 13 | Settings → Finance shows sections, not separate pages: Businesses (each opens its form), Accounts, Bank accounts, Mail, Months. |
-| 14 | Phone width works: the tabs become a segmented row of four, Overview · To do {n} · Bank · More (Documents, Reports, Import); the header is the title and Add. To do’s rows become cards (title and amount on one line, the sub line, buttons in two columns, 44 px high; one button takes the whole width). Tables become rows and the original sits above the fields. The phone app gets only the Inbox item; its Open lands on the web screen. |
+| 14 | Phone width works: the tabs become a segmented row of four, Overview · To do {n} · Bank · More (Documents, Reports, Import); the header is the title and Add. To do’s rows become cards (title and amount on one line, the sub line, the main button filling the width beside a 44 px ⋯, 44 px high). The walk’s buttons fill the width. Tables become rows and the original sits above the fields. The phone app gets only the Inbox item; its Open lands on the web screen. |
 | 15 | Add is the header’s one filled button and opens a menu: Invoices or receipts (the file picker), A bank statement (Import with the bank statement chosen), Something else to import (Import). Add documents stays as the drop zone’s own button on Documents. |
-| 16 | Overview starts with one wait bar: how many things wait, a pill per non-empty section and how many documents are still being read, with Start opening To do. With nothing waiting it is a calm row, “Nothing waits for you.” |
+| 16 | Overview starts with one wait bar: how many things wait (the same number as To do’s tab: rows and cards, each once), a pill per non-empty section and how many documents are still being read, with Start walking To do one card at a time. With nothing waiting it is a calm row, “Nothing waits for you.” |
 | 17 | Each business on Overview is a card of four tiles: In the bank, Result this year, VAT this period, Owed to you · you owe. Each tile opens what explains it (Bank; Reports on Profit and loss, the VAT return or Open invoices, for that business). A positive result is green with “+”; a loss stays in normal ink with “−”. The VAT tile is left out for books not in euros. The card ends with the last closed month and who files. |
 | 18 | Coming in sits on Overview below the businesses. Documents that wait for a business are rows in To do (and a choice in the picker), not a card on Overview. |
-| 19 | To do’s rows carry a kind on the left in mono capitals (INVOICE, CREDIT NOTE, RECEIPT, BANK, BOOKING, ACCOUNTANT, DOCUMENT), the amount right-aligned in cents, and the answer as buttons on the right. A business choice shows one button per business (up to three, else “Choose…”); the one Whombat thinks likely has an ink outline. A row’s title opens its page when it has one. |
+| 19 | To do’s rows carry a kind on the left in mono capitals (INVOICE, CREDIT NOTE, RECEIPT, BANK, BOOKING, ACCOUNTANT, DOCUMENT), the amount right-aligned in cents, and on the right one main button, its likeliest answer, with ⋯ (More answers) holding the rest. A business choice shows the business Whombat thinks likely as that button, else one “Choose…” listing every business. A row’s title opens its page when it has one. The Bank tab’s payments have the same buttons. |
 | 20 | The document page’s right column starts with How Whombat books this: the lines in plain words by name (their codes only with Show account numbers in Settings → Finance), the line to pay or receive under a rule, who proposed it, the payment it will be matched with (green dot) and the four checks as chips. From To do it shows “{i} of {n}” with ‹ › through To do’s documents, and Approve and book opens the next one. |
 | 21 | Reports has six views in one segmented row (a select at phone width), period and ⋯ (CSV) at its right: Profit and loss (first and the default), VAT return, Open invoices, Balances (the trial balance), All bookings (the journal, with its drafts and New entry), With your accountant. The business comes from the header. |
 | 22 | The VAT return starts with the answer: a hero of To pay or To claim back (large), VAT on sales and VAT to claim back. Then the lines to decide first, each with Open and, for a cost line without a VAT code, “No VAT on it”. Then only the boxes that hold something, plus 5g; the empty ones fold behind one link. |
@@ -197,6 +197,26 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | Show {n} more | Nog {n} tonen |
 | Nothing waits for you. | Er wacht niets op je. |
 | Show everything (when an Inbox item opened one reason) | Alles tonen |
+| More answers (⋯, for screen readers) | Meer antwoorden |
+| What was this for? (a payment’s main button) | Waar was dit voor? |
+| Pays invoice {number} | Betaalt factuur {number} |
+| Coming up (the line’s label for screen readers) | Wat eraan komt |
+| {n} things to set up | {n} dingen om in te stellen |
+| {period} return due {day}, {n} things before it · nothing before it | aangifte {period} uiterlijk {day}, nog {n} dingen ervoor · niets meer ervoor |
+| {business}: {period} return due {day} | {business}: aangifte {period} uiterlijk {day} |
+| Show · Hide (a folded section) | Tonen · Verbergen |
+| {n} suppliers · {n} invoices · {n} groups · {n} documents | {n} leveranciers · {n} facturen · {n} groepen · {n} documenten |
+| Which business? (the groups’ section) | Voor welk bedrijf? |
+| Show all {n} · Show fewer | Alle {n} tonen · Minder tonen |
+| One at a time | Eén voor één |
+| {i} of about {n} · about {m} minutes left | {i} van ongeveer {n} · nog ongeveer {m} minuten |
+| Skip · Back · Back to the list | Overslaan · Terug · Terug naar de lijst |
+| Getting your questions ready… | Je vragen worden klaargezet… |
+| {n} ready to book · Checked and balanced. One press books them all. · and {n} more | {n} klaar om te boeken · Gecontroleerd en in balans. Met één druk boek je ze allemaal. · en nog {n} |
+| All done for now · Nothing else needs you right now. | Alles gedaan voor nu · Verder heeft niets je nu nodig. |
+| Left for later · You skipped {n}. · Go through the skipped ones | Voor later · Je hebt er {n} overgeslagen. · De overgeslagen doorlopen |
+| {n} sales invoices wait for their payment. A later bank statement will show them. | {n} verkoopfacturen wachten op hun betaling. Een later bankafschrift laat ze zien. |
+| {n} purchases wait while Whombat looks up when their emails came in. | {n} aankopen wachten terwijl Whombat opzoekt wanneer de mails binnenkwamen. |
 
 A question’s row in Needs a look says its reason in the words below (title, then the line), with the values that
 explain it (`lines {amount}, total {amount}` · `regels {amount}, totaal {amount}`; `like one from {date}` ·

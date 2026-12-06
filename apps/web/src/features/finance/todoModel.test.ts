@@ -12,7 +12,15 @@ import type {
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { keptSearch, pickerRules, shownBusiness } from './FinanceHeader';
-import { purchasePairBody, type TodoContext, todoRow } from './todoModel';
+import {
+  type BankLineFacts,
+  bankLineActions,
+  purchasePairBody,
+  rowButtons,
+  type TodoAction,
+  type TodoContext,
+  todoRow,
+} from './todoModel';
 
 const admins = [
   { id: 'fad_hold', name: 'Voorbeeld Holding', legalName: 'Voorbeeld Holding B.V.', baseCurrency: 'EUR' },
@@ -1217,5 +1225,117 @@ describe('the header’s picker', () => {
     expect(keptSearch('bank', { admin: 'fad_hold', reason: 'unreadable' })).toEqual({ admin: 'fad_hold' });
     expect(keptSearch('documents', { admin: 'staging' })).toEqual({ admin: 'staging' });
     expect(keptSearch('overview', { admin: 'staging' })).toEqual({});
+  });
+});
+
+describe('one main button per row', () => {
+  const kinds = (b: ReturnType<typeof rowButtons>) => ({
+    primary: b.primary?.kind ?? null,
+    more: b.more.map((a) => a.kind),
+  });
+  const open: TodoAction = { kind: 'open', target: { dossierId: 'fds_1' } };
+  const route = (administrationId: string, suggested = false): TodoAction => ({
+    kind: 'route',
+    dossierId: 'fds_1',
+    administrationId,
+    label: administrationId,
+    suggested,
+  });
+
+  it('makes the likely business the main button, else one Choose… with every business', () => {
+    const likely = rowButtons([
+      route('fad_hold'),
+      route('fad_trade', true),
+      { kind: 'private', dossierId: 'fds_1' },
+    ]);
+    expect(likely.primary).toMatchObject({ kind: 'route', administrationId: 'fad_trade' });
+    expect(kinds(likely).more).toEqual(['route', 'private']);
+    const none = rowButtons([route('fad_hold'), route('fad_trade'), open]);
+    expect(none.primary).toMatchObject({ kind: 'choose', routes: [{ administrationId: 'fad_hold' }, {}] });
+    expect(kinds(none).more).toEqual(['open']);
+  });
+
+  it('puts the strongest answer first, “What was this for?” before Pays an invoice, Open before Not to book', () => {
+    const bank = line();
+    expect(
+      kinds(
+        rowButtons([
+          { kind: 'quick_answer', bankLine: bank },
+          { kind: 'book', proposal: { id: 'fpr_1', version: 1 } },
+          open,
+        ]),
+      ),
+    ).toEqual({ primary: 'book', more: ['quick_answer', 'open'] });
+    expect(
+      kinds(
+        rowButtons([
+          { kind: 'pays_item', bankLine: bank },
+          { kind: 'quick_answer', bankLine: bank },
+          { kind: 'ignore', bankLineId: bank.id },
+        ]),
+      ).primary,
+    ).toBe('quick_answer');
+    expect(kinds(rowButtons([{ kind: 'ignore', bankLineId: bank.id }, open]))).toEqual({
+      primary: 'open',
+      more: ['ignore'],
+    });
+    expect(rowButtons([])).toEqual({ primary: null, more: [] });
+  });
+});
+
+describe('a payment on the Bank tab', () => {
+  const facts = (over: Partial<BankLineFacts> = {}): BankLineFacts => ({
+    line: line({ canAnswer: true, canPaysItem: true }),
+    proposal: null,
+    invoice: null,
+    suspense: 'for_accountant',
+    business: 'Voorbeeld Holding',
+    ready: false,
+    choices: true,
+    canOwnTransfer: true,
+    ownTransferNote: false,
+    alreadyBookedNote: false,
+    blocked: false,
+    paysItemOn: true,
+    answersOn: true,
+    receiptsOn: true,
+    ...over,
+  });
+  const draft = { id: 'fpr_1', version: 2, status: 'draft' } as FinanceProposal;
+
+  it('takes To do’s answers, with the Bank tab’s ways out under ⋯', () => {
+    const b = rowButtons(bankLineActions(facts()));
+    expect(b.primary?.kind).toBe('quick_answer');
+    expect(b.more.map((a) => a.kind)).toEqual([
+      'pays_item',
+      'add_receipt',
+      'suspense_answer',
+      'propose',
+      'own_transfer',
+      'ignore',
+    ]);
+  });
+
+  it('books a ready draft in one press, its other ways out under ⋯ when it needs them', () => {
+    const ready = facts({ proposal: draft, ready: true, choices: false, line: line() });
+    expect(rowButtons(bankLineActions(ready))).toEqual({
+      primary: { kind: 'book', proposal: { id: 'fpr_1', version: 2 } },
+      more: [],
+    });
+    const refused = rowButtons(bankLineActions({ ...ready, choices: true }));
+    expect(refused.primary?.kind).toBe('book');
+    expect(refused.more.map((a) => a.kind)).toEqual(['own_transfer', 'edit_draft', 'reject', 'ignore']);
+  });
+
+  it('offers only Not to book first on a transfer booked already, and Restore once left out', () => {
+    const booked = bankLineActions(facts({ alreadyBookedNote: true, line: line() }));
+    expect(booked.map((a) => a.kind)).toEqual(['ignore', 'own_transfer', 'propose']);
+    expect(bankLineActions(facts({ line: line({ status: 'ignored' }) }))).toEqual([
+      { kind: 'restore', bankLineId: 'fbn_1' },
+    ]);
+    // Before the books: nothing to book with, only Not to book.
+    expect(
+      bankLineActions(facts({ blocked: true, canOwnTransfer: false, line: line() })).map((a) => a.kind),
+    ).toEqual(['ignore']);
   });
 });

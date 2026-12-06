@@ -18,6 +18,7 @@ import { EN_FINANCE_SAME_WAY } from './en-finance-same-way';
 import { EN_FINANCE_SETUP } from './en-finance-setup';
 import { EN_FINANCE_SUPPLIER_CHOICE } from './en-finance-supplier-choice';
 import { EN_FINANCE_SUPPLIER_HINT } from './en-finance-supplier-hint';
+import { EN_FINANCE_TODO_CALM } from './en-finance-todo-calm';
 import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -1389,4 +1390,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_SUPPLIER_CHOICE,
   ...EN_FINANCE_SETUP,
   ...EN_FINANCE_PLAIN,
+  ...EN_FINANCE_TODO_CALM,
 } as const;

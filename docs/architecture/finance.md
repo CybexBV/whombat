@@ -3766,13 +3766,17 @@ Reports and Import, which always show one business (the address's, else the list
 tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
 header sends the files and says how it went; either cleans every photo first, `financeFileSource`), a
 bank statement and something else to import, both on Import
-(`/finance/import`, a page without a tab). To do's tab shows the box's count of what waits for the business shown.
+(`/finance/import`, a page without a tab). To do's tab counts what the owner sees in To do for the business shown,
+each once (`todoCountsShown` in `@whombat/client/finance/review`): the box's rows, plus each card that stands for rows
+the box leaves out of its counts (a supplier's card still waiting for its first choice, a “Which business?” group from
+minor 99, a setup fact, a business's documents from before its books, a bank link that needs the owner, a year end);
+the Overview's bar shows the same number. The Finance Inbox items stay one per business and reason.
 The old tabs' addresses still open what took their place (`financeAlias`): `/finance/questions?…` is To do with the
 same search and `/finance/journal?…` is Reports' All bookings (`report=bookings`); `financeQuestionsHref` is
 `financeTodoHref`'s other name.
 
-- **Overview** (`Overview.tsx`): one bar of what waits in To do, by group, with *Start* (or a calm “Nothing waits for
-  you.”), and the documents still being read; then a card per business (only the one chosen in the header) with four
+- **Overview** (`Overview.tsx`): one bar of what waits in To do, by group, with *Start*, which walks To do one card at
+  a time (`/finance/todo/review`, below), or a calm “Nothing waits for you.”, and the documents still being read; then a card per business (only the one chosen in the header) with four
   tiles from `finance.overview`: in the bank (the latest statements' balances, or the books' without one, and what a
   missing statement leaves unexplained; from minor 93 how many accounts have no statement yet, and when none has one,
   no amount but “No statements yet · Import”, leading to Import's bank statements for the business), the result this fiscal year beside last year's (with `beforeCorporateTax` and
@@ -3798,7 +3802,14 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   closed month and who files. Below the cards is
   where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
   these books sit next to the accountant's.
-- **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
+- **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, answers in `todoAnswers.tsx`, live copy from
+  `lookWords.ts`): *One at a time* at its top opens the walk (below). Each row has one main button, its likeliest answer,
+  and ⋯ (*More answers*) with the rest (`rowButtons` in `todoModel.ts`): a payment booked with its invoice, the answer
+  its own words make sure of, the suggested supplier or rate, *Book*; the business Whombat thinks likely, else one
+  *Choose…* listing every business; on a payment nothing fits “What was this for?” (the quick answer) before *Pays
+  invoice {number}*; *Open* before an answer that only puts something aside; the menu closes on a choice, Escape or a
+  press outside it, and at phone width the main button fills the row beside a 44 px ⋯. The answers below are the
+  ones a row holds, main button and menu together. At minor 39+
   renders any business setup `strips` above the list (Step 1 confirms legal form, VAT filing and cadence with nothing
   preselected; Step 2 sets or skips missing `stripRolesFor` accounts one save per role, prefilling exact template
   matches once when each role first loads, removing an account picked in one row from the other rows' choices, reserving
@@ -3812,8 +3823,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   when empty: *Ready to book* (each with *Book*, and *Book all*, which sends `bookAll: { pressId }` from session minor
   36 with one press id per press, passes over any draft refused with `needs_look` showing its reason on that row, and
   stops at any other refusal such as `look_timeout` or `draft_outdated`, saying how many were booked, which stopped and
-  why), *Questions for you* (the business as a button per business, the suggested one outlined, or a *Choose…* menu
-  past three, then *Private* on a box at session minor 34 and *Not an invoice* (`dossiersAct` `not_invoice`); a possible
+  why), *Questions for you* (the businesses, the suggested one as the main button or else in one *Choose…*, then *Private* on a box at session minor 34 and *Not an invoice* (`dossiersAct` `not_invoice`); a possible
   copy, whose line says only what the two share (the same
   number and amount and day, or what differs when the amount or the day doesn't match; once their numbers or suppliers,
   compared by name, differ, or a numberless pair's amount or day, only that it may be a copy, `copyModel.ts`) and which
@@ -3855,25 +3865,33 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   did, or asks again with the box's `next` offer for what still waits, under “Done for 3 invoices.”, or, when none was
   done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
-  From minor 100 a bank row's `sureAnswer` is its first button, named by its tax and short period (“VAT · Q2 2026”,
-  “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* beside it (a dividend tax answer for the
+  From minor 100 a bank row's `sureAnswer` is its main button, named by its tax and short period (“VAT · Q2 2026”,
+  “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* under ⋯ (a dividend tax answer for the
   accountant takes the plain *For my accountant*'s place), and an answer from the row or from *Quick answer…* that comes
   back with `sameWay` asks in the row's place “Answer the other 4 from {party} the same way?” with *Yes, all 4* and *No*
   (`SameWayOffer.tsx`): *Yes* sends the offer back once to `finance.bankAnswerSame`, asks again with the box's `next`
   offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.
-  Without such a filter, the top of To do reads, in this order: a bank link that needs the owner (`BankLink.tsx`); from
-  minor 93 *Missing from the books* (`TodoTop.tsx`, To do's `setup`), one row per fact with, in this order, its import
+  Without such a filter, To do reads in this order: what can't wait, open (a bank link that needs the owner,
+  `BankLink.tsx`; from minor 93 a business's next VAT return due within 14 days of today or overdue, `vatUrgent`); one
+  line of what comes up (“3 things to set up · Q4 return due 31 Jan, 9 things before it”), each part a button that
+  opens its rows; *Ready to book*; the grouped work, each section folded to its heading and a count in words (“3
+  suppliers · 27 invoices”) and opened with it, showing its first five cards and “Show all {n}” (`TodoFold`); which
+  sections and parts of the line are open is kept per box in this browser's storage
+  (`whombat:finance-todo-open:<box>`, quietly lost where storage is blocked), and the return's part stays open while
+  its period's filter is on; then the year end; then *Questions for you* and *Needs a look*. Behind the line's setup
+  part, from minor 93, *Missing from the books* (`TodoTop.tsx`, To do's `setup`) lists one row per fact with, in this order, its import
   as the one action (bank statements, the accountant's audit file for the year before the books, the earlier returns
   as filed), from minor 97 *Later* (`later: true`; a toast names the day Whombat asks again) and, as the quiet button, a
   way to leave it out for good that says what it means (*Not needed*, *No, it started then* for the opening balance,
   *None were filed* for earlier returns), both sent as `finance.setupDismiss`; a `statements_stop` row whose period still
-  runs (`periodEnded: false`) asks for newer statements without naming the period's end; then each
-  business's next VAT return (`vatLines`: its period and due day, the business named when To do shows more than one,
+  runs (`periodEnded: false`) asks for newer statements without naming the period's end; behind its return part (or
+  on top when due soon) each business's next VAT return (`vatLines`: its period and due day, the business named when To do shows more than one,
   and how many documents, bank lines and other items come before it) with *Only what Q4 needs*, which sets
   `?admin=<business>&needs=<period>` and sends `period`, and *Show everything* to go back (choosing another business,
-  or all, in the picker goes back too); then the other parts' cards
-  (`TodoCards`, `TODO_CARDS` in `TodoTab.tsx`: suppliers' cards, then those of a group of businesses, each deciding
-  whether it shows beside a filter and rendering nothing when it has nothing to say); then from minor 44 a *Year end*
+  or all, in the picker goes back too); the grouped work is the other parts' sections
+  (`TodoCards`, `TODO_CARDS` in `TodoTab.tsx`: suppliers' cards, then those of a group of businesses, a slot for the
+  payment groups and then the receipts, then the documents from before the books, each folding itself with `TodoFold`,
+  deciding whether it shows beside a filter and rendering nothing when it has nothing to say); from minor 44 the *Year end*
   section (`YearEndTodo.tsx`) listing To do's `yearEnd` rows: the year, the business and how many questions are
   answered, with *Open* leading to Reports → For your accountant for that fiscal year. A row whose payments wait under
   it says so (“its payment is here too”); a booked invoice's or receipt's row names its one payment itself, and with a
@@ -3890,7 +3908,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   many invoices were drafted again and how many are ready, or “Choice saved.” when none were (another choice on the
   same account). After it the card shows the choice with *Change* until something is booked with it. From minor 99 the
   card's line says how many payments wait under it (“3 payments wait for these”). The tab and the overview's bar count
-  each card still waiting as one choice (`withSupplierCards`).
+  each card still waiting as one choice.
   From minor 91, with no filter or only “Which business?” (not beside *Only what Q4 needs*), a card per
   `businessGroups` group follows
   (`BusinessGroups.tsx`, `whichBusinessModel.ts`): “23 invoices are addressed to Sam de Vries, not to a business” with
@@ -3898,17 +3916,32 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
   with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
   a toast says how many it did and how many had changed, and a refusal shows in the card. From minor 99 the tab and the
-  overview's bar count each group as one choice (`withBusinessGroups`), as the box leaves its questions out of its
-  counts and its list.
+  overview's bar count each group as one choice, as the box leaves its questions out of its counts and its list.
   From minor 94, without a filter, *Before your books start* (`BeforeStartTodo.tsx`) shows each of To do's
-  `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
-  (`withBeforeStart`), as the box leaves its documents out of its counts.
+  `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at, as
+  the box leaves its documents out of its counts.
   From minor 95 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business (and once for
   unrouted staging while any business the document can be for has AI reading off: one stopped before its known day
   doesn't count, while an undated document keeps the stopped ones, as consent does) under the first `unreadable`
   (`needs_review`) or
   `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in
   `localStorage`.
+- **To do one card at a time** (`/finance/todo/review`, `TodoReview.tsx`; the order and the walk are the pure rules of
+  `@whombat/client/finance/review`): under To do's tab, with the business picker. It reads up to 200 rows of each
+  section and To do's first-page cards, and walks them in this order (`reviewOrder`): what is ready as one *Book all*
+  card when two or more are (each *Book all* a round of its own, so rows that become ready after it make a new card),
+  then the cards that clear the most rows (a supplier's card its documents and their payments, a group its
+  questions), then for each business's next return, due soonest first, its setup facts and the rows dated in its
+  period, then the rest, questions before what needs a look, oldest first, undated last. Rows only a later statement
+  or document settles (an unpaid sales invoice, one waiting to arrive) stay out. A card is drawn as To do draws it (a
+  supplier's card, a group's card, the documents before the books, a setup fact), a row as one card with its title,
+  amount and line and every answer as a big button, the main one first; answers are the list's own (`todoAnswers.tsx`),
+  and an offer for the same supplier or party shows before the next card. On top, “{i} of about {n} · about {m}
+  minutes left” with a bar (`reviewProgress`: unread rows count in n, fixed seconds per kind of card make m) and
+  *Back to the list*; below, *Back* (the last skipped card) and *Skip*. The lists are read again after each answer
+  (`reviewStep`): a card answered elsewhere leaves, a new one joins at the end. At the end “All done for now” lists what
+  is left for later (`reviewLater`: skipped cards with *Go through the skipped ones*, unpaid invoices, documents to
+  arrive, documents still being read).
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
@@ -4007,16 +4040,18 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   told, the card says so instead of a balance, and when the statement before it can't be told, it says a missing
   statement isn't checked. The lines are those not booked yet, under *Payments not booked yet*, a page at a time with
   *Show more*; the counts (on each card, “{n} not booked yet”, and above the lines) are the box's, over every page, and each line's draft comes with its page. From session
-  minor 37, eligible lines (`canPaysItem`) show *Pays an invoice* first (opening `PaysItemModal.tsx`), beside *Book* or
-  *Choose…*; from minor 62 money going out also shows *Add receipt* (`ReceiptModal.tsx`): the open receipts of the
+  minor 37, eligible lines (`canPaysItem`) offer *Pays an invoice* (opening `PaysItemModal.tsx`). A line's buttons come
+  from To do's model for the same payment (`bankLineActions`, then `rowButtons`): one main button (*Book* on a ready
+  draft, else “What was this for?”, else the first answer) and ⋯ with the rest, To do's answers first and then the Bank
+  tab's own ways out in its own words; from minor 62 money going out also offers *Add receipt* (`ReceiptModal.tsx`): the open receipts of the
   line's amount, one tap paying one, then a new receipt, a JPEG, PNG or PDF (HEIC refused with words before anything
-  goes up) typed with its total and date starting from the line, sent with the line so its payment is drafted too. A line whose draft waits or is refused (`refuses`) has *Change the booking*, *Reject the booking* and *Not
-  something to book* under *Choose…*; a ready line has *Book* alone, and the same *Choose…* beside it when it carries
+  goes up) typed with its total and date starting from the line, sent with the line so its payment is drafted too. A line whose draft waits or is refused (`refuses`) has *Change the booking* first and *Reject the booking* and *Not
+  something to book* under ⋯; a ready line has *Book* alone, and ⋯ beside it with those when it carries
   non-refusal `look` notes (keeping *Book* usable) or once *Book* was refused. A draft's subtitle reads `origin` while
   unedited and “Changed by hand” once edited (below minor 36 it keeps the earlier subtitle), with any live `look`
   reasons, `readyNotes` (from minor 37) and bank-line `notes` (`before_start`, `closed_period`, `settled_reference`,
-  `batch_line`) underneath. Lines before the business's first day or in a closed month hide *Propose a booking* in
-  *Choose…*; *Propose a booking* sends `expectedDraft` from minor 36. In the form, a bank draft's line on the bank
+  `batch_line`) underneath. Lines before the business's first day or in a closed month offer only *Not something to
+  book*; *Propose a booking* sends `expectedDraft` from minor 36. In the form, a bank draft's line on the bank
   account (the one on a bank account that names the statement line, else the first on one of the business's bank
   accounts) is shown but can't be changed or taken out. *Propose a booking* on a line in another currency than the
   business's asks the exchange rate first and sends it (`fxRate`). A line's draft is named so it reads apart from the
