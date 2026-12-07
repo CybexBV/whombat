@@ -684,6 +684,9 @@ export function MoreMenu({
                 }}
               >
                 {look?.words?.(a, false) ?? actionLabel(a, fmt)}
+                {a.kind === 'private' && a.laterNote ? (
+                  <span className={calm.menuNote}>{fmt.t('fin.dos.privateLine')}</span>
+                ) : null}
               </button>
             ),
           )}

@@ -31,6 +31,16 @@
   outline: none;
 }
 
+/* What an answer in the menu also does, under its name (Private and later mail). */
+.menuNote {
+  display: block;
+  max-width: 260px;
+  padding-bottom: 8px;
+  color: var(--ink3);
+  font: 400 12px / 1.4 var(--font-sans);
+  white-space: normal;
+}
+
 /* A section folded to its heading: the heading is the button that opens it. */
 .foldHead {
   margin: 10px 0 -6px;

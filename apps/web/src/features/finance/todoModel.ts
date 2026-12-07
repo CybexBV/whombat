@@ -106,7 +106,7 @@ export type TodoAction =
   | { kind: 'reject'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
   /** With the version To do showed (a newer box): sent back, so a document changed since refuses it. */
-  | { kind: 'private'; dossierId: string; version?: number }
+  | { kind: 'private'; dossierId: string; version?: number; laterNote?: boolean }
   /** The document isn't an invoice at all (a deed, a letter): put aside, kept in the archive, back with *Reopen*. */
   | { kind: 'not_invoice'; dossierId: string }
   | { kind: 'duplicate'; dossierId: string; of: string }
@@ -852,7 +852,15 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       // invoice at all.
       const aside: TodoAction[] = [
         ...(ctx.privateOn
-          ? [{ kind: 'private' as const, dossierId: d.id, ...(d.version ? { version: d.version } : {}) }]
+          ? [
+              {
+                kind: 'private' as const,
+                dossierId: d.id,
+                ...(d.version ? { version: d.version } : {}),
+                // A bought invoice's supplier is left alone from then on: the menu says so before the press.
+                ...(d.kind !== 'sales_invoice' && d.kind !== 'sales_credit_note' ? { laterNote: true } : {}),
+              },
+            ]
           : []),
         { kind: 'not_invoice', dossierId: d.id },
       ];
