@@ -648,7 +648,8 @@ export const FINANCE_MCP_TOOLS = {
     input: FinanceSettingsToolInput,
     output: commitOutcome({ administrationId: FinanceAdministrationId.nullable() }),
   }),
-  // The short reads, the owner's answers saved at once and a file from the owner's Chat (`./mcp-finance-help`).
+  // The short reads, the owner's answers saved at once, a file from the owner's Chat and To do's questions shown there as
+  // cards (`./mcp-finance-help`).
   ...FINANCE_HELP_MCP_TOOLS,
 } as const;
 

@@ -3693,14 +3693,14 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 | Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report`, `_mail_test` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
-| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document` | Two reads, saving many of To do's answers the owner gave in their own message, and a file from the owner's Chat put into Finance (below). |
+| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document`, `finance_show_question` | Two reads, saving many of To do's answers the owner gave in their own message, a file from the owner's Chat put into Finance, and one of To do's questions shown in the owner's Chat as a card (below). |
 
 `finance_mail_test` runs a mailbox's test run (`assistant/mail-test.ts`, see Mail intake): the mailbox it names, else
 the one Finance reads, else the only one there is; the folders Finance reads of it with their businesses, or for one
 not added yet its suggested folder (all received mail on Gmail, else the inbox) for every business. One call waits up
 to 50 seconds; a run still reading answers how far it got, and a call with its `trialId` waits for the rest.
 
-**Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`; tools in
+**Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`, `show-question.ts`; tools in
 `packages/core/src/contracts/mcp-finance-help.ts`). The tools' descriptions tell the assistant to talk like a colleague,
 in plain words without account numbers, ids or bookkeeping words, and to ask about one group at a time.
 
@@ -3754,6 +3754,35 @@ drafts, so nothing is in the books before the owner presses Book; a wrong one is
 assistant. A card an earlier release asked runs on its yes the same way, without waking the assistant.
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
 (`finance.bankAnswerSame`), a payment paired with an invoice (`finance.bankPayItem`) and booking stay the owner's own.
+
+**To do's questions in Chat** (`finance_show_question`, `assistant/show-question.ts`). The digest names the card that
+asks each question (`card`: To do's own key, `questionEntryKind` in `@whombat/core/finance`): a payment group's (a
+payment on its own by its row; none for payments To do asks one by one), a supplier card's while it waits for its first
+choice, a “Which business?” group's or document's, a receipt's (its business's receipts card, its supplier's invoices
+card or its own row) and a setup question's. The tool takes that key and the question in one plain sentence (at most
+300 characters). It finds the question as the owner's newest app reads To do now, for every business: a card on the
+first page of its section (the choices; *before the books* with what needs a look), a row in its section page by page
+(the choices, then what needs a look, then what is ready; five pages of 200 at most each). A supplier's card that has
+its choice, a row nothing settles now (a late customer invoice, a mail still looked up) and *Book all* are no question;
+one not found is refused (`details.code` `not_waiting`: it was answered or changed, read the digest again). Then a
+`direct` Finance command (`financeShowQuestion`, which checks the turn a third time and that the conversation is the
+owner's private Chat with this assistant) posts, as the assistant, a message in the turn's own conversation and thread,
+where its reply goes, with the question as its words and a `FinanceQuestionCard`: the key, and the documents the
+question was about when asked (a group's, a supplier card's, the receipts' or invoices', the documents from before the
+books, a row's own, the one it asks how was paid, the invoice a payment pays; at most 50). At most three such cards a
+turn, counted in the commit; a fourth is refused (`cards_per_turn`). The message queues no turn and tells nobody by
+itself: the turn's reply after it does.
+
+The apps read the question itself live from To do by its key and show it with To do's own card and answers, so a tap
+runs the owner's own command as in To do; each document opens from the card. Once To do no longer holds the key, the
+card shows as answered, its documents still listed. The message is a Finance answer whatever the turn's mark
+(`finance: true`), and a `finance_question` card counts as a Finance card by itself (`financeCard` in
+`runtime/finance-mark.ts`): only the owner's private Chat shows the card. Search leaves it out, and another thread, a
+channel, a member's or an outsiders' turn, a shared link, the desk and a push read only the fixed line, without the
+card. The tool's description tells the assistant to show each question about documents or payments this way, one call
+per question, never to repeat the question in its reply, never to ask the owner to confirm a tap or save it again with
+`finance_propose_answers`, and to end the turn with one short line and the replies *Next questions* and *Enough for
+now*.
 
 **Ask {assistant} to help.** At the top of To do, while something waits and the box speaks session minor 111
 (`FINANCE_ASSISTANT_HELP_MINOR`), a card offers *Ask {assistant} to help* (`AskAssistantTodo.tsx`). It starts a thread
@@ -3894,7 +3923,7 @@ answers ok without a `changeId` and records nothing for Home's Done recently or 
 keeps the chat's title (`mcp/tools.ts`).
 
 **Finance turns.** A turn with what Finance gave back in view runs only Finance's short list (`FINANCE_TURN_TOOL_NAMES`
-in `packages/core/src/contracts/runner-finance.ts`): the 22 Finance tools, `post_message`, `reply_in_thread` and
+in `packages/core/src/contracts/runner-finance.ts`): the 23 Finance tools, `post_message`, `reply_in_thread` and
 `post_card` in its own conversation (the owner's private Chat), `read_conversation`, `search`, and `report_done`,
 `report_change` and `set_chat_title`, which record nothing there. The server checks it in `callTool` (`mcp/server.ts`,
 `mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call,

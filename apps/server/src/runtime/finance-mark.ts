@@ -7,12 +7,15 @@ import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { approvals, attachments, dispatches, messages } from '../db/schema/index';
 
-/** A message carrying a Finance card: the card's words name the owner's books. */
-export const financeCard = sql`(${messages.card}->>'kind' = 'approval' and exists (
+/**
+ * A message carrying a Finance card: an approval whose words name the owner's books, or one of To do's questions, whose
+ * key and documents can name who the books are about.
+ */
+export const financeCard = sql`(${messages.card}->>'kind' = 'finance_question' or (${messages.card}->>'kind' = 'approval' and exists (
   select 1 from ${approvals}
    where ${approvals.id} = ${messages.card}->>'approvalId'
      and ${approvals.action}->>'type' = 'custom'
-     and jsonb_typeof(${approvals.action}->'params'->'data'->'finance') = 'string'))`;
+     and jsonb_typeof(${approvals.action}->'params'->'data'->'finance') = 'string')))`;
 
 /** A Finance answer or a Finance card. */
 export const financeMessage = or(eq(messages.finance, true), financeCard);

@@ -1,7 +1,8 @@
 /**
  * The assistant takes To do's questions off the owner's hands (Whombat finance.md, “The assistant”; session minor 111,
  * `FINANCE_ASSISTANT_HELP_MINOR`): two short reads (where the money stands, what waits in To do), saving many of To do's
- * answers the owner gave in their Chat at once, and a file from the owner's Chat into Finance. Spread into `FINANCE_MCP_TOOLS` (`./mcp-finance`), so
+ * answers the owner gave in their Chat at once, a file from the owner's Chat into Finance, and one of To do's questions
+ * shown in their Chat as a card with To do's own answers. Spread into `FINANCE_MCP_TOOLS` (`./mcp-finance`), so
  * they are served, checked and kept private exactly as Finance's other tools: only in the owner's own turns while
  * Finance is on. Kept in a file of its own so `mcp-finance.ts` stays readable.
  */
@@ -20,12 +21,13 @@ import {
   QuestionReason,
 } from '../domain/finance.js';
 import { FinanceBusinessFigures } from '../domain/finance-figures.js';
+import { FinanceQuestionEntry } from '../domain/finance-question-card.js';
 import { ItemAnswer } from '../domain/finance-receipt-types.js';
 import { FinanceSetupKey } from '../domain/finance-setup.js';
 import { SupplierChoiceKey } from '../domain/finance-supplier-choice.js';
 import { CurrencyCode, FinanceDate, MinorAmount } from '../domain/finance-types.js';
 import { FINANCE_ANSWERS_MAX } from '../finance/answer-batch.js';
-import { AttachmentId } from '../ids.js';
+import { AttachmentId, MessageId } from '../ids.js';
 import { commitOutcome } from './errors.js';
 import { FinanceSameSupplierAnswer } from './finance-same-supplier.js';
 import { FinanceBusinessGroupBy } from './finance-which-business.js';
@@ -80,6 +82,8 @@ export const FINANCE_DIGEST_GROUP_LINES_MAX = 60;
 
 const Name = z.string().max(200);
 const Count = z.number().int().min(0);
+/** To do's own key for the card that asks it (`finance_show_question` shows it); null when no single card does. */
+const Card = FinanceQuestionEntry.nullable();
 
 /** A payment as the digest names it: enough to say what it was and to answer it. */
 export const FinanceDigestPayment = z.object({
@@ -91,7 +95,7 @@ export const FinanceDigestPayment = z.object({
   /** Who it went to or came from, as the bank names them; for a card payment, the shop. */
   party: Name.nullable(),
   /** A card payment's shop and day, read from the bank's words. */
-  card: z.boolean(),
+  cardPayment: z.boolean(),
   /** A few of the bank's own words, when they say more than the party. */
   words: z.string().max(120).nullable(),
 });
@@ -109,7 +113,7 @@ export const FinanceDigestPaymentGroup = z.object({
   first: FinanceDate,
   last: FinanceDate,
   /** Card payments at shops (grouped by the shop). */
-  card: z.boolean(),
+  cardPayment: z.boolean(),
   /**
    * The answer the bank's own words make sure of, when there is one (as To do offers it first): the answer, and after a
    * colon what it is for a payroll part, the accountant or an own transfer (`for_accountant: net salary`,
@@ -119,6 +123,8 @@ export const FinanceDigestPaymentGroup = z.object({
   /** Every payment of the group by id (at most 60): what an answer for the group names. */
   bankLineIds: z.array(FinanceBankLineId).max(FINANCE_DIGEST_GROUP_LINES_MAX),
   samples: z.array(FinanceDigestPayment).max(3),
+  /** To do's payment group, or for one payment on its own its row; null for payments To do shows one by one. */
+  card: Card,
 });
 export type FinanceDigestPaymentGroup = z.infer<typeof FinanceDigestPaymentGroup>;
 
@@ -161,6 +167,8 @@ export const FinanceTodoDigestOutput = z.object({
           choices: z.array(SupplierChoiceKey).max(20),
           /** The owner keeps this business's books: its `for_accountant` is “decide later”, as the card says it. */
           ownBooks: z.literal(true).optional(),
+          /** Null once a choice is made: the card no longer asks. */
+          card: Card,
         }),
       )
       .max(FINANCE_DIGEST_GROUPS_MAX),
@@ -175,6 +183,7 @@ export const FinanceTodoDigestOutput = z.object({
           key: z.string().min(1).max(400),
           name: Name.nullable(),
           waiting: z.number().int().min(1),
+          card: Card,
         }),
       )
       .max(FINANCE_DIGEST_GROUPS_MAX),
@@ -183,6 +192,7 @@ export const FinanceTodoDigestOutput = z.object({
         FinanceDigestDocument.extend({
           /** The business the evidence leans to: a hint only. */
           leansTo: FinanceAdministrationId.nullable(),
+          card: Card,
         }),
       )
       .max(FINANCE_DIGEST_GROUPS_MAX),
@@ -190,7 +200,8 @@ export const FinanceTodoDigestOutput = z.object({
   /** Receipts and invoices the bank shows no payment of: “How was it paid?”. */
   receipts: z.object({
     waiting: Count,
-    samples: z.array(FinanceDigestDocument).max(FINANCE_DIGEST_GROUPS_MAX),
+    /** Each with the card that asks it: its business's receipts, its supplier's invoices, or its own row. */
+    samples: z.array(FinanceDigestDocument.extend({ card: Card })).max(FINANCE_DIGEST_GROUPS_MAX),
   }),
   /** What is missing to finish the books, per business (a *Later* puts one off for four weeks). */
   setup: z
@@ -199,6 +210,7 @@ export const FinanceTodoDigestOutput = z.object({
         administrationId: FinanceAdministrationId,
         key: FinanceSetupKey,
         kind: z.enum(['no_statements', 'statements_stop', 'opening_balance', 'earlier_returns']),
+        card: Card,
       }),
     )
     .max(FINANCE_DIGEST_GROUPS_MAX),
@@ -343,6 +355,28 @@ export const FinanceAddDocumentOutput = commitOutcome({
 });
 export type FinanceAddDocumentOutput = z.infer<typeof FinanceAddDocumentOutput>;
 
+/* finance_show_question -------------------------------------------------------------------------------------------- */
+
+/** The most question cards one turn shows, so the owner gets a few at a time. */
+export const FINANCE_QUESTION_CARDS_PER_TURN = 3;
+
+export const FinanceShowQuestionInput = z.object({
+  entry: FinanceQuestionEntry.describe('The question’s card, as finance_todo_digest gives it'),
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .describe('The card’s words: one plain sentence naming what the question is about'),
+});
+export type FinanceShowQuestionInput = z.infer<typeof FinanceShowQuestionInput>;
+
+export const FinanceShowQuestionOutput = commitOutcome({
+  /** The message in this chat that holds the card. */
+  messageId: MessageId,
+});
+export type FinanceShowQuestionOutput = z.infer<typeof FinanceShowQuestionOutput>;
+
 /* The tools -------------------------------------------------------------------------------------------------------- */
 
 type Personal<I extends z.ZodObject, O extends z.ZodType> = McpTool<I, O> & { personal: true };
@@ -376,14 +410,14 @@ export const FINANCE_HELP_MCP_TOOLS = {
   finance_todo_digest: read({
     name: 'finance_todo_digest',
     title: 'What waits in To do',
-    description: `What waits for the owner in To do, by kind, with counts and a few examples each: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice, documents asking which business, receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ask about one group at a time in words they use (“23 card payments at petrol stations and supermarkets: is Shell the company car and Albert Heijn private?”) and save what they answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
+    description: `What waits for the owner in To do, by kind, with counts and a few examples each: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice, documents asking which business, receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ask about one group at a time in words they use (“23 card payments at petrol stations and supermarkets: is Shell the company car and Albert Heijn private?”) and save what they answer with finance_propose_answers. Show a question about documents or payments as its card with finance_show_question. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
     input: FinanceTodoDigestInput,
     output: FinanceTodoDigestOutput,
   }),
   finance_propose_answers: write({
     name: 'finance_propose_answers',
     title: 'Save the owner’s answers to To do’s questions',
-    description: `Saves To do's answers the owner just gave you in their own message, as their own taps in To do would: a payment's answer (a quick answer, or a cost category with receipt_lost or no_receipt_kind and its accountCode), a supplier's category, a document's or a group's business (or private), how a receipt was paid (own_money, cash, later), or *Later* for a setup question. Only what the owner said or agreed to in the message you answer now, never your own guess: ask first, then save what they answer. No card: their message is their yes, so never ask them to confirm again. Each item once; up to 200. Each runs the owner's own command with its checks: one that changed meanwhile is left as it was and named in refused. A refused call saves nothing and names each answer that can't be saved and why: fix or drop those and call again. Remembering an answer for new payments, booking, and anything else stay the owner's own in Finance. Then say in one short sentence what you saved (none of its ids or counts of calls) and ask your next few questions in the same message.`,
+    description: `Saves To do's answers the owner just gave you in their own message, as their own taps in To do would: a payment's answer (a quick answer, or a cost category with receipt_lost or no_receipt_kind and its accountCode), a supplier's category, a document's or a group's business (or private), how a receipt was paid (own_money, cash, later), or *Later* for a setup question. Only what the owner said or agreed to in the message you answer now, never your own guess: ask first, then save what they answer. No card: their message is their yes, so never ask them to confirm again. Ask about documents or payments with finance_show_question instead: its buttons save the owner's tap themselves. Each item once; up to 200. Each runs the owner's own command with its checks: one that changed meanwhile is left as it was and named in refused. A refused call saves nothing and names each answer that can't be saved and why: fix or drop those and call again. Remembering an answer for new payments, booking, and anything else stay the owner's own in Finance. Then say in one short sentence what you saved (none of its ids or counts of calls) and ask your next few questions in the same message.`,
     input: FinanceProposeAnswersInput,
     output: commitOutcome({ answers: FinanceAnswersDone }),
   }),
@@ -393,5 +427,12 @@ export const FINANCE_HELP_MCP_TOOLS = {
     description: `Puts a file the owner sent you in this chat into Finance, as their own upload would: a photo or a receipt as a receipt (they type it in Finance), an invoice as a document Finance reads and books as a suggestion. For an invoice give the business they named; Finance takes it as a hint and asks them when it can't tell. A receipt goes in their only business; with more than one it waits for them to choose (waitsForBusiness), so tell them. Only when they ask for it. No card: nothing is booked. Say in a line where it went.`,
     input: FinanceAddDocumentInput,
     output: FinanceAddDocumentOutput,
+  }),
+  finance_show_question: write({
+    name: 'finance_show_question',
+    title: 'Show one of To do’s questions in this chat',
+    description: `Shows one of To do's questions to the owner in this chat as a card: the invoices or payments it is about (each one opens) and To do's own answer buttons. Use it for each question about documents or payments: one call per question, at most ${FINANCE_QUESTION_CARDS_PER_TURN} a turn. entry is the question's card from finance_todo_digest; one that no longer waits is refused (read the digest again). question is the card's words: one plain sentence naming what it is about (who it is from, what for, how many); never repeat it in your reply. The owner's tap saves the answer as their own, so never ask them to confirm it and never save it again with finance_propose_answers. End the turn with one short line and REPLIES: Next questions | Enough for now, in the owner's language.`,
+    input: FinanceShowQuestionInput,
+    output: FinanceShowQuestionOutput,
   }),
 } as const;
