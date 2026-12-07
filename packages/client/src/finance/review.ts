@@ -186,20 +186,28 @@ export function supplierAdvice(
   return card.suggested;
 }
 
-/** A row's key in the walk (its own) and a card's (`<kind>:<key>`). */
-export const supplierEntryKey = (c: Pick<FinanceSupplierCard, 'administrationId' | 'counterpartyId'>) =>
-  `supplier:${c.administrationId}|${c.counterpartyId}`;
-export const groupEntryKey = (g: Pick<FinanceBusinessGroup, 'key'>) => `business_group:${g.key}`;
-export const paymentGroupEntryKey = (g: Pick<FinancePaymentGroup, 'key'>) => `payment_group:${g.key}`;
-export const receiptGroupEntryKey = (g: Pick<FinanceReceiptGroup, 'administrationId'>) =>
-  `receipt_group:${g.administrationId}`;
-export const invoiceGroupEntryKey = (g: Pick<FinanceInvoiceGroup, 'administrationId' | 'counterpartyId'>) =>
-  `invoice_group:${g.administrationId}|${g.counterpartyId}`;
-export const beforeStartEntryKey = (g: Pick<FinanceTodoBeforeStart, 'administrationId'>) =>
-  `before_start:${g.administrationId}`;
-export const setupEntryKey = (f: Pick<FinanceSetupFact, 'administrationId' | 'key'>) =>
-  `setup:${f.administrationId}|${f.key}`;
-export const BOOK_ALL_KEY = 'book_all';
+/** A row's key in the walk (its own) and a card's (`<kind>:<key>`): core's, which a Finance question in Chat names too. */
+export {
+  BOOK_ALL_KEY,
+  beforeStartEntryKey,
+  groupEntryKey,
+  invoiceGroupEntryKey,
+  paymentGroupEntryKey,
+  receiptGroupEntryKey,
+  setupEntryKey,
+  supplierEntryKey,
+} from '@whombat/core/finance';
+
+import {
+  BOOK_ALL_KEY,
+  beforeStartEntryKey,
+  groupEntryKey,
+  invoiceGroupEntryKey,
+  paymentGroupEntryKey,
+  receiptGroupEntryKey,
+  setupEntryKey,
+  supplierEntryKey,
+} from '@whombat/core/finance';
 
 /** Rows the walk leaves out: nothing the owner can do settles them now (`reviewLater` names them). */
 export function waitsForLater(item: Pick<FinanceTodoItem, 'kind' | 'waitsOn'>): boolean {

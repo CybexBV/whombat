@@ -29,6 +29,7 @@ export * from './pairs.js';
 export * from './payment-pairs.js';
 export * from './payment-rules.js';
 export * from './periods.js';
+export * from './question-entries.js';
 export * from './receipts.js';
 export * from './revenue-accounts.js';
 export * from './routing.js';

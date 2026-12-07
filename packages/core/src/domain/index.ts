@@ -51,6 +51,7 @@ export * from './finance-figures.js';
 export * from './finance-icp-kor.js';
 export * from './finance-ledger.js';
 export * from './finance-money-picture.js';
+export * from './finance-question-card.js';
 export * from './finance-setup.js';
 export * from './finance-supplier-choice.js';
 export * from './finance-vat-filing.js';
