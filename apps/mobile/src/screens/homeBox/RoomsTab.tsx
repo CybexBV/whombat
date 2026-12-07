@@ -1,0 +1,135 @@
+/**
+ * Home → Rooms on the phone (Whombat Home's design reference, rooms at phone width): the five tiles (two across, the
+ * fifth across the card), each floor with its rooms as cards (the name, its temperature in mono, what stands out:
+ * lights in the lit orange while on, blinds, humidity, someone here, power, a door or window, a value that differs in
+ * amber), the devices in no room as one row that opens Devices, for an owner Bring in from Home Assistant, and the
+ * quiet line that Home only watches.
+ */
+import {
+  type HomeFactView,
+  type HomeRoomCardView,
+  type HomeTarget,
+  type HomeViewOptions,
+  homeBoxWords,
+  homeFloorsView,
+  homeNoRoomView,
+  homeSetupWords,
+  type Overview,
+  overviewTiles,
+} from '@whombat/client/home-box';
+import { View } from 'react-native';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { Download, Eye, Layers } from '../../ui/icons';
+import { Touchable } from '../../ui/Touchable';
+import {
+  HOME_FACT_ICONS,
+  HomeCard,
+  HomeHeading,
+  HomeLinkRow,
+  HomeQuietLine,
+  HomeReading,
+  HomeTiles,
+} from './parts';
+
+export function RoomsTab({
+  overview,
+  open,
+  onBringIn,
+  o,
+}: {
+  /** The `overview` read (its data, whether it failed, and reading it again). */
+  overview: { data: Overview | undefined; isError: boolean; refetch: () => unknown };
+  open: (to: HomeTarget) => void;
+  /** Bring in from Home Assistant, for an owner. */
+  onBringIn?: () => void;
+  o: HomeViewOptions;
+}) {
+  const w = homeBoxWords(o.locale);
+  const data = overview.data;
+  if (!data) return <HomeReading failed={overview.isError} onRetry={() => void overview.refetch()} />;
+  const floors = homeFloorsView(data, o);
+  const noRoom = homeNoRoomView(data, o);
+  return (
+    <>
+      <HomeTiles tiles={overviewTiles(data, o)} onOpen={(tile) => (tile.to ? open(tile.to) : undefined)} />
+      {floors.map((floor) => (
+        <View key={floor.id} style={{ gap: 10, marginTop: 10 }}>
+          <HomeHeading title={floor.name} count={floor.count} />
+          {floor.rooms.map((room) => (
+            <RoomCard key={room.id} room={room} onPress={() => open({ kind: 'room', room: room.id })} />
+          ))}
+        </View>
+      ))}
+      {noRoom ? (
+        <View style={{ gap: 10, marginTop: 10 }}>
+          <HomeHeading title={noRoom.title} count={noRoom.count} />
+          <HomeLinkRow
+            icon={Layers}
+            title={noRoom.row}
+            line={noRoom.line}
+            onPress={() => open({ kind: 'tab', tab: 'devices' })}
+          />
+        </View>
+      ) : null}
+      {onBringIn ? (
+        <View style={{ marginTop: 10 }}>
+          <HomeLinkRow icon={Download} title={homeSetupWords(o.locale).bringIn.menu} onPress={onBringIn} />
+        </View>
+      ) : null}
+      <HomeQuietLine icon={Eye} text={w.section.shadowNote} />
+    </>
+  );
+}
+
+/** A room as a card: its name and temperature, then what stands out there; it opens the room. */
+function RoomCard({ room, onPress }: { room: HomeRoomCardView; onPress: () => void }) {
+  const spoken = [room.name, room.temperature, ...room.facts.map((f) => f.text)].filter(Boolean).join(', ');
+  return (
+    <HomeCard>
+      <Touchable
+        accessibilityRole="button"
+        accessibilityLabel={spoken}
+        feedback="wash"
+        onPress={onPress}
+        style={{ minHeight: 56, paddingTop: 14, paddingBottom: 14, paddingHorizontal: 16, gap: 8 }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Text size={16.5} weight={700} tracking={-0.01} numberOfLines={1} style={{ flex: 1 }}>
+            {room.name}
+          </Text>
+          {room.temperature ? (
+            <Text size={19} weight={500} mono tracking={-0.02}>
+              {room.temperature}
+            </Text>
+          ) : null}
+        </View>
+        {room.facts.length ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 5 }}>
+            {room.facts.map((fact) => (
+              <Fact key={fact.key} fact={fact} />
+            ))}
+          </View>
+        ) : null}
+      </Touchable>
+    </HomeCard>
+  );
+}
+
+/** One thing a room card says, with its icon: the bulb lit while lights are on, amber where it differs. */
+function Fact({ fact }: { fact: HomeFactView }) {
+  const theme = useTheme();
+  const Icon = HOME_FACT_ICONS[fact.icon];
+  const iconColor =
+    fact.tone === 'on' ? theme.chart.chart2 : fact.tone === 'warn' ? theme.colors.warnText : theme.colors.mut;
+  const textColor =
+    fact.tone === 'warn' ? theme.colors.warnText : fact.tone === 'em' ? theme.colors.ink : theme.colors.ink2;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+      <Icon size={14} color={iconColor} strokeWidth={1.75} />
+      <Text size={13} weight={fact.tone === 'em' ? 500 : 400} color={textColor}>
+        {fact.text}
+      </Text>
+    </View>
+  );
+}

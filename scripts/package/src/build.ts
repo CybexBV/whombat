@@ -124,20 +124,28 @@ export const APP_FILES = {
   'changelog.md': 'docs/changelog.md',
 } as const;
 
-/** Copies APP_FILES into `<app>` (the bundles' directory), 0644. */
+/**
+ * Folders a bundle reads beside itself, shipped as they are in `app/`: Whombat's four own skills for Digger, which
+ * looks for them beside `digger.mjs` (the Hermes plugin ships its own copy to Hermes).
+ */
+export const APP_DIRS = {
+  'whombat-skills': 'packages/hermes-whombat/whombat_hermes/skills',
+} as const;
+
+/** Copies APP_FILES (0644) and APP_DIRS into `<app>` (the bundles' directory). */
 export function copyAppFiles(app: string): void {
   for (const [name, src] of Object.entries(APP_FILES)) {
     copyFileSync(join(REPO_ROOT, src), join(app, name));
     chmodSync(join(app, name), 0o644);
   }
+  for (const [name, src] of Object.entries(APP_DIRS)) copyNormalized(join(REPO_ROOT, src), join(app, name));
 }
 
 /**
  * First lines of every bundle: `require` for the CommonJS inside, the bundle's own file and directory for CommonJS that
  * reads `__filename` / `__dirname` at load (ssh2's agent module, vault.md VT-D42: free references are defined to these,
  * a module's own `__dirname` is left alone), and `WHOMBAT_APP_DIR` = the bundle it is in (server and runner find
- * migrations and no repository `.env` through it). No skills of Whombat's own: the agent's are Hermes's
- * (hermes-skills.md HSK-01).
+ * migrations and no repository `.env` through it).
  */
 const BANNER = [
   "import { createRequire as __wbCreateRequire } from 'node:module';",
@@ -387,7 +395,7 @@ export async function buildRelease(options: BuildOptions): Promise<BuildResult> 
   log(
     `bundled ${Object.keys(ENTRIES)
       .map((app) => `app/${app}.mjs`)
-      .join(', ')}; ${Object.keys(APP_FILES)
+      .join(', ')}; ${[...Object.keys(APP_FILES), ...Object.keys(APP_DIRS)]
       .map((f) => `app/${f}`)
       .join(', ')}`,
   );

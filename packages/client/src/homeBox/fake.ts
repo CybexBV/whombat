@@ -2,21 +2,55 @@
  * A made-up Home box on a made-up home network, for fixture mode, the phone's demo and tests: what this Whombat answers
  * to `homeBox.call` (docs/decisions/home.md). One Home box shows six letters (`KXQMTR` first); a wrong try or five
  * minutes give new ones, five wrong tries in a row make it wait a minute; the right letters pair it; unpairing makes it
- * show new letters again, as unpairing on either side does. Every other call is the Home box's, which this one
- * doesn't answer yet (`unknown_call`). Its key and address are the Home API's examples' (`10.100.20.40`).
+ * show new letters again, as unpairing on either side does. Once paired and connected, it answers the read-only Home
+ * section calls (`overview`, `room`, `devices`, `device`, `history`, `energy`, `compare`, `compare.homeIsRight`,
+ * `settings`) against a live mutable made-up home and emits `HomeLiveMessage` updates to subscribed listeners. It speaks
+ * Home API 1.1 too (`./fakeSetup`): what it reads, Compare's mapping and earlier days, the shadow week, Bring in three
+ * ways, and its backups (which this Whombat keeps, paired or not) with the recovery code `KXQ7-MTR4-BH29-VWNA-C3PD-YEFG-8JQT`.
  */
 import {
+  type CompareState,
   HOME_API,
+  type HomeCallInput,
   type HomeError,
+  type HomeLiveMessage,
   PAIR_LETTERS_ALPHABET,
   PAIR_LETTERS_SECONDS,
   PAIR_TRIES_BEFORE_WAIT,
   type PairedBox,
   pairWaitSeconds,
+  type Reading,
+  type ValueId,
 } from '@whombat/home-api';
 import { CALL_EXAMPLES } from '@whombat/home-api/examples';
 import { HomeBoxCallOutput } from '@whombat/protocol/session';
+import {
+  buildCompare,
+  buildDevicePage,
+  buildDevicesList,
+  buildEnergy,
+  buildHistory,
+  buildOverview,
+  buildRoomPage,
+  buildSettings,
+  createFakeHomeState,
+} from './fakeHome';
+import {
+  buildFakeCompareDay,
+  buildFakeImportPreview,
+  buildFakeMapping,
+  buildFakeShadowCheck,
+  buildFakeShadowWeek,
+  commitFakeImport,
+  createFakeSetupState,
+  FAKE_RECOVERY_CODE,
+  type FakeHaProblem,
+  mapFake,
+  setFakeSources,
+} from './fakeSetup';
 import { type HomeBoxApi, homeBoxOutput } from './index';
+
+export { FAKE_RECOVERY_CODE, type FakeHaProblem };
 
 /**
  * The worlds: `waiting` (nothing paired, one Home box showing letters), `paired` (paired and connected), `unreachable`
@@ -37,6 +71,8 @@ export interface FakeHomeBoxOptions {
   owner?: string;
   /** The first letters its screen shows. */
   letters?: string;
+  /** Why this Whombat's Home Assistant can't be read for Bring in; none by default. */
+  haProblem?: FakeHaProblem;
 }
 
 export interface FakeHomeBox {
@@ -48,6 +84,12 @@ export interface FakeHomeBox {
   unpairOnBox(): void;
   /** Takes it off the network (`false`) or puts it back. */
   setOnNetwork(on: boolean): void;
+  /** Subscribe to live `HomeLiveMessage` events emitted by this made-up Home box. */
+  subscribeLive?(listener: (message: HomeLiveMessage) => void): () => void;
+  /** Mutate one value in the made-up home and emit a live `values` message to subscribers. */
+  setValue?(valueId: ValueId, reading: Reading | null, compare?: CompareState): void;
+  /** Emit an arbitrary `HomeLiveMessage` to subscribers (for live-update tests and demos). */
+  emitLive?(message: HomeLiveMessage): void;
 }
 
 const EXAMPLE = CALL_EXAMPLES['box.status'].output;
@@ -57,6 +99,7 @@ const ADDRESS = CALL_EXAMPLES['pair.begin'].output.waiting[0].address;
 export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox {
   const now = options.now ?? (() => new Date());
   const world = options.world ?? 'waiting';
+  const ownerName = options.owner ?? EXAMPLE.pairedBy;
   const iso = (ms = 0) => new Date(now().getTime() + ms).toISOString();
   let seed = 7;
   const nextLetters = () => {
@@ -69,11 +112,19 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
   };
   const paired = (since: string, state: 'connected' | 'unreachable'): PairedBox => ({
     ...EXAMPLE,
-    homeBox: { ...EXAMPLE.homeBox },
+    // It speaks Home API 1.1, as its `settings` says.
+    homeBox: { ...EXAMPLE.homeBox, api: { major: 1, minor: 1 } },
     pairedAt: iso(-3 * 86_400_000),
-    pairedBy: options.owner ?? EXAMPLE.pairedBy,
+    pairedBy: ownerName,
     link: { state, since },
   });
+
+  const homeState = createFakeHomeState(now);
+  const setup = createFakeSetupState(homeState, options.haProblem ?? null);
+  const liveListeners = new Set<(message: HomeLiveMessage) => void>();
+  const emit = (message: HomeLiveMessage) => {
+    for (const listener of liveListeners) listener(message);
+  };
 
   let pairing: PairedBox | null =
     world === 'paired'
@@ -102,6 +153,8 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
   };
   const ok = (output: unknown) => ({ status: 200, body: { ok: true, api: HOME_API, output } });
   const refuse = (error: HomeError) => ({ status: 200, body: { ok: false, api: HOME_API, error } });
+  const isError = (value: unknown): value is HomeError =>
+    typeof value === 'object' && value !== null && 'code' in value;
 
   const answer = (call: string, input: Record<string, unknown>) => {
     switch (call) {
@@ -131,6 +184,7 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
         rounds = 0;
         boxPaired = true;
         pairing = { ...paired(iso(), 'connected'), pairedAt: iso() };
+        emit({ kind: 'pairing', paired: true });
         return ok(pairing);
       }
       case 'unpair':
@@ -142,11 +196,124 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
           waitingSince = iso();
           showNew();
         }
+        emit({ kind: 'pairing', paired: false });
         return ok({ unpaired: true });
+      // The backups this Whombat keeps: answered by Whombat, paired or not.
+      case 'backups':
+        return ok({ backups: setup.backups.map((b) => ({ ...b })), place: true });
+      case 'backups.delete': {
+        const at = setup.backups.findIndex((b) => b.name === input.name);
+        if (at < 0) return refuse({ code: 'not_found', what: 'backup' });
+        setup.backups.splice(at, 1);
+        return ok({ deleted: true });
+      }
       default:
-        if (!pairing) return refuse({ code: 'not_paired' });
-        if (pairing.link.state !== 'connected')
-          return refuse({ code: 'unreachable', since: pairing.link.since });
+        break;
+    }
+
+    if (!pairing) return refuse({ code: 'not_paired' });
+    if (pairing.link.state !== 'connected') return refuse({ code: 'unreachable', since: pairing.link.since });
+
+    switch (call) {
+      case 'overview':
+        return ok(buildOverview(homeState));
+      case 'room': {
+        const res = buildRoomPage(homeState, String(input.room ?? ''));
+        return isError(res) ? refuse(res) : ok(res);
+      }
+      case 'devices':
+        return ok(buildDevicesList(homeState, input as HomeCallInput<'devices'>));
+      case 'device': {
+        const res = buildDevicePage(homeState, String(input.device ?? ''));
+        return isError(res) ? refuse(res) : ok(res);
+      }
+      case 'history': {
+        const res = buildHistory(homeState, input as HomeCallInput<'history'>);
+        return isError(res) ? refuse(res) : ok(res);
+      }
+      case 'energy':
+        return ok(buildEnergy(homeState));
+      case 'compare': {
+        const res = buildFakeCompareDay(homeState, typeof input.day === 'string' ? input.day : undefined);
+        return isError(res) ? refuse(res) : ok(res);
+      }
+      case 'compare.homeIsRight': {
+        const diffId = String(input.difference ?? '');
+        const idx = homeState.differences.findIndex((d) => d.id === diffId);
+        if (idx < 0) return refuse({ code: 'not_found', what: 'difference' });
+        const existing = homeState.differences[idx] as (typeof homeState.differences)[number];
+        const todayIdx = homeState.week.findIndex((d) => d.state === 'today');
+        const wasUnexplained = existing.homeWasRight === null;
+        const updated = { ...existing, homeWasRight: { by: ownerName, at: iso() } };
+        homeState.differences[idx] = updated;
+        if (todayIdx >= 0 && wasUnexplained) {
+          const prev = homeState.week[todayIdx] as (typeof homeState.week)[number];
+          homeState.week[todayIdx] = {
+            ...prev,
+            homeWasRight: prev.homeWasRight + 1,
+            toExplain: Math.max(0, prev.toExplain - 1),
+          };
+        }
+        const day = (homeState.week[todayIdx] ?? homeState.week[0]) as (typeof homeState.week)[number];
+        const cmp = buildCompare(homeState);
+        emit({
+          kind: 'compare',
+          toExplain: day.toExplain,
+          values: cmp.values,
+          cleanInARow: cmp.check.cleanInARow,
+        });
+        return ok({ difference: updated, day });
+      }
+      case 'settings': {
+        const settings = buildSettings(homeState, pairing.homeBox.version ?? '0.1.0');
+        const last = setup.backups.at(-1);
+        return ok({
+          ...settings,
+          homeBox: { ...settings.homeBox, api: { major: 1, minor: 1 } },
+          backups: {
+            ...settings.backups,
+            last: last ? { at: last.at, bytes: last.bytes } : null,
+            recovery: setup.recovery,
+          },
+        });
+      }
+      case 'sources':
+        return ok(setup.sources);
+      case 'sources.set':
+        return ok(setFakeSources(setup, input as unknown as HomeCallInput<'sources.set'>));
+      case 'compare.mapping':
+        return ok(buildFakeMapping(homeState, setup, input as HomeCallInput<'compare.mapping'>));
+      case 'compare.map': {
+        const res = mapFake(homeState, setup, (input as HomeCallInput<'compare.map'>).map ?? []);
+        return isError(res) ? refuse(res) : ok(res);
+      }
+      case 'shadow.check':
+        return ok(buildFakeShadowCheck(homeState, setup));
+      case 'shadow.week':
+        return ok(buildFakeShadowWeek(homeState));
+      case 'recovery.written':
+        setup.recovery = 'written';
+        return ok({ recovery: 'written' });
+      case 'backup.restore': {
+        const backup = setup.backups.find((b) => b.name === input.name);
+        if (!backup) return refuse({ code: 'not_found', what: 'backup' });
+        if (input.recoveryCode !== FAKE_RECOVERY_CODE) return refuse({ code: 'wrong_recovery_code' });
+        return ok({ restored: true, from: backup.at });
+      }
+      case 'import.preview': {
+        const from = ((input as { from?: unknown }).from ?? { kind: 'home_assistant' }) as Parameters<
+          typeof buildFakeImportPreview
+        >[2];
+        const res = buildFakeImportPreview(homeState, setup, from);
+        return isError(res) ? refuse(res) : ok(res);
+      }
+      case 'import.commit': {
+        const res = commitFakeImport(homeState, setup, String(input.preview ?? ''));
+        if (isError(res)) return refuse(res);
+        emit({ kind: 'changed', what: ['rooms', 'devices'] });
+        return ok(res);
+      }
+      default:
         return refuse({ code: 'unknown_call', call: call.slice(0, 64) });
     }
   };
@@ -163,13 +330,44 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
       boxPaired = false;
       waitingSince = iso();
       showNew();
-      if (pairing) pairing = { ...pairing, link: { state: 'unreachable', since: iso() } };
+      if (pairing) {
+        const since = iso();
+        pairing = { ...pairing, link: { state: 'unreachable', since } };
+        emit({ kind: 'link', state: 'unreachable', since });
+      }
     },
     setOnNetwork(on) {
       onNetwork = on;
-      if (pairing && boxPaired)
-        pairing = { ...pairing, link: { state: on ? 'connected' : 'unreachable', since: iso() } };
+      if (pairing && boxPaired) {
+        const since = iso();
+        const state = on ? 'connected' : 'unreachable';
+        pairing = { ...pairing, link: { state, since } };
+        emit({ kind: 'link', state, since });
+      }
     },
+    subscribeLive(listener) {
+      liveListeners.add(listener);
+      return () => {
+        liveListeners.delete(listener);
+      };
+    },
+    setValue(valueId, reading, compare) {
+      const at = iso();
+      for (const dev of homeState.devices) {
+        const idx = dev.values.findIndex((v) => v.id === valueId);
+        if (idx < 0) continue;
+        const prev = dev.values[idx] as (typeof dev.values)[number];
+        const nextCompare = compare ?? prev.compare;
+        dev.values[idx] = { ...prev, reading, since: at, compare: nextCompare };
+        emit({
+          kind: 'values',
+          at,
+          changes: [{ value: valueId, device: dev.id, reading, compare: nextCompare }],
+        });
+        return;
+      }
+    },
+    emitLive: emit,
   };
 }
 
@@ -180,5 +378,20 @@ export function fakeHomeBoxApi(box: FakeHomeBox): HomeBoxApi {
       const { body } = await box.call({ api: HOME_API, call, input });
       return homeBoxOutput(call, HomeBoxCallOutput.parse(body));
     },
+    uploadImport: fakeHomeImportUpload,
   };
+}
+
+let fakeUploads = 0;
+
+/** The made-up Whombat takes any zip: it reads it through, saying how far, and answers with an upload id. */
+export async function fakeHomeImportUpload(
+  input: { file: { size: number } },
+  options: { onProgress?: (p: { sent: number; total: number }) => void } = {},
+): Promise<{ upload: string }> {
+  const { size } = input.file;
+  options.onProgress?.({ sent: 0, total: size });
+  options.onProgress?.({ sent: size, total: size });
+  fakeUploads += 1;
+  return { upload: `zip-${String(fakeUploads).padStart(6, '0')}` };
 }

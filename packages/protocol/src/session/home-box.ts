@@ -25,7 +25,7 @@ const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('owners_only') }),
   z.object({
     code: z.literal('not_found'),
-    what: z.enum(['room', 'device', 'value', 'difference', 'preview']),
+    what: z.enum(['room', 'device', 'value', 'difference', 'preview', 'backup']),
   }),
   z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
   z.object({ code: z.literal('no_box_waiting') }),
@@ -36,9 +36,15 @@ const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('busy'), until: HomeTimestamp }),
   z.object({
     code: z.literal('home_assistant'),
-    problem: z.enum(['not_connected', 'unreachable', 'refused']),
+    problem: z.enum(['not_connected', 'unreachable', 'refused', 'not_admin', 'no_knx']),
   }),
   z.object({ code: z.literal('too_big') }),
+  z.object({
+    code: z.literal('import_source'),
+    source: z.enum(['github', 'upload']),
+    problem: z.enum(['unreadable', 'not_found', 'too_big', 'no_config']),
+  }),
+  z.object({ code: z.literal('wrong_recovery_code') }),
 ]);
 
 /** Input of `homeBox.call`: matches `@whombat/home-api` `HomeCall`. */

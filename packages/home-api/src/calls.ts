@@ -4,7 +4,8 @@
  * answers the four about pairing itself and passes the rest over the link to the Home box, saying who asks.
  *
  * In major 1 no call changes a device or Home Assistant: Home only watches. A call changes nothing, the Home box's own
- * records (Compare's answers, what was brought in), or the pairing.
+ * records (Compare's answers, what was brought in, what it reads), the Home box's backups Whombat keeps, or the
+ * pairing. Whombat answers pairing, unpairing and the backups it keeps; it also passes `unpair` on to the Home box.
  */
 import { z } from 'zod';
 import {
@@ -14,6 +15,7 @@ import {
   DeviceId,
   DeviceKind,
   DifferenceId,
+  HomeBackupName,
   KilowattHours,
   Label,
   Maker,
@@ -43,6 +45,19 @@ import {
   ValueGroup,
 } from './model.js';
 import { BoxHandle, Fingerprint, PairLetters, PeerIdString } from './pairing.js';
+import {
+  HomeBackups,
+  HomeSources,
+  ImportPreviewInput,
+  MapInput,
+  Mapping,
+  MappingInput,
+  RecoveryState,
+  RestoreInput,
+  ShadowCheck,
+  ShadowWeek,
+  SourceSettings,
+} from './setup.js';
 import { HomeApiVersion } from './version.js';
 import { HomeWidgetRef, HomeWidgetView } from './widgets.js';
 
@@ -260,8 +275,11 @@ export type Difference = z.infer<typeof Difference>;
 
 export const COMPARE_DAYS = 7;
 
-/** Compare's page; `after` reads the differences that didn't fit on the one before. */
-export const CompareInput = z.object({ after: Cursor.optional() });
+/**
+ * Compare's page; `after` reads the differences that didn't fit on the one before. `day` (from 1.1) reads an earlier
+ * day of the week, its daily report; today when left out.
+ */
+export const CompareInput = z.object({ after: Cursor.optional(), day: Day.optional() });
 
 export const Compare = z.object({
   check: z.object({
@@ -352,8 +370,16 @@ export const HomeBoxSettings = z.object({
     available: Version.nullable(),
     checkedAt: Timestamp.nullable(),
   }),
-  backups: z.object({ last: z.object({ at: Timestamp, bytes: Bytes }).nullable(), next: Timestamp }),
-  /** The Home Assistant Compare reads; null before Bring in. */
+  backups: z.object({
+    last: z.object({ at: Timestamp, bytes: Bytes }).nullable(),
+    next: Timestamp,
+    /** From 1.1: whether the recovery code still shows on the Home box's screen. */
+    recovery: RecoveryState.optional(),
+  }),
+  /**
+   * The Home Assistant Compare reads; null before Bring in. From 1.1 the Home box holds no Home Assistant connection
+   * and sends null: Whombat fills this in from its own connection as it passes the answer on.
+   */
   homeAssistant: z.object({ url: z.url({ protocol: /^https?$/ }), reachable: z.boolean() }).nullable(),
 });
 export type HomeBoxSettings = z.infer<typeof HomeBoxSettings>;
@@ -369,9 +395,12 @@ export interface HomeCallSpec {
   readonly owners: boolean;
   /** One of Whombat's screens may ask it, for a widget; a screen's other calls are `owners_only`. */
   readonly screens: boolean;
-  /** Nothing (it may be asked again after a lost answer), the Home box's own records, or the pairing. */
-  readonly changes: 'nothing' | 'home_records' | 'pairing';
-  /** Whombat hands the Home box its Home Assistant connection with this call (Bring in). */
+  /**
+   * Nothing (it may be asked again after a lost answer), the Home box's own records, the Home box's backups Whombat
+   * keeps, or the pairing.
+   */
+  readonly changes: 'nothing' | 'home_records' | 'home_backups' | 'pairing';
+  /** Whombat reads Home Assistant for this call and attaches what it read (Bring in). */
   readonly homeAssistant: boolean;
   /** The minor that brought it. */
   readonly since: number;
@@ -418,7 +447,7 @@ export const HOME_CALLS = {
     owners: true,
     changes: 'home_records',
   },
-  'import.preview': { ...read(Nothing, ImportPreview), owners: true, homeAssistant: true },
+  'import.preview': { ...read(ImportPreviewInput, ImportPreview), owners: true, homeAssistant: true },
   'import.commit': {
     ...read(z.object({ preview: PreviewId }), z.object({ added: Count, rooms: Count })),
     owners: true,
@@ -426,7 +455,49 @@ export const HOME_CALLS = {
   },
   settings: { ...read(Nothing, HomeBoxSettings), owners: true },
   widget: { ...read(z.object({ ref: HomeWidgetRef }), HomeWidgetView), screens: true },
+
+  /* From 1.1: setting a Home box up from Whombat, its backups and the shadow week. */
+  sources: { ...read(Nothing, HomeSources), owners: true, since: 1 },
+  'sources.set': {
+    ...read(SourceSettings, HomeSources),
+    owners: true,
+    changes: 'home_records',
+    since: 1,
+  },
+  'compare.mapping': { ...read(MappingInput, Mapping), owners: true, since: 1 },
+  'compare.map': {
+    ...read(MapInput, z.object({ mapped: Count, unmapped: Count })),
+    owners: true,
+    changes: 'home_records',
+    since: 1,
+  },
+  'shadow.check': { ...read(Nothing, ShadowCheck), owners: true, since: 1 },
+  'shadow.week': { ...read(Nothing, ShadowWeek), since: 1 },
+  'recovery.written': {
+    ...read(Nothing, z.object({ recovery: z.literal('written') })),
+    owners: true,
+    changes: 'home_records',
+    since: 1,
+  },
+  'backup.restore': {
+    ...read(RestoreInput, z.object({ restored: z.literal(true), from: Timestamp })),
+    owners: true,
+    changes: 'home_records',
+    since: 1,
+  },
+  /** The Home box's backups Whombat keeps; answered by Whombat, paired or not. */
+  backups: { ...read(Nothing, HomeBackups), answeredBy: 'whombat', owners: true, since: 1 },
+  'backups.delete': {
+    ...read(z.object({ name: HomeBackupName }), z.object({ deleted: z.literal(true) })),
+    answeredBy: 'whombat',
+    owners: true,
+    changes: 'home_backups',
+    since: 1,
+  },
 } as const satisfies Record<string, HomeCallSpec>;
+
+/** Calls Whombat answers that it passes on to the Home box too, so both sides do them. */
+export const ALSO_TOLD_TO_HOME_BOX: readonly HomeCallName[] = ['unpair'];
 
 export type HomeCallName = keyof typeof HOME_CALLS;
 export const HOME_CALL_NAMES = Object.keys(HOME_CALLS) as HomeCallName[];

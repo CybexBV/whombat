@@ -382,6 +382,11 @@ export const EN = {
   'places.line.servers': 'Your servers and how they are',
   'places.line.connections': 'What’s connected and how it is',
   'places.line.automations': 'Plans and schedules',
+  'places.line.home': 'Rooms, devices and energy at home',
+  // Whombat Home's section on the phone: a chart's one label where Home's and Home Assistant's lines end on the same
+  // value, and a Compare day's short count where the week is seven narrow days.
+  'home.chartBoth': 'Both',
+  'home.dayLeft': '{count} left',
   'places.line.files': 'Files shared in your conversations',
   'places.line.vault': 'Sign-ins and secrets',
   'places.line.settings': 'You, {assistant} and this Whombat',

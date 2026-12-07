@@ -276,6 +276,22 @@ export type RootStackParamList = {
    * `?homeBox=paired` starts its made-up Home box over in that world.
    */
   SettingsHomeBox: { homeBox?: string } | undefined;
+  /**
+   * Whombat Home's section, read only: a page pushed over the tabs from Places while a
+   * Home box is paired; `tab` the one open (`rooms`, `devices`, `energy`, `compare`; Rooms by default), `back` the
+   * “‹ …” label. A room of the Home box and one of its devices, `back` naming the page they were opened from. They
+   * have no screen id: each opens as a page of its own, since bringing one already open below back to the top froze
+   * the iPhone's screen stack.
+   */
+  Home: { tab?: string; back?: string } | undefined;
+  HomeRoom: { room: string; back?: string };
+  HomeDevice: { device: string; back?: string };
+  /**
+   * Owners' pages of Whombat Home, pushed over Home or Settings: Bring in from Home Assistant, and Set up Compare (which
+   * Home Assistant entity each value is checked against); `back` the “‹ …” label.
+   */
+  HomeBringIn: { back?: string } | undefined;
+  HomeMapping: { back?: string } | undefined;
   SettingsHelp: DemoStates | undefined;
   /** The Advanced list's old address: it opens the Settings list. */
   SettingsAdvanced: undefined;
@@ -603,9 +619,15 @@ export const LINKING_SCREENS = {
   // Search (phone-shell-final.md): `search?q=…`.
   Search: 'search',
   // Servers and Connections as places (servers-connections-places.md): the web's `/servers` and `/connected`. The
-  // old Overview's addresses (`connections`, and `dashboard`, `home` and `things` before it) open Connections.
+  // old Overview's addresses (`connections`, and `dashboard` and `things` before it) open Connections.
   ServersPlace: 'servers',
-  ConnectionsPlace: { path: 'connected', alias: ['connections', 'dashboard', 'home', 'things'] },
+  ConnectionsPlace: { path: 'connected', alias: ['connections', 'dashboard', 'things'] },
+  // Whombat Home: the place at `home` (`?tab=devices`), a room and a device of the Home box.
+  Home: 'home',
+  HomeRoom: 'home/room/:room',
+  HomeDevice: 'home/device/:device',
+  HomeBringIn: 'home/bring-in',
+  HomeMapping: 'home/compare/setup',
   Internet: 'internet',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.
@@ -862,6 +884,8 @@ export function appScreenUrlForPath(path: string): string | null {
     return connectionsScreenUrl(search);
   const place = placeScreenUrl(pathname, query);
   if (place) return place;
+  const home = homePageScreenUrl(pathname);
+  if (home) return home;
   const hash = path.split('#')[1];
   const settingsTab = settingsTabScreenUrl(pathname, search, hash);
   if (settingsTab) return settingsTab;
@@ -1055,6 +1079,40 @@ function overviewAddressUrl(query: Map<string, string>): string {
   return query.get('tab') === 'servers' ? `${APP_SCHEME}://servers` : `${APP_SCHEME}://connected`;
 }
 
+/**
+ * The web's `/home` and `/home/<tab>`: Whombat Home's place, at Rooms or the tab named (`/home/devices`; `/home/rooms`
+ * is Rooms). The Overview's old forms of `/home` (`?tab=connections`, `?tab=servers`, `?add=1`, `?repoint=1`) still
+ * open where they went.
+ */
+function homeScreenUrl(tab: string | null, query: Map<string, string>): string | null {
+  if (tab === null) {
+    const old = query.get('tab');
+    const add = query.get('add');
+    if (old === 'connections' || old === 'servers' || add === '1' || add === 'server')
+      return overviewAddressUrl(query);
+    if (repointRequested(Object.fromEntries(query))) return overviewAddressUrl(query);
+    return `${APP_SCHEME}://home`;
+  }
+  if (tab === 'rooms') return `${APP_SCHEME}://home`;
+  return tab === 'devices' || tab === 'energy' || tab === 'compare'
+    ? `${APP_SCHEME}://home?tab=${tab}`
+    : null;
+}
+
+/**
+ * A room or a device of the Home box (the web's `/home/rooms/<id>`, `/home/devices/<id>`), burrow-less or after the
+ * burrow.
+ */
+function homePageScreenUrl(pathname: string): string | null {
+  const m = /^(?:\/([^/]+))?\/home\/(rooms|devices)\/([^/]+)\/?$/.exec(pathname);
+  if (!m || (m[1] !== undefined && BURROW_SECTIONS.includes(m[1]))) return null;
+  const id = decoded(m[3] ?? '');
+  // A Home id as the Home API writes it: lower case, digits and dashes.
+  return id && /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(id)
+    ? `${APP_SCHEME}://home/${m[2] === 'rooms' ? 'room' : 'device'}/${id}`
+    : null;
+}
+
 /** Servers, or what a server address asks of it: Add a server (`?add=1`, filled in) or Point them here (`?repoint=1`). */
 function serverAskUrl(query: Map<string, string>): string {
   const add = query.get('add');
@@ -1117,6 +1175,7 @@ function assistantScreenUrl(
         ? withAnchor(`${base}chats/${id}`, anchor)
         : `${base}chats`;
     case 'home':
+      return homeScreenUrl(id, query);
     case 'connections':
       return id ? null : overviewAddressUrl(query);
     // The one Needs you list (NYL-05), Watch's address too; `?item=` opens that item (a push, a link; NYL-09).

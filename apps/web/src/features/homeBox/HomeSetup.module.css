@@ -1,0 +1,569 @@
+/*
+ * Setting the Home box up from Home's pages (docs/decisions/home.md), in the patterns of Whombat Home's design
+ * reference (its `import` and `compare` screens): Bring in's choice of where to read and its preview, an earlier day's
+ * report, the shadow week and Set up Compare. Cards, rows and buttons are HomeSection.module.css's; these are the
+ * parts it doesn't have. Tokens only.
+ */
+
+/* Fields. */
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fieldHint {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 14px var(--font-sans);
+}
+
+.input::placeholder {
+  color: var(--mut);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.monoInput {
+  font: 400 13.5px var(--font-mono);
+}
+
+.input:focus-visible,
+.choice:has(input:focus-visible),
+.dayBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.problem {
+  margin: 0;
+  color: var(--bad);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.primary {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.primary:hover {
+  border-color: var(--btn);
+  background: var(--btn);
+  opacity: 0.9;
+}
+
+.primary:disabled {
+  opacity: 0.45;
+}
+
+.primary:disabled:hover {
+  background: var(--btn);
+}
+
+/* Bring in: where to read Home Assistant, three cards to choose from. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0 20px 18px;
+  border: 0;
+}
+
+.choice {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 2px 10px;
+  padding: 12px 14px 13px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-large);
+  cursor: pointer;
+}
+
+.choice:hover {
+  background: var(--sel);
+}
+
+.choice:has(input:checked) {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.choice:has(input:disabled) {
+  cursor: default;
+}
+
+.choice:has(input:disabled):hover {
+  background: none;
+}
+
+.choice input {
+  grid-row: 1 / span 2;
+  margin: 3px 0 0;
+  accent-color: var(--ink);
+}
+
+.choice b {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.choice small {
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.choiceOff b {
+  color: var(--mut);
+}
+
+.choiceFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px 20px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.zip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 16px 20px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.zipName {
+  font: 400 13px var(--font-mono);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* The preview: the summary's makers in three columns. */
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+}
+
+.kinds > div {
+  min-width: 0;
+  padding: 14px 20px 16px;
+  border-left: 1px solid var(--line);
+}
+
+.kinds > div:first-child {
+  border-left: 0;
+}
+
+.kinds b {
+  display: block;
+  margin: 4px 0 2px;
+  font: 500 20px var(--font-mono);
+}
+
+.kinds ul {
+  margin: 6px 0 0;
+  padding: 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.6;
+  list-style: none;
+}
+
+.kinds .note {
+  font: 400 12px var(--font-mono);
+}
+
+.actionbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 20px;
+}
+
+.actionNote {
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.until {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.linkBtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: 600 13.5px var(--font-sans);
+  cursor: pointer;
+}
+
+.linkBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Compare: a day of the week opens its report. */
+.dayBtn {
+  font-family: inherit;
+  line-height: inherit;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dayBtn.dayBtnClean {
+  background: var(--sf2);
+}
+
+.dayBtn:hover,
+.dayBtn.dayBtnClean:hover {
+  background: var(--sel);
+}
+
+.dayChosen {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+/* The shadow week: a verdict, then a row per day. */
+.days {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dayRow {
+  display: grid;
+  grid-template-columns: 80px 170px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 20px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.dayRow b {
+  font-weight: 600;
+}
+
+.dayState {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink2);
+}
+
+.dayFacts {
+  color: var(--mut);
+  font: 400 12.5px var(--font-mono);
+}
+
+.part {
+  border-top: 1px solid var(--line);
+}
+
+.partHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 14px 20px 8px;
+}
+
+.partHead h4 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.partHead span {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.partHead button {
+  margin-left: auto;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 24px;
+  margin: 0;
+  padding: 4px 20px 16px;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.checks li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.checks li > span:first-child {
+  flex: none;
+  transform: translateY(-1px);
+}
+
+.checks small {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.lineText {
+  margin: 0;
+  padding: 0 20px 12px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.lineText small {
+  display: block;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+/* Set up Compare: each value and its Home Assistant entity. */
+.mapHead,
+.mapRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 20px;
+  padding: 0 20px;
+}
+
+.mapHead {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mapRow {
+  align-items: start;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.mapHead + .mapRow {
+  border-top: 0;
+}
+
+.mapName b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.mapName small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.mapName code {
+  font: 400 12px var(--font-mono);
+}
+
+.tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-tag);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.changed .input {
+  border-color: var(--ink2);
+}
+
+.suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.suggest code {
+  font: 400 12.5px var(--font-mono);
+}
+
+.mapFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.saveBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.counts {
+  margin: 6px 0 0;
+  color: var(--mut);
+  font: 400 13px var(--font-mono);
+}
+
+@media (max-width: 720px) {
+  .choices,
+  .choiceFields,
+  .kinds,
+  .checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .choices {
+    padding: 0 16px 16px;
+  }
+
+  .choiceFields,
+  .zip {
+    padding: 14px 16px 16px;
+  }
+
+  .kinds > div {
+    padding: 12px 16px 14px;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .kinds > div:first-child {
+    border-top: 0;
+  }
+
+  .actionbar,
+  .saveBar {
+    padding: 14px 16px;
+  }
+
+  .actionbar > button,
+  .saveBar > button {
+    flex: 1 1 100%;
+  }
+
+  .actionNote {
+    margin-left: 0;
+  }
+
+  .dayRow {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 2px 12px;
+    padding: 10px 16px;
+  }
+
+  .dayFacts,
+  .dayRow > :last-child:not(:nth-child(2)) {
+    grid-column: 2;
+  }
+
+  .partHead,
+  .lineText {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .checks {
+    padding: 4px 16px 14px;
+  }
+
+  .mapHead {
+    display: none;
+  }
+
+  .mapRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 14px 16px;
+  }
+
+  .mapFoot {
+    padding: 12px 16px 14px;
+  }
+
+  .input {
+    height: 44px;
+  }
+
+  .linkBtn {
+    min-height: 44px;
+  }
+}

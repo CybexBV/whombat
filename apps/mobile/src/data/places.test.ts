@@ -77,6 +77,21 @@ describe('Places (phone-shell-final.md)', () => {
     ]);
   });
 
+  it('shows Home only while a Home box is paired, after Automations and before Files, opening its page', () => {
+    expect(sheetPlaces({ servers: false, connections: true })).not.toContain('home');
+    expect(sheetPlaces({ servers: false, connections: true, home: false })).not.toContain('home');
+    const shown = sheetPlaces({ servers: false, connections: true, home: true });
+    expect(shown.slice(shown.indexOf('automations'), shown.indexOf('automations') + 3)).toEqual([
+      'automations',
+      'home',
+      'files',
+    ]);
+    expect(placeRoute('home', 'Chat')).toEqual({ kind: 'page', name: 'Home', params: { back: 'Chat' } });
+    for (const screen of ['Home', 'HomeRoom', 'HomeDevice'] as const)
+      expect(placeOfScreen(screen)).toBe('home');
+    expect(placeLine('home', 'Neo')).toBeTruthy();
+  });
+
   it('opens Finance as a page from Places, only while the phone shows it, before Files', () => {
     expect(placeRoute('finance', 'Inbox')).toEqual({
       kind: 'page',

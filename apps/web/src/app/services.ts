@@ -22,7 +22,12 @@ import { type DeskApi, deskApi } from '@whombat/client/desk';
 import { DESK_QUERY_KEY, DESK_SCREENS_CHANGED } from '@whombat/client/desk/react';
 import { type HomeBoxApi, homeBoxApi } from '@whombat/client/home-box';
 import type { ControlApi, ManagedWhombats, PasskeyPlatform } from '@whombat/client/managed';
-import { applyLiveQueryDefaults, createQueries, type WhombatQueries } from '@whombat/client/query';
+import {
+  applyHomeBoxMessage,
+  applyLiveQueryDefaults,
+  createQueries,
+  type WhombatQueries,
+} from '@whombat/client/query';
 import {
   type ApplianceSession,
   type CommandTracker,
@@ -263,7 +268,11 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
   const client = createClient({
     // A member's session has no bootstrap of its own: the client makes theirs (members-channels.md).
     session: withMemberBootstrap(
-      options.session ?? (fixtures as NonNullable<typeof fixtures>).session(fixtureOptions, voiceHere),
+      options.session ??
+        // Fixture mode sends no events: the made-up Home box's live messages patch the cache as `homeBox.message` does.
+        (fixtures as NonNullable<typeof fixtures>).session(fixtureOptions, voiceHere, (message) =>
+          applyHomeBoxMessage(queryClient, message),
+        ),
       { remembered: memberMemory },
     ),
     validateResponses: import.meta.env.DEV,
@@ -300,6 +309,9 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
     hardware: fixtures ? (machine?.hardware ?? null) : hardwareLoader(session),
     bluetooth: fixtures ? (machine?.bluetooth ?? null) : bluetoothApi(session),
     voice: voiceApi(session),
-    homeBox: homeBoxApi(session, currentLocale),
+    // Fixture mode's Whombat takes Bring in's zip itself; a box's session sends it to the box.
+    homeBox: fixtures
+      ? { ...homeBoxApi(session, currentLocale), uploadImport: fixtures.homeImportUpload }
+      : homeBoxApi(session, currentLocale),
   };
 }

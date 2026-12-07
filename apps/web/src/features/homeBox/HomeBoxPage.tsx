@@ -4,15 +4,19 @@
  * box**, which opens the letters dialog: Whombat looks for the Home box on the home network while the owner types the
  * six letters on its screen (grouped `KXQ MTR`), and a wrong try asks for the new ones. Paired, it is the Home box's
  * card: its version and who paired it with the link's state, the link with its key (short, the whole one a tap away),
- * away from home, who sees Home and **Unpair the Home box**, which says first what goes. Every change is the Home
+ * away from home, what it reads (each source, a way to change them and to Devices), its updates and backups (the
+ * recovery code, the backups this Whombat keeps, restoring one), who sees Home, the wall screens and **Unpair the Home
+ * box**, which says first what goes. Not paired, the backups this Whombat still keeps of a Home box show under it. Every change is the Home
  * request's (`homeBox.call`), answered by this Whombat; nothing of Home is kept on this device but in memory.
  */
+
 import {
   type HomeBoxCardView,
   homeBoxCardView,
   homeBoxErrorCode,
   homeBoxErrorText,
   homeBoxLettersProblem,
+  homeBoxSettingsRows,
   homeBoxWaitingLabel,
   homeBoxWords,
   homeLettersInput,
@@ -20,7 +24,7 @@ import {
   PAIR_LETTERS_LENGTH,
   type PairedBox,
 } from '@whombat/client/home-box';
-import { useHomeBoxPairing, useHomeBoxStatus } from '@whombat/client/home-box/react';
+import { useHomeBoxPairing, useHomeBoxSettings, useHomeBoxStatus } from '@whombat/client/home-box/react';
 import { useBootstrap } from '@whombat/client/react';
 import { Home } from 'lucide-react';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
@@ -34,6 +38,7 @@ import { useToast } from '../../components/Toast';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './HomeBox.module.css';
+import { BackupsRow, SourcesRow, UnpairedBackups } from './HomeBoxSetup';
 
 export function HomeBoxPage({ burrow }: { burrow: string }) {
   const { homeBox } = useAppServices();
@@ -74,6 +79,12 @@ export function HomeBoxPage({ burrow }: { burrow: string }) {
         </div>
       </div>
     );
+    body = (
+      <>
+        {body}
+        <UnpairedBackups />
+      </>
+    );
   } else if (status.data?.paired) {
     body = <PairedCard box={status.data} onUnpair={() => setDialog('unpair')} />;
   }
@@ -90,8 +101,15 @@ export function HomeBoxPage({ burrow }: { burrow: string }) {
 
 /** The Home box's card once it is paired. */
 function PairedCard({ box, onUnpair }: { box: PairedBox; onUnpair: () => void }) {
-  const w = useLocaleWords(homeBoxWords).page;
+  const words = useLocaleWords(homeBoxWords);
+  const w = words.page;
+  const b = words.box;
+  const { homeBox } = useAppServices();
   const view: HomeBoxCardView = homeBoxCardView(box, { locale: currentLocale() });
+  // The Home box's own rows (what it reads, its updates and backups, the wall screens), as it answers `settings`;
+  // while it can't be reached they wait, and the rest of the card stands.
+  const settings = useHomeBoxSettings(homeBox);
+  const rows = settings.data ? homeBoxSettingsRows(settings.data, { locale: currentLocale() }) : null;
   const [whole, setWhole] = useState(false);
   const titleId = useId();
   return (
@@ -143,10 +161,29 @@ function PairedCard({ box, onUnpair }: { box: PairedBox; onUnpair: () => void })
           <dt className={styles.rowLabel}>{w.away}</dt>
           <dd className={styles.rowText}>{w.awayText}</dd>
         </div>
+        {rows && settings.data ? (
+          <>
+            <SourcesRow reads={rows.reads} readsNote={rows.readsNote} />
+            <div className={styles.row} data-home-box-row="updates">
+              <dt className={styles.rowLabel}>{b.updates}</dt>
+              <dd className={styles.rowText}>{rows.updates}</dd>
+            </div>
+            <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
+          </>
+        ) : null}
         <div className={styles.row}>
           <dt className={styles.rowLabel}>{w.whoSees}</dt>
           <dd className={styles.rowText}>{w.whoSeesText}</dd>
         </div>
+        {rows ? (
+          <div className={styles.row} data-home-box-row="wall-screens">
+            <dt className={styles.rowLabel}>{b.wallScreens}</dt>
+            <dd className={styles.rowText}>
+              {rows.wallScreens}
+              <small className={styles.rowSmall}>{rows.wallScreensNote}</small>
+            </dd>
+          </div>
+        ) : null}
       </dl>
       <div className={styles.actionBar}>
         <Button className={styles.danger} onClick={onUnpair} data-home-box-unpair="">

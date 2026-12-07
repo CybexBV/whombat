@@ -169,11 +169,12 @@ async function fetchDirectPeerId(host: string, port: number): Promise<string> {
   if (!res.ok) {
     throw new Error(`Development box ${url} returned HTTP ${res.status}.`);
   }
-  const body = (await res.json()) as { peerId?: unknown };
-  if (typeof body.peerId !== 'string' || !body.peerId) {
-    throw new Error(`Development box ${url} did not return a peerId.`);
+  // The direct listener's info (`DirectIdentity`) names the box's PeerId, which the handshake pins, `appliance`.
+  const body = (await res.json()) as { appliance?: unknown };
+  if (typeof body.appliance !== 'string' || !body.appliance) {
+    throw new Error(`Development box ${url} did not return its PeerId.`);
   }
-  return body.peerId;
+  return body.appliance;
 }
 
 function isOk(res: { status: number }): boolean {

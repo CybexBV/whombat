@@ -447,7 +447,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 758 | permissive |
+| MIT | 759 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -977,6 +977,7 @@ Corrected from the package's own files:
 | fb-watchman | 2.0.2 | Apache-2.0 | <https://facebook.github.io/watchman/> |
 | fdir | 6.5.0 | MIT | <https://github.com/thecodrr/fdir#readme> |
 | fetch-nodeshim | 0.4.10 | MIT | <https://github.com/kitten/fetch-nodeshim#readme> |
+| fflate | 0.8.3 | MIT | <https://101arrowz.github.io/fflate> |
 | fill-range | 7.1.1 | MIT | <https://github.com/jonschlinkert/fill-range> |
 | finalhandler | 1.1.2, 2.1.1 | MIT | <https://github.com/pillarjs/finalhandler#readme> |
 | find-my-way | 9.9.0 | MIT | <https://github.com/delvedor/find-my-way#readme> |

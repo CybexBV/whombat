@@ -1,7 +1,7 @@
 /**
  * Where everything sits on the Software page's stage (FlowsView.tsx), and the sums behind it: the left token flow
- * paths, intensities and phases, the right delivery and counsel paths (checks, joins, amber fix loops, release and
- * phone app drops), where each maker's tokens flow, the council's seats, end-to-end spotlight tracing, and how the
+ * paths, intensities and phases, the right delivery paths (checks, joins, amber fix loops, release and phone app
+ * drops), where each maker's tokens flow, the council's seats and lead link, end-to-end spotlight tracing, and how the
  * middle column adapts seamlessly from 0 to 6 active coding threads alongside Whombat and the Council Chamber.
  */
 
@@ -181,7 +181,7 @@ export const MACHINE_W = Math.floor((STAGE_W - MACHINE_GAP) / 2);
 /** Where streams leave the makers' right edge and arrive at the middle column's left edge. */
 export const X0 = LEFT + MAKER_W;
 export const XT = CODE_X;
-/** Where delivery and counsel streams leave the middle column's right edge and arrive at the right column. */
+/** Where delivery streams leave the middle column's right edge and arrive at the right column. */
 export const WAY_X0 = CODE_X + CODE_W;
 export const WAY_XT = SHIP_X;
 /** Tight bounding box covering the left token river channel plus 16 px headroom for arrival flares and glows. */
@@ -191,7 +191,7 @@ export const RIVER_BOX = {
   width: RIVER_W + 32,
   height: UPPER_H + 32,
 } as const;
-/** Tight bounding box covering the right delivery river, counsel arc and vertical release/app conduits. */
+/** Tight bounding box covering the right delivery river and vertical release/app conduits. */
 export const WAY_RIVER_BOX = {
   x: WAY_X0 - 16,
   y: UPPER_Y - 16,
@@ -599,23 +599,24 @@ export function streamsOf(
   });
 }
 
-/* Delivery, fix-loop, counsel and release flows ------------------------------------------------------------------- */
+/* Delivery, fix-loop and release flows ---------------------------------------------------------------------------- */
 
 export type WayStreamTone = 'ok' | 'warn';
-export type WayStreamKind = 'check' | 'join' | 'fix' | 'wait' | 'counsel' | 'release' | 'app';
+export type WayStreamKind = 'check' | 'join' | 'fix' | 'wait' | 'release' | 'app';
 
-/** One animated delivery, fix-loop, counsel or release stream in the right-hand canvas. */
+/**
+ * One animated delivery, fix-loop or release stream in the right-hand canvas, in one colour for how its change is
+ * getting on (`tone`); which way it goes shows in its motion.
+ */
 export interface WayStream {
   key: string;
   kind: WayStreamKind;
   tone: WayStreamTone;
-  /** Thread maker colour on the left end of a thread <-> change stream, blending into `tone` at the change. */
-  who?: DeskFlowMakerId | undefined;
   /** Logical upstream → downstream node pair (or release drop nodes) for end-to-end spotlighting. */
   nodes: readonly string[];
   intensity: number;
   phase: number;
-  /** Two comets for a verified join stream; one for checks, fix loops, counsel and vertical drops. */
+  /** Two comets for a verified join stream; one for checks, fix loops and vertical drops. */
   comets: 1 | 2;
   /** Path lengths travelled per second. */
   speed: number;
@@ -623,10 +624,8 @@ export interface WayStream {
   sparks?: number | undefined;
   /** Short vertical/forked conduit with tighter glow and comet radius. */
   short?: boolean | undefined;
-  /** Quiet dashed guide filament (counsel arc and waiting changes). */
+  /** Quiet dashed guide filament (waiting changes). */
   dashed?: boolean | undefined;
-  /** Draws a small directional return chevron at the midpoint (amber fix loop flowing right to left). */
-  reverseBadge?: boolean | undefined;
   p0: Point;
   p1: Point;
   p2: Point;
@@ -659,11 +658,14 @@ const pathOf = (p0: Point, p1: Point, p2: Point, p3: Point) =>
   `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y} ${p2.x} ${p2.y} ${p3.x} ${p3.y}`;
 
 /**
- * Which thread row owns the council shown in the Council Chamber: the runtime's explicit `council.thread`, else on an
- * older runtime the sole `council` thread or the unique one whose title matches the council's topic. Never links an
- * unrelated thread when two councils sit at once.
+ * Which thread row owns a sitting council: the runtime's explicit `council.thread`, else on an older runtime the sole
+ * `council` thread or the unique one whose title matches the council's topic. Never links an unrelated thread when two
+ * councils sit at once.
  */
-function councilLeadId(council: DeskFlowCouncil, threads: readonly DeskFlowThread[]): string | undefined {
+export function councilLeadId(
+  council: DeskFlowCouncil,
+  threads: readonly DeskFlowThread[],
+): string | undefined {
   if (council.thread) return council.thread;
   const leads = threads.filter((t) => t.state === 'council');
   if (leads.length === 1) return leads[0]?.id;
@@ -671,69 +673,37 @@ function councilLeadId(council: DeskFlowCouncil, threads: readonly DeskFlowThrea
   return byTopic.length === 1 ? byTopic[0]?.id : undefined;
 }
 
+/** Shared wrapping / consensus state for both the Council Chamber and its linked lead thread row. */
+export function councilStateOf(council: DeskFlowCouncil): {
+  wrapping: boolean;
+  allAgreed: boolean;
+  tone: WayStreamTone;
+} {
+  const wrapping =
+    council.wrapping === true ||
+    (council.seats.length > 0 && council.seats.every((s) => s.pose !== 'thinking' && s.pose !== 'waiting'));
+  const allAgreed =
+    wrapping &&
+    council.seats.some((s) => s.pose === 'agrees') &&
+    !council.seats.some((s) => s.pose === 'doubts');
+  return { wrapping, allAgreed, tone: allAgreed ? 'ok' : 'warn' };
+}
+
 /**
- * Turns the live council lead, active changes on their way, the next Whombat release and building phone apps into
- * right-hand delivery and counsel streams. Drawn behind-to-front (quiet counsel arcs first, active checks/joins/fixes
- * on top). Quiet states produce no streams.
+ * Turns active changes on their way, the next Whombat release and building phone apps into right-hand delivery
+ * streams. Quiet states produce no streams.
  */
 export function wayStreamsOf(input: {
-  threads: readonly DeskFlowThread[];
   threadRows: ReadonlyMap<string, { y: number; h: number }>;
-  council: DeskFlowCouncil | undefined;
-  councilBox: { y: number; h: number };
   way: DeskFlowShip | undefined;
   shownChanges: readonly DeskFlowChange[];
 }): WayStream[] {
   const out: WayStream[] = [];
-  const { threads, threadRows, council, councilBox, way, shownChanges } = input;
-
-  // 1. Counsel arc between the lead thread and the Council Chamber: flows down while elders think, and flows back up
-  //    to the lead (in calm green when all agreed) once every seat has answered and the lead is wrapping up.
-  if (council) {
-    const leadId = councilLeadId(council, threads);
-    const row = leadId ? threadRows.get(leadId) : undefined;
-    if (leadId && row) {
-      const councilY = councilBox.y + councilBox.h * 0.52;
-      const y0 = r1(row.y + row.h / 2);
-      const y1 = r1(councilY);
-      const wrapping =
-        council.wrapping === true ||
-        (council.seats.length > 0 &&
-          council.seats.every((s) => s.pose !== 'thinking' && s.pose !== 'waiting'));
-      const allAgreed =
-        wrapping &&
-        council.seats.some((s) => s.pose === 'agrees') &&
-        !council.seats.some((s) => s.pose === 'doubts');
-      const key = `counsel|row:${leadId}|council`;
-      const topPt: Point = { x: WAY_X0, y: y0 };
-      const topCtrl: Point = { x: r1(WAY_X0 + 28), y: r1(y0 + Math.min(32, Math.max(12, (y1 - y0) * 0.16))) };
-      const botCtrl: Point = { x: r1(WAY_X0 + 28), y: r1(y1 - Math.min(36, Math.max(12, (y1 - y0) * 0.18))) };
-      const botPt: Point = { x: WAY_X0, y: y1 };
-      const [p0, p1, p2, p3] = wrapping ? [botPt, botCtrl, topCtrl, topPt] : [topPt, topCtrl, botCtrl, botPt];
-      out.push({
-        key,
-        kind: 'counsel',
-        tone: allAgreed ? 'ok' : 'warn',
-        nodes: [`row:${leadId}`, 'council'],
-        intensity: wrapping ? 0.56 : 0.42,
-        phase: dashPhase(key),
-        comets: 1,
-        speed: wrapping ? 0.34 : 0.28,
-        sparks: 4,
-        dashed: !wrapping,
-        p0,
-        p1,
-        p2,
-        p3,
-        d: pathOf(p0, p1, p2, p3),
-      });
-    }
-  }
+  const { threadRows, way, shownChanges } = input;
 
   if (!way) return out;
 
-  // 2. Thread <-> Change streams across the right river (only for visible on-their-way changes with a visible thread).
-  const threadById = new Map(threads.map((t) => [t.id, t]));
+  // 1. Thread <-> Change streams across the right river (only for visible on-their-way changes with a visible thread).
   const hasGoing = shownChanges.some(onItsWay);
   if (hasGoing) {
     for (let i = 0; i < shownChanges.length; i++) {
@@ -741,8 +711,6 @@ export function wayStreamsOf(input: {
       if (!c || !onItsWay(c) || !c.thread) continue;
       const row = threadRows.get(c.thread);
       if (!row) continue;
-      const th = threadById.get(c.thread);
-      const who = th && th.who !== 'other' ? th.who : undefined;
       const ty = row.y + row.h / 2;
       const cy = wayRowY(i);
       const nodes = [`row:${c.thread}`, `change:${c.id}`] as const;
@@ -754,13 +722,11 @@ export function wayStreamsOf(input: {
           key,
           kind: 'fix',
           tone: 'warn',
-          ...(who ? { who } : {}),
           nodes,
           intensity: 0.78,
           phase: dashPhase(key),
           comets: 1,
           speed: 0.48,
-          reverseBadge: true,
           p0,
           p1,
           p2,
@@ -776,7 +742,6 @@ export function wayStreamsOf(input: {
           key,
           kind,
           tone: 'ok',
-          ...(who ? { who } : {}),
           nodes,
           intensity: joining ? 0.82 : 0.72,
           phase: dashPhase(key),
@@ -795,7 +760,6 @@ export function wayStreamsOf(input: {
           key,
           kind: 'wait',
           tone: 'warn',
-          ...(who ? { who } : {}),
           nodes,
           intensity: 0.34,
           phase: dashPhase(key),

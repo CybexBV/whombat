@@ -11,7 +11,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { access, chmod, constants, mkdir, open, readFile, stat, unlink } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultWhombatSkillsDir, WHOMBAT_OWN_SKILL_NAMES } from './skills/catalog.js';
+import {
+  BUNDLED_WHOMBAT_SKILLS_DIR,
+  defaultWhombatSkillsDir,
+  WHOMBAT_OWN_SKILL_NAMES,
+} from './skills/catalog.js';
 
 export const DIGGER_MIN_NODE_MAJOR = 24;
 const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
@@ -99,11 +103,17 @@ export function defaultDiggerEngineFiles(
   const here = dirname(selfPath);
   const ext = extname(selfPath) || '.ts';
   const skillsDir = options.whombatSkillsDir ?? defaultWhombatSkillsDir(options.env);
-  return [
-    join(here, `index${ext}`),
-    resolve(here, '../package.json'),
-    ...WHOMBAT_OWN_SKILL_NAMES.map((name) => join(skillsDir, name, 'SKILL.md')),
-  ];
+  return [join(here, `index${ext}`), resolve(here, '../package.json'), ...whombatOwnSkillFiles(skillsDir)];
+}
+
+/** The `SKILL.md` of each of Whombat's four own skills in `skillsDir`. */
+export function whombatOwnSkillFiles(skillsDir: string): string[] {
+  return WHOMBAT_OWN_SKILL_NAMES.map((name) => join(skillsDir, name, 'SKILL.md'));
+}
+
+/** The files a release's bundled engine needs: the bundle and the copy of Whombat's own skills beside it. */
+export function bundledDiggerEngineFiles(entry: string): string[] {
+  return [entry, ...whombatOwnSkillFiles(join(dirname(entry), BUNDLED_WHOMBAT_SKILLS_DIR))];
 }
 
 async function isReadableFile(filePath: string): Promise<boolean> {

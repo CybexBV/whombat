@@ -29,7 +29,7 @@ import {
   FIXTURE_WEATHER_NEWS_VIEWS,
 } from './fixtures';
 import { AttentionModal, EnvProvider, Screen, type ScreenProps, WidgetPreview, WidgetView } from './react';
-import type { DeskFlowsView, DeskGrid, DeskWidget } from './types';
+import type { DeskFlowsView, DeskGrid, DeskHomeboxView, DeskWidget } from './types';
 import { fillWords, SCREEN_WORDS, screenWords } from './words';
 
 const draw = (grid: DeskGrid, more: Partial<ScreenProps> = {}) =>
@@ -273,6 +273,72 @@ describe('<AttentionModal>', () => {
 });
 
 describe('<WidgetView>', () => {
+  const home = (view: DeskHomeboxView, w: number, h: number) =>
+    renderToStaticMarkup(
+      <EnvProvider value={{ assistant: FIXTURE_ASSISTANT, editing: false }}>
+        <WidgetView
+          widget={{ id: view.id, type: 'panel', ref: 'homebox:room:kitchen', opts: {} }}
+          view={view}
+          calm={FIXTURE_CALM}
+          w={w}
+          h={h}
+          pw={w * 144 + (w - 1) * 12}
+          ph={h * 135 + (h - 1) * 12}
+          now={FIXTURE_NOW}
+        />
+      </EnvProvider>,
+    );
+
+  it('draws a Home room big with its lights lit, and one row high its figure and line', () => {
+    const room: DeskHomeboxView = {
+      kind: 'homebox',
+      id: 'w_kitchen',
+      show: 'room',
+      title: 'Kitchen',
+      side: 'Someone here',
+      big: { value: '21.8', unit: '°C', rest: '49 %' },
+      line: 'Set to 21.5 °C · heating 12 %',
+      rows: [
+        { title: 'Ceiling', value: 'On · 80 %', lit: true },
+        { title: 'Dining table', value: 'Off', lit: false },
+      ],
+    };
+    const big = home(room, 3, 3);
+    // The figure keeps its unit beside it.
+    expect(big).toContain('21.8\u00a0°C');
+    expect(big).toContain('Someone here');
+    expect(big).toContain('On · 80 %');
+    expect(big).toMatch(/data-on="true"/);
+    const small = home(room, 2, 1);
+    expect(small).toContain('Set to 21.5 °C');
+    expect(small).not.toContain('Dining table');
+    // A Home box that doesn't answer: what it showed, with when it was read.
+    expect(home({ ...room, asOf: 'As of 14:32' }, 3, 2)).toContain('As of 14:32');
+  });
+
+  it('draws Energy now’s figures and where the power comes from where there’s room', () => {
+    const energy: DeskHomeboxView = {
+      kind: 'homebox',
+      id: 'w_energy',
+      show: 'energy',
+      title: 'Energy now',
+      figures: [
+        { sign: 'sun', label: 'Sun', value: '0.6 kW' },
+        { sign: 'grid', label: 'Grid', value: '1.7 kW' },
+      ],
+      share: {
+        label: 'Now from',
+        parts: [
+          { sign: 'sun', label: 'Sun 26 %', pct: 26 },
+          { sign: 'grid', label: 'Grid 74 %', pct: 74 },
+        ],
+      },
+    };
+    expect(home(energy, 2, 2)).toContain('Grid 74 %');
+    expect(home(energy, 2, 1)).not.toContain('Now from');
+    expect(home(energy, 2, 1)).toContain('1.7 kW');
+  });
+
   it('draws now playing as a count, a list, posters', () => {
     expect(widget('w_playing', 'panel', 2, 1)).toContain('2 watching');
     expect(widget('w_playing', 'panel', 2, 2)).toContain('Sanne · iPad');
@@ -715,13 +781,17 @@ describe('the Software page', () => {
     expect(html).not.toContain('Sorting receipts from mail');
     expect(html.match(/data-thread=/g)).toHaveLength(open.threads.length);
     expect(html.match(/data-from=/g)?.length).toBe(page(open).match(/data-from=/g)?.length);
-    // Delivery, fix-loop, counsel and release streams render the same shapes on a locked screen without leaking titles.
+    // Delivery, fix-loop and release streams, plus the council-lead highlight, stay intact on a locked screen.
     expect(html.match(/data-way-stream=/g)?.length).toBe(page(open).match(/data-way-stream=/g)?.length);
+    expect(html).toContain('data-council-lead="warn"');
   });
 
-  it('draws right-hand delivery, fix-loop, counsel and vertical release streams, part ticks and milestone nodes', () => {
+  it('draws right-hand delivery, fix-loop and vertical release streams and links the council lead with glow and seat dots', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
-    expect(html).toContain('data-way-stream="counsel"');
+    expect(html).not.toContain('data-way-stream="counsel"');
+    expect(html).toContain('data-council-lead="warn"');
+    expect(html).toContain('data-seat-pose="thinking"');
+    expect(html).toContain('data-seat-pose="agrees"');
     expect(html).toContain('data-way-stream="join"');
     expect(html).toContain('data-way-stream="fix"');
     expect(html).toContain('data-way-stream="release"');
@@ -814,7 +884,7 @@ describe('the Software page', () => {
         {
           topic: 'Dusty - Hunt for bugs',
           project: 'acme-app',
-          thread: 't_plan000001',
+          thread: 'th_council',
           round: 4,
           since: '2026-10-27T14:24:00Z',
           seats: [
@@ -834,6 +904,7 @@ describe('the Software page', () => {
         {
           topic: 'Release prep',
           project: 'Whombat',
+          thread: 'th_notes',
           round: 2,
           wrapping: true,
           seats: [
@@ -844,6 +915,10 @@ describe('the Software page', () => {
     };
     const html = page(active);
     expect(html).toContain('1/2 ▾');
+    expect(html).toContain('Council 1/2');
+    expect(html).toContain('Council 2/2');
+    expect(html).toContain('data-council-other=""');
+    expect(html).toContain('data-seat-pose="doubts"');
     expect(html).toContain('acme-app');
     expect(html).toContain('35 tok/s');
     expect(html).toContain('9/10');
@@ -857,6 +932,7 @@ describe('the Software page', () => {
       council: {
         topic: 'Release prep',
         project: 'Whombat',
+        thread: 'th_council',
         round: 2,
         wrapping: true,
         seats: [
@@ -866,6 +942,7 @@ describe('the Software page', () => {
       },
     });
     expect(wrapping).toContain('data-consensus="ok"');
+    expect(wrapping).toContain('data-council-lead="ok"');
     expect(wrapping).toContain(SCREEN_WORDS.flows.wrapping);
     expect(wrapping).toContain(SCREEN_WORDS.flows.allAgreed);
 

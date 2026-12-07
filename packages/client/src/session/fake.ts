@@ -1151,8 +1151,8 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
       const attachmentId =
         spec.target.type === 'backup-file'
           ? spec.target.stagedBackupId
-          : spec.target.type === 'dictation'
-            ? `dictation:${++dictations}`
+          : spec.target.type === 'dictation' || spec.target.type === 'home-import'
+            ? `${spec.target.type}:${++dictations}`
             : spec.target.type === 'finance-document'
               ? spec.target.uploadId
               : spec.target.attachmentId;

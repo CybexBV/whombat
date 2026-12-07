@@ -1,0 +1,466 @@
+/** Home's Devices tab and a device's page (docs/decisions/home.md): filters, the table, a device's values and day. */
+
+import {
+  type History,
+  type HomeTarget,
+  type HomeViewOptions,
+  homeDay,
+  homeDevicePageView,
+  homeDevicesView,
+  homeList,
+  type Maker,
+  type PairedBox,
+} from '@whombat/client/home-box';
+import { useHomeDevice, useHomeDevices, useHomeHistory } from '@whombat/client/home-box/react';
+import { Cable, GitCompareArrows, Search } from 'lucide-react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { useAppServices } from '../../app/providers';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import styles from './HomeSection.module.css';
+import {
+  BackLink,
+  beside,
+  type ChartLine,
+  chartColor,
+  DayChart,
+  type HomeDevicesSearch,
+  HomeLink,
+  Legend,
+  LiveMark,
+  Problem,
+  problemText,
+  Template,
+  Tiles,
+  type Words,
+} from './homeParts';
+
+/* Devices ------------------------------------------------------------------------------------------------------ */
+
+export function DevicesTab({
+  o,
+  w,
+  search,
+  onSearch,
+  values,
+}: {
+  o: HomeViewOptions;
+  w: Words;
+  search: HomeDevicesSearch;
+  onSearch: (next: HomeDevicesSearch) => void;
+  values: number | null;
+}) {
+  const { homeBox } = useAppServices();
+  const [typed, setTyped] = useState(search.find ?? '');
+  // The box is asked once typing pauses, not at every letter.
+  useEffect(() => {
+    if ((search.find ?? '') === typed.trim()) return;
+    const timer = setTimeout(() => onSearch({ ...search, find: typed.trim() || undefined }), 250);
+    return () => clearTimeout(timer);
+  }, [typed, search, onSearch]);
+  const q = useHomeDevices(homeBox, {
+    ...(search.maker ? { maker: search.maker } : {}),
+    ...(search.differs ? { differs: true } : {}),
+    ...(search.find ? { find: search.find } : {}),
+    limit: 200,
+  });
+  const filter = search.differs
+    ? ({ kind: 'differs' } as const)
+    : search.maker
+      ? ({ kind: 'maker', maker: search.maker } as const)
+      : ({ kind: 'all' } as const);
+  const view = q.data ? homeDevicesView(q.data, filter, values, o) : null;
+  const choose = (next: (typeof filter)['kind'], maker?: Maker) =>
+    onSearch({
+      ...(search.find ? { find: search.find } : {}),
+      ...(next === 'maker' && maker ? { maker } : {}),
+      ...(next === 'differs' ? { differs: true } : {}),
+    });
+
+  return (
+    <>
+      {/* biome-ignore lint/a11y/useSemanticElements: a group of filter buttons and a search box, not a fieldset of a form */}
+      <div className={styles.filters} role="group" aria-label={w.devices.filters}>
+        {(view?.chips ?? []).map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            className={styles.filter}
+            aria-pressed={c.pressed}
+            onClick={() => choose(c.filter.kind, c.filter.kind === 'maker' ? c.filter.maker : undefined)}
+          >
+            {c.label}
+            <small className={c.warn ? styles.filterWarn : undefined}>{c.count}</small>
+          </button>
+        ))}
+        <label className={styles.searchbox}>
+          <Icon icon={Search} size={16} />
+          <input
+            type="search"
+            value={typed}
+            placeholder={w.devices.findPlaceholder}
+            aria-label={w.devices.find}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+        </label>
+      </div>
+      {q.isError ? (
+        <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />
+      ) : view && q.data ? (
+        <section className={styles.card}>
+          {view.rows.length === 0 ? (
+            <div className={styles.notice}>
+              <span>{w.devices.empty}</span>
+            </div>
+          ) : (
+            <>
+              <table className={cx(styles.tbl, styles.table)}>
+                <thead>
+                  <tr>
+                    <th>{w.devices.colDevice}</th>
+                    <th>{w.devices.colRoom}</th>
+                    <th>{w.devices.colKind}</th>
+                    <th>{w.devices.colWhere}</th>
+                    <th className={styles.num}>{w.devices.colNow}</th>
+                    <th>{w.devices.colHa}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.rows.map((row) => {
+                    return (
+                      <tr key={row.id}>
+                        <td className={styles.nm}>
+                          <HomeLink target={row.to}>{row.name}</HomeLink>
+                        </td>
+                        <td>{row.room}</td>
+                        <td className={styles.muted}>{row.kind}</td>
+                        <td className={styles.srcc}>{row.where}</td>
+                        <td className={styles.num} data-home-value={row.id}>
+                          {row.now}
+                        </td>
+                        <td>
+                          <span className={cx(styles.cmp, row.compare.tone === 'warn' && styles.cmpWarn)}>
+                            <span
+                              className={cx(
+                                styles.st,
+                                row.compare.tone === 'ok'
+                                  ? styles.stOk
+                                  : row.compare.tone === 'warn'
+                                    ? styles.stWarn
+                                    : styles.stOff,
+                              )}
+                              aria-hidden="true"
+                            />
+                            {row.compare.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className={styles.rowsList}>
+                {view.rows.map((row, i) => (
+                  <HomeLink key={row.id} target={row.to} className={cx(styles.lr, i === 0 && styles.first)}>
+                    <div className={styles.tx}>
+                      <b>
+                        {row.name} <span className={cx(styles.muted, styles.off)}>· {row.room}</span>
+                      </b>
+                      <small>
+                        <span className={styles.mono}>{row.where}</span> · {row.compare.label}
+                      </small>
+                    </div>
+                    <div className={styles.val}>
+                      {row.now}
+                      {row.compare.tone === 'warn' ? (
+                        <small className={styles.warnText}>{row.compare.label}</small>
+                      ) : null}
+                    </div>
+                  </HomeLink>
+                ))}
+              </div>
+            </>
+          )}
+          <div className={styles.tfoot}>
+            <span>{view.showing}</span>
+            {view.values ? <span>{view.values}</span> : null}
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/* A device ----------------------------------------------------------------------------------------------------- */
+
+export function DevicePageView({
+  device,
+  box,
+  o,
+  w,
+  banner,
+}: {
+  device: string;
+  box: PairedBox;
+  o: HomeViewOptions;
+  w: Words;
+  banner: ReactNode;
+}) {
+  const { homeBox } = useAppServices();
+  const q = useHomeDevice(homeBox, device);
+  const view = q.data ? homeDevicePageView(q.data, o) : null;
+  const room = q.data?.device.room ?? null;
+  const roomName = q.data?.device.roomName ?? null;
+  const back: { target: HomeTarget; label: string } =
+    room && roomName
+      ? { target: { kind: 'room', room }, label: roomName }
+      : { target: { kind: 'tab', tab: 'devices' }, label: w.section.backToDevices };
+  const history = useHomeHistory(
+    homeBox,
+    view?.chart.length ? { values: view.chart.map((c) => c.id), day: homeDay(o) } : null,
+  );
+  return (
+    <>
+      <BackLink target={back.target} label={back.label} />
+      <div className={styles.top}>
+        <h1 className={cx(styles.title, styles.titleSmall)}>{view?.name ?? ' '}</h1>
+        {view?.chip ? (
+          <div className={styles.acts}>
+            <span className={cx(styles.chip, view.chip.tone === 'ok' ? styles.chipOk : styles.chipWarn)}>
+              <span
+                className={cx(styles.st, view.chip.tone === 'ok' ? styles.stOk : styles.stWarn)}
+                aria-hidden="true"
+              />
+              {view.chip.label}
+            </span>
+          </div>
+        ) : null}
+      </div>
+      <p className={styles.sub}>
+        {view ? (
+          <>
+            {view.place ? <span>{view.place}</span> : null}
+            <span className={styles.makerWord}>{view.maker}</span>
+          </>
+        ) : null}
+        <LiveMark box={box} w={w} o={o} />
+      </p>
+      <div className={styles.body}>
+        {banner}
+        {q.isError ? (
+          <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />
+        ) : view && q.data ? (
+          <>
+            {view.tiles.length > 0 && view.tiles.length <= 5 ? <Tiles tiles={view.tiles} /> : null}
+            {view.tiles.length > 5 ? (
+              <section className={styles.card}>
+                {view.tiles.map((t, i) => (
+                  <div key={t.id} className={cx(styles.lr, styles.plainName, i === 0 && styles.first)}>
+                    <div className={styles.tx}>
+                      <b>{t.label}</b>
+                    </div>
+                    <div className={styles.val} data-home-value={t.id}>
+                      {t.figure.value}
+                      {t.figure.unit ? ` ${t.figure.unit}` : ''}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ) : null}
+            {view.columns.length ? (
+              <div className={view.columns.length >= 3 ? styles.three : styles.two}>
+                {view.columns.map((column, c) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the columns are fixed
+                  <div key={c} className={styles.stack}>
+                    {column.map((g) => (
+                      <section key={g.group} className={styles.card}>
+                        <div className={styles.ch}>
+                          <div className={styles.chText}>
+                            <h3>{g.title}</h3>
+                          </div>
+                          <div className={styles.chEnd}>
+                            <span>{g.count}</span>
+                          </div>
+                        </div>
+                        {g.rows.map((r, i) => (
+                          <div
+                            key={r.id}
+                            className={cx(styles.lr, styles.plainName, i === 0 && styles.first)}
+                          >
+                            <div className={styles.tx}>
+                              <b>{r.name}</b>
+                              {r.differs ? <small className={styles.warnText}>{r.differs}</small> : null}
+                            </div>
+                            <div
+                              className={cx(styles.val, r.differs && styles.warnText)}
+                              data-home-value={r.id}
+                            >
+                              {r.value}
+                            </div>
+                          </div>
+                        ))}
+                      </section>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {view.chart.length && history.data ? (
+              <section className={styles.card}>
+                <div className={styles.ch}>
+                  <div className={styles.chText}>
+                    <h3>
+                      {w.device.todayChart.replace(
+                        '{name}',
+                        homeList(
+                          view.chart.map((c) => c.name),
+                          o.locale,
+                        ),
+                      )}
+                    </h3>
+                    {beside(history.data) ? <small>{w.device.chartNote}</small> : null}
+                  </div>
+                  <Legend
+                    items={
+                      beside(history.data)
+                        ? [
+                            { name: w.device.chartHome, color: 'var(--chart1)' },
+                            { name: w.device.chartHa, color: 'var(--mut)', dash: true },
+                          ]
+                        : view.chart.map((c, i) => ({ name: c.name, color: chartColor(i) }))
+                    }
+                  />
+                </div>
+                <DeviceChart history={history.data} names={view.chart} o={o} w={w} />
+              </section>
+            ) : null}
+            <div className={styles.two}>
+              <section className={styles.card}>
+                <div className={styles.ch}>
+                  <span className={styles.ic} aria-hidden="true">
+                    <Icon icon={Cable} size={18} />
+                  </span>
+                  <div className={styles.chText}>
+                    <h3>{w.device.whereTitle}</h3>
+                    <small>{view.source.subtitle}</small>
+                  </div>
+                </div>
+                {view.source.groups.length ? (
+                  <>
+                    <table className={styles.tbl}>
+                      <thead>
+                        <tr>
+                          <th>{w.device.colValue}</th>
+                          <th>{w.device.colGroupAddress}</th>
+                          <th className={styles.hidePhone}>{w.device.colType}</th>
+                          <th className={styles.num}>{w.device.colNow}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {view.source.groups.map((g) => (
+                          <tr key={`${g.address}-${g.value}`}>
+                            <td>{g.value}</td>
+                            <td className={styles.srcc}>{g.address}</td>
+                            <td className={cx(styles.srcc, styles.hidePhone)}>{g.type}</td>
+                            <td className={styles.num}>{g.now}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className={styles.tfoot}>
+                      <span>{view.source.note}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className={styles.pad}>
+                    <p className={styles.txt}>{view.source.note}</p>
+                  </div>
+                )}
+              </section>
+              {view.comparison ? (
+                <section className={styles.card}>
+                  <div className={styles.ch}>
+                    <span className={styles.ic} aria-hidden="true">
+                      <Icon icon={GitCompareArrows} size={18} />
+                    </span>
+                    <div className={styles.chText}>
+                      <h3>{w.device.comparedTitle}</h3>
+                      <small>
+                        <Template
+                          text={w.device.comparedSubtitle}
+                          name="entities"
+                          value={<span className={styles.mono}>{view.comparison.entities}</span>}
+                        />
+                      </small>
+                    </div>
+                  </div>
+                  <div className={cx(styles.lr, styles.first)}>
+                    <div className={styles.tx}>
+                      <b>{view.comparison.now.text}</b>
+                    </div>
+                    <span
+                      className={cx(styles.st, view.comparison.now.ok ? styles.stOk : styles.stWarn)}
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div className={styles.lr}>
+                    <div className={styles.tx}>
+                      <b>{view.comparison.week.text}</b>
+                      <small>{view.comparison.week.since}</small>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+export function DeviceChart({
+  history,
+  names,
+  o,
+  w,
+}: {
+  history: History;
+  names: readonly { id: string; name: string }[];
+  o: HomeViewOptions;
+  w: Words;
+}) {
+  const first = history.series[0];
+  if (!first) return null;
+  // One value: Home's line with Home Assistant's dashed beside it. More: one line each, in the chart colours.
+  const lines: ChartLine[] = beside(history)
+    ? [
+        { key: 'home', name: w.device.chartHome, color: 'var(--chart1)', values: first.home },
+        ...(first.homeAssistant
+          ? [
+              {
+                key: 'ha',
+                name: w.device.chartHa,
+                color: 'var(--mut)',
+                dash: true,
+                values: first.homeAssistant,
+              },
+            ]
+          : []),
+      ]
+    : history.series.map((s, i) => ({
+        key: s.value,
+        name: names.find((n) => n.id === s.value)?.name ?? s.value,
+        color: chartColor(i),
+        values: s.home,
+      }));
+  return (
+    <DayChart
+      history={history}
+      lines={lines}
+      unit={first.unit}
+      label={w.device.todayChart.replace('{name}', names.map((n) => n.name).join(', '))}
+      o={o}
+    />
+  );
+}

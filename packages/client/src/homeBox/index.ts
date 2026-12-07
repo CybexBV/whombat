@@ -8,32 +8,124 @@ import { formatLocaleOf } from '@whombat/core/i18n';
 import {
   type BoxHandle,
   type BoxStatus,
+  type Compare,
+  type CompareDay,
+  type CompareState,
+  type DeviceKind,
+  type DevicePage,
+  type DeviceRow,
+  type DevicesList,
+  type Difference,
+  type Energy,
+  type Floor,
+  type History,
   HOME_API,
+  type HomeBoxSettings,
   type HomeCallInput,
   type HomeCallName,
   type HomeCallOutput,
   type HomeError,
+  type HomeLiveMessage,
   homeAnswerOutput,
+  type Maker,
   normalizeLetters,
+  type Overview,
   PAIR_LETTERS_ALPHABET,
   PAIR_LETTERS_LENGTH,
   type PairedBox,
   type PairLetters,
+  type Reading,
+  type RoomCard,
+  type RoomFact,
+  type RoomGroup,
+  type RoomPage,
+  type SameWhen,
+  type Source,
   shortFingerprint,
+  type Unit,
+  type Value,
+  type ValueGroup,
 } from '@whombat/home-api';
 import { HOME_BOX_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { sinceText } from '../managed/updates';
 import { sessionOps } from '../session/managed-ops';
-import type { ApplianceSession } from '../session/types';
+import type { ApplianceSession, ChunkSource, UploadStreamOptions } from '../session/types';
+import { sendHomeImportZip } from './importUpload';
 
-export { formatLetters, PAIR_LETTERS_LENGTH } from '@whombat/home-api';
-export type { BoxHandle, BoxStatus, HomeError, PairedBox, PairLetters };
+export type {
+  HomeBackups,
+  HomeSources,
+  ImportFrom,
+  ImportPreview,
+  Mapping,
+  RecoveryState,
+  ShadowCheck,
+  ShadowWeek,
+  SourceSettings,
+} from '@whombat/home-api';
+export { formatLetters, MAKERS, PAIR_LETTERS_LENGTH } from '@whombat/home-api';
+export {
+  formatCompareState,
+  formatHomeBytes,
+  formatHomeKind,
+  formatHomeKwh,
+  formatHomeMaker,
+  formatHomeNumber,
+  formatHomeReading,
+  formatHomeStateWord,
+  formatHomeWatts,
+  formatRoomGroup,
+  formatValueGroup,
+  homeHeaderLine,
+} from './format';
+export * from './setup';
+export * from './views';
+export type {
+  BoxHandle,
+  BoxStatus,
+  Compare,
+  CompareDay,
+  CompareState,
+  DeviceKind,
+  DevicePage,
+  DeviceRow,
+  DevicesList,
+  Difference,
+  Energy,
+  Floor,
+  History,
+  HomeBoxSettings,
+  HomeError,
+  HomeLiveMessage,
+  Maker,
+  Overview,
+  PairedBox,
+  PairLetters,
+  Reading,
+  RoomCard,
+  RoomFact,
+  RoomGroup,
+  RoomPage,
+  SameWhen,
+  Source,
+  Unit,
+  Value,
+  ValueGroup,
+};
 
 /** The Home API's calls through this Whombat's session: the output checked against the call's own schema. */
 export interface HomeBoxApi {
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
+  /**
+   * Bring in from a zip: sends the zip of Home Assistant's configuration to this Whombat and answers with the upload's
+   * id for `import.preview`. Missing where nothing can take one.
+   */
+  uploadImport?(
+    input: { burrow: string; file: ChunkSource },
+    options?: UploadStreamOptions,
+  ): Promise<{ upload: string }>;
 }
 
 /** A refusal of a Home call (`not_paired`, `wrong_letters`, …): an answer, said in plain words by `homeBoxErrorText`. */
@@ -71,6 +163,7 @@ export function homeBoxApi(session: ApplianceSession, lang: () => string | null 
       });
       return homeBoxOutput(call, answer);
     },
+    uploadImport: (input, options) => sendHomeImportZip(session, input, options),
   };
 }
 
@@ -92,6 +185,22 @@ export function homeBoxSettingsShown(input: {
   owner: boolean;
 }): boolean {
   return input.owner && protocolAtLeast(input.protocol, HOME_BOX_MINOR);
+}
+
+/** Whether this Whombat speaks Whombat Home (session minor 104): only then do the apps ask whether a Home box is paired. */
+export function homeBoxSpoken(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOME_BOX_MINOR);
+}
+
+/**
+ * The Home place in the sidebar and phone Places: shown to everyone on the Whombat (owners and invited members alike),
+ * and only while a Home box is paired on a Whombat that speaks Whombat Home (session minor 104).
+ */
+export function homePlaceShown(input: {
+  protocol: ProtocolVersion | null | undefined;
+  status: BoxStatus | null | undefined;
+}): boolean {
+  return protocolAtLeast(input.protocol, HOME_BOX_MINOR) && input.status?.paired === true;
 }
 
 const ALPHABET = new Set(PAIR_LETTERS_ALPHABET);
@@ -201,6 +310,33 @@ export function homeBoxErrorText(
       return w.notPaired;
     case 'unreachable':
       return w.unreachable;
+    case 'not_found':
+      return e.what === 'backup' ? w.backupGone : w.notFound;
+    case 'expired':
+      return w.expired;
+    case 'unknown_call':
+      return w.unknownCall;
+    case 'home_assistant':
+      switch (e.problem) {
+        case 'not_connected':
+          return w.haNotConnected;
+        case 'unreachable':
+          return w.haUnreachable;
+        case 'not_admin':
+          return w.haNotAdmin;
+        case 'no_knx':
+          return w.haNoKnx;
+        default:
+          return w.haRefused;
+      }
+    case 'import_source':
+      return (e.source === 'github' ? w.github : w.upload)[e.problem];
+    case 'wrong_recovery_code':
+      return w.wrongRecoveryCode;
+    case 'too_big':
+      return w.tooBig;
+    case 'invalid_input':
+      return w.invalidInput;
     default:
       return w.failed;
   }

@@ -695,6 +695,46 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
                 .FinanceFilesScreen
             }
           />
+          {/* Whombat Home's section (home.md): its place, a room and a device of the Home box, and owners' Bring in and Set up Compare. */}
+          <Stack.Screen
+            name="Home"
+            getComponent={() =>
+              (require('../screens/homeBox/HomeScreen') as typeof import('../screens/homeBox/HomeScreen'))
+                .HomeScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeRoom"
+            getComponent={() =>
+              (
+                require('../screens/homeBox/HomeRoomScreen') as typeof import('../screens/homeBox/HomeRoomScreen')
+              ).HomeRoomScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeDevice"
+            getComponent={() =>
+              (
+                require('../screens/homeBox/HomeDeviceScreen') as typeof import('../screens/homeBox/HomeDeviceScreen')
+              ).HomeDeviceScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBringIn"
+            getComponent={() =>
+              (
+                require('../screens/homeBox/HomeBringInScreen') as typeof import('../screens/homeBox/HomeBringInScreen')
+              ).HomeBringInScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeMapping"
+            getComponent={() =>
+              (
+                require('../screens/homeBox/HomeMappingScreen') as typeof import('../screens/homeBox/HomeMappingScreen')
+              ).HomeMappingScreen
+            }
+          />
           {/* Finance on the phone: the owner's money, *Snap receipt* and To do's questions, one at a time. */}
           <Stack.Screen
             name="Finance"

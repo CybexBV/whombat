@@ -29,6 +29,8 @@ export interface FakeDeskWorld {
   coming: DeskCalmInput['coming'];
   services: number;
   doneCount: number;
+  /** A Home box is paired: *Home* in Add a widget, its widgets show the made-up home and the kitchen wall is a screen. */
+  home?: boolean;
 }
 
 const spark = (seed: number) =>

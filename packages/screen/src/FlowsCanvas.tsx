@@ -2,9 +2,8 @@
  * GPU-accelerated HiDPI `<canvas>` renderers for the Software page, tuned for low CPU/GPU/power draw on always-on
  * appliances (including high-refresh panels like 180 Hz displays):
  * - `FlowRiverCanvas`: two tightly cropped canvases — `RIVER_BOX` (`120 × 490`) for model tokens and `WAY_RIVER_BOX`
- *   (`480 × 474`) for checks, joins, reverse amber fix loops, counsel arcs and vertical release/app drops — driven by
- *   one shared display-paced frame loop at up to 60 fps (`framePacer`), pre-baking settled Bézier ribbons and radial-
- *   glow sprite stamps into offscreen canvases so each frame does minimal drawImage blits with zero per-frame gradient
+ *   (`480 × 474`) for checks, joins, reverse amber fix loops and vertical release/app drops — driven by one shared
+ *   display-paced frame loop at up to 60 fps (`framePacer`), pre-baking settled Bézier ribbons and radial-glow sprite stamps into offscreen canvases so each frame does minimal drawImage blits with zero per-frame gradient
  *   allocations, and pausing when both rivers are empty or the document is hidden. How the streams move between frames
  *   and views is `flowsMotion.ts`.
  * - `SparkCanvas`: smooth 60-minute area sparkline drawn once per data change (no animation loop, no `shadowBlur`).
@@ -22,8 +21,6 @@ import {
   type FlowStream,
   RIVER_BOX,
   WAY_RIVER_BOX,
-  WAY_X0,
-  WAY_XT,
   type WayStream,
   type WayStreamTone,
 } from './flowsLayout';
@@ -46,13 +43,7 @@ import {
   wayLocalQuad,
   waySparkAt,
 } from './flowsMotion';
-import {
-  drawWayOverlay,
-  mixRgb,
-  type WayDrawPalette,
-  type WayVisuals,
-  wayVisualsNeedFrames,
-} from './flowsWayDraw';
+import { drawWayOverlay, type WayDrawPalette, type WayVisuals, wayVisualsNeedFrames } from './flowsWayDraw';
 import type { DeskFlowMakerId } from './types';
 
 export type { WayVisuals } from './flowsWayDraw';
@@ -110,7 +101,6 @@ export function prefersReducedMotion(): boolean {
 interface Palette extends WayDrawPalette {
   makerCss: Record<DeskFlowMakerId, string>;
   wayCss: Record<WayStreamTone, string>;
-  surfaceCss: string;
   brightCss: string;
 }
 
@@ -166,7 +156,6 @@ function readPalette(el: HTMLElement): Palette {
     brand,
     ink,
     surface: sf,
-    surfaceCss: rgbStr(sf),
     bright,
     brightCss: rgbStr(bright),
     light,
@@ -208,7 +197,7 @@ interface Ribbon {
   level: number;
 }
 
-/** What one right-hand delivery/counsel stream's faint line needs. */
+/** What one right-hand delivery stream's faint line needs. */
 interface WayRibbon {
   stream: WayStream;
   pts: Quad;
@@ -250,7 +239,7 @@ function drawRibbon(
   ctx.stroke();
 }
 
-/** Draws one right-hand delivery/counsel stream's ambient glow and filament (maker-to-status gradient when linked). */
+/** Draws one right-hand delivery stream's ambient glow and filament, in its change's colour. */
 function drawWayRibbon(
   ctx: CanvasRenderingContext2D,
   { stream: r, pts: [p0, p1, p2, p3], level }: WayRibbon,
@@ -259,15 +248,7 @@ function drawWayRibbon(
   glow: boolean,
   fade: number,
 ) {
-  let stroke: string | CanvasGradient = palette.wayCss[r.tone];
-  if (r.who && !r.short) {
-    const g = ctx.createLinearGradient(WAY_X0 - WAY_RIVER_BOX.x, 0, WAY_XT - WAY_RIVER_BOX.x, 0);
-    const leftRgb =
-      r.kind === 'fix' ? mixRgb(palette.makers[r.who], palette.way.warn, 0.5) : palette.makers[r.who];
-    g.addColorStop(0, rgbStr(leftRgb));
-    g.addColorStop(1, palette.wayCss[r.tone]);
-    stroke = g;
-  }
+  const stroke = palette.wayCss[r.tone];
   const alphaScale = (wayStreamDimmed(r, activeNodes) ? 0.12 : 1) * fade;
 
   if (glow) {
@@ -296,35 +277,6 @@ function drawWayRibbon(
   if (r.dashed) ctx.setLineDash([]);
 }
 
-/** Small directional return badge (`<`) at the midpoint of an amber fix loop flowing right to left. */
-function drawReverseBadge(
-  ctx: CanvasRenderingContext2D,
-  [p0, p1, p2, p3]: Quad,
-  palette: Palette,
-  alphaScale: number,
-) {
-  const mid = evalCubic(p0, p1, p2, p3, 0.5);
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 0.92 * alphaScale;
-  ctx.fillStyle = palette.surfaceCss;
-  ctx.strokeStyle = palette.wayCss.warn;
-  ctx.lineWidth = 1.25;
-  ctx.beginPath();
-  ctx.arc(mid.x, mid.y, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(mid.x + 2.2, mid.y - 3);
-  ctx.lineTo(mid.x - 2.2, mid.y);
-  ctx.lineTo(mid.x + 2.2, mid.y + 3);
-  ctx.strokeStyle = palette.brightCss;
-  ctx.lineWidth = 1.55;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-}
-
 /** Pre-bakes settled left ribbons onto an offscreen canvas. */
 function bakeStaticLayer(
   ribbons: readonly Ribbon[],
@@ -343,7 +295,7 @@ function bakeStaticLayer(
   return layer;
 }
 
-/** Pre-bakes settled right delivery/counsel ribbons onto an offscreen canvas. */
+/** Pre-bakes settled right delivery ribbons onto an offscreen canvas. */
 function bakeWayStaticLayer(
   ribbons: readonly WayRibbon[],
   activeNodes: ReadonlySet<string> | null,
@@ -434,7 +386,7 @@ function drawStill(
   ctx.globalAlpha = 1;
 }
 
-/** The right delivery/counsel canvas standing still (Settings' previews, reduced motion). */
+/** The right delivery canvas standing still (Settings' previews, reduced motion). */
 function drawWayStill(
   canvas: HTMLCanvasElement,
   streams: readonly WayStream[],
@@ -472,12 +424,11 @@ function drawWayStill(
     ctx.beginPath();
     ctx.arc(p3.x, p3.y, r.short ? 2.2 : 2.8, 0, Math.PI * 2);
     ctx.fill();
-    if (r.reverseBadge) drawReverseBadge(ctx, pts, pal, alphaScale);
   }
   ctx.globalAlpha = 1;
 }
 
-/* 1. GPU Flow River Canvas (Left Token River + Right Delivery & Counsel River) ------------------------------------ */
+/* 1. GPU Flow River Canvas (Left Token River + Right Delivery River) ---------------------------------------------- */
 
 export interface MomentBatch {
   seq: number;
@@ -487,7 +438,7 @@ export interface MomentBatch {
 interface RiverScene {
   /** Left token streams as shown now, by key; preserved across views so nothing jumps. */
   shown: Map<string, Shown>;
-  /** Right delivery, fix-loop, counsel and release streams as shown now, by key. */
+  /** Right delivery, fix-loop and release streams as shown now, by key. */
   wayShown: Map<string, WayShown>;
   /** Right-column transit rails, release cargo beads and app bars drawn on the right canvas. */
   wayVisuals: WayVisuals | null;
@@ -727,18 +678,12 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
             const out = c === 0 ? 1 : smoothstep(e.second);
             if (out <= 0.001) continue;
             const t = wayCometAt(e, c);
-            const cometCss =
-              r.who && (r.kind === 'check' || r.kind === 'join')
-                ? rgbStr(mixRgb(pal.makers[r.who], pal.way.ok, smoothstep(t)))
-                : endCss;
-            const cometStamp =
-              r.who && (r.kind === 'check' || r.kind === 'join') && t < 0.45 ? pal.stamps[r.who] : stamp;
-            strokeComet(rctx, pts, t, level, 6, alphaScale * out, headCss || cometCss, cometCss, r.short);
+            strokeComet(rctx, pts, t, level, 6, alphaScale * out, headCss || endCss, endCss, r.short);
             if (t > 0.02 && t < 0.98) {
               const head = evalCubic(p0, p1, p2, p3, t);
               const radius = r.short ? 4.6 + level * 2.4 : 7.5 + level * 4.5;
               rctx.globalAlpha = (pal.light ? 0.56 : r.short ? 0.78 : 0.85) * alphaScale * out;
-              rctx.drawImage(cometStamp, head.x - radius, head.y - radius, radius * 2, radius * 2);
+              rctx.drawImage(stamp, head.x - radius, head.y - radius, radius * 2, radius * 2);
             }
           }
 
@@ -767,8 +712,6 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
           const flareR = r.short ? 5.2 + level * 2.2 : 8.5 + level * 3.8;
           rctx.globalAlpha = (pal.light ? 0.5 : r.short ? 0.68 : 0.75) * pulse * alphaScale;
           rctx.drawImage(stamp, p3.x - flareR, p3.y - flareR, flareR * 2, flareR * 2);
-
-          if (r.reverseBadge) drawReverseBadge(rctx, pts, pal, alphaScale);
         }
       } else {
         sc.wayStaticLayer = null;

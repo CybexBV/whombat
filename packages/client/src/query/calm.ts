@@ -6,9 +6,9 @@
  * instead of cancelling it and starting over: on a slow connection a steady stream of frames would otherwise never
  * let an answer land.
  */
-import type { QueryClient } from '@tanstack/query-core';
+import type { QueryClient, QueryKey } from '@tanstack/query-core';
 import { endpointQueries, invalidateAfterFetch } from './cache';
-import { queryKeys } from './keys';
+import { type Params, queryKeys } from './keys';
 
 /** At most one refetch of a calm read per this long. */
 export const CALM_REFETCH_MS = 1000;
@@ -29,18 +29,22 @@ export function createCalmRefetches(now: () => number = Date.now, windowMs = CAL
   return { slots: new Map(), now, windowMs };
 }
 
-/** Invalidate every cached call of `endpointId`, refetching what is on screen at most once a window. */
-export function invalidateCalmly(qc: QueryClient, calm: CalmRefetches, endpointId: string): void {
-  const queryKey = queryKeys.scope(endpointId);
-  let slot = calm.slots.get(endpointId);
+function invalidateSlotCalmly(
+  qc: QueryClient,
+  calm: CalmRefetches,
+  slotKey: string,
+  queryKey: QueryKey,
+  queries: () => ReturnType<typeof endpointQueries>,
+): void {
+  let slot = calm.slots.get(slotKey);
   if (!slot) {
     slot = { last: Number.NEGATIVE_INFINITY, timer: null };
-    calm.slots.set(endpointId, slot);
+    calm.slots.set(slotKey, slot);
   }
   const now = calm.now();
   if (!slot.timer && now - slot.last >= calm.windowMs) {
     slot.last = now;
-    invalidateAfterFetch(qc, endpointQueries(qc, endpointId));
+    invalidateAfterFetch(qc, queries());
     return;
   }
   // Marked out of date only; the refetch comes at the end of the window.
@@ -55,7 +59,19 @@ export function invalidateCalmly(qc: QueryClient, calm: CalmRefetches, endpointI
     }
     s.timer = null;
     s.last = calm.now();
-    invalidateAfterFetch(qc, endpointQueries(qc, endpointId));
+    invalidateAfterFetch(qc, queries());
   };
   s.timer = setTimeout(fire, Math.max(0, s.last + calm.windowMs - now));
+}
+
+/** Invalidate every cached call of `endpointId` (optionally narrowed by `params`), refetching what is on screen at most once a window. */
+export function invalidateCalmly(
+  qc: QueryClient,
+  calm: CalmRefetches,
+  endpointId: string,
+  params?: Params,
+): void {
+  const queryKey = queryKeys.scope(endpointId, params);
+  const slotKey = params ? `${endpointId}:${JSON.stringify(params)}` : endpointId;
+  invalidateSlotCalmly(qc, calm, slotKey, queryKey, () => endpointQueries(qc, endpointId, params));
 }

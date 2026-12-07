@@ -11,6 +11,8 @@
  * - An app below `SOFTWARE_PAGE_MINOR` has no `software` widget and no `flows` view, the same way.
  * - An app below minor 78 can't parse a `house:` ref, the same way. Whombat House is gone, but a layout saved during its
  *   Beta may still hold one: such an app never sees it, and its save keeps it.
+ * - An app below `HOME_SCREENS_MINOR` can't parse a paired Home box's widgets (`homebox:` refs, the `homebox` view), the
+ *   same way: its editor doesn't list them and its save keeps them.
  */
 import type {
   DeskCatalogGroup,
@@ -21,7 +23,7 @@ import type {
   DeskWidgetView,
 } from '@whombat/core';
 import { DESK_PAGE_WIDGETS_MAX, parseDeskShapeKey } from '@whombat/core';
-import { SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
+import { HOME_SCREENS_MINOR, SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
 
 const NEW_VIEWS: ReadonlySet<string> = new Set(['photo', 'board']);
 /** The widget types and views an app below `WEATHER_NEWS_MINOR` doesn't know. */
@@ -46,6 +48,10 @@ function unknownTo(minor: number | undefined): { types: Set<string>; views: Set<
   if (!readsSoftware(minor)) {
     for (const t of SOFTWARE_TYPES) types.add(t);
     for (const v of SOFTWARE_VIEWS) views.add(v);
+  }
+  if (!readsHomeWidgets(minor)) {
+    refs.add('homebox');
+    views.add('homebox');
   }
   return { types, views, refs };
 }
@@ -76,9 +82,13 @@ export const readsSoftware = (minor: number | undefined) =>
 /** Whether a session at `minor` parses a `house:` ref; outside a session (`undefined`), it does. */
 export const readsHouseRefs = (minor: number | undefined) => minor === undefined || minor >= HOUSE_REF_MINOR;
 
+/** Whether a session at `minor` reads a Home box's widgets; outside a session (`undefined`), it does. */
+export const readsHomeWidgets = (minor: number | undefined) =>
+  minor === undefined || minor >= HOME_SCREENS_MINOR;
+
 /** Whether a session at `minor` reads every widget type, view and ref there is. */
 const readsAll = (minor: number | undefined) =>
-  readsWeatherNews(minor) && readsSoftware(minor) && readsHouseRefs(minor);
+  readsWeatherNews(minor) && readsSoftware(minor) && readsHouseRefs(minor) && readsHomeWidgets(minor);
 
 /** A screen's views as an app at `minor` reads them. */
 export function viewsFor<V extends Pick<DeskWidgetView, 'kind'>>(
@@ -102,7 +112,9 @@ export function catalogFor(
   if (!readsAll(minor)) {
     const unknown = unknownTo(minor);
     out = out
-      .filter((g) => !unknown.refs.has(refKind(g.thing)))
+      .filter(
+        (g) => !unknown.refs.has(refKind(g.thing)) && !(g.key === 'homebox' && !readsHomeWidgets(minor)),
+      )
       .map((g) => ({
         ...g,
         items: g.items.filter((i) => !unreadable(i, unknown) && (!i.view || !unknown.views.has(i.view))),

@@ -61,6 +61,7 @@ decision gets a row in the section it belongs to.
 | DGR-61…DGR-65 | Digger ends a turn with no model where a route needs one, finishes a sent token refresh, checks every page it loads, waits out short limits and reuses an earlier write once. (`digger.md`) |
 | DGR-66 | A Digger turn on a signed-out own Claude plan ends as a sign-in error, only when Claude Code's own status confirms no login. (`digger.md`) |
 | DGR-67, DGR-68 | Digger is its one name: people, the assistant and the code all call it Digger. (`digger.md`) |
+| DGR-69, DGR-70 | A release ships Digger Whombat's own skills beside its bundle; the review's budget counts only uncached input, as Hermes's. (`digger.md`) |
 | EA-13 | A rate limit ends a turn as a passing failure that is tried again, never as a used-up plan, for Hermes and Digger alike. (`essentials-agents.md`) |
 | HU-01…HU-07, HU-09, HU-10 | Hermes updates only to versions Whombat tested, inside a release; there is no update button. (`hermes-updates.md`) |
 | CDS-01…CDS-03 | Claude subscriptions use Nous's DirectSDK on unpatched Hermes, or Digger's TypeScript port on both Claude forms behind `diggerNewChats`. (`claude-directsdk.md`, `digger.md`) |
@@ -141,7 +142,7 @@ decision gets a row in the section it belongs to.
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
 | DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
-| SWP-01…SWP-47 | A GPU-native Software page streams model tokens, checks, fix loops, scored multi-council chambers, releases and apps with live moments and tap tracing. (`software-page.md`) |
+| SWP-01…SWP-50 | A GPU-native Software page streams model tokens, checks, fix loops, releases and apps to the agents at work, linking active councils by matching glow and seat dots. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -285,10 +286,14 @@ decision gets a row in the section it belongs to.
 |---|---|
 | HOM-01…HOM-05 | Whombat Home runs on a Home box of its own, never on the internet, paired by six letters on its screen; each side keeps only the other's key. (`home.md`) |
 | HOM-06…HOM-11, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
-| HOM-12…HOM-14 | Whombat keeps no table, backup kind or reserved name for Home; the Home box's backups and updates pass through Whombat unread. (`home.md`) |
+| HOM-12…HOM-14 | Whombat keeps no table, backup kind or name for Home; Home's backups and updates pass through it unread, and it reads Home Assistant for the Home box. (`home.md`) |
 | HOM-15, HOM-17, HOM-18 | Home is a place only while a Home box is paired; its widgets show on Screens, and doors and gates open without unlocking only where an owner chose so. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
 | HOM-20, HOM-21 | Owners pair and unpair a Home box at Settings → This Whombat → Whombat Home, on the web and the phone; unpairing on either side unpairs both. (`home.md`) |
+| HOM-22…HOM-24, HOM-26 | Home's section reads only: Rooms, Devices, Energy and Compare at `/home`, owners' Bring in and Set up Compare, drawn alike on web and phone from one view layer. (`home.md`) |
+| HOM-27…HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds; unpairing takes them off the screens. (`home.md`) |
+| HOM-32…HOM-37 | A Home box is set up from Whombat, Bring in reads Home Assistant three ways, backups open with a recovery code and outlive unpairing. (`home.md`) |
+| HOM-38…HOM-42 | Whombat keeps the Home box's backups unread at its backup place, relays its updates, reads Home Assistant for it and sends Bring in's summary. (`home.md`) |
 
 ## Conversations and behaviour
 

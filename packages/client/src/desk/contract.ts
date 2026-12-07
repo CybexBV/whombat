@@ -57,6 +57,7 @@ export {
   DeskDisplay,
   DeskDoorbell,
   DeskGrid,
+  type DeskHomeboxRow,
   type DeskImage,
   DeskLayout,
   DeskLockAgain,

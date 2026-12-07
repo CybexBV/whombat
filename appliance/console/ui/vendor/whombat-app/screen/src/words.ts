@@ -137,6 +137,7 @@ function screenCatalog(word: Word) {
       council: word('flows.council'),
       round: word('flows.round'),
       roundOnly: word('flows.roundOnly'),
+      roundShort: word('flows.roundShort'),
       noCouncil: word('flows.noCouncil'),
       /** As the council card's plaques say them. */
       pose: {

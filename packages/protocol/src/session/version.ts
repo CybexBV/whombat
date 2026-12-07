@@ -246,6 +246,8 @@ export const HOSTED_PASSKEY_ENROLL_MINOR = 89;
 export const BOX_WEBPUSH_MINOR = 89;
 
 // Minor 104 adds Whombat Home pairing and relay over `homeBox.call`, `homeBox.message`, and the `homebox:<burrowId>` topic.
+// Minor 105 adds a Home box's widgets on screens: `homebox:` widget refs and the `homebox` widget view.
+// Minor 106 adds the `home-import` upload: a zip of Home Assistant's configuration for Whombat Home's Bring in.
 // Minor 107 adds Finance's payment groups, the owner's payment rules and the money-in answers.
 // Minor 108 adds Finance's documents with good first guesses (`FINANCE_DOCUMENT_GUESSES_MINOR`).
 // Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
@@ -267,6 +269,19 @@ export const FINANCE_MONEY_PICTURE_MINOR = 109;
  * the `homeBox.message` realtime event, and the `homebox:<burrowId>` topic for live updates from a paired Home box.
  */
 export const HOME_BOX_MINOR = 104;
+
+/**
+ * Session protocol minor (major 5) whose apps read a paired Home box's widgets on screens (docs/decisions/home.md
+ * HOM-17): `homebox:<view>[:<id>]` widget refs and the `homebox` widget view. An older app never sees such a widget,
+ * and its save keeps it.
+ */
+export const HOME_SCREENS_MINOR = 105;
+
+/**
+ * Session protocol minor (major 5) whose box takes a `home-import` upload: a zip of Home Assistant's configuration that
+ * Whombat Home's Bring in reads (docs/decisions/home.md). An app offers the upload only to a box at this minor or later.
+ */
+export const HOME_IMPORT_UPLOAD_MINOR = 106;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral

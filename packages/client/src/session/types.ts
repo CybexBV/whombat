@@ -329,6 +329,14 @@ export type UploadTarget =
       type: 'finance-document';
       burrow: string;
       uploadId: string;
+    }
+  | {
+      /**
+       * A zip of Home Assistant's configuration for Whombat Home's Bring in (session minor 106; Whombat home.md): no
+       * reservation, never resumed; `stream_done.output` is `HomeImportUploadOutput`.
+       */
+      type: 'home-import';
+      burrow: string;
     };
 
 export interface UploadProgress {

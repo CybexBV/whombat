@@ -57,12 +57,18 @@ function plainParams(params: object | undefined): Record<string, unknown> | unde
   }
 }
 
+/**
+ * Screens whose params name something of Whombat Home (a room, a device): never kept on the phone, since nothing of
+ * Home is. Saved without them, they aren't restored; Home itself is, and reads again.
+ */
+const UNKEPT_PARAMS = new Set(['HomeRoom', 'HomeDevice']);
+
 function snapshotState(state: NavigationStateLike): SavedState {
   const index = Math.min(Math.max(state.index ?? state.routes.length - 1, 0), state.routes.length - 1);
   // Only the routes up to the focused one: what is above it is gone already (a stack) or isn't where the person was.
   const routes = state.routes.slice(0, index + 1).map((r) => {
     const out: SavedRoute = { name: r.name };
-    const params = plainParams(r.params);
+    const params = UNKEPT_PARAMS.has(r.name) ? undefined : plainParams(r.params);
     if (params) out.params = params;
     const nested = r.state as NavigationStateLike | undefined;
     if (nested && Array.isArray(nested.routes) && nested.routes.length) out.state = snapshotState(nested);
@@ -135,6 +141,8 @@ const LISTS = new Set([
   'Connections',
   'AddConnection',
   'Files',
+  // Whombat Home's place: it reads again, and says so when no Home box is paired any more.
+  'Home',
   'AuditLog',
   // The Settings list's pages (docs/decisions/settings-pages.md) and Prompts under Skills and prompts.
   'SettingsProfile',

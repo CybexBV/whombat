@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import {
   DESK_FLOW_COUNCILS_MAX,
   DeskBuildFeed,
+  type DeskBuildFeedShip,
   type DeskFlowCouncil,
   type DeskFlowCouncilLast,
   type DeskFlowJob,
@@ -310,7 +311,7 @@ export function estimateJobEta(job: DeskFlowJob, now: Date): DeskFlowJob {
 }
 
 /** Fills estimated remaining seconds across a build feed's running jobs. */
-export function withShipEtas(ship: DeskFlowShip, now: Date): DeskFlowShip {
+export function withShipEtas<S extends DeskFlowShip>(ship: S, now: Date): S {
   const j = (job: DeskFlowJob) => estimateJobEta(job, now);
   return {
     ...ship,
@@ -325,13 +326,13 @@ export function withShipEtas(ship: DeskFlowShip, now: Date): DeskFlowShip {
   };
 }
 
-const SHIPS = new Map<string, { ship: DeskFlowShip; at: number }>();
+const SHIPS = new Map<string, { ship: DeskBuildFeedShip; at: number }>();
 
 export async function readBuilds(
   services: Services,
   row: CatalogConnectionRow,
   deadlineMs: number,
-): Promise<DeskFlowShip> {
+): Promise<DeskBuildFeedShip> {
   const body = await withDeadline(
     getJson(services, row, row.label || 'The build feed', '/'),
     deadlineMs,
@@ -344,7 +345,7 @@ export async function readBuilds(
 }
 
 /** The last read of a build feed if it is still recent enough to stand in when a read fails. */
-export function keptShip(connectionId: string, now: Date): DeskFlowShip | null {
+export function keptShip(connectionId: string, now: Date): DeskBuildFeedShip | null {
   const kept = SHIPS.get(connectionId);
   return kept && now.getTime() - kept.at <= SHIP_KEEP_MS ? kept.ship : null;
 }

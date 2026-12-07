@@ -41,6 +41,13 @@
  *                                   &reason= (the Inbox's questions) &filter= &q= &report= &period= &account= &kind=
  *                                   &from=todo; /finance/questions opens To do, /finance/journal Reports' All bookings
  *   /finance/documents/:dossierId   one document's dossier
+ *   /home  /home/:tab               Home (docs/decisions/home.md), while a Home box is paired: Rooms, then devices
+ *                                   (?maker=&differs=true&find=), energy, compare (?day=YYYY-MM-DD: an earlier day's
+ *                                   report); /home/rooms opens /home
+ *   /home/rooms/:room  /home/devices/:device
+ *                                   a room's page, a device's page
+ *   /home/bring-in  /home/compare/setup
+ *                                   Bring in from Home Assistant, Set up Compare (owners)
  *   /vault                          ?entry=<vlt_…> (an open entry; AP-671, was /settings?tab=vault)
  *   /files                          the conversations with files (files-space.md AP-773)
  *   /files/dm/chat|feedback  /files/direct/:id  /files/pr/:number[?repo=]
@@ -104,6 +111,7 @@ import type { FinanceView } from '@whombat/client/finance';
 import { api } from '@whombat/core/contracts';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
+import { homeRoutes } from '../features/homeBox/routes';
 import {
   isTeamReportId,
   validateTeamReportFormSearch,
@@ -407,8 +415,8 @@ const oldFormRoute = createRoute({
 });
 
 /**
- * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, and a chat
- * address, which a link to a channel names and which opens the channels.
+ * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, a chat
+ * address, which a link to a channel names and which opens the channels, and Home, which everyone on the Whombat sees.
  */
 function memberPath(pathname: string): boolean {
   return (
@@ -416,7 +424,9 @@ function memberPath(pathname: string): boolean {
     pathname.startsWith('/channels/') ||
     pathname.startsWith('/chats/') ||
     pathname === '/settings' ||
-    pathname === '/settings/whats-new'
+    pathname === '/settings/whats-new' ||
+    pathname === '/home' ||
+    pathname.startsWith('/home/')
   );
 }
 
@@ -1267,6 +1277,9 @@ const financeDossierRoute = createRoute({
   }),
 });
 
+// Home (docs/decisions/home.md): its pages, in a file of their own.
+const homePageRoutes = homeRoutes(() => burrowRoute);
+
 /**
  * Whombat House's old addresses (`/house`, `/house/setup`, a room's `?room=`): House is gone, and its old links and
  * bookmarks open the Inbox.
@@ -1379,6 +1392,7 @@ export const routeTree = rootRoute.addChildren([
     financeTabRoute,
     financeTodoReviewRoute,
     financeDossierRoute,
+    ...homePageRoutes,
     houseRoute,
     houseSetupRoute,
     vaultRoute,

@@ -33,6 +33,7 @@ import {
   relockDue,
   STATUS_POLL_MS,
   screenRemoved,
+  showsHome,
   SCREEN_MODE_TEXT as T,
 } from './model';
 import m from './ScreenMode.module.css';
@@ -204,13 +205,15 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
   useWakeLock();
   const loadImage = useScreenModeImages(useCallback(() => apiRef.current, []));
 
-  // `screen.state` every 10 s, every 3 s for two minutes after a touch; `known` keeps unchanged answers small.
+  // `screen.state` every 10 s, every 3 s for two minutes after a touch or while Home's widgets show; `known` keeps
+  // unchanged answers small.
   useEffect(() => {
     void kick;
     const { api, close } = deps.screen();
     apiRef.current = api;
     let live = true;
     let etag: string | undefined;
+    let home = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ask = async () => {
       if (!live) return;
@@ -220,6 +223,7 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
         setOnline(true);
         if (!('same' in r)) {
           etag = r.etag;
+          home = showsHome(r.grid?.views);
           setState(r);
         }
       } catch (error) {
@@ -227,7 +231,7 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
         if (screenRemoved(error)) return removed.current();
         setOnline(false);
       }
-      timer = setTimeout(ask, pollDelay(Date.now(), touchedAt.current));
+      timer = setTimeout(ask, pollDelay(Date.now(), touchedAt.current, home));
     };
     void ask();
     return () => {

@@ -252,3 +252,28 @@ describe('This Whombat’s parts (this-whombat-sections-android.md AP-1250)', ()
     ).toEqual(['Tabs', 'Whombat', 'WhombatBackups', 'BackupFile']);
   });
 });
+
+describe('Whombat Home on the phone (docs/decisions/home.md)', () => {
+  it('restores Home on its tab, never a room or a device of the home', () => {
+    const state = {
+      index: 3,
+      routes: [
+        { key: 'Tabs-1', name: 'Tabs' },
+        { key: 'Home-1', name: 'Home', params: { tab: 'energy', back: 'Chat' } },
+        { key: 'HomeRoom-1', name: 'HomeRoom', params: { room: 'kitchen', back: 'Rooms' } },
+        {
+          key: 'HomeDevice-1',
+          name: 'HomeDevice',
+          params: { device: 'kitchen-thermostat', back: 'Kitchen' },
+        },
+      ],
+    };
+    const s = saved(snapshotNavigation(state, BURROW, NOW - 1000));
+    // Nothing of the home itself is kept on the phone: a room's or a device's id stays out of what is saved.
+    expect(JSON.stringify(s)).not.toContain('kitchen');
+    expect(restorableNavigation(s, { now: NOW, burrow: BURROW, world })).toEqual({
+      index: 1,
+      routes: [{ name: 'Tabs' }, { name: 'Home', params: { tab: 'energy', back: 'Chat' } }],
+    });
+  });
+});

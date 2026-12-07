@@ -34,6 +34,13 @@ export interface TimeSeries {
   area?: boolean;
   /** Its values in words for the tooltip (else the chart's `formatValue`). */
   format?: (v: number) => string;
+  /** A dashed line (a second reader of the same value: Home Assistant beside Home). */
+  dash?: boolean;
+  /**
+   * Its name written at its newest point with the value after it (“Home 21.8 °C”), as Home's charts label their
+   * lines; labels that would overlap step apart.
+   */
+  endLabel?: string;
 }
 
 export interface TimeLine {
@@ -82,6 +89,8 @@ export interface TimeChartProps {
   pad?: { left: number; right: number; top: number; bottom: number };
   /** Fainter gridlines (`--line`), as a Summary's chart cards draw them. */
   soft?: boolean;
+  /** A dashed upright line at a point with its word at the top (Home's “now” in a day still going on). */
+  marker?: { index: number; label: string };
 }
 
 const DEFAULT_PAD = { left: 40, right: 10, top: 8, bottom: 22 } as const;
@@ -99,6 +108,36 @@ function useWidth<E extends HTMLElement>(): [RefObject<E | null>, number] {
     return () => observer.disconnect();
   }, []);
   return [ref, width];
+}
+
+/**
+ * The lines' names at their newest points, stepped apart where they would overlap, and below `top` (the marker's word
+ * at the top of the plot).
+ */
+function endLabels(
+  series: readonly TimeSeries[],
+  x: (i: number) => number,
+  y: (v: number) => number,
+  formatValue: (v: number) => string,
+  top = Number.NEGATIVE_INFINITY,
+) {
+  let below = top;
+  return series
+    .flatMap((s) => {
+      const last = lastIndex(s.values);
+      const v = last >= 0 ? s.values[last] : null;
+      return s.endLabel && v != null ? [{ s, x: x(last), y: y(v), value: (s.format ?? formatValue)(v) }] : [];
+    })
+    .sort((a, b) => a.y - b.y)
+    .map((e) => {
+      const ly = Math.max(e.y, below + 16);
+      below = ly;
+      return (
+        <text key={`end-${e.s.key}`} className={styles.endLabel} x={e.x + 8} y={ly + 4}>
+          {e.s.endLabel} <tspan className={styles.endValue}>{e.value}</tspan>
+        </text>
+      );
+    });
 }
 
 function lastIndex(values: readonly (number | null)[]): number {
@@ -124,6 +163,7 @@ export function TimeChart({
   forecast,
   pad = DEFAULT_PAD,
   soft = false,
+  marker,
 }: TimeChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const n = Math.max(0, ...series.map((s) => s.values.length));
@@ -229,13 +269,34 @@ export function TimeChart({
                   {s.area && p.area ? (
                     <path className={styles.area} d={p.area} style={{ fill: s.color }} />
                   ) : null}
-                  {p.line ? <path className={styles.line} d={p.line} style={{ stroke: s.color }} /> : null}
+                  {p.line ? (
+                    <path
+                      className={cx(styles.line, s.dash && styles.dash)}
+                      d={p.line}
+                      style={{ stroke: s.color }}
+                    />
+                  ) : null}
                   {endDots && lv != null ? (
                     <circle cx={x(last) - pad.left} cy={y(lv) - pad.top} r={3.5} style={{ fill: s.color }} />
                   ) : null}
                 </g>
               );
             })}
+        {marker && marker.index >= 0 ? (
+          <g>
+            <line
+              className={styles.marker}
+              x1={x(marker.index)}
+              x2={x(marker.index)}
+              y1={pad.top}
+              y2={height - pad.bottom}
+            />
+            <text x={x(marker.index) + 4} y={pad.top + 10}>
+              {marker.label}
+            </text>
+          </g>
+        ) : null}
+        {bars ? null : endLabels(series, x, y, formatValue, marker ? pad.top + 2 : undefined)}
         {forecast && !bars
           ? (() => {
               const from = series[0] ? lastIndex(series[0].values) : -1;
@@ -286,6 +347,8 @@ export function TimeChart({
     band,
     forecast,
     pad,
+    marker,
+    formatValue,
   ]);
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {

@@ -97,6 +97,34 @@ const week = [
 ] as const;
 
 /** One input and one answer for every call. */
+/** A made-up recovery code, in the code's own letters. */
+export const RECOVERY_CODE = 'KXQ7-MTR4-BH29-VWNA-C3PD-YEFG-8JQT';
+
+/** What the made-up home reads: the KNX/IP interface, the Victron, the charger, the ventilation and two Shellys. */
+const sources = {
+  settings: {
+    knx: { on: true, interface: '10.100.20.2' },
+    victron: { on: true, address: '10.100.20.112', every: 5 },
+    charger: { on: true, address: '10.100.20.114', every: 10 },
+    menerga: { on: true, address: '10.100.20.15', every: 30 },
+    shelly: {
+      on: true,
+      devices: [
+        { address: '10.100.20.41', generation: 2, sleeps: false, name: 'Dishwasher' },
+        { address: '10.100.20.42', generation: 3, sleeps: true, name: 'Garden door' },
+      ],
+    },
+  },
+  state: [
+    { maker: 'knx', state: 'reading', devices: 124, lastAt: AT },
+    { maker: 'victron', state: 'reading', devices: 1, lastAt: AT },
+    { maker: 'charger', state: 'reading', devices: 1, lastAt: AT },
+    { maker: 'menerga', state: 'unreachable', devices: 1, lastAt: '2026-12-12T09:02:00+01:00' },
+    { maker: 'shelly', state: 'waiting', devices: 2, lastAt: null },
+  ],
+  shellyPushPort: 4785,
+} as const;
+
 export const CALL_EXAMPLES = {
   'box.status': { input: {}, output: paired },
   'pair.begin': {
@@ -254,7 +282,7 @@ export const CALL_EXAMPLES = {
     },
   },
   'import.preview': {
-    input: {},
+    input: { from: { kind: 'home_assistant' } },
     output: {
       preview: 'first-bring-in',
       readAt: '2026-12-09T10:12:00+01:00',
@@ -301,6 +329,7 @@ export const CALL_EXAMPLES = {
       backups: {
         last: { at: '2026-12-12T03:10:00+01:00', bytes: 224_395_264 },
         next: '2026-12-13T03:10:00+01:00',
+        recovery: 'written',
       },
       homeAssistant: { url: 'http://10.100.20.10:8123', reachable: true },
     },
@@ -319,6 +348,115 @@ export const CALL_EXAMPLES = {
       ],
     },
   },
+  sources: { input: {}, output: sources },
+  'sources.set': { input: sources.settings, output: sources },
+  'compare.mapping': {
+    input: { maker: 'victron', unmapped: false, limit: 50 },
+    output: {
+      rows: [
+        {
+          value: 'victron-gx.battery',
+          device: 'victron-gx',
+          name: 'Battery',
+          maker: 'victron',
+          entity: 'sensor.victron_battery_soc',
+          suggested: 'sensor.victron_battery_soc',
+          fromBringIn: false,
+        },
+        {
+          value: 'victron-gx.sun',
+          device: 'victron-gx',
+          name: 'Sun',
+          maker: 'victron',
+          entity: null,
+          suggested: 'sensor.victron_pv_power',
+          fromBringIn: false,
+        },
+      ],
+      total: 2,
+      unmapped: 1,
+      next: null,
+    },
+  },
+  'compare.map': {
+    input: { map: [{ value: 'victron-gx.sun', entity: 'sensor.victron_pv_power' }] },
+    output: { mapped: 2, unmapped: 0 },
+  },
+  'shadow.check': {
+    input: {},
+    output: {
+      ready: false,
+      at: AT,
+      checks: [
+        { check: 'core', ok: true, missing: [] },
+        { check: 'drivers', ok: true, missing: [] },
+        { check: 'store', ok: true, missing: [] },
+        { check: 'home_assistant', ok: true, missing: [] },
+        { check: 'makers', ok: false, missing: ['menerga'] },
+        { check: 'mapping', ok: true, missing: [] },
+      ],
+      makers: [
+        { maker: 'knx', readings: 18_211, lastAt: AT, ok: true },
+        { maker: 'menerga', readings: 0, lastAt: null, ok: false },
+      ],
+    },
+  },
+  'shadow.week': {
+    input: {},
+    output: {
+      verdict: 'running',
+      passed: null,
+      cleanInARow: 3,
+      days: [
+        {
+          day: '2026-12-09',
+          state: 'short',
+          coverage: 41.5,
+          longestGap: 0,
+          toExplain: 0,
+          makers: ['knx', 'victron'],
+        },
+        {
+          day: '2026-12-10',
+          state: 'clean',
+          coverage: 99.8,
+          longestGap: 70,
+          toExplain: 0,
+          makers: ['knx', 'shelly', 'victron', 'charger', 'menerga'],
+        },
+        {
+          day: '2026-12-12',
+          state: 'today',
+          coverage: 60.4,
+          longestGap: 35,
+          toExplain: 2,
+          makers: ['knx', 'shelly', 'victron', 'charger', 'menerga'],
+        },
+      ],
+      needs: {
+        days: 7,
+        maxGapSeconds: 600,
+        minCoverage: 95,
+        makers: ['knx', 'shelly', 'victron', 'charger', 'menerga'],
+      },
+    },
+  },
+  'recovery.written': { input: {}, output: { recovery: 'written' } },
+  'backup.restore': {
+    input: { name: 'home-20261212T021000Z.backup', recoveryCode: RECOVERY_CODE },
+    output: { restored: true, from: '2026-12-12T03:10:00+01:00' },
+  },
+  backups: {
+    input: {},
+    output: {
+      backups: [
+        { name: 'home-20261211T021000Z.backup', bytes: 224_002_048, at: '2026-12-11T03:10:00+01:00' },
+        { name: 'home-20261212T021000Z.backup', bytes: 224_395_264, at: '2026-12-12T03:10:00+01:00' },
+      ],
+      place: true,
+    },
+  },
+  'backups.delete': { input: { name: 'home-20261211T021000Z.backup' }, output: { deleted: true } },
 } as const satisfies Record<HomeCallName, { input: unknown; output: unknown }>;
 
 /** The wall screen's widgets in the design, each with its ref: one of every view. */
@@ -491,6 +629,29 @@ export const LINK_EXAMPLES = [
     deadlineMs: 10_000,
   },
   { t: 'answer', id: 'ask-00000001', result: { ok: false, error: { code: 'not_found', what: 'room' } } },
+  {
+    t: 'ask',
+    id: 'ask-00000002',
+    asker: { who: 'person', person: 'p_mara', name: 'Mara Okafor', role: 'owner' },
+    minor: 1,
+    lang: 'en',
+    call: 'import.preview',
+    input: { from: { kind: 'home_assistant' } },
+    attached: { kind: 'home_assistant_summary', bytes: 3, sha256: 'b'.repeat(64) },
+    deadlineMs: 60_000,
+  },
+  { t: 'chunk', id: 'ask-00000002', seq: 0, last: true, data: 'e30K' },
+  {
+    t: 'ask',
+    id: 'ask-00000003',
+    asker: { who: 'person', person: 'p_mara', name: 'Mara Okafor', role: 'owner' },
+    minor: 1,
+    lang: 'en',
+    call: 'unpair',
+    input: {},
+    deadlineMs: 5_000,
+  },
+  { t: 'answer', id: 'ask-00000003', result: { ok: true, output: { unpaired: true } } },
   { t: 'live', seq: 0, message: { kind: 'changed', what: ['settings'] } },
   {
     t: 'box_ask',
@@ -576,8 +737,104 @@ export const BOX_ASK_EXAMPLES = {
     input: { channel: 'stable', version: '0.1.1' },
     output: { version: '0.1.1', bytes: 41_943_040, sha256: SHA },
   },
+  'update.signed': {
+    input: { channel: 'stable', version: '0.1.1' },
+    output: {
+      channel: {
+        signed: { kind: 'home-update-channel', channel: 'stable', latest: '0.1.1' },
+        signatures: [],
+      },
+      release: { signed: { kind: 'home-update-release', version: '0.1.1' }, signatures: [] },
+    },
+  },
   time: { input: {}, output: { now: AT } },
+  'ha.states': {
+    input: { entities: ['climate.kitchen', 'cover.garden_gate'] },
+    output: {
+      states: [
+        {
+          entity: 'climate.kitchen',
+          state: 'heat',
+          attributes: { current_temperature: 21.4, temperature: 21.5, friendly_name: 'Kitchen' },
+          changedAt: '2026-12-12T06:30:00+01:00',
+          updatedAt: AT,
+        },
+        {
+          entity: 'cover.garden_gate',
+          state: 'closed',
+          attributes: { current_position: 0, device_class: 'gate' },
+          changedAt: '2026-12-12T08:05:00+01:00',
+          updatedAt: '2026-12-12T08:05:00+01:00',
+        },
+      ],
+      readAt: AT,
+    },
+  },
 } as const satisfies Record<BoxAskName, { input: unknown; output: unknown }>;
+
+/** The made-up home's Home Assistant, as Whombat sums it up for Bring in from any of its three sources. */
+export const HA_SUMMARY_EXAMPLE = {
+  schema: 1,
+  from: 'home_assistant',
+  readAt: '2026-12-09T10:12:00+01:00',
+  knx: {
+    interface: '10.100.20.2',
+    yaml: {
+      light: [
+        { name: 'Kitchen ceiling', address: '1/1/1', state_address: '1/1/2', brightness_address: '1/1/3' },
+      ],
+      cover: [{ name: 'Garden gate', move_long_address: '2/1/1', position_state_address: '2/1/4' }],
+      sensor: [{ name: 'Kitchen temperature', state_address: '3/1/1', type: 'temperature' }],
+    },
+    ui: null,
+  },
+  areas: [
+    { id: 'kitchen', name: 'Kitchen', floor: 'ground', aliases: [] },
+    { id: 'garden', name: 'Garden', floor: null, aliases: [] },
+  ],
+  floors: [{ id: 'ground', name: 'Ground floor', level: 0, aliases: [] }],
+  devices: [
+    {
+      id: 'dev-victron-gx',
+      name: 'Victron GX',
+      nameByUser: null,
+      manufacturer: 'Victron Energy',
+      model: 'Cerbo GX',
+      area: null,
+      integrations: ['victron'],
+    },
+  ],
+  entities: [
+    {
+      entity: 'light.kitchen_ceiling',
+      uniqueId: '1/1/1',
+      platform: 'knx',
+      name: null,
+      originalName: 'Kitchen ceiling',
+      area: 'kitchen',
+      device: null,
+      disabled: false,
+      category: null,
+    },
+    {
+      entity: 'sensor.victron_battery_soc',
+      uniqueId: 'victron-gx-battery-soc',
+      platform: 'victron',
+      name: null,
+      originalName: 'Battery',
+      area: null,
+      device: 'dev-victron-gx',
+      disabled: false,
+      category: null,
+    },
+  ],
+  integrations: [
+    { domain: 'knx', entries: 1 },
+    { domain: 'zha', entries: 1 },
+  ],
+  automations: 38,
+  scenes: 11,
+} as const;
 
 /** One of every reason a call gets no answer. */
 export const ERROR_EXAMPLES = {
@@ -600,6 +857,8 @@ export const ERROR_EXAMPLES = {
   busy: { code: 'busy', until: '2026-12-09T10:15:00+01:00' },
   home_assistant: { code: 'home_assistant', problem: 'refused' },
   too_big: { code: 'too_big' },
+  import_source: { code: 'import_source', source: 'github', problem: 'not_found' },
+  wrong_recovery_code: { code: 'wrong_recovery_code' },
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** Inputs every answering side must refuse with `invalid_input`. */
@@ -626,4 +885,30 @@ export const REFUSED = [
   { call: 'widget', input: { ref: 'homebox:energy:kitchen' }, why: 'Energy is the whole home' },
   { call: 'widget', input: { ref: 'server:kitchen' }, why: 'not a Home widget' },
   { call: 'widget', input: { ref: 'homebox:door' }, why: 'a Door widget names its door' },
+  {
+    call: 'sources.set',
+    input: { ...sources.settings, victron: { on: true, address: '203.0.113.7', every: 5 } },
+    why: 'a device is on the home network, never on the internet',
+  },
+  {
+    call: 'sources.set',
+    input: { ...sources.settings, menerga: { on: true, address: '10.100.20.15', every: 5 } },
+    why: 'the ventilation is read at most every 30 seconds',
+  },
+  {
+    call: 'sources.set',
+    input: { ...sources.settings, knx: { on: true, interface: '10.100.20.2', write: true } },
+    why: 'nothing makes Home send to the bus',
+  },
+  {
+    call: 'import.preview',
+    input: { from: { kind: 'github', repo: 'not a repository' } },
+    why: 'a repository is owner/name',
+  },
+  {
+    call: 'backup.restore',
+    input: { name: 'home-20261212T021000Z.backup', recoveryCode: 'KXQ7-MTR4' },
+    why: 'a recovery code is seven groups of four',
+  },
+  { call: 'compare.map', input: { map: [] }, why: 'at least one value' },
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];

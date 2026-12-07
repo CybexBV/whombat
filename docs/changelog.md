@@ -3,8 +3,30 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 7 December 2026
+
+- Set a Home box up from Whombat, with no screen or keyboard on the box: bring your home in from the Home Assistant
+  Whombat already reaches (or from a GitHub repository or a zip), say where each device is, match its values to Home
+  Assistant and follow the shadow week day by day.
+- Whombat keeps your Home box's backups in your backup place and brings it its updates; the box shows a recovery code
+  once, which opens its backups on another Home box.
+- With Digger, the assistant can use Whombat's own skills again, such as starting a council, and saves what it
+  learns from longer chats.
+- On the Software page, each line between a thread and its change has one colour for how the change is doing, and
+  the arrow badge on lines going back to be fixed is gone.
+- On the Software page, a change being checked or fixed now draws its line to the thread actually working on it, also
+  when a helper of that thread made the change.
+
 ## 6 December 2026
 
+- Put your home on a screen: with a Home box paired, Add a widget has a Home row with a room, the lights, the blinds,
+  energy now, the car charger, the ventilation and a door or gate, and they follow what happens at home within seconds.
+- Once a Home box is paired, Home is in your places on the web and the phone: your rooms, devices and energy, live,
+  and how Home compares with Home Assistant. It only watches for now and changes nothing in your home.
+- On the iPhone, numbers with a decimal comma show in their own figures' font again, not in the plain one.
+- On the Software page, the curved flow between a coding thread and the Council card is replaced by a matching warm glow
+  (green once all elders agree) and live reviewer dots on the linked thread, keeping the right river clear for changes on
+  their way.
 - Settings has a Whombat Home page: pair a Home box by typing the six letters on its screen, see whether Whombat
   reaches it, and unpair it again from either box.
 - Software projects react faster to GitHub checks: failing checks send the builder straight back without waiting on

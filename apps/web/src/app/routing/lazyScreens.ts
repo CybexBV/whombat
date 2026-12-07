@@ -84,6 +84,10 @@ export const FinanceScreen = lazyRouteComponent(
   withCatalogParts(['finance'], () => import('../../features/finance/FinanceScreen')),
   'FinanceScreen',
 );
+export const HomeSectionScreen = lazyRouteComponent(
+  () => import('../../features/homeBox/HomeSection'),
+  'HomeSectionScreen',
+);
 export const AutomationsScreen = lazyRouteComponent(
   () => import('../../features/automations/AutomationsScreen'),
   'AutomationsScreen',

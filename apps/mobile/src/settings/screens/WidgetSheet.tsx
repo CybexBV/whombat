@@ -24,7 +24,9 @@ import {
   deskWidgetLimits,
   fillDeskWords,
   gridText,
-  sameWidget,
+  homeboxChoice,
+  isHomeboxRef,
+  showsItem,
   sizePresets,
   type ViewOf,
   widgetSize,
@@ -594,14 +596,15 @@ function ShowsPart({
       <SectionLabel>{E.shows.toUpperCase()}</SectionLabel>
       <View accessibilityRole="radiogroup" accessibilityLabel={E.shows} style={{ gap: 6 }}>
         {choices.map((item) => {
-          const on = sameWidget(widget, item);
+          // A Home widget of another room is its view's.
+          const on = showsItem(widget, item);
           const { name, line } =
             item.type === 'server' && labels !== serverShowWords() ? labels[serverShow(item.opts)] : item;
           return (
             <Touchable
-              key={`${item.type}|${item.opts.panel ?? ''}|${item.opts.show ?? ''}`}
+              key={`${item.type}|${item.ref ?? ''}|${item.opts.panel ?? ''}|${item.opts.show ?? ''}`}
               onPress={() => {
-                if (!on) onChoose(item);
+                if (!on) onChoose(isHomeboxRef(item.ref) ? homeboxChoice(widget.ref, item) : item);
               }}
               feedback="wash"
               ringRadius={12}

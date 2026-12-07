@@ -7,6 +7,7 @@ export * from './cache';
 export { trackThreadSettlement } from './chatThreads';
 export * from './connect';
 export * from './finance';
+export { applyHomeBoxMessage, clearHomeBoxCache } from './homeBox';
 export * from './inboxRead';
 export * from './keys';
 export { messageThreadQueries, refreshMessageReads } from './messageReads';
