@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 describe('SkillCatalog with Whombat own skills', () => {
-  it('discovers all four built-in Whombat skills from the repository directory', async () => {
+  it('discovers every built-in Whombat skill from the repository directory', async () => {
     const catalog = new SkillCatalog({ whombatSkillsDir: defaultWhombatSkillsDir() });
     const entries = await catalog.list();
     const names = entries.map((e) => e.name);

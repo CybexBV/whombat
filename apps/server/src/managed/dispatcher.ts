@@ -25,6 +25,7 @@ import { newId } from '@whombat/core';
 import {
   adminSessionOp,
   assistantAccessFor,
+  assistantSetting,
   BackupScope,
   CHANNEL_ACCESS_MINOR,
   createOperationAllowlist,
@@ -43,6 +44,7 @@ import { type BurrowAccess, burrowAccess, type RequestAuth } from '../auth/reque
 import { answerFor, readsThingAutomations } from '../automations/older-apps';
 import { BACKUP_PLACE_HANDLERS } from '../backup-places/ops';
 import { type CommandScope, CommandStopped, type EffectEnd, runInCommandScope } from '../commit/scope';
+import { ConnectionChangedError } from '../connections/call-target';
 import type { Tx } from '../db/client';
 import { binarySchema } from '../db/migrate';
 import { DESK_SESSION_HANDLERS } from '../desk/ops';
@@ -58,6 +60,8 @@ import { MEMBERS_SESSION_HANDLERS } from '../members/ops';
 import { OutcomeReply, Raw, type RouteDef } from '../routes/define';
 import { ROUTES } from '../routes/index';
 import type { Services } from '../services';
+import { inputWhenRun } from '../settings/permission';
+import { outputForAssistant } from '../settings/redact';
 import { thingAnswerFor } from '../things/older-apps';
 import { buildInfo } from '../version';
 import { VOICE_SESSION_HANDLERS } from '../voice/ops';
@@ -628,6 +632,8 @@ export function errorAnswer(err: unknown, services: Services): ErrorAnswer {
       ...(body.fields ? { fields: body.fields } : {}),
     });
   }
+  // A connection replaced while the request ran sent nothing: the caller hears that, not that something broke.
+  if (err instanceof ConnectionChangedError) return errorOf('conflict', err.message);
   if (err instanceof DeadlineExceeded)
     return errorOf('deadline_exceeded', 'The deadline passed before it was accepted. Nothing was done.');
   if (err instanceof CancelledBeforeAccept)
@@ -1278,22 +1284,37 @@ export class SessionDispatcher {
     agentId: string,
     op: string,
     input: unknown,
-    deadlineMs = 60_000,
+    options: { deadlineMs?: number; typedByPerson?: boolean } = {},
   ): Promise<RequestAnswer> {
+    const deadlineMs = options.deadlineMs ?? 60_000;
     const access = assistantAccessFor(op, input);
-    if (access !== 'read' && access !== 'change' && access !== 'ask')
+    // One done with another of its tools (`via`) runs only through that tool's own card.
+    if ((access !== 'read' && access !== 'change' && access !== 'ask') || assistantSetting(op).via)
       return errorOf('forbidden', `${op} isn’t the assistant’s to run.`);
+    // A setting that takes what only the person may type runs only from their press on its card, with what they typed;
+    // and that press runs nothing else.
+    const typed = assistantSetting(op).typed !== undefined;
+    if (typed !== (options.typedByPerson === true))
+      return errorOf(
+        'forbidden',
+        typed ? `${op} runs only from the person’s card.` : `${op} isn’t finished on a card.`,
+      );
+    // Its own keys: the ones the card named, put onto the ones it holds now (the op takes a whole set).
+    const sent = await inputWhenRun(this.services.db, agentId, op, input);
     let answer: RequestAnswer | null = null;
     // What the op records may say the assistant asked (a changed setting, service-settings.md SST-04).
     await forAssistant(agentId, () =>
       this.handle(
         assistantPrincipal(account, agentId),
-        { id: newId('event'), op, input },
+        { id: newId('event'), op, input: sent },
         { accepted: () => {}, result: (a) => (answer = a) },
         new RequestControl(new Date(this.services.clock().getTime() + deadlineMs)),
       ),
     );
-    return answer ?? errorOf('internal', 'No answer.');
+    // Set by the callback above, which TypeScript can't follow.
+    const done = answer as RequestAnswer | null;
+    if (!done) return errorOf('internal', 'No answer.');
+    return done.type === 'result' ? { ...done, output: outputForAssistant(op, done.output) } : done;
   }
 
   /** `status{id}` for an ambiguous outcome; an enrolled device also finds what it asked before (CS-04). */

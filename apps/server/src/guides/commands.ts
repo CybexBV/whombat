@@ -69,8 +69,9 @@ export async function guideTarget(tx: Db, burrowId: string, messageId: string, a
   if (!conversation || !place || row.authorId !== place.agent.id) throw guideError('not_yours', yours);
   const inChat =
     conversation.kind === 'dm' && conversation.dmPersonId === actorId && place.dm.id === conversation.id;
-  if (!inChat && card.guide !== 'secret' && card.guide !== 'add_connection')
-    throw guideError('not_yours', yours);
+  // A card a turn posts where it was asked (a Vault card, a connect card, a typed setting's) may be in any thread.
+  const fromTurn = card.guide === 'secret' || card.guide === 'add_connection' || !!card.settingAsk;
+  if (!inChat && !fromTurn) throw guideError('not_yours', yours);
   if (card.state !== 'open') throw guideError('guide_closed', 'This was answered already.');
   return { row, card, place };
 }
@@ -106,6 +107,14 @@ export const actOnGuide = defineCommand({
         wake: z.boolean(),
       })
       .optional(),
+    /** How the route answered a typed setting's card (assistant-settings.md): never what was typed. */
+    setting: z
+      .object({
+        outcome: z.enum(['done', 'started', 'failed', 'declined']),
+        refusal: z.string().max(300).optional(),
+        label: z.string().min(1).max(200),
+      })
+      .optional(),
   }),
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw guideError('not_yours', 'Only people answer guide cards.');
@@ -113,7 +122,7 @@ export const actOnGuide = defineCommand({
     const facts = await loadFacts(ctx.services, tx, place);
     let t: ReturnType<typeof transition>;
     try {
-      t = transition(card, input, facts, input.saved, input.vault, input.connect);
+      t = transition(card, input, facts, input.saved, input.vault, input.connect, input.setting);
     } catch (err) {
       throw refusalError(err);
     }
@@ -127,6 +136,8 @@ export const actOnGuide = defineCommand({
       ...(t.vault?.refusal ? { vaultRefusal: t.vault.refusal } : {}),
       ...(t.vault?.server ? { vaultServer: t.vault.server } : {}),
       ...(t.connect?.connectionId ? { connectionId: t.connect.connectionId } : {}),
+      ...(t.setting ? { settingOutcome: t.setting.outcome } : {}),
+      ...(t.setting?.refusal ? { settingRefusal: t.setting.refusal } : {}),
     };
     if (!(await lockCard(ctx, row, card, answer)))
       throw guideError('guide_closed', 'This was answered already.');

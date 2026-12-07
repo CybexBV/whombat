@@ -25,6 +25,7 @@ import {
   POSTABLE_CARD_KINDS,
   RUN_REPORT_TOOLS,
   SERVED_HIDDEN_PROPERTIES,
+  SETTINGS_TOOL_NAMES,
   type SelectionLoaders,
   type ServedSelection,
   servedInputSchema,
@@ -583,6 +584,7 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     'internet_exposure',
     'what_changed',
     'whats_protected',
+    'whombat_whats_new',
   ];
   const REVIEWED_REPLY = ['reply_in_thread'];
   const REVIEWED_KEYED = [
@@ -749,6 +751,25 @@ describe('the delegation’s tools (delegate.md)', () => {
     expect(none(person)).toEqual([]);
     expect(none({ ...person, council: true, automationStep: true })).toEqual([]);
     expect(none({ ...person, council: true, turn: { ...person.turn, personal: false } })).toEqual([]);
+  });
+});
+
+describe('the owner’s settings (assistant-settings.md)', () => {
+  const owner: ServedSelection = {
+    turn: { personal: true, answer: false, run: false, teamWork: true, code: false },
+    usable: [],
+    browser: 'preview',
+    connections: true,
+  };
+  const OWNERS = [...SETTINGS_TOOL_NAMES, 'notifications_status'];
+  const served = (sel: ServedSelection) =>
+    OWNERS.filter((n) => servedToolNames(sel).includes(n as McpToolName));
+
+  it('are served in the owner’s own turns, never in a member’s, which runs as the owner', () => {
+    expect(served(owner)).toEqual(OWNERS);
+    expect(served({ ...owner, memberAsked: true })).toEqual([]);
+    expect(served({ ...owner, automationStep: true })).toEqual([]);
+    expect(servedToolNames({ ...owner, memberAsked: true })).toContain('whombat_whats_new');
   });
 });
 

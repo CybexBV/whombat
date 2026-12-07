@@ -1,8 +1,9 @@
 /**
  * `guides.act` (docs/decisions/assistant-guides.md AG-03, contracts CT-81): the DM's owner acts on a guide card.
  * The app setup's form is saved first (account-level, CN-07), and a Vault card's form into the person's Vault
- * (connect-in-chat.md), and a connect card's key into the connection it makes (connect-by-talking.md); their values go
- * only there, never into the command, a message, a log or an event. Then the
+ * (connect-in-chat.md), a connect card's key into the connection it makes (connect-by-talking.md), and a typed setting's
+ * values into its op, run as the person (assistant-settings.md); their values go only there, never into the command, a
+ * message, a log or an event. Then the
  * `guide_act` command locks the card and posts what follows.
  */
 import { api } from '@whombat/core';
@@ -36,6 +37,16 @@ export const guideRoutes = [
             params.messageId,
             body,
           );
+    // A setting the person finishes by typing (assistant-settings.md): run here, as them; only how it ended goes on.
+    const setting =
+      saved || vault || connect
+        ? undefined
+        : await services.guides.answerSettingCard(
+            access.burrow.id,
+            access.principal.id,
+            params.messageId,
+            body,
+          );
     await commitAs(ctx, actOnGuide, {
       messageId: params.messageId,
       actionId: body.actionId,
@@ -43,6 +54,7 @@ export const guideRoutes = [
       ...(saved ? { saved } : {}),
       ...(vault ? { vault } : {}),
       ...(connect ? { connect } : {}),
+      ...(setting ? { setting } : {}),
     });
     // A turn waiting on the card hears at once (`runner.loginAskWait`).
     if (vault) cardAnswered(services, params.messageId);

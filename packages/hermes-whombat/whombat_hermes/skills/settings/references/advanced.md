@@ -9,9 +9,9 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 - Send the AI through the AI gateway, or stop — `burrows.setAiGateway` · change, always asks
 - Use Digger to run the assistant, or switch back — `burrows.setDiggerAllTurns` · change
 - Use Digger for new private chats only, or switch off — `burrows.setDiggerNewChats` · change
-- Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · theirs: send them there
-- Turn on web search with a Brave Search key — `burrows.setWebSearch` · theirs: send them there
-- Test the custom AI model — `burrows.testLocalModel` · theirs: send them there
+- Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · change, they type `body.apiKey` on the card
+- Turn on web search with a Brave Search key — `burrows.setWebSearch` · change, they type `body.apiKey` on the card
+- Try a custom AI model before saving it — `burrows.testLocalModel` · change, they type `body.draft.apiKey` on the card
 - Check the web search key again — `burrows.testWebSearch` · read, checks again now
 - Install an AI program on this Whombat — `clients.install` · change, always asks
 - Read which AI programs are installed — `clients.list` · read
@@ -21,7 +21,7 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 
 Software development through T3 Code: on or off, projects, which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps.
 
-- Let Whombat run projects through T3 Code, or stop — `burrows.setProjects` · theirs: send them there
+- Let Whombat run projects through T3 Code, or stop — `burrows.setProjects` · change, always asks
 - Read which AI builds and reviews each kind of coding work — `software.get` · read
 - Change which AI builds and reviews each kind of coding work — `software.save` · change, always asks
 - Turn software development on or off — `software.setOn` · change, always asks
@@ -39,17 +39,17 @@ What the AI costs, by day and week (opened from Settings → AI and model).
 Every key (your name) holds and, folded under them, the commands it may always run.
 
 - Read the commands that are always allowed — `agent.commandAllowances` · read
-- Make an always-allowed command ask again — `agent.removeCommandAllowance` · theirs: send them there
+- Make an always-allowed command ask again — `agent.removeCommandAllowance` · change, always asks
 
 ## Settings → What (your name) may do → Local network (`advanced.network`)
 
 Whether (your name) reaches your local network and, while it doesn’t, which home networks it may.
 
-- Let the assistant’s commands reach your local network, or not — `burrows.setAgentsReachLan` · theirs: send them there
-- Add a network to the home network list — `connections.allowNetwork` · theirs: send them there
-- Add a network to the Vault’s home network list — `vaultNetworks.add` · theirs: send them there
-- See the Vault’s home network list — `vaultNetworks.list` · theirs: send them there
-- Remove a network from the Vault’s home network list — `vaultNetworks.remove` · theirs: send them there
+- Let the assistant’s commands reach your local network, or not — `burrows.setAgentsReachLan` · change, always asks
+- Add a network to the home network list — `connections.allowNetwork` · change, always asks
+- Add a network to the Vault’s home network list — `vaultNetworks.add` · change, always asks
+- See the Vault’s home network list — `vaultNetworks.list` · read
+- Remove a network from the Vault’s home network list — `vaultNetworks.remove` · change, always asks
 
 ## Automations (`advanced.schedules`)
 

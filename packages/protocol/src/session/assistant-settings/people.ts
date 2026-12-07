@@ -1,17 +1,18 @@
 import type { OperationName } from '../operations.js';
 import type { AssistantSetting } from './types.js';
-import { ask, change, check, guarded, NONE, never, read } from './types.js';
+import { ask, change, check, guarded, NONE, never, read, typed, via } from './types.js';
 
 /** The person's own places: profile, devices, notifications, the assistant, memory, skills, connections, Vault, GitHub. */
 export const PEOPLE_SETTINGS = {
-  // The assistant: its keys and allowances stay the person's. A model change can cost money, so it asks.
+  // The assistant: what it may do changes only on the person's yes on a card, every time (widening it is a yes they
+  // give, never a key the assistant holds). A model change can cost money, so it asks.
   'agent.commandAllowances': read('advanced.keys', 'Read the commands that are always allowed'),
   'agent.get': read('agent.profile', 'Read the assistant’s name, face, model and keys'),
-  'agent.removeCommandAllowance': never('advanced.keys', 'Make an always-allowed command ask again'),
-  'agent.setKeys': never('agent.may', 'Change what the assistant may do'),
+  'agent.removeCommandAllowance': ask('advanced.keys', 'Make an always-allowed command ask again'),
+  'agent.setKeys': ask('agent.may', 'Change what the assistant may do'),
   'agent.update': ask('agent.profile', 'Change the assistant’s name, face or model'),
 
-  // Approvals are decided by the person; the lists are work, not settings.
+  // Approvals are decided by the person on their card; the lists are work, not settings.
   'approvals.decide': never('agent.may', 'Approve or decline what is waiting for your yes'),
   'approvals.get': NONE,
   'approvals.list': NONE,
@@ -26,11 +27,12 @@ export const PEOPLE_SETTINGS = {
   'keptSites.list': read('agent.may', 'Read the websites kept signed in between chats and until when'),
   'keptSites.stop': ask('agent.may', 'Stop keeping a website signed in'),
 
-  // Connections: sign-in flows and secrets stay with the person; tool tiers widen what the assistant may do, so they ask.
-  'connections.allowNetwork': never('advanced.network', 'Add a network to the home network list'),
+  // Connections: sign-in flows and secrets stay with the person (a service is connected on `connection_add`'s card);
+  // tool tiers and the networks it reaches widen what the assistant may do, so they ask.
+  'connections.allowNetwork': ask('advanced.network', 'Add a network to the home network list'),
   'connections.catalog': read('connections', 'Read which services can be connected'),
   'connections.check': check('connections', 'Check a connection again'),
-  'connections.create': never('connections', 'Connect a service with a token'),
+  'connections.create': via(never('connections', 'Connect a service with a token'), 'connection_add'),
   'connections.disconnect': ask('connections', 'Remove a connection and its tools'),
   'connections.discover': change('overview', 'Look for services on the home network'),
   // A Find My timeline is the person's: the assistant reads it through its own tool (findmy_timeline), when allowed.
@@ -56,9 +58,12 @@ export const PEOPLE_SETTINGS = {
   'connections.recheck': change('connections', 'Check a connection again and read its tools'),
   'connections.remove': ask('connections', 'Disconnect an account and forget it'),
   'connections.setRunsOn': change('overview', 'Say which server a service runs on'),
-  'connections.setSecret': never('connections', 'Replace the token of a connection'),
-  'connections.setTool': never('agent.may', 'Set a connection tool to Allowed, Asks or Off'),
-  'connections.setToolLimits': never('agent.may', 'Set limits on what a connection tool may do'),
+  'connections.setSecret': typed('connections', 'Replace the token of a connection', {
+    'body.secret': 'token',
+    'body.code': ['oneTimeCode', 'optional'],
+  }),
+  'connections.setTool': ask('agent.may', 'Set a connection tool to Allowed, Asks or Off'),
+  'connections.setToolLimits': ask('agent.may', 'Set limits on what a connection tool may do'),
   'connections.startGoogle': NONE,
   'connections.startMicrosoft': NONE,
   'connections.startNextcloud': NONE,
@@ -72,17 +77,23 @@ export const PEOPLE_SETTINGS = {
     'body.access': 'never',
   }),
 
-  'connectors.imapConnect': never('connections', 'Connect a mailbox over IMAP'),
+  // The email guide's “Other email” opens the mailbox form, where the person types the password.
+  'connectors.imapConnect': via(never('connections', 'Connect a mailbox over IMAP'), 'start_guide'),
   'connectors.imapDiscover': NONE,
   'connectors.removeApp': ask('connections', 'Remove the app a service signs in with'),
   'connectors.removeGoogleApp': ask('connections', 'Remove the Google app and disconnect Google'),
   'connectors.removeMicrosoftApp': ask('connections', 'Remove the Microsoft app and disconnect Microsoft'),
-  'connectors.setApp': never('connections', 'Save the app a service signs in with'),
-  'connectors.setGoogleApp': never('connections', 'Save the Google app'),
-  'connectors.setMicrosoftApp': never('connections', 'Save the Microsoft app'),
+  'connectors.setApp': typed('connections', 'Save the app a service signs in with', {
+    'body.clientSecret': ['clientSecret', 'optional'],
+  }),
+  'connectors.setGoogleApp': via(never('connections', 'Save the Google app'), 'start_guide'),
+  'connectors.setMicrosoftApp': typed('connections', 'Save the Microsoft app', {
+    'body.clientSecret': ['clientSecret', 'optional'],
+  }),
   'connectors.status': read('connections', 'Read which Google and Microsoft apps are set up'),
 
-  // Devices and push: the person's own phones and computers. Push handles are plumbing.
+  // Devices and push: the person's own phones and computers stay on the page (their handlers need an enrolled device).
+  // Push handles are plumbing.
   'devices.register': NONE,
   'devices.registerLiveActivity': NONE,
   'devices.remove': never('you.devices', 'Stop sending pushes to a device'),
@@ -124,7 +135,8 @@ export const PEOPLE_SETTINGS = {
 
   'guides.act': NONE,
 
-  // Who is on the Whombat is the owner's alone: the assistant says where it is, never invites or removes anyone.
+  // Who is on the Whombat stays on the page: those handlers need an enrolled device, and an invitation's link is shown
+  // once, to the person who made it.
   'members.invite': never('you.people', 'Invite someone to this Whombat'),
   'members.list': never('you.people', 'See who is on this Whombat'),
   'members.remove': never('you.people', 'Remove someone from this Whombat'),
@@ -153,8 +165,8 @@ export const PEOPLE_SETTINGS = {
   'looksAhead.promote': NONE,
   'looksAhead.feedback': NONE,
 
-  // Replacing the notes or a memory file loses the old text, so it asks.
-  'memory.clear': never('agent.memory', 'Make the assistant forget what it remembers about you'),
+  // Replacing the notes or a memory file, or forgetting it all, loses the old text, so it asks.
+  'memory.clear': ask('agent.memory', 'Make the assistant forget what it remembers about you'),
   'memory.mine': read('agent.memory', 'Read what the assistant remembers about you'),
   'memory.notes': read('agent.memory', 'Read the notes the assistant reads in every chat'),
   'memory.setNotes': ask('agent.memory', 'Replace the notes the assistant reads in every chat'),
@@ -207,18 +219,18 @@ export const PEOPLE_SETTINGS = {
   'repos.sync': change('advanced.github', 'Bring in the repositories from GitHub again'),
   'repos.update': NONE,
 
-  // Signing in to Claude or ChatGPT happens in the page, with the person's own account.
+  // Signing in to Claude or ChatGPT happens in the page, with the person's own account; signing out asks.
   'signins.consoleCancel': NONE,
   'signins.consoleRead': NONE,
   'signins.consoleResize': NONE,
   'signins.consoleStart': NONE,
   'signins.consoleWrite': NONE,
-  'signins.list': never('agent.ai', 'See your Claude and ChatGPT sign-ins'),
+  'signins.list': read('agent.ai', 'See your Claude and ChatGPT sign-ins'),
   'signins.loginCancel': NONE,
   'signins.loginStart': NONE,
   'signins.loginStatus': NONE,
   'signins.loginSubmit': NONE,
-  'signins.logout': never('agent.ai', 'Sign out of Claude or ChatGPT'),
+  'signins.logout': ask('agent.ai', 'Sign out of Claude or ChatGPT'),
 
   // Installing or editing a skill changes what the assistant does, and a hub skill is someone else's code: those ask.
   'skills.hubInstall': ask('advanced.skills', 'Install a skill from the hub'),
@@ -241,30 +253,37 @@ export const PEOPLE_SETTINGS = {
   'usage.list': read('agent.ai', 'Read how much of your Claude and ChatGPT plans is used'),
   'usage.refresh': check('agent.ai', 'Check how much of a Claude or ChatGPT plan is used now'),
 
-  // The Vault stays the person's: its entries, secrets, keys and servers.
-  'vault.addSshServer': never('vault', 'Add a server to a Vault key'),
+  // The Vault: the assistant reads what is in it (never a secret: no op answers one), and changes what its entries
+  // reach or let it use only on the person's yes. A secret goes in only through `vault_ask`'s card, typed by the person;
+  // trusting a server's key and an authenticator key stay theirs.
+  'vault.addSshServer': via(never('vault', 'Add a server to a Vault key'), 'vault_add_server'),
+  // A first check turns an entry's tools on, or trusts a server's key on first contact: the person's.
   'vault.check': never('vault', 'Check a Vault connection'),
   'vault.checkSshServer': never('vault', 'Check a server in the Vault'),
-  'vault.create': never('vault', 'Add an entry to the Vault'),
-  'vault.generateSshKey': never('vault', 'Make a new key for a Vault server'),
-  'vault.get': never('vault', 'See one Vault entry'),
-  'vault.giveKey': never('vault', 'Let the assistant use a Vault entry'),
-  'vault.list': never('vault', 'See your Vault entries'),
-  'vault.remove': never('vault', 'Remove an entry from the Vault'),
-  'vault.removeSshServer': never('vault', 'Remove a server from a Vault key'),
+  'vault.create': via(never('vault', 'Add an entry to the Vault'), 'vault_ask'),
+  'vault.generateSshKey': ask('vault', 'Make a new key for a Vault server'),
+  'vault.get': read('vault', 'See one Vault entry'),
+  'vault.giveKey': ask('vault', 'Let the assistant use a Vault entry'),
+  'vault.list': read('vault', 'See your Vault entries'),
+  'vault.remove': ask('vault', 'Remove an entry from the Vault'),
+  'vault.removeSshServer': ask('vault', 'Remove a server from a Vault key'),
   'vault.replaceSshKey': never('vault', 'Replace a Vault key with your own'),
-  'vault.setKeyEnvName': never('vault', 'Change the name a Vault value has in commands'),
-  'vault.setKeyServers': never('vault', 'Choose which servers a Vault key covers'),
-  'vault.setSecret': never('vault', 'Replace the secret of a Vault entry'),
-  'vault.setTool': never('vault', 'Turn a tool of a Vault entry on or off'),
+  'vault.setKeyEnvName': change('vault', 'Change the name a Vault value has in commands'),
+  'vault.setKeyServers': ask('vault', 'Choose which servers a Vault key covers'),
+  'vault.setSecret': via(never('vault', 'Replace the secret of a Vault entry'), 'vault_ask'),
+  'vault.setTool': ask('vault', 'Turn a tool of a Vault entry on or off'),
   'vault.setTotp': never('vault', 'Set or remove the authenticator key of a login'),
-  'vault.takeKey': never('vault', 'Stop the assistant using a Vault entry'),
+  'vault.takeKey': ask('vault', 'Stop the assistant using a Vault entry'),
   'vault.trustSshHostKey': never('vault', 'Trust a server’s key in the Vault'),
-  'vault.update': never('vault', 'Change a Vault entry’s name or address'),
-  'vault.updateSshServer': never('vault', 'Change a server in the Vault'),
-  'vault.uses': never('vault', 'See when a Vault entry was used'),
+  // Its address and sign-in stay the person's: the entry's secret is sent to a new address.
+  'vault.update': guarded(change('vault', 'Rename a Vault entry or change its description'), {
+    'body.url': 'never',
+    'body.auth': 'never',
+  }),
+  'vault.updateSshServer': ask('vault', 'Change a server in the Vault'),
+  'vault.uses': read('vault', 'See when a Vault entry was used'),
 
-  'vaultNetworks.add': never('advanced.network', 'Add a network to the Vault’s home network list'),
-  'vaultNetworks.list': never('advanced.network', 'See the Vault’s home network list'),
-  'vaultNetworks.remove': never('advanced.network', 'Remove a network from the Vault’s home network list'),
+  'vaultNetworks.add': ask('advanced.network', 'Add a network to the Vault’s home network list'),
+  'vaultNetworks.list': read('advanced.network', 'See the Vault’s home network list'),
+  'vaultNetworks.remove': ask('advanced.network', 'Remove a network from the Vault’s home network list'),
 } as const satisfies Partial<Record<OperationName, AssistantSetting>>;

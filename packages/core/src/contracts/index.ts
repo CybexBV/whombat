@@ -133,6 +133,7 @@ export * from './kept-sites.js';
 export * from './live-activity.js';
 export * from './looks-ahead.js';
 export * from './mcp.js';
+export * from './mcp-about.js';
 export * from './mcp-attachments.js';
 export * from './mcp-backup.js';
 export * from './mcp-changes.js';

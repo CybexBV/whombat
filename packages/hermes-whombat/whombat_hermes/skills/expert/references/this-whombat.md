@@ -1,0 +1,96 @@
+# This Whombat
+
+The box itself: how it is doing, its name, how people reach it, its updates, its parts, and getting help from the
+Whombat Team.
+
+## How it works
+
+- Name, time zone and purpose: the person names it and sets its zone (updates, backups and screens follow that
+  zone). Its purpose (Home, Homelab, Helpdesk, Software development, Finance, General) and colour tell it apart in
+  All Whombats.
+- Network: a cable, Wi-Fi, or Wi-Fi only. When it moves to Wi-Fi only, the servers it watches follow it to the new
+  address. If Wi-Fi drops, it tries the cable as a backup.
+- Reach: at home it works on the home network. Away from home it is reached through Whombat Link (the paid service:
+  its own web address, pushes on phones, a message when it goes offline, shared links, remote help) or Tailscale.
+  “Reach my Whombat’s page from anywhere” off means only the apps, the home network and Tailscale reach it.
+- Email: through Whombat Link, or through the person’s own mail server (Email under Network and access).
+- Updates: it looks for a newer version every hour. Production gets tested versions; Beta gets new ones first.
+  “Ask before updating” makes each update wait for the owner’s yes. “When to update” sets the hours it may install.
+  An update also waits for work in progress, and one that changes the database for good waits for a backup.
+  Installing restarts Whombat for about a minute. Afterwards the Inbox says “Whombat was updated” with a short note
+  you write, and What’s new lists every change.
+- “Quiet hours for changes” (When it may restart, 03:00–05:00 until the person moves it) is a different thing: when
+  the care plans’ updates and restarts of the person’s servers run, and when an approval’s “Tonight” runs.
+- Voice typing turns speech into text on this Whombat; the recording never leaves it. The Dutch voice speaks Dutch
+  answers in a Dutch voice instead of an English one; turning it on means agreeing to its licence, which only the
+  person can do.
+- Remote help lets the Whombat Team look inside for a while: Look (logs, status, hardware; no chats, files or Vault) or
+  Look and fix (also restart parts and run commands), for 1 hour, 1 day or 1 week. The person turns it on
+  with their passkey and reads support the help code. Every step lands in “What support did”. It needs Whombat Link.
+- There is no licence on this Whombat: what is paid for is Whombat Link.
+
+## What you can do for the person
+
+- “How is my Whombat doing?” → `settings_read` `appliance.status`, `host.metrics`, `host.info`.
+- “Rename it”, “set the time zone” → `settings_change` `burrows.update`. A new colour → `burrows.setPurpose`; a new
+  purpose and its starting defaults ask on a card.
+- “Join my Wi-Fi” → `host.wifi.scan`, then `settings_change` `host.wifi.join` with the network; a card asks the
+  person for the password. “Wi-Fi only” → `host.cable.set` (asks); follow `host.network` until it reads Wi-Fi only.
+- Tailscale: `host.tailscale` reads whether it is on; on, off and sign-in (`host.tailscale.on`,
+  `host.tailscale.off`, `host.tailscale.signIn`) all ask. You never see the sign-in link: they open it on the page
+  (`settings_open` `appliance.network`).
+- Whombat Link → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` ask on a card. Linking to an account is on
+  the page, which shows whose account the code belongs to first: `settings_open` `appliance.network`.
+- “Change my address” → `ownAddress.check` the name first, then `ownAddress.rename` (asks).
+- Mail server → read it with `host.mail`. Setting, testing or removing it is on the page, where the person types its
+  password: `settings_open` `appliance.network`.
+- “Any updates?” → `settings_read` `appliance.status` and `updates.channel.get`; `appliance.update.check` looks now.
+  Hours → `appliance.update.window` (asks); Beta or Production → `updates.channel.set` (asks). “Ask before updating”
+  and installing an update that waits for them are theirs alone, on the page (`settings_open` `appliance.about`).
+  Quiet hours for changes → `changeWindow.get`, `changeWindow.set` (asks).
+- “What’s new?”, “since when does it…?” → `whombat_whats_new` (with a query for one thing).
+- Bluetooth → `host.bluetooth.scan`, `host.bluetooth.pair`, `host.bluetooth.connect`; the pairing code is confirmed by
+  the person on the device. Forget or disconnect ask.
+- Voice typing → `voice.get`, `voice.update`, `voice.fetchModel` (Fast or Most accurate). The Dutch voice: the person,
+  on the page.
+- Hardware → `host.hardware`. What you keep running on the box → `services.list`.
+- Remote help is the person’s, on their own device: turning it on or off and its visits are on the page
+  (`settings_open` `appliance.help`).
+- A diagnostic bundle for support → `diagnostics.create`, `diagnostics.preview` (versions, health, update and backup
+  state, connection counts; no chats or files). The person downloads it on the page.
+- “Tell the Whombat team this is broken” → `report_to_whombat_team`; they see it on a card and press Send.
+  `whombat_team_reports` shows their reports and whether the team answered.
+
+## What it can’t do
+
+- You can’t turn remote help on, read the help code, approve support or download what support did.
+- You never type a password or a code for the person: a Wi-Fi password goes on a card, a mail server's password
+  and an account link code on the page.
+- An address can change 3 times a year, only with Whombat Link on. The old one works 30 days, and each device needs a
+  passkey for the new address.
+- Tailscale signs the box out after a few months unless key expiry is turned off in Tailscale’s admin console.
+- Going back from Beta to Production keeps the current version until Production has a newer one.
+
+## Where it is
+
+- Settings → How it’s doing (`appliance.overview`): status, what needs the person; Running (`advanced.running`).
+- Settings → Network and access (`appliance.network`): cable, Wi-Fi, Whombat Link, address, Tailscale, Email.
+- Settings → Updates (`appliance.about`): version, Updates from, Ask before updating, When to update, When it may
+  restart.
+- Settings → Voice and devices (`appliance.hardware`): voice typing, Bluetooth, the machine’s parts.
+- Settings → Help and about (`appliance.help`): name, Purpose and colour, remote help, Whombat Team, What’s new;
+  Diagnostics (`advanced.diagnostics`).
+
+## When something seems wrong
+
+- “Why didn’t it update?” → `appliance.status`. Usual causes: it waits for their yes (Ask before updating), for their
+  hours, for work to finish, for a backup (a lasting database change), or Whombat holds it back. “Didn’t work · still
+  on the previous version” means it went back by itself; nothing is lost.
+- “Why can’t I reach it away from home?” → `reach.get`. Link off or ended, Tailscale signed out, or the page’s reach
+  from anywhere off. A new address needs a new passkey on each device.
+- “It’s slow” → `host.metrics`, then `services.list` for what runs.
+- “Emails stopped” → `host.mail` and whether Link is on.
+- “Voice typing doesn’t work” → `voice.get`: no model downloaded, not enough room, or a damaged download.
+- “Did support do anything?” → Settings → Help lists each visit and what support did: `settings_open`
+  `appliance.help`.
+- Still stuck → offer a report with `report_to_whombat_team`.

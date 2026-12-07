@@ -134,6 +134,23 @@ export const SETTINGS_PAGES = {
     about:
       'where this Whombat is (for the weather and local news), and the news sources it reads: on and off, their order, suggestions by country and topic, adding your own, importing a list',
   },
+  'you.links': {
+    where: 'Settings → Shared links',
+    path: 'settings?tab=links',
+    about: 'the pages and files shared by link, and stopping a link',
+  },
+  homebox: {
+    where: 'Settings → Whombat Home',
+    path: 'settings?tab=homebox',
+    about: 'the Home box paired with this Whombat: pairing, the link between them, and its rooms on screens',
+  },
+  // Finance's own switch stays the owner's; its settings go through the assistant's own Finance tool, on a card.
+  finance: {
+    where: 'Settings → Finance',
+    path: 'settings?tab=finance',
+    about:
+      'Finance on or off, the businesses, the mail folders it reads, the bank link and how documents are read',
+  },
   'advanced.model': {
     where: 'Settings → AI and model',
     path: 'settings?tab=advanced&part=model',
@@ -318,6 +335,19 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
     where: 'Instellingen → Nieuws en weer',
     about:
       'waar deze Whombat staat (voor weer en lokaal nieuws), en de nieuwsbronnen die hij leest: aan en uit, volgorde, suggesties en eigen bronnen',
+  },
+  'you.links': {
+    where: 'Instellingen → Gedeelde links',
+    about: 'de pagina’s en bestanden die via een link gedeeld zijn, en een link stoppen',
+  },
+  homebox: {
+    where: 'Instellingen → Whombat Home',
+    about: 'de Home-box die aan deze Whombat gekoppeld is: koppelen, de verbinding en de kamers op schermen',
+  },
+  finance: {
+    where: 'Instellingen → Financiën',
+    about:
+      'Financiën aan of uit, de bedrijven, de mailmappen die het leest, de bankkoppeling en hoe documenten gelezen worden',
   },
   'advanced.model': {
     where: 'Instellingen → AI en model',

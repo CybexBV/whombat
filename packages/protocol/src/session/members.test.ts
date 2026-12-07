@@ -65,9 +65,9 @@ describe('members and invitations', () => {
     expect(SESSION_OPERATIONS.get('enroll.invite.accept')).toMatchObject({ channel: 'enroll', secret: true });
     expect(SESSION_OPERATIONS.get('members.invite')).toMatchObject({ channel: 'app', secret: true });
     expect(OPERATION_SAFETY['members.remove'].destructive).toBe(true);
-    for (const op of ['members.list', 'members.invite', 'members.remove', 'members.setAccess']) {
-      expect(peopleOnlyOp(op), op).toBe(true);
+    expect(peopleOnlyOp('members.invite')).toBe(true);
+    // The others need the owner's own device, so they stay theirs too.
+    for (const op of ['members.list', 'members.invite', 'members.remove', 'members.setAccess'])
       expect(assistantSetting(op).access, op).toBe('never');
-    }
   });
 });

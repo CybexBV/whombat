@@ -45,38 +45,77 @@ export function settingsOps(): string[] {
 }
 
 /**
- * Areas whose ops stay the person's whatever their entry says (the test holds every entry to it): the assistant's own
- * permissions and its approvals, the person's devices, passkeys, recovery and sign-ins, the Vault's secrets, remote
- * help and the licence.
+ * Ops that stay the person's whatever their entry says (the test holds every entry to it): deciding the assistant's own
+ * approvals and a device connection's proposal (the card is the decision), passkeys, recovery and enrolling a device,
+ * inviting someone (the invitation's link is shown once), turning remote help on, typing a Vault secret and trusting a
+ * server's key, bringing a Whombat back, agreeing to a licence, unlocking a screen and confirming a Bluetooth code.
  */
 export const PEOPLE_ONLY_OPS: readonly (string | RegExp)[] = [
-  'agent.setKeys',
-  'agent.removeCommandAllowance',
-  'automations.setKeys',
-  // What the assistant may do with a connection's tools and the local network: its own permissions.
-  'connections.setTool',
-  'connections.setToolLimits',
-  'connections.allowNetwork',
-  'burrows.setAgentsReachLan',
-  'burrows.setPurpose',
   'approvals.decide',
   'approvals.undo',
   'deviceSkills.decide',
   'deviceSkills.decline',
   /^enroll\./,
-  /^members\./,
-  /^passkeys?\./,
-  /^endpoints\./,
+  'passkey.register',
+  'passkey.link',
+  'passkey.remove',
+  'passkeys.policy',
+  /^personalPasskey\./,
+  /^boxPasskey\./,
   /^recovery\./,
-  /^devices\./,
   /^push\./,
-  /^signins\./,
-  /^remoteHelp\./,
-  /^licence\./,
-  /^vault\./,
-  /^vaultNetworks\./,
+  // Which devices get the person's pushes is theirs: a device they stop is one they hold.
+  'devices.remove',
+  'members.invite',
+  'remoteHelp.start',
+  'remoteHelp.confirmBegin',
+  'remoteHelp.transcript',
+  'vault.create',
+  'vault.setSecret',
+  'vault.setTotp',
+  'vault.replaceSshKey',
+  'vault.trustSshHostKey',
+  // A first check turns an entry's tools on, or trusts a server's key on first contact.
+  'vault.check',
+  'vault.checkSshServer',
+  // Whether updates wait for the owner, and their yes to one (ask-before-updating.md).
+  'appliance.update.ask',
+  'appliance.update.install',
   'backups.restore',
-  'memory.clear',
+  'backup.restore',
+  'backup.adopt',
+  'backup.finishRestore',
+  'backup.recoveryMaterial',
+  /^backup\.passkeyKey\./,
+  'voice.setDutchVoice',
+  'desk.answerUnlock',
+  'host.bluetooth.confirm',
+];
+
+/**
+ * Ops whose handler needs one of the person's enrolled devices (`requireEnrolled`): the assistant's principal has none,
+ * so they would always refuse it. Each stays `none` or `never` (the test holds it), and the assistant says where it is.
+ */
+export const DEVICE_ONLY_OPS: readonly string[] = [
+  'backup.findKits',
+  'desk.screen.add',
+  'endpoints.list',
+  'endpoints.rename',
+  'endpoints.revoke',
+  'host.mail.remove',
+  'host.mail.set',
+  'host.mail.test',
+  'members.list',
+  'members.remove',
+  'members.setAccess',
+  'members.setChannels',
+  'members.setRole',
+  'members.withdrawInvite',
+  'ownAddress.status',
+  'passkeys.list',
+  'remoteHelp.get',
+  'remoteHelp.stop',
+  'remoteHelp.visits',
 ];
 
 export function peopleOnlyOp(op: string): boolean {

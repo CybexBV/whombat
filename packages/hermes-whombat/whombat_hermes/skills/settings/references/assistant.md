@@ -15,8 +15,8 @@ Your Claude and ChatGPT sign-ins, the model and effort, web search, and a link t
 - Choose which AI answers in a chat thread — `chats.setThreadRuntime` · change, always asks
 - Read whether Claude and ChatGPT are ready to answer — `host.agents` · read
 - Check again whether Claude and ChatGPT are ready — `host.recheckAgents` · read, checks again now
-- See your Claude and ChatGPT sign-ins — `signins.list` · theirs: send them there
-- Sign out of Claude or ChatGPT — `signins.logout` · theirs: send them there
+- See your Claude and ChatGPT sign-ins — `signins.list` · read
+- Sign out of Claude or ChatGPT — `signins.logout` · change, always asks
 - Read how much of your Claude and ChatGPT plans is used — `usage.list` · read
 - Check how much of a Claude or ChatGPT plan is used now — `usage.refresh` · read, checks again now
 
@@ -24,7 +24,7 @@ Your Claude and ChatGPT sign-ins, the model and effort, web search, and a link t
 
 What (your name) remembers about you, and the notes it reads in every chat.
 
-- Make the assistant forget what it remembers about you — `memory.clear` · theirs: send them there
+- Make the assistant forget what it remembers about you — `memory.clear` · change, always asks
 - Read what the assistant remembers about you — `memory.mine` · read
 - Read the notes the assistant reads in every chat — `memory.notes` · read
 - Replace the notes the assistant reads in every chat — `memory.setNotes` · change, always asks
@@ -34,11 +34,11 @@ What (your name) remembers about you, and the notes it reads in every chat.
 
 Every permission: servers, connections, the Vault, the local network and the risky keys.
 
-- Change what the assistant may do — `agent.setKeys` · theirs: send them there
+- Change what the assistant may do — `agent.setKeys` · change, always asks
 - Approve or decline what is waiting for your yes — `approvals.decide` · theirs: send them there
 - Undo an approval decision — `approvals.undo` · theirs: send them there
-- Set a connection tool to Allowed, Asks or Off — `connections.setTool` · theirs: send them there
-- Set limits on what a connection tool may do — `connections.setToolLimits` · theirs: send them there
+- Set a connection tool to Allowed, Asks or Off — `connections.setTool` · change, always asks
+- Set limits on what a connection tool may do — `connections.setToolLimits` · change, always asks
 - Read the websites kept signed in between chats and until when — `keptSites.list` · read
 - Stop keeping a website signed in — `keptSites.stop` · change, always asks
 

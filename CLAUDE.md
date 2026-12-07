@@ -89,6 +89,8 @@ Read before changing anything:
   Refactors, tests and internal tools get no line.
 - `ARCHITECTURE.md` and its pages in `docs/architecture/` describe the present. When you change how something works,
   change its page in place; never append history (“used to”, “no longer”, “since x.y”): git keeps that.
+- The assistant learns how Whombat works from the `whombat:expert` skill (`packages/hermes-whombat/whombat_hermes/skills/
+  expert/`, one page per part). When you change how a part works or what a person sees there, change its page too.
 - `DECISIONS.md` lists what is in force, one short row each (one sentence, at most 200 characters; `pnpm lint`
   checks). When a decision replaces another, replace its row (keep the id) and mark the old row in its decision file
   “Superseded by …”; don't annotate rows in `DECISIONS.md`. A decision file whose subject is gone moves to

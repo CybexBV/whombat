@@ -427,6 +427,10 @@ export const GuideAnswer = z.object({
   vaultServer: z.string().min(1).max(40).optional(),
   /** An `add_connection` card that connected on the card (`connectAsk`): the new connection, for the agent to use. */
   connectionId: ConnectionId.optional(),
+  /** A `settings` card the person typed on (`settingAsk`): how the change went. Absent on every other card. */
+  settingOutcome: z.enum(['done', 'started', 'failed', 'declined']).optional(),
+  /** With `failed`: what the setting answered, in its own words (never what was typed). */
+  settingRefusal: z.string().max(300).optional(),
 });
 export type GuideAnswer = z.infer<typeof GuideAnswer>;
 
@@ -541,6 +545,27 @@ export const GuideConnectOAuth = z.object({
 });
 export type GuideConnectOAuth = z.infer<typeof GuideConnectOAuth>;
 
+/**
+ * A `settings` card where the person finishes a change by typing what only they may type (Whombat
+ * assistant-settings.md): the setting's op, the input the assistant filled in (never a secret), and which form field
+ * goes to which part of it. The card's own form sends the typed values to `guides.act` only; the server puts them into
+ * the input there and runs the op as the person, so they never reach a message, the assistant or a log.
+ */
+export const GuideSettingAsk = z.object({
+  op: z.string().min(3).max(80),
+  input: z.record(z.string(), z.unknown()),
+  fields: z
+    .array(z.object({ id: GuideElementId, path: z.string().min(1).max(120), optional: z.boolean() }))
+    .min(1)
+    .max(6),
+  /**
+   * The connection the change goes to and where it was when the card was made (its sign-in target's digest): what is
+   * typed goes there only while it still is, so an address changed meanwhile sends nothing.
+   */
+  bound: z.record(ConnectionId, z.string().min(1).max(128)).optional(),
+});
+export type GuideSettingAsk = z.infer<typeof GuideSettingAsk>;
+
 /** One step of a guide, posted by the agent in the person's Chat (AG-02). Stored as it is. */
 export const GuideCard = z.object({
   kind: z.literal('guide'),
@@ -560,6 +585,8 @@ export const GuideCard = z.object({
   connectAsk: GuideConnectAsk.optional(),
   /** An `add_connection` card that starts OAuth directly from the card; absent on non-OAuth cards. */
   connectOAuth: GuideConnectOAuth.optional(),
+  /** A `settings` card the person finishes by typing (`settings_change` on a typed setting); absent on the others. */
+  settingAsk: GuideSettingAsk.optional(),
   /**
    * A standing card states something already done (a setting as set) and keeps its buttons as controls for later:
    * it is `open`, so they still work, but it waits for nobody, so its thread can be settled and it never expires.
@@ -584,12 +611,23 @@ export function guideCardLabel(card: Pick<GuideCard, 'guide' | 'step'>): string 
  */
 export function guideCardText(card: Pick<GuideCard, 'title' | 'answer'>): string {
   if (!card.answer) return `[guide: ${card.title}]`;
-  const { vaultEntryId, vaultOutcome, vaultRefusal, vaultServer, connectionId } = card.answer;
+  const {
+    vaultEntryId,
+    vaultOutcome,
+    vaultRefusal,
+    vaultServer,
+    connectionId,
+    settingOutcome,
+    settingRefusal,
+  } = card.answer;
   const entry = vaultEntryId ? `; Vault entry ${vaultEntryId}` : '';
   const outcome = vaultOutcome ? `; outcome ${vaultOutcome}${vaultRefusal ? ` (${vaultRefusal})` : ''}` : '';
   const server = vaultServer ? `; server ${vaultServer}` : '';
   const connection = connectionId ? `; connection ${connectionId}` : '';
-  return `[guide: ${card.title}; you chose ${card.answer.label}${entry}${outcome}${server}${connection}]`;
+  const setting = settingOutcome
+    ? `; setting ${settingOutcome}${settingRefusal ? ` (${settingRefusal})` : ''}`
+    : '';
+  return `[guide: ${card.title}; you chose ${card.answer.label}${entry}${outcome}${server}${connection}${setting}]`;
 }
 
 /* ---------------------------------------------------------------------------------------------- */

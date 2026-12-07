@@ -22,7 +22,7 @@ import { type CallTargetRow, ConnectionChangedError, callTarget } from './call-t
 export const NOWHERE = 'none';
 
 interface Binding {
-  readonly targets: ReadonlyMap<string, string>;
+  readonly targets: Map<string, string>;
   readonly parent: Binding | null;
   /** The first connection refused for having changed, if any. */
   refused: string | null;
@@ -33,6 +33,24 @@ const bindings = new AsyncLocalStorage<Binding>();
 /** Where the work under way may sign as `connectionId` (its `callTarget`), or undefined when it isn't bound. */
 export function boundTarget(connectionId: string): string | undefined {
   return bindings.getStore()?.targets.get(connectionId);
+}
+
+/**
+ * Refuses work bound to `row`'s connection when the connection is now somewhere else, or someone else, than its binding
+ * says: what a person typed on a card that named where it goes (a new token) goes only there.
+ */
+export function requireBoundTo(row: CallTargetRow & { id: string }): void {
+  const bound = boundTarget(row.id);
+  if (bound !== undefined && bound !== callTarget(row)) throw new ConnectionChangedError(row.id);
+}
+
+/**
+ * After work bound to `row`'s connection saved a change to it itself (checked on the locked row first, `requireBoundTo`):
+ * what it does next with that connection (reading its tools with the token just typed) signs as what it saved.
+ */
+export function boundToSaved(row: CallTargetRow & { id: string }): void {
+  const binding = bindings.getStore();
+  if (binding?.targets.has(row.id)) binding.targets.set(row.id, callTarget(row));
 }
 
 /**

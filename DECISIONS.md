@@ -78,8 +78,9 @@ decision gets a row in the section it belongs to.
 | OP-09, SUB-01 | Every turn runs on the person's own Claude or ChatGPT sign-in, or an API key they added. (`one-person.md`) |
 | SUB-60 | **Settled**: Whombat uses a person's own subscription the way OpenClaw and Hermes Agent do; not reopened. (`provider-subscriptions.md`) |
 | AIG-22 | When the AI gateway doesn't answer, turns fall back to the person's own subscription, never an API key. (`ai-gateway.md`) |
-| HSK-01 | The agent's skills are Hermes's own; Whombat ships only `whombat:settings`. (`hermes-skills.md`, `assistant-settings.md`) |
-| ASG-01…ASG-19 | The assistant finds, reads and changes every setting for the person, through the settings map. (`assistant-settings.md`) |
+| HSK-01 | The agent's skills are Hermes's own; Whombat ships only its own read-only `whombat:` skills. (`hermes-skills.md`, `assistant-settings.md`) |
+| ASG-01…ASG-32 | The assistant reads and changes every setting it can for the owner; secrets are typed on a card, its own permissions only on a yes. (`assistant-settings.md`) |
+| AEX-01…AEX-06 | The `whombat:expert` skill explains how Whombat works from what is true on the box, with What’s new and notification tools. (`assistant-expert.md`) |
 | HE-39 | **Memory lives in `MEMORY.md` and `USER.md`** in Hermes's format, shared by Hermes and Digger with Hermes's locks and scan; the person reads and edits it. (`hermes-engine.md`, `digger.md`) |
 | HE-38 | **Only the runner's Hermes-home service touches the profile homes** (Hermes and Digger's `digger/` files); the server queues steps for it. (`hermes-engine.md`, `digger.md`) |
 | HE-44 | **Engine tools held back by a key** ask through the turn's policy: Hermes's policy file and ACP, or Digger's fail-closed policy and `turn.ask`. (`hermes-engine.md`, `digger.md`) |

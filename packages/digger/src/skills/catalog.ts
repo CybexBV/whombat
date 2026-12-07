@@ -1,6 +1,6 @@
 /**
- * Read-only skill discovery and viewing for Digger: Whombat's four own skills (`whombat:settings`, `whombat:council`,
- * `whombat:delegate`, `whombat:connection-pages`) plus any skills installed in the person's profile (`skills/<name>/SKILL.md`),
+ * Read-only skill discovery and viewing for Digger: Whombat's own skills (`whombat:settings`, `whombat:council`,
+ * `whombat:delegate`, `whombat:connection-pages`, `whombat:expert`) plus any skills installed in the person's profile (`skills/<name>/SKILL.md`),
  * honouring disabled skills and safe path containment. Writing skills and the hub stay out of the pilot.
  */
 import { type Dirent, existsSync } from 'node:fs';
@@ -16,7 +16,7 @@ export const SKILL_PROMPT_DESC_LIMIT = 60;
 export const MAX_SKILL_NAME_LENGTH = 64;
 export const MAX_SKILL_DESCRIPTION_LENGTH = 1024;
 
-/** Whombat's four built-in skills and the index descriptions registered by the Hermes plugin. */
+/** Whombat's own skills and the index descriptions registered by the Hermes plugin. */
 export const WHOMBAT_OWN_SKILLS: Readonly<Record<string, string>> = {
   settings:
     "Whombat's settings: where everything is, and changing it for the person when they ask (Wi-Fi, backups, notifications, the screen, what you may do).",
@@ -26,6 +26,8 @@ export const WHOMBAT_OWN_SKILLS: Readonly<Record<string, string>> = {
     'Handing a list of coding tasks to T3 Code from one checklist card: the person ticks them, one thread leads them in one pull request, Whombat checks and merges the work, you follow it on the card and change it when the person talks about it.',
   'connection-pages':
     'A logo and a page of its own for a Custom connection (an MCP server or API you set up): find its SVG logo, and build its page from what it can read with connection_look.',
+  expert:
+    "How Whombat works: what each part is for, what it can and can't do, what's new, and why something didn't happen as the person expected (a notification, an automation, a backup, an answer).",
 };
 
 export const WHOMBAT_OWN_SKILL_NAMES = Object.keys(WHOMBAT_OWN_SKILLS) as readonly string[];
@@ -117,7 +119,7 @@ export interface SkillEntry {
 }
 
 export interface SkillCatalogOptions {
-  /** Directory holding Whombat's four own skills (defaults to `packages/hermes-whombat/whombat_hermes/skills`). */
+  /** Directory holding Whombat's own skills (defaults to `packages/hermes-whombat/whombat_hermes/skills`). */
   whombatSkillsDir?: string;
   /** Person's profile skills directory (`<profile>/skills`), optional. */
   profileSkillsDir?: string | null;
@@ -164,13 +166,13 @@ export interface SkillViewOptions {
 }
 
 /**
- * The folder beside a release's `digger.mjs` (and `runner.mjs`) that holds a copy of Whombat's four own skills: a release
+ * The folder beside a release's `digger.mjs` (and `runner.mjs`) that holds a copy of Whombat's own skills: a release
  * has no repository, and the Hermes plugin's copy sits in another package the pod can't read.
  */
 export const BUNDLED_WHOMBAT_SKILLS_DIR = 'whombat-skills';
 
 /**
- * Where Whombat's four own skills are: `WHOMBAT_DIGGER_SKILLS_DIR` when set, else the copy beside a release's bundle
+ * Where Whombat's own skills are: `WHOMBAT_DIGGER_SKILLS_DIR` when set, else the copy beside a release's bundle
  * (`here` is the bundle's folder there), else the Hermes plugin's folder in this repository.
  */
 export function defaultWhombatSkillsDir(
@@ -609,12 +611,12 @@ export class SkillCatalog {
     return disabled;
   }
 
-  /** Lists available skills (Whombat's four own skills + profile skills), honouring disabled skills and platform. */
+  /** Lists available skills (Whombat's own skills + profile skills), honouring disabled skills and platform. */
   async list(options: { includeDisabled?: boolean; category?: string } = {}): Promise<SkillEntry[]> {
     const disabled = options.includeDisabled ? new Set<string>() : await this.disabledSet();
     const results: SkillEntry[] = [];
 
-    // 1. Whombat's own four skills (`whombat:<name>`).
+    // 1. Whombat's own skills (`whombat:<name>`).
     for (const [bare, desc] of Object.entries(WHOMBAT_OWN_SKILLS)) {
       const qualified = `${WHOMBAT_SKILLS_NAMESPACE}:${bare}`;
       if (disabled.has(qualified) || disabled.has(bare)) continue;

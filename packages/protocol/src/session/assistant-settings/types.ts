@@ -14,7 +14,8 @@ import type { SettingsPageId } from './pages.js';
  * - `change`: the assistant may change it as the person asks, as its settings key says (Go ahead · Ask me first · Just
  *   watch).
  * - `ask`: the assistant may change it only after the person's yes on a card, every time, whatever the key says
- *   (destructive changes, and changes that could cut the person off).
+ *   (destructive changes, changes that could cut the person off, and what widens what the assistant may do). A `typed`
+ *   one is finished by the person on its card, typing what only they may type.
  */
 export const ASSISTANT_ACCESS = ['none', 'never', 'read', 'change', 'ask'] as const;
 export type AssistantAccess = (typeof ASSISTANT_ACCESS)[number];
@@ -39,10 +40,48 @@ export interface AssistantSetting {
    * what Whombat does by itself, so the assistant runs it as it reads, with no card and whatever the key says.
    */
   readonly looksAgain?: true;
+  /**
+   * An `ask` whose input needs something only the person may type (a Wi-Fi password, an API key, a PIN, the code on a
+   * screen), by its path in the input: the assistant fills in the rest, and Whombat posts a card where the person types
+   * these themselves and presses the button. What they type goes from the card to the op, never through the chat or
+   * the assistant.
+   */
+  readonly typed?: Readonly<Record<string, TypedPart>>;
+  /**
+   * An assistant tool that does this instead of the settings tools (`connection_add` connects a service on a card,
+   * `vault_ask` saves a secret in the Vault): the settings tools send the assistant there.
+   */
+  readonly via?: string;
 }
 
 /** What a guarded part of an input makes the change: it always asks, or it stays the person's. */
 export type GuardedAccess = 'ask' | 'never';
+
+/**
+ * What the person types on a typed setting's card. Each has its label in both languages on the server, and is a secret
+ * (hidden as it is typed) or text the person reads off something (the code a screen shows).
+ */
+export const TYPED_FIELDS = {
+  wifiPassword: 'secret',
+  password: 'secret',
+  backupPassword: 'secret',
+  apiKey: 'secret',
+  pin: 'secret',
+  secretAccessKey: 'secret',
+  token: 'secret',
+  clientSecret: 'secret',
+  accessKeyId: 'text',
+  screenCode: 'text',
+  hostKey: 'text',
+  oneTimeCode: 'text',
+} as const;
+export type TypedField = keyof typeof TYPED_FIELDS;
+
+/** One part the person types: what it is, and whether the op runs without it (an open Wi-Fi network has no password). */
+export interface TypedPart {
+  readonly field: TypedField;
+  readonly optional?: true;
+}
 
 const entry = (access: AssistantAccess, page?: SettingsPageId, words?: string): AssistantSetting =>
   Object.freeze({ access, ...(page ? { page } : {}), ...(words ? { words } : {}) });
@@ -63,6 +102,33 @@ export const check = (page: SettingsPageId, words: string): AssistantSetting =>
 export const change = (page: SettingsPageId, words: string) => entry('change', page, words);
 /** The assistant may change it only after the person's yes, every time. */
 export const ask = (page: SettingsPageId, words: string) => entry('ask', page, words);
+
+/**
+ * A change the person finishes on a card by typing what only they may type (`typed`): it always asks, since their
+ * press is the yes. `[field, 'optional']` marks a part they may leave empty.
+ */
+export const typed = (
+  page: SettingsPageId,
+  words: string,
+  parts: Readonly<Record<string, TypedField | readonly [TypedField, 'optional']>>,
+): AssistantSetting =>
+  Object.freeze({
+    ...entry('ask', page, words),
+    typed: Object.freeze(
+      Object.fromEntries(
+        Object.entries(parts).map(([path, part]) => [
+          path,
+          Object.freeze(
+            typeof part === 'string' ? { field: part } : { field: part[0], optional: true as const },
+          ),
+        ]),
+      ),
+    ),
+  });
+
+/** An entry the assistant does with one of its own tools instead (`connection_add`, `vault_ask`). */
+export const via = (setting: AssistantSetting, tool: string): AssistantSetting =>
+  Object.freeze({ ...setting, via: tool });
 
 /** A `change` whose parts in `guard` always ask or stay the person's when the input sets them. */
 export const guarded = (
