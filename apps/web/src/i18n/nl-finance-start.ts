@@ -123,8 +123,7 @@ export const NL_FINANCE_START = {
     'Ik richt mijn dagelijkse boekhouding voor {business} in vanaf {day}. Zou je mij dit kunnen sturen:',
   'fin.start.email.xafYearStart':
     '• De export van mijn boekhouding (auditfile / XAF) over {year} die opent op {day} (met de beginstand en openstaande facturen per {day}).',
-  'fin.start.email.xafMidYear':
-    '• De beginstand en openstaande facturen per {day} (als beginbalans-CSV of een export / auditfile die opent op {day}).',
+  'fin.start.email.xafMidYear': '• De beginstand en openstaande facturen per {day}, als beginbalans-CSV.',
   'fin.start.email.vatReturns': '• De al ingediende btw-aangiftes voor {business} sinds {day}.',
   'fin.start.email.vatFiling': '• Of {business} btw-aangifte doet en hoe vaak (per maand, kwartaal of jaar).',
   'fin.start.email.signoff': 'Alvast bedankt!',

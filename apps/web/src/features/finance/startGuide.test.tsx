@@ -182,6 +182,69 @@ describe('Guided start in Finance', () => {
   });
 });
 
+describe('The guided start asks only what fits who keeps the books and when they start', () => {
+  it('offers “I’ll ask my accountant” for VAT only while an accountant keeps the books', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    const { fetch, calls } = recordingWorld({ finance: 'new' });
+    await fetch(`http://whombat.test/api/v1${FIN}/enabled`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: true }),
+    });
+    renderApp('/finance', mockedServices(fetch));
+
+    const ask = await waitFor(() =>
+      must(document.querySelector<HTMLButtonElement>('[data-start-vat="ask"]')),
+    );
+    await user.click(ask);
+    // Choosing “Me” leaves nobody to ask: the choice goes, and the plain default is chosen again.
+    const filers = document.querySelectorAll<HTMLInputElement>('input[name="start-official-filer"]');
+    await user.click(must(filers[1], 'Me'));
+    expect(document.querySelector('[data-start-vat="ask"]')).toBeNull();
+    expect(document.querySelector('[data-start-vat="returns"]')?.getAttribute('aria-pressed')).toBe('true');
+
+    await user.type(
+      must(document.querySelector<HTMLInputElement>('[data-start-legal-name]')),
+      'Studio Bakker',
+    );
+    await user.click(must(document.querySelector<HTMLButtonElement>('[data-start-save-business]')));
+    await waitFor(() => {
+      const created = calls.find((c) => c.method === 'POST' && c.path === `${FIN}/administrations`);
+      expect(created?.body).toMatchObject({ officialFiler: 'whombat', vatFiling: 'returns' });
+    });
+  });
+
+  it('asks for the starting figures as a CSV only when the books start within the year, and its button says so', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    const { fetch } = recordingWorld({ finance: 'seeded' }, async (call, res) => {
+      if (call.method === 'GET' && call.path.endsWith('/finance/administrations')) {
+        const data = (await res.clone().json()) as { administrations: { id: string }[] };
+        return jsonAnswer({
+          ...data,
+          administrations: data.administrations.map((a) => ({ ...a, startDate: '2026-07-01' })),
+        });
+      }
+      return res;
+    });
+    renderApp('/finance/setup', mockedServices(fetch));
+
+    const toggle = await waitFor(() =>
+      must(document.querySelector<HTMLButtonElement>('[data-start-step-toggle="accountant"]:not(:disabled)')),
+    );
+    await user.click(toggle);
+    const importButton = await waitFor(() =>
+      must(document.querySelector<HTMLElement>('[data-start-import-accountant]')),
+    );
+    expect(importButton.dataset.startImportAccountant).toBe('opening_csv');
+    expect(importButton.textContent).toMatch(/starting figures/i);
+    const email = must(document.querySelector<HTMLElement>('[data-accountant-email]'));
+    expect(email.textContent).toContain('CSV');
+    expect(email.textContent).not.toMatch(/auditfile|XAF/i);
+  });
+});
+
 describe('Setup opening-balance wording, copyable email and Import date refusal', () => {
   it('asks for the export opening on startDate (not startYear - 1) and toggles the ready accountant email', async () => {
     const user = userEvent.setup();

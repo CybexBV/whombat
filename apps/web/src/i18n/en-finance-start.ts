@@ -118,7 +118,7 @@ export const EN_FINANCE_START = {
   'fin.start.email.xafYearStart':
     '• Your export (auditfile / XAF) for {year} that opens on {day} (with the starting figures and open invoices as of {day}).',
   'fin.start.email.xafMidYear':
-    '• The starting figures and open invoices as of {day} (as an opening balance CSV or an export / auditfile opening on {day}).',
+    '• The starting figures and open invoices as of {day}, as an opening balance CSV.',
   'fin.start.email.vatReturns': '• Any VAT returns already filed for {business} since {day}.',
   'fin.start.email.vatFiling':
     '• Whether {business} files VAT returns and how often (monthly, quarterly or yearly).',
