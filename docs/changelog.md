@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- Share your Whombat Home with your household: everyone joins the Home box from their own phone, browser or Whombat,
+  finds it once in the name menu with a house, and the owner looks after who's on it in People.
+- Add a box is one place for both: a new Whombat, or a Whombat Home you join with the six letters on its screen.
 - Renaming your Whombat after its address moved keeps the previous address working for 30 days, and if the phone app can’t reach a renamed Whombat it offers Check address to reconnect with your passkey.
 - When Finance asks what a payment to a company was for, its cost comes first with Whombat’s guess of what it is, such
   as hosting and domains for a domain registrar.
