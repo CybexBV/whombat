@@ -17,8 +17,10 @@ import type {
   QuestionReason,
 } from '@whombat/core';
 import { FINANCE_DIGEST_GROUP_LINES_MAX, FINANCE_DIGEST_GROUPS_MAX } from '@whombat/core';
-import { readCardPayment, sameWayParty } from '@whombat/core/finance';
+import { readCardPayment, sameWayParty, suspenseAnswerFor } from '@whombat/core/finance';
 import { SESSION_PROTOCOL } from '@whombat/protocol/session';
+import { eq } from 'drizzle-orm';
+import { financeAdministrations } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { financeTodo } from '../todo';
 
@@ -191,11 +193,19 @@ export async function todoDigest(
 ): Promise<FinanceTodoDigestOutput> {
   const rolesReady = await r.services.newerAutomations.financeRolesReady();
   const scope = input.administrationId ? { administrationId: input.administrationId } : {};
-  const [choices, ready, look] = await Promise.all([
+  const [choices, ready, look, businesses] = await Promise.all([
     readChoices(r, input.administrationId),
     todoPage(r, { ...scope, group: 'ready', limit: 5 }, rolesReady),
     todoPage(r, { ...scope, group: 'look', limit: PAGE }, rolesReady),
+    r.services.db
+      .select({ id: financeAdministrations.id, officialFiler: financeAdministrations.officialFiler })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.burrowId, r.burrowId)),
   ]);
+  // Where the owner keeps the books, a supplier's choice left to sort out is theirs to decide later, as their card says.
+  const ownBooks = new Set(
+    businesses.filter((b) => suspenseAnswerFor(b.officialFiler) === 'decide_later').map((b) => b.id),
+  );
   const { first, items } = choices;
   const payments = items.filter(paymentItem);
   const receipts = items.filter(receiptItem);
@@ -232,6 +242,7 @@ export async function todoDigest(
         chosen: c.chosen?.choice ?? null,
         suggested: c.suggested,
         choices: [...c.options.map((o) => o.choice), 'other' as const],
+        ...(ownBooks.has(c.administrationId) ? { ownBooks: true as const } : {}),
       })),
     },
     whichBusiness: {

@@ -83,6 +83,8 @@ export function SameSupplierOffer({
   const words = useRefusalWords();
   const [offer, setOffer] = useState(ask.offer);
   const [done, setDone] = useState<number | null>(null);
+  // How many the last yes left because they changed since, none done: they are offered again as they are now.
+  const [changed, setChanged] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const { name } = offer;
@@ -106,6 +108,7 @@ export function SameSupplierOffer({
       if (next && sameSupplierAsks(next)) {
         // Some still wait (past the bound, arrived or changed since): say how far it got and ask again with the box's
         // new offer.
+        setChanged(now === 0 ? next.dossierIds.filter((id) => offer.dossierIds.includes(id)).length : 0);
         setDone(total);
         setOffer(next);
       } else {
@@ -142,9 +145,16 @@ export function SameSupplierOffer({
       </button>
     </>
   );
-  // Asked again with none done yet (the listed ones were answered elsewhere, a new one arrived): say they were answered,
-  // never “done for 0”.
-  const doneLine = done === null ? null : done > 0 ? tp('fin.same.done', done) : t('fin.same.none');
+  // Asked again with none done yet: the listed ones changed since and are offered again as they are now, or they were
+  // answered elsewhere and a new one arrived; never “done for 0”.
+  const doneLine =
+    done === null
+      ? null
+      : changed > 0
+        ? tp('fin.same.changed', changed)
+        : done > 0
+          ? tp('fin.same.done', done)
+          : t('fin.same.none');
   const refusal = error ? (
     <p className={fin.rowError} role="alert" data-same-error="">
       {words(error)}

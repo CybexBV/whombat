@@ -253,12 +253,12 @@ describe('one card for many answers', () => {
     expect(fits).toBeLessThan(40);
     expect(refused.text).toContain(`1 to ${fits}`);
     expect(await db().select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
-    // That many go on one card, each of them on it: every day in its Details, in a paragraph of their own.
+    // That many go on one card, each of them in its lines, which every app shows.
     const card = await cardOf(
       await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: all.slice(0, fits) }),
     );
-    expect(card.explainer.split('76,36').length - 1).toBe(fits);
-    expect(card.explainer).toContain('\n');
+    expect(card.whatHappens.join(' ').split('76,36').length - 1).toBe(fits);
+    expect(card.explainer).not.toContain('76,36');
   });
 
   it('changes nothing on a no', async () => {
@@ -350,6 +350,16 @@ describe('other answers on the card', () => {
     expect(read.body.suppliers.cards.map((c: { counterpartyId: string }) => c.counterpartyId)).toContain(
       cloud,
     );
+    // Where the owner keeps the books, the assistant reads that a supplier's for_accountant is theirs to decide later.
+    const ownBooks = async () =>
+      (await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin })).body.suppliers
+        .cards[0]?.ownBooks;
+    expect(await ownBooks()).toBeUndefined();
+    const setFiler = (officialFiler: 'whombat' | 'accountant') =>
+      db().update(financeAdministrations).set({ officialFiler }).where(eq(financeAdministrations.id, admin));
+    await setFiler('whombat');
+    expect(await ownBooks()).toBe(true);
+    await setFiler('accountant');
     const fact = read.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
     expect(fact?.key).toContain(savings.bankAccount.id);
 
@@ -414,9 +424,10 @@ describe('other answers on the card', () => {
         answers: [{ kind: 'supplier', administrationId: admin, counterpartyId: party, choice: 'private' }],
       }),
     );
-    // The card says how many leave, and from whom.
+    // The card says how many leave, from whom, and each of them.
     const line = card.whatHappens.find((l) => l.includes(shop));
     expect(line).toMatch(/^2 /);
+    expect(line?.split('10,90').length).toBe(3);
 
     // Another invoice of the shop's arrives before the yes.
     const later = await invoice(3);
@@ -515,6 +526,10 @@ describe('other answers on the card', () => {
         ],
       }),
     );
+
+    // Each document the group's answer takes is on the card.
+    expect(card.whatHappens.join(' ')).toContain('20,01');
+    expect(card.whatHappens.join(' ')).toContain('20,02');
 
     // Before the yes, one document changes and the owner puts the setup question off themselves.
     await db().update(financeDossiers).set({ version: 2 }).where(eq(financeDossiers.id, second));

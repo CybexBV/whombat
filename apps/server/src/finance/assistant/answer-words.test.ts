@@ -3,15 +3,15 @@
  * receipt was paid and each payment answer the tool takes goes through the card's lines without failing and without a
  * message key showing. A group lists each of its items once, in its own line, in the owner's second person; *Private*
  * for a supplier says what it does to the supplier's later invoices too, and an owner who keeps the books is never sent to
- * an accountant. A group too long for its line names its first
- * few and how many more, never cut mid-item, with all of them in the card's Details in a paragraph of their own, and a card
- * carries only as many as it shows in full; two businesses' payments never share a line, and each line names its
+ * an accountant. Each document an answer for several takes is named in its line too. A card carries only as many as its
+ * lines show in full, each group's line naming all of its items (the phone's approval shows the lines, not the Details),
+ * so a long run of payments goes on several cards; two businesses' payments never share a line, and each line names its
  * business.
  */
 import { FinanceProposedPaymentAnswer, ItemAnswer, PayrollPart, SupplierChoiceKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { tServer } from '../../i18n/catalog';
-import { answerCardDetails, answerCardLines, answersShownInFull, type FinanceAnswerBatch } from './answers';
+import { answerCardLines, answersShownInFull, type FinanceAnswerBatch } from './answers';
 
 type Answer = FinanceAnswerBatch['answers'][number];
 type Of<K extends Answer['kind']> = Extract<Answer, { kind: K }>;
@@ -42,7 +42,27 @@ const supplier = (choice: SupplierChoiceKey): Answer => ({
     expected: null,
   },
   shown: { ...SHOWN, date: null, amount: null, currency: null },
+  ...(choice === 'private' ? { documents: [SHOWN, { ...SHOWN, date: '2026-11-18', amount: 1_999 }] } : {}),
 });
+
+/** A “Which business?” group's answer for `count` documents, each from `from(i)`. */
+const group = (by: 'addressee' | 'supplier', name: string, count: number, from: (i: number) => string) =>
+  ({
+    kind: 'business_group',
+    body: {
+      by,
+      key: `${by}:${name}`,
+      answer: { to: 'business', administrationId: BIZ },
+      dossiers: Array.from({ length: count }, (_, i) => ({ id: `dos_g${i}`, version: 1 })),
+    },
+    shown: { party: name, date: null, amount: null, currency: null },
+    documents: Array.from({ length: count }, (_, i) => ({
+      party: from(i),
+      date: `2026-10-${String(i + 1).padStart(2, '0')}`,
+      amount: 1_000 + i,
+      currency: 'EUR',
+    })),
+  }) satisfies Answer;
 
 const receipt = (answer: Exclude<ItemAnswer, 'not_receipt'>): Of<'receipt'> => ({
   kind: 'receipt',
@@ -127,6 +147,10 @@ describe('the answers card’s words', () => {
       expect(line).toContain('2');
       expect(line).toContain('Voorbeeld Tankstation');
       expect(line).toContain('Voorbeeld Studio');
+      // Each invoice it takes out, by its day and amount; the supplier only once.
+      expect(line).toContain('42,50');
+      expect(line).toContain('19,99');
+      expect(line?.split('Voorbeeld Tankstation')).toHaveLength(2);
       // The supplier's later mail is left alone too: said on the card, naming the supplier.
       expect(later).toContain('Voorbeeld Tankstation');
       expect(later).toContain('Whombat');
@@ -163,47 +187,52 @@ describe('the answers card’s words', () => {
     expect(answerCardLines(answers, NAMES, 'nl-NL')[1]).toContain('je eigen geld');
   });
 
-  it('names a long group’s first few and how many more, with all of them in the card’s Details', () => {
-    const days = Array.from({ length: 11 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}-04`);
-    const answers: Answer[] = days.map((date, i) => ({
+  it('carries only as many as its lines name in full: a long run of payments goes on several cards', () => {
+    const many: Answer[] = Array.from({ length: 40 }, (_, i) => ({
       ...payment({ answer: 'for_accountant' }),
       bankLineId: `bl_${i}`,
-      shown: { ...SHOWN, date, amount: -7_636 },
+      shown: { ...SHOWN, date: `2026-${String((i % 12) + 1).padStart(2, '0')}-04`, amount: -7_636 },
     }));
     for (const locale of ['en-GB', 'nl-NL']) {
-      const lines = answerCardLines(answers, NAMES, locale);
-      // One line for the group, within what an approval keeps: never a second line starting mid-item.
-      expect(lines).toHaveLength(1);
-      const [line] = lines as [string];
-      expect(line.length).toBeLessThanOrEqual(280);
-      expect(line).toMatch(/^11 /);
-      expect(line).toMatch(/\b8\b/);
-      expect(line.split('76,36')).toHaveLength(3 + 1);
-      const details = answerCardDetails('Base.', answers, NAMES, locale);
-      // The list is a paragraph of its own, after what every card says.
-      expect(details.startsWith('Base.\n\n')).toBe(true);
-      expect(details.length).toBeLessThanOrEqual(600);
-      // Every payment is in the Details: its day, once.
-      expect(details.split('76,36')).toHaveLength(11 + 1);
+      let from = 0;
+      let cards = 0;
+      while (from < many.length) {
+        const fits = answersShownInFull(many.slice(from), NAMES, locale);
+        expect(fits).toBeGreaterThan(0);
+        const lines = answerCardLines(many.slice(from, from + fits), NAMES, locale);
+        // One line for the group, within what an approval keeps, naming every payment the yes answers.
+        expect(lines).toHaveLength(1);
+        expect((lines[0] as string).length).toBeLessThanOrEqual(280);
+        expect((lines[0] as string).split('76,36').length - 1).toBe(fits);
+        from += fits;
+        cards++;
+      }
+      expect(cards).toBeGreaterThan(2);
     }
-    // A short group says everything on the card, and its Details add nothing.
-    expect(answerCardDetails('Base.', answers.slice(0, 2), NAMES, 'en-GB')).toBe('Base.');
-    // Past what the Details hold, a card carries only as many as it shows in full: every one of them in its Details.
-    const many = Array.from({ length: 40 }, (_, i) => ({
-      ...(answers[0] as Answer),
-      bankLineId: `bl_m${i}`,
-    }));
+    // What fits on its lines is carried whole.
+    expect(answersShownInFull(many.slice(0, 2), NAMES, 'en-GB')).toBe(2);
+  });
+
+  it('names each document a group’s answer takes, with its supplier where the line doesn’t name it', () => {
+    const shops = ['Voorbeeld Stroom B.V.', 'Voorbeeld Water B.V.'];
+    const toPerson = group('addressee', 'Sam de Vries', 2, (i) => shops[i] as string);
+    const fromShop = group('supplier', 'Voorbeeld Stroom B.V.', 2, () => 'Voorbeeld Stroom B.V.');
     for (const locale of ['en-GB', 'nl-NL']) {
-      const fits = answersShownInFull(many, NAMES, locale, 'Base.');
-      expect(fits).toBeGreaterThanOrEqual(11);
-      expect(fits).toBeLessThan(40);
-      const held = answerCardDetails('Base.', many.slice(0, fits), NAMES, locale);
-      expect(held.length).toBeLessThanOrEqual(600);
-      expect(held.split('76,36').length - 1).toBe(fits);
-      expect(answersShownInFull(many.slice(0, fits), NAMES, locale, 'Base.')).toBe(fits);
+      const [person] = answerCardLines([toPerson], NAMES, locale);
+      for (const shop of shops) expect(person).toContain(shop);
+      expect(person).toContain('10,00');
+      expect(person).toContain('10,01');
+      const [shop] = answerCardLines([fromShop], NAMES, locale);
+      expect(shop?.split('Voorbeeld Stroom')).toHaveLength(2);
+      expect(shop).toContain('10,01');
+      expect(answersShownInFull([toPerson, fromShop], NAMES, locale)).toBe(2);
     }
-    // What fits on its lines needs no Details and is carried whole.
-    expect(answersShownInFull(answers.slice(0, 2), NAMES, 'en-GB', 'Base.')).toBe(2);
+    // More than one line can name, or a card from before it named them: not on a card; the owner answers it in Finance.
+    const big = group('addressee', 'Sam de Vries', 30, (i) => `Voorbeeld Winkel ${i} B.V.`);
+    expect(answersShownInFull([big], NAMES, 'en-GB')).toBe(0);
+    const { documents: _, ...older } = toPerson;
+    expect(answersShownInFull([older], NAMES, 'en-GB')).toBe(0);
+    expect(answersShownInFull([payment({ answer: 'for_accountant' }), big], NAMES, 'en-GB')).toBe(1);
   });
 
   it('keeps two businesses’ payments apart, each line naming its business', () => {

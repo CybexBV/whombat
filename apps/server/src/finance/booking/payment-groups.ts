@@ -4,7 +4,8 @@
  *
  * - To do groups the payments it lists as rows that may take an answer together: two or more of one party (its account,
  *   else its name, a card payment's shop) in one business, direction and currency, none a payment provider's or the tax
- *   office's, none a document or open invoice fits, none with a draft. A payment to a supplier that sends invoices is in
+ *   office's, none a document or open invoice fits or a receipt waiting for its card payment may be paid by, none with a
+ *   draft. A payment to a supplier that sends invoices is in
  *   no group: it waits quietly for its invoice for two weeks (`invoiceWaits`), then asks for it in a row of its own.
  * - One answer answers the group (`finance_bank_answer_group`): the payment in the path first, as answering it alone
  *   does (refused whole when something may be paired with it now: a document, an open invoice, a receipt waiting for
@@ -234,8 +235,11 @@ export async function todoPayments(
   );
   if (waiting.length === 0) return empty;
   const adminIds = [...new Set(waiting.map((r) => r.adminId))];
-  const [facts, ...answerable] = await Promise.all([
+  const [facts, claimed, ...answerable] = await Promise.all([
     loadPaymentFacts(db, burrowId, adminIds),
+    // What a group's answer would leave to the pairing (`pairedFirst`) is in no group: the owner never ticks a payment
+    // its yes refuses. To do points a receipt to one payment; every one it may be is the receipt's.
+    claimedLines(db, burrowId, waiting, today),
     ...adminIds.map((a) =>
       answerFacts(
         db,
@@ -248,7 +252,7 @@ export async function todoPayments(
   const can = new Map(answerable.flatMap((m) => [...m]));
   const free = waiting.filter((r) => {
     const f = can.get(r.id);
-    return !!f && f.canAnswer && !f.drafted && !f.documentFits;
+    return !!f && f.canAnswer && !f.drafted && !f.documentFits && !claimed.has(r.id);
   });
   // A payment to a supplier that sends invoices is never in a group: it waits quietly for its invoice, then asks for it
   // in a row of its own, *Add the invoice* first, where a group would lead with an earlier answer.

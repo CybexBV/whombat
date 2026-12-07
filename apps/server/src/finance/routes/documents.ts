@@ -95,9 +95,8 @@ async function answerForBusiness<S extends z.ZodType>(
     made.sameSupplier = answered.sameSupplier;
     return answered.dossier;
   });
-  return made.sameSupplier
-    ? { ...answer, sameSupplier: sameSupplierFor(made.sameSupplier, ctx.protocolMinor) }
-    : answer;
+  const sameSupplier = made.sameSupplier && sameSupplierFor(made.sameSupplier, ctx.protocolMinor);
+  return sameSupplier ? { ...answer, sameSupplier } : answer;
 }
 
 /**

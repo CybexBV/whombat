@@ -846,7 +846,8 @@ the pipeline), in its transaction under the write lock: whether the question was
 offer after it, from the row it saved, and only while the answer is in effect on it. It names the supplier (its
 counterparty and name), the answer given (`{ to: 'business', administrationId }` or `{ to: 'private' }`), the other
 invoices it counted, oldest first and at most 200 (`FINANCE_SAME_SUPPLIER_MAX`), each one's version from minor 108
-(`versions`, in the order of the ids; left out below it, `sameSupplierFor`), and how many wait in all. Counted are
+(`versions`, in the order of the ids; left out below it, `sameSupplierFor`, which then sends no *Private* offer at
+all), and how many wait in all. Counted are
 the documents bought from that supplier that still wait for that question as nobody answered it: in no business with
 routing asking, not set aside, private, a duplicate or booked, no `choose_administration` answered before (an invoice
 brought back after *Private* is the owner's own choice), no field the assistant set, and nothing on them pointing
@@ -858,7 +859,8 @@ their mail arrives). The owner's yes is `dossiersSameSupplier` with the offer as
 ids and, when the offer had them, their versions): one `finance_same_supplier` command, the owner's only. Under the box's write lock it first checks that the answer
 is still in effect on the answered dossier, for that supplier, and still bought: for a business, a live invoice (not set
 aside, not “not an invoice”, not a copy, not private) in that business with routing rule `person`; for *Private*, still
-put aside as private. Otherwise it refuses (`not_ready`, reason `same_supplier_changed`) without changing anything; then
+put aside as private. Otherwise it refuses (`not_ready`, reason `same_supplier_changed`) without changing anything, and
+a *Private* yes without versions (an offer an older app showed) is refused as `stale` (`same_supplier_unseen`); then
 it runs `finance_route_dossier`, or `finance_act_on_dossier`'s `private` putting aside (`putAsidePrivate`), on each
 listed one that still waits, oldest first, at the version the offer read when the yes sends versions (one read again
 or edited since is left as it is, and the next offer lists it as it is now). Each gets what its own answer gives: routing rule `person`,
@@ -2020,12 +2022,13 @@ presses it; it sends `finance.bankAnswer` with the body the reading fills in. **
 lines of the same business may take the same answer: the same party (the counterparty IBAN, normalised; only without
 one on either side the normalised name; never a payment a provider collected), the same direction and currency,
 waiting as `new` with no draft and taking quick answers, with no unbooked document and no open invoice that fits it
-(exact amount with a reference, IBAN or name), a salary only with salaries; a tax office line only for the same tax,
+(exact amount with a reference, IBAN or name) and no open receipt or invoice that may be paid by it (`claimedLines`, a
+*Business card* receipt waiting for its card payment), a salary only with salaries; a tax office line only for the same tax,
 each with the period its own reference or text gives (one that doesn't read is left out). The offer names the answer
 without its period, the lines oldest first up to 200 and how many wait; none for a pension payment or a cost answer
 without its account. **`finance.bankAnswerSame`** (owner only, no assistant form) is the yes: under the write lock it
 refuses with `same_way_changed` when the answered line's live draft no longer carries that answer, then answers each
-listed line that still fits as answering it alone does (its checks run before it writes), oldest first, and returns
+listed line that still fits (the same reading, under the lock) as answering it alone does (its checks run before it writes), oldest first, and returns
 `done`, each refusal by line (`code`, `reason`, the line stays as it was), `left` and a `next` offer for the rest
 without the refused ones.
 **Payment groups and rules** (`booking/payment-groups.ts`, `booking/payment-facts.ts`, `booking/payment-rules.ts`,
@@ -2033,8 +2036,9 @@ core's `finance/payment-rules.ts`, from `FINANCE_PAYMENT_RULES_MINOR` 107; table
 The party of a payment is its counterparty IBAN, else its normalised name, and a card payment without either its shop
 (`readCardPayment`); a payment a provider collected has none. To do's first page of choices (without a reason, period,
 kind or staging filter) carries `paymentGroups`: two or more waiting payments (`new`, no draft, taking quick answers) of
-one party in one business, direction and currency, none the tax office's, none that a document or open invoice fits,
-none to a supplier that sends invoices, each group with its payments (oldest first), total, first and last day and its
+one party in one business, direction and currency, none the tax office's, none that a document or open invoice fits or
+an open receipt or invoice may be paid by (`claimedLines`, every payment it may be), none to a supplier that sends
+invoices, each group with its payments (oldest first), total, first and last day and its
 newest payment's hint. A group holds
 the party's newest 200 (`FINANCE_SAME_WAY_MAX`, what its one answer sends), and its count, total and days are theirs;
 older ones stay rows of their own. A group's payments leave To do's rows and the group counts as one choice. A payment to a supplier that sends invoices (a purchase
@@ -3615,8 +3619,8 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
 - `finance_todo_digest` reads To do itself (`todo.ts`, as the newest app reads it, a page of 50 at a time) and gives
   it by kind as counts with a few samples: ready to book, payments asking what they were for grouped by who was paid
   (card payments by the shop their words name) with every payment's id, suppliers waiting for one choice with the
-  suggested one, “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT
-  returns.
+  suggested one (`ownBooks` on a business whose owner keeps the books, where `for_accountant` is “decide later”),
+  “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns.
 - `finance_propose_answers` puts many answers on one card. It carries only these: a waiting payment's quick answer
   (`finance.bankAnswer`'s answers, a cost with *receipt lost* or *no receipt for this* in its category included), a
   supplier's choice (`finance.supplierChoice`), the business of one document waiting for “Which business?”
@@ -3645,16 +3649,18 @@ for payments and receipts, the same business, which the line names when the card
 many and their total when they share a currency (“5 payments to Example Hosting B.V. → to sort out with your
 accountant · €605,00: 4 November 2026 · €121,00; …”), grouped by core's `groupAnswerLines`, each item of a group of more
 than one once, in its group's line, saying only what the line doesn't (a payment's day and amount, another item's
-name). An answer alone in its group shows as its item; *Private* on a supplier says how many invoices it takes out and
-from whom, then a line that Whombat leaves the supplier's next invoices alone (also after a “Which business?” group of
+name). An answer alone in its group shows as its item; an answer for several documents names each of them in its line
+the same way (its day and amount, and its supplier where the line names someone else: a “Which business?” group's
+documents, a supplier's *Private*, from `documents`, which the box reads with the answer); *Private* on a supplier says
+how many invoices it takes out and from whom, then a line that Whombat leaves the supplier's next invoices alone (also after a “Which business?” group of
 one supplier's documents answered *Private*). The lines speak to the owner (“your own money”). Every answer the tool takes has words in both languages (typed maps
 in `assistant/answers.ts`, walked by `answer-words.test.ts`). Every line stays on the
-card: the yes does exactly what it lists. A group whose items don't fit the one line an approval keeps (280
-characters) names its first three and “and {n} more”, never cut mid-item; its count and total cover all of them. The
-explainer, under the card's Details, adds that each answer is used as the owner's own tap would and one that changed
-since is left as it is, then every item of such a group, each group's list a paragraph of its own (`answerCardDetails`;
-the web's Details keep the explainer's line breaks). A card carries only as many answers as it shows in full within the
-explainer's 600 characters, so every item the yes uses is on it. Cards can't take a row out, so the owner says yes to all, or no with a note
+card: the yes does exactly what it lists. A card carries only as many answers as its lines name in full
+(`answersShownInFull`): every group's line names all of its items within the one line an approval keeps (280
+characters), since every app shows the lines and the phone's approval shows no Details. A run longer than that goes on
+several cards, and an answer whose documents one line can't name goes on none (the owner answers it in Finance). The
+explainer, under the card's Details, says that each answer is used as the owner's own tap would and one that changed
+since is left as it is. Cards can't take a row out, so the owner says yes to all, or no with a note
 saying which to change: the no wakes the assistant with the note as any declined card does.
 
 The card's facts are the answers as the box read them and the names of the businesses and categories its words use,
@@ -3667,9 +3673,11 @@ refuses (an item answered since, a draft changed, a group that no longer
 waits, *Later* on a setup question put off or left out since, or solved since: To do's setup list, read in the
 transaction, no longer asks it, named as already handled) is rolled back alone and named in the result with its
 code and reason; the others are used. A “Which business?” group whose documents partly changed is used for those still
-waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`, so the card says it
-didn't happen in one plain line in the owner's language (“Nothing was changed: everything on this card changed since.
-Ask {assistant} to go through them again.”); why each was left stays with the refusal (`refused`). After a commit that used something the assistant is woken in the card's
+waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`: the card shows that it
+didn't work, and the approval keeps one plain line in the owner's language as its error (“Nothing was done: everything
+on this card was answered or changed since. Ask {assistant} to go through them again.”). Why each was left isn't kept,
+and the assistant isn't woken: the approval engine keeps only a failed command's message and wakes no one, so the owner
+asks the assistant again. After a commit that used something the assistant is woken in the card's
 thread (`answerAfterApproval`) with
 what was used and what was left and why; when it can't be woken the owner reads a line in their language instead.
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
@@ -4141,7 +4149,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   the count the box's; *Private* only when the offer carries the invoices' versions): *Yes* sends the box's offer back
   once, with those versions, to `finance.dossiersSameSupplier` and says how many it
   did, or asks again with the box's `next` offer for what still waits, under “Done for 3 invoices.”, or, when none was
-  done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
+  done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”, or, when it
+  left them all because they changed since and the box offers them again, under “Nothing was done: they changed after
+  you looked. Asked again as they are now.” (the phone's next card says the same in its line, with no count); a refusal
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
   From minor 100 a bank row's `sureAnswer` is its main button, named by its tax and short period (“VAT · Q2 2026”,
   “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* under ⋯ (a dividend tax answer for the
