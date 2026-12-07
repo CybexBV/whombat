@@ -217,7 +217,8 @@ export async function fromPicnic(
     url,
     {
       method: 'GET',
-      headers: { accept: 'image/webp,image/png,image/jpeg', 'user-agent': PICNIC_USER_AGENT },
+      // Ask for PNG/JPEG so the worker always composites onto white (never WebP passthrough).
+      headers: { accept: 'image/png,image/jpeg', 'user-agent': PICNIC_USER_AGENT },
     },
     tmdbPolicy(options),
   );
@@ -240,28 +241,32 @@ export async function servedPicture(
   raw: Buffer,
   snapshot: boolean,
   large = false,
+  squareOnWhite = false,
 ): Promise<Picture | null> {
   if (raw.length === 0 || raw.length > IMAGE_MAX_BYTES) return null;
   const sniffed = sniffBuffer(raw, 'picture');
   if (!sniffed.ok || !SERVED.has(sniffed.value.contentType)) return null;
-  const contentType = sniffed.value.contentType as ImageType;
+  let contentType = sniffed.value.contentType as ImageType;
   const width = sniffed.value.width ?? 0;
   const height = sniffed.value.height ?? 0;
   const edge = large ? IMAGE_LARGE_EDGE : IMAGE_MAX_EDGE;
   let bytes = raw;
-  if (contentType !== 'image/webp' && Math.max(width, height) > edge) {
+  const needsWorker = contentType !== 'image/webp' && (squareOnWhite || Math.max(width, height) > edge);
+  if (needsWorker) {
     if (width * height > PREVIEW_MAX_SOURCE_PIXELS) return null;
     try {
       bytes = (
         await services.feedback.images.run({
           bytes: raw,
-          contentType,
+          contentType: contentType as 'image/png' | 'image/jpeg',
           width,
           height,
           maxPixels: PREVIEW_MAX_SOURCE_PIXELS,
           thumbnailMaxEdge: edge,
+          ...(squareOnWhite ? { squareOnWhite: true } : {}),
         })
       ).bytes;
+      if (squareOnWhite) contentType = 'image/png';
     } catch {
       return null;
     }
@@ -382,7 +387,7 @@ export function pictureFor(
     () => services.clock().getTime(),
     async () => {
       const raw = await fetcher(services, row, payload);
-      return raw ? servedPicture(services, raw, snapshot, large) : null;
+      return raw ? servedPicture(services, raw, snapshot, large, payload.s === 'p') : null;
     },
     (picture) =>
       snapshot ? SNAPSHOT_KEEP_MS : !picture ? IMAGE_FAILED_KEEP_MS : large ? LARGE_KEEP_MS : IMAGE_KEEP_MS,

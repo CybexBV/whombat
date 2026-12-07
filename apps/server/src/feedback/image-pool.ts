@@ -34,6 +34,8 @@ export interface ImageJob extends ImageHeader {
   thumbnailMaxEdge?: number;
   /** A JPEG copy for an AI model instead (`image-worker.ts` `modelCopy`). */
   fit?: ModelFit;
+  /** Composite onto an opaque pure-white padded square PNG (product cutouts like Picnic). */
+  squareOnWhite?: boolean;
   /** What a JPEG decode may allocate, for a job allowed more pixels than a screenshot. */
   maxMemoryMb?: number;
 }
@@ -152,6 +154,7 @@ export class ImagePool implements ImageRunner {
       maxPixels: pending.job.maxPixels,
       ...(pending.job.thumbnailMaxEdge ? { thumbnailMaxEdge: pending.job.thumbnailMaxEdge } : {}),
       ...(pending.job.fit ? { fit: pending.job.fit } : {}),
+      ...(pending.job.squareOnWhite ? { squareOnWhite: true } : {}),
       ...(pending.job.maxMemoryMb ? { maxMemoryMb: pending.job.maxMemoryMb } : {}),
     };
     worker.postMessage(message, [bytes.buffer]);

@@ -35,6 +35,8 @@ export interface ImageJobMessage extends ImageHeader {
   thumbnailMaxEdge?: number;
   /** A copy for an AI model instead (`modelCopy`): a JPEG on white within these bounds. */
   fit?: ModelFit;
+  /** Composite onto an opaque pure-white padded square PNG (product cutouts like Picnic). */
+  squareOnWhite?: boolean;
   /** What a JPEG decode may allocate, for a job allowed more pixels than a screenshot (`JPEG_MAX_MEMORY_MB`). */
   maxMemoryMb?: number;
 }
@@ -180,6 +182,44 @@ export function orientRgba(
 }
 
 /**
+ * Composites RGBA pixels centered onto an opaque pure-white (`#FFFFFF`) square with light breathing padding so
+ * transparent product cutouts (like Picnic groceries) stay bright and uncropped in both light and dark themes.
+ */
+export function squareOnWhiteRgba(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  maxEdge?: number,
+): { data: Uint8Array; width: number; height: number } {
+  const padRatio = 0.08;
+  const innerLimit = maxEdge ? Math.max(1, Math.floor(maxEdge / (1 + padRatio * 2))) : undefined;
+  const scaled = innerLimit ? downscaleRgba(data, width, height, innerLimit) : { data, width, height };
+  const longest = Math.max(scaled.width, scaled.height);
+  const pad = Math.max(2, Math.round(longest * padRatio));
+  const side = maxEdge ? Math.min(maxEdge, longest + pad * 2) : longest + pad * 2;
+  const out = new Uint8Array(side * side * 4);
+  out.fill(255);
+  const ox = Math.floor((side - scaled.width) / 2);
+  const oy = Math.floor((side - scaled.height) / 2);
+  for (let y = 0; y < scaled.height; y++) {
+    const dy = oy + y;
+    if (dy < 0 || dy >= side) continue;
+    for (let x = 0; x < scaled.width; x++) {
+      const dx = ox + x;
+      if (dx < 0 || dx >= side) continue;
+      const si = (y * scaled.width + x) * 4;
+      const di = (dy * side + dx) * 4;
+      const a = (scaled.data[si + 3] as number) / 255;
+      out[di] = Math.round((scaled.data[si] as number) * a + 255 * (1 - a));
+      out[di + 1] = Math.round((scaled.data[si + 1] as number) * a + 255 * (1 - a));
+      out[di + 2] = Math.round((scaled.data[si + 2] as number) * a + 255 * (1 - a));
+      out[di + 3] = 255;
+    }
+  }
+  return { data: out, width: side, height: side };
+}
+
+/**
  * A copy of RGBA pixels a model can be given: scaled down (never up) to fit `fit`'s side and pixels, laid on white (a
  * screenshot's transparency would turn black in a JPEG), turned upright as `orientation` says, and saved as JPEG;
  * scaled down further while it is over `fit.maxBytes`. Throws when it can't be made to fit. Pure; runs in the worker.
@@ -270,7 +310,7 @@ export function reencode(
   header: ImageHeader,
   maxPixels: number,
   thumbnailMaxEdge?: number,
-  options: { fit?: ModelFit; maxMemoryMb?: number } = {},
+  options: { fit?: ModelFit; squareOnWhite?: boolean; maxMemoryMb?: number } = {},
 ): { bytes: Buffer; width: number; height: number } {
   if (header.contentType === 'image/png') {
     const whole = pngThroughIend(bytes);
@@ -278,6 +318,18 @@ export function reencode(
     const png = PNG.sync.read(whole, { checkCRC: true });
     if (png.width !== header.width || png.height !== header.height) throw new Error('png size mismatch');
     if (options.fit) return modelCopy(png.data, png.width, png.height, options.fit);
+    if (options.squareOnWhite) {
+      const sq = squareOnWhiteRgba(png.data, png.width, png.height, thumbnailMaxEdge);
+      const target = new PNG({ width: sq.width, height: sq.height });
+      target.data = Buffer.from(sq.data.buffer, sq.data.byteOffset, sq.data.byteLength);
+      const out = PNG.sync.write(target, {
+        colorType: 2,
+        inputColorType: 6,
+        bitDepth: 8,
+        inputHasAlpha: true,
+      });
+      return { bytes: out, width: sq.width, height: sq.height };
+    }
     if (thumbnailMaxEdge) {
       const small = downscaleRgba(png.data, png.width, png.height, thumbnailMaxEdge);
       const target = new PNG({ width: small.width, height: small.height });
@@ -303,6 +355,19 @@ export function reencode(
   if (raw.width !== header.width || raw.height !== header.height) throw new Error('jpeg size mismatch');
   if (raw.data.length !== raw.width * raw.height * 4) throw new Error('jpeg data truncated');
   if (options.fit) return modelCopy(raw.data, raw.width, raw.height, options.fit, jpegOrientation(bytes));
+  if (options.squareOnWhite) {
+    const upright = orientRgba(raw.data, raw.width, raw.height, jpegOrientation(bytes));
+    const sq = squareOnWhiteRgba(upright.data, upright.width, upright.height, thumbnailMaxEdge);
+    const target = new PNG({ width: sq.width, height: sq.height });
+    target.data = Buffer.from(sq.data.buffer, sq.data.byteOffset, sq.data.byteLength);
+    const out = PNG.sync.write(target, {
+      colorType: 2,
+      inputColorType: 6,
+      bitDepth: 8,
+      inputHasAlpha: true,
+    });
+    return { bytes: out, width: sq.width, height: sq.height };
+  }
   if (thumbnailMaxEdge) {
     const small = downscaleRgba(raw.data, raw.width, raw.height, thumbnailMaxEdge);
     const out = jpeg.encode(
@@ -323,6 +388,7 @@ function serve(port: NonNullable<typeof parentPort>): void {
       const input = Buffer.from(job.bytes.buffer, job.bytes.byteOffset, job.bytes.byteLength);
       const out = reencode(input, job, job.maxPixels, job.thumbnailMaxEdge, {
         ...(job.fit ? { fit: job.fit } : {}),
+        ...(job.squareOnWhite ? { squareOnWhite: true } : {}),
         ...(job.maxMemoryMb ? { maxMemoryMb: job.maxMemoryMb } : {}),
       });
       // A buffer of its own (never Node's shared pool), so it can be transferred rather than copied.

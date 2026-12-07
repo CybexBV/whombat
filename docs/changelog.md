@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- Picnic product photos now render on a crisp white square background so transparent product cutouts stay bright and uncropped in dark mode across Chat cards and the Picnic page.
 - Coding jobs handed to T3 Code now appear as one live card in Chat on web and mobile, showing what T3 Code and its
   helpers are doing, files edited so far, queued follow-ups you can send now, edit or cancel, live activity away from
   home, plan approval, model switching, file attachments and a quiet Stop button.
