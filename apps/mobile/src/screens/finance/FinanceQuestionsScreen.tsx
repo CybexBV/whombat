@@ -24,6 +24,7 @@ import { api, FINANCE_LIST_MAX, QuestionReason } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
+import { invoiceGroupRefusals } from '../../data/financeItemGroups';
 import {
   financeCardOn,
   financeInvoiceGroupsOn,
@@ -34,7 +35,6 @@ import {
   type AnswerButton,
   bookAllSteps,
   financeQuestionCards,
-  invoiceGroupRefusals,
   type ListedRow,
   type PhoneAnswer,
   paymentGroupRefusals,

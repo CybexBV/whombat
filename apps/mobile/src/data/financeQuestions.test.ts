@@ -24,12 +24,12 @@ import { DEMO_HOLDING, DEMO_TRADING } from '../fixtures/finance';
 import { createFixtureServer } from '../fixtures/fixture-server';
 import { mobileTranslator } from '../i18n/translate';
 import { createClock } from '../lib/time';
+import { invoiceGroupRefusals } from './financeItemGroups';
 import { orderFinanceQuestions } from './financeQuestionOrder';
 import {
   bookAllCount,
   bookAllSteps,
   financeQuestionCards,
-  invoiceGroupRefusals,
   paymentGroupRefusals,
   type QuestionCard,
   type QuestionInput,
