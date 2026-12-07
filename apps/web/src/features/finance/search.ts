@@ -49,12 +49,30 @@ export interface FinanceSearch {
   report?: FinanceReport;
   /** Reports: a month, a quarter or a year. */
   period?: string;
+  /**
+   * Reports → the accountant's list: the year in `period` is a yearly VAT return's, January to December, not the fiscal
+   * year of the same number (they differ for a fiscal year that doesn't start in January).
+   */
+  vatYear?: true;
   /** Reports: the account opened in the trial balance. */
   account?: string;
   /** Import: the kind chosen. */
   kind?: ImportKind;
   /** A document's page opened from To do: its back link and stepper go through To do. */
   from?: 'todo';
+}
+
+/**
+ * The accountant's list for a VAT period's checklist, on the days it counts: a yearly return's year says it is one, so
+ * the list doesn't read it as the fiscal year of the same number.
+ */
+export function accountantListOf(admin: string, period: string): FinanceSearch {
+  return {
+    admin,
+    report: 'accountant',
+    period,
+    ...(/^\d{4}$/.test(period) ? { vatYear: true as const } : {}),
+  };
 }
 
 /** A business's id or `staging`, as `?admin=` takes it. */
@@ -76,6 +94,7 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.slice(0, FINANCE_SEARCH_MAX);
   if ((FINANCE_REPORTS as readonly unknown[]).includes(raw.report)) out.report = raw.report as FinanceReport;
   if (PeriodKey.safeParse(raw.period).success) out.period = raw.period as string;
+  if (raw.vatYear === true || raw.vatYear === 'true') out.vatYear = true;
   if (AccountCode.safeParse(raw.account).success) out.account = raw.account as string;
   const kind = ImportKind.safeParse(raw.kind);
   if (kind.success) out.kind = kind.data;

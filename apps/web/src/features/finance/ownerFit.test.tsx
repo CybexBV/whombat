@@ -1,13 +1,15 @@
 /**
  * Finance fits the owner it is for: *Yours to spend*'s *Why?* describes only the businesses in its sum and asks for
- * statements only where an account lacks them; an owner who keeps the books meets no accountant-only lines in *Ready to
- * file*; *See them* shows the payments it counts, each with a way to its booking, above a year-end form not due yet;
- * Settings and the guided start offer “I'll ask my accountant” only while an accountant keeps the books, and step 4
+ * statements only where an account lacks them, keeping the way to newer ones for an old balance; an owner who keeps the
+ * books meets no accountant-only lines in *Ready to file*, the Overview's footer, a supplier card or the VAT notes;
+ * *See them* shows the payments it counts (a yearly return's on its calendar year), each with a way to its booking,
+ * above a year-end form not due yet; Settings and the guided start offer “I'll ask my accountant” only while an
+ * accountant keeps the books, Settings presses “I don't know yet” only while it gives the books' first day, and step 4
  * follows step 1's choice at once; the accountant email asks for VAT returns only from a business that files them; and
  * the Overview's card says each thing once, with no line led by a dot. Checks facts (ids, links, attributes, short key
  * words), never long sentences.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   FinanceAdministration,
@@ -160,6 +162,19 @@ describe('Yours to spend describes only the businesses in it', () => {
     expect(left.getAttribute('data-money-not-counted')).toBe(TRADE);
     expect(left.querySelector('a[href*="/finance/import"]')).toBeNull();
   });
+
+  it('keeps the way to newer statements for an old balance beside a business without a bank account', async () => {
+    open('/finance', async (call, res) => {
+      if (!isGet(call, `${FIN}/overview`)) return res;
+      return figures(res, (b) =>
+        b.administrationId === TRADE
+          ? { ...b, bank: null }
+          : { ...b, bank: b.bank ? { ...b.bank, at: '2026-10-01', withoutStatements: 0 } : b.bank },
+      );
+    });
+    const cell = (await found('[data-money-not-counted]')).closest('[data-money-cell]') as HTMLElement;
+    expect(cell.querySelector('a[href*="/finance/import"]')).not.toBeNull();
+  });
 });
 
 describe('An owner who keeps the books', () => {
@@ -198,6 +213,47 @@ describe('An owner who keeps the books', () => {
     expect(document.querySelector('[data-readiness-item="vat-guesses"]')?.textContent).toMatch(/accountant/i);
   });
 
+  it('meets no accountant on the Overview, a supplier card or the VAT pages, unlike an owner with one', async () => {
+    const user = userEvent.setup();
+    openTodoFolds();
+    for (const filer of ['whombat', 'accountant'] as const) {
+      const words = filer === 'whombat' ? /^(?!.*accountant)/is : /accountant/i;
+      const own: Answer = async (call, res) => {
+        if (isGet(call, `${FIN}/administrations`))
+          return admins(res, (a) => ({ ...a, officialFiler: filer }));
+        if (isGet(call, '/reports/accountant') || isGet(call, '/reports/vat'))
+          return jsonAnswer({ ...(await res.clone().json()), vatGuesses: 2 });
+        if (isGet(call, '/vat/filings')) {
+          const { readiness: _, ...view } = await res.clone().json();
+          return jsonAnswer({ ...view, accountantItems: 2 });
+        }
+        return res;
+      };
+      // The Overview's footer.
+      let app = open(`/finance?admin=${HOLD}`, own).app;
+      await waitFor(() =>
+        expect(document.querySelector('[data-overview-shadow]')?.textContent).toMatch(words),
+      );
+      app.unmount();
+      // A supplier card's choice left to sort out, as a payment of that business names it, and what it does.
+      app = open('/finance/todo', own).app;
+      const card = await found(`[data-supplier-card="${TRADE}:fcp_fxcloud"]`);
+      const later = must(card.querySelector<HTMLElement>('[data-supplier-choice="for_accountant"]'));
+      expect(later.textContent).toMatch(words);
+      await user.click(later);
+      expect(must(card.querySelector('[data-supplier-effect]')).textContent).toMatch(words);
+      app.unmount();
+      // The accountant's list and the VAT return say who checks the guessed VAT; the return's items too.
+      app = open(`/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q3`, own).app;
+      expect((await found('[data-acct-vat-guesses]')).textContent).toMatch(words);
+      app.unmount();
+      app = open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q3`, own).app;
+      expect((await found('[data-vat-guesses]')).textContent).toMatch(words);
+      expect((await found('[data-vat-accountant-items]')).textContent).toMatch(words);
+      app.unmount();
+    }
+  });
+
   it('offers “I’ll ask my accountant” for VAT in Settings only while an accountant keeps the books', async () => {
     const user = userEvent.setup();
     const { calls } = open('/settings?tab=finance&admin=new');
@@ -214,6 +270,18 @@ describe('An owner who keeps the books', () => {
     );
     const created = calls.find((c) => c.method === 'POST' && c.path === `${FIN}/administrations`);
     expect(created?.body).toMatchObject({ officialFiler: 'whombat', vatFiling: 'returns' });
+  });
+
+  it('sees “I don’t know yet” pressed in Settings only while the books start on the day it gives', async () => {
+    const user = userEvent.setup();
+    open('/settings?tab=finance&admin=new');
+    await user.type(await screen.findByLabelText(/Legal name/i), 'Studio Voorbeeld B.V.');
+    const unknown = await screen.findByRole('button', { name: /know yet/i });
+    expect(unknown.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(screen.getByLabelText(/Books start on/i), { target: { value: '2026-07-01' } });
+    expect(unknown.getAttribute('aria-pressed')).toBe('false');
+    await user.click(unknown);
+    expect(unknown.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('sees step 4 about their own starting figures as soon as they pick Me, before the business is saved', async () => {
@@ -250,6 +318,35 @@ describe('See them shows the payments it counts', () => {
     const read = must(urls.findLast((u) => u.pathname.endsWith('/reports/accountant')));
     expect(read.searchParams.get('from')).toBe('2026-04-01');
     expect(read.searchParams.get('to')).toBe('2026-06-30');
+  });
+
+  it('opens a yearly VAT return’s list on its calendar year, not the fiscal year of the same number', async () => {
+    const user = userEvent.setup();
+    // Yearly VAT returns and a fiscal year from May: the 2026 return counts January to December 2026.
+    const { urls } = open(`/finance?admin=${HOLD}`, async (call, res) => {
+      if (isGet(call, `${FIN}/administrations`))
+        return admins(res, (a) => (a.id === HOLD ? { ...a, fiscalYearStartMonth: 5, vatPeriod: 'year' } : a));
+      if (isGet(call, `${FIN}/overview`))
+        return figures(res, (b) =>
+          b.administrationId === HOLD
+            ? {
+                ...b,
+                periodReadiness: readiness({
+                  period: '2026',
+                  from: '2026-01-01',
+                  to: '2026-12-31',
+                  packagePeriod: '2026',
+                  setAsidePayments: 1,
+                }),
+              }
+            : b,
+        );
+      return res;
+    });
+    await user.click(await found('[data-readiness-set-aside]'));
+    await found('[data-finance-accountant]');
+    const read = must(urls.findLast((u) => u.pathname.endsWith('/reports/accountant')));
+    expect(read.searchParams.get('from')).toBe('2026-01-01');
   });
 
   it('gives a payment waiting on suspense a way to its booking', async () => {

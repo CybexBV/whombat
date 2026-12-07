@@ -23,7 +23,7 @@ export const EN_FINANCE_GROUPS = {
     other: '{n} were paid from {business}’s account.',
   },
   'fin.group.privateAddressee':
-    'Private, not for a business: they stay out of the books. Their suppliers’ next invoices still come in: they may bill a business too.',
+    'Private, not for a business: they stay out of the books. Their suppliers’ next invoices still come in, because they may bill a business too.',
   'fin.group.privateSupplier':
     'Private, not for a business: Whombat also leaves {name}’s next invoices alone when they don’t name one of your businesses.',
   'fin.group.privateSupplierNoName':

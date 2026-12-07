@@ -13,6 +13,7 @@ import { Icon } from '../../components/Icon';
 import type { FinanceFormat } from './format';
 import css from './PeriodReadiness.module.css';
 import { fin, StatusChip, TabLink } from './parts';
+import { accountantListOf } from './search';
 import { usePackageDownload } from './usePackageDownload';
 
 export function PeriodReadiness({
@@ -45,7 +46,7 @@ export function PeriodReadiness({
   const forAccountant = admin.officialFiler === 'accountant';
   const setAsideWords = forAccountant ? 'fin.ready.setAsidePayments' : 'fin.ready.setAsidePaymentsLater';
   const setAsideWaits = setAside > 0 && !forAccountant;
-  const setAsideList = { admin: admin.id, report: 'accountant' as const, period: readiness.period };
+  const setAsideList = accountantListOf(admin.id, readiness.period);
   const unrouted = readiness.unroutedDocuments ?? 0;
   const periodName = fmt.period(readiness.period);
   // An owner who files from these books has no accountant to get it ready for.

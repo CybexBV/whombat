@@ -100,7 +100,13 @@ import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { supplierHintLine } from './supplierHintModel';
 import { WhatGetsBooked } from './WhatGetsBooked';
-import { businessesOn, buyerPointers, likelyChoice, reasonLines } from './whichBusinessModel';
+import {
+  businessesOn,
+  buyerPointers,
+  likelyChoice,
+  privateMarksSupplier,
+  reasonLines,
+} from './whichBusinessModel';
 
 const f = api.finance;
 
@@ -973,6 +979,9 @@ function BusinessCard({
         })
       : null;
   const privateOffered = !!onPrivate && (!choosing || (privateLeaves && !!admin));
+  // Private marks a supplier Whombat could tell, on what the owner buys (a sale's marks nobody): its later mail is
+  // left alone, so the choice says so before the press, also beside leaving the business it is in.
+  const marksSupplier = privateMarksSupplier(dossier.kind, !!dossier.counterpartyId);
   return (
     <section className={cx(fin.card, fin.qcard)} data-finance-ask="">
       <div className={fin.ch}>
@@ -1032,11 +1041,9 @@ function BusinessCard({
             {t('fin.dos.private')}
             {why('private')}
             {choosing && admin ? (
-              <small>{t('fin.dos.privateLeaves', { business: admin.name })}</small>
-            ) : dossier.counterpartyId ? (
-              // Only a supplier Whombat could tell is remembered.
-              <small>{t('fin.dos.privateLine')}</small>
+              <small data-private-leaves="">{t('fin.dos.privateLeaves', { business: admin.name })}</small>
             ) : null}
+            {marksSupplier ? <small data-private-later="">{t('fin.dos.privateLine')}</small> : null}
           </ChoiceOption>
         ) : null}
       </ChoiceList>

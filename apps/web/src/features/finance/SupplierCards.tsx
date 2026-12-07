@@ -19,10 +19,11 @@ import type {
   FinanceAccount,
   FinanceSupplierCard,
   FinanceTodoCounts,
+  OfficialFiler,
   SupplierChoiceKey,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { fitsSupplierAccount, supplierAccountOpen } from '@whombat/core/finance';
+import { fitsSupplierAccount, supplierAccountOpen, suspenseAnswerFor } from '@whombat/core/finance';
 import {
   FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
@@ -66,6 +67,16 @@ export function readySuggestions(cards: readonly FinanceSupplierCard[]): Finance
   );
 }
 
+/**
+ * A choice's name. The one left to sort out is named as a payment's is in that business: *Decide later* where no
+ * accountant keeps the books, else *To sort out with my accountant*.
+ */
+function choiceName(choice: SupplierChoiceKey, filer: OfficialFiler | undefined, fmt: FinanceFormat): string {
+  return choice === 'for_accountant' && suspenseAnswerFor(filer ?? 'accountant') === 'decide_later'
+    ? fmt.t('fin.ans.decide_later')
+    : fmt.t(`fin.sup.c.${choice}` as never);
+}
+
 const cardKey = (c: Pick<FinanceSupplierCard, 'administrationId' | 'counterpartyId'>) =>
   `${c.administrationId}|${c.counterpartyId}`;
 
@@ -106,11 +117,14 @@ export function SupplierSuggestions({
   burrow,
   cards,
   businessOf,
+  filerOf,
   fmt,
 }: {
   burrow: string;
   cards: readonly FinanceSupplierCard[];
   businessOf: (card: FinanceSupplierCard) => string | null;
+  /** Who files the card's business's books, which names the choice left to sort out. */
+  filerOf?: (card: FinanceSupplierCard) => OfficialFiler | undefined;
   fmt: FinanceFormat;
 }) {
   const { t, tp } = fmt;
@@ -146,6 +160,7 @@ export function SupplierSuggestions({
           burrow={burrow}
           cards={suggestions}
           businessOf={businessOf}
+          filerOf={filerOf}
           fmt={fmt}
           onClose={() => setChecking(false)}
           onRefused={setRefused}
@@ -168,6 +183,7 @@ function UseAll({
   burrow,
   cards,
   businessOf,
+  filerOf,
   fmt,
   onClose,
   onRefused,
@@ -175,6 +191,7 @@ function UseAll({
   burrow: string;
   cards: readonly FinanceSupplierCard[];
   businessOf: (card: FinanceSupplierCard) => string | null;
+  filerOf?: ((card: FinanceSupplierCard) => OfficialFiler | undefined) | undefined;
   fmt: FinanceFormat;
   onClose: () => void;
   onRefused: (names: string[]) => void;
@@ -247,7 +264,9 @@ function UseAll({
                     {[tp('fin.sup.count', c.documents), business].filter(Boolean).join(' · ')}
                   </span>
                 </span>
-                <span className={css.guess}>{t(`fin.sup.c.${c.suggested}` as never)}</span>
+                <span className={css.guess}>
+                  {c.suggested ? choiceName(c.suggested, filerOf?.(c), fmt) : null}
+                </span>
               </label>
             </li>
           );
@@ -286,12 +305,15 @@ export function SupplierCard({
   burrow,
   card,
   business,
+  filer,
   folds,
   fmt,
 }: {
   burrow: string;
   card: FinanceSupplierCard;
   business: string | null;
+  /** Who files the business's books: where no accountant does, the choice left to sort out is *Decide later*. */
+  filer?: OfficialFiler | undefined;
   /** The box speaks the one-line suggestion and the quiet chosen line (session minor 108). */
   folds: boolean;
   fmt: FinanceFormat;
@@ -325,7 +347,8 @@ export function SupplierCard({
     '';
   const otherAccount: FinanceAccount | null = fitting.find((a) => a.code === otherCode) ?? null;
   const option = selected ? card.options.find((o) => o.choice === selected) : undefined;
-  const category = (choice: SupplierChoiceKey) => t(`fin.sup.c.${choice}` as never);
+  const category = (choice: SupplierChoiceKey) => choiceName(choice, filer, fmt);
+  const laterWords = suspenseAnswerFor(filer ?? 'accountant') === 'decide_later';
 
   // What the choice does, by the category's name: account numbers stay out of the owner's sight. *Private* takes out
   // the documents the card lists, which are all of them unless there are more than a card lists, and says that the
@@ -338,7 +361,7 @@ export function SupplierCard({
         ? tp('fin.sup.gets', n, { category: otherAccount.name })
         : null
       : selected === 'for_accountant'
-        ? tp('fin.sup.forAccountant', n)
+        ? tp(laterWords ? 'fin.sup.decideLater' : 'fin.sup.forAccountant', n)
         : selected === 'private'
           ? `${tp('fin.sup.private', listed)} ${t('fin.dos.privateLine')}`
           : option && selected

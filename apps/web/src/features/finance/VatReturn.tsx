@@ -233,7 +233,12 @@ export function VatReturn({
           checklist below says so itself when it shows. */}
       {report.vatGuesses && !filingView.data?.readiness ? (
         <Notice>
-          <span data-vat-guesses={report.vatGuesses}>{fmt.tp('fin.vatGuesses', report.vatGuesses)}</span>
+          <span data-vat-guesses={report.vatGuesses}>
+            {fmt.tp(
+              admin.officialFiler === 'whombat' ? 'fin.vatGuessesOwn' : 'fin.vatGuesses',
+              report.vatGuesses,
+            )}
+          </span>
         </Notice>
       ) : null}
       {/* Ready for your accountant checklist for this period (minor 109+), including open periods; the page's bar

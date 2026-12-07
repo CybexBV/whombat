@@ -42,6 +42,7 @@ import { localDay, paymentRowWords } from './paymentRulesModel';
 import { type ItemAnswerAction, itemAnswerActions, itemAskLine, type ReceiptBankLine } from './receiptModel';
 import type { FinanceReport, FinanceSearch } from './search';
 import { supplierHintLine } from './supplierHintModel';
+import { privateMarksSupplier } from './whichBusinessModel';
 
 /** The kind chip at a row's left. */
 export type TodoChip =
@@ -857,8 +858,9 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
                 kind: 'private' as const,
                 dossierId: d.id,
                 ...(d.version ? { version: d.version } : {}),
-                // A bought invoice's supplier is left alone from then on: the menu says so before the press.
-                ...(d.kind !== 'sales_invoice' && d.kind !== 'sales_credit_note' ? { laterNote: true } : {}),
+                // A bought invoice's supplier is left alone from then on: the menu says so before the press. One whose
+                // supplier wasn't read marks nobody, so it says nothing about later mail.
+                ...(privateMarksSupplier(d.kind, !!d.counterpartyName?.trim()) ? { laterNote: true } : {}),
               },
             ]
           : []),

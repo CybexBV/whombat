@@ -5,6 +5,7 @@
  * points to.
  */
 import type {
+  DossierKind,
   FinanceAdministration,
   FinanceBusinessGroup,
   FinanceBusinessReasons,
@@ -15,9 +16,19 @@ import {
   normalizeName,
   normalizeRegistrationId,
   normalizeVatId,
+  ourParty,
 } from '@whombat/core/finance';
 
 type Business = Pick<FinanceAdministration, 'id' | 'name'>;
+
+/**
+ * Whether *Private* on one document also marks its supplier, so the supplier's later mail is left alone, as the box
+ * does it: only a supplier Whombat could tell (`known`), on what the owner buys or a document whose kind it couldn't
+ * tell. A sale's *Private* marks nobody.
+ */
+export function privateMarksSupplier(kind: DossierKind, known: boolean): boolean {
+  return known && (kind === 'other' || ourParty(kind) === 'buyer');
+}
 
 /** The choice Whombat's reasons point to: a business's id, `private`, or null when they point nowhere. */
 export function likelyChoice(why: FinanceBusinessReasons | null | undefined): string | null {

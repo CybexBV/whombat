@@ -832,7 +832,10 @@ function Form({
                   <button
                     type="button"
                     className={startCss.preset}
-                    aria-pressed={accountantCutoff === ''}
+                    // Pressed only while the books start on the day it gives, not once a day was typed below.
+                    aria-pressed={
+                      accountantCutoff === '' && draft.startDate === startDateFromAccountantDay(null, day)
+                    }
                     onClick={() => pickCutoff('')}
                   >
                     {t('fin.start.s1.cutoffUnknown')}
