@@ -46,6 +46,7 @@ export const FINANCE_EN = {
   'finance.money.foreignOn': '{amount} · on {day}',
   'finance.money.foreignNoStatements': '{currency} · no statements yet',
   'finance.money.fromBooksPart': '{amount} from the books',
+  'finance.money.unexplained': '{amount} unexplained: a statement may be missing',
   'finance.money.asideEstimate': 'Includes about {amount}, a rough estimate until your tax bill arrives',
   'finance.money.asideEstimateOnly': 'About {amount}, a rough estimate until your tax bill arrives',
 
@@ -286,6 +287,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.money.foreignOn': '{amount} · op {day}',
   'finance.money.foreignNoStatements': '{currency} · nog geen afschriften',
   'finance.money.fromBooksPart': '{amount} uit de boekhouding',
+  'finance.money.unexplained': '{amount} onverklaard: misschien mist er een afschrift',
   'finance.money.asideEstimate': 'Inclusief ongeveer {amount}, een grove schatting tot je aanslag komt',
   'finance.money.asideEstimateOnly': 'Ongeveer {amount}, een grove schatting tot je aanslag komt',
 

@@ -54,6 +54,17 @@ export function financeWhole(
   return signed(number(minor, minorDigits(code), locale, true), minor, code);
 }
 
+/** An amount in whole units rounded down, never up, as the web writes what is yours to spend: €7,954.80 is `€7,954`. */
+export function financeWholeDown(
+  minor: number,
+  currency: string | null | undefined,
+  locale?: string | null,
+): string {
+  const code = (currency ?? 'EUR').toUpperCase();
+  const unit = 10 ** minorDigits(code);
+  return financeWhole(Math.floor(minor / unit) * unit, code, locale);
+}
+
 function utc(date: string): number | null {
   const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(date.slice(0, 10));
   if (!m) return null;

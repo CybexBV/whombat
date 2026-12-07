@@ -21,7 +21,7 @@ import {
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { mobileTranslator } from '../i18n/translate';
-import { financeDay, financeWhole } from './financeFormat';
+import { financeDay, financeMoney, financeWhole, financeWholeDown } from './financeFormat';
 
 /**
  * The box the phone's Finance place needs: one that offers every answer it gives in place (the obvious bank answer and
@@ -138,8 +138,9 @@ const warning = (text: string): MoneyLine => ({ text, warn: true });
 
 /**
  * *Yours to spend* as the Overview works it out (`businessMoneyPicture`): the statements' balance less what to keep
- * aside and the bills due soon, with an old balance's day and the accounts it leaves out right under it, as the web's
- * figure has them. Null where the bank's balance isn't known: the bank's tile says why.
+ * aside and the bills due soon, in whole euros rounded down so it never shows more than there is, with an old balance's
+ * day and the accounts it leaves out right under it, as the web's figure has them. Null where the bank's balance isn't
+ * known: the bank's tile says why.
  */
 function spendTile(picture: BusinessMoneyPicture, locale: string | null | undefined): MoneyTile | null {
   if (picture.spendable === null) return null;
@@ -148,7 +149,7 @@ function spendTile(picture: BusinessMoneyPicture, locale: string | null | undefi
   return {
     key: 'spend',
     label: t('finance.money.spend'),
-    value: financeWhole(picture.spendable, picture.currency, locale),
+    value: financeWholeDown(picture.spendable, picture.currency, locale),
     lines: [
       plain(t('finance.money.spendLine')),
       ...(picture.bankStale && picture.bankAt
@@ -207,8 +208,15 @@ function bankTile(
   const books = bank.fromBooks
     ? t('finance.money.fromBooksPart', { amount: financeWhole(bank.fromBooks, figures.currency, locale) })
     : null;
+  // An amount the statements leave unexplained says so in the web's words; the day itself stays grey.
+  const unexplained = bank.unexplained
+    ? t('finance.money.unexplained', {
+        amount: financeMoney(Math.abs(bank.unexplained), figures.currency, locale),
+      })
+    : null;
   return tile(financeWhole(bank.amount, figures.currency, locale), [
-    { text: day, warn: !!bank.unexplained },
+    plain(day),
+    ...(unexplained ? [warning(unexplained)] : []),
     ...(books ? [plain(books)] : []),
   ]);
 }

@@ -4474,10 +4474,11 @@ The place (`screens/finance/FinanceScreen.tsx`) has *Snap receipt* and *From you
 from `finance.todo` with *Answer questions* (To do on the web when the phone can answer none of it), the money per
 business, and links to Files' Finance folder and to Finance on the web. Each business's money is a card made by
 `financeMoneyCards` from `finance.overview` through the Overview's own sums (`businessMoneyPicture` in
-`@whombat/core/finance`). *Yours to spend* goes across the top once the statements' balance is known, with an old
-balance's day (“Bank balance from 10 Nov”) and the accounts without statements it leaves out under it, and less than
-nothing in the warning colour. Under it, two to a row (a last one alone takes the row): in the bank and its day, the
-books' part named (“€500 from the books”), “No euro balance” with the other currencies' balances when every account
+`@whombat/core/finance`). *Yours to spend* goes across the top once the statements' balance is known, in whole euros
+rounded down as the web's (`financeWholeDown`), with an old balance's day (“Bank balance from 10 Nov”) and the accounts
+without statements it leaves out under it, and less than nothing in the warning colour. Under it, two to a row (a last
+one alone takes the row): in the bank and its day, an amount the statements leave unexplained in the warning colour in
+the web's words (“€45.00 unexplained: a statement may be missing”), the books' part named (“€500 from the books”), “No euro balance” with the other currencies' balances when every account
 is in another currency, and “No statements yet” when none has one; the result this year; the VAT of this period with to
 pay or to claim back and its due day; and what to keep aside, saying how much is a rough tax estimate. A stopped
 business keeps its bank and result and says when it stopped. Amounts and days are written by
