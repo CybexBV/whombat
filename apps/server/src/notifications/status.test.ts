@@ -24,11 +24,29 @@ const facts = (over: Partial<NotificationFacts> = {}): NotificationFacts => ({
   chats: [],
   onScreen: [],
   olderAppOpen: false,
+  linkOn: true,
   email: { available: false, link: null },
   ...over,
 });
 
 describe('notifications_status', () => {
+  it('says an app gets no pushes while Whombat Link is off, though it signed up', () => {
+    const out = notificationsAnswer(
+      facts({
+        linkOn: false,
+        endpoints: [
+          endpoint({ label: 'Pixel', boxToken: true, boxPush: true }),
+          endpoint({ label: 'iPhone', platform: 'ios', accountPush: true }),
+        ],
+      }),
+    );
+    expect(out.devices.map((d) => [d.name, d.pushes])).toEqual([
+      ['Pixel', false],
+      ['iPhone', false],
+    ]);
+    expect(out.devices[0]?.via).toContain('Link is off');
+  });
+
   it('lists devices that get pushes first, each with how, and never a token', () => {
     const out = notificationsAnswer(
       facts({

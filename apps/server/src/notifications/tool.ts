@@ -26,8 +26,10 @@ import { PUSH_HOLD_ACTIVE_MS, zoneOf } from '../domain/notify';
 import { thePerson } from '../domain/the-person';
 import { notificationCapabilities } from '../mail/digest';
 import { linkEmailOf } from '../managed/link/mail';
+import { linkOf } from '../managed/link/service';
 import type { ToolContext } from '../mcp/tools';
 import { presenceFor } from '../realtime/presence-tracker';
+import { askedByMember } from '../runtime/asker';
 import { ownTurn } from '../vault/self-serve';
 import { NOTIFICATION_CHATS_MAX, NOTIFICATIONS_STATUS_TEXT, notificationsAnswer } from './status';
 
@@ -129,7 +131,8 @@ async function onScreen(ctx: ToolContext, personId: string) {
 export async function notificationsStatusTool(ctx: ToolContext): Promise<NotificationsStatusOutput> {
   const { services } = ctx;
   const db = services.db;
-  const turn = await ownTurn(db, ctx);
+  // Only the owner's own turn: a member's turn runs as the owner, and this names the owner's chats and channels.
+  const turn = (await askedByMember(db, ctx.dispatch)) ? null : await ownTurn(db, ctx);
   const accountId = turn?.person.accountId;
   if (!turn || !accountId) return { status: 'not_here', message: NOTIFICATIONS_STATUS_TEXT.notHere };
   const personId = turn.person.id;
@@ -187,6 +190,7 @@ export async function notificationsStatusTool(ctx: ToolContext): Promise<Notific
     chats,
     onScreen: screens,
     olderAppOpen: presenceFor(services).activeWithin(personId, PUSH_HOLD_ACTIVE_MS),
+    linkOn: linkOf(services)?.known() ?? false,
     email: {
       available: notificationCapabilities(services).emailNotifications,
       link: linkEmailOf(services)?.choices() ?? null,

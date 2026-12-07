@@ -49,6 +49,8 @@ export interface NotificationFacts {
   onScreen: readonly { where: string; thread: boolean }[];
   /** An older app that doesn't say what it shows was used in the last minute. */
   olderAppOpen: boolean;
+  /** Whombat Link is on and known to Whombat: the apps' pushes go through it, none go while it is off. */
+  linkOn: boolean;
   email: { available: boolean; link: { offline: boolean; notifications: boolean } | null };
 }
 
@@ -79,6 +81,7 @@ export const NOTIFICATIONS_STATUS_TEXT = {
     account: 'Whombat’s push service',
     waiting: 'Signed up for pushes, but Whombat Link hasn’t taken it yet',
     off: 'Notifications aren’t turned on in that app or browser',
+    linkOff: 'Signed up for pushes, but none go while Whombat Link is off',
     never: 'Never gets pushes',
   },
   how: 'Pushes wait while Do not disturb or quiet hours are on, and every push then waits in the Inbox. A message’s push also waits while one of their devices shows that chat or thread. A chat at none notifies only for what needs them. Answer in a sentence or two; change a setting only when they ask (settings_find).',
@@ -86,18 +89,21 @@ export const NOTIFICATIONS_STATUS_TEXT = {
     'No device of theirs can get pushes: they turn on notifications in the Whombat app on their phone, or allow them in the browser.',
 } as const;
 
-function endpointDevice(e: EndpointFacts, timeZone: string): NotificationDevice {
+function endpointDevice(e: EndpointFacts, timeZone: string, linkOn: boolean): NotificationDevice {
   const words = NOTIFICATIONS_STATUS_TEXT.via;
+  // An app's pushes go through Whombat Link, its own token's and its account's alike: none while Link is off.
   const [pushes, via] =
     e.platform === 'cli'
       ? [false, words.never]
-      : e.boxPush
-        ? [true, words.link]
-        : e.accountPush
-          ? [true, words.account]
-          : e.boxToken
-            ? [false, words.waiting]
-            : [false, words.off];
+      : !linkOn && (e.boxPush || e.accountPush)
+        ? [false, words.linkOff]
+        : e.boxPush
+          ? [true, words.link]
+          : e.accountPush
+            ? [true, words.account]
+            : e.boxToken
+              ? [false, words.waiting]
+              : [false, words.off];
   return {
     name: e.label,
     platform: PLATFORM_WORDS[e.platform],
@@ -126,7 +132,7 @@ export function notificationsAnswer(
   f: NotificationFacts,
 ): Extract<NotificationsStatusOutput, { status: 'ok' }> {
   const rows = [
-    ...f.endpoints.map((e) => ({ seen: seenMs(e), device: endpointDevice(e, f.timeZone) })),
+    ...f.endpoints.map((e) => ({ seen: seenMs(e), device: endpointDevice(e, f.timeZone, f.linkOn) })),
     ...f.devices.map((d) => ({ seen: seenMs(d), device: ownDevice(d, f.timeZone) })),
   ];
   rows.sort((a, b) => Number(b.device.pushes) - Number(a.device.pushes) || b.seen - a.seen);
@@ -146,7 +152,7 @@ export function notificationsAnswer(
       ...(schedule.enabled
         ? { quietHoursSet: { from: schedule.start, to: schedule.end, days: [...schedule.days] } }
         : {}),
-      onScreen: [...f.onScreen],
+      onScreen: f.onScreen.slice(0, NOTIFICATION_CHATS_MAX),
       olderAppOpen: f.olderAppOpen,
     },
     previews: prefs.previews !== false,
