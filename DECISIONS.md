@@ -269,6 +269,11 @@ decision gets a row in the section it belongs to.
 | FIN-2710 | An owner who keeps their own books meets no accountant on the Overview, a supplier card's choice left to sort out, the VAT notes, the starting figures or the categories. (`finance.md`) |
 | FIN-2720 | “The others the same way” and To do's groups leave out a payment a receipt waiting for its card payment may be, offer and yes alike. (`finance.md`) |
 | FIN-2730 | A yearly VAT return's period package is its calendar year (`vatYear`), as its checklist counts it; a monthly return's checklist names its quarter's days. (`finance.md`) |
+| FIN-2760 | Where a Finance document stands is said in fixed sentences filled in with the box's exact facts, never written by an AI model. (`finance.md`) |
+| FIN-2761 | A document's page says first, in one plain sentence, where it stands and the one thing left, with To do's answers right there for how it was paid. (`finance.md`) |
+| FIN-2762 | The page reads a booked document's money and To do's question for it from the box (`item`); the question names the statements' last day. (`finance.md`) |
+| FIN-2763 | A document paid by bank says the day it was paid (a card's own day); paid with own money or cash says how, not when. (`finance.md`) |
+| FIN-2764 | The phone's card asking how a document was paid says the same sentence as its page on the web. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |

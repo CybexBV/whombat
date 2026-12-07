@@ -2553,7 +2553,9 @@ it; in the days only that wait adds to the receipt's own, a line counts only whe
 card's words, `readCardPayment`, the receipt's shop by name, or the receipt holding it), so a transfer of the same
 amount weeks later is never taken for it; afterwards it asks again. A receipt typed as paid with own money or cash asks once it is booked, also without
 statements and unless put off. Either way the question carries what the owner said (`said`), which the apps offer
-first; an app below 108 gets it without. To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
+first; an app below 108 gets it without. From minor 114 a question that asks because statements cover the days its
+payment would show carries their last day (`statementsThrough`), which the document's sentence names; an older app gets
+it without (`askForMinor`). To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
 pickers decide (`computeCanPaysItem`) and held by no other receipt, sits between the document's day and that ask day (for an invoice, from 14 days before its date for a purchase paid up
 front, `INVOICE_PAID_BEFORE_DAYS`, up to the last day statements cover, so a late payment counts; a card payment by the
 card's day, `bankLinePaidOn`), the row points to it (`paidBy`) instead of asking. A line is one item's at most (core's
@@ -3068,6 +3070,15 @@ proposed or booked line settles on the document's item (from its live draft or u
 `dossierItemRef`), with that proposal; else a `new` bank line without a draft that does not name another of the
 business's own bank accounts (`ownBankAccounts`) and is the document's one fit (as To do relates them), with no
 proposal; else none.
+
+**A booked document's money** (`finance.dossiersGet`'s `item`, from minor 114, `booking/dossier-item.ts`): for a booked
+purchase invoice, receipt or sales invoice whose own unreversed booking opened an item on its receivables or payables
+account, the item's side, what is still open after the payments waiting as drafts (`paymentDrafted` when one waits),
+and once nothing is open the day its newest settling booking paid it and how (`paid`: a bank line's day the money went,
+a card payment by its card's day; own money or cash by the answer's memorial; else `other`). While the item asks how it
+was paid, `ask` is To do's question for it, read as To do reads it among every waiting item of the business, and `pair`
+the one press To do offers when the payment it points to fits only that item. A document not booked, another kind, or
+one whose booking opened no item has none; an older app gets none.
 
 ## Reports
 
@@ -4285,7 +4296,18 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   To do when none is left. Its title row reads title, status, *Not an invoice*, ⋯ and *Approve and book* last (hidden
   when `proposal.refuses` is true), which Enter also presses while no field, button, link, row, dialog or live `look`
   reason is shown; any live `look` reason shows in a warning notice directly below the title row; the line under it names
-  the kind and the business. Beside the original it shows the business choice first while it is asked (on a box at session minor 34
+  the kind and the business. Under that line, before everything else, one plain sentence says where it stands
+  (`DossierStanding.tsx`, its words and facts from `@whombat/client/finance/standing`, the phone's card's too): not
+  booked yet and the one thing it waits for (being read, a file that couldn't be read, which business, a copy, a receipt
+  to type, its fields to check, amounts, VAT, another business paid it, a credit note's invoice, the day it arrived, a
+  booking that needs a look, no booking yet), ready to book in its business, or booked in its business and what is left
+  of its payment from `item`: how it was paid, naming the amount, the supplier and the statements' last day when no
+  payment was found (or what the owner said), or the payment that looks like it with *Yes, that's it*; its payment
+  waiting in To do; not paid yet; or paid, on which day or how, with nothing left. Under the question how it was paid
+  are To do's answers for it (`itemAnswerActions`: own money, cash, *Later*, …; for a payment it points to, the one
+  press, *Add receipt* or *Pays an invoice*), which go as To do's do. What is put aside, before the books, a copy or not
+  an invoice says nothing there: the page's notice says it. Before minor 114 a booked document says only where it is
+  booked. Beside the original it shows the business choice first while it is asked (on a box at session minor 34
   with *Private, not for a business* last, the `private` action; from minor 74 the same offer as To do's takes its place
   once the answer carries `sameSupplier`). From minor 91 the choice says the payment (`paidFrom`: “Paid from
   {business}’s account on {day}.”) with that business first among the choices, and for a conflict which business each
@@ -4590,7 +4612,8 @@ only when the row carries it, with a note under the answers that Whombat leaves 
 they don't name one of the businesses, none for a sale), a group (`finance.dossiersAnswerGroup`), a supplier's category
 (`finance.supplierChoice`, its hint saying where a suggestion comes from, `suggestedFrom`; the card starts at the
 suggestion `supplierAdvice` gives, which leaves out a *Private* only from Whombat's list; *Private* only on a card
-that suggests it or nothing, with that note, and so on a group of one supplier's documents), “How was it paid?”
+that suggests it or nothing, with that note, and so on a group of one supplier's documents), how a receipt or invoice
+was paid, asked in the sentence its page on the web says first (`askSentence`, `@whombat/client/finance/standing`)
 (`finance.itemAnswer`, with `itemAnswerChoices`' answers and order from `@whombat/client/finance/review`, the web's
 too: *Business card* first from minor 108, what the owner already said first of all), a business's receipts at once on
 a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash*, alike as on the web's card, through

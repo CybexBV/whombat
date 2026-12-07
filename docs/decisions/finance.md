@@ -1787,3 +1787,16 @@ Decided on 2026-12-07, in the fifth fix round after the council read the build. 
 | ID | Decision | Why |
 |---|---|---|
 | FIN-2730 | **A yearly VAT return's period package is its calendar year** (`vatYear` on `finance.exportsPackage`, from minor 109): its checklist, the VAT return, Compare, the Opgaaf ICP and the list a yearly return opened ask for it, and the package holds that return. A monthly return's checklist names its package's days (its quarter) on the button. Supersedes FIN-1927 in part. | The checklist counted January to December while the package was the fiscal year of the same number, so for a year from May the package left out January to April and the return itself. |
+
+## A document's page says where it stands, in one plain sentence
+
+Decided on 2026-12-07, after John opened a booked invoice from To do whose only open thing was how it was paid and
+thought it wasn't booked. Session minor 114 (`FINANCE_DOCUMENT_STANDING_MINOR`); no migration.
+
+| ID | Decision | Why |
+|---|---|---|
+| FIN-2760 | **Where a document stands is said in fixed sentences filled in with the box's exact facts** (the amount, the supplier, the business, the statements' last day, a payment's day), in English and Dutch, never written by an AI model. | The facts are exact, so fixed sentences are always right, instant, free, translated and testable; a model could misstate a number, and a cheap one adds cost and waiting for nothing. |
+| FIN-2761 | **A document's page says first, under its title, in one plain sentence where it stands and the one thing left** (`DossierStanding.tsx`): not booked yet and what it waits for, ready to book, or booked in its business and what is left of its payment. The question how it was paid has To do's answers right under it (own money, cash, *Later*, …; for a payment that looks like it, *Yes, that's it*); everything else is done with the page's own controls, which the sentence names. What is put aside, before the books, a copy or not an invoice gets no sentence: the page's notice says it. | The page didn't say a booked invoice was booked, nor that the only thing left was its payment, so the owner thought nothing had happened. |
+| FIN-2762 | **The page reads a booked document's money from the box** (`item` on `finance.dossiersGet`, from minor 114): what is open, a payment waiting as a draft, when and how it was paid, and To do's own question and one press for it, read the way To do reads them. The question carries the last day the statements cover (`statementsThrough`, from 114), on To do's row too. | The page and To do must say the same, and nothing sent the statements' last day, which tells the owner why no payment was found. |
+| FIN-2763 | **Paid names its day only for a bank payment** (a card payment by its card's day); paid with own money or cash says how, not when. | An answer's memorial is booked on the document's day, which isn't when the owner paid, so a day there would mislead. |
+| FIN-2764 | **The phone's card asking how a receipt or invoice was paid asks it in the page's sentence** (`askSentence`): the words and facts live in `@whombat/client/finance/standing`, shared by the web and the phone. | One question, one sentence, wherever the owner meets it. |
