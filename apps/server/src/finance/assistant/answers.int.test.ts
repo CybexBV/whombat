@@ -333,6 +333,7 @@ describe('other answers', () => {
         vatRate: '0',
         supplierName: 'Example Cloud Ltd',
         supplierVatId: 'IE0000000AB',
+        lineDescription: n === 2 ? 'Cloud storage, May' : 'Cloud storage, April',
       });
       await kit.draftForDossier(dossier);
     }
@@ -346,9 +347,12 @@ describe('other answers', () => {
       MINOR,
     );
     const read = await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin });
-    expect(read.body.suppliers.cards.map((c: { counterpartyId: string }) => c.counterpartyId)).toContain(
-      cloud,
+    const card = read.body.suppliers.cards.find(
+      (c: { counterpartyId: string }) => c.counterpartyId === cloud,
     );
+    // The card names its invoices and what the newest says it is for, read from what Finance read on them.
+    expect(card).toMatchObject({ about: 'Cloud storage, May' });
+    expect(card.samples.map((s: { invoiceNumber: string }) => s.invoiceNumber)).toEqual(['IE-1', 'IE-2']);
     // Where the owner keeps the books, the assistant reads that a supplier's for_accountant is theirs to decide later.
     const ownBooks = async () =>
       (await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin })).body.suppliers
@@ -464,6 +468,10 @@ describe('other answers', () => {
             issueDate: '2026-07-01',
             invoiceNumber: `DR-${n}`,
             supplier: { ...emptyInvoiceFields().supplier, name: supplier },
+            lines: [
+              { description: ' ', quantity: null, net: 2_000 + n, rate: '0' },
+              { description: `Folders, batch ${n}`, quantity: null, net: 0, rate: '0' },
+            ],
             totalNet: 2_000 + n,
             totalVat: 0,
             totalGross: 2_000 + n,
@@ -492,7 +500,11 @@ describe('other answers', () => {
     const [first, second] = [await waiting(1), await waiting(2)];
     const read = await call(await kit.ownerTurn(), 'finance_todo_digest', {});
     const group = read.body.whichBusiness.groups.find((g: { name: string | null }) => g.name === supplier);
-    expect(group).toMatchObject({ waiting: 2 });
+    expect(group).toMatchObject({ waiting: 2, suppliers: [{ name: supplier, count: 2 }] });
+    expect(group.documents.map((d: { dossierId: string; about: string }) => [d.dossierId, d.about])).toEqual([
+      [first, 'Folders, batch 1'],
+      [second, 'Folders, batch 2'],
+    ]);
     const setup = await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin });
     const fact = setup.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
     expect(fact).toBeDefined();
