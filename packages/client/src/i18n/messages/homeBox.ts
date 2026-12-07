@@ -327,6 +327,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       ventilation: { one: 'ventilation unit', other: 'ventilation units' },
       charger: { one: 'car charger', other: 'car chargers' },
       interface: { one: 'interface', other: 'interfaces' },
+      valve: { one: 'heating valve', other: 'heating valves' },
     },
     box: {
       reads: 'What it reads',
@@ -371,6 +372,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       ventilation: 'Ventilation',
       charger: 'Car charger',
       interface: 'Interface',
+      valve: 'Heating valve',
     },
     roomGroups: {
       lights: 'Lights',
@@ -757,6 +759,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       ventilation: { one: 'ventilatie-unit', other: 'ventilatie-units' },
       charger: { one: 'laadpaal', other: 'laadpalen' },
       interface: { one: 'interface', other: 'interfaces' },
+      valve: { one: 'verwarmingsklep', other: 'verwarmingskleppen' },
     },
     box: {
       reads: 'Wat het leest',
@@ -801,6 +804,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       ventilation: 'Ventilatie',
       charger: 'Laadpaal',
       interface: 'Interface',
+      valve: 'Verwarmingsklep',
     },
     roomGroups: {
       lights: 'Lampen',

@@ -12,10 +12,38 @@ const HomeApiVersionShape = z.object({
 
 const HomeTimestamp = z.iso.datetime({ offset: true });
 const WhoMustUpdate = z.enum(['whombat', 'home_box']);
+const HomeId = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/);
+const HomeValueId = z
+  .string()
+  .regex(/^([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)$/);
+const HomeName = z.string().trim().min(1).max(80);
+const HomeRequestId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+/** Home API 1.2's `ValueRange`: what a control may set. */
+const HomeValueRange = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('on') }),
+  z.object({ kind: z.literal('open') }),
+  z
+    .object({
+      kind: z.literal('number'),
+      min: z.number(),
+      max: z.number(),
+      step: z.number().positive(),
+      unit: z.enum(['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h']),
+    })
+    .refine((r) => r.min < r.max, 'min below max')
+    .refine((r) => r.step <= r.max - r.min, 'a step fits the range'),
+  z.object({
+    kind: z.literal('state'),
+    states: z
+      .array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/))
+      .min(2)
+      .max(16),
+  }),
+]);
 
 const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('not_paired') }),
-  z.object({ code: z.literal('unreachable'), since: HomeTimestamp }),
+  z.object({ code: z.literal('unreachable'), since: HomeTimestamp, device: HomeId.optional() }),
   z.object({
     code: z.literal('unsupported_version'),
     homeBox: HomeApiVersionShape,
@@ -45,6 +73,20 @@ const HomeErrorShape = z.discriminatedUnion('code', [
     problem: z.enum(['unreadable', 'not_found', 'too_big', 'no_config']),
   }),
   z.object({ code: z.literal('wrong_recovery_code') }),
+  // Home API 1.2: control. Only an asker at 1.2 makes the calls that answer these.
+  z.object({ code: z.literal('paused'), since: HomeTimestamp, by: HomeName.nullable() }),
+  z.object({ code: z.literal('out_of_range'), value: HomeValueId, range: HomeValueRange }),
+  z.object({
+    code: z.literal('not_controllable'),
+    value: HomeValueId,
+    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first']),
+  }),
+  z.object({
+    code: z.literal('not_confirmed'),
+    request: HomeRequestId,
+    value: HomeValueId,
+    sentAt: HomeTimestamp,
+  }),
 ]);
 
 /** Input of `homeBox.call`: matches `@whombat/home-api` `HomeCall`. */

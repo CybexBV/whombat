@@ -14,12 +14,15 @@ export const HomeApiVersion = z.object({
 export type HomeApiVersion = z.infer<typeof HomeApiVersion>;
 
 /**
- * This definition's version. Major 1 is the first step's: Home only watches (shadow mode). Minor 1 adds setting a Home
- * box up from Whombat (its sources, Compare's mapping, the shadow week), its backups and their recovery code, Bring in
- * from a GitHub repository or an upload, and Whombat reading Home Assistant for the Home box. Calls that switch lights,
- * blinds and heating come in a later minor, and doors and gates after them.
+ * This definition's version. Major 1 began with the first step's watching (shadow mode). Minor 1 adds setting a Home box
+ * up from Whombat (its sources, Compare's mapping, the shadow week), its backups and their recovery code, Bring in from
+ * a GitHub repository or an upload, and Whombat reading Home Assistant for the Home box. Minor 2 adds control: mode
+ * `switching`, the `control` call with a request id, the owners' pause (`pause`, `pause.set`), each value's range and
+ * whether it is writable, what each source sends, valves as a kind of their own, its errors (`paused`, `out_of_range`,
+ * `not_controllable`, `not_confirmed`, a device that is `unreachable`) and live values that say which request they
+ * confirm or that something else overrode it. An asker at 1.1 hears none of it (`answerForMinor`).
  */
-export const HOME_API: HomeApiVersion = { major: 1, minor: 1 };
+export const HOME_API: HomeApiVersion = { major: 1, minor: 2 };
 
 /** Which side must update when the majors differ: this Whombat (its box and apps) or the Home box. */
 export const WhoMustUpdate = z.enum(['whombat', 'home_box']);

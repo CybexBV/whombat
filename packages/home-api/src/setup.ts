@@ -167,9 +167,12 @@ export const ShadowDay = z.object({
   makers: z.array(Maker).max(8),
 });
 
-/** The shadow week as the final check sees it now. */
+/**
+ * The shadow week as the final check sees it now. From 1.2 control doesn't wait for it: a week not passed when control
+ * came is `superseded` (John, 7 December 2026), never failed, and an asker at 1.1 hears `not_started`.
+ */
 export const ShadowWeek = z.object({
-  verdict: z.enum(['passed', 'running', 'not_started']),
+  verdict: z.enum(['passed', 'running', 'not_started', 'superseded']),
   /** The seven clean days in a row once it passed. */
   passed: z.object({ from: Day, to: Day }).nullable(),
   cleanInARow: Count,

@@ -21,6 +21,7 @@ import {
   ValueId,
   Watts,
 } from './common.js';
+import { LastSet, ValueRange } from './control.js';
 
 /** A value of a device, now. */
 export const Value = z.object({
@@ -32,6 +33,15 @@ export const Value = z.object({
   /** When the reading last changed. */
   since: Timestamp.nullable(),
   compare: CompareState,
+  /**
+   * From 1.2. Whether this asker may set it now, pause aside: the device takes it, and a screen shows it (members and
+   * owners alike may). Left out for an asker below 1.2.
+   */
+  writable: z.boolean().optional(),
+  /** From 1.2: what it can hold, and what may be set when it is writable. */
+  range: ValueRange.nullable().optional(),
+  /** From 1.2: the last time Whombat set it, and how that went; null when Whombat never did. */
+  lastSet: LastSet.nullable().optional(),
 });
 export type Value = z.infer<typeof Value>;
 
@@ -66,10 +76,42 @@ export const KnxGroupAddress = z
 /** A KNX datapoint type, `9.001`. */
 export const KnxDatapointType = z.string().regex(/^[1-9]\d{0,2}\.\d{3}$/);
 
+const ModbusUnit = z.number().int().min(0).max(247);
+
+/** The KNX group addresses Home may write, each for one of the device's values. */
+export const KnxSends = z.object({
+  groups: z
+    .array(z.object({ value: ValueId, address: KnxGroupAddress, type: KnxDatapointType }))
+    .min(1)
+    .max(16),
+});
+/** The Modbus holding registers Home may write (one or two words), each for one value; on the source's address. */
+export const ModbusSends = z.object({
+  registers: z
+    .array(
+      z.object({
+        value: ValueId,
+        unit: ModbusUnit,
+        register: z.number().int().min(0).max(65_535),
+        words: z.union([z.literal(1), z.literal(2)]),
+      }),
+    )
+    .min(1)
+    .max(16),
+});
+/** The Shelly's switch channels Home may turn on or off, each for one value, through its local RPC. */
+export const ShellySends = z.object({
+  channels: z
+    .array(z.object({ value: ValueId, channel: z.number().int().min(0).max(15) }))
+    .min(1)
+    .max(4),
+});
+
 /**
- * Where Home reads a device. In this major every source says `sends: 'nothing'`: Home listens on the KNX bus through
- * its own tunnel and reads Modbus and Shellys, one request at a time, and sends them nothing. A later minor that lets
- * Home switch adds what it may send, and only to askers at that minor.
+ * Where Home reads a device, and what it may send it. Home listens on the KNX bus through its own tunnel and reads
+ * Modbus and Shellys, one request at a time. `sends` is `nothing` for a device Home only reads and for every asker below
+ * 1.2; from 1.2 it names each target Home may write, straight to the device and nothing else (the KNX group, the Modbus
+ * register, the Shelly's channel).
  */
 export const Source = z.discriminatedUnion('via', [
   z.object({
@@ -80,23 +122,23 @@ export const Source = z.discriminatedUnion('via', [
       .array(z.object({ value: ValueId, address: KnxGroupAddress, type: KnxDatapointType }))
       .min(1)
       .max(16),
-    sends: z.literal('nothing'),
+    sends: z.union([z.literal('nothing'), KnxSends]),
   }),
   z.object({
     via: z.literal('modbus'),
     address: z.ipv4(),
-    unit: z.number().int().min(0).max(247),
+    unit: ModbusUnit,
     every: Seconds,
     values: Count,
     oneAtATime: z.literal(true),
-    sends: z.literal('nothing'),
+    sends: z.union([z.literal('nothing'), ModbusSends]),
   }),
   z.object({
     via: z.literal('shelly'),
     address: z.ipv4(),
     model: Label,
     every: Seconds,
-    sends: z.literal('nothing'),
+    sends: z.union([z.literal('nothing'), ShellySends]),
   }),
 ]);
 export type Source = z.infer<typeof Source>;
@@ -178,6 +220,7 @@ export function roomGroupOf(kind: DeviceKind): RoomGroup | null {
     case 'blind':
       return 'blinds';
     case 'climate':
+    case 'valve':
       return 'climate';
     case 'contact':
     case 'sensor':

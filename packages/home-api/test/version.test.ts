@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { formatHomeApiVersion, HOME_API, homeApiAgreement, parseHomeApiVersion } from '../src/index.js';
 
 describe('the version', () => {
-  it('is at 1.1: setting a Home box up from Whombat, its backups and Whombat reading Home Assistant for it', () => {
-    expect(HOME_API).toEqual({ major: 1, minor: 1 });
+  it('is at 1.2: control by hand, with a pause', () => {
+    expect(HOME_API).toEqual({ major: 1, minor: 2 });
   });
 
   it('talks at the lower minor of one major', () => {
@@ -23,7 +23,7 @@ describe('the version', () => {
   });
 
   it('writes and reads the version as the Home box announces it', () => {
-    expect(formatHomeApiVersion(HOME_API)).toBe('1.1');
+    expect(formatHomeApiVersion(HOME_API)).toBe('1.2');
     expect(parseHomeApiVersion('1.12')).toEqual({ major: 1, minor: 12 });
     for (const bad of ['1', '1.0.0', '01.0', 'v1.0', '0.1']) expect(parseHomeApiVersion(bad)).toBeNull();
   });
