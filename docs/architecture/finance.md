@@ -3647,16 +3647,18 @@ for payments and receipts, the same business, which the line names when the card
 many and their total when they share a currency (“5 payments to Example Hosting B.V. → to sort out with your
 accountant · €605,00: 4 November 2026 · €121,00; …”), grouped by core's `groupAnswerLines`, each item of a group of more
 than one once, in its group's line, saying only what the line doesn't (a payment's day and amount, another item's
-name). An answer alone in its group shows as its item; *Private* on a supplier says how many invoices it takes out and
-from whom, then a line that Whombat leaves the supplier's next invoices alone (also after a “Which business?” group of
+name). An answer alone in its group shows as its item; an answer for several documents names each of them in its line
+the same way (its day and amount, and its supplier where the line names someone else: a “Which business?” group's
+documents, a supplier's *Private*, from `documents`, which the box reads with the answer); *Private* on a supplier says
+how many invoices it takes out and from whom, then a line that Whombat leaves the supplier's next invoices alone (also after a “Which business?” group of
 one supplier's documents answered *Private*). The lines speak to the owner (“your own money”). Every answer the tool takes has words in both languages (typed maps
 in `assistant/answers.ts`, walked by `answer-words.test.ts`). Every line stays on the
-card: the yes does exactly what it lists. A group whose items don't fit the one line an approval keeps (280
-characters) names its first three and “and {n} more”, never cut mid-item; its count and total cover all of them. The
-explainer, under the card's Details, adds that each answer is used as the owner's own tap would and one that changed
-since is left as it is, then every item of such a group, each group's list a paragraph of its own (`answerCardDetails`;
-the web's Details keep the explainer's line breaks). A card carries only as many answers as it shows in full within the
-explainer's 600 characters, so every item the yes uses is on it. Cards can't take a row out, so the owner says yes to all, or no with a note
+card: the yes does exactly what it lists. A card carries only as many answers as its lines name in full
+(`answersShownInFull`): every group's line names all of its items within the one line an approval keeps (280
+characters), since every app shows the lines and the phone's approval shows no Details. A run longer than that goes on
+several cards, and an answer whose documents one line can't name goes on none (the owner answers it in Finance). The
+explainer, under the card's Details, says that each answer is used as the owner's own tap would and one that changed
+since is left as it is. Cards can't take a row out, so the owner says yes to all, or no with a note
 saying which to change: the no wakes the assistant with the note as any declined card does.
 
 The card's facts are the answers as the box read them and the names of the businesses and categories its words use,

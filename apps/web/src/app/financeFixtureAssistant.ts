@@ -3,8 +3,8 @@
  * `localStorage['whombat:fixture-finance-assistant'] = '1'`: a thread in her Chat
  * that starts with the words *Ask {assistant} to help* sends, Neo's question, her answers, and the one card that carries
  * fourteen of them, with its lines as the box writes them (grouped by answer with counts and totals, each item of a
- * group once, in its group's line; the card covers two businesses, so each payment's and receipt's line names whose
- * books it changes). Yes and No change the card as the box does. Made-up names and amounts.
+ * group once, in its group's line, as each document of a group's answer; the card covers two businesses, so each
+ * payment's and receipt's line names whose books it changes). Yes and No change the card as the box does. Made-up names and amounts.
  *
  * i18n-ignore-file: the box's own words for the card, as the server writes them in English.
  */
@@ -78,7 +78,14 @@ export function financeAssistantWorld({
       `3 payments from M. Okafor → ${mine} · ${formatEuro(3 * 150_000)}: ${parts([96, 65, 35], 150_000)}`,
     ),
     'Invoices from Voorbeeld Telecom B.V. in Example Trading → Phone and internet',
-    '4 documents addressed to Voorbeeld Holding B.V. → Voorbeeld Holding',
+    // A group's answer names each document it takes, with its supplier: the group is named after whom they're addressed to.
+    `3 documents addressed to Voorbeeld Holding B.V. → Voorbeeld Holding: ${[
+      ['Voorbeeld Advies B.V.', 40, 60_500],
+      ['Voorbeeld Lease B.V.', 27, 41_382],
+      ['Voorbeeld Verzekeringen', 18, 12_950],
+    ]
+      .map(([party, back, cents]) => `${party} · ${day(back as number)} · ${formatEuro(cents as number)}`)
+      .join('; ')}`,
     trading(
       `2 receipts → ${own} · ${formatEuro(1_240 + 3_540)}: Bakkerij Voorbeeld · ${day(8)} · ${formatEuro(1_240)}; Voorbeeld Bouwmarkt · ${day(4)} · ${formatEuro(3_540)}`,
     ),
