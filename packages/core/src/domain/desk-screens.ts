@@ -834,13 +834,29 @@ export const DeskFlowShip = z.object({
 export type DeskFlowShip = z.infer<typeof DeskFlowShip>;
 
 /**
+ * A change as a build feed says it: also the T3 Code thread whose agent ran its last check or join (`t3Thread`, T3 Code's
+ * own thread id), which the Whombat turns into the card it links (`thread`) and never passes on. One that doesn't fit is
+ * left out rather than refusing the whole feed.
+ */
+export const DeskBuildFeedChange = DeskFlowChange.extend({
+  t3Thread: z.string().min(1).max(300).optional().catch(undefined),
+});
+export type DeskBuildFeedChange = z.infer<typeof DeskBuildFeedChange>;
+
+/** The builds as a build feed says them: a `DeskFlowShip` whose changes may name their agent's thread. */
+export const DeskBuildFeedShip = DeskFlowShip.extend({
+  changes: z.array(DeskBuildFeedChange).max(8).optional(),
+});
+export type DeskBuildFeedShip = z.infer<typeof DeskBuildFeedShip>;
+
+/**
  * A build feed (Whombat software-page.md): what a program on the build machine says about the builds, read by a Software
  * widget through an API connection (`opts.builds`). `v` its version; an unknown one is refused.
  */
 export const DeskBuildFeed = z.object({
   v: z.literal(1),
   at: Timestamp,
-  ship: DeskFlowShip,
+  ship: DeskBuildFeedShip,
 });
 export type DeskBuildFeed = z.infer<typeof DeskBuildFeed>;
 

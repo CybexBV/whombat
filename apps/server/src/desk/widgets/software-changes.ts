@@ -1,11 +1,19 @@
 /**
  * The Software page's changes on their way (software-page.md): the build feed says where each branch is, from its
  * checks to a release; this names each change after the T3 Code thread working on that branch, else after the branch
- * itself, and links it to the thread's card. The builds' own lines (the tests, the land) then say the same names, so
- * the machines and the newest event read like the rest of the page.
+ * itself, and links it to the card of the thread whose agent checks it (the one on the branch when the feed doesn't
+ * say). The builds' own lines (the tests, the land) then say the same names, so the machines and the newest event read
+ * like the rest of the page.
  */
 
-import type { DeskFlowChange, DeskFlowJob, DeskFlowNews, DeskFlowShip } from '@whombat/core';
+import type {
+  DeskBuildFeedChange,
+  DeskBuildFeedShip,
+  DeskFlowChange,
+  DeskFlowJob,
+  DeskFlowNews,
+  DeskFlowShip,
+} from '@whombat/core';
 
 /**
  * A branch in words where no thread names it: its last part, dashes and underscores as spaces, with a capital first
@@ -37,15 +45,27 @@ function threadOf(change: DeskFlowChange, threads: ReadonlyMap<string, readonly 
   return on.find((t) => sameProject(t.project, change.project)) ?? (on.length === 1 ? on[0] : undefined);
 }
 
-/** Each change with a title: its thread's, else its branch's in words; and its thread's card where one was found. */
+/**
+ * The card on the page of a T3 Code thread whose agent ran a change's check or join (T3 Code's own thread id): its own,
+ * or its lead's for a helper; nothing when the page shows no card for it.
+ */
+export type AgentCard = (t3Thread: string) => string | undefined;
+
+/**
+ * Each change with a title: its thread's, else its branch's in words; and the card it links: the thread whose agent
+ * ran its last check or join, else the thread on its branch. A lead's helpers each check a branch of their own, so a
+ * change is named after a thread only when that thread is on its branch.
+ */
 export function namedChanges(
-  changes: readonly DeskFlowChange[],
+  changes: readonly DeskBuildFeedChange[],
   threads: ReadonlyMap<string, readonly BranchThread[]>,
+  agentCard?: AgentCard,
 ): DeskFlowChange[] {
-  return changes.map((c) => {
+  return changes.map(({ t3Thread, ...c }) => {
     const t = threadOf(c, threads);
     const title = (t?.title || (c.branch ? branchWords(c.branch) : c.title))?.slice(0, 120);
-    return { ...c, ...(title ? { title } : {}), ...(t ? { thread: t.key } : {}) };
+    const card = (t3Thread ? agentCard?.(t3Thread) : undefined) ?? t?.key;
+    return { ...c, ...(title ? { title } : {}), ...(card ? { thread: card } : {}) };
   });
 }
 
@@ -61,11 +81,12 @@ export function titleByBranch(
 
 /** The builds with their changes named, and the tests and the land called by those names too. */
 export function nameShip(
-  ship: DeskFlowShip,
+  ship: DeskBuildFeedShip,
   threads: ReadonlyMap<string, readonly BranchThread[]>,
+  agentCard?: AgentCard,
 ): DeskFlowShip {
   if (!ship.changes?.length) return ship;
-  const changes = namedChanges(ship.changes, threads);
+  const changes = namedChanges(ship.changes, threads, agentCard);
   const title = titleByBranch(changes);
   const job = (j: DeskFlowJob): DeskFlowJob => {
     const what = title(j.what);
