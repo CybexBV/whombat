@@ -18,10 +18,6 @@ export const NL_FINANCE_PAYMENT_RULES = {
     other: '{n} betalingen · {total} · {months}',
   },
   'fin.pr.groupLine': 'Eén antwoord voor allemaal.',
-  'fin.pr.groupBound': {
-    one: 'De nieuwste betaling staat erbij. De rest komt daarna.',
-    other: 'De nieuwste {n} staan erbij. De rest komt daarna.',
-  },
   'fin.pr.showAll': { one: 'Toon de betaling', other: 'Toon alle {n}' },
   'fin.pr.pick': 'Kies welke',
   'fin.pr.close': 'Lijst sluiten',

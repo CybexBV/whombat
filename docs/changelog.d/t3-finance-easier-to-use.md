@@ -8,13 +8,15 @@
   do's tab and the Overview show the same number.
 - Supplier cards suggest what a supplier's invoices are for, from your other business, suppliers Whombat knows or the
   words on their invoices, and you can check and use all suggestions at once. New categories: car and fuel, marketing,
-  rent, food and drinks, training, freelancers, bank costs and Private.
+  rent, food and drinks, training, freelancers, bank costs and Private, which you choose on its own card because it
+  also leaves that supplier's next private invoices alone.
 - Receipts the bank shows no payment for can be answered together: business card, my own money or cash. Business card
   waits for each receipt’s own card payment and shows it when it comes in, and typing a receipt asks how it was paid.
 - To do groups the payments to or from the same supplier or customer, so one answer handles them all; untick the ones
   that are different.
-- Tick “Also for new payments from …” and Finance books that supplier's new payments by itself. You see them in To do,
-  can undo each one, and can stop the rule in Settings → Finance.
+- Tick “Also for new payments from …” and Finance books that supplier's new payments by itself, up to twice the
+  largest one you answered, and never while one may still get its invoice. You see them in To do, can undo each one
+  while its month is open, and can stop the rule in Settings → Finance.
 - A payment to a supplier that sends invoices waits two weeks for its invoice before Finance asks about it, and money a
   customer paid or a refund from a supplier have answers of their own.
 - Card payments show the shop, place and time instead of the bank's terminal codes.

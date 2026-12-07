@@ -148,7 +148,7 @@ function PaymentGroupCard({
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   const [remember, setRemember] = useState(false);
   const [menu, setMenu] = useState(false);
-  const { lines, waiting } = group;
+  const { lines } = group;
   const title = groupTitle(group, w);
   const hints = paymentHintWords(group.hint, today(), w);
   const suggestion = groupSuggestion(group.hint);
@@ -263,11 +263,6 @@ function PaymentGroupCard({
           </span>
         ) : null}
       </div>
-      {waiting > lines.length ? (
-        <div className={css.notes}>
-          <p>{tp('fin.pr.groupBound', lines.length)}</p>
-        </div>
-      ) : null}
       {send.error ? (
         <div className={css.error}>
           <Refusal error={send.error} />

@@ -12,10 +12,6 @@ export const EN_FINANCE_PAYMENT_RULES = {
   },
   'fin.pr.groupNoName': { one: '1 payment · {total} · {months}', other: '{n} payments · {total} · {months}' },
   'fin.pr.groupLine': 'One answer for all of them.',
-  'fin.pr.groupBound': {
-    one: 'The newest payment is listed. The rest come next.',
-    other: 'The newest {n} are listed. The rest come next.',
-  },
   'fin.pr.showAll': { one: 'Show the payment', other: 'Show all {n}' },
   'fin.pr.pick': 'Choose which',
   'fin.pr.close': 'Close the list',
