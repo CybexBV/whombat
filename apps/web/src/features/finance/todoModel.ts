@@ -1099,11 +1099,21 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
 }
 
 /**
- * What a difference with the accountant is about, as the owner's screens say it: a VAT return's line by its name on the
- * return (“VAT you can claim back”, with its column when the line has two), an account by its plain name once the chart
- * is read. Numbers only with *Show account numbers* on; before the chart is read, “A category”.
+ * What a difference with the accountant is about, as the owner's screens say it, with the side it is on: a VAT return's
+ * line by its name on the return (“VAT you can claim back on your VAT return”, with its column when the line has two),
+ * an account by its plain name once the chart is read (“VAT to claim back in your books”), so the two rows of one
+ * difference don't read as one row twice. Numbers only with *Show account numbers* on; before the chart is read, “A
+ * category”.
  */
 function differenceWhat(d: NonNullable<FinanceTodoItem['difference']>, ctx: TodoContext): string {
+  const { t } = ctx;
+  return d.scope === 'vat_rubric'
+    ? t('fin.todo.diff.return', { what: differenceName(d, ctx) })
+    : t('fin.todo.diff.books', { what: differenceName(d, ctx) });
+}
+
+/** A difference's line on the return or account by name, without its side. */
+function differenceName(d: NonNullable<FinanceTodoItem['difference']>, ctx: TodoContext): string {
   const { t } = ctx;
   if (d.scope === 'vat_rubric') {
     const rubric = d.key.split('.')[0] ?? d.key;

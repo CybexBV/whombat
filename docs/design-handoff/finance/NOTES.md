@@ -194,6 +194,7 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | Can’t be booked yet: {problem} | Kan nog niet worden geboekt: {problem} |
 | {period} differs from your accountant’s | {period} wijkt af van die van je accountant |
 | {what}: {difference} | {what}: {difference} |
+| {what} in your books · {what} on your VAT return (the side a difference is on) | {what} in je boekhouding · {what} op je btw-aangifte |
 | Open | Openen |
 | INVOICE · CREDIT NOTE · RECEIPT · BANK · BOOKING · ACCOUNTANT · DOCUMENT (kinds) | FACTUUR · CREDITNOTA · BONNETJE · BANK · BOEKING · ACCOUNTANT · DOCUMENT |
 | Show {n} more | Nog {n} tonen |

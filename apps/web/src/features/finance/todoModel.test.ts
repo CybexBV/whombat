@@ -1473,4 +1473,17 @@ describe('a difference with the accountant, in plain words', () => {
     const numbers = todoRow(difference('account', '1520'), { ...ctx, accountNumbers: true });
     expect(numbers.line).toContain('1520');
   });
+
+  it('says which side each row is, so an account and its line on the return don’t read as one row twice', () => {
+    const books = todoRow(difference('account', '1520'), {
+      ...ctx,
+      account: () => ({ name: 'VAT to claim back', type: 'asset' }),
+    });
+    expect(books.line).toContain('fin.todo.diff.books');
+    expect(books.line).not.toContain('fin.todo.diff.return');
+    const vatReturn = todoRow(difference('vat_rubric', '5b'), ctx);
+    expect(vatReturn.line).toContain('fin.todo.diff.return');
+    expect(vatReturn.line).toContain('fin.rub.5b');
+    expect(vatReturn.line).not.toContain('fin.todo.diff.books');
+  });
 });
