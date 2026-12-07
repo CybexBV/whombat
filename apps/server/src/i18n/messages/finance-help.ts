@@ -197,8 +197,8 @@ export const FINANCE_HELP = splitPairs({
   ],
   // A card of which nothing could be used, as the owner reads it on the card: the reasons are the assistant's.
   'finance.answers.nothing': [
-    'Nothing was changed: everything on this card changed since. Ask {agent} to go through them again.',
-    'Er is niets veranderd: alles op deze kaart is intussen veranderd. Vraag {agent} om ze opnieuw met je door te nemen.',
+    'Nothing was done: everything on this card was answered or changed since. Ask {agent} to go through them again.',
+    'Er is niets gedaan: alles op deze kaart is intussen beantwoord of veranderd. Vraag {agent} om ze opnieuw met je door te nemen.',
   ],
   'finance.answers.partly': [
     {

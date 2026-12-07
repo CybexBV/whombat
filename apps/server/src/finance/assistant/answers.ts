@@ -1349,8 +1349,9 @@ export const financeAnswerBatch = financeCommand({
         refused.push(refusalOf(at, error));
       }
     }
-    // Nothing the card showed was left to use: the card says it didn't happen, as a card whose facts changed since
-    // does, in one plain line in the owner's language. Why each was left is the assistant's, with the refusal.
+    // Nothing the card showed was left to use: it fails as a card whose facts changed since does, its approval keeping
+    // one plain line in the owner's language. The approval engine keeps only that line and wakes no one after a failed
+    // command, so the reasons go no further than this error.
     if (done === 0)
       throw financeError(
         'stale',

@@ -3671,9 +3671,11 @@ refuses (an item answered since, a draft changed, a group that no longer
 waits, *Later* on a setup question put off or left out since, or solved since: To do's setup list, read in the
 transaction, no longer asks it, named as already handled) is rolled back alone and named in the result with its
 code and reason; the others are used. A “Which business?” group whose documents partly changed is used for those still
-waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`, so the card says it
-didn't happen in one plain line in the owner's language (“Nothing was changed: everything on this card changed since.
-Ask {assistant} to go through them again.”); why each was left stays with the refusal (`refused`). After a commit that used something the assistant is woken in the card's
+waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`: the card shows that it
+didn't work, and the approval keeps one plain line in the owner's language as its error (“Nothing was done: everything
+on this card was answered or changed since. Ask {assistant} to go through them again.”). Why each was left isn't kept,
+and the assistant isn't woken: the approval engine keeps only a failed command's message and wakes no one, so the owner
+asks the assistant again. After a commit that used something the assistant is woken in the card's
 thread (`answerAfterApproval`) with
 what was used and what was left and why; when it can't be woken the owner reads a line in their language instead.
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
