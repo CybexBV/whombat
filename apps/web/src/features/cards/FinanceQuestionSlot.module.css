@@ -1,0 +1,19 @@
+/* A Finance question while its card loads: one quiet line in a chat card's frame. Tokens only. */
+.waiting {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: var(--max-card);
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.waiting span {
+  width: 60%;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+}
