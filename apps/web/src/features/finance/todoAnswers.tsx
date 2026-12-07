@@ -469,8 +469,10 @@ export function ActionButton({
     big && calm.bigBtn,
     big && primary && fin.primary,
     likely(action) && !(big && primary) && fin.suggested,
-    // A foreign receipt's suggested rate is the one-tap answer and wraps cleanly inside the action column.
+    // A foreign receipt's suggested rate and a tax the accountant books (“Payroll tax for Oct 2026 · for my
+    // accountant to book”) are one-tap answers that wrap cleanly inside the action column.
     action.kind === 'use_rate' && fin.todoBtnWrap,
+    action.kind === 'sure_answer' && 'tax' in action.sure && cx(fin.todoBtnWrap, fin.todoBtnBeside),
     // Private and Not an invoice are the quiet answers beside the businesses, as Not an invoice is beside Approve.
     (action.kind === 'private' || action.kind === 'not_invoice') && !primary && pg.ghost,
   );

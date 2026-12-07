@@ -56,6 +56,7 @@ import { BusinessGroups, useBusinessGroupsOn } from './BusinessGroups';
 import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { InvoiceGroups, useInvoiceGroupsOn } from './InvoiceGroups';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { PaymentGroupList, PaymentQuietLines, usePaymentRulesOn } from './PaymentGroups';
 import { EmptyCard, fin, Notice, useRefusalWords } from './parts';
@@ -159,14 +160,15 @@ export interface TodoCardProps {
 /**
  * The grouped work other parts of Finance put in To do, after *Ready to book*, each in its own folded section
  * (`TodoFold`), in this order: the suppliers' cards, the “Which business?” groups, a party's waiting payments as one
- * group (`PaymentGroupCards`), the receipts asking how they were paid, and last the documents from before each
- * business's books. Each decides whether it shows beside a filter and renders nothing when it has nothing to say.
+ * group (`PaymentGroupCards`), the receipts asking how they were paid, a supplier's invoices asking the same, and last
+ * the documents from before each business's books. Each decides whether it shows beside a filter and renders nothing when it has nothing to say.
  */
 export const TODO_CARDS: readonly { name: string; Card: ComponentType<TodoCardProps> }[] = [
   { name: 'SupplierCards', Card: SupplierCardsSlot },
   { name: 'BusinessGroupCards', Card: BusinessGroupCards },
   { name: 'PaymentGroupCards', Card: PaymentGroupCards },
   { name: 'ReceiptGroupCards', Card: ReceiptGroupCards },
+  { name: 'InvoiceGroupCards', Card: InvoiceGroupCards },
   { name: 'BeforeStartCards', Card: BeforeStartCards },
 ];
 
@@ -419,6 +421,29 @@ function ReceiptGroupCards({ burrow, admins, search, first, fmt, folds }: TodoCa
   );
 }
 
+/**
+ * A supplier's invoices that ask how they were paid, one card per supplier and business (from the invoice-groups
+ * minor); not beside an Inbox item's filter, where the box shows their rows instead.
+ */
+function InvoiceGroupCards({ burrow, admins, search, first, fmt, folds }: TodoCardProps) {
+  const on = useInvoiceGroupsOn();
+  if (!on || search.reason || search.only) return null;
+  const groups = first.find((p) => p.invoiceGroups)?.invoiceGroups ?? [];
+  if (groups.length === 0) return null;
+  const invoices = groups.reduce((n, g) => n + g.count, 0);
+  return (
+    <TodoFold
+      name="invoice_groups"
+      title={fmt.t('fin.calm.invoiceGroups.title')}
+      count={`${fmt.tp('fin.calm.suppliers', groups.length)} · ${fmt.tp('fin.calm.invoices', invoices)}`}
+      items={groups}
+      folds={folds}
+      fmt={fmt}
+      render={(shown) => <InvoiceGroups burrow={burrow} groups={shown} admins={admins} fmt={fmt} />}
+    />
+  );
+}
+
 /** The slot of `TODO_CARDS` (or of `cards`), in their order. */
 export function TodoCards({
   cards = TODO_CARDS,
@@ -665,6 +690,11 @@ export function TodoTab({
     useReceiptGroupsOn() && !search.reason && !search.only
       ? (first.find((p) => p.receiptGroups)?.receiptGroups ?? [])
       : [];
+  // A supplier's invoices' cards, as `InvoiceGroupCards` shows them: a card stands for its invoices.
+  const invoiceGroups =
+    useInvoiceGroupsOn() && !search.reason && !search.only
+      ? (first.find((p) => p.invoiceGroups)?.invoiceGroups ?? [])
+      : [];
   // A party's waiting payments as one group, as `PaymentGroupCards` shows them: a group's card stands for its payments.
   const paymentGroups = paymentGroupsShown(first, { ...search, needs }, usePaymentRulesOn());
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
@@ -693,6 +723,7 @@ export function TodoTab({
     supplierCards.length === 0 &&
     (businessGroups.length === 0 || admins.length === 0) &&
     receiptGroups.length === 0 &&
+    invoiceGroups.length === 0 &&
     paymentGroups.length === 0 &&
     setup.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);

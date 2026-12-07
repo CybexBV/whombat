@@ -380,7 +380,10 @@ export const CONN_SIGN_IN_AGAIN_WORDS = treeCatalogs(
     button: 'Sign in again',
     submit: 'Sign in',
     kept: 'Whombat’s own sign-in is kept sealed on this Whombat. When it ends, sign in again with a new {secret}.',
+    keptAccount:
+      'Whombat’s sign-in is kept sealed on this Whombat. When it ends, sign in again with your {name} account.',
     needs: '{name} needs a new {secret} before Whombat can use it again.',
+    needsAccount: '{name} needs you to sign in again before Whombat can use it.',
     signingIn: 'Signing in to {name}…',
     done: 'Signed in to {name} again.',
     codeNeeded: '{label} is needed.',
@@ -389,7 +392,10 @@ export const CONN_SIGN_IN_AGAIN_WORDS = treeCatalogs(
     button: 'Opnieuw inloggen',
     submit: 'Inloggen',
     kept: 'Whombats eigen aanmelding blijft verzegeld op deze Whombat. Als die afloopt, log je opnieuw in met een nieuwe {secret}.',
+    keptAccount:
+      'Whombats aanmelding blijft verzegeld op deze Whombat. Als die afloopt, log je opnieuw in met je {name}-account.',
     needs: '{name} heeft een nieuwe {secret} nodig voordat Whombat het weer kan gebruiken.',
+    needsAccount: '{name} vraagt je om opnieuw in te loggen voordat Whombat het weer kan gebruiken.',
     signingIn: 'Inloggen bij {name}…',
     done: 'Weer ingelogd bij {name}.',
     codeNeeded: '{label} is nodig.',

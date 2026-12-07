@@ -59,6 +59,7 @@ export {
   ONEPASSWORD_VAULT_FIELD,
   type OnePasswordEntriesChoice,
 } from './connections-catalog/onepassword.js';
+export { PICNIC_TOOLS } from './connections-catalog/picnic.js';
 export {
   ALWAYS_ASKS_LABEL,
   CATALOG_CATEGORIES,
@@ -164,149 +165,10 @@ export {
 } from './connections-catalog/uptime.js';
 export { SERVERS_SENSITIVE, SERVERS_TOOLS } from './connections-catalog/whombat_servers.js';
 
-import { entry as adguardEntry } from './connections-catalog/adguard.js';
-import { entry as aiGatewayEntry } from './connections-catalog/ai_gateway.js';
-import { entry as airtableEntry } from './connections-catalog/airtable.js';
-import { entry as cloudflareEntry } from './connections-catalog/cloudflare.js';
-import { entry as customApiEntry } from './connections-catalog/custom_api.js';
-import { entry as customMcpEntry } from './connections-catalog/custom_mcp.js';
-import { entry as deviceEntry } from './connections-catalog/device.js';
-import { entry as dropboxEntry } from './connections-catalog/dropbox.js';
-import { entry as esphomeEntry } from './connections-catalog/esphome.js';
-import { entry as feedbackEntry } from './connections-catalog/feedback.js';
-import { entry as findmyEntry } from './connections-catalog/findmy.js';
-import { entry as forgejoEntry } from './connections-catalog/forgejo.js';
-import { entry as freshdeskEntry } from './connections-catalog/freshdesk.js';
-import { entry as freshserviceEntry } from './connections-catalog/freshservice.js';
-import { entry as frigateEntry } from './connections-catalog/frigate.js';
-import { entry as fuseboxEntry } from './connections-catalog/fusebox.js';
-import { entry as githubEntry } from './connections-catalog/github.js';
-import { entry as githubActionsEntry } from './connections-catalog/github_actions.js';
-import { entry as gitlabEntry } from './connections-catalog/gitlab.js';
-import { entry as googleEntry } from './connections-catalog/google.js';
-import { entry as grafanaEntry } from './connections-catalog/grafana.js';
-import { entry as hetznerEntry } from './connections-catalog/hetzner.js';
-import { entry as homeassistantEntry } from './connections-catalog/homeassistant.js';
-import { entry as hubspotEntry } from './connections-catalog/hubspot.js';
+import { ENTRIES } from './connections-catalog/entries.js';
 import { CATALOG_IDS } from './connections-catalog/ids.js';
-import { entry as imapEntry } from './connections-catalog/imap.js';
-import { entry as immichEntry } from './connections-catalog/immich.js';
-import { entry as jellyfinEntry } from './connections-catalog/jellyfin.js';
-import { entry as microsoftEntry } from './connections-catalog/microsoft.js';
-import { entry as mollieEntry } from './connections-catalog/mollie.js';
-import { entry as moneybirdEntry } from './connections-catalog/moneybird.js';
-import { entry as nextcloudEntry } from './connections-catalog/nextcloud.js';
-import { entry as nginxProxyManagerEntry } from './connections-catalog/nginx_proxy_manager.js';
-import { entry as notionEntry } from './connections-catalog/notion.js';
-import { entry as nzbhydraEntry } from './connections-catalog/nzbhydra.js';
-import { entry as onepasswordEntry } from './connections-catalog/onepassword.js';
-import { entry as opnsenseEntry } from './connections-catalog/opnsense.js';
-import { entry as overseerrEntry } from './connections-catalog/overseerr.js';
-import { entry as paperlessEntry } from './connections-catalog/paperless.js';
-import { entry as piholeEntry } from './connections-catalog/pihole.js';
-import { entry as pipedriveEntry } from './connections-catalog/pipedrive.js';
-import { entry as plausibleEntry } from './connections-catalog/plausible.js';
-import { entry as plexEntry } from './connections-catalog/plex.js';
-import { entry as portainerEntry } from './connections-catalog/portainer.js';
-import { entry as proxmoxEntry } from './connections-catalog/proxmox.js';
-import { entry as proxmoxBackupEntry } from './connections-catalog/proxmox_backup.js';
-import { entry as ps5Entry } from './connections-catalog/ps5.js';
-import { entry as pterodactylEntry } from './connections-catalog/pterodactyl.js';
-import { entry as qbittorrentEntry } from './connections-catalog/qbittorrent.js';
-import { entry as qnapEntry } from './connections-catalog/qnap.js';
-import { entry as radarrEntry } from './connections-catalog/radarr.js';
-import { entry as sabnzbdEntry } from './connections-catalog/sabnzbd.js';
 import { socketReads } from './connections-catalog/socket.js';
-import { entry as sonarrEntry } from './connections-catalog/sonarr.js';
-import { entry as synologyEntry } from './connections-catalog/synology.js';
-import { entry as t3codeEntry } from './connections-catalog/t3code.js';
-import { entry as tailscaleEntry } from './connections-catalog/tailscale.js';
-import { entry as todoistEntry } from './connections-catalog/todoist.js';
-import { entry as trackerEntry } from './connections-catalog/tracker.js';
-import { entry as truenasEntry } from './connections-catalog/truenas.js';
-import { entry as unifiAccessEntry } from './connections-catalog/unifi_access.js';
-import { entry as unifiNetworkEntry } from './connections-catalog/unifi_network.js';
-import { entry as unifiProtectEntry } from './connections-catalog/unifi_protect.js';
-import { entry as unraidEntry } from './connections-catalog/unraid.js';
-import {
-  UPTIME_ID,
-  UptimeFields,
-  entry as uptimeEntry,
-  uptimeFields,
-  uptimeWebsiteHost,
-} from './connections-catalog/uptime.js';
-import { entry as victronEntry } from './connections-catalog/victron.js';
-import { entry as victronEvcsEntry } from './connections-catalog/victron_evcs.js';
-import { entry as whombatServersEntry } from './connections-catalog/whombat_servers.js';
-
-const ENTRIES = [
-  githubEntry,
-  googleEntry,
-  microsoftEntry,
-  imapEntry,
-  feedbackEntry,
-  whombatServersEntry,
-  deviceEntry,
-  homeassistantEntry,
-  esphomeEntry,
-  victronEntry,
-  victronEvcsEntry,
-  ps5Entry,
-  findmyEntry,
-  notionEntry,
-  todoistEntry,
-  airtableEntry,
-  onepasswordEntry,
-  nextcloudEntry,
-  dropboxEntry,
-  moneybirdEntry,
-  paperlessEntry,
-  immichEntry,
-  plexEntry,
-  jellyfinEntry,
-  overseerrEntry,
-  sabnzbdEntry,
-  qbittorrentEntry,
-  nzbhydraEntry,
-  sonarrEntry,
-  radarrEntry,
-  proxmoxEntry,
-  proxmoxBackupEntry,
-  hetznerEntry,
-  unifiNetworkEntry,
-  unifiProtectEntry,
-  frigateEntry,
-  unifiAccessEntry,
-  adguardEntry,
-  piholeEntry,
-  opnsenseEntry,
-  nginxProxyManagerEntry,
-  uptimeEntry,
-  tailscaleEntry,
-  cloudflareEntry,
-  portainerEntry,
-  unraidEntry,
-  truenasEntry,
-  synologyEntry,
-  qnapEntry,
-  grafanaEntry,
-  pterodactylEntry,
-  mollieEntry,
-  hubspotEntry,
-  pipedriveEntry,
-  freshdeskEntry,
-  freshserviceEntry,
-  plausibleEntry,
-  gitlabEntry,
-  forgejoEntry,
-  githubActionsEntry,
-  t3codeEntry,
-  trackerEntry,
-  fuseboxEntry,
-  aiGatewayEntry,
-  customMcpEntry,
-  customApiEntry,
-];
+import { UPTIME_ID, UptimeFields, uptimeFields, uptimeWebsiteHost } from './connections-catalog/uptime.js';
 
 /**
  * Every entry that can run on the home network takes a certificate fingerprint (one Whombat can find there, or a custom

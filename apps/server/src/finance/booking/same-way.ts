@@ -116,7 +116,8 @@ async function candidatesFor(
     fiscalYearStartMonth: biz.fiscalYearStartMonth,
   };
   // A salary is never answered like another payment to the same person, nor another payment like a salary.
-  const salary = (row: BankLineRow) => readSalaryMonth(row.description, row.bookingDate) !== null;
+  const salary = (row: BankLineRow) =>
+    readSalaryMonth(row.description, row.bookingDate, row.counterpartyName) !== null;
   const sourceSalary = salary(source);
   const party = rows.flatMap((row) => {
     if (!sameParty(source, row) || salary(row) !== sourceSalary) return [];

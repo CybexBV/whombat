@@ -177,7 +177,6 @@ export const FINANCE_EN = {
 
   'finance.paid.askReceipt': 'How was it paid?',
   'finance.paid.askInvoice': 'How was this invoice paid?',
-  'finance.paid.paidBy': 'The bank shows a payment of it on {day}.',
   'finance.paid.yesBook': 'That’s it, book both',
   'finance.paid.ownMoney': 'Paid with my own money',
   'finance.paid.ownMoneyKeepVat': 'Paid with my own money, keep VAT',
@@ -206,6 +205,10 @@ export const FINANCE_EN = {
   'finance.sure.vpb': 'Corporate tax · {period}',
   'finance.sure.dividend.for_accountant': 'Dividend tax for my accountant · {period}',
   'finance.sure.dividend.decide_later': 'Dividend tax, decide later · {period}',
+  'finance.sure.payrollTax.for_accountant': 'Payroll tax for {period} · for my accountant to book',
+  'finance.sure.payrollTax.decide_later': 'Payroll tax for {period} · decide later',
+  'finance.sure.netSalary.for_accountant': 'Net salary for {period} · for my accountant to book',
+  'finance.sure.netSalary.decide_later': 'Net salary for {period} · decide later',
   'finance.sure.fourWeeks': 'Period {n} {year}',
 
   'finance.same.wayAsk': {
@@ -419,7 +422,6 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
 
   'finance.paid.askReceipt': 'Hoe is het betaald?',
   'finance.paid.askInvoice': 'Hoe is deze factuur betaald?',
-  'finance.paid.paidBy': 'De bank toont een betaling ervan op {day}.',
   'finance.paid.yesBook': 'Dat is hem, boek ze allebei',
   'finance.paid.ownMoney': 'Betaald met mijn eigen geld',
   'finance.paid.ownMoneyKeepVat': 'Betaald met mijn eigen geld, btw houden',
@@ -448,6 +450,10 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.sure.vpb': 'Vennootschapsbelasting · {period}',
   'finance.sure.dividend.for_accountant': 'Dividendbelasting voor mijn accountant · {period}',
   'finance.sure.dividend.decide_later': 'Dividendbelasting, later beslissen · {period}',
+  'finance.sure.payrollTax.for_accountant': 'Loonheffing over {period} · boekt mijn accountant',
+  'finance.sure.payrollTax.decide_later': 'Loonheffing over {period} · later beslissen',
+  'finance.sure.netSalary.for_accountant': 'Nettoloon over {period} · boekt mijn accountant',
+  'finance.sure.netSalary.decide_later': 'Nettoloon over {period} · later beslissen',
   'finance.sure.fourWeeks': 'Periode {n} {year}',
 
   'finance.same.wayAsk': {

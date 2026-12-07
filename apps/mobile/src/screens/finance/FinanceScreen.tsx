@@ -18,6 +18,7 @@ import { Linking, RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import {
   financeCardOn,
+  financeInvoiceGroupsOn,
   financeMoneyCards,
   financePaymentRulesOn,
   financeWebPath,
@@ -61,6 +62,7 @@ export function FinanceScreen({ navigation, route }: Props) {
   const on = usePhoneFinance();
   const protocol = useSessionProtocol();
   const cardOn = financeCardOn(protocol);
+  const invoiceGroupsOn = financeInvoiceGroupsOn(protocol);
   const rulesOn = financePaymentRulesOn(protocol);
   const today = phoneToday();
   const title = t('finance.title');
@@ -94,16 +96,18 @@ export function FinanceScreen({ navigation, route }: Props) {
               supplierCards: todo.data.supplierCards,
               businessGroups: todo.data.businessGroups,
               receiptGroups: todo.data.receiptGroups,
+              invoiceGroups: todo.data.invoiceGroups,
               paymentGroups: paymentGroupsShown([todo.data], {}, rulesOn),
               vatLines: todo.data.vatLines,
               cardOn,
+              invoiceGroupsOn,
               businesses,
               today,
               locale: rawLocale,
             }),
           ).here
         : 0,
-    [todo.data, businesses, today, rawLocale, cardOn, rulesOn],
+    [todo.data, businesses, today, rawLocale, cardOn, invoiceGroupsOn, rulesOn],
   );
   const ruleBooked = ruleBookedWords(todo.data?.ruleBooked, rulesOn, rawLocale);
   const snap = useSnapReceipt();

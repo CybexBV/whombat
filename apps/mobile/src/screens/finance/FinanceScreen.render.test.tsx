@@ -77,20 +77,21 @@ describe('Finance on the phone', () => {
     // What is yours to spend above each, and how much of what to keep aside is a rough estimate.
     expect(texts.filter((text) => text === t('finance.money.spend').toLocaleUpperCase())).toHaveLength(2);
     expect(texts).toContain(t('finance.money.asideEstimate', { amount: '€1,761' }));
-    // Fourteen things wait in the demo's To do, each card once as the web counts them (nine rows, a supplier, a group of
-    // documents, a business's receipts and two parties' payments); twelve of them are answered here, a shop's card
-    // payments and an unreadable invoice on the web.
-    expect(texts).toContain(tp('finance.todo.count', 14));
-    expect(texts).toContain(t('finance.todo.here', { count: 12 }));
-    // What the owner's rules booked lately, a quiet line to the web, where each can be undone.
-    const booked = tp('finance.pg.ruleBooked', 3, { day: '' }).trim();
+    // Fifteen things wait in the demo's To do, each card once as the web counts them (nine rows, a supplier, a group of
+    // documents, a business's receipts, a supplier's invoices and two parties' payments); thirteen of them are answered
+    // here, a shop's card payments and an unreadable invoice on the web.
+    expect(texts).toContain(tp('finance.todo.count', 15));
+    expect(texts).toContain(t('finance.todo.here', { count: 13 }));
+    // What Whombat booked by itself lately (the rules' three and a payment paired with its invoice), a quiet line to
+    // the web, where each can be undone.
+    const booked = tp('finance.pg.selfBooked', 4, { day: '' }).trim();
     expect(texts.some((text) => text.startsWith(booked))).toBe(true);
     const link = phone
       .all('Pressable')
       .find(
         (n) => n.props.accessibilityRole === 'link' && String(n.props.accessibilityLabel).startsWith(booked),
       );
-    expect(String(link?.props.accessibilityLabel)).toContain(tp('finance.pg.seeOnWeb', 3));
+    expect(String(link?.props.accessibilityLabel)).toContain(tp('finance.pg.seeOnWeb', 4));
 
     await press(t('finance.snap.button'));
     await press(t('finance.snap.library'));

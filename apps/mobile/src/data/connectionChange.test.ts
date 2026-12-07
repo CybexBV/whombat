@@ -119,4 +119,22 @@ describe('signing in properly on a connection’s screen (connection-signin-andr
     expect(replaceProblem(view, 'ABCD2345EFGH')).toBeNull();
     expect(replacedText(t3, { signIn: 'token' }, view)).toBe('Signed in to T3 Code again.');
   });
+
+  it('signs a Picnic connection in again with Email, Password and SMS 2FA, never Replace token', () => {
+    const picnic = entry('picnic');
+    const view = signInView(picnic, { signIn: 'token', status: 'needs_reauth' }, true);
+    expect(view.title).toBe('Sign in with Picnic');
+    expect(view.again).toBeNull();
+    expect(view.action).toMatchObject({
+      kind: 'code',
+      label: 'Sign in again',
+      secretLabel: 'Password',
+      needs: true,
+      secondFactor: 'asked',
+      account: { label: 'Email' },
+    });
+    expect(replaceProblem(view, '')).toBe('Password is needed.');
+    expect(replaceProblem(view, 'secret')).toBeNull();
+    expect(replacedText(picnic, { signIn: 'token' }, view)).toBe('Signed in to Picnic again.');
+  });
 });

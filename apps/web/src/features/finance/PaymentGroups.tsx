@@ -33,7 +33,15 @@ import { BankAnswerModal } from './BankAnswerModal';
 import type { FinanceFormat } from './format';
 import css from './PaymentGroups.module.css';
 import { FinanceModal, fin, Notice, Refusal, today } from './parts';
-import { answerName, cardMomentWords, groupTitle, paymentHintWords, paymentWords } from './paymentRulesModel';
+import {
+  answerName,
+  cardMomentWords,
+  groupTitle,
+  type PaymentWords,
+  paymentHintWords,
+  paymentWords,
+  sureBookedWords,
+} from './paymentRulesModel';
 import { RememberRule } from './RememberRule';
 import type { TodoCardProps } from './TodoTab';
 
@@ -375,7 +383,9 @@ function Refused({ told, fmt, onClose }: { told: Told; fmt: FinanceFormat; onClo
 
 /**
  * “Your rules booked 14 payments since 6 Nov · See them”: the last 30 days' count, which opens everything they booked,
- * newest first, so a booking whose month is still open keeps its Undo however long ago it was.
+ * newest first, so a booking whose month is still open keeps its Undo however long ago it was. When some of them are
+ * payments Whombat paired with their invoice or tax payments it booked on their sure answer, the line says Whombat
+ * booked them by itself.
  */
 function RuleBookedLine({
   burrow,
@@ -392,7 +402,11 @@ function RuleBookedLine({
   const [open, setOpen] = useState(false);
   return (
     <p className={css.quiet} data-rule-booked={booked.count}>
-      <span>{tp('fin.pr.ruleBooked', booked.count, { day: fmt.dayShort(booked.since) })}</span>
+      <span>
+        {tp(booked.paired || booked.sure ? 'fin.pr.selfBooked' : 'fin.pr.ruleBooked', booked.count, {
+          day: fmt.dayShort(booked.since),
+        })}
+      </span>
       <button type="button" className={fin.linkish} data-rule-booked-open="" onClick={() => setOpen(true)}>
         {tp('fin.pr.seeThem', booked.count)}
       </button>
@@ -403,7 +417,10 @@ function RuleBookedLine({
   );
 }
 
-/** Everything the rules booked, newest first, a page at a time, each with *Undo* while its month is open. */
+/**
+ * Everything Whombat booked by itself (the rules' answers, the payments it paired with their invoice and the tax
+ * payments it booked on their sure answer), newest first, a page at a time, each with *Undo* while its month is open.
+ */
 export function RuleBookedModal({
   burrow,
   admin,
@@ -450,14 +467,11 @@ export function RuleBookedModal({
           {t('fin.pr.bookedEmpty')}
         </p>
       ) : (
-        <ul className={css.list} data-rule-booked-list="">
+        <ul className={cx(css.list, css.booked)} data-rule-booked-list="">
           {bookings.map((b) => (
             <li key={b.proposalId} className={css.item} data-rule-booking={b.proposalId}>
               <span className={css.itemText}>
-                {[
-                  bankLineName(b.bankLine) ?? t('fin.bank.unknownWho'),
-                  answerName(b.answer, b.accountName, w.t, w.accountName),
-                ].join(' · ')}
+                {[bankLineName(b.bankLine) ?? t('fin.bank.unknownWho'), bookingWhat(b, w)].join(' · ')}
                 <small>{fmt.dayShort(b.bankLine.bookingDate)}</small>
               </span>
               <span className={css.amt}>{fmt.money(b.bankLine.amount, b.bankLine.currency)}</span>
@@ -541,4 +555,15 @@ function InvoiceWaitsLine({ waits, fmt }: { waits: FinanceInvoiceWaits; fmt: Fin
       ) : null}
     </div>
   );
+}
+
+/** What a booking was: the rule's answer, the invoice Whombat paired the payment with, or the tax it booked it as. */
+function bookingWhat(b: FinanceRuleBooking, w: PaymentWords): string {
+  if (b.sure) return sureBookedWords(b.sure, w);
+  if (b.paired) {
+    return b.paired.invoiceNumber
+      ? w.t('fin.pr.paired', { number: b.paired.invoiceNumber })
+      : w.t('fin.pr.pairedNoNumber');
+  }
+  return b.answer ? answerName(b.answer, b.accountName, w.t, w.accountName) : w.t('fin.pr.pairedNoNumber');
 }

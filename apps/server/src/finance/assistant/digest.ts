@@ -10,6 +10,7 @@ import type {
   FinanceDigestPaymentGroup,
   FinanceDossierSummary,
   FinancePaymentGroup,
+  FinanceSureAnswer,
   FinanceTodoDigestInput,
   FinanceTodoDigestOutput,
   FinanceTodoItem,
@@ -83,6 +84,26 @@ function documentOf(d: FinanceDossierSummary): FinanceDigestDocument {
   };
 }
 
+/**
+ * The answer a payment's own words make sure of, as the assistant reads it in a group: the answer, and for one the
+ * accountant books what it is (`for_accountant: net salary`). Periods are left out, so a party's payments of other
+ * months share it.
+ */
+export function sureWords(sure: FinanceSureAnswer | undefined): string | null {
+  if (!sure) return null;
+  switch (sure.answer) {
+    case 'payroll':
+      return `payroll: ${sure.part.replace('_', ' ')}`;
+    case 'for_accountant':
+    case 'decide_later':
+      return `${sure.answer}: ${sure.tax.replace('_', ' ')}`;
+    case 'own_transfer':
+      return 'own_transfer: own account';
+    default:
+      return sure.answer;
+  }
+}
+
 /** The first words of a bank line that say more than its party: at most 120 characters. */
 function wordsOf(description: string, party: string | null): string | null {
   const words = description.replace(/\s+/g, ' ').trim();
@@ -112,7 +133,7 @@ function paymentOf(item: FinanceTodoItem): FinanceDigestPayment & { groupKey: st
     card: card !== null,
     words: card ? null : wordsOf(line.description, party),
     groupKey: `${line.administrationId}|${direction}|${line.currency}|${who}`,
-    sure: item.sureAnswer?.answer ?? null,
+    sure: sureWords(item.sureAnswer),
   };
 }
 
@@ -209,9 +230,12 @@ export async function todoDigest(
   const { first, items } = choices;
   const payments = items.filter(paymentItem);
   const receipts = items.filter(receiptItem);
-  // Payments and receipts To do shows as one card each leave its rows: they wait all the same.
+  // Payments, receipts and a supplier's invoices To do shows as one card each leave its rows: they wait all the same.
   const grouped = (first.paymentGroups ?? []).map(fromPaymentGroup);
-  const receiptGroups = first.receiptGroups ?? [];
+  const itemGroups = [
+    ...(first.receiptGroups ?? []).map((g) => ({ administrationId: g.administrationId, asks: g.receipts })),
+    ...(first.invoiceGroups ?? []).map((g) => ({ administrationId: g.administrationId, asks: g.invoices })),
+  ];
   const which = items.filter(whichBusinessItem);
   const groups = first.businessGroups ?? [];
   const cards = first.supplierCards ?? [];
@@ -259,11 +283,9 @@ export async function todoDigest(
       })),
     },
     receipts: {
-      waiting: receipts.length + receiptGroups.reduce((n, g) => n + g.count, 0),
+      waiting: receipts.length + itemGroups.reduce((n, g) => n + g.asks.length, 0),
       samples: [
-        ...receiptGroups.flatMap((g) =>
-          g.receipts.map((ask) => ({ ask, administrationId: g.administrationId })),
-        ),
+        ...itemGroups.flatMap((g) => g.asks.map((ask) => ({ ask, administrationId: g.administrationId }))),
         ...receipts.map((item) => ({
           ask: item.itemAsk as NonNullable<FinanceTodoItem['itemAsk']>,
           administrationId: item.administrationId,

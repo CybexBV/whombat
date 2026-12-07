@@ -69,8 +69,12 @@ export async function guideTarget(tx: Db, burrowId: string, messageId: string, a
   if (!conversation || !place || row.authorId !== place.agent.id) throw guideError('not_yours', yours);
   const inChat =
     conversation.kind === 'dm' && conversation.dmPersonId === actorId && place.dm.id === conversation.id;
-  // A card a turn posts where it was asked (a Vault card, a connect card, a typed setting's) may be in any thread.
-  const fromTurn = card.guide === 'secret' || card.guide === 'add_connection' || !!card.settingAsk;
+  // A card a turn posts where it was asked (a Vault card, a connect card, a typed setting's, a Picnic picker) may be in any thread.
+  const fromTurn =
+    card.guide === 'secret' ||
+    card.guide === 'add_connection' ||
+    card.guide === 'picnic' ||
+    !!card.settingAsk;
   if (!inChat && !fromTurn) throw guideError('not_yours', yours);
   if (card.state !== 'open') throw guideError('guide_closed', 'This was answered already.');
   return { row, card, place };
@@ -81,7 +85,7 @@ export const actOnGuide = defineCommand({
   schema: z.object({
     messageId: MessageId,
     actionId: GuideElementId,
-    optionIds: z.array(GuideElementId).min(1).max(8).optional(),
+    optionIds: z.array(GuideElementId).min(1).max(16).optional(),
     /** The Google client the route saved for the app setup's form: what the locked card says, never a secret. */
     saved: z.object({ clientIdHint: z.string().min(1).max(40), redirectListed: z.boolean() }).optional(),
     /**
@@ -115,6 +119,13 @@ export const actOnGuide = defineCommand({
         label: z.string().min(1).max(200),
       })
       .optional(),
+    /** How the route answered a Picnic product picker card: items already added to Picnic or skipped. */
+    picnic: z
+      .object({
+        outcome: z.enum(['added', 'declined']),
+        label: z.string().min(1).max(200),
+      })
+      .optional(),
   }),
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw guideError('not_yours', 'Only people answer guide cards.');
@@ -122,7 +133,16 @@ export const actOnGuide = defineCommand({
     const facts = await loadFacts(ctx.services, tx, place);
     let t: ReturnType<typeof transition>;
     try {
-      t = transition(card, input, facts, input.saved, input.vault, input.connect, input.setting);
+      t = transition(
+        card,
+        input,
+        facts,
+        input.saved,
+        input.vault,
+        input.connect,
+        input.setting,
+        input.picnic,
+      );
     } catch (err) {
       throw refusalError(err);
     }

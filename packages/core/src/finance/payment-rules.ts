@@ -88,7 +88,10 @@ export interface PaymentGroupOf<L extends GroupableLine> {
 export function paymentGroupKey(line: GroupableLine): string | null {
   const party = paymentPartyKey(line);
   if (!party || line.amount === 0) return null;
-  const salary = readSalaryMonth(line.description ?? '', line.bookingDate) !== null ? '|salary' : '';
+  const salary =
+    readSalaryMonth(line.description ?? '', line.bookingDate, line.counterpartyName) !== null
+      ? '|salary'
+      : '';
   return `${line.administrationId}|${paymentDirection(line.amount)}|${line.currency}|${party}${salary}`;
 }
 

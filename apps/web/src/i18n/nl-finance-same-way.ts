@@ -15,6 +15,10 @@ export const NL_FINANCE_SAME_WAY = {
   'fin.sure.vpb': 'Vennootschapsbelasting · {period}',
   'fin.sure.dividend.for_accountant': 'Dividendbelasting voor mijn accountant · {period}',
   'fin.sure.dividend.decide_later': 'Dividendbelasting, later beslissen · {period}',
+  'fin.sure.payrollTax.for_accountant': 'Loonheffing over {period} · boekt mijn accountant',
+  'fin.sure.payrollTax.decide_later': 'Loonheffing over {period} · later beslissen',
+  'fin.sure.netSalary.for_accountant': 'Nettoloon over {period} · boekt mijn accountant',
+  'fin.sure.netSalary.decide_later': 'Nettoloon over {period} · later beslissen',
   'fin.sure.fourWeeks': 'Periode {n} {year}',
   'fin.sameWay.ask': {
     one: 'De andere betaling van {name} ook zo beantwoorden?',

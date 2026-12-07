@@ -62,6 +62,26 @@ describe('guide answers (AG-03)', () => {
     expect(JSON.stringify(done)).not.toContain('secret');
   });
 
+  it('uses “Sending…” optimistically on Picnic product picker submissions', () => {
+    const picnic = GuideCard.parse({
+      kind: 'guide',
+      guide: 'picnic',
+      node: 'pick',
+      title: 'Weekly offers',
+      state: 'open',
+      blocks: [
+        {
+          type: 'choices',
+          id: 'items',
+          mode: 'multi',
+          options: [{ id: 'p0', title: 'Becel Original' }],
+          submitLabel: 'Add selected to cart',
+        },
+      ],
+    });
+    expect(optimisticGuideLabel(picnic, { actionId: 'items', optionIds: ['p0'] })).toBe('Sending…');
+  });
+
   it('locks the cached message and rolls back', () => {
     const qc = new QueryClient();
     const message = { ...baseMessage, clientId: null, card } as Message;

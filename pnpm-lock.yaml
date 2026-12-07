@@ -536,6 +536,9 @@ importers:
       pdfjs-dist:
         specifier: ^5.7.284
         version: 5.7.284
+      picnic-api:
+        specifier: 5.7.1
+        version: 5.7.1
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
@@ -6443,6 +6446,10 @@ packages:
 
   pgpass@1.0.5:
     resolution: {integrity: sha512-FdW9r/jQZhSeohs1Z3sI1yxFQNFvMcnmfuj4WBMUTxOrAyLMaTcE1aAMBiTlbMNaXvBCQuVi0R7hd8udDSP7ug==}
+
+  picnic-api@5.7.1:
+    resolution: {integrity: sha512-h1jb3qSV0MHlMSkDvT+zl+ynxY5+oSC5fx8Hueu15bbJ1Mns3vgRkNkVh6zx+wC5SdLgy/kMXAbNyBGPaMcgBQ==}
+    engines: {node: '>=18'}
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -13325,6 +13332,8 @@ snapshots:
     dependencies:
       split2: 4.2.0
     optional: true
+
+  picnic-api@5.7.1: {}
 
   picocolors@1.1.1: {}
 

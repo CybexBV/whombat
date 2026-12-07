@@ -3,9 +3,10 @@
  * changes. The apps make each one through Whombat's one session request for Home (`HOME_IN_WHOMBAT.op`). Whombat's box
  * answers the four about pairing itself and passes the rest over the link to the Home box, saying who asks.
  *
- * In major 1 no call changes a device or Home Assistant: Home only watches. A call changes nothing, the Home box's own
- * records (Compare's answers, what was brought in, what it reads), the Home box's backups Whombat keeps, or the
- * pairing. Whombat answers pairing, unpairing and the backups it keeps; it also passes `unpair` on to the Home box.
+ * A call changes nothing, the Home box's own records (Compare's answers, what was brought in, what it reads, whether
+ * control is paused), the Home box's backups Whombat keeps, the pairing, or, from 1.2, a device (`control`). No call
+ * changes Home Assistant. Whombat answers pairing, unpairing and the backups it keeps; it also passes `unpair` on to the
+ * Home box.
  */
 import { z } from 'zod';
 import {
@@ -32,6 +33,7 @@ import {
   Version,
   Watts,
 } from './common.js';
+import { ControlInput, ControlOutput, HomeMode, PauseSetInput, PauseState } from './control.js';
 import {
   Comparison,
   DeviceRow,
@@ -64,9 +66,6 @@ import { HomeWidgetRef, HomeWidgetView } from './widgets.js';
 const Nothing = z.object({});
 
 /* Pairing, answered by Whombat ---------------------------------------------------------------------------------- */
-
-/** While Home only watches; a later minor adds `switching`, sent only to askers at that minor. */
-export const HomeMode = z.literal('watching');
 
 export const PairedBox = z.object({
   paired: z.literal(true),
@@ -124,6 +123,8 @@ export const Overview = z.object({
   }),
   /** Compare's count of today's differences still to explain; null once the check has ended. */
   compare: z.object({ toExplain: Count }).nullable(),
+  /** From 1.2: whether control is paused, for everyone, so the apps show the controls greyed and say why. */
+  pause: PauseState.optional(),
 });
 export type Overview = z.infer<typeof Overview>;
 
@@ -393,13 +394,16 @@ export interface HomeCallSpec {
   readonly answeredBy: 'whombat' | 'home_box';
   /** Only owners may make it: Whombat refuses others, and the Home box checks the asker again. */
   readonly owners: boolean;
-  /** One of Whombat's screens may ask it, for a widget; a screen's other calls are `owners_only`. */
+  /**
+   * One of Whombat's screens may ask it: for a widget, or (from 1.2) to control what the screen shows. A screen's other
+   * calls are `owners_only`.
+   */
   readonly screens: boolean;
   /**
    * Nothing (it may be asked again after a lost answer), the Home box's own records, the Home box's backups Whombat
-   * keeps, or the pairing.
+   * keeps, the pairing, or a device (from 1.2; asked again only with the same request id, which sends nothing twice).
    */
-  readonly changes: 'nothing' | 'home_records' | 'home_backups' | 'pairing';
+  readonly changes: 'nothing' | 'home_records' | 'home_backups' | 'pairing' | 'devices';
   /** Whombat reads Home Assistant for this call and attaches what it read (Bring in). */
   readonly homeAssistant: boolean;
   /** The minor that brought it. */
@@ -493,6 +497,19 @@ export const HOME_CALLS = {
     owners: true,
     changes: 'home_backups',
     since: 1,
+  },
+
+  /*
+   * From 1.2: control. Everyone on the Whombat may control, and a screen what it shows; only owners see and flip the
+   * pause, which everyone sees in the overview and the live message.
+   */
+  control: { ...read(ControlInput, ControlOutput), screens: true, changes: 'devices', since: 2 },
+  pause: { ...read(Nothing, PauseState), owners: true, since: 2 },
+  'pause.set': {
+    ...read(PauseSetInput, PauseState),
+    owners: true,
+    changes: 'home_records',
+    since: 2,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

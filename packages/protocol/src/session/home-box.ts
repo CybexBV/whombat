@@ -1,7 +1,8 @@
 /**
  * Whombat Home session operation envelope (docs/decisions/home.md): one shared request (`homeBox.call`) carrying
- * `@whombat/home-api`'s `HomeCall` in and `HomeAnswer` out. Kept in `@whombat/protocol` without adding a dependency on
- * `@whombat/home-api`; `packages/home-api/test/names.test.ts` checks the two shapes stay identical.
+ * `@whombat/home-api`'s `HomeCall` in and `HomeAnswer` out, for Home API 1.x and 2 alike: an answer's error is any
+ * code either major has. Kept in `@whombat/protocol` without adding a dependency on `@whombat/home-api`;
+ * `packages/home-api/test/names.test.ts` and `v2-roundtrip.test.ts` check the shapes stay in step.
  */
 import { z } from 'zod';
 
@@ -12,10 +13,40 @@ const HomeApiVersionShape = z.object({
 
 const HomeTimestamp = z.iso.datetime({ offset: true });
 const WhoMustUpdate = z.enum(['whombat', 'home_box']);
+const HomeId = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/);
+const HomeValueId = z
+  .string()
+  .regex(/^([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)$/);
+const HomeName = z.string().trim().min(1).max(80);
+const HomeRequestId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+/** Home API 1.2's `ValueRange`: what a control may set. */
+const HomeValueRange = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('on') }),
+  z.object({ kind: z.literal('open') }),
+  z
+    .object({
+      kind: z.literal('number'),
+      min: z.number(),
+      max: z.number(),
+      step: z.number().positive(),
+      unit: z.enum(['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h']),
+    })
+    .refine((r) => r.min < r.max, 'min below max')
+    .refine((r) => r.step <= r.max - r.min, 'a step fits the range'),
+  z.object({
+    kind: z.literal('state'),
+    states: z
+      .array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/))
+      .min(2)
+      .max(16),
+  }),
+]);
+const HomeRole = z.enum(['owner', 'admin', 'member']);
+const LinkJob = z.enum(['backups', 'updates', 'screens', 'agents']);
 
 const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('not_paired') }),
-  z.object({ code: z.literal('unreachable'), since: HomeTimestamp }),
+  z.object({ code: z.literal('unreachable'), since: HomeTimestamp, device: HomeId.optional() }),
   z.object({
     code: z.literal('unsupported_version'),
     homeBox: HomeApiVersionShape,
@@ -25,7 +56,20 @@ const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('owners_only') }),
   z.object({
     code: z.literal('not_found'),
-    what: z.enum(['room', 'device', 'value', 'difference', 'preview', 'backup']),
+    what: z.enum([
+      'room',
+      'device',
+      'value',
+      'difference',
+      'preview',
+      'backup',
+      'person',
+      'way',
+      'invite',
+      'join',
+      'box',
+      'tunnel',
+    ]),
   }),
   z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
   z.object({ code: z.literal('no_box_waiting') }),
@@ -41,10 +85,36 @@ const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('too_big') }),
   z.object({
     code: z.literal('import_source'),
-    source: z.enum(['github', 'upload']),
+    source: z.enum(['github', 'upload', 'zip']),
     problem: z.enum(['unreadable', 'not_found', 'too_big', 'no_config']),
   }),
   z.object({ code: z.literal('wrong_recovery_code') }),
+  // Home API 1.2: control. Only an asker at 1.2 makes the calls that answer these.
+  z.object({ code: z.literal('paused'), since: HomeTimestamp, by: HomeName.nullable() }),
+  z.object({ code: z.literal('out_of_range'), value: HomeValueId, range: HomeValueRange }),
+  z.object({
+    code: z.literal('not_controllable'),
+    value: HomeValueId,
+    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first']),
+  }),
+  z.object({
+    code: z.literal('not_confirmed'),
+    request: HomeRequestId,
+    value: HomeValueId,
+    sentAt: HomeTimestamp,
+  }),
+  // Home API 2: a Home box shared by several people.
+  z.object({ code: z.literal('not_linked') }),
+  z.object({ code: z.literal('not_allowed'), need: HomeRole }),
+  z.object({ code: z.literal('job_off'), job: LinkJob }),
+  z.object({ code: z.literal('already_joined') }),
+  z.object({ code: z.literal('waiting_approval'), until: HomeTimestamp }),
+  z.object({ code: z.literal('not_approved') }),
+  z.object({ code: z.literal('invite'), problem: z.enum(['unknown', 'expired', 'used', 'other_box']) }),
+  z.object({ code: z.literal('removed') }),
+  z.object({ code: z.literal('full'), what: z.enum(['people', 'ways', 'invites', 'joins']) }),
+  z.object({ code: z.literal('only_owner') }),
+  z.object({ code: z.literal('tunnel'), problem: z.enum(['closed', 'too_many']) }),
 ]);
 
 /** Input of `homeBox.call`: matches `@whombat/home-api` `HomeCall`. */

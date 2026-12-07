@@ -15,7 +15,7 @@ import {
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { CONN_SIGN_IN_AGAIN_WORDS } from '../i18n/messages/connectionsHosts/connections';
-import { connectFormText } from './draft';
+import { codeProblem, connectFormText } from './draft';
 import { reauthText, sessionSecret } from './form';
 
 type PasswordSignIn = Extract<CatalogSignIn, { kind: 'password' }>;
@@ -60,15 +60,24 @@ export function signingInText(
     : form.signingIn(entry.name);
 }
 
-/** The entry's sign-in with no account whose result its kept token is (T3 Code's pairing code), or null. */
-export function codeSignInOf(entry: CatalogEntry): PasswordSignIn | null {
+/**
+ * The entry's password sign-in whose result its kept token is (`storedOnly`): T3 Code's pairing code (no account) or
+ * Picnic's email + password + SMS code. Null for every other entry, whose token is replaced as pasted.
+ */
+export function signInAgainOf(entry: CatalogEntry): PasswordSignIn | null {
   const kept = catalogSignIn(entry, 'token');
   if (kept?.kind !== 'token' || !kept.storedOnly) return null;
   const once = entry.signIn.find((m) => m.kind === 'password');
-  return once?.kind === 'password' && once.account === null ? once : null;
+  return once?.kind === 'password' ? once : null;
 }
 
-/** The page's words for signing in again with a new code. */
+/** The entry's sign-in with no account whose result its kept token is (T3 Code's pairing code), or null. */
+export function codeSignInOf(entry: CatalogEntry): PasswordSignIn | null {
+  const once = signInAgainOf(entry);
+  return once && once.account === null ? once : null;
+}
+
+/** The page's words for signing in again. */
 export function signInAgainText(locale?: string | null) {
   const w = clientTree(locale, CONN_SIGN_IN_AGAIN_WORDS);
   return {
@@ -76,31 +85,40 @@ export function signInAgainText(locale?: string | null) {
     submit: w.submit,
     /** “Whombat’s own sign-in is kept sealed on this Whombat. When it ends, sign in again with a new pairing code.” */
     kept: (secret: string) => interpolate(w.kept, { secret }),
+    /** “Whombat’s sign-in is kept sealed on this Whombat. When it ends, sign in again with your Picnic account.” */
+    keptAccount: (name: string) => interpolate(w.keptAccount, { name }),
     /** “T3 Code needs a new pairing code before Whombat can use it again.” */
     needs: (name: string, secret: string) => interpolate(w.needs, { name, secret }),
+    /** “Picnic needs you to sign in again before Whombat can use it.” */
+    needsAccount: (name: string) => interpolate(w.needsAccount, { name }),
     signingIn: (name: string) => interpolate(w.signingIn, { name }),
     /** The toast once it worked. */
     done: (name: string) => interpolate(w.done, { name }),
   };
 }
 
-/** What a connection's SIGN-IN shows when it signs in again with a new code. */
+/** What a connection's SIGN-IN shows when it signs in again instead of replacing a pasted token. */
 export interface CodeSignInAgain {
-  /** The sign-in's name (“Pairing code”). */
+  /** The sign-in's name (“Pairing code”, “Sign in with Picnic”). */
   title: string;
-  /** Kept sealed, or — when it needs signing in again — that it needs a new code, first. */
+  /** Kept sealed, or — when it needs signing in again — that it needs signing in again, first. */
   line: string;
   /** Whether it needs signing in again now: Sign in again is the main button. */
   needs: boolean;
-  /** The field's words and the steps to make a code. */
+  /** The account field when the sign-in asks for one (Picnic's Email); null for a code-only sign-in (T3 Code). */
+  account: PasswordSignIn['account'];
+  /** Whether the service can ask for a second-factor code (Picnic's SMS code). */
+  secondFactor: PasswordSignIn['secondFactor'];
+  /** The secret field's words and any steps to make one. */
   words: SecretWords;
   /** The sign-in the server runs again (its refusals' words). */
   method: PasswordSignIn;
 }
 
 /**
- * Whether this connection signs in again with a new code (its token sign-in only keeps what a sign-in with no account
- * made), and what its SIGN-IN says then; null for every other connection, which keeps Replace token or Reconnect.
+ * Whether this connection signs in again via its provisioner (its token sign-in is `storedOnly`, such as T3 Code's
+ * pairing code or Picnic's account + SMS code), and what its SIGN-IN says then; null for every other connection, which
+ * keeps Replace token or Reconnect.
  */
 export function codeSignInAgain(
   entry: CatalogEntry,
@@ -108,16 +126,25 @@ export function codeSignInAgain(
   locale?: string | null,
 ): CodeSignInAgain | null {
   if (conn.signIn !== 'token') return null;
-  const method = codeSignInOf(entry);
+  const method = signInAgainOf(entry);
   if (!method) return null;
   const words = secretWords(method, locale);
   const secret = secretWord(method, locale);
   const needs = conn.status !== 'active';
   const t = signInAgainText(locale);
+  const line = method.account
+    ? needs
+      ? t.needsAccount(entry.name)
+      : t.keptAccount(entry.name)
+    : needs
+      ? t.needs(entry.name, secret)
+      : t.kept(secret);
   return {
     title: method.label,
-    line: needs ? t.needs(entry.name, secret) : t.kept(secret),
+    line,
     needs,
+    account: method.account,
+    secondFactor: method.secondFactor,
     words,
     method,
   };
@@ -132,6 +159,28 @@ export function codeProblemText(
   return code.trim()
     ? null
     : interpolate(clientTree(locale, CONN_SIGN_IN_AGAIN_WORDS).codeNeeded, { label: again.words.label });
+}
+
+/** Checks account, password/code and optional second-factor code before sending Sign in again. */
+export function signInAgainProblems(
+  again: Pick<CodeSignInAgain, 'account' | 'secondFactor' | 'words'>,
+  draft: { account?: string; secret: string; code?: string; codeAsked?: boolean },
+  locale?: string | null,
+): { account: string | null; secret: string | null; code: string | null } {
+  const needed = (label: string) =>
+    interpolate(clientTree(locale, CONN_SIGN_IN_AGAIN_WORDS).codeNeeded, { label });
+  const accountProblem =
+    again.account && !again.account.fixed && !(draft.account ?? '').trim()
+      ? needed(again.account.label)
+      : null;
+  const secretProblem = again.account
+    ? draft.secret
+      ? null
+      : needed(again.words.label)
+    : codeProblemText(again, draft.secret, locale);
+  const secondFactorProblem =
+    again.secondFactor !== 'never' ? codeProblem(draft.code ?? '', Boolean(draft.codeAsked), locale) : null;
+  return { account: accountProblem, secret: secretProblem, code: secondFactorProblem };
 }
 
 /**

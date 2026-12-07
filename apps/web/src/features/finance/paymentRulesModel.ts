@@ -15,12 +15,20 @@ import type {
   FinancePaymentGroup,
   FinancePaymentHint,
   FinanceSameWayAnswer,
+  FinanceSureAnswer,
 } from '@whombat/core';
 import { readCardShop } from '@whombat/core/finance';
 import { type NamedAccount, plainAccountName } from './accountNames';
 import type { FinanceFormat } from './format';
 
 type Words = (key: string, values?: Record<string, string | number>) => string;
+
+/** The catalog's name for what the accountant books on a sure answer: dividend tax, payroll tax or a net salary. */
+export const SUSPENSE_SURE_KEY = {
+  dividend_tax: 'dividend',
+  payroll_tax: 'payrollTax',
+  net_salary: 'netSalary',
+} as const;
 
 /** An account as the owner's screens name it (`useAccountLabel`). */
 type AccountLabel = (account: NamedAccount) => string;
@@ -32,6 +40,8 @@ export interface PaymentWords {
   dayShort: (date: string) => string;
   monthShort: (month: string) => string;
   money: (cents: number, currency?: string | null) => string;
+  /** A period's words: a month (`June 2026`), a quarter (`Q3 2026`) or a year; the key itself when left out. */
+  period?: ((key: string) => string) | undefined;
   /** A category as the owner's screens name it, with *Show account numbers*; its plain name when left out. */
   accountName?: AccountLabel | undefined;
 }
@@ -44,6 +54,7 @@ export function paymentWords(fmt: FinanceFormat, accountName?: AccountLabel): Pa
     dayShort: fmt.dayShort,
     monthShort: fmt.monthShort,
     money: fmt.money,
+    period: fmt.period,
     ...(accountName ? { accountName } : {}),
   };
 }
@@ -181,4 +192,37 @@ export function localDay(now = new Date()): string {
 /** The party's name a rule or a group names, or the plain “this party”. */
 export function partyName(name: string | null | undefined, t: Words): string {
   return name?.trim() ? name : t('fin.pr.unknownParty');
+}
+
+/**
+ * What Whombat booked a payment as, in the list of what it booked by itself, in words: “VAT refund for Q3 2026”,
+ * “Corporate tax 2026”, “Payroll tax for June 2026 · for your accountant”, “Net salary for June 2026 · for your
+ * accountant”, “Between your own accounts”.
+ */
+export function sureBookedWords(sure: FinanceSureAnswer, w: Pick<PaymentWords, 't' | 'period'>): string {
+  const period = (key: string) => {
+    const weeks = /^(\d{4})-P(\d{2})$/.exec(key);
+    if (weeks) return w.t('fin.sure.fourWeeks', { n: Number(weeks[2]), year: weeks[1] as string });
+    return w.period ? w.period(key) : key;
+  };
+  switch (sure.answer) {
+    case 'vat':
+      return w.t(sure.refund ? 'fin.pr.sure.vatRefund' : 'fin.pr.sure.vat', {
+        period: period(sure.vatPeriod),
+      });
+    case 'vpb':
+      // Only a calendar year is ever sure: its first day's year names it.
+      return w.t('fin.pr.sure.vpb', { period: sure.fiscalYear.from.slice(0, 4) });
+    case 'payroll':
+      return w.t(sure.part === 'payroll_tax' ? 'fin.pr.sure.payrollTax' : 'fin.sure.net_salary', {
+        period: period(sure.period),
+      });
+    case 'for_accountant':
+      return w.t(`fin.pr.sure.${SUSPENSE_SURE_KEY[sure.tax]}Accountant`, { period: period(sure.period) });
+    case 'decide_later':
+      // Never booked by itself (it waits for the owner); its button's words if one ever is listed.
+      return w.t(`fin.sure.${SUSPENSE_SURE_KEY[sure.tax]}.decide_later`, { period: period(sure.period) });
+    case 'own_transfer':
+      return w.t('fin.pr.sure.ownTransfer');
+  }
 }

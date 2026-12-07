@@ -6,6 +6,7 @@ import { todoCountsShown } from '@whombat/client/finance/review';
 import type { FinanceBusinessFigures } from '@whombat/core';
 import {
   FINANCE_DOCUMENT_GUESSES_MINOR,
+  FINANCE_INVOICE_GROUPS_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_RULES_MINOR,
   FINANCE_SAME_WAY_MINOR,
@@ -16,6 +17,7 @@ import { mobileTranslator } from '../i18n/translate';
 import { financeDay, financeMoney, financePeriod, financeWhole } from './financeFormat';
 import {
   financeCardOn,
+  financeInvoiceGroupsOn,
   financeMoneyCards,
   financePaymentRulesOn,
   financePhoneOn,
@@ -333,6 +335,7 @@ describe('To do’s number on the phone', () => {
     supplierCards: [{ chosen: null }, { chosen: { choice: 'hosting' } }],
     businessGroups: [{}],
     receiptGroups: [{}, {}],
+    invoiceGroups: [{}],
     setup: [{}],
     beforeStart: [],
     bankLinks: [],
@@ -340,12 +343,16 @@ describe('To do’s number on the phone', () => {
   } as never;
 
   it('counts each card once, switched on by the minors the web uses', () => {
-    // Today's box: a waiting supplier, a group, two receipts' cards and a setup fact on top of the rows.
+    // Today's box: a waiting supplier, a group, two receipts' cards, a supplier's invoices and a setup fact on top of
+    // the rows.
     expect(todoCountsShown(list, phoneTodoCountsOn(SESSION_PROTOCOL))).toMatchObject({
       ready: 2,
-      choice: 10,
+      choice: 11,
       look: 1,
     });
+    expect(phoneTodoCountsOn(at(FINANCE_INVOICE_GROUPS_MINOR - 1)).invoiceGroups).toBe(false);
+    expect(financeInvoiceGroupsOn(at(FINANCE_INVOICE_GROUPS_MINOR))).toBe(true);
+    expect(financeInvoiceGroupsOn(null)).toBe(false);
     // Before receipts' cards there are none to count, and before the one-payment-row minor a group's rows count.
     expect(phoneTodoCountsOn(at(FINANCE_DOCUMENT_GUESSES_MINOR - 1)).receiptGroups).toBe(false);
     expect(phoneTodoCountsOn(at(FINANCE_DOCUMENT_GUESSES_MINOR)).receiptGroups).toBe(true);
@@ -381,5 +388,24 @@ describe('what the owner’s rules booked, on the phone', () => {
     expect(ruleBookedWords({ count: 3, since: '2026-11-11' }, false, 'en')).toBeNull();
     expect(ruleBookedWords({ count: 0, since: '2026-11-11' }, true, 'en')).toBeNull();
     expect(ruleBookedWords(undefined, true, 'en')).toBeNull();
+  });
+
+  it('says Whombat booked them by itself when it paired a payment with its invoice', () => {
+    const { tp } = mobileTranslator('en');
+    const day = financeDay('2026-11-11', 'en');
+    expect(ruleBookedWords({ count: 4, since: '2026-11-11', paired: 1 }, true, 'en')?.line).toBe(
+      tp('finance.pg.selfBooked', 4, { day }),
+    );
+    expect(ruleBookedWords({ count: 4, since: '2026-11-11', paired: 0 }, true, 'en')?.line).toBe(
+      tp('finance.pg.ruleBooked', 4, { day }),
+    );
+  });
+
+  it('says Whombat booked them by itself when it booked a tax payment on its sure answer', () => {
+    const { tp } = mobileTranslator('en');
+    const day = financeDay('2026-11-11', 'en');
+    expect(ruleBookedWords({ count: 2, since: '2026-11-11', paired: 0, sure: 1 }, true, 'en')?.line).toBe(
+      tp('finance.pg.selfBooked', 2, { day }),
+    );
   });
 });

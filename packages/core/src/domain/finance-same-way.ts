@@ -3,7 +3,11 @@
  * `FINANCE_SAME_WAY_MINOR`; Whombat finance.md, “Quick answers”). Kept in its own file so `domain/finance.ts` stays
  * compact. Pure.
  * - `FinanceSureAnswer`: what a payment's own words say beyond doubt (the tax office's reference, a refund's text, a
- *   salary month), filled in, for To do's first button. The owner presses it; nothing drafts by itself.
+ *   salary month, the business's own account outside Finance), filled in, for To do's first button. A tax's answer
+ *   Whombat books by itself (from `FINANCE_SURE_TAXES_MINOR`), and a net salary for the accountant and an own transfer
+ *   (from `FINANCE_SALARY_TRANSFER_SURE_MINOR`); *Decide later*, a net salary a payroll run pays and a payment Whombat
+ *   left wait for the owner's press. What the accountant books (dividend tax, payroll tax or a net salary without a
+ *   payroll run) is the suspense answer with its tax or part and period.
  * - `FinanceSameWay`: after the owner answered one line, the other lines of that party that wait and may take the same
  *   answer, each with what its own words say (a tax's period).
  */
@@ -20,8 +24,14 @@ const Code = z.string().regex(/^[A-Za-z0-9._-]{1,20}$/);
  * - `vat`: the VAT return of `vatPeriod`, paid or (`refund`) refunded;
  * - `payroll`: payroll tax of a return period read from the reference, or net salary of the month the line names;
  * - `vpb`: corporate tax of the fiscal year its reference names;
- * - `for_accountant` / `decide_later` with `tax: 'dividend_tax'`: dividend tax withheld in `period`, which the
- *   accountant books.
+ * - `for_accountant` / `decide_later` with what the accountant books (`tax`) and its `period`: dividend tax withheld in
+ *   a month, (from `FINANCE_PAYROLL_TAX_SURE_MINOR` 115) payroll tax of a return period that no payroll run in Whombat
+ *   covers, or (from `FINANCE_SALARY_TRANSFER_SURE_MINOR` 118) the net salary of a month where no payroll runs in
+ *   Whombat (`net_salary`, the part of the payroll it is, as the accountant books it with the wages). An app below
+ *   those minors is sent no sure answer for such a line;
+ * - `own_transfer` (from `FINANCE_SALARY_TRANSFER_SURE_MINOR` 118): money between the business and an account of its own
+ *   that isn't in Finance, by the business's own name or a bank's savings product. Below that minor such a line gets no
+ *   sure answer.
  */
 export const FinanceSureAnswer = z.discriminatedUnion('answer', [
   z.object({ answer: z.literal('vat'), vatPeriod: PeriodKey, refund: z.boolean() }),
@@ -31,11 +41,18 @@ export const FinanceSureAnswer = z.discriminatedUnion('answer', [
     period: PayrollReturnPeriod,
   }),
   z.object({ answer: z.literal('vpb'), fiscalYear: z.object({ from: FinanceDate, to: FinanceDate }) }),
-  z.object({
-    answer: z.enum(['for_accountant', 'decide_later']),
-    tax: z.literal('dividend_tax'),
-    period: Month,
-  }),
+  z
+    .object({
+      answer: z.enum(['for_accountant', 'decide_later']),
+      tax: z.enum(['dividend_tax', 'payroll_tax', 'net_salary']),
+      period: PayrollReturnPeriod,
+    })
+    // Dividend tax and a salary are a month's; payroll tax may be four weeks too.
+    .refine((v) => v.tax === 'payroll_tax' || Month.safeParse(v.period).success, {
+      path: ['period'],
+      message: 'Only payroll tax may be four weeks.',
+    }),
+  z.object({ answer: z.literal('own_transfer') }),
 ]);
 export type FinanceSureAnswer = z.infer<typeof FinanceSureAnswer>;
 

@@ -27,11 +27,9 @@ import {
   choiceSavedText,
   choiceSettings,
   codeProblem,
-  codeProblemText,
   codeShown,
   codeSignInAgain,
   connectionReason,
-  guidedSteps,
   raiseNote,
   reconnectServiceLoginBody,
   setSecretBody,
@@ -71,10 +69,11 @@ import { CONNECT_FORM_TEXT, ONEPASSWORD_APP_TEXT, SIGN_IN_AGAIN_TEXT } from '../
 import { liveT, liveText } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { GitHubNotice } from '../github/GitHubNotice';
 import styles from '../settings/SettingsScreen.module.css';
 import k from './Catalog.module.css';
 import { CatalogHeader } from './CatalogHeader';
-import { ExternalLink, Field, GuideSteps, OptionCards } from './CatalogParts';
+import { ExternalLink, Field, OptionCards } from './CatalogParts';
 import c from './Connectors.module.css';
 import {
   NextcloudWait,
@@ -109,6 +108,7 @@ import {
   useGatewayOf,
   useGatewayPool,
 } from './GatewayParts';
+import { SignInAgainForm } from './SignInAgainForm';
 import { useConnectionWords } from './useConnectionWords';
 
 const RouterButtonLink = createLink(ButtonLink);
@@ -200,6 +200,7 @@ export function ConnectionPage({
   return (
     <>
       <Head burrow={burrow} entry={entry} conn={conn} embedded={embedded} />
+      {entry.beta && entry.betaNote ? <GitHubNotice tone="neutral" text={entry.betaNote} /> : null}
       <ConnectionSection
         burrow={burrow}
         entry={entry}
@@ -789,7 +790,6 @@ function SignInSection({
   const [service, setService] = useState<ServiceLoginStarted | null>(null);
   const codeInput = useRef<HTMLInputElement>(null);
   const section = useRef<HTMLElement>(null);
-  const secretInput = useRef<HTMLInputElement>(null);
   const method = catalogSignIn(entry, conn.signIn);
   const token = conn.signIn === 'token' && method?.kind === 'token';
   // Made with a code (T3 Code's pairing code): Sign in again with a new one, never Replace token.
@@ -829,12 +829,6 @@ function SignInSection({
   useEffect(() => {
     if (askedAny) section.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [askedAny]);
-
-  // The code's field takes the focus once, when its form opens.
-  const codeForm = replacing && again !== null;
-  useEffect(() => {
-    if (codeForm) secretInput.current?.focus({ preventScroll: true });
-  }, [codeForm]);
 
   function stopReplacing() {
     setReplacing(false);
@@ -885,28 +879,6 @@ function SignInSection({
         return;
       }
       setProblem(p.fields.secret ?? p.message);
-    }
-  }
-
-  /** Sign in again with a new code: the server signs in with it once more, the connection and its level kept. */
-  async function signInWithCode(e: FormEvent) {
-    e.preventDefault();
-    if (!again) return;
-    const trouble = codeProblemText(again, secret);
-    if (trouble) return setProblem(trouble);
-    setProblem(null);
-    try {
-      const result = await setSecret.mutateAsync({
-        params: { burrow, connectionId: conn.id },
-        body: setSecretBody(method, secret.trim()),
-      });
-      if (result.status === 'ok') {
-        stopReplacing();
-        toast.show(SIGN_IN_AGAIN_TEXT.done(entry.name));
-      }
-    } catch (err) {
-      const p = connectProblem(err, undefined, again.method);
-      setProblem(p.fields.secret ?? p.fields.password ?? p.message);
     }
   }
 
@@ -1106,45 +1078,17 @@ function SignInSection({
               )}
             </div>
             {replacing && again && (
-              <form className={c.appForm} onSubmit={signInWithCode} noValidate>
-                <GuideSteps
-                  label={CONNECT_FORM_TEXT.making(again.words.label)}
-                  steps={guidedSteps(entry, again.words, conn.fields)}
-                />
-                <label className={k.field} htmlFor={`${ids}-secret`}>
-                  <span className={c.fieldLabel}>{again.words.label.toUpperCase()}</span>
-                  <Input
-                    ref={secretInput}
-                    id={`${ids}-secret`}
-                    size="md"
-                    type="password"
-                    spellCheck={false}
-                    autoComplete="off"
-                    placeholder={again.words.placeholder}
-                    value={secret}
-                    onChange={(e) => {
-                      setSecretValue(e.target.value);
-                      setProblem(null);
-                    }}
-                    invalid={problem !== null}
-                  />
-                </label>
-                <p className={c.hint}>{again.words.help}</p>
-                <div className={c.formActions}>
-                  <Button type="submit" variant="primary" size="md" disabled={busy}>
-                    {SIGN_IN_AGAIN_TEXT.submit}
-                  </Button>
-                  <Button variant="ghost" size="md" onClick={stopReplacing}>
-                    {liveT('common.cancel')}
-                  </Button>
-                  {setSecret.isPending && (
-                    <span className={k.busy} role="status">
-                      <span className={k.spinner} aria-hidden="true" />
-                      {SIGN_IN_AGAIN_TEXT.signingIn(entry.name)}
-                    </span>
-                  )}
-                </div>
-              </form>
+              <SignInAgainForm
+                burrow={burrow}
+                entry={entry}
+                conn={conn}
+                method={method}
+                again={again}
+                busy={busy}
+                onDone={stopReplacing}
+                onCancel={stopReplacing}
+                onProblem={setProblem}
+              />
             )}
             {replacing && !again && method?.kind === 'token' && (
               <form className={c.appForm} onSubmit={replace} noValidate>

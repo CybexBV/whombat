@@ -110,6 +110,7 @@ export function ThingPicture({
   radius = 10,
   letterSize = 22,
   muted = false,
+  fit = 'cover',
 }: {
   /** The page's thingId. */
   thing: string;
@@ -123,6 +124,8 @@ export function ThingPicture({
   letterSize?: number;
   /** Greyed: an offline camera. */
   muted?: boolean;
+  /** How the image scales inside its box (`contain` for product cutouts; `cover` default). */
+  fit?: 'cover' | 'contain';
 }) {
   const theme = useTheme();
   const { source, failed } = usePictureSource(thing, image?.ref ?? null);
@@ -161,7 +164,7 @@ export function ThingPicture({
       {shown ? (
         <Image
           source={shown}
-          resizeMode="cover"
+          resizeMode={fit}
           style={[StyleSheet.absoluteFill, muted ? { opacity: 0.4 } : null]}
         />
       ) : null}
@@ -169,7 +172,7 @@ export function ThingPicture({
         <Image
           key={next.uri}
           source={next}
-          resizeMode="cover"
+          resizeMode={fit}
           style={[StyleSheet.absoluteFill, { opacity: 0 }]}
           onLoad={() => {
             setShown(next);

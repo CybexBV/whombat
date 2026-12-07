@@ -67,6 +67,8 @@ export const NL_ACTIONS = {
   'actionText.googleStartFailed': 'Google koppelen kon niet starten. Probeer het zo nog eens.',
   'actionText.guide.chose': 'Je koos {choice}',
   'actionText.guide.expired': 'Dit is verlopen. Vraag het me wanneer je wilt.',
+  'actionText.guide.selectAll': 'Alles kiezen',
+  'actionText.guide.clear': 'Wissen',
   'actionText.home.approvedAt': 'Goedgekeurd. Het draait om {time}.',
   'actionText.home.approvedNow': 'Goedgekeurd. Het draait nu.',
   'actionText.home.cantDecide': 'Hierover kun je niet beslissen.',

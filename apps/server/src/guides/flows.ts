@@ -109,6 +109,12 @@ export interface SavedSettingAnswer {
   label: string;
 }
 
+/** How the route answered a Picnic product picker card: items already added or skipped. */
+export interface SavedPicnicCardAnswer {
+  outcome: 'added' | 'declined';
+  label: string;
+}
+
 /** How the route answered a card that connects on the card (connect-by-talking.md): never the key. */
 export interface SavedConnection {
   /** The new connection, when it connected. */
@@ -806,12 +812,19 @@ export function transition(
   vault?: SavedVault,
   connect?: SavedConnection,
   setting?: SavedSettingAnswer,
+  picnic?: SavedPicnicCardAnswer,
 ): Transition {
   const label = labelOf(card, act);
   if (label === null) throw new GuideRefusal('bad_request', 'That isn’t an action on this card.');
   const option = act.optionIds?.[0];
   const [node = '', a, b] = card.node.split('.');
   const topic = card.guide;
+
+  // Interactive Picnic product picker card: items were added to Picnic (or skipped) before this commit.
+  if (topic === 'picnic' && card.picnicCart) {
+    if (!picnic) throw new GuideRefusal('bad_request', 'Pick at least one item to add.');
+    return { label: picnic.label.slice(0, 200), effects: [], next: [] };
+  }
 
   // A Vault card (connect-in-chat.md, vault-simplify.md): how it ended comes from the route, which saved it, signed in
   // or gave a code before this commit. The agent that asked is woken to carry on, unless its turn takes the answer itself.

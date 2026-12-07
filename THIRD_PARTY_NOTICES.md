@@ -204,7 +204,7 @@ The mobile app loads its fonts from the `@expo-google-fonts` packages listed und
 ### Service and system marks (`packages/brand`)
 
 The marks of the services people connect and the systems their servers run, listed one by one with their sources in
-`packages/brand/assets/marks/SOURCES.md`. 85 of them are path data from Simple Icons (<https://simpleicons.org>), released under
+`packages/brand/assets/marks/SOURCES.md`. 86 of them are path data from Simple Icons (<https://simpleicons.org>), released under
 CC0 1.0 Universal. The others:
 
 | Mark | From | Licence |
@@ -447,7 +447,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 759 | permissive |
+| MIT | 760 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -1163,6 +1163,7 @@ Corrected from the package's own files:
 | path-to-regexp | 8.4.2 | MIT | <https://github.com/pillarjs/path-to-regexp#readme> |
 | pdfjs-dist | 5.7.284 | Apache-2.0 | <https://mozilla.github.io/pdf.js/> |
 | peberminta | 0.10.0 | MIT | <https://github.com/mxxii/peberminta> |
+| picnic-api | 5.7.1 | MIT | <https://github.com/MRVDH/picnic-api> |
 | picocolors | 1.1.1 | ISC | <https://github.com/alexeyraspopov/picocolors#readme> |
 | picomatch | 2.3.2, 4.0.7 | MIT | <https://github.com/micromatch/picomatch> |
 | pino | 10.3.1 | MIT | <https://getpino.io> |

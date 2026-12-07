@@ -61,6 +61,8 @@ export const EN_ACTIONS = {
   'actionText.googleStartFailed': 'Couldn’t start connecting Google. Try again in a moment.',
   'actionText.guide.chose': 'You chose {choice}',
   'actionText.guide.expired': 'This expired. Ask me any time.',
+  'actionText.guide.selectAll': 'Select all',
+  'actionText.guide.clear': 'Clear',
   'actionText.home.approvedAt': 'Approved. It runs at {time}.',
   'actionText.home.approvedNow': 'Approved. It runs now.',
   'actionText.home.cantDecide': 'You can’t decide this one.',

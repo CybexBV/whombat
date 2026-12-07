@@ -260,3 +260,43 @@ describe('the vendors’ own MCP sign-in first (SG-20)', () => {
     expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy();
   });
 });
+
+describe('Picnic Beta connector with SMS 2FA sign-in and sign-in again', () => {
+  it('shows the Beta badge and notice, signs in with SMS 2FA challenge, and signs in again in place', async () => {
+    const user = userEvent.setup();
+    const app = renderApp('/connections?connection=picnic', fixtureServices({ connectors: 'connected' }));
+
+    // Connect page shows Beta tag, Beta notice, Country radio cards, Email and Password.
+    expect(await screen.findByText('Beta')).toBeTruthy();
+    expect(screen.getByText(/no official API/i)).toBeTruthy();
+    expect(await screen.findByRole('radio', { name: 'Netherlands' })).toBeTruthy();
+    await user.type(screen.getByLabelText('EMAIL'), 'shopper@example.com');
+    await user.type(screen.getByLabelText('PASSWORD'), '2fa');
+    await user.click(screen.getByRole('button', { name: 'Sign in and connect' }));
+
+    // Picnic triggers SMS 2FA; wrong code keeps the challenge and valid code finishes connecting.
+    const code = await screen.findByLabelText(CODE_LABEL);
+    expect(screen.getByText(/6-digit code Picnic just sent by SMS/)).toBeTruthy();
+    await user.type(code, '000000');
+    await user.click(screen.getByRole('button', { name: 'Sign in and connect' }));
+    expect(await screen.findByText(/Check the SMS/)).toBeTruthy();
+    await user.clear(code);
+    await user.type(code, '654321');
+    await user.click(screen.getByRole('button', { name: 'Sign in and connect' }));
+    await waitFor(() => expect(app.location()).toMatch(/con_fixture_/));
+
+    // Connection settings page shows Beta notice and Sign in again (never Replace token), with Email pre-filled.
+    await user.click(await screen.findByRole('tab', { name: 'Connection' }));
+    const section = await screen.findByRole('region', { name: 'SIGN-IN' });
+    expect(within(section).queryByRole('button', { name: /^Replace/ })).toBeNull();
+    await user.click(within(section).getByRole('button', { name: 'Sign in again' }));
+    const emailInput = within(section).getByLabelText('EMAIL') as HTMLInputElement;
+    expect(emailInput.value).toBe('shopper@example.com');
+    await user.type(within(section).getByLabelText('PASSWORD'), '2fa');
+    await user.click(within(section).getByRole('button', { name: 'Sign in' }));
+    const sms = await within(section).findByLabelText(CODE_LABEL);
+    await user.type(sms, '654321');
+    await user.click(within(section).getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Signed in to Picnic again.')).toBeTruthy();
+  });
+});

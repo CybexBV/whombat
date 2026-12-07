@@ -2,7 +2,7 @@ import { DESK_WIDGET_REF_RE, REALTIME_EVENT_TOPICS, RealtimeEvent, TOPIC_KINDS }
 import { HomeBoxCallInput, HomeBoxCallOutput, OPERATION_SAFETY } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { CALL_EXAMPLES, ERROR_EXAMPLES, LIVE_EXAMPLES } from '../src/examples.js';
+import { CALL_EXAMPLES, DEVICE_UNREACHABLE, ERROR_EXAMPLES, LIVE_EXAMPLES } from '../src/examples.js';
 import {
   BOX_ASKS,
   HOME_API,
@@ -125,6 +125,18 @@ describe('names', () => {
     }
     for (const [code, error] of Object.entries(ERROR_EXAMPLES)) {
       expect(HomeBoxCallOutput.safeParse({ ok: false, api: HOME_API, error }).success, code).toBe(true);
+    }
+    // A device that doesn't answer keeps its device through Whombat's session, which drops fields it doesn't know.
+    const unreachable = HomeBoxCallOutput.parse({ ok: false, api: HOME_API, error: DEVICE_UNREACHABLE });
+    expect(unreachable).toEqual({ ok: false, api: HOME_API, error: DEVICE_UNREACHABLE });
+    // The session refuses a range the Home API refuses.
+    for (const range of [
+      { kind: 'number', min: 30, max: 5, step: 0.5, unit: '°C' },
+      { kind: 'number', min: 0, max: 1, step: 2, unit: '%' },
+    ]) {
+      const error = { code: 'out_of_range', value: 'kitchen-thermostat.set-to', range };
+      expect(HomeError.safeParse(error).success).toBe(false);
+      expect(HomeBoxCallOutput.safeParse({ ok: false, api: HOME_API, error }).success).toBe(false);
     }
     for (const [kind, message] of Object.entries(LIVE_EXAMPLES)) {
       expect(RealtimeEvent.safeParse({ type: 'homeBox.message', api: HOME_API, message }).success, kind).toBe(

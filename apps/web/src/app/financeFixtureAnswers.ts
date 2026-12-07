@@ -36,6 +36,7 @@ import {
   rangeIncludesKor,
   rolesFor,
   suspenseAnswerFor,
+  suspenseTaxDescription,
   templateAccountsToAdd,
   templateForForm,
   vatAnswerPeriodChoices,
@@ -383,6 +384,8 @@ export function fixtureApplyBankAnswer(
     case 'for_accountant':
     case 'decide_later':
       counterCode = findRoleAccount(world, l.administrationId, 'suspense')?.code ?? '1990';
+      // As the box drafts it: a tax the accountant books by its tax and period, never its reference.
+      description = suspenseTaxDescription(l) ?? description;
       origin = { kind: 'answer', answer: b.answer };
       break;
     case 'receipt_lost':

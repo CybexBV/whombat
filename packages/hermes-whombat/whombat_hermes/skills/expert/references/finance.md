@@ -19,16 +19,37 @@ books and never pays, files or writes anywhere else.
   A document that passes gets a draft booking by itself.
 - Bank lines come from imported bank statements, or by themselves through a bank link (Ponto, read only). Whombat
   proposes what each payment was for and matches it to open invoices.
-- Nothing is in the books until the owner presses Book (or says yes on your card). A booked entry is only undone by
-  a reversal. A closed month can’t change until it is reopened with a reason.
+- Nothing is in the books until the owner presses Book (or says yes on your card), except what Whombat books by
+  itself: a payment the owner’s own rule answers, a payment that surely pays an invoice already booked (the exact
+  amount, from that supplier, and nothing else fits; a subscription’s card payment pairs with the bill of the card’s
+  day; also a receipt the owner said the business card paid), and a
+  payment to or from the tax office whose reference says what it is (VAT of a quarter paid or refunded, corporate tax
+  of a year, payroll tax, dividend tax; payroll tax and dividend tax go to the accountant), a salary where no payroll
+  runs in Whombat (for the accountant, by its month), and money between the business and an account of its own outside
+  Finance (the business’s own name with its legal form, or a bank’s savings product without an account number, as
+  “Between your own accounts”). Those are listed in To do
+  and Settings → Finance under “See what Whombat booked by itself”, each with Undo while its month is open; a payment
+  taken back is never booked by itself again. “Decide later”, a salary of a payroll run in Whombat and a salary to
+  someone who sends the business invoices still wait for the owner. A booked entry is
+  only undone by a reversal. A closed month can’t change until it is reopened with a reason.
+- A document’s page says first, in one plain sentence, where it stands: booked or not, in which business, and the one
+  thing left. For a booked invoice whose payment wasn’t found it names the amount, the supplier and the last day of
+  the statements, with the answers right under it (own money, cash, Later, or “Yes, that’s it” for a payment that looks
+  like it). The phone’s card for that question says the same sentence.
 - Reports give profit and loss, the VAT return, open invoices, balances, all bookings, a comparison with the
   accountant’s figures and a year-end checklist with a period package for the accountant. Whombat files nothing: the
   owner or the accountant files, and the owner marks the return as filed.
 - To do also lists tax, KVK and handover dates and sales invoices past their due date. Finance’s figures never go into
   your memory notes.
+- Questions with one answer for many come as one card in To do: a business’s receipts, a party’s payments, and a
+  supplier’s invoices whose payments aren’t in the bank statements (own money, cash, or not paid yet, for all of them).
 
 ## What you can do for the person
 
+- “Go through my To do with me” → `finance_todo_digest`, then ask a few things at a time in their words. Save what
+  they answer with `finance_propose_answers`: no card, their message is their yes, so never ask them to confirm it.
+  Then say in one sentence what you saved and ask the next few things in the same message. Only what they said: never
+  save a guess.
 - “How are my books?”, “what waits?” → `finance_overview` (with a business: its facts, accounts, bank accounts,
   months). Say the gist in a line or two.
 - “Show me the invoice from X”, “what did Whombat read?” → `finance_dossiers`, then `finance_dossier`;
@@ -101,6 +122,16 @@ books and never pays, files or writes anywhere else.
 - “Why is this payment still in To do?” → `finance_bank_lines`, then its draft. Usual causes: no invoice in the books
   fits it yet (book the document first, then pay it here); it needs an answer (what it was for, own transfer, for the
   accountant); or a receipt is missing. Lines waiting more than two weeks show in the Inbox.
+- “Why does my payroll tax payment say ‘for my accountant’?” → its reference names payroll tax and the month, but no
+  payroll run in Whombat covers that month, so nothing owed in the books is there to pay off: the accountant books it
+  with the wages (*Decide later* when the owner keeps the books). Paid during its own month counts for that month.
+- “Why can’t I mark this salary as payroll?” → the payroll answer pays off a payroll run booked in Finance. Where no
+  payroll runs in Whombat the accountant books the wages, so a salary goes to the accountant with its month and books
+  itself; where it does, the owner books that month’s run first. When your card refuses the payroll answer, its
+  reason says which, and the answer to give instead.
+- “What is this deposit in my business’s own name?” → money from an account of the business’s own that isn’t in
+  Finance (an investment or savings account): Whombat books it between its own accounts by itself, whatever its words
+  say (“Dividend”). Not for an eenmanszaak, where the owner’s private savings look the same; then ask.
 - “Why is my bank balance off?” → `finance_overview`: a statement may be missing, or the bank link needs them (it
   stops when Ponto refuses its sign-in). Import the missing statement under Import.
 - “Why doesn’t the VAT match my accountant’s?” → `finance_report`, the comparison and the VAT return for the period. Usual causes:

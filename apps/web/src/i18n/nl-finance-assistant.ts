@@ -8,7 +8,7 @@ import type { EN_FINANCE_ASSISTANT } from './en-finance-assistant';
 
 export const NL_FINANCE_ASSISTANT = {
   'fin.assist.title': '{agent} kan ze met je doorlopen',
-  'fin.assist.line': 'Een paar tegelijk, in je Chat. Je antwoorden komen op één kaart die je eerst nakijkt.',
+  'fin.assist.line': 'Een paar tegelijk, in je Chat. Wat je antwoordt, wordt meteen bewaard.',
   'fin.assist.button': 'Vraag {agent} om hulp',
   'fin.assist.first':
     'Wil je met me door Te doen in Financiën gaan? Vraag me steeds een paar dingen tegelijk.',

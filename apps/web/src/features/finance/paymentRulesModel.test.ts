@@ -14,6 +14,7 @@ import {
   type PaymentWords,
   paymentHintWords,
   paymentRowWords,
+  sureBookedWords,
 } from './paymentRulesModel';
 
 const w: PaymentWords = {
@@ -143,6 +144,44 @@ describe('a group', () => {
     expect(groupTitle(card, w)).toContain('"name":"Voorbeeld Print, Utrecht"');
     expect(groupTitle(group({ name: null, line: { ...LINE, counterpartyName: null } }), w)).toContain(
       'fin.pr.groupNoName#3',
+    );
+  });
+});
+
+describe('what Whombat booked a tax payment as', () => {
+  const words = { t: w.t, period: (key: string) => `p:${key}` };
+
+  it('names the tax and its period, refund or for the accountant', () => {
+    expect(sureBookedWords({ answer: 'vat', vatPeriod: '2026-Q3', refund: true }, words)).toBe(
+      w.t('fin.pr.sure.vatRefund', { period: 'p:2026-Q3' }),
+    );
+    expect(sureBookedWords({ answer: 'vat', vatPeriod: '2026-Q3', refund: false }, words)).toBe(
+      w.t('fin.pr.sure.vat', { period: 'p:2026-Q3' }),
+    );
+    expect(
+      sureBookedWords({ answer: 'vpb', fiscalYear: { from: '2025-01-01', to: '2025-12-31' } }, words),
+    ).toBe(w.t('fin.pr.sure.vpb', { period: '2025' }));
+    expect(sureBookedWords({ answer: 'payroll', part: 'payroll_tax', period: '2026-06' }, words)).toBe(
+      w.t('fin.pr.sure.payrollTax', { period: 'p:2026-06' }),
+    );
+    expect(sureBookedWords({ answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' }, words)).toBe(
+      w.t('fin.pr.sure.payrollTaxAccountant', { period: 'p:2026-06' }),
+    );
+    expect(sureBookedWords({ answer: 'for_accountant', tax: 'dividend_tax', period: '2026-05' }, words)).toBe(
+      w.t('fin.pr.sure.dividendAccountant', { period: 'p:2026-05' }),
+    );
+  });
+
+  it('names a salary for the accountant by its month, and an own transfer as one', () => {
+    expect(sureBookedWords({ answer: 'for_accountant', tax: 'net_salary', period: '2026-06' }, words)).toBe(
+      w.t('fin.pr.sure.netSalaryAccountant', { period: 'p:2026-06' }),
+    );
+    expect(sureBookedWords({ answer: 'own_transfer' }, words)).toBe(w.t('fin.pr.sure.ownTransfer'));
+  });
+
+  it('names four weeks as a period of its year', () => {
+    expect(sureBookedWords({ answer: 'for_accountant', tax: 'payroll_tax', period: '2026-P03' }, words)).toBe(
+      w.t('fin.pr.sure.payrollTaxAccountant', { period: w.t('fin.sure.fourWeeks', { n: 3, year: '2026' }) }),
     );
   });
 });

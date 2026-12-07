@@ -5,6 +5,29 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- When you go through Finance’s To do with Dusty, your answers are saved as soon as you give them: no card to approve
+  afterwards, and one message with the next questions.
+- Picnic in Chat now shows interactive product cards with real product photos, offer badges and one-tap Add selected to cart — and matching this week’s offers against your usuals and past orders runs in one quick step.
+- Picnic’s page now shows product photos and +1/−1/Swap buttons on your cart, an “Offers on your usuals” shelf with one-tap Add, a Delivery slots tab to pick a window, and live delivery ETA when your driver is on the way.
+- When your accountant does the payroll, Finance books salaries for your accountant by itself, and money between your
+  business and its own savings or investment account books itself too.
+- A subscription paid by card now pairs with its invoice by itself, also when the card's shop name fits two companies
+  of the same brand.
+- Connect your Picnic supermarket account (Beta, in the Netherlands, Germany and France): sign in with your email,
+  password and SMS code so Whombat can search groceries, manage your cart, pick a delivery slot and track deliveries
+  while you still confirm and pay in the Picnic app.
+- Whombat books a payment by itself when it surely pays an invoice you already booked: the exact amount, from that
+  supplier, and nothing else fits. The same goes for a receipt you said the business card paid. You find them under
+  “What Whombat booked by itself”, each with Undo.
+- To do asks once for a supplier’s invoices whose payments aren’t in your bank statements: one card per supplier, with
+  Paid with my own money, cash or Not paid yet for all of them.
+- An invoice’s page now says first, in one plain sentence, where it stands and the one thing left, such as how it was
+  paid when the payment isn’t in your bank statements, with the answers right there. The phone’s question says the
+  same.
+- Payments to and from the tax office whose reference says what they are (VAT, corporate tax, payroll tax, dividend
+  tax) now book themselves, also payroll tax you pay with the salaries before the month ends. Payroll tax and dividend
+  tax go to your accountant; when you keep the books yourself they wait in To do with their answer ready for one press.
+  You find what booked itself under “What Whombat booked by itself”, each with Undo.
 - Finance speaks plainer: categories by name instead of account numbers, “suggestion” instead of draft and “To sort
   out with your accountant” (or “Decide later” when you keep the books yourself) instead of suspense. Turn on Show
   account numbers in Settings → Finance to see the numbers.

@@ -1,0 +1,432 @@
+/**
+ * Every call of Home API 2: its input, its output, who answers it, the least role that may make it, who else may ask
+ * it over a link, and what it changes.
+ *
+ * Two kinds of call. A Whombat answers its own, through Whombat's one session request for Home
+ * (`HOME_IN_WHOMBAT.op`): which Home boxes it links for its person, the Home boxes waiting on its network, opening a
+ * link its person's app named when it joined, leaving one, carrying a sealed tunnel, and the sealed backups it keeps.
+ * They need no role on a Home box. Anyone signed in to the Whombat may find Home boxes and open tunnels; the rest are
+ * for the Whombat's owner, the person its links are for (`whombatOwner`). Joining itself is the app's, through a
+ * `letters` tunnel or straight on the home network (`join.ts`), never the Whombat's. The Home
+ * box answers every other call itself, inside the person's sealed app session, after checking that person's role:
+ * a Whombat never passes such a call on for a person. A linked Whombat may ask a few of them over the link, for its
+ * screens (`screens`) or its assistant (`agents`), when the owner allowed it that job.
+ *
+ * A call changes nothing (it may be asked again after a lost answer), the Home box's own records, a device (`control`,
+ * as 1.2: everyone on the Home box may control, and a Whombat's screen what it shows), its people (people, roles, ways
+ * in, invites, joins, links' jobs), the backups a Whombat keeps, a Whombat's links, or a tunnel. No call changes Home
+ * Assistant.
+ *
+ * The Home box reads Home Assistant itself, through a connection an admin gives it (`homeAssistant.set`), for Bring in
+ * and Compare; no Whombat reads it for the Home box, so a home without one works the same. A zip of Home Assistant's
+ * configuration comes in the admin's own session, as the call's `chunk`s.
+ */
+import { z } from 'zod';
+import {
+  Compare,
+  CompareDay,
+  CompareInput,
+  DevicePage,
+  DevicesInput,
+  DevicesList,
+  Difference,
+  Energy,
+  History,
+  HistoryInput,
+  HomeBoxSettings,
+  ImportPreview,
+  Overview,
+  RoomPage,
+} from '../calls.js';
+import {
+  Count,
+  DeviceId,
+  DifferenceId,
+  HomeBackupName,
+  Name,
+  PreviewId,
+  RoomId,
+  Timestamp,
+  Version,
+} from '../common.js';
+import { ControlInput, ControlOutput, PauseSetInput, PauseState } from '../control.js';
+import { HomeAssistantAccess } from '../link.js';
+import { BoxHandle, Fingerprint, PeerIdString } from '../pairing.js';
+import {
+  HomeBackups,
+  HomeSources,
+  MapInput,
+  Mapping,
+  MappingInput,
+  RestoreInput,
+  ShadowCheck,
+  ShadowWeek,
+  SourceSettings,
+} from '../setup.js';
+import { HomeApiVersion } from '../version.js';
+import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
+import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
+import { JoinApproval } from './join.js';
+import {
+  GivenRole,
+  HOME_INVITES_MAX,
+  HOME_JOINS_WAITING_MAX,
+  HOME_PEOPLE_MAX,
+  HomeInvite,
+  HomeRole,
+  INVITE_DAYS_DEFAULT,
+  INVITE_DAYS_MAX,
+  InviteId,
+  InviteRow,
+  JoinId,
+  JoinRow,
+  LinkJobs,
+  OwnWayIn,
+  PersonId,
+  PersonRow,
+  WayInId,
+  You,
+} from './people.js';
+import { HomeRoute, SealedData, SealedSeq, TunnelId } from './tunnel.js';
+
+const Nothing = z.object({});
+
+/* A Whombat's own calls: its links, joining, tunnels and the backups it keeps ------------------------------------ */
+
+/** The most Home boxes one Whombat links for its person. */
+export const HOME_BOXES_PER_WHOMBAT_MAX = 8;
+
+/** A Home box this Whombat links, or one its person's app joined that waits for the Home box owner's yes. */
+export const LinkedBox = z.discriminatedUnion('state', [
+  z.object({
+    state: z.literal('linked'),
+    box: PeerIdString,
+    fingerprint: Fingerprint,
+    /** The home's name, as the Home box gives it; it names the Home box in the name menu and All Whombats. */
+    name: Name,
+    /** Null until this Whombat has reached it once after joining. */
+    version: Version.nullable(),
+    api: HomeApiVersion.nullable(),
+    link: z.object({ state: z.enum(['connected', 'unreachable']), since: Timestamp }),
+    /** Who this link is for on the Home box. */
+    you: z.object({ person: PersonId, name: Name, role: HomeRole }),
+    jobs: LinkJobs,
+    since: Timestamp,
+  }),
+  z.object({
+    state: z.literal('waiting_approval'),
+    box: PeerIdString,
+    fingerprint: Fingerprint,
+    until: Timestamp,
+  }),
+]);
+export type LinkedBox = z.infer<typeof LinkedBox>;
+
+export const Boxes = z.object({ boxes: z.array(LinkedBox).max(HOME_BOXES_PER_WHOMBAT_MAX) });
+
+export const JoinFindOutput = z.object({
+  /** Home boxes showing letters on the home network now; `claimed` once one has an owner. */
+  waiting: z
+    .array(z.object({ box: BoxHandle, address: z.ipv4(), since: Timestamp, claimed: z.boolean() }))
+    .max(8),
+});
+
+/** Where a tunnel goes: a Home box showing letters on this Whombat's network, or a Home box it links. */
+export const TunnelOpenInput = z.discriminatedUnion('to', [
+  z.object({ to: z.literal('letters'), box: BoxHandle }),
+  z.object({ to: z.literal('home_box'), box: PeerIdString }),
+]);
+
+/**
+ * The person's app joined a Home box and named this Whombat as its link: the Whombat opens the link (`hello`) and keeps
+ * it once welcomed. The app says where it reached the Home box: on this Whombat's network (by the handle it joined
+ * through) or through the Home box's own Link.
+ */
+export const BoxesAddInput = z.object({
+  box: PeerIdString,
+  via: z.discriminatedUnion('route', [
+    z.object({ route: z.literal('home_network'), handle: BoxHandle }),
+    z.object({ route: z.literal('own_link') }),
+  ]),
+});
+
+export const TunnelSendInput = z.object({ tunnel: TunnelId, seq: SealedSeq, data: SealedData });
+
+/* Home Assistant ------------------------------------------------------------------------------------------------- */
+
+/** The largest zip of Home Assistant's configuration Bring in takes. */
+export const HOME_IMPORT_ZIP_MAX_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Where Bring in reads Home Assistant: through the Home box's own connection (the default), or a zip of Home
+ * Assistant's configuration the admin's app sends after the call, as `chunk`s with the call's id, `bytes` long with this
+ * `sha256`. From a zip the Home box opens only `configuration.yaml` (its `knx:` part and what that includes) and the
+ * registries, never `secrets.yaml`, the login files or a `!secret`, and keeps nothing of it after the preview.
+ */
+export const ImportFrom = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('home_assistant') }),
+  z.object({
+    kind: z.literal('zip'),
+    bytes: z.number().int().min(22).max(HOME_IMPORT_ZIP_MAX_BYTES),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+]);
+export const ImportPreviewInput = z.object({ from: ImportFrom.default({ kind: 'home_assistant' }) });
+
+/**
+ * The Home box's own Home Assistant connection, as an admin sees it: its address and how it went the last time, never
+ * its token. `null`: none yet.
+ */
+export const HomeAssistantConnection = z.object({
+  connection: z
+    .object({
+      url: z.url({ protocol: /^https?$/ }),
+      state: z.enum(['ok', 'unreachable', 'refused', 'not_admin']),
+      checked: Timestamp,
+    })
+    .nullable(),
+});
+
+/**
+ * Give the Home box its Home Assistant connection (an administrator's long-lived token; Bring in reads what only
+ * administrators see), or take it away (`null`). The Home box checks it before it keeps it and never shows the token
+ * again.
+ */
+export const HomeAssistantSetInput = z.object({ connection: HomeAssistantAccess.nullable() });
+
+/* People --------------------------------------------------------------------------------------------------------- */
+
+export const People = z.object({ you: PersonId, people: z.array(PersonRow).min(1).max(HOME_PEOPLE_MAX) });
+
+export const PasskeyBegin = z.object({
+  /** `homePasskeyChallenge`'s cousin for a registration: fresh random bytes, unpadded base64url. */
+  challenge: z.string().regex(/^[A-Za-z0-9_-]{22,86}$/),
+  rpIds: z.array(z.enum(HOME_PASSKEY_RP_IDS)).min(1).max(HOME_PASSKEY_RP_IDS.length),
+  /** The passkey's user handle: the person's own, random, never their name. */
+  user: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{22,86}$/), name: Name }),
+  /** The person's passkeys already in, so the browser doesn't make one twice. */
+  exclude: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,1364}$/)).max(16),
+  until: Timestamp,
+});
+
+export const InviteMakeInput = z.object({
+  /** Anyone on the Home box, the owner too: an invite is how the owner adds a Whombat or an app from away. */
+  person: PersonId,
+  kind: z.enum(['whombat', 'app']),
+  days: z.number().int().min(1).max(INVITE_DAYS_MAX).default(INVITE_DAYS_DEFAULT),
+});
+
+/** The Home box's own Link to Whombat's relay: off until the owner switches it on. */
+export const OwnLink = z.object({
+  on: z.boolean(),
+  state: z.enum(['off', 'connecting', 'connected', 'unreachable']),
+  since: Timestamp.nullable(),
+});
+
+/* The table ------------------------------------------------------------------------------------------------------ */
+
+export interface HomeCallSpec {
+  readonly input: z.ZodType;
+  readonly output: z.ZodType;
+  /** The person's Whombat itself, or the Home box in the person's sealed session. */
+  readonly answeredBy: 'whombat' | 'home_box';
+  /** The least role on the Home box that may make it; null for a Whombat's own calls. */
+  readonly need: HomeRole | null;
+  /** A Whombat's own call only its owner may make: the person its links are for. */
+  readonly whombatOwner: boolean;
+  /** A linked Whombat's screen may ask it over the link, with the `screens` job. */
+  readonly screens: boolean;
+  /** A linked Whombat's assistant may ask it over the link for the link's person, with the `agents` job. */
+  readonly agents: boolean;
+  readonly changes: 'nothing' | 'home_records' | 'devices' | 'people' | 'home_backups' | 'links' | 'tunnel';
+  /** The minor of major 2 that brought it. */
+  readonly since: number;
+}
+
+/** A call anyone on the Home box may make in their sealed session, that changes nothing. */
+function read<I extends z.ZodType, O extends z.ZodType>(input: I, output: O) {
+  return {
+    input,
+    output,
+    answeredBy: 'home_box' as HomeCallSpec['answeredBy'],
+    need: 'member' as HomeCallSpec['need'],
+    whombatOwner: false,
+    screens: false,
+    agents: false,
+    changes: 'nothing' as HomeCallSpec['changes'],
+    since: 0,
+  };
+}
+
+/** A Whombat's own call. */
+function whombat<I extends z.ZodType, O extends z.ZodType>(
+  input: I,
+  output: O,
+  changes: HomeCallSpec['changes'] = 'nothing',
+  whombatOwner = true,
+) {
+  return { ...read(input, output), answeredBy: 'whombat' as const, need: null, whombatOwner, changes };
+}
+
+/** What a member reads of the home, which a linked Whombat's assistant may read too. */
+const home = <I extends z.ZodType, O extends z.ZodType>(input: I, output: O) => ({
+  ...read(input, output),
+  agents: true,
+});
+const admin = { need: 'admin' as const };
+const owner = { need: 'owner' as const };
+
+export const HOME_CALLS = {
+  /* A Whombat's own. */
+  boxes: whombat(Nothing, Boxes),
+  'boxes.add': whombat(BoxesAddInput, LinkedBox, 'links'),
+  'join.find': whombat(Nothing, JoinFindOutput, 'nothing', false),
+  unlink: whombat(z.object({ box: PeerIdString }), z.object({ unlinked: z.literal(true) }), 'links'),
+  'tunnel.open': whombat(
+    TunnelOpenInput,
+    z.object({ tunnel: TunnelId, route: z.literal(HomeRoute.enum.whombat) }),
+    'tunnel',
+    false,
+  ),
+  'tunnel.send': whombat(TunnelSendInput, z.object({ sent: z.literal(true) }), 'tunnel', false),
+  'tunnel.close': whombat(
+    z.object({ tunnel: TunnelId }),
+    z.object({ closed: z.literal(true) }),
+    'tunnel',
+    false,
+  ),
+  /** The Home box's sealed backups this Whombat keeps, with the `backups` job; kept after it unlinks. */
+  backups: whombat(z.object({ box: PeerIdString }), HomeBackups),
+  'backups.delete': whombat(
+    z.object({ box: PeerIdString, name: HomeBackupName }),
+    z.object({ deleted: z.literal(true) }),
+    'home_backups',
+  ),
+
+  /* The home, for everyone on the Home box. */
+  overview: home(Nothing, Overview),
+  room: home(z.object({ room: RoomId }), RoomPage),
+  devices: home(DevicesInput, DevicesList),
+  device: home(z.object({ device: DeviceId }), DevicePage),
+  history: home(HistoryInput, History),
+  energy: home(Nothing, Energy),
+  compare: home(CompareInput, Compare),
+  'shadow.week': home(Nothing, ShadowWeek),
+  widget: { ...home(z.object({ ref: HomeWidgetRef }), HomeWidgetView), screens: true },
+
+  /* Setting the home up: admins and the owner. */
+  'compare.homeIsRight': {
+    ...read(z.object({ difference: DifferenceId }), z.object({ difference: Difference, day: CompareDay })),
+    ...admin,
+    changes: 'home_records',
+  },
+  'import.preview': { ...read(ImportPreviewInput, ImportPreview), ...admin },
+  'import.commit': {
+    ...read(z.object({ preview: PreviewId }), z.object({ added: Count, rooms: Count })),
+    ...admin,
+    changes: 'home_records',
+  },
+  settings: { ...read(Nothing, HomeBoxSettings), ...admin },
+  sources: { ...read(Nothing, HomeSources), ...admin },
+  homeAssistant: { ...read(Nothing, HomeAssistantConnection), ...admin },
+  'homeAssistant.set': {
+    ...read(HomeAssistantSetInput, HomeAssistantConnection),
+    ...admin,
+    changes: 'home_records',
+  },
+  'sources.set': { ...read(SourceSettings, HomeSources), ...admin, changes: 'home_records' },
+  'compare.mapping': { ...read(MappingInput, Mapping), ...admin },
+  'compare.map': {
+    ...read(MapInput, z.object({ mapped: Count, unmapped: Count })),
+    ...admin,
+    changes: 'home_records',
+  },
+  'shadow.check': { ...read(Nothing, ShadowCheck), ...admin },
+
+  /* Yourself. */
+  me: read(Nothing, You),
+  'me.rename': { ...read(z.object({ name: Name }), You), changes: 'people' },
+  'me.ways.rename': { ...read(z.object({ way: WayInId, name: Name }), You), changes: 'people' },
+  /** Take away one of your own ways in; not the one this session came in by. */
+  'me.ways.remove': { ...read(z.object({ way: WayInId }), You), changes: 'people' },
+  'me.passkey.begin': read(Nothing, PasskeyBegin),
+  'me.passkey.add': {
+    ...read(
+      z.object({ name: Name, rpId: z.enum(HOME_PASSKEY_RP_IDS), registration: PasskeyRegistration }),
+      z.object({ way: OwnWayIn }),
+    ),
+    changes: 'people',
+  },
+  /** Leave the Home box: every way in goes. The owner can't (`only_owner`). */
+  'me.leave': { ...read(Nothing, z.object({ left: z.literal(true) })), changes: 'people' },
+  /** Who is on the Home box; the owner sees each person's ways in too. */
+  people: read(Nothing, People),
+
+  /* The owner's. */
+  'people.role': {
+    ...read(z.object({ person: PersonId, role: GivenRole }), PersonRow),
+    ...owner,
+    changes: 'people',
+  },
+  'people.remove': {
+    ...read(z.object({ person: PersonId }), z.object({ removed: z.literal(true) })),
+    ...owner,
+    changes: 'people',
+  },
+  /** Remove one of someone's ways in: a link, a phone, a browser, a passkey. Their other ways stay. */
+  'people.ways.remove': {
+    ...read(z.object({ person: PersonId, way: WayInId }), z.object({ removed: z.literal(true) })),
+    ...owner,
+    changes: 'people',
+  },
+  /** Set what a linked Whombat may do. */
+  'people.jobs': {
+    ...read(z.object({ way: WayInId, jobs: LinkJobs }), z.object({ way: WayInId, jobs: LinkJobs })),
+    ...owner,
+    changes: 'people',
+  },
+  invites: { ...read(Nothing, z.object({ invites: z.array(InviteRow).max(HOME_INVITES_MAX) })), ...owner },
+  /** An invite to add a way in for someone already here; its code shows this once. */
+  'invites.make': {
+    ...read(InviteMakeInput, z.object({ invite: InviteRow, link: HomeInvite })),
+    ...owner,
+    changes: 'people',
+  },
+  'invites.cancel': {
+    ...read(z.object({ invite: InviteId }), z.object({ cancelled: z.literal(true) })),
+    ...owner,
+    changes: 'people',
+  },
+  joins: { ...read(Nothing, z.object({ joins: z.array(JoinRow).max(HOME_JOINS_WAITING_MAX) })), ...owner },
+  'joins.approve': { ...read(JoinApproval, PersonRow), ...owner, changes: 'people' },
+  'joins.refuse': {
+    ...read(z.object({ join: JoinId }), z.object({ refused: z.literal(true) })),
+    ...owner,
+    changes: 'people',
+  },
+  'recovery.written': {
+    ...read(Nothing, z.object({ recovery: z.literal('written') })),
+    ...owner,
+    changes: 'home_records',
+  },
+  'backup.restore': {
+    ...read(RestoreInput, z.object({ restored: z.literal(true), from: Timestamp })),
+    ...owner,
+    changes: 'home_records',
+  },
+  /** Control, as 1.2: everyone may control, a screen what it shows; only the owner pauses it. */
+  control: { ...read(ControlInput, ControlOutput), screens: true, changes: 'devices' },
+  pause: { ...read(Nothing, PauseState), ...owner },
+  'pause.set': { ...read(PauseSetInput, PauseState), ...owner, changes: 'home_records' },
+  ownLink: { ...read(Nothing, OwnLink), ...owner },
+  'ownLink.set': { ...read(z.object({ on: z.boolean() }), OwnLink), ...owner, changes: 'home_records' },
+} as const satisfies Record<string, HomeCallSpec>;
+
+export type HomeCallName = keyof typeof HOME_CALLS;
+export const HOME_CALL_NAMES = Object.keys(HOME_CALLS) as HomeCallName[];
+export type HomeCallInput<N extends HomeCallName> = z.input<(typeof HOME_CALLS)[N]['input']>;
+export type HomeCallOutput<N extends HomeCallName> = z.output<(typeof HOME_CALLS)[N]['output']>;
+
+export function isHomeCallName(name: string): name is HomeCallName {
+  return Object.hasOwn(HOME_CALLS, name);
+}

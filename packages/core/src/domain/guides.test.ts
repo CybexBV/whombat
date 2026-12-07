@@ -83,7 +83,7 @@ describe('guide cards (AG-02)', () => {
 
   it('are bounded', () => {
     const option = (i: number) => ({ id: `o${i}`, title: `Option ${i}` });
-    const tooMany = { type: 'choices', id: 'x', options: Array.from({ length: 9 }, (_, i) => option(i)) };
+    const tooMany = { type: 'choices', id: 'x', options: Array.from({ length: 17 }, (_, i) => option(i)) };
     expect(GuideBlock.safeParse(tooMany).success).toBe(false);
     expect(GuideBlock.safeParse({ type: 'actions', actions: [] }).success).toBe(false);
     const action = (i: number) => ({ id: `a${i}`, label: 'Go' });
@@ -150,6 +150,54 @@ describe('guide cards (AG-02)', () => {
         answer: { actionId: 'provider', optionIds: ['google'], label: 'Google', at: AT },
       }),
     ).toBe('[guide: Connect your email; you chose Google]');
+  });
+
+  it('accepts interactive Picnic product picker cards with images, right-side prices and defaultSelected', () => {
+    const ref = 'eyJjIjoiY29uX3BpY25pYyJ9.abcdefghijklmnop';
+    const card = GuideCard.parse({
+      kind: 'guide',
+      guide: 'picnic',
+      node: 'pick',
+      title: 'This week’s offers on your usuals',
+      body: 'Tick the ones you want in your cart.',
+      state: 'open',
+      blocks: [
+        {
+          type: 'choices',
+          id: 'items',
+          mode: 'multi',
+          defaultSelected: ['i0'],
+          submitLabel: 'Add selected to cart',
+          options: [
+            {
+              id: 'i0',
+              title: 'Becel Original',
+              description: '500 g · Usually €3.49',
+              image: { thing: 'connection:con_picnic_1', ref, alt: 'Becel Original' },
+              right: '€3.49 · ×2',
+              badge: { label: '1+1 gratis', tone: 'ok' },
+            },
+          ],
+        },
+        {
+          type: 'actions',
+          actions: [{ id: 'picnic_skip', label: 'Not now', style: 'quiet' }],
+        },
+      ],
+      picnicCart: {
+        connectionId: 'con_picnic_1',
+        items: [{ optionId: 'i0', productId: 's1001', name: 'Becel Original', count: 2 }],
+      },
+    });
+    expect(guideCardLabel(card)).toBe('PICNIC');
+    expect(card.blocks[0]?.type === 'choices' && card.blocks[0].defaultSelected).toEqual(['i0']);
+    expect(card.picnicCart?.items).toHaveLength(1);
+    expect(
+      GuideActBody.safeParse({
+        actionId: 'items',
+        optionIds: Array.from({ length: 12 }, (_, i) => `i${i}`),
+      }).success,
+    ).toBe(true);
   });
 });
 

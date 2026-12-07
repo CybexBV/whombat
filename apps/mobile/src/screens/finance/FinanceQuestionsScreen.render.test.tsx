@@ -98,7 +98,7 @@ describe('Finance questions on the phone', () => {
     // Ready bookings first, with Book and Book all.
     expect(kind()).toBe(t('finance.kind.ready'));
     expect(phone.texts()).toContain('Acme Supplies B.V. · 2027-0412');
-    expect(phone.texts()).toContain(t('finance.q.progress', { n: 1, count: 14 }));
+    expect(phone.texts()).toContain(t('finance.q.progress', { n: 1, count: 15 }));
     await press(t('finance.ready.book'));
     expect(notices.shown).toEqual([tp('finance.q.booked', 1)]);
     // Oldest first, as the web's walk: Acme's invoice went first, Book all books the other two.
@@ -106,8 +106,14 @@ describe('Finance questions on the phone', () => {
     await press((label) => label.startsWith(t('finance.ready.bookAll', { n: '' }).trim()));
     expect(notices.shown.at(-1)).toBe(tp('finance.q.booked', 2));
 
-    // Then the cards that settle the most: the supplier's suggestion, a party's four payments and a business's four
-    // receipts (the older first), then the documents addressed to one person.
+    // Then the cards that settle the most: a supplier's five invoices the bank doesn't show paid, the supplier's
+    // suggestion, a party's four payments and a business's four receipts (the older first), then the documents
+    // addressed to one person. The invoices go in one press, with own money.
+    expect(kind()).toBe(t('finance.kind.invoices'));
+    expect(phone.texts()).toContain('Example Hosting GmbH');
+    expect(labels()).not.toContain(t('finance.paid.cash'));
+    await press(t('finance.paid.ownMoney'));
+    expect(notices.shown.at(-1)).toBe(tp('finance.ig.done', 5));
     expect(kind()).toBe(t('finance.kind.supplier'));
     expect(phone.texts()).toContain(t('finance.supplier.from.invoice_words', { word: 'Hosting' }));
     await press((label) => label.includes('Hosting'));
@@ -189,7 +195,7 @@ describe('Finance questions on the phone', () => {
     const { phone, press, kind } = await draw();
     const first = phone.texts();
     await press(t('finance.q.skip'));
-    expect(phone.texts()).toContain(t('finance.q.progress', { n: 2, count: 14 }));
+    expect(phone.texts()).toContain(t('finance.q.progress', { n: 2, count: 15 }));
     await press(t('finance.q.previous'));
     expect(phone.texts()).toEqual(first);
     expect(kind()).toBe(t('finance.kind.ready'));

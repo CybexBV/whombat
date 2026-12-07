@@ -3,7 +3,9 @@
  * `localStorage['whombat:fixture-finance-payment-rules']`, so the seeded world's other screens stay as they are):
  * Example Trading's monthly phone bill, a printer's card payments and a customer's payments wait as groups, a hosting
  * company that sends invoices has one payment waiting for its invoice and one asking for it, and the owner's rule for the
- * energy company booked three payments and left a much larger one to the owner. Trading's months stay open for them.
+ * energy company booked three payments and left a much larger one to the owner, Whombat paired a server company's card
+ * payment with its booked invoice by itself, and booked the tax office's VAT refund of the last quarter on the answer
+ * its own words make sure of. Trading's months stay open for them.
  * Every name and account is made up (the accounts with fitting check digits). Without the switch the rules' endpoints
  * answer with nothing kept.
  */
@@ -23,6 +25,7 @@ import type {
 } from '@whombat/core';
 import {
   addMonths,
+  DUTCH_TAX_OFFICE_IBANS,
   invoiceAsksOn,
   isTaxOfficeLine,
   monthOf,
@@ -59,6 +62,17 @@ const ENERGY = { name: 'Voorbeeld Energie B.V.', iban: 'NL61RABO0300123456' };
 const HOSTING = { name: 'Voorbeeld Hosting B.V.', iban: 'NL63TRIO0212345678' };
 const CUSTOMER = { name: 'Voorbeeld Klant B.V.', iban: 'NL16BUNQ2034567890' };
 const PARKING = { name: 'Voorbeeld Parkeren B.V.', iban: null };
+/** The server company whose card payment Whombat paired with its booked invoice by itself. */
+const SERVERS = { name: 'Voorbeeld Servers B.V.', invoice: 'VS/2026/118' };
+/** The tax office, whose VAT refund Whombat booked by itself. Its account is public. */
+const TAX_OFFICE = { name: 'Belastingdienst', iban: DUTCH_TAX_OFFICE_IBANS[0] ?? null };
+
+/** The quarter before the one `day` is in, as a period key: `2026-Q3` for a day in October. */
+const quarterBefore = (day: string) => {
+  const q = Math.floor((Number(day.slice(5, 7)) - 1) / 3);
+  const year = Number(day.slice(0, 4));
+  return q === 0 ? `${year - 1}-Q4` : `${year}-Q${q}`;
+};
 
 /** A card payment's words as the bank writes them, the shop's name and place in their own columns. */
 const cardWords = (day: string, time: string, ref: string) =>
@@ -168,6 +182,24 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
     const booked = [-25, -14, -3].map((n, i) =>
       add(`nrg${i}`, shiftDay(today, n), -11_200, ENERGY, 'Termijn energie'),
     );
+    const pairDay = shiftDay(today, -8);
+    const paired = add(
+      'pair0',
+      pairDay,
+      -12_100,
+      { name: null, iban: null },
+      cardWords(pairDay, '11:20', 'I90').replace('VOORBEELD PRINT  ', 'VOORBEELD SERVERS'),
+    );
+    // The tax office's refund of the last quarter's VAT, its quarter in its own words.
+    const refundDay = shiftDay(today, -6);
+    const refundQuarter = quarterBefore(refundDay);
+    const refund = add(
+      'vat0',
+      refundDay,
+      31_200,
+      TAX_OFFICE,
+      `TERUGGAAF NR. 000000000 OB.${refundQuarter.slice(-1)}EKWART${refundQuarter.slice(2, 4)}`,
+    );
     const documentId = addDocument(world, 'statement-payrules.xml', 'application/xml', 'upload', null);
     world.statements.push({
       id: statementId,
@@ -258,6 +290,59 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
         canUndo: true,
       });
     }
+    // The card payment Whombat paired with the server company's booked invoice, as To do's one press books it.
+    const p = addProposal(world, TRADE, 'bank', paired.bookingDate, `${SERVERS.name} · ${SERVERS.invoice}`, [
+      { ...line(bank.accountCode, paired.amount, 'none'), bankLineId: paired.id },
+      { ...line('1600', -paired.amount, 'none'), itemRef: `fcp_fxservers:${SERVERS.invoice}` },
+    ]);
+    p.bankLineId = paired.id;
+    p.madeBy = 'rule';
+    p.origin = { kind: 'pays_item', pairedBy: 'whombat' };
+    p.invoiceNumber = SERVERS.invoice;
+    const entry = addEntry(world, TRADE, paired.bookingDate, 'bank', p.description, p.lines);
+    entry.proposalId = p.id;
+    p.status = 'posted';
+    p.entryId = entry.id;
+    p.approvedAt = STAMP(pairDay);
+    paired.status = 'booked';
+    paired.proposalId = p.id;
+    bookings.unshift({
+      proposalId: p.id,
+      entryId: entry.id,
+      bankLine: { ...paired },
+      paired: { invoiceNumber: SERVERS.invoice },
+      accountName: null,
+      bookedAt: STAMP(pairDay),
+      undone: false,
+      canUndo: true,
+    });
+    // The VAT refund Whombat booked on the answer its own words make sure of.
+    const vat = addProposal(world, TRADE, 'bank', refund.bookingDate, `VAT · ${refundQuarter}`, [
+      { ...line(bank.accountCode, refund.amount, 'none'), bankLineId: refund.id },
+      line('1540', -refund.amount, 'none'),
+    ]);
+    vat.bankLineId = refund.id;
+    vat.madeBy = 'rule';
+    vat.origin = { kind: 'answer', answer: 'vat', vatPeriod: refundQuarter, bookedBy: 'whombat' };
+    const vatEntry = addEntry(world, TRADE, refund.bookingDate, 'bank', vat.description, vat.lines);
+    vatEntry.proposalId = vat.id;
+    vat.status = 'posted';
+    vat.entryId = vatEntry.id;
+    vat.approvedAt = STAMP(refundDay);
+    refund.status = 'booked';
+    refund.proposalId = vat.id;
+    bookings.unshift({
+      proposalId: vat.id,
+      entryId: vatEntry.id,
+      bankLine: { ...refund },
+      answer: { answer: 'vat' },
+      sure: { answer: 'vat', vatPeriod: refundQuarter, refund: true },
+      accountName: null,
+      bookedAt: STAMP(refundDay),
+      undone: false,
+      canUndo: true,
+    });
+    bookings.sort((a, b) => b.bookedAt.localeCompare(a.bookedAt));
   }
 
   /** The party's active rule for a payment, matched on its account, else its name. */
@@ -376,6 +461,8 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
                   ruleBooked: {
                     count: recent.length,
                     since: recent.map((b) => b.bookedAt.slice(0, 10)).sort()[0] as string,
+                    paired: recent.filter((b) => b.paired).length,
+                    sure: recent.filter((b) => b.sure).length,
                   },
                 }
               : {}),

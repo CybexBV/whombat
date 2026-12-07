@@ -17,7 +17,15 @@ export interface AdapterContext {
   fields: Readonly<Record<string, string>>;
   /** The entry's other bases by name (Dropbox's `content`). */
   bases: Readonly<Record<string, string>>;
-  send(req: ConnectionRequest, options?: { truncateAt?: number }): Promise<OutboundResponse>;
+  send(
+    req: ConnectionRequest,
+    options?: { truncateAt?: number; maxBytes?: number },
+  ): Promise<OutboundResponse>;
+  /**
+   * One unauthenticated public-https request under the connection destination policy (used by Picnic's RSC search
+   * client to download public CDN script chunks without ever sending the connection's auth header).
+   */
+  fetchUnsigned?(req: ConnectionRequest, options?: { maxBytes?: number }): Promise<OutboundResponse>;
   /**
    * One UDP datagram to `port` on the connection's host under its destination policy, and the first answer, or null
    * when none came (a console's discovery). Absent where the caller has no network (tests).

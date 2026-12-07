@@ -90,6 +90,7 @@ export * from './notification.js';
 export * from './notify.js';
 export * from './onboarding.js';
 export * from './overview-layout.js';
+export * from './picnic.js';
 export * from './place.js';
 export * from './place-zones.js';
 export * from './plan.js';

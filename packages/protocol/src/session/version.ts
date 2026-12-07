@@ -221,6 +221,33 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * do, many of To do's answers on one card and a file from the owner's Chat into Finance; the web offers *Ask
  * {assistant} to help* on To do only from it.
  *
+ * Minor 112 (`FINANCE_SURE_PAIRS_MINOR`) is a payment Whombat paired with its invoice by itself: what it booked that
+ * way is in `finance.bankRuleBooked` (`paired`, with *Undo*) and counted in To do's `ruleBooked` (`paired`), and a
+ * draft's `pays_item` origin says so (`pairedBy`). Below it those bookings are left out of the list and the count.
+ *
+ * Minor 113 (`FINANCE_INVOICE_GROUPS_MINOR`) is a supplier's invoices the bank's statements show no payment of as one
+ * question: To do's `invoiceGroups`, and `finance.itemAnswers` for invoices with *Later*.
+ *
+ * Minor 114 (`FINANCE_DOCUMENT_STANDING_MINOR`) is an invoice's page saying where it stands in one plain sentence:
+ * `item` on `finance.dossiersGet` (a booked document's open amount, how it was paid, its question and the payment one
+ * press books) and `statementsThrough` on an item's question (the last day the business's bank statements cover).
+ *
+ * Minor 115 (`FINANCE_PAYROLL_TAX_SURE_MINOR`) is payroll tax for the accountant as a sure answer: To do's `sureAnswer`
+ * `for_accountant` / `decide_later` with `tax: 'payroll_tax'` and its period, for payroll tax no payroll run covers.
+ *
+ * Minor 116 (`FINANCE_SURE_TAXES_MINOR`) is a tax payment Whombat booked by itself on the answer its own words make sure
+ * of: what it booked that way is in `finance.bankRuleBooked` (`sure`, with *Undo*) and counted in To do's `ruleBooked`
+ * (`sure`), and a draft's `answer` origin says so (`bookedBy`). Below it those bookings are left out of the list and the
+ * count.
+ *
+ * Minor 118 (`FINANCE_SALARY_TRANSFER_SURE_MINOR`) is a net salary for the accountant and an own transfer with an account
+ * outside Finance as sure answers: To do's `sureAnswer` `for_accountant` / `decide_later` with `tax: 'net_salary'` and
+ * its month, and `own_transfer`; the same as `sure` on what Whombat booked by itself. Below it To do leaves them out and
+ * a booking lists without `sure`.
+ *
+ * Minor 119 (`PICNIC_CARDS_MINOR`) adds interactive Picnic product cards in Chat (`GuideOption.image`/`right`,
+ * `GuideChoicesBlock.defaultSelected`, `GuideCard.picnicCart`, up to 16 options) and signed Picnic product photos.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -252,8 +279,63 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 108 adds Finance's documents with good first guesses (`FINANCE_DOCUMENT_GUESSES_MINOR`).
 // Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
 // Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
+// Minor 112 adds the payments Finance pairs with their invoice by itself (`FINANCE_SURE_PAIRS_MINOR`).
+// Minor 113 adds a supplier's unpaid-looking invoices as one question (`FINANCE_INVOICE_GROUPS_MINOR`).
+// Minor 114 adds where a Finance document stands, in one plain sentence (`FINANCE_DOCUMENT_STANDING_MINOR`).
+// Minor 115 adds payroll tax for the accountant as a sure answer (`FINANCE_PAYROLL_TAX_SURE_MINOR`).
+// Minor 116 adds the tax payments Finance books by itself on their sure answer (`FINANCE_SURE_TAXES_MINOR`).
+// Minor 117 adds Picnic (Beta) and account+2FA Sign in again on `connections.setSecret` (`PICNIC_MINOR`).
+// Minor 118 adds net salaries for the accountant and own transfers as sure answers (`FINANCE_SALARY_TRANSFER_SURE_MINOR`).
+// Minor 119 adds interactive Picnic product cards with product photos in Chat (`PICNIC_CARDS_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 111 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 119 };
+
+/**
+ * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
+ * surely pays a booked invoice's open amount (or a receipt's the owner said the business card paid) is booked without a
+ * press. `finance.bankRuleBooked` lists those bookings beside the rules' (`paired`, with *Undo*), To do's `ruleBooked`
+ * counts them (`paired`), and a draft's `pays_item` origin says so (`pairedBy`). Below it they are left out of the list
+ * and the count, and the origin reads as the owner's *Pays an invoice*.
+ */
+export const FINANCE_SURE_PAIRS_MINOR = 112;
+
+/**
+ * Session protocol minor (major 5) for a supplier's invoices asked together: To do's `invoiceGroups` (one card per
+ * supplier and business for its booked invoices that ask how they were paid and that no payment in the statements may
+ * pay) and `finance.itemAnswers` for those invoices, with *Later* (`later`). Below it every invoice keeps its own row.
+ */
+export const FINANCE_INVOICE_GROUPS_MINOR = 113;
+
+/**
+ * Session protocol minor (major 5) for the tax payments Finance books by itself: a waiting payment to or from the tax
+ * office whose own words make its answer sure (VAT of a period paid or refunded, corporate tax of a year, payroll tax a
+ * payroll run covers, and dividend tax or payroll tax for the accountant) is booked without a press.
+ * `finance.bankRuleBooked` lists those bookings beside the rules' and the pairs (`sure`, the answer it was booked as,
+ * with *Undo*), To do's `ruleBooked` counts them (`sure`), and a draft's `answer` origin says so (`bookedBy`). Below it
+ * they are left out of the list and the count, and the origin reads as the owner's own answer.
+ */
+export const FINANCE_SURE_TAXES_MINOR = 116;
+
+/**
+ * Session protocol minor (major 5) that carries `account` and `challenge` on `connections.setSecret` so stored-only
+ * password+2FA connections like Picnic can sign in again in place.
+ */
+export const PICNIC_MINOR = 117;
+
+/**
+ * Session protocol minor (major 5) for interactive Picnic product cards in Chat (`GuideOption.image`/`right`,
+ * `GuideChoicesBlock.defaultSelected`, `GuideCard.picnicCart`, up to 16 choices) and signed Picnic product thumbnails.
+ */
+export const PICNIC_CARDS_MINOR = 119;
+
+/**
+ * Session protocol minor (major 5) whose apps read two more sure answers, which Whombat also books by itself: a net
+ * salary where no payroll runs in Whombat, for the accountant (`sureAnswer` `for_accountant` / `decide_later` with
+ * `tax: 'net_salary'` and its month), and money between the business and an account of its own outside Finance
+ * (`own_transfer`). To do carries them, and `finance.bankRuleBooked` names them in `sure`. Below it To do leaves such a
+ * line's sure answer out, and a booking of one lists without `sure` (its `answer` still names it).
+ */
+export const FINANCE_SALARY_TRANSFER_SURE_MINOR = 118;
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's
@@ -632,6 +714,22 @@ export const FINANCE_SAME_WAY_MINOR = 100;
  * from this minor: an older box's assistant can't answer To do's questions.
  */
 export const FINANCE_ASSISTANT_HELP_MINOR = 111;
+
+/**
+ * Session protocol minor (major 5) whose box says where an invoice or receipt stands (Whombat finance.md, the document
+ * page): `finance.dossiersGet` sends a booked document's `item` (what is open on it, how and when it was paid, the
+ * question how it was paid and the payment one press books), and an item's question in To do carries
+ * `statementsThrough`, the last day its business's bank statements cover. Below it both are left out and the page says
+ * only what the document itself shows.
+ */
+export const FINANCE_DOCUMENT_STANDING_MINOR = 114;
+
+/**
+ * Session protocol minor (major 5) whose apps read payroll tax for the accountant as a sure answer: To do's `sureAnswer`
+ * `for_accountant` / `decide_later` with `tax: 'payroll_tax'` and its period, for a payroll tax payment that no payroll
+ * run in Whombat covers. Below it such a line gets no sure answer: an older app reads only dividend tax there.
+ */
+export const FINANCE_PAYROLL_TAX_SURE_MINOR = 115;
 
 /**
  * Session protocol minor (major 5) for documents with good first guesses: the supplier choices from car and fuel to

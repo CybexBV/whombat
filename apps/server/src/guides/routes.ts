@@ -47,6 +47,16 @@ export const guideRoutes = [
             params.messageId,
             body,
           );
+    // An interactive Picnic product picker card: ticked items are added to Picnic here before locking the card.
+    const picnic =
+      saved || vault || connect || setting
+        ? undefined
+        : await services.guides.answerPicnicCard(
+            access.burrow.id,
+            access.principal.id,
+            params.messageId,
+            body,
+          );
     await commitAs(ctx, actOnGuide, {
       messageId: params.messageId,
       actionId: body.actionId,
@@ -55,6 +65,7 @@ export const guideRoutes = [
       ...(vault ? { vault } : {}),
       ...(connect ? { connect } : {}),
       ...(setting ? { setting } : {}),
+      ...(picnic ? { picnic } : {}),
     });
     // A turn waiting on the card hears at once (`runner.loginAskWait`).
     if (vault) cardAnswered(services, params.messageId);

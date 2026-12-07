@@ -25,14 +25,14 @@ import {
   gatewayText,
   gatewayUsedBy,
 } from '@whombat/client';
-import { codeSignInOf } from '@whombat/client/connections';
+import { signInAgainOf } from '@whombat/client/connections';
 import { useConnectionTools, useQuietActions, useSetAiGateway, useThingWatch } from '@whombat/client/react';
 import { catalogEntry, thingId as thingIdOf } from '@whombat/core';
 import type { GatewayProvider } from '@whombat/core/domain';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrow, useViewContext } from '../data/BurrowProvider';
-import { connectionDetail, connectionsText } from '../data/connections';
+import { addConnectionText, connectionDetail, connectionsText } from '../data/connections';
 import { quietCopy, quietNote } from '../data/quiet';
 import { showToast } from '../data/toast';
 import { useAgentWords } from '../data/useAgent';
@@ -126,7 +126,7 @@ export function ConnectionScreen({ route, navigation }: Props) {
   // filled in. A connection made with a code (T3 Code's pairing code) signs in again in SIGN-IN, never anew.
   const signInAgain = () => {
     if (!conn) return;
-    if (entry && codeSignInOf(entry)) return setAgainAsked((n) => n + 1);
+    if (entry && signInAgainOf(entry)) return setAgainAsked((n) => n + 1);
     navigation.navigate('Connect', {
       catalogId: conn.catalogId,
       ...(conn.fields.url ? { url: conn.fields.url } : {}),
@@ -165,21 +165,33 @@ export function ConnectionScreen({ route, navigation }: Props) {
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               {model ? <ConnectionLogo logo={model.logo} /> : null}
-              <Text
-                size={25}
-                weight={700}
-                lh={1.15}
-                tracking={-0.02}
-                accessibilityRole="header"
-                style={{ flex: 1 }}
-              >
-                {model?.title ?? title}
-              </Text>
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <Text size={25} weight={700} lh={1.15} tracking={-0.02} accessibilityRole="header">
+                  {model?.title ?? title}
+                </Text>
+                {entry?.beta ? <StatusPill text={addConnectionText(rawLocale).beta} tone="warn" /> : null}
+              </View>
             </View>
             {model ? (
               <Text size={11.5} mono color={theme.colors.mut}>
                 {model.meta}
               </Text>
+            ) : null}
+            {entry?.beta && entry.betaNote ? (
+              <View
+                style={{
+                  marginTop: 6,
+                  padding: 12,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: theme.colors.line,
+                  backgroundColor: theme.colors.sf,
+                }}
+              >
+                <Text size={13} lh={1.45} color={theme.colors.ink2}>
+                  {entry.betaNote}
+                </Text>
+              </View>
             ) : null}
           </View>
 
