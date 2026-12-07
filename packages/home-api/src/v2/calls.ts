@@ -3,8 +3,11 @@
  * it over a link, and what it changes.
  *
  * Two kinds of call. A Whombat answers its own, through Whombat's one session request for Home
- * (`HOME_IN_WHOMBAT.op`): which Home boxes it links for its person, joining one, leaving one, carrying a sealed tunnel,
- * and the sealed backups it keeps. They need no role on a Home box; only the Whombat's own person makes them. The Home
+ * (`HOME_IN_WHOMBAT.op`): which Home boxes it links for its person, the Home boxes waiting on its network, opening a
+ * link its person's app named when it joined, leaving one, carrying a sealed tunnel, and the sealed backups it keeps.
+ * They need no role on a Home box. Anyone signed in to the Whombat may find Home boxes and open tunnels; the rest are
+ * for the Whombat's owner, the person its links are for (`whombatOwner`). Joining itself is the app's, through a
+ * `letters` tunnel or straight on the home network (`join.ts`), never the Whombat's. The Home
  * box answers every other call itself, inside the person's sealed app session, after checking that person's role:
  * a Whombat never passes such a call on for a person. A linked Whombat may ask a few of them over the link, for its
  * screens (`screens`) or its assistant (`agents`), when the owner allowed it that job.
@@ -43,7 +46,7 @@ import {
   Version,
 } from '../common.js';
 import { ControlInput, ControlOutput, PauseSetInput, PauseState } from '../control.js';
-import { BoxHandle, Fingerprint, PairLetters, PeerIdString } from '../pairing.js';
+import { BoxHandle, Fingerprint, PeerIdString } from '../pairing.js';
 import {
   HomeBackups,
   HomeSources,
@@ -51,7 +54,6 @@ import {
   MapInput,
   Mapping,
   MappingInput,
-  RecoveryCode,
   RestoreInput,
   ShadowCheck,
   ShadowWeek,
@@ -90,7 +92,7 @@ const Nothing = z.object({});
 /** The most Home boxes one Whombat links for its person. */
 export const HOME_BOXES_PER_WHOMBAT_MAX = 8;
 
-/** A Home box this Whombat links, or one it proved the letters to and that waits for its owner's yes. */
+/** A Home box this Whombat links, or one its person's app joined that waits for the Home box owner's yes. */
 export const LinkedBox = z.discriminatedUnion('state', [
   z.object({
     state: z.literal('linked'),
@@ -125,24 +127,24 @@ export const JoinFindOutput = z.object({
     .max(8),
 });
 
-export const JoinProveInput = z
-  .object({
-    box: BoxHandle,
-    letters: PairLetters,
-    as: z.enum(['join', 'recover']).default('join'),
-    /** The person's name, for the owner to see. */
-    name: Name,
-    /** What this Whombat is called on the Home box (“Home Whombat”, “Office Whombat”). */
-    device: Name,
-    /** Only to get the Home box back as its owner. */
-    recoveryCode: RecoveryCode.optional(),
-  })
-  .refine((input) => (input.as === 'recover') === (input.recoveryCode !== undefined), {
-    path: ['recoveryCode'],
-    message: 'a recovery code only, and always, to get the Home box back',
-  });
+/** Where a tunnel goes: a Home box showing letters on this Whombat's network, or a Home box it links. */
+export const TunnelOpenInput = z.discriminatedUnion('to', [
+  z.object({ to: z.literal('letters'), box: BoxHandle }),
+  z.object({ to: z.literal('home_box'), box: PeerIdString }),
+]);
 
-export const JoinInviteInput = z.object({ invite: HomeInvite, device: Name });
+/**
+ * The person's app joined a Home box and named this Whombat as its link: the Whombat opens the link (`hello`) and keeps
+ * it once welcomed. The app says where it reached the Home box: on this Whombat's network (by the handle it joined
+ * through) or through the Home box's own Link.
+ */
+export const BoxesAddInput = z.object({
+  box: PeerIdString,
+  via: z.discriminatedUnion('route', [
+    z.object({ route: z.literal('home_network'), handle: BoxHandle }),
+    z.object({ route: z.literal('own_link') }),
+  ]),
+});
 
 export const TunnelSendInput = z.object({ tunnel: TunnelId, seq: SealedSeq, data: SealedData });
 
@@ -183,6 +185,8 @@ export interface HomeCallSpec {
   readonly answeredBy: 'whombat' | 'home_box';
   /** The least role on the Home box that may make it; null for a Whombat's own calls. */
   readonly need: HomeRole | null;
+  /** A Whombat's own call only its owner may make: the person its links are for. */
+  readonly whombatOwner: boolean;
   /** A linked Whombat's screen may ask it over the link, with the `screens` job. */
   readonly screens: boolean;
   /** A linked Whombat's assistant may ask it over the link for the link's person, with the `agents` job. */
@@ -201,6 +205,7 @@ function read<I extends z.ZodType, O extends z.ZodType>(input: I, output: O) {
     output,
     answeredBy: 'home_box' as HomeCallSpec['answeredBy'],
     need: 'member' as HomeCallSpec['need'],
+    whombatOwner: false,
     screens: false,
     agents: false,
     changes: 'nothing' as HomeCallSpec['changes'],
@@ -214,8 +219,9 @@ function whombat<I extends z.ZodType, O extends z.ZodType>(
   input: I,
   output: O,
   changes: HomeCallSpec['changes'] = 'nothing',
+  whombatOwner = true,
 ) {
-  return { ...read(input, output), answeredBy: 'whombat' as const, need: null, changes };
+  return { ...read(input, output), answeredBy: 'whombat' as const, need: null, whombatOwner, changes };
 }
 
 /** What a member reads of the home, which a linked Whombat's assistant may read too. */
@@ -229,17 +235,22 @@ const owner = { need: 'owner' as const };
 export const HOME_CALLS = {
   /* A Whombat's own. */
   boxes: whombat(Nothing, Boxes),
-  'join.find': whombat(Nothing, JoinFindOutput),
-  'join.prove': whombat(JoinProveInput, LinkedBox, 'links'),
-  'join.invite': whombat(JoinInviteInput, LinkedBox, 'links'),
+  'boxes.add': whombat(BoxesAddInput, LinkedBox, 'links'),
+  'join.find': whombat(Nothing, JoinFindOutput, 'nothing', false),
   unlink: whombat(z.object({ box: PeerIdString }), z.object({ unlinked: z.literal(true) }), 'links'),
   'tunnel.open': whombat(
-    z.object({ box: PeerIdString }),
+    TunnelOpenInput,
     z.object({ tunnel: TunnelId, route: z.literal(HomeRoute.enum.whombat) }),
     'tunnel',
+    false,
   ),
-  'tunnel.send': whombat(TunnelSendInput, z.object({ sent: z.literal(true) }), 'tunnel'),
-  'tunnel.close': whombat(z.object({ tunnel: TunnelId }), z.object({ closed: z.literal(true) }), 'tunnel'),
+  'tunnel.send': whombat(TunnelSendInput, z.object({ sent: z.literal(true) }), 'tunnel', false),
+  'tunnel.close': whombat(
+    z.object({ tunnel: TunnelId }),
+    z.object({ closed: z.literal(true) }),
+    'tunnel',
+    false,
+  ),
   /** The Home box's sealed backups this Whombat keeps, with the `backups` job; kept after it unlinks. */
   backups: whombat(z.object({ box: PeerIdString }), HomeBackups),
   'backups.delete': whombat(

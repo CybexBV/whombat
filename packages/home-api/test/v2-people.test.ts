@@ -39,7 +39,15 @@ describe('people and roles', () => {
     for (const name of HOME_CALL_NAMES) {
       const spec = HOME_CALLS[name];
       expect(spec.need === null, name).toBe(spec.answeredBy === 'whombat');
+      if (spec.answeredBy === 'home_box') expect(spec.whombatOwner, name).toBe(false);
     }
+  });
+
+  it('lets anyone signed in to a Whombat find Home boxes and carry tunnels, and only its owner change its links', () => {
+    const open = HOME_CALL_NAMES.filter(
+      (n) => HOME_CALLS[n].answeredBy === 'whombat' && !HOME_CALLS[n].whombatOwner,
+    );
+    expect(open.sort()).toEqual(['join.find', 'tunnel.close', 'tunnel.open', 'tunnel.send']);
   });
 
   it('keeps people, invites, joins, jobs, recovery and the Home box’s own Link to the owner', () => {
@@ -165,6 +173,8 @@ describe('link jobs', () => {
 
   it('lets the Home box ask a link only what its jobs allow, and the time on any link', () => {
     expect(boxAskAllowed('time', [])).toBe(true);
+    // Telling the link's person that someone waits for their yes needs no job: it is for the owner's own Whombat.
+    expect(boxAskAllowed('notify', [])).toBe(true);
     for (const ask of Object.keys(BOX_ASKS) as (keyof typeof BOX_ASKS)[]) {
       const job = BOX_ASKS[ask].job;
       if (job === null) continue;

@@ -22,6 +22,7 @@ import {
 } from '../src/v2/examples.js';
 import {
   AppFrame,
+  CLAIM_JOBS,
   HOME_CALLS,
   HOME_JOIN_CI_TAG,
   HOME_JOIN_CONFIRM_INFO,
@@ -169,9 +170,13 @@ describe('joining', () => {
 
   it('takes an invite only on a Home box with an owner, and without letters', () => {
     const invite = { from: 'joiner', frame: OTHER_JOINS[0] };
+    // Teo's browser is already his way in; only the office Whombat's link is new.
     const done = {
       from: 'home_box',
-      frame: { ...JOIN_RUN.frames[6]?.frame, way: 'hw_teoofficewhombaa' },
+      frame: {
+        ...JOIN_RUN.frames[6]?.frame,
+        link: { way: 'hw_teoofficewhombaa', key: KEYS.teoOfficeWhombat, jobs: [] },
+      },
     };
     expect(walk([JOIN_RUN.frames[0], invite, done] as never).state?.at).toBe('done');
     expect(walk([CLAIM_RUN.frames[0], invite] as never).seen.at(-1)).toBe('out_of_order');
@@ -184,25 +189,90 @@ describe('joining', () => {
   });
 
   it('shows the owner the joiner’s key as the joiner sees it, and records the owner’s yes in her own session', () => {
-    expect(CALL_EXAMPLES.joins.output.joins[0]?.fingerprint).toBe(
-      shortFingerprint(FINGERPRINTS.teoHomeWhombat),
-    );
+    expect(CALL_EXAMPLES.joins.output.joins[0]?.fingerprint).toBe(shortFingerprint(FINGERPRINTS.teoBrowser));
     for (const { frame } of JOIN_RUN.owner) AppFrame.parse(frame);
     const approve = JOIN_RUN.owner.find((f) => f.frame.t === 'call' && f.frame.call === 'joins.approve');
     expect(approve).toBeDefined();
     expect(HOME_CALLS['joins.approve'].need).toBe('owner');
     const done = JOIN_RUN.frames.at(-1)?.frame;
     const approved = CALL_EXAMPLES['joins.approve'].output;
-    expect(done).toMatchObject({ person: approved.person, role: approved.role, way: approved.ways[0]?.way });
+    expect(done).toMatchObject({
+      person: approved.person,
+      role: approved.role,
+      way: approved.ways[0]?.way,
+      link: { way: approved.ways[1]?.way },
+    });
   });
 
-  it('opens the link after the join as the joined person, with the jobs the owner allowed', () => {
-    const [hello, welcome] = JOIN_RUN.link.map(({ frame }) => LinkFrame.parse(frame));
-    expect(hello?.t).toBe('hello');
-    const done = JoinFrameSchema.parse(JOIN_RUN.frames.at(-1)?.frame);
-    expect(done.t).toBe('join_done');
-    if (done.t !== 'join_done') return;
-    expect(welcome).toMatchObject({ t: 'welcome', link: { person: done.person, way: done.way, jobs: [] } });
-    expect(JOIN_RUN.prove.output.state).toBe('waiting_approval');
+  it('lets the joining app be a phone or a browser, never a Whombat', () => {
+    const start = JOIN_RUN.frames[1]?.frame;
+    for (const kind of ['phone', 'browser'])
+      expect(JoinFrameSchema.safeParse({ ...start, joiner: { kind, device: 'Laptop' } }).success).toBe(true);
+    expect(JoinFrameSchema.safeParse({ ...start, joiner: { kind: 'whombat', device: 'W' } }).success).toBe(
+      false,
+    );
+    expect(JoinFrameSchema.safeParse({ ...start, link: null }).success).toBe(true);
+  });
+
+  for (const [what, run] of [
+    ['the claim', CLAIM_RUN],
+    ['the join', JOIN_RUN],
+  ] as const) {
+    describe(`after ${what}`, () => {
+      const start = JoinFrameSchema.parse(run.frames[1]?.frame);
+      const done = JoinFrameSchema.parse(run.frames.at(-1)?.frame);
+      if (start.t !== 'join_start' || done.t !== 'join_done') throw new Error('not a join');
+
+      it('the joiner is the app, carried by the Whombat it names', () => {
+        expect(run.joinerPeerId).not.toBe(start.link?.key);
+        expect(Object.values(KEYS)).toContain(run.joinerPeerId);
+        const open = run.whombat.find((c) => c.call === 'tunnel.open');
+        expect(HOME_CALLS['tunnel.open'].input.parse(open?.input)).toEqual({
+          to: 'letters',
+          box: HOME_BOX.handle,
+        });
+        expect(HOME_CALLS['tunnel.open'].whombatOwner).toBe(false);
+      });
+
+      it('the app opens its own session at once with the key it joined with, no passkey needed', () => {
+        const [ready, hello, welcome] = run.session.map(({ frame }) => AppFrame.parse(frame));
+        expect(ready?.t).toBe('app_ready');
+        expect(hello).toMatchObject({ t: 'app_hello', app: { kind: start.joiner.kind } });
+        expect(hello && 'passkey' in hello).toBe(false);
+        expect(welcome).toMatchObject({
+          t: 'app_welcome',
+          you: { person: done.person, role: done.role },
+          way: done.way,
+        });
+      });
+
+      it('the named Whombat opens the link as the same person, with the jobs the join gave it', () => {
+        expect(done.link?.key).toBe(start.link?.key);
+        const add = run.whombat.find((c) => c.call === 'boxes.add');
+        HOME_CALLS['boxes.add'].input.parse(add?.input);
+        HOME_CALLS['boxes.add'].output.parse(add?.output);
+        expect(HOME_CALLS['boxes.add'].whombatOwner).toBe(true);
+        const [hello, welcome] = run.link.map(({ frame }) => LinkFrame.parse(frame));
+        expect(hello?.t).toBe('hello');
+        expect(welcome).toMatchObject({
+          t: 'welcome',
+          link: { person: done.person, role: done.role, way: done.link?.way, jobs: done.link?.jobs },
+        });
+      });
+    });
+  }
+
+  it('gives the owner’s first link every job and a joiner’s none', () => {
+    const claimed = JoinFrameSchema.parse(CLAIM_RUN.frames.at(-1)?.frame);
+    const joined = JoinFrameSchema.parse(JOIN_RUN.frames.at(-1)?.frame);
+    expect(claimed.t === 'join_done' && claimed.link?.jobs).toEqual(CLAIM_JOBS);
+    expect(joined.t === 'join_done' && joined.link?.jobs).toEqual([]);
+  });
+
+  it('lets a new owner, straight after the claim, add a passkey and invite', () => {
+    const asked = CLAIM_RUN.session.find((f) => f.frame.t === 'call');
+    expect(asked?.frame).toMatchObject({ call: 'me.passkey.begin' });
+    expect(HOME_CALLS['me.passkey.begin'].answeredBy).toBe('home_box');
+    expect(HOME_CALLS['invites.make'].need).toBe('owner');
   });
 });

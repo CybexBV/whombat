@@ -10,7 +10,8 @@
  * `sealed_close`; `tunnel.ts`), and does the jobs the owner allowed it (`LinkJob`): it asks for its screens' widgets as
  * a locked screen (`screens`), its assistant reads Home as the link's person and never more than that person's role
  * (`agents`), a screen controls what it shows (`screens`, as 1.2), it keeps the Home box's sealed backups (`backups`), fetches Home's signed updates (`updates`), and reads
- * Home Assistant for it (`home_assistant`). The Home box asks Whombat the time on any link. The Home box tells Whombat
+ * Home Assistant for it (`home_assistant`). The Home box asks Whombat the time on any link, and the owner's links to
+ * tell the owner someone waits to join (`notify`). The Home box tells Whombat
  * when the owner changes its jobs (`jobs`) and when the owner removes it (`unlinked`); a Whombat leaving says
  * `unlinked` too. A job that is off is refused on both sides (`job_off`).
  *
@@ -27,7 +28,7 @@ import { HomeLiveCarried } from '../live.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
 import { HomeWidgetRef } from '../widgets.js';
 import { HomeError } from './errors.js';
-import { HomeRole, type LinkJob, LinkJobs, PersonId, WayInId } from './people.js';
+import { HomeRole, JoinId, type LinkJob, LinkJobs, PersonId, WayInId } from './people.js';
 import { SealedData, SealedSeq, TunnelClosedWhy, TunnelId } from './tunnel.js';
 
 export { HOME_LINK_CHUNK_BYTES, LinkId } from '../link.js';
@@ -97,6 +98,15 @@ export const BOX_ASKS = {
     }),
   },
   time: { job: null, input: z.object({}), output: z.object({ now: Timestamp }) },
+  /**
+   * Tell the link's person, as a notification from their Whombat, that someone proved the letters and waits for their
+   * yes. The Home box asks it only on the owner's links; the words are the Whombat's, the name the joiner gave.
+   */
+  notify: {
+    job: null,
+    input: z.object({ what: z.literal('join_waiting'), join: JoinId, name: Name, until: Timestamp }),
+    output: z.object({ told: z.boolean() }),
+  },
   'ha.states': {
     job: 'home_assistant',
     input: z.object({ entities: z.array(z.string().min(3).max(255)).min(1).max(HA_STATES_PER_ASK) }),

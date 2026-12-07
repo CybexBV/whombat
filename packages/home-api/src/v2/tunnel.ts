@@ -1,24 +1,54 @@
 /**
- * The sealed tunnel: how a person's app session with the Home box travels when the app can't reach the Home box itself.
+ * How each channel reaches the Home box, and the sealed tunnel that carries an app's channel where the app can't reach
+ * the Home box itself.
  *
- * The app session (`app-session.ts`) is Whombat's secure channel between the app's key and the Home box's key. Over
- * the home network the phone app opens it straight to the Home box. From anywhere else, and always from a browser, it
- * travels as a byte stream inside a tunnel: the app's Whombat carries it over its session and the link (route
- * `whombat`), or the Home box's own Link carries it through Whombat's relay when the owner switched that on (route
- * `own_link`, the same channel as an app's to a Whombat). A carrier sees only sealed bytes, their sizes and times:
- * never who the person is, what they ask or what the Home box answers.
+ * The Home box has three channels, each Whombat's secure channel with its own prologue: the letters (joining,
+ * `join.ts`), the link (a Whombat, `link.ts`) and the app session (a person's app, `app-session.ts`). On the home network
+ * each has a port of its own (`HOME_BOX_PORTS`). The letters keep 1.x's one port, and the Home box's mDNS record names
+ * it, so a 1.x Whombat that tries to pair reaches 2.x's letters and hears the version. Through Whombat's relay, when the owner switched the Home box's own Link
+ * on, one connection carries one channel, named by its first line before the handshake (`homeRelayPreface`).
  *
- * Through a Whombat: the app asks its Whombat `tunnel.open` (naming the Home box by its key), sends its bytes with
- * `tunnel.send`, and gets the Home box's as `sealed` live messages on the topic `homebox:<tunnel>`, which only the
- * session that opened the tunnel may follow; `tunnel.close` or `sealed_closed` ends it. The Whombat passes each piece
- * on over the link (`sealed_open`, `sealed`, `sealed_close`) in order, by `seq`. A Whombat carries tunnels only for
- * the sessions signed in to it, and only to a Home box it has a link with.
+ * Where the app can't reach the Home box (a browser always; a phone away from home), a Whombat carries it as a tunnel:
+ *
+ * - **`letters`**: to a Home box showing letters on the Whombat's home network (by its handle from `join.find`). The
+ *   Whombat connects to its letters port and passes the app's bytes both ways, nothing else. This is how a browser
+ *   joins, and names the Whombat as its link.
+ * - **`home_box`**: to a Home box the Whombat links (by its key). The bytes go over the link (`sealed_open`, `sealed`,
+ *   `sealed_close`) to the Home box's app session.
+ *
+ * The app asks `tunnel.open`, sends with `tunnel.send` and gets the Home box's bytes as `sealed` live messages on the
+ * topic `homebox:<tunnel>`, which only the session that opened the tunnel may follow; `tunnel.close` or
+ * `sealed_closed` ends it. Pieces go on in order by `seq`. A carrier sees only sealed bytes, their sizes and times:
+ * never the letters, who the person is, what they ask or what the Home box answers. Anyone signed in to a Whombat may
+ * open tunnels through it; the Home box checks who they are.
  */
 import { z } from 'zod';
 
 /** A tunnel's id, made by the Whombat that carries it: `tn_` and 16 random bytes, unpadded base64url. */
 export const TunnelId = z.string().regex(/^tn_[A-Za-z0-9_-]{22}$/);
 export type TunnelId = z.infer<typeof TunnelId>;
+
+/** The Home box's channels. */
+export const HomeChannel = z.enum(['letters', 'link', 'app']);
+export type HomeChannel = z.infer<typeof HomeChannel>;
+
+/** Each channel's port on the home network. The letters keep the port 1.x Home boxes use for their one channel. */
+export const HOME_BOX_PORTS: Record<HomeChannel, number> = { letters: 4790, link: 4791, app: 4792 };
+
+/**
+ * Through the relay, the first line the initiator sends before the handshake: `whombat-home/2 <channel>` and a newline.
+ * The Home box reads at most `HOME_RELAY_PREFACE_MAX` bytes, then handshakes with that channel's prologue (which binds
+ * it again) or closes.
+ */
+export const HOME_RELAY_PREFACE_MAX = 32;
+export function homeRelayPreface(channel: HomeChannel): string {
+  return `whombat-home/2 ${HomeChannel.parse(channel)}\n`;
+}
+export function readHomeRelayPreface(line: string): HomeChannel | null {
+  const m = /^whombat-home\/2 ([a-z]+)\n$/.exec(line);
+  const parsed = HomeChannel.safeParse(m?.[1]);
+  return line.length <= HOME_RELAY_PREFACE_MAX && parsed.success ? parsed.data : null;
+}
 
 /** How a sealed app session reaches the Home box. */
 export const HomeRoute = z.enum(['home_network', 'whombat', 'own_link']);

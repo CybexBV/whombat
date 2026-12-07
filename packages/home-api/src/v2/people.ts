@@ -183,7 +183,8 @@ export function readHomeInviteLink(text: string): HomeInvite | null {
 
 /**
  * An invite as the owner sees it in People. An invite is for a person already on the Home box, to add a way in from
- * anywhere: their Whombat at the office, a phone. A new person's first way in is made at home, by the letters.
+ * anywhere. `whombat`: the joining app names a Whombat as a new link (their Whombat at the office); `app`: a new phone or
+ * browser only. A new person's first way in is made at home, by the letters.
  */
 export const InviteRow = z.object({
   invite: InviteId,
@@ -200,10 +201,11 @@ export type InviteRow = z.infer<typeof InviteRow>;
 /** Someone who proved the letters and waits for the owner's yes. */
 export const JoinRow = z.object({
   join: JoinId,
-  /** The name they gave, and what they joined with. */
+  /** The name they gave, the app they joined with, and whether a Whombat of theirs comes along as a link. */
   name: Name,
-  kind: z.enum(['whombat', 'phone']),
-  /** Its key's fingerprint, short, so the owner can check it against the joiner's screen. */
+  kind: z.enum(['phone', 'browser']),
+  link: z.boolean(),
+  /** The app's key's fingerprint, short, so the owner can check it against the joiner's screen. */
   fingerprint: z.string().regex(/^[A-Z2-7]{5}(?: [A-Z2-7]{5}){2}$/),
   at: Timestamp,
   until: Timestamp,

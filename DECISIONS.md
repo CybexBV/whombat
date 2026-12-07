@@ -302,6 +302,7 @@ decision gets a row in the section it belongs to.
 | HOM-55, HOM-56 | Joining is by the letters at home with the owner's yes (the first claims it); invites add a way in for someone already on it, from anywhere. (`home.md`) |
 | HOM-59, HOM-60 | A link is one person's Whombat and does only the jobs the owner allows; removing a person or a link touches nobody else. (`home.md`) |
 | HOM-61…HOM-63 | The Home box's own Link is on only when the owner says so; Whombat holds each link as a file; the apps show a Home box as its own `homebox` entry. (`home.md`) |
+| HOM-64…HOM-66 | The person's app joins and names its Whombat as a link; each channel has its own port; 1.x pairings are claimed again. (`home.md`) |
 
 ## Conversations and behaviour
 

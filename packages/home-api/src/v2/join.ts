@@ -1,6 +1,12 @@
 /**
  * Joining a Home box: by the six letters on its screen at home, or by an owner's invite from anywhere.
  *
+ * **The joiner is always the person's own app** (the phone app or the web app), with its own key: that key becomes the
+ * person's first way in, so the app opens its sealed session (`app-session.ts`) the moment the join is done. An app that
+ * came through a Whombat names that Whombat (`link`: the key its own session with that Whombat showed it), and the Home
+ * box adds it as the same person's link in the same step. A Whombat never joins by itself: it only carries the app's
+ * bytes (a `letters` tunnel, `tunnel.ts`), and once the app's join names it, it opens its link (`boxes.add`).
+ *
  * The Home box always shows letters and announces itself on the home network (`HOME_BOX_MDNS_SERVICE`, state
  * `waiting`). Whoever proves the letters joins:
  *
@@ -11,9 +17,10 @@
  * - **Recovering** (`as: 'recover'`): the letters and the Home box's recovery code make the joiner its owner again,
  *   with a new way in; the owner's old ways in stay until they remove them.
  *
- * An invite (`join_invite`) adds a way in to a person already on the Home box, from anywhere: their Whombat at the
- * office, a new phone. It carries no letters; the code is the secret, and the joiner checks the Home box's key against
- * the invite's before it sends it. So only a person's first way in is made at home.
+ * An invite (`join_invite`) adds a way in to a person already on the Home box, from anywhere: a new phone or browser
+ * (the app's key), their Whombat at the office (`link`), or both. It carries no letters; the code is the secret, and
+ * the joiner checks the Home box's key against the invite's before it sends it. The app may already be one of that
+ * person's ways in; then only the link is new. So only a person's first way in is made at home.
  *
  * The channel is Whombat's secure channel (Noise XX, Ed25519) with 1.x's pairing prologue (`HOME_PAIR_PROLOGUE`), and
  * its first frame is 1.x's `pair_ready`: a 1.x Whombat reads the Home box's major in it and stops with “Whombat must
@@ -106,24 +113,36 @@ export const HomeBoxTxt = z.object({
 });
 export type HomeBoxTxt = z.infer<typeof HomeBoxTxt>;
 
-/** What joins: a Whombat (a link), the phone app, or (by invite only) the web app in a browser. */
+/** The app that joins, its key the one it showed in the channel: the phone app or the web app. */
 export const Joiner = z.object({
-  kind: z.enum(['whombat', 'phone', 'browser']),
-  /** The name of the way in (“Office Whombat”, “Noor’s iPhone”). */
+  kind: z.enum(['phone', 'browser']),
+  /** The name of the way in (“Teo’s iPhone”, “Firefox on the laptop”). */
   device: Name,
 });
+
+/**
+ * The Whombat the app came through, to add as the same person's link: its key as the app's own session with it showed,
+ * and its name on the Home box.
+ */
+export const JoinLink = z.object({ key: PeerIdString, device: Name });
+
+/** The link the join added: its way in and the jobs it starts with. */
+export const JoinedLink = z.object({ way: WayInId, key: PeerIdString, jobs: LinkJobs });
 
 /** The Home box as the joiner learns it once the letters are proved both ways. */
 export const JoinedBox = z.object({ version: Version, api: HomeApiVersion, name: Name });
 
-/** What the joiner is now. A Whombat's `jobs` are what the owner allowed it; a phone's are empty. */
+/**
+ * What the joiner is now: the person, their role, the app's own way in, and the link it named (null without one). The
+ * owner's first link starts with every job, any other with none (`CLAIM_JOBS`).
+ */
 export const JoinDone = z.object({
   t: z.literal('join_done'),
   person: PersonId,
   name: Name,
   role: HomeRole,
   way: WayInId,
-  jobs: LinkJobs,
+  link: JoinedLink.nullable(),
 });
 
 /** Home box → joiner: no join, and why. Then it closes. */
@@ -182,6 +201,7 @@ export const JoinFrame = z.discriminatedUnion('t', [
     /** The person's name as the joiner gives it; the owner may change it when they say yes. */
     name: Name,
     joiner: Joiner,
+    link: JoinLink.nullable(),
   }),
   /** Home box → joiner: its share (`Yb`). */
   z.object({ t: z.literal('join_share'), share: CpaceShare }),
@@ -199,7 +219,7 @@ export const JoinFrame = z.discriminatedUnion('t', [
     api: HomeApiVersion,
     code: InviteCode,
     joiner: Joiner,
-    homeBox: z.object({ key: PeerIdString }).optional(),
+    link: JoinLink.nullable(),
   }),
   JoinDone,
   JoinRefused,
@@ -232,6 +252,7 @@ export interface JoinState {
 }
 export const JOIN_START: JoinState = { at: 'start', as: null, claimed: false };
 
+/** A refusal the Home box may send at any step before the end. */
 const isRefusal = (t: JoinFrame['t']) => t === 'join_refused' || t === 'pair_refused';
 
 /**
@@ -270,7 +291,6 @@ export function joinStep(state: JoinState, from: JoinSide, frame: JoinFrame): Jo
     case 'ready':
       if (t === 'join_start') {
         if (frame.as === 'recover' && !state.claimed) return null;
-        if (frame.joiner.kind === 'browser') return null;
         return go('started', { as: frame.as });
       }
       if (t === 'join_invite') return state.claimed ? go('invited', { as: 'invite' }) : null;

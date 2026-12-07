@@ -1,9 +1,11 @@
 /**
  * Examples of every call, error, live message and frame of Home API 2, from the design's made-up home, now shared:
  *
- * - Mara Okafor owns the Home box. She claimed it with her Whombat at home, which does all its jobs.
- * - Teo Lindqvist joined with the letters and Mara's yes, from his Whombat at home; his Whombat at the office came in
- *   later by Mara's invite. His Whombats only carry his sessions until Mara allows them a job.
+ * - Mara Okafor owns the Home box. She claimed it from her browser through her Whombat at home, which became her link
+ *   and does all its jobs.
+ * - Teo Lindqvist joined with the letters and Mara's yes, from his browser through his Whombat at home, which became
+ *   his link; his Whombat at the office came in later by Mara's invite. His Whombats only carry his sessions until Mara
+ *   allows them a job.
  * - Ines Rahman has no Whombat: she joined with the phone app at home and reaches the Home box through its own Link.
  *
  * `CLAIM_RUN` and `JOIN_RUN` are two whole recorded joins to check an implementation against. Whombat's apps, its box
@@ -41,6 +43,7 @@ export const KEYS = {
   teoOfficeWhombat: '12D3KooWL4jErXWJbtEJbdTyoaTzWVJKXQqns3QBH5QTczcrH1ci',
   inesPhone: '12D3KooWAWgatSRuFFmE4zGbaR6Vn3JSPG3HMgh4pf5zAxpwe4oG',
   teoBrowser: '12D3KooWAeCaWeGnieqcrRQevNQPAJmvscyuU13TZcKQ7BhuDuX9',
+  maraBrowser: '12D3KooWAGFm3Q2rV2FhsFasCK3ZaxRME5vuoN6VxtEpxgp8FLeu',
 } as const;
 /** Their fingerprints, as Whombat's secure channel writes them. */
 export const FINGERPRINTS = {
@@ -48,6 +51,7 @@ export const FINGERPRINTS = {
   teoOfficeWhombat: '7MWQZ-YJOWP-RG57E-4Z35K-TK56N',
   inesPhone: 'VEBX2-NG5LD-MTTZZ-UEM3L-X6V7R',
   teoBrowser: 'OVY6U-23KBC-4NJRO-PDH3Q-4DXPG',
+  maraBrowser: 'DUTDB-I5EHF-DUYDT-ENHEA-XUNW7',
 } as const;
 
 export const PEOPLE = {
@@ -58,6 +62,7 @@ export const PEOPLE = {
 export const WAYS = {
   maraWhombat: 'hw_marawhombataaaaa',
   maraPasskey: 'hw_marapasskeyaaaaa',
+  maraBrowser: 'hw_marabrowseraaaaa',
   teoHomeWhombat: 'hw_teohomewhombataa',
   teoOfficeWhombat: 'hw_teoofficewhombaa',
   teoBrowser: 'hw_teobrowseraaaaaa',
@@ -85,6 +90,16 @@ const maraYou = {
       since: '2026-12-09T10:02:00+01:00',
       lastSeen: AT,
       jobs: ALL_JOBS,
+      thisOne: false,
+    },
+    {
+      way: WAYS.maraBrowser,
+      kind: 'browser',
+      name: 'Firefox at home',
+      key: KEYS.maraBrowser,
+      since: '2026-12-09T10:02:00+01:00',
+      lastSeen: AT,
+      jobs: [],
       thisOne: true,
     },
     {
@@ -119,7 +134,7 @@ const teoRow = {
       lastSeen: '2026-12-12T12:01:00+01:00',
       jobs: [],
     },
-    { way: WAYS.teoBrowser, kind: 'browser', since: '2026-12-11T20:30:00+01:00', lastSeen: null, jobs: [] },
+    { way: WAYS.teoBrowser, kind: 'browser', since: '2026-12-10T19:40:00+01:00', lastSeen: AT, jobs: [] },
   ],
 } as const;
 const inesRow = {
@@ -160,8 +175,9 @@ const inviteRow = {
 const joinRow = {
   join: JOIN_ID,
   name: PEOPLE.teo.name,
-  kind: 'whombat',
-  fingerprint: 'QUUQI DUAPN 4QRHH',
+  kind: 'browser',
+  link: true,
+  fingerprint: 'OVY6U 23KBC 4NJRO',
   at: '2026-12-10T19:31:00+01:00',
   until: '2026-12-10T19:41:00+01:00',
 } as const;
@@ -191,14 +207,8 @@ export const CALL_EXAMPLES = {
       ],
     },
   },
-  'join.prove': {
-    input: {
-      box: HOME_BOX.handle,
-      letters: 'RTWKPA',
-      as: 'join',
-      name: PEOPLE.teo.name,
-      device: 'Home Whombat',
-    },
+  'boxes.add': {
+    input: { box: HOME_BOX.key, via: { route: 'home_network', handle: HOME_BOX.handle } },
     output: {
       state: 'waiting_approval',
       box: HOME_BOX.key,
@@ -206,12 +216,11 @@ export const CALL_EXAMPLES = {
       until: '2026-12-10T19:41:00+01:00',
     },
   },
-  'join.invite': {
-    input: { invite: { box: HOME_BOX.key, code: INVITE_CODE }, device: 'Office Whombat' },
-    output: { ...linkedForTeo, jobs: [], since: '2026-12-11T09:12:00+01:00' },
-  },
   unlink: { input: { box: HOME_BOX.key }, output: { unlinked: true } },
-  'tunnel.open': { input: { box: HOME_BOX.key }, output: { tunnel: TUNNEL, route: 'whombat' } },
+  'tunnel.open': {
+    input: { to: 'home_box', box: HOME_BOX.key },
+    output: { tunnel: TUNNEL, route: 'whombat' },
+  },
   'tunnel.send': { input: { tunnel: TUNNEL, seq: 0, data: SEALED }, output: { sent: true } },
   'tunnel.close': { input: { tunnel: TUNNEL }, output: { closed: true } },
   backups: { input: { box: HOME_BOX.key }, output: backups },
@@ -242,7 +251,10 @@ export const CALL_EXAMPLES = {
   me: { input: {}, output: maraYou },
   'me.rename': { input: { name: 'Mara Okafor' }, output: maraYou },
   'me.ways.rename': { input: { way: WAYS.maraPasskey, name: 'iCloud Keychain' }, output: maraYou },
-  'me.ways.remove': { input: { way: WAYS.maraPasskey }, output: { ...maraYou, ways: [maraYou.ways[0]] } },
+  'me.ways.remove': {
+    input: { way: WAYS.maraPasskey },
+    output: { ...maraYou, ways: [maraYou.ways[0], maraYou.ways[1]] },
+  },
   'me.passkey.begin': {
     input: {},
     output: {
@@ -255,7 +267,7 @@ export const CALL_EXAMPLES = {
   },
   'me.passkey.add': {
     input: { name: 'iCloud Keychain', rpId: 'app.whombat.com', registration: passkeyRegistration },
-    output: { way: maraYou.ways[1] },
+    output: { way: maraYou.ways[2] },
   },
   'me.leave': { input: {}, output: { left: true } },
   people: { input: {}, output: { you: PEOPLE.mara.person, people: [maraRow, teoRow, inesRow] } },
@@ -284,6 +296,13 @@ export const CALL_EXAMPLES = {
       role: 'member',
       since: '2026-12-10T19:40:00+01:00',
       ways: [
+        {
+          way: WAYS.teoBrowser,
+          kind: 'browser',
+          since: '2026-12-10T19:40:00+01:00',
+          lastSeen: null,
+          jobs: [],
+        },
         {
           way: WAYS.teoHomeWhombat,
           kind: 'whombat',
@@ -412,6 +431,13 @@ export const LINK_EXAMPLES = [
   },
   { t: 'chunk', id: 'box-00000002', seq: 0, last: true, data: 'AAEC' },
   { t: 'box_answer', id: 'box-00000002', result: { ok: false, error: { code: 'job_off' } } },
+  {
+    t: 'box_ask',
+    id: 'box-00000003',
+    ask: 'notify',
+    input: { what: 'join_waiting', join: JOIN_ID, name: PEOPLE.teo.name, until: '2026-12-10T19:41:00+01:00' },
+  },
+  { t: 'box_answer', id: 'box-00000003', result: { ok: true, output: { told: true } } },
   { t: 'jobs', jobs: ['screens', 'agents'] },
   { t: 'sealed_open', tunnel: TUNNEL },
   { t: 'sealed', tunnel: TUNNEL, seq: 0, data: SEALED },
@@ -477,20 +503,22 @@ export const APP_EXAMPLES = [
 ] as const;
 
 /**
- * Mara's Whombat claims the Home box: the first join, with no one to ask. The CPace values are a real run with these
- * scalars (as hex), as 1.x's `PAIR_VECTOR`.
+ * Mara's browser claims the Home box through a `letters` tunnel of her Whombat at home, and names that Whombat as her
+ * link: the first join, with no one to ask. The CPace values are a real run with these scalars (as hex), as 1.x's
+ * `PAIR_VECTOR`. After `join_done` her browser opens its app session (`session`) and her Whombat its link
+ * (`boxes.add`, then `link`).
  */
 export const CLAIM_RUN = {
   homeBoxPeerId: HOME_BOX.key,
-  joinerPeerId: KEYS.maraWhombat,
+  joinerPeerId: KEYS.maraBrowser,
   letters: 'KXQMTR',
   pairId: 'sbKztLW2t7i5uru8vb6_wA',
   joinerScalar: '33'.repeat(32),
   homeBoxScalar: '44'.repeat(32),
-  joinerShare: 'hEACAHGbdS1k27qTMpWx0soU0Euzi8UB6SwN5o8OFlk',
-  homeBoxShare: 'GtzWhdWa4NV3KL-or0UB5u6IopQ6tXNrMcmEKABP3lM',
-  joinerConfirm: 'V0zK445gJywDwLyOjY3jCYsYklGeL8KrXEd89_EyNKc',
-  homeBoxConfirm: '7IMQlkEbalRz_KTfDQozPNPDrcmRWW2Og8FEnghDqec',
+  joinerShare: 'IC9h6vpIKcG4MFbAaqJYXyOt8frcgjcn81VinaQjFF0',
+  homeBoxShare: 'VA4RQOUtSPA3vTG-XKSfnqx9M0PwGSH_NYtDrtxBC18',
+  joinerConfirm: 'Yk9R4USTDpup6UXGZGePEyLFBMhuh1Aa_BkC--u2PA4',
+  homeBoxConfirm: 'rJZinh32CTEdn8jlrNwfIxJzo3lYAhBHwVomjPWf1H4',
   frames: [
     {
       from: 'home_box',
@@ -502,19 +530,20 @@ export const CLAIM_RUN = {
         t: 'join_start',
         api: API,
         suite: 'CPACE-RISTR255-SHA512',
-        share: 'hEACAHGbdS1k27qTMpWx0soU0Euzi8UB6SwN5o8OFlk',
+        share: 'IC9h6vpIKcG4MFbAaqJYXyOt8frcgjcn81VinaQjFF0',
         as: 'join',
         name: PEOPLE.mara.name,
-        joiner: { kind: 'whombat', device: 'Home Whombat' },
+        joiner: { kind: 'browser', device: 'Firefox at home' },
+        link: { key: KEYS.maraWhombat, device: 'Home Whombat' },
       },
     },
-    { from: 'home_box', frame: { t: 'join_share', share: 'GtzWhdWa4NV3KL-or0UB5u6IopQ6tXNrMcmEKABP3lM' } },
-    { from: 'joiner', frame: { t: 'join_confirm', confirm: 'V0zK445gJywDwLyOjY3jCYsYklGeL8KrXEd89_EyNKc' } },
+    { from: 'home_box', frame: { t: 'join_share', share: 'VA4RQOUtSPA3vTG-XKSfnqx9M0PwGSH_NYtDrtxBC18' } },
+    { from: 'joiner', frame: { t: 'join_confirm', confirm: 'Yk9R4USTDpup6UXGZGePEyLFBMhuh1Aa_BkC--u2PA4' } },
     {
       from: 'home_box',
       frame: {
         t: 'join_proved',
-        confirm: '7IMQlkEbalRz_KTfDQozPNPDrcmRWW2Og8FEnghDqec',
+        confirm: 'rJZinh32CTEdn8jlrNwfIxJzo3lYAhBHwVomjPWf1H4',
         homeBox: { version: HOME_BOX.version, api: API, name: HOME_BOX.name },
       },
     },
@@ -524,30 +553,124 @@ export const CLAIM_RUN = {
         t: 'join_done',
         ...PEOPLE.mara,
         role: 'owner',
-        way: WAYS.maraWhombat,
+        way: WAYS.maraBrowser,
+        link: { way: WAYS.maraWhombat, key: KEYS.maraWhombat, jobs: ALL_JOBS },
+      },
+    },
+  ],
+  /** What Mara's browser asks her Whombat to carry the letters, and to open her link after `join_done`. */
+  whombat: [
+    {
+      call: 'join.find',
+      input: {},
+      output: {
+        waiting: [
+          {
+            box: HOME_BOX.handle,
+            address: '10.100.20.40',
+            since: '2026-12-09T10:00:00+01:00',
+            claimed: false,
+          },
+        ],
+      },
+    },
+    {
+      call: 'tunnel.open',
+      input: { to: 'letters', box: HOME_BOX.handle },
+      output: { tunnel: TUNNEL, route: 'whombat' },
+    },
+    {
+      call: 'boxes.add',
+      input: { box: HOME_BOX.key, via: { route: 'home_network', handle: HOME_BOX.handle } },
+      output: {
+        state: 'linked',
+        box: HOME_BOX.key,
+        fingerprint: HOME_BOX.fingerprint,
+        name: HOME_BOX.name,
+        version: HOME_BOX.version,
+        api: API,
+        link: { state: 'connected', since: '2026-12-09T10:02:00+01:00' },
+        you: { ...PEOPLE.mara, role: 'owner' },
         jobs: ALL_JOBS,
+        since: '2026-12-09T10:02:00+01:00',
+      },
+    },
+  ],
+  /** Her browser's first app session with its new key, straight after `join_done`: no passkey needed. */
+  session: [
+    {
+      from: 'home_box',
+      frame: {
+        t: 'app_ready',
+        api: API,
+        nonce: NONCE,
+        homeBox: { kind: 'homebox', name: HOME_BOX.name, version: HOME_BOX.version },
+      },
+    },
+    {
+      from: 'app',
+      frame: { t: 'app_hello', api: API, lang: 'en', app: { kind: 'browser', version: '3.270.0' } },
+    },
+    {
+      from: 'home_box',
+      frame: {
+        t: 'app_welcome',
+        api: API,
+        you: { ...PEOPLE.mara, role: 'owner' },
+        way: WAYS.maraBrowser,
+        route: 'whombat',
+      },
+    },
+    { from: 'app', frame: { t: 'call', id: 'call-00000001', call: 'me.passkey.begin', input: {} } },
+    {
+      from: 'home_box',
+      frame: {
+        t: 'result',
+        id: 'call-00000001',
+        result: { ok: true, output: CALL_EXAMPLES['me.passkey.begin'].output },
+      },
+    },
+  ],
+  /** Mara's Whombat opens her link once `boxes.add` names the Home box. */
+  link: [
+    { from: 'whombat', frame: LINK_EXAMPLES[0] },
+    {
+      from: 'home_box',
+      frame: {
+        t: 'welcome',
+        api: API,
+        homeBox: { version: HOME_BOX.version, mode: 'switching', name: HOME_BOX.name },
+        link: { ...PEOPLE.mara, role: 'owner', way: WAYS.maraWhombat, jobs: ALL_JOBS },
       },
     },
   ],
 } as const;
 
 /**
- * Teo's Whombat at home joins the shared Home box, end to end: the letters both ways, the wait, Mara's yes in her own
- * sealed session, the Home box's `join_done`, and the link that opens after it.
+ * Teo's browser joins the shared Home box through his Whombat at home and names it as his link, end to end: the letters
+ * both ways, the wait, Mara's yes in her own sealed session, the Home box's `join_done`, his browser's first app
+ * session, and the link that opens after it.
  */
 export const JOIN_RUN = {
   homeBoxPeerId: HOME_BOX.key,
-  joinerPeerId: KEYS.teoHomeWhombat,
+  joinerPeerId: KEYS.teoBrowser,
   letters: 'RTWKPA',
   pairId: 'wcLDxMXGx8jJysvMzc7P0A',
   joinerScalar: '55'.repeat(32),
   homeBoxScalar: '66'.repeat(32),
-  joinerShare: 'mF4qOU-O8vUQMxuhRyo8LHn6TLlJZsXVIfc5yGOzkz8',
-  homeBoxShare: 'VKES1dKZ1XFyyP3RNCSM_3_HiWlbYtiEm8XqvjGfGTg',
-  joinerConfirm: 'gfYsaOiDAUVq-5GZDOXqVDfIbq3ZnT9LMcCDKcsKdMs',
-  homeBoxConfirm: '_eAPMiwCTZCt8ZezllTm3xTnFqq6Gaggw6jWC8KLgnE',
-  /** What Teo's app asks his Whombat, and what it answers while the owner hasn't said yes. */
-  prove: CALL_EXAMPLES['join.prove'],
+  joinerShare: 'gMuszGT_mpkqMAVjStStDPG6M0JTDS-zyUiD0gb7Ajw',
+  homeBoxShare: 'vI-0MDWB_itkqDoO4WdGc2zE80XzyzoY3U6TZ-ASNz4',
+  joinerConfirm: 'Z01r_R36qLl7eDRpDBPMg-0-Ao0IY7Sk9DXAGC6n7D0',
+  homeBoxConfirm: '8FgsDrDw-_b4-PB-ZZZzd-ieDN7BRGOQu3VOgeFrf8E',
+  /** Teo's browser asks his Whombat for a `letters` tunnel, then to open the link the join named. */
+  whombat: [
+    {
+      call: 'tunnel.open',
+      input: { to: 'letters', box: HOME_BOX.handle },
+      output: { tunnel: TUNNEL, route: 'whombat' },
+    },
+    { call: 'boxes.add', input: CALL_EXAMPLES['boxes.add'].input, output: linkedForTeo },
+  ],
   frames: [
     {
       from: 'home_box',
@@ -559,26 +682,33 @@ export const JOIN_RUN = {
         t: 'join_start',
         api: API,
         suite: 'CPACE-RISTR255-SHA512',
-        share: 'mF4qOU-O8vUQMxuhRyo8LHn6TLlJZsXVIfc5yGOzkz8',
+        share: 'gMuszGT_mpkqMAVjStStDPG6M0JTDS-zyUiD0gb7Ajw',
         as: 'join',
         name: PEOPLE.teo.name,
-        joiner: { kind: 'whombat', device: 'Home Whombat' },
+        joiner: { kind: 'browser', device: 'Firefox on the laptop' },
+        link: { key: KEYS.teoHomeWhombat, device: 'Home Whombat' },
       },
     },
-    { from: 'home_box', frame: { t: 'join_share', share: 'VKES1dKZ1XFyyP3RNCSM_3_HiWlbYtiEm8XqvjGfGTg' } },
-    { from: 'joiner', frame: { t: 'join_confirm', confirm: 'gfYsaOiDAUVq-5GZDOXqVDfIbq3ZnT9LMcCDKcsKdMs' } },
+    { from: 'home_box', frame: { t: 'join_share', share: 'vI-0MDWB_itkqDoO4WdGc2zE80XzyzoY3U6TZ-ASNz4' } },
+    { from: 'joiner', frame: { t: 'join_confirm', confirm: 'Z01r_R36qLl7eDRpDBPMg-0-Ao0IY7Sk9DXAGC6n7D0' } },
     {
       from: 'home_box',
       frame: {
         t: 'join_proved',
-        confirm: '_eAPMiwCTZCt8ZezllTm3xTnFqq6Gaggw6jWC8KLgnE',
+        confirm: '8FgsDrDw-_b4-PB-ZZZzd-ieDN7BRGOQu3VOgeFrf8E',
         homeBox: { version: HOME_BOX.version, api: API, name: HOME_BOX.name },
       },
     },
     { from: 'home_box', frame: { t: 'join_waiting', join: JOIN_ID, until: '2026-12-10T19:41:00+01:00' } },
     {
       from: 'home_box',
-      frame: { t: 'join_done', ...PEOPLE.teo, role: 'member', way: WAYS.teoHomeWhombat, jobs: [] },
+      frame: {
+        t: 'join_done',
+        ...PEOPLE.teo,
+        role: 'member',
+        way: WAYS.teoBrowser,
+        link: { way: WAYS.teoHomeWhombat, key: KEYS.teoHomeWhombat, jobs: [] },
+      },
     },
   ],
   /** What Mara's app sees and says, in her own sealed session, between `join_waiting` and `join_done`. */
@@ -607,7 +737,25 @@ export const JOIN_RUN = {
       },
     },
   ],
-  /** Teo's Whombat opens the link once it holds `join_done`. */
+  /** His browser's first app session with its new key. */
+  session: [
+    { from: 'home_box', frame: APP_EXAMPLES[0] },
+    {
+      from: 'app',
+      frame: { t: 'app_hello', api: API, lang: 'en', app: { kind: 'browser', version: '3.270.0' } },
+    },
+    {
+      from: 'home_box',
+      frame: {
+        t: 'app_welcome',
+        api: API,
+        you: { ...PEOPLE.teo, role: 'member' },
+        way: WAYS.teoBrowser,
+        route: 'whombat',
+      },
+    },
+  ],
+  /** Teo's Whombat opens the link once `boxes.add` names the Home box. */
   link: [
     { from: 'whombat', frame: LINK_EXAMPLES[0] },
     {
@@ -635,14 +783,17 @@ export const JOIN_REFUSALS = [
   { t: 'pair_refused', reason: 'unsupported_version', api: API, whoMustUpdate: 'whombat' },
 ] as const;
 
-/** Teo's office Whombat comes in by Mara's invite, from anywhere; and Mara gets the Home box back. */
+/**
+ * Teo's office Whombat comes in by Mara's invite, from anywhere: his browser, already his way in, names it as a new
+ * link. And Mara gets the Home box back.
+ */
 export const OTHER_JOINS = [
   {
     t: 'join_invite',
     api: API,
     code: INVITE_CODE,
-    joiner: { kind: 'whombat', device: 'Office Whombat' },
-    homeBox: { key: HOME_BOX.key },
+    joiner: { kind: 'browser', device: 'Firefox on the laptop' },
+    link: { key: KEYS.teoOfficeWhombat, device: 'Office Whombat' },
   },
   { t: 'join_recover', recoveryCode: RECOVERY_CODE },
 ] as const;
@@ -650,25 +801,19 @@ export const OTHER_JOINS = [
 /** Inputs every answering side must refuse with `invalid_input`. */
 export const REFUSED = [
   {
-    call: 'join.prove',
-    input: { box: HOME_BOX.handle, letters: 'RTWKPA', as: 'recover', name: 'Mara Okafor', device: 'Phone' },
-    why: 'getting the Home box back takes its recovery code',
+    call: 'boxes.add',
+    input: { box: HOME_BOX.key, via: { route: 'home_network' } },
+    why: 'on the home network the Whombat needs the handle the app joined through',
   },
   {
-    call: 'join.prove',
-    input: {
-      box: HOME_BOX.handle,
-      letters: 'RTWKPA',
-      name: 'Teo',
-      device: 'Home Whombat',
-      recoveryCode: RECOVERY_CODE,
-    },
-    why: 'a recovery code only to get the Home box back',
+    call: 'boxes.add',
+    input: { box: HOME_BOX.handle, via: { route: 'own_link' } },
+    why: 'a link names the key',
   },
   {
-    call: 'join.prove',
-    input: { box: HOME_BOX.handle, letters: 'RTWKPO', name: 'Teo', device: 'W' },
-    why: 'no O',
+    call: 'tunnel.open',
+    input: { to: 'letters', box: HOME_BOX.key },
+    why: 'letters go to a Home box waiting on the network, by its handle',
   },
   { call: 'people.role', input: { person: PEOPLE.teo.person, role: 'owner' }, why: 'there is one owner' },
   { call: 'joins.approve', input: { join: JOIN_ID, role: 'owner' }, why: 'nobody joins as owner' },
@@ -693,7 +838,12 @@ export const REFUSED = [
     input: { tunnel: TUNNEL, seq: 0, data: 'A'.repeat(43_696) },
     why: 'a piece is at most 32 KiB',
   },
-  { call: 'tunnel.open', input: { box: HOME_BOX.handle }, why: 'a tunnel names the Home box by its key' },
+  {
+    call: 'tunnel.open',
+    input: { to: 'home_box', box: HOME_BOX.handle },
+    why: 'a linked Home box by its key',
+  },
+  { call: 'tunnel.open', input: { box: HOME_BOX.key }, why: 'a tunnel says where it goes' },
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

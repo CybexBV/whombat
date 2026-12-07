@@ -15,13 +15,17 @@ import {
   answerHello,
   HOME_API,
   HOME_APP_PROLOGUE,
+  HOME_BOX_PORTS,
   HOME_LETTERS_PROLOGUE,
   HOME_LINK_PROLOGUE as HOME_LINK_PROLOGUE_2,
+  HOME_RELAY_PREFACE_MAX,
   HomeAnswer,
   HomeBoxTxt,
+  homeRelayPreface,
   JoinFrame,
   LinkFrame,
   readAppReady,
+  readHomeRelayPreface,
   readReady,
 } from '../src/v2/index.js';
 
@@ -135,5 +139,21 @@ describe('Home API 2 and 1.x refuse each other cleanly', () => {
     expect(LinkFrame1.safeParse(FROM_1X.personAsk).success).toBe(true);
     expect(LinkFrame.safeParse(FROM_1X.personAsk).success).toBe(false);
     expect(LINK_1.some((f) => f.t === 'ask')).toBe(true);
+  });
+
+  it('keeps the letters on 1.x’s port, so a 1.x Whombat that pairs hears the version, and gives each channel its own', () => {
+    expect(HOME_BOX_PORTS.letters).toBe(4790);
+    expect(new Set(Object.values(HOME_BOX_PORTS)).size).toBe(3);
+  });
+
+  it('names the channel in one short first line through the relay, and refuses any other', () => {
+    for (const channel of ['letters', 'link', 'app'] as const) {
+      const line = homeRelayPreface(channel);
+      expect(line.length).toBeLessThanOrEqual(HOME_RELAY_PREFACE_MAX);
+      expect(readHomeRelayPreface(line)).toBe(channel);
+    }
+    expect(readHomeRelayPreface('whombat-home/1 link\n')).toBeNull();
+    expect(readHomeRelayPreface('whombat-home/2 shell\n')).toBeNull();
+    expect(readHomeRelayPreface('whombat-home/2 app')).toBeNull();
   });
 });

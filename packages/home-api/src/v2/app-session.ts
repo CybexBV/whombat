@@ -26,7 +26,7 @@ import { HomeRole, PersonId, WayInId } from './people.js';
 import { HomeRoute } from './tunnel.js';
 
 export const HOME_APP_PROLOGUE = 'whombat-home-app/2';
-/** On the home network the phone app opens the session as a WebSocket at this path, on the port mDNS gives. */
+/** On the home network the phone app opens the session as a WebSocket at this path, on `HOME_BOX_PORTS.app`. */
 export const HOME_APP_WS_PATH = '/app';
 
 const B64U = (max: number) =>
