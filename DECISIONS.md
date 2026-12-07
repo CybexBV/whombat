@@ -323,7 +323,7 @@ decision gets a row in the section it belongs to.
 | HOM-17, HOM-18 | Home's widgets show on Screens, and doors and gates open from a screen only once it is unlocked. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
 | HOM-22…HOM-24, HOM-26 | Home's section: Rooms, Devices, Energy and Compare at `/home`, with controls that show what the device reports, drawn alike on web and phone. (`home.md`) |
-| HOM-27…HOM-29, HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds. (`home.md`) |
+| HOM-27…HOM-29, HOM-31 | Room screens: Home widgets are `homebox:` panels asked per screen (with real id, lock state and shown widgets), controlled via `screen.control`. (`home.md`) |
 | HOM-32, HOM-34…HOM-37 | A Home box is set up from Whombat; backups open with a recovery code and outlive unlinking. (`home.md`) |
 | HOM-38…HOM-40 | Whombat keeps the Home box's backups unread at its backup place and relays its updates. (`home.md`) |
 | HOM-43 | Support runs Bring in's and Compare's Home Assistant reads on the box through the root socket, read only, never a token. (`home.md`) |

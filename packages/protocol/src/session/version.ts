@@ -287,7 +287,8 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 117 adds Picnic (Beta) and account+2FA Sign in again on `connections.setSecret` (`PICNIC_MINOR`).
 // Minor 118 adds net salaries for the accountant and own transfers as sure answers (`FINANCE_SALARY_TRANSFER_SURE_MINOR`).
 // Minor 119 adds interactive Picnic product cards with product photos in Chat (`PICNIC_CARDS_MINOR`).
-// Minor 121 adds Home control from screens (`screen.control`, per-screen ids/lock state and drawn Homebox controls).
+// Minor 120 adds Home API 2 on Whombat: its own Home calls, sealed tunnels and per-person links (`HOME_V2_MINOR`).
+// Minor 121 adds Home control from screens (`screen.control`, per-screen ids/lock state and drawn Homebox controls; `HOME_SCREEN_CONTROL_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 121 };
 
