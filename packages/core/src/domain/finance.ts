@@ -601,6 +601,11 @@ export const FinanceDossierSummary = z.object({
    * refuses *The fields are right* for it (from FINANCE_RECEIPTS_MINOR; absent otherwise).
    */
   typeFirst: z.boolean().optional(),
+  /**
+   * The version this read saw, on To do's rows (from FINANCE_DOCUMENT_GUESSES_MINOR): a row's *Private* sends it back, so
+   * it acts only on the document as the owner saw it and is refused once it changed. Absent elsewhere.
+   */
+  version: z.number().int().min(1).optional(),
   createdAt: z.string(),
 });
 export type FinanceDossierSummary = z.infer<typeof FinanceDossierSummary>;
