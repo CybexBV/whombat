@@ -295,6 +295,7 @@ decision gets a row in the section it belongs to.
 | HOM-27…HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds; unpairing takes them off the screens. (`home.md`) |
 | HOM-32…HOM-37 | A Home box is set up from Whombat, Bring in reads Home Assistant three ways, backups open with a recovery code and outlive unpairing. (`home.md`) |
 | HOM-38…HOM-42 | Whombat keeps the Home box's backups unread at its backup place, relays its updates, reads Home Assistant for it and sends Bring in's summary. (`home.md`) |
+| HOM-43 | Support runs Bring in's and Compare's Home Assistant reads on the box through the root socket, read only, never a token. (`home.md`) |
 
 ## Conversations and behaviour
 
