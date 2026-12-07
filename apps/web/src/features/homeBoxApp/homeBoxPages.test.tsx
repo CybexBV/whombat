@@ -1,5 +1,5 @@
 /**
- * A shared Home box's People page, Add a box and a Whombat's Whombat Home links (docs/decisions/home.md), against the
+ * A shared Home box's People page, its owner's Control switch, Add a box and a Whombat's Whombat Home links (docs/decisions/home.md), against the
  * fixture world's made-up Home box (`@whombat/client/home-box-app/fake`), seen by its owner or a member. Words come from
  * the shared tree, so rewording doesn't mean editing these.
  */
@@ -16,6 +16,7 @@ import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { AddBoxDialog } from './AddBoxDialog';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
+import { HomeBoxSettingsPage } from './HomeBoxSettingsPage';
 import { HomePeoplePage } from './HomePeoplePage';
 import { WhombatHomeLinks } from './WhombatHomeLinks';
 
@@ -118,6 +119,41 @@ describe('People on a shared Home box', () => {
     expect(document.querySelector('[data-home-joins]')).toBeNull();
     expect(document.querySelector('[data-home-invites]')).toBeNull();
     expect(screen.getByRole('button', { name: W.people.leave })).toBeTruthy();
+  });
+});
+
+describe('Control on a shared Home box', () => {
+  const controlRow = () => document.querySelector('[data-home-box-row="control"]') as HTMLElement | null;
+
+  it('lets its owner pause all control in its own Settings', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    const row = await waitFor(() => {
+      const found = controlRow();
+      if (!found) throw new Error('no Control row yet');
+      return found;
+    });
+    const sw = within(row).getByRole('switch');
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    await user.click(sw);
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'));
+  });
+
+  it('gives a member no Control switch', async () => {
+    renderIn(
+      services('member'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    // Once the Home box has said the role, a member's settings are drawn: no Control row among them.
+    await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
+    expect(controlRow()).toBeNull();
   });
 });
 

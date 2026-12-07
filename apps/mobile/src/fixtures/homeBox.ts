@@ -3,7 +3,7 @@
  * on a made-up home network, so Settings → Whombat Home pairs, refuses wrong letters and unpairs without one, and the
  * Home section reads its made-up home. It starts with one Home box showing `KXQ MTR` (the demo has no screen to read
  * them from, so the sheet says them). Settings → Whombat Home takes `?homeBox=<world>`
- * (`whombat://settings/homebox?homeBox=paired`) to start over in another world: `waiting`, `paired`, `unreachable` or
+ * (`whombat://settings/homebox?homeBox=paired`) to start over in another world: `waiting`, `paired`, `paused`, `unreachable` or
  * `none`. There is no session to carry its live messages: `subscribeLive` hands them to the Home screens, which put
  * them in the query cache as the session's would. Pure TypeScript.
  */

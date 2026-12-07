@@ -815,3 +815,30 @@ button.rowAction:focus-visible {
     font-size: 24px;
   }
 }
+
+/* The owners' Control switch: a row of its own at the top, amber while control is paused. */
+.controlRow {
+  grid-template-columns: 180px minmax(0, 1fr) auto;
+  align-items: center;
+  background: var(--sel);
+}
+
+.controlPaused {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+}
+
+.rowLead {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .controlRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+
+  .controlRow > .rowLabel {
+    grid-column: 1 / -1;
+  }
+}

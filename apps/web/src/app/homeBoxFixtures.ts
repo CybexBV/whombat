@@ -2,7 +2,8 @@
  * Whombat Home in fixture mode (docs/decisions/home.md): the made-up Home box of `@whombat/client/home-box/fake` on the
  * fixture session, so Settings → Whombat Home pairs, refuses wrong letters and unpairs without a Home box.
  * `VITE_FIXTURE_HOMEBOX` (option `homeBox`, or `localStorage['whombat:fixture-homebox']` for the visual suite) picks
- * the world: `waiting` (the default: one Home box showing `KXQ MTR`), `paired`, `unreachable` or `none`. In development
+ * the world: `waiting` (the default: one Home box showing `KXQ MTR`), `paired` (switching, at Home API 1.2), `paused`
+ * (an owner paused control), `unreachable` or `none`. In development
  * the Home box is `window.__WHOMBAT_HOME_BOX__` (`letters()`, `unpairOnBox()`, `setOnNetwork(false)`).
  */
 import {

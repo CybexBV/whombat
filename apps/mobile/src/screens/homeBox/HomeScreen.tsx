@@ -3,7 +3,8 @@
  * a place everyone on this Whombat has while a Home box is paired. Its title with the Home box's state, the row of
  * Rooms · Devices · Energy · Compare (Compare's count of today's differences to explain in amber), then the tab's
  * content. Everything is read from the Home box through this Whombat and kept current by its live messages while the
- * page is open; nothing here switches anything. Unpaired while open, the page says so and nothing of Home stays.
+ * page is open. While an owner paused control, every tab starts with the pause card. Unpaired while open, the page says
+ * so and nothing of Home stays.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
@@ -33,6 +34,7 @@ import { PlacesButton } from '../../ui/places';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { CompareTab } from './CompareTab';
+import { HomePauseCard, useHomeControls } from './controls';
 import { DevicesTab } from './DevicesTab';
 import { EnergyTab } from './EnergyTab';
 import {
@@ -65,6 +67,7 @@ export function HomeScreen({ navigation, route }: Props) {
   useHomeLive(here);
   const box = here.box;
   const overview = useHomeOverview(here.api, box !== null);
+  const { ctx, controls, card } = useHomeControls(here, o);
   const tabs = homeTabsView(overview.data, o);
   const asked = homeTabOf(route.params?.tab);
   const tab: HomeTab = tabs.some((x) => x.id === asked) ? asked : 'rooms';
@@ -141,6 +144,14 @@ export function HomeScreen({ navigation, route }: Props) {
               label={w.tabs.label}
               onPick={(id) => navigation.setParams({ tab: id })}
             />
+            <HomePauseCard
+              card={card}
+              onSettings={() =>
+                inBox
+                  ? navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })
+                  : navigation.navigate('SettingsHomeBox')
+              }
+            />
             {inBox ? null : <HomeUnreachableLine box={box} o={o} />}
             {tab === 'rooms' ? (
               <RoomsTab
@@ -151,12 +162,13 @@ export function HomeScreen({ navigation, route }: Props) {
                     ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
                     : undefined
                 }
+                switching={ctx.switching}
                 o={o}
               />
             ) : tab === 'devices' ? (
               <DevicesTab api={here.api} valuesInAll={overview.data?.values ?? null} open={open} o={o} />
             ) : tab === 'energy' ? (
-              <EnergyTab api={here.api} open={open} o={o} />
+              <EnergyTab api={here.api} open={open} ctx={ctx} controls={controls} o={o} />
             ) : (
               <CompareTab
                 api={here.api}

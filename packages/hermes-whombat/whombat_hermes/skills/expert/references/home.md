@@ -21,6 +21,12 @@ from their own phone, browser or Whombat.
 - A person's Whombat linked to the Home box can do jobs the owner allows: keep its sealed backups, fetch its updates,
   show its widgets on screens, let you read the home for that person.
 - Removing someone, or one of their ways in, touches nobody else.
+- Everyone on the Home box switches lights, dims them, moves blinds (Stop stops one), opens floor heating valves and
+  sets thermostats, from a room's rows, a device's Set it here and Energy (the car charger, the Victron). A change shows
+  only once the device confirms it (“Waiting…” until then). Home Assistant still runs beside it, so its automations may
+  change something back; the row then says who set what and that something else changed it.
+- The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
+  every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
 
 ## Where it is
 
@@ -42,3 +48,6 @@ from their own phone, browser or Whombat.
 - “I don't see the Home box in my menu” → the person hasn't joined it from this device or one of their Whombats, or
   their join is still waiting.
 - “Whombat needs an update before it can carry Whombat Home” → that Whombat is older than Home 2; update it.
+- “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
+  in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
+  device didn't report back.

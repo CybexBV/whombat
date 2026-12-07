@@ -1,0 +1,477 @@
+/**
+ * Home's controls (docs/design-handoff/home-controls/): a switch, a slider, minus and plus, a blind's Stop and a row
+ * of choices, the line under a value and the note under a row, and the card every Home page starts with while control
+ * is paused. A control never shows ahead of the device: what was asked stays hollow until the device reports it.
+ */
+
+import { Link } from '@tanstack/react-router';
+import {
+  type HomeChoicesView,
+  type HomeControlContext,
+  type HomeControlLine,
+  type HomeControlNote,
+  type HomeControlView,
+  type HomePauseCardView,
+  type HomeSliderView,
+  type HomeStepperView,
+  type HomeStopView,
+  type HomeSwitchView,
+  type HomeValueControlRowView,
+  type PairedBox,
+  type PauseState,
+  snapToRange,
+} from '@whombat/client/home-box';
+import { useHomeControl, useHomeControlRefusals } from '@whombat/client/home-box/react';
+import { ArrowLeftRight, Pause, Square, TriangleAlert } from 'lucide-react';
+import {
+  createContext,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useContext,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import { Modal, ModalTitle } from '../../components/Modal';
+import { useHomeApi, useHomeBase } from '../homeBoxApp/context';
+import c from './HomeControls.module.css';
+import styles from './HomeSection.module.css';
+
+type Actions = ReturnType<typeof useHomeControl>;
+
+interface HomeControls {
+  ctx: HomeControlContext;
+  act: Actions;
+}
+
+const NOTHING: Actions = { tap() {}, drag() {}, release() {}, step() {} };
+const WATCHING: HomeControls = { ctx: { switching: false, paused: false, reachable: true }, act: NOTHING };
+
+const ControlsContext = createContext<HomeControls>(WATCHING);
+
+/**
+ * What every Home page's controls share: whether the Home box switches (1.2, `switching`), whether control is paused,
+ * whether the Home box answers, who is looking, and one sender, so the pace per device holds across the page.
+ */
+export function HomeControlsProvider({
+  box,
+  pause,
+  me,
+  children,
+}: {
+  box: PairedBox;
+  pause: PauseState | null | undefined;
+  me: string | null;
+  children: ReactNode;
+}) {
+  const homeBox = useHomeApi();
+  const refusals = useHomeControlRefusals();
+  const act = useHomeControl(homeBox, me);
+  const switching = box.mode === 'switching';
+  const paused = pause?.paused === true;
+  const reachable = box.link.state === 'connected';
+  const value = useMemo<HomeControls>(
+    () => ({ ctx: { switching, paused, reachable, me, refusals }, act }),
+    [switching, paused, reachable, me, refusals, act],
+  );
+  return <ControlsContext.Provider value={value}>{children}</ControlsContext.Provider>;
+}
+
+export function useHomeControls(): HomeControls {
+  return useContext(ControlsContext);
+}
+
+/* The pause ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * The calm amber card under every Home page's header while control is paused; those who may turn it back on get
+ * Settings: the shared Home box's own, or Settings → This Whombat → Whombat Home for a Whombat's own Home.
+ */
+export function PauseCard({ view }: { view: HomePauseCardView }) {
+  const base = useHomeBase();
+  const shared = base !== '/home';
+  return (
+    <section className={cx(styles.card, c.pause)} data-home-paused="">
+      <span className={cx(styles.ic, c.pauseIcon)} aria-hidden="true">
+        <Icon icon={Pause} size={18} />
+      </span>
+      <div className={c.pauseText}>
+        <b className={c.pauseTitle}>{view.title}</b>
+        <small className={c.pauseLine}>{view.line}</small>
+      </div>
+      {view.settings ? (
+        <Link
+          to={(shared ? `${base}/settings` : '/settings') as never}
+          {...(shared ? {} : { search: { tab: 'homebox' } as never })}
+          className={cx(styles.btn, c.pauseBtn)}
+        >
+          {view.settings}
+        </Link>
+      ) : null}
+    </section>
+  );
+}
+
+/* Under a value, under a row ------------------------------------------------------------------------------------- */
+
+/** The line under a value: waiting, on its way, not confirmed, refused. A polite live region, there even when empty. */
+export function ControlLineText({ line, fallback }: { line: HomeControlLine | null; fallback?: ReactNode }) {
+  return (
+    <small className={cx(c.line, line?.warn && c.warn)} aria-live="polite" data-home-control-line="">
+      {line ? (
+        <>
+          {line.busy ? <span className={c.spin} aria-hidden="true" /> : null}
+          {line.text}
+        </>
+      ) : (
+        fallback
+      )}
+    </small>
+  );
+}
+
+/** The note under a row: something else changed what Whombat set, or the device didn't report back. */
+export function ControlNoteText({ note }: { note: HomeControlNote }) {
+  return (
+    <p className={cx(c.note, note.kind === 'not_confirmed' && c.noteWarn)} data-home-control-note={note.kind}>
+      <Icon icon={note.kind === 'not_confirmed' ? TriangleAlert : ArrowLeftRight} size={15} />
+      <span>{note.text}</span>
+    </p>
+  );
+}
+
+/** Why a greyed control can't be used, read with its name. */
+function Why({ id, text }: { id: string; text: string | null }) {
+  return text ? (
+    <span id={id} className={c.srOnly}>
+      {text}
+    </span>
+  ) : null;
+}
+
+/* The controls --------------------------------------------------------------------------------------------------- */
+
+export function ControlView({ control }: { control: HomeControlView }) {
+  switch (control.kind) {
+    case 'switch':
+      return <ControlSwitch view={control} />;
+    case 'slider':
+      return <ControlSlider view={control} />;
+    case 'stepper':
+      return <ControlStepper view={control} />;
+    case 'choices':
+      return <ControlChoices view={control} />;
+  }
+}
+
+/** On or off: lit orange for a light, green for anything else; outlined with a hollow knob while it waits. */
+export function ControlSwitch({ view }: { view: HomeSwitchView }) {
+  const { act } = useHomeControls();
+  const whyId = useId();
+  const shown = view.want ?? view.on;
+  return (
+    <>
+      <button
+        type="button"
+        role="switch"
+        className={cx(c.toggle, view.lit && c.lit, view.want !== null && c.pend)}
+        aria-checked={shown}
+        aria-label={view.label}
+        aria-busy={view.want !== null || undefined}
+        aria-disabled={view.disabled || undefined}
+        aria-describedby={view.disabled ? whyId : undefined}
+        data-home-control="switch"
+        data-home-control-value={view.target.value}
+        onClick={() => {
+          if (!view.disabled) act.tap(view.target, !shown);
+        }}
+      />
+      <Why id={whyId} text={view.disabledWhy} />
+    </>
+  );
+}
+
+const PAGE_STEPS = 10;
+
+/**
+ * A slider: the fill says what the device reports, the knob what was asked (hollow and dashed until the device says
+ * so). While a finger holds it, fill and knob follow the finger and a bubble says the figure. A light sends while it is
+ * dragged (paced), anything else once, when let go. Arrow keys move it one step, Page Up and Down ten, sent as a let-go.
+ */
+export function ControlSlider({ view }: { view: HomeSliderView }) {
+  const { act } = useHomeControls();
+  const whyId = useId();
+  const track = useRef<HTMLSpanElement>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+  const { min, max, step } = view.range;
+  const pos = (v: number) => (max > min ? ((v - min) / (max - min)) * 100 : 0);
+  const knob = drag ?? view.want ?? view.now;
+  const at = (e: PointerEvent) => {
+    const box = track.current?.getBoundingClientRect();
+    if (!box || box.width === 0) return view.now;
+    const share = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+    return snapToRange(view.range, min + share * (max - min));
+  };
+  const move = (v: number) => {
+    setDrag(v);
+    if (view.live) act.drag(view.target, v);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (view.disabled) return;
+    const from = view.want ?? view.now;
+    const by: Record<string, number> = {
+      ArrowRight: step,
+      ArrowUp: step,
+      ArrowLeft: -step,
+      ArrowDown: -step,
+      PageUp: step * PAGE_STEPS,
+      PageDown: -step * PAGE_STEPS,
+    };
+    let next: number | null = null;
+    if (e.key in by) next = snapToRange(view.range, from + (by[e.key] as number));
+    else if (e.key === 'Home') next = min;
+    else if (e.key === 'End') next = max;
+    if (next === null) return;
+    e.preventDefault();
+    if (next !== from) act.release(view.target, next);
+  };
+  return (
+    <>
+      <span
+        className={cx(c.slider, view.lit && c.lit)}
+        role="slider"
+        tabIndex={0}
+        aria-label={view.label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={view.now}
+        aria-valuetext={view.textOf(view.now)}
+        aria-disabled={view.disabled || undefined}
+        aria-describedby={view.disabled ? whyId : undefined}
+        data-home-control="slider"
+        data-home-control-value={view.target.value}
+        onKeyDown={onKey}
+        onPointerDown={(e) => {
+          if (view.disabled || e.button !== 0) return;
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          move(at(e));
+        }}
+        onPointerMove={(e) => {
+          if (drag === null) return;
+          const v = at(e);
+          if (v !== drag) move(v);
+        }}
+        onPointerUp={(e) => {
+          if (drag === null) return;
+          const v = at(e);
+          setDrag(null);
+          act.release(view.target, v);
+        }}
+        onPointerCancel={() => {
+          if (drag === null) return;
+          const v = drag;
+          setDrag(null);
+          act.release(view.target, v);
+        }}
+      >
+        <span ref={track} className={c.track}>
+          <i style={{ width: `${pos(drag ?? view.now)}%` }} />
+        </span>
+        {drag !== null ? (
+          <span className={c.bubble} style={{ left: `${pos(drag)}%` }} aria-hidden="true">
+            {view.textOf(drag)}
+          </span>
+        ) : null}
+        <span
+          className={cx(c.knob, drag !== null ? c.dragging : view.want !== null && c.pendKnob)}
+          style={{ left: `${pos(knob)}%` }}
+          aria-hidden="true"
+        />
+      </span>
+      <Why id={whyId} text={view.disabledWhy} />
+    </>
+  );
+}
+
+/** Minus and plus around a set point: each tap one step, within the range; the figure waits grey until reported. */
+export function ControlStepper({ view }: { view: HomeStepperView }) {
+  const { act } = useHomeControls();
+  const whyId = useId();
+  const shown = view.want ?? view.now;
+  const { min, max } = view.range;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: minus, the figure and plus as one named control, not a form's fieldset
+    <span
+      className={c.stepper}
+      role="group"
+      aria-label={view.label}
+      aria-disabled={view.disabled || undefined}
+      aria-describedby={view.disabled ? whyId : undefined}
+      data-home-control="stepper"
+      data-home-control-value={view.target.value}
+    >
+      <button
+        type="button"
+        aria-label={view.lowerLabel}
+        disabled={view.disabled || shown <= min}
+        onClick={() => act.step(view.target, shown, -1)}
+      >
+        −
+      </button>
+      <span className={cx(c.figure, view.want !== null && c.pendFigure)} aria-live="polite">
+        {view.textOf(shown)}
+        {view.want !== null ? <span className={c.spin} aria-hidden="true" /> : null}
+      </span>
+      <button
+        type="button"
+        aria-label={view.raiseLabel}
+        disabled={view.disabled || shown >= max}
+        onClick={() => act.step(view.target, shown, 1)}
+      >
+        +
+      </button>
+      <Why id={whyId} text={view.disabledWhy} />
+    </span>
+  );
+}
+
+/** A blind's Stop: it stops where it is. */
+export function ControlStop({ view }: { view: HomeStopView }) {
+  const { act } = useHomeControls();
+  const whyId = useId();
+  return (
+    <>
+      <button
+        type="button"
+        className={cx(c.stop, view.moving && c.moving)}
+        aria-label={view.label}
+        aria-disabled={view.disabled || undefined}
+        aria-describedby={view.disabled ? whyId : undefined}
+        data-home-control="stop"
+        onClick={() => {
+          if (!view.disabled) act.tap(view.target, view.word);
+        }}
+      >
+        <Icon icon={Square} size={11} />
+      </button>
+      <Why id={whyId} text={view.disabledWhy} />
+    </>
+  );
+}
+
+/** A few states, the current one dark. A choice that cuts power (the inverter's Off) asks once first. */
+export function ControlChoices({ view }: { view: HomeChoicesView }) {
+  const { act } = useHomeControls();
+  const whyId = useId();
+  const [asking, setAsking] = useState<HomeChoicesView['options'][number] | null>(null);
+  const shown = view.want ?? view.now;
+  const choose = (state: string) => {
+    if (!view.disabled && state !== shown) act.tap(view.target, state);
+  };
+  return (
+    <>
+      <span
+        className={c.choices}
+        role="radiogroup"
+        aria-label={view.label}
+        aria-disabled={view.disabled || undefined}
+        aria-describedby={view.disabled ? whyId : undefined}
+        data-home-control="choices"
+        data-home-control-value={view.target.value}
+      >
+        {view.options.map((option) => (
+          // biome-ignore lint/a11y/useSemanticElements: a segmented row of choices, as the app's segmented controls
+          <button
+            key={option.state}
+            type="button"
+            role="radio"
+            aria-checked={option.state === shown}
+            className={cx(option.state === view.want && c.pendChoice)}
+            onClick={() => {
+              if (view.disabled || option.state === shown) return;
+              if (option.asks) setAsking(option);
+              else choose(option.state);
+            }}
+          >
+            {option.label}
+          </button>
+        ))}
+      </span>
+      <Why id={whyId} text={view.disabledWhy} />
+      <Modal open={asking !== null} onOpenChange={(open) => !open && setAsking(null)}>
+        {asking?.asks ? (
+          <>
+            <ModalTitle className={c.askTitle}>{asking.asks.title}</ModalTitle>
+            <p className={c.askText}>{asking.asks.text}</p>
+            <div className={c.askActs}>
+              <button type="button" className={styles.btn} onClick={() => setAsking(null)}>
+                {asking.asks.cancel}
+              </button>
+              <button
+                type="button"
+                className={cx(styles.btn, c.askConfirm)}
+                onClick={() => {
+                  choose(asking.state);
+                  setAsking(null);
+                }}
+              >
+                {asking.asks.confirm}
+              </button>
+            </div>
+          </>
+        ) : null}
+      </Modal>
+    </>
+  );
+}
+
+/* A value's row: a device's Set it here, Energy ------------------------------------------------------------------ */
+
+/**
+ * One writable value as a row: its name (and the range in words), what it reads now with its line, who set it last,
+ * its control, and a note under it. `name`, `sub`, `value` and `valueSub` take the place of the view's own words where a
+ * card says it its way (the charger's Charging row).
+ */
+export function ValueControlRow({
+  row,
+  first,
+  name,
+  sub,
+  value,
+  valueSub,
+}: {
+  row: HomeValueControlRowView;
+  first: boolean;
+  name?: string;
+  sub?: string | null;
+  value?: string | null;
+  valueSub?: string | null;
+}) {
+  const control = row.control;
+  const shownValue = value !== undefined ? value : row.value;
+  const under = sub !== undefined ? sub : row.range;
+  const wide = control.kind === 'slider' || control.kind === 'choices';
+  return (
+    <div className={cx(styles.lr, c.dev, first && styles.first)} data-home-control-row={row.id}>
+      <div className={cx(styles.tx, c.valueName)}>
+        <b>{name ?? row.name}</b>
+        {under ? <small>{under}</small> : null}
+      </div>
+      {row.sub ? <span className={c.lastSet}>{row.sub}</span> : null}
+      <div className={cx(styles.val, c.val)} data-home-value={row.id}>
+        {shownValue}
+        <ControlLineText line={row.line} fallback={valueSub ?? null} />
+      </div>
+      <div className={cx(c.slot, !wide && c.inline)}>
+        <ControlView control={control} />
+      </div>
+      {row.note ? <ControlNoteText note={row.note} /> : null}
+    </div>
+  );
+}

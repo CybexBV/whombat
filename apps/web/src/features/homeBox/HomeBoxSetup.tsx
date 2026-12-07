@@ -33,6 +33,7 @@ import {
   useHomeBackupDelete,
   useHomeBackupRestore,
   useHomeBackups,
+  useHomeBoxStatus,
   useHomeRecoveryWritten,
   useHomeSources,
   useHomeSourcesSave,
@@ -139,6 +140,9 @@ function SourcesDialog({
   const homeBox = useHomeApi();
   const o = useOptions();
   const t = useLocaleWords(homeSetupWords).sources;
+  // While the Home box switches, the lead says where what it may send comes from.
+  const status = useHomeBoxStatus(homeBox).data;
+  const switching = status?.paired === true && status.mode === 'switching';
   const save = useHomeSourcesSave(homeBox);
   const toast = useToast();
   const id = useId();
@@ -246,7 +250,7 @@ function SourcesDialog({
     >
       <form onSubmit={submit} noValidate data-home-box-sources-dialog="">
         <ModalTitle className={styles.dialogTitle}>{t.title}</ModalTitle>
-        <p className={styles.dialogText}>{t.lead}</p>
+        <p className={styles.dialogText}>{switching ? t.leadSwitching : t.lead}</p>
         <fieldset className={styles.sourceSet}>
           {head('knx', draft.knx.on, (on) => setDraft({ ...draft, knx: { ...draft.knx, on } }))}
           <div className={styles.fields}>

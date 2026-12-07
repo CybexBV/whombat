@@ -17,12 +17,12 @@ import {
 } from '@whombat/client/home-box';
 import { useHomeBoxLive, useHomeBoxStatus } from '@whombat/client/home-box/react';
 import { applyHomeBoxMessage } from '@whombat/client/query';
-import { useSessionProtocol } from '@whombat/client/react';
+import { useMe, useSessionProtocol } from '@whombat/client/react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { demoHomeBox } from '../fixtures/homeBox';
-import { useHomeBoxScope } from '../homeBoxApp/here';
+import { type HomeBoxHere, useHomeBoxScope } from '../homeBoxApp/here';
 import { useI18n } from '../i18n';
 import { useManaged } from './context';
 
@@ -130,4 +130,16 @@ export function useHomeLive(here: HomeHere): void {
   useEffect(() => {
     if (unpaired) applyHomeBoxMessage(qc, { kind: 'pairing', paired: false });
   }, [unpaired, qc]);
+}
+
+/** The person's name on this Whombat, as the Home box writes who set a value (the demo's own person there). */
+export function useHomeMe(): string | null {
+  const { mode, me } = useBurrowBase();
+  const account = useMe(mode === 'fixtures' ? null : {}).data?.account.name;
+  return mode === 'fixtures' ? (me?.name ?? null) : (account ?? me?.name ?? null);
+}
+
+/** The name a shared Home box writes for this person, so a change of their own reads “You set …”. */
+export function homeBoxMe(scope: HomeBoxHere): string | null {
+  return (scope.state.phase === 'open' ? scope.state.you.name : null) ?? scope.entry?.you?.name ?? null;
 }

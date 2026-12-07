@@ -1,13 +1,16 @@
 /**
- * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, People (who may come
- * in, and how), this Home box (its version and its key, the whole key a tap away) and the person's role here.
+ * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, for its owner the
+ * Control switch that pauses all control at once, People (who may come in, and how), this Home box (its version and
+ * its key, the whole key a tap away) and the person's role here.
  */
 import { fillWords, homeBoxAppWords, homeBoxName, homeRoleView } from '@whombat/client/home-box-app';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
 import { Card, LinkRow, Row } from '../managed/ui';
+import { homeBoxMe } from '../managed/useHomeBox';
 import { useAppNavigation } from '../navigation/hooks';
+import { ControlPart } from '../settings/HomeControlPart';
 import { SettingsPage } from '../settings/SettingsPages';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -34,6 +37,11 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
   return (
     <SettingsPage title={w.title} back={back ?? here.name}>
       <HomeConnectionLine here={here} />
+      {here.powers.decide && here.state.phase === 'open' ? (
+        <Card>
+          <ControlPart api={here.api} reachable me={homeBoxMe(here)} first />
+        </Card>
+      ) : null}
       <Card>
         <LinkRow
           icon={Users}

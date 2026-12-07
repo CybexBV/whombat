@@ -33,7 +33,8 @@ export function homeBoxStatus(
     pairedAt: since,
     pairedBy: you?.name ?? entry.name ?? '',
     link: { state: connected ? 'connected' : 'unreachable', since },
-    mode: 'watching',
+    // Home API 2 has control from its start, as 1.2: a shared Home box switches, unless its owner paused it.
+    mode: 'switching',
   } as BoxStatus;
 }
 

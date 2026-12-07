@@ -9,6 +9,7 @@ export { default as Archive } from 'lucide-react-native/icons/archive';
 export { default as ArrowDown } from 'lucide-react-native/icons/arrow-down';
 export { default as ArrowLeft } from 'lucide-react-native/icons/arrow-left';
 export { default as ArrowRight } from 'lucide-react-native/icons/arrow-right';
+export { default as ArrowRightLeft } from 'lucide-react-native/icons/arrow-right-left';
 export { default as ArrowUp } from 'lucide-react-native/icons/arrow-up';
 export { default as ArrowUpFromLine } from 'lucide-react-native/icons/arrow-up-from-line';
 export { default as ArrowUpRight } from 'lucide-react-native/icons/arrow-up-right';

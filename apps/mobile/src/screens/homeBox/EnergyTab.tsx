@@ -1,13 +1,16 @@
 /**
  * Home → Energy on the phone (Whombat Home's design reference, energy at phone width): Sun, Battery, Grid and Using
  * now as four tiles, today's chart of Using and Sun, the battery's day, the Victron GX's values, the car charger, what
- * the Shellys measure, and the quiet line of how gently Home reads. All read from the Home box; nothing is switched.
+ * the Shellys measure, and the quiet line of how gently Home reads. While the Home box switches (1.2), the Victron's
+ * and the car charger's writable values carry their controls (`controls.tsx`).
  */
 import {
   type HomeBoxApi,
+  type HomeControlContext,
   type HomeTarget,
   type HomeViewOptions,
   homeBoxWords,
+  homeChargerControls,
   homeDay,
   homeEnergyView,
 } from '@whombat/client/home-box';
@@ -19,6 +22,7 @@ import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BatteryMedium, Car, Info, Plug, Sun } from '../../ui/icons';
+import { type HomeControls, HomeValueControlRow } from './controls';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
 import {
   HomeCard,
@@ -36,10 +40,14 @@ const VICTRON_FIRST = 5;
 export function EnergyTab({
   api,
   open,
+  ctx,
+  controls,
   o,
 }: {
   api: HomeBoxApi | null;
   open: (to: HomeTarget) => void;
+  ctx: HomeControlContext;
+  controls: HomeControls;
   o: HomeViewOptions;
 }) {
   const w = homeBoxWords(o.locale);
@@ -61,7 +69,9 @@ export function EnergyTab({
     e,
     { victron: victron.data?.device.roomName ?? null, charger: charger.data?.device.roomName ?? null },
     o,
+    ctx,
   );
+  const chargerControls = charger.data ? homeChargerControls(charger.data, ctx, o) : [];
 
   // Sun's wash under Using's line, as drawn.
   const flowLines: HomeChartLine[] = (flows.data?.series ?? [])
@@ -185,9 +195,42 @@ export function EnergyTab({
               warn={!!row.differs}
             />
           ))}
+          {view.victron.controls.map((row, i) => (
+            <HomeValueControlRow
+              key={row.id}
+              first={i === 0 && victronRows.length === 0}
+              row={row}
+              controls={controls}
+            />
+          ))}
         </HomeCard>
       ) : null}
-      {view.charger && e.charger ? (
+      {view.charger && e.charger && chargerControls.length ? (
+        <HomeCard>
+          <HomeCardHead
+            icon={Car}
+            title={w.energy.chargerTitle}
+            sub={view.charger.sub}
+            right={<Chip text={view.charger.chip} />}
+          />
+          {chargerControls.map((row, i) =>
+            row.control.kind === 'switch' ? (
+              <HomeValueControlRow
+                key={row.id}
+                first={i === 0}
+                row={row}
+                controls={controls}
+                under={view.charger?.last ?? null}
+                value={view.charger?.line ?? row.value}
+                sub={view.charger?.watts ?? null}
+                onOpen={() => open({ kind: 'device', device: e.charger?.device ?? '' })}
+              />
+            ) : (
+              <HomeValueControlRow key={row.id} first={i === 0} row={row} controls={controls} />
+            ),
+          )}
+        </HomeCard>
+      ) : view.charger && e.charger ? (
         <HomeCard>
           <HomeCardHead
             icon={Car}

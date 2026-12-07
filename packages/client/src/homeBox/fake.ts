@@ -9,9 +9,12 @@
  * ways, and its backups (which this Whombat keeps, paired or not) with the recovery code `KXQ7-MTR4-BH29-VWNA-C3PD-YEFG-8JQT`.
  */
 import {
+  answerForMinor,
   type CompareState,
+  ControlInput,
   HOME_API,
   type HomeCallInput,
+  type HomeCallName,
   type HomeError,
   type HomeLiveMessage,
   PAIR_LETTERS_ALPHABET,
@@ -24,6 +27,7 @@ import {
 } from '@whombat/home-api';
 import { CALL_EXAMPLES } from '@whombat/home-api/examples';
 import { HomeBoxCallOutput } from '@whombat/protocol/session';
+import { createFakeControlState, fakeControl, fakeOverride, upgradeFakeHomeToControl } from './fakeControl';
 import {
   buildCompare,
   buildDevicePage,
@@ -53,11 +57,12 @@ import { type HomeBoxApi, homeBoxOutput } from './index';
 export { FAKE_RECOVERY_CODE, type FakeHaProblem };
 
 /**
- * The worlds: `waiting` (nothing paired, one Home box showing letters), `paired` (paired and connected), `unreachable`
+ * The worlds: `waiting` (nothing paired, one Home box showing letters), `paired` (paired and connected), `paused`
+ * (paired, with control paused by its owner at the start of the hour), `unreachable`
  * (paired, but the Home box was unpaired on its own side twelve minutes ago and shows letters again) and `none`
  * (nothing paired, no Home box showing letters).
  */
-export const FAKE_HOME_BOX_WORLDS = ['waiting', 'paired', 'unreachable', 'none'] as const;
+export const FAKE_HOME_BOX_WORLDS = ['waiting', 'paired', 'paused', 'unreachable', 'none'] as const;
 export type FakeHomeBoxWorld = (typeof FAKE_HOME_BOX_WORLDS)[number];
 
 export function isFakeHomeBoxWorld(value: unknown): value is FakeHomeBoxWorld {
@@ -73,6 +78,12 @@ export interface FakeHomeBoxOptions {
   letters?: string;
   /** Why this Whombat's Home Assistant can't be read for Bring in; none by default. */
   haProblem?: FakeHaProblem;
+  /** The Home API minor it speaks: 2 (it switches) by default, 1 for a Home box that only watches. */
+  minor?: 1 | 2;
+  /** Who asks a control, as Whombat names them; the owner by default. */
+  asker?: () => string;
+  /** How long a device takes to report back after a control, and each step a blind or valve moves. */
+  controlTiming?: { reportMs: number; stepMs: number };
 }
 
 export interface FakeHomeBox {
@@ -110,16 +121,28 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
     }
     return out;
   };
+  const minor = options.minor ?? 2;
+  const switching = minor >= 2;
   const paired = (since: string, state: 'connected' | 'unreachable'): PairedBox => ({
     ...EXAMPLE,
-    // It speaks Home API 1.1, as its `settings` says.
-    homeBox: { ...EXAMPLE.homeBox, api: { major: 1, minor: 1 } },
+    // It speaks the Home API minor its `settings` says.
+    homeBox: { ...EXAMPLE.homeBox, api: { major: 1, minor } },
     pairedAt: iso(-3 * 86_400_000),
     pairedBy: ownerName,
     link: { state, since },
+    mode: switching ? 'switching' : 'watching',
   });
 
   const homeState = createFakeHomeState(now);
+  if (switching) upgradeFakeHomeToControl(homeState, ownerName);
+  const control = createFakeControlState();
+  if (world === 'paused') {
+    const hour = new Date(now().getTime());
+    hour.setMinutes(Math.max(0, hour.getMinutes() - 30), 0, 0);
+    control.pause = { paused: true, since: hour.toISOString(), by: ownerName };
+  }
+  const asker = options.asker ?? (() => ownerName);
+  const timing = options.controlTiming ?? { reportMs: 450, stepMs: 700 };
   const setup = createFakeSetupState(homeState, options.haProblem ?? null);
   const liveListeners = new Set<(message: HomeLiveMessage) => void>();
   const emit = (message: HomeLiveMessage) => {
@@ -127,13 +150,13 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
   };
 
   let pairing: PairedBox | null =
-    world === 'paired'
+    world === 'paired' || world === 'paused'
       ? paired(iso(-3_600_000), 'connected')
       : world === 'unreachable'
         ? paired(iso(-12 * 60_000), 'unreachable')
         : null;
   /** Whether the Home box itself still keeps this Whombat's key; `unreachable` is one unpaired on its own side. */
-  let boxPaired = world === 'paired';
+  let boxPaired = world === 'paired' || world === 'paused';
   let onNetwork = world !== 'none';
   let shown = options.letters ?? 'KXQMTR';
   let shownAt = now().getTime();
@@ -152,6 +175,9 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
     return shown;
   };
   const ok = (output: unknown) => ({ status: 200, body: { ok: true, api: HOME_API, output } });
+  // What an asker at the Home box's own minor hears: below 1.2, nothing of control.
+  const okAs = (call: string, output: unknown) =>
+    ok(minor >= 2 ? output : answerForMinor(call as HomeCallName, output as never, minor));
   const refuse = (error: HomeError) => ({ status: 200, body: { ok: false, api: HOME_API, error } });
   const isError = (value: unknown): value is HomeError =>
     typeof value === 'object' && value !== null && 'code' in value;
@@ -215,24 +241,29 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
     if (pairing.link.state !== 'connected') return refuse({ code: 'unreachable', since: pairing.link.since });
 
     switch (call) {
-      case 'overview':
-        return ok(buildOverview(homeState));
+      case 'overview': {
+        const overview = buildOverview(homeState);
+        return okAs(
+          call,
+          switching ? { ...overview, mode: 'switching', pause: { ...control.pause } } : overview,
+        );
+      }
       case 'room': {
         const res = buildRoomPage(homeState, String(input.room ?? ''));
-        return isError(res) ? refuse(res) : ok(res);
+        return isError(res) ? refuse(res) : okAs(call, res);
       }
       case 'devices':
-        return ok(buildDevicesList(homeState, input as HomeCallInput<'devices'>));
+        return okAs(call, buildDevicesList(homeState, input as HomeCallInput<'devices'>));
       case 'device': {
         const res = buildDevicePage(homeState, String(input.device ?? ''));
-        return isError(res) ? refuse(res) : ok(res);
+        return isError(res) ? refuse(res) : okAs(call, res);
       }
       case 'history': {
         const res = buildHistory(homeState, input as HomeCallInput<'history'>);
         return isError(res) ? refuse(res) : ok(res);
       }
       case 'energy':
-        return ok(buildEnergy(homeState));
+        return okAs(call, buildEnergy(homeState));
       case 'compare': {
         const res = buildFakeCompareDay(homeState, typeof input.day === 'string' ? input.day : undefined);
         return isError(res) ? refuse(res) : ok(res);
@@ -269,7 +300,7 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
         const last = setup.backups.at(-1);
         return ok({
           ...settings,
-          homeBox: { ...settings.homeBox, api: { major: 1, minor: 1 } },
+          homeBox: { ...settings.homeBox, api: { major: 1, minor } },
           backups: {
             ...settings.backups,
             last: last ? { at: last.at, bytes: last.bytes } : null,
@@ -313,16 +344,39 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
         emit({ kind: 'changed', what: ['rooms', 'devices'] });
         return ok(res);
       }
+      case 'pause':
+        if (!switching) break;
+        return ok({ ...control.pause });
+      case 'pause.set': {
+        if (!switching) break;
+        const paused = input.paused === true;
+        control.pause = { paused, since: iso(), by: asker() };
+        emit({ kind: 'control', paused, since: iso(), by: asker() });
+        return ok({ ...control.pause });
+      }
       default:
-        return refuse({ code: 'unknown_call', call: call.slice(0, 64) });
+        break;
     }
+    return refuse({ code: 'unknown_call', call: call.slice(0, 64) });
+  };
+
+  /** A control, which takes its time: the device reports back, a blind moves. */
+  const answerControl = async (raw: Record<string, unknown>) => {
+    if (!pairing) return refuse({ code: 'not_paired' });
+    if (pairing.link.state !== 'connected') return refuse({ code: 'unreachable', since: pairing.link.since });
+    if (!switching) return refuse({ code: 'unknown_call', call: 'control' });
+    const input = ControlInput.safeParse(raw);
+    if (!input.success) return refuse({ code: 'invalid_input', paths: ['input'] });
+    const res = await fakeControl(homeState, control, input.data, asker(), emit, timing);
+    return isError(res) ? refuse(res) : ok(res);
   };
 
   return {
     async call(raw) {
       const input = (raw ?? {}) as { call?: unknown; input?: unknown };
       const call = typeof input.call === 'string' ? input.call : '';
-      return answer(call, (input.input ?? {}) as Record<string, unknown>);
+      const args = (input.input ?? {}) as Record<string, unknown>;
+      return call === 'control' ? answerControl(args) : answer(call, args);
     },
     letters: screenLetters,
     unpairOnBox() {
@@ -358,11 +412,28 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
         if (idx < 0) continue;
         const prev = dev.values[idx] as (typeof dev.values)[number];
         const nextCompare = compare ?? prev.compare;
-        dev.values[idx] = { ...prev, reading, since: at, compare: nextCompare };
+        // Something other than Whombat changed it: what Whombat set last is overridden.
+        const { value: after, overridden } = fakeOverride(prev, reading);
+        dev.values[idx] = { ...after, reading, since: at, compare: nextCompare };
         emit({
           kind: 'values',
           at,
-          changes: [{ value: valueId, device: dev.id, reading, compare: nextCompare }],
+          changes: [
+            {
+              value: valueId,
+              device: dev.id,
+              reading,
+              compare: nextCompare,
+              ...(overridden && {
+                overridden: {
+                  request: overridden.request,
+                  by: overridden.by,
+                  at: overridden.at,
+                  wanted: overridden.wanted,
+                },
+              }),
+            },
+          ],
         });
         return;
       }

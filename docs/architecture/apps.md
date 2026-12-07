@@ -199,8 +199,16 @@ keeps (also while none is paired), and Bring in (`/home/bring-in`) reads Home As
 connection, a GitHub repository or an uploaded zip; Compare adds an earlier day's report, Set up Compare
 (`/home/compare/setup`) and the shadow week (`homeBox/setup.ts`, the made-up Home box's `homeBox/fakeSetup.ts`). Home itself
 (`/home`, [home.md](../decisions/home.md)) is the home as the Home box reads it, for everyone on the Whombat while one is
-paired: Rooms, Devices, Energy and Compare, a room's page and a device's, read only. Every word and figure on them
-comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/react.ts`), kept only in the query
+paired: Rooms, Devices, Energy and Compare, a room's page and a device's. From Home API 1.2, while the Home box says
+`switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set it here,
+Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its switch, slider,
+minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`; `useHomeControl`
+sends each tap as a `control` with its own request id, paced by `HomeControlPacer` (a dimmer every 0.6 s while dragged,
+at most 8 per device in 5 s), shows what was asked as waiting in the value's `lastSet` until the device reports it, and
+says a refusal under the value. While an owner has paused control (`pause.set`, the Control switch in Settings → Whombat
+Home), every Home page starts with a card that says so and every control is greyed; the live `control` message and the
+overview's `pause` carry it. A Home box at 1.1 only watches: no controls and the old words. Every word and figure on
+them comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/react.ts`), kept only in the query
 cache, patched by the live `homeBox.message` on `homebox:<burrow>` while Home is open (`query/homeBox.ts`) and cleared
 by unpairing (web `features/homeBox/HomeSection.tsx`, its row from `useHomePlace`; phone `screens/homeBox/HomeScreen.tsx`,
 a page pushed from Places, its place and live updates from `managed/useHomeBox.ts`). In fixture mode and the phone's demo
@@ -224,7 +232,7 @@ and a connection's own pages live at `/connections?connection=…`. Search's dev
 settling on a merge show only where GitHub or website feedback is connected
 ([settings-groups.md](../decisions/settings-groups.md)).
 
-A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-79) is a box of its own in the apps
+A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-79, HOM-89) is a box of its own in the apps
 (`@whombat/client` `homeBoxApp/`, kind `homebox`). The person's Home boxes come from the `boxes` of each Whombat of
 theirs in the pool (`WhombatPoolSnapshot.homeBoxes`) and the device's own list, merged once per key
 (`homeBox/v2/boxes.ts`); the name menu (an organization's too) and All Whombats list them after the Whombats under
@@ -240,7 +248,11 @@ person as that Home box knows them, their name and role there, which opens Peopl
 query cache, so the foot and People's red count of joins waiting (the owner's only) read the same answers as the page.
 The Home screens of
 `features/homeBox/` read it through `useHomeApi()` (`features/homeBoxApp/context.tsx`), which gives them the session's
-calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its messages (`homeBoxApp/live.ts`). People
+calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its messages (`homeBoxApp/live.ts`). Its status
+says `switching` (`homeBoxApp/status.ts`), so its Home pages carry the controls; the pause card's Settings opens the Home
+box's own Settings, where its owner (`homePowers(role).decide`) has the Control switch first, and the name a change
+reads as “You set …” is the person's on that Home box (web `HomeBoxSettingsPage.tsx`, phone `homeBoxApp/SettingsPage.tsx`
+with `settings/HomeControlPart.tsx`). People
 (`HomePeoplePage.tsx`, its lines from `homeBoxApp/people.ts`) and Add a box (`AddBoxDialog.tsx`, joining by the
 letters or an invite through one of the person's Whombats, `homeBoxApp/join.ts`, and ending on Joined with Open) use
 Home API 2's calls; on a Whombat at minor 120, Settings → Whombat Home

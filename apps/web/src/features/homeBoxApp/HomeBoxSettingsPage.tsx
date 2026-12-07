@@ -2,7 +2,8 @@
  * A shared Home box's Settings page (docs/decisions/home.md): the Home box itself (the home's name, its version when it
  * says it, its key), the person's role there, and for those who set the home up the Home box's own rows, as Settings →
  * This Whombat → Whombat Home showed them: what it reads (with Change), its updates, and for the owner its backups and
- * recovery code. Everything goes through the person's own sealed session (`useHomeApi`).
+ * recovery code, and for the owner first the Control switch that pauses all control. Everything goes through the
+ * person's own sealed session (`useHomeApi`).
  */
 import { homeBoxSettingsRows, homeBoxWords } from '@whombat/client/home-box';
 import { useHomeBoxSettings } from '@whombat/client/home-box/react';
@@ -19,6 +20,7 @@ import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import hb from '../homeBox/HomeBox.module.css';
+import { ControlRow } from '../homeBox/HomeBoxPage';
 import { BackupsRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import s from './HomePeoplePage.module.css';
@@ -70,6 +72,10 @@ function Settings({ here }: { here: HomeBoxHere }) {
             </span>
           </div>
           <dl className={hb.rows}>
+            {/* The owner's Control switch pauses all control on the Home box at once, first as on a Whombat's own. */}
+            {powers.decide && here.state.phase === 'open' ? (
+              <ControlRow api={here.api} me={here.state.you?.name ?? null} />
+            ) : null}
             {role && roleView ? (
               <div className={hb.row} data-home-box-row="you">
                 <dt className={hb.rowLabel}>{words.people.you}</dt>

@@ -1,0 +1,536 @@
+/*
+ * Home's controls (docs/design-handoff/home-controls/index.html): a device row is a name that opens the device and,
+ * beside it, its value and its control. On a phone a slider takes a line of its own under the name.
+ */
+
+/* A row with a control: the name (a link on a device's row), the value, the slot, the switch or Stop, the note. */
+.dev {
+  flex-wrap: wrap;
+  column-gap: 14px;
+  row-gap: 6px;
+}
+
+.name {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: -4px 0;
+  padding: 4px 0;
+  border-radius: var(--radius-small);
+  color: inherit;
+  text-decoration: none;
+}
+
+.name b {
+  display: inline;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.name:hover b {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+
+.name small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font: 400 12px var(--font-mono);
+}
+
+.name:focus-visible,
+.slider:focus-visible,
+.toggle:focus-visible,
+.stop:focus-visible,
+.stepper button:focus-visible,
+.choices button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.valueName {
+  flex: 1 1 0;
+}
+
+.val {
+  order: 2;
+  margin-left: 0;
+}
+
+.slot {
+  display: flex;
+  order: 3;
+  align-items: center;
+}
+
+.tg {
+  display: flex;
+  order: 4;
+  align-items: center;
+}
+
+.lastSet {
+  order: 1;
+  color: var(--mut);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* Under a value: the line. */
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  margin-top: 2px;
+  color: var(--mut);
+  font: 400 12px var(--font-sans);
+}
+
+.line:empty {
+  margin: 0;
+}
+
+.warn {
+  color: var(--warn-text);
+  font-weight: 500;
+}
+
+/* The waiting mark. */
+.spin {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1.75px solid var(--line2);
+  border-top-color: var(--ink2);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 3s;
+  }
+}
+
+/* Under a row: something else changed it, or the device didn't report back. */
+.note {
+  display: flex;
+  flex-basis: 100%;
+  order: 6;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 2px 0 4px;
+  padding: 8px 11px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--mut);
+}
+
+.noteWarn {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+}
+
+.noteWarn svg {
+  color: var(--warn-text);
+}
+
+/* The switch: lit orange for a light (the chart orange, as lit lights are), green for anything else. */
+.toggle {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--line2);
+  cursor: pointer;
+}
+
+.toggle::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow: var(--shadow-segment-lift);
+  transition: transform var(--duration-toggle);
+}
+
+.toggle[aria-checked="true"] {
+  background: var(--ok);
+}
+
+.toggle.lit[aria-checked="true"] {
+  background: var(--chart2);
+}
+
+.toggle[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+
+/* Waiting for the device: the knob where it was asked to go, hollow; the track only outlined. */
+.toggle.pend {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 1.5px var(--ok);
+}
+
+.toggle.pend::after {
+  border: 2px solid var(--ok);
+  background: var(--bg);
+  box-shadow: none;
+}
+
+.toggle.lit.pend {
+  background: color-mix(in srgb, var(--chart2) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--chart2);
+}
+
+.toggle.lit.pend::after {
+  border-color: var(--chart2);
+}
+
+.toggle[aria-disabled="true"],
+.slider[aria-disabled="true"],
+.stepper[aria-disabled="true"],
+.stop[aria-disabled="true"],
+.choices[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The slider: the fill is what the device reports, the knob what was asked. */
+.slider {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 150px;
+  height: 32px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--line2);
+}
+
+.track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--radius-pill);
+  background: var(--ink2);
+}
+
+.lit .track i {
+  background: var(--chart2);
+}
+
+.knob {
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  margin: -10px 0 0 -10px;
+  border: 2px solid var(--ink2);
+  border-radius: 50%;
+  background: var(--sf);
+  box-shadow: var(--shadow-segment-lift);
+}
+
+.lit .knob {
+  border-color: var(--chart2);
+}
+
+.pendKnob {
+  border-style: dashed;
+  background: var(--bg);
+  box-shadow: none;
+}
+
+.dragging {
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  box-shadow: 0 0 0 6px var(--sel);
+}
+
+.bubble {
+  position: absolute;
+  bottom: calc(50% + 16px);
+  padding: 2px 7px;
+  border-radius: var(--radius-tag-large);
+  background: var(--ink);
+  color: var(--btnfg);
+  font: 500 12px var(--font-mono);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* A blind's Stop. */
+.stop {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-small);
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.moving {
+  border-color: var(--ink2);
+  background: var(--sel);
+}
+
+/* Minus, the set point, plus. */
+.stepper {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+}
+
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 18px var(--font-sans);
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.figure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 76px;
+  font: 500 14px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.pendFigure {
+  color: var(--mut);
+}
+
+/* A few states: the current one dark. */
+.choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-segmented);
+}
+
+.choices button {
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--ink2);
+  font: 500 13.5px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.choices button[aria-checked="true"] {
+  background: var(--btn);
+  color: var(--btnfg);
+  font-weight: 600;
+}
+
+.choices .pendChoice[aria-checked="true"] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--ink2);
+  color: var(--ink);
+}
+
+.askTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.askText {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.askActs {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.askConfirm {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+/* The pause, for everyone: one card at the top of every Home page. */
+.pause {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+}
+
+.pause .pauseIcon {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--warn-text);
+}
+
+.pauseText {
+  flex: 1;
+  min-width: 0;
+}
+
+.pauseTitle {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.pauseLine {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* On a phone: a slider takes the whole width on a line of its own; switches, Stop and minus and plus grow to a finger. */
+@media (max-width: 720px) {
+  .slot {
+    flex-basis: 100%;
+    order: 5;
+  }
+
+  .slot.inline {
+    flex-basis: auto;
+    order: 3;
+  }
+
+  .slider {
+    width: 100%;
+    height: 44px;
+  }
+
+  .slider .track {
+    height: 8px;
+  }
+
+  .knob {
+    width: 26px;
+    height: 26px;
+    margin: -13px 0 0 -13px;
+  }
+
+  .toggle {
+    width: 48px;
+    height: 30px;
+  }
+
+  .toggle::after {
+    width: 24px;
+    height: 24px;
+  }
+
+  .toggle[aria-checked="true"]::after {
+    transform: translateX(18px);
+  }
+
+  .stop {
+    width: 44px;
+    height: 44px;
+  }
+
+  .stepper button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .figure {
+    min-width: 72px;
+  }
+
+  .choices button {
+    height: 38px;
+  }
+
+  .lastSet {
+    flex-basis: 100%;
+    order: 5;
+  }
+
+  .pause {
+    flex-wrap: wrap;
+    padding: 13px 14px;
+  }
+
+  .pauseBtn {
+    flex: 1 1 100%;
+  }
+}

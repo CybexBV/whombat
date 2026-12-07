@@ -25,11 +25,14 @@ import {
   type HomeCallName,
   type HomeLiveChange,
   HomeLiveMessage,
+  type LastSet,
   type Overview,
+  type PauseState,
   type Reading,
   type RoomFact,
   type RoomPage,
   type Value,
+  type ValueId,
 } from '@whombat/home-api';
 import { patchLiveEndpoint } from './cache';
 import { type CalmRefetches, invalidateCalmly } from './calm';
@@ -103,17 +106,92 @@ function worstCompare(states: readonly CompareState[]): CompareState {
   return 'not_compared';
 }
 
+/** How far a set has come: an answer or live value never takes it back to an earlier moment. */
+const SET_ORDER: Record<LastSet['state'], number> = {
+  waiting: 0,
+  on_its_way: 1,
+  confirmed: 2,
+  not_confirmed: 2,
+  overridden: 3,
+};
+
+/**
+ * A value's last set after a live change (Home API 1.2): the change Whombat asked for confirmed or on its way, or
+ * something else changed it since (`overridden`). Unchanged when the change says nothing of it.
+ */
+export function lastSetAfter(set: LastSet | null | undefined, c: HomeLiveChange): LastSet | null | undefined {
+  if (c.overridden) {
+    if (set && set.request !== c.overridden.request && new Date(set.at) > new Date(c.overridden.at))
+      return set;
+    return { ...c.overridden, state: 'overridden' };
+  }
+  if (!c.request || !set || set.request !== c.request) return set;
+  const state: LastSet['state'] = c.confirmed ? 'confirmed' : 'on_its_way';
+  return SET_ORDER[state] > SET_ORDER[set.state] || (c.confirmed && set.state === 'not_confirmed')
+    ? { ...set, state }
+    : set;
+}
+
 function patchValue(v: Value, changes: ReadonlyMap<string, HomeLiveChange>, at: string): Value {
   const c = changes.get(v.id);
   if (!c) return v;
   const readingChanged = !readingsEqual(v.reading, c.reading);
-  if (!readingChanged && v.compare === c.compare) return v;
+  const lastSet = v.lastSet === undefined && !c.overridden ? undefined : lastSetAfter(v.lastSet, c);
+  if (!readingChanged && v.compare === c.compare && lastSet === v.lastSet) return v;
   return {
     ...v,
     reading: c.reading,
     since: readingChanged ? at : v.since,
     compare: c.compare,
+    ...(lastSet !== undefined && { lastSet }),
   };
+}
+
+/** Whether a cached object is a Home value (`id`, `reading`, `compare`), wherever an answer carries it. */
+function isValue(node: unknown): node is Value {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    typeof (node as { id?: unknown }).id === 'string' &&
+    'reading' in node &&
+    'compare' in node
+  );
+}
+
+function mapValuesDeep(node: unknown, id: string, fn: (v: Value) => Value): unknown {
+  if (Array.isArray(node)) {
+    let changed = false;
+    const next = node.map((item) => {
+      const n = mapValuesDeep(item, id, fn);
+      if (n !== item) changed = true;
+      return n;
+    });
+    return changed ? next : node;
+  }
+  if (typeof node !== 'object' || node === null) return node;
+  if (isValue(node) && node.id === id) return fn(node);
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(node)) {
+    const n = mapValuesDeep(child, id, fn);
+    if (n !== child) changed = true;
+    next[key] = n;
+  }
+  return changed ? next : node;
+}
+
+/**
+ * Changes one value wherever a cached Home answer shows it (a room's rows, a device's page, the Devices list, Energy),
+ * in place: what a control does to it shows on every page at once.
+ */
+export function patchHomeValue(qc: QueryClient, value: ValueId, fn: (v: Value) => Value): void {
+  patchLiveEndpoint<unknown>(qc, 'homeBox', (data) => mapValuesDeep(data, value, fn));
+}
+
+/** Patches the overview's pause (everyone sees it there) from a live message or a refusal that says paused. */
+export function patchHomePause(qc: QueryClient, pause: PauseState): void {
+  patchLiveEndpoint<Overview>(qc, 'homeBox', (d) => ({ ...d, pause }), { call: 'overview' });
+  patchLiveEndpoint<PauseState>(qc, 'homeBox', () => pause, { call: 'pause' });
 }
 
 function patchDeviceRow(
@@ -603,12 +681,7 @@ export function applyHomeBoxMessage(
 
     case 'control':
       // An owner paused control or let it go on (Home API 1.2): the overview carries it for everyone.
-      patchLiveEndpoint<Overview>(
-        qc,
-        'homeBox',
-        (d) => ({ ...d, pause: { paused: msg.paused, since: msg.since, by: msg.by } }),
-        { call: 'overview' },
-      );
+      patchHomePause(qc, { paused: msg.paused, since: msg.since, by: msg.by });
       return true;
   }
 }

@@ -920,6 +920,7 @@ describe('Hermes housekeeping (hermes-native.md HN-K02, HN-K03, HN-K10, HN-K11)'
       },
     });
     const housekeeping = hermesHousekeeping(t.services);
+    let runningEnded = false;
     try {
       // Every home was tried when the scripted Hermes answered `unavailable`; the person's is due again now.
       housekeeping.pruneSoon('person');
@@ -947,6 +948,10 @@ describe('Hermes housekeeping (hermes-native.md HN-K02, HN-K03, HN-K10, HN-K11)'
       await t.services.background.settle();
       expect(asked).toEqual(['person']);
 
+      // The running turn ends before the clock jumps: a lease sweep in those hours would hand it out again.
+      await complete(running, { outcome: 'done', providerSessionId: 'hermes:local-train' });
+      runningEnded = true;
+
       // Hours later both homes are listed again: the person's and the outsiders'.
       asked.length = 0;
       const clock = t.services.clock;
@@ -959,7 +964,8 @@ describe('Hermes housekeeping (hermes-native.md HN-K02, HN-K03, HN-K10, HN-K11)'
       expect(asked).toEqual(expect.arrayContaining(['person', 'outside']));
     } finally {
       useHermesHome(t.services, home);
-      await complete(running, { outcome: 'done', providerSessionId: 'hermes:local-train' });
+      if (!runningEnded)
+        await complete(running, { outcome: 'done', providerSessionId: 'hermes:local-train' });
     }
   });
 });
