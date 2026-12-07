@@ -1,0 +1,274 @@
+/**
+ * Settings the person finishes on a card (docs/decisions/assistant-settings.md): a change that needs something only they
+ * may type, like a Wi-Fi password, an API key, a screen's PIN or the code a screen shows. The assistant fills in the
+ * rest with `settings_change`; Whombat posts a card in the thread with a form for just those parts. The person types
+ * them and presses the button: the server puts what they typed into the input and runs the op once, as them. What they
+ * typed goes from the card to the op only, never into a message, the assistant's turn or a log; the card keeps only how
+ * it went, and the assistant is woken with that.
+ */
+import { GuideCard, type GuideSettingAsk } from '@whombat/core';
+import {
+  assistantSetting,
+  pageWords,
+  type SettingsPageId,
+  TYPED_FIELDS,
+  type TypedField,
+  type TypedPart,
+} from '@whombat/protocol/session';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { defineCommand, type KeyRequirement } from '../commit/types';
+import type { Db } from '../db/client';
+import { accounts } from '../db/schema/index';
+import { postMessage } from '../domain/messages';
+import { guideError, type PersonalPlace } from '../guides/place';
+import { tServer } from '../i18n/catalog';
+import { forbidden, notFound } from '../lib/errors';
+import { sessionDispatcherOf } from '../managed/dispatcher-ref';
+import { loadConversationRow } from '../read/conversations';
+import { loadGrants } from '../read/principals';
+import type { Services } from '../services';
+import { previewLines, SETTINGS_KEY } from './command';
+
+/** The card's form and its decline, by id. */
+export const TYPED_FORM = 'setting';
+export const TYPED_DECLINE = 'no';
+
+/** Each typed field's label on the card, in the person's language. */
+const FIELD_LABEL = {
+  wifiPassword: 'settings.typed.field.wifiPassword',
+  password: 'settings.typed.field.password',
+  backupPassword: 'settings.typed.field.backupPassword',
+  apiKey: 'settings.typed.field.apiKey',
+  pin: 'settings.typed.field.pin',
+  secretAccessKey: 'settings.typed.field.secretAccessKey',
+  token: 'settings.typed.field.token',
+  clientSecret: 'settings.typed.field.clientSecret',
+  oneTimeCode: 'settings.typed.field.oneTimeCode',
+  accessKeyId: 'settings.typed.field.accessKeyId',
+  screenCode: 'settings.typed.field.screenCode',
+  linkCode: 'settings.typed.field.linkCode',
+  hostKey: 'settings.typed.field.hostKey',
+} as const satisfies Record<TypedField, string>;
+
+/** Longest input the card keeps (a backup place's certificate is the largest part one takes). */
+const INPUT_MAX = 20_000;
+
+/** The value at a dotted path of an input, or undefined. */
+export function valueAt(input: unknown, path: string): unknown {
+  let at: unknown = input;
+  for (const part of path.split('.')) {
+    if (!at || typeof at !== 'object' || !Object.hasOwn(at, part)) return undefined;
+    at = (at as Record<string, unknown>)[part];
+  }
+  return at;
+}
+
+/** A copy of `input` with `value` at the dotted `path`, making the objects on the way. */
+export function withValueAt(
+  input: Record<string, unknown>,
+  path: string,
+  value: unknown,
+): Record<string, unknown> {
+  const out = structuredClone(input);
+  const parts = path.split('.');
+  let at: Record<string, unknown> = out;
+  for (const part of parts.slice(0, -1)) {
+    const next = at[part];
+    at[part] = next && typeof next === 'object' && !Array.isArray(next) ? next : {};
+    at = at[part] as Record<string, unknown>;
+  }
+  at[parts.at(-1) as string] = value;
+  return out;
+}
+
+/** The typed parts the assistant filled in itself: never allowed, since it would have had the secret. */
+export function typedPartsGiven(
+  typed: Readonly<Record<string, TypedPart>>,
+  input: Record<string, unknown> | undefined,
+): string[] {
+  return Object.keys(typed).filter((path) => valueAt(input ?? {}, path) !== undefined);
+}
+
+/** The card for a typed setting: the change in Whombat's words, a form for what the person types, and Not now. */
+export function typedCard(args: {
+  op: string;
+  input: Record<string, unknown>;
+  typed: Readonly<Record<string, TypedPart>>;
+  agent: string;
+  locale?: string | null;
+}): GuideCard {
+  const e = assistantSetting(args.op);
+  const where = pageWords((e.page ?? 'you.profile') as SettingsPageId, args.agent, args.locale).where;
+  const fields = Object.entries(args.typed).map(([path, part], i) => ({
+    id: `f${i + 1}`,
+    path,
+    optional: part.optional === true,
+  }));
+  const settingAsk: GuideSettingAsk = { op: args.op, input: args.input, fields };
+  const lines = previewLines(args.input);
+  const body = [
+    tServer(args.locale, 'settings.typed.body', { name: args.agent }),
+    [where, ...lines].join('\n'),
+  ].join('\n\n');
+  return GuideCard.parse({
+    kind: 'guide',
+    guide: 'settings',
+    node: 'typed',
+    title: (e.words ?? args.op).slice(0, 120),
+    body,
+    blocks: [
+      {
+        type: 'form',
+        id: TYPED_FORM,
+        fields: Object.entries(args.typed).map(([, part], i) => ({
+          id: `f${i + 1}`,
+          label: tServer(args.locale, FIELD_LABEL[part.field]),
+          kind: TYPED_FIELDS[part.field],
+          placeholder: part.optional ? tServer(args.locale, 'settings.typed.optional') : null,
+          optional: part.optional === true,
+        })),
+        submitLabel: tServer(args.locale, 'settings.typed.submit'),
+      },
+      {
+        type: 'actions',
+        actions: [
+          {
+            id: TYPED_DECLINE,
+            label: tServer(args.locale, 'settings.typed.decline'),
+            style: 'quiet',
+            href: null,
+          },
+        ],
+      },
+    ],
+    state: 'open',
+    settingAsk,
+  });
+}
+
+/** The card's input is small enough to keep on the card. */
+export function inputFits(input: Record<string, unknown>): boolean {
+  return JSON.stringify(input).length <= INPUT_MAX;
+}
+
+/**
+ * `ask_typed_setting`: the assistant asks the person to finish a typed setting, through the commit pipeline so the
+ * `settings.change` key decides: Just watch refuses it (the assistant offers the page); Ask me first and Go ahead post the
+ * card, which is itself the ask. Posted as the assistant in the turn's thread, waking nobody.
+ */
+export const askTypedSetting = defineCommand({
+  name: 'ask_typed_setting',
+  schema: z.object({
+    op: z.string().min(3).max(80),
+    conversationId: z.string().min(1).max(64),
+    threadRootId: z.string().min(1).max(64).nullable(),
+    card: GuideCard,
+  }),
+  async requiredKey(input, { db, actor }): Promise<KeyRequirement> {
+    const held = (await loadGrants(db, actor.id)).find((g) => g.keyId === SETTINGS_KEY)?.tier ?? null;
+    const words = assistantSetting(input.op).words ?? input.op;
+    const lower = words.charAt(0).toLowerCase() + words.slice(1);
+    return {
+      keyId: SETTINGS_KEY,
+      // The card is the ask: Just watch refuses it, any other choice posts it.
+      grants: [
+        { agentId: actor.id, keyId: SETTINGS_KEY, tier: !held || held === 'cannot' ? 'cannot' : 'can' },
+      ],
+      attempt: `change a setting (${lower})`,
+    };
+  },
+  async apply(tx, ctx, input) {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Only the assistant asks this way.');
+    const conversation = await loadConversationRow(tx, input.conversationId);
+    if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Conversation');
+    const posted = await postMessage(ctx, {
+      conversation,
+      threadRootId: input.threadRootId,
+      text: '',
+      card: input.card,
+      dispatch: false,
+    });
+    return { messageId: posted.id };
+  },
+});
+
+/** How the person's press on a typed setting's card ended, for the locked card and the assistant. Never what was typed. */
+export interface SavedSetting {
+  outcome: 'done' | 'failed' | 'declined';
+  refusal?: string | undefined;
+  label: string;
+}
+
+/** Every value typed on the card taken out of a message, in case a refusal repeats one. */
+function scrub(message: string, typed: readonly string[]): string {
+  let out = message;
+  for (const v of typed) if (v.length >= 4) out = out.split(v).join('…');
+  return out.slice(0, 300);
+}
+
+async function accountOf(db: Db, accountId: string) {
+  const [row] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+  return row ?? null;
+}
+
+/**
+ * The person's press on a typed setting's card: Not now, or what they typed put into the input and the op run once, as
+ * them. A missing part, or one the op says is wrong, keeps the card open with the field marked, so they can type it
+ * again; any other refusal ends the card with the op's own words.
+ */
+export async function answerTypedSetting(
+  services: Services,
+  place: PersonalPlace,
+  ask: GuideSettingAsk,
+  actionId: string,
+  values: Readonly<Record<string, string>>,
+  locale: string | null,
+): Promise<SavedSetting> {
+  if (actionId === TYPED_DECLINE)
+    return { outcome: 'declined', label: tServer(locale, 'settings.typed.declined') };
+  const missing = ask.fields.filter((f) => !f.optional && !(values[f.id] ?? '').trim());
+  if (missing.length) {
+    const text = tServer(locale, 'settings.typed.missing');
+    throw guideError(
+      'invalid_values',
+      text,
+      Object.fromEntries(missing.map((f) => [`values.${f.id}`, [text]])),
+    );
+  }
+  let input = ask.input;
+  const typed: string[] = [];
+  for (const f of ask.fields) {
+    const value = values[f.id];
+    if (value === undefined || !value.trim()) continue;
+    // Codes and keys are read off a screen or pasted: spaces around them are never part of them.
+    input = withValueAt(input, f.path, value.trim());
+    typed.push(value.trim());
+  }
+  const dispatcher = sessionDispatcherOf(services);
+  const account = await accountOf(services.db, place.accountId);
+  if (!dispatcher || !account)
+    return {
+      outcome: 'failed',
+      refusal: tServer(locale, 'settings.typed.unavailable'),
+      label: tServer(locale, 'settings.typed.failed'),
+    };
+  const answer = await dispatcher.runForAssistant(account, place.agent.id, ask.op, input, {
+    typedByPerson: true,
+  });
+  if (answer.type !== 'error') return { outcome: 'done', label: tServer(locale, 'settings.typed.done') };
+  // A typed part the op refused (a Wi-Fi password too short, a code that doesn't fit): the person types it again.
+  const wrong = ask.fields.filter((f) =>
+    Object.keys(answer.fields ?? {}).some((k) => k === f.path || k.endsWith(`.${f.path}`)),
+  );
+  const refusal = scrub(answer.message, typed);
+  if (wrong.length)
+    throw guideError(
+      'invalid_values',
+      refusal,
+      Object.fromEntries(wrong.map((f) => [`values.${f.id}`, [tServer(locale, 'settings.typed.wrong')]])),
+    );
+  return { outcome: 'failed', refusal, label: tServer(locale, 'settings.typed.failed') };
+}
+
+export const TYPED_SETTING_COMMANDS = [askTypedSetting];

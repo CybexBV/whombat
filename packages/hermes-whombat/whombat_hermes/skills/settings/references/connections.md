@@ -6,20 +6,20 @@ Your accounts (Google, Microsoft, mail), apps and services, and what needs you t
 
 - Read which services can be connected — `connections.catalog` · read
 - Check a connection again — `connections.check` · read, checks again now
-- Connect a service with a token — `connections.create` · theirs: send them there
+- Connect a service with a token — `connections.create` · with `connection_add`
 - Remove a connection and its tools — `connections.disconnect` · change, always asks
 - Read the connected accounts and services — `connections.list` · read
 - Check a connection again and read its tools — `connections.recheck` · change
 - Disconnect an account and forget it — `connections.remove` · change, always asks
-- Replace the token of a connection — `connections.setSecret` · theirs: send them there
+- Replace the token of a connection — `connections.setSecret` · change, they type `body.secret`, `body.code` on the card
 - Read the tools of a connection and their settings — `connections.tools` · read
 - Rename a connection — `connections.update` · change (`body.fields`, `body.access` theirs)
-- Connect a mailbox over IMAP — `connectors.imapConnect` · theirs: send them there
+- Connect a mailbox over IMAP — `connectors.imapConnect` · with `start_guide`
 - Remove the app a service signs in with — `connectors.removeApp` · change, always asks
 - Remove the Google app and disconnect Google — `connectors.removeGoogleApp` · change, always asks
 - Remove the Microsoft app and disconnect Microsoft — `connectors.removeMicrosoftApp` · change, always asks
-- Save the app a service signs in with — `connectors.setApp` · theirs: send them there
-- Save the Google app — `connectors.setGoogleApp` · theirs: send them there
+- Save the app a service signs in with — `connectors.setApp` · change, they type `body.clientSecret` on the card
+- Save the Google app — `connectors.setGoogleApp` · with `start_guide`
 - Save the Microsoft app — `connectors.setMicrosoftApp` · theirs: send them there
 - Read which Google and Microsoft apps are set up — `connectors.status` · read
 
@@ -56,7 +56,7 @@ Every server and service with its own page: how it is doing, what Whombat watche
 - Restart or shut down a server — `hosts.serverAction` · change, always asks
 - Read a server’s charts — `hosts.serverMetrics` · read
 - Read a server’s group, place and remote-control switches — `hosts.serverSettings` · read
-- Set up a server by signing in to it once — `hosts.startInstall` · theirs: send them there
+- Set up a server by signing in to it once — `hosts.startInstall` · change, they type `body.auth.password` on the card
 - Read how the servers are doing — `hosts.status` · read
 - Take back an acknowledged or snoozed server alert — `hosts.unackAlert` · change, always asks
 - Update a server’s agent now — `hosts.updateAgent` · change, always asks

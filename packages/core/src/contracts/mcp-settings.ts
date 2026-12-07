@@ -7,7 +7,8 @@
  * - `settings_find`: where a setting is, what the assistant may do with it, and the input its operation takes.
  * - `settings_read`: reads one (a read operation), or runs a check that only looks again (“Check again”).
  * - `settings_change`: changes one. The `settings.change` key decides (Go ahead · Ask me first · Just watch); a
- *   destructive change, and one that could cut the person off, always asks on a card.
+ *   destructive change, one that could cut the person off and one that widens what the assistant may do always ask on
+ *   a card. One that needs a password, key, PIN or code (`typed`) posts a card where the person types it themselves.
  * - `settings_open`: a card in the thread whose button opens the page, for what the person does themselves.
  */
 import { z } from 'zod';
@@ -48,6 +49,8 @@ export const SETTINGS_FAILURES = [
   'refused',
   /** This Whombat can't do it now (an update, no manager on a development box). */
   'unavailable',
+  /** Another of your tools does this (`message` names it, as `use` does): `connection_add`, `vault_ask`. */
+  'use_tool',
 ] as const;
 export const SettingsFailure = z.enum(SETTINGS_FAILURES);
 
@@ -75,6 +78,10 @@ export const SettingsEntry = z.object({
   access: SettingsAccess,
   /** JSON Schema of the op's input (`read`, `change`, `ask`); absent for `never`. */
   input: z.record(z.string(), z.unknown()).optional(),
+  /** Parts of the input the person types on the card themselves (a password, a key, a PIN): leave them out. */
+  typed: z.array(z.string()).optional(),
+  /** Another of your tools does this instead (`connection_add`, `vault_ask`). */
+  use: z.string().optional(),
 });
 
 export type SettingsFindOutput = z.infer<typeof SettingsFindOutput>;
@@ -115,6 +122,11 @@ export const SettingsChangeOutput = z.discriminatedUnion('status', [
   z.object({ status: z.literal('done'), op: z.string(), value: z.unknown(), truncated: z.boolean() }),
   /** A card asks the person first; you are woken with the result once they answer. Stop and wait. */
   z.object({ status: z.literal('pending_approval'), approvalId: z.string(), message: z.string() }),
+  /**
+   * A card where the person types what only they may type (a password, a key, a PIN, a code) and presses the button;
+   * you are woken with how it went. Stop and wait: the card says it all.
+   */
+  z.object({ status: z.literal('pending_card'), messageId: z.string(), message: z.string() }),
   /** The person set changing settings to Just watch: tell them where it is (`settings_open`). */
   z.object({ status: z.literal('blocked'), message: z.string(), where: z.string() }),
   Failed,
@@ -146,7 +158,7 @@ export const SETTINGS_MCP_TOOLS = {
     name: 'settings_find',
     title: 'Find a setting',
     description:
-      'Where one of Whombat’s settings is and what you may do with it: read, change, ask (always a card first) or never (the person’s own: say where it is). Gives each setting’s op and the input it takes. Use it before settings_read and settings_change; the whombat:settings skill has the map and the step-by-step ways.',
+      'Where one of Whombat’s settings is and what you may do with it: read, change, ask (always a card first) or never (the person’s own: say where it is). Gives each setting’s op and the input it takes, the parts the person types on the card (`typed`), or the tool that does it instead (`use`). Use it before settings_read and settings_change; the whombat:settings skill has the map and the step-by-step ways.',
     input: SettingsFindInput,
     output: SettingsFindOutput,
     requiredKey: null,
@@ -168,7 +180,7 @@ export const SETTINGS_MCP_TOOLS = {
     name: 'settings_change',
     title: 'Change a setting',
     description:
-      'Change one of Whombat’s settings for the person, only when they asked for it, exactly as their tap in Settings would. Whether you go ahead or a card asks them first is their choice (What you may do); changes that remove something or could cut them off always ask. pending_approval: stop, you are woken with the result. Then tell them in one plain sentence what changed.',
+      'Change one of Whombat’s settings for the person, only when they asked for it, exactly as their tap in Settings would. Whether you go ahead or a card asks them first is their choice (What you may do); changes that remove something, could cut them off or widen what you may do always ask. A setting that needs a password, key, PIN or code: fill in the rest and leave those parts out (`typed`); Whombat posts a card where the person types them. pending_approval or pending_card: stop, you are woken with the result. Then tell them in one plain sentence what changed.',
     input: SettingsChangeInput,
     output: SettingsChangeOutput,
     // The command it runs needs `settings.change` (the server decides with it, as for every personal tool).

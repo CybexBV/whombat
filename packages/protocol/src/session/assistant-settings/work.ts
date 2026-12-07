@@ -1,6 +1,6 @@
 import type { OperationName } from '../operations.js';
 import type { AssistantSetting } from './types.js';
-import { ask, change, guarded, NONE, never, read } from './types.js';
+import { ask, change, guarded, NONE, never, read, typed } from './types.js';
 
 /**
  * Servers and services, what Whombat watches, automations, schedules and website feedback. Work items (messages,
@@ -24,11 +24,12 @@ export const WORK_SETTINGS = {
   'automations.reviewStep': NONE,
   'automations.run': NONE,
   'automations.runNow': NONE,
-  'automations.runs': NONE,
+  'automations.runs': read('automations', 'Read an automation’s recent runs and how each ended'),
   'automations.samples': NONE,
   'automations.saveDraft': NONE,
   'automations.setEnabled': change('automations', 'Turn an automation on or off'),
-  'automations.setKeys': never('automations', 'Choose what an automation may do'),
+  // What an automation may do widens what the assistant does when it runs: the person's yes on a card, every time.
+  'automations.setKeys': ask('automations', 'Choose what an automation may do'),
   'automations.templates': NONE,
   // Its address and secret are shown once, so the person does it on the page.
   'automations.webhook': never('automations', 'Turn an automation’s web address on or off'),
@@ -62,24 +63,30 @@ export const WORK_SETTINGS = {
   'chats.unarchive': NONE,
   'chats.unread': NONE,
 
-  // Channels are rooms like Chat: the assistant has its own tools there. Making and setting one up is the owner's.
-  'channels.create': never('you.people', 'Make a channel'),
+  // Channels are rooms like Chat: the assistant has its own tools there. It makes and renames one as the owner asks;
+  // who sees one, and archiving it, ask.
+  'channels.create': change('you.people', 'Make a channel'),
   'channels.list': NONE,
   'channels.markUnread': NONE,
   'channels.people': NONE,
   'channels.readThread': NONE,
   'channels.settle': NONE,
-  'channels.setNotify': NONE,
+  'channels.setNotify': change('you.notifications', 'Choose how a channel notifies you'),
   'channels.threads': NONE,
   'channels.unread': NONE,
-  'channels.update': never('you.people', 'Rename, set up or archive a channel'),
+  'channels.update': guarded(change('you.people', 'Rename, set up or archive a channel'), {
+    'body.archived': 'ask',
+    'body.visibility': 'ask',
+    'body.memberIds': 'ask',
+  }),
 
-  // Links are the assistant's through `share_link`, on the person's yes; stopping them is the person's.
+  // Links are made through `share_link`, on the person's yes. Reading them is a setting of Shared links; stopping one
+  // or all of them ends a link someone may be reading, so it asks.
   'shares.create': NONE,
-  'shares.list': NONE,
+  'shares.list': read('you.links', 'Read the pages and files shared by link'),
   'shares.preview': NONE,
-  'shares.stop': NONE,
-  'shares.stopAll': NONE,
+  'shares.stop': ask('you.links', 'Stop a shared link'),
+  'shares.stopAll': ask('you.links', 'Stop every shared link'),
   // Reports to the Whombat Team: the assistant drafts one with its own tool and the person sends it; it never reads the
   // team's words through these.
   'teamReports.act': NONE,
@@ -213,8 +220,10 @@ export const WORK_SETTINGS = {
   'hosts.serverAction': ask('overview', 'Restart or shut down a server'),
   'hosts.serverMetrics': read('overview', 'Read a server’s charts'),
   'hosts.serverSettings': read('overview', 'Read a server’s group, place and remote-control switches'),
-  // The person types the password on the page.
-  'hosts.startInstall': never('overview', 'Set up a server by signing in to it once'),
+  // Signs in with a Vault entry the assistant names, or a password the person types on the card.
+  'hosts.startInstall': typed('overview', 'Set up a server by signing in to it once', {
+    'body.auth.password': ['password', 'optional'],
+  }),
   'hosts.status': read('overview', 'Read how the servers are doing'),
   'hosts.unackAlert': ask('overview', 'Take back an acknowledged or snoozed server alert'),
   'hosts.updateAgent': ask('overview', 'Update a server’s agent now'),

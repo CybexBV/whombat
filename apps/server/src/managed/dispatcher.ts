@@ -25,6 +25,7 @@ import { newId } from '@whombat/core';
 import {
   adminSessionOp,
   assistantAccessFor,
+  assistantSetting,
   BackupScope,
   CHANNEL_ACCESS_MINOR,
   createOperationAllowlist,
@@ -1278,11 +1279,15 @@ export class SessionDispatcher {
     agentId: string,
     op: string,
     input: unknown,
-    deadlineMs = 60_000,
+    options: { deadlineMs?: number; typedByPerson?: boolean } = {},
   ): Promise<RequestAnswer> {
+    const deadlineMs = options.deadlineMs ?? 60_000;
     const access = assistantAccessFor(op, input);
     if (access !== 'read' && access !== 'change' && access !== 'ask')
       return errorOf('forbidden', `${op} isn’t the assistant’s to run.`);
+    // A setting that takes what only the person may type runs only from their press on its card, with what they typed.
+    if (assistantSetting(op).typed && !options.typedByPerson)
+      return errorOf('forbidden', `${op} runs only from the person’s card.`);
     let answer: RequestAnswer | null = null;
     // What the op records may say the assistant asked (a changed setting, service-settings.md SST-04).
     await forAssistant(agentId, () =>

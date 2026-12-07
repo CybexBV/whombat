@@ -43,6 +43,8 @@ import { shortName } from '../read/principals';
 import { askThingAction } from '../things/actions';
 import { ownTurn } from '../vault/self-serve';
 import { changeSetting, runBound, thingCardWords } from './command';
+import { permissionChange } from './permission';
+import { askTypedSetting, inputFits, typedCard, typedPartsGiven } from './typed';
 
 type FindIn = z.output<typeof SettingsFindInput>;
 type ReadIn = z.output<typeof SettingsReadInput>;
@@ -63,6 +65,12 @@ export const SETTINGS_TOOL_TEXT = {
   blocked: (where: string) =>
     `The person set changing settings to Just watch. Tell them where it is: ${where} (settings_open).`,
   unknownPage: (page: string) => `There is no page ${page}. The pages: ${SETTINGS_PAGE_IDS.join(', ')}.`,
+  useTool: (tool: string) => `Use ${tool} for this: it puts the right card in the thread.`,
+  typedGiven: (parts: readonly string[]) =>
+    `Leave out ${parts.join(', ')}: the person types ${parts.length === 1 ? 'it' : 'them'} on the card. Nothing ran.`,
+  typedPosted:
+    'A card asks the person to type what only they may type and press the button. Stop and wait: you are woken with how it went.',
+  tooLong: 'That input is too long to put on a card.',
 } as const;
 
 /** Longest op answer handed back as JSON; a longer one is cut and marked. */
@@ -74,7 +82,15 @@ const FIND_WITH_INPUT = 5;
 const SCHEMA_MAX = 6000;
 
 const failed = (
-  reason: 'not_here' | 'unknown' | 'never' | 'wrong_tool' | 'invalid' | 'refused' | 'unavailable',
+  reason:
+    | 'not_here'
+    | 'unknown'
+    | 'never'
+    | 'wrong_tool'
+    | 'invalid'
+    | 'refused'
+    | 'unavailable'
+    | 'use_tool',
   message: string,
 ) => ({ status: 'failed' as const, reason, message });
 
@@ -230,6 +246,8 @@ export async function settingsFindTool(ctx: ToolContext, input: FindIn): Promise
       page: place.page,
       access,
       ...(schema ? { input: schema } : {}),
+      ...(e.typed ? { typed: Object.keys(e.typed) } : {}),
+      ...(e.via ? { use: e.via } : {}),
     };
   });
   return {
@@ -255,6 +273,7 @@ export async function settingsReadTool(ctx: ToolContext, input: ReadIn): Promise
   const e = assistantSetting(input.op);
   const spec = specOf(input.op);
   if (e.access === 'none' || !spec) return failed('unknown', SETTINGS_TOOL_TEXT.unknown(input.op));
+  if (e.via && e.access !== 'read') return failed('use_tool', SETTINGS_TOOL_TEXT.useTool(e.via));
   if (e.access === 'never')
     return failed('never', SETTINGS_TOOL_TEXT.never(whereOf(e, who.agent, who.locale).where));
   if (e.access !== 'read') return failed('wrong_tool', SETTINGS_TOOL_TEXT.notARead(input.op));
@@ -292,6 +311,8 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   const spec = specOf(input.op);
   if (e.access === 'none' || !spec) return failed('unknown', SETTINGS_TOOL_TEXT.unknown(input.op));
   const place = whereOf(e, who.agent, who.locale);
+  // Connecting a service or saving a secret has a card of its own, made by its own tool.
+  if (e.via) return failed('use_tool', SETTINGS_TOOL_TEXT.useTool(e.via));
   if (e.access === 'never') return failed('never', SETTINGS_TOOL_TEXT.never(place.where));
   // A check asked for as a change (an older skill said so): it only looks again, so it runs as a read does.
   if (e.looksAgain) {
@@ -299,12 +320,22 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
     return answer.status === 'failed' ? answer : { ...answer, status: 'done' };
   }
   if (e.access === 'read') return failed('wrong_tool', SETTINGS_TOOL_TEXT.notAChange(input.op));
-  const full = withBurrow(spec, input.input, who.slug);
+  let full = withBurrow(spec, input.input, who.slug) as Record<string, unknown>;
   // A guarded part of the input (a connection's address or access) stays the person's though the rest is a change.
   if (assistantAccessFor(input.op, full) === 'never')
     return failed('never', SETTINGS_TOOL_TEXT.neverPart(place.where));
   const dispatcher = sessionDispatcherOf(ctx.services);
   if (!dispatcher) return failed('unavailable', SETTINGS_TOOL_TEXT.unavailable);
+  if (e.typed) return askTyped(ctx, who, input.op, e, full);
+  // What the assistant may do: only the keys it names change, and the card says each one's from → to.
+  const permission = await permissionChange(ctx.services.db, {
+    burrowId: ctx.burrowId,
+    agentId: ctx.agentId,
+    op: input.op,
+    input: full,
+    locale: who.locale,
+  });
+  if (permission) full = permission.input;
   // Asked with an input the op refuses: say so now, before a card asks the person about something that can't run.
   const parsed = spec.input.safeParse(full);
   if (!parsed.success)
@@ -327,9 +358,10 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
       changeSetting,
       {
         op: input.op,
-        input: full as Record<string, unknown>,
+        input: full,
         conversationId: ctx.dispatch.conversationId,
         ...thingCardWords(ask, input.op),
+        ...(permission ? { lines: permission.lines } : {}),
         ...(Object.keys(targets).length ? { targets } : {}),
       },
       { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },
@@ -349,6 +381,55 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   if (answer.type === 'error') return refusalOf(answer);
   if (answer.type === 'redacted') return { status: 'done', op: input.op, value: null, truncated: false };
   return { status: 'done', op: input.op, ...clipValue(answer.output) };
+}
+
+/**
+ * A setting that needs what only the person may type: the input without those parts, checked as far as it goes, then a
+ * card where they type them (`typed.ts`). The `settings.change` key decides whether the card is posted.
+ */
+async function askTyped(
+  ctx: ToolContext,
+  who: NonNullable<Awaited<ReturnType<typeof personOf>>>,
+  op: string,
+  e: AssistantSetting,
+  full: Record<string, unknown>,
+): Promise<SettingsChangeOutput> {
+  const typed = e.typed ?? {};
+  const given = typedPartsGiven(typed, full);
+  if (given.length) return failed('invalid', SETTINGS_TOOL_TEXT.typedGiven(given));
+  if (!inputFits(full)) return failed('invalid', SETTINGS_TOOL_TEXT.tooLong);
+  const spec = specOf(op);
+  // Everything but the parts the person types must already fit the op (a missing `body` that only holds them is fine:
+  // the card makes it).
+  const parsed = spec?.input.safeParse(full);
+  const issues = (parsed?.success ? [] : (parsed?.error.issues ?? [])).filter((i) => {
+    const at = i.path.join('.');
+    return !Object.keys(typed).some((p) => at === p || at.startsWith(`${p}.`) || p.startsWith(`${at}.`));
+  });
+  if (issues.length)
+    return failed(
+      'invalid',
+      issues
+        .slice(0, 5)
+        .map((i) => `${i.path.join('.') || 'input'}: ${i.message}`)
+        .join('; '),
+    );
+  const card = typedCard({ op, input: full, typed, agent: who.agent, locale: who.locale });
+  const res = await ctx.services.pipeline.commit(
+    askTypedSetting,
+    {
+      op,
+      conversationId: ctx.dispatch.conversationId,
+      threadRootId: ctx.dispatch.threadRootId ?? null,
+      card,
+    },
+    { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },
+  );
+  const place = whereOf(e, who.agent, who.locale);
+  if (res.status === 'blocked')
+    return { status: 'blocked', message: SETTINGS_TOOL_TEXT.blocked(place.where), where: place.where };
+  if (res.status !== 'ok') return failed('refused', res.message);
+  return { status: 'pending_card', messageId: res.result.messageId, message: SETTINGS_TOOL_TEXT.typedPosted };
 }
 
 /* settings_open ---------------------------------------------------------------------------------------------- */

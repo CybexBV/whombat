@@ -38,6 +38,7 @@ import { setAgentNotes } from '../memory/notes';
 import { PROMPT_COMMANDS } from '../prompts/commands';
 import { authorizeGit } from '../runtime/git';
 import { SETTINGS_COMMANDS } from '../settings/command';
+import { TYPED_SETTING_COMMANDS } from '../settings/typed';
 import { SHARE_COMMANDS } from '../shares/commands';
 import { recordSkillChange, recordSkillInstall } from '../skills/commands';
 import { T3_LAUNCH_COMMANDS } from '../t3code/launches';
@@ -184,6 +185,7 @@ export const COMMANDS: CommandDef[] = [
   ...CONNECTION_CALL_COMMANDS,
   // The assistant changing a setting for the person (settings/command.ts, assistant-settings.md).
   ...SETTINGS_COMMANDS,
+  ...TYPED_SETTING_COMMANDS,
   // Shared links (shares/commands.ts, share-links.md): an approval runs `share_create` again by name.
   ...SHARE_COMMANDS,
   ...TEAM_REPORT_COMMANDS,

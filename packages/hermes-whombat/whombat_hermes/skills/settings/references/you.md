@@ -14,6 +14,7 @@ Your name, title and photo, and how Chat settles finished threads.
 
 What Whombat tells you about, by push and by email, and your quiet hours.
 
+- Choose how a channel notifies you — `channels.setNotify` · change
 - Choose how a conversation notifies you — `conversations.setNotify` · change
 - Choose which emails Whombat Link sends you — `link.mail.set` · change, always asks
 
@@ -22,14 +23,14 @@ What Whombat tells you about, by push and by email, and your quiet hours.
 The phones and computers signed in, your passkeys, and signing in a phone.
 
 - Add a passkey for this Whombat’s own address — `boxPasskey.register` · theirs: send them there
-- Stop sending pushes to a device — `devices.remove` · theirs: send them there
-- See the devices signed in to this Whombat — `endpoints.list` · theirs: send them there
-- Rename a signed-in device — `endpoints.rename` · theirs: send them there
-- Sign a device out of this Whombat — `endpoints.revoke` · theirs: send them there
+- Stop sending pushes to a device — `devices.remove` · change, always asks
+- See the devices signed in to this Whombat — `endpoints.list` · read
+- Rename a signed-in device — `endpoints.rename` · change
+- Sign a device out of this Whombat — `endpoints.revoke` · change, always asks
 - Use a shared passkey — `passkey.link` · theirs: send them there
 - Add a passkey — `passkey.register` · theirs: send them there
 - Remove a passkey — `passkey.remove` · theirs: send them there
-- See your passkeys — `passkeys.list` · theirs: send them there
+- See your passkeys — `passkeys.list` · read
 - Change when a passkey is needed — `passkeys.policy` · theirs: send them there
 - Use your passkey on this Whombat — `personalPasskey.link` · theirs: send them there
 - Set up your passkey — `personalPasskey.register` · theirs: send them there
@@ -41,15 +42,15 @@ The phones and computers signed in, your passkeys, and signing in a phone.
 
 Who is on this Whombat, what each may do with (your name), invitations, and the channels.
 
-- Make a channel — `channels.create` · theirs: send them there
-- Rename, set up or archive a channel — `channels.update` · theirs: send them there
+- Make a channel — `channels.create` · change
+- Rename, set up or archive a channel — `channels.update` · change (`body.archived`, `body.visibility`, `body.memberIds` always ask)
 - Invite someone to this Whombat — `members.invite` · theirs: send them there
-- See who is on this Whombat — `members.list` · theirs: send them there
-- Remove someone from this Whombat — `members.remove` · theirs: send them there
-- Change what someone may do with the assistant — `members.setAccess` · theirs: send them there
-- Change which channels someone sees — `members.setChannels` · theirs: send them there
-- Make someone an admin or a member — `members.setRole` · theirs: send them there
-- Withdraw an invitation — `members.withdrawInvite` · theirs: send them there
+- See who is on this Whombat — `members.list` · read
+- Remove someone from this Whombat — `members.remove` · change, always asks
+- Change what someone may do with the assistant — `members.setAccess` · change, always asks
+- Change which channels someone sees — `members.setChannels` · change, always asks
+- Make someone an admin or a member — `members.setRole` · change, always asks
+- Withdraw an invitation — `members.withdrawInvite` · change
 
 ## Settings → Skills and prompts (`you.prompts`)
 
@@ -60,3 +61,11 @@ The prompts you keep to use again, offered after / in Chat.
 - Remove a prompt — `prompts.remove` · change, always asks
 - Bring back the prompts Whombat shipped, as shipped — `prompts.restore` · change, always asks
 - Change a prompt: its title, words, whether it is for a repository, its AI — `prompts.save` · change
+
+## Settings → Shared links (`you.links`)
+
+The pages and files shared by link, and stopping a link.
+
+- Read the pages and files shared by link — `shares.list` · read
+- Stop a shared link — `shares.stop` · change, always asks
+- Stop every shared link — `shares.stopAll` · change, always asks

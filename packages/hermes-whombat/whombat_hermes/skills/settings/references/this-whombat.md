@@ -1,4 +1,4 @@
-# This Whombat (the box), and its news and weather
+# This Whombat (the box), its news and weather, and Whombat Home
 
 ## Settings → How it’s doing (`appliance.overview`)
 
@@ -14,26 +14,26 @@ How the box is doing, what needs you there, and what the assistant keeps running
 
 The cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server.
 
-- Link this Whombat to your account — `account.link` · theirs: send them there
+- Link this Whombat to your account — `account.link` · change, they type `code` on the card
 - Look up whose account a link code is — `account.link.lookup` · theirs: send them there
 - Use Wi-Fi only or the cable again — `host.cable.set` · change, always asks
 - Read the mail server Whombat sends through — `host.mail` · read
-- Stop using your mail server — `host.mail.remove` · theirs: send them there
-- Set your mail server (it needs a password) — `host.mail.set` · theirs: send them there
-- Test your mail server (it needs a password) — `host.mail.test` · theirs: send them there
+- Stop using your mail server — `host.mail.remove` · change, always asks
+- Set your mail server (it needs a password) — `host.mail.set` · change, they type `password` on the card
+- Test your mail server (it needs a password) — `host.mail.test` · change, they type `draft.password` on the card
 - Read how the box connects to the network — `host.network` · read
 - Read whether Tailscale is on — `host.tailscale` · read
 - Turn Tailscale off — `host.tailscale.off` · change, always asks
 - Turn Tailscale on — `host.tailscale.on` · change, always asks
 - Sign the box in to Tailscale — `host.tailscale.signIn` · change, always asks
 - Forget a Wi-Fi network — `host.wifi.forget` · change, always asks
-- Join a Wi-Fi network (it needs a password) — `host.wifi.join` · theirs: send them there
+- Join a Wi-Fi network (it needs a password) — `host.wifi.join` · change, they type `passphrase` on the card
 - Look for Wi-Fi networks nearby — `host.wifi.scan` · read
-- Turn Whombat Link off — `link.off` · theirs: send them there
-- Turn Whombat Link on — `link.on` · theirs: send them there
+- Turn Whombat Link off — `link.off` · change, always asks
+- Turn Whombat Link on — `link.on` · change, always asks
 - Read which other Whombats share this Whombat Link account — `link.whombats` · read
 - Check whether a name is free for this Whombat’s address — `ownAddress.check` · read
-- Turn reaching this Whombat’s page from anywhere on or off — `ownAddress.reach.set` · theirs: send them there
+- Turn reaching this Whombat’s page from anywhere on or off — `ownAddress.reach.set` · change, always asks
 - Change this Whombat’s address — `ownAddress.rename` · change, always asks
 - Read this Whombat’s own address and its certificate — `ownAddress.status` · read
 - Read how this Whombat is reached: Whombat Link, its address and Tailscale — `reach.get` · read
@@ -61,14 +61,15 @@ Voice typing and its models, Bluetooth devices, and the machine’s parts.
 
 Remote help, reporting a problem to the Whombat Team, diagnostics, the version and the licence.
 
-- Check the licence again — `licence.refresh` · theirs: send them there
-- Read the licence — `licence.status` · theirs: send them there
+- Set what this Whombat is for and pick its accent colour — `burrows.setPurpose` · change (`body.purpose`, `body.applyDefaults` always ask)
+- Check the licence again — `licence.refresh` · read, checks again now
+- Read the licence — `licence.status` · read
 - Confirm that support may connect — `remoteHelp.confirmBegin` · theirs: send them there
-- Read whether remote help is on — `remoteHelp.get` · theirs: send them there
+- Read whether remote help is on — `remoteHelp.get` · read
 - Turn remote help on — `remoteHelp.start` · theirs: send them there
-- Turn remote help off — `remoteHelp.stop` · theirs: send them there
+- Turn remote help off — `remoteHelp.stop` · change
 - Download what support did — `remoteHelp.transcript` · theirs: send them there
-- Read the support visits — `remoteHelp.visits` · theirs: send them there
+- Read the support visits — `remoteHelp.visits` · read
 
 ## Settings → Backups (`appliance.backups`)
 
@@ -77,7 +78,7 @@ Where the box backs up, when, and backup files.
 - Join an earlier Whombat’s backups to bring it back — `backup.adopt` · theirs: send them there
 - Check that a backup restores — `backup.check` · change
 - Read the list of backups — `backup.checkpoints` · read
-- Set where the box backs up (it needs a password) — `backup.configureDestination` · theirs: send them there
+- Set where the box backs up (it needs a password) — `backup.configureDestination` · change, they type `restPassword`, `adoptPassword`, `s3AccessKeyId`, `s3SecretAccessKey`, `sftpHostKey` on the card
 - Copy the backups somewhere else now — `backup.copyOffsite` · change
 - Look for an earlier Whombat’s locked backup details on the network — `backup.findKits` · read
 - Finish bringing a Whombat back — `backup.finishRestore` · theirs: send them there
@@ -105,7 +106,7 @@ Where the box backs up, when, and backup files.
 - Bring a Whombat back from a backup — `backup.restore` · theirs: send them there
 - Read how bringing a Whombat back is going — `backup.restoreState` · read
 - Back up now — `backup.runNow` · change
-- Keep a copy of the backups somewhere else (it needs a key) — `backup.setOffsite` · theirs: send them there
+- Keep a copy of the backups somewhere else (it needs a key) — `backup.setOffsite` · change, they type `accessKeyId`, `secretAccessKey` on the card
 - Change how often backups run and how long they are kept — `backup.setPolicy` · change, always asks
 - Read the key a backup place needs to trust — `backup.sshPublicKey` · read
 - Read how the backups are doing — `backup.status` · read
@@ -130,9 +131,9 @@ The box’s screen and other screens: what they show, the lock, night and Talk.
 
 - Answer a request to unlock the screen — `desk.answerUnlock` · theirs: send them there
 - Read how the box’s screen is set up — `desk.get` · read
-- Pair a screen (it needs a code) — `desk.pair` · theirs: send them there
+- Pair a screen (it needs a code) — `desk.pair` · change, they type `code`, `pin` on the card
 - Preview what the screen will show — `desk.preview` · read
-- Add a screen (it needs a code) — `desk.screen.add` · theirs: send them there
+- Add a screen (it needs a code) — `desk.screen.add` · change, they type `code` on the card
 - Make a new page of widgets on a screen — `desk.screen.addPage` · change
 - Read one screen and what it shows — `desk.screen.get` · read
 - Remove a screen — `desk.screen.remove` · change, always asks
@@ -142,7 +143,7 @@ The box’s screen and other screens: what they show, the lock, night and Talk.
 - Read the screens and what they show — `desk.screens` · read
 - Show the screens in the app, or stop — `desk.screens.update` · change
 - Rename the box’s screen — `desk.setName` · change
-- Set the screen’s PIN — `desk.setPin` · theirs: send them there
+- Set the screen’s PIN — `desk.setPin` · change, they type `pin` on the card
 - Switch the box’s screen on or off — `desk.setScreen` · change, always asks
 - Try a layout on the box’s screen — `desk.tryOnScreen` · change
 - Disconnect the box’s screen — `desk.unpair` · change, always asks
@@ -153,15 +154,14 @@ The box’s screen and other screens: what they show, the lock, night and Talk.
 
 The version and updates, When to update, When it may restart, Ask before updating and the agents’ updates.
 
-- Turn “Ask before updating” on or off — `appliance.update.ask` · theirs: send them there
+- Turn “Ask before updating” on or off — `appliance.update.ask` · change, always asks
 - Check for updates now — `appliance.update.check` · change
-- Install an update that waits for the owner — `appliance.update.install` · theirs: send them there
+- Install an update that waits for the owner — `appliance.update.install` · change, always asks
 - Choose when this Whombat installs its own updates — `appliance.update.window` · change, always asks
-- Set what this Whombat is for and pick its accent colour — `burrows.setPurpose` · theirs: send them there
 - Read the quiet hours for updates and restarts — `changeWindow.get` · read
 - Change the quiet hours for updates and restarts — `changeWindow.set` · change, always asks
 - Read which updates this Whombat takes — `updates.channel.get` · read
-- Choose Production or Development updates — `updates.channel.set` · theirs: send them there
+- Choose Production or Beta updates — `updates.channel.set` · change, always asks
 
 ## Settings → News and weather (`news`)
 

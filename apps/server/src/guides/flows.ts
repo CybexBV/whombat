@@ -98,6 +98,15 @@ export interface Transition {
   vault?: SavedVault;
   /** How a card that connects on the card ended (connect-by-talking.md). */
   connect?: SavedConnection;
+  /** How a typed setting's card ended (assistant-settings.md). */
+  setting?: SavedSettingAnswer;
+}
+
+/** How the route answered a typed setting's card: never what was typed. */
+export interface SavedSettingAnswer {
+  outcome: 'done' | 'failed' | 'declined';
+  refusal?: string | undefined;
+  label: string;
 }
 
 /** How the route answered a card that connects on the card (connect-by-talking.md): never the key. */
@@ -796,6 +805,7 @@ export function transition(
   saved?: SavedApp,
   vault?: SavedVault,
   connect?: SavedConnection,
+  setting?: SavedSettingAnswer,
 ): Transition {
   const label = labelOf(card, act);
   if (label === null) throw new GuideRefusal('bad_request', 'That isn’t an action on this card.');
@@ -833,6 +843,16 @@ export function transition(
       next: [],
       connect,
     };
+  }
+
+  // A typed setting's card (assistant-settings.md): run, refused or declined by the route before this commit. The
+  // assistant is woken in the card's thread to say how it went.
+  if (topic === 'settings' && card.settingAsk) {
+    if (!setting)
+      throw new GuideRefusal('invalid_values', copy.VAULT_ASK_MISSING, {
+        'values.f1': [copy.VAULT_ASK_MISSING],
+      });
+    return { label: setting.label.slice(0, 200), effects: [{ kind: 'wake_agent' }], next: [], setting };
   }
 
   if (act.actionId === 'later' || act.actionId === 'no') return none(label);
