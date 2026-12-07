@@ -278,7 +278,11 @@ export async function permissionChange(
         g.keyId,
         {
           tier: isKeyId(g.keyId) ? clampTier(g.keyId, g.tier) : g.tier,
-          scope: { repos: g.repos, connections: g.connections } as KeyScope,
+          // An empty list is stored as no limit (everywhere), so it reads that way here too.
+          scope: {
+            ...(g.repos?.length ? { repos: g.repos } : {}),
+            ...(g.connections?.length ? { connections: g.connections } : {}),
+          },
         },
       ]),
     );

@@ -277,10 +277,6 @@ function draftItem(item: NeedsYouItem, data: unknown, locale?: string): NeedsYou
 }
 
 /**
- * The approval's words everywhere (needs-you-list.md): a yes, a yes for `later` (tonight), a no; without a later
- * time a yes and a no.
- */
-/**
  * An approval row's buttons. A row too short for the approval's own lines (a change of what the assistant may do that
  * names many keys) takes no yes, now or tonight: the approval, which shows every line, does.
  */
@@ -293,6 +289,10 @@ export function inboxApprovalActions(
   return body.length <= BODY_MAX ? actions : actions.filter((a) => a.kind === 'decline');
 }
 
+/**
+ * The approval's words everywhere (needs-you-list.md): a yes, a yes for `later` (tonight), a no; without a later
+ * time a yes and a no.
+ */
 function approvalActions(later: Date | null, locale?: string): NeedsYouItem['actions'] {
   const ask = locale ? approvalAskWords(locale) : APPROVAL_ASK_WORDS;
   const words = { yes: ask.now, yesOnly: ask.yes, tonight: ask.later, no: ask.no };

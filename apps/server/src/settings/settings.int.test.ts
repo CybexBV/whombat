@@ -5,7 +5,7 @@
  * a change to what the assistant may do, a key the person types on a card, and Just watch. Postgres
  * because a change is a keyed command, a signed event and an approval through the commit pipeline.
  */
-import { KEY_IDS, keyLabel } from '@whombat/core';
+import { type AutomationKey, KEY_IDS, keyLabel } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createAutomation, setAutomationKeys } from '../automations/commands';
@@ -346,12 +346,11 @@ describe('the assistant’s settings tools', () => {
             .where(eq(grants.agentId, row?.principalId ?? ''))
         ).map((g) => [g.keyId, g.tier] as const),
       );
-    const setKeys = (list: { keyId: 'pr.open' | 'pr.comment'; tier: 'can' | 'ask' }[]) =>
+    const setKeys = (list: { keyId: AutomationKey; tier: 'can' | 'ask' | 'cannot' }[]) =>
       m.t.services.pipeline.commit(setAutomationKeys, { automationId, grants: list }, as);
-    await setKeys([
-      { keyId: 'pr.open', tier: 'ask' },
-      { keyId: 'pr.comment', tier: 'can' },
-    ]);
+    // Merging into main held at Just watch keeps the wider merge key from reaching main.
+    const noMain = { keyId: 'merge.main', tier: 'cannot' } as const;
+    await setKeys([{ keyId: 'pr.open', tier: 'ask' }, { keyId: 'pr.comment', tier: 'can' }, noMain]);
     const out = await settingsChangeTool(ctx(), {
       op: 'automations.setKeys',
       input: {
@@ -373,7 +372,7 @@ describe('the assistant’s settings tools', () => {
     expect(approval?.whatHappens).toHaveLength(3);
     expect(approval?.whatHappens[2]).toContain(keyLabel('pr.open'));
     // The person takes a key away on the page while the card waits: the yes doesn't give it back.
-    await setKeys([{ keyId: 'pr.open', tier: 'ask' }]);
+    await setKeys([{ keyId: 'pr.open', tier: 'ask' }, noMain]);
     const res = await m.t.services.pipeline.commit(
       decideApproval,
       { number: approval?.number as number, decision: 'approve' },
@@ -382,6 +381,8 @@ describe('the assistant’s settings tools', () => {
     expect(res.status).toBe('ok');
     await waitFor(async () => ((await keysOf()).get('pr.open') === 'can' ? true : null), 15_000, 'the key');
     expect((await keysOf()).has('pr.comment')).toBe(false);
+    // The Just watch the card never named stays stored.
+    expect((await keysOf()).get('merge.main')).toBe('cannot');
   });
 
   it('lets the person type a key on its card: the assistant never holds it, and their press runs it once', async () => {

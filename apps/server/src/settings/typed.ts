@@ -52,7 +52,8 @@ const FIELD_LABEL = {
   hostKey: 'settings.typed.field.hostKey',
 } as const satisfies Record<TypedField, string>;
 
-/** Longest input the card keeps (a backup place's certificate is the largest part one takes). */
+/** Longest input the card keeps. A part longer than a card shows whole (a backup place's own certificate) is refused
+ * before any card, so that one is set on the page. */
 const INPUT_MAX = 20_000;
 
 /** The value at a dotted path of an input, or undefined. */

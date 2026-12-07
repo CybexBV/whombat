@@ -97,7 +97,8 @@ export function preview(input: Record<string, unknown>, whole = false): Preview 
       return;
     }
     const text = typeof value === 'string' ? value : JSON.stringify(value);
-    const cut = text.length > PREVIEW_VALUE && !whole && /\s/.test(text);
+    // Only a sentence is cut: a list (of addresses, of people) is shown whole or doesn't fit, whatever its items hold.
+    const cut = typeof value === 'string' && text.length > PREVIEW_VALUE && !whole && /\s/.test(text);
     if (!cut && text.length > VALUE_WHOLE) long = true;
     const line = `${path}: ${cut || text.length > VALUE_WHOLE ? `${text.slice(0, PREVIEW_VALUE - 1)}…` : text}`;
     if (line.length > LINE_MAX) long = true;
