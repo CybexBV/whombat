@@ -34,6 +34,7 @@ import {
   groupAnswerLines,
   readCardPayment,
   repeatedSubjects,
+  suspenseAnswerFor,
 } from '@whombat/core/finance';
 import { SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { and, eq, inArray, or } from 'drizzle-orm';
@@ -590,6 +591,8 @@ interface Names {
   businesses: Record<string, string>;
   /** `<business>|<code>` → the category's name. */
   categories: Record<string, string>;
+  /** The businesses whose owner keeps the books: their suspense answer is “decide later”, not an accountant's. */
+  ownBooks: Record<string, true>;
 }
 
 const categoryKey = (administrationId: string, code: string) => `${administrationId}|${code}`;
@@ -597,7 +600,11 @@ const categoryKey = (administrationId: string, code: string) => `${administratio
 /** The businesses and categories the answers name. */
 async function namesOf(db: Db | Tx, burrowId: string, answers: readonly ReadyAnswer[]): Promise<Names> {
   const businesses = await db
-    .select({ id: financeAdministrations.id, name: financeAdministrations.name })
+    .select({
+      id: financeAdministrations.id,
+      name: financeAdministrations.name,
+      officialFiler: financeAdministrations.officialFiler,
+    })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.burrowId, burrowId));
   const wanted: { adminId: string; code: string }[] = [];
@@ -629,6 +636,11 @@ async function namesOf(db: Db | Tx, burrowId: string, answers: readonly ReadyAns
   return {
     businesses: Object.fromEntries(businesses.filter((b) => named.has(b.id)).map((b) => [b.id, b.name])),
     categories,
+    ownBooks: Object.fromEntries(
+      businesses
+        .filter((b) => suspenseAnswerFor(b.officialFiler) === 'decide_later')
+        .map((b) => [b.id, true as const]),
+    ),
   };
 }
 
@@ -785,9 +797,11 @@ function answerWords(a: ReadyAnswer, names: Names, t: Words, locale: string | nu
       }
     }
     case 'supplier':
-      return a.body.choice === 'other'
-        ? category(a.body.administrationId, a.body.accountCode)
-        : t(SUPPLIER_WORDS[a.body.choice]);
+      if (a.body.choice === 'other') return category(a.body.administrationId, a.body.accountCode);
+      // The same words the supplier card shows: an owner who keeps the books has no accountant to sort it out with.
+      if (a.body.choice === 'for_accountant' && names.ownBooks[a.body.administrationId])
+        return t('finance.card.answers.a.decide_later');
+      return t(SUPPLIER_WORDS[a.body.choice]);
     case 'business':
       return business(a.administrationId);
     case 'business_group':

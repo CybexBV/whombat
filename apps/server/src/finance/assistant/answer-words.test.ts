@@ -2,13 +2,15 @@
  * Every answer the assistant may put on its answers card has words in both languages: each supplier choice, each way a
  * receipt was paid and each payment answer the tool takes goes through the card's lines without failing and without a
  * message key showing. A group lists each of its items once, in its own line, in the owner's second person; *Private*
- * for a supplier says what it does to the supplier's later invoices too. A group too long for its line names its first
+ * for a supplier says what it does to the supplier's later invoices too, and an owner who keeps the books is never sent to
+ * an accountant. A group too long for its line names its first
  * few and how many more, never cut mid-item, with all of them in the card's Details in a paragraph of their own, and a card
  * carries only as many as it shows in full; two businesses' payments never share a line, and each line names its
  * business.
  */
 import { FinanceProposedPaymentAnswer, ItemAnswer, PayrollPart, SupplierChoiceKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { tServer } from '../../i18n/catalog';
 import { answerCardDetails, answerCardLines, answersShownInFull, type FinanceAnswerBatch } from './answers';
 
 type Answer = FinanceAnswerBatch['answers'][number];
@@ -16,7 +18,11 @@ type Of<K extends Answer['kind']> = Extract<Answer, { kind: K }>;
 
 const SHOWN = { party: 'Voorbeeld Tankstation B.V.', date: '2026-11-04', amount: -4_250, currency: 'EUR' };
 const BIZ = 'adm_1';
-const NAMES = { businesses: { [BIZ]: 'Voorbeeld Studio' }, categories: { [`${BIZ}|4300`]: 'Autokosten' } };
+const NAMES = {
+  businesses: { [BIZ]: 'Voorbeeld Studio' },
+  categories: { [`${BIZ}|4300`]: 'Autokosten' },
+  ownBooks: {},
+};
 
 const supplier = (choice: SupplierChoiceKey): Answer => ({
   kind: 'supplier',
@@ -96,6 +102,21 @@ describe('the answers card’s words', () => {
       }
     }
   });
+
+  it.each(['en-GB', 'nl-NL'])(
+    'says decide later, not an accountant, when the owner keeps the books (%s)',
+    (locale) => {
+      const later = tServer(locale, 'finance.card.answers.a.decide_later');
+      const [own] = answerCardLines(
+        [supplier('for_accountant')],
+        { ...NAMES, ownBooks: { [BIZ]: true } },
+        locale,
+      );
+      const [withAccountant] = answerCardLines([supplier('for_accountant')], NAMES, locale);
+      expect(own).toContain(later);
+      expect(withAccountant).not.toContain(later);
+    },
+  );
 
   it.each(['en-GB', 'nl-NL'])(
     'says how many invoices Private sets aside, from whom, and what follows (%s)',

@@ -35,8 +35,8 @@
   figures, with a ready email to your accountant or, when you keep the books yourself, what to import. Your books
   start the day after your accountant finished, and Whombat sets up the standard categories itself.
 - Ask your assistant to help from the top of To do: it goes through your questions with you in Chat and puts your
-  answers on one card you check before anything changes. It can also say where the money stands, and a receipt photo
-  you send it goes into Finance.
+  answers on a card you check before anything changes, with a next card when there are more than one card can show
+  in full. It can also say where the money stands, and a receipt photo you send it goes into Finance.
 - Finance is on the phone: see each business's money, snap a receipt, and answer To do's questions one at a time with
   big buttons, in the same order and with the same count as the web. Share a photo or PDF from another app and choose
   Add to Finance.
