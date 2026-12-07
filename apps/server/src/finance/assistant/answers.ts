@@ -174,8 +174,58 @@ function problemOf(at: number, error: unknown): AnswerProblem {
   return { at, code: code.slice(0, 60), reason: error.message.slice(0, 200) };
 }
 
+/**
+ * The payments among `bankLineIds` that something may be paired with now (`pairedFirst`), read once per business for
+ * the whole card: before any card, and again at the yes under the write lock.
+ */
+async function pairedPayments(
+  db: Db | Tx,
+  burrowId: string,
+  today: string,
+  bankLineIds: readonly string[],
+): Promise<Set<string>> {
+  if (bankLineIds.length === 0) return new Set();
+  const rows = await db
+    .select()
+    .from(financeBankLines)
+    .where(and(eq(financeBankLines.burrowId, burrowId), inArray(financeBankLines.id, [...bankLineIds])));
+  const out = new Set<string>();
+  for (const adminId of new Set(rows.map((r) => r.adminId))) {
+    const of = rows.filter((r) => r.adminId === adminId);
+    for (const id of await pairedFirst(db, burrowId, adminId, of, today)) out.add(id);
+  }
+  return out;
+}
+
+const paymentIds = (answers: readonly { kind: string; bankLineId?: string }[]) =>
+  answers.flatMap((a) => (a.kind === 'payment' && a.bankLineId ? [a.bankLineId] : []));
+
+/**
+ * At the yes, under the write lock: the card's payments something may be paired with now. Read once, and again after
+ * one of the card's other answers was used, as a receipt or document answered on the same card may be what a payment
+ * of it waits for.
+ */
+class PairedAtYes {
+  private ids?: Set<string>;
+  constructor(
+    private readonly tx: Tx,
+    private readonly burrowId: string,
+    private readonly today: string,
+    private readonly bankLineIds: readonly string[],
+  ) {}
+  async has(bankLineId: string): Promise<boolean> {
+    this.ids ??= await pairedPayments(this.tx, this.burrowId, this.today, this.bankLineIds);
+    return this.ids.has(bankLineId);
+  }
+  changed(): void {
+    this.ids = undefined;
+  }
+}
+
 /** What To do knows now, read once per check and only the parts the answers need. */
 class Waiting {
+  /** The proposed payments something may be paired with now (`pairedPayments`). */
+  paired = new Set<string>();
   private groups?: Promise<ReturnType<typeof toBusinessGroups>>;
   private asks?: ReturnType<typeof loadItemAsks>;
   private readonly setup = new Map<string, ReturnType<typeof financeTodo>>();
@@ -258,13 +308,19 @@ async function checkPayment(
   p: Extract<FinanceProposedAnswer, { kind: 'payment' }>,
 ): Promise<Checked> {
   const [line] = await w.db
-    .select()
+    .select({
+      adminId: financeBankLines.adminId,
+      bookingDate: financeBankLines.bookingDate,
+      amount: financeBankLines.amount,
+      currency: financeBankLines.currency,
+      counterpartyName: financeBankLines.counterpartyName,
+      description: financeBankLines.description,
+    })
     .from(financeBankLines)
     .where(and(eq(financeBankLines.id, p.bankLineId), eq(financeBankLines.burrowId, w.burrowId)));
   if (!line) return { problem: problem(at, 'gone') };
   // Something that may be paired with it is its answer: the card never answers it, as the yes wouldn't.
-  if ((await pairedFirst(w.db, w.burrowId, line.adminId, [line], w.today)).has(line.id))
-    return { problem: problem(at, 'document_fits') };
+  if (w.paired.has(p.bankLineId)) return { problem: problem(at, 'document_fits') };
   const offer = await readBankLineAnswers(
     w.db,
     w.burrowId,
@@ -500,6 +556,7 @@ export async function readyAnswers(
   input: FinanceProposeAnswersInput,
 ): Promise<{ answers: ReadyAnswer[]; problems: AnswerProblem[] }> {
   const w = new Waiting(services, burrowId, day.today, day.now);
+  w.paired = await pairedPayments(w.db, burrowId, day.today, paymentIds(input.answers));
   const twice = new Set(repeatedSubjects(input.answers));
   const results: Checked[] = [];
   for (let from = 0; from < input.answers.length; from += AT_ONCE) {
@@ -1067,22 +1124,21 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
  * One answer, as the owner's own tap gives it: its own command's work, with its own checks. Returns how many of what it
  * covered were left as they were (a group's documents that changed since).
  */
-async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: string): Promise<number> {
+async function useAnswer(
+  tx: Tx,
+  ctx: ApplyContext,
+  a: ReadyAnswer,
+  ownerId: string,
+  paired: PairedAtYes,
+): Promise<number> {
   const finance = { ownerId };
   switch (a.kind) {
-    case 'payment': {
+    case 'payment':
       // An invoice, document or receipt that came in for the payment since the card was made is its answer, as for a
-      // group's: read again under the write lock, before the owner's own command.
-      const [line] = await tx
-        .select()
-        .from(financeBankLines)
-        .where(and(eq(financeBankLines.id, a.bankLineId), eq(financeBankLines.burrowId, ctx.burrow.id)));
-      const today = dayIn(ctx.now, ctx.burrow.timeZone);
-      if (line && (await pairedFirst(tx, ctx.burrow.id, line.adminId, [line], today)).has(line.id))
-        throw pairFirstError(line.id);
+      // group's: read again under the write lock (`paired`), before the owner's own command.
+      if (await paired.has(a.bankLineId)) throw pairFirstError(a.bankLineId);
       await financeOwnWork(financeBankAnswer, tx, ctx, { bankLineId: a.bankLineId, body: a.body }, finance);
       return 0;
-    }
     case 'supplier':
       await financeOwnWork(
         financeSupplierChoice,
@@ -1211,9 +1267,16 @@ export const financeAnswerBatch = financeCommand({
     let done = 0;
     const refused: FinanceAnswersDone['refused'] = [];
     const partly: NonNullable<FinanceAnswersDone['partly']> = [];
+    const paired = new PairedAtYes(
+      tx,
+      ctx.burrow.id,
+      dayIn(ctx.now, ctx.burrow.timeZone),
+      paymentIds(input.answers),
+    );
     for (const [at, answer] of input.answers.entries()) {
       try {
-        const left = await ctx.attempt(() => useAnswer(tx, ctx, answer, ownerId));
+        const left = await ctx.attempt(() => useAnswer(tx, ctx, answer, ownerId, paired));
+        if (answer.kind !== 'payment') paired.changed();
         done++;
         if (left > 0) partly.push({ at, left });
       } catch (error) {
