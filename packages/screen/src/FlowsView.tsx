@@ -41,7 +41,6 @@ import {
   councilLeadId,
   councilStateOf,
   DASH_SECONDS,
-  evalCubic,
   FLOWS_STAGE,
   type Flow,
   type FlowStream,
@@ -293,12 +292,11 @@ export const FlowsView = memo(function FlowsView({
   const wayStreams = useMemo(
     () =>
       wayStreamsOf({
-        threads: v.threads,
         threadRows: threadRowMap,
         way,
         shownChanges,
       }),
-    [v.threads, threadRowMap, way, shownChanges],
+    [threadRowMap, way, shownChanges],
   );
   const { shownCouncilLeadId, councilLinks } = useMemo(() => {
     const links = new Map<string, ThreadCouncilLink>();
@@ -677,7 +675,6 @@ function StaticWayStreams({ streams }: { streams: readonly WayStream[] }) {
   return (
     <g data-way-streams="">
       {streams.map((s) => {
-        const mid = s.reverseBadge ? evalCubic(s.p0, s.p1, s.p2, s.p3, 0.5) : null;
         return (
           <g
             key={s.key}
@@ -695,14 +692,6 @@ function StaticWayStreams({ streams }: { streams: readonly WayStream[] }) {
               style={{ animationDelay: `${-Math.round(s.phase * DASH_SECONDS * 100) / 100}s` }}
             />
             <circle cx={s.p3.x} cy={s.p3.y} r={s.short ? '2.2' : '2.8'} className={f.inletDot} />
-            {mid && (
-              <g className={f.revBadge}>
-                <circle cx={r1(mid.x)} cy={r1(mid.y)} r="8" />
-                <path
-                  d={`M ${r1(mid.x + 2.2)} ${r1(mid.y - 3)} L ${r1(mid.x - 2.2)} ${r1(mid.y)} L ${r1(mid.x + 2.2)} ${r1(mid.y + 3)}`}
-                />
-              </g>
-            )}
           </g>
         );
       })}
