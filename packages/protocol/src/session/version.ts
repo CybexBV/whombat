@@ -221,6 +221,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * do, many of To do's answers on one card and a file from the owner's Chat into Finance; the web offers *Ask
  * {assistant} to help* on To do only from it.
  *
+ * Minor 113 (`FINANCE_INVOICE_GROUPS_MINOR`) is a supplier's invoices the bank's statements show no payment of as one
+ * question: To do's `invoiceGroups`, and `finance.itemAnswers` for invoices with *Later*.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -252,8 +255,16 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 108 adds Finance's documents with good first guesses (`FINANCE_DOCUMENT_GUESSES_MINOR`).
 // Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
 // Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
+// Minor 113 adds a supplier's unpaid-looking invoices as one question (`FINANCE_INVOICE_GROUPS_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 111 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 113 };
+
+/**
+ * Session protocol minor (major 5) for a supplier's invoices asked together: To do's `invoiceGroups` (one card per
+ * supplier and business for its booked invoices that ask how they were paid and that no payment in the statements may
+ * pay) and `finance.itemAnswers` for those invoices, with *Later* (`later`). Below it every invoice keeps its own row.
+ */
+export const FINANCE_INVOICE_GROUPS_MINOR = 113;
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's

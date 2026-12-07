@@ -216,12 +216,16 @@ export function receiptsWorld(t: TestServer) {
   const todo = (minor?: number, today?: string) =>
     financeTodo(db(), TEST_BURROW_ID, { administrationId: w.adminId, limit: 100 }, minor, true, today);
 
-  /** A receipt's or invoice's question as To do shows it: its own row, or in its business's receipts' group. */
+  /**
+   * A receipt's or invoice's question as To do shows it: its own row, in its business's receipts' group or in its
+   * supplier's invoices' group.
+   */
   async function askOf(dossierId: string, today?: string) {
     const list = await todo(undefined, today);
     return (
       askFor(list.items, dossierId)?.itemAsk ??
-      list.receiptGroups?.flatMap((g) => g.receipts).find((r) => r.dossierId === dossierId)
+      list.receiptGroups?.flatMap((g) => g.receipts).find((r) => r.dossierId === dossierId) ??
+      list.invoiceGroups?.flatMap((g) => g.invoices).find((r) => r.dossierId === dossierId)
     );
   }
 

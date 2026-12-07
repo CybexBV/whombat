@@ -40,6 +40,7 @@ import {
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_ICP_MINOR,
+  FINANCE_INVOICE_GROUPS_MINOR,
   FINANCE_MONEY_PICTURE_MINOR,
   FINANCE_NAME_MATCH_MINOR,
   FINANCE_NO_DRAFT_REASON_MINOR,
@@ -211,6 +212,13 @@ export const readsFinanceSupplierHint = (minor: number | undefined): boolean =>
  */
 export const readsFinanceDocumentGuesses = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR;
+
+/**
+ * Whether the caller reads a supplier's invoices asked together (`invoiceGroups`) and answers them with
+ * `finance.itemAnswers`: only then does To do leave their rows out while the card shows them.
+ */
+export const readsFinanceInvoiceGroups = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_INVOICE_GROUPS_MINOR;
 
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>

@@ -19,7 +19,11 @@ import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-b
 import { FinanceTodoBeforeStart } from '../domain/finance-before-start.js';
 import { FinanceBusinessFigures } from '../domain/finance-figures.js';
 import { FinanceRuleBooked } from '../domain/finance-payment-rules.js';
-import { FinanceReceiptGroup } from '../domain/finance-receipt-types.js';
+import {
+  FINANCE_INVOICE_GROUPS_MAX,
+  FinanceInvoiceGroup,
+  FinanceReceiptGroup,
+} from '../domain/finance-receipt-types.js';
 import {
   FINANCE_SETUP_MAX,
   FinanceSetupDismissed,
@@ -94,6 +98,12 @@ export const FinanceTodoList = z.object({
    * page of everything or of the `choice` group. Their rows are left out of `items` and `counts` while the group shows.
    */
   receiptGroups: z.array(FinanceReceiptGroup).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
+  /**
+   * Per supplier and business, its booked invoices that ask how they were paid and that no payment in the statements
+   * may pay, answered together (from session minor 113): on the first page of everything or of the `choice` group. Their
+   * rows are left out of `items` and `counts` while the card shows.
+   */
+  invoiceGroups: z.array(FinanceInvoiceGroup).max(FINANCE_INVOICE_GROUPS_MAX).optional(),
   /** On the first page: what stands in the way of each business's next return, not left out (from session minor 93). */
   setup: z.array(FinanceSetupFact).max(FINANCE_SETUP_MAX).optional(),
   /** On the first page: each business's next VAT return and how much of To do books in it (from session minor 93). */
