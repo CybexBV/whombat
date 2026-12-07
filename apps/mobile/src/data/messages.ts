@@ -75,6 +75,7 @@ import {
   deploymentStatusPills,
   describeScheduleWhen,
   evidenceLine,
+  type FinanceQuestionCard,
   feedbackOutcomeLabels,
   findMyWatchCardLines,
   formatAdditions,
@@ -468,6 +469,12 @@ export interface ChatItem {
    */
   delegation: DelegationItem | null;
   /**
+   * A question from Finance's To do the assistant asks the owner (Whombat finance.md, “The assistant”): drawn whole,
+   * read live from To do by its key, with the documents it is about (`FinanceQuestionChatCard`). Null on every other
+   * message.
+   */
+  financeQuestion: FinanceQuestionCard | null;
+  /**
    * Its council or Tasks card as it was here, kept because the person talked after it (Whombat card-moves.md):
    * one folded line that opens it read-only, with the link to the newest. Absent or null otherwise.
    */
@@ -836,6 +843,8 @@ export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSum
     // Shown whole (`ChatItem.council`, `ChatItem.delegation`).
     case 'council':
     case 'delegation':
+    // Shown whole (`ChatItem.financeQuestion`).
+    case 'finance_question':
     // A failed turn has its own view (`ChatItem.turnFailed`, AP-500).
     case 'turn_failed':
       return null;
@@ -1023,6 +1032,7 @@ export function chatItems(
         featureRequest: null,
         council: null,
         delegation: null,
+        financeQuestion: null,
         card: null,
         attachments: [],
         sending: false,
@@ -1093,6 +1103,7 @@ export function chatItems(
               ctx.locale,
             )
           : null,
+      financeQuestion: m.card?.kind === 'finance_question' ? m.card : null,
       earlier: earlierItem(m, ctx),
       card: cardSummary(m.card, ctx),
       attachments: ownAttachments(m),

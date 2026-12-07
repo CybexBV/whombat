@@ -299,6 +299,7 @@ decision gets a row in the section it belongs to.
 | FIN-2934, FIN-2935 | Only the owner with Finance shown sees the card, loaded with the first one; the fixture's To do thread shows one. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
+| FIN-2940…FIN-2943 | The phone draws the assistant's Finance question in Chat live from To do, with To do's buttons and its documents, each opening; gone from To do, “Answered”. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

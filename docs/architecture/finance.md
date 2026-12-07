@@ -4770,6 +4770,27 @@ looks the same. A party's payments' card draws its one-press answer by the same 
 `finance.dossiersSameSupplier`, with the invoices' versions; a *Private* offer without them is no card). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
 were answered or skipped, for *Previous* and the count.
 
+The questions screen reads and answers through pieces it shares with Chat (`screens/finance/useFinanceAnswer.ts`):
+`useFinanceQuestionCards` reads To do and the businesses and makes the cards, `useQuickAnswers` adds a payment's quick
+answers once read, and `useFinanceAnswer` sends a button's answer and hands on the offer it brings back; the card itself
+is `QuestionView` (`screens/finance/QuestionView.tsx`).
+
+A Finance question the assistant shows in the owner's Chat (a `finance_question` card, “The assistant”) is drawn under
+its message by `screens/finance/FinanceQuestionChatCard.tsx`, from `ChatItem.financeQuestion` (`data/messages.ts`),
+while the phone shows Finance; elsewhere its words show alone. It reads To do as the questions screen does, unfiltered,
+and `chatQuestionState` (`data/financeChatQuestion.ts`) finds the card whose key is the message's `entry`: drawn with
+`QuestionView` and answered through `useFinanceAnswer`, so a press is the questions screen's own command, with *Open on
+the web* under a card the phone answers in place. An offer to answer the rest the same way takes the question's place in
+the card until it is answered. Under the facts it lists the documents the question is about (`dossierIds`), each read
+with `finance.dossiersGet` and written by `questionDocumentRow` (who it is from, the customer for a sale, its day and
+number, its amount), the first five and “Show all {n}”, each opening its original through the share sheet as Files'
+Finance folder does (`useOpenFinanceDocument`); a card's own list of receipts or invoices that names only those
+documents is left out (`listShownBelow`). A question To do still holds that the phone has no card for (a setup fact,
+documents from before the books start), or a row that may be past To do's first page, says it is answered on the web,
+with *Open on the web*. Once To do no longer holds it, the card is a check and “Answered” with the documents still listed
+and openable; after a press in the card its buttons wait while To do is read again. Loading is one quiet line, a failed
+read one line with *Try again*.
+
 A Finance Inbox item's *Open* goes through `openHref`: while the owner's navigator bridge (`FinanceLinkBridge`) says
 the phone shows Finance, `phoneFinanceUrl` (`navigation/financeLinks.ts`) turns a To do link (`/finance/todo` or
 `/finance/questions`, with a well-formed `admin`, `reason` or `only=bank`) into `whombat://finance/questions?…`, the
@@ -4782,7 +4803,9 @@ estimate aside), and a To do with each kind
 of card the phone answers (a business's four receipts, a party's four payments with a last answer and a shop's card
 payments without one, a payment whose last answer goes first, what the rules booked lately), counted as a box counts it
 (rows, and each payment group as one), its answers changing what it holds. It also answers `me.get` with Mara as the burrow's
-owner, which the rest of the demo world leaves unanswered and Finance needs to know.
+owner, which the rest of the demo world leaves unanswered and Finance needs to know. With it, Mara's Chat has a thread
+where Neo asks which business the documents addressed to her are for, as To do's group card (`fixtures/chatChannel.ts`),
+and each document's read has an original.
 
 ## Tests
 

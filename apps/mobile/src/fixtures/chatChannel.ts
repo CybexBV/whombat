@@ -32,7 +32,8 @@
  * With `watches` (`EXPO_PUBLIC_WHOMBAT_WATCHES=1`, findmy-watch.md) two one-time Find My watches are in Chat, each in a
  * thread of Mara's ask: Noor Visser leaving Keizersgracht, still watching with Cancel (`connections.findMyWatchCancel`
  * turns it cancelled on its message, `message.updated`), and Ruben Dekker arriving at Home, which happened. Made-up
- * people.
+ * people. With `finance` (the demo world's Finance, `EXPO_PUBLIC_WHOMBAT_FINANCE=1`) Neo asks in a thread which business
+ * the documents addressed to Mara are for, with To do's question card under its words.
  *
  * Pure TypeScript over `Response`; every answer parses with its endpoint's schema (tested).
  */
@@ -80,6 +81,7 @@ import {
   thingWatchStartText,
   VAULT_BLANKED,
 } from '@whombat/core';
+import { groupEntryKey } from '@whombat/core/finance';
 import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
 import { at, deployApproval, JOB_RESULT_REPORT, jobResultFixture, mara } from '@whombat/fixtures';
 import { createChatRuntimeFixtures, DEMO_RAN_ON } from './chatRuntime';
@@ -92,6 +94,7 @@ import {
   delegationPress,
   delegationThread,
 } from './delegation';
+import { DEMO_ADDRESSEE_GROUP } from './finance';
 import { jobOf } from './jobs';
 import type { LookThreadSeed } from './looks';
 
@@ -124,6 +127,7 @@ export const CHAT_ROOTS = {
   watchNoor: 'msg_chat-watch-noor',
   watchRuben: 'msg_chat-watch-ruben',
   watchPlex: 'msg_chat-watch-plex',
+  finance: 'msg_chat-finance',
   prod1: 'msg_chat-prod1',
   githubCode: 'msg_chat-github-code',
   nas: 'msg_chat-nas',
@@ -155,6 +159,11 @@ export interface ChatChannelOptions {
   tasks?: boolean;
   /** Two one-time Find My watches (findmy-watch.md): one watching, one that happened. Off by default. */
   watches?: boolean;
+  /**
+   * Finance's question in Chat (finance.md, “Finance questions in Chat”): Neo asks which business the documents
+   * addressed to Mara are for, with To do's card. Off by default; on with the demo world's Finance.
+   */
+  finance?: boolean;
   /**
    * The sign-in cards (vault-simplify.md VLT-42, VLT-44; app vault-asks.md AP-6680): prod-1 refused Neo's key, and
    * github.com sent a code after its login was saved. Off by default.
@@ -557,6 +566,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
   );
   if (options.tasks) taskThread();
   if (options.watches) watchThreads();
+  if (options.finance) financeThread();
   if (options.signIns) signInThreads();
   if (options.councils) councilThreadsIn();
   if (options.delegation) delegationThreadIn(options.delegation);
@@ -861,6 +871,27 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
         ],
       ],
     );
+  }
+
+  /**
+   * Mara asked what waits in Finance; Neo asks about the documents addressed to her as To do's “Which business?” card
+   * (`fixtures/finance.ts` holds the group and its documents), which the phone reads live and answers in place.
+   */
+  function financeThread() {
+    thread(chat, msg(CHAT_ROOTS.finance, chatId, mara.id, at('11:40'), 'What’s waiting in Finance?'), [
+      [
+        assistantId,
+        at('11:41'),
+        'Which business are the 3 bills addressed to you personally for? Two are from Voorbeeld Energie, one from Example Internet.',
+        {
+          card: {
+            kind: 'finance_question',
+            entry: groupEntryKey({ key: DEMO_ADDRESSEE_GROUP.key }),
+            dossierIds: [...DEMO_ADDRESSEE_GROUP.dossierIds],
+          },
+        },
+      ],
+    ]);
   }
 
   /** The watch card's Cancel: the watch cancelled on its message, out to the room; one that ended answers as it is. */

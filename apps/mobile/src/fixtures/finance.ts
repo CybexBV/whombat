@@ -29,6 +29,11 @@ import type {
 import { burrow, mara } from '@whombat/fixtures';
 
 export const DEMO_HOLDING = 'fad_demoholding';
+/** The “Which business?” group of the documents addressed to Mara herself, which the demo Chat asks about too. */
+export const DEMO_ADDRESSEE_GROUP = {
+  key: 'addressee:mara okafor',
+  dossierIds: ['fds_demoenergy1', 'fds_demoenergy2', 'fds_demonet'],
+} as const;
 export const DEMO_TRADING = 'fad_demotrading';
 
 const json = (body: unknown, status = 200) =>
@@ -548,27 +553,30 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
     },
   ];
 
+  // Three documents addressed to Mara herself, which one answer files: the “Which business?” group, which the demo
+  // Chat's question card (`chatChannel.ts`) asks too. Kept after the answer, so the card still lists them.
+  const addressedToMara: FinanceBusinessGroup['dossiers'] = [
+    ['fds_demoenergy1', 'Voorbeeld Energie B.V.', '88123', -40, 24810],
+    ['fds_demoenergy2', 'Voorbeeld Energie B.V.', '88190', -10, 24810],
+    ['fds_demonet', 'Example Internet B.V.', 'EI-2207', -8, 4995],
+  ].map(([id, supplierName, invoiceNumber, days, total]) => ({
+    id: id as string,
+    version: 1,
+    counterpartyId: null,
+    supplierName: supplierName as string,
+    invoiceNumber: invoiceNumber as string,
+    issueDate: shift(today, days as number),
+    totalGross: total as number,
+    currency: 'EUR',
+    paidFromAdministrationId: null,
+  }));
   let businessGroups: FinanceBusinessGroup[] = [
     {
       by: 'addressee',
-      key: 'addressee:mara okafor',
+      key: DEMO_ADDRESSEE_GROUP.key,
       name: 'Mara Okafor',
       waiting: 3,
-      dossiers: [
-        ['fds_demoenergy1', 'Voorbeeld Energie B.V.', '88123', -40, 24810],
-        ['fds_demoenergy2', 'Voorbeeld Energie B.V.', '88190', -10, 24810],
-        ['fds_demonet', 'Example Internet B.V.', 'EI-2207', -8, 4995],
-      ].map(([id, supplierName, invoiceNumber, days, total]) => ({
-        id: id as string,
-        version: 1,
-        counterpartyId: null,
-        supplierName: supplierName as string,
-        invoiceNumber: invoiceNumber as string,
-        issueDate: shift(today, days as number),
-        totalGross: total as number,
-        currency: 'EUR',
-        paidFromAdministrationId: null,
-      })),
+      dossiers: addressedToMara,
     },
   ];
 
@@ -778,7 +786,22 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
     routing: null,
     relatedDossierId: null,
     duplicateOf: null,
-    documents: [],
+    // The file it came as, so a document opens where the phone opens one.
+    documents: [
+      {
+        role: 'original',
+        document: {
+          id: `fdc_${summary.id.replace(/^fds_/, '')}`,
+          sha256: '0'.repeat(64),
+          size: 48_213,
+          mediaType: 'application/pdf',
+          name: `${summary.invoiceNumber ?? summary.id}.pdf`,
+          source: 'mail',
+          receivedAt: summary.createdAt,
+          pageCount: 1,
+        },
+      },
+    ],
     questions: [],
     proposalId: null,
     createdAt: summary.createdAt,
@@ -787,7 +810,18 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
 
   const summaryOf = (dossierId: string): FinanceDossierSummary => {
     const found = items.find((i) => i.dossier?.id === dossierId)?.dossier;
-    return found ?? dossier(dossierId, null, 'Example Supplier B.V.', null, today, 1000);
+    if (found) return found;
+    const grouped = addressedToMara.find((d) => d.id === dossierId);
+    return grouped
+      ? dossier(
+          grouped.id,
+          null,
+          grouped.supplierName ?? 'Example Supplier B.V.',
+          grouped.invoiceNumber,
+          grouped.issueDate ?? today,
+          grouped.totalGross ?? 0,
+        )
+      : dossier(dossierId, null, 'Example Supplier B.V.', null, today, 1000);
   };
 
   const posted = (p: FinanceProposal): { proposal: FinanceProposal; entry: FinanceEntry } => {

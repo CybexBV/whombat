@@ -103,6 +103,7 @@ import { LiveTaskCardView } from '../ui/taskCard';
 import { SettledMark } from '../ui/threadSettle';
 import { CouncilCard } from './CouncilCard';
 import { DelegationCard } from './DelegationCard';
+import { FinanceQuestionChatCard } from './finance/FinanceQuestionChatCard';
 import { QuestionReplies } from './questionReplies';
 
 /** What a row asks of its screen. Stable for the screen's life (`useLatestHandlers`): they run its latest render's. */
@@ -613,6 +614,8 @@ export const MessageRow = memo(function MessageRow({
       ) : null}
       {/* A delegation's latest words, then its summary, read as the message's own words under its card (delegate.md). */}
       {item.delegation?.card.note ? <MessageBody text={item.delegation.card.note} selectable /> : null}
+      {/* A question from Finance's To do, under the assistant's words that ask it: answered in place. */}
+      {item.financeQuestion ? <FinanceQuestionChatCard card={item.financeQuestion} /> : null}
       {item.guide ? <GuideCardView card={item.guide} onAct={actOnGuide} web={env.guideWeb} /> : null}
       {item.deviceSkill ? <DeviceSkillCardView card={item.deviceSkill} /> : null}
       {item.automationPlan ? (
