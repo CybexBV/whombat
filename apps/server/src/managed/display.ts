@@ -22,7 +22,7 @@ import {
   fillDeskWords,
   topics,
 } from '@whombat/core';
-import type { DeskScreenAddInput } from '@whombat/protocol/session';
+import type { DeskScreenAddInput, ScreenControlInput } from '@whombat/protocol/session';
 import { and, count, eq, ne, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { applianceEndpoints, screens as screensTable } from '../db/schema/index';
@@ -285,6 +285,10 @@ export const DISPLAY_SESSION_HANDLERS: Readonly<Record<string, DisplayHandler>> 
   'screen.image': async (c, i: { thing: string; ref: string }) => {
     const { screens, screen } = await ownScreen(c);
     return screens.image(screen, i);
+  },
+  'screen.control': async (c, i: ScreenControlInput) => {
+    const { screens, screen } = await ownScreen(c);
+    return screens.control(screen, i);
   },
 };
 

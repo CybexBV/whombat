@@ -31,7 +31,7 @@ import {
   fillDeskWords,
 } from './contract';
 import { FAKE_ACCOUNT_GROUPS, fakeAccountView } from './fakeAccounts';
-import { fakeHomeboxGroup, fakeHomeboxView } from './fakeHomebox';
+import { type FakeHomeboxScreenState, fakeHomeboxGroup, fakeHomeboxView } from './fakeHomebox';
 import type { FakeDeskWorld } from './fakeWorld';
 
 /** A screen as the fake keeps it. */
@@ -893,6 +893,7 @@ export function fakeViews(
   world: FakeDeskWorld,
   specs: readonly DeskWidgetSpec[],
   scenario: 'now' | 'wrong' | 'busy' = 'now',
+  homebox?: FakeHomeboxScreenState,
 ): DeskWidgetView[] {
   const out: DeskWidgetView[] = [];
   const gone = (id: string, title: string, text: string): DeskWidgetView => ({
@@ -905,7 +906,7 @@ export function fakeViews(
   });
   for (const w of specs) {
     if (w.type === 'panel' && w.ref?.startsWith('homebox:')) {
-      out.push(fakeHomeboxView(w.id, w.ref, !!world.home));
+      out.push(fakeHomeboxView(w.id, w.ref, !!world.home, homebox));
       continue;
     }
     if ((w.type === 'figures' || w.type === 'panel') && w.ref?.startsWith('account:')) {

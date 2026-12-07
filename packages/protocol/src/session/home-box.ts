@@ -11,14 +11,24 @@ const HomeApiVersionShape = z.object({
   minor: z.number().int().min(0).max(65_535),
 });
 
-const HomeTimestamp = z.iso.datetime({ offset: true });
+export const HomeTimestamp = z.iso.datetime({ offset: true });
 const WhoMustUpdate = z.enum(['whombat', 'home_box']);
-const HomeId = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/);
-const HomeValueId = z
+export const HomeId = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/);
+export const HomeValueWordShape = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/);
+export const HomeValueId = z
   .string()
   .regex(/^([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)\.([a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)$/);
 const HomeName = z.string().trim().min(1).max(80);
-const HomeRequestId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+export const HomeRequestId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+export const HomeStateWordShape = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
+export const HomeUnitShape = z.enum(['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h']);
+export const HomeReadingShape = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('number'), value: z.number(), unit: HomeUnitShape }),
+  z.object({ kind: z.literal('on'), on: z.boolean() }),
+  z.object({ kind: z.literal('open'), open: z.boolean() }),
+  z.object({ kind: z.literal('presence'), present: z.boolean() }),
+  z.object({ kind: z.literal('state'), state: HomeStateWordShape }),
+]);
 /** Home API 1.2's `ValueRange`: what a control may set. */
 const HomeValueRange = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('on') }),
@@ -44,7 +54,7 @@ const HomeValueRange = z.discriminatedUnion('kind', [
 const HomeRole = z.enum(['owner', 'admin', 'member']);
 const LinkJob = z.enum(['backups', 'updates', 'screens', 'agents']);
 
-const HomeErrorShape = z.discriminatedUnion('code', [
+export const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('not_paired') }),
   z.object({ code: z.literal('unreachable'), since: HomeTimestamp, device: HomeId.optional() }),
   z.object({

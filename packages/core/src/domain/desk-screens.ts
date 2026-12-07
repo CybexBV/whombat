@@ -528,17 +528,56 @@ export type DeskViewTile = z.infer<typeof DeskViewTile>;
 
 /* A Home box's widgets (Whombat home.md HOM-17) ------------------------------------------------------------------ */
 
+const HomeboxDeviceId = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/);
+const HomeboxValueWord = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/);
+
+/** The Home box value words a light or blind row may set (`control`'s `control`); omitted when read-only. */
+export const DeskHomeboxRowControls = z.object({
+  on: HomeboxValueWord.optional(),
+  level: HomeboxValueWord.optional(),
+  closed: HomeboxValueWord.optional(),
+});
+export type DeskHomeboxRowControls = z.infer<typeof DeskHomeboxRowControls>;
+
 /**
  * A row of a Home widget: a light (“Ceiling” “On · 80 %”), a room's lights (“Kitchen” “3 on”), a blind (“Left” “30 %
- * closed”) or a room's blinds. `lit` is a light's dot, on or off; a row without a light has none.
+ * closed”) or a room's blinds. `lit` is a light's dot, on or off; a row without a light has none. Individual light and
+ * blind rows carry their `device` id, numeric `level` or `closed` percent where known, and writable `controls`.
  */
 export const DeskHomeboxRow = z.object({
   title: line(60),
   value: line(40),
   lit: z.boolean().optional(),
+  device: HomeboxDeviceId.optional(),
+  level: z.number().min(0).max(100).optional(),
+  closed: z.number().min(0).max(100).optional(),
+  controls: DeskHomeboxRowControls.optional(),
 });
 export type DeskHomeboxRow = z.infer<typeof DeskHomeboxRow>;
 export const DESK_HOMEBOX_ROWS_MAX = 24;
+
+/** A Room or Climate widget's heating set point control (thermostat device, value word, current set point and range). */
+export const DeskHomeboxSetpoint = z
+  .object({
+    device: HomeboxDeviceId,
+    control: HomeboxValueWord,
+    value: z.number().optional(),
+    min: z.number(),
+    max: z.number(),
+    step: z.number().positive(),
+    unit: line(12),
+  })
+  .refine((r) => r.min < r.max, 'min below max')
+  .refine((r) => r.step <= r.max - r.min, 'a step fits the range');
+export type DeskHomeboxSetpoint = z.infer<typeof DeskHomeboxSetpoint>;
+
+/** A Door widget's open control (device id, value word and current open state); needs the screen unlocked first. */
+export const DeskHomeboxDoorControl = z.object({
+  device: HomeboxDeviceId,
+  open: HomeboxValueWord,
+  isOpen: z.boolean().optional(),
+});
+export type DeskHomeboxDoorControl = z.infer<typeof DeskHomeboxDoorControl>;
 
 /** What one of Energy now's figures is: the sun, the battery, the grid, what the home uses. */
 export const DESK_HOMEBOX_SIGNS = ['sun', 'battery', 'grid', 'using'] as const;
@@ -1169,6 +1208,9 @@ export const DeskWidgetView = z.discriminatedUnion('kind', [
     rows: z.array(DeskHomeboxRow).max(DESK_HOMEBOX_ROWS_MAX).optional(),
     empty: line(120).optional(),
     asOf: line(40).optional(),
+    paused: z.boolean().optional(),
+    setpoint: DeskHomeboxSetpoint.optional(),
+    door: DeskHomeboxDoorControl.optional(),
   }),
 ]);
 export type DeskWidgetView = z.infer<typeof DeskWidgetView>;
