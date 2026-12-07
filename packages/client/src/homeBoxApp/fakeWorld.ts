@@ -423,7 +423,7 @@ export function fakeWorldHomeFind(
   home: FakeWorldHome | null,
   device: string,
 ): z.infer<typeof JoinFindOutput>['waiting'] {
-  if (!home || !home.reachable || !home.networks.includes(device)) return [];
+  if (!home?.reachable || !home.networks.includes(device)) return [];
   return JoinFindOutput.parse({
     waiting: [
       { box: home.handle, address: home.address, since: home.since, claimed: home.people.length > 0 },
