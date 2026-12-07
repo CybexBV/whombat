@@ -272,7 +272,6 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
     const shownChanges = way?.changes ? changesInOrder(way.changes).slice(0, 3) : [];
     const streams = wayStreamsOf({
-      threads: FIXTURE_FLOWS_VIEW.threads,
       threadRows,
       way,
       shownChanges,
@@ -281,7 +280,6 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     const join = streams.find((s) => s.kind === 'join');
     expect(join).toBeDefined();
     expect(join?.tone).toBe('ok');
-    expect(join?.who).toBe('claude');
     expect(join?.comets).toBe(2);
     expect(join?.p0.x).toBe(WAY_X0);
     expect(join?.p3.x).toBe(WAY_XT);
@@ -290,8 +288,6 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     const fix = streams.find((s) => s.kind === 'fix');
     expect(fix).toBeDefined();
     expect(fix?.tone).toBe('warn');
-    expect(fix?.who).toBe('openai');
-    expect(fix?.reverseBadge).toBe(true);
     expect(fix?.p0.x).toBe(WAY_XT);
     expect(fix?.p3.x).toBe(WAY_X0);
     expect(fix?.p0.y).toBe(wayRowY(2));
@@ -326,7 +322,6 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
       apps: base.apps.map((a) => ({ ...a, job: { ...a.job, state: 'passed' as const } })),
     };
     const streams = wayStreamsOf({
-      threads: FIXTURE_FLOWS_VIEW.threads,
       threadRows,
       way: stoppedWay,
       shownChanges: stoppedWay.changes,
@@ -336,7 +331,6 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     expect(streams[0]?.tone).toBe('warn');
 
     const quiet = wayStreamsOf({
-      threads: [],
       threadRows: new Map(),
       way: {
         ...stoppedWay,

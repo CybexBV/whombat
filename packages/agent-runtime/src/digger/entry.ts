@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundledDiggerEngineFiles } from '@whombat/digger/readiness';
 
 export const DIGGER_ENTRY_ENV = 'WHOMBAT_DIGGER_ENTRY';
 
@@ -31,6 +32,11 @@ export interface PodDiggerConfig {
   bundled: boolean;
   /** Resolved entry file path (for diagnostics and availability checks). */
   entry: string;
+  /**
+   * Files the runner checks before it gives a bundled Digger turns (default: the entry). A release's bundle needs
+   * Whombat's own skills beside it; a bundle named by `WHOMBAT_DIGGER_ENTRY` finds them where it was built from.
+   */
+  engineFiles?: string[];
 }
 
 function resolveTsxLoader(): string | null {
@@ -90,6 +96,7 @@ export function resolveDiggerPodConfig(env: NodeJS.ProcessEnv = process.env): Po
       installs: [],
       bundled: true,
       entry: DIGGER_BUNDLE_PATH,
+      engineFiles: bundledDiggerEngineFiles(DIGGER_BUNDLE_PATH),
     };
   }
 
