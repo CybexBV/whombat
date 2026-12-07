@@ -40,6 +40,14 @@ describe('SkillCatalog with Whombat own skills', () => {
     }
   });
 
+  it('finds them beside a release’s bundle, where there is no repository', async () => {
+    const app = await makeTempDir('digger-app-');
+    expect(defaultWhombatSkillsDir({}, app)).not.toBe(join(app, 'whombat-skills'));
+    await mkdir(join(app, 'whombat-skills'));
+    expect(defaultWhombatSkillsDir({}, app)).toBe(join(app, 'whombat-skills'));
+    expect(defaultWhombatSkillsDir({ WHOMBAT_DIGGER_SKILLS_DIR: '/elsewhere' }, app)).toBe('/elsewhere');
+  });
+
   it('views whombat:settings, includes bundle context and linked reference files, and normalizes plugin:whombat: prefix', async () => {
     const catalog = new SkillCatalog();
     const res = await catalog.view('whombat:settings');
