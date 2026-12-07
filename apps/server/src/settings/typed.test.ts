@@ -113,6 +113,7 @@ describe('how a typed setting went', () => {
     expect(howItWent({ change: { phase: 'failed', failure: 'wrong_password' } })).toBe('wrong');
     expect(howItWent({ change: { phase: 'reverted', failure: 'no_internet' } })).toBe('failed');
     expect(howItWent({ change: { phase: 'committed' } })).toBe('done');
+    expect(howItWent({ id: 'hin_1', state: 'connecting' })).toBe('started');
     expect(howItWent(null)).toBe('done');
   });
 });

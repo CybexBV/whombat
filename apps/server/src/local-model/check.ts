@@ -172,7 +172,7 @@ function policyOf(net: LocalModelNet, baseUrl: string, deadlineMs: number): Outb
 }
 
 /** What an error answer says: an OpenAI-style `error.message`, else the start of the body. */
-function answerDetail(status: number, body: Buffer): string {
+export function answerDetail(status: number, body: Buffer, key: string | null): string {
   const text = body.toString('utf8');
   let said: string | null = null;
   try {
@@ -191,6 +191,8 @@ function answerDetail(status: number, body: Buffer): string {
   } catch {
     said = text.slice(0, 200);
   }
+  // A model's error may say back the key it was sent: it is kept and shown, so the key never is.
+  if (said && key && key.length >= 4) said = said.split(key).join('…');
   return said ? `HTTP ${status}: ${said}` : `HTTP ${status}`;
 }
 
@@ -269,7 +271,12 @@ export async function testLocalModel(services: Services, target: LocalModelTarge
               status: res.status,
               detail: 'The answer to a short question had no reply in it.',
             };
-      } else completion = { kind: 'status', status: res.status, detail: answerDetail(res.status, res.body) };
+      } else
+        completion = {
+          kind: 'status',
+          status: res.status,
+          detail: answerDetail(res.status, res.body, target.apiKey),
+        };
     } catch (err) {
       completion = { kind: 'failed', detail: outboundErrorOf(err).message };
     }

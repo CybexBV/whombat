@@ -257,8 +257,9 @@ export const PEOPLE_SETTINGS = {
   // reach or let it use only on the person's yes. A secret goes in only through `vault_ask`'s card, typed by the person;
   // trusting a server's key and an authenticator key stay theirs.
   'vault.addSshServer': via(ask('vault', 'Add a server to a Vault key'), 'vault_add_server'),
-  'vault.check': check('vault', 'Check a Vault connection'),
-  'vault.checkSshServer': check('vault', 'Check a server in the Vault'),
+  // A first check turns an entry's tools on, or trusts a server's key on first contact: the person's.
+  'vault.check': never('vault', 'Check a Vault connection'),
+  'vault.checkSshServer': never('vault', 'Check a server in the Vault'),
   'vault.create': via(never('vault', 'Add an entry to the Vault'), 'vault_ask'),
   'vault.generateSshKey': ask('vault', 'Make a new key for a Vault server'),
   'vault.get': read('vault', 'See one Vault entry'),

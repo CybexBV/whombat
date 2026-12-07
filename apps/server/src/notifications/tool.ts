@@ -190,7 +190,8 @@ export async function notificationsStatusTool(ctx: ToolContext): Promise<Notific
     chats,
     onScreen: screens,
     olderAppOpen: presenceFor(services).activeWithin(personId, PUSH_HOLD_ACTIVE_MS),
-    linkOn: linkOf(services)?.known() ?? false,
+    // Phones get pushes through Link while it is on or in its grace days; after that only security ones.
+    linkOn: linkOf(services)?.active() ?? false,
     email: {
       available: notificationCapabilities(services).emailNotifications,
       link: linkEmailOf(services)?.choices() ?? null,

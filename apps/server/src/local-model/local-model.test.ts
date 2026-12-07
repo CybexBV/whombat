@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { KeyCustody } from '../keys/custody';
 import type { Services } from '../services';
-import { type LocalModelListing, localModelCheckOf, localModelDispatch } from './check';
+import { answerDetail, type LocalModelListing, localModelCheckOf, localModelDispatch } from './check';
 import {
   keyFor,
   localModelChange,
@@ -153,5 +153,13 @@ describe('dispatch context (localModelDispatch)', () => {
       defaultModel: 'llama3.3',
       apiKey: null,
     });
+  });
+});
+
+describe('what a model said when it refused', () => {
+  it('never keeps the key it was sent, if it says it back', () => {
+    const said = (body: unknown) => answerDetail(401, Buffer.from(JSON.stringify(body)), 'sk-example-1234');
+    expect(said({ error: { message: 'Bad key sk-example-1234 given' } })).toBe('HTTP 401: Bad key … given');
+    expect(said({ detail: 'nope' })).toBe('HTTP 401: nope');
   });
 });

@@ -106,7 +106,7 @@ export async function inputWhenRun(db: Db, agentId: string, op: string, input: u
 
 /** Why the tool asks the assistant again instead of posting a card the person couldn't read whole. */
 export const PERMISSION_TEXT = {
-  nothing: 'Nothing would change: the assistant already holds those keys like that. No card was posted.',
+  nothing: 'Nothing would change: those keys are like that already. No card was posted.',
   tooMany: (most: number) =>
     `That changes more than ${most} keys at once, more than one card shows. Ask for at most ${most} at a time.`,
   noAutomation: 'There is no such automation here. Read automations.list for its id.',
@@ -147,31 +147,38 @@ export async function permissionChange(
     const lines = diffLines(before, after, locale);
     if (!lines.length) return { refused: PERMISSION_TEXT.nothing };
     if (lines.length > LINES_MAX) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX) };
-    return { input, lines };
+    // Only the keys the card shows are kept: one named as it is now would be put back on the yes, though the person
+    // changed it while the card waited and the card never said so.
+    const moved = given.filter((g) => {
+      const was = before.get(g.keyId);
+      const now = after.get(g.keyId);
+      return !was || !now || was.tier !== now.tier || scopeKey(was.scope) !== scopeKey(now.scope);
+    });
+    const body = { ...(input.body as Record<string, unknown>), grants: moved };
+    return { input: { ...input, body }, lines };
   }
   if (op === 'automations.setKeys') {
-    // An automation's few keys are its whole list: the card names it and shows the list it will have.
-    const given = grantsOf(input);
-    if (!given || !params.id) return null;
+    // An automation's few keys are its whole list: the card names it and says each key that moves, a key left out
+    // going to Just watch. Its keys hold where `repos` and `connections` say, as the op reads them.
+    const given = (input.body as { grants?: unknown } | undefined)?.grants;
+    if (!Array.isArray(given) || !params.id) return null;
     const [row] = await db
-      .select({ name: automations.name })
+      .select({ name: automations.name, principalId: automations.principalId })
       .from(automations)
       .where(and(eq(automations.id, params.id), eq(automations.burrowId, args.burrowId)));
     if (!row) return { refused: PERMISSION_TEXT.noAutomation };
-    if (given.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
-    const lines = given
-      .filter((g) => isKeyId(g.keyId))
-      .map(
-        (g) =>
-          `${keyLabel(g.keyId as never, locale)}: ${tierLabel(g.tier, locale)}${scopeWords(g.scope, locale)}`,
-      );
-    return {
-      input,
-      lines: [
-        `${nl ? 'Automatisering' : 'Automation'}: ${row.name}`,
-        ...(lines.length ? lines : [nl ? 'Geen' : 'None']),
-      ],
-    };
+    const held: Grant[] = await loadGrants(db, row.principalId, { asStored: true });
+    const before = new Map<string, Held>(held.map((g) => [g.keyId, g]));
+    const after = new Map<string, Held>(
+      (given as { keyId: string; tier: Tier; repos?: string[]; connections?: string[] }[]).map((g) => [
+        g.keyId,
+        { tier: g.tier, scope: { repos: g.repos, connections: g.connections } as KeyScope },
+      ]),
+    );
+    const lines = diffLines(before, after, locale);
+    if (!lines.length) return { refused: PERMISSION_TEXT.nothing };
+    if (lines.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
+    return { input, lines: [`${nl ? 'Automatisering' : 'Automation'}: ${row.name}`, ...lines] };
   }
   if (op === 'connections.setTool' || op === 'connections.setToolLimits') {
     if (!params.connectionId || !params.tool) return null;

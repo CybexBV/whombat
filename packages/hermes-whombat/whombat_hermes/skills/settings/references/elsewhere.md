@@ -5,8 +5,8 @@
 What (your name) can sign in to: passwords, keys and servers.
 
 - Add a server to a Vault key — `vault.addSshServer` · with `vault_add_server`
-- Check a Vault connection — `vault.check` · read, checks again now
-- Check a server in the Vault — `vault.checkSshServer` · read, checks again now
+- Check a Vault connection — `vault.check` · theirs: send them there
+- Check a server in the Vault — `vault.checkSshServer` · theirs: send them there
 - Add an entry to the Vault — `vault.create` · with `vault_ask`
 - Make a new key for a Vault server — `vault.generateSshKey` · change, always asks
 - See one Vault entry — `vault.get` · read

@@ -70,6 +70,7 @@ import {
 } from '../vault/onepassword/store';
 import { onePasswordSyncFor } from '../vault/onepassword/sync';
 import { ONEPASSWORD_VAULT_FIXED, onePasswordTokenMissesVault } from '../vault/onepassword/words';
+import { requireBoundTo } from './bound-targets';
 import {
   type CheckCredential,
   type CheckOutcome,
@@ -1599,6 +1600,7 @@ export async function replaceConnectionSecret(
   code?: string,
 ): Promise<{ row: CatalogConnectionRow; eventId: string | null }> {
   const row = await visibleConnection(services.db, viewer, id);
+  requireBoundTo(row);
   const entry = connectableEntry(row.catalogId);
   const clientMethod = row.signIn === 'client_credentials' ? clientCredentialsMethod(entry) : null;
   if (clientMethod) {

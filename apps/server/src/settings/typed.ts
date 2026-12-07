@@ -18,7 +18,8 @@ import {
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand, type KeyRequirement } from '../commit/types';
-import { changedSince } from '../connections/bound-targets';
+import { changedSince, signingOnlyAs } from '../connections/bound-targets';
+import { ConnectionChangedError } from '../connections/call-target';
 import type { Db } from '../db/client';
 import { accounts } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
@@ -255,6 +256,8 @@ export function howItWent(output: unknown): 'done' | 'started' | 'failed' | 'wro
       return 'failed';
     if (change.phase !== 'committed') return 'started';
   }
+  // A server's install answers as it starts connecting; how it ends comes later.
+  if ((o as { state?: unknown }).state === 'connecting') return 'started';
   return 'done';
 }
 
@@ -337,9 +340,22 @@ export async function answerTypedSetting(
       refusal: tServer(locale, 'settings.typed.unavailable'),
       label: tServer(locale, 'settings.typed.failed'),
     };
-  const answer = await dispatcher.runForAssistant(account, place.agent.id, ask.op, input, {
-    typedByPerson: true,
-  });
+  const run = () =>
+    dispatcher.runForAssistant(account, place.agent.id, ask.op, input, { typedByPerson: true });
+  let answer: Awaited<ReturnType<typeof run>>;
+  try {
+    // Bound to where the card said: a connection that moves while it runs refuses to take what was typed.
+    answer = ask.bound ? (await signingOnlyAs(ask.bound, run)).value : await run();
+  } catch (err) {
+    if (!(err instanceof ConnectionChangedError)) throw err;
+    return {
+      outcome: 'failed',
+      refusal: tServer(locale, 'settings.typed.moved', {
+        name: (await changedSince(services, ask.bound ?? {})) ?? '',
+      }),
+      label: tServer(locale, 'settings.typed.failed'),
+    };
+  }
   if (answer.type !== 'error') {
     const went = howItWent(answer.type === 'result' ? answer.output : null);
     if (went === 'wrong')

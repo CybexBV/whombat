@@ -36,6 +36,15 @@ export function boundTarget(connectionId: string): string | undefined {
 }
 
 /**
+ * Refuses work bound to `row`'s connection when the connection is now somewhere else, or someone else, than its binding
+ * says: what a person typed on a card that named where it goes (a new token) goes only there.
+ */
+export function requireBoundTo(row: CallTargetRow & { id: string }): void {
+  const bound = boundTarget(row.id);
+  if (bound !== undefined && bound !== callTarget(row)) throw new ConnectionChangedError(row.id);
+}
+
+/**
  * Runs `work` signing as each connection in `targets` only while it is where, and as whom, its target says. Work that
  * is already bound keeps its own targets (a page action a yes was bound to). Resolves to what `work` did and which
  * connection, if any, was refused meanwhile; when `work` fails after a refusal, it fails with `ConnectionChangedError`
