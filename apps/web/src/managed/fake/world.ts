@@ -21,6 +21,7 @@ import {
   type FakeBackupLook,
   type FakeHandler,
 } from '@whombat/client/fake';
+import type { FakeWorldHomeControls } from '@whombat/client/home-box-app/fake-world';
 import {
   createFakeBluetooth,
   createFakeMail,
@@ -158,6 +159,7 @@ import type { ConnectTarget } from '../connect';
 import { createFakeAi, FAKE_AI_OPS, type FakeAi, type FakeAiSnapshot, sessionAnswer } from './ai';
 import { createFakeCollabHub } from './collab';
 import { createFakeConsoles } from './console';
+import { createFakeWorldHome } from './homeBox';
 import {
   backupEligible,
   clientData,
@@ -1150,6 +1152,8 @@ export interface FakeFaults {
   passkeyEnrollDown(value: boolean): void;
   /** Another device of Mara's signs in with her newest passkey now (PK-09): returns its endpoint PeerId. */
   passkeySignInElsewhere(device: string, label?: string): string;
+  /** The Whombat Home box (docs/decisions/home.md): none unless a journey picks a scenario and reloads. */
+  homeBox: FakeWorldHomeControls;
 }
 
 export interface FakeWorld {
@@ -1183,6 +1187,13 @@ export async function createFakeWorld(): Promise<FakeWorld> {
   /** A phone that asks to pair (a valid PeerId, like every endpoint). */
   const otherPeer = await peerIdFor('hugos-phone');
   const strangerPeer = await peerIdFor('strangers-phone');
+  /** The Whombat Home box, on every Whombat's home network, when a journey picked one; its Whombats carry its bytes. */
+  const home = createFakeWorldHome({
+    devices: Object.values(DEVICES),
+    deviceOf: (key) => Object.entries(peers).find(([, peer]) => peer === key)?.[0] ?? null,
+    publish: (device, topic, event) => fakeFor(device).publish(topic, event),
+    personTopic: `me:${mara.id}`,
+  });
   let controlDown = false;
   let verifyCalls = 0;
   /** Passkeys (PK-04, PK-06): control's challenges and the Whombats' begins, in memory like the real ones' TTLs. */
@@ -1721,6 +1732,19 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       const me = context.endpointId;
       const input = raw as Record<string, unknown> & { params?: Record<string, string>; body?: unknown };
       const now = new Date().toISOString();
+      // The Whombat's own Home calls, answered at once so a tunnel's pieces keep their order; none without a Home box.
+      if (op === 'homeBox.call') {
+        const answer = home.call(
+          {
+            device,
+            key: peers[device] as string,
+            endpoint: me,
+            owner: accountOf(a, a.endpoints[me]?.accountId ?? '') !== null,
+          },
+          raw,
+        );
+        if (answer) return json(200, answer);
+      }
       // The AI side (CT-70…CT-72): `signins.*` / `clients.*`, and the session-native `providers.*` twins.
       const aiOp = PROVIDER_OPS[op] ?? (FAKE_AI_OPS.has(op) ? op : null);
       if (aiOp) {
@@ -4658,6 +4682,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       reset() {
         ais.clear();
         remoteHelps.clear();
+        home.reset();
         state = initial();
         save();
         offline.clear();
@@ -5202,6 +5227,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       consolesOpened: () => consolesWorld.opened(),
       state: () => state,
       verifyCalls: () => verifyCalls,
+      homeBox: home.controls,
     },
   };
   (globalThis as { __WHOMBAT_FAKE__?: FakeFaults }).__WHOMBAT_FAKE__ = world.faults;

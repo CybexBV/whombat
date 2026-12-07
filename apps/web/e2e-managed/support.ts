@@ -193,3 +193,21 @@ export interface ScreenPanel {
 export async function screenPanel(page: Page, device: string): Promise<ScreenPanel | null> {
   return fake<ScreenPanel | null>(page, 'screenSignIn', device);
 }
+
+/**
+ * Drives the fake world's Whombat Home box (`window.__WHOMBAT_FAKE__.homeBox`, `FakeWorldHomeControls` in
+ * `@whombat/client/home-box-app/fake-world`): a scenario for the next load, its letters, someone else joining, the
+ * owner's answer, whether it is in reach. Waits for the fake world first, as `fake` does.
+ */
+export async function homeBox<T>(page: Page, method: string, ...args: unknown[]): Promise<T> {
+  await page.waitForFunction(() => '__WHOMBAT_FAKE__' in window);
+  return page.evaluate(
+    ([name, rest]) => {
+      const controls = (
+        window as unknown as { __WHOMBAT_FAKE__: { homeBox: Record<string, (...a: unknown[]) => unknown> } }
+      ).__WHOMBAT_FAKE__.homeBox;
+      return controls[name as string]?.(...(rest as unknown[])) as never;
+    },
+    [method, args] as const,
+  );
+}
