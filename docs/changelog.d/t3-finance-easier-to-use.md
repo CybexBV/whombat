@@ -1,5 +1,6 @@
 - Finance speaks plainer: categories by name instead of account numbers, “suggestion” instead of draft and “To sort
-  out with your accountant” instead of suspense. Turn on Show account numbers in Settings → Finance to see the numbers.
+  out with your accountant” (or “Decide later” when you keep the books yourself) instead of suspense. Turn on Show
+  account numbers in Settings → Finance to see the numbers.
 - Changing a booking asks only the category, how VAT is counted, the date and the amount, and a document that still
   needs its business, or the day it arrived, asks for that first.
 - To do is calmer: what can't wait stays on top, setup and your next VAT return sit in one line, long groups fold to a
