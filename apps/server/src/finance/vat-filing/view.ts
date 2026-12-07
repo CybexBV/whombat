@@ -33,7 +33,7 @@ import { loadAdminVatSchemes } from '../vat-schemes';
 import { type AdministrationRow, readsFinanceMoneyPicture } from '../views';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
-import { statementGaps } from './coverage';
+import { statementDays, statementGaps } from './coverage';
 import {
   type DatingContext,
   filedRubricsNow,
@@ -177,19 +177,6 @@ export async function filingFacts(
     settlementDay,
     figuresKey,
   };
-}
-
-/**
- * The days a return needs bank statements for: the period's, up to the stop day of a business that stopped within it.
- * Its books end then, so a statement from after that day says nothing the return needs.
- */
-export function statementDays(
-  admin: Pick<AdministrationRow, 'endedOn'>,
-  period: PeriodKey,
-): { from: FinanceDate; to: FinanceDate } {
-  const { from, to } = periodRange(period);
-  const ended = admin.endedOn;
-  return { from, to: ended && ended >= from && ended < to ? ended : to };
 }
 
 /**

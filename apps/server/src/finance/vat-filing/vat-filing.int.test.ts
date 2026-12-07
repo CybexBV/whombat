@@ -328,6 +328,18 @@ describe('a VAT return marked filed', () => {
     ]);
   });
 
+  it('files the first quarter of a business that starts within it, needing statements from its own first day', async () => {
+    // The books start on 1 February with money already in the bank: the first statement opens that day, not at zero.
+    const admin = await createBv('Started Feb BV', { startDate: '2025-02-01' });
+    const bank = await addBank(admin, 'NL24EXMP0123456793');
+    await statement(admin, bank, '2025-02-01', '2025-03-31', { opening: 50_000, closing: 50_000 });
+    const ready = await view(admin, '2025-Q1');
+    expect(ready.unavailable).toBeNull();
+    expect(ready.blocks).toEqual([]);
+    const filed = await file(admin, '2025-Q1', ready.fiveGWhole, ready.figuresKey, { filedOn: '2025-04-20' });
+    expect(filed.status).toBe('ok');
+  });
+
   it('is not offered under the cash scheme', async () => {
     const admin = await createBv('Cash BV', { vatCashScheme: true });
     const v = await view(admin, '2025-Q1');
