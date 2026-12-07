@@ -18,7 +18,9 @@
  * docs/decisions/finance.md, receipts with their payment, and own money.
  */
 import {
+  FINANCE_INVOICE_GROUPS_MAX,
   FINANCE_RECEIPT_GROUP_MAX,
+  type FinanceInvoiceGroup,
   type FinanceItemAsk,
   type FinanceItemPaidBy,
   type FinanceReceiptFacts,
@@ -713,4 +715,67 @@ export function receiptGroupsOf(found: readonly ItemAskFound[]): FinanceReceiptG
     const receipts = sorted.slice(0, FINANCE_RECEIPT_GROUP_MAX).map((f) => f.ask);
     return [{ administrationId, count: receipts.length, receipts }];
   });
+}
+
+/** Oldest first, by the document's day, then by dossier: the order a group's card lists its documents in. */
+const oldestFirst = (a: ItemAskFound, b: ItemAskFound) =>
+  (a.place.date ?? '').localeCompare(b.place.date ?? '') || a.ask.dossierId.localeCompare(b.ask.dossierId);
+
+/**
+ * A supplier's booked invoices that ask how they were paid, one group per supplier and business with two or more, oldest
+ * first: what one answer can settle together, as the receipts' groups are (`receiptGroupsOf`). The supplier is the one
+ * the invoice's document is from. An invoice a bank line may pay keeps its own row (it is paired, not answered), and so
+ * does one whose document names no supplier. The groups that settle the most come first.
+ */
+export async function invoiceGroupsOf(
+  db: Reader,
+  found: readonly ItemAskFound[],
+): Promise<FinanceInvoiceGroup[]> {
+  const invoices = found.filter(
+    (f) => f.place.administrationId && f.ask.documentKind === 'purchase_invoice' && !f.ask.paidBy,
+  );
+  if (invoices.length < 2) return [];
+  const suppliers = await db
+    .select({ id: financeDossiers.id, counterpartyId: financeDossiers.counterpartyId })
+    .from(financeDossiers)
+    .where(
+      inArray(
+        financeDossiers.id,
+        invoices.map((f) => f.ask.dossierId),
+      ),
+    );
+  const supplierOf = new Map(suppliers.map((d) => [d.id, d.counterpartyId]));
+  const bySupplier = new Map<
+    string,
+    { administrationId: string; counterpartyId: string; list: ItemAskFound[] }
+  >();
+  for (const f of invoices) {
+    const counterpartyId = supplierOf.get(f.ask.dossierId);
+    const administrationId = f.place.administrationId;
+    if (!counterpartyId || !administrationId) continue;
+    const key = `${administrationId}|${counterpartyId}`;
+    const held = bySupplier.get(key) ?? { administrationId, counterpartyId, list: [] };
+    held.list.push(f);
+    bySupplier.set(key, held);
+  }
+  return [...bySupplier.values()]
+    .flatMap(({ administrationId, counterpartyId, list }) => {
+      if (list.length < 2) return [];
+      // The card counts the invoices it lists: those past the bound stay rows of their own, counted there.
+      const invoices = [...list]
+        .sort(oldestFirst)
+        .slice(0, FINANCE_RECEIPT_GROUP_MAX)
+        .map((f) => f.ask);
+      const name = invoices.find((i) => i.counterpartyName)?.counterpartyName ?? null;
+      return [{ administrationId, counterpartyId, name, count: invoices.length, invoices }];
+    })
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        (a.name ?? '').localeCompare(b.name ?? '') ||
+        `${a.administrationId}|${a.counterpartyId}`.localeCompare(
+          `${b.administrationId}|${b.counterpartyId}`,
+        ),
+    )
+    .slice(0, FINANCE_INVOICE_GROUPS_MAX);
 }

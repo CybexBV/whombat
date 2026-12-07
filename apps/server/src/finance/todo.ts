@@ -110,7 +110,7 @@ import {
 } from './documents/which-business';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
-import { loadItemAsks, receiptGroupsOf, withoutSaid } from './receipts/asks';
+import { invoiceGroupsOf, loadItemAsks, receiptGroupsOf, withoutSaid } from './receipts/asks';
 import { toFinanceDifference } from './reports/comparison';
 import { yearEndTodo } from './reports/year-end';
 import { type PairPlan, planPair } from './todo-pair-plan';
@@ -133,6 +133,7 @@ import {
   readsFinanceDocumentGuesses,
   readsFinanceForms,
   readsFinanceGuards,
+  readsFinanceInvoiceGroups,
   readsFinanceNoDraftReason,
   readsFinanceOnePaymentRow,
   readsFinancePaymentPairs,
@@ -826,16 +827,21 @@ export async function financeTodo(
     // Receipts that ask how they were paid, one card per business (an app that reads it): the card stands for their rows
     // and counts as one choice, beside everything or the choices; beside a filter no card shows, and they count as rows.
     const scopedKeys = new Set(scoped.map((i) => i.key));
-    const receiptGroups = guessesOn
-      ? receiptGroupsOf(
-          asks
-            .filter((a) => scopedKeys.has(a.place.key))
-            .map((a) => ({ ...a, ask: itemAsks.get(a.place.key) ?? a.ask })),
-        )
-      : [];
+    const scopedAsks = asks
+      .filter((a) => scopedKeys.has(a.place.key))
+      .map((a) => ({ ...a, ask: itemAsks.get(a.place.key) ?? a.ask }));
+    const receiptGroups = guessesOn ? receiptGroupsOf(scopedAsks) : [];
     const inReceiptGroup = new Set(receiptGroups.flatMap((g) => g.receipts.map((r) => `i:${r.dossierId}`)));
+    // A supplier's invoices that ask how they were paid and that no payment may pay, one card per supplier and business,
+    // read and shown as the receipts' cards are.
+    const invoiceGroups = readsFinanceInvoiceGroups(protocolMinor)
+      ? await invoiceGroupsOf(snapshot, scopedAsks)
+      : [];
+    const inInvoiceGroup = new Set(invoiceGroups.flatMap((g) => g.invoices.map((r) => `i:${r.dossierId}`)));
     const receiptsStandIn = !query.reason && !query.only && !period;
     const receiptGroupsSent = receiptsStandIn && !query.cursor && (!query.group || query.group === 'choice');
+    const inItemCard = (i: TodoPlace) =>
+      receiptsStandIn && (inReceiptGroup.has(i.key) || inInvoiceGroup.has(i.key));
     // A party's waiting payments as one group, and payments waiting quietly for their supplier's invoice: their rows
     // leave the list (each group counts as one choice), beside a reason, a return's period or one kind of row they show.
     const paymentsOn =
@@ -861,7 +867,7 @@ export async function financeTodo(
     const shown = (period ? scopedIn(period) : scoped).filter(
       (i) =>
         !(groupsStandIn && inGroup(i)) &&
-        !(receiptsStandIn && inReceiptGroup.has(i.key)) &&
+        !inItemCard(i) &&
         !paymentStandsIn(i) &&
         (!query.group || i.group === query.group) &&
         (!query.reason || (i.questionId !== null && reasonOf.get(i.questionId) === query.reason)) &&
@@ -1043,17 +1049,12 @@ export async function financeTodo(
     return {
       items,
       nextCursor: page.nextCursor,
-      // A group's questions, and a receipts' card's receipts, are counted as its card where it stands for them: the app
-      // counts it as one choice; a payment group is one choice. Beside a filter, where no card stands in, they count as
-      // every other item.
+      // A group's questions, and a receipts' or a supplier's invoices' card's documents, are counted as its card where it
+      // stands for them: the app counts it as one choice; a payment group is one choice. Beside a filter, where no card
+      // stands in, they count as every other item.
       counts: withPaymentGroups(
         todoCounts(
-          scoped.filter(
-            (i) =>
-              !(groupsStandIn && inGroup(i)) &&
-              !(receiptsStandIn && inReceiptGroup.has(i.key)) &&
-              !paymentStandsIn(i),
-          ),
+          scoped.filter((i) => !(groupsStandIn && inGroup(i)) && !inItemCard(i) && !paymentStandsIn(i)),
           reading,
         ),
         payments?.groupCount ?? 0,
@@ -1074,6 +1075,7 @@ export async function financeTodo(
           }
         : {}),
       ...(receiptGroupsSent && receiptGroups.length > 0 ? { receiptGroups } : {}),
+      ...(receiptGroupsSent && invoiceGroups.length > 0 ? { invoiceGroups } : {}),
       ...(payments && !query.cursor && (!query.group || query.group === 'choice')
         ? { paymentGroups: payments.groups, invoiceWaits: payments.invoiceWaits }
         : {}),

@@ -273,6 +273,10 @@ decision gets a row in the section it belongs to.
 | FIN-2742 | A booked receipt the owner said the business card paid pairs with its card payment as a booked invoice does. (`finance.md`) |
 | FIN-2743 | A pair is undone as a rule's booking, and a payment taken back or rejected is never paired by itself again. (`finance.md`) |
 | FIN-2744, FIN-2745 | What Whombat paired shows with what the rules booked, “Paired with invoice …”; only certain pairs with booked invoices book. (`finance.md`) |
+| FIN-2750 | To do asks a supplier's invoices the statements don't show paid as one card per supplier and business; one a payment may pay stays a row. (`finance.md`) |
+| FIN-2751, FIN-2752 | The card names supplier, count, total and months, and offers an invoice's own answers by name; cash only where a cash box exists. (`finance.md`) |
+| FIN-2753 | `finance.itemAnswers` answers invoices, with Not paid yet too; one changed meanwhile is named and keeps its row, the rest go on. (`finance.md`) |
+| FIN-2754, FIN-2755 | Minor 113 gates the card and its Not paid yet; the phone asks it in place and the assistant counts its invoices. (`finance.md`) |
 | FIN-2770, FIN-2771, FIN-2772 | A payroll tax payment's month counts once started; payroll tax no payroll run covers goes to the accountant as its sure answer (from minor 115). (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |

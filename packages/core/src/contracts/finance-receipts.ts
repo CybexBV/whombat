@@ -2,7 +2,7 @@
  * Finance's receipts with their payment and own money (session minor 62, stage 1c): typing a receipt
  * (`finance.receiptType`, which can also draft a bank line's payment of it) and answering how an open receipt or invoice
  * was paid when the bank shows no payment (`finance.itemAnswer`; many at once with `finance.itemAnswers` from session
- * minor 108). Owner only; no assistant form. Part of `financeEndpoints`, kept in a file of its own so the Finance
+ * minor 108, a supplier's invoices from minor 113). Owner only; no assistant form. Part of `financeEndpoints`, kept in a file of its own so the Finance
  * contract stays under the file-size cap.
  */
 import { z } from 'zod';
@@ -77,8 +77,9 @@ export const FinanceItemAnswerAnswer = z.object({
 export type FinanceItemAnswerAnswer = z.infer<typeof FinanceItemAnswerAnswer>;
 
 /**
- * One answer for many open receipts at once (from session minor 108, the receipts' group card): each as To do showed it,
- * answered as `finance.itemAnswer` answers one, against its item and open amount.
+ * One answer for many open receipts at once (from session minor 108, the receipts' group card), or a supplier's invoices
+ * (from session minor 113, the invoices' card, which also sends `later`): each as To do showed it, answered as
+ * `finance.itemAnswer` answers one, against its item and open amount.
  */
 export const FinanceItemAnswersBody = z.strictObject({
   answer: ItemAnswerMany,
@@ -93,11 +94,11 @@ export const FinanceItemAnswersBody = z.strictObject({
     )
     .min(1)
     .max(FINANCE_RECEIPT_GROUP_MAX)
-    .refine((list) => new Set(list.map((i) => i.dossierId)).size === list.length, 'Each receipt once.'),
+    .refine((list) => new Set(list.map((i) => i.dossierId)).size === list.length, 'Each document once.'),
 });
 export type FinanceItemAnswersBody = z.infer<typeof FinanceItemAnswersBody>;
 
-/** A receipt the group's answer couldn't take, with why: it keeps its own row. */
+/** A receipt or invoice the group's answer couldn't take, with why: it keeps its own row. */
 export const FinanceItemAnswerRefusal = z.object({
   dossierId: FinanceDossierId,
   code: z.string().max(60),
@@ -106,7 +107,7 @@ export const FinanceItemAnswerRefusal = z.object({
 export type FinanceItemAnswerRefusal = z.infer<typeof FinanceItemAnswerRefusal>;
 
 export const FinanceItemAnswersDone = z.object({
-  /** Receipts answered. */
+  /** Receipts or invoices answered. */
   done: z.number().int().min(0),
   /** Of those, the payments drafted (*own money*, *cash*): *Book all* books them. */
   drafted: z.number().int().min(0),
@@ -140,7 +141,7 @@ export const financeReceiptEndpoints = {
     method: 'POST',
     path: `${P}/items/answers`,
     summary:
-      'Say how many open receipts were paid at once: the business card, own money or the business’s cash; each is checked and answered as its own answer is, and one that refuses is named (owner only, session minor 108).',
+      'Say how many open receipts were paid at once: the business card, own money or the business’s cash, or (from session minor 113) how a supplier’s invoices were paid, or later; each is checked and answered as its own answer is, and one that refuses is named (owner only, session minor 108).',
     params: B,
     body: FinanceItemAnswersBody,
     response: FinanceItemAnswersDone,

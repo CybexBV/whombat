@@ -10,6 +10,7 @@ import { type BusinessMoneyPicture, businessMoneyPicture } from '@whombat/core/f
 import {
   FINANCE_BANK_LINK_MINOR,
   FINANCE_DOCUMENT_GUESSES_MINOR,
+  FINANCE_INVOICE_GROUPS_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_RULES_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -52,7 +53,13 @@ export function phoneTodoCountsOn(protocol: ProtocolVersion | null | undefined):
     bankLinks: at(FINANCE_BANK_LINK_MINOR),
     yearEnd: at(FINANCE_YEAR_END_MINOR),
     receiptGroups: at(FINANCE_DOCUMENT_GUESSES_MINOR),
+    invoiceGroups: at(FINANCE_INVOICE_GROUPS_MINOR),
   };
+}
+
+/** Whether the box asks a supplier's invoices together (`invoiceGroups`, `finance.itemAnswers` with *Later*). */
+export function financeInvoiceGroupsOn(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, FINANCE_INVOICE_GROUPS_MINOR);
 }
 
 /**

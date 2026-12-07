@@ -8,6 +8,7 @@ import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
 import { NL_FINANCE_GROUPS } from './nl-finance-groups';
 import { NL_FINANCE_GUESSES } from './nl-finance-guesses';
 import { NL_FINANCE_ICP_KOR } from './nl-finance-icp-kor';
+import { NL_FINANCE_INVOICE_GROUPS } from './nl-finance-invoice-groups';
 import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_MONEY_PICTURE } from './nl-finance-money-picture';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
@@ -1443,4 +1444,5 @@ export const NL_FINANCE = {
   ...NL_FINANCE_START,
   ...NL_FINANCE_ASSISTANT,
   ...NL_FINANCE_GUESSES,
+  ...NL_FINANCE_INVOICE_GROUPS,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

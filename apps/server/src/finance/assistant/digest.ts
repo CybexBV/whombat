@@ -209,9 +209,12 @@ export async function todoDigest(
   const { first, items } = choices;
   const payments = items.filter(paymentItem);
   const receipts = items.filter(receiptItem);
-  // Payments and receipts To do shows as one card each leave its rows: they wait all the same.
+  // Payments, receipts and a supplier's invoices To do shows as one card each leave its rows: they wait all the same.
   const grouped = (first.paymentGroups ?? []).map(fromPaymentGroup);
-  const receiptGroups = first.receiptGroups ?? [];
+  const itemGroups = [
+    ...(first.receiptGroups ?? []).map((g) => ({ administrationId: g.administrationId, asks: g.receipts })),
+    ...(first.invoiceGroups ?? []).map((g) => ({ administrationId: g.administrationId, asks: g.invoices })),
+  ];
   const which = items.filter(whichBusinessItem);
   const groups = first.businessGroups ?? [];
   const cards = first.supplierCards ?? [];
@@ -259,11 +262,9 @@ export async function todoDigest(
       })),
     },
     receipts: {
-      waiting: receipts.length + receiptGroups.reduce((n, g) => n + g.count, 0),
+      waiting: receipts.length + itemGroups.reduce((n, g) => n + g.asks.length, 0),
       samples: [
-        ...receiptGroups.flatMap((g) =>
-          g.receipts.map((ask) => ({ ask, administrationId: g.administrationId })),
-        ),
+        ...itemGroups.flatMap((g) => g.asks.map((ask) => ({ ask, administrationId: g.administrationId }))),
         ...receipts.map((item) => ({
           ask: item.itemAsk as NonNullable<FinanceTodoItem['itemAsk']>,
           administrationId: item.administrationId,

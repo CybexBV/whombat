@@ -12,6 +12,7 @@ import { useFinancePages } from '@whombat/client/finance/react';
 import {
   beforeStartEntryKey,
   groupEntryKey,
+  invoiceGroupEntryKey,
   paymentGroupEntryKey,
   type ReviewEntry,
   type ReviewState,
@@ -28,6 +29,7 @@ import {
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
+  FinanceInvoiceGroup,
   FinancePaymentGroup,
   FinanceReceiptGroup,
   FinanceTodoItem,
@@ -46,6 +48,7 @@ import { cx } from '../../components/cx';
 import { BeforeStartGroup } from './BeforeStartTodo';
 import { GroupCard, useBusinessGroupsOn } from './BusinessGroups';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { InvoiceGroups, useInvoiceGroupsOn } from './InvoiceGroups';
 import { PaymentGroupList, usePaymentRulesOn } from './PaymentGroups';
 import { fin, TabLink, useRefusalWords } from './parts';
 import { ReceiptGroups, useReceiptGroupsOn } from './ReceiptGroups';
@@ -104,6 +107,7 @@ export function TodoReview({
   const groupsOn = useBusinessGroupsOn() && protocolAtLeast(protocol, FINANCE_ONE_PAYMENT_ROW_MINOR);
   const beforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
   const receiptGroupsOn = useReceiptGroupsOn();
+  const invoiceGroupsOn = useInvoiceGroupsOn();
   const paymentRulesOn = usePaymentRulesOn();
   const query = (group: TodoGroup) => ({
     params: { burrow },
@@ -132,6 +136,7 @@ export function TodoReview({
     groupsOn && admins.length > 0 ? (first.find((p) => p.businessGroups)?.businessGroups ?? []) : [];
   const paymentGroups = paymentGroupsShown(first, search, paymentRulesOn);
   const receiptGroups = receiptGroupsOn ? (first.find((p) => p.receiptGroups)?.receiptGroups ?? []) : [];
+  const invoiceGroups = invoiceGroupsOn ? (first.find((p) => p.invoiceGroups)?.invoiceGroups ?? []) : [];
   const beforeStart = beforeStartOn ? (first.find((p) => p.beforeStart)?.beforeStart ?? []) : [];
   const setup = setupOn ? (first.find((p) => p.setup)?.setup ?? []) : [];
   const vatLines = setupOn ? (first.find((p) => p.vatLines)?.vatLines ?? []) : [];
@@ -147,6 +152,7 @@ export function TodoReview({
       businessGroups,
       paymentGroups,
       receiptGroups,
+      invoiceGroups,
       beforeStart,
       setup,
     }),
@@ -265,6 +271,7 @@ export function TodoReview({
               businessGroup={businessGroups.find((g) => groupEntryKey(g) === entry.key) ?? null}
               paymentGroup={paymentGroups.find((g) => paymentGroupEntryKey(g) === entry.key) ?? null}
               receiptGroup={receiptGroups.find((g) => receiptGroupEntryKey(g) === entry.key) ?? null}
+              invoiceGroup={invoiceGroups.find((g) => invoiceGroupEntryKey(g) === entry.key) ?? null}
               beforeStart={beforeStart.find((g) => beforeStartEntryKey(g) === entry.key) ?? null}
               setupFact={setup.find((s) => setupEntryKey(s) === entry.key) ?? null}
               guardsOn={guardsOn}
@@ -316,6 +323,7 @@ function ReviewCard({
   businessGroup,
   paymentGroup,
   receiptGroup,
+  invoiceGroup,
   beforeStart,
   setupFact,
   guardsOn,
@@ -336,6 +344,7 @@ function ReviewCard({
   businessGroup: Parameters<typeof GroupCard>[0]['group'] | null;
   paymentGroup: FinancePaymentGroup | null;
   receiptGroup: FinanceReceiptGroup | null;
+  invoiceGroup: FinanceInvoiceGroup | null;
   beforeStart: Parameters<typeof BeforeStartGroup>[0]['group'] | null;
   setupFact: Parameters<typeof SetupTodo>[0]['facts'][number] | null;
   guardsOn: boolean;
@@ -430,6 +439,13 @@ function ReviewCard({
           showBusiness={!search.admin}
           fmt={fmt}
         />
+      </div>
+    );
+  if (invoiceGroup)
+    return (
+      <div className={calm.reviewMount} data-review-card="invoice_group">
+        <span className={calm.eyebrow}>{t('fin.calm.invoiceGroups.title')}</span>
+        <InvoiceGroups burrow={burrow} groups={[invoiceGroup]} admins={admins} fmt={fmt} />
       </div>
     );
   if (beforeStart)

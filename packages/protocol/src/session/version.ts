@@ -225,6 +225,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * way is in `finance.bankRuleBooked` (`paired`, with *Undo*) and counted in To do's `ruleBooked` (`paired`), and a
  * draft's `pays_item` origin says so (`pairedBy`). Below it those bookings are left out of the list and the count.
  *
+ * Minor 113 (`FINANCE_INVOICE_GROUPS_MINOR`) is a supplier's invoices the bank's statements show no payment of as one
+ * question: To do's `invoiceGroups`, and `finance.itemAnswers` for invoices with *Later*.
+ *
  * Minor 115 (`FINANCE_PAYROLL_TAX_SURE_MINOR`) is payroll tax for the accountant as a sure answer: To do's `sureAnswer`
  * `for_accountant` / `decide_later` with `tax: 'payroll_tax'` and its period, for payroll tax no payroll run covers.
  *
@@ -260,6 +263,7 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
 // Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
 // Minor 112 adds the payments Finance pairs with their invoice by itself (`FINANCE_SURE_PAIRS_MINOR`).
+// Minor 113 adds a supplier's unpaid-looking invoices as one question (`FINANCE_INVOICE_GROUPS_MINOR`).
 // Minor 115 adds payroll tax for the accountant as a sure answer (`FINANCE_PAYROLL_TAX_SURE_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 115 };
@@ -272,6 +276,13 @@ export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 115 };
  * and the count, and the origin reads as the owner's *Pays an invoice*.
  */
 export const FINANCE_SURE_PAIRS_MINOR = 112;
+
+/**
+ * Session protocol minor (major 5) for a supplier's invoices asked together: To do's `invoiceGroups` (one card per
+ * supplier and business for its booked invoices that ask how they were paid and that no payment in the statements may
+ * pay) and `finance.itemAnswers` for those invoices, with *Later* (`later`). Below it every invoice keeps its own row.
+ */
+export const FINANCE_INVOICE_GROUPS_MINOR = 113;
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's

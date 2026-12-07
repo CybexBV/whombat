@@ -96,6 +96,11 @@ export function financeMonth(key: string, locale?: string | null): string {
   return dateWords(key, locale, { month: 'short', year: 'numeric' });
 }
 
+/** A month key's own name, short and without its year: `Oct` (`okt`). */
+export function financeMonthShort(key: string, locale?: string | null): string {
+  return dateWords(key.slice(0, 7), locale, { month: 'short' });
+}
+
 /** A period key's words: a quarter (`Q4 2026`), a month (`October 2026`) or a year as it is. */
 export function financePeriod(key: string, locale?: string | null): string {
   const q = /^(\d{4})-Q([1-4])$/.exec(key);

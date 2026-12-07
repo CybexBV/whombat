@@ -9,6 +9,7 @@ interface ImportMetaEnv {
   readonly VITE_FIXTURE_FINANCE_GROUPS?: string;
   /** `1`: Finance's seeded world also has suggested supplier cards, a receipts' group and reasons (`app/financeFixtureGuesses.ts`). */
   readonly VITE_FIXTURE_FINANCE_GUESSES?: string;
+  readonly VITE_FIXTURE_FINANCE_INVOICE_GROUPS?: string;
   /** `1`: fixture mode also serves the delegation world (the “October release notes” plan and its handoffs). */
   readonly VITE_FIXTURE_HANDOFFS?: string;
   /** `1`: fixture mode also serves the skills world (proposals, crew agents' libraries; `app/skillsFixtures.ts`). */

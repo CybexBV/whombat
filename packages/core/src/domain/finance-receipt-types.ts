@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
   CurrencyCode,
   FinanceBankLineId,
+  FinanceCounterpartyId,
   FinanceDate,
   FinanceDossierId,
   MinorAmount,
@@ -127,8 +128,15 @@ export type FinanceReceiptFacts = z.infer<typeof FinanceReceiptFacts>;
 export const ItemAnswer = z.enum(['own_money', 'cash', 'not_receipt', 'later', 'card']);
 export type ItemAnswer = z.infer<typeof ItemAnswer>;
 
-/** The answers one press gives many receipts at once (`finance.itemAnswers`, from session minor 108). */
-export const ItemAnswerMany = z.enum(['card', 'own_money', 'cash']);
+/** How the owner said an open item was paid (`FinanceItemAsk.said`, from session minor 108). */
+export const ItemPaidWith = z.enum(['card', 'own_money', 'cash']);
+export type ItemPaidWith = z.infer<typeof ItemPaidWith>;
+
+/**
+ * The answers one press gives many receipts or invoices at once (`finance.itemAnswers`, from session minor 108). `later`
+ * (from session minor 113): puts each off as its own *Later* would, for a supplier's invoices.
+ */
+export const ItemAnswerMany = z.enum([...ItemPaidWith.options, 'later']);
 export type ItemAnswerMany = z.infer<typeof ItemAnswerMany>;
 
 /** Why *Paid with my own money* can't be given yet. */
@@ -188,7 +196,7 @@ export const FinanceItemAsk = z.object({
    * How the owner said it was paid (from session minor 108): on the receipt's form, or *Business card* whose payment
    * didn't come by the day it waited for. The row offers that answer first.
    */
-  said: ItemAnswerMany.optional(),
+  said: ItemPaidWith.optional(),
 });
 export type FinanceItemAsk = z.infer<typeof FinanceItemAsk>;
 
@@ -206,6 +214,25 @@ export const FinanceReceiptGroup = z.object({
   receipts: z.array(FinanceItemAsk).min(2).max(FINANCE_RECEIPT_GROUP_MAX),
 });
 export type FinanceReceiptGroup = z.infer<typeof FinanceReceiptGroup>;
+
+/** The most suppliers' invoice cards To do carries: the invoices of the suppliers past it stay rows of their own. */
+export const FINANCE_INVOICE_GROUPS_MAX = 100;
+
+/**
+ * One supplier's booked purchase invoices in one business that ask how they were paid, none of which a payment in the
+ * bank's statements may pay, answered together (To do's `invoiceGroups`, from session minor 113): their rows are left
+ * out of the list and its counts while the card shows them, oldest first.
+ */
+export const FinanceInvoiceGroup = z.object({
+  administrationId: z.string(),
+  counterpartyId: FinanceCounterpartyId,
+  /** The supplier as its invoices name it. */
+  name: Text(200).nullable(),
+  /** How many invoices it lists: those past the bound stay rows of their own, counted there. */
+  count: z.number().int().min(2),
+  invoices: z.array(FinanceItemAsk).min(2).max(FINANCE_RECEIPT_GROUP_MAX),
+});
+export type FinanceInvoiceGroup = z.infer<typeof FinanceInvoiceGroup>;
 
 /** A *Later* put-off of an item's question, until statements cover `until`. */
 export const FinanceItemWait = z.object({ itemRef: Text(140), until: FinanceDate });

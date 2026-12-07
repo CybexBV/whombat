@@ -5,8 +5,8 @@
  * for the owner to book (a fuel receipt's VAT goes out of the return only when that draft is booked, `fuel.ts`); *Not a
  * receipt* reverses the receipt's booking; *Later* puts the question off past what statements cover now; *Business
  * card* puts it off the same way and waits for the card payment, which the item points to once it comes in.
- * `finance.itemAnswers` gives many receipts one answer, each answered and checked as its own answer is
- * (docs/decisions/finance.md, receipts with their payment, and own money).
+ * `finance.itemAnswers` gives many receipts, or a supplier's invoices, one answer, each answered and checked as its own
+ * answer is (docs/decisions/finance.md, receipts with their payment, and own money).
  */
 import { randomBytes } from 'node:crypto';
 import {
@@ -248,7 +248,7 @@ async function answerItem(
   return { proposal };
 }
 
-/** A receipt the group's answer couldn't take: its code (or the reason it carries). */
+/** A receipt or invoice the group's answer couldn't take: its code (or the reason it carries). */
 function refusalOf(dossierId: string, error: ApiError): FinanceItemAnswerRefusal {
   const details = (error.extra.details ?? {}) as JsonObject;
   const code = typeof details.code === 'string' ? details.code : error.code;
@@ -257,8 +257,9 @@ function refusalOf(dossierId: string, error: ApiError): FinanceItemAnswerRefusal
 }
 
 /**
- * One answer for many receipts (the receipts' group card): each answered as its own answer is, against its item and
- * open amount as To do showed them; one that refuses is named and keeps its row, and the rest go on.
+ * One answer for many receipts (the receipts' group card) or a supplier's invoices (the invoices' card, which may also
+ * put them off with *Later*): each answered as its own answer is, against its item and open amount as To do showed them;
+ * one that refuses is named and keeps its row, and the rest go on.
  */
 export const financeItemAnswers = financeCommand({
   name: 'finance_item_answers',
