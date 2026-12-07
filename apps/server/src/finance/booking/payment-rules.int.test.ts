@@ -5,7 +5,8 @@
  *   session minor 107; one answer answers the group, naming what it couldn't, and remembers the rule when asked;
  * - a rule books new payments of its party by itself (its draft naming it), never one a document fits, one far larger
  *   than the owner answered (its own bookings never raise that), one from before it, one the owner took back, or one
- *   that waits for its invoice; *Undo* reverses it and the payment waits again;
+ *   that waits for its invoice; *Undo* reverses it and the payment waits again, and the list of what rules booked
+ *   reaches back to every booking *Undo* can still take back;
  *   a stopped rule books nothing; it books in matching's own step, so a payment is never marked looked at without it;
  *   what it booked is listed a page at a time and To do counts all of it;
  * - a payment to a supplier that sends invoices waits quietly for two weeks, then asks, and the missing invoices list
@@ -460,6 +461,58 @@ describe('the owner’s rules', () => {
     expect(seen.sort()).toEqual([...lines].sort());
     const todo = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR);
     expect(todo.ruleBooked).toMatchObject({ count: 3 });
+  });
+
+  it('keeps every booking Undo can still take back in its list, however long ago, beside the recent count', async () => {
+    const { adminId, pay } = await business('Rule Undo Reach Biz');
+    const first = await pay(-2_000, '2026-04-15');
+    await apiCall(
+      'finance.bankAnswer',
+      {
+        params: { bankLineId: first },
+        body: { answer: 'receipt_lost', accountCode: COST, expectedDraft: null },
+      },
+      MINOR,
+    );
+    await apiCall(
+      'finance.bankRuleAdd',
+      { body: { bankLineId: first, answer: { answer: 'receipt_lost', accountCode: COST } } },
+      MINOR,
+    );
+    const lines = [
+      await pay(-2_100, '2026-05-15'),
+      await pay(-2_200, '2026-06-15'),
+      await pay(-2_300, '2026-07-15'),
+    ];
+    await match(lines);
+    // The first was booked 45 days ago; its month is still open, so Undo can still take it back.
+    const old = await proposalOf(lines[0] as string);
+    const longAgo = new Date(Date.now() - 45 * 86_400_000);
+    await db()
+      .update(financeProposals)
+      .set({ updatedAt: longAgo })
+      .where(eq(financeProposals.id, old?.id as string));
+
+    // To do's line keeps its count of the last 30 days.
+    const todo = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR);
+    expect(todo.ruleBooked).toMatchObject({ count: 2 });
+    // Its list, without a day, pages back through every booking, the old one with its Undo.
+    const box = { today: await kit.serverToday(), timeZone: 'Europe/Amsterdam' };
+    const one = await ruleBookings(db(), TEST_BURROW_ID, { administrationId: adminId }, box, MINOR, 2);
+    expect(one.nextCursor).not.toBeNull();
+    const two = await ruleBookings(
+      db(),
+      TEST_BURROW_ID,
+      { administrationId: adminId, cursor: one.nextCursor as string },
+      box,
+      MINOR,
+      2,
+    );
+    expect(two.nextCursor).toBeNull();
+    expect(two.bookings.map((b) => b.bankLine.id)).toEqual([lines[0]]);
+    expect(two.bookings[0]).toMatchObject({ undone: false, canUndo: true });
+    const list = await apiCall('finance.bankRuleBooked', { query: { administrationId: adminId } }, MINOR);
+    expect(list.bookings.map((b: { bankLine: { id: string } }) => b.bankLine.id)).toContain(lines[0]);
   });
 
   it('remembers only an answer the payment still has, and never one that puts the question off', async () => {

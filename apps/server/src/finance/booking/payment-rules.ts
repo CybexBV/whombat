@@ -412,8 +412,9 @@ async function ruleBookingRows(
 }
 
 /**
- * What the rules booked since a day (the last 30 days when none is given), newest first, a page of `pageSize` at a time
- * (a test pages through a few).
+ * What the rules booked, newest first, a page of `pageSize` at a time (a test pages through a few): since a day when one
+ * is given, else every booking however long ago, so each one *Undo* can still take back (its month still open) is in
+ * the list To do's quiet line opens, however recent its count.
  */
 export async function ruleBookings(
   db: Reader,
@@ -427,10 +428,9 @@ export async function ruleBookings(
   protocolMinor?: number,
   pageSize = FINANCE_RULE_BOOKED_MAX,
 ): Promise<{ bookings: FinanceRuleBooking[]; nextCursor: string | null }> {
-  const since = query.since ?? addDays(box.today, -RULE_BOOKED_DAYS);
   const rows = await ruleBookingRows(db, burrowId, {
     administrationId: query.administrationId,
-    since,
+    ...(query.since ? { since: query.since } : {}),
     timeZone: box.timeZone,
     after: pageAfter(query.cursor),
     limit: pageSize + 1,

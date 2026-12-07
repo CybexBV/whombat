@@ -245,8 +245,11 @@ type PagedRead =
   | typeof f.bankRuleBooked;
 export const useFinanceComparison = read(f.reportsComparison);
 
-/** What the owner's rules booked since a day, newest first, a page at a time with Show more (session minor 107). */
-export function useFinanceRuleBooked(burrow: string, query: { since: string; administrationId?: string }) {
+/**
+ * What the owner's rules booked, newest first, a page at a time with Show more (session minor 107): since a day, or every
+ * booking without one.
+ */
+export function useFinanceRuleBooked(burrow: string, query: { since?: string; administrationId?: string }) {
   return useFinancePages(f.bankRuleBooked, { params: { burrow }, query }, (page) => page.nextCursor);
 }
 

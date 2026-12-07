@@ -29,10 +29,12 @@ function open(
 ) {
   const world = createWebFixtureFetch({ finance: 'seeded', financePaymentRules: true });
   const calls: RecordedCall[] = [];
+  const reads: URL[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const parsed = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
     const req = input instanceof Request ? input : new Request(parsed, init);
-    if (req.method !== 'GET') {
+    if (req.method === 'GET') reads.push(parsed);
+    else {
       const text = await req.clone().text();
       const call = {
         method: req.method,
@@ -46,7 +48,7 @@ function open(
     return world(req);
   });
   renderApp(path, mockedServices(fetch, { protocolMinor: options.minor ?? FINANCE_PAYMENT_RULES_MINOR }));
-  return { calls, sent: (end: string) => calls.filter((c) => c.path.endsWith(end)) };
+  return { calls, reads, sent: (end: string) => calls.filter((c) => c.path.endsWith(end)) };
 }
 
 const card = (party: string) =>
@@ -154,9 +156,9 @@ describe('a party’s waiting payments as one group on To do', () => {
     });
   });
 
-  it('opens what the rules booked and takes one back', async () => {
+  it('opens everything the rules booked, however long ago, and takes one back', async () => {
     const user = userEvent.setup();
-    const { sent } = open('/finance/todo');
+    const { sent, reads } = open('/finance/todo');
     const line = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('[data-rule-booked]');
       if (!el) throw new Error('no rules line yet');
@@ -171,6 +173,10 @@ describe('a party’s waiting payments as one group on To do', () => {
       if (buttons.length !== 3) throw new Error('not listed yet');
       return buttons[0] as HTMLButtonElement;
     });
+    // The list starts at no day: a booking older than the line's count keeps its Undo while its month is open.
+    const listed = reads.filter((u) => u.pathname.endsWith('/bank/rules/booked'));
+    expect(listed.length).toBeGreaterThan(0);
+    for (const u of listed) expect(u.searchParams.has('since')).toBe(false);
     await user.click(undo);
     await waitFor(() => expect(sent('/undo')).toHaveLength(1));
     const call = sent('/undo')[0];
