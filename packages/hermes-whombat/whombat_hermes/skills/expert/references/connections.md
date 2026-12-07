@@ -25,6 +25,9 @@ it in their chats, and Whombat watches it and gives it a page.
 - Find My is a connection that reads the Find My app on one of their Macs, which must be one of Whombat’s servers.
 - Devices on the home network that speak Modbus or a local JSON API (a solar inverter, a charger) can become
   connections through a device skill you write from the manual.
+- Picnic (marked Beta, using Picnic’s unofficial app API in the Netherlands, Germany and France) signs in once with
+  email, password and an SMS code; Whombat keeps only the sign-in token and drops the password. You can search
+  products, read offers, favorites, recipes and deliveries, manage the shopping cart and pick a delivery slot.
 
 ## What you can do for the person
 
@@ -64,6 +67,8 @@ it in their chats, and Whombat watches it and gives it a page.
 - More than 50 connections, or a second Find My on the same Mac, is refused.
 - Find My needs a Mac that is one of Whombat’s servers, with Whombat Helper. It never gives coordinates.
 - A device skill changes nothing until the person switches it on and picks Off, Ask me or Allowed for each action.
+- On Picnic, you cannot place or pay for an order: tell the person their cart or delivery slot is ready to confirm in
+  the Picnic app.
 - A report tracker connection is for automations only: you get no tools of your own for it.
 
 ## Where it is

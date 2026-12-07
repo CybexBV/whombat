@@ -1369,6 +1369,7 @@ export const EN_BOOT = {
   'connections.onYourNetwork': 'On your network',
   'connections.connected': 'Connected',
   'connections.setUp': 'Set up',
+  'connections.beta': 'Beta',
   'connections.yourAccount': 'YOUR ACCOUNT',
   'connections.accountsOff': 'Connecting accounts is turned off on this Whombat.',
   'connections.usedByAutomations': 'Used by automations',

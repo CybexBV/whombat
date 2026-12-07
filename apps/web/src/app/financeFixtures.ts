@@ -81,6 +81,13 @@ import {
   fixtureOverviewThresholds,
   fixtureThresholdsReport,
 } from './financeFixtureIcpKor';
+import {
+  aboutInvoices,
+  financeInvoiceGroupsSeeded,
+  fixtureInvoiceAnswers,
+  fixtureInvoiceGroups,
+  seedInvoiceGroups,
+} from './financeFixtureInvoiceGroups';
 import { seedItemPayment } from './financeFixtureItemPayment';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { enrichFixtureOverviewFigures } from './financeFixtureMoneyPicture';
@@ -97,6 +104,7 @@ import {
   fixtureSameWayOffer,
   seedSameWay,
 } from './financeFixtureSameWay';
+import { fixtureDossierItem, seedUnpaidItem } from './financeFixtureStanding';
 import { applyFixtureStartMode } from './financeFixtureStart';
 import {
   fixtureSupplierChoice,
@@ -244,6 +252,7 @@ export function createFinanceFixtures(
     supplierHint?: boolean;
     sameWay?: boolean;
     guesses?: boolean;
+    invoiceGroups?: boolean;
     paymentRules?: boolean;
   } = {},
 ) {
@@ -252,7 +261,10 @@ export function createFinanceFixtures(
   const world = seedWorld(startedAt, kind);
   if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   if (kind === 'seeded' && financeAiSharedOn(options.aiShared)) seedAiSharedExtras(world, startedAt);
-  if (kind === 'seeded' && financeItemPaymentOn(options.itemPayment)) seedItemPayment(world, startedAt);
+  if (kind === 'seeded' && financeItemPaymentOn(options.itemPayment)) {
+    seedItemPayment(world, startedAt);
+    seedUnpaidItem(world, startedAt);
+  }
   if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
     seedSupplierHintExtras(world, startedAt);
   if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
@@ -271,6 +283,11 @@ export function createFinanceFixtures(
   const guesses =
     kind === 'seeded' && financeGuessesSeeded(options.guesses)
       ? seedGuesses(world, suppliers, startedAt)
+      : null;
+  // A supplier's invoices asked together, behind their own switch.
+  const invoiceGroups =
+    kind === 'seeded' && financeInvoiceGroupsSeeded(options.invoiceGroups)
+      ? seedInvoiceGroups(world, startedAt)
       : null;
   const adminChanges = new Map<string, FinanceAdministrationChange[]>();
   const today = () => new Date().toISOString().slice(0, 10);
@@ -688,6 +705,7 @@ export function createFinanceFixtures(
         const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
         const admin = adminOf(d.administrationId ?? undefined);
         const supplierHint = fixtureSupplierHint(world, d);
+        const item = fixtureDossierItem(world, d, paymentOf(d));
         const businessReasons =
           guesses && asks ? fixtureBusinessReasons(d, paidFrom?.administrationId ?? null) : null;
         return json({
@@ -699,6 +717,7 @@ export function createFinanceFixtures(
           ...(aiConsent ? { aiConsent } : {}),
           ...(supplierHint ? { supplierHint } : {}),
           ...(businessReasons ? { businessReasons } : {}),
+          ...(item ? { item } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {
@@ -857,6 +876,7 @@ export function createFinanceFixtures(
             today(),
           ),
           ...(guesses ? fixtureReceiptGroups(guesses, query) : {}),
+          ...(invoiceGroups ? fixtureInvoiceGroups(invoiceGroups, query) : {}),
         };
         // “Which business?” in groups, on the first page of everything or of that question's own list; not beside the
         // filter to a VAT period.
@@ -879,10 +899,12 @@ export function createFinanceFixtures(
         return json(
           fixtureSupplierChoices(suppliers, world.accounts, await body<FinanceSupplierChoicesBody>(req)),
         );
-      case f.itemAnswers.id:
-        return guesses
-          ? json(fixtureItemAnswers(guesses, await body<FinanceItemAnswersBody>(req)))
-          : notFound();
+      case f.itemAnswers.id: {
+        const b = await body<FinanceItemAnswersBody>(req);
+        if (invoiceGroups && aboutInvoices(invoiceGroups, b))
+          return json(fixtureInvoiceAnswers(invoiceGroups, b));
+        return guesses ? json(fixtureItemAnswers(guesses, b)) : notFound();
+      }
       case f.supplierChoice.id: {
         const b = await body<FinanceSupplierChoiceBody>(req);
         const done = fixtureSupplierChoice(suppliers, world.accounts, params.counterpartyId ?? '', b);

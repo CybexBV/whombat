@@ -62,16 +62,28 @@ export const NL_FINANCE_PAYMENT_RULES = {
     one: 'Je regels hebben sinds {day} 1 betaling geboekt',
     other: 'Je regels hebben sinds {day} {n} betalingen geboekt',
   },
+  'fin.pr.selfBooked': {
+    one: 'Whombat heeft sinds {day} 1 betaling zelf geboekt',
+    other: 'Whombat heeft sinds {day} {n} betalingen zelf geboekt',
+  },
   'fin.pr.seeThem': { one: 'Bekijken', other: 'Bekijken' },
   'fin.pr.waits': { one: '1 betaling wacht op de factuur', other: '{n} betalingen wachten op hun factuur' },
   'fin.pr.waitsLine': 'Whombat wacht twee weken op een factuur voordat het je iets vraagt.',
   'fin.pr.asksOn': 'Vraagt op {day}',
   'fin.pr.hide': 'Verbergen',
 
-  'fin.pr.bookedTitle': 'Geboekt door je regels',
+  'fin.pr.bookedTitle': 'Wat Whombat zelf boekte',
   'fin.pr.bookedLine':
-    'Alles wat je regels boekten, nieuwste eerst. Terugdraaien zet een betaling terug in Te doen. Je regel blijft.',
-  'fin.pr.bookedEmpty': 'Je regels hebben nog niets geboekt.',
+    'Alles wat Whombat zelf boekte, nieuwste eerst: wat je regels beantwoordden, betalingen die het aan hun factuur koppelde, en belastingbetalingen waarvan het betalingskenmerk zegt wat ze zijn. Terugdraaien zet een betaling terug in Te doen. Je regels blijven.',
+  'fin.pr.bookedEmpty': 'Whombat heeft nog niets zelf geboekt.',
+  'fin.pr.paired': 'Gekoppeld aan factuur {number}',
+  'fin.pr.pairedNoNumber': 'Gekoppeld aan de factuur',
+  'fin.pr.sure.vat': 'Btw over {period}',
+  'fin.pr.sure.vatRefund': 'Btw-teruggaaf over {period}',
+  'fin.pr.sure.vpb': 'Vennootschapsbelasting {period}',
+  'fin.pr.sure.payrollTax': 'Loonheffing over {period}',
+  'fin.pr.sure.payrollTaxAccountant': 'Loonheffing over {period} · voor je accountant',
+  'fin.pr.sure.dividendAccountant': 'Dividendbelasting over {period} · voor je accountant',
   'fin.pr.undo': 'Terugdraaien',
   'fin.pr.undone': 'Teruggedraaid',
   'fin.pr.closedMonth': 'De maand is afgesloten',
@@ -79,7 +91,7 @@ export const NL_FINANCE_PAYMENT_RULES = {
 
   'fin.pr.setTitle': 'Wat Whombat zelf doet',
   'fin.pr.setLine':
-    'Betalingen die Whombat zelf boekt, omdat jij dat vroeg. Stoppen laat staan wat al geboekt is.',
+    'Betalingen die Whombat zelf boekt: die je regels beantwoorden, een betaling die zeker bij een geboekte factuur hoort (precies het bedrag, van die leverancier, en verder past er niets), en een betaling van of aan de Belastingdienst waarvan het betalingskenmerk zegt wat het is. Stoppen laat staan wat al geboekt is.',
   'fin.pr.setEmpty':
     'Nog niets. Vink bij een antwoord “Ook voor nieuwe betalingen van …” aan, dan boekt Whombat de nieuwe betalingen van die partij voor je.',
   'fin.pr.out': 'Geld eruit',
@@ -93,7 +105,7 @@ export const NL_FINANCE_PAYMENT_RULES = {
   'fin.pr.stop': 'Stoppen',
   'fin.pr.stopDone': 'Gestopt. Bij nieuwe betalingen van {name} vraagt Whombat het je weer.',
   'fin.pr.unknownParty': 'deze partij',
-  'fin.pr.seeBooked': 'Bekijk wat je regels boekten',
+  'fin.pr.seeBooked': 'Bekijk wat Whombat zelf boekte',
 
   'fin.ans.customer_paid': 'Een klant betaalde (de factuur staat niet in Whombat)',
   'fin.ans.customer_paid.hint': 'Geboekt als omzet. Kies de btw erop.',

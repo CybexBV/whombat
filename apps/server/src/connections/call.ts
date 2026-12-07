@@ -78,6 +78,7 @@ import { type CallOutcome, finishConnectionTool, toolCalledFields } from './even
 import {
   CONNECTION_WITHHELD_TEXT,
   connectionDatagram,
+  connectionFetch,
   connectionLine,
   currentRow,
   signedConnectionFetch,
@@ -860,7 +861,23 @@ async function runTool(
           signedConnectionFetch(services, row, req, {
             target,
             ...(options?.truncateAt !== undefined ? { truncateAt: options.truncateAt } : {}),
+            ...(options?.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
           }),
+        fetchUnsigned: (req, options) =>
+          connectionFetch(
+            services,
+            req.url,
+            {
+              method: req.method,
+              ...(req.headers ? { headers: req.headers } : {}),
+              ...(req.body !== undefined ? { body: req.body } : {}),
+            },
+            {
+              effect: 'connections.public_asset',
+              idempotent: true,
+              ...(options?.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+            },
+          ),
         datagram: (port, payload) => connectionDatagram(services, row, port, payload, { target }),
         line: (port, command, idempotent) => connectionLine(services, row, port, command, idempotent, target),
         modbus: {

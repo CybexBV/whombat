@@ -11,6 +11,10 @@ import {
   BOOK_ALL_KEY,
   FOLD_FIRST,
   foldShown,
+  invoiceGroupAnswers,
+  invoiceGroupEntryKey,
+  invoiceGroupFacts,
+  invoiceGroupItems,
   itemAnswerChoices,
   localDay,
   type ReviewEntry,
@@ -105,6 +109,18 @@ describe('todoCountsShown', () => {
     // more choices.
     expect(shown).toEqual({ ready: 3, choice: 16, look: 8, reading: 2 });
     expect(todoTotal(shown as FinanceTodoCounts)).toBe(27);
+  });
+
+  it('counts a supplier’s invoices’ card as one choice, only where the app shows it', () => {
+    const list = {
+      counts,
+      invoiceGroups: [
+        { administrationId: HOLD, counterpartyId: 'fcp_a', count: 7, invoices: [] },
+        { administrationId: HOLD, counterpartyId: 'fcp_b', count: 2, invoices: [] },
+      ] as never,
+    };
+    expect(todoCountsShown(list, { invoiceGroups: true })).toEqual({ ...counts, choice: 12 });
+    expect(todoCountsShown(list, {})).toBe(counts);
   });
 
   it('leaves out what this app doesn’t show, and adds other parts’ cards', () => {
@@ -308,6 +324,78 @@ describe('a receipts’ card', () => {
       { administrationId: HOLD, dossierId: 'fds_b', itemRef: 'fcp_x:fds_b', open: 450 },
     ]);
     expect(receiptGroupItems(group as never, new Set(['fds_a'])).map((i) => i.dossierId)).toEqual(['fds_b']);
+  });
+});
+
+describe('a supplier’s invoices’ card', () => {
+  const own = { role: 'current_account' as const, accountCode: '1800', accountName: 'Owner' };
+  const cashBox = { accountCode: '1000', accountName: 'Kas' };
+  const invoice = (dossierId: string, documentDate: string | null, open: number, extra = {}) =>
+    ({
+      dossierId,
+      itemRef: `fcp_h:${dossierId}`,
+      documentDate,
+      open,
+      currency: 'EUR',
+      ownMoney: own,
+      cashAccount: null,
+      ...extra,
+    }) as unknown as FinanceItemAsk;
+  const group = {
+    administrationId: HOLD,
+    counterpartyId: 'fcp_h',
+    name: 'Hosting',
+    count: 3,
+    invoices: [
+      invoice('fds_a', '2026-01-03', 1210),
+      invoice('fds_b', '2026-04-03', 1210),
+      invoice('fds_c', '2026-07-03', 1452),
+    ],
+  };
+
+  it('sends each invoice it lists but those left out, with the open amount the card showed', () => {
+    expect(invoiceGroupItems(group, new Set(['fds_b']))).toEqual([
+      { administrationId: HOLD, dossierId: 'fds_a', itemRef: 'fcp_h:fds_a', open: 1210 },
+      { administrationId: HOLD, dossierId: 'fds_c', itemRef: 'fcp_h:fds_c', open: 1452 },
+    ]);
+  });
+
+  it('says their total and the days they span', () => {
+    expect(invoiceGroupFacts(group)).toEqual({
+      total: 3872,
+      currency: 'EUR',
+      from: '2026-01-03',
+      to: '2026-07-03',
+    });
+  });
+
+  it('offers own money, cash only where the business has a cash box, and Later', () => {
+    const answers = (list: ReturnType<typeof invoiceGroupAnswers>) =>
+      list.map((a) => (a.disabled ? `${a.answer}:off` : a.answer));
+    expect(answers(invoiceGroupAnswers(group.invoices))).toEqual(['own_money', 'later']);
+    expect(answers(invoiceGroupAnswers([invoice('fds_x', null, 1, { cashAccount: cashBox })]))).toEqual([
+      'own_money',
+      'cash',
+      'later',
+    ]);
+    // One ticked invoice whose business can't take own money yet holds it back for all.
+    expect(
+      answers(invoiceGroupAnswers([...group.invoices, invoice('fds_y', null, 1, { ownMoney: null })])),
+    ).toEqual(['own_money:off', 'later']);
+  });
+
+  it('is one card of the walk, which settles every invoice it lists', () => {
+    const entries = reviewEntries({ items: [], bookAll: null, invoiceGroups: [group] });
+    expect(entries).toEqual([
+      {
+        key: invoiceGroupEntryKey(group),
+        kind: 'invoice_group',
+        clears: 3,
+        date: '2026-01-03',
+        group: null,
+        administrationId: HOLD,
+      },
+    ]);
   });
 });
 

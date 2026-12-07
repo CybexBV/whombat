@@ -9,6 +9,8 @@ import {
   codeSignInOf,
   connectionReason,
   secretWords,
+  signInAgainOf,
+  signInAgainProblems,
   signingInText,
 } from './signInAgain';
 
@@ -106,5 +108,52 @@ describe('a secret with its own name in the connect form', () => {
     // Raising its level means signing it in again on its page.
     expect(raiseNote(t3)).toContain('pairing code');
     expect(raiseNote(entry('proxmox'))).not.toContain('pairing code');
+  });
+});
+
+describe('signing in again with an account and SMS code (Picnic)', () => {
+  const picnic = entry('picnic');
+
+  it('offers Sign in again with Email, Password and SMS second factor, never Replace token', () => {
+    expect(codeSignInOf(picnic)).toBeNull();
+    expect(signInAgainOf(picnic)?.kind).toBe('password');
+    const active = codeSignInAgain(picnic, { signIn: 'token', status: 'active' });
+    expect(active).toMatchObject({
+      title: 'Sign in with Picnic',
+      needs: false,
+      secondFactor: 'asked',
+      account: { label: 'Email' },
+    });
+    expect(active?.line).toContain('Picnic');
+    const needs = codeSignInAgain(picnic, { signIn: 'token', status: 'needs_reauth' });
+    expect(needs?.needs).toBe(true);
+    expect(needs?.line).toContain('sign in again');
+
+    if (!active) throw new Error('picnic sign in again');
+    expect(signInAgainProblems(active, { account: ' ', secret: '', code: '', codeAsked: false })).toEqual({
+      account: 'Email is needed.',
+      secret: 'Password is needed.',
+      code: null,
+    });
+    expect(
+      signInAgainProblems(active, { account: 'a@example.com', secret: 'pw', code: '', codeAsked: true }).code,
+    ).toBeTruthy();
+    expect(
+      signInAgainProblems(active, {
+        account: 'a@example.com',
+        secret: 'pw',
+        code: '654321',
+        codeAsked: true,
+      }),
+    ).toEqual({ account: null, secret: null, code: null });
+
+    const reason = connectionReason(picnic, {
+      status: 'needs_reauth',
+      reauthReason: 'token_invalid',
+      signIn: 'token',
+      label: 'Picnic',
+    });
+    expect(reason).toContain('Sign in again');
+    expect(reason).not.toContain('token');
   });
 });

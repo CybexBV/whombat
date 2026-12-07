@@ -7,6 +7,7 @@
 import { reviewEntries, reviewOrder } from '@whombat/client/finance/review';
 import type {
   FinanceBankAnswers,
+  FinanceInvoiceGroup,
   FinanceItemAsk,
   FinancePaymentGroup,
   FinancePaymentHint,
@@ -23,6 +24,8 @@ import { DEMO_HOLDING, DEMO_TRADING } from '../fixtures/finance';
 import { createFixtureServer } from '../fixtures/fixture-server';
 import { mobileTranslator } from '../i18n/translate';
 import { createClock } from '../lib/time';
+import { financeDayMonth, financeMoney } from './financeFormat';
+import { invoiceGroupRefusals } from './financeItemGroups';
 import { orderFinanceQuestions } from './financeQuestionOrder';
 import {
   bookAllCount,
@@ -37,6 +40,7 @@ import {
   sameSupplierChanged,
   sameWayCard,
   sureAnswerBody,
+  sureAnswerLabel,
   suspenseAnswer,
   withQuickAnswers,
 } from './financeQuestions';
@@ -57,10 +61,12 @@ beforeAll(async () => {
     supplierCards: todo.data.supplierCards,
     businessGroups: todo.data.businessGroups,
     receiptGroups: todo.data.receiptGroups,
+    invoiceGroups: todo.data.invoiceGroups,
     paymentGroups: todo.data.paymentGroups,
     vatLines: todo.data.vatLines,
-    // The demo world is today's box: receipts' cards and the business card.
+    // The demo world is today's box: receipts' cards, the business card and a supplier's invoices' card.
     cardOn: true,
+    invoiceGroupsOn: true,
     businesses: admins.data.administrations,
     today: now().toISOString().slice(0, 10),
     locale: 'en',
@@ -80,18 +86,20 @@ describe('the phone’s Finance questions', () => {
         supplierCards: input.supplierCards ?? [],
         businessGroups: input.businessGroups ?? [],
         receiptGroups: input.receiptGroups ?? [],
+        invoiceGroups: input.invoiceGroups ?? [],
         paymentGroups: input.paymentGroups ?? [],
       }),
       input.vatLines,
     ).map((e) => e.key);
     const here = cards.filter((c) => c.native).map((c) => c.key);
     expect(here).toEqual(web.filter((key) => here.includes(key)));
-    // Ready first, then the cards by how much they clear: the supplier (3 invoices, 2 payments), a party's 4 payments
-    // and a business's 4 receipts (the older first), the 3 documents for one person.
-    expect(cards.slice(0, 7).map((c) => c.kind)).toEqual([
+    // Ready first, then the cards by how much they clear: a supplier's 5 invoices (the older first) and the supplier
+    // (3 invoices, 2 payments), a party's 4 payments and a business's 4 receipts, the 3 documents for one person.
+    expect(cards.slice(0, 8).map((c) => c.kind)).toEqual([
       'ready',
       'ready',
       'ready',
+      'invoice_group',
       'supplier',
       'payment_group',
       'receipt_group',
@@ -344,7 +352,45 @@ describe('the phone’s Finance questions', () => {
       'item:not_receipt',
       'item:later',
     ]);
-    expect(paid?.facts).toContain(t('finance.paid.said.cash'));
+    // The sentence says what the owner said, rather than the statements' last day.
+    const [unsaid] = byKind(financeQuestionCards(input), 'how_paid');
+    expect(paid?.question).not.toBe(unsaid?.question);
+    expect(paid?.question).not.toContain(financeDayMonth(asked.itemAsk?.statementsThrough as string, 'en'));
+  });
+
+  it('asks how it was paid in the sentence its page says: the business, amount, shop and statements’ last day', () => {
+    const asked = input.items.find((i) => i.itemAsk) as FinanceTodoItem;
+    const ask = asked.itemAsk as FinanceItemAsk;
+    const business = input.businesses.find((b) => b.id === asked.administrationId)?.name as string;
+    const [paid] = byKind(financeQuestionCards(input), 'how_paid');
+    const facts = [
+      business,
+      financeMoney(ask.open, ask.currency, 'en'),
+      ask.counterpartyName as string,
+      financeDayMonth(ask.statementsThrough as string, 'en'),
+    ];
+    for (const fact of facts) expect(paid?.question).toContain(fact);
+    // A card payment that looks like it: its amount and the card's own day, booked with one press.
+    const paidBy = {
+      id: 'fbl_x',
+      administrationId: asked.administrationId as string,
+      bookingDate: '2026-07-28',
+      amount: -ask.open,
+      currency: ask.currency,
+      counterpartyName: null,
+      description:
+        'EXAMPLE PARKING UTRECHT NLD 26-07-2026 10:42 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001',
+    };
+    const pair = {
+      bankLine: paidBy,
+      proposal: null,
+      item: { itemRef: ask.itemRef, side: 'payable', open: ask.open },
+    };
+    const looks = { ...asked, itemAsk: { ...ask, paidBy }, pair } as unknown as FinanceTodoItem;
+    const [card] = byKind(financeQuestionCards({ ...input, items: [looks] }), 'how_paid');
+    expect(card?.question).toContain(financeMoney(ask.open, ask.currency, 'en'));
+    expect(card?.question).toContain(financeDayMonth('2026-07-26', 'en'));
+    expect(card?.answers.map((a) => a.id)).toEqual(['pair']);
   });
 
   it('answers a business’s receipts all at once with Business card, My own money or Cash', () => {
@@ -408,6 +454,82 @@ describe('the phone’s Finance questions', () => {
 
   it('shows no receipts’ card for an older box', () => {
     expect(byKind(financeQuestionCards({ ...input, cardOn: false }), 'receipt_group')).toEqual([]);
+  });
+
+  it('asks a supplier’s invoices at once with own money or Not paid yet, naming its business', () => {
+    const [card] = byKind(financeQuestionCards(input), 'invoice_group');
+    const group = input.invoiceGroups?.[0] as FinanceInvoiceGroup;
+    expect(card?.title).toBe(group.name);
+    expect(card?.facts.join(' ')).toContain(tp('finance.ig.count', 5));
+    expect(card?.facts.join(' ')).toContain('Voorbeeld Holding');
+    // No cash box in Holding: one press never adds one for many invoices. None is advice.
+    expect(card?.answers.map((a) => a.id)).toEqual(['invoices:own_money', 'invoices:later']);
+    expect(card?.answers.filter((a) => a.main)).toEqual([]);
+    const sent = card?.answers[0]?.answer;
+    expect(sent?.kind).toBe('invoices');
+    if (sent?.kind !== 'invoices') return;
+    expect(sent.body).toEqual({
+      answer: 'own_money',
+      items: group.invoices.map((r) => ({
+        administrationId: group.administrationId,
+        dossierId: r.dossierId,
+        itemRef: r.itemRef,
+        open: r.open,
+      })),
+    });
+    // The oldest three by number, the rest behind “and 2 more”.
+    expect(card?.list?.map((r) => r.name)).toEqual(group.invoices.slice(0, 3).map((r) => r.invoiceNumber));
+    expect(card?.listAll).toHaveLength(5);
+    expect(sent.names[group.invoices[0]?.dossierId ?? '']).toBe(group.invoices[0]?.invoiceNumber);
+    expect(card?.web).toBe(`/finance/todo?admin=${DEMO_HOLDING}`);
+    // A row that still names one of them (read between two changes) is asked in the card only.
+    const row = input.items.find((i) => i.itemAsk) as FinanceTodoItem;
+    const stray = {
+      ...row,
+      key: 'i:stray',
+      itemAsk: { ...(row.itemAsk as FinanceItemAsk), dossierId: group.invoices[0]?.dossierId },
+    } as FinanceTodoItem;
+    const keys = (items: FinanceTodoItem[]) => financeQuestionCards({ ...input, items }).map((c) => c.key);
+    expect(keys([stray])).not.toContain('i:stray');
+    expect(keys([{ ...stray, itemAsk: row.itemAsk } as FinanceTodoItem])).toContain('i:stray');
+  });
+
+  it('offers the business’s cash only where it has a cash box, and keeps own money off while one can’t take it', () => {
+    const group = input.invoiceGroups?.[0] as FinanceInvoiceGroup;
+    const [first, ...rest] = group.invoices;
+    const cash = { accountCode: '1000', accountName: 'Kas' };
+    const changed = {
+      ...group,
+      invoices: [
+        { ...(first as FinanceItemAsk), ownMoney: null, ownMoneyBlocked: 'no_account', cashAccount: cash },
+        ...rest.map((r) => ({ ...r, cashAccount: cash })),
+      ],
+    } as FinanceInvoiceGroup;
+    const [card] = byKind(financeQuestionCards({ ...input, invoiceGroups: [changed] }), 'invoice_group');
+    expect(card?.answers.map((a) => a.id)).toEqual(['invoices:own_money', 'invoices:cash', 'invoices:later']);
+    expect(card?.answers.find((a) => a.id === 'invoices:own_money')?.disabled).toBe(true);
+    expect(card?.answers.find((a) => a.id === 'invoices:cash')?.disabled).toBeUndefined();
+    expect(card?.notes).toContain(t('finance.paid.blocked.no_account'));
+  });
+
+  it('names an invoice that changed meanwhile by its number', () => {
+    const group = input.invoiceGroups?.[0] as FinanceInvoiceGroup;
+    const [card] = byKind(financeQuestionCards(input), 'invoice_group');
+    const sent = card?.answers[1]?.answer;
+    if (sent?.kind !== 'invoices') throw new Error('no invoices answer');
+    const changed = group.invoices[1] as FinanceItemAsk;
+    const said = invoiceGroupRefusals(
+      { done: 4, refused: [{ dossierId: changed.dossierId, code: 'conflict', reason: 'paid_by_line' }] },
+      'later',
+      sent.names,
+    );
+    expect(said?.title).toBe(tp('finance.ig.laterDone', 4));
+    expect(said?.body).toContain(changed.invoiceNumber as string);
+    expect(invoiceGroupRefusals({ done: 5, refused: [] }, 'later', sent.names)).toBeNull();
+  });
+
+  it('shows no invoices’ card for an older box, and asks its invoices one by one there', () => {
+    expect(byKind(financeQuestionCards({ ...input, invoiceGroupsOn: false }), 'invoice_group')).toEqual([]);
   });
 
   it('puts a payment’s sure answer first, then the answers that need no form', () => {
@@ -479,6 +601,7 @@ describe('the phone’s Finance questions', () => {
       supplierCards: [],
       businessGroups: [],
       receiptGroups: [],
+      invoiceGroups: [],
       paymentGroups: [],
     });
     expect(card?.answers.map((a) => a.id)).toEqual(['pair', 'web']);
@@ -561,6 +684,7 @@ describe('the phone’s Finance questions', () => {
       supplierCards: [],
       businessGroups: [],
       receiptGroups: [],
+      invoiceGroups: [],
       paymentGroups: [],
     });
     expect(cards.map((c) => c.kind)).toEqual(['web', 'web']);
@@ -573,6 +697,17 @@ describe('the phone’s Finance questions', () => {
       answer: 'decide_later',
       expectedDraft: null,
     });
+  });
+
+  it('names payroll tax for the accountant by its tax and month, not as dividend tax', () => {
+    const payroll = { answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' } as const;
+    const en = sureAnswerLabel(payroll, 'en');
+    expect(en).toContain('Payroll tax');
+    expect(en).toContain('2026');
+    expect(en).not.toBe(sureAnswerLabel({ ...payroll, tax: 'dividend_tax' }, 'en'));
+    expect(en).not.toBe(sureAnswerLabel({ ...payroll, answer: 'decide_later' }, 'en'));
+    expect(sureAnswerLabel(payroll, 'nl')).toContain('Loonheffing');
+    expect(sureAnswerBody(payroll)).toEqual({ answer: 'for_accountant', expectedDraft: null });
   });
 
   it('offers the same answer for the rest, with No sending nothing', () => {

@@ -15,6 +15,7 @@ export const TODO_FOLDS = [
   'business_groups',
   'payment_groups',
   'receipt_groups',
+  'invoice_groups',
   'before_start',
   'setup',
   'vat_return',

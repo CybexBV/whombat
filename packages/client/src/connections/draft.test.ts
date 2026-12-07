@@ -181,6 +181,14 @@ describe('the connect form’s draft (CS-50, PC-04)', () => {
     expect(setSecretBody(password.method, 'pw', ' 654321 ')).toEqual({ secret: 'pw', code: '654321' });
     expect(setSecretBody(password.method, 'pw')).toEqual({ secret: 'pw' });
     expect(setSecretBody(guidedOf('pihole'), 'pw', '654321')).toEqual({ secret: 'pw' });
+    // Stored-only account + 2FA sign-in again (Picnic): sends account, code and sealed challenge.
+    expect(
+      setSecretBody(null, 'pw', ' 654321 ', {
+        account: ' shopper@example.com ',
+        challenge: 'sealed-1',
+        acceptsCode: true,
+      }),
+    ).toEqual({ secret: 'pw', account: 'shopper@example.com', code: '654321', challenge: 'sealed-1' });
   });
 
   it('starts the service’s own page with the level, and signs a connection in again by its id (CT-738)', () => {

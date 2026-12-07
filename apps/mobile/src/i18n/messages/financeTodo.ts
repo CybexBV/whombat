@@ -30,9 +30,6 @@ export const FINANCE_TODO_EN = {
   },
 
   'finance.paid.card': 'Business card',
-  'finance.paid.said.card': 'You said the business card paid it; no card payment came in yet.',
-  'finance.paid.said.own_money': 'You said you paid it with your own money.',
-  'finance.paid.said.cash': 'You said you paid it in cash.',
   'finance.paid.blocked.form_unconfirmed':
     'For “paid with my own money”, first say whether this business is a BV or an eenmanszaak.',
   'finance.paid.blocked.form_other': 'For own money in this kind of business, ask your accountant.',
@@ -81,9 +78,6 @@ export const FINANCE_TODO_NL: Record<keyof typeof FINANCE_TODO_EN, MessageValue>
   },
 
   'finance.paid.card': 'Zakelijke pas',
-  'finance.paid.said.card': 'Je zei dat de zakelijke pas het betaalde; die betaling is nog niet binnen.',
-  'finance.paid.said.own_money': 'Je zei dat je het met je eigen geld betaalde.',
-  'finance.paid.said.cash': 'Je zei dat je het contant betaalde.',
   'finance.paid.blocked.form_unconfirmed':
     'Voor “betaald met mijn eigen geld” zeg je eerst of dit bedrijf een bv of een eenmanszaak is.',
   'finance.paid.blocked.form_other': 'Vraag je accountant hoe je eigen geld boekt bij dit soort bedrijf.',

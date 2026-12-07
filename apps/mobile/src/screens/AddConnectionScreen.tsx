@@ -251,14 +251,17 @@ export function AddConnectionScreen({ navigation, route }: Props) {
 
 /** An entry's compact row (AP-1173): logo, name, one line of description, its tag and › when it opens a screen. */
 function AddRow({ row, onPress }: { row: AvailableRow; onPress: (() => void) | undefined }) {
+  const { rawLocale } = useI18n();
+  const betaText = addConnectionText(rawLocale).beta;
   const theme = useTheme();
   return (
     <ListRow
       leading={<ConnectionLogo logo={row.logo} />}
       title={row.title}
       trailing={
-        row.tag || onPress ? (
+        row.beta || row.tag || onPress ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {row.beta ? <StatusPill text={betaText} tone="warn" /> : null}
             {row.tag ? <StatusPill text={row.tag.text} tone={row.tag.tone} /> : null}
             {onPress ? <RowChevron /> : null}
           </View>

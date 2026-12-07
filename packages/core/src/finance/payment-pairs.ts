@@ -18,25 +18,31 @@
  *
  * One supplier's bills of the same amount (a subscription, a monthly fee) recur: when its party has another bill of
  * that amount in the payment's business (as billed, before part payments), open or paid, at any date, a payment pairs
- * with it only when it names it apart from those. Without such a name they stay unpaired: a bill skipped, missing or
- * paid twice would shift every guess by one. A bill whose party isn't known, in the same business, could be any
- * party's and counts for each.
+ * with it only when it names it apart from those, or, for a card payment that names none of them, when the card's own
+ * day sets it apart: the bill is dated within a day of the card's day, no other bill of the amount is within a day of
+ * the card's day or of the bill's, and no other payment that fits the bill was made within a day of it (a card payment
+ * by its card's day). Otherwise they stay unpaired: a bill skipped, missing or paid twice would shift every guess by
+ * one, which a day's width can't (October's payment never reaches November's bill), and two equal payments on one day
+ * pair with nothing. A bill whose party isn't known, in the same business, could be any party's and counts for each.
  *
  * A payment that names another of its party's invoices (a part payment of a bigger one, a bill of another month, one
  * paid already) pays that one, whatever else fits: it pairs with nothing; so does one that names two of the invoices it
  * fits. One whose name is another known party's (exactly, else as bank lines compare names, also when it matches the
  * invoice party's as well), or the name of several, never fits on a number or a name alone, only on the account:
  * invoice numbers repeat between suppliers, names contain each other (“Voorbeeld Print Holding” and “Voorbeeld
- * Print”), and two firms can share a name. An account several parties hold (a factoring firm's) never fits by itself.
- * On a payment a provider collected (“Allekabels B.V. via Stichting Mollie Payments”) only the name before “via”
- * counts, and the account, the provider's, says nothing.
+ * Print”), and two firms can share a name. One exception: a name several parties match and nobody holds exactly (a
+ * card's “VOORBEELD AI” for “Voorbeeld AI, PBC” and “Voorbeeld AI Ireland, Limited”) fits an invoice of one of them on
+ * its name when the exact amount sets that party apart: none of the others has a bill of that amount, open or paid, in
+ * the payment's business or in none, that the payment could pay by its date. An account several parties hold (a
+ * factoring firm's) never fits by itself. On a payment a provider collected (“Allekabels B.V. via Stichting Mollie
+ * Payments”) only the name before “via” counts, and the account, the provider's, says nothing.
  *
  * Receipts never pair: one may have been paid in cash or privately, and a receipt finds its payment its own way. Pure.
  */
 import type { DossierKind, FinanceDate } from '../domain/finance.js';
 import { DOCUMENT_FIT_AFTER_DAYS, DOCUMENT_FIT_BEFORE_DAYS } from './answers.js';
 import { isStrongReference, mentionsReference } from './booking.js';
-import { bankLinePaidOn } from './card-payments.js';
+import { bankLinePaidOn, readCardPayment } from './card-payments.js';
 import { normalizeIban, normalizeInvoiceNumber } from './fields.js';
 import { type PairLineFacts, pairParties } from './pairs.js';
 import { addDays, isCalendarDate } from './periods.js';
@@ -101,8 +107,15 @@ export interface PairInvoiceFacts {
   billed?: number | null;
 }
 
-/** Whether `line` is a payment of exactly `invoice`, as the header says. Pure. */
-export function paymentFits(line: PairPaymentFacts, invoice: PairInvoiceFacts): boolean {
+/**
+ * Whether `line` is a payment of exactly `invoice`, as the header says. `billsOf` gives a party's bills (open or paid,
+ * any business), so a name several parties match can fit by the exact amount; without it, it never does. Pure.
+ */
+export function paymentFits(
+  line: PairPaymentFacts,
+  invoice: PairInvoiceFacts,
+  billsOf?: (counterpartyId: string) => readonly PairInvoiceFacts[],
+): boolean {
   if (invoice.paid || !isPaymentPairKind(invoice.kind) || !invoice.amount || !invoice.currency) return false;
   // A credit note's amounts are positive; one read below zero says nothing sure about which way its money goes.
   if (invoice.amount < 0 && (invoice.kind === 'purchase_credit_note' || invoice.kind === 'sales_credit_note'))
@@ -162,8 +175,39 @@ export function paymentFits(line: PairPaymentFacts, invoice: PairInvoiceFacts): 
       ? invoice.counterpartyId === null || !exact.includes(invoice.counterpartyId)
       : matches.some((id) => id !== invoice.counterpartyId);
   if (!another && exact.length <= 1) return true;
+  if (exact.length === 0 && billsOf && amountSetsApart(line, invoice, matches, billsOf)) return true;
   const iban = normalizeIban(line.counterpartyIban);
   return iban !== null && ibans.some((i) => normalizeIban(i) === iban);
+}
+
+/**
+ * Whether the exact amount sets the invoice's party apart from the others a payment's name matches (nobody holding
+ * that name exactly): the invoice's party is one of them, and none of the others has a bill of that amount (open or
+ * paid, as billed too) in the payment's business or in none, dated so the payment could pay it.
+ */
+function amountSetsApart(
+  line: PairPaymentFacts,
+  invoice: PairInvoiceFacts,
+  matches: readonly string[],
+  billsOf: (counterpartyId: string) => readonly PairInvoiceFacts[],
+): boolean {
+  const party = invoice.counterpartyId;
+  if (party === null || !matches.includes(party)) return false;
+  const size = amountKey(line.amount, line.currency);
+  const paidOn = bankLinePaidOn(line);
+  return matches.every(
+    (id) =>
+      id === party ||
+      !billsOf(id).some(
+        (bill) =>
+          (bill.administrationId === null || bill.administrationId === line.administrationId) &&
+          sizesOf(bill).includes(size) &&
+          (!bill.date ||
+            !isCalendarDate(bill.date) ||
+            (paidOn >= addDays(bill.date, -DOCUMENT_FIT_BEFORE_DAYS) &&
+              paidOn <= addDays(bill.date, DOCUMENT_FIT_AFTER_DAYS))),
+      ),
+  );
 }
 
 /** The pairs among waiting payments and invoices: each way, by id. */
@@ -247,6 +291,44 @@ function narrowed<T>(fits: readonly T[], isNamed: (fit: T) => boolean): readonly
   return named.length === 1 ? named : fits;
 }
 
+/** A card payment's own day, as its words give it (never after the bank booked it); null for any other payment. */
+function cardDayOf(line: PairPaymentFacts): FinanceDate | null {
+  const card = readCardPayment(line.description);
+  return card && card.day <= line.bookingDate ? card.day : null;
+}
+
+/** Whether two days are at most one day apart. */
+const near = (a: FinanceDate, b: FinanceDate) => a >= addDays(b, -1) && a <= addDays(b, 1);
+
+/** What `dayApart` reads of a payment: its card's day (null when it is no card payment) and the day it was made. */
+interface PaymentDays {
+  card: FinanceDate | null;
+  paidOn: FinanceDate;
+}
+
+/**
+ * Whether a card payment's own day sets `invoice` apart from `recurs`, its party's other bills of the amount (see the
+ * header): the bill is dated within a day of the card's day, no other bill of the amount is within a day of the card's
+ * day or of the bill's, and no other payment that fits the bill was made within a day of it.
+ */
+function dayApart(
+  line: PairPaymentFacts,
+  invoice: PairInvoiceFacts,
+  recurs: () => readonly PairInvoiceFacts[],
+  payments: readonly PairPaymentFacts[],
+  daysOf: (payment: PairPaymentFacts) => PaymentDays,
+): boolean {
+  const day = daysOf(line).card;
+  const date = invoice.date;
+  if (!day || !date || !isCalendarDate(date) || !invoice.counterpartyId || !near(date, day)) return false;
+  const others = recurs();
+  // A bill of the amount without a date could be of any day.
+  const crowded = (o: PairInvoiceFacts) =>
+    !o.date || !isCalendarDate(o.date) || near(o.date, day) || near(o.date, date);
+  if (others.length === 0 || others.some(crowded)) return false;
+  return payments.every((p) => p === line || !near(daysOf(p).paidOn, date));
+}
+
 /** The payments and invoices that fit each other and nothing else (`paymentFits`, narrowed by name). Pure. */
 export function paymentPairs(
   payments: readonly PairPaymentFacts[],
@@ -265,37 +347,79 @@ export function paymentPairs(
     const key = amountKey(invoice.amount, invoice.currency);
     pushTo(byAmount, key, invoice);
   }
+  const billsOf = (id: string) => ofParty.get(id) ?? [];
   const fitsOf = new Map<PairPaymentFacts, PairInvoiceFacts[]>();
   const paymentsOf = new Map<PairInvoiceFacts, PairPaymentFacts[]>();
   for (const line of payments) {
     const fits = (byAmount.get(amountKey(line.amount, line.currency)) ?? []).filter((invoice) =>
-      paymentFits(line, invoice),
+      paymentFits(line, invoice, billsOf),
     );
     fitsOf.set(line, fits);
     for (const invoice of fits) pushTo(paymentsOf, invoice, line);
   }
+  // By invoice and the payment's business: its party's other bills of its amount (see the header).
+  const recurringOf = new Map<PairInvoiceFacts, Map<string, PairInvoiceFacts[]>>();
+  const recurring = (invoice: PairInvoiceFacts, adminId: string): PairInvoiceFacts[] => {
+    const known = recurringOf.get(invoice)?.get(adminId);
+    if (known) return known;
+    const party = (invoice.counterpartyId && ofParty.get(invoice.counterpartyId)) || [];
+    // Bills nobody is known to have sent, in the payment's business or in none yet, could be this party's too.
+    const unknown = [...(ofNobody.get(adminId) ?? []), ...(ofNobody.get(null) ?? [])];
+    const sizes = new Set(sizesOf(invoice));
+    // Another business's bills are no doubt here: a payment of this business pays this business's bills.
+    const ours = party.filter((o) => o.administrationId === null || o.administrationId === adminId);
+    const recurs = [...ours, ...unknown].filter(
+      (other) => other !== invoice && sizesOf(other).some((size) => sizes.has(size)),
+    );
+    const byAdmin = recurringOf.get(invoice) ?? new Map<string, PairInvoiceFacts[]>();
+    byAdmin.set(adminId, recurs);
+    recurringOf.set(invoice, byAdmin);
+    return recurs;
+  };
+  const days = new Map<PairPaymentFacts, PaymentDays>();
+  const daysOf = (p: PairPaymentFacts): PaymentDays => {
+    let known = days.get(p);
+    if (!known) {
+      known = { card: cardDayOf(p), paidOn: bankLinePaidOn(p) };
+      days.set(p, known);
+    }
+    return known;
+  };
+  /** Whether `line`'s card day sets `invoice` apart from its party's other bills of the amount. */
+  const onItsDay = (line: PairPaymentFacts, invoice: PairInvoiceFacts) =>
+    dayApart(
+      line,
+      invoice,
+      () => recurring(invoice, line.administrationId),
+      paymentsOf.get(invoice) ?? [],
+      daysOf,
+    );
   const invoiceOf = new Map<string, string>();
   const paymentOf = new Map<string, string>();
   for (const [line, fits] of fitsOf) {
     if (fits.filter((invoice) => namesAny(line, invoice)).length > 1) continue;
-    const mine = narrowed(fits, (invoice) => namesApart(line, invoice, fits));
+    let mine = narrowed(fits, (invoice) => namesApart(line, invoice, fits));
+    // A payment that names none of them: the card's day, among bills that are all one party's (or nobody's known).
+    if (mine.length > 1 && !fits.some((invoice) => namesAny(line, invoice))) {
+      mine = narrowed(
+        fits,
+        (invoice) =>
+          onItsDay(line, invoice) &&
+          fits.every((o) => o === invoice || recurring(invoice, line.administrationId).includes(o)),
+      );
+    }
     const [invoice] = mine;
     if (mine.length !== 1 || !invoice?.amount || !invoice.currency) continue;
-    const theirs = narrowed(paymentsOf.get(invoice) ?? [], (other) => namesApart(other, invoice, []));
+    const candidates = paymentsOf.get(invoice) ?? [];
+    let theirs = narrowed(candidates, (other) => namesApart(other, invoice, []));
+    // When none of them names it: the one card payment of its day.
+    if (theirs.length > 1 && !candidates.some((other) => namesAny(other, invoice)))
+      theirs = narrowed(candidates, (other) => onItsDay(other, invoice));
     if (theirs.length !== 1 || theirs[0] !== line) continue;
     const party = (invoice.counterpartyId && ofParty.get(invoice.counterpartyId)) || [];
     if (party.some((other) => other !== invoice && namesOther(line, invoice, other))) continue;
-    // Bills nobody is known to have sent, in the payment's business or in none yet, could be this party's too.
-    const unknown = [...(ofNobody.get(line.administrationId) ?? []), ...(ofNobody.get(null) ?? [])];
-    const sizes = new Set(sizesOf(invoice));
-    // Another business's bills are no doubt here: a payment of this business pays this business's bills.
-    const ours = party.filter(
-      (o) => o.administrationId === null || o.administrationId === line.administrationId,
-    );
-    const recurs = [...ours, ...unknown].filter(
-      (other) => other !== invoice && sizesOf(other).some((size) => sizes.has(size)),
-    );
-    if (recurs.length > 0 && !namesApart(line, invoice, recurs)) continue;
+    const recurs = recurring(invoice, line.administrationId);
+    if (recurs.length > 0 && !namesApart(line, invoice, recurs) && !onItsDay(line, invoice)) continue;
     invoiceOf.set(line.id, invoice.id);
     paymentOf.set(invoice.id, line.id);
   }

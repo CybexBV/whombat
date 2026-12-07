@@ -269,6 +269,24 @@ decision gets a row in the section it belongs to.
 | FIN-2710 | An owner who keeps their own books meets no accountant on the Overview, a supplier card's choice left to sort out, the VAT notes, the starting figures or the categories. (`finance.md`) |
 | FIN-2720 | “The others the same way” and To do's groups leave out a payment a receipt waiting for its card payment may be, offer and yes alike. (`finance.md`) |
 | FIN-2730 | A yearly VAT return's period package is its calendar year (`vatYear`), as its checklist counts it; a monthly return's checklist names its quarter's days. (`finance.md`) |
+| FIN-2740, FIN-2741 | A payment that surely pays a booked invoice is booked by itself as To do's one press books it: on import, after the invoice is booked and hourly. (`finance.md`) |
+| FIN-2742 | A booked receipt the owner said the business card paid pairs with its card payment as a booked invoice does. (`finance.md`) |
+| FIN-2743 | A pair is undone as a rule's booking, and a payment taken back or rejected is never paired by itself again. (`finance.md`) |
+| FIN-2744, FIN-2745 | What Whombat paired shows with what the rules booked, “Paired with invoice …”; only certain pairs with booked invoices book. (`finance.md`) |
+| FIN-2750 | To do asks a supplier's invoices the statements don't show paid as one card per supplier and business; one a payment may pay stays a row. (`finance.md`) |
+| FIN-2751, FIN-2752 | The card names supplier, count, total and months, and offers an invoice's own answers by name; cash only where a cash box exists. (`finance.md`) |
+| FIN-2753 | `finance.itemAnswers` answers invoices, with Not paid yet too; one changed meanwhile is named and keeps its row, the rest go on. (`finance.md`) |
+| FIN-2754, FIN-2755 | Minor 113 gates the card and its Not paid yet; the phone asks it in place and the assistant counts its invoices. (`finance.md`) |
+| FIN-2760 | Where a Finance document stands is said in fixed sentences filled in with the box's exact facts, never written by an AI model. (`finance.md`) |
+| FIN-2761 | A document's page says first, in one plain sentence, where it stands and the one thing left, with To do's answers right there for how it was paid. (`finance.md`) |
+| FIN-2762 | The page reads a booked document's money and To do's question for it from the box (`item`); the question names the statements' last day. (`finance.md`) |
+| FIN-2763 | A document paid by bank says the day it was paid (a card's own day); paid with own money or cash says how, not when. (`finance.md`) |
+| FIN-2764 | The phone's card asking how a document was paid says the same sentence as its page on the web. (`finance.md`) |
+| FIN-2770, FIN-2771, FIN-2772 | A payroll tax payment's month counts once started; payroll tax no payroll run covers goes to the accountant as its sure answer (from minor 115). (`finance.md`) |
+| FIN-2780, FIN-2781 | A tax payment whose reference makes its answer certain books itself as the press would: on import after the pairs, and hourly. (`finance.md`) |
+| FIN-2782 | Not by itself: Decide later, a salary, payroll tax where payroll runs in Whombat, a payment taken back, a closed month, or what Book all holds. (`finance.md`) |
+| FIN-2783, FIN-2784 | Tax payments Whombat booked show in “What Whombat booked by itself” with their tax and period (minor 116), each with Undo. (`finance.md`) |
+| FIN-2790…FIN-2792 | A card payment pairs with a subscription's bill of its card's day, and a shop name two parts of a brand share fits the one that bills that exact amount. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
@@ -435,6 +453,7 @@ decision gets a row in the section it belongs to.
 | FW-01…FW-15, FW-22 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |
 | VIC-01…VIC-09, VIC-13…VIC-19 | Victron is two connections over local Modbus TCP: a GX with its devices, and an EV Charging Station alone; Victron's own register list, calm checks. (`victron.md`) |
 | VIC-10…VIC-12 | Victron writes are read back, ask first, and undo only on the same GX; never external control; relay 1 is left to the GX. (`victron.md`) |
+| PIC-01…PIC-08 | Picnic is a Beta catalog connection with email + SMS 2FA sign-in, 13 typed cart/slot/search tools through Whombat outbound, no checkout, and calm caches. (`picnic.md`) |
 
 ## Automations and Feedback
 

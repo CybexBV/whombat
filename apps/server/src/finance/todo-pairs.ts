@@ -9,8 +9,9 @@
  * refund of a credit note counts too: a second payment of a paid bill is no payment of another one), and not undone by
  * a line of the opposite amount from the same account within two weeks, booked or not (a direct debit the bank
  * reversed). Its invoices are the documents not booked yet (read, waiting for a look, a choice or their draft; not set
- * aside) and what is still open on the ones booked (after what pending drafts take). Receipts, open or not booked yet,
- * and bills paid already never pair but count as their party's bills. A pair stands only when the payment's own check
+ * aside) and what is still open on the ones booked (after what pending drafts take), a booked receipt's too when the
+ * owner said the business's card paid it. Other receipts, open or not booked yet, and bills paid already never pair but
+ * count as their party's bills. A pair stands only when the payment's own check
  * would book it as the tap books it (`evaluatePaysItemChoice`: a name another party has, without a long reference,
  * needs a look). Every To do and the tap weigh pairs over the same read of the whole Whombat (`readPairWorld`), so a
  * pair one shows is the pair the other books.
@@ -66,6 +67,7 @@ import {
 } from './booking/settled';
 import { normalizeCounterpartyName } from './counterparties';
 import { SALES_KINDS } from './documents/views';
+import { cardPaidReceipts } from './receipts/asks';
 import { lineHolders } from './receipts/holds';
 
 type Reader = Db | Tx;
@@ -149,6 +151,11 @@ export interface PairWorld {
   nameHolders: ReadonlyMap<string, readonly string[]>;
   /** Every party, as the payment's own check compares a line's name with theirs. */
   counterparties: readonly { id: string; name: string }[];
+  /**
+   * The booked receipts the owner said the business's card paid (`<business>\0<item>`, `cardPaidReceipts`): their card
+   * payment pairs with them as an invoice's does. Every other receipt only counts as its party's bill.
+   */
+  cardReceipts: ReadonlySet<string>;
 }
 
 /** The lines of `world` that are waiting payments, before the “already paid” check (see the header). Pure. */
@@ -318,7 +325,9 @@ export function findTodoPairs(world: PairWorld): TodoPairs {
       world.reservations?.byItem.get(itemReservationKey(i.administrationId, i.side, i.itemRef))?.remaining ??
       i.open;
     if (open === 0) continue;
-    if (i.documentKind === 'receipt') {
+    // A booked receipt the owner said the business's card paid pairs with that card payment as an invoice does; any
+    // other receipt may have been paid in cash or privately, and only counts as its party's bill.
+    if (i.documentKind === 'receipt' && !world.cardReceipts.has(`${i.administrationId}\0${i.itemRef}`)) {
       invoices.push({
         id: itemKey(i),
         administrationId: i.administrationId,
@@ -627,12 +636,16 @@ async function readPairWorld(db: Reader, burrowId: string, scan: number): Promis
     if (ids) ids.push(r.id);
     else nameHolders.set(r.nameNorm, [r.id]);
   }
+  const [reservations, cardReceipts] = await Promise.all([
+    loadItemReservations(db, burrowId, items),
+    cardPaidReceipts(db, items),
+  ]);
   return {
     lines,
     counterLines,
     dossiers,
     items,
-    reservations: await loadItemReservations(db, burrowId, items),
+    reservations,
     ownAccounts,
     bounds,
     baseCurrency: new Map(admins.map((a) => [a.id, a.baseCurrency])),
@@ -642,6 +655,7 @@ async function readPairWorld(db: Reader, burrowId: string, scan: number): Promis
     settled,
     nameHolders,
     counterparties: parties.map(({ id, name }) => ({ id, name })),
+    cardReceipts,
   };
 }
 
@@ -658,6 +672,19 @@ export async function loadTodoPairs(
   if (!complete) return NO_PAIRS;
   const world = await readPairWorld(db, burrowId, scan);
   return world ? findTodoPairs(world) : NO_PAIRS;
+}
+
+/**
+ * Every pair of the whole Whombat with the waiting payments they were weighed among, read in the caller's transaction
+ * as To do and the tap weigh them: what Whombat books by itself (`booking/sure-pairs.ts`). Null when nothing waits or a
+ * read stopped at its limit.
+ */
+export async function readTodoPairs(
+  db: Reader,
+  burrowId: string,
+): Promise<{ pairs: TodoPairs; lines: readonly BankLineRow[] } | null> {
+  const world = await readPairWorld(db, burrowId, PAIR_SCAN);
+  return world ? { pairs: findTodoPairs(world), lines: world.lines } : null;
 }
 
 /**

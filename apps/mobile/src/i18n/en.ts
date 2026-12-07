@@ -1,5 +1,6 @@
 import { DATA_EN } from './messages/data';
 import { FINANCE_EN } from './messages/finance';
+import { FINANCE_INVOICES_EN } from './messages/financeInvoices';
 import { FINANCE_PAYMENTS_EN } from './messages/financePayments';
 import { FINANCE_TODO_EN } from './messages/financeTodo';
 import { MEMBERS_EN } from './messages/members';
@@ -14,6 +15,7 @@ export const EN = {
   ...FINANCE_EN,
   ...FINANCE_TODO_EN,
   ...FINANCE_PAYMENTS_EN,
+  ...FINANCE_INVOICES_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':
     'Your Whombat needs an update before you can choose a language here. Whombats update themselves.',
@@ -633,6 +635,7 @@ export const EN = {
   'connections.addConnectionText.all': 'All',
   'connections.addConnectionText.connected': 'Connected',
   'connections.addConnectionText.setUp': 'Set up',
+  'connections.addConnectionText.beta': 'Beta',
   'connections.addConnectionText.footer': 'Not in the list?',
   'connections.addConnectionText.connect': 'Connect',
   'connections.addConnectionText.mcp': 'any MCP server',

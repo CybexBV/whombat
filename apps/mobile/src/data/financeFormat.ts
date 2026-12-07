@@ -86,6 +86,11 @@ export function financeDay(date: string, locale?: string | null): string {
   return dateWords(date, locale, { day: 'numeric', month: 'short' });
 }
 
+/** A calendar day with its month in full, as the sentence of where a document stands says it: `26 July` (`26 juli`). */
+export function financeDayMonth(date: string, locale?: string | null): string {
+  return dateWords(date, locale, { day: 'numeric', month: 'long' });
+}
+
 /** A calendar day with its year: `9 Apr 2027`. */
 export function financeDate(date: string, locale?: string | null): string {
   return dateWords(date, locale, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -94,6 +99,11 @@ export function financeDate(date: string, locale?: string | null): string {
 /** A month key, short: `Oct 2026` (`okt 2026`). */
 export function financeMonth(key: string, locale?: string | null): string {
   return dateWords(key, locale, { month: 'short', year: 'numeric' });
+}
+
+/** A month key's own name, short and without its year: `Oct` (`okt`). */
+export function financeMonthShort(key: string, locale?: string | null): string {
+  return dateWords(key.slice(0, 7), locale, { month: 'short' });
 }
 
 /** A period key's words: a quarter (`Q4 2026`), a month (`October 2026`) or a year as it is. */

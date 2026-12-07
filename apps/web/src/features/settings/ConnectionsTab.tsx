@@ -519,6 +519,7 @@ function useCatalogOverview(burrow: string): CatalogOverview | undefined {
       action: state.action,
       note: state.note,
       ...(state.addServer ? { addServer: true } : {}),
+      ...(entry.beta ? { beta: true } : {}),
     });
   }
   return { rows, tiles };

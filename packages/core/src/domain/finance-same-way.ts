@@ -3,7 +3,10 @@
  * `FINANCE_SAME_WAY_MINOR`; Whombat finance.md, “Quick answers”). Kept in its own file so `domain/finance.ts` stays
  * compact. Pure.
  * - `FinanceSureAnswer`: what a payment's own words say beyond doubt (the tax office's reference, a refund's text, a
- *   salary month), filled in, for To do's first button. The owner presses it; nothing drafts by itself.
+ *   salary month), filled in, for To do's first button. A tax's answer Whombat books by itself (from
+ *   `FINANCE_SURE_TAXES_MINOR`); *Decide later*, a net salary and a payment Whombat left wait for the owner's press. A
+ *   tax the accountant books (dividend tax, payroll tax without a payroll run) is the suspense answer with its tax and
+ *   period.
  * - `FinanceSameWay`: after the owner answered one line, the other lines of that party that wait and may take the same
  *   answer, each with what its own words say (a tax's period).
  */
@@ -20,8 +23,9 @@ const Code = z.string().regex(/^[A-Za-z0-9._-]{1,20}$/);
  * - `vat`: the VAT return of `vatPeriod`, paid or (`refund`) refunded;
  * - `payroll`: payroll tax of a return period read from the reference, or net salary of the month the line names;
  * - `vpb`: corporate tax of the fiscal year its reference names;
- * - `for_accountant` / `decide_later` with `tax: 'dividend_tax'`: dividend tax withheld in `period`, which the
- *   accountant books.
+ * - `for_accountant` / `decide_later` with the `tax` and its `period`, which the accountant books: dividend tax withheld
+ *   in a month, or (from `FINANCE_PAYROLL_TAX_SURE_MINOR` 115) payroll tax of a return period that no payroll run in
+ *   Whombat covers. An app below that minor is sent no sure answer for payroll tax here.
  */
 export const FinanceSureAnswer = z.discriminatedUnion('answer', [
   z.object({ answer: z.literal('vat'), vatPeriod: PeriodKey, refund: z.boolean() }),
@@ -31,11 +35,17 @@ export const FinanceSureAnswer = z.discriminatedUnion('answer', [
     period: PayrollReturnPeriod,
   }),
   z.object({ answer: z.literal('vpb'), fiscalYear: z.object({ from: FinanceDate, to: FinanceDate }) }),
-  z.object({
-    answer: z.enum(['for_accountant', 'decide_later']),
-    tax: z.literal('dividend_tax'),
-    period: Month,
-  }),
+  z
+    .object({
+      answer: z.enum(['for_accountant', 'decide_later']),
+      tax: z.enum(['dividend_tax', 'payroll_tax']),
+      period: PayrollReturnPeriod,
+    })
+    // Dividend tax is a month's; payroll tax may be four weeks too.
+    .refine((v) => v.tax === 'payroll_tax' || Month.safeParse(v.period).success, {
+      path: ['period'],
+      message: 'Dividend tax is a month’s.',
+    }),
 ]);
 export type FinanceSureAnswer = z.infer<typeof FinanceSureAnswer>;
 

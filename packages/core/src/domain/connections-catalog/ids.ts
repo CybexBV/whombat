@@ -16,6 +16,7 @@ export const CATALOG_IDS = [
   'victron_evcs',
   'ps5',
   'findmy',
+  'picnic',
   'notion',
   'todoist',
   'airtable',

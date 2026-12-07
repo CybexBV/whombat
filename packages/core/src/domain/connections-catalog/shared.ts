@@ -1203,6 +1203,12 @@ export const CatalogEntry = z.object({
    * connecting it here stays possible.
    */
   asServer: z.boolean().default(false),
+  /**
+   * An experimental or unofficial integration marked Beta in the catalog, connect page and connection page.
+   */
+  beta: z.boolean().default(false),
+  /** One calm sentence explaining why this connection is in Beta (shown on its connect and connection pages). */
+  betaNote: z.string().min(1).max(300).optional(),
 });
 
 export type CatalogEntry = z.output<typeof CatalogEntry>;
