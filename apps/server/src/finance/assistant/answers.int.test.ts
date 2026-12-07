@@ -350,6 +350,16 @@ describe('other answers on the card', () => {
     expect(read.body.suppliers.cards.map((c: { counterpartyId: string }) => c.counterpartyId)).toContain(
       cloud,
     );
+    // Where the owner keeps the books, the assistant reads that a supplier's for_accountant is theirs to decide later.
+    const ownBooks = async () =>
+      (await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin })).body.suppliers
+        .cards[0]?.ownBooks;
+    expect(await ownBooks()).toBeUndefined();
+    const setFiler = (officialFiler: 'whombat' | 'accountant') =>
+      db().update(financeAdministrations).set({ officialFiler }).where(eq(financeAdministrations.id, admin));
+    await setFiler('whombat');
+    expect(await ownBooks()).toBe(true);
+    await setFiler('accountant');
     const fact = read.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
     expect(fact?.key).toContain(savings.bankAccount.id);
 

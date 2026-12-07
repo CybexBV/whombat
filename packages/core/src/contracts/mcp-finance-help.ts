@@ -155,6 +155,8 @@ export const FinanceTodoDigestOutput = z.object({
           suggested: SupplierChoiceKey.nullable(),
           /** The choices this business's card offers (`other` takes an accountCode of the chart). */
           choices: z.array(SupplierChoiceKey).max(20),
+          /** The owner keeps this business's books: its `for_accountant` is “decide later”, as the card says it. */
+          ownBooks: z.literal(true).optional(),
         }),
       )
       .max(FINANCE_DIGEST_GROUPS_MAX),
@@ -370,7 +372,7 @@ export const FINANCE_HELP_MCP_TOOLS = {
   finance_todo_digest: read({
     name: 'finance_todo_digest',
     title: 'What waits in To do',
-    description: `What waits for the owner in To do, by kind, with counts and a few examples each: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice, documents asking which business, receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. Read it before going through To do with the owner, then ask about one group at a time in words they use (“23 card payments at petrol stations and supermarkets: is Shell the company car and Albert Heijn private?”) and answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
+    description: `What waits for the owner in To do, by kind, with counts and a few examples each: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice, documents asking which business, receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ask about one group at a time in words they use (“23 card payments at petrol stations and supermarkets: is Shell the company car and Albert Heijn private?”) and answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
     input: FinanceTodoDigestInput,
     output: FinanceTodoDigestOutput,
   }),

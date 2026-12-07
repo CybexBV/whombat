@@ -3617,8 +3617,8 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
 - `finance_todo_digest` reads To do itself (`todo.ts`, as the newest app reads it, a page of 50 at a time) and gives
   it by kind as counts with a few samples: ready to book, payments asking what they were for grouped by who was paid
   (card payments by the shop their words name) with every payment's id, suppliers waiting for one choice with the
-  suggested one, “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT
-  returns.
+  suggested one (`ownBooks` on a business whose owner keeps the books, where `for_accountant` is “decide later”),
+  “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns.
 - `finance_propose_answers` puts many answers on one card. It carries only these: a waiting payment's quick answer
   (`finance.bankAnswer`'s answers, a cost with *receipt lost* or *no receipt for this* in its category included), a
   supplier's choice (`finance.supplierChoice`), the business of one document waiting for “Which business?”
