@@ -13,6 +13,8 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       change: 'Change',
       title: 'What the Home box reads',
       lead: 'Where each device is on your home network and how often Home reads it. Home only reads: nothing here can make it send to a device.',
+      leadSwitching:
+        'Where each device is on your home network and how often Home reads it. What Home may send a device comes from Bring in, not from here.',
       save: 'Save',
       saving: 'Saving…',
       cancel: 'Cancel',
@@ -156,6 +158,7 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       automations: { one: '1 automation', other: '{count} automations' },
       scenes: { one: '1 scene', other: '{count} scenes' },
       automationsLine: 'Home only watches in this step',
+      automationsLineSwitching: 'Home Assistant keeps running them for now',
       other: { one: '1 other thing', other: '{count} other things' },
       submit: { one: 'Bring in 1 device', other: 'Bring in {count} devices' },
       nothingNew: 'Nothing new to bring in',
@@ -266,6 +269,8 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       change: 'Wijzigen',
       title: 'Wat de Home-box leest',
       lead: 'Waar elk apparaat op je thuisnetwerk zit en hoe vaak Thuis het leest. Thuis leest alleen: niets hier kan het iets naar een apparaat laten sturen.',
+      leadSwitching:
+        'Waar elk apparaat op je thuisnetwerk zit en hoe vaak Thuis het leest. Wat Thuis naar een apparaat mag sturen, komt uit Binnenhalen, niet van hier.',
       save: 'Bewaren',
       saving: 'Bewaren…',
       cancel: 'Annuleren',
@@ -410,6 +415,7 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       automations: { one: '1 automatisering', other: '{count} automatiseringen' },
       scenes: { one: '1 scène', other: '{count} scènes' },
       automationsLine: 'Thuis kijkt in deze stap alleen mee',
+      automationsLineSwitching: 'Home Assistant blijft ze voorlopig uitvoeren',
       other: { one: '1 ander ding', other: '{count} andere dingen' },
       submit: { one: '1 apparaat binnenhalen', other: '{count} apparaten binnenhalen' },
       nothingNew: 'Niets nieuws om binnen te halen',

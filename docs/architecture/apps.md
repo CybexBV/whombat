@@ -199,8 +199,16 @@ keeps (also while none is paired), and Bring in (`/home/bring-in`) reads Home As
 connection, a GitHub repository or an uploaded zip; Compare adds an earlier day's report, Set up Compare
 (`/home/compare/setup`) and the shadow week (`homeBox/setup.ts`, the made-up Home box's `homeBox/fakeSetup.ts`). Home itself
 (`/home`, [home.md](../decisions/home.md)) is the home as the Home box reads it, for everyone on the Whombat while one is
-paired: Rooms, Devices, Energy and Compare, a room's page and a device's, read only. Every word and figure on them
-comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/react.ts`), kept only in the query
+paired: Rooms, Devices, Energy and Compare, a room's page and a device's. From Home API 1.2, while the Home box says
+`switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set it here,
+Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its switch, slider,
+minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`; `useHomeControl`
+sends each tap as a `control` with its own request id, paced by `HomeControlPacer` (a dimmer every 0.6 s while dragged,
+at most 8 per device in 5 s), shows what was asked as waiting in the value's `lastSet` until the device reports it, and
+says a refusal under the value. While an owner has paused control (`pause.set`, the Control switch in Settings → Whombat
+Home), every Home page starts with a card that says so and every control is greyed; the live `control` message and the
+overview's `pause` carry it. A Home box at 1.1 only watches: no controls and the old words. Every word and figure on
+them comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/react.ts`), kept only in the query
 cache, patched by the live `homeBox.message` on `homebox:<burrow>` while Home is open (`query/homeBox.ts`) and cleared
 by unpairing (web `features/homeBox/HomeSection.tsx`, its row from `useHomePlace`; phone `screens/homeBox/HomeScreen.tsx`,
 a page pushed from Places, its place and live updates from `managed/useHomeBox.ts`). In fixture mode and the phone's demo

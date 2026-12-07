@@ -3,10 +3,12 @@
  * this Whombat while a Home box is paired. Rooms (five tiles, each floor's rooms as cards, the devices without a room),
  * Devices (filters by maker and what differs, a table), Energy (the Victron GX, the car charger, the Shellys) and
  * Compare (the week against Home Assistant, an earlier day's report, the shadow week), then a room's page and a
- * device's, and for owners Bring in from Home Assistant and Set up Compare. Read only towards the devices: the first
- * step watches and sends nothing to them, so nothing here switches anything. Every answer is the Home request's
- * (`homeBox.call`), kept only in memory; the live message (`homeBox.message`) changes a value on screen the moment it
- * arrives, and unpairing takes the place and all it read away.
+ * device's, and for owners Bring in from Home Assistant and Set up Compare. From Home API 1.2, while the Home box
+ * switches, a room's rows, a device's page and Energy carry controls (docs/design-handoff/home-controls/), and while an
+ * owner has paused control every page starts with a card that says so. A Home box at 1.1 only watches: no controls and
+ * the old words. Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
+ * (`homeBox.message`) changes a value on screen the moment it arrives, and unpairing takes the place and all it read
+ * away.
  */
 
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -15,6 +17,7 @@ import {
   type HomeViewOptions,
   homeBoxWords,
   homeHeaderView,
+  homePauseCardView,
   homePlaceShown,
   homeSetupWords,
   homeSince,
@@ -39,6 +42,7 @@ import { DevicePageView, DevicesTab } from './HomeDevices';
 import { EnergyTab } from './HomeEnergy';
 import { RoomPageView, RoomsTab } from './HomeRooms';
 import styles from './HomeSection.module.css';
+import { HomeControlsProvider, PauseCard } from './homeControls';
 import {
   type HomeDevicesSearch,
   HomeLink,
@@ -102,6 +106,7 @@ export function HomeSectionScreen({
         box={box}
         view={view}
         owner={owner}
+        me={bootstrap?.me.name ?? null}
         o={o}
         w={w}
         devicesSearch={devicesSearch}
@@ -155,6 +160,7 @@ function Paired({
   box,
   view,
   owner,
+  me,
   o,
   w,
   devicesSearch,
@@ -165,6 +171,7 @@ function Paired({
   box: PairedBox;
   view: HomeView;
   owner: boolean;
+  me: string | null;
   o: HomeViewOptions;
   w: Words;
   devicesSearch: HomeDevicesSearch;
@@ -173,8 +180,11 @@ function Paired({
   onCompareDay: (day: string | undefined) => void;
 }) {
   const { homeBox } = useAppServices();
-  // The overview gives the header its counts and Compare's tab its number, so every tab reads it.
+  // The overview gives the header its counts and Compare's tab its number, so every tab reads it; it also says whether
+  // control is paused, which every page shows.
   const overview = useHomeOverview(homeBox);
+  const pause = box.mode === 'switching' ? overview.data?.pause : null;
+  const pauseCard = homePauseCardView(pause, { me, owner }, o);
   const unreachable =
     box.link.state === 'connected' ? null : (
       <section className={styles.card} data-home-unreachable="">
@@ -184,42 +194,59 @@ function Paired({
         </div>
       </section>
     );
-
-  if (view.kind === 'room')
-    return <RoomPageView room={view.room} box={box} o={o} w={w} banner={unreachable} />;
-  if (view.kind === 'device')
-    return <DevicePageView device={view.device} box={box} o={o} w={w} banner={unreachable} />;
-  if (view.kind === 'bringIn') return <BringInPage owner={owner} o={o} w={w} banner={unreachable} />;
-  if (view.kind === 'compareSetup')
-    return <CompareSetupPage owner={owner} o={o} w={w} banner={unreachable} />;
-
-  const tab = view.tab;
-  return (
-    <>
-      <HomeHead box={box} tab={tab} owner={owner} o={o} w={w} overview={overview.data} />
-      <div className={styles.body}>
+  const banner =
+    unreachable || pauseCard ? (
+      <>
+        {pauseCard ? <PauseCard view={pauseCard} /> : null}
         {unreachable}
-        {tab === 'rooms' ? (
-          overview.isError ? (
-            <Problem w={w} text={problemText(overview.error, w, o)} onRetry={() => void overview.refetch()} />
-          ) : overview.data ? (
-            <RoomsTab overview={overview.data} o={o} w={w} />
-          ) : null
-        ) : tab === 'devices' ? (
-          <DevicesTab
-            o={o}
-            w={w}
-            search={devicesSearch}
-            onSearch={onDevicesSearch}
-            values={overview.data?.values ?? null}
-          />
-        ) : tab === 'energy' ? (
-          <EnergyTab o={o} w={w} />
-        ) : (
-          <CompareTab o={o} w={w} owner={owner} day={compareDay} onDay={onCompareDay} />
-        )}
-      </div>
-    </>
+      </>
+    ) : null;
+
+  let page: ReactNode;
+  if (view.kind === 'room') page = <RoomPageView room={view.room} box={box} o={o} w={w} banner={banner} />;
+  else if (view.kind === 'device')
+    page = <DevicePageView device={view.device} box={box} o={o} w={w} banner={banner} />;
+  else if (view.kind === 'bringIn') page = <BringInPage owner={owner} o={o} w={w} banner={banner} />;
+  else if (view.kind === 'compareSetup')
+    page = <CompareSetupPage owner={owner} o={o} w={w} banner={banner} />;
+  else {
+    const tab = view.tab;
+    page = (
+      <>
+        <HomeHead box={box} tab={tab} owner={owner} o={o} w={w} overview={overview.data} />
+        <div className={styles.body}>
+          {banner}
+          {tab === 'rooms' ? (
+            overview.isError ? (
+              <Problem
+                w={w}
+                text={problemText(overview.error, w, o)}
+                onRetry={() => void overview.refetch()}
+              />
+            ) : overview.data ? (
+              <RoomsTab overview={overview.data} o={o} />
+            ) : null
+          ) : tab === 'devices' ? (
+            <DevicesTab
+              o={o}
+              w={w}
+              search={devicesSearch}
+              onSearch={onDevicesSearch}
+              values={overview.data?.values ?? null}
+            />
+          ) : tab === 'energy' ? (
+            <EnergyTab o={o} w={w} />
+          ) : (
+            <CompareTab o={o} w={w} owner={owner} day={compareDay} onDay={onCompareDay} />
+          )}
+        </div>
+      </>
+    );
+  }
+  return (
+    <HomeControlsProvider box={box} pause={pause} me={me}>
+      {page}
+    </HomeControlsProvider>
   );
 }
 

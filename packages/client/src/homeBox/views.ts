@@ -33,6 +33,17 @@ import {
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import {
+  type HomeControlContext,
+  type HomeRowControlsView,
+  type HomeValueControlRowView,
+  homeBlindText,
+  homeOnTheirWay,
+  homeRowControls,
+  homeSetItHereSub,
+  homeValueControlRows,
+  homeValveText,
+} from './control';
+import {
   formatHomeBytes,
   formatHomeKind,
   formatHomeKwh,
@@ -43,24 +54,16 @@ import {
   formatRoomGroup,
   formatValueGroup,
 } from './format';
-
-export interface HomeViewOptions {
-  locale?: string | null;
-  now?: Date;
-  timeZone?: string;
-}
+import { formatHomePercent, type HomeViewOptions, homeClock, homeDayKey, homeSince } from './when';
 
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
 
+export { formatHomePercent, type HomeViewOptions, homeSince } from './when';
+
 const words = (o: HomeViewOptions) => clientTree(o.locale, HOME_BOX_WORDS);
 const loc = (o: HomeViewOptions) => formatLocaleOf(o.locale);
 const tz = (o: HomeViewOptions) => (o.timeZone ? { timeZone: o.timeZone } : {});
-
-/** `44 %`: a whole percent, with the space the design writes. */
-export function formatHomePercent(value: number, locale?: string | null): string {
-  return `${formatHomeNumber(Math.round(value), 0, locale)} %`;
-}
 
 /** Power in kW with one decimal (`0.6 kW`), as the design writes the home's energy flows. */
 export function formatHomeKw(watts: number, locale?: string | null): string {
@@ -77,38 +80,6 @@ export function homeList(items: readonly string[], locale?: string | null): stri
   return formatLocaleList(items, locale);
 }
 
-function clock(iso: string | Date, o: HomeViewOptions): string {
-  return new Intl.DateTimeFormat(loc(o), {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    ...tz(o),
-  }).format(new Date(iso));
-}
-
-function dayKey(at: Date, o: HomeViewOptions): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    ...tz(o),
-  }).format(at);
-}
-
-/**
- * When something happened, as short as it can be said: `14:21` today, the weekday within the last six days
- * (`Thursday`), else the date (`9 December`).
- */
-export function homeSince(iso: string, o: HomeViewOptions = {}): string {
-  const at = new Date(iso);
-  const now = o.now ?? new Date();
-  if (dayKey(at, o) === dayKey(now, o)) return clock(at, o);
-  const days = (now.getTime() - at.getTime()) / 86_400_000;
-  if (days > 0 && days < 6.5)
-    return new Intl.DateTimeFormat(loc(o), { weekday: 'long', ...tz(o) }).format(at);
-  return new Intl.DateTimeFormat(loc(o), { day: 'numeric', month: 'long', ...tz(o) }).format(at);
-}
-
 /** `Wednesday 9 December, 00:00`. */
 export function homeMoment(iso: string, o: HomeViewOptions = {}): string {
   const at = new Date(iso);
@@ -118,12 +89,12 @@ export function homeMoment(iso: string, o: HomeViewOptions = {}): string {
     month: 'long',
     ...tz(o),
   }).format(at);
-  return `${date}, ${clock(at, o)}`;
+  return `${date}, ${homeClock(at, o)}`;
 }
 
 /** The home's own day (`2026-12-12`), for `history`. */
 export function homeDay(o: HomeViewOptions = {}): string {
-  return dayKey(o.now ?? new Date(), o);
+  return homeDayKey(o.now ?? new Date(), o);
 }
 
 const lowerFirst = (s: string) => (s ? s[0]?.toLocaleLowerCase() + s.slice(1) : s);
@@ -477,26 +448,26 @@ export interface HomeDeviceRowView {
   off: boolean;
   /** One of its values differs from Home Assistant's now. */
   differs: boolean;
+  /** From Home API 1.2, while the Home box switches: what can be set on the row, and how that goes. */
+  controls: HomeRowControlsView | null;
 }
 
 /** A blind's position (0 open, 100 closed) as words: `Open`, `Closed`, `30 % closed`. */
-function positionText(value: number, o: HomeViewOptions): string {
-  const w = words(o);
-  if (value <= 0) return w.readings.open;
-  if (value >= 100) return w.readings.closed;
-  return fill(w.room.positionClosed, { percent: formatHomePercent(value, o.locale) });
-}
+const positionText = homeBlindText;
 
 /** What a device's row shows now: its main value large, the rest small. */
 export function homeDeviceValue(
   row: Pick<DeviceRow, 'kind' | 'main' | 'more'>,
   o: HomeViewOptions = {},
+  /** Values a control draws, which the small line leaves out. */
+  drawn: readonly string[] = [],
 ): { value: string; sub: string | null; off: boolean } {
   const w = words(o);
   const main = row.main;
   const reading = main?.reading ?? null;
-  const moreText = (values: readonly Value[]) =>
-    values.length
+  const moreText = (all: readonly Value[]) => {
+    const values = all.filter((v) => !drawn.includes(v.id));
+    return values.length
       ? values
           .map(
             (v) =>
@@ -504,6 +475,7 @@ export function homeDeviceValue(
           )
           .join(' · ')
       : null;
+  };
   if (row.kind === 'light') {
     const on = reading?.kind === 'on' ? reading.on : null;
     const level = row.more.find((v) => v.reading?.kind === 'number' && v.reading.unit === '%')?.reading;
@@ -518,6 +490,8 @@ export function homeDeviceValue(
   }
   if (row.kind === 'blind' && reading?.kind === 'number')
     return { value: positionText(reading.value, o), sub: moreText(row.more), off: false };
+  if (row.kind === 'valve' && reading?.kind === 'number')
+    return { value: homeValveText(reading.value, o), sub: moreText(row.more), off: false };
   if ((row.kind === 'contact' || row.kind === 'sensor' || row.kind === 'button') && main?.since)
     return {
       value: formatHomeReading(reading, o.locale),
@@ -527,14 +501,26 @@ export function homeDeviceValue(
   return { value: formatHomeReading(reading, o.locale), sub: moreText(row.more), off: false };
 }
 
-export function homeDeviceRowView(row: DeviceRow, o: HomeViewOptions = {}): HomeDeviceRowView {
+export function homeDeviceRowView(
+  row: DeviceRow,
+  o: HomeViewOptions = {},
+  ctx?: HomeControlContext,
+): HomeDeviceRowView {
+  const controls = ctx ? homeRowControls(row, ctx, o) : null;
   return {
     id: row.id,
     name: row.name,
     where: homeWhereFrom(row, o.locale),
-    ...homeDeviceValue(row, o),
+    ...homeDeviceValue(row, o, controls?.drawn),
     differs: row.compare === 'differs',
+    controls,
   };
+}
+
+/** The line under Rooms and a room: what Home does with the devices. */
+export function homeSectionNote(switching: boolean, o: HomeViewOptions = {}): string {
+  const w = words(o);
+  return switching ? w.control.switchNote : w.section.shadowNote;
 }
 
 /* A room ------------------------------------------------------------------------------------------------------- */
@@ -557,7 +543,11 @@ export interface HomeRoomPageView {
   columns: [HomeGroupView[], HomeGroupView[]];
 }
 
-export function homeRoomPageView(page: RoomPage, o: HomeViewOptions = {}): HomeRoomPageView {
+export function homeRoomPageView(
+  page: RoomPage,
+  o: HomeViewOptions = {},
+  ctx?: HomeControlContext,
+): HomeRoomPageView {
   const w = words(o);
   const t = page.tiles;
   const tiles: HomeTileView[] = [];
@@ -601,11 +591,14 @@ export function homeRoomPageView(page: RoomPage, o: HomeViewOptions = {}): HomeR
       to: null,
     });
   const groups = page.groups.map((g): HomeGroupView => {
-    const rows = g.devices.map((d) => homeDeviceRowView(d, o));
+    const rows = g.devices.map((d) => homeDeviceRowView(d, o, ctx));
+    const moving = rows.filter((r) => r.controls?.stop?.moving).length;
+    const sub = groupSub(g.group, g.devices, o);
     return {
       group: g.group,
       title: formatRoomGroup(g.group, o.locale),
-      ...groupSub(g.group, g.devices, o),
+      ...sub,
+      sub: g.group === 'blinds' && moving > 0 ? homeOnTheirWay(moving, o) : sub.sub,
       rows,
     };
   });
@@ -774,8 +767,10 @@ export interface HomeValueGroupView {
 export interface HomeSourceView {
   via: Source['via'];
   subtitle: string;
-  /** KNX: a row per group address. */
-  groups: { value: string; address: string; type: string; now: string }[];
+  /** KNX: a row per group address; `sends` where Home writes it. */
+  groups: { value: string; address: string; type: string; now: string; sends: boolean }[];
+  /** The word on a group address Home writes (`Sends`). */
+  sendsWord: string;
   /** What Home does and doesn't do here, in a sentence. */
   note: string;
 }
@@ -802,6 +797,8 @@ export interface HomeDevicePageView {
   comparison: HomeComparisonView | null;
   /** The values its page charts today, with their names. */
   chart: { id: string; name: string }[];
+  /** From Home API 1.2: the card with what can be set here; null when nothing can. */
+  setItHere: { title: string; sub: string; rows: HomeValueControlRowView[] } | null;
 }
 
 function valueTile(v: Value, o: HomeViewOptions): HomeTileView {
@@ -818,10 +815,15 @@ export function homeSourceView(
   source: Source,
   values: readonly Value[],
   o: HomeViewOptions = {},
+  /** The Home box switches (1.2): the notes say what it sends. */
+  switching = false,
 ): HomeSourceView {
   const w = words(o).device;
   switch (source.via) {
-    case 'knx':
+    case 'knx': {
+      const sends = new Set(
+        switching && typeof source.sends === 'object' ? source.sends.groups.map((g) => g.address) : [],
+      );
       return {
         via: 'knx',
         subtitle: w.knxSubtitle,
@@ -832,28 +834,40 @@ export function homeSourceView(
             address: g.address,
             type: g.type,
             now: v ? formatHomeReading(v.reading, o.locale) : '—',
+            sends: sends.has(g.address) || (switching && !!v?.writable),
           };
         }),
-        note: w.knxNote,
+        sendsWord: w.sends,
+        note: switching ? w.knxNoteSwitching : w.knxNote,
       };
+    }
     case 'modbus':
       return {
         via: 'modbus',
         subtitle: fill(w.modbusSubtitle, { address: source.address }),
         groups: [],
-        note: fill(w.modbusText, { seconds: source.every, values: source.values }),
+        sendsWord: w.sends,
+        note: fill(switching ? w.modbusTextSwitching : w.modbusText, {
+          seconds: source.every,
+          values: source.values,
+        }),
       };
     case 'shelly':
       return {
         via: 'shelly',
         subtitle: fill(w.shellySubtitle, { model: source.model, address: source.address }),
         groups: [],
-        note: fill(w.shellyText, { seconds: source.every }),
+        sendsWord: w.sends,
+        note: fill(switching ? w.shellyTextSwitching : w.shellyText, { seconds: source.every }),
       };
   }
 }
 
-export function homeDevicePageView(page: DevicePage, o: HomeViewOptions = {}): HomeDevicePageView {
+export function homeDevicePageView(
+  page: DevicePage,
+  o: HomeViewOptions = {},
+  ctx?: HomeControlContext,
+): HomeDevicePageView {
   const w = words(o);
   const d = page.device;
   const differing = page.values.filter((v) => v.compare === 'differs').length;
@@ -897,7 +911,7 @@ export function homeDevicePageView(page: DevicePage, o: HomeViewOptions = {}): H
     chip,
     tiles: groups.length ? [] : page.values.map((v) => valueTile(v, o)),
     columns,
-    source: homeSourceView(page.source, page.values, o),
+    source: homeSourceView(page.source, page.values, o, ctx?.switching ?? false),
     comparison: c
       ? {
           subtitle: fill(w.device.comparedSubtitle, { entities: homeList(c.entities, o.locale) }),
@@ -925,7 +939,29 @@ export function homeDevicePageView(page: DevicePage, o: HomeViewOptions = {}): H
       const v = byId.get(id);
       return v && v.reading?.kind === 'number' ? [{ id, name: v.name }] : [];
     }),
+    setItHere: setItHere(page, o, ctx),
   };
+}
+
+function setItHere(
+  page: DevicePage,
+  o: HomeViewOptions,
+  ctx: HomeControlContext | undefined,
+): HomeDevicePageView['setItHere'] {
+  if (!ctx) return null;
+  const d = page.device;
+  const rows = homeValueControlRows(page.values, d, ctx, { ...o, withRange: true, withLastSet: true });
+  if (!rows.length) return null;
+  return { title: words(o).control.setItHere, sub: homeSetItHereSub(d.kind, o), rows };
+}
+
+/** The car charger's controls on Energy, from its own page: Charging, and the current with its range. */
+export function homeChargerControls(
+  page: DevicePage,
+  ctx: HomeControlContext,
+  o: HomeViewOptions = {},
+): HomeValueControlRowView[] {
+  return homeValueControlRows(page.values, page.device, ctx, { ...o, withRange: true });
 }
 
 /* Energy ------------------------------------------------------------------------------------------------------- */
@@ -934,7 +970,7 @@ export interface HomeEnergyView {
   tiles: HomeTileView[];
   chartNote: string;
   batteryLowest: string | null;
-  victron: { sub: string; rows: HomeValueRowView[] } | null;
+  victron: { sub: string; rows: HomeValueRowView[]; controls: HomeValueControlRowView[] } | null;
   charger: { sub: string; chip: string; line: string; last: string | null; watts: string } | null;
   shellys: {
     sub: string;
@@ -947,6 +983,7 @@ export function homeEnergyView(
   energy: Energy,
   places: { victron?: string | null; charger?: string | null } = {},
   o: HomeViewOptions = {},
+  ctx?: HomeControlContext,
 ): HomeEnergyView {
   const w = words(o).energy;
   const every = (maker: Maker) => energy.readEvery.find((r) => r.maker === maker)?.seconds ?? null;
@@ -1007,12 +1044,27 @@ export function homeEnergyView(
           ]
             .filter(Boolean)
             .join(' · '),
-          rows: energy.victron.values.map((v) => ({
-            id: v.id,
-            name: v.name,
-            value: formatHomeReading(v.reading, o.locale),
-            differs: v.compare === 'differs' ? words(o).device.differsFromHa : null,
-          })),
+          rows: energy.victron.values
+            .filter((v) => !(ctx?.switching && v.writable))
+            .map((v) => ({
+              id: v.id,
+              name: v.name,
+              value: formatHomeReading(v.reading, o.locale),
+              differs: v.compare === 'differs' ? words(o).device.differsFromHa : null,
+            })),
+          controls: ctx
+            ? homeValueControlRows(
+                energy.victron.values,
+                {
+                  id: energy.victron.device,
+                  name: formatHomeMaker('victron', o.locale),
+                  kind: 'energy',
+                  maker: 'victron',
+                },
+                ctx,
+                o,
+              )
+            : [],
         }
       : null,
     charger: energy.charger
@@ -1039,7 +1091,7 @@ export function homeEnergyView(
         off: Math.round(s.watts) === 0,
       })),
     },
-    readGently: fill(w.readGently, {
+    readGently: fill(ctx?.switching ? w.readGentlySwitching : w.readGently, {
       list: homeList(
         energy.readEvery.map((r) =>
           fill(w.readGentlyItem, { what: w.readGentlyWhat[r.maker], seconds: r.seconds }),
@@ -1109,7 +1161,7 @@ export function homeCompareDayView(day: CompareDay, o: HomeViewOptions = {}): Ho
 export function homeDifferenceView(d: Difference, o: HomeViewOptions = {}): HomeDifferenceView {
   const w = words(o).compare;
   const when = d.until
-    ? fill(w.span, { from: clock(d.since, o), to: clock(d.until, o) })
+    ? fill(w.span, { from: homeClock(d.since, o), to: homeClock(d.until, o) })
     : fill(w.since, { when: homeSince(d.since, o) });
   return {
     id: d.id,
@@ -1246,12 +1298,14 @@ export interface HomeBoxSettingsRowsView {
 export function homeBoxSettingsRows(
   settings: HomeBoxSettings,
   o: HomeViewOptions = {},
+  /** The Home box switches (1.2): the rows say so. */
+  switching = false,
 ): HomeBoxSettingsRowsView {
   const w = words(o).box;
   const reads = settings.reads.flatMap((r) => {
     switch (r.maker) {
       case 'knx':
-        return [w.readsKnx];
+        return [switching ? w.readsKnxSwitching : w.readsKnx];
       case 'shelly':
         return [w.readsShelly(r.devices)];
       case 'victron':
@@ -1268,7 +1322,7 @@ export function homeBoxSettingsRows(
   const last = settings.backups.last;
   return {
     reads: reads.length ? `${homeList(reads, o.locale)}.` : '',
-    readsNote: w.readsNote,
+    readsNote: switching ? w.readsNoteSwitching : w.readsNote,
     updates:
       u.state === 'available' && u.available
         ? fill(w.updateAvailable, { version: u.available })
@@ -1282,6 +1336,6 @@ export function homeBoxSettingsRows(
       ? fill(w.backupLast, { when: homeSince(last.at, o), size: formatHomeBytes(last.bytes, o.locale) })
       : w.backupNone,
     wallScreens: w.wallScreensText,
-    wallScreensNote: w.wallScreensNote,
+    wallScreensNote: switching ? w.wallScreensNoteSwitching : w.wallScreensNote,
   };
 }

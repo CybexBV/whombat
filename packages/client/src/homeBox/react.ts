@@ -14,27 +14,41 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { topics } from '@whombat/core/contracts';
-import type {
-  BoxHandle,
-  BoxStatus,
-  Compare,
-  DeviceId,
-  DifferenceId,
-  HomeBackups,
-  HomeBoxSettings,
-  HomeCallInput,
-  HomeCallName,
-  ImportFrom,
-  Mapping,
-  Overview,
-  PreviewId,
-  RoomId,
-  SourceSettings,
+import {
+  type BoxHandle,
+  type BoxStatus,
+  type Compare,
+  type ControlValue,
+  type DeviceId,
+  type DifferenceId,
+  type HomeBackups,
+  type HomeBoxSettings,
+  type HomeCallInput,
+  type HomeCallName,
+  type ImportFrom,
+  type LastSet,
+  type Mapping,
+  type Overview,
+  type PreviewId,
+  type Reading,
+  type RoomId,
+  type SourceSettings,
+  type ValueId,
+  wantedReading,
 } from '@whombat/home-api';
-import { clearHomeBoxCache } from '../query/homeBox';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { patchLiveEndpoint } from '../query/cache';
+import { clearHomeBoxCache, patchHomePause, patchHomeValue } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
 import { useSubscription } from '../react/realtime';
 import type { ChunkSource, UploadStreamOptions } from '../session/types';
+import {
+  HomeControlPacer,
+  type HomeControlRefusal,
+  type HomeControlSend,
+  type HomeControlTarget,
+  homeStep,
+} from './control';
 import { type HomeBoxApi, HomeBoxError, homeBoxErrorCode } from './index';
 
 /** Endpoint-shaped cache key for any Home call (`['whombat', 'homeBox', { call }, input]`). */
@@ -402,5 +416,248 @@ export function useHomeShadowWeek(api: HomeBoxApi | null, enabled = true) {
     enabled: api !== null && enabled,
     retry: retryReadOnce,
     staleTime: 60_000,
+  });
+}
+
+/* From Home API 1.2: control ------------------------------------------------------------------------------------- */
+
+interface RefusalEntry {
+  refusal: HomeControlRefusal;
+  until: number;
+}
+
+/** How long a refusal stays under its value when nothing else happens to it. */
+const REFUSAL_SHOWN_MS = 20_000;
+
+/** The refusals this app got, kept per query client (so per Whombat) and only in memory. */
+class RefusalStore {
+  private entries = new Map<ValueId, RefusalEntry>();
+  private snapshot: ReadonlyMap<string, HomeControlRefusal> = new Map();
+  private readonly listeners = new Set<() => void>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  get = () => this.snapshot;
+
+  set(value: ValueId, refusal: HomeControlRefusal): void {
+    this.entries.set(value, { refusal, until: Date.now() + REFUSAL_SHOWN_MS });
+    this.changed();
+  }
+
+  clear(value: ValueId): void {
+    if (this.entries.delete(value)) this.changed();
+  }
+
+  private changed(): void {
+    const now = Date.now();
+    for (const [k, e] of this.entries) if (e.until <= now) this.entries.delete(k);
+    this.snapshot = new Map([...this.entries].map(([k, e]) => [k, e.refusal]));
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const next = Math.min(...[...this.entries.values()].map((e) => e.until));
+    if (Number.isFinite(next)) this.timer = setTimeout(() => this.changed(), Math.max(0, next - now));
+    for (const l of this.listeners) l();
+  }
+}
+
+const refusalStores = new WeakMap<QueryClient, RefusalStore>();
+function refusalStore(qc: QueryClient): RefusalStore {
+  let store = refusalStores.get(qc);
+  if (!store) {
+    store = new RefusalStore();
+    refusalStores.set(qc, store);
+  }
+  return store;
+}
+
+/** The refusals this app got for its controls, by value id: shown in a word under the value. */
+export function useHomeControlRefusals(): ReadonlyMap<string, HomeControlRefusal> {
+  const store = refusalStore(useQueryClient());
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
+/** Whether a call failed on the way (a dropped session) rather than being answered: then it goes once more. */
+function lostOnTheWay(error: unknown): boolean {
+  return !(error instanceof HomeBoxError);
+}
+
+/** The set a tap on minus or plus shows before it goes: the request is made when it is sent. */
+const STEPPING = 'stepping-tap';
+
+const isMoving = (set: LastSet | null | undefined) => set?.state === 'waiting' || set?.state === 'on_its_way';
+
+/**
+ * Controls from the Home section (Home API 1.2): `tap` a switch, a choice or Stop, `drag` and `release` a slider,
+ * `step` minus or plus. Every control is paced (`HomeControlPacer`), shows waiting on every page that shows its value
+ * until the device reports it, and is sent again with the same request id after a lost answer. A refusal is said under
+ * the value (`useHomeControlRefusals`); `paused` also tells every page that control is paused. `me` is the person's name
+ * on this Whombat, as the Home box writes who set a value.
+ */
+export function useHomeControl(api: HomeBoxApi | null, me: string | null | undefined) {
+  const qc = useQueryClient();
+  const store = refusalStore(qc);
+  const meRef = useRef(me);
+  meRef.current = me;
+  const apiRef = useRef(api);
+  apiRef.current = api;
+
+  // What a value's set was before taps on minus or plus began showing their figure, to go back to on a refusal.
+  const beforeSteps = useRef(new Map<ValueId, LastSet | null | undefined>());
+
+  const waitFor = useCallback(
+    (target: HomeControlTarget, value: ControlValue, request: string) => {
+      const wanted = wantedReading(target.range, value);
+      if (!wanted) return undefined;
+      let before: LastSet | null | undefined;
+      patchHomeValue(qc, target.value, (v) => {
+        const stepping = v.lastSet?.request === STEPPING;
+        before = stepping ? beforeSteps.current.get(target.value) : v.lastSet;
+        if (request === STEPPING && !stepping) beforeSteps.current.set(target.value, v.lastSet);
+        if (request !== STEPPING) beforeSteps.current.delete(target.value);
+        return {
+          ...v,
+          lastSet: {
+            request,
+            by: { who: 'person', name: meRef.current || '—' },
+            at: new Date().toISOString(),
+            wanted,
+            state: 'waiting',
+          },
+        };
+      });
+      return before;
+    },
+    [qc],
+  );
+
+  const send = useCallback(
+    async ({ target, value, request }: HomeControlSend) => {
+      const current = apiRef.current;
+      if (!current) return;
+      const before = waitFor(target, value, request);
+      // Only this request's own set is taken back or moved on: a newer tap owns the value by then.
+      const ownSet = (fn: (set: LastSet) => LastSet | null | undefined) =>
+        patchHomeValue(qc, target.value, (v) =>
+          v.lastSet?.request === request ? { ...v, lastSet: fn(v.lastSet) } : v,
+        );
+      const input = { device: target.device, control: target.control, value, request };
+      try {
+        let out: Awaited<ReturnType<HomeBoxApi['call']>>;
+        try {
+          out = await current.call('control', input);
+        } catch (error) {
+          if (!lostOnTheWay(error)) throw error;
+          out = await current.call('control', input);
+        }
+        const answer = out as {
+          request: string;
+          outcome: 'confirmed' | 'on_its_way';
+          reading: Reading | null;
+          at: string;
+        };
+        patchHomeValue(qc, target.value, (v) => {
+          const reading = answer.reading ?? v.reading;
+          const moved = JSON.stringify(reading) !== JSON.stringify(v.reading);
+          const set =
+            v.lastSet?.request === answer.request && isMoving(v.lastSet)
+              ? {
+                  ...v.lastSet,
+                  state: answer.outcome === 'confirmed' ? ('confirmed' as const) : ('on_its_way' as const),
+                }
+              : v.lastSet;
+          return { ...v, reading, since: moved ? answer.at : v.since, lastSet: set };
+        });
+        if (target.range.kind === 'state' && value === 'stop') settleDevice(qc, target.device);
+      } catch (error) {
+        const e = error instanceof HomeBoxError ? error.error : null;
+        if (e?.code === 'not_confirmed') {
+          ownSet((set) => ({ ...set, state: 'not_confirmed', at: e.sentAt }));
+          return;
+        }
+        ownSet(() => before ?? null);
+        if (e?.code === 'paused') {
+          store.set(target.value, 'paused');
+          patchHomePause(qc, { paused: true, since: e.since, by: e.by });
+        } else if (e?.code === 'unreachable') {
+          store.set(target.value, 'no_answer');
+        } else {
+          store.set(target.value, 'failed');
+        }
+      }
+    },
+    [qc, store, waitFor],
+  );
+
+  const pacer = useMemo(() => new HomeControlPacer((s) => void send(s)), [send]);
+  useEffect(() => () => pacer.dispose(), [pacer]);
+
+  return useMemo(
+    () => ({
+      tap(target: HomeControlTarget, value: ControlValue) {
+        store.clear(target.value);
+        pacer.tap(target, value);
+      },
+      drag(target: HomeControlTarget, value: number) {
+        store.clear(target.value);
+        pacer.drag(target, value);
+      },
+      release(target: HomeControlTarget, value: number) {
+        store.clear(target.value);
+        pacer.release(target, value);
+      },
+      /** Minus or plus from what shows now: the figure shows waiting at once, and goes after 0.6 s. */
+      step(target: HomeControlTarget, from: number, by: -1 | 1) {
+        if (target.range.kind !== 'number') return;
+        store.clear(target.value);
+        const pending = pacer.pendingStep(target.value);
+        const next = homeStep(target.range, typeof pending === 'number' ? pending : from, by);
+        waitFor(target, next, STEPPING);
+        pacer.step(target, next);
+      },
+    }),
+    [pacer, store, waitFor],
+  );
+}
+
+/** A blind stopped: its sets that were still on their way are done, wherever it stopped. */
+function settleDevice(qc: QueryClient, device: DeviceId): void {
+  patchLiveEndpoint<unknown>(qc, 'homeBox', (data) => {
+    const json = JSON.stringify(data);
+    if (!json.includes(`"${device}.`)) return data;
+    return JSON.parse(json, (_key, node) =>
+      node &&
+      typeof node === 'object' &&
+      typeof node.id === 'string' &&
+      node.id.startsWith(`${device}.`) &&
+      isMoving(node.lastSet)
+        ? { ...node, lastSet: { ...node.lastSet, state: 'confirmed' } }
+        : node,
+    );
+  });
+}
+
+/** Owners only: whether control is paused (`pause`), for Settings → This Whombat → Whombat Home. */
+export function useHomePause(api: HomeBoxApi | null, enabled = true) {
+  return useQuery({
+    queryKey: homeBoxQueryKey('pause'),
+    queryFn: () => (api as HomeBoxApi).call('pause', {}),
+    enabled: api !== null && enabled,
+    retry: retryReadOnce,
+    staleTime: 30_000,
+  });
+}
+
+/** Owners only: pauses all control at once, or lets it go on (`pause.set`); every page shows it at once. */
+export function useHomePauseSet(api: HomeBoxApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (paused: boolean) => (api as HomeBoxApi).call('pause.set', { paused }),
+    onSuccess: (pause) => patchHomePause(qc, pause),
   });
 }

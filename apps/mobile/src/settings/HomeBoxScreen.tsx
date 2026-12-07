@@ -2,8 +2,8 @@
  * Settings → Whombat Home on the phone (docs/decisions/home.md), the web's page in the phone's language: not paired, a
  * card with **Pair a Home box**, which opens a sheet with the six letters on the Home box's screen (three and three,
  * `KXQ MTR`) while Whombat looks for it on the home network; paired, the Home box's card (its version, who paired it,
- * the link's state, the link with its key, away from home, who sees Home) and **Unpair the Home box**, which says first
- * what goes. The words, the views and the calls are the shared `@whombat/client/home-box`'s. In the demo world the
+ * the link's state, from Home API 1.2 the owners' Control switch that pauses all control at once, the link with its
+ * key, away from home, who sees Home) and **Unpair the Home box**, which says first what goes. The words, the views and the calls are the shared `@whombat/client/home-box`'s. In the demo world the
  * made-up Home box answers (`fixtures/homeBox.ts`), and the sheet says the letters it shows.
  */
 import { type RouteProp, useRoute } from '@react-navigation/native';
@@ -17,6 +17,7 @@ import {
   homeBoxSettingsRows,
   homeBoxWaitingLabel,
   homeBoxWords,
+  homeControlSettingView,
   homeLettersInput,
   homeLettersReady,
   homeSetupWords,
@@ -25,13 +26,15 @@ import {
 } from '@whombat/client/home-box';
 import { isFakeHomeBoxWorld } from '@whombat/client/home-box/fake';
 import {
-  HOME_BOX_STATUS_KEY,
   useHomeBoxPairing,
   useHomeBoxSettings,
   useHomeBoxStatus,
+  useHomePause,
+  useHomePauseSet,
 } from '@whombat/client/home-box/react';
+import { QUERY_ROOT } from '@whombat/client/query';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, TextInput, View } from 'react-native';
+import { ActivityIndicator, Switch, TextInput, View } from 'react-native';
 import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { toasts } from '../data/toast';
@@ -41,11 +44,14 @@ import { Card, ErrorLine, IconTile } from '../managed/ui';
 import { useHomeBoxApi } from '../managed/useHomeBox';
 import { useAppNavigation } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
+import { useHomeMe } from '../screens/homeBox/controls';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { tint } from '../ui/glanceColors';
 import { House } from '../ui/icons';
 import { Button, StatusDot } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
+import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { HomeBackupsPart, HomeSourcesPart, HomeUnpairedBackups, Part, PartLink } from './HomeBoxSetup';
 import { SettingsPage, usePageWords } from './SettingsPages';
@@ -119,7 +125,8 @@ function useDemoWorld() {
   useEffect(() => {
     if (mode !== 'fixtures' || !isFakeHomeBoxWorld(world)) return;
     demoHomeBox({ owner: me.name, now: clock }).reset(world);
-    void qc.invalidateQueries({ queryKey: HOME_BOX_STATUS_KEY });
+    // Every Home read goes, not only the status: the new world has its own pause, rooms and values.
+    void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
   }, [mode, world, me.name, clock, qc]);
 }
 
@@ -148,8 +155,9 @@ function PairedCard({
   const w = words.page;
   const view = homeBoxCardView(box, { locale: rawLocale, now: clock(), timeZone });
   const settings = useHomeBoxSettings(api);
+  const switching = box.mode === 'switching';
   const rows = settings.data
-    ? homeBoxSettingsRows(settings.data, { locale: rawLocale, now: clock(), timeZone })
+    ? homeBoxSettingsRows(settings.data, { locale: rawLocale, now: clock(), timeZone }, switching)
     : null;
   const [whole, setWhole] = useState(false);
   const chipColor = view.chip.tone === 'ok' ? theme.colors.ok : theme.colors.warn;
@@ -197,6 +205,7 @@ function PairedCard({
           </Text>
         ) : null}
       </View>
+      {switching && owner ? <ControlPart api={api} reachable={box.link.state === 'connected'} /> : null}
       <Part title={w.link}>
         <Text size={14} lh={1.5} color={theme.colors.ink2}>
           {w.linkText}
@@ -274,7 +283,7 @@ function PairedCard({
       ) : null}
       <Part title={w.whoSees}>
         <Text size={14} lh={1.5} color={theme.colors.ink2}>
-          {w.whoSeesText}
+          {switching ? w.whoSeesTextSwitching : w.whoSeesText}
         </Text>
       </Part>
       {rows ? (
@@ -313,6 +322,68 @@ function PairedCard({
         </Text>
       </View>
     </Card>
+  );
+}
+
+/**
+ * The owners' Control row, first in the Home box's card (Home API 1.2): a switch, on while control works and off while
+ * it is paused, that acts at once both ways without asking (it is the stop for when something goes wrong), with what
+ * that means under it. Paused, the row takes the amber of a warning.
+ */
+function ControlPart({ api, reachable }: { api: HomeBoxApi | null; reachable: boolean }) {
+  const { rawLocale } = useI18n();
+  const { timeZone, clock } = useBurrowBase();
+  const theme = useTheme();
+  const me = useHomeMe();
+  const pause = useHomePause(api, reachable);
+  const pauseSet = useHomePauseSet(api);
+  const [problem, setProblem] = useState<string | null>(null);
+  const view = homeControlSettingView(pause.data, me, { locale: rawLocale, now: clock(), timeZone });
+  // While the change goes, the switch stands where it was put.
+  const on = pauseSet.isPending && typeof pauseSet.variables === 'boolean' ? !pauseSet.variables : view.on;
+  const set = (value: boolean) => {
+    setProblem(null);
+    pauseSet.mutate(!value, {
+      onError: (error) => setProblem(homeBoxErrorText(error, { locale: rawLocale })),
+    });
+  };
+  return (
+    <View
+      style={{
+        paddingHorizontal: 16,
+        paddingVertical: 13,
+        gap: 4,
+        borderTopWidth: 1,
+        borderTopColor: theme.colors.line,
+        backgroundColor: view.on ? theme.colors.sel : tint(theme.colors.warn, 0.09),
+      }}
+    >
+      <Text size={14} weight={600} accessibilityRole="header">
+        {view.label}
+      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flex: 1, gap: 2 }} accessibilityLiveRegion="polite">
+          <Text size={14} lh={1.5} color={theme.colors.ink2}>
+            <Text size={14} lh={1.5} weight={600} color={theme.colors.ink}>
+              {view.lead}
+            </Text>
+            {` ${view.text}`}
+          </Text>
+          <Text size={13} lh={1.4} color={theme.colors.mut}>
+            {view.note}
+          </Text>
+        </View>
+        <Switch
+          value={on}
+          onValueChange={set}
+          disabled={!api || !reachable || pause.data === undefined}
+          accessibilityLabel={view.label}
+          accessibilityRole="switch"
+          {...switchColors(theme, on)}
+        />
+      </View>
+      <ErrorLine text={problem} />
+    </View>
   );
 }
 

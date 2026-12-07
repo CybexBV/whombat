@@ -1,7 +1,8 @@
 /**
  * Settings → Whombat Home on the phone, drawn over the demo world's made-up Home box: the letters sheet pairs it, a
  * wrong try says so, and unpairing brings back Pair a Home box. An owner sets what it reads, says the recovery code is
- * written down, restores with it and deletes a kept backup, which stays listed once unpaired. Words from the shared tree.
+ * written down, restores with it and deletes a kept backup, which stays listed once unpaired. At Home API 1.2 the
+ * owner's Control switch comes first and pauses all control at once, and lets it go on again. Words from the shared tree.
  */
 import { homeBoxWords, homeSetupWords } from '@whombat/client/home-box';
 import { FAKE_RECOVERY_CODE } from '@whombat/client/home-box/fake';
@@ -152,6 +153,40 @@ describe('Settings → Whombat Home on the phone', () => {
     await shows(S.backups.unpairedTitle);
     await until(() => deletes().length === 2);
     expect(deletes()).toHaveLength(2);
+    await screen.unmount();
+  });
+
+  it('starts the Home box card with the Control switch, which pauses all control at once and turns it back on', async () => {
+    const demo = demoHomeBox({ owner: 'Mara' });
+    demo.reset('paired');
+    const sent = vi.spyOn(demo.box, 'call');
+    const { screen, until } = await draw();
+    const control = () => screen.all('Switch').find((n) => n.props.accessibilityLabel === W.control.setting);
+    await until(() => control()?.props.disabled === false);
+    expect(control()?.props.value).toBe(true);
+    expect(screen.texts()).toContain(W.control.settingOnNote);
+    // The Control row comes before the link.
+    expect(screen.texts().indexOf(W.control.setting)).toBeLessThan(screen.texts().indexOf(W.page.link));
+    expect(screen.texts()).toContain(W.page.whoSeesTextSwitching);
+
+    await act(async () => {
+      control()?.props.onValueChange(false);
+    });
+    await until(() => screen.texts().includes(W.control.settingPausedNote));
+    expect(sent.mock.calls.map(([c]) => c)).toContainEqual(
+      expect.objectContaining({ call: 'pause.set', input: { paused: true } }),
+    );
+    expect(control()?.props.value).toBe(false);
+
+    await act(async () => {
+      control()?.props.onValueChange(true);
+    });
+    await until(() => screen.texts().includes(W.control.settingOnNote));
+    expect(sent.mock.calls.map(([c]) => c)).toContainEqual(
+      expect.objectContaining({ call: 'pause.set', input: { paused: false } }),
+    );
+    expect(control()?.props.value).toBe(true);
+    sent.mockRestore();
     await screen.unmount();
   });
 });

@@ -1,11 +1,13 @@
 /**
  * A room of Whombat Home on the phone (Whombat Home's design reference, room at phone width): its name with its floor,
  * its devices' count and the Home box's state, four tiles (temperature, humidity, lights, power), then its devices by
- * group (Lights, Blinds, Climate, Sensors, Power), each row opening the device, and the quiet line that Home only
- * watches. Kept current by the Home box's live messages while open.
+ * group (Lights, Blinds, Climate, Sensors, Power), each row opening the device, and the quiet line of what Home does
+ * with them. While the Home box switches (1.2), a row's name opens the device and its controls sit beside it
+ * (`controls.tsx`), and while an owner paused control the page starts with the pause card. Kept current by the Home
+ * box's live messages while open.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { homeBoxWords, homeHeaderView, homeRoomPageView } from '@whombat/client/home-box';
+import { homeBoxWords, homeHeaderView, homeRoomPageView, homeSectionNote } from '@whombat/client/home-box';
 import { useHomeRoom } from '@whombat/client/home-box/react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useI18n } from '../../i18n';
@@ -13,9 +15,10 @@ import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
-import { Eye } from '../../ui/icons';
+import { Eye, Info } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
 import { useBottomRoom } from '../../ui/screenBottom';
+import { HomeDeviceRow, HomePauseCard, useHomeControls } from './controls';
 import {
   HOME_GROUP_ICONS,
   HOME_SIDE,
@@ -44,7 +47,8 @@ export function HomeRoomScreen({ navigation, route }: Props) {
   useHomeLive(here);
   const box = here.box;
   const room = useHomeRoom(here.api, route.params.room, box !== null);
-  const view = box && room.data ? homeRoomPageView(room.data, o) : null;
+  const { ctx, controls, card } = useHomeControls(here, o);
+  const view = box && room.data ? homeRoomPageView(room.data, o, ctx) : null;
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'));
 
   return (
@@ -92,6 +96,7 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                 header={homeHeaderView(box, null, o)}
               />
             </View>
+            <HomePauseCard card={card} onSettings={() => navigation.navigate('SettingsHomeBox')} />
             <HomeUnreachableLine box={box} o={o} />
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
             {[...view.columns[0], ...view.columns[1]].map((group) => (
@@ -102,24 +107,35 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                   title={group.title}
                   sub={group.sub}
                 />
-                {group.rows.map((row, i) => (
-                  <HomeRow
-                    key={row.id}
-                    first={i === 0}
-                    name={row.name}
-                    where={row.where}
-                    note={row.differs ? w.room.differsFromHa : null}
-                    noteWarn
-                    value={row.value}
-                    valueSub={row.sub}
-                    off={row.off}
-                    warn={row.differs}
-                    onPress={() => navigation.push('HomeDevice', { device: row.id, back: view.name })}
-                  />
-                ))}
+                {group.rows.map((row, i) =>
+                  ctx.switching ? (
+                    <HomeDeviceRow
+                      key={row.id}
+                      first={i === 0}
+                      row={row}
+                      controls={controls}
+                      differsNote={w.room.differsFromHa}
+                      onOpen={() => navigation.push('HomeDevice', { device: row.id, back: view.name })}
+                    />
+                  ) : (
+                    <HomeRow
+                      key={row.id}
+                      first={i === 0}
+                      name={row.name}
+                      where={row.where}
+                      note={row.differs ? w.room.differsFromHa : null}
+                      noteWarn
+                      value={row.value}
+                      valueSub={row.sub}
+                      off={row.off}
+                      warn={row.differs}
+                      onPress={() => navigation.push('HomeDevice', { device: row.id, back: view.name })}
+                    />
+                  ),
+                )}
               </HomeCard>
             ))}
-            <HomeQuietLine icon={Eye} text={w.section.shadowNote} />
+            <HomeQuietLine icon={ctx.switching ? Info : Eye} text={homeSectionNote(ctx.switching, o)} />
           </>
         )}
       </ScrollView>

@@ -2,10 +2,12 @@
 
 import {
   type HomeViewOptions,
+  homeChargerControls,
   homeChartScale,
   homeDay,
   homeEnergyView,
   homeList,
+  homeSectionNote,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
 import { Battery, Car, Info, Plug, Sun } from 'lucide-react';
@@ -14,6 +16,7 @@ import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import styles from './HomeSection.module.css';
+import { useHomeControls, ValueControlRow } from './homeControls';
 import {
   type ChartLine,
   DayChart,
@@ -32,6 +35,7 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
   const { homeBox } = useAppServices();
   const q = useHomeEnergy(homeBox);
   const [allVictron, setAllVictron] = useState(false);
+  const { ctx } = useHomeControls();
   const e = q.data;
   // The rooms the Victron GX and the car charger hang in, from their own pages, as the design writes them.
   const victron = useHomeDevice(homeBox, e?.victron?.device ?? null);
@@ -48,7 +52,10 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
     e,
     { victron: victron.data?.device.roomName ?? null, charger: charger.data?.device.roomName ?? null },
     o,
+    ctx,
   );
+  // The car charger's controls come from its own page, which says what it may be set to.
+  const chargerControls = charger.data ? homeChargerControls(charger.data, ctx, o) : [];
   const victronRows = view.victron ? (allVictron ? view.victron.rows : view.victron.rows.slice(0, 5)) : [];
   const flowLines: ChartLine[] = flows.data
     ? flows.data.series.flatMap((s) => {
@@ -165,6 +172,9 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
                   </div>
                 </div>
               ))}
+              {view.victron.controls.map((r, i) => (
+                <ValueControlRow key={r.id} row={r} first={i === 0 && victronRows.length === 0} />
+              ))}
             </section>
           ) : null}
         </div>
@@ -183,13 +193,31 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
                   <span className={cx(styles.chip, styles.chipPlain)}>{view.charger.chip}</span>
                 </div>
               </div>
-              <div className={cx(styles.lr, styles.plainName, styles.first)}>
-                <div className={styles.tx}>
-                  <b>{view.charger.line}</b>
-                  {view.charger.last ? <small>{view.charger.last}</small> : null}
+              {chargerControls.length ? (
+                chargerControls.map((r, i) =>
+                  r.control.kind === 'switch' ? (
+                    // Charging on and off says it as the card does: charging or not, the last charge, the watts.
+                    <ValueControlRow
+                      key={r.id}
+                      row={r}
+                      first={i === 0}
+                      sub={view.charger?.last ?? null}
+                      value={view.charger?.line ?? null}
+                      valueSub={view.charger?.watts ?? null}
+                    />
+                  ) : (
+                    <ValueControlRow key={r.id} row={r} first={i === 0} />
+                  ),
+                )
+              ) : (
+                <div className={cx(styles.lr, styles.plainName, styles.first)}>
+                  <div className={styles.tx}>
+                    <b>{view.charger.line}</b>
+                    {view.charger.last ? <small>{view.charger.last}</small> : null}
+                  </div>
+                  <div className={styles.val}>{view.charger.watts}</div>
                 </div>
-                <div className={styles.val}>{view.charger.watts}</div>
-              </div>
+              )}
             </section>
           ) : null}
           {view.shellys.rows.length ? (
@@ -223,6 +251,7 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
         </div>
       </div>
       <ShadowLine text={view.readGently} icon={Info} />
+      {ctx.switching ? <ShadowLine text={homeSectionNote(true, o)} icon={Info} /> : null}
     </>
   );
 }

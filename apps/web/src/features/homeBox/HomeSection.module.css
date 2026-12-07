@@ -596,6 +596,18 @@ a.lr:hover,
   white-space: nowrap;
 }
 
+/* A value Home may send: “Sends” beside its name in the source table. */
+.sends {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-tag);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
 .tfoot {
   display: flex;
   justify-content: space-between;

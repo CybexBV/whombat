@@ -370,11 +370,16 @@ describe('HomeBoxService end-to-end TCP pairing, key pinning, unpair and re-pair
           widgetAskers.push(frame.asker);
           return { ok: true, output: WIDGET_EXAMPLES[0].view };
         }
+        if (frame.call === 'control' || frame.call === 'pause.set') {
+          controlAskers.push({ call: frame.call, asker: frame.asker });
+          return { ok: true, output: CALL_EXAMPLES[frame.call].output };
+        }
         return { ok: false, error: { code: 'unknown_call', call: frame.call } };
       },
     });
     boxes.push(box);
     const widgetAskers: unknown[] = [];
+    const controlAskers: Array<{ call: string; asker: unknown }> = [];
 
     const owner = makeOwnerPrincipal();
     const member = makeMemberPrincipal();
@@ -463,6 +468,34 @@ describe('HomeBoxService end-to-end TCP pairing, key pinning, unpair and re-pair
       input: {},
     });
     expect(memberSettings).toEqual({ ok: false, api: HOME_API, error: { code: 'owners_only' } });
+
+    // Everyone may switch: a member's control goes to the Home box as theirs, with their role, so the Home box writes
+    // who set it. Pausing all control is an owner's: a member's never reaches the Home box.
+    const memberControl = await svc.handleCall(member, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'control',
+      input: CALL_EXAMPLES.control.input,
+    });
+    expect(memberControl.ok).toBe(true);
+    const memberPause = await svc.handleCall(member, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'pause.set',
+      input: { paused: true },
+    });
+    expect(memberPause).toEqual({ ok: false, api: HOME_API, error: { code: 'owners_only' } });
+    const ownerPause = await svc.handleCall(owner, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'pause.set',
+      input: { paused: true },
+    });
+    expect(ownerPause.ok).toBe(true);
+    expect(controlAskers).toEqual([
+      { call: 'control', asker: expect.objectContaining({ who: 'person', name: 'Bram', role: 'member' }) },
+      { call: 'pause.set', asker: expect.objectContaining({ who: 'person', name: 'Mara', role: 'owner' }) },
+    ]);
 
     // A screen's Home widget is asked as one of Whombat's screens, locked, never as a person.
     const widget = await svc.screenWidget('homebox:room:kitchen', 'en');

@@ -27,6 +27,9 @@ export const KeyboardAvoidingView = host('KeyboardAvoidingView');
 export const Clipboard = { setString: () => {} };
 export const Alert = { alert: () => {} };
 
+/** Fingers don't move in a test: a slider is moved through its accessibility actions instead. */
+export const PanResponder = { create: () => ({ panHandlers: {} }) };
+
 type PressState = { pressed: boolean; hovered: boolean };
 
 /** Drawn as it looks at rest: `style` and `children` may be functions of the press state. */

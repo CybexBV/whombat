@@ -22,7 +22,7 @@ import {
   type ImportFrom,
   type ImportPreview,
 } from '@whombat/client/home-box';
-import { useHomeBoxSettings, useHomeBringIn } from '@whombat/client/home-box/react';
+import { useHomeBoxSettings, useHomeBoxStatus, useHomeBringIn } from '@whombat/client/home-box/react';
 import { Info, Layers, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
@@ -76,6 +76,8 @@ function BringIn({ o }: { o: HomeViewOptions }) {
   const toast = useToast();
   const navigate = useNavigate();
   const settings = useHomeBoxSettings(homeBox);
+  const status = useHomeBoxStatus(homeBox).data;
+  const switching = status?.paired === true && status.mode === 'switching';
   const { upload, preview, commit } = useHomeBringIn(homeBox, useOpenBurrow());
   const hasHa = settings.data ? settings.data.homeAssistant !== null : false;
   // This Home Assistant is chosen at first when this Whombat has a connection to one (as `settings` says).
@@ -146,7 +148,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
   ) : null;
 
   if (preview.data && readFrom) {
-    const view = homeImportPreviewView(preview.data, readFrom, o);
+    const view = homeImportPreviewView(preview.data, readFrom, { ...o, switching });
     const previewId = preview.data.preview;
     return (
       <>

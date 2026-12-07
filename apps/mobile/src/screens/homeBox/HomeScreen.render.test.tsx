@@ -1,20 +1,25 @@
 /**
  * Home on the phone, drawn over the demo world's made-up Home box: the place shows only while a Home box is paired,
- * Rooms shows its rooms and the quiet line that Home only watches, a live value changes what is shown at once, and
- * unpairing takes the place and everything the page showed of the home away.
+ * Rooms shows its rooms and the quiet line of what Home does, a live value changes what is shown at once, and
+ * unpairing takes the place and everything the page showed of the home away. At Home API 1.2 a room's rows carry their
+ * controls: a tap sends and shows waiting until the device reports, and while an owner paused control every control is
+ * greyed under the pause card (owners get its Settings button, members don't).
  */
 import { homeBoxWords, homeSetupWords } from '@whombat/client/home-box';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
+import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
 import { homeFill } from '../../data/homeSection';
 import { sheetPlaces } from '../../data/places';
+import { RoleContext, type RoleView } from '../../data/role';
 import { demoHomeBox } from '../../fixtures/homeBox';
 import { useHomeHere } from '../../managed/useHomeBox';
 import { renderOnPhone } from '../../test/render';
 import { Text } from '../../theme/Text';
+import { HomeRoomScreen } from './HomeRoomScreen';
 import { HomeScreen } from './HomeScreen';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -103,7 +108,8 @@ describe('Home on the phone', () => {
     const texts = () => screen.texts();
     expect(texts()).toContain(W.section.connected);
     expect(texts()).toContain('Kitchen');
-    expect(texts()).toContain(W.section.shadowNote);
+    // The made-up Home box speaks 1.2 and switches: the closing line says so.
+    expect(texts()).toContain(W.control.switchNote);
     const kitchenOn = homeFill(W.room.lightsOn, { on: 3, of: 4 });
     expect(texts()).toContain(kitchenOn);
     expect(screen.buttons().some((b) => b.label.startsWith('Kitchen,'))).toBe(true);
@@ -120,7 +126,7 @@ describe('Home on the phone', () => {
     expect(places()).not.toContain('home');
     expect(texts()).toContain(W.section.notPairedTitle);
     expect(texts()).not.toContain('Kitchen');
-    expect(texts()).not.toContain(W.section.shadowNote);
+    expect(texts()).not.toContain(W.control.switchNote);
     await screen.unmount();
   });
 
@@ -170,5 +176,130 @@ describe('Home on the phone', () => {
       ?.press();
     expect(navigation.push).toHaveBeenCalledWith('HomeMapping', expect.anything());
     await screen.unmount();
+  });
+});
+
+const MEMBER: RoleView = { role: 'member', access: null, admin: false };
+
+/** The Kitchen, as its owner or a member opens it. */
+async function drawKitchen(role?: RoleView) {
+  const navigation = {
+    canGoBack: () => true,
+    goBack: vi.fn(),
+    navigate: vi.fn(),
+    push: vi.fn(),
+  } as unknown as ComponentProps<typeof HomeRoomScreen>['navigation'];
+  const page = (
+    <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
+      <HomeRoomScreen
+        navigation={navigation}
+        route={{ key: 'room', name: 'HomeRoom', params: { room: 'kitchen' } }}
+      />
+    </BurrowProvider>
+  );
+  const screen = await renderOnPhone(
+    role ? <RoleContext.Provider value={role}>{page}</RoleContext.Provider> : page,
+    {
+      inner: createFixtureFetch(),
+    },
+  );
+  // The made-up Home box answers a few turns later, and a light reports back after a moment.
+  const until = async (check: () => boolean, ms = 3000) => {
+    for (let waited = 0; waited < ms && !check(); waited += 50)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+  };
+  await until(() => screen.texts().includes('Kitchen'));
+  const switches = () => screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'switch');
+  const switchNamed = (name: string) => switches().find((n) => n.props.accessibilityLabel === name);
+  const sliders = () => screen.all('View').filter((n) => n.props.accessibilityRole === 'adjustable');
+  return { screen, navigation, until, switches, switchNamed, sliders };
+}
+
+const disabled = (n: ReactTestInstance | undefined) => n?.props.disabled === true;
+
+describe('Home’s controls on the phone', () => {
+  it('draws a switch for a light and a slider for a blind; a tap sends and waits for the device', async () => {
+    const demo = demoHomeBox({ owner: 'Mara' });
+    demo.reset('paired');
+    const sent = vi.spyOn(demo.box, 'call');
+    const { screen, until, switchNamed, sliders } = await drawKitchen();
+    const texts = () => screen.texts();
+    expect(texts()).toContain(W.control.switchNote);
+    expect(switchNamed('Ceiling')?.props.accessibilityState?.checked).toBe(true);
+    expect(sliders().map((n) => n.props.accessibilityLabel)).toEqual(
+      expect.arrayContaining([
+        homeFill(W.control.brightness, { name: 'Ceiling' }),
+        homeFill(W.control.howFarClosed, { name: 'Garden blind' }),
+      ]),
+    );
+    // A blind has its Stop; a thermostat its minus and plus.
+    expect(screen.buttons().some((b) => b.label === homeFill(W.control.stop, { name: 'Garden blind' }))).toBe(
+      true,
+    );
+    expect(
+      screen.buttons().some((b) => b.label === homeFill(W.control.raise, { what: W.control.setPoint })),
+    ).toBe(true);
+
+    // The dining table's light is off: a tap asks for on, shows waiting at once, and the light reports back.
+    const table = switchNamed('Dining table');
+    expect(table?.props.accessibilityState?.checked).toBe(false);
+    await act(async () => {
+      table?.props.onPress?.({});
+    });
+    const control = sent.mock.calls.find(([c]) => (c as { call?: string }).call === 'control')?.[0] as {
+      input: { device: string; control: string; value: unknown };
+    };
+    expect(control.input).toMatchObject({ device: 'kitchen-dining-table', control: 'on', value: true });
+    expect(texts()).toContain(W.control.waiting);
+    expect(switchNamed('Dining table')?.props.accessibilityState).toMatchObject({
+      checked: false,
+      busy: true,
+    });
+    await until(() => switchNamed('Dining table')?.props.accessibilityState?.checked === true);
+    expect(switchNamed('Dining table')?.props.accessibilityState).toMatchObject({
+      checked: true,
+      busy: false,
+    });
+
+    // A screen reader moves the blind a step, which sends as a let-go would.
+    const blind = sliders().find(
+      (n) => n.props.accessibilityLabel === homeFill(W.control.howFarClosed, { name: 'Garden blind' }),
+    );
+    await act(async () => {
+      blind?.props.onAccessibilityAction?.({ nativeEvent: { actionName: 'increment' } });
+    });
+    expect(
+      sent.mock.calls.some(
+        ([c]) =>
+          (c as { call?: string; input?: { device?: string } }).call === 'control' &&
+          (c as { input: { device: string } }).input.device === 'kitchen-blind',
+      ),
+    ).toBe(true);
+    sent.mockRestore();
+    await screen.unmount();
+  });
+
+  it('while paused, greys every control under the pause card; owners get Settings, members don’t', async () => {
+    demoHomeBox({ owner: 'Mara' }).reset('paused');
+    const owner = await drawKitchen();
+    await owner.until(() => owner.screen.texts().includes(W.control.pausedTitle));
+    expect(owner.screen.texts()).toContain(W.control.pausedTitle);
+    expect(owner.switches().length).toBeGreaterThan(0);
+    expect(owner.switches().every(disabled)).toBe(true);
+    expect(owner.switches()[0]?.props.accessibilityHint).toBe(W.control.greyedPaused);
+    expect(owner.sliders().every((n) => n.props.accessibilityState?.disabled === true)).toBe(true);
+    const settings = owner.screen.buttons().find((b) => b.label === W.control.settings);
+    await settings?.press();
+    expect(owner.navigation.navigate).toHaveBeenCalledWith('SettingsHomeBox');
+    await owner.screen.unmount();
+
+    const member = await drawKitchen(MEMBER);
+    await member.until(() => member.screen.texts().includes(W.control.pausedTitle));
+    expect(member.screen.texts()).toContain(W.control.pausedTitle);
+    expect(member.screen.buttons().some((b) => b.label === W.control.settings)).toBe(false);
+    expect(member.switches().every(disabled)).toBe(true);
+    await member.screen.unmount();
   });
 });

@@ -3,16 +3,16 @@
  * fifth across the card), each floor with its rooms as cards (the name, its temperature in mono, what stands out:
  * lights in the lit orange while on, blinds, humidity, someone here, power, a door or window, a value that differs in
  * amber), the devices in no room as one row that opens Devices, for an owner Bring in from Home Assistant, and the
- * quiet line that Home only watches.
+ * quiet line of what Home does with the devices (it only watches, or from 1.2 it switches them).
  */
 import {
   type HomeFactView,
   type HomeRoomCardView,
   type HomeTarget,
   type HomeViewOptions,
-  homeBoxWords,
   homeFloorsView,
   homeNoRoomView,
+  homeSectionNote,
   homeSetupWords,
   type Overview,
   overviewTiles,
@@ -20,7 +20,7 @@ import {
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Download, Eye, Layers } from '../../ui/icons';
+import { Download, Eye, Info, Layers } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import {
   HOME_FACT_ICONS,
@@ -36,6 +36,7 @@ export function RoomsTab({
   overview,
   open,
   onBringIn,
+  switching = false,
   o,
 }: {
   /** The `overview` read (its data, whether it failed, and reading it again). */
@@ -43,9 +44,10 @@ export function RoomsTab({
   open: (to: HomeTarget) => void;
   /** Bring in from Home Assistant, for an owner. */
   onBringIn?: () => void;
+  /** The Home box switches (1.2): the closing line says so. */
+  switching?: boolean;
   o: HomeViewOptions;
 }) {
-  const w = homeBoxWords(o.locale);
   const data = overview.data;
   if (!data) return <HomeReading failed={overview.isError} onRetry={() => void overview.refetch()} />;
   const floors = homeFloorsView(data, o);
@@ -77,7 +79,7 @@ export function RoomsTab({
           <HomeLinkRow icon={Download} title={homeSetupWords(o.locale).bringIn.menu} onPress={onBringIn} />
         </View>
       ) : null}
-      <HomeQuietLine icon={Eye} text={w.section.shadowNote} />
+      <HomeQuietLine icon={switching ? Info : Eye} text={homeSectionNote(switching, o)} />
     </>
   );
 }
