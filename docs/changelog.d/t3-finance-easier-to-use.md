@@ -22,8 +22,11 @@
 - Finance's Overview shows what is yours to spend, what to keep aside for tax (with a rough estimate until your tax
   bill arrives), what is coming in and how far each business is complete, with Why? explaining the sum. It names a
   business or account without bank statements that isn't counted yet, and shows the balance's date when it's old.
-- Reports opens in four views, with a Ready for your accountant checklist and a visible Download package button; it
-  also says how many bookings' VAT is only a guess for your accountant to check.
+- Reports opens in four views, with a checklist of what's left before your return (Ready for your accountant, or
+  Ready to file when you keep the books yourself) and a visible Download package button; it also says how many
+  bookings' VAT is only a guess for your accountant to check.
+- A business whose books start partway through a VAT quarter can mark that quarter filed; Whombat no longer asks for
+  bank statements from before its books began.
 - Finance opens with a four-step setup guide: your business, where invoices arrive, your bank and your starting
   figures, with a ready email to your accountant or, when you keep the books yourself, what to import. Your books
   start the day after your accountant finished, and Whombat sets up the standard categories itself.
