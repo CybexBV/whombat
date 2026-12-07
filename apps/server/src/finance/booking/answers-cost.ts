@@ -1,7 +1,8 @@
 /**
  * The cost answers on a money-out bank line, *Receipt lost* and *No receipt for this kind* (session minor 68): the
  * accounts the owner picks from (cost accounts open on the line's day, never a balance account), the one to start with
- * (where this party's bookings usually go), and the account a draft books on. The double
+ * (where this party's bookings usually go, else the category Whombat's list of suppliers gives it), and the account a
+ * draft books on. The double
  * check on costs (`pairs.ts`) holds such a draft like any cost booking, so a receipt or invoice of the same party with
  * its amount is never counted twice. Shared by `finance.bankAnswers` and `finance.bankAnswer`.
  */
@@ -9,7 +10,9 @@ import { type BankAnswerChoice, COST_ANSWER_ACCOUNTS_MAX } from '@whombat/core';
 import {
   type CostAnswer,
   type CostAnswerChartAccount,
+  choiceAccountIn,
   costAnswerAccounts,
+  likelyCostOf,
   normalizeIban,
 } from '@whombat/core/finance';
 import { and, asc, eq, type SQL, sql } from 'drizzle-orm';
@@ -25,6 +28,11 @@ export interface CostAnswerSetup {
   accounts: CostAnswerChartAccount[];
   /** Where this party's bookings usually go, when that is one of `accounts`. */
   preferred: CostAnswerChartAccount | null;
+  /**
+   * Without one, the account of the category Whombat's list gives this supplier (hosting for a domain registrar), when
+   * the chart has it among `accounts`. Only shown to start at: an answer that names no account never books on it.
+   */
+  guess: CostAnswerChartAccount | null;
 }
 
 /**
@@ -63,12 +71,22 @@ export async function readCostAnswerSetup(
   db: Reader,
   burrowId: string,
   adminId: string,
-  line: { bookingDate: string; counterpartyIban: string | null; counterpartyName: string | null },
+  line: {
+    bookingDate: string;
+    counterpartyIban: string | null;
+    counterpartyName: string | null;
+    /** The bank's words, where a card payment names its shop; a booking that only checks the account leaves them out. */
+    description?: string | null;
+  },
   chart: readonly CostAnswerChartAccount[],
 ): Promise<CostAnswerSetup> {
   const usual = await usualAccountCode(db, burrowId, adminId, line);
   const accounts = costAnswerAccounts(chart, line.bookingDate);
-  return { accounts, preferred: accounts.find((a) => a.code === usual) ?? null };
+  const preferred = accounts.find((a) => a.code === usual) ?? null;
+  const likely = preferred
+    ? null
+    : likelyCostOf({ counterpartyName: line.counterpartyName, description: line.description ?? null });
+  return { accounts, preferred, guess: likely ? choiceAccountIn(accounts, likely) : null };
 }
 
 /**
@@ -77,22 +95,25 @@ export async function readCostAnswerSetup(
  * start with stays and the last others give way.
  */
 export function costAnswerChoice(answer: CostAnswer, setup: CostAnswerSetup): BankAnswerChoice {
-  const { preferred } = setup;
+  const start = setup.preferred ?? setup.guess;
   let shown = setup.accounts;
   if (shown.length > COST_ANSWER_ACCOUNTS_MAX) {
     shown = shown.slice(0, COST_ANSWER_ACCOUNTS_MAX);
-    if (preferred && !shown.includes(preferred)) shown = [...shown.slice(0, -1), preferred];
+    if (start && !shown.includes(start)) shown = [...shown.slice(0, -1), start];
   }
   return {
     answer,
     available: setup.accounts.length > 0,
-    accountCode: preferred?.code ?? null,
-    accountName: preferred?.name.slice(0, 200) ?? null,
+    accountCode: start?.code ?? null,
+    accountName: start?.name.slice(0, 200) ?? null,
     accounts: shown.map((a) => ({ code: a.code, name: a.name.slice(0, 200) })),
   };
 }
 
-/** The account a cost answer books on: the owner's pick, else where this party's bookings usually go. */
+/**
+ * The account a cost answer books on: the owner's pick, else where this party's bookings usually go. Never Whombat's
+ * guess on its own: the owner's press names that account.
+ */
 export function costAnswerAccount(
   setup: CostAnswerSetup,
   picked: string | undefined,
