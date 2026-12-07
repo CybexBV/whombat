@@ -1,26 +1,19 @@
 /**
  * The assistant takes To do's questions off the owner's hands (docs/architecture/finance.md, “The assistant”): it reads
- * what waits in To do, payments grouped by who was paid, and where the money stands; many answers go on one card that
- * groups them by answer and lists every item once, and nothing changes before the owner's yes; on the yes each is used
- * through the owner's own command, one that changed since (a payment whose invoice came in meanwhile among them) is left
- * as it was and named to the assistant, and the rest go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
- * owner's own turn may ask; *Private* for a supplier takes out only the invoices the card counted; a group answered in
- * part says how many of its documents were left, and a setup question the owner put off since stays as they left it,
- * and one solved since is left as already handled (a card that used nothing says it didn't happen in one plain line);
- * a card carries only as many answers as it shows in full, and the assistant hears how many fit; the payroll answer
- * that can't be used says why and what to give instead (no payroll in Whombat: the accountant's; else that month's run
- * first); and a file the owner sent in Chat goes into Finance as their own
- * upload.
- * Needs Postgres: bank lines, drafts, approvals, uploads and the savepoint each answer runs in are real rows.
+ * what waits in To do, payments grouped by who was paid, and where the money stands; the answers the owner gives in
+ * their own message are saved at once, without a card, each through the owner's own command, one refused by its own
+ * command left as it was and named while the rest are saved; a call naming an item twice, one that doesn't wait or a
+ * payment something may be paired with saves nothing and names each; only a turn the owner's own message started may
+ * save; *Private* for a supplier takes out the invoices waiting now; the payroll answer that can't be used says why and
+ * what to give instead; and a file the owner sent in Chat goes into Finance as their own upload.
+ * Needs Postgres: bank lines, drafts, uploads and the savepoint each answer runs in are real rows.
  */
 import { newId } from '@whombat/core';
 import { addDays, emptyInvoiceFields, proposalLine } from '@whombat/core/finance';
 import { FINANCE_ASSISTANT_HELP_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { grantedResultOf } from '../../approvals/granted-result';
 import type { AgentAuth } from '../../auth/agent-tokens';
-import { decideApproval } from '../../commands/approvals';
 import { sendMessage } from '../../commands/messages';
 import {
   approvals,
@@ -60,19 +53,11 @@ async function call(auth: AgentAuth, name: string, args: Record<string, unknown>
   return { isError: res.isError === true, text, body: (res.structuredContent ?? {}) as any };
 }
 
-async function cardOf(asked: Awaited<ReturnType<typeof call>>) {
-  expect(asked.body.status, asked.text).toBe('pending_approval');
-  const [card] = await db().select().from(approvals).where(eq(approvals.id, asked.body.approvalId));
-  if (!card) throw new Error('no card');
-  return card;
-}
-
-async function decide(card: { id: string; number: number }, decision: 'approve' | 'decline') {
-  const res = await t.commit(IDS.mara, decideApproval, { number: card.number, decision });
-  expect(res.status).toBe('ok');
-  await t.services.background.settle();
-  const [done] = await db().select().from(approvals).where(eq(approvals.id, card.id));
-  return done?.execution;
+/** What a saving call answered: saved at once, never a card. */
+function saved(res: Awaited<ReturnType<typeof call>>) {
+  expect(res.isError, res.text).toBe(false);
+  expect(res.body.status, res.text).toBe('ok');
+  return res.body.answers as { done: number; refused: { at: number; code: string }[]; partly?: unknown[] };
 }
 
 /** A payment out of the business's account, each on a day of its own. */
@@ -143,97 +128,27 @@ describe('what the assistant reads', () => {
   });
 });
 
-describe('one card for many answers', () => {
-  it('groups them by answer, lists every item once, changes nothing before the yes and uses each on it', async () => {
+describe('saving the owner’s answers', () => {
+  it('saves them at once as the owner’s own taps, with no card', async () => {
     const a = await paid(TELECOM, 4000);
     const b = await paid(TELECOM, 5000);
     const c = await paid(OFFICE, 2500);
-    const card = await cardOf(
+    const before = await db().select({ id: approvals.id }).from(approvals);
+    const done = saved(
       await call(await kit.ownerTurn(), 'finance_propose_answers', {
         answers: [payment(a, 'for_accountant'), payment(b, 'for_accountant'), payment(c, 'current_account')],
       }),
     );
-    // One line for the two to the same party with their total and each of the two in it, and the one alone in its
-    // group as itself (its amount, not a count of one).
-    const telecom = card.whatHappens.filter((l) => l.includes(TELECOM));
-    expect(telecom).toHaveLength(1);
-    expect(telecom[0]).toMatch(/^2 /);
-    for (const amount of ['90,00', '40,00', '50,00']) expect(telecom[0]).toContain(amount);
-    const office = card.whatHappens.filter((l) => l.includes(OFFICE));
-    expect(office).toHaveLength(1);
-    expect(office[0]).toContain('25,00');
-    // The card names neither amounts nor names in its question, as every Finance card.
-    expect(card.question).not.toMatch(/Voorbeeld|90/);
-
-    for (const id of [a, b, c]) expect(await answerOf(id)).toBeNull();
-    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    expect(done).toMatchObject({ done: 3, refused: [] });
     expect([await answerOf(a), await answerOf(b), await answerOf(c)]).toEqual([
       'for_accountant',
       'for_accountant',
       'current_account',
     ]);
-    // The assistant is woken with what was used.
-    const result = await grantedResultOf(db(), t.services.custody, card.id);
-    expect(result?.text).toMatch(/3/);
+    expect(await db().select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
   });
 
-  it('leaves one that changed since as it was, names it to the assistant, and uses the rest', async () => {
-    const first = await paid(TELECOM, 7000);
-    const second = await paid(TELECOM, 7100);
-    const card = await cardOf(
-      await call(await kit.ownerTurn(), 'finance_propose_answers', {
-        answers: [payment(first, 'for_accountant'), payment(second, 'for_accountant')],
-      }),
-    );
-    // The owner answers the first one on To do themselves before saying yes.
-    await kit.apiCall(
-      'finance.bankAnswer',
-      { params: { bankLineId: first }, body: { answer: 'current_account', expectedDraft: null } },
-      MINOR,
-    );
-    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
-    expect(await answerOf(first)).toBe('current_account');
-    expect(await answerOf(second)).toBe('for_accountant');
-    const result = await grantedResultOf(db(), t.services.custody, card.id);
-    expect(result?.text).toContain(TELECOM);
-    expect(result?.text).toContain('70,00');
-  });
-
-  it('leaves a payment whose invoice came in while the card waited to be paired, and uses the rest', async () => {
-    const billed = await paid(TELECOM, 2_420);
-    const other = await paid(OFFICE, 1_600);
-    const cost = (bankLineId: string) => ({
-      kind: 'payment',
-      bankLineId,
-      answer: { answer: 'receipt_lost', accountCode: '4210' },
-    });
-    const card = await cardOf(
-      await call(await kit.ownerTurn(), 'finance_propose_answers', {
-        answers: [cost(billed), payment(other, 'for_accountant')],
-      }),
-    );
-    // While the card waits, the payment's invoice comes in: the payment is the invoice's now, not a cost of its own.
-    await kit.seedDossier({
-      adminId: biz,
-      issueDate: '2026-02-20',
-      invoiceNumber: 'INV-TEL-ANS',
-      net: 2_000,
-      vat: 420,
-      vatRate: '21',
-      supplierName: TELECOM,
-    });
-    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
-    expect(await answerOf(billed)).toBeNull();
-    expect(await answerOf(other)).toBe('for_accountant');
-    const result = await grantedResultOf(db(), t.services.custody, card.id);
-    expect(result?.text).toContain('24,20');
-    // Asked again, the box puts it on no card: the owner pairs it in Finance.
-    const again = await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: [cost(billed)] });
-    expect(again.isError).toBe(true);
-    expect(again.body.error.details.problems).toMatchObject([{ at: 0, code: 'document_fits' }]);
-  });
-
-  it('carries only what it shows in full, and tells the assistant how many fit', async () => {
+  it('saves many in one call', async () => {
     const lines: string[] = [];
     for (let i = 0; i < 40; i++)
       lines.push(
@@ -246,53 +161,44 @@ describe('one card for many answers', () => {
           description: 'Hosting',
         }),
       );
-    const before = await db().select({ id: approvals.id }).from(approvals);
-    const all = lines.map((id) => payment(id, 'for_accountant'));
-    const refused = await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: all });
-    expect(refused.isError).toBe(true);
-    const fits = refused.body.error.details.fits as number;
-    expect(fits).toBeGreaterThan(1);
-    expect(fits).toBeLessThan(40);
-    expect(refused.text).toContain(`1 to ${fits}`);
-    expect(await db().select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
-    // That many go on one card, each of them in its lines, which every app shows.
-    const card = await cardOf(
-      await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: all.slice(0, fits) }),
-    );
-    expect(card.whatHappens.join(' ').split('76,36').length - 1).toBe(fits);
-    expect(card.explainer).not.toContain('76,36');
-  });
-
-  it('changes nothing on a no', async () => {
-    const line = await paid(OFFICE, 1200);
-    const card = await cardOf(
+    const done = saved(
       await call(await kit.ownerTurn(), 'finance_propose_answers', {
-        answers: [payment(line, 'for_accountant')],
+        answers: lines.map((id) => payment(id, 'for_accountant')),
       }),
     );
-    await decide(card, 'decline');
-    expect(await answerOf(line)).toBeNull();
+    expect(done.done).toBe(40);
+    expect(await answerOf(lines[39] as string)).toBe('for_accountant');
   });
 
-  it('refuses a call with an item twice or one that doesn’t wait, naming each, and makes no card', async () => {
+  it('refuses a call with an item twice, one that doesn’t wait or one to pair, naming each, and saves nothing', async () => {
     const line = await paid(OFFICE, 1300);
-    const before = await db().select({ id: approvals.id }).from(approvals);
+    const billed = await paid(TELECOM, 2_420);
+    await kit.seedDossier({
+      adminId: biz,
+      issueDate: '2026-02-20',
+      invoiceNumber: 'INV-TEL-ANS',
+      net: 2_000,
+      vat: 420,
+      vatRate: '21',
+      supplierName: TELECOM,
+    });
     const refused = await call(await kit.ownerTurn(), 'finance_propose_answers', {
       answers: [
         payment(line, 'for_accountant'),
         payment(line, 'current_account'),
         payment(newId('financeBankLine'), 'for_accountant'),
+        { kind: 'payment', bankLineId: billed, answer: { answer: 'receipt_lost', accountCode: '4210' } },
       ],
     });
     expect(refused.isError).toBe(true);
-    expect(refused.body.error.details, refused.text).toBeDefined();
     const problems = refused.body.error.details.problems as { at: number; code: string }[];
     expect(problems.map((p) => [p.at, p.code])).toEqual([
       [1, 'twice'],
       [2, 'gone'],
+      [3, 'document_fits'],
     ]);
     expect(refused.text).toContain('answer 2');
-    expect(await db().select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
+    expect(await answerOf(line)).toBeNull();
   });
 
   it('says why the payroll answer can’t be used, and what to give instead', async () => {
@@ -371,24 +277,37 @@ describe('one card for many answers', () => {
     expect(codes).toEqual(['payroll_run_first', 'payroll_more_than_run']);
   });
 
-  it('is only for the owner’s own turn', async () => {
+  it('is only for a turn the owner’s own message started', async () => {
     const line = await paid(OFFICE, 1400);
     const posted = await t.commit(IDS.mara, sendMessage, { conversationId: IDS.general, text: 'Any news?' });
     if (posted.status !== 'ok') throw new Error(posted.status);
-    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.general, {
+    const general = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.general, {
       trigger: 'mention',
       messageId: posted.result.id,
     });
-    const elsewhere = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
-    const refused = await call(elsewhere, 'finance_propose_answers', {
-      answers: [payment(line, 'for_accountant')],
+    // In the owner's own Chat, but woken by a card's yes rather than by what the owner said.
+    const said = await t.commit(IDS.mara, sendMessage, { conversationId: IDS.dmDusty, text: 'Thanks' });
+    if (said.status !== 'ok') throw new Error(said.status);
+    const woken = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+      trigger: 'approval_granted',
+      messageId: said.result.id,
     });
-    expect(refused.isError).toBe(true);
+    for (const { dispatchId } of [general, woken]) {
+      const refused = await call(
+        { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId },
+        'finance_propose_answers',
+        {
+          answers: [payment(line, 'for_accountant')],
+        },
+      );
+      expect(refused.isError).toBe(true);
+      expect(refused.body.error.details.code).toBe('owner_only');
+    }
     expect(await answerOf(line)).toBeNull();
   });
 });
 
-describe('other answers on the card', () => {
+describe('other answers', () => {
   it('chooses a supplier’s category and puts a setup question off, each through the owner’s own command', async () => {
     const made = await kit.apiCall(
       'finance.administrationsCreate',
@@ -441,7 +360,7 @@ describe('other answers on the card', () => {
     const fact = read.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
     expect(fact?.key).toContain(savings.bankAccount.id);
 
-    const card = await cardOf(
+    const done = saved(
       await call(await kit.ownerTurn(), 'finance_propose_answers', {
         answers: [
           { kind: 'supplier', administrationId: admin, counterpartyId: cloud, choice: 'software' },
@@ -449,13 +368,7 @@ describe('other answers on the card', () => {
         ],
       }),
     );
-    expect(card.whatHappens.some((l) => l.includes('Example Cloud Ltd') && l.includes('Software'))).toBe(
-      true,
-    );
-    expect(card.whatHappens.some((l) => l.includes('Savings'))).toBe(true);
-    expect(card.target).toBe('Supplier Biz');
-
-    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    expect(done).toMatchObject({ done: 2, refused: [] });
     const [party] = await db()
       .select()
       .from(financeCounterparties)
@@ -469,7 +382,7 @@ describe('other answers on the card', () => {
     expect(later?.dismissedBy).toBe(IDS.dusty);
   });
 
-  it('takes out as private only the invoices the card counted, never one that came after', async () => {
+  it('takes out as private the invoices of a supplier waiting now', async () => {
     const made = await kit.apiCall(
       'finance.administrationsCreate',
       {
@@ -496,20 +409,12 @@ describe('other answers on the card', () => {
       await kit.draftForDossier(id);
       return id;
     };
-    const shown = [await invoice(1), await invoice(2)];
-    const card = await cardOf(
+    const waiting = [await invoice(1), await invoice(2)];
+    saved(
       await call(await kit.ownerTurn(), 'finance_propose_answers', {
         answers: [{ kind: 'supplier', administrationId: admin, counterpartyId: party, choice: 'private' }],
       }),
     );
-    // The card says how many leave, from whom, and each of them.
-    const line = card.whatHappens.find((l) => l.includes(shop));
-    expect(line).toMatch(/^2 /);
-    expect(line?.split('10,90').length).toBe(3);
-
-    // Another invoice of the shop's arrives before the yes.
-    const later = await invoice(3);
-    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
     const rows = await db()
       .select({
         id: financeDossiers.id,
@@ -518,13 +423,11 @@ describe('other answers on the card', () => {
       })
       .from(financeDossiers)
       .where(eq(financeDossiers.counterpartyId, party));
-    for (const id of shown)
+    for (const id of waiting)
       expect(rows.find((r) => r.id === id)).toMatchObject({ adminId: null, privateAt: expect.any(Date) });
-    expect(rows.find((r) => r.id === later)).toMatchObject({ adminId: admin, privateAt: null });
-    expect(await kit.pendingDraftOf(later)).not.toBeNull();
   });
 
-  it('says how many of a group’s documents changed, and leaves a setup question put off since as it was', async () => {
+  it('saves a group’s business, leaves an answer its own command refuses as it was and saves the rest', async () => {
     const made = await kit.apiCall(
       'finance.administrationsCreate',
       { body: kit.adminBody('Stale Biz') },
@@ -591,7 +494,9 @@ describe('other answers on the card', () => {
     const setup = await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin });
     const fact = setup.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
     expect(fact).toBeDefined();
-    const card = await cardOf(
+    // The group's answer takes both documents; the second answer, for one of them alone, then finds it answered and is
+    // left as it was, named, while the rest stay saved.
+    const done = saved(
       await call(await kit.ownerTurn(), 'finance_propose_answers', {
         answers: [
           {
@@ -600,113 +505,22 @@ describe('other answers on the card', () => {
             key: group.key,
             answer: { to: 'business', administrationId: admin },
           },
+          { kind: 'business', dossierId: first, administrationId: admin },
           { kind: 'setup_later', administrationId: admin, key: fact.key },
         ],
       }),
     );
-
-    // Each document the group's answer takes is on the card.
-    expect(card.whatHappens.join(' ')).toContain('20,01');
-    expect(card.whatHappens.join(' ')).toContain('20,02');
-
-    // Before the yes, one document changes and the owner puts the setup question off themselves.
-    await db().update(financeDossiers).set({ version: 2 }).where(eq(financeDossiers.id, second));
-    await kit.apiCall(
-      'finance.setupDismiss',
-      { params: { administrationId: admin }, body: { key: fact.key, later: true } },
-      MINOR,
-    );
-    const [ownWait] = await db()
+    expect(done.done).toBe(2);
+    expect(done.refused.map((r) => r.at)).toEqual([1]);
+    for (const id of [first, second]) {
+      const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, id));
+      expect(row?.adminId).toBe(admin);
+    }
+    const [later] = await db()
       .select()
       .from(financeSetupDismissals)
       .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
-
-    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
-    const [one, two] = await Promise.all(
-      [first, second].map(async (id) => {
-        const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, id));
-        return row;
-      }),
-    );
-    expect(one?.adminId).toBe(admin);
-    expect(two?.adminId).toBeNull();
-    // The owner's own put-off stands as they left it.
-    const [after] = await db()
-      .select()
-      .from(financeSetupDismissals)
-      .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
-    expect(after).toMatchObject({ dismissedBy: IDS.mara, until: ownWait?.until });
-    expect(after?.dismissedAt.getTime()).toBe(ownWait?.dismissedAt.getTime());
-    // The assistant hears that the group was used in part and that the setup question was left.
-    const result = await grantedResultOf(db(), t.services.custody, card.id);
-    expect(result?.text).toContain(supplier);
-    expect(result?.text).toMatch(/in part/);
-    expect(result?.text).toMatch(/put off/);
-  });
-
-  it('puts off no setup question that was solved after the card was made, and says the card did nothing', async () => {
-    const made = await kit.apiCall(
-      'finance.administrationsCreate',
-      { body: kit.adminBody('Solved Biz') },
-      MINOR,
-    );
-    const admin = made.administration.id as string;
-    const account = await kit.apiCall(
-      'finance.bankAccountsUpsert',
-      {
-        params: { administrationId: admin },
-        body: { iban: 'NL02ABNA0123456789', name: 'Zakelijk', currency: 'EUR', accountCode: '1100' },
-      },
-      MINOR,
-    );
-    const setup = await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin });
-    const fact = setup.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
-    expect(fact?.key).toContain(account.bankAccount.id);
-    const card = await cardOf(
-      await call(await kit.ownerTurn(), 'finance_propose_answers', {
-        answers: [{ kind: 'setup_later', administrationId: admin, key: fact.key }],
-      }),
-    );
-
-    // Before the yes, the account's statements come in: the question asks no more.
-    await kit.seedBankLine({
-      adminId: admin,
-      bankAccountId: account.bankAccount.id,
-      amount: -1000,
-      bookingDate: '2026-05-04',
-    });
-    const run = await decide(card, 'approve');
-    // Nothing was put off: a question that comes back later asks at once.
-    const rows = await db()
-      .select()
-      .from(financeSetupDismissals)
-      .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
-    expect(rows).toHaveLength(0);
-    // The card used nothing: it says it didn't happen in one plain line that names who to ask, never the commands'
-    // own sentences, which stay the assistant's.
-    expect(run?.state).toBe('failed');
-    expect(run?.error).toContain('Dusty');
-    expect(run?.error).not.toMatch(/already handled/);
-  });
-
-  it('asks again when a business the card names was renamed before the yes', async () => {
-    const line = await paid(OFFICE, 1500);
-    const card = await cardOf(
-      await call(await kit.ownerTurn(), 'finance_propose_answers', {
-        answers: [payment(line, 'current_account')],
-      }),
-    );
-    await db()
-      .update(financeAdministrations)
-      .set({ name: 'Answers Biz Renamed' })
-      .where(eq(financeAdministrations.id, biz));
-    const run = await decide(card, 'approve');
-    expect(run?.state).toBe('failed');
-    expect(await answerOf(line)).toBeNull();
-    await db()
-      .update(financeAdministrations)
-      .set({ name: 'Answers Biz' })
-      .where(eq(financeAdministrations.id, biz));
+    expect(later?.until).not.toBeNull();
   });
 });
 

@@ -46,6 +46,10 @@ books and never pays, files or writes anywhere else.
 
 ## What you can do for the person
 
+- “Go through my To do with me” → `finance_todo_digest`, then ask a few things at a time in their words. Save what
+  they answer with `finance_propose_answers`: no card, their message is their yes, so never ask them to confirm it.
+  Then say in one sentence what you saved and ask the next few things in the same message. Only what they said: never
+  save a guess.
 - “How are my books?”, “what waits?” → `finance_overview` (with a business: its facts, accounts, bank accounts,
   months). Say the gist in a line or two.
 - “Show me the invoice from X”, “what did Whombat read?” → `finance_dossiers`, then `finance_dossier`;

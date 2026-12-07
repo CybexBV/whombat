@@ -1,7 +1,7 @@
 /**
  * The assistant takes To do's questions off the owner's hands (Whombat finance.md, “The assistant”; session minor 111,
- * `FINANCE_ASSISTANT_HELP_MINOR`): two short reads (where the money stands, what waits in To do), one card for many of
- * To do's answers, and a file from the owner's Chat into Finance. Spread into `FINANCE_MCP_TOOLS` (`./mcp-finance`), so
+ * `FINANCE_ASSISTANT_HELP_MINOR`): two short reads (where the money stands, what waits in To do), saving many of To do's
+ * answers the owner gave in their Chat at once, and a file from the owner's Chat into Finance. Spread into `FINANCE_MCP_TOOLS` (`./mcp-finance`), so
  * they are served, checked and kept private exactly as Finance's other tools: only in the owner's own turns while
  * Finance is on. Kept in a file of its own so `mcp-finance.ts` stays readable.
  */
@@ -253,7 +253,7 @@ export const FinanceProposedPaymentAnswer = z.discriminatedUnion('answer', [
 ]);
 export type FinanceProposedPaymentAnswer = z.infer<typeof FinanceProposedPaymentAnswer>;
 
-/** One answer the card carries, for one item of To do (a group of documents counts as one). */
+/** One answer the owner gave, for one item of To do (a group of documents counts as one). */
 export const FinanceProposedAnswer = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('payment'),
@@ -296,12 +296,12 @@ export const FinanceProposeAnswersInput = z.object({
 });
 export type FinanceProposeAnswersInput = z.infer<typeof FinanceProposeAnswersInput>;
 
-/** What the card did, once the owner said yes: how many were answered, and each one that couldn't be, with why. */
+/** What was saved: how many were answered, and each one that couldn't be, with why. */
 export const FinanceAnswersDone = z.object({
   done: Count,
   /**
    * Answers used for only part of what they covered (a “Which business?” group): how many of its documents changed
-   * since and were left as they were.
+   * meanwhile and were left as they were.
    */
   partly: z
     .array(z.object({ at: Count, left: z.number().int().min(1) }))
@@ -376,14 +376,14 @@ export const FINANCE_HELP_MCP_TOOLS = {
   finance_todo_digest: read({
     name: 'finance_todo_digest',
     title: 'What waits in To do',
-    description: `What waits for the owner in To do, by kind, with counts and a few examples each: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice, documents asking which business, receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ask about one group at a time in words they use (“23 card payments at petrol stations and supermarkets: is Shell the company car and Albert Heijn private?”) and answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
+    description: `What waits for the owner in To do, by kind, with counts and a few examples each: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice, documents asking which business, receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ask about one group at a time in words they use (“23 card payments at petrol stations and supermarkets: is Shell the company car and Albert Heijn private?”) and save what they answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
     input: FinanceTodoDigestInput,
     output: FinanceTodoDigestOutput,
   }),
   finance_propose_answers: write({
     name: 'finance_propose_answers',
-    title: 'Answer To do’s questions on one card',
-    description: `Puts many of To do's answers on one card for the owner: a payment's answer (a quick answer, or a cost category with receipt_lost or no_receipt_kind and its accountCode), a supplier's category, a document's or a group's business (or private), how a receipt was paid (own_money, cash, later), or *Later* for a setup question. Only answers the owner gave you or agreed to in this chat, never your own guess. Each item once; up to 200, but one card carries only as many as it shows in full: a refused call says how many fit, put those on this card and the rest on a next card after the owner's yes. The card lists them grouped by answer with counts and amounts, and only the owner's yes uses them, each as their own tap would, under the same checks: one that changed since is left as it is and named afterwards. Remembering an answer for new payments, booking, and anything else stay the owner's own in Finance. Always a card first: answers pending_approval; say in one line what the card holds and that it waits for their yes. A refused call names each answer that can't go on a card and why: fix or drop those and ask again.`,
+    title: 'Save the owner’s answers to To do’s questions',
+    description: `Saves To do's answers the owner just gave you in their own message, as their own taps in To do would: a payment's answer (a quick answer, or a cost category with receipt_lost or no_receipt_kind and its accountCode), a supplier's category, a document's or a group's business (or private), how a receipt was paid (own_money, cash, later), or *Later* for a setup question. Only what the owner said or agreed to in the message you answer now, never your own guess: ask first, then save what they answer. No card: their message is their yes, so never ask them to confirm again. Each item once; up to 200. Each runs the owner's own command with its checks: one that changed meanwhile is left as it was and named in refused. A refused call saves nothing and names each answer that can't be saved and why: fix or drop those and call again. Remembering an answer for new payments, booking, and anything else stay the owner's own in Finance. Then say in one short sentence what you saved (none of its ids or counts of calls) and ask your next few questions in the same message.`,
     input: FinanceProposeAnswersInput,
     output: commitOutcome({ answers: FinanceAnswersDone }),
   }),

@@ -236,8 +236,8 @@ decision gets a row in the section it belongs to.
 | FIN-2503 | Standard account roles apply automatically from the form's chart template; To do's strip hides role dropdowns, leaving role editing under Settings → For your accountant. (`finance.md`) |
 | FIN-2504, FIN-2505 | Settings → Finance folds accounts, months and accountant imports under *For your accountant*; the header *Add* menu keeps invoices/receipts and bank statements only. (`finance.md`) |
 | FIN-2520 | The assistant reads where the money stands per business and what waits in To do by kind, from what the owner's screens read. (`finance.md`) |
-| FIN-2521…FIN-2525 | The assistant puts many To do answers on one card, checked first; the owner's yes runs each as their tap, a changed one left and named. (`finance.md`) |
-| FIN-2526, FIN-2527 | After a yes that used something the assistant hears what was used; rules for new payments, *for good* and booking stay the owner's own. (`finance.md`) |
+| FIN-2521, FIN-2522, FIN-2525, FIN-2806…FIN-2808 | The assistant saves To do answers the owner gave in their own message at once, checked, each as their tap; no card. (`finance.md`) |
+| FIN-2527 | Rules for new payments, *for good* and booking stay the owner's own: the assistant's saved answers set none of them. (`finance.md`) |
 | FIN-2528 | A file the owner sends the assistant goes into Finance as their upload, no card; a receipt is placed only in their only business. (`finance.md`) |
 | FIN-2529…FIN-2531 | *Ask {assistant} to help* on To do (minor 111) starts the owner's own Finance turn; the four tools follow every Finance tool's rules. (`finance.md`) |
 | FIN-2540, FIN-2541 | The owner's phone shows Finance as a place (Finance on, minor 100): Snap receipt, To do's count, the money per business, Files and the web. (`finance.md`) |
