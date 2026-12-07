@@ -4,12 +4,13 @@
  *
  * - To do groups the payments it lists as rows that may take an answer together: two or more of one party (its account,
  *   else its name, a card payment's shop) in one business, direction and currency, none a payment provider's or the tax
- *   office's, none a document or open invoice fits, none with a draft. A payment to a supplier that sends invoices waits
- *   quietly for its invoice for two weeks instead (`invoiceWaits`), and is in no group meanwhile.
+ *   office's, none a document or open invoice fits, none with a draft. A payment to a supplier that sends invoices is in
+ *   no group: it waits quietly for its invoice for two weeks (`invoiceWaits`), then asks for it in a row of its own.
  * - One answer answers the group (`finance_bank_answer_group`): the payment in the path first, as answering it alone
- *   does, then each other one the owner kept ticked, re-read under the write lock and answered as alone, oldest first;
- *   each it couldn't answer is named with why. With “Also for new payments from {party}” the answer is remembered as the
- *   owner's rule (`payment-rules.ts`). Owner only: the assistant has no form of it.
+ *   does (refused whole when a document fits it now), then each other one the owner kept ticked, re-read under the
+ *   write lock and answered as alone, oldest first; each it couldn't answer is named with why. With “Also for new
+ *   payments from {party}” the answer is remembered as the owner's rule (`payment-rules.ts`). Owner only: the assistant
+ *   has no form of it.
  */
 import {
   FINANCE_INVOICE_WAITS_MAX,
@@ -40,7 +41,7 @@ import type { Db, Tx } from '../../db/client';
 import { financeBankLines } from '../../db/schema/index';
 import { ApiError, badRequest, notFound } from '../../lib/errors';
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
-import { financeCommand } from '../module';
+import { financeCommand, financeError } from '../module';
 import { applyBankLineAnswer } from './answers-command';
 import {
   type BankRuleRow,
@@ -86,7 +87,13 @@ export const financeBankAnswerGroup = financeCommand({
     const biz = await sureAnswerBusiness(tx, source.adminId);
     const tax = biz ? lineTax(source, biz) : undefined;
 
-    // The payment in the path first, as answering it alone does: a refusal there refuses the whole answer.
+    // The payment in the path first, as answering it alone does: a refusal there refuses the whole answer. An invoice
+    // or document that came in for it since the group was listed is its answer, as for every other payment of it.
+    if ((await answerFacts(tx, ctx.burrow.id, source.adminId, [source])).get(source.id)?.documentFits)
+      throw financeError('stale', 'A document fits this payment now: pair them first.', {
+        reason: 'document_fits',
+        bankLineId: source.id,
+      });
     await applyBankLineAnswer(tx, ctx, { bankLineId: source.id, body: input.body }, ownerId);
     let done = 1;
     let largest = Math.abs(source.amount);
@@ -212,12 +219,12 @@ export async function todoPayments(
     const f = can.get(r.id);
     return !!f && f.canAnswer && !f.drafted && !f.documentFits;
   });
-  const waits = free.filter((r) => {
-    const sender = invoiceSenderFor(facts.senders, r);
-    return sender !== null && waitsForInvoice(r.bookingDate, today);
-  });
+  // A payment to a supplier that sends invoices is never in a group: it waits quietly for its invoice, then asks for it
+  // in a row of its own, *Add the invoice* first, where a group would lead with an earlier answer.
+  const fromSender = new Set(free.filter((r) => invoiceSenderFor(facts.senders, r) !== null).map((r) => r.id));
+  const waits = free.filter((r) => fromSender.has(r.id) && waitsForInvoice(r.bookingDate, today));
   const waitIds = new Set(waits.map((r) => r.id));
-  const groups = paymentGroups(free.filter((r) => !waitIds.has(r.id)).map(withRow))
+  const groups = paymentGroups(free.filter((r) => !fromSender.has(r.id)).map(withRow))
     .slice(0, FINANCE_PAYMENT_GROUPS_MAX)
     .map(reachable);
   const newest = groups.map((g) => g.lines[g.lines.length - 1]?.row as BankLineRow);

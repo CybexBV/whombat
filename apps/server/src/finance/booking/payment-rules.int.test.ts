@@ -211,6 +211,43 @@ describe('payment groups', () => {
     ).not.toHaveProperty('paymentHint');
   });
 
+  it('answers none of them when an invoice came in meanwhile for the payment it is opened on', async () => {
+    const { adminId, pay } = await business('Group Invoice Came Biz');
+    const a = await pay(-1_000, '2026-02-06');
+    const b = await pay(-1_100, '2026-03-06');
+    const c = await pay(-2_420, '2026-04-06');
+    const todo = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR);
+    expect(todo.paymentGroups[0].line.id).toBe(c);
+
+    // While the group is open, the newest payment's invoice comes in.
+    await kit.seedDossier({
+      adminId,
+      issueDate: '2026-04-01',
+      invoiceNumber: 'INV-TEL-04',
+      net: 2_000,
+      vat: 420,
+      vatRate: '21',
+      supplierName: KPN.name,
+    });
+    await expect(
+      apiCall(
+        'finance.bankAnswerGroup',
+        {
+          params: { bankLineId: c },
+          body: {
+            body: { answer: 'receipt_lost', accountCode: COST, expectedDraft: null },
+            bankLineIds: [a, b, c],
+          },
+        },
+        MINOR,
+      ),
+    ).rejects.toMatchObject({ extra: { details: { code: 'stale', reason: 'document_fits' } } });
+    for (const id of [a, b, c]) {
+      expect((await lineOf(id))?.status).toBe('new');
+      expect(await proposalOf(id)).toBeNull();
+    }
+  });
+
   it('counts only the payments its answer reaches; one past the bound keeps its own row', async () => {
     const { adminId, pay } = await business('Bound Biz');
     const ids: string[] = [];
@@ -372,6 +409,31 @@ describe('the owner’s rules', () => {
     expect((await lineOf(next))?.status).toBe('new');
     const [stored] = await db().select().from(financeBankRules).where(eq(financeBankRules.id, rule.id));
     expect(stored).toMatchObject({ uses: 1, largest: 5_000 });
+  });
+
+  it('keeps an earlier rule’s limit only for the same answer: another category starts from its own payment', async () => {
+    const { pay } = await business('Rule Replace Biz');
+    const answerAndKeep = async (line: string, accountCode: string) => {
+      await apiCall(
+        'finance.bankAnswer',
+        { params: { bankLineId: line }, body: { answer: 'receipt_lost', accountCode, expectedDraft: null } },
+        MINOR,
+      );
+      return apiCall(
+        'finance.bankRuleAdd',
+        { body: { bankLineId: line, answer: { answer: 'receipt_lost', accountCode } } },
+        MINOR,
+      );
+    };
+    expect(await answerAndKeep(await pay(-200_000, '2026-04-02'), COST)).toMatchObject({ largest: 200_000 });
+    // A €40 payment given another category replaces the rule: its limit is that €40's, not the €2,000's.
+    const other = await answerAndKeep(await pay(-4_000, '2026-04-09'), '4300');
+    expect(other).toMatchObject({ largest: 4_000, answer: { accountCode: '4300' } });
+    // The same answer again keeps the larger payment the owner answered with it.
+    expect(await answerAndKeep(await pay(-3_000, '2026-04-16'), '4300')).toMatchObject({ largest: 4_000 });
+    const large = await pay(-300_000, '2026-05-02');
+    await match([large]);
+    expect((await lineOf(large))?.status).toBe('new');
   });
 
   it('never books a payment while it waits for its invoice, and leaves it to the owner', async () => {
@@ -628,6 +690,46 @@ describe('payments to suppliers that send invoices', () => {
     expect(rows).toMatchObject([
       { bankLineId: old, counterpartyName: print.name, amount: -5_000, daysWaiting: 20 },
     ]);
+  });
+});
+
+describe('payments asking for their invoice', () => {
+  it('stay rows of their own, each leading with the invoice, never a group led by an earlier cost answer', async () => {
+    const { adminId, pay } = await business('Invoice Ask Rows Biz');
+    const print = { name: 'Voorbeeld Printwerk B.V.', iban: nextIban() };
+    const party = await kit.seedParty(adminId, print.name);
+    await kit.seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: '2026-02-01',
+      invoiceNumber: 'INV-PW-02',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+      supplierName: print.name,
+    });
+    const today = await kit.serverToday();
+    // An earlier payment the owner answered as a cost: the party's last answer.
+    const earlier = await pay(-2_000, addDays(today, -90), print);
+    await apiCall(
+      'finance.bankAnswer',
+      {
+        params: { bankLineId: earlier },
+        body: { answer: 'no_receipt_kind', accountCode: COST, expectedDraft: null },
+      },
+      MINOR,
+    );
+    // Two payments past their two weeks' wait: each asks for its invoice.
+    const one = await pay(-3_000, addDays(today, -20), print);
+    const two = await pay(-3_100, addDays(today, -18), print);
+
+    const todo = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR);
+    expect(todo.paymentGroups).toHaveLength(0);
+    for (const id of [one, two])
+      expect(rowOf(todo.items, id)?.paymentHint).toMatchObject({ invoice: { name: print.name } });
+    // The counts are what the response carries: each a row and a choice of its own.
+    const older = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR - 1);
+    expect(todo.counts.choice).toBe(older.counts.choice);
   });
 });
 
