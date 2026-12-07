@@ -86,7 +86,8 @@ export async function workingThreads(
  * Both of `workingThreads`' answers in one query: `working`, the threads a turn of the agent is at work in, and `held`,
  * those plus every thread whose work goes on elsewhere: a T3 Code job still watched, a council at work (also while it
  * waits for the person's go-ahead, council.md), a delegation's checklist waiting for the person or its tasks at
- * work (delegate.md), and a project that hasn't ended (it runs for weeks in its thread, projects.md).
+ * work (delegate.md), and a running project while projects are switched on (projects.md). Paused, interview and roadmap
+ * projects aren't working in the background (`openProjectThreads` still keeps them from auto-settling).
  */
 export async function threadActivity(
   db: Db,
@@ -117,14 +118,33 @@ export async function threadActivity(
      where conversation_id = ${room.conversationId} and stage in ('offer', 'working')
        and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
     union
-    select thread_root_id, false from projects
-     where conversation_id = ${room.conversationId} and ended_at is null
-       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}`);
+    select p.thread_root_id, false from projects p
+      join burrows b on b.id = p.burrow_id
+     where p.conversation_id = ${room.conversationId}
+       and p.ended_at is null and p.state = 'running' and b.projects = true
+       and p.thread_root_id is not null and ${among(sql`p.thread_root_id`, rootIds)}`);
   for (const r of rows) {
     held.add(r.root_id);
     if (r.turn) working.add(r.root_id);
   }
   return { working, held };
+}
+
+/**
+ * Threads that hold an open project (`ended_at is null`), including paused, interview and roadmap projects: automatic
+ * and bulk settling leave them alone so the project's conversation stays open while the project is open.
+ */
+export async function openProjectThreads(
+  db: Db,
+  room: Pick<ThreadRoom, 'conversationId'>,
+  rootIds: Roots,
+): Promise<Set<string>> {
+  if (rootIds && !rootIds.length) return new Set();
+  const rows = await db.execute<{ root_id: string }>(sql`
+    select distinct thread_root_id as root_id from projects
+     where conversation_id = ${room.conversationId} and ended_at is null
+       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}`);
+  return new Set(rows.map((r) => r.root_id));
 }
 
 /**

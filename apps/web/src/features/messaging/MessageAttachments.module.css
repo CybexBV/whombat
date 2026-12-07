@@ -97,7 +97,8 @@
 
 .thumb:focus-visible,
 .download:focus-visible,
-.close:focus-visible {
+.close:focus-visible,
+.zoomButton:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
@@ -284,6 +285,89 @@ button.download {
   max-width: 100%;
   max-height: calc(100vh - 160px);
   object-fit: contain;
+}
+
+/* A picture that zooms (ZoomImage): the stage takes the lightbox's width, so a zoomed picture can fill it. */
+.zoomStage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  cursor: zoom-in;
+  touch-action: none;
+  user-select: none;
+}
+
+.zoomStage.zoomed {
+  cursor: grab;
+}
+
+.zoomStage.dragging {
+  cursor: grabbing;
+}
+
+.zoomStage .full {
+  transform-origin: center;
+}
+
+.glide {
+  transition: transform 160ms ease;
+}
+
+.zoomControls {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  cursor: default;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.zoomStage:hover > .zoomControls,
+.zoomStage:focus-within > .zoomControls {
+  opacity: 1;
+}
+
+/* A touch screen pinches; the buttons are for the mouse and keyboard. */
+@media (hover: none) {
+  .zoomControls {
+    display: none;
+  }
+}
+
+.zoomButton {
+  display: inline-flex;
+  padding: 5px;
+  border: none;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.zoomButton:hover:not(:disabled) {
+  background: var(--sf2);
+}
+
+.zoomButton:disabled {
+  color: var(--mut);
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glide,
+  .zoomControls {
+    transition: none;
+  }
 }
 
 .lightboxBar {
