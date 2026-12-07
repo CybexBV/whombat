@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- Your assistant can now change almost any setting for you when you ask. For a password, a key or a code, it puts a
+  card in the chat where you type it yourself, and it asks you first before it changes what it may do.
+- Ask your assistant how Whombat works, what’s new, or why something didn’t happen, like a notification you didn’t
+  get. It checks your Whombat before it answers.
 - Set a Home box up from Whombat, with no screen or keyboard on the box: bring your home in from the Home Assistant
   Whombat already reaches (or from a GitHub repository or a zip), say where each device is, match its values to Home
   Assistant and follow the shadow week day by day.
