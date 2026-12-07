@@ -4,7 +4,8 @@
  * a salary's month), filled in for To do's first button when the business can draft it now: the account its role
  * needs is set, and for payroll the part can be tapped. Payroll tax that no payroll run covers goes to the accountant
  * (or *Decide later*) with its period, as dividend tax does. Read for a page of lines at once; only a line that waits as
- * `new` with no draft and takes quick answers gets one. The owner presses it: nothing is drafted here.
+ * `new` with no draft and takes quick answers gets one. Nothing is drafted here: the owner's press drafts it, and a
+ * tax's answer Whombat books by itself (`sure-taxes.ts`).
  */
 import type { AccountRole, FinanceDate, FinanceSureAnswer, FormKind, OfficialFiler } from '@whombat/core';
 import {

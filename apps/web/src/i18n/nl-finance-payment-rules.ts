@@ -74,10 +74,16 @@ export const NL_FINANCE_PAYMENT_RULES = {
 
   'fin.pr.bookedTitle': 'Wat Whombat zelf boekte',
   'fin.pr.bookedLine':
-    'Alles wat Whombat zelf boekte, nieuwste eerst: wat je regels beantwoordden, en betalingen die het aan hun factuur koppelde. Terugdraaien zet een betaling terug in Te doen. Je regels blijven.',
+    'Alles wat Whombat zelf boekte, nieuwste eerst: wat je regels beantwoordden, betalingen die het aan hun factuur koppelde, en belastingbetalingen waarvan het betalingskenmerk zegt wat ze zijn. Terugdraaien zet een betaling terug in Te doen. Je regels blijven.',
   'fin.pr.bookedEmpty': 'Whombat heeft nog niets zelf geboekt.',
   'fin.pr.paired': 'Gekoppeld aan factuur {number}',
   'fin.pr.pairedNoNumber': 'Gekoppeld aan de factuur',
+  'fin.pr.sure.vat': 'Btw over {period}',
+  'fin.pr.sure.vatRefund': 'Btw-teruggaaf over {period}',
+  'fin.pr.sure.vpb': 'Vennootschapsbelasting {period}',
+  'fin.pr.sure.payrollTax': 'Loonheffing over {period}',
+  'fin.pr.sure.payrollTaxAccountant': 'Loonheffing over {period} · voor je accountant',
+  'fin.pr.sure.dividendAccountant': 'Dividendbelasting over {period} · voor je accountant',
   'fin.pr.undo': 'Terugdraaien',
   'fin.pr.undone': 'Teruggedraaid',
   'fin.pr.closedMonth': 'De maand is afgesloten',
@@ -85,7 +91,7 @@ export const NL_FINANCE_PAYMENT_RULES = {
 
   'fin.pr.setTitle': 'Wat Whombat zelf doet',
   'fin.pr.setLine':
-    'Betalingen die Whombat zelf boekt: die je regels beantwoorden, en een betaling die zeker bij een geboekte factuur hoort (precies het bedrag, van die leverancier, en verder past er niets). Stoppen laat staan wat al geboekt is.',
+    'Betalingen die Whombat zelf boekt: die je regels beantwoorden, een betaling die zeker bij een geboekte factuur hoort (precies het bedrag, van die leverancier, en verder past er niets), en een betaling van of aan de Belastingdienst waarvan het betalingskenmerk zegt wat het is. Stoppen laat staan wat al geboekt is.',
   'fin.pr.setEmpty':
     'Nog niets. Vink bij een antwoord “Ook voor nieuwe betalingen van …” aan, dan boekt Whombat de nieuwe betalingen van die partij voor je.',
   'fin.pr.out': 'Geld eruit',

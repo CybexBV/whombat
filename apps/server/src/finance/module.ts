@@ -354,8 +354,8 @@ export type FinanceAssistant<I> = 'direct' | FinanceAsk<I>;
  * (`finance-mail`) keeps its place in a folder and stores what it found. Re-matching after a booking (`finance_rematch_items`), the
  * payments the owner's *Same purchase* waits for (`finance_pair_payments`) and the payments that surely pay a booked
  * invoice (`finance_pair_sure`, booked as one press in To do books them, as matching books what the owner's rules
- * answer) are Finance's too. No other system signer acts on the owner's books, and neither runs anything else
- * (reversing, closing a month, the switch).
+ * answer) and, with those, the tax payments whose answer is certain (`finance_book_sure`) are Finance's too. No other
+ * system signer acts on the owner's books, and neither runs anything else (reversing, closing a month, the switch).
  */
 const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
   [SYSTEM_FINANCE]: new Set([
@@ -377,6 +377,7 @@ const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'finance_rematch_items',
     'finance_pair_payments',
     'finance_pair_sure',
+    'finance_book_sure',
     'finance_start_ai_read',
     'finance_tidy_ai_reads',
     'finance_stop_ai_read',

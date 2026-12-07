@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FinanceSureAnswer } from '../domain/finance-same-way.js';
 import { DUTCH_TAX_OFFICE_IBANS } from './answers.js';
 import {
+  booksByItself,
   DUTCH_DIVIDEND_TAX_IBANS,
   readBankLineTax,
   readDividendTaxMonth,
@@ -15,6 +16,7 @@ import {
   sameWayParty,
   sureAnswerBody,
   sureAnswerFor,
+  sureAnswerOfBooking,
   sureAnswerReading,
   suspenseTaxDescription,
 } from './sure-answers.js';
@@ -283,6 +285,43 @@ describe('sureAnswerReading and sureAnswerFor', () => {
       answer: 'for_accountant',
       expectedDraft: null,
     });
+  });
+});
+
+describe('what Whombat books by itself', () => {
+  it('books a tax’s sure answer, never Decide later or a net salary', () => {
+    const year = { from: '2025-01-01', to: '2025-12-31' };
+    expect(booksByItself({ answer: 'vat', vatPeriod: '2026-Q3', refund: true })).toBe(true);
+    expect(booksByItself({ answer: 'vpb', fiscalYear: year })).toBe(true);
+    expect(booksByItself({ answer: 'payroll', part: 'payroll_tax', period: '2026-06' })).toBe(true);
+    expect(booksByItself({ answer: 'for_accountant', tax: 'dividend_tax', period: '2026-05' })).toBe(true);
+    expect(booksByItself({ answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' })).toBe(true);
+    expect(booksByItself({ answer: 'payroll', part: 'net_salary', period: '2026-06' })).toBe(false);
+    expect(booksByItself({ answer: 'decide_later', tax: 'payroll_tax', period: '2026-06' })).toBe(false);
+  });
+
+  it('reads back what a booking was booked as, from its origin and the payment’s own words', () => {
+    const refund = line({ amount: 8_000, description: 'TERUGGAAF NR. 000000000 OB.3EKWART26' });
+    expect(sureAnswerOfBooking({ kind: 'answer', answer: 'vat', vatPeriod: '2026-Q3' }, refund)).toEqual({
+      answer: 'vat',
+      vatPeriod: '2026-Q3',
+      refund: true,
+    });
+    const payroll = line({ description: payrollRef(6, '06'), bookingDate: '2026-06-22' });
+    expect(sureAnswerOfBooking({ kind: 'answer', answer: 'for_accountant' }, payroll)).toEqual({
+      answer: 'for_accountant',
+      tax: 'payroll_tax',
+      period: '2026-06',
+    });
+    expect(
+      sureAnswerOfBooking(
+        { kind: 'answer', answer: 'payroll', payroll: { part: 'payroll_tax', period: '2026-06' } },
+        payroll,
+      ),
+    ).toEqual({ answer: 'payroll', part: 'payroll_tax', period: '2026-06' });
+    // Words that name no tax, or another kind of draft, read as nothing.
+    expect(sureAnswerOfBooking({ kind: 'answer', answer: 'for_accountant' }, line({}))).toBeNull();
+    expect(sureAnswerOfBooking({ kind: 'match' }, payroll)).toBeNull();
   });
 });
 

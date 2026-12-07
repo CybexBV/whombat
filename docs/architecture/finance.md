@@ -1552,7 +1552,8 @@ dated before the business's first day or in a closed month are stored already ma
 line still `new` and untouched since it was stored (a restart between the commit and the hook) is matched when the
 server starts and every hour (`matchStrandedBankLines`, queueing open-day lines ahead of blocked ones so pre-start lines
 never crowd them out); every line matching looks at is stamped, so it is taken once. After it, the same round books the
-payments that surely pay a booked invoice on every box (`pairSureEverywhere`).
+payments that surely pay a booked invoice and the tax payments whose answer is certain on every box
+(`bookSureEverywhere`).
 
 
 **Payroll runs** (`imports/payroll.ts`). A run is stored once per administration, provider (`csv`) and run reference
@@ -2021,8 +2022,10 @@ and month; on either dividend tax account or in the tax office's name) as `for_a
 tax and month, drafted as “Dividend tax · 2026-05”. Payroll tax the payroll answer can't take (no run in Whombat covers
 it) is, from `FINANCE_PAYROLL_TAX_SURE_MINOR` 115, the same suspense answer with `tax: 'payroll_tax'` and its period,
 drafted as “Payroll tax · 2026-06” (core's `suspenseTaxDescription`, never the reference); below that minor such a line
-gets no sure answer. Income tax and Zvw are only pre-picked. Nothing is drafted until the owner
-presses it; it sends `finance.bankAnswer` with the body the reading fills in. **The same way for the rest:**
+gets no sure answer. Income tax and Zvw are only pre-picked. A tax's sure answer (all but `decide_later` and a net
+salary) Whombat books by itself (“What Whombat books by itself among tax payments”, below); the rest, and one Whombat
+left, wait for the owner's press, which sends `finance.bankAnswer` with the body the reading fills in. **The same way
+for the rest:**
 `finance.bankAnswer`'s own command (`booking/same-way.ts`, `withSameWayOffer`) adds `sameWay` to its reply when other
 lines of the same business may take the same answer: the same party (the counterparty IBAN, normalised; only without
 one on either side the normalised name; never a payment a provider collected), the same direction and currency,
@@ -2074,14 +2077,16 @@ the rule, whose own words give the answer (a tax's period) and that the owner ne
 as the owner's answer alone would be (`madeBy: rule`, `origin.rule`) and approved with *Book all*'s checks, each step
 in a savepoint (`ctx.attempt`). A refusal leaves it, or its draft, to the owner, and matching and the others go on. The rule counts its uses and its last use;
 its largest payment stays the one the owner answered, whatever it books. `finance.bankRules` lists the rules and `finance.bankRuleStop` stops one; nothing it booked changes.
-`finance.bankRuleBooked` lists what the rules booked, and from minor 112 the payments Whombat paired by itself (each
-with `paired` and its invoice's number instead of a rule and answer), newest first, 200 a page (`cursor`, `nextCursor`,
+`finance.bankRuleBooked` lists what the rules booked, from minor 112 the payments Whombat paired by itself (each
+with `paired` and its invoice's number instead of a rule and answer), and from minor 116 the tax payments it booked on
+their sure answer (each with `sure` and `answer`, no rule), newest first, 200 a page (`cursor`, `nextCursor`,
 by booking moment and proposal id), since `since` when given and else every booking however long ago, each with whether
 it can still be undone, and To do's first page carries `ruleBooked` (how
 many in the last 30 days still stand, counted in the database whatever their number, from which day, and from minor
-112 how many of them are pairs, `paired`). **`finance.bankRuleUndo`** (owner
-only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back in To
-do, where its rule leaves it to the owner (`earlier`) and where a pair's payment is never paired by itself again. **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
+112 how many of them are pairs, `paired`, from minor 116 how many are tax payments, `sure`). **`finance.bankRuleUndo`**
+(owner only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back
+in To do, where its rule leaves it to the owner (`earlier`) and where Whombat never books a pair's or a tax payment by
+itself again. **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
 lists, for a business and span, the payments to suppliers that send invoices that have none: past their two weeks,
 answered *There is no invoice* (a cost answer), or set aside on suspense with *To sort out with my accountant* (or *Decide later*
 where the owner keeps the books), both `for_accountant`. The accountant's period package writes it as `accountant/missing-invoices.csv` (`readPackageMissingInvoices`).
@@ -2941,11 +2946,30 @@ then `approveDraft` with *Book all*'s checks and the pair's `weighed`), its draf
 one press. An invoice not booked yet still waits for its own booking. It runs in matching's transaction before the
 owner's rules (`bookSurePairs` in `finance_match_bank_lines`, after a statement import and the bank link), after a
 document is booked (the `itemsBooked` listener, for that document's items, `finance_pair_sure` signed by Finance's
-signer), and in matching's hourly catch-up and at the server's start (`pairSureEverywhere`, every box with Finance on
-and an undrafted `new` line), so payments that waited before the update pair too. A payment that had a booking or
+signer), and in matching's hourly catch-up and at the server's start (`bookSureEverywhere`, every box with Finance on
+and an undrafted `new` line, `finance_book_sure` with the tax answers below), so payments that waited before the update
+pair too. A payment that had a booking or
 draft the owner took back or rejected (`answeredBefore`) is never paired by itself again; To do still offers it in one
 press. What it booked shows with what the rules booked (`finance.bankRuleBooked`, `ruleBooked.paired`) and is undone
 the same way (`finance.bankRuleUndo`). An app below 112 reads none of it there, and reads the origin as `pays_item`.
+
+**What Whombat books by itself among tax payments** (`booking/sure-taxes.ts`, core's `booksByItself`, from
+`FINANCE_SURE_TAXES_MINOR`, 116, on the apps' side). A waiting payment to or from the tax office (its accounts or its
+name) whose sure answer (`sureAnswerOf`, “Quick answers”) is a tax's is answered and booked without the press, exactly as
+the press and *Book* would: `applyBankLineAnswer` with `sureAnswerBody`, then `approveDraft` with *Book all*'s checks, in
+one savepoint, so a check that refuses (a VAT payment that differs from its return, `vat_amount_differs`) leaves the
+payment in To do with its one press. Booked: `vat` paid or refunded, `vpb`, `payroll` with `payroll_tax`, and
+`for_accountant` with dividend or payroll tax; the draft's words are the press's (“VAT · 2026-Q3”, “Payroll tax ·
+2026-06”, never the reference), made by `rule` with origin `{ kind: 'answer', …, bookedBy: 'whombat' }`. Not booked:
+`decide_later`, a net salary, payroll tax for the accountant in a business with a payroll run in Whombat in the 13
+months before (`hasRecentPayroll`: this month's run may still come), a payment answered before (`answeredBefore`), one a
+document or open invoice fits or a receipt or invoice may be paid by (`answerFacts`, `claimedLines`), a closed month or
+a day before the books. It runs after the sure pairs and before the owner's rules in `finance_match_bank_lines`
+(`bookSureTaxes`), and with the pairs in `finance_book_sure` in the hourly catch-up and at the server's start. What it
+booked shows with the rest in `finance.bankRuleBooked` (`sure`: the answer with its period, read back by core's
+`sureAnswerOfBooking` from the origin and the payment's words; `answer`), counted in `ruleBooked.sure`, and is undone by
+`finance.bankRuleUndo` (“Taken back: booked by Whombat”). An app below 116 reads none of it there, and reads the origin
+without `bookedBy`.
 
 From `FINANCE_BUSINESS_GROUPS_MINOR` (91), the first page of everything (no business, or only what waits for one) or
 of only “Which business?” questions also carries `businessGroups`, the questions one answer can settle (Dossiers,
@@ -3999,9 +4023,11 @@ with), opt-in AI reading, and one closed *For your accountant* section folding a
 reason, a fiscal year at a time), and from minor 107 *What Whombat does by itself* (`BankRulesSection.tsx`): each
 rule with its party, answer, business, direction, how many payments it booked and when last, and *Stop* (a stopped
 one says since when), with *See what Whombat booked by itself*, shown whenever the rules booked something or Whombat
-paired a payment (the first page of `finance.bankRuleBooked`, the list's own read), opening the list with *Undo*: a
-pair's row says “Paired with invoice {number}”, and To do's quiet line says “Whombat booked {n} payments by itself”
-when any is a pair. A business's accounts row names
+paired or booked a payment by itself (the first page of `finance.bankRuleBooked`, the list's own read), opening the list
+with *Undo*: a pair's row says “Paired with invoice {number}”, a tax payment's what it was booked as
+(`sureBookedWords`: “VAT refund for Q3 2026”, “Corporate tax 2026”, “Payroll tax for June 2026 · for your
+accountant”, “Dividend tax for May 2026 · for your accountant”), and To do's quiet line says “Whombat booked {n}
+payments by itself” when any is a pair or a tax payment. A business's accounts row names
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`
@@ -4596,8 +4622,8 @@ web's To do uses (`phoneTodoCountsOn`), so a supplier's card, a group or a busin
 rows (the box counts a party's payment group as one itself); under it, how many of them the phone answers in place.
 From `FINANCE_PAYMENT_RULES_MINOR` (`financePaymentRulesOn`) a quiet line under it says what the owner's rules booked in
 the last 30 days (`ruleBooked`, `ruleBookedWords`: “Your rules booked 3 payments since 11 Nov”, or “Whombat booked 4
-payments by itself since 11 Nov” when any is a payment it paired with its invoice) with *See them on the
-web*, To do on the web, where each has *Undo*; the payments that wait two weeks for their invoice get no line.
+payments by itself since 11 Nov” when any is a payment it paired with its invoice or a tax payment it booked) with *See
+them on the web*, To do on the web, where each has *Undo*; the payments that wait two weeks for their invoice get no line.
 
 *Snap receipt* (`screens/finance/snap.tsx`) takes a photo with the camera or up to ten from the library, makes each
 a clean JPEG (`prepareFinancePhotos`, as Files does), and asks which business only when more than one trades today

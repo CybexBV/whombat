@@ -15,8 +15,9 @@
  * `updated_at` moves past `created_at`), so a line a restart or a failed hand-off left unmatched is found again
  * (`matchStrandedBankLines`, at the server's start and every hour).
  *
- * Then a payment that surely pays a booked invoice is booked with it (`sure-pairs.ts`), and the owner's rules answer
- * and book what still waits of their parties (`payment-rules.ts`).
+ * Then a payment that surely pays a booked invoice is booked with it (`sure-pairs.ts`), a tax payment whose answer is
+ * certain is booked on it (`sure-taxes.ts`), and the owner's rules answer and book what still waits of their parties
+ * (`payment-rules.ts`).
  *
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
@@ -80,6 +81,7 @@ import { bookByRules } from './payment-rules';
 import { applyReservations, clampTowardZero, loadItemReservations } from './reservations';
 import { fullyReservedSettledItems, type SettledItemFacts, settledItems, twoYearsBefore } from './settled';
 import { bookSurePairs } from './sure-pairs';
+import { bookSureTaxes } from './sure-taxes';
 
 export type BankLineRow = typeof financeBankLines.$inferSelect;
 
@@ -580,9 +582,10 @@ export const financeMatchBankLines = financeCommand({
       }
     }
     // A payment that surely pays a booked invoice is booked with it first, as one press in To do would (pairing comes
-    // before a rule); then the owner's rules book what is left, in this same step: a stop in between can't leave a
-    // payment looked at without its pair or its rule.
+    // before a rule), then a tax payment whose answer is certain; then the owner's rules book what is left, in this same
+    // step: a stop in between can't leave a payment looked at without its pair, its tax answer or its rule.
     const paired = await bookSurePairs(tx, ctx, { lineIds: todo.map((l) => l.id) }, ownerId);
+    const sureTaxes = await bookSureTaxes(tx, ctx, { lineIds: todo.map((l) => l.id) }, ownerId);
     const ruleBooked = await bookByRules(
       tx,
       ctx,
@@ -627,7 +630,7 @@ export const financeMatchBankLines = financeCommand({
       for (const admin of asked) publishFinanceChanged(ctx, ownerId, admin, ['questions']);
       if (asked.size > 0 || touched.size > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
-    return { proposalIds, questionIds, skipped, ruleBooked, paired };
+    return { proposalIds, questionIds, skipped, ruleBooked, paired, sureTaxes };
   },
 });
 

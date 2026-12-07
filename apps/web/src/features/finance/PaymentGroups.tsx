@@ -40,6 +40,7 @@ import {
   type PaymentWords,
   paymentHintWords,
   paymentWords,
+  sureBookedWords,
 } from './paymentRulesModel';
 import { RememberRule } from './RememberRule';
 import type { TodoCardProps } from './TodoTab';
@@ -383,7 +384,8 @@ function Refused({ told, fmt, onClose }: { told: Told; fmt: FinanceFormat; onClo
 /**
  * “Your rules booked 14 payments since 6 Nov · See them”: the last 30 days' count, which opens everything they booked,
  * newest first, so a booking whose month is still open keeps its Undo however long ago it was. When some of them are
- * payments Whombat paired with their invoice, the line says Whombat booked them by itself.
+ * payments Whombat paired with their invoice or tax payments it booked on their sure answer, the line says Whombat
+ * booked them by itself.
  */
 function RuleBookedLine({
   burrow,
@@ -401,7 +403,7 @@ function RuleBookedLine({
   return (
     <p className={css.quiet} data-rule-booked={booked.count}>
       <span>
-        {tp(booked.paired ? 'fin.pr.selfBooked' : 'fin.pr.ruleBooked', booked.count, {
+        {tp(booked.paired || booked.sure ? 'fin.pr.selfBooked' : 'fin.pr.ruleBooked', booked.count, {
           day: fmt.dayShort(booked.since),
         })}
       </span>
@@ -416,8 +418,8 @@ function RuleBookedLine({
 }
 
 /**
- * Everything Whombat booked by itself (the rules' answers and the payments it paired with their invoice), newest first,
- * a page at a time, each with *Undo* while its month is open.
+ * Everything Whombat booked by itself (the rules' answers, the payments it paired with their invoice and the tax
+ * payments it booked on their sure answer), newest first, a page at a time, each with *Undo* while its month is open.
  */
 export function RuleBookedModal({
   burrow,
@@ -555,8 +557,9 @@ function InvoiceWaitsLine({ waits, fmt }: { waits: FinanceInvoiceWaits; fmt: Fin
   );
 }
 
-/** What a booking was: the rule's answer, or the invoice Whombat paired the payment with. */
+/** What a booking was: the rule's answer, the invoice Whombat paired the payment with, or the tax it booked it as. */
 function bookingWhat(b: FinanceRuleBooking, w: PaymentWords): string {
+  if (b.sure) return sureBookedWords(b.sure, w);
   if (b.paired) {
     return b.paired.invoiceNumber
       ? w.t('fin.pr.paired', { number: b.paired.invoiceNumber })
