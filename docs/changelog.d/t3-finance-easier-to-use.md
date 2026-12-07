@@ -8,8 +8,9 @@
   do's tab and the Overview show the same number.
 - Supplier cards suggest what a supplier's invoices are for, from your other business, suppliers Whombat knows or the
   words on their invoices, and you can check and use all suggestions at once. New categories: car and fuel, marketing,
-  rent, food and drinks, training, freelancers, bank costs and Private, which you choose on its own card because it
-  also leaves that supplier's next private invoices alone.
+  rent, food and drinks, training, freelancers, bank costs and Private, not for a business, which you pick yourself on
+  its own card because Whombat then leaves that supplier's next invoices alone when they don't name one of your
+  businesses.
 - Receipts the bank shows no payment for can be answered together: business card, my own money or cash. Business card
   waits for each receipt’s own card payment and shows it when it comes in, and typing a receipt asks how it was paid.
 - To do groups the payments to or from the same supplier or customer, so one answer handles them all; untick the ones
