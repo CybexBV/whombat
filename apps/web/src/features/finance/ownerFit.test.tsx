@@ -374,15 +374,15 @@ describe('The Overview card says each thing once, with no line led by a dot', ()
                   ...b,
                   vat: { ...b.vat, toReview: 2 },
                   nextDeadline: {
-                    kind: 'handover',
+                    kind: 'vat',
                     period: '2026-Q4',
-                    dueDate: '2027-01-01',
+                    dueDate: '2027-01-31',
                     dateSource: 'notice',
                     filer: 'accountant',
-                    weekend: false,
-                    payByDate: '2027-01-01',
+                    weekend: true,
+                    payByDate: '2027-01-29',
                     overdue: false,
-                    daysUntil: 46,
+                    daysUntil: 76,
                   },
                 }
               : b,
@@ -392,7 +392,10 @@ describe('The Overview card says each thing once, with no line led by a dot', ()
     const decide = await found(`[data-finance-business="${HOLD}"] [data-overview-vat-decide]`);
     expect(decide.textContent?.trim()).toMatch(/^2\b/);
     const day = await found(`[data-finance-business="${HOLD}"] [data-overview-deadline-day]`);
-    expect(day.textContent?.trim()).toMatch(/^1 Jan/);
+    expect(day.textContent?.trim()).toMatch(/^31 Jan/);
+    // Inside the day's part, a dot before who files keeps to the end of its line.
+    expect(day.textContent).toContain('·');
+    expect(day.textContent).not.toMatch(/ ·/);
     // The dots between them are their own, hidden from screen readers, so a phone can drop them.
     const row = must(day.closest<HTMLElement>('[data-overview-deadline]'));
     for (const el of [decide.parentElement, row]) {

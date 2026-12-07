@@ -553,8 +553,9 @@ function FiguresCard({
                 {figures.nextDeadline.weekend && figures.nextDeadline.kind === 'vat'
                   ? ` (${t('fin.dl.ovWeekend')})`
                   : ''}
+                {/* A no-break space keeps the dot at the end of a line, never at the start of the next. */}
                 {figures.nextDeadline.kind !== 'handover'
-                  ? ` · ${t(`fin.filer.${figures.nextDeadline.filer}`)}`
+                  ? `\u00a0· ${t(`fin.filer.${figures.nextDeadline.filer}`)}`
                   : ''}
               </span>
             </span>
