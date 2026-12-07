@@ -415,7 +415,14 @@ export function DossierScreen({
         {dossier.setAside ? (
           <Notice>
             <span data-set-aside={dossier.private ? 'private' : ''}>
-              {t(dossier.private ? 'fin.dos.privateNotice' : 'fin.dos.asideNotice')}
+              {/* Only Private on what the owner buys, from a supplier Whombat read, leaves that supplier's mail alone. */}
+              {t(
+                !dossier.private
+                  ? 'fin.dos.asideNotice'
+                  : privateMarksSupplier(dossier.kind, !!dossier.counterpartyId)
+                    ? 'fin.dos.privateNotice'
+                    : 'fin.dos.privateNoticeOnly',
+              )}
             </span>
           </Notice>
         ) : null}

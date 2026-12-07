@@ -139,4 +139,33 @@ describe('a private invoice', () => {
     await user.click(screen.getByRole('button', { name: 'It’s for a business' }));
     await waitFor(() => expect(document.querySelector('[data-set-aside]')).toBeNull());
   });
+
+  it('says its supplier’s next invoices are left alone only where Private marked that supplier', async () => {
+    const f = api.finance;
+    const params = { burrow: 'burrow-hq', dossierId: 'fds_fxcafe' };
+    const later = /next invoices/;
+    for (const [change, marks] of [
+      [{ kind: 'purchase_invoice', counterpartyId: 'fcp_fxcloud' }, true],
+      [{ kind: 'sales_invoice', counterpartyId: 'fcp_fxcloud' }, false],
+      [{ kind: 'purchase_invoice', counterpartyId: null }, false],
+    ] as const) {
+      const services = fixtureServices({ finance: 'seeded' });
+      const { dossier } = (await call(services, f.dossiersGet, { params })) as { dossier: FinanceDossier };
+      const shown: FinanceDossier = { ...dossier, ...change, setAside: true, private: true };
+      const real = services.client.session.call.bind(services.client.session);
+      vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) =>
+        ep.id === f.dossiersGet.id
+          ? { status: 200, body: { dossier: shown }, requestId: 'req_get' }
+          : real(ep, input, options),
+      );
+      const view = renderApp('/finance/documents/fds_fxcafe', services);
+      const notice = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>('[data-set-aside="private"]');
+        if (!el) throw new Error('no private notice yet');
+        return el;
+      });
+      expect(later.test(notice.textContent ?? ''), JSON.stringify(change)).toBe(marks);
+      view.unmount();
+    }
+  });
 });

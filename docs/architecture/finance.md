@@ -4284,7 +4284,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   first, and the paid line goes when a reason says it; *Private* is offered beside Whombat's own
   draft too, and when choosing another business for an invoice in one (“It leaves {business} and stays out of the
   books.”); wherever it marks the supplier (`privateMarksSupplier`: a supplier the box read, on what the owner buys) it
-  also says that Whombat leaves the supplier's next invoices alone, as To do's ⋯ and the phone's card do. Then *How
+  also says that Whombat leaves the supplier's next invoices alone, as To do's ⋯ and the phone's card do, and so does
+  the page's notice once it is private (elsewhere the notice only says it is private). Then *How
   Whombat books this*:
   who made the suggestion and when, whether its month is open, each line by its category's plain name (Plain words,
   below) and the open item last as “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or
