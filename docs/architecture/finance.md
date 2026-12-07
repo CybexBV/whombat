@@ -3018,9 +3018,10 @@ tax returns can still settle.
   business?” (`unrouted_documents`: any business's books may miss it until the owner answers), each document by its
   invoice date when that is a real day, else the day it was stored; or the first blocker, statements that simply end
   being `statements_end` on their last day rather than a gap), `periodReadiness` (short accountant checklist for an
-  open VAT period due within 30 days; statements and payments checked from the books' first day when the business
-  starts within the period, `setAsidePayments` counted apart from the unexplained ones without holding `ready` up, and
-  `unroutedDocuments` holding it up) and `hasEuB2bSales` (whether the business has EU B2B sales or ICP settings);
+  open VAT period due within 30 days; statements and payments checked on the days *Mark as filed* checks
+  (`statementDays`: from the books' first day when the business starts within the period), `setAsidePayments` counted
+  apart from the unexplained ones, holding `ready` up only when they wait for the owner (no accountant files, so they
+  were set aside to decide later), and `unroutedDocuments` holding it up) and `hasEuB2bSales` (whether the business has EU B2B sales or ICP settings);
 - from minor 72, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
   it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
@@ -3323,8 +3324,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   these books, and the accountant does it. A return already marked filed stays in view, with its payment and *Not
   filed after all*, whatever changed since, its scheme included; the view's `periods` (`vatPeriodsBack`) offer every
   period marked filed and every period the cadence of its days gives, which Reports' picker shows.
-- What waits (`blocks`): statements for every bank account and every day of the period, up to `endedOn` for a business
-  that stopped within it (`statementDays`; `coverage.ts`), documents not
+- What waits (`blocks`): statements for every bank account and every day of the period the business kept books on:
+  from its `startDate` when it started within the period, up to `endedOn` when it stopped within it (`statementDays`,
+  `coverage.ts`, the same days the period's checklist reads), documents not
   booked yet whose booking day falls in the period (`documents.ts`: their draft's day, or the rule's when they have
   none or the draft waits on the day they arrived: the invoice date, the day a late purchase arrived, the arrival of
   one without an invoice date; not booked, a duplicate, not an invoice, set aside or private; one whose arrival the
@@ -3965,17 +3967,21 @@ automatically when Finance has no business yet and reachable via a quiet *Set up
 Guided start walks the owner through four steps (*Your business*, *Where invoices arrive*, *Your bank*, *Your
 accountant*) with `done`/`now`/`later` states, asking up to which day the accountant finished everything (starting the
 books on the next day, defaulting to 1 January when unknown), folding extra tax fields under *More tax settings*,
-offering *I’ll ask my accountant* on VAT (which puts the VAT question in the accountant email), showing Dutch CAMT.053
-bank download guides and a copyable accountant email for starting figures opening on the start date, with *Import* on
-the export (auditfile) when the books start on the fiscal year's first day and on the starting figures CSV when they
-start later in the year (`openingImportKind`; To do's opening-balance row does the same). A business whose official
+offering *I’ll ask my accountant* on VAT while the accountant keeps the books (which puts the VAT question in the
+accountant email; choosing *Me* takes it away and goes back to filing returns), the VAT choices pressed the way the
+form's other choices are, showing Dutch CAMT.053 bank download guides and a copyable accountant email for starting
+figures opening on the start date, with *Import* on the export (auditfile) when the books start on the fiscal year's
+first day and, when they start later in the year, the email asking only for the starting figures as a CSV and the
+button (*Import your starting figures*) on the starting figures CSV (`openingImportKind`; To do's opening-balance row
+does the same). A business whose official
 books the owner keeps (*Me*, `officialFiler: whombat`) gets *Your starting figures* as step 4, from the program the
 books were kept in so far, and no accountant email (in To do's setup rows neither). The steps read To do's setup facts
 of every business themselves (`useGuidedStart`, not the header's business), and show only once those are in. The end
 card says how many things already wait in To do, else how many documents Whombat is still reading (`counts.reading`
 only), else that it is ready for the first invoices. The picker offers all businesses together except on
 Reports and Import, which always show one business (the address's, else the list's first, which the box orders by short name, given to them as
-`admin`), and is hidden on `/finance/setup`; “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
+`admin`), and is hidden on `/finance/setup`, which its tab and the phone's *More* menu open without the page's business
+(`keptSearch`); “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
 tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
 header sends the files and says how it went; either cleans every photo first, `financeFileSource`) and a bank
 statement on Import (`/finance/import`, a page without a tab); accountant imports open from Settings → Finance → *For
@@ -3999,7 +4005,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   labels and *Coming in* opening Open invoices); then a card per business (only the one
   chosen in the header) headed by *Complete up to `{day}`* (or a one-line blocker) and four clean one-line tiles from
   `finance.overview` (moving long small-print caveats behind card *Why?*): in the bank (the latest statements' balances,
-  naming the books' part (“€5,000 from the books”) when an account no statement covers adds one, or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
+  naming the books' part (“€5,000 from the books”) when an account no statement covers adds one, also under a
+  difference nobody explained, or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
   yet · Import” when none has one), the result this fiscal year beside last year's, this period's VAT to pay or
   claim back with its due day and lines to decide (not for books outside euros; at minor 61+
   `kor` and `exempt` periods show the VAT tile with `scheme`, replacing the due date with a KOR/exempt or incidental
@@ -4018,10 +4025,13 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   opens Bank or the report behind it. From minor 72, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
   as money that isn't the owner's to spend, with *Tax bills* to enter the provisional ones and showing any rough tax
   estimate plainly. From minor 109, when an open VAT return is due within 30 days, a compact *Ready for your accountant*
-  checklist with a visible *Download package* button sits under *Keep aside*; its title, and its VAT lines to decide and
-  VAT guesses, open the period's VAT return. Its payments line names the payments set aside on suspense (“wait for your
-  accountant”, or “wait until you decide” where the owner keeps the books) instead of “Every payment explained”, and a
-  line names the documents still asking “Which business?” with *Open To do* on them. From
+  checklist (*Ready to file* where the owner files from these books) with a visible *Download package* button sits under
+  *Keep aside*; its title, and its VAT lines to decide and VAT guesses, open the period's VAT return. Its payments line
+  names the payments set aside on suspense (“wait for your accountant”, or, as a warning that holds *Ready* up, “wait
+  until you decide” where no accountant files) instead of “Every payment explained”, with *See them* opening the
+  period's accountant's list, and a line names the documents still asking “Which business?” with *Open To do* on them,
+  in place of “No documents waiting” when none of the business's own wait. The strip's blocker follows *Not complete
+  yet* after a “·”, on a line of its own at phone width. From
   `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
   closed month and who files. Below the cards is
@@ -4295,7 +4305,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   payment groups, the rules list, Reports' *Profit and loss* (a *Category* column, no number column), the VAT return's
   notes, Settings' bank accounts and the bank account dialog name accounts this way (`useAccountLabel`); that dialog
   asks which category the account books to only with numbers on, or when the business has no bank category to take by
-  itself. A difference with the accountant in To do names its category, or its line on the VAT return by that line's
+  itself (then with none chosen until the owner picks one), and its *Save* waits until there is one to send. A difference with the accountant in To do names its category, or its line on the VAT return by that line's
   name (“Sales at 21 % · Turnover”), with the account or box number only while *Show account numbers* is on
   (`differenceWhat`). Settings → Finance's *Show account numbers* (off by default, kept in this
   browser only, in `localStorage` behind try/catch) shows the code and the chart's own name everywhere instead; the
@@ -4343,7 +4353,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   line made before the chart came books the account its choice shows. Amounts are in the business's own currency. A
   draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
 - **Reports**: one business's (the header's, passed as `admin`), in four top-level views (a select at phone width),
-  with the period picker, a visible *Download package* button (`usePackageDownload`) and `⋯` (CSV) at its right:
+  with the period picker, a visible *Download package* button (`usePackageDownload`) and `⋯` (CSV) at its right, which
+  wrap at phone width:
   *Profit and loss* (the default, omitting zero-net lines), *VAT return* (with the *Ready for your accountant* checklist
   from minor 109, the same as Overview's with the same due day, the deadlines' own for the period: also for a return
   Whombat doesn't draft, under the cash scheme or a mixed or split scheme, while the period has one; it leaves the
