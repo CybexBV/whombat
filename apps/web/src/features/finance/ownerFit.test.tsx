@@ -565,3 +565,51 @@ describe('The Overview card says each thing once, with no line led by a dot', ()
     }
   });
 });
+
+describe('The Overview card’s Why? says whole sentences', () => {
+  it('names the figure each line is about, and no accountant for an owner who keeps the books', async () => {
+    const user = userEvent.setup();
+    for (const filer of ['whombat', 'accountant'] as const) {
+      const { app } = open(`/finance?admin=${HOLD}`, async (call, res) => {
+        if (isGet(call, `${FIN}/administrations`))
+          return admins(res, (a) =>
+            a.id === HOLD ? { ...a, officialFiler: filer, vatCashScheme: true } : a,
+          );
+        if (isGet(call, `${FIN}/overview`))
+          return figures(res, (b) =>
+            b.administrationId === HOLD && b.vat
+              ? {
+                  ...b,
+                  bank: {
+                    amount: 100_000,
+                    at: '2026-11-10',
+                    accounts: 2,
+                    unexplained: 4_500,
+                    withoutStatements: 1,
+                  },
+                  result: { ...b.result, beforeCorporateTax: true, waitingPayments: 2 },
+                  vat: { ...b.vat, due: '2027-01-31' },
+                }
+              : b,
+          );
+        return res;
+      });
+      const card = (await found(`[data-finance-business="${HOLD}"] [data-business-why]`)).closest(
+        `[data-finance-business="${HOLD}"]`,
+      ) as HTMLElement;
+      await user.click(must(card.querySelector<HTMLButtonElement>('[data-business-why]')));
+      const panel = must(card.querySelector<HTMLElement>('[data-business-why-panel]'));
+      const lines = [...panel.querySelectorAll('li')].map((li) => li.textContent?.trim() ?? '');
+      // The weekend, the cash scheme, corporate tax and the account without statements, among them.
+      expect(lines.length).toBeGreaterThanOrEqual(5);
+      for (const line of lines) expect(line, line).toMatch(/^[A-Z0-9].*\.$/);
+      expect(lines.some((l) => /weekend/.test(l) && /VAT/.test(l))).toBe(true);
+      expect(lines.some((l) => /invoice date/.test(l) && /VAT/.test(l))).toBe(true);
+      expect(lines.some((l) => /corporate tax/.test(l) && /result/i.test(l))).toBe(true);
+      if (filer === 'whombat')
+        expect(lines, lines.join(' | ')).not.toContainEqual(expect.stringMatching(/accountant/i));
+      else expect(panel.textContent).toMatch(/accountant/i);
+      app.unmount();
+    }
+  });
+});

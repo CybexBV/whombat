@@ -4040,7 +4040,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   an old balance, past 7 days, puts its day right beside the figure, rounded down to whole euros; rough tax estimate
   labels and *Coming in* opening Open invoices); then a card per business (only the one
   chosen in the header) headed by *Complete up to `{day}`* (or a one-line blocker) and four clean one-line tiles from
-  `finance.overview` (moving long small-print caveats behind card *Why?*, which repeats nothing a tile says): in the bank
+  `finance.overview` (moving long small-print caveats behind card *Why?*, which repeats nothing a tile says and puts
+  each as a whole sentence naming its figure, without an accountant where the owner keeps the books): in the bank
   (the latest statements' balances, naming the books' part (“€5,000 from the books”) when an account no statement
   covers adds one, also under a difference nobody explained, or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
   yet · Import” when none has one), the result this fiscal year beside last year's, this period's VAT to pay or

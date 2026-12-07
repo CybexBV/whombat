@@ -118,7 +118,6 @@ export const NL_FINANCE_ANSWERS = {
     one: '1 betaling wacht op je accountant of op jou: dit resultaat kan nog veranderen.',
     other: '{n} betalingen wachten op je accountant of op jou: dit resultaat kan nog veranderen.',
   },
-  'fin.fig.beforeCorporateTax': 'vóór vennootschapsbelasting, die je accountant boekt',
   'fin.fig.vatIncomingWaiting': {
     one: '1 inkomende betaling is nog niet geboekt: als het omzet is, kan deze btw nog veranderen',
     other: '{n} inkomende betalingen zijn nog niet geboekt: als het omzet is, kan deze btw nog veranderen',

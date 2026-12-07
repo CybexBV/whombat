@@ -112,7 +112,6 @@ export const EN_FINANCE_ANSWERS = {
     one: '1 payment waits for your accountant or for you: this result can still change.',
     other: '{n} payments wait for your accountant or for you: this result can still change.',
   },
-  'fin.fig.beforeCorporateTax': 'before corporate tax, which your accountant books',
   'fin.fig.vatIncomingWaiting': {
     one: '1 incoming payment isn’t booked yet: if it is a sale, this VAT can still change',
     other: '{n} incoming payments aren’t booked yet: if they are sales, this VAT can still change',

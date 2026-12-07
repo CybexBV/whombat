@@ -255,8 +255,10 @@ function FiguresCard({
     !!vatDays &&
     rangeIncludesKor(admin.vatSchemes, vatDays.from, vatDays.to, admin.vatFiling, admin.startDate);
 
-  // Small-print caveats moved off the tiles behind card-level *Why?* so every tile stays one scannable line.
+  // Small-print caveats moved off the tiles behind card-level *Why?* so every tile stays one scannable line. Away from
+  // its tile each is a whole sentence naming its figure, and an owner who keeps the books meets no accountant in them.
   const cardWhyItems: { key: string; node: ReactNode; warn?: boolean }[] = [];
+  const ownBooks = (admin?.officialFiler ?? summary.officialFiler) === 'whombat';
   if (figures) {
     const bank = figures.bank;
     // Beside a difference the tile says the books' part itself; without one, Why? names the accounts it leaves out.
@@ -269,7 +271,7 @@ function FiguresCard({
     ) {
       cardWhyItems.push({
         key: 'bank-without',
-        node: fmt.tp('fin.fig.withoutStatements', bank.withoutStatements ?? 0),
+        node: fmt.tp('fin.mp.whyWithoutStatements', bank.withoutStatements ?? 0),
       });
     }
     if (bank && bank.accounts > 0 && bank.otherCurrencies && bank.otherCurrencies.length > 0) {
@@ -288,7 +290,11 @@ function FiguresCard({
     if (figures.result.beforeCorporateTax) {
       cardWhyItems.push({
         key: 'before-vpb',
-        node: <span data-result-before-vpb="">{t('fin.fig.beforeCorporateTax')}</span>,
+        node: (
+          <span data-result-before-vpb="">
+            {t(ownBooks ? 'fin.mp.whyBeforeCorporateTaxOwn' : 'fin.mp.whyBeforeCorporateTax')}
+          </span>
+        ),
       });
     }
     if (figures.result.waitingPayments && figures.result.waitingPayments > 0) {
@@ -297,7 +303,10 @@ function FiguresCard({
         warn: true,
         node: (
           <span data-result-waiting={figures.result.waitingPayments}>
-            {fmt.tp('fin.fig.waitingPayments', figures.result.waitingPayments)}
+            {fmt.tp(
+              ownBooks ? 'fin.mp.whyWaitingPaymentsOwn' : 'fin.fig.waitingPayments',
+              figures.result.waitingPayments,
+            )}
           </span>
         ),
       });
@@ -310,10 +319,10 @@ function FiguresCard({
         figures.vat.due &&
         isWeekendDate(figures.vat.due)
       ) {
-        cardWhyItems.push({ key: 'vat-weekend', node: t('fin.fig.vatWeekend') });
+        cardWhyItems.push({ key: 'vat-weekend', node: t('fin.mp.whyVatWeekend') });
       }
       if (admin.vatCashScheme && !noReturns) {
-        cardWhyItems.push({ key: 'vat-cash', node: t('fin.fig.vatCashNote') });
+        cardWhyItems.push({ key: 'vat-cash', node: t('fin.mp.whyVatCash') });
       }
       if (figures.vat.scheme === 'changed') {
         cardWhyItems.push({
