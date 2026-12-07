@@ -62,6 +62,15 @@ export const NO_CHECKS_MS = 30 * 60_000;
 /** How long a check the default branch requires may take to report: some run hourly, after a long run. */
 export const REQUIRED_WAIT_MS = 3 * 60 * 60_000;
 
+/** How long to wait before asking GitHub again whether an open pull request for a commit has merge conflicts. */
+const CONFLICT_RECHECK_MS = 2 * 60_000;
+
+/** Shorter retry while GitHub is still computing `mergeableState` (`unknown`). */
+const CONFLICT_UNKNOWN_MS = 30_000;
+
+/** Per-server cooldown per `(repo, commit)` so waiting on checks doesn't hammer GitHub every watcher pass. */
+const conflictCheckedUntil = new WeakMap<Services, Map<string, number>>();
+
 /** Conclusions that mean a check didn't pass. */
 const RED = ['failure', 'cancelled', 'timed_out', 'action_required', 'stale', 'startup_failure'];
 
@@ -93,6 +102,8 @@ const FAIL_WORDS: Record<StageFail, string> = {
   order: 'you reported a stage that isn’t at work now; do only the stage Whombat names',
   review: 'the second reviewer found problems',
   ci: 'the repository’s checks failed on your commit',
+  conflict:
+    'the pull request has merge conflicts with its base branch, so GitHub’s checks won’t run: merge the base branch into your branch, resolve the conflicts and push',
   target: 'the check didn’t reach its target',
   no_number: 'the check printed no number',
   no_check: 'the named check never ran on your commit',
@@ -483,6 +494,52 @@ const RED_STATUS = ['failure', 'error'];
 const isRed = (r: GhCheckRun) => r.status === 'completed' && RED.includes(r.conclusion ?? '');
 
 /**
+ * An open pull request for `commit` whose mergeability is `dirty` (merge conflicts with its base branch). GitHub
+ * Actions `pull_request` workflows never start while a pull request conflicts, so waiting for missing checks would
+ * otherwise stall until the timeout. Returns null when no conflicting PR matches or GitHub couldn't answer.
+ */
+async function conflictingPr(
+  services: Services,
+  adapter: NonNullable<Services['github']['adapter']>,
+  repo: string,
+  commit: string,
+  force = false,
+): Promise<{ number: number; baseRef: string } | null> {
+  const now = services.clock().getTime();
+  let cache = conflictCheckedUntil.get(services);
+  if (!cache) {
+    cache = new Map();
+    conflictCheckedUntil.set(services, cache);
+  }
+  const key = `${repo.toLowerCase()}@${commit.toLowerCase()}`;
+  const until = cache.get(key);
+  if (!force && until !== undefined && now < until && until - now <= CONFLICT_RECHECK_MS) return null;
+  if (cache.size >= 200) {
+    for (const [k, t] of cache) if (t <= now) cache.delete(k);
+    if (cache.size >= 500) cache.clear();
+  }
+  const open = await adapter.openPullRequests(repo, []).catch(() => null);
+  if (!open?.modified) {
+    cache.set(key, now + CONFLICT_RECHECK_MS);
+    return null;
+  }
+  const sha = commit.toLowerCase();
+  const matches = open.data.filter((pr) => pr.headSha.toLowerCase() === sha);
+  let unknown = false;
+  for (const pr of matches) {
+    const full = await adapter.getPullRequest(repo, pr.number).catch(() => null);
+    if (full?.state !== 'open' || full.headSha.toLowerCase() !== sha) continue;
+    if (full.mergeableState === 'dirty') {
+      cache.delete(key);
+      return { number: full.number, baseRef: full.baseRef };
+    }
+    if (!full.mergeableState || full.mergeableState === 'unknown') unknown = true;
+  }
+  cache.set(key, now + (unknown ? CONFLICT_UNKNOWN_MS : CONFLICT_RECHECK_MS));
+  return null;
+}
+
+/**
  * The repository's checks on a stage's commit: all of them passed (none after a while: the repository has none), or
  * which failed. The optimisation stage reads its named check's number on the commit and on the version before it.
  */
@@ -538,6 +595,14 @@ async function checks(
       ...runs.filter((r) => r.status !== 'completed').map((r) => r.name),
       ...statuses.filter((x) => x.state === 'pending').map((x) => x.context),
     ];
+    const checkConflict = async (force = false): Promise<boolean> => {
+      const pr = await conflictingPr(services, adapter, repo, commit, force);
+      if (!pr) return false;
+      await fail(services, project, m, s, commit, 'conflict', {
+        detail: `PR #${pr.number} has merge conflicts with ${pr.baseRef}`,
+      });
+      return true;
+    };
     // Fail fast on red checks even when a required external check hasn't reported yet or branch rules can't be read.
     const allRed = s === 'optimisation' ? null : others(null);
     if (allRed?.length) return fail(services, project, m, s, commit, 'ci', { detail: allRed.join(', ') });
@@ -546,6 +611,7 @@ async function checks(
       .then((r) => adapter.requiredStatusChecks(repo, r.defaultBranch))
       .catch(() => null);
     if (!required) {
+      if (!runs.length && (await checkConflict(longLate))) return;
       if (longLate) {
         if (!runs.length && !statuses.length)
           return fail(services, project, m, s, commit, 'ci', {
@@ -575,6 +641,7 @@ async function checks(
     const reported = new Set([...runs.map((r) => r.name), ...statuses.map((x) => x.context)]);
     const missing = required.filter((name) => !reported.has(name));
     if (missing.length) {
+      if (await checkConflict(longLate)) return;
       if (longLate) {
         if (!runs.length && !statuses.length)
           return fail(services, project, m, s, commit, 'ci', { detail: `${missing.join(', ')} didn’t run` });
@@ -609,8 +676,10 @@ async function checks(
     if (s === 'optimisation' && m.check) {
       const named = m.check.name;
       const run = runs.find((r) => r.name === named);
-      if (!run)
+      if (!run) {
+        if (await checkConflict(late)) return;
         return late ? fail(services, project, m, s, commit, 'no_check', { detail: named }) : undefined;
+      }
       if (run.status !== 'completed') {
         if (stageWaits(m) === 'checks')
           await noteCheckWaiting(
@@ -668,6 +737,7 @@ async function checks(
       return ok({ before, after, base });
     }
     if (!runs.length && !statuses.length) {
+      if (await checkConflict(late)) return;
       if (late) return ok();
       if (stageWaits(m) === 'checks')
         await noteCheckWaiting(services, project, m, 'Waiting for the repository’s checks to start');

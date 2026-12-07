@@ -5,6 +5,7 @@ import { projectSummary } from './context';
 import { decidedLines, leadBrief, leadSummaryOf, pictureLines } from './drive';
 import { newMilestone, phaseOf } from './record';
 import { roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
+import { tellMessage } from './stages';
 import { phaseWords, wakeLine } from './wake';
 
 const step = (id: string): StoredStep =>
@@ -177,5 +178,43 @@ describe('a project’s progress', () => {
     const words = phaseWords(waiting);
     expect(words).toContain('review passed');
     expect(words).toContain('checks');
+  });
+
+  it('shows paused projects without an active step on the plan card', () => {
+    const running = ms('a', {
+      state: 'running',
+      stage: 'frontend',
+      handoffs: { frontendCommit: 'abc1234', frontendReviewed: 'abc1234' },
+    });
+    const done = ms('b', { state: 'done' });
+    const brake = stepsFromRecord(
+      { state: 'paused', pausedWhy: 'missing_check', milestones: [running, done], ask: null },
+      ['a', 'b'].map(step),
+    );
+    expect(brake[0]).toMatchObject({ state: 'blocked', stateLabel: 'Frontend · Paused' });
+    expect(brake[1]).toMatchObject({ state: 'done' });
+    const brakeNl = stepsFromRecord(
+      { state: 'paused', pausedWhy: 'missing_check', milestones: [running], ask: null },
+      [step('a')],
+      'nl',
+    );
+    expect(brakeNl[0]).toMatchObject({ state: 'blocked', stateLabel: 'Frontend · Gepauzeerd' });
+    const byPerson = stepsFromRecord(
+      { state: 'paused', pausedWhy: 'person', milestones: [running], ask: null },
+      [step('a')],
+    );
+    expect(byPerson[0]).toMatchObject({ state: 'queued', stateLabel: 'Frontend · Paused' });
+  });
+
+  it('tells the builder to merge the base branch when a pull request has conflicts', () => {
+    const m = ms('a', {
+      state: 'running',
+      stage: 'frontend',
+      handoffs: { fixWhy: 'conflict', fixDetail: 'PR #28 has merge conflicts with main' },
+    });
+    const msg = tellMessage(m, 'fix:frontend:1');
+    expect(msg).toContain('merge conflicts');
+    expect(msg).toContain('PR #28 has merge conflicts with main');
+    expect(msg).toContain('[whombat: stage frontend done');
   });
 });

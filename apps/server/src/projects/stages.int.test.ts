@@ -23,6 +23,8 @@ import {
   projects,
   vaultNetworks,
 } from '../db/schema/index';
+import { homeOverview, workingTask } from '../home/overview';
+import { loadPrincipalRow } from '../read/principals';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
@@ -520,7 +522,7 @@ describe('the checks', () => {
   it('pauses cleanly keeping commit and review when a required check never runs while other checks passed', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
     try {
-      const { projectId } = await aProject({ stages: ['backend'] });
+      const { projectId, planId } = await aProject({ stages: ['backend'] });
       await projectsPass(t.services);
       const b1 = await push();
       await hand(projectId, 'backend', b1);
@@ -532,11 +534,25 @@ describe('the checks', () => {
       expect(m.fails).toEqual({});
       expect(m.handoffs.backendCommit).toBe(b1);
       expect(m.handoffs.backendReviewed).toBe(b1);
+      // Pausing takes the plan step out of `active` and off Home's working task.
+      const [pausedPlan] = await db().select().from(plans).where(eq(plans.id, planId));
+      expect(pausedPlan?.steps[0]).toMatchObject({ state: 'blocked', stateLabel: 'Backend · Paused' });
+      const [burrow] = await db().select().from(burrows).where(eq(burrows.id, t.burrowId));
+      const mara = await loadPrincipalRow(db(), IDS.mara);
+      if (!burrow || !mara) throw new Error('no viewer');
+      const viewer = { burrow, principal: mara };
+      const pausedHome = await homeOverview(t.services, viewer);
+      expect((await workingTask(t.services, viewer))?.title).not.toBe('Roadmap');
       const posted = await db().select().from(messages).where(eq(messages.threadRootId, ROOT));
       expect(posted.some((msg) => msg.text.includes('ci/required'))).toBe(true);
       // Once the external check arrives and Mara resumes, the stage passes without re-building or re-reviewing.
       await fake().simulateCheckRun({ repo: REPO, sha: b1, name: 'ci/required', conclusion: 'success' });
       expect((await t.commit(IDS.mara, resumeProject, { projectId })).status).toBe('ok');
+      const [resumedPlan] = await db().select().from(plans).where(eq(plans.id, planId));
+      expect(resumedPlan?.steps[0]?.state).toBe('active');
+      const resumedHome = await homeOverview(t.services, viewer);
+      expect(resumedHome.summary.working).toBe(pausedHome.summary.working + 1);
+      expect((await workingTask(t.services, viewer))?.title).toBe('Roadmap');
       await projectsPass(t.services);
       const after = await milestone(projectId);
       expect(after.project.state).toBe('running');
@@ -546,6 +562,87 @@ describe('the checks', () => {
     } finally {
       fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
     }
+  });
+
+  it('re-syncs a paused project plan that still had an active step from before', async () => {
+    const { projectId, planId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    await db()
+      .update(projects)
+      .set({ state: 'paused', pausedWhy: 'missing_check', pausedFrom: 'running' })
+      .where(eq(projects.id, projectId));
+    const [before] = await db().select().from(plans).where(eq(plans.id, planId));
+    expect(before?.steps[0]?.state).toBe('active');
+    await projectsPass(t.services);
+    const [after] = await db().select().from(plans).where(eq(plans.id, planId));
+    expect(after?.steps[0]).toMatchObject({ state: 'blocked', stateLabel: 'Backend · Paused' });
+  });
+
+  it('fails fast with conflict when a required check is missing because the open PR conflicts with main', async () => {
+    fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['public-ci'] });
+    try {
+      const { projectId } = await aProject({ stages: ['backend'] });
+      await projectsPass(t.services);
+      const lead = await thread(projectId, 'lead');
+      const branch = `conflict-${Math.random()}`;
+      const [head] = await fake().listCommits(REPO, { limit: 1 });
+      const b1 = await fake().simulateCommitOn({
+        repo: REPO,
+        branch,
+        parent: head?.sha,
+        files: ['apps/web/src/export.tsx'],
+      });
+      const pr = await fake().createPullRequest({
+        repo: REPO,
+        head: branch,
+        base: 'main',
+        title: 'Export',
+        body: 'Draft',
+      });
+      fake().simulateConflict(REPO, pr.number, true);
+      await fake().simulateCommitStatus({ repo: REPO, sha: b1, context: 'guard', state: 'success' });
+      await hand(projectId, 'backend', b1);
+      // Fails right away instead of waiting three hours for `public-ci`.
+      const { project, m } = await milestone(projectId);
+      expect(project.state).toBe('running');
+      expect(m).toMatchObject({ state: 'running', fails: { backend: 1 } });
+      expect(m.handoffs.fixWhy).toBe('conflict');
+      expect(m.handoffs.fixDetail).toContain(`#${pr.number}`);
+      expect(m.handoffs.fixDetail).toContain('main');
+      // Next pass tells the lead to merge the base branch and resolve conflicts.
+      await projectsPass(t.services);
+      expect(sends(lead)).toHaveLength(1);
+      expect(sends(lead)[0]).toContain(`#${pr.number}`);
+      expect(sends(lead)[0]).toContain('merge conflicts');
+    } finally {
+      fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: [] });
+    }
+  });
+
+  it('does not pass a conflicting PR with zero checks after the no-checks wait', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const branch = `conflict-noci-${Math.random()}`;
+    const [head] = await fake().listCommits(REPO, { limit: 1 });
+    const b1 = await fake().simulateCommitOn({
+      repo: REPO,
+      branch,
+      parent: head?.sha,
+      files: ['apps/web/src/export.tsx'],
+    });
+    const pr = await fake().createPullRequest({
+      repo: REPO,
+      head: branch,
+      base: 'main',
+      title: 'Export no-ci',
+      body: 'Draft',
+    });
+    fake().simulateConflict(REPO, pr.number, true);
+    await hand(projectId, 'backend', b1);
+    const { m } = await milestone(projectId);
+    expect(m.handoffs.backendChecked ?? null).toBeNull();
+    expect(m.handoffs.fixWhy).toBe('conflict');
+    expect(m.fails).toEqual({ backend: 1 });
   });
 
   it('fails the stage when a required check never runs and no checks ran at all', async () => {

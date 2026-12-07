@@ -51,6 +51,7 @@ import {
 import {
   dueFindingThreads,
   endedThreads,
+  openProjectThreads,
   pinnedThreads,
   type ThreadRoom,
   waitingThreads,
@@ -227,12 +228,15 @@ export async function settleResolvedThreads(
   const ids = [...new Set(rootIds)];
   if (!conv || !room || !ids.length) return 0;
   const where = threadRoomOf(conv);
-  const [working, waiting, pinned] = await Promise.all([
+  const [working, openProjects, waiting, pinned] = await Promise.all([
     workingThreads(ctx.tx, where, ids, { handedOver: true }),
+    openProjectThreads(ctx.tx, where, ids),
     waitingThreads(ctx.tx, where, ids, ctx.now),
     pinnedThreads(ctx.tx, where, ids),
   ]);
-  const free = ids.filter((id) => !working.has(id) && !waiting.has(id) && !pinned.has(id));
+  const free = ids.filter(
+    (id) => !working.has(id) && !openProjects.has(id) && !waiting.has(id) && !pinned.has(id),
+  );
   if (!free.length) return 0;
   // Now, a millisecond apart, the latest activity first: the shelf pages by when threads settled, so threads that share
   // a moment there would be skipped at a page's end.
@@ -392,13 +396,14 @@ export async function settleRoomThreads(
   const where = threadRoomOf(conv);
   // Pinned threads stay open: a pin is the person's way to keep something in view, and this tidies what is done. As
   // with one thread, only what the person must answer keeps a thread open, not the agent's question.
-  const [working, waiting, pinned, unread] = await Promise.all([
+  const [working, openProjects, waiting, pinned, unread] = await Promise.all([
     workingThreads(tx, where, null, { handedOver: true }),
+    openProjectThreads(tx, where, null),
     waitingThreads(tx, where, null, ctx.now, { questions: false }),
     pinnedThreads(tx, where, null),
     options.onlyRead ? unreadRootIds(tx, ctx.actor.id, conv.id) : new Set<string>(),
   ]);
-  const kept = [...new Set([...working, ...waiting, ...pinned, ...unread])];
+  const kept = [...new Set([...working, ...openProjects, ...waiting, ...pinned, ...unread])];
   // Now, a millisecond apart, the latest activity first: the shelf pages by when threads settled.
   const done = await tx.execute<{ id: string }>(sql`
     update messages m
@@ -515,14 +520,16 @@ export const settleThreadsByThemselves = defineCommand({
 
     // A thread with something the person hasn't read stays open (chat-inbox.md CIB-08), and so does a Looks ahead
     // finding's until its date has passed: Looks ahead settles it then.
-    const [working, waiting, pinned, unread, due] = await Promise.all([
+    const [working, openProjects, waiting, pinned, unread, due] = await Promise.all([
       workingThreads(tx, where, null, { handedOver: true }),
+      openProjectThreads(tx, where, null),
       waitingThreads(tx, where, null, ctx.now),
       pinnedThreads(tx, where, null),
       unreadByAnyone(tx, conv, room, where.personId),
       dueFindingThreads(tx, where, ctx.now),
     ]);
     const settles = rows.flatMap((r) => {
+      if (openProjects.has(r.id)) return [];
       const settle = autoSettle(
         {
           lastAt: new Date(r.lastAt),

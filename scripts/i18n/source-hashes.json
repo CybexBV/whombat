@@ -16319,6 +16319,7 @@
   "server:project.step.gate": "486ce33c67364e29",
   "server:project.step.inBeta": "d9e68e2550c4ccfe",
   "server:project.step.landing": "724aafd96d0cbb3a",
+  "server:project.step.paused": "0aa61740537cc26b",
   "server:project.step.queued": "e8676b21a13332c2",
   "server:project.step.running": "599f0a67b06e7125",
   "server:project.step.stopped": "f6b5cdbf1ef494a4",

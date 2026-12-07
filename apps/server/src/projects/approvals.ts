@@ -89,7 +89,12 @@ export async function projectGoAhead(
     set.milestones = milestones;
   }
   await ctx.tx.update(projects).set(set).where(eq(projects.id, project.id));
-  await syncPlan(ctx, plan, { milestones, ask: null });
+  await syncPlan(ctx, plan, {
+    state: set.state ?? project.state,
+    pausedWhy: project.pausedWhy,
+    milestones,
+    ask: null,
+  });
   return { kind: ask.kind };
 }
 
@@ -135,18 +140,19 @@ export async function projectWithdraw(ctx: ApplyContext, plan: PlanRow, project:
           at: ctx.at,
         }
       : null;
+  const nextState = project.state === 'paused' ? 'paused' : 'roadmap';
   await ctx.tx
     .update(projects)
     .set({
       approval: null,
       ask,
       milestones,
-      state: project.state === 'paused' ? 'paused' : 'roadmap',
+      state: nextState,
       ...(project.state === 'paused' ? { pausedFrom: 'roadmap' } : {}),
       updatedAt: ctx.now,
     })
     .where(eq(projects.id, project.id));
-  await syncPlan(ctx, plan, { milestones, ask });
+  await syncPlan(ctx, plan, { state: nextState, pausedWhy: project.pausedWhy, milestones, ask });
   const started = live.filter((l) => l.state === 'started' && l.threadId);
   if (started.length) {
     const services = ctx.services;

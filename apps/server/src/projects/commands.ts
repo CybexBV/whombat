@@ -472,7 +472,8 @@ export const resumeProject = defineCommand({
       .set({ state: back, pausedWhy: null, pausedFrom: null, milestones: fresh, updatedAt: ctx.now })
       .where(eq(projects.id, project.id));
     const plan = project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
-    if (plan) await syncPlan(ctx, plan, { milestones: fresh, ask: project.ask });
+    if (plan)
+      await syncPlan(ctx, plan, { state: back, pausedWhy: null, milestones: fresh, ask: project.ask });
     // A launch that couldn't be found again: the person looked in T3 Code, so it starts again under a new id.
     if (project.pausedWhy === 'launch_lost')
       await tx
@@ -1136,7 +1137,7 @@ export const stageChecked = defineCommand({
     stage: Stage,
     commit: Commit,
     ok: z.boolean(),
-    why: z.enum(['ci', 'target', 'no_number', 'no_check', 'unknown', 'base']).optional(),
+    why: z.enum(['ci', 'conflict', 'target', 'no_number', 'no_check', 'unknown', 'base']).optional(),
     detail: z.string().max(1000).optional(),
     before: z.number().nullable().optional(),
     after: z.number().nullable().optional(),

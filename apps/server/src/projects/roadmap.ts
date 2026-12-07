@@ -136,14 +136,17 @@ const ASK_LABEL: Record<
 
 /**
  * The plan's steps as the record says, in the Whombat's language: each milestone's state (the one at work with the
- * phase it is in, so the card shows how far it is), and the one step that waits for the person. Pure.
+ * phase it is in, so the card shows how far it is), and the one step that waits for the person. While the project is
+ * paused, no step stays `active` (which would show the assistant as working): a brake pause shows as blocked, a pause
+ * by the person as queued, both labelled Paused. Pure.
  */
 export function stepsFromRecord(
-  project: Pick<ProjectRow, 'milestones' | 'ask'>,
+  project: Pick<ProjectRow, 'milestones' | 'ask'> & Partial<Pick<ProjectRow, 'state' | 'pausedWhy'>>,
   steps: readonly StoredStep[],
   locale: string | null = null,
 ): StoredStep[] {
   const t = (key: ServerMessageKey, vars?: Record<string, string | number>) => tServer(locale, key, vars);
+  const paused = project.state === 'paused';
   return steps.map((step) => {
     const m = project.milestones.find((x) => x.stepId === step.id);
     if (!m) return step.state === 'cancelled' ? { ...step, stateLabel: t('project.step.cancelled') } : step;
@@ -152,6 +155,13 @@ export function stepsFromRecord(
       return { ...step, state: 'gate', stateLabel: t(ask.label), note: t(ask.note) };
     }
     const shown = STATE_STEP[m.state];
+    if (paused && shown.state === 'active') {
+      const label = t('project.step.paused');
+      const stateLabel = m.state === 'running' && m.stage ? `${t(STAGE_LABEL[m.stage])} · ${label}` : label;
+      const state: StoredStep['state'] =
+        project.pausedWhy && project.pausedWhy !== 'person' ? 'blocked' : 'queued';
+      return { ...step, state, stateLabel, note: null };
+    }
     const phase = phaseOf(m);
     const label = t(phase ? PHASE_LABEL[phase] : shown.label, {
       round: m.stage ? Math.max(1, stageTriesOf(m, m.stage)) : 1,
@@ -165,7 +175,7 @@ export function stepsFromRecord(
 export async function syncPlan(
   ctx: ApplyContext,
   plan: PlanRow,
-  project: Pick<ProjectRow, 'milestones' | 'ask'>,
+  project: Pick<ProjectRow, 'milestones' | 'ask'> & Partial<Pick<ProjectRow, 'state' | 'pausedWhy'>>,
   steps: readonly StoredStep[] = plan.steps,
 ): Promise<void> {
   const locale = await burrowLocale(ctx.services, ctx.burrow.id);

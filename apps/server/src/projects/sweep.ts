@@ -6,12 +6,13 @@
  */
 import { projectsOn } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { burrows, dispatches, projectShots, projects } from '../db/schema/index';
+import { burrows, dispatches, type ProjectRow, plans, projectShots, projects } from '../db/schema/index';
 import type { Services } from '../services';
 import { driveProjects } from './drive';
 import { followMilestones } from './follow';
 import { projectCommit, reconcileLaunches } from './launch';
 import { LANDED, openProjects } from './record';
+import { syncProjectPlan } from './save';
 import { settleEndedThreads } from './settle';
 import { projectPicturesPosted } from './shots';
 
@@ -59,6 +60,33 @@ export async function postLeftPictures(services: Services, on: ReadonlySet<strin
       );
 }
 
+/** Re-syncs any paused project whose plan card still has an active step left over from an earlier release. */
+async function syncPausedPlans(services: Services, open: readonly ProjectRow[]): Promise<void> {
+  const paused = open.filter((p) => p.state === 'paused' && p.planId);
+  if (!paused.length) return;
+  const rows = await services.db
+    .select({ id: plans.id, steps: plans.steps })
+    .from(plans)
+    .where(
+      inArray(
+        plans.id,
+        paused.map((p) => p.planId as string),
+      ),
+    );
+  const stale = new Set(rows.filter((r) => r.steps.some((s) => s.state === 'active')).map((r) => r.id));
+  for (const project of paused) {
+    if (!project.planId || !stale.has(project.planId)) continue;
+    await services.pipeline
+      .commit(syncProjectPlan, { projectId: project.id }, projectCommit(project))
+      .catch((err: unknown) =>
+        services.log.warn(
+          { projectId: project.id, err: err instanceof Error ? err.name : 'error' },
+          'project: plan not synced',
+        ),
+      );
+  }
+}
+
 export async function projectsPass(services: Services): Promise<void> {
   const on = new Set(
     (await services.db.select({ id: burrows.id, projects: burrows.projects }).from(burrows))
@@ -68,6 +96,7 @@ export async function projectsPass(services: Services): Promise<void> {
   if (!on.size) return;
   await reconcileLaunches(services, on);
   const open = (await openProjects(services.db)).filter((p) => on.has(p.burrowId));
+  await syncPausedPlans(services, open);
   await driveProjects(services, open);
   await followMilestones(services, open);
   await postLeftPictures(services, on);

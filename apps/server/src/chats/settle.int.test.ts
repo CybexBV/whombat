@@ -18,10 +18,12 @@ import {
   aheadChecks,
   automationRuns,
   automations,
+  burrows,
   dispatches,
   events,
   messages,
   principals,
+  projects,
   pullRequests,
   runs,
   trackerFixes,
@@ -140,6 +142,7 @@ async function threads(query = '') {
       settled?: { at: string; how: string } | null;
       waiting?: boolean;
       questionOnly?: boolean;
+      handedOver?: boolean;
     }[];
     next: string | null;
     settledCount?: number;
@@ -734,5 +737,66 @@ describe('settling finished threads', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect((await root(together))?.settledHow).toBe('person');
     expect((await root(asking))?.settledAt).toBeNull();
+  });
+
+  it('marks only running projects as handed over while keeping every open project out of automatic and bulk settling', async () => {
+    const runningRoot = await send(IDS.mara, 'Build the new reports page');
+    const pausedRoot = await send(IDS.mara, 'Build the home controls');
+    const roadmapRoot = await send(IDS.mara, 'Plan the mobile widgets');
+    await finishTurns();
+    const now = new Date();
+    const insertProject = (id: string, threadRootId: string, state: 'running' | 'paused' | 'roadmap') =>
+      t.services.db.insert(projects).values({
+        id,
+        burrowId: t.burrowId,
+        conversationId: mine.dmId,
+        threadRootId,
+        agentId: mine.agentId,
+        personId: IDS.mara,
+        title: id,
+        state,
+        ...(state === 'paused' ? { pausedWhy: 'missing_check', pausedFrom: 'running' } : {}),
+        createdAt: now,
+        updatedAt: now,
+      });
+    await insertProject('prj_settle_run', runningRoot, 'running');
+    await insertProject('prj_settle_pause', pausedRoot, 'paused');
+    await insertProject('prj_settle_road', roadmapRoot, 'roadmap');
+    await t.services.db.update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+    try {
+      const open = (await threads('?state=open')).threads;
+      expect(open.find((th) => th.rootId === runningRoot)?.handedOver).toBe(true);
+      expect(open.find((th) => th.rootId === pausedRoot)?.handedOver).toBeUndefined();
+      expect(open.find((th) => th.rootId === roadmapRoot)?.handedOver).toBeUndefined();
+
+      // Projects switched off: even a running project stops showing as handed over.
+      await t.services.db.update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+      const whenOff = (await threads('?state=open')).threads;
+      expect(whenOff.find((th) => th.rootId === runningRoot)?.handedOver).toBeUndefined();
+      await t.services.db.update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+
+      // Quiet days and bulk "Settle finished" leave every open project alone (paused and roadmap included).
+      for (const id of [runningRoot, pausedRoot, roadmapRoot]) await readUpTo(id, id);
+      await settleRound(t.services, new Date(Date.now() + 10 * DAY));
+      for (const id of [runningRoot, pausedRoot, roadmapRoot]) expect((await root(id))?.settledAt).toBeNull();
+      const bulk = await t.api.inject({
+        method: 'POST',
+        url: '/api/v1/burrows/burrow-hq/chats/settle',
+        headers: { cookie },
+        payload: {},
+      });
+      expect(bulk.statusCode, bulk.body).toBe(200);
+      for (const id of [runningRoot, pausedRoot, roadmapRoot]) expect((await root(id))?.settledAt).toBeNull();
+
+      // By hand on one thread: refused while running, allowed while paused.
+      expect((await settle(runningRoot, true)).statusCode).toBe(409);
+      expect((await settle(pausedRoot, true)).statusCode).toBe(200);
+    } finally {
+      await t.services.db
+        .update(projects)
+        .set({ state: 'withdrawn', endedAt: now })
+        .where(inArray(projects.id, ['prj_settle_run', 'prj_settle_pause', 'prj_settle_road']));
+      await t.services.db.update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+    }
   });
 });
