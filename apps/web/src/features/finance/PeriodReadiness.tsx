@@ -51,6 +51,8 @@ export function PeriodReadiness({
   // An owner who files from these books has no accountant to get it ready for.
   const ownBooks = admin.officialFiler === 'whombat';
   const title = t(ownBooks ? 'fin.ready.titleOwn' : 'fin.ready.title', { period: periodName });
+  // Nor a comparison with an accountant's figures, unless they imported some or a difference is open.
+  const showDifferences = !ownBooks || readiness.hasAccountantFigures || readiness.differencesOpen > 0;
   const subtitle = readiness.filed
     ? t('fin.ready.filed')
     : readiness.due
@@ -212,53 +214,57 @@ export function PeriodReadiness({
         ) : null}
 
         {/* Differences with the accountant's figures */}
-        <li
-          className={css.item}
-          data-readiness-item="differences"
-          data-readiness-ok={readiness.differencesOpen === 0 ? '1' : '0'}
-        >
-          <span
-            className={cx(
-              css.itemIcon,
-              readiness.differencesOpen > 0
-                ? css.iconWarn
-                : readiness.hasAccountantFigures
-                  ? css.iconOk
-                  : css.iconInfo,
-            )}
+        {showDifferences ? (
+          <li
+            className={css.item}
+            data-readiness-item="differences"
+            data-readiness-ok={readiness.differencesOpen === 0 ? '1' : '0'}
           >
-            <Icon
-              icon={
-                readiness.differencesOpen > 0 ? AlertCircle : readiness.hasAccountantFigures ? Check : Info
-              }
-              size={15}
-            />
-          </span>
-          <span className={cx(css.itemText, readiness.differencesOpen > 0 && css.itemWarn)}>
-            {readiness.differencesOpen > 0
-              ? fmt.tp('fin.ready.diffWait', readiness.differencesOpen)
-              : readiness.hasAccountantFigures
-                ? t('fin.ready.diffOk')
-                : t('fin.ready.diffNone')}
-          </span>
-          {readiness.differencesOpen > 0 ? (
-            <TabLink
-              tab="reports"
-              search={{ admin: admin.id, report: 'compare', period: readiness.period }}
-              className={cx(fin.linkish, css.itemLink)}
+            <span
+              className={cx(
+                css.itemIcon,
+                readiness.differencesOpen > 0
+                  ? css.iconWarn
+                  : readiness.hasAccountantFigures
+                    ? css.iconOk
+                    : css.iconInfo,
+              )}
             >
-              {t('fin.ready.openCompare')}
-            </TabLink>
-          ) : null}
-        </li>
+              <Icon
+                icon={
+                  readiness.differencesOpen > 0 ? AlertCircle : readiness.hasAccountantFigures ? Check : Info
+                }
+                size={15}
+              />
+            </span>
+            <span className={cx(css.itemText, readiness.differencesOpen > 0 && css.itemWarn)}>
+              {readiness.differencesOpen > 0
+                ? fmt.tp('fin.ready.diffWait', readiness.differencesOpen)
+                : readiness.hasAccountantFigures
+                  ? t('fin.ready.diffOk')
+                  : t('fin.ready.diffNone')}
+            </span>
+            {readiness.differencesOpen > 0 ? (
+              <TabLink
+                tab="reports"
+                search={{ admin: admin.id, report: 'compare', period: readiness.period }}
+                className={cx(fin.linkish, css.itemLink)}
+              >
+                {t('fin.ready.openCompare')}
+              </TabLink>
+            ) : null}
+          </li>
+        ) : null}
 
-        {/* VAT guesses for the accountant to check (seam for Builder D) */}
+        {/* Bookings whose VAT is a guess, for whoever files to check */}
         {readiness.vatGuesses > 0 ? (
           <li className={css.item} data-readiness-item="vat-guesses">
             <span className={cx(css.itemIcon, css.iconInfo)}>
               <Icon icon={Info} size={15} />
             </span>
-            <span className={css.itemText}>{fmt.tp('fin.ready.vatGuesses', readiness.vatGuesses)}</span>
+            <span className={css.itemText}>
+              {fmt.tp(ownBooks ? 'fin.ready.vatGuessesOwn' : 'fin.ready.vatGuesses', readiness.vatGuesses)}
+            </span>
             {compact ? (
               <TabLink tab="reports" search={vatReturn} className={cx(fin.linkish, css.itemLink)}>
                 {t('fin.ready.openVatReturn')}

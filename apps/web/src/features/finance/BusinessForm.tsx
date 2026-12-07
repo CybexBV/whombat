@@ -348,6 +348,12 @@ function Form({
     setVatAskAccountant(true);
     setDraft((d) => ({ ...d, vatFiling: null }));
   };
+  // Nobody to ask once the owner files from these books: “I'll ask my accountant” goes, and the plain default is
+  // chosen again.
+  const chooseFiler = (filer: OfficialFiler) => {
+    if (filer === 'whombat' && vatAskAccountant) chooseVatFiling('returns');
+    set('officialFiler', filer);
+  };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
   if (!matchOn) delete changes.matchByAddress;
   if (!stopOnBox) delete changes.endedOn;
@@ -565,7 +571,7 @@ function Form({
                   {t(`fin.biz.vatFiling.${filing}`)}
                 </button>
               ))}
-              {!admin ? (
+              {!admin && draft.officialFiler !== 'whombat' ? (
                 <button
                   type="button"
                   className={stripCss.choice}
@@ -919,7 +925,7 @@ function Form({
               key={x}
               name="official-filer"
               checked={draft.officialFiler === x}
-              onChoose={() => set('officialFiler', x)}
+              onChoose={() => chooseFiler(x)}
             >
               {t(`fin.filer.${x}`)}
               {x === 'accountant' ? <small>{t('fin.biz.filerAccountantHint')}</small> : null}

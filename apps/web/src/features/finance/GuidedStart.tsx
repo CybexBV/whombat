@@ -121,7 +121,7 @@ export function formatAccountantEmail(
       ? t('fin.start.email.xafYearStart', { year, day })
       : t('fin.start.email.xafMidYear', { day }),
   ];
-  if (options.includeVatReturns || spec.earlierPeriods) {
+  if ((options.includeVatReturns && spec.filesVatReturns) || spec.earlierPeriods) {
     bullets.push(t('fin.start.email.vatReturns', { business: spec.businessName, day }));
   }
   if (spec.askVatFiling) {
@@ -297,8 +297,11 @@ export function GuidedStart({
   // Only the documents Whombat is still reading: one already read waits in To do, which the end card names instead.
   const readingCount = counts?.reading ?? 0;
   const todoCount = counts ? todoTotal(counts) : 0;
+  // Before the first business is saved, step 1's choice of who files says it.
+  const [draftFiler, setDraftFiler] = useState<OfficialFiler | null>(null);
   // Step 4 is about the accountant only when one keeps a business's official books; else the owner's own figures.
-  const ownBooks = admins.length > 0 && admins.every((a) => a.officialFiler === 'whombat');
+  const ownBooks =
+    admins.length > 0 ? admins.every((a) => a.officialFiler === 'whombat') : draftFiler === 'whombat';
 
   const openStep = (id: GuidedStartStepId) => {
     setFinished(false);
@@ -326,7 +329,11 @@ export function GuidedStart({
       case 'accountant':
         if (step.done) return t('fin.start.s4.doneLine');
         if (finished) return t(ownBooks ? 'fin.start.s4.laterLineOwn' : 'fin.start.s4.laterLine');
-        if (ownBooks && primary) return t('fin.start.s4.lineOwn', { day: fmt.day(primary.startDate) });
+        if (ownBooks) {
+          return primary
+            ? t('fin.start.s4.lineOwn', { day: fmt.day(primary.startDate) })
+            : t('fin.start.s4.lineOwnGeneric');
+        }
         return primary
           ? t('fin.start.s4.line', { day: fmt.day(primary.startDate) })
           : t('fin.start.s4.lineGeneric');
@@ -444,6 +451,7 @@ export function GuidedStart({
                           } as never);
                         }}
                         onNext={() => setSelected('mail')}
+                        onFiler={setDraftFiler}
                       />
                     ) : step.id === 'mail' ? (
                       <StepMail
@@ -497,12 +505,15 @@ function StepBusiness({
   fmt,
   onCreated,
   onNext,
+  onFiler,
 }: {
   burrow: string;
   admins: FinanceAdministration[];
   fmt: FinanceFormat;
   onCreated: () => void;
   onNext: () => void;
+  /** Who files, as chosen while the business isn't saved yet. */
+  onFiler: (filer: OfficialFiler) => void;
 }) {
   const { t } = fmt;
   const protocol = useSessionProtocol();
@@ -664,6 +675,7 @@ function StepBusiness({
               checked={draft.officialFiler === who}
               onChoose={() => {
                 setDraft((d) => ({ ...d, officialFiler: who }));
+                onFiler(who);
                 // Nobody to ask once the owner keeps the books: back to the plain default.
                 if (who === 'whombat' && vatChoice === 'ask') setVatChoice('returns');
               }}

@@ -116,14 +116,16 @@ export function createFixtureDeadlines(world: World, startedAt: number): Fixture
     const startDay = new Date(startedAt).toISOString().slice(0, 10);
     const curQuarter = vatPeriodOf(startDay, 'quarter');
     const prevYear = String(fiscalYearOf(startDay, 1) - 1);
-    rows.set(`${HOLD}:handover:${curQuarter}`, {
-      id: `fdl_fx${nextId++}`,
-      kind: 'handover',
-      period: curQuarter,
-      dueDate: addDays(startDay, 25),
-      note: 'Send bank statement and invoices for the quarter.',
-      doneAt: null,
-    });
+    if (world.admins.find((a) => a.id === HOLD)?.officialFiler !== 'whombat') {
+      rows.set(`${HOLD}:handover:${curQuarter}`, {
+        id: `fdl_fx${nextId++}`,
+        kind: 'handover',
+        period: curQuarter,
+        dueDate: addDays(startDay, 25),
+        note: 'Send bank statement and invoices for the quarter.',
+        doneAt: null,
+      });
+    }
     rows.set(`${HOLD}:vpb:${prevYear}`, {
       id: `fdl_fx${nextId++}`,
       kind: 'vpb',

@@ -162,6 +162,10 @@ export const EN_FINANCE_MONEY_PICTURE = {
     one: '{n} booking’s VAT is a guess for your accountant to check',
     other: '{n} bookings’ VAT is a guess for your accountant to check',
   },
+  'fin.ready.vatGuessesOwn': {
+    one: '{n} booking’s VAT is a guess for you to check',
+    other: '{n} bookings’ VAT is a guess for you to check',
+  },
   'fin.ready.downloadPackage': 'Download package',
   'fin.ready.downloadPackagePeriod': 'Package ({period})',
   'fin.ready.openTodo': 'Open To do',
