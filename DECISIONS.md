@@ -291,6 +291,7 @@ decision gets a row in the section it belongs to.
 | FIN-2801 | The business's own name with its legal form, or a bank's savings product without an account, is an own transfer, never for an eenmanszaak. (`finance.md`) |
 | FIN-2802, FIN-2803 | Both book themselves like the tax payments, a salary never to a party that sends invoices; the pass reads them through a cheap database filter. (`finance.md`) |
 | FIN-2804, FIN-2805 | Below minor 118 apps read none of it; the assistant's card says why the payroll answer can't be used and what to give instead. (`finance.md`) |
+| FIN-2900…FIN-2903 | To do's digest names the documents a question is about and why; the assistant says that in each question, one at a time, one per reply button. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
@@ -429,6 +430,7 @@ decision gets a row in the section it belongs to.
 | T3-72 | The assistant tells what came of a job and takes the next step; T3 Code's report shows folded and notifies nobody. (`t3code.md`) |
 | T3-73 | Whombat signs in to T3 Code as a link, which stays while used; without Linked environments it lasts 30 days, as before. (`t3code.md`) |
 | T3-74 | T3 Code's thread lists are read 20 threads a page, so no answer passes what a connection's answer holds. (`t3code.md`) |
+| T3-75, T3-76 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
 | DLR-01…DLR-07 | Delegations recover from GitHub outages without repeating reviews that passed. (`delegation-recovery.md`) |
 | CNL-01…CNL-94, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code. (`council.md`) |
@@ -574,6 +576,7 @@ decision gets a row in the section it belongs to.
 | AP-10060…AP-10065, AP-10125 | What's new in the apps is `docs/changelog.md`, and the apps say when Whombat updated in one slim line. (`docs/app/decisions/whats-new.md`) |
 | AP-10126…AP-10128 | Updates shows an update on its way as steps (Download, Prepare, Install, Check), through the restart to “Update installed”. (`docs/app/decisions/update-progress.md`) |
 | AP-10130…AP-10139 | The web message box has an emoji button (phones use their keyboard's), emoji in text use the emoji font, and one to three alone show large. (`docs/app/decisions/composer-emoji.md`) |
+| AP-10140 | A T3 Code job renders as one unified live card in Chat on web and phone with helpers, edited files, plan go-ahead, queue, activity log and model switch. (`docs/app/decisions/job-view.md`) |
 | DOC-01…DOC-14 | The docs describe the present: one architecture page per area, one short row each here, history archived. (`docs.md`) |
 | RDM-01…RDM-06 | The README is the public front door; developers get `docs/development.md`. (`public-readme.md`) |
 | DID-01…DID-04 | Decision ids stay findable: one file defines each id, and ids cited in code are in the docs. (`decision-ids.md`) |

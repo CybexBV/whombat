@@ -60,7 +60,7 @@ import { ShareDialog } from '../shares/ShareDialog';
 import roomStyles from './ConversationRoom.module.css';
 import { draftKey, readDraft, useDraft } from './drafts';
 import { HandoffLines } from './Handoff';
-import { JobDetails } from './JobView';
+import { JobCard, JobDetails } from './JobView';
 import { MessageEditor } from './MessageParts';
 import { MoreDetail } from './MoreDetail';
 import { channelMentionables } from './mentionList';
@@ -288,6 +288,8 @@ export function ThreadPane({
       <JobDetails burrow={burrow} conversationId={conversationId} handoff={jobHandoff} />
     ) : null;
   const jobAtEnd = !!jobHandoff && !jobAfter;
+  // The unified card at the thread's end already draws the primary job's T3 Code header; keep compact lines only for any other hand-overs.
+  const extraHandoffs = jobAtEnd && jobHandoff ? handoffs.filter((h) => h.id !== jobHandoff.id) : handoffs;
   // How much was new when it opened, before it reads itself: the “New” line goes above the first of those messages,
   // decided once, as the thread first shows (replies after that are read where they appear).
   const chatUnread = useThreadUnread(burrow, chatRoom ?? 'chat', !!chatRoom && !inChannel);
@@ -578,19 +580,26 @@ export function ThreadPane({
             typing={typing}
             typingAction={typingAction}
             handoffs={
-              handoffs.length || jobAtEnd ? (
+              extraHandoffs.length || (jobAtEnd && jobHandoff && conversationId) ? (
                 <>
-                  {handoffs.length ? (
+                  {extraHandoffs.length ? (
                     <HandoffLines
-                      handoffs={handoffs}
+                      handoffs={extraHandoffs}
                       agentName={handedBy ? shortNameOf(handedBy) : (agent?.name ?? 'the agent')}
                     />
                   ) : null}
-                  {jobAtEnd && jobDetails}
+                  {jobAtEnd && jobHandoff && conversationId ? (
+                    <JobCard
+                      burrow={burrow}
+                      conversationId={conversationId}
+                      handoff={jobHandoff}
+                      agentName={handedBy ? shortNameOf(handedBy) : (agent?.name ?? 'the agent')}
+                    />
+                  ) : null}
                 </>
               ) : null
             }
-            handoffCount={handoffs.length + (jobAtEnd ? 1 : 0)}
+            handoffCount={extraHandoffs.length + (jobAtEnd ? 1 : 0)}
             earlier={
               pages.more ? (
                 <button

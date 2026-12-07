@@ -9,7 +9,10 @@ import {
   api,
   type ConversationHandoffs,
   type HandoffAnswerBody,
+  type HandoffConfigureBody,
+  type HandoffQueueBody,
   type HandoffSendBody,
+  type HandoffStopBody,
 } from '@whombat/core/contracts';
 import type { CommitResult } from '../http/types';
 import { queryKeys } from '../query/keys';
@@ -17,6 +20,7 @@ import { useWhombat } from './context';
 import { queryHook } from './queries';
 
 export const useHandoffsQuery = queryHook(api.conversations.handoffs);
+export const useHandoffActivityQuery = queryHook(api.conversations.handoffActivity);
 
 const NONE: readonly Handoff[] = [];
 
@@ -37,8 +41,30 @@ export function useHandoffs(
 }
 
 /**
- * The person's answer to a job's question and their message to a job (Whombat t3code.md T3-38, T3-39; app job-view.md):
- * each answers with the conversation's hand-overs, which replace the cached list at once (the frame follows).
+ * Live activity items and queued messages of one T3 Code job, loaded through the Whombat box when the person opens
+ * Activity (works away from LAN).
+ */
+export function useHandoffActivity(
+  burrow: string | null | undefined,
+  conversationId: string | null | undefined,
+  handoffId: string | null | undefined,
+  enabled: boolean,
+) {
+  return useHandoffActivityQuery(
+    burrow && conversationId && handoffId && enabled
+      ? { params: { burrow, conversationId, handoffId } }
+      : null,
+    {
+      retry: false,
+      staleTime: 2_000,
+      refetchInterval: enabled ? 3_500 : false,
+    },
+  );
+}
+
+/**
+ * The person's actions on a job handed to T3 Code (answering, steering/queuing, stopping, queue edits, switching
+ * model): each answers with the conversation's hand-overs, which replace the cached list at once (the frame follows).
  */
 export function useJobActions(burrow: string, conversationId: string) {
   const { client } = useWhombat();
@@ -60,7 +86,22 @@ export function useJobActions(burrow: string, conversationId: string) {
       client.request(api.conversations.handoffSend, { params: { burrow, conversationId }, body }),
     onSuccess: keep,
   });
-  return { answer, send };
+  const stop = useMutation<CommitResult<ConversationHandoffs>, Error, HandoffStopBody>({
+    mutationFn: (body) =>
+      client.request(api.conversations.handoffStop, { params: { burrow, conversationId }, body }),
+    onSuccess: keep,
+  });
+  const queue = useMutation<CommitResult<ConversationHandoffs>, Error, HandoffQueueBody>({
+    mutationFn: (body) =>
+      client.request(api.conversations.handoffQueue, { params: { burrow, conversationId }, body }),
+    onSuccess: keep,
+  });
+  const configure = useMutation<CommitResult<ConversationHandoffs>, Error, HandoffConfigureBody>({
+    mutationFn: (body) =>
+      client.request(api.conversations.handoffConfigure, { params: { burrow, conversationId }, body }),
+    onSuccess: keep,
+  });
+  return { answer, send, stop, queue, configure };
 }
 
 /**

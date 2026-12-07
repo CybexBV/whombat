@@ -330,17 +330,23 @@ export function ThreadHandoffBar({
   rootId,
   lastAt,
   nameOf,
+  skipId,
 }: {
   slug: string;
   conversationId: string | null;
   rootId: string;
   lastAt: string | null;
   nameOf: (principalId: string) => string;
+  /** Hand-over already rendered in full by the unified JobPanel in this thread. */
+  skipId?: string | null;
 }) {
   const all = useHandoffs(slug, conversationId);
   // An ended job's line goes after half an hour; the box keeps it for its receipt (job-view.md).
   const nowMs = useNow().getTime();
-  const shown = useMemo(() => threadHandoffs(all, rootId, lastAt, nowMs), [all, rootId, lastAt, nowMs]);
+  const shown = useMemo(() => {
+    const list = threadHandoffs(all, rootId, lastAt, nowMs);
+    return skipId ? list.filter((h) => h.id !== skipId) : list;
+  }, [all, rootId, lastAt, nowMs, skipId]);
   const first = shown[0];
   if (!first) return null;
   return <HandoffBar handoffs={shown} agentName={nameOf(first.agentId)} />;

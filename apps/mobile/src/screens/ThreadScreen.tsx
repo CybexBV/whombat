@@ -150,10 +150,15 @@ export function ThreadScreen({ route, navigation }: Props) {
   // An ended job whose result is a message in the thread has no parts: no footer at all, not an empty one.
   const jobPanel = useMemo(
     () =>
-      jobHandoff && conversationId && jobParts(jobHandoff).length ? (
-        <JobPanel slug={slug} conversationId={conversationId} handoff={jobHandoff} />
+      jobHandoff && conversationId && (jobHandoff.state !== 'ended' || jobParts(jobHandoff).length > 0) ? (
+        <JobPanel
+          slug={slug}
+          conversationId={conversationId}
+          handoff={jobHandoff}
+          agentName={agent?.name ?? 'the agent'}
+        />
       ) : null,
-    [jobHandoff, conversationId, slug],
+    [jobHandoff, conversationId, slug, agent?.name],
   );
   // Once the chat went on after the job ended, its parts stay where it finished (job-view.md AP-8945).
   const jobPanelAfter = useCallback(
@@ -247,6 +252,7 @@ export function ThreadScreen({ route, navigation }: Props) {
         onRootInView={roomLike ? setRootInView : undefined}
         footer={jobPanel}
         footerAfter={jobPanelAfter}
+        skipHandoffId={jobPanel ? (jobHandoff?.id ?? null) : null}
       />
     </Screen>
   );

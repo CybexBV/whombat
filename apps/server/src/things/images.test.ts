@@ -6,6 +6,7 @@
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import type { ImageJob, ImageRunner } from '../feedback/image-pool';
+import { reencode } from '../feedback/image-worker';
 import { KeyCustody } from '../keys/custody';
 import { OutboundError } from '../lib/outbound';
 import type { Services } from '../services';
@@ -160,6 +161,7 @@ describe('refs (SD-S03)', () => {
       c: row.id,
       s: 'p',
       p: '/abc123def456/medium.png',
+      b: 'w',
     });
     expect(picnicProductImage(ctx, 'abc123def456', 'Halfvolle melk')).toEqual({
       ref,
@@ -272,6 +274,55 @@ describe('what is served (SD-S03)', () => {
         resolve: async () => [{ address: '10.0.0.7', family: 4 }],
       }),
     ).rejects.toBeInstanceOf(OutboundError);
+  });
+
+  it('composites transparent Picnic product PNGs onto an opaque pure-white padded square', async () => {
+    const raw = new PNG({ width: 40, height: 100 });
+    raw.data.fill(0);
+    const mid = (50 * 40 + 20) * 4;
+    raw.data[mid] = 220;
+    raw.data[mid + 1] = 20;
+    raw.data[mid + 2] = 30;
+    raw.data[mid + 3] = 255;
+    const rawBuf = PNG.sync.write(raw);
+
+    const out = reencode(rawBuf, { contentType: 'image/png', width: 40, height: 100 }, 16_000_000, 480, {
+      squareOnWhite: true,
+    });
+    expect(out.width).toBe(out.height);
+    expect(out.width).toBeGreaterThan(100);
+    expect(out.width).toBeLessThanOrEqual(480);
+
+    const decoded = PNG.sync.read(out.bytes);
+    // Corner pixel is pure opaque white (#FFFFFF).
+    expect([decoded.data[0], decoded.data[1], decoded.data[2], decoded.data[3]]).toEqual([
+      255, 255, 255, 255,
+    ]);
+    // Center pixel keeps the red product pixel intact.
+    const cx = Math.floor((out.width - 40) / 2) + 20;
+    const cy = Math.floor((out.height - 100) / 2) + 50;
+    const ci = (cy * out.width + cx) * 4;
+    expect([decoded.data[ci], decoded.data[ci + 1], decoded.data[ci + 2], decoded.data[ci + 3]]).toEqual([
+      220, 20, 30, 255,
+    ]);
+
+    // And pictureFor requests squareOnWhite for Picnic refs even when the raw image is small.
+    jobs.length = 0;
+    const kept = {
+      custody,
+      clock: () => now,
+      feedback: { images: runner },
+    } as unknown as Services;
+    useImageFetcherForTests(kept, async () => rawBuf);
+    const ref = picnicImageRef(ctx, 'abc123def456', 'medium');
+    const payload = readImageRef(custody, ref, now);
+    expect(payload).not.toBeNull();
+    if (payload) {
+      await pictureFor(kept, { id: row.id } as Parameters<typeof pictureFor>[1], payload);
+    }
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ squareOnWhite: true, width: 40, height: 100 });
+    useImageFetcherForTests(kept, null);
   });
 });
 

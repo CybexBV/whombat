@@ -5,6 +5,12 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- When Dusty asks about your invoices in Chat, it says which ones: who they’re from, what for, their dates and amounts,
+  and why it thinks so, one question at a time.
+- Picnic product photos now render on a crisp white square background so transparent product cutouts stay bright and uncropped in dark mode across Chat cards and the Picnic page.
+- Coding jobs handed to T3 Code now appear as one live card in Chat on web and mobile, showing what T3 Code and its
+  helpers are doing, files edited so far, queued follow-ups you can send now, edit or cancel, live activity away from
+  home, plan approval, model switching, file attachments and a quiet Stop button.
 - When you go through Finance’s To do with Dusty, your answers are saved as soon as you give them: no card to approve
   afterwards, and one message with the next questions.
 - Picnic in Chat now shows interactive product cards with real product photos, offer badges and one-tap Add selected to cart — and matching this week’s offers against your usuals and past orders runs in one quick step.

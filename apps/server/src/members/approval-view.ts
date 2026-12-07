@@ -322,6 +322,22 @@ export function eventForMember(
         url: null,
         ...(h.plan !== undefined ? { plan: [] } : {}),
         ...(h.question !== undefined ? { question: null } : {}),
+        ...(h.questions !== undefined ? { questions: [] } : {}),
+        ...(h.said !== undefined ? { said: null } : {}),
+        ...(h.helpers !== undefined
+          ? {
+              helpers: h.helpers.map((helper) => ({
+                ...helper,
+                step: helper.step ? memberStepWords(helper.step) : null,
+                url: null,
+              })),
+            }
+          : {}),
+        ...(h.touchedFiles !== undefined ? { touchedFiles: [] } : {}),
+        ...(h.queued !== undefined ? { queued: [] } : {}),
+        ...(h.previews !== undefined ? { previews: [] } : {}),
+        ...(h.branch !== undefined ? { branch: null } : {}),
+        ...(h.planWaiting !== undefined ? { planWaiting: false } : {}),
       })),
     };
   return event;

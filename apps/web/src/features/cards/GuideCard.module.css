@@ -114,11 +114,14 @@ button.option:hover:not(:disabled) {
   flex: none;
   width: 52px;
   height: 52px;
-  padding: 3px;
   border: 1px solid var(--line);
   border-radius: var(--radius-small);
   background: var(--sf2);
   overflow: hidden;
+}
+
+.optionThumbLight {
+  background: var(--sf);
 }
 
 .optionThumbPic {

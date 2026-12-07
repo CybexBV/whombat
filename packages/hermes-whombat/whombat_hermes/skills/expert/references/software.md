@@ -13,6 +13,9 @@ and feedback from the person’s websites.
 - T3 Code is the person’s coding app on their computer, connected as a connection. With it connected at Manage you
   hand coding jobs to it: one job as a T3 Code thread, or a list as a checklist card. Each job has a finish line:
   Pull request, Landed or Beta. A big job stops with a plan and waits for the person’s go-ahead.
+- A running T3 Code job appears as one live card in the thread, showing what it and its helpers are doing, files edited
+  so far, queued follow-ups, live activity, plan go-ahead buttons, questions, model switching and Stop; permission
+  requests stay in T3 Code.
 - Software development (Settings) decides, per kind of work (Design, Contract (API), Backend, Frontend, Optimisation,
   Bug fix, Look and research), who builds, who reviews (reviewers only read), whether reviewers must agree, and a
   fallback. Its standing rules: start from the latest code, full access, and each repository’s usual finish line.

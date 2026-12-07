@@ -157,6 +157,98 @@ export const HandoffReceipt = z.object({
 });
 export type HandoffReceipt = z.infer<typeof HandoffReceipt>;
 
+/** At most this many helpers (subagents and background tasks) are listed on a hand-over. */
+export const HANDOFF_HELPERS_MAX = 12;
+export const HANDOFF_HELPER_STATES = ['working', 'done', 'failed', 'stopped'] as const;
+export const HandoffHelperState = z.enum(HANDOFF_HELPER_STATES);
+export type HandoffHelperState = z.infer<typeof HandoffHelperState>;
+
+/**
+ * One helper (subagent or background command) T3 Code started for this job: what it does, which AI runs it, how far
+ * it got, and its own page in T3 Code when it is a subagent thread.
+ */
+export const HandoffHelper = z.object({
+  id: z.string().min(1).max(300),
+  title: z.string().min(1).max(160),
+  kind: z.enum(['subagent', 'shell']),
+  provider: z.string().max(40).nullable(),
+  model: z.string().max(80).nullable(),
+  state: HandoffHelperState,
+  /** Its latest plain-English step or short summary. */
+  step: z.string().max(160).nullable(),
+  since: Timestamp.nullable(),
+  endedAt: Timestamp.nullable(),
+  url: z.string().max(2000).nullable(),
+});
+export type HandoffHelper = z.infer<typeof HandoffHelper>;
+
+/** At most this many touched files are tracked live before a pull request exists. */
+export const HANDOFF_TOUCHED_FILES_MAX = 20;
+
+/**
+ * One file T3 Code edited in its workspace before a pull request exists: how many times it was edited and, when the
+ * tool's diff gave them, its approximate lines added and removed (null when unknown: never guessed).
+ */
+export const HandoffTouchedFile = z.object({
+  path: z.string().min(1).max(300),
+  edits: Count,
+  additions: Count.nullable(),
+  deletions: Count.nullable(),
+});
+export type HandoffTouchedFile = z.infer<typeof HandoffTouchedFile>;
+
+/** At most this many queued follow-up messages are listed on a hand-over. */
+export const HANDOFF_QUEUE_MAX = 10;
+
+/** One queued message waiting in T3 Code (`t3_queue`) for the thread's next turn. */
+export const HandoffQueuedMessage = z.object({
+  id: z.string().min(1).max(300),
+  text: z.string().min(1).max(500),
+  at: Timestamp.nullable(),
+});
+export type HandoffQueuedMessage = z.infer<typeof HandoffQueuedMessage>;
+
+/** At most this many questions in one pending request are carried on a hand-over. */
+export const HANDOFF_QUESTIONS_MAX = 4;
+
+/** At most this many inline preview pictures are carried on a hand-over. */
+export const HANDOFF_PREVIEWS_MAX = 4;
+export const HandoffPreview = z.object({
+  id: z.string().min(1).max(200),
+  url: z.string().min(1).max(2000),
+  alt: z.string().max(200),
+});
+export type HandoffPreview = z.infer<typeof HandoffPreview>;
+
+/** How far the job goes: a pull request, landed on main, or released to Beta. */
+export const HANDOFF_FINISH_LINES = ['pr', 'landed', 'beta'] as const;
+export const HandoffFinishLine = z.enum(HANDOFF_FINISH_LINES);
+export type HandoffFinishLine = z.infer<typeof HandoffFinishLine>;
+
+/** One live activity entry loaded on demand (`conversations.handoffActivity`), readable away from LAN. */
+export const HandoffActivityItem = z.object({
+  id: z.string().min(1).max(300),
+  position: Count,
+  kind: z.enum([
+    'message',
+    'command',
+    'file',
+    'helper',
+    'plan',
+    'tool',
+    'thinking',
+    'question',
+    'approval',
+    'other',
+  ]),
+  text: z.string().min(1).max(2000),
+  detail: z.string().max(1000).nullable(),
+  status: z.enum(['running', 'waiting', 'done', 'failed']),
+  at: Timestamp.nullable(),
+  by: z.enum(['user', 'agent', 'system']).nullable(),
+});
+export type HandoffActivityItem = z.infer<typeof HandoffActivityItem>;
+
 /**
  * What a turn's preface calls the T3 Code threads its Whombat thread already handed work to (`t3Handoffs` in the
  * turn's context): an automation step's prompt names the list by these words.
@@ -203,6 +295,8 @@ export const Handoff = z.object({
   changes: HandoffChanges.nullable().optional(),
   checks: HandoffChecks.nullable().optional(),
   question: HandoffQuestion.nullable().optional(),
+  /** Every question in the waiting request (multi-question, multi-select and free-text); absent on older boxes. */
+  questions: z.array(HandoffQuestion).max(HANDOFF_QUESTIONS_MAX).optional(),
   pullRequest: HandoffPullRequest.nullable().optional(),
   receipt: HandoffReceipt.nullable().optional(),
   /**
@@ -216,5 +310,25 @@ export const Handoff = z.object({
    * one: the apps then draw no receipt or parts for the ended job, the message says it. Absent or null otherwise.
    */
   resultMessageId: MessageId.nullable().optional(),
+  /** The T3 Code project name (“Whombat”); null when unknown. */
+  project: z.string().max(80).nullable().optional(),
+  /** The git branch the thread works on; null when unknown. */
+  branch: z.string().max(255).nullable().optional(),
+  /** How far the job goes (`pr`, `landed`, `beta`); null when none was set. */
+  finishLine: HandoffFinishLine.nullable().optional(),
+  /** T3 Code's latest plain-English commentary sentence while working; null when none yet. */
+  said: z.string().max(240).nullable().optional(),
+  /** Helpers (subagents and background tasks) running or finished during this job. */
+  helpers: z.array(HandoffHelper).max(HANDOFF_HELPERS_MAX).optional(),
+  /** Files edited in the workspace before a pull request exists. */
+  touchedFiles: z.array(HandoffTouchedFile).max(HANDOFF_TOUCHED_FILES_MAX).optional(),
+  /** Messages queued in T3 Code (`t3_queue`) for the thread's next turn. */
+  queued: z.array(HandoffQueuedMessage).max(HANDOFF_QUEUE_MAX).optional(),
+  /** True while a big job's plan waits for the person's go-ahead (`t3_watches.goAheadSince`). */
+  planWaiting: z.boolean().optional(),
+  /** Total timeline items T3 Code has recorded on this thread (for the Activity counter). */
+  itemCount: Count.optional(),
+  /** Inline previews or screenshots surfaced from the thread when available. */
+  previews: z.array(HandoffPreview).max(HANDOFF_PREVIEWS_MAX).optional(),
 });
 export type Handoff = z.infer<typeof Handoff>;

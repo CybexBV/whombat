@@ -48,7 +48,10 @@ export const T3_TOOLS: ToolSpec[] = [
   tool('t3_project_list', true, { limit: { type: 'number' } }),
   tool('preview_open', false, { url: { type: 'string' } }),
   tool('delegate_task', false, { prompt: { type: 'string' } }),
-  tool('t3_attachment_prepare_upload', false, { name: { type: 'string' } }),
+  tool('t3_attachment_prepare_upload', false, { upload: { type: 'object' } }),
+  tool('t3_thread_send_attachments', false, { threadId: { type: 'string' }, attachments: { type: 'array' } }),
+  tool('t3_queue', false, { action: { type: 'string' }, threadId: { type: 'string' } }),
+  tool('t3_thread_configure', false, { threadId: { type: 'string' }, modelSelection: { type: 'object' } }),
   // T3 Code marks reading a thread neither a read nor destructive.
   {
     ...tool('t3_thread_read', false, { threadId: { type: 'string' } }),
@@ -107,6 +110,10 @@ export interface T3StubThread {
     creationSource: string;
     updatedAt: string;
   }[];
+  /** Messages queued for the thread's next turn (`t3_thread_send` with `mode: 'queue'`, managed by `t3_queue`). */
+  queued?: { queuedRunId: string; text: string; createdAt: string }[];
+  /** Files uploaded via `/attachments/upload/:id` and sent via `t3_thread_send_attachments`. */
+  attachmentsSent?: { id: string; name: string; mimeType: string; sizeBytes: number; message?: string }[];
   /** The worktree and branch it works in (a launch with a `worktree` or `existing_worktree` strategy). */
   worktreePath?: string | null;
   branch?: string | null;
@@ -144,6 +151,8 @@ export interface T3CodeStub {
   sessionsOpened: number;
   /** The tools called on `/mcp`, with their arguments. */
   calls: { name: string; args: Record<string, unknown>; token: string }[];
+  /** Bytes received on `/attachments/upload/:id`, keyed by attachment id. */
+  uploads: Map<string, Buffer>;
   /** The threads started on it (`t3_thread_launch`), by id. */
   threads: Map<string, T3StubThread>;
   /** A thread's run asks a question (`requestId`, one question `id` with two choices). */
@@ -283,6 +292,7 @@ export async function startT3Code(): Promise<T3CodeStub> {
     revoked: [],
     sessionsOpened: 0,
     calls: [],
+    uploads: new Map(),
     threads: new Map(),
     ask(threadId, requestId, question, choices) {
       const t = stub.threads.get(threadId);
@@ -593,6 +603,15 @@ export async function startT3Code(): Promise<T3CodeStub> {
       links.delete(token);
       res.writeHead(200);
       return res.end();
+    }
+
+    if (req.method === 'POST' && url.pathname.startsWith('/attachments/upload/')) {
+      const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+      if (!tokens.has(token))
+        return send(res, 401, { error: 'invalid_mcp_credential' }, { 'www-authenticate': 'Bearer' });
+      const id = decodeURIComponent(url.pathname.slice('/attachments/upload/'.length));
+      stub.uploads.set(id, Buffer.from(body, 'utf8'));
+      return send(res, 200, { ok: true, id });
     }
 
     if (req.method === 'POST' && url.pathname === '/mcp') {
@@ -962,7 +981,9 @@ function callTool(
     't3_thread_list',
     'list_thread_pull_requests',
   ].includes(name);
-  const reads = name === 't3_pending_request' && (args.action === 'list' || args.action === 'read');
+  const reads =
+    (name === 't3_pending_request' && (args.action === 'list' || args.action === 'read')) ||
+    (name === 't3_queue' && (args.action === 'list' || args.action === 'read'));
   if (changes && !reads && access === 'read-only')
     return failure('orchestration_error', 'The operation could not be completed.');
   const thread = typeof args.threadId === 'string' ? threads.get(args.threadId) : undefined;
@@ -1041,11 +1062,92 @@ function callTool(
     case 't3_thread_send': {
       if (!thread) return failure('thread_not_found', 'Thread not found.');
       thread.settled = false;
+      if (args.mode === 'queue') {
+        const queuedRunId = `queued:${thread.id}:${(thread.queued?.length ?? 0) + 1}`;
+        thread.queued = [
+          ...(thread.queued ?? []),
+          { queuedRunId, text: String(args.message ?? ''), createdAt: new Date().toISOString() },
+        ];
+        return { failed: false, value: { threadId: thread.id, queuedRunId, mode: 'queue' } };
+      }
       return {
         failed: false,
         value: {
           threadId: thread.id,
           runId: sendTo(thread, String(args.message ?? ''), 'agent'),
+          mode: args.mode === 'restart' ? 'restart' : 'auto',
+        },
+      };
+    }
+    case 't3_queue': {
+      if (!thread) return failure('thread_not_found', 'Thread not found.');
+      const items = thread.queued ?? [];
+      if (args.action === 'list') return { failed: false, value: { items, queued: items, nextCursor: null } };
+      const id = String(args.queuedRunId ?? '');
+      const idx = items.findIndex((q) => q.queuedRunId === id);
+      if (idx < 0) return failure('not_found', 'Queued run not found.');
+      if (args.action === 'edit') {
+        const cur = items[idx];
+        if (!cur) return failure('not_found', 'Queued run not found.');
+        items[idx] = { ...cur, text: String(args.text ?? '') };
+        thread.queued = [...items];
+        return { failed: false, value: { ok: true, item: items[idx] } };
+      }
+      if (args.action === 'cancel') {
+        thread.queued = items.filter((q) => q.queuedRunId !== id);
+        return { failed: false, value: { ok: true } };
+      }
+      if (args.action === 'promote_to_steer') {
+        const [removed] = items.splice(idx, 1);
+        thread.queued = [...items];
+        const runId = sendTo(thread, removed?.text ?? '', 'agent');
+        return { failed: false, value: { ok: true, runId } };
+      }
+      return { failed: false, value: { ok: true } };
+    }
+    case 't3_thread_configure': {
+      if (!thread) return failure('thread_not_found', 'Thread not found.');
+      const sel = (args.modelSelection ?? {}) as Record<string, unknown>;
+      if (typeof sel.model === 'string') thread.model = sel.model;
+      if (typeof sel.instanceId === 'string') thread.provider = sel.instanceId;
+      return {
+        failed: false,
+        value: {
+          thread: {
+            threadId: thread.id,
+            providerInstanceId: thread.provider ?? providerOfModel(thread.model ?? 'gpt-5.5'),
+            model: thread.model ?? 'gpt-5.5',
+          },
+        },
+      };
+    }
+    case 't3_attachment_prepare_upload': {
+      const id = `t3att-${threads.size + 1}-${Date.now()}`;
+      return {
+        failed: false,
+        value: {
+          attachmentId: id,
+          relativeUrl: `/attachments/upload/${encodeURIComponent(id)}`,
+        },
+      };
+    }
+    case 't3_thread_send_attachments': {
+      if (!thread) return failure('thread_not_found', 'Thread not found.');
+      thread.settled = false;
+      const listAtts = Array.isArray(args.attachments) ? args.attachments : [];
+      const msg = typeof args.message === 'string' ? args.message : undefined;
+      thread.attachmentsSent = [
+        ...(thread.attachmentsSent ?? []),
+        ...listAtts.map((a) => ({
+          ...(a as { id: string; name: string; mimeType: string; sizeBytes: number }),
+          ...(msg ? { message: msg } : {}),
+        })),
+      ];
+      return {
+        failed: false,
+        value: {
+          threadId: thread.id,
+          runId: sendTo(thread, msg ?? '(attachment)', 'agent'),
           mode: 'auto',
         },
       };

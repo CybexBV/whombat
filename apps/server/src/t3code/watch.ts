@@ -38,10 +38,12 @@
 import {
   COUNCIL_ANSWER_MAX,
   DELEGATION_ANSWER_MAX,
+  HANDOFF_QUEUE_MAX,
   JOB_REPORT_MAX,
   T3_ANSWER_MAX,
   type T3ThreadQuestion,
   type T3ThreadUpdate,
+  topics,
 } from '@whombat/core';
 import { and, asc, eq, gt, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -99,6 +101,7 @@ import {
 } from './handoff';
 import { publishHandoffs } from './handoffs';
 import { sweepLaunches } from './launches';
+import { enrichHelpers, pollViewedWatches, resolveProjectTitle, T3_ACTIVE_WATCH_EVERY_MS } from './live';
 import { mergePromptJobs } from './merge';
 import {
   checksOf,
@@ -111,6 +114,8 @@ import {
   planOf,
   progressOf,
   questionOf,
+  questionsOf,
+  queuedOf,
   readProgress,
   readSaid,
   receiptOf,
@@ -142,6 +147,7 @@ import {
 
 /** How often the watched threads are read: the housekeeping tick. */
 export const T3_WATCH_EVERY_MS = 15_000;
+export { T3_ACTIVE_WATCH_EVERY_MS };
 
 /** A delegation task's row when T3 Code no longer has its thread, or its thread never began. */
 const THREAD_GONE_NOTE = 'Its T3 Code thread is gone, so this stopped.';
@@ -226,7 +232,7 @@ export class T3Watcher {
     while (this.#held.size) await new Promise((r) => setTimeout(r, 10));
   }
 
-  /** Starts reading every `T3_WATCH_EVERY_MS`; a pass never holds up the other housekeeping. Returns its stop. */
+  /** Starts reading every `T3_WATCH_EVERY_MS`, plus faster refreshes for conversations someone has open. Returns its stop. */
   start(): () => void {
     this.holdWaits();
     const stop = this.services.housekeeping.add(
@@ -237,8 +243,13 @@ export class T3Watcher {
       },
       { first: 'tick' },
     );
+    const fast = setInterval(() => {
+      if (this.#holds) void pollViewedWatches(this.services, (row) => this.check(row));
+    }, T3_ACTIVE_WATCH_EVERY_MS);
+    fast.unref?.();
     return () => {
       this.#holds = false;
+      clearInterval(fast);
       stop();
     };
   }
@@ -803,13 +814,18 @@ export class T3Watcher {
         await call('t3_pending_request', { action: 'read', threadId: watch.threadId, requestId }),
         watch.threadId,
       );
+      const parsedQuestions = questionsOf(request);
       // Only over the progress this pass read: a pull request linked meanwhile (T3-47) isn't overwritten.
       await dbWrite(db, (w) =>
         w
           .update(t3Watches)
           .set({
             asks: request?.questions[0]?.question.slice(0, 300) ?? null,
-            progress: { ...progress, question: questionOf(request) },
+            progress: {
+              ...progress,
+              question: parsedQuestions[0] ?? questionOf(request),
+              questions: parsedQuestions,
+            },
           })
           .where(and(pk, sameProgress(progress))),
       );
@@ -874,11 +890,31 @@ export class T3Watcher {
     const { services } = this;
     const now = services.clock();
     let p = readProgress(progressOf(watch.progress), body, now, watch.armedAt);
-    if (pending !== 'question') p = { ...p, question: null };
+    if (pending !== 'question') p = { ...p, question: null, questions: [] };
     // A delegation's thread: what it says while it works goes on its card.
     if (watch.delegationTaskId && (state.items !== watch.items || p.saidAt === null))
       p = await this.#said(connection, watch.threadId, p);
     if (watch.councilId || watch.delegationTaskId) return p;
+    // Resolve project title once per thread from cached project list.
+    const projectId = str(rec(rec(body).thread).projectId);
+    if (!p.project && projectId) {
+      const proj = await resolveProjectTitle(services, connection, projectId);
+      if (proj) p = { ...p, project: proj };
+    }
+    const ended = FINISHED.includes(state.status) || (state.status === 'idle' && state.runs > 0);
+    // Enrich active subagent helpers with their live step, provider/model and T3 Code URL.
+    if (!ended && p.helpers.length)
+      p = await enrichHelpers(services, connection, p, (conn, id) => this.#urlOf(conn, id));
+    // Sync live queued messages while the job is active (and when viewed or already holding queued entries).
+    const viewed = services.bus.hasTopicSubscribers(topics.conversation(watch.conversationId));
+    if (!ended && (viewed || p.queued.length > 0)) {
+      const qBody = await callT3(services, connection, 't3_queue', {
+        action: 'list',
+        threadId: watch.threadId,
+        limit: HANDOFF_QUEUE_MAX,
+      }).catch(() => null);
+      if (qBody !== null) p = { ...p, queued: queuedOf(qBody) };
+    }
     const plan = list(rec(body).items).map(rec).filter(isPlanItem).at(-1);
     const planKey = plan ? `${str(plan.itemId) ?? str(plan.position)}@${str(plan.updatedAt) ?? ''}` : null;
     if (plan && planKey !== p.planKey) {
@@ -902,7 +938,6 @@ export class T3Watcher {
       const steps = full ? planOf(full) : [];
       p = { ...p, planKey, ...(steps.length ? { plan: steps } : {}) };
     }
-    const ended = FINISHED.includes(state.status) || (state.status === 'idle' && state.runs > 0);
     const endedAt = runEndedOf(body);
     if (ended) p = closeStages(p, (endedAt ?? now).toISOString());
     if (githubDue(p, now)) p = await this.#github(watch, p);
