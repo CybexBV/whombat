@@ -34,13 +34,20 @@ import styles from './HomeSection.module.css';
 export type HomeView =
   | { kind: 'tab'; tab: HomeTab }
   | { kind: 'room'; room: string }
-  | { kind: 'device'; device: string };
+  | { kind: 'device'; device: string }
+  | { kind: 'bringIn' }
+  | { kind: 'compareSetup' };
 
 /** Devices' filters, kept in the address so Back returns to them. */
 export interface HomeDevicesSearch {
   maker?: Maker;
   differs?: boolean;
   find?: string;
+}
+
+/** Home's address: Devices' filters, and the earlier day Compare shows (`2026-12-10`). */
+export interface HomeSearch extends HomeDevicesSearch {
+  day?: string;
 }
 
 export type Words = ReturnType<typeof homeBoxWords>;

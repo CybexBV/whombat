@@ -239,6 +239,8 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       checkAgain: 'Check again',
       checking: 'Checking…',
       checkedAt: 'Checked {when}',
+      checkOk: 'In place',
+      checkMissing: 'Missing',
       checks: {
         core: 'The Home box itself',
         drivers: 'What reads each maker',
@@ -488,6 +490,8 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       checkAgain: 'Opnieuw controleren',
       checking: 'Controleren…',
       checkedAt: 'Gecontroleerd {when}',
+      checkOk: 'In orde',
+      checkMissing: 'Ontbreekt',
       checks: {
         core: 'De Home-box zelf',
         drivers: 'Wat elk merk leest',

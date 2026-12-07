@@ -4,12 +4,12 @@
  * box**, which opens the letters dialog: Whombat looks for the Home box on the home network while the owner types the
  * six letters on its screen (grouped `KXQ MTR`), and a wrong try asks for the new ones. Paired, it is the Home box's
  * card: its version and who paired it with the link's state, the link with its key (short, the whole one a tap away),
- * away from home, what it reads (with a way to Devices), its updates and backups, who sees Home, the wall screens and
- * **Unpair the Home box**, which says first what goes. Every change is the Home
+ * away from home, what it reads (each source, a way to change them and to Devices), its updates and backups (the
+ * recovery code, the backups this Whombat keeps, restoring one), who sees Home, the wall screens and **Unpair the Home
+ * box**, which says first what goes. Not paired, the backups this Whombat still keeps of a Home box show under it. Every change is the Home
  * request's (`homeBox.call`), answered by this Whombat; nothing of Home is kept on this device but in memory.
  */
 
-import { Link } from '@tanstack/react-router';
 import {
   type HomeBoxCardView,
   homeBoxCardView,
@@ -38,6 +38,7 @@ import { useToast } from '../../components/Toast';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './HomeBox.module.css';
+import { BackupsRow, SourcesRow, UnpairedBackups } from './HomeBoxSetup';
 
 export function HomeBoxPage({ burrow }: { burrow: string }) {
   const { homeBox } = useAppServices();
@@ -77,6 +78,12 @@ export function HomeBoxPage({ burrow }: { burrow: string }) {
           </Button>
         </div>
       </div>
+    );
+    body = (
+      <>
+        {body}
+        <UnpairedBackups />
+      </>
     );
   } else if (status.data?.paired) {
     body = <PairedCard box={status.data} onUnpair={() => setDialog('unpair')} />;
@@ -154,31 +161,14 @@ function PairedCard({ box, onUnpair }: { box: PairedBox; onUnpair: () => void })
           <dt className={styles.rowLabel}>{w.away}</dt>
           <dd className={styles.rowText}>{w.awayText}</dd>
         </div>
-        {rows?.reads ? (
-          <div className={cx(styles.row, styles.rowWithAction)} data-home-box-row="reads">
-            <dt className={styles.rowLabel}>{b.reads}</dt>
-            <dd className={styles.rowText}>
-              {rows.reads}
-              <small className={styles.rowSmall}>{rows.readsNote}</small>
-            </dd>
-            <Link to="/home/$tab" params={{ tab: 'devices' } as never} className={styles.rowAction}>
-              {b.readsDevices}
-            </Link>
-          </div>
-        ) : null}
-        {rows ? (
+        {rows && settings.data ? (
           <>
+            <SourcesRow reads={rows.reads} readsNote={rows.readsNote} />
             <div className={styles.row} data-home-box-row="updates">
               <dt className={styles.rowLabel}>{b.updates}</dt>
               <dd className={styles.rowText}>{rows.updates}</dd>
             </div>
-            <div className={styles.row} data-home-box-row="backups">
-              <dt className={styles.rowLabel}>{b.backups}</dt>
-              <dd className={styles.rowText}>
-                {rows.backups}
-                <small className={styles.rowSmall}>{rows.backupLast}</small>
-              </dd>
-            </div>
+            <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
           </>
         ) : null}
         <div className={styles.row}>

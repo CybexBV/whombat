@@ -309,6 +309,9 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
     hardware: fixtures ? (machine?.hardware ?? null) : hardwareLoader(session),
     bluetooth: fixtures ? (machine?.bluetooth ?? null) : bluetoothApi(session),
     voice: voiceApi(session),
-    homeBox: homeBoxApi(session, currentLocale),
+    // Fixture mode's Whombat takes Bring in's zip itself; a box's session sends it to the box.
+    homeBox: fixtures
+      ? { ...homeBoxApi(session, currentLocale), uploadImport: fixtures.homeImportUpload }
+      : homeBoxApi(session, currentLocale),
   };
 }

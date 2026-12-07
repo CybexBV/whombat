@@ -112,7 +112,8 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
   };
   const paired = (since: string, state: 'connected' | 'unreachable'): PairedBox => ({
     ...EXAMPLE,
-    homeBox: { ...EXAMPLE.homeBox },
+    // It speaks Home API 1.1, as its `settings` says.
+    homeBox: { ...EXAMPLE.homeBox, api: { major: 1, minor: 1 } },
     pairedAt: iso(-3 * 86_400_000),
     pairedBy: ownerName,
     link: { state, since },

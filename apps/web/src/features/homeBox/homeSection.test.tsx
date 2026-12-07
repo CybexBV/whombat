@@ -90,8 +90,12 @@ describe('Home', () => {
     expect(await screen.findByText(W.done.unpaired)).toBeTruthy();
 
     await waitFor(() => expect(homeRow()).toBeNull());
-    // Nothing of Home stays in memory but the answer that none is paired.
-    const kept = app.services.queryClient.getQueryCache().findAll({ queryKey: ['whombat', 'homeBox'] });
+    // Nothing the Home box said stays in memory but the answer that none is paired. The backups this Whombat keeps of
+    // it are this Whombat's own, and the unpaired page lists them until an owner deletes them.
+    const kept = app.services.queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ['whombat', 'homeBox'] })
+      .filter((q) => (q.queryKey[2] as { call?: string } | undefined)?.call !== 'backups');
     expect(kept.map((q) => q.state.data)).toEqual([{ paired: false }]);
   });
 });

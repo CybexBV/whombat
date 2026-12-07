@@ -279,6 +279,12 @@ export type RootStackParamList = {
   Home: { tab?: string; back?: string } | undefined;
   HomeRoom: { room: string; back?: string };
   HomeDevice: { device: string; back?: string };
+  /**
+   * Owners' pages of Whombat Home, pushed over Home or Settings: Bring in from Home Assistant, and Set up Compare (which
+   * Home Assistant entity each value is checked against); `back` the “‹ …” label.
+   */
+  HomeBringIn: { back?: string } | undefined;
+  HomeMapping: { back?: string } | undefined;
   SettingsHelp: DemoStates | undefined;
   /** The Advanced list's old address: it opens the Settings list. */
   SettingsAdvanced: undefined;
@@ -610,6 +616,8 @@ export const LINKING_SCREENS = {
   Home: 'home',
   HomeRoom: 'home/room/:room',
   HomeDevice: 'home/device/:device',
+  HomeBringIn: 'home/bring-in',
+  HomeMapping: 'home/compare/setup',
   Internet: 'internet',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.
