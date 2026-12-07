@@ -63,8 +63,8 @@ export const NL_FINANCE_PAYMENT_RULES = {
   'fin.pr.noInvoice': 'Er is geen factuur',
 
   'fin.pr.ruleBooked': {
-    one: 'Je regels boekten 1 betaling sinds {day}',
-    other: 'Je regels boekten {n} betalingen sinds {day}',
+    one: 'Je regels hebben sinds {day} 1 betaling geboekt',
+    other: 'Je regels hebben sinds {day} {n} betalingen geboekt',
   },
   'fin.pr.seeThem': 'Bekijken',
   'fin.pr.waits': { one: '1 betaling wacht op de factuur', other: '{n} betalingen wachten op hun factuur' },

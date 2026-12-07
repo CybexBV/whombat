@@ -45,7 +45,7 @@ export const EN_FINANCE_GUESSES = {
     'Business card waits for each receipt’s own card payment in the bank and shows it when it comes in.',
   'fin.rg.fuelVat': {
     one: '1 fuel receipt. Paid with your own money? Then you don’t get the VAT on this fuel back.',
-    other: '{n} fuel receipts. Paid with your own money? Then you don’t get the VAT on this fuel back.',
+    other: '{n} fuel receipts. Paid with your own money? Then you don’t get the VAT on these back.',
   },
   'fin.rg.pick': 'Leave some out',
   'fin.rg.showAll': { one: 'Show 1 receipt', other: 'Show all {n}' },

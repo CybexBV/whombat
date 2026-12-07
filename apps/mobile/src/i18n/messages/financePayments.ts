@@ -14,7 +14,7 @@ export const FINANCE_PAYMENTS_EN = {
   'finance.pg.andMore': { one: 'and 1 more', other: 'and {count} more' },
   'finance.pg.oneNote': {
     one: 'One answer for this payment.',
-    other: 'One answer for all {count}, each booked as if you answered it alone.',
+    other: 'One answer for all {count}.',
   },
   'finance.pg.bound': {
     one: 'The newest payment is answered now. The rest come next.',
@@ -76,7 +76,7 @@ export const FINANCE_PAYMENTS_NL: Record<keyof typeof FINANCE_PAYMENTS_EN, Messa
   'finance.pg.andMore': { one: 'en nog 1', other: 'en nog {count}' },
   'finance.pg.oneNote': {
     one: 'Eén antwoord voor deze betaling.',
-    other: 'Eén antwoord voor alle {count}, elk geboekt alsof je hem los beantwoordde.',
+    other: 'Eén antwoord voor alle {count}.',
   },
   'finance.pg.bound': {
     one: 'De nieuwste betaling wordt nu beantwoord. De rest komt daarna.',
@@ -118,8 +118,8 @@ export const FINANCE_PAYMENTS_NL: Record<keyof typeof FINANCE_PAYMENTS_EN, Messa
   'finance.pg.ruleWaits.earlier': 'Je regel zegt {answer}',
 
   'finance.pg.ruleBooked': {
-    one: 'Je regels boekten 1 betaling sinds {day}',
-    other: 'Je regels boekten {count} betalingen sinds {day}',
+    one: 'Je regels hebben sinds {day} 1 betaling geboekt',
+    other: 'Je regels hebben sinds {day} {count} betalingen geboekt',
   },
   'finance.pg.seeOnWeb': 'Bekijk ze op het web',
 
