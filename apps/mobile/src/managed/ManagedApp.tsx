@@ -1386,11 +1386,17 @@ function SignedIn({
         }}
         onDirect={(direct) => {
           const k = registry.get(active.device);
-          if (k) registry.put({ ...k, direct });
+          if (k && JSON.stringify(k.direct ?? null) !== JSON.stringify(direct ?? null)) {
+            registry.put({ ...k, direct });
+            bump((n) => n + 1);
+          }
         }}
         onOwnAddress={(ownAddress) => {
           const k = registry.get(active.device);
-          if (k) registry.put({ ...k, ownAddress });
+          if (k && k.ownAddress !== ownAddress) {
+            registry.put({ ...k, ownAddress });
+            bump((n) => n + 1);
+          }
         }}
         onAccount={(accountId) => {
           const k = registry.get(active.device);

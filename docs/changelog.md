@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- Renaming your Whombat after its address moved keeps the previous address working for 30 days, and if the phone app can’t reach a renamed Whombat it offers Check address to reconnect with your passkey.
 - When Finance asks what a payment to a company was for, its cost comes first with Whombat’s guess of what it is, such
   as hosting and domains for a domain registrar.
 - When Dusty asks you something about your books in Chat, it shows the question as a card with the invoices or
