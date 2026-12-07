@@ -316,6 +316,7 @@ decision gets a row in the section it belongs to.
 | HOM-43 | Support runs Bring in's and Compare's Home Assistant reads on the box through the root socket, read only, never a token. (`home.md`) |
 | HOM-44…HOM-47 | Home API 1.2: everyone controls within each value's range; one owners' pause stops all control; every control is written down on the Home box. (`home.md`) |
 | HOM-48…HOM-51 | Screens control what they show; Home Assistant runs beside Home, last writer wins; devices only directly; floor heating valves are valves. (`home.md`) |
+| HOM-52 | Home's controls follow `docs/design-handoff/home-controls/`: a name opens its device, a control waits for the device, and the pause shows on every Home page. (`home.md`) |
 
 ## Conversations and behaviour
 
