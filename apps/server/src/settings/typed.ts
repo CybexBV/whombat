@@ -227,6 +227,14 @@ export async function answerTypedSetting(
 ): Promise<SavedSetting> {
   if (actionId === TYPED_DECLINE)
     return { outcome: 'declined', label: tServer(locale, 'settings.typed.declined') };
+  // Only a typed setting, into the parts the map says the person types: a card can't run anything else.
+  const typedParts = assistantSetting(ask.op).typed ?? {};
+  if (!ask.fields.length || ask.fields.some((f) => !Object.hasOwn(typedParts, f.path)))
+    return {
+      outcome: 'failed',
+      refusal: tServer(locale, 'settings.typed.unavailable'),
+      label: tServer(locale, 'settings.typed.failed'),
+    };
   const missing = ask.fields.filter((f) => !f.optional && !(values[f.id] ?? '').trim());
   if (missing.length) {
     const text = tServer(locale, 'settings.typed.missing');
@@ -257,9 +265,12 @@ export async function answerTypedSetting(
     typedByPerson: true,
   });
   if (answer.type !== 'error') return { outcome: 'done', label: tServer(locale, 'settings.typed.done') };
-  // A typed part the op refused (a Wi-Fi password too short, a code that doesn't fit): the person types it again.
+  // A typed part the op refused (a Wi-Fi password too short, a code that doesn't fit): the person types it again. An op
+  // names the field by its whole path or only its last part (`apiKey` for `body.apiKey`).
   const wrong = ask.fields.filter((f) =>
-    Object.keys(answer.fields ?? {}).some((k) => k === f.path || k.endsWith(`.${f.path}`)),
+    Object.keys(answer.fields ?? {}).some(
+      (k) => k === f.path || k.endsWith(`.${f.path}`) || f.path.endsWith(`.${k}`),
+    ),
   );
   const refusal = scrub(answer.message, typed);
   if (wrong.length)

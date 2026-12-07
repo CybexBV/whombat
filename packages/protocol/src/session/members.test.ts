@@ -55,7 +55,7 @@ describe('a member’s session (minor 24)', () => {
 });
 
 describe('members and invitations', () => {
-  it('ask on the enrollment channel only to join, and stay the person’s', () => {
+  it('ask on the enrollment channel only to join; inviting stays the person’s, the rest on their yes', () => {
     expect(SESSION_OPERATIONS.get('enroll.invite.check')).toMatchObject({
       channel: 'enroll',
       mutating: false,
@@ -65,9 +65,12 @@ describe('members and invitations', () => {
     expect(SESSION_OPERATIONS.get('enroll.invite.accept')).toMatchObject({ channel: 'enroll', secret: true });
     expect(SESSION_OPERATIONS.get('members.invite')).toMatchObject({ channel: 'app', secret: true });
     expect(OPERATION_SAFETY['members.remove'].destructive).toBe(true);
-    for (const op of ['members.list', 'members.invite', 'members.remove', 'members.setAccess']) {
-      expect(peopleOnlyOp(op), op).toBe(true);
-      expect(assistantSetting(op).access, op).toBe('never');
+    expect(peopleOnlyOp('members.invite')).toBe(true);
+    expect(assistantSetting('members.invite').access).toBe('never');
+    expect(assistantSetting('members.list').access).toBe('read');
+    for (const op of ['members.remove', 'members.setAccess']) {
+      expect(peopleOnlyOp(op), op).toBe(false);
+      expect(assistantSetting(op).access, op).toBe('ask');
     }
   });
 });

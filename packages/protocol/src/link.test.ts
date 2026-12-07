@@ -66,7 +66,7 @@ describe('Whombat Link', () => {
     expect(NativePushToken.safeParse({ ...native, platform: 'sms' }).success).toBe(false);
   });
 
-  it('adds the session ops, the owner’s alone to switch', () => {
+  it('adds the session ops, switched by the owner or on their yes', () => {
     const ops = [
       'reach.get',
       'link.on',
@@ -81,8 +81,9 @@ describe('Whombat Link', () => {
     expect(SESSION_OPERATIONS.get('reach.get')?.mutating).toBe(false);
     expect(SESSION_OPERATIONS.get('link.whombats')?.mutating).toBe(false);
     expect(SESSION_OPERATIONS.get('link.on')?.mutating).toBe(true);
+    // The assistant switches them only after the owner's yes on a card.
     for (const op of ['link.on', 'link.off', 'updates.channel.set'])
-      expect(ASSISTANT_SETTINGS[op as keyof typeof ASSISTANT_SETTINGS].access, op).toBe('never');
+      expect(ASSISTANT_SETTINGS[op as keyof typeof ASSISTANT_SETTINGS].access, op).toBe('ask');
     for (const code of [...LINK_ERROR_CODES, 'update_channel_unavailable'])
       expect(APP_ERROR_CODES, code).toHaveProperty(code);
   });
