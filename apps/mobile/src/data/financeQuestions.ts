@@ -355,8 +355,7 @@ function knownFirst(answers: readonly AnswerButton[], suggested: string | undefi
   const known = (a: AnswerButton) =>
     a.id === 'sure' ||
     a.id === 'pair' ||
-    (!!suggested &&
-      (a.id === 'last' || (a.answer.kind === 'bank' && a.answer.body.answer === suggested)));
+    (!!suggested && (a.id === 'last' || (a.answer.kind === 'bank' && a.answer.body.answer === suggested)));
   return answers.map((a, i) => ({ ...a, main: i === 0 && known(a) }));
 }
 

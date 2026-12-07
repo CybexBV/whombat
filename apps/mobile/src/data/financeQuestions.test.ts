@@ -662,22 +662,30 @@ describe('the phone’s Finance questions', () => {
     });
 
     it('when the party’s last answer was Decide later', () => {
-      const later = withHint((h) => ({ ...h, last: { answer: { answer: 'decide_later' }, accountName: null, on: '2026-10-01' } }));
+      const later = withHint((h) => ({
+        ...h,
+        last: { answer: { answer: 'decide_later' }, accountName: null, on: '2026-10-01' },
+      }));
       expect(later.answers[0]).toMatchObject({ id: 'last', label: t('finance.ans.decide_later') });
       expect(mains(later)).toEqual([]);
       expect(mains(read(later))).toEqual([]);
     });
 
     it('when the party sends invoices and the two weeks for this one’s are over', () => {
-      const asks = withHint((h) => ({ ...h, invoice: { name: 'Example Hosting B.V.', asksOn: input.today } }));
+      const asks = withHint((h) => ({
+        ...h,
+        invoice: { name: 'Example Hosting B.V.', asksOn: input.today },
+      }));
       expect(asks.answers[0]?.id).toBe('last');
       expect(mains(asks)).toEqual([]);
       expect(mains(read(asks))).toEqual([]);
       // Still inside the two weeks: the invoice doesn't ask yet, and the party's answer is drawn as known.
-      const tomorrow = new Date(Date.parse(`${input.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-      expect(mains(withHint((h) => ({ ...h, invoice: { name: 'Example Hosting B.V.', asksOn: tomorrow } })))).toEqual(
-        ['last'],
-      );
+      const tomorrow = new Date(Date.parse(`${input.today}T00:00:00Z`) + 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      expect(
+        mains(withHint((h) => ({ ...h, invoice: { name: 'Example Hosting B.V.', asksOn: tomorrow } }))),
+      ).toEqual(['last']);
     });
   });
 

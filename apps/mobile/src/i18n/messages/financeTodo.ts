@@ -58,8 +58,7 @@ export const FINANCE_TODO_NL: Record<keyof typeof FINANCE_TODO_EN, MessageValue>
     'Zakelijke pas wacht bij de bank op de eigen betaling met de pas van elke bon en laat die zien zodra hij binnenkomt.',
   'finance.rg.fuelVat': {
     one: '1 tankbon. Met je eigen geld betaald? Dan krijg je de btw op deze brandstof niet terug.',
-    other:
-      '{count} tankbonnen. Met je eigen geld betaald? Dan krijg je de btw op deze brandstof niet terug.',
+    other: '{count} tankbonnen. Met je eigen geld betaald? Dan krijg je de btw op deze brandstof niet terug.',
   },
   'finance.rg.later': { one: 'Daarna vraagt er nog 1.', other: 'Daarna vragen er nog {count}.' },
   'finance.rg.web': 'Sommige anders betaald? Op het web openen',
