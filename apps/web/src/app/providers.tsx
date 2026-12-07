@@ -45,6 +45,11 @@ export function useOptionalAppServices(): AppServices | null {
 }
 
 /** The app's services (client, realtime, query cache, fixture flag). */
+/** The services where there are some: parts the app shows before a Whombat's are ready read null. */
+export function useAppServicesOrNull(): AppServices | null {
+  return useContext(AppServicesContext);
+}
+
 export function useAppServices(): AppServices {
   const services = useContext(AppServicesContext);
   if (!services) throw new Error('useAppServices must be used inside <Providers>');

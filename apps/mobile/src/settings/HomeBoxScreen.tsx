@@ -36,6 +36,7 @@ import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { toasts } from '../data/toast';
 import { demoHomeBox } from '../fixtures/homeBox';
+import { SettingsWhombatHomeV2, useWhombatHomeV2 } from '../homeBoxApp/WhombatHomePage';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine, IconTile } from '../managed/ui';
 import { useHomeBoxApi } from '../managed/useHomeBox';
@@ -51,6 +52,23 @@ import { HomeBackupsPart, HomeSourcesPart, HomeUnpairedBackups, Part, PartLink }
 import { SettingsPage, usePageWords } from './SettingsPages';
 
 export function SettingsHomeBoxScreen() {
+  const world = useRoute<RouteProp<RootStackParamList, 'SettingsHomeBox'>>().params?.homeBox;
+  const v2 = useWhombatHomeV2();
+  // A Whombat at Home API 2 links Home boxes per person and refuses pairing; the demo's older worlds keep pairing.
+  return v2 && !isFakeHomeBoxWorld(world) ? <LinksPage /> : <PairingPage />;
+}
+
+/** The page of a Whombat at Home API 2: the Home boxes it links for its owner. */
+function LinksPage() {
+  return (
+    <SettingsPage title={usePageWords().homebox.title}>
+      <SettingsWhombatHomeV2 />
+    </SettingsPage>
+  );
+}
+
+/** The page of a Whombat at Home API 1: pairing its one Home box, and that Home box's card once paired. */
+function PairingPage() {
   const { rawLocale } = useI18n();
   const w = homeBoxWords(rawLocale);
   const api = useHomeBoxApi();

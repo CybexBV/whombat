@@ -1,0 +1,247 @@
+/**
+ * Whombat Home as boxes of their own on the phone, drawn over the made-up shared Home box: the switcher lists a Home box
+ * once however many of the person's Whombats link it, People shows the owner's decisions and no member's, joining waits
+ * with the Home box's code on screen, and Settings → Whombat Home on a Whombat lists what it links.
+ */
+import { homeSince } from '@whombat/client/home-box';
+import {
+  fillWords,
+  homeAppApi,
+  homeBoxAppWords,
+  homeBoxName,
+  homeConnectionView,
+  homePowers,
+  homeSwitchRows,
+  memoryOwnHomeBoxStore,
+} from '@whombat/client/home-box-app';
+import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import type { ReactNode } from 'react';
+import { act } from 'react-test-renderer';
+import { describe, expect, it, vi } from 'vitest';
+import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
+import { useI18n } from '../i18n';
+import { renderOnPhone } from '../test/render';
+import { HomeBoxAddPage } from './AddPage';
+import { type HomeDevice, HomeDeviceContext } from './device';
+import { useHomeBoxes } from './entries';
+import { type HomeBoxHere, HomeBoxHereProvider } from './here';
+import type { HomeJoinDeps } from './joinDeps';
+import { HomeBoxPeoplePage } from './PeoplePage';
+import { HomeBoxSwitchRows } from './SwitchRows';
+import { memoryHomeIdentityStore } from './stores';
+import { WhombatHomeV2Page } from './WhombatHomePage';
+
+vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+vi.mock('../ui/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }));
+vi.mock('../navigation/hooks', () => ({
+  useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
+}));
+// The pages' frame (back bar and scrolling) is every settings page's; drawn here as its parts alone.
+vi.mock('../settings/SettingsPages', () => ({
+  SettingsPage: ({ children }: { children: ReactNode }) => children,
+}));
+// The cards' parts draw the avatars, which a test can't load; plain stand-ins with the same words and fields.
+vi.mock('../managed/ui', async () => {
+  const { createElement } = await import('react');
+  const { Text, TextInput, View } = await import('react-native');
+  return {
+    Card: ({ children }: { children: ReactNode }) => createElement(View, null, children),
+    ErrorLine: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
+    Note: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
+    IconTile: () => null,
+    Field: ({
+      label,
+      value,
+      onChangeText,
+    }: {
+      label: string;
+      value: string;
+      onChangeText: (v: string) => void;
+    }) => createElement(TextInput, { accessibilityLabel: label, value, onChangeText }),
+  };
+});
+// The other Whombats come from the pool; one more that links the same Home box, set per test.
+const pool = vi.hoisted(() => ({ snapshots: [] as unknown[] }));
+vi.mock('../all/host', () => ({ useAllSnapshots: () => pool.snapshots, useAllWhombats: () => null }));
+
+const W = homeBoxAppWords('en');
+const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
+
+function phoneDevice(as: FakeHomePerson = 'owner'): HomeDevice {
+  const app = createFakeHomeApp({ as, via: HOME_WHOMBAT });
+  return {
+    own: memoryOwnHomeBoxStore(),
+    identity: memoryHomeIdentityStore(),
+    appVersion: 'test',
+    phoneName: () => 'Phone',
+    demo: { app, whombat: HOME_WHOMBAT },
+  };
+}
+
+/** The switcher's Home box rows, from the phone's own list of them. */
+function Rows({ onOpen }: { onOpen: (box: string) => void }) {
+  const { rawLocale } = useI18n();
+  const homes = useHomeBoxes();
+  return <HomeBoxSwitchRows rows={homeSwitchRows(homes.entries, null, rawLocale)} onOpen={onOpen} />;
+}
+
+function hereFor(as: FakeHomePerson): HomeBoxHere {
+  const fake = createFakeHomeApp({ as, via: HOME_WHOMBAT });
+  const entry = fake.entry();
+  const state = fake.connection.state();
+  const name = homeBoxName(entry);
+  return {
+    box: fake.box,
+    entry,
+    linked: null,
+    name,
+    connection: fake.connection,
+    state,
+    view: homeConnectionView(
+      state,
+      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1 },
+      'en',
+    ),
+    app: homeAppApi(() => fake.session),
+    api: { call: async () => Promise.reject(new Error('not on this page')) } as never,
+    role: as,
+    powers: homePowers(as),
+    viaName: () => HOME_WHOMBAT.name,
+    forget: () => {},
+  };
+}
+
+describe('Whombat Home on the phone', () => {
+  it('lists a Home box once when two of the person’s Whombats link it, and opens it', async () => {
+    const device = phoneDevice();
+    const fake = device.demo?.app;
+    if (!fake) throw new Error('no made-up Home box');
+    pool.snapshots = [
+      {
+        device: 'office-whombat',
+        name: 'Office Whombat',
+        status: 'open',
+        viewerRole: 'owner',
+        appliance: null,
+        homeBoxes: [fake.linked()],
+      },
+    ];
+    const opened: string[] = [];
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        <Rows onOpen={(box) => opened.push(box)} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    const box = fake.box;
+    const rows = screen.all('Pressable').filter((n) => String(n.props.testID ?? '').startsWith('homebox-'));
+    expect(rows.map((n) => n.props.testID)).toEqual([`homebox-${box}`]);
+    expect(screen.texts()).toContain(homeBoxName(fake.entry()));
+    await act(async () => {
+      rows[0]?.props.onPress?.({});
+    });
+    expect(opened).toEqual([box]);
+    pool.snapshots = [];
+  });
+
+  it('shows the owner who is waiting to join and lets them decide; a member sees no decisions', async () => {
+    const decides = (label: string) =>
+      label.startsWith(`${W.people.approveMember}:`) ||
+      label.startsWith(`${W.people.refuse}:`) ||
+      label.startsWith(`${W.people.makeAdmin}:`) ||
+      label === W.people.make;
+
+    const owner = await renderOnPhone(
+      <HomeBoxHereProvider value={hereFor('owner')}>
+        <HomeBoxPeoplePage />
+      </HomeBoxHereProvider>,
+    );
+    await owner.settle();
+    const ownerLabels = owner.buttons().map((b) => b.label);
+    expect(ownerLabels.some((l) => l.startsWith(`${W.people.approveMember}:`))).toBe(true);
+    expect(ownerLabels.some((l) => l.startsWith(`${W.people.refuse}:`))).toBe(true);
+    expect(ownerLabels).toContain(W.people.make);
+    // The owner can't leave their own Home box.
+    expect(ownerLabels).not.toContain(W.people.leave);
+    await owner.unmount();
+
+    const member = await renderOnPhone(
+      <HomeBoxHereProvider value={hereFor('member')}>
+        <HomeBoxPeoplePage />
+      </HomeBoxHereProvider>,
+    );
+    await member.settle();
+    const memberLabels = member.buttons().map((b) => b.label);
+    expect(memberLabels.filter(decides)).toEqual([]);
+    expect(memberLabels).toContain(W.people.leave);
+  });
+
+  it('joins through the person’s Whombat and waits with the Home box’s code on screen', async () => {
+    const until = new Date(Date.now() + 10 * 60_000).toISOString();
+    let stopped: AbortSignal | null = null;
+    const deps: HomeJoinDeps = {
+      find: async () => [
+        { box: 'hbx-kitchen', address: '10.100.20.40', since: new Date().toISOString(), claimed: true },
+      ],
+      join: ({ onWaiting, signal }) => {
+        stopped = signal;
+        onWaiting({ until, code: '4821', home: 'Linden Lane' });
+        return new Promise(() => {});
+      },
+      invite: async () => ({ ok: false, error: { code: 'already_joined' } }),
+    };
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={phoneDevice()}>
+        <HomeBoxAddPage deps={deps} defaultName="Teo" onOpen={() => {}} />
+      </HomeDeviceContext.Provider>,
+    );
+    await screen.settle();
+    const letters = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.join.letters);
+    if (!letters) throw new Error('no letters field');
+    await act(async () => {
+      letters.props.onChangeText('kxqmtr');
+    });
+    const submit = screen.buttons().find((b) => b.label === W.join.submit);
+    expect(submit?.disabled).toBe(false);
+    await submit?.press();
+    await screen.settle();
+
+    expect(screen.texts()).toContain(W.join.waitingTitle);
+    expect(screen.texts()).toContain('4821');
+    expect(screen.texts().some((t) => t.includes(homeSince(until, { locale: 'en' })))).toBe(true);
+
+    // Closing stops the wait: the join is called off.
+    await screen
+      .buttons()
+      .find((b) => b.label === W.join.close)
+      ?.press();
+    expect((stopped as AbortSignal | null)?.aborted).toBe(true);
+    expect(screen.texts()).not.toContain('4821');
+  });
+
+  it('lists the Home boxes a Whombat links in its Settings, with Open and Remove', async () => {
+    const fake = createFakeHomeApp({ as: 'owner', via: HOME_WHOMBAT });
+    const name = homeBoxName(fake.entry());
+    const opened: string[] = [];
+    const screen = await renderOnPhone(
+      <WhombatHomeV2Page
+        api={demoWhombatHomeApi(fake)}
+        whombat={HOME_WHOMBAT.device}
+        whombatName={HOME_WHOMBAT.name}
+        owner
+        onOpen={(box) => opened.push(box)}
+        onAdd={() => {}}
+      />,
+    );
+    await screen.settle();
+    expect(screen.texts()).toContain(name);
+    const labels = screen.buttons().map((b) => b.label);
+    expect(labels).toContain(fillWords(W.whombat.unlink, { whombat: HOME_WHOMBAT.name }));
+    expect(labels).toContain(W.whombat.add);
+    await screen
+      .buttons()
+      .find((b) => b.label === `${W.whombat.open}: ${name}`)
+      ?.press();
+    expect(opened).toEqual([fake.box]);
+  });
+});

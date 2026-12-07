@@ -284,14 +284,27 @@ export type RootStackParamList = {
    * the iPhone's screen stack.
    */
   Home: { tab?: string; back?: string } | undefined;
-  HomeRoom: { room: string; back?: string };
-  HomeDevice: { device: string; back?: string };
+  /** `homeBox`: the Home box whose page this is, when it was opened from that Home box's own pages. */
+  HomeRoom: { room: string; back?: string; homeBox?: string };
+  HomeDevice: { device: string; back?: string; homeBox?: string };
   /**
    * Owners' pages of Whombat Home, pushed over Home or Settings: Bring in from Home Assistant, and Set up Compare (which
    * Home Assistant entity each value is checked against); `back` the “‹ …” label.
    */
-  HomeBringIn: { back?: string } | undefined;
-  HomeMapping: { back?: string } | undefined;
+  HomeBringIn: { back?: string; homeBox?: string } | undefined;
+  HomeMapping: { back?: string; homeBox?: string } | undefined;
+  /**
+   * A Whombat Home box as a box of its own (docs/decisions/home.md), by its key: today's Home pages in the person's own
+   * sealed session (`tab` and `back` as Home's), its settings, and People.
+   */
+  HomeBox: { box: string; tab?: string; back?: string };
+  HomeBoxSettings: { box: string; back?: string };
+  HomeBoxPeople: { box: string; back?: string };
+  /**
+   * Add a Whombat Home: through one of the person's Whombats, by the six letters on its screen or an owner's invite
+   * (`invite`: the invite link, or its part after `#`).
+   */
+  HomeBoxAdd: { invite?: string } | undefined;
   SettingsHelp: DemoStates | undefined;
   /** The Advanced list's old address: it opens the Settings list. */
   SettingsAdvanced: undefined;
@@ -628,6 +641,11 @@ export const LINKING_SCREENS = {
   HomeDevice: 'home/device/:device',
   HomeBringIn: 'home/bring-in',
   HomeMapping: 'home/compare/setup',
+  // A Home box of the person's, its settings and People (the web's `/homebox/<key>`), and joining one by an invite.
+  HomeBox: 'homebox/:box',
+  HomeBoxSettings: 'homebox/:box/settings',
+  HomeBoxPeople: 'homebox/:box/people',
+  HomeBoxAdd: 'home/join',
   Internet: 'internet',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.

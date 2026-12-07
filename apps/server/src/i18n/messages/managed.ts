@@ -87,6 +87,13 @@ export const MANAGED = splitPairs({
   'managed.push.reply': ['{actor} replied in {where}', '{actor} reageerde in {where}'],
   'managed.push.direct': ['Direct', 'Privé'],
 
+  // Someone proved the letters on a linked Home box and waits for the owner's yes.
+  'managed.homeBox.joinWaiting.title': ['Whombat Home', 'Whombat Home'],
+  'managed.homeBox.joinWaiting.body': [
+    '{name} wants to join your Home box.',
+    '{name} wil toegang tot je Home-box.',
+  ],
+
   // An update waiting for the owner's yes.
   'managed.update.title': ['An update is ready', 'Er staat een update klaar'],
   'managed.update.body': [

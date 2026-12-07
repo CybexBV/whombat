@@ -167,3 +167,17 @@ export function withScreens<C extends (props: never) => ReactNode>(
     },
   });
 }
+
+/** A shared Home box's pages (docs/decisions/home.md): its frame, People and its settings, each in its own chunk. */
+export const HomeBoxShellScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeBoxShell'),
+  'HomeBoxShell',
+);
+export const HomePeopleScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomePeoplePage'),
+  'HomePeoplePage',
+);
+export const HomeBoxSettingsScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeBoxSettingsPage'),
+  'HomeBoxSettingsPage',
+);

@@ -67,7 +67,8 @@ export type TopicKind = (typeof TOPIC_KINDS)[number];
 
 /**
  * `burrow:<burrowId>`, `conv:<conversationId>`, `run:<runId>`, `me:<principalId>`, `canvas:<canvasId>`,
- * `hosts:<burrowId>`, `hosts-metrics:<burrowId>`, `homebox:<burrowId>`, `house:<burrowId>`.
+ * `hosts:<burrowId>`, `hosts-metrics:<burrowId>`, `homebox:<burrowId>` (Home 1.x) or `homebox:<tunnel>` (Home 2: one
+ * sealed tunnel's pieces, for the session that opened it), `house:<burrowId>`.
  */
 export const Topic = z
   .string()

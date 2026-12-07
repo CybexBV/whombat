@@ -76,6 +76,12 @@ export function onScreenChanges(
     if (kind === 'me') {
       invalidate((owner) => owner.personId === id, event.type === 'home.changed');
       if (event.type === 'home.changed' || event.type === 'widget.updated') widgets.invalidateHome(id);
+      if (
+        event.type === 'homeBox.message' &&
+        (event.message.kind === 'links' || event.message.kind === 'link')
+      ) {
+        widgets.invalidateAllHomebox(event.message.kind === 'links' ? 'paired' : 'changed');
+      }
     } else if (kind === 'burrow' || kind === 'hosts' || kind === 'house') {
       invalidate((owner) => owner.burrowId === id);
       if (kind === 'hosts') widgets.invalidateFleet(id);

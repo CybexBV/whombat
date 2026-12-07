@@ -39,7 +39,6 @@ import {
 } from '@whombat/client/home-box/react';
 import { Archive, Plus, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
-import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -49,6 +48,7 @@ import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { useHomeApi, useHomeBase } from '../homeBoxApp/context';
 import styles from './HomeBox.module.css';
 
 const fill = (text: string, vars: Record<string, string>) =>
@@ -65,7 +65,8 @@ function useOptions(): HomeViewOptions {
  * before `sources` answers) keeps the row's one line.
  */
 export function SourcesRow({ reads, readsNote }: { reads: string; readsNote: string }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
+  const base = useHomeBase();
   const o = useOptions();
   const b = useLocaleWords(homeBoxWords).box;
   const t = useLocaleWords(homeSetupWords).sources;
@@ -114,7 +115,7 @@ export function SourcesRow({ reads, readsNote }: { reads: string; readsNote: str
             {t.change}
           </button>
         ) : null}
-        <Link to="/home/$tab" params={{ tab: 'devices' } as never} className={styles.rowAction}>
+        <Link to={`${base}/devices` as never} className={styles.rowAction}>
           {b.readsDevices}
         </Link>
       </div>
@@ -135,7 +136,7 @@ function SourcesDialog({
   sources: HomeSources;
   onClose: () => void;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const o = useOptions();
   const t = useLocaleWords(homeSetupWords).sources;
   const save = useHomeSourcesSave(homeBox);
@@ -425,7 +426,7 @@ export function BackupsRow({
   text: string;
   last: string;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const o = useOptions();
   const b = useLocaleWords(homeBoxWords).box;
   const t = useLocaleWords(homeSetupWords);
@@ -515,7 +516,7 @@ function KeptBackups({ view }: { view: ReturnType<typeof homeBackupsView> }) {
 
 /** Delete this backup?: it goes for good. */
 function DeleteBackupDialog({ backup, onClose }: { backup: HomeBackupRowView | null; onClose: () => void }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const o = useOptions();
   const t = useLocaleWords(homeSetupWords).backups;
   const remove = useHomeBackupDelete(homeBox);
@@ -577,7 +578,7 @@ function RestoreDialog({
   rows: readonly HomeBackupRowView[];
   onClose: () => void;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const o = useOptions();
   const t = useLocaleWords(homeSetupWords).backups;
   const restore = useHomeBackupRestore(homeBox);
@@ -681,7 +682,7 @@ function RestoreDialog({
  * when there are none (or this Whombat doesn't keep any).
  */
 export function UnpairedBackups(): ReactNode {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const o = useOptions();
   const t = useLocaleWords(homeSetupWords).backups;
   const backups = useHomeBackups(homeBox);

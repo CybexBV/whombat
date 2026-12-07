@@ -22,8 +22,8 @@ import {
 import { useHomeCompare, useHomeCompareMarkRight } from '@whombat/client/home-box/react';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { useIsOwner } from '../../data/role';
 import { useMobileT } from '../../i18n';
+import { useHomeMaySetUp } from '../../managed/useHomeBox';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Check, Eye, SlidersHorizontal, X } from '../../ui/icons';
@@ -46,7 +46,7 @@ export function CompareTab({
   const w = homeBoxWords(o.locale);
   const setup = homeSetupWords(o.locale).compare;
   const theme = useTheme();
-  const owner = useIsOwner();
+  const owner = useHomeMaySetUp();
   const compare = useHomeCompare(api);
   const markRight = useHomeCompareMarkRight(api);
   // An earlier day of the week, opened for its report; null is today.

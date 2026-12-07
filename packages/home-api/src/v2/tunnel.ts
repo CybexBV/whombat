@@ -73,6 +73,21 @@ export const HOME_TUNNELS_PER_LINK_MAX = 16;
 export const HOME_TUNNEL_IDLE_SECONDS = 600;
 
 /**
+ * A tunnel belongs to the session that opened it. Only that session sends on it, closes it or follows its topic; any
+ * other session's ask about it answers `not_found` (`tunnel`). When that session ends, its tunnels close with it, and
+ * the app opens a new tunnel and a new sealed session when it comes back. A session holds at most this many at once;
+ * `tunnel.open` past it answers `tunnel` (`too_many`).
+ */
+export const HOME_TUNNELS_PER_SESSION_MAX = 4;
+
+/**
+ * Pieces an app may send on a tunnel before the oldest unanswered `tunnel.send` is answered. The carrier passes pieces
+ * on in `seq` order: one that arrives ahead of its turn waits for those before it, up to this many; a repeat, or one
+ * further ahead, closes the tunnel (`closed`). The Home box's pieces come back as live messages in order, unasked.
+ */
+export const HOME_TUNNEL_PIECES_IN_FLIGHT = 8;
+
+/**
  * Why a tunnel closed: either end closed it, it sat idle, the link carries too many, the owner removed the link or the
  * way in, or the Home box can't be reached.
  */

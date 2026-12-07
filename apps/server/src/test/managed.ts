@@ -4,6 +4,8 @@
  * seeded person's endpoints.
  */
 
+import { hexToBytes } from '@whombat/core';
+import { deserializeIdentity, type Identity } from '@whombat/secure-channel';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll } from 'vitest';
 import { createBurrow } from '../commands/burrows';
@@ -53,6 +55,20 @@ export interface ManagedTest {
   ): Promise<Awaited<ReturnType<typeof pakeClaim>>>;
 }
 
+function secureIdentityFromTest(id: TestIdentity): Identity {
+  const seed = hexToBytes(id.secretKey);
+  const pub = hexToBytes(id.publicKey);
+  // libp2p PrivateKey protobuf: field 1 = Ed25519 (1), field 2 = 64-byte (seed || publicKey).
+  const pb = new Uint8Array(4 + 64);
+  pb[0] = 0x08;
+  pb[1] = 0x01;
+  pb[2] = 0x12;
+  pb[3] = 0x40;
+  pb.set(seed, 4);
+  pb.set(pub, 36);
+  return deserializeIdentity(pb);
+}
+
 export function useManagedRuntime(
   options: {
     seed?: boolean;
@@ -80,6 +96,7 @@ export function useManagedRuntime(
     runtime = new ManagedRuntime(t.services, {
       manager,
       appliancePeerId: appliance.peerId,
+      applianceIdentity: secureIdentityFromTest(appliance),
       ...(options.contentProof ? { contentProof: options.contentProof } : {}),
       ...(options.events ? { events: options.events } : {}),
       ...(options.sessions ? { sessions: options.sessions } : {}),

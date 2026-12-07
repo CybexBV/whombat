@@ -336,6 +336,8 @@ decision gets a row in the section it belongs to.
 | HOM-61…HOM-63 | The Home box's own Link is on only when the owner says so; Whombat holds each link as a file; the apps show a Home box as its own `homebox` entry. (`home.md`) |
 | HOM-64…HOM-66 | The person's app joins and names its Whombat as a link; each channel has its own port; 1.x pairings are claimed again. (`home.md`) |
 | HOM-67 | The Home box reads Home Assistant itself with a token an admin gives it, for Bring in (its connection or a zip from the app) and Compare. (`home.md`) |
+| HOM-68…HOM-72 | Whombat speaks Home 2 from session minor 120: a file per link under its own key, tunnels tied to their session, one `homebox` entry per Home box. (`home.md`) |
+| HOM-73…HOM-79 | The apps open a Home box at its own address over the person’s sealed session, with People, Add a box and the Whombat’s linked Home boxes. (`home.md`) |
 
 ## Conversations and behaviour
 

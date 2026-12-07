@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { WhombatLogo } from '@whombat/brand/logo';
+import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import {
   ADD_PAGE_PATH,
   accountSiteUrl,
@@ -12,10 +14,13 @@ import {
 import { sessionOps } from '@whombat/client/session';
 import { shortCount, unifiedSwitchMenu, unifiedWords } from '@whombat/client/unified';
 import { ArrowUpRight, Check, ChevronDown, CreditCard, LayoutGrid, Plus } from 'lucide-react';
-import { type KeyboardEvent, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { type KeyboardEvent, lazy, Suspense, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
+import { useHomeHub, useOpenHomeBox } from '../../features/homeBoxApp/context';
+import { HomeBoxMenuRows } from '../../features/homeBoxApp/HomeBoxMenuRows';
+import type { HomeBoxHub } from '../../features/homeBoxApp/hub';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { labelWithAgent, markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
 import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords';
@@ -33,16 +38,149 @@ const WHOMBATS_FRESH_MS = 60_000;
  * (AP-64): straight in where this browser is let in, else Set up this device. Alone, or not on a managed Whombat, it
  * is the name as before.
  */
-export function WhombatSwitcher({ burrowName }: { burrowName: string }) {
+export function WhombatSwitcher({
+  burrowName,
+  homeBox = null,
+}: {
+  /** The open Whombat's name, or the open Home box's. */
+  burrowName: string;
+  /** The shared Home box open now (its pages have the same menu); null on a Whombat's pages. */
+  homeBox?: string | null;
+}) {
   const managed = useManaged();
+  const hub = useHomeHub();
+  // app.whombat.com with several Whombats: All Whombats and each Whombat, with what waits there.
+  if (managed?.unified && managed.page?.kind !== 'box')
+    return (
+      <UnifiedSwitcher
+        unified={managed.unified}
+        current={managed.applianceId}
+        burrowName={burrowName}
+        homeBox={homeBox}
+      />
+    );
+  // In a Home box, or with Home boxes where the app holds one Whombat: this Whombat and the Home boxes.
+  if (hub && (homeBox !== null || !managed))
+    return <HomeBoxesMenu hub={hub} burrowName={burrowName} homeBox={homeBox} />;
   // The box's own page has no organization behind it: its menu is the account's Whombats, through the box.
   if (managed?.page?.kind === 'box') return <BoxWhombatMenu burrowName={burrowName} />;
-  // app.whombat.com with several Whombats: All Whombats and each Whombat, with what waits there.
-  if (managed?.unified)
-    return (
-      <UnifiedSwitcher unified={managed.unified} current={managed.applianceId} burrowName={burrowName} />
-    );
   return <OrgSwitcher burrowName={burrowName} />;
+}
+
+/** “Add a box”: a Whombat or a Whombat Home, loaded when it opens. */
+const AddBoxDialog = lazy(() =>
+  import('../../features/homeBoxApp/AddBoxDialog').then((m) => ({ default: m.AddBoxDialog })),
+);
+
+/**
+ * The name's menu where the app holds one Whombat and the person has Home boxes (or one is open): the Whombat, the
+ * Home boxes, and Add a box.
+ */
+function HomeBoxesMenu({
+  hub,
+  burrowName,
+  homeBox,
+}: {
+  hub: HomeBoxHub;
+  burrowName: string;
+  homeBox: string | null;
+}) {
+  const { tag: locale } = useWebI18n();
+  const managed = useManaged();
+  const openHomeBox = useOpenHomeBox();
+  const navigate = useNavigate();
+  const w = homeBoxAppWords(locale).menu;
+  const whombat = managed?.applianceName ?? hub.whombats()[0]?.name ?? burrowName;
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const menuId = useId();
+  const choose = (go: () => void) => () => {
+    setOpen(false);
+    go();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    }
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: closes the menu on Esc from inside it
+    <div
+      className={styles.switcher}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        className={cx(styles.brand, styles.brandButton, open && styles.brandOpen)}
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-label={SWITCHER_COPY.label(burrowName)}
+        onClick={() => setOpen((v) => !v)}
+        data-whombat-switcher=""
+      >
+        {homeBox ? (
+          <WhombatMark name={burrowName} home small />
+        ) : (
+          <WhombatLogo height={24} className={styles.logo} />
+        )}
+        <span className={styles.burrow}>{burrowName}</span>
+        <Icon icon={ChevronDown} size={15} className={styles.brandChevron} />
+      </button>
+      {open && (
+        <div id={menuId} className={cx(styles.whombats, styles.whombatsWide)}>
+          <h2 className={styles.whombatsKicker}>{SWITCHER_COPY.kicker}</h2>
+          <ul className={styles.whombatsList} aria-label="Whombats">
+            <li>
+              <button
+                type="button"
+                className={cx(styles.whombat, homeBox === null && styles.whombatHere)}
+                aria-current={homeBox === null ? 'true' : undefined}
+                data-whombat="this"
+                onClick={choose(() => {
+                  if (homeBox !== null) void navigate({ to: '/' });
+                })}
+              >
+                <StatusDot tone="ok" size={8} label={null} />
+                <span className={styles.whombatText}>
+                  <b>{whombat}</b>
+                  <small>{BOX_MENU_TEXT.here}</small>
+                </span>
+                {homeBox === null ? <Icon icon={Check} size={15} className={styles.whombatTick} /> : null}
+              </button>
+            </li>
+          </ul>
+          <HomeBoxMenuRows
+            current={homeBox}
+            prefer={managed?.applianceId ?? null}
+            onChoose={(box) => {
+              setOpen(false);
+              if (box !== homeBox) openHomeBox(box);
+            }}
+          />
+          <hr className={styles.menuDivider} />
+          <button type="button" className={styles.whombatAction} onClick={choose(() => setAdding(true))}>
+            <Icon icon={Plus} size={15} />
+            {w.add}
+          </button>
+        </div>
+      )}
+      {adding ? (
+        <Suspense fallback={null}>
+          <AddBoxDialog
+            open
+            onClose={() => setAdding(false)}
+            // This page holds one Whombat: another one is added on the account site, as the box's own menu does.
+            onAddWhombat={() => window.location.assign(accountSiteUrl(ADD_PAGE_PATH))}
+          />
+        </Suspense>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -55,20 +193,30 @@ export function UnifiedSwitcher({
   unified,
   current,
   burrowName,
+  homeBox = null,
 }: {
   unified: UnifiedSwitch;
   /** The open Whombat's device; null in All Whombats. */
   current: string | null;
-  /** The open Whombat's name as its own page knows it. */
+  /** The open Whombat's name as its own page knows it (the open Home box's in a Home box). */
   burrowName?: string;
+  /** The shared Home box open now; null on a Whombat's pages and in All Whombats. */
+  homeBox?: string | null;
 }) {
   const { tag: locale } = useWebI18n();
+  const hub = useHomeHub();
+  const [adding, setAdding] = useState(false);
+  const inHome = homeBox !== null;
   const boxes = useSyncExternalStore(unified.subscribe, unified.snapshots, unified.snapshots);
   const menu = useMemo(() => unifiedSwitchMenu(boxes, current, locale), [boxes, current, locale]);
   const w = unifiedWords(locale).switcher;
   const [open, setOpen] = useState(false);
   const menuId = useId();
-  const name = current === null ? menu.all.label : (burrowName ?? menu.rows.find((r) => r.here)?.name ?? '');
+  const name = inHome
+    ? (burrowName ?? '')
+    : current === null
+      ? menu.all.label
+      : (burrowName ?? menu.rows.find((r) => r.here)?.name ?? '');
   const choose = (go: () => void) => () => {
     setOpen(false);
     go();
@@ -105,7 +253,11 @@ export function UnifiedSwitcher({
         onClick={() => setOpen((v) => !v)}
         data-whombat-switcher=""
       >
-        <WhombatLogo height={24} className={styles.logo} />
+        {inHome ? (
+          <WhombatMark name={name} home small />
+        ) : (
+          <WhombatLogo height={24} className={styles.logo} />
+        )}
         <span className={styles.burrow}>{name}</span>
         {menu.elsewhere > 0 ? (
           <span className={cx(styles.count, styles.badge)} aria-hidden="true" data-whombat-elsewhere="">
@@ -140,16 +292,21 @@ export function UnifiedSwitcher({
             {menu.rows.map((r) => {
               // Each Whombat's agent on its mark, so several Whombats' agents can be told apart.
               const agent = markAgentOf(boxes.find((b) => b.device === r.device));
+              // In a Home box no Whombat is the open page, though one of them carries it.
+              const here = r.here && !inHome;
               return (
                 <li key={r.device}>
                   <button
                     type="button"
-                    className={cx(styles.whombat, r.here && styles.whombatHere)}
-                    aria-current={r.here ? 'true' : undefined}
+                    className={cx(styles.whombat, here && styles.whombatHere)}
+                    aria-current={here ? 'true' : undefined}
                     aria-label={labelWithAgent(r.label, r.name, agent)}
                     data-whombat={r.device}
                     onClick={choose(() => {
-                      if (!r.here) unified.open(r.device);
+                      if (here) return;
+                      // Back from a Home box to the Whombat that carries it: its first page.
+                      if (r.here) unified.open(r.device, '/');
+                      else unified.open(r.device);
                     })}
                   >
                     <WhombatMark
@@ -163,14 +320,32 @@ export function UnifiedSwitcher({
                       <b>{r.name}</b>
                       <small>{r.line}</small>
                     </span>
-                    {r.here ? tick : count(r.waiting)}
+                    {here ? tick : count(r.waiting)}
                   </button>
                 </li>
               );
             })}
           </ul>
-          {unified.add || unified.manage || unified.account ? <hr className={styles.menuDivider} /> : null}
-          {unified.add ? (
+          {hub ? (
+            <HomeBoxMenuRows
+              current={homeBox}
+              prefer={current}
+              onChoose={(box) => {
+                setOpen(false);
+                if (box !== homeBox) hub.open(box);
+              }}
+            />
+          ) : null}
+          {unified.add || hub || unified.manage || unified.account ? (
+            <hr className={styles.menuDivider} />
+          ) : null}
+          {hub ? (
+            // One way to add any box: a Whombat or a Whombat Home.
+            <button type="button" className={styles.whombatAction} onClick={choose(() => setAdding(true))}>
+              <Icon icon={Plus} size={15} />
+              {homeBoxAppWords(locale).menu.add}
+            </button>
+          ) : unified.add ? (
             <button type="button" className={styles.whombatAction} onClick={choose(unified.add)}>
               <Icon icon={Plus} size={15} />
               {w.add}
@@ -190,6 +365,15 @@ export function UnifiedSwitcher({
           ) : null}
         </div>
       )}
+      {adding ? (
+        <Suspense fallback={null}>
+          <AddBoxDialog
+            open
+            onClose={() => setAdding(false)}
+            {...(unified.add && { onAddWhombat: unified.add })}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

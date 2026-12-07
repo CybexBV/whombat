@@ -10,6 +10,7 @@ import {
   createClient,
   itemsNeedNewerApp,
   leftOut,
+  myRoleIn,
   PART_NEEDS_NEWER_APP,
   theAgentOf,
   withBurrow,
@@ -57,6 +58,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { App } from '../app/App';
 import { type AppServices, createAppServices, type ManagedContext } from '../app/services';
 import { Button } from '../components/Button';
+import type { HomeBoxHub } from '../features/homeBoxApp/hub';
+import { singleWhombatHomeBoxHub } from '../features/homeBoxApp/webHub';
 import { clearSvgCache } from '../features/messaging/attachmentSource';
 import { clearDrafts } from '../features/messaging/ConversationRoom';
 import { resetUploads } from '../features/messaging/useUploads';
@@ -130,6 +133,8 @@ export interface ApplianceAppProps {
   onConnectReturned?: () => void;
   /** The app holds several Whombats (app.whombat.com): the name's menu switches between them. */
   unified?: UnifiedSwitch;
+  /** The person's shared Home boxes over all their Whombats (app.whombat.com); absent: over this one Whombat. */
+  homeBoxes?: HomeBoxHub;
   /** Optional callback when the owner updates this Whombat's purpose/accent colour. */
   onPurposeChanged?: (update: { purpose: string | null; accent: string | null }) => void;
   /** Optional callback syncing live focused-session status & summary counts back to the outer UnifiedApp pool. */
@@ -167,6 +172,7 @@ export function ApplianceApp({
   connectReturn,
   onConnectReturned,
   unified,
+  homeBoxes,
   onPurposeChanged,
   onPoolSync,
   onSession,
@@ -217,6 +223,7 @@ export function ApplianceApp({
       page,
       edition,
       unified,
+      homeBoxes,
       ...(onPurposeChanged && { onPurposeChanged: (u) => callbacks.current.onPurposeChanged?.(u) }),
       agents,
       whombats: whombats && {
@@ -624,6 +631,7 @@ function createSetup(input: {
   page: ManagedContext['page'];
   edition: Edition | undefined;
   unified?: UnifiedSwitch | undefined;
+  homeBoxes?: HomeBoxHub | undefined;
   onPurposeChanged?: ((update: { purpose: string | null; accent: string | null }) => void) | undefined;
   agents?: ManagedAgents | undefined;
 }): Setup {
@@ -632,6 +640,19 @@ function createSetup(input: {
   timing.mark('selected');
   const services = createAppServices({
     session: raw,
+    // Over all the person's Whombats on app.whombat.com; over this one on a page that holds only it.
+    homeBoxes:
+      input.homeBoxes ??
+      singleWhombatHomeBoxHub({
+        device: appliance.device,
+        name: appliance.name,
+        key: appliance.peerId,
+        session: raw,
+        readRole: () =>
+          createClient({ session: raw })
+            .me.get({ deadlineMs: 8_000 })
+            .then((me) => myRoleIn(me, me.memberships[0]?.burrowSlug ?? '').role),
+      }),
     managed: {
       applianceId: appliance.device,
       applianceName: appliance.name,

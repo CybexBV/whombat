@@ -215,7 +215,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'personalPasskey.link': ownAccount,
   'passkeys.list': ownAccount,
   'passkey.remove': ownAccount,
-  // Whombat Home (docs/decisions/home.md): the `homeBox.call` handler enforces `owners_only` for pairing, unpairing and owner calls.
+  // Whombat Home (docs/decisions/home.md): anyone signed in may call `join.find` and tunnels; owner-only calls
+  // (`boxes`, `boxes.add`, `unlink`, `backups`, `backups.delete`) are refused inside `HomeBoxService` with `not_allowed`.
   'homeBox.call': ownAccount,
 };
 

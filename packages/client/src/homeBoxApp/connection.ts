@@ -1,0 +1,231 @@
+/**
+ * The app's connection to one Home box (docs/decisions/home.md): the person's own sealed session, opened over the first
+ * way that works (`HomeBoxEntry.reach`), opened again when it drops, and closed when the Home box turns the person
+ * away. The screens read its state and its live messages; a new session after the first tells them to read again.
+ */
+import type { AppRefused, HomeRoute, Lang, PeerIdString } from '@whombat/home-api/v2';
+import type { Identity, InitiatorOptions } from '@whombat/secure-channel';
+import { openHomeAppSession } from '../homeBox/v2/app-session';
+import type { HomeBoxReach } from '../homeBox/v2/boxes';
+import type { HomeAppSession, HomeLiveEvent, HomeRouteOpener, HomeSessionState } from '../homeBox/v2/session';
+
+export type HomeConnectionState =
+  | { phase: 'connecting' }
+  | {
+      phase: 'open';
+      you: Extract<HomeSessionState, { state: 'open' }>['you'];
+      route: HomeRoute;
+      /** The way that opened: through which Whombat, or the home network. */
+      reach: HomeBoxReach | null;
+    }
+  /** The Home box said no; nothing is tried again until the person does (`retry`). */
+  | { phase: 'refused'; refusal: AppRefused }
+  /**
+   * Not open: no way reached it (`unreachable`, also with no way to try), or the session ended. `removed` is final;
+   * otherwise the next try is at `retryAt`, or null when there is nothing to try.
+   */
+  | {
+      phase: 'closed';
+      why: Extract<HomeSessionState, { state: 'closed' }>['why'];
+      since: string;
+      retryAt: string | null;
+    };
+
+export interface HomeConnection {
+  readonly box: string;
+  state(): HomeConnectionState;
+  subscribe(listener: () => void): () => void;
+  /** The open session, or null. */
+  session(): HomeAppSession | null;
+  onLive(listener: (event: HomeLiveEvent) => void): () => void;
+  /** Try now (after a refusal, or without waiting for the next try). */
+  retry(): void;
+  close(): void;
+}
+
+export interface HomeConnectionOptions {
+  box: PeerIdString;
+  /** The ways to try now, in order; read at each try. */
+  reach: () => readonly HomeBoxReach[];
+  openRoute: HomeRouteOpener;
+  /** The app's own key for Home (never a Whombat key). */
+  identity: () => Promise<Identity>;
+  appKind: 'phone' | 'browser';
+  appVersion: string;
+  lang?: () => Lang;
+  /** How long to wait before each try again; the last one repeats. */
+  retryDelaysMs?: readonly number[];
+  now?: () => Date;
+  handshakeTimeoutMs?: number;
+  callTimeoutMs?: number;
+  crypto?: InitiatorOptions['crypto'];
+}
+
+const DEFAULT_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000] as const;
+
+export function createHomeConnection(options: HomeConnectionOptions): HomeConnection {
+  const now = options.now ?? (() => new Date());
+  const delays = options.retryDelaysMs?.length ? options.retryDelaysMs : DEFAULT_RETRY_MS;
+  const listeners = new Set<() => void>();
+  const liveListeners = new Set<(event: HomeLiveEvent) => void>();
+  let state: HomeConnectionState = { phase: 'connecting' };
+  let current: HomeAppSession | null = null;
+  let offSession: (() => void)[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+  let opened = 0;
+  let closed = false;
+  let generation = 0;
+  let lastReach: HomeBoxReach | null = null;
+
+  const set = (next: HomeConnectionState) => {
+    state = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const emit = (event: HomeLiveEvent) => {
+    for (const listener of [...liveListeners]) listener(event);
+  };
+  const dropSession = () => {
+    for (const off of offSession) off();
+    offSession = [];
+    const old = current;
+    current = null;
+    if (old) void old.close().catch(() => {});
+  };
+  const schedule = (why: Extract<HomeConnectionState, { phase: 'closed' }>['why']) => {
+    if (closed) return;
+    if (why === 'removed') {
+      set({ phase: 'closed', why, since: now().toISOString(), retryAt: null });
+      return;
+    }
+    const wait = delays[Math.min(attempt, delays.length - 1)] ?? 60_000;
+    attempt += 1;
+    set({
+      phase: 'closed',
+      why,
+      since: now().toISOString(),
+      retryAt: new Date(now().getTime() + wait).toISOString(),
+    });
+    timer = setTimeout(() => {
+      timer = null;
+      void open();
+    }, wait);
+  };
+
+  const open = async () => {
+    if (closed) return;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    const mine = ++generation;
+    dropSession();
+    if (state.phase !== 'connecting') set({ phase: 'connecting' });
+    const reach = [...options.reach()];
+    if (reach.length === 0) {
+      schedule('unreachable');
+      return;
+    }
+    let identity: Identity;
+    try {
+      identity = await options.identity();
+    } catch {
+      if (mine === generation) schedule('unreachable');
+      return;
+    }
+    const session = await openHomeAppSession({
+      box: options.box,
+      reach,
+      openRoute: async (box, way) => {
+        const pipe = await options.openRoute(box, way);
+        lastReach = way;
+        return pipe;
+      },
+      identity,
+      appKind: options.appKind,
+      appVersion: options.appVersion,
+      ...(options.lang && { lang: options.lang() }),
+      ...(options.handshakeTimeoutMs !== undefined && { handshakeTimeoutMs: options.handshakeTimeoutMs }),
+      ...(options.callTimeoutMs !== undefined && { callTimeoutMs: options.callTimeoutMs }),
+      ...(options.crypto && { crypto: options.crypto }),
+    }).catch(() => null);
+    if (closed || mine !== generation) {
+      void session?.close().catch(() => {});
+      return;
+    }
+    if (!session) {
+      schedule('unreachable');
+      return;
+    }
+    const st = session.state();
+    if (st.state === 'refused') {
+      void session.close().catch(() => {});
+      set({ phase: 'refused', refusal: st.refusal });
+      return;
+    }
+    if (st.state !== 'open') {
+      void session.close().catch(() => {});
+      schedule(st.state === 'closed' ? st.why : 'unreachable');
+      return;
+    }
+    current = session;
+    attempt = 0;
+    opened += 1;
+    offSession = [
+      session.onLive((event) => emit(event)),
+      session.onState((next) => {
+        if (current !== session) return;
+        if (next.state === 'closed') {
+          dropSession();
+          // A new role is a new session at once; anything else waits its turn.
+          if (next.why === 'role_changed') {
+            void open();
+            return;
+          }
+          schedule(next.why);
+        } else if (next.state === 'refused') {
+          dropSession();
+          set({ phase: 'refused', refusal: next.refusal });
+        }
+      }),
+    ];
+    set({ phase: 'open', you: st.you, route: st.route, reach: lastReach });
+    // The screens read again after any session but the first: what changed while it was down never came.
+    if (opened > 1) emit({ type: 'read_again', why: 'reopened' });
+  };
+
+  void open();
+
+  return {
+    box: options.box,
+    state: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    session: () => current,
+    onLive(listener) {
+      liveListeners.add(listener);
+      return () => {
+        liveListeners.delete(listener);
+      };
+    },
+    retry() {
+      if (closed) return;
+      attempt = 0;
+      void open();
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      generation += 1;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      dropSession();
+      listeners.clear();
+      liveListeners.clear();
+    },
+  };
+}
