@@ -312,9 +312,10 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
   /** To do's groups and invoice waits, and the payments they stand for. */
   function payments(adminId: string | null, today: string) {
     const free = waitingLines(adminId);
+    // A payment to a supplier that sends invoices is in no group, as on the box: it waits, then asks in its own row.
     const waits = free.filter((l) => senderOf(l) && waitsForInvoice(l.bookingDate, today));
     const waitIds = new Set(waits.map((l) => l.id));
-    const groups = paymentGroups(free.filter((l) => !waitIds.has(l.id))).slice(0, 50);
+    const groups = paymentGroups(free.filter((l) => !senderOf(l))).slice(0, 50);
     const standIn = new Set([...waitIds, ...groups.flatMap((g) => g.lines.map((l) => l.id))]);
     return { waits, groups, standIn };
   }
