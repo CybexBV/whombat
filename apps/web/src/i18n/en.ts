@@ -2588,6 +2588,8 @@ export const EN_BOOT = {
   'home.unpinConnections': 'Unpin from Connections',
   'messages.newPill': 'New messages ↓',
   'messages.loadEarlier': 'Load earlier messages',
+  'messages.zoomIn': 'Zoom in',
+  'messages.zoomOut': 'Zoom out',
   'messages.htmlPage': 'HTML page',
   'messages.diagram': 'Diagram',
   'messages.anAgent': 'An agent',

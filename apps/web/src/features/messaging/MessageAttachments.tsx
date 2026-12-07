@@ -48,6 +48,7 @@ import styles from './MessageAttachments.module.css';
 import { useMessageFiles } from './messageFiles';
 import { PageSetViewer } from './PageSetViewer';
 import { PdfPages, PdfPreview } from './PdfPreview';
+import { ZoomImage } from './ZoomImage';
 
 /** Thumbnails fit this box, keeping their shape. */
 export const THUMB_MAX = { width: 360, height: 240 };
@@ -380,9 +381,9 @@ export function ImageLightbox({
   );
 }
 
-/** A picture in the lightbox, fitted to the window. */
+/** A picture in the lightbox, fitted to the window, that zooms (pinch, wheel, double click, Zoom in and out). */
 export function LightboxImage({ src, alt }: { src: string | null; alt: string }) {
-  return <img className={styles.full} src={src ?? undefined} alt={alt} />;
+  return <ZoomImage src={src} alt={alt} />;
 }
 
 /** What the lightbox shows: an image attachment, or other content of one (a PDF's pages). */

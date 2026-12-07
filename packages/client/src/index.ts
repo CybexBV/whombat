@@ -92,3 +92,4 @@ export * from './vaultSaved';
 export * from './weatherNews';
 export * from './working';
 export * from './workLine';
+export * from './zoom';

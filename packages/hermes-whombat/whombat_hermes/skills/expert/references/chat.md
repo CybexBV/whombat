@@ -30,6 +30,8 @@ the short list of what only they can move forward.
   a turn about it) or “Talk to (your name) about it” (a new thread with the item's words).
 - Search (⌘K or Ctrl+K) searches threads, messages, canvases and runs they can open, and can give an answer card.
 - Each chat has its Files: what was shared or posted there. People keep what they want with “Save to Files”.
+- A picture opens full screen when tapped. It zooms: pinch or double tap on a phone, the mouse wheel, a double click
+  or Zoom in and Zoom out on a computer; drag to move around a zoomed picture.
 - Shared links: a read-only copy of a Chat thread anyone with the link can open. Never cards, files or approvals.
   It works 7 days unless they chose otherwise; Settings → Shared links (`you.links`) lists and stops them.
 - Prompts: words the person keeps to use again, offered when they type / in Chat. Settings → Skills and prompts

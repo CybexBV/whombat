@@ -2625,6 +2625,8 @@ export const NL = {
   'home.unpinConnections': 'Losmaken van Koppelingen',
   'messages.newPill': 'Nieuwe berichten ↓',
   'messages.loadEarlier': 'Eerdere berichten laden',
+  'messages.zoomIn': 'Inzoomen',
+  'messages.zoomOut': 'Uitzoomen',
   'messages.htmlPage': 'HTML-pagina',
   'messages.diagram': 'Diagram',
   'messages.anAgent': 'Een agent',
