@@ -26,6 +26,10 @@ ul{list-style:none}
 .notes li{margin:4px 0}
 .notes code{font:400 12.5px var(--font-mono);color:#e0c6ae}
 body.shot .bar,body.shot .notes{display:none}
+/* Pictures show a long screen whole: its frame grows past 900 (844) px and nothing in it scrolls. */
+body.shot .frame.grow{height:auto;min-height:900px}
+body.shot .frame.phone.grow{min-height:844px}
+body.shot .frame.grow .main,body.shot .frame.grow .scroll,body.shot .frame.grow .pbody{overflow:visible}
 
 /* ——— The frame ——— */
 .frame{position:relative;display:flex;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--font-sans)}
@@ -92,7 +96,7 @@ svg.lucide{flex:none}
 
 /* Main columns */
 .main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
-.scroll{flex:1;min-height:0;overflow:hidden}
+.scroll{flex:1;min-height:0;overflow-y:auto}
 .page{display:flex;flex-direction:column;gap:26px;max-width:880px;padding:28px 40px 48px;font-size:15px;line-height:1.45}
 .ptitle{font:700 36px/1.15 var(--font-sans);letter-spacing:-.02em}
 .lead{margin-top:6px;color:var(--mut);font:400 15px var(--font-sans)}
@@ -119,7 +123,7 @@ svg.lucide{flex:none}
 .chip.q{background:var(--sf2);color:var(--ink2)}
 .code{display:inline-flex;align-items:center;gap:8px;margin-top:6px;padding:5px 10px;border-radius:var(--radius-small);background:var(--sf2);color:var(--ink);font:500 14px var(--font-mono);letter-spacing:.08em}
 .code span{color:var(--mut);font:400 12px var(--font-sans);letter-spacing:0}
-.av{display:grid;flex:none;place-items:center;width:36px;height:36px;border-radius:50%;color:#1c1815;font:600 13px var(--font-sans)}
+.av{display:grid;flex:none;place-items:center;width:36px;height:36px;border-radius:50%;color:var(--avatar-ink);font:600 13px var(--font-sans)}
 .av.sm{width:32px;height:32px;font-size:12px}
 .t1{background:var(--tone-1)}.t2{background:var(--tone-2)}.t3{background:var(--tone-3)}.t4{background:var(--tone-4)}.t5{background:var(--tone-5)}
 .jobs{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;margin:2px 0 10px 44px;padding:6px 16px;border-radius:var(--radius-button-large);background:var(--sf2)}
@@ -152,6 +156,7 @@ svg.lucide{flex:none}
 .fhint{color:var(--mut);font:400 13px var(--font-sans)}
 .input{display:block;overflow:hidden;line-height:38px;white-space:nowrap;text-overflow:ellipsis;height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--radius-button);background:var(--bg);font:400 15px var(--font-sans)}
 .input.mono{font:400 13px var(--font-mono);color:var(--ink2)}
+.linkbox{display:block;padding:10px 12px;border:1px solid var(--line2);border-radius:var(--radius-button);background:var(--bg);color:var(--ink2);font:400 13px/1.5 var(--font-mono);word-break:break-all}
 .fsel{display:flex;align-items:center;justify-content:space-between;height:38px;padding:0 10px;border:1px solid var(--line2);border-radius:var(--radius-button);background:var(--bg);font:500 14px var(--font-sans)}
 .fsel svg{color:var(--mut)}
 .seg{display:flex;gap:4px;padding:3px;border:1px solid var(--line2);border-radius:var(--radius-segmented);background:var(--bg)}
@@ -239,7 +244,7 @@ svg.lucide{flex:none}
 .ptop{display:flex;flex:none;align-items:center;justify-content:space-between;min-height:48px;padding:0 12px}
 .ptop .back{display:flex;align-items:center;gap:2px;min-height:44px;color:var(--brand);font:500 16px var(--font-sans)}
 .ptop .wbtn{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px;font:700 17px var(--font-sans)}
-.pbody{flex:1;min-height:0;overflow:hidden;padding:4px 16px 24px}
+.pbody{flex:1;min-height:0;overflow-y:auto;padding:4px 16px 24px}
 .ptitle2{font:700 34px var(--font-sans);letter-spacing:-.02em}
 .ptitle3{font:700 28px/1.15 var(--font-sans);letter-spacing:-.02em}
 .phone .lead{font-size:15.5px;line-height:1.45}
@@ -515,7 +520,7 @@ function peopleOwner({ jobsOpen = false } = {}) {
     <section class="section" aria-label="Waiting to join">
       <div class="shead"><h2 class="label">Waiting to join</h2></div>
       <p class="hint">Check the code matches the one on their screen before you say yes.</p>
-      <div class="card"><div class="row">${av(P.sanne)}<span class="rmain"><span class="rtitle">${P.sanne.name}</span><span class="rmeta">Phone · until 19:52</span><span><span class="code"><span>Code</span>4K7QZ M2PXA 9RTWD</span></span></span>
+      <div class="card"><div class="row">${av(P.sanne)}<span class="rmain"><span class="rtitle">${P.sanne.name}</span><span class="rmeta">Phone · until 19:52</span><span><span class="code"><span>Code</span>4K7QZ M2PXA 3RTWD</span></span></span>
         <span class="rbtns"><button class="btn">No</button><button class="btn">Yes, as admin</button><button class="btn p">Yes, as member</button></span></div></div>
     </section>
 
@@ -606,7 +611,7 @@ function addHome() {
   return dialog(`<h2>Add a Whombat Home</h2>
     <div class="field" style="margin-top:12px"><span class="flabel">Look through</span><span class="fsel">Home Whombat ${ic('down', 16)}</span><span class="fhint">Home Whombat looks for the Home box on its home network.</span></div>
     <div class="field"><div class="found"><span class="mark home">${ic('house', 16)}</span><span class="tx"><b>Home box at 10.100.20.40</b><small>Has an owner: they say yes after you join</small></span></div></div>
-    <div class="field"><span class="flabel">The six letters on its screen</span>${letters('KQ7')}</div>
+    <div class="field"><span class="flabel">The six letters on its screen</span>${letters('KXQ')}</div>
     <div class="field"><span class="flabel">Your name</span><span class="input">Teo Lindqvist</span><span class="fhint">How the others on this Home box see you.</span></div>
     <p class="note" style="margin:0">The letters stay between you and the Home box: Home Whombat only carries them, sealed.</p>
     <div class="foot"><button class="txtbtn">I have an invite link</button><button class="btn md">Cancel</button><button class="btn md p">Join</button></div>`);
@@ -637,7 +642,7 @@ function inviteMake() {
 function inviteMade() {
   return dialog(`<h2>Invite for ${P.teo.name}</h2>
     <p>Send this link to ${P.teo.name}. It works once, until 19 December, and it’s only shown now.</p>
-    <span class="input mono">app.whombat.com/home/join#nhzrp4zbfm2nr2l.k3v9q2x7mwd4c1tb</span>
+    <span class="linkbox">https://app.whombat.com/home/join#12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL.qrstuvwxyzABCDEFGHIJKL</span>
     <div class="foot"><button class="btn md">Done</button><button class="btn md p">${ic('copy', 15)}Copy the link</button></div>`);
 }
 
@@ -671,7 +676,7 @@ function phonePeople() {
     <div class="pbody">
       <h1 class="ptitle2">People</h1><p class="lead">Who may come into ${HOME}, and how.</p>
       <section class="section"><h2 class="label">Waiting to join</h2><p class="hint" style="margin-top:0">Check the code matches the one on their screen before you say yes.</p>
-        <div class="card"><div class="row">${av(P.sanne)}<span class="rmain"><span class="rtitle">${P.sanne.name}</span><span class="rmeta">Phone · until 19:52</span><span><span class="code"><span>Code</span>4K7QZ M2PXA 9RTWD</span></span></span>
+        <div class="card"><div class="row">${av(P.sanne)}<span class="rmain"><span class="rtitle">${P.sanne.name}</span><span class="rmeta">Phone · until 19:52</span><span><span class="code"><span>Code</span>4K7QZ M2PXA 3RTWD</span></span></span>
           <span class="rbtns"><button class="btn p">Yes, as member</button></span><span class="rbtns" style="margin-top:-2px"><button class="btn">Yes, as admin</button><button class="btn">No</button></span></div></div>
       </section>
       <section class="section"><h2 class="label">You</h2>
@@ -679,6 +684,24 @@ function phonePeople() {
           <div class="cardsub"><h3 class="label">Your ways in</h3></div>
           <ul class="ways">${way({ kind: 'phone', name: 'Mara’s phone', meta: 'Phone · since 9 December · seen 12 December', thisOne: true })}
           ${way({ kind: 'whombat', name: 'Burrow HQ', meta: 'Whombat · since 9 December', does: 'Does: Backups, Updates, Screens, Assistant' })}</ul></div>
+      </section>
+      <section class="section"><h2 class="label">Everyone on ${HOME}</h2>
+        <div class="card">
+          <div class="person"><div class="row" style="flex-wrap:nowrap">${av(P.mara)}<span class="rmain"><span class="rtitle">${P.mara.name}</span><span class="rmeta">You · Owner</span></span></div></div>
+          <div class="person"><div class="row">${av(P.ines)}<span class="rmain"><span class="rtitle">${P.ines.name}</span><span class="rmeta">Admin · seen 12 December</span></span><span class="rbtns"><span class="sel" style="min-height:44px;flex:1;justify-content:space-between">Admin ${ic('down', 14)}</span><button class="btn">Remove</button></span></div>
+            <ul class="ways">${way({ kind: 'phone', name: 'Phone', meta: 'since 11 December · seen 12 December' })}</ul></div>
+          <div class="person"><div class="row">${av(P.teo)}<span class="rmain"><span class="rtitle">${P.teo.name}</span><span class="rmeta">Member · seen 12 December</span></span><span class="rbtns"><span class="sel" style="min-height:44px;flex:1;justify-content:space-between">Member ${ic('down', 14)}</span><button class="btn">Remove</button></span></div>
+            <ul class="ways">
+              ${way({ kind: 'whombat', name: 'Whombat', meta: 'since 10 December · seen 12 December', does: 'Does: Screens' })}
+              ${way({ kind: 'whombat', name: 'Whombat', meta: 'since 11 December · seen 12 December', does: 'Only carries their sessions' })}
+              ${way({ kind: 'browser', name: 'Browser', meta: 'since 10 December · seen 12 December' })}
+            </ul></div>
+        </div>
+      </section>
+      <section class="section"><div class="shead"><h2 class="label">Invites</h2></div>
+        <p class="hint" style="margin-top:0">An invite adds a way in for someone who is on ${HOME} already: a phone or browser, or a Whombat elsewhere.</p>
+        <div class="card"><div class="row"><span class="tile">${ic('link', 16)}</span><span class="rmain"><span class="rtitle">For ${P.teo.name}</span><span class="rmeta">A Whombat · until 18 December</span></span><span class="rbtns"><button class="btn">Cancel invite</button></span></div></div>
+        <button class="btn full" style="min-height:44px">${ic('plus', 14)}Make an invite</button>
       </section>
     </div>`;
 }
@@ -690,7 +713,7 @@ function phoneAddHome() {
       <h1 class="ptitle3">Add a Whombat Home</h1>
       <section class="section"><h2 class="label">On your home network</h2>
         <div class="found" style="background:var(--sf)"><span class="mark home">${ic('house', 16)}</span><span class="tx"><b>Home box at 10.100.20.40</b><small>Has an owner: they say yes after you join</small></span></div></section>
-      <section class="section"><span class="flabel">The six letters on its screen</span>${letters('KQ7')}</section>
+      <section class="section"><span class="flabel">The six letters on its screen</span>${letters('KXQ')}</section>
       <section class="section" style="margin-top:14px"><span class="flabel">Your name</span><span class="input" style="height:48px;line-height:46px">${P.sanne.name}</span><span class="fhint">How the others on this Home box see you.</span></section>
       <p class="note" style="margin-top:18px">The letters go straight to the Home box over your home network.</p>
       <div style="margin-top:18px;display:flex;flex-direction:column;gap:6px"><button class="btn p lg full">Join</button><button class="txtbtn" style="align-self:center;min-height:44px">I have an invite link</button></div>
@@ -703,7 +726,7 @@ function phoneWaiting() {
     <div class="pbody">
       <h1 class="ptitle3">Waiting for the owner’s yes</h1>
       <p class="lead" style="margin-top:12px;color:var(--ink2)">The owner sees your name in People. Read them this code, so they know it’s you:</p>
-      <div class="waitcode" style="margin-top:16px;font-size:22px">4K7QZ M2PXA 9RTWD</div>
+      <div class="waitcode" style="margin-top:16px;font-size:22px">4K7QZ M2PXA 3RTWD</div>
       <p class="lead" style="margin-top:16px;color:var(--ink2)">It waits until 19:52. You can close this. Your home shows up in your boxes once the owner says yes.</p>
       <div style="margin-top:24px"><button class="btn lg full">Close</button></div>
     </div>`;
@@ -732,7 +755,7 @@ const DESKTOP = {
   },
   home: {
     label: 'A Home box open, name menu',
-    draw: () => homeSide({ menu: true }) + `<main class="main">${homeMain()}</main>`,
+    draw: () => homeSide({ menu: true }) + `<main class="main"><div class="scroll">${homeMain()}</div></main>`,
     notes: [
       'A Home box has its own frame: the house mark and the home’s name at the top, three places (Home, People, Settings) and the person at the bottom.',
       'The person at the bottom is who you are <i>on this Home box</i>: the name it knows you by and your role there (Owner, Admin or Member). It opens People. It has no account menu: the theme and signing out stay on a Whombat’s own pages.',
@@ -743,6 +766,7 @@ const DESKTOP = {
   },
   people: {
     label: 'People, the owner',
+    tall: true,
     draw: () => homeSide({ place: 'people' }) + `<main class="main"><div class="scroll">${peopleOwner()}</div></main>`,
     notes: [
       'People is Settings’ language: the 36px title and its lead, mono labels above each card, cards of rows (36px face, 15px/600 name, 13.5px meta, buttons at the right).',
@@ -754,6 +778,7 @@ const DESKTOP = {
   },
   'people-jobs': {
     label: 'People, a Whombat’s jobs open',
+    tall: true,
     draw: () => homeSide({ place: 'people' }) + `<main class="main"><div class="scroll">${peopleOwner({ jobsOpen: true })}</div></main>`,
     notes: [
       'What it may do unfolds under its way: a 2 × 2 panel on <code>--sf2</code> with the four jobs, each a name, its line and a switch. A switch saves at once (a quiet “Saved” where it was), as Settings’ switches do.',
@@ -762,11 +787,12 @@ const DESKTOP = {
   },
   'people-member': {
     label: 'People, a member',
+    tall: true,
     draw: () => homeSide({ place: 'people', person: P.teo, role: 'Member' }) + `<main class="main"><div class="scroll">${peopleMember()}</div></main>`,
     notes: [
       'A member (and an admin) sees their own ways in and may remove them; what a Whombat way does is a line, not a switch (the owner decides it).',
       'Everyone shows names and roles only, with “Only the owner sees how others get in.” No waiting joins and no invites.',
-      'Leave this home closes the page, quietly, in the warning colour; it asks first (“Leave Linden Lane?”). The owner has no Leave.',
+      'Leave this home closes the page: an outlined button whose words are in the danger colour (<code>--bad</code>), as Remove is elsewhere; it asks first (“Leave Linden Lane?”). The owner has no Leave.',
     ],
   },
   invite: {
@@ -780,7 +806,7 @@ const DESKTOP = {
   'invite-made': {
     label: 'An invite made',
     draw: () => homeSide({ place: 'people' }) + `<main class="main"><div class="scroll">${peopleOwner()}</div></main>` + inviteMade(),
-    notes: ['The link shows once, in mono, with Copy the link as the filled button. Done closes it; the invite is then a row under Invites.'],
+    notes: ['The link shows once and whole, in mono, wrapping (<code>https://app.whombat.com/home/join#&lt;Home box key&gt;.&lt;code&gt;</code>, as <code>homeInviteLink</code> writes it), with Copy the link as the filled button. Done closes it; the invite is then a row under Invites.'],
   },
   add: {
     label: 'Add a box',
@@ -821,8 +847,12 @@ const PHONE = {
   },
   people: {
     label: 'Phone · People',
+    tall: true,
     draw: phonePeople,
-    notes: ['At phone width rows wrap: the buttons go under the words, 44px high, the yes filling the width.'],
+    notes: [
+      'At phone width rows wrap: the buttons go under the words, 44px high, the yes filling the width; a role select and Remove share a line.',
+      'Make an invite moves under the open invites as a full-width button; the page scrolls under the back row.',
+    ],
   },
   'add-home': {
     label: 'Phone · Add a Whombat Home',
@@ -846,7 +876,7 @@ function render() {
   document.body.classList.toggle('shot', S.shot);
   document.documentElement.dataset.theme = S.theme;
   const stage = document.getElementById('stage');
-  stage.innerHTML = `<div class="frame ${S.width}" data-theme="${S.theme}" data-screen="${S.screen}">${screen.draw()}</div>`;
+  stage.innerHTML = `<div class="frame ${S.width}${screen.tall ? ' grow' : ''}" data-theme="${S.theme}" data-screen="${S.screen}">${screen.draw()}</div>`;
   document.getElementById('notes').innerHTML = `<h2>${screen.label}</h2><ol>${screen.notes.map((n) => `<li>${n}</li>`).join('')}</ol>`;
   const bar = document.getElementById('bar');
   bar.innerHTML = `<b>Home box · mockups</b>

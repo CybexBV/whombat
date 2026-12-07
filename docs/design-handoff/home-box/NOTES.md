@@ -16,7 +16,9 @@ network), `add-waiting`.
 The world is the fake Home box's (`packages/client/src/homeBoxApp/fake.ts`), seen on Saturday 12 December 2026 at
 19:42: Linden Lane, owned by Mara Okafor (Whombats Burrow HQ, which carries Linden Lane, and Riverside at the office,
 linked by an invite), Ines Rahman (admin, her phone only: a Home-only person), Teo Lindqvist (member, with his Home
-Whombat and Office Whombat) and Sanne Visser waiting to join from her phone. The Home box is at `10.100.20.40`.
+Whombat and Office Whombat) and Sanne Visser waiting to join from her phone. The Home box is at `10.100.20.40` and shows the letters `KXQMTR`. The codes are what the apps show: the first three
+groups of a key's base32 fingerprint (Teo's browser `OVY6U 23KBC 4NJRO`, Sanne's phone `4K7QZ M2PXA 3RTWD`), and the
+invite link is `homeInviteLink`'s (the Home box's key, a dot and a 22-character code).
 Agent heads (`data-avatar`) and the Whombat mark (`data-logo`) are stand-ins, as in the other mocks.
 
 What these screens reuse unchanged: the Home pages themselves (Rooms, Devices, Energy, Compare, Bring in), the Home
@@ -25,7 +27,8 @@ box's Settings page, the session bar while it connects, and the way a Whombat is
 ## Pictures
 
 Taken with Playwright's Chromium from `index.html?…&shot=1` at 1440 × 900 (390 × 844 for the phone), device scale 1:
-`<screen>-desktop-<theme>.png` and `<screen>-phone-<theme>.png`, every screen above in light and dark.
+`<screen>-desktop-<theme>.png` and `<screen>-phone-<theme>.png`, every screen above in light and dark. A screen longer
+than that (People, at both widths) is taken whole, so its picture is taller; in the browser the page scrolls.
 
 ## Decisions taken in this mock
 
@@ -40,8 +43,8 @@ Taken with Playwright's Chromium from `index.html?…&shot=1` at 1440 × 900 (39
 | 7 | A waiting join shows the name, “{kind} · until {time}” (and “Brings a Whombat” when one came along), and the code in a mono chip. “Yes, as member” is the one filled button; “Yes, as admin” and “No” are outlined. The check hint sits above the card. |
 | 8 | A Whombat way in says what it does on one line: “Does: Backups, Updates, Screens, Assistant”, or “Only carries your sessions” / “Only carries their sessions”. For the owner, *What it may do* unfolds the four jobs as a 2 × 2 panel of switches on `--sf2` under that way; each switch saves at once. A member and an admin read the line only. |
 | 9 | Under each other person the owner sees their ways in by kind and dates only (never their Whombats' names), each with Remove, a Whombat way with its jobs. The person's role is a select (Member, Admin); Remove takes the person and all their ways. The way in use now says “This one” and has no Remove. |
-| 10 | Invites: Make an invite sits at the label's right. An open invite is a row: “For {name}” and “{A Whombat / A phone or browser} · until {date}”, with Cancel invite. Make an invite asks For (everyone, the owner as “{name} (you)”), To add (a two-part switch) and Lasts (1–14 days, 7 by default); the made link shows once in mono with Copy the link filled and Done. |
-| 11 | A member sees names and roles only (“Only the owner sees how others get in.”) and ends the page with Leave this home, outlined with the warning colour's text; it asks first. |
+| 10 | Invites: Make an invite sits at the label's right. An open invite is a row: “For {name}” and “{A Whombat / A phone or browser} · until {date}”, with Cancel invite. Make an invite asks For (everyone, the owner as “{name} (you)”), To add (a two-part switch) and Lasts (1–14 days, 7 by default); the made link shows once and whole, in mono and wrapping, with Copy the link filled and Done. |
+| 11 | A member sees names and roles only (“Only the owner sees how others get in.”) and ends the page with Leave this home: outlined, its words in the danger colour (`--bad`), as Remove is elsewhere; it asks first. |
 | 12 | Add a Whombat Home in a browser: Look through (only with several Whombats) and its line, the found Home box as one row (“Home box at {address}”, “Has an owner: they say yes after you join” or “New: you become its owner”), the six letters three and three, Your name with its hint, the sealed note, then “I have an invite link” at the footer's left and Cancel and Join at its right. On the phone the found boxes are under ON YOUR HOME NETWORK, the note says the letters go straight to the Home box, and Join fills the width. |
 | 13 | Waiting for the owner's yes shows the code large in mono (three groups) on `--sf2`, the time it waits until and that closing is fine. Joined: a green tick, “You’re on {home} as {role}.” (or “You’re the owner of {home}.”), “You find it in the name menu, under Your homes.”, Close and Open {home}. |
 
