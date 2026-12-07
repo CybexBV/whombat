@@ -212,7 +212,8 @@ function SpendableSub({
   return (
     <>
       {stale ? (
-        left.length === 0 && accounts === 0 ? (
+        // Its own way to newer statements, unless the line below already has one.
+        leftWithout.length === 0 && accounts === 0 ? (
           <span className={css.sub}>
             <TabLink tab="import" search={importSearch} className={fin.linkish}>
               {t('fin.mp.addNewerStatementsStart')}

@@ -1,13 +1,15 @@
 /**
  * Finance fits the owner it is for: *Yours to spend*'s *Why?* describes only the businesses in its sum and asks for
- * statements only where an account lacks them; an owner who keeps the books meets no accountant-only lines in *Ready to
- * file*; *See them* shows the payments it counts, each with a way to its booking, above a year-end form not due yet;
- * Settings and the guided start offer “I'll ask my accountant” only while an accountant keeps the books, and step 4
+ * statements only where an account lacks them, keeping the way to newer ones for an old balance; an owner who keeps the
+ * books meets no accountant-only lines in *Ready to file*, the Overview's footer, a supplier card or the VAT notes;
+ * *See them* shows the payments it counts (a yearly return's on its calendar year), each with a way to its booking,
+ * above a year-end form not due yet; Settings and the guided start offer “I'll ask my accountant” only while an
+ * accountant keeps the books, Settings presses “I don't know yet” only while it gives the books' first day, and step 4
  * follows step 1's choice at once; the accountant email asks for VAT returns only from a business that files them; and
  * the Overview's card says each thing once, with no line led by a dot. Checks facts (ids, links, attributes, short key
  * words), never long sentences.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   FinanceAdministration,
@@ -160,6 +162,19 @@ describe('Yours to spend describes only the businesses in it', () => {
     expect(left.getAttribute('data-money-not-counted')).toBe(TRADE);
     expect(left.querySelector('a[href*="/finance/import"]')).toBeNull();
   });
+
+  it('keeps the way to newer statements for an old balance beside a business without a bank account', async () => {
+    open('/finance', async (call, res) => {
+      if (!isGet(call, `${FIN}/overview`)) return res;
+      return figures(res, (b) =>
+        b.administrationId === TRADE
+          ? { ...b, bank: null }
+          : { ...b, bank: b.bank ? { ...b.bank, at: '2026-10-01', withoutStatements: 0 } : b.bank },
+      );
+    });
+    const cell = (await found('[data-money-not-counted]')).closest('[data-money-cell]') as HTMLElement;
+    expect(cell.querySelector('a[href*="/finance/import"]')).not.toBeNull();
+  });
 });
 
 describe('An owner who keeps the books', () => {
@@ -253,6 +268,18 @@ describe('An owner who keeps the books', () => {
     );
     const created = calls.find((c) => c.method === 'POST' && c.path === `${FIN}/administrations`);
     expect(created?.body).toMatchObject({ officialFiler: 'whombat', vatFiling: 'returns' });
+  });
+
+  it('sees “I don’t know yet” pressed in Settings only while the books start on the day it gives', async () => {
+    const user = userEvent.setup();
+    open('/settings?tab=finance&admin=new');
+    await user.type(await screen.findByLabelText(/Legal name/i), 'Studio Voorbeeld B.V.');
+    const unknown = await screen.findByRole('button', { name: /know yet/i });
+    expect(unknown.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(screen.getByLabelText(/Books start on/i), { target: { value: '2026-07-01' } });
+    expect(unknown.getAttribute('aria-pressed')).toBe('false');
+    await user.click(unknown);
+    expect(unknown.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('sees step 4 about their own starting figures as soon as they pick Me, before the business is saved', async () => {
