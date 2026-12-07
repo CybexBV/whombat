@@ -148,8 +148,8 @@ export const FinanceDigestDocument = z.object({
 export type FinanceDigestDocument = z.infer<typeof FinanceDigestDocument>;
 
 /**
- * A few words of what a document is for, as Finance read them on it (its first line's description), so a question can
- * say what the owner is asked about; null when nothing was read.
+ * A few words of what a document is for, as Finance read them on it (the first of its lines' descriptions that says
+ * something), so a question can say what the owner is asked about; null when nothing was read.
  */
 const About = z.string().max(FINANCE_DIGEST_ABOUT_MAX).nullable();
 const InvoiceNumber = z.string().max(80).nullable();
