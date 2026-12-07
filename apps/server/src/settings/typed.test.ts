@@ -76,6 +76,11 @@ describe('a typed setting’s card', () => {
     expect(Object.keys(typedFor('burrows.testLocalModel', test, { body: { draft: {} } }))).toEqual([
       'body.draft.apiKey',
     ]);
+    // A service's app with only a new secret needs that secret.
+    const app = assistantSetting('connectors.setApp').typed ?? {};
+    expect(typedFor('connectors.setApp', app, { params: { catalogId: 'dropbox' } })).toEqual({
+      'body.clientSecret': { field: 'clientSecret' },
+    });
     // A part of the op's own body is offered when the assistant gave no body: a password's one-time code.
     const secret = assistantSetting('connections.setSecret').typed ?? {};
     expect(
@@ -156,6 +161,12 @@ describe('what the assistant reads of an answer', () => {
     expect(outputForAssistant('host.tailscale.signIn', tailscale)).toEqual({ state: 'needs_sign_in' });
     expect(outputForAssistant('host.tailscale', tailscale)).toEqual({ state: 'needs_sign_in' });
     expect(outputForAssistant('reach.get', { tailscale })).toEqual({ tailscale: { state: 'needs_sign_in' } });
+    // Nor Whombat Link's code while it starts, which links the box to whoever types it.
+    const starting = {
+      link: { state: 'starting', pending: { code: 'ABCD-EFGH', url: 'https://example.com/link' } },
+    };
+    expect(outputForAssistant('reach.get', starting)).toEqual({ link: { state: 'starting' } });
+    expect(outputForAssistant('link.on', starting.link)).toEqual({ state: 'starting' });
     // Nor a sign-in's device code, which signs the box in to whoever types it.
     const device = {
       verificationUri: 'https://example.com/device',

@@ -62,7 +62,7 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
 - You can't approve, decline or undo a card, not even one you posted: that is the person's. Point at the card, or
   offer `settings_open` `agent.may`.
 - An action that already ran can't be taken back by its card; only a new change puts it back.
-- A connection's level (Look only or Manage) changes only by connecting it again.
+- A connection's level (Look only or Manage) is the person's: they change it on the connection's page.
 - Exporting the audit log is a download: `settings_open` `advanced.audit`.
 - When they set “Change settings for you” to Just watch, `settings_change` answers blocked: offer the page.
 
@@ -79,7 +79,7 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
 - “Why did you ask me?” → the key for it is at Ask me first, it is one of the things that always ask, the server is
   at Ask me first, or a member with “Ask” started it. Name which, and offer to change it if they want.
 - “Why didn't you just do it?” → `agent.get`: the key is at Just watch, or a connection is Look only. Offer
-  `agent.setKeys` or connecting again with Manage.
+  `agent.setKeys`, or Manage on the connection's page (`settings_open` `connections`).
 - “Why couldn't you reach my NAS?” → the local network switch is off and its network isn't listed; or it is a
   production server. Offer `connections.allowNetwork`.
 - “I approved it but nothing happened” → its conditions may not hold yet (checks still running), or it ran and

@@ -1,7 +1,8 @@
 /**
  * What the assistant reads of a setting's answer. Some addresses open something by themselves: a shared link's carries
  * the key to what it shares (after `#`), Tailscale's sign-in link adds the box to whichever tailnet opens it, and a
- * sign-in's device code signs the box in to the account of whoever types it. The assistant reads every other fact of
+ * sign-in's device code signs the box in to the account of whoever types it, as Whombat Link's code while it starts
+ * links the box to whoever types it. The assistant reads every other fact of
  * them but never the address or the code, so its turn, which a channel may see, never holds one: the person opens them
  * where they are, on the page.
  */
@@ -11,6 +12,7 @@ const HIDDEN: readonly [ops: RegExp, key: string][] = [
   [/^shares\./, 'url'],
   [/^(host\.tailscale(\..+)?|reach\.get)$/, 'loginUrl'],
   [/^signins\./, 'userCode'],
+  [/^(reach\.get|link\..+)$/, 'pending'],
   [/^signins\./, 'verificationUri'],
 ];
 

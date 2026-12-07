@@ -119,6 +119,9 @@ export function typedFor(
   const auth = (input.body as { auth?: { kind?: unknown } } | undefined)?.auth;
   if (op === 'hosts.startInstall' && auth?.kind === 'password')
     return { 'body.auth.password': { field: 'password' } };
+  // Without a new client ID, the new secret is the whole change: it can't be left empty.
+  if (op === 'connectors.setApp' && !(input.body as { clientId?: unknown } | undefined)?.clientId)
+    return { 'body.clientSecret': { field: 'clientSecret' } };
   return Object.fromEntries(Object.entries(typed).filter(([p, part]) => !part.optional || placeOf(input, p)));
 }
 

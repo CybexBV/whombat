@@ -145,7 +145,8 @@ async function mergedOntoHeld(
   for (const g of given) {
     // Named by its tier alone, a key keeps where it holds now (an empty scope holds everywhere); at Just watch it
     // holds nowhere.
-    const scope = g.scope ?? (inherit && g.tier !== 'cannot' ? merged.get(g.keyId)?.scope : undefined);
+    const scope =
+      g.tier === 'cannot' ? undefined : (g.scope ?? (inherit ? merged.get(g.keyId)?.scope : undefined));
     merged.set(g.keyId, { keyId: g.keyId, tier: g.tier, ...(scope ? { scope } : {}) });
   }
   return { held, merged: [...merged.values()] };
@@ -278,11 +279,15 @@ export async function permissionChange(
         g.keyId,
         {
           tier: isKeyId(g.keyId) ? clampTier(g.keyId, g.tier) : g.tier,
-          // An empty list is stored as no limit (everywhere), so it reads that way here too.
-          scope: {
-            ...(g.repos?.length ? { repos: g.repos } : {}),
-            ...(g.connections?.length ? { connections: g.connections } : {}),
-          },
+          // An empty list is stored as no limit (everywhere), so it reads that way here too; at Just watch it holds
+          // nowhere.
+          scope:
+            g.tier === 'cannot'
+              ? {}
+              : {
+                  ...(g.repos?.length ? { repos: g.repos } : {}),
+                  ...(g.connections?.length ? { connections: g.connections } : {}),
+                },
         },
       ]),
     );
@@ -327,7 +332,9 @@ export async function permissionChange(
     const tier = (input.body as { tier?: string } | undefined)?.tier;
     if (!tier) return null;
     const words = TOOL_TIER[tier] ? tServer(locale, TOOL_TIER[tier] as never) : tier;
-    return { input, lines: [`${name}: ${words}`] };
+    const line = `${name}: ${words}`;
+    if (line.length > LINE_MAX) return { refused: PERMISSION_TEXT.tooLong };
+    return { input, lines: [line] };
   }
   if (op === 'vault.giveKey' || op === 'vault.takeKey' || op === 'vault.setTool') {
     if (!params.entryId) return null;
@@ -346,7 +353,7 @@ export async function permissionChange(
 /** A first line naming what changes, then the rest of the input's lines, the ids it named left out. */
 function withRest(input: Record<string, unknown>, first: string): Change {
   const rest = preview({ ...input, params: {} });
-  if (rest.long) return { refused: PERMISSION_TEXT.tooLong };
+  if (rest.long || first.length > LINE_MAX) return { refused: PERMISSION_TEXT.tooLong };
   if (rest.lines.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
   return { input, lines: [first, ...rest.lines] };
 }
