@@ -130,6 +130,14 @@ func run(cfgPath string, recovery bool, args []string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if cfg.LinkOnly() {
+		if recovery {
+			return errors.New("recovery mode is not available in link-only mode")
+		}
+		if len(args) >= 1 {
+			return fmt.Errorf("%s is not available in link-only mode", args[0])
+		}
+	}
 	if len(args) >= 1 && args[0] == "check" {
 		// The running manager polls; this only asks it over its local API (root or the manager's user).
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

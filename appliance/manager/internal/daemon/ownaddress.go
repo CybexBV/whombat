@@ -34,7 +34,7 @@ func (d *Daemon) setupOwnAddress(runtimeUID uint32) {
 		return
 	}
 	fail := func(err error) { d.Log.Error("own address: off after a problem", "err", err) }
-	store, err := ownaddress.OpenStore(filepath.Join(filepath.Dir(filepath.Clean(d.Cfg.JournalDir)), "own-address"))
+	store, err := ownaddress.OpenStore(filepath.Join(d.Cfg.StateRoot(), "own-address"))
 	if err != nil {
 		fail(err)
 		return

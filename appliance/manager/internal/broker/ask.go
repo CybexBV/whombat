@@ -16,6 +16,9 @@ import (
 const askBodyMax = 1024
 
 func (s *Server) updateAsk(w http.ResponseWriter, r *http.Request) {
+	if s.noUpdates(w) {
+		return
+	}
 	b, ok := readBody(w, r)
 	if !ok {
 		return
@@ -35,6 +38,9 @@ func (s *Server) updateAsk(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) updateApprove(w http.ResponseWriter, r *http.Request) {
+	if s.noUpdates(w) {
+		return
+	}
 	b, ok := readBody(w, r)
 	if !ok {
 		return
