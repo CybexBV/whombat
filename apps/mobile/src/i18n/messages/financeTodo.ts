@@ -18,8 +18,8 @@ export const FINANCE_TODO_EN = {
   'finance.rg.cardNote':
     'Business card waits for each receipt’s own card payment in the bank and shows it when it comes in.',
   'finance.rg.fuelVat': {
-    one: '1 fuel receipt: with My own money its VAT comes out of the return.',
-    other: '{count} fuel receipts: with My own money their VAT comes out of the return.',
+    one: '1 fuel receipt. Paid with your own money? Then you don’t get the VAT on this fuel back.',
+    other: '{count} fuel receipts. Paid with your own money? Then you don’t get the VAT on this fuel back.',
   },
   'finance.rg.later': { one: '1 more asks after these.', other: '{count} more ask after these.' },
   'finance.rg.web': 'Some paid another way? Open on the web',
@@ -57,8 +57,9 @@ export const FINANCE_TODO_NL: Record<keyof typeof FINANCE_TODO_EN, MessageValue>
   'finance.rg.cardNote':
     'Zakelijke pas wacht bij de bank op de eigen betaling met de pas van elke bon en laat die zien zodra hij binnenkomt.',
   'finance.rg.fuelVat': {
-    one: '1 tankbonnetje: met Mijn eigen geld gaat de btw ervan uit de aangifte.',
-    other: '{count} tankbonnetjes: met Mijn eigen geld gaat de btw ervan uit de aangifte.',
+    one: '1 tankbonnetje. Met je eigen geld betaald? Dan krijg je de btw op deze brandstof niet terug.',
+    other:
+      '{count} tankbonnetjes. Met je eigen geld betaald? Dan krijg je de btw op deze brandstof niet terug.',
   },
   'finance.rg.later': { one: 'Daarna vraagt er nog 1.', other: 'Daarna vragen er nog {count}.' },
   'finance.rg.web': 'Sommige anders betaald? Op het web openen',

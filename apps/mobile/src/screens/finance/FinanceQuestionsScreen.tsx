@@ -46,10 +46,12 @@ import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
+import { ChevronDown } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
 import { Button, ErrorState, Loading } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { switchColors } from '../../ui/switchColors';
+import { Touchable } from '../../ui/Touchable';
 import { errorText, showFailure, showHeldBack, showNotice } from '../feedback';
 import { openFinanceWeb } from './FinanceScreen';
 
@@ -500,7 +502,9 @@ function QuestionView({
           </Text>
         ))}
       </View>
-      {card.list?.length ? <ListedRows list={card.list} more={card.listMore} /> : null}
+      {card.list?.length ? (
+        <ListedRows key={card.key} list={card.list} more={card.listMore} all={card.listAll} />
+      ) : null}
       <Text size={15.5} weight={600}>
         {card.question}
       </Text>
@@ -570,12 +574,25 @@ function RememberRow({
   );
 }
 
-/** What a card lists: each receipt's shop and day, or each payment's day and words, and its amount. */
-function ListedRows({ list, more }: { list: ListedRow[]; more?: string | undefined }) {
+/**
+ * What a card lists: each receipt's shop and day, or each payment's day and words, and its amount. “and {n} more” opens
+ * every row the card's one answer changes, so the owner sees them all before pressing it.
+ */
+function ListedRows({
+  list,
+  more,
+  all,
+}: {
+  list: ListedRow[];
+  more?: string | undefined;
+  all?: ListedRow[] | undefined;
+}) {
   const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const rows = open && all ? all : list;
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line }}>
-      {list.map((r) => (
+      {rows.map((r) => (
         <View
           key={r.key}
           accessible
@@ -598,7 +615,20 @@ function ListedRows({ list, more }: { list: ListedRow[]; more?: string | undefin
           </Text>
         </View>
       ))}
-      {more ? (
+      {more && all && !open ? (
+        <Touchable
+          onPress={() => setOpen(true)}
+          feedback="wash"
+          accessibilityLabel={more}
+          accessibilityState={{ expanded: false }}
+          style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}
+        >
+          <Text size={13.5} weight={500} color={theme.colors.ink2}>
+            {more}
+          </Text>
+          <ChevronDown size={14} color={theme.colors.ink2} strokeWidth={1.75} />
+        </Touchable>
+      ) : more && !all ? (
         <Text size={12.5} color={theme.colors.mut} style={{ paddingTop: 8 }}>
           {more}
         </Text>

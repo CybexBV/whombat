@@ -13,7 +13,6 @@ import { todoCountsShown, todoTotal } from '@whombat/client/finance/review';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_LIST_MAX } from '@whombat/core';
-import { businessMoneyPicture } from '@whombat/core/finance';
 import { useMemo, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
@@ -79,8 +78,6 @@ export function FinanceScreen({ navigation, route }: Props) {
             businesses,
             today,
             locale: rawLocale,
-            // The Overview's own rule, so the phone and the web show the same figure.
-            yoursToSpend: (figures) => businessMoneyPicture(figures, { today }).spendable,
           })
         : [],
     [overview.data, businesses, today, rawLocale],
@@ -330,10 +327,13 @@ function QuietLink({ line, link, onPress }: { line: string; link: string; onPres
   );
 }
 
-/** One business's money: its name, then its figures two to a row, each with what it is from. */
+/**
+ * One business's money: its name, *Yours to spend* across the card, then the other figures two to a row (a last one on
+ * its own takes the whole row), each with what it is from.
+ */
 function BusinessMoney({ card }: { card: MoneyCard }) {
   const theme = useTheme();
-  const rows: MoneyTile[][] = [];
+  const rows: MoneyTile[][] = card.spend ? [[card.spend]] : [];
   for (let i = 0; i < card.tiles.length; i += 2) rows.push(card.tiles.slice(i, i + 2));
   return (
     <View
@@ -366,8 +366,8 @@ function BusinessMoney({ card }: { card: MoneyCard }) {
             <View
               key={tile.key}
               style={{
-                // Half the card each, so a long line can't push the column between them.
-                width: '50%',
+                // Half the card each, so a long line can't push the column between them; one alone takes it all.
+                width: row.length > 1 ? '50%' : '100%',
                 paddingHorizontal: 16,
                 paddingVertical: 12,
                 gap: 3,
@@ -382,26 +382,30 @@ function BusinessMoney({ card }: { card: MoneyCard }) {
                 size={18}
                 weight={600}
                 mono
-                color={tile.tone === 'ok' ? theme.colors.okText : theme.colors.ink}
+                color={
+                  tile.tone === 'ok'
+                    ? theme.colors.okText
+                    : tile.tone === 'warn'
+                      ? theme.colors.warnText
+                      : theme.colors.ink
+                }
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
                 {tile.value}
               </Text>
-              {tile.line ? (
+              {tile.lines.map((line) => (
                 <Text
+                  key={line.text}
                   size={12.5}
                   lh={1.4}
-                  color={tile.tone === 'warn' ? theme.colors.warnText : theme.colors.mut}
+                  color={line.warn ? theme.colors.warnText : theme.colors.mut}
                 >
-                  {tile.line}
+                  {line.text}
                 </Text>
-              ) : null}
+              ))}
             </View>
           ))}
-          {row.length === 1 ? (
-            <View style={{ width: '50%', borderLeftWidth: 1, borderLeftColor: theme.colors.line }} />
-          ) : null}
         </View>
       ))}
     </View>

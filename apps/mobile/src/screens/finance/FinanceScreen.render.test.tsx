@@ -74,6 +74,9 @@ describe('Finance on the phone', () => {
     // Each business's figures: in the bank first, with the demo world's balance.
     expect(texts.filter((text) => text === t('finance.money.bank').toLocaleUpperCase())).toHaveLength(2);
     expect(texts.some((text) => text.includes('8,185'))).toBe(true);
+    // What is yours to spend above each, and how much of what to keep aside is a rough estimate.
+    expect(texts.filter((text) => text === t('finance.money.spend').toLocaleUpperCase())).toHaveLength(2);
+    expect(texts).toContain(t('finance.money.asideEstimate', { amount: '€1,761' }));
     // Fourteen things wait in the demo's To do, each card once as the web counts them (nine rows, a supplier, a group of
     // documents, a business's receipts and two parties' payments); twelve of them are answered here, a shop's card
     // payments and an unreadable invoice on the web.

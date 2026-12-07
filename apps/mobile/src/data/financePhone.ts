@@ -6,6 +6,7 @@
  */
 import type { TodoCountsOn } from '@whombat/client/finance/review';
 import type { FinanceAdministration, FinanceBusinessFigures, FinanceRuleBooked } from '@whombat/core';
+import { type BusinessMoneyPicture, businessMoneyPicture } from '@whombat/core/finance';
 import {
   FINANCE_BANK_LINK_MINOR,
   FINANCE_DOCUMENT_GUESSES_MINOR,
@@ -100,13 +101,19 @@ export function tradesOn(business: Pick<PhoneBusiness, 'endedOn'>, day: string):
 
 export type MoneyTileKey = 'spend' | 'bank' | 'result' | 'vat' | 'aside';
 
+/** A short line under a figure; `warn` where it needs something before it can be trusted, or leaves something out. */
+export interface MoneyLine {
+  text: string;
+  warn: boolean;
+}
+
 export interface MoneyTile {
   key: MoneyTileKey;
   label: string;
   value: string;
-  /** What the figure is from or what to do about it: “On 30 Nov”, “To pay · due 31 Jan”. */
-  line: string | null;
-  /** `ok` for a profit, `warn` where the figure needs something before it can be trusted. */
+  /** What the figure is from (“On 30 Nov”, “To pay · due 31 Jan”), then how old it is or what it leaves out. */
+  lines: MoneyLine[];
+  /** The figure's colour: `ok` for a profit, `warn` for less than nothing. */
   tone: 'ink' | 'ok' | 'warn';
 }
 
@@ -115,39 +122,95 @@ export interface MoneyCard {
   name: string;
   /** “Stopped on 30 Jun”, for a business that stopped trading; null otherwise. */
   stopped: string | null;
+  /** *Yours to spend*, above the rest; null where the bank's balance isn't known or the business stopped. */
+  spend: MoneyTile | null;
+  /** The other figures, two to a row. */
   tiles: MoneyTile[];
-  /** What a screen reader says for the card: its name and each figure with its line. */
+  /** What a screen reader says for the card: its name and each figure with its lines. */
   label: string;
 }
-
-/**
- * Money that is the owner's to spend, as the books work it out for a business (the bank less what to keep aside and
- * the bills due soon); null where the books don't say it. Given by the caller so the phone shows the same figure as
- * Finance's Overview.
- */
-export type YoursToSpend = (figures: FinanceBusinessFigures) => number | null;
 
 const VAT_KIND = (period: string): 'quarter' | 'month' | 'year' =>
   /-Q[1-4]$/.test(period) ? 'quarter' : /^\d{4}-\d{2}$/.test(period) ? 'month' : 'year';
 
-function bankTile(figures: FinanceBusinessFigures, locale: string | null | undefined): MoneyTile {
+const plain = (text: string): MoneyLine => ({ text, warn: false });
+const warning = (text: string): MoneyLine => ({ text, warn: true });
+
+/**
+ * *Yours to spend* as the Overview works it out (`businessMoneyPicture`): the statements' balance less what to keep
+ * aside and the bills due soon, with an old balance's day and the accounts it leaves out right under it, as the web's
+ * figure has them. Null where the bank's balance isn't known: the bank's tile says why.
+ */
+function spendTile(picture: BusinessMoneyPicture, locale: string | null | undefined): MoneyTile | null {
+  if (picture.spendable === null) return null;
+  const { t, tp } = mobileTranslator(locale);
+  const left = picture.caveats.reduce((n, c) => n + (c.kind === 'missing_statements' ? c.count : 0), 0);
+  return {
+    key: 'spend',
+    label: t('finance.money.spend'),
+    value: financeWhole(picture.spendable, picture.currency, locale),
+    lines: [
+      plain(t('finance.money.spendLine')),
+      ...(picture.bankStale && picture.bankAt
+        ? [warning(t('finance.money.stale', { day: financeDay(picture.bankAt, locale) }))]
+        : []),
+      ...(left > 0 ? [warning(tp('finance.money.notCounted', left))] : []),
+    ],
+    tone: picture.spendable < 0 ? 'warn' : 'ink',
+  };
+}
+
+function bankTile(
+  figures: FinanceBusinessFigures,
+  picture: BusinessMoneyPicture,
+  locale: string | null | undefined,
+): MoneyTile {
   const { t } = mobileTranslator(locale);
   const label = t('finance.money.bank');
   const bank = figures.bank;
-  if (!bank) return { key: 'bank', label, value: '—', line: t('finance.money.noBank'), tone: 'ink' };
-  const without = bank.withoutStatements ?? 0;
-  // No account has a statement yet: the books' balance isn't the bank's, so the tile asks for statements instead.
-  if (without > 0 && without >= bank.accounts)
-    return { key: 'bank', label, value: '—', line: t('finance.money.noStatements'), tone: 'warn' };
-  return {
+  const tile = (value: string, lines: MoneyLine[]): MoneyTile => ({
     key: 'bank',
     label,
-    value: financeWhole(bank.amount, figures.currency, locale),
-    line: bank.at
-      ? t('finance.money.bankOn', { day: financeDay(bank.at, locale) })
-      : t('finance.money.fromBooks'),
-    tone: bank.unexplained ? 'warn' : 'ink',
-  };
+    value,
+    lines,
+    tone: 'ink',
+  });
+  switch (picture.bankStatus) {
+    case 'no_bank':
+      return tile('—', [plain(t('finance.money.noBank'))]);
+    // Only accounts in another currency: no balance in the books' currency, and the others' as they are.
+    case 'foreign_only':
+      return tile(
+        figures.currency === 'EUR'
+          ? t('finance.money.foreignOnly')
+          : t('finance.money.foreignOnlyCur', { currency: figures.currency }),
+        picture.otherCurrencies.map((c) =>
+          plain(
+            c.amount !== null && c.at
+              ? t('finance.money.foreignOn', {
+                  amount: financeWhole(c.amount, c.currency, locale),
+                  day: financeDay(c.at, locale),
+                })
+              : t('finance.money.foreignNoStatements', { currency: c.currency }),
+          ),
+        ),
+      );
+    // No account has a statement yet: the books' balance isn't the bank's, so the tile asks for statements instead.
+    case 'no_statements':
+      return tile('—', [warning(t('finance.money.noStatements'))]);
+  }
+  if (!bank) return tile('—', [plain(t('finance.money.noBank'))]);
+  const day = bank.at
+    ? t('finance.money.bankOn', { day: financeDay(bank.at, locale) })
+    : t('finance.money.fromBooks');
+  // The part of the figure the books give, for accounts no statement covers: *Yours to spend* leaves it out.
+  const books = bank.fromBooks
+    ? t('finance.money.fromBooksPart', { amount: financeWhole(bank.fromBooks, figures.currency, locale) })
+    : null;
+  return tile(financeWhole(bank.amount, figures.currency, locale), [
+    { text: day, warn: !!bank.unexplained },
+    ...(books ? [plain(books)] : []),
+  ]);
 }
 
 function resultTile(figures: FinanceBusinessFigures, locale: string | null | undefined): MoneyTile {
@@ -158,7 +221,7 @@ function resultTile(figures: FinanceBusinessFigures, locale: string | null | und
     key: 'result',
     label: t('finance.money.result'),
     value: amount > 0 ? `+${whole}` : whole,
-    line: t('finance.money.resultSince', { day: financeDay(figures.result.from, locale) }),
+    lines: [plain(t('finance.money.resultSince', { day: financeDay(figures.result.from, locale) }))],
     tone: amount > 0 ? 'ok' : 'ink',
   };
 }
@@ -174,30 +237,49 @@ function vatTile(figures: FinanceBusinessFigures, locale: string | null | undefi
     key: 'vat',
     label: t(`finance.money.vat.${VAT_KIND(vat.period)}`),
     value: financeWhole(Math.abs(vat.amount), figures.currency, locale),
-    line: due
-      ? t(claim ? 'finance.money.toClaimDue' : 'finance.money.toPayDue', { day: due })
-      : t(claim ? 'finance.money.toClaim' : 'finance.money.toPay'),
+    lines: [
+      plain(
+        due
+          ? t(claim ? 'finance.money.toClaimDue' : 'finance.money.toPayDue', { day: due })
+          : t(claim ? 'finance.money.toClaim' : 'finance.money.toPay'),
+      ),
+    ],
     tone: 'ink',
   };
 }
 
-function asideTile(figures: FinanceBusinessFigures, locale: string | null | undefined): MoneyTile | null {
-  const aside = figures.setAside;
-  if (!aside) return null;
+/** What to keep aside, as the Overview adds it up, saying how much of it is a rough tax estimate. */
+function asideTile(
+  figures: FinanceBusinessFigures,
+  picture: BusinessMoneyPicture,
+  locale: string | null | undefined,
+): MoneyTile | null {
+  if (!figures.setAside) return null;
   const { t } = mobileTranslator(locale);
+  const amount = picture.keepAside;
+  const estimate = picture.taxEstimate?.amount ?? 0;
+  const line =
+    amount === 0
+      ? t('finance.money.asideNone')
+      : estimate > 0
+        ? t(estimate === amount ? 'finance.money.asideEstimateOnly' : 'finance.money.asideEstimate', {
+            amount: financeWhole(estimate, figures.currency, locale),
+          })
+        : t('finance.money.asideLine');
   return {
     key: 'aside',
     label: t('finance.money.aside'),
-    value: financeWhole(aside.amount, figures.currency, locale),
-    line: aside.amount > 0 ? t('finance.money.asideLine') : t('finance.money.asideNone'),
+    value: financeWhole(amount, figures.currency, locale),
+    lines: [plain(line)],
     tone: 'ink',
   };
 }
 
 /**
- * The money row of each business, in the businesses' order: what is yours to spend (once the books say it), in the
- * bank (dated), the result this year, the VAT of this period and what to keep aside for tax. A business that stopped
- * trading keeps its bank and result, and says since when.
+ * The money of each business, in the businesses' order, from the Overview's own figures (`businessMoneyPicture`): what
+ * is yours to spend (once the bank's balance is known) above the rest, then in the bank (dated), the result this year,
+ * the VAT of this period and what to keep aside for tax. A business that stopped trading keeps its bank and result,
+ * and says since when.
  */
 export function financeMoneyCards(input: {
   figures: readonly FinanceBusinessFigures[];
@@ -205,7 +287,6 @@ export function financeMoneyCards(input: {
   /** Today on the box's calendar (`YYYY-MM-DD`). */
   today: string;
   locale?: string | null;
-  yoursToSpend?: YoursToSpend;
 }): MoneyCard[] {
   const { t } = mobileTranslator(input.locale);
   const byId = new Map(input.businesses.map((b) => [b.id, b]));
@@ -213,21 +294,13 @@ export function financeMoneyCards(input: {
     const business = byId.get(figures.administrationId);
     if (!business) return [];
     const stopped = !tradesOn(business, input.today);
-    const spend = stopped ? null : (input.yoursToSpend?.(figures) ?? null);
+    const picture = businessMoneyPicture(figures, { today: input.today });
+    const spend = stopped ? null : spendTile(picture, input.locale);
     const tiles = [
-      spend === null
-        ? null
-        : {
-            key: 'spend' as const,
-            label: t('finance.money.spend'),
-            value: financeWhole(spend, figures.currency, input.locale),
-            line: t('finance.money.spendLine'),
-            tone: 'ink' as const,
-          },
-      bankTile(figures, input.locale),
+      bankTile(figures, picture, input.locale),
       resultTile(figures, input.locale),
       stopped ? null : vatTile(figures, input.locale),
-      stopped ? null : asideTile(figures, input.locale),
+      stopped ? null : asideTile(figures, picture, input.locale),
     ].filter((tile): tile is MoneyTile => tile !== null);
     const stoppedLine =
       stopped && business.endedOn
@@ -238,11 +311,14 @@ export function financeMoneyCards(input: {
         administrationId: figures.administrationId,
         name: business.name,
         stopped: stoppedLine,
+        spend,
         tiles,
         label: [
           business.name,
           stoppedLine,
-          ...tiles.map((tile) => [tile.label, tile.value, tile.line].filter(Boolean).join(', ')),
+          ...[spend, ...tiles].flatMap((tile) =>
+            tile ? [[tile.label, tile.value, ...tile.lines.map((l) => l.text)].join(', ')] : [],
+          ),
         ]
           .filter(Boolean)
           .join('. '),
