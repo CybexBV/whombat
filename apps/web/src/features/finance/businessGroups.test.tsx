@@ -124,10 +124,12 @@ describe('To do’s “Which business?” groups', () => {
     await waitFor(() => expect(sam.querySelector('[data-group-error]')).not.toBeNull());
   });
 
-  it('keeps its questions as rows beside that question’s own filter', async () => {
+  it('stands for its questions beside that question’s own filter too: each invoice once, on its card', async () => {
     open('/finance/todo?reason=choose_administration');
     await cardOf(SAM);
-    await waitFor(() => expect(rowsText()).toContain('VS-24017'));
+    // A question in no group is a row there; one on the card isn't a row as well.
+    await waitFor(() => expect(rowsText()).toContain('AC-55120'));
+    expect(rowsText()).not.toContain('VS-24017');
   });
 
   it('adds each card to To do’s choices, as the box leaves its questions out', () => {

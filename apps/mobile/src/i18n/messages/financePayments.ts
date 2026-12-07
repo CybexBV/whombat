@@ -16,10 +16,6 @@ export const FINANCE_PAYMENTS_EN = {
     one: 'One answer for this payment.',
     other: 'One answer for all {count}, each booked as if you answered it alone.',
   },
-  'finance.pg.bound': {
-    one: 'The newest payment is answered now. The rest come next.',
-    other: 'The newest {count} are answered now. The rest come next.',
-  },
   'finance.pg.webOnly':
     'Choose what these were for on the web. There you can also leave out the ones that were for something else.',
   'finance.pg.web': 'Some were for something else? Open on the web',
@@ -77,10 +73,6 @@ export const FINANCE_PAYMENTS_NL: Record<keyof typeof FINANCE_PAYMENTS_EN, Messa
   'finance.pg.oneNote': {
     one: 'Eén antwoord voor deze betaling.',
     other: 'Eén antwoord voor alle {count}, elk geboekt alsof je hem los beantwoordde.',
-  },
-  'finance.pg.bound': {
-    one: 'De nieuwste betaling wordt nu beantwoord. De rest komt daarna.',
-    other: 'De nieuwste {count} worden nu beantwoord. De rest komt daarna.',
   },
   'finance.pg.webOnly':
     'Kies op het web waar deze voor waren. Daar laat je ook de betalingen weg die ergens anders voor waren.',

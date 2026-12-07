@@ -762,19 +762,14 @@ function paymentGroupCard(group: FinancePaymentGroup, input: QuestionInput, seve
       ...paymentHintFacts(group.hint, businessName, input.today, input.locale),
     ].filter((f): f is string => !!f),
     list: shown.map(row),
-    // The rest of the payments the one press answers; those past the bound come next, as a note says.
+    // The rest of the payments the one press answers: the card holds only those (older ones are cards of their own).
     ...(lines.length > shown.length
       ? { listMore: tp('finance.pg.andMore', lines.length - shown.length), listAll: lines.map(row) }
       : {}),
     question: tp('finance.pg.ask', waiting),
     answers,
     more: [],
-    notes: tap
-      ? [
-          tp('finance.pg.oneNote', tap.body.bankLineIds.length),
-          waiting > lines.length ? tp('finance.pg.bound', lines.length) : null,
-        ].filter((n): n is string => !!n)
-      : [t('finance.pg.webOnly')],
+    notes: tap ? [tp('finance.pg.oneNote', tap.body.bankLineIds.length)] : [t('finance.pg.webOnly')],
     web,
     ...(tap ? { webLabel: t('finance.pg.web') } : {}),
     native: !!tap,

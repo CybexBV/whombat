@@ -799,17 +799,14 @@ export async function financeTodo(
     // “Which business?” in groups: where the box's or staging's questions show (`businessGroupsOf` reads staging's).
     const groupsOn = readsBusinessGroups(protocolMinor) && !query.administrationId;
     // A group's card stands for its rows (an app that reads one payment in one row): its questions leave the counts,
-    // and the list unless that is narrowed to one reason or a return's period, where the card doesn't show for them.
+    // and the list wherever the card shows.
     const groupsHide = groupsOn && onePaymentRow;
-    // “Which business?” in groups, on the first page of everything or of the choices, where staging's questions show;
-    // not beside the filter to a VAT period: a group gathers documents of every period.
-    const groupsSent =
-      groupsOn &&
-      !query.cursor &&
-      !query.only &&
-      !period &&
-      (!query.group || query.group === 'choice') &&
-      (!query.reason || query.reason === 'choose_administration');
+    // Where the cards show and stand for their questions: beside everything or that question's own filter, where
+    // staging's questions show; not beside the filter to one kind of row or to a VAT period (a group gathers documents
+    // of every period).
+    const groupsWhere = !query.only && !period && (!query.reason || query.reason === 'choose_administration');
+    // The cards themselves come on the first page of everything or of the choices.
+    const groupsSent = groupsOn && groupsWhere && !query.cursor && (!query.group || query.group === 'choice');
     const allGroups = groupsHide || groupsSent ? await businessGroupsOf(snapshot, burrowId) : null;
     const groups = groupsSent ? allGroups : null;
     // A card stands for every question it counts, also those past the documents it lists: they wait for its next answer
@@ -823,7 +820,7 @@ export async function financeTodo(
       grouped.has(i.dossierId) &&
       i.questionId !== null &&
       reasonOf.get(i.questionId) === 'choose_administration';
-    const groupsStandIn = grouped.size > 0 && !query.reason && !query.only && !period;
+    const groupsStandIn = grouped.size > 0 && groupsWhere;
     // Receipts that ask how they were paid, one card per business (an app that reads it): the card stands for their rows
     // and counts as one choice, beside everything or the choices; beside a filter no card shows, and they count as rows.
     const scopedKeys = new Set(scoped.map((i) => i.key));

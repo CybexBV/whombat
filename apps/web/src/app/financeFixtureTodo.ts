@@ -478,12 +478,12 @@ export function todoAnswer(
   const scoped = itemsIn();
   // Beside the filter to a period, a payment waits under its invoice only when the period holds the invoice.
   const scopedIn = (p: string) => itemsIn(fixtureInPeriod(world, p));
-  // A “Which business?” group's card stands for its questions (`grouped`, beside every business): they leave the counts,
-  // and the list unless it is narrowed to that question or to a return's period.
+  // A “Which business?” group's card stands for its questions (`grouped`, beside every business) where it shows: beside
+  // everything or that question's own filter, not beside one kind of row or a return's period.
   const inGroup = (i: FinanceTodoItem) =>
     !only && i.question?.reason === 'choose_administration' && !!i.dossier && grouped.has(i.dossier.id);
-  const counted = scoped.filter((i) => !inGroup(i));
-  const standIn = !reasonFilter && !period;
+  const standIn = !onlyFilter && !period && (!reasonFilter || reasonFilter === 'choose_administration');
+  const counted = scoped.filter((i) => !(standIn && inGroup(i)));
   const counts: FinanceTodoCounts = {
     ready: counted.filter((i) => i.group === 'ready').length,
     choice: counted.filter((i) => i.group === 'choice').length,

@@ -6,13 +6,13 @@
  *   and the assistant's `finance_post` card) answers whole at that size;
  * - *Book all* approvals read only that draft's own business, line and item (`loadSingleDraftLookSnapshot`);
  * - `TODO_SCAN` filters by business in SQL and counts pre-start lines apart, so 5,100 pre-start lines or another
- *   business's lines never push current lines off To do, where a party's waiting payments are one group even at that
- *   size.
+ *   business's lines never push current lines off To do, where a party's newest waiting payments are one group even at
+ *   that size and the rest are rows.
  * No wall-clock bounds: they failed on a busy machine rather than on a slow query.
  * Needs Postgres: the scan limits and business filters are SQL at realistic table sizes.
  */
 import { randomBytes } from 'node:crypto';
-import { newId, type ProposalLine } from '@whombat/core';
+import { FINANCE_SAME_WAY_MAX, newId, type ProposalLine } from '@whombat/core';
 import { itemRefFor } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -534,21 +534,22 @@ describe('A1 scale', () => {
     );
     await insertInChunks(preStartLines, 1_000, (chunk) => db().insert(financeBankLines).values(chunk));
 
-    // Current lines in `busyAdmin` still reach `choice`: its 4,800 unmatched payments to one party are one payment
-    // group there (their rows stand in it), none of the pre-start lines among them, which appear in `look` with
-    // `before_start`.
+    // Current lines in `busyAdmin` still reach `choice`: of its 4,800 unmatched payments to one party, the newest its
+    // one answer reaches are a payment group there and the rest are rows, none of the pre-start lines among them,
+    // which appear in `look` with `before_start`.
     const busyChoice = await get(`/todo?administrationId=${busyAdmin}&group=choice&limit=50`);
     expect(busyChoice.statusCode, busyChoice.body).toBe(200);
     const busyChoiceBody = busyChoice.json() as ChoicePage;
     expect(busyChoiceBody.paymentGroups).toHaveLength(1);
     expect(busyChoiceBody.paymentGroups?.[0]).toMatchObject({
       administrationId: busyAdmin,
-      waiting: 4_800,
+      waiting: FINANCE_SAME_WAY_MAX,
       from: '2026-04-12',
       to: '2026-04-12',
     });
+    expect(busyChoiceBody.items).toHaveLength(50);
     expect(busyChoiceBody.items.every((i) => (i.bankLine?.bookingDate ?? '') >= '2026-01-01')).toBe(true);
-    expect(busyChoiceBody.counts.choice).toBe(busyChoiceBody.items.length + 1);
+    expect(busyChoiceBody.counts.choice).toBe(4_800 - FINANCE_SAME_WAY_MAX + 1);
 
     const busyLook = await get(`/todo?administrationId=${busyAdmin}&group=look&limit=10`);
     expect(busyLook.statusCode, busyLook.body).toBe(200);
