@@ -285,7 +285,7 @@ export function PeriodReadiness({
 
       {pkg.busy ? (
         <div className={css.status} role="status" data-package-busy={pkg.busy}>
-          <span>{t('fin.rep.packageBusy', { dates: pkg.busyDates })}</span>
+          <span>{t('fin.rep.packageBusy', { dates: pkg.busyDates ?? '' })}</span>
           <button type="button" className={cx(fin.btn, fin.small)} onClick={pkg.abort}>
             {t('fin.cancel')}
           </button>

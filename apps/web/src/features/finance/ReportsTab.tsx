@@ -460,7 +460,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
       {pkg.busy ? (
         <div className={rt.packageStatus} role="status" data-package-busy={pkg.busy}>
-          <span>{t('fin.rep.packageBusy', { dates: pkg.busyDates })}</span>
+          <span>{t('fin.rep.packageBusy', { dates: pkg.busyDates ?? '' })}</span>
           <button type="button" className={cx(fin.btn, fin.small)} onClick={pkg.abort}>
             {t('fin.cancel')}
           </button>
