@@ -467,6 +467,7 @@ function QuestionView({
     <Button
       key={b.id}
       label={b.label}
+      {...(b.spokenHint ? { accessibilityHint: b.spokenHint } : {})}
       variant={b.main ? 'primary' : 'secondary'}
       wrap
       busy={busy === b.id}

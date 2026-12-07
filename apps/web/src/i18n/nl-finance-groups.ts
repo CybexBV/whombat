@@ -26,7 +26,7 @@ export const NL_FINANCE_GROUPS = {
     other: '{n} zijn betaald vanaf de rekening van {business}.',
   },
   'fin.group.privateAddressee':
-    'Privé, niet voor een bedrijf: ze blijven buiten de boeken. De volgende facturen van hun leveranciers komen gewoon binnen: die kunnen ook een bedrijf factureren.',
+    'Privé, niet voor een bedrijf: ze blijven buiten de boeken. De volgende facturen van hun leveranciers komen gewoon binnen, want die kunnen ook een bedrijf factureren.',
   'fin.group.privateSupplier':
     'Privé, niet voor een bedrijf: Whombat laat ook de volgende facturen van {name} met rust als ze geen van je bedrijven noemen.',
   'fin.group.privateSupplierNoName':

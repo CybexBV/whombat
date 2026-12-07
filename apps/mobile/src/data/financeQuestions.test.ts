@@ -157,6 +157,8 @@ describe('the phone’s Finance questions', () => {
       expectedVersion: shown,
     });
     expect(which?.notes).toEqual([t('finance.which.privateNote')]);
+    // A screen reader hears the note with the button, before the press.
+    expect(which?.answers.find((a) => a.id === 'private')?.spokenHint).toBe(t('finance.which.privateNote'));
     const cardOf = (dossier: object) =>
       byKind(
         financeQuestionCards({
@@ -174,6 +176,12 @@ describe('the phone’s Finance questions', () => {
     const sale = cardOf({ ...item.dossier, kind: 'sales_invoice' });
     expect(sale?.answers.map((a) => a.id)).toContain('private');
     expect(sale?.notes).toBeUndefined();
+    expect(sale?.answers.find((a) => a.id === 'private')?.spokenHint).toBeUndefined();
+    // Nor does one whose supplier wasn't read.
+    const unread = cardOf({ ...item.dossier, counterpartyName: null });
+    expect(unread?.answers.map((a) => a.id)).toContain('private');
+    expect(unread?.notes).toBeUndefined();
+    expect(unread?.answers.find((a) => a.id === 'private')?.spokenHint).toBeUndefined();
   });
 
   it('answers a group of documents with one business for all of them', () => {
@@ -229,6 +237,7 @@ describe('the phone’s Finance questions', () => {
       answer: { body: { choice: 'private', dossiers } },
     });
     expect(suggested?.notes).toEqual([note]);
+    expect(suggested?.answers[0]?.spokenHint).toBe(note);
     // Private only from Whombat's list of suppliers it knows is no advice: every choice alike, none the main one.
     const guessed = cardWith({ suggested: 'private', suggestedFrom: 'known_supplier' });
     expect(guessed?.answers.map((a) => a.id)).toContain('supplier:private');
@@ -238,6 +247,8 @@ describe('the phone’s Finance questions', () => {
     const none = cardWith({ suggested: null, suggestedFrom: undefined });
     expect(none?.answers.map((a) => a.id)).toContain('supplier:private');
     expect(none?.notes).toEqual([note]);
+    expect(none?.answers.find((a) => a.id === 'supplier:private')?.spokenHint).toBe(note);
+    expect(none?.answers.find((a) => a.id !== 'supplier:private')?.spokenHint).toBeUndefined();
     // Another suggestion first: Private isn't folded under More, where no note would show.
     const other = cardWith({ suggested: 'hosting' });
     expect(other?.more.map((m) => m.id)).not.toContain('supplier:private');
@@ -251,6 +262,10 @@ describe('the phone’s Finance questions', () => {
       )[0];
     expect(groupBy('supplier')?.notes).toHaveLength(1);
     expect(groupBy('addressee')?.notes).toBeUndefined();
+    const groupPrivate = (by: 'supplier' | 'addressee') =>
+      groupBy(by)?.answers.find((a) => a.id === 'group:private')?.spokenHint;
+    expect(groupPrivate('supplier')).toBe(groupBy('supplier')?.notes?.[0]);
+    expect(groupPrivate('addressee')).toBeUndefined();
   });
 
   it('says where a supplier’s suggestion comes from, in the web’s words', () => {

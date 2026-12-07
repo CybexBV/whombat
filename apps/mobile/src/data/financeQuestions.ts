@@ -110,6 +110,11 @@ export interface AnswerButton {
   main: boolean;
   /** A short line under the buttons about where this one comes from (“What you chose in your other business”). */
   hint?: string | undefined;
+  /**
+   * What a screen reader says with the button: the note under the buttons about what else the press does (*Private*'s
+   * later mail), which it would otherwise reach only after the button.
+   */
+  spokenHint?: string | undefined;
   /** Shown but not pressable: one of the receipts can't take it yet (a note under the buttons says why). */
   disabled?: boolean | undefined;
 }
@@ -521,6 +526,11 @@ function supplierCard(
     privateShown && plain.some((p) => p.id === 'supplier:private')
       ? [tp('finance.supplier.privateNote', card.dossiers?.length ?? card.documents)]
       : [];
+  // Private's own button carries its note, so a screen reader hears it before the press.
+  const spoken = (b: AnswerButton): AnswerButton =>
+    privateNote[0] && b.answer.kind === 'supplier' && b.answer.body.choice === 'private'
+      ? { ...b, spokenHint: privateNote[0] }
+      : b;
   return {
     key: supplierEntryKey(card),
     kind: 'supplier',
@@ -536,8 +546,8 @@ function supplierCard(
     amount: null,
     facts,
     question: t('finance.supplier.ask'),
-    answers: suggestion ? [suggestion] : offered,
-    more: suggestion ? offered.filter((p) => p.id !== `supplier:${advice}`) : [],
+    answers: (suggestion ? [suggestion] : offered).map(spoken),
+    more: suggestion ? offered.filter((p) => p.id !== `supplier:${advice}`).map(spoken) : [],
     ...(privateNote.length ? { notes: privateNote } : {}),
     web: `/finance/todo?admin=${enc(card.administrationId)}`,
     native: true,
@@ -561,6 +571,8 @@ function groupCard(group: FinanceBusinessGroup, input: QuestionInput): QuestionC
     dossiers,
   });
   const name = group.name ?? t('finance.group.someone');
+  // A supplier's whole lot said private also leaves its later mail alone, as the web's card says.
+  const privateNote = group.by === 'supplier' ? t('finance.group.privateNote', { name }) : null;
   return {
     key: groupEntryKey(group),
     kind: 'business_group',
@@ -598,10 +610,10 @@ function groupCard(group: FinanceBusinessGroup, input: QuestionInput): QuestionC
         label: t('finance.which.private'),
         answer: { kind: 'group', body: body({ to: 'private' }) },
         main: false,
+        ...(privateNote ? { spokenHint: privateNote } : {}),
       },
     ],
-    // A supplier's whole lot said private also leaves its later mail alone, as the web's card says.
-    ...(group.by === 'supplier' ? { notes: [t('finance.group.privateNote', { name })] } : {}),
+    ...(privateNote ? { notes: [privateNote] } : {}),
     more: [],
     web: '/finance/todo',
     native: true,
@@ -1103,10 +1115,11 @@ export function itemCard(
     const likeliest = payer ?? suggested ?? null;
     const choices = businessesFor(input.businesses, d.issueDate, input.today, [likeliest?.id]);
     // *Private* goes against the version this card shows, and the note under the buttons says what it does to the
-    // supplier's later mail (a sale's marks nobody). Without the version (an older box) the document's page on the
-    // web, which explains it, has it.
+    // supplier's later mail (a sale's, or one whose supplier wasn't read, marks nobody). Without the version (an older
+    // box) the document's page on the web, which explains it, has it.
     const privateAt = d.version;
     const bought = d.kind !== 'sales_invoice' && d.kind !== 'sales_credit_note';
+    const privateNote = privateAt && bought && d.counterpartyName?.trim() ? t('finance.which.privateNote') : null;
     return {
       ...base,
       kind: 'which_business',
@@ -1138,6 +1151,7 @@ export function itemCard(
                 label: t('finance.which.private'),
                 answer: { kind: 'private' as const, dossierId: d.id, expectedVersion: privateAt },
                 main: false,
+                ...(privateNote ? { spokenHint: privateNote } : {}),
               },
             ]
           : []),
@@ -1148,7 +1162,7 @@ export function itemCard(
           main: false,
         },
       ],
-      ...(privateAt && bought ? { notes: [t('finance.which.privateNote')] } : {}),
+      ...(privateNote ? { notes: [privateNote] } : {}),
       native: true,
     };
   }

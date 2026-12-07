@@ -199,6 +199,31 @@ describe('the document’s business card', () => {
     );
   });
 
+  it('says what Private does to later mail whenever it marks the supplier, also when choosing another', async () => {
+    const user = userEvent.setup();
+    // The box knows the energy supplier; the second time the document is a sale, whose Private marks nobody.
+    let kind = 'purchase_invoice';
+    const answer = async (call: RecordedCall, res: Response) => {
+      if (call.method !== 'GET' || call.path !== `${FIN}/dossiers/fds_fxenergy`) return res;
+      const body = (await res.clone().json()) as { dossier: { counterpartyId: string | null; kind: string } };
+      return jsonAnswer({ ...body, dossier: { ...body.dossier, counterpartyId: 'fcp_fxenergy', kind } });
+    };
+    open('/finance/documents/fds_fxenergy', { answer });
+    await user.click(await screen.findByRole('button', { name: 'Choose another' }));
+    let ask = await askCard();
+    let choice = within(ask).getByRole('radio', { name: /Private, not for a business/ }).closest('label');
+    expect(choice?.querySelector('[data-private-leaves]')).not.toBeNull();
+    expect(choice?.querySelector('[data-private-later]')).not.toBeNull();
+    cleanup();
+    kind = 'sales_invoice';
+    open('/finance/documents/fds_fxenergy', { answer });
+    await user.click(await screen.findByRole('button', { name: 'Choose another' }));
+    ask = await askCard();
+    choice = within(ask).getByRole('radio', { name: /Private, not for a business/ }).closest('label');
+    expect(choice?.querySelector('[data-private-leaves]')).not.toBeNull();
+    expect(choice?.querySelector('[data-private-later]')).toBeNull();
+  });
+
   it('offers no Private there on an older box', async () => {
     const user = userEvent.setup();
     open('/finance/documents/fds_fxenergy', { minor: FINANCE_BUSINESS_GROUPS_MINOR - 1 });
