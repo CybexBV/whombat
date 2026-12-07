@@ -55,6 +55,7 @@ import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { readBankLineAnswers } from '../booking/answers-read';
+import { pairedFirst, pairFirstError } from '../booking/payment-groups';
 import { financeSupplierChoice, loadSupplierCards } from '../booking/supplier-choice';
 import { financeBankAnswer } from '../commands/booking';
 import { financeSetupDismiss } from '../commands/setup';
@@ -154,6 +155,7 @@ const PROBLEM = {
   category_only_with_other: 'A category goes only with the choice other.',
   no_business: 'That business isn’t in Finance.',
   paid_by_line: 'A bank payment may be this one: the owner pairs it in Finance.',
+  document_fits: 'A document, an open invoice or a receipt may be paired with this payment: the owner pairs it in Finance.',
   own_money_blocked: 'Paid with own money can’t be used for this business yet.',
 } as const;
 
@@ -254,17 +256,13 @@ async function checkPayment(
   p: Extract<FinanceProposedAnswer, { kind: 'payment' }>,
 ): Promise<Checked> {
   const [line] = await w.db
-    .select({
-      adminId: financeBankLines.adminId,
-      bookingDate: financeBankLines.bookingDate,
-      amount: financeBankLines.amount,
-      currency: financeBankLines.currency,
-      counterpartyName: financeBankLines.counterpartyName,
-      description: financeBankLines.description,
-    })
+    .select()
     .from(financeBankLines)
     .where(and(eq(financeBankLines.id, p.bankLineId), eq(financeBankLines.burrowId, w.burrowId)));
   if (!line) return { problem: problem(at, 'gone') };
+  // Something that may be paired with it is its answer: the card never answers it, as the yes wouldn't.
+  if ((await pairedFirst(w.db, w.burrowId, line.adminId, [line], w.today)).has(line.id))
+    return { problem: problem(at, 'document_fits') };
   const offer = await readBankLineAnswers(
     w.db,
     w.burrowId,
@@ -1040,9 +1038,19 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
 async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: string): Promise<number> {
   const finance = { ownerId };
   switch (a.kind) {
-    case 'payment':
+    case 'payment': {
+      // An invoice, document or receipt that came in for the payment since the card was made is its answer, as for a
+      // group's: read again under the write lock, before the owner's own command.
+      const [line] = await tx
+        .select()
+        .from(financeBankLines)
+        .where(and(eq(financeBankLines.id, a.bankLineId), eq(financeBankLines.burrowId, ctx.burrow.id)));
+      const today = dayIn(ctx.now, ctx.burrow.timeZone);
+      if (line && (await pairedFirst(tx, ctx.burrow.id, line.adminId, [line], today)).has(line.id))
+        throw pairFirstError(line.id);
       await financeOwnWork(financeBankAnswer, tx, ctx, { bankLineId: a.bankLineId, body: a.body }, finance);
       return 0;
+    }
     case 'supplier':
       await financeOwnWork(
         financeSupplierChoice,

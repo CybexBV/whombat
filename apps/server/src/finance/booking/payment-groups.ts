@@ -7,8 +7,9 @@
  *   office's, none a document or open invoice fits, none with a draft. A payment to a supplier that sends invoices is in
  *   no group: it waits quietly for its invoice for two weeks (`invoiceWaits`), then asks for it in a row of its own.
  * - One answer answers the group (`finance_bank_answer_group`): the payment in the path first, as answering it alone
- *   does (refused whole when a document fits it now), then each other one the owner kept ticked, re-read under the
- *   write lock and answered as alone, oldest first; each it couldn't answer is named with why. With “Also for new
+ *   does (refused whole when something may be paired with it now: a document, an open invoice, a receipt waiting for
+ *   its card payment), then each other one the owner kept ticked, re-read under the write lock and answered as alone,
+ *   oldest first; each it couldn't answer is named with why. With “Also for new
  *   payments from {party}” the answer is remembered as the owner's rule (`payment-rules.ts`). Owner only: the assistant
  *   has no form of it.
  */
@@ -41,7 +42,9 @@ import type { Db, Tx } from '../../db/client';
 import { financeBankLines } from '../../db/schema/index';
 import { ApiError, badRequest, notFound } from '../../lib/errors';
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
+import { dayIn } from '../dates';
 import { financeCommand, financeError } from '../module';
+import { claimedLines } from '../receipts/asks';
 import { applyBankLineAnswer } from './answers-command';
 import {
   type BankRuleRow,
@@ -62,6 +65,33 @@ export interface GroupAnswered {
   refused: FinanceSameWayRefusal[];
   rule: BankRuleRow | null;
 }
+
+/**
+ * The payments among `rows` (of one business) that something may be paired with now: a document or an open invoice
+ * that fits, or a receipt or invoice that may be paid by it (a *Business card* receipt waiting for its card payment, a
+ * till under another name). Those are the pairing's: an answer given before it came in is refused for them, as a rule
+ * never books them. Read in the answer's own transaction, under the write lock.
+ */
+export async function pairedFirst(
+  db: Reader,
+  burrowId: string,
+  adminId: string,
+  rows: readonly BankLineRow[],
+  today: string,
+): Promise<Set<string>> {
+  const [facts, claimed] = await Promise.all([
+    answerFacts(db, burrowId, adminId, rows),
+    claimedLines(db, burrowId, rows, today),
+  ]);
+  return new Set(rows.filter((r) => facts.get(r.id)?.documentFits || claimed.has(r.id)).map((r) => r.id));
+}
+
+/** The refusal of an answer to a payment something may be paired with now. */
+export const pairFirstError = (bankLineId: string) =>
+  financeError('stale', 'A document fits this payment now: pair them first.', {
+    reason: 'document_fits',
+    bankLineId,
+  });
 
 export const financeBankAnswerGroup = financeCommand({
   name: 'finance_bank_answer_group',
@@ -87,13 +117,11 @@ export const financeBankAnswerGroup = financeCommand({
     const biz = await sureAnswerBusiness(tx, source.adminId);
     const tax = biz ? lineTax(source, biz) : undefined;
 
-    // The payment in the path first, as answering it alone does: a refusal there refuses the whole answer. An invoice
-    // or document that came in for it since the group was listed is its answer, as for every other payment of it.
-    if ((await answerFacts(tx, ctx.burrow.id, source.adminId, [source])).get(source.id)?.documentFits)
-      throw financeError('stale', 'A document fits this payment now: pair them first.', {
-        reason: 'document_fits',
-        bankLineId: source.id,
-      });
+    // The payment in the path first, as answering it alone does: a refusal there refuses the whole answer. An invoice,
+    // document or receipt that came in for it since the group was listed is its answer, as for every other payment.
+    const today = dayIn(ctx.now, ctx.burrow.timeZone);
+    if ((await pairedFirst(tx, ctx.burrow.id, source.adminId, [source], today)).has(source.id))
+      throw pairFirstError(source.id);
     await applyBankLineAnswer(tx, ctx, { bankLineId: source.id, body: input.body }, ownerId);
     let done = 1;
     let largest = Math.abs(source.amount);
@@ -112,7 +140,10 @@ export const financeBankAnswerGroup = financeCommand({
     for (const id of others) {
       if (!found.has(id)) refused.push({ bankLineId: id, code: 'not_found', reason: null });
     }
-    const facts = await answerFacts(tx, ctx.burrow.id, source.adminId, rows);
+    const [facts, paired] = await Promise.all([
+      answerFacts(tx, ctx.burrow.id, source.adminId, rows),
+      pairedFirst(tx, ctx.burrow.id, source.adminId, rows, today),
+    ]);
     for (const row of rows) {
       // One that left the group since it was listed (answered, set aside, of another party now) isn't answered.
       if (row.status !== 'new' || row.proposalId || paymentGroupKey(groupable(row)) !== key) {
@@ -120,11 +151,11 @@ export const financeBankAnswerGroup = financeCommand({
         continue;
       }
       const f = facts.get(row.id);
-      if (!f?.canAnswer || f.drafted || f.documentFits) {
+      if (!f?.canAnswer || f.drafted || paired.has(row.id)) {
         refused.push({
           bankLineId: row.id,
           code: 'not_ready',
-          reason: f?.documentFits ? 'document_fits' : 'cannot_answer',
+          reason: paired.has(row.id) ? 'document_fits' : 'cannot_answer',
         });
         continue;
       }

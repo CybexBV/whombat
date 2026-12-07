@@ -2,8 +2,8 @@
  * The assistant takes To do's questions off the owner's hands (docs/architecture/finance.md, “The assistant”): it reads
  * what waits in To do, payments grouped by who was paid, and where the money stands; many answers go on one card that
  * groups them by answer and lists every item once, and nothing changes before the owner's yes; on the yes each is used
- * through the owner's own command, one that changed since is left as it was and named to the assistant, and the rest
- * go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
+ * through the owner's own command, one that changed since (a payment whose invoice came in meanwhile among them) is left
+ * as it was and named to the assistant, and the rest go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
  * owner's own turn may ask; *Private* for a supplier takes out only the invoices the card counted; a group answered in
  * part says how many of its documents were left, and a setup question the owner put off since stays as they left it,
  * and one solved since is left as already handled (a card that used nothing says it didn't happen, and why); and a
@@ -194,6 +194,40 @@ describe('one card for many answers', () => {
     const result = await grantedResultOf(db(), t.services.custody, card.id);
     expect(result?.text).toContain(TELECOM);
     expect(result?.text).toContain('70,00');
+  });
+
+  it('leaves a payment whose invoice came in while the card waited to be paired, and uses the rest', async () => {
+    const billed = await paid(TELECOM, 2_420);
+    const other = await paid(OFFICE, 1_600);
+    const cost = (bankLineId: string) => ({
+      kind: 'payment',
+      bankLineId,
+      answer: { answer: 'receipt_lost', accountCode: '4210' },
+    });
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [cost(billed), payment(other, 'for_accountant')],
+      }),
+    );
+    // While the card waits, the payment's invoice comes in: the payment is the invoice's now, not a cost of its own.
+    await kit.seedDossier({
+      adminId: biz,
+      issueDate: '2026-02-20',
+      invoiceNumber: 'INV-TEL-ANS',
+      net: 2_000,
+      vat: 420,
+      vatRate: '21',
+      supplierName: TELECOM,
+    });
+    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    expect(await answerOf(billed)).toBeNull();
+    expect(await answerOf(other)).toBe('for_accountant');
+    const result = await grantedResultOf(db(), t.services.custody, card.id);
+    expect(result?.text).toContain('24,20');
+    // Asked again, the box puts it on no card: the owner pairs it in Finance.
+    const again = await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: [cost(billed)] });
+    expect(again.isError).toBe(true);
+    expect(again.body.error.details.problems).toMatchObject([{ at: 0, code: 'document_fits' }]);
   });
 
   it('changes nothing on a no', async () => {
