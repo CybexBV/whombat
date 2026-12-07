@@ -85,7 +85,7 @@ describe('supplier cards in To do', () => {
     // The card shows the choice until something is booked with it, and Change sends the choice it showed.
     await waitFor(() => expect(cardOf(CLOUD)?.getAttribute('data-supplier-chosen')).toBe('software'));
     await user.click(within(cardOf(CLOUD) as HTMLElement).getByRole('button', { name: 'Change' }));
-    await user.click(within(cardOf(CLOUD) as HTMLElement).getByRole('button', { name: 'Hosting' }));
+    await user.click(within(cardOf(CLOUD) as HTMLElement).getByRole('button', { name: /^Hosting/ }));
     await user.click(within(cardOf(CLOUD) as HTMLElement).getByRole('button', { name: 'Use this' }));
     await waitFor(() => expect(choiceCalls(calls)).toHaveLength(2));
     // The fixture chart has no software account yet: the card showed none.

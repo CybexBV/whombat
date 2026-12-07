@@ -162,6 +162,8 @@ describe('adding T3 Code with a pairing code (T3-02, T3-03)', () => {
       't3_environment_read',
       't3_pending_request',
       't3_project_list',
+      't3_queue',
+      't3_thread_configure',
       't3_thread_interrupt',
       't3_thread_launch',
       't3_thread_organize',

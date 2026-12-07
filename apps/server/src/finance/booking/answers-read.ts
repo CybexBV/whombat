@@ -34,6 +34,7 @@ import {
   isTaxOfficeIban,
   normalizeIban,
   orderBankAnswers,
+  paymentPartyKind,
   periodRange,
   rangeFilesRegularReturn,
   readOwnAccountOutside,
@@ -645,6 +646,7 @@ export async function readBankLineAnswers(
       vat5gMatched: vatMatchInfo.matched,
       payrollRoomMatched,
       costAnswers: costSetup !== null,
+      party: costSetup ? paymentPartyKind(line, costSetup.preferred !== null) : null,
     });
 
     const roleChoice = (
@@ -796,6 +798,7 @@ async function moneyInChoices(
     bookingDate: FinanceDate;
     counterpartyIban: string | null;
     counterpartyName: string | null;
+    description: string | null;
   },
   accounts: readonly MoneyInChartAccount[],
 ): Promise<BankAnswerChoice[]> {

@@ -103,6 +103,7 @@ import { createChatChannelFixtures, FEEDBACK_ROOM_ID } from './chatChannel';
 import { addedTools, createConnectFixtures } from './connect';
 import { demoCatalogStatus, demoConnectionsList, demoConnectorsStatus } from './connections';
 import { type DelegationFixtureStage, delegationStageFrom } from './delegation';
+import { financeFromEnv } from './finance';
 import { createHomeRedesignFixtures } from './homeRedesign';
 import { createAgentUpdatesFixtures } from './hostsAgentUpdates';
 import { createIuFixtures, iuGuestCounts, iuGuests } from './hostsIu';
@@ -791,6 +792,8 @@ export interface AssistantFixtureOptions {
   tasks?: boolean;
   /** Two one-time Find My watches in Chat (`chatChannel.ts`, findmy-watch.md); default `EXPO_PUBLIC_WHOMBAT_WATCHES=1`. */
   watches?: boolean;
+  /** Finance's question in Chat (`chatChannel.ts`), with the demo world's Finance; default `EXPO_PUBLIC_WHOMBAT_FINANCE=1`. */
+  finance?: boolean;
   /** The sign-in cards in Chat (`chatChannel.ts`, AP-6680); default `EXPO_PUBLIC_WHOMBAT_SIGNIN=1`. */
   signIns?: boolean;
   /** Councils in Chat (`council.ts`, council.md); default `EXPO_PUBLIC_WHOMBAT_COUNCIL=1`. */
@@ -1071,6 +1074,7 @@ export function createAssistantFixtures(options: AssistantFixtureOptions) {
           replyDelayMs,
           tasks: options.tasks ?? process.env.EXPO_PUBLIC_WHOMBAT_TASKS === '1',
           watches: options.watches ?? process.env.EXPO_PUBLIC_WHOMBAT_WATCHES === '1',
+          finance: options.finance ?? financeFromEnv(),
           signIns: options.signIns ?? process.env.EXPO_PUBLIC_WHOMBAT_SIGNIN === '1',
           councils: options.councils ?? process.env.EXPO_PUBLIC_WHOMBAT_COUNCIL === '1',
           code: options.code ?? ['1', 'jobs'].includes(process.env.EXPO_PUBLIC_WHOMBAT_CODE ?? ''),

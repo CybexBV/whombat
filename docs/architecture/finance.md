@@ -1997,7 +1997,12 @@ on the cash scheme, or a payroll liability room matches — VAT 5g match within 
 only the accountant's 5g, payroll-liability balance match, BV vs eenmanszaak vs other), returning period choices, current-account
 balance preview, payroll room (offered only when a posted non-reversed, non-opening entry credited a payroll liability
 in the last 13 months), and role/missing-role status; a party that reads as the business's own account outside Finance
-(the sure answer's reading, below) puts `own_transfer` first. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
+(the sure answer's reading, below) puts `own_transfer` first. Money out to a company (core's `paymentPartyKind`: its
+bookings here usually go to a cost account, it is on Whombat's list of suppliers, a card paid it as a shop, or its name
+carries a legal form) puts the cost answers first, after only an exact 5g or payroll-room match; money out to what the
+list says is usually private (a supermarket, streaming) puts `money_to_you` (eenmanszaak) or `current_account` (BV) first
+the same way; anyone else (a person, who may be the owner), the tax office, an own account and another business on the
+box keep the order above. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
 `own_transfer`, `FINANCE_ANSWERS_MINOR` 40 for BV/shared answers, and `FINANCE_EENMANSZAAK_MINOR` 43 for
 `money_to_you` / `money_from_you`) builds a VAT-`none` draft on a `new` line in the books' currency, in an open month,
 on or after the first day: `own_transfer` (bank ↔ `transit`, never on `other_business_account`), `vat` (bank ↔
@@ -2115,12 +2120,19 @@ app below 107 reads a payment parked with *I don't know* on that list without it
 the draft without its origin. Neither is ever a sure answer or a group's one-press answer.
 **The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
 `booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
-own account or another business on the box, right before *To sort out with my accountant* / *Decide later*, and only while the release gate allows them
+own account or another business on the box, right before *To sort out with my accountant* / *Decide later* (first of all
+for a company, as above), and only while the release gate allows them
 (`financeCostAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
 check's migration). Each lists every cost account open on the line's day (an expense account without a role or with
 `bank_costs`; never a balance account) and starts at the account the line's party usually books on (the one
-counterparty holding its IBAN, else, when nobody holds it or the line has none, the one with its name), always among
-them. The draft is
+counterparty holding its IBAN, else, when nobody holds it or the line has none, the one with its name), else at the
+account of the category Whombat's list of suppliers gives the party (core's `likelyCostOf`: the bank's name, the shop
+before “via” when a payment provider collected it, never the provider's own, or a card payment's shop; found in the
+chart as a supplier card finds it, `choiceAccountIn`), always among them, else at none. The answer's menu names that
+account on the choice before it opens. A body without `accountCode` books only on the usual account, never on the
+guess: the owner's press names it. The phone offers the first cost answer the box starts at an account as one button
+named by that account, as it names a party's last cost answer; without one the account is chosen on the web. The
+draft is
 bank ↔ that account with VAT `none` (no receipt, no VAT to deduct), `origin` carrying the answer. While unedited it
 follows the chart as every answer does (`isChartBoundAnswerDraft`): look, approval and a chart or form change check that
 the account is still a cost account open on its day, else it is out of date (`draft_outdated`) and a change in
@@ -3021,7 +3033,9 @@ can still change), a suggestion (`suggested`, core's `suggestSupplierChoice`) wi
 (`suggestedFrom`): the same supplier's choice or learned account in another business (an account for *Something else…*
 only when this chart has it, open on every day the card's drafts book on, as the picker lists it), else Whombat's list
 of well-known suppliers (core's `known-suppliers.ts`: by VAT id, then an email address's domain, then the name's first
-words, a short or common name only whole; a supermarket, streaming service or health insurer suggests *Private*), else
+words, a short or common name only whole, a card payment's 3-D Secure marker glued to the shop's name or standing on
+its own left out (`OpenProvider3DS ROTTERDAM` is Openprovider); a supermarket, streaming service or health insurer
+suggests *Private*), else
 the words on its drafts' invoice lines (core's `invoice-words.ts`: each word once per choice, the choice with the most
 words, none on a tie, never *Private*; the words AI reading put in count like any other, and nothing else goes to a
 model), with the word it rests on (`suggestedWord`). Then its options: the plain choices, the most common first (from
@@ -3693,14 +3707,14 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 | Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report`, `_mail_test` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
-| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document` | Two reads, saving many of To do's answers the owner gave in their own message, and a file from the owner's Chat put into Finance (below). |
+| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document`, `finance_show_question` | Two reads, saving many of To do's answers the owner gave in their own message, a file from the owner's Chat put into Finance, and one of To do's questions shown in the owner's Chat as a card (below). |
 
 `finance_mail_test` runs a mailbox's test run (`assistant/mail-test.ts`, see Mail intake): the mailbox it names, else
 the one Finance reads, else the only one there is; the folders Finance reads of it with their businesses, or for one
 not added yet its suggested folder (all received mail on Gmail, else the inbox) for every business. One call waits up
 to 50 seconds; a run still reading answers how far it got, and a call with its `trialId` waits for the rest.
 
-**Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`; tools in
+**Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`, `show-question.ts`; tools in
 `packages/core/src/contracts/mcp-finance-help.ts`). The tools' descriptions tell the assistant to talk like a colleague,
 in plain words without account numbers, ids or bookkeeping words, and to ask one question at a time. The owner sees no
 document in Chat, so each question says what it is about: who the documents are from, what for, how many, their dates
@@ -3718,7 +3732,9 @@ buttons it offers (`REPLIES:`) each answer the one question asked, never several
   (card payments by the shop their words name) with every payment's id, suppliers waiting for one choice with the
   suggested one (`ownBooks` on a business whose owner keeps the books, where `for_accountant` is “decide later”),
   each payment group with the answer its words make sure of (`sure`: the answer, and what it is for a payroll part,
-  the accountant or an own transfer, `for_accountant: net salary`, `own_transfer: own account`),
+  the accountant or an own transfer, `for_accountant: net salary`, `own_transfer: own account`) and, for money out to
+  a supplier on Whombat's list, the cost category it usually is (`likely`, core's `likelyCostOf`: `hosting` for a
+  domain registrar), a guess for the assistant to ask about, never to save,
   “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns. A question
   about documents comes with the documents: each “Which business?” group with its first 8 documents (oldest first:
   supplier, date, total, invoice number, the business whose account paid it, `about`), who they are from with how
@@ -3767,10 +3783,39 @@ assistant. A card an earlier release asked runs on its yes the same way, without
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
 (`finance.bankAnswerSame`), a payment paired with an invoice (`finance.bankPayItem`) and booking stay the owner's own.
 
+**To do's questions in Chat** (`finance_show_question`, `assistant/show-question.ts`). The digest names the card that
+asks each question (`card`: To do's own key, `questionEntryKind` in `@whombat/core/finance`): a payment group's (a
+payment on its own by its row; none for payments To do asks one by one), a supplier card's while it waits for its first
+choice, a “Which business?” group's or document's, a receipt's (its business's receipts card, its supplier's invoices
+card or its own row) and a setup question's. The tool takes that key and the question in one plain sentence (at most
+300 characters). It finds the question as the owner's newest app reads To do now, for every business: a card on the
+first page of its section (the choices; *before the books* with what needs a look), a row in its section page by page
+(the choices, then what needs a look, then what is ready; five pages of 200 at most each). A supplier's card that has
+its choice, a row nothing settles now (a late customer invoice, a mail still looked up) and *Book all* are no question;
+one not found is refused (`details.code` `not_waiting`: it was answered or changed, read the digest again). Then a
+`direct` Finance command (`financeShowQuestion`, which checks the turn a third time and that the conversation is the
+owner's private Chat with this assistant) posts, as the assistant, a message in the turn's own conversation and thread,
+where its reply goes, with the question as its words and a `FinanceQuestionCard`: the key, and the documents the
+question was about when asked (a group's, a supplier card's, the receipts' or invoices', the documents from before the
+books, a row's own, the one it asks how was paid, the invoice a payment pays; at most 50). At most three such cards a
+turn, counted in the commit; a fourth is refused (`cards_per_turn`). The message queues no turn and tells nobody by
+itself: the turn's reply after it does.
+
+The apps read the question itself live from To do by its key and show it with To do's own card and answers, so a tap
+runs the owner's own command as in To do; each document opens from the card. Once To do no longer holds the key, the
+card shows as answered, its documents still listed. The message is a Finance answer whatever the turn's mark
+(`finance: true`), and a `finance_question` card counts as a Finance card by itself (`financeCard` in
+`runtime/finance-mark.ts`): only the owner's private Chat shows the card. Search leaves it out, and another thread, a
+channel, a member's or an outsiders' turn, a shared link, the desk and a push read only the fixed line, without the
+card. The tool's description tells the assistant to show each question about documents or payments this way, one call
+per question, never to repeat the question in its reply, never to ask the owner to confirm a tap or save it again with
+`finance_propose_answers`, and to end the turn with one short line and the replies *Next questions* and *Enough for
+now*.
+
 **Ask {assistant} to help.** At the top of To do, while something waits and the box speaks session minor 111
 (`FINANCE_ASSISTANT_HELP_MINOR`), a card offers *Ask {assistant} to help* (`AskAssistantTodo.tsx`). It starts a thread
-in the owner's Chat with the first message in their own words (“Can you go through my To do in Finance with me? Ask me
-about a few things at a time.”) and opens it; the owner's message makes it their own Finance turn.
+in the owner's Chat with the first message in their own words (“Can you go through my To do in Finance with me? Show me
+what each question is about.”) and opens it; the owner's message makes it their own Finance turn.
 
 `finance_set_fields` never changes a field the owner set themselves, and each value names one of the dossier's own
 documents and the words there, which must be on its page. A new currency converts the amounts it doesn't give again to
@@ -3906,7 +3951,7 @@ answers ok without a `changeId` and records nothing for Home's Done recently or 
 keeps the chat's title (`mcp/tools.ts`).
 
 **Finance turns.** A turn with what Finance gave back in view runs only Finance's short list (`FINANCE_TURN_TOOL_NAMES`
-in `packages/core/src/contracts/runner-finance.ts`): the 22 Finance tools, `post_message`, `reply_in_thread` and
+in `packages/core/src/contracts/runner-finance.ts`): the 23 Finance tools, `post_message`, `reply_in_thread` and
 `post_card` in its own conversation (the owner's private Chat), `read_conversation`, `search`, and `report_done`,
 `report_change` and `set_chat_title`, which record nothing there. The server checks it in `callTool` (`mcp/server.ts`,
 `mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call,
@@ -4373,7 +4418,24 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   *Back to the list*; below, *Back* (the last skipped card) and *Skip*. The lists are read again after each answer
   (`reviewStep`): a card answered elsewhere leaves, a new one joins at the end. At the end “All done for now” lists what
   is left for later (`reviewLater`: skipped cards with *Go through the skipped ones*, unpaid invoices, documents to
-  arrive, documents still being read).
+  arrive, documents still being read). The walk and the Chat card below read To do through one hook (`reviewLists.ts`,
+  `questionTarget` finds a question by its key) and draw a question through one piece (`ReviewQuestion.tsx`).
+- **A question in Chat** (`finance_question` cards, `features/cards/FinanceQuestionSlot.tsx` and
+  `features/finance/ChatQuestionCard.tsx`): under the assistant's words that ask it, for the owner while Finance is on
+  (`useFinanceStatus`; anyone else, or Finance off, sees the words alone). The card, To do's pieces and Finance's words
+  load with the first one a chat shows. It reads To do as the walk does, over every business, and finds the question by
+  the card's `entry`: while To do holds it, “Finance · To do” and *Open To do* over To do's own card and answers (a
+  supplier's card, a group's card, a payment group, receipts or a supplier's invoices asking how they were paid, the
+  documents before the books, a setup fact, or a row as the walk's card), so a press saves the owner's answer as it
+  would in To do, and a row's offer for the others shows in the card. A row not on the rows read so far is read on for
+  page by page until To do ends. Under it, the documents (`card.dossierIds`, each read with `finance.dossiersGet`):
+  who from (to, for a sale), invoice number, day and amount, the first five and *Show all {n}*; a card that lists its
+  own documents (a group, receipts, a supplier's invoices, the documents before the books) shows only its own list. A
+  document opens over Chat (`Original.tsx`) with *Open in Finance* and *Close*; the To do card's own document links do
+  the same in Chat (`DossierOpenContext`), and a modified click still opens the page. Once To do no longer holds the
+  question (after it was read, not while reading), the card is a locked frame: a tick, *Answered*, and the documents,
+  still opening. While reading, a quiet line; a read that failed, one line with *Try again*; a card shown as it was
+  earlier, its documents only.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
@@ -4736,6 +4798,27 @@ looks the same. A party's payments' card draws its one-press answer by the same 
 `finance.dossiersSameSupplier`, with the invoices' versions; a *Private* offer without them is no card). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
 were answered or skipped, for *Previous* and the count.
 
+The questions screen reads and answers through pieces it shares with Chat (`screens/finance/useFinanceAnswer.ts`):
+`useFinanceQuestionCards` reads To do and the businesses and makes the cards, `useQuickAnswers` adds a payment's quick
+answers once read, and `useFinanceAnswer` sends a button's answer and hands on the offer it brings back; the card itself
+is `QuestionView` (`screens/finance/QuestionView.tsx`).
+
+A Finance question the assistant shows in the owner's Chat (a `finance_question` card, “The assistant”) is drawn under
+its message by `screens/finance/FinanceQuestionChatCard.tsx`, from `ChatItem.financeQuestion` (`data/messages.ts`),
+while the phone shows Finance; elsewhere its words show alone. It reads To do as the questions screen does, unfiltered,
+and `chatQuestionState` (`data/financeChatQuestion.ts`) finds the card whose key is the message's `entry`: drawn with
+`QuestionView` and answered through `useFinanceAnswer`, so a press is the questions screen's own command, with *Open on
+the web* under a card the phone answers in place. An offer to answer the rest the same way takes the question's place in
+the card until it is answered. Under the facts it lists the documents the question is about (`dossierIds`), each read
+with `finance.dossiersGet` and written by `questionDocumentRow` (who it is from, the customer for a sale, its day and
+number, its amount), the first five and “Show all {n}”, each opening its original through the share sheet as Files'
+Finance folder does (`useOpenFinanceDocument`); a card's own list of receipts or invoices that names only those
+documents is left out (`listShownBelow`). A question To do still holds that the phone has no card for (a setup fact,
+documents from before the books start), or a row that may be past To do's first page, says it is answered on the web,
+with *Open on the web*. Once To do no longer holds it, the card is a check and “Answered” with the documents still listed
+and openable; after a press in the card its buttons wait while To do is read again. Loading is one quiet line, a failed
+read one line with *Try again*.
+
 A Finance Inbox item's *Open* goes through `openHref`: while the owner's navigator bridge (`FinanceLinkBridge`) says
 the phone shows Finance, `phoneFinanceUrl` (`navigation/financeLinks.ts`) turns a To do link (`/finance/todo` or
 `/finance/questions`, with a well-formed `admin`, `reason` or `only=bank`) into `whombat://finance/questions?…`, the
@@ -4748,7 +4831,9 @@ estimate aside), and a To do with each kind
 of card the phone answers (a business's four receipts, a party's four payments with a last answer and a shop's card
 payments without one, a payment whose last answer goes first, what the rules booked lately), counted as a box counts it
 (rows, and each payment group as one), its answers changing what it holds. It also answers `me.get` with Mara as the burrow's
-owner, which the rest of the demo world leaves unanswered and Finance needs to know.
+owner, which the rest of the demo world leaves unanswered and Finance needs to know. With it, Mara's Chat has a thread
+where Neo asks which business the documents addressed to her are for, as To do's group card (`fixtures/chatChannel.ts`),
+and each document's read has an original.
 
 ## Tests
 
