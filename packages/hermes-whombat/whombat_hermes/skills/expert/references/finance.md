@@ -123,8 +123,8 @@ books and never pays, files or writes anywhere else.
   with the wages (*Decide later* when the owner keeps the books). Paid during its own month counts for that month.
 - “Why can’t I mark this salary as payroll?” → the payroll answer pays off a payroll run booked in Finance. Where no
   payroll runs in Whombat the accountant books the wages, so a salary goes to the accountant with its month and books
-  itself; where it does, the owner books that month’s run first. Your card says which (`payroll_no_run`: answer
-  for_accountant; `payroll_run_first`, `payroll_more_than_run`: the run comes first).
+  itself; where it does, the owner books that month’s run first. When your card refuses the payroll answer, its
+  reason says which, and the answer to give instead.
 - “What is this deposit in my business’s own name?” → money from an account of the business’s own that isn’t in
   Finance (an investment or savings account): Whombat books it between its own accounts by itself, whatever its words
   say (“Dividend”). Not for an eenmanszaak, where the owner’s private savings look the same; then ask.
