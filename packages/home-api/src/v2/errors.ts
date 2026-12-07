@@ -1,0 +1,141 @@
+/**
+ * Why a call got no answer, in Home API 2. Whombat answers the ones about its own links and tunnels (`not_linked`,
+ * `unreachable`, the joining and invite errors, `tunnel`); the Home box answers the rest inside the sealed session,
+ * where Whombat can't read them. The apps say each in plain words from their catalogs.
+ *
+ * The codes 1.x and 2 share keep 1.x's shape, so a 2.0 answer refusing a 1.x app (`unsupported_version`) reads in
+ * 1.x too.
+ */
+import { z } from 'zod';
+import { DeviceId, Name, Timestamp, ValueId } from '../common.js';
+import { RequestId, ValueRange } from '../control.js';
+import { HomeApiVersion, WhoMustUpdate } from '../version.js';
+import { HomeRole, LinkJob } from './people.js';
+
+export const HOME_ERROR_CODES = [
+  'not_linked',
+  'unreachable',
+  'unsupported_version',
+  'unknown_call',
+  'not_allowed',
+  'not_found',
+  'invalid_input',
+  'job_off',
+  'no_box_waiting',
+  'wrong_letters',
+  'too_many_tries',
+  'already_joined',
+  'waiting_approval',
+  'not_approved',
+  'invite',
+  'removed',
+  'full',
+  'only_owner',
+  'tunnel',
+  'expired',
+  'busy',
+  'home_assistant',
+  'too_big',
+  'import_source',
+  'wrong_recovery_code',
+  'paused',
+  'out_of_range',
+  'not_controllable',
+  'not_confirmed',
+] as const;
+
+export const HomeError = z.discriminatedUnion('code', [
+  /** This Whombat has no link to that Home box (or to any). */
+  z.object({ code: z.literal('not_linked') }),
+  /**
+   * The Home box doesn't answer; `since` is when it last did. The apps keep showing what they had, as of then. With
+   * `device`: the Home box answers, but that device doesn't (1.2's).
+   */
+  z.object({ code: z.literal('unreachable'), since: Timestamp, device: DeviceId.optional() }),
+  /** The other side speaks another major: the Home box's version, and who must update. */
+  z.object({ code: z.literal('unsupported_version'), homeBox: HomeApiVersion, whoMustUpdate: WhoMustUpdate }),
+  /** The answering side doesn't have this call (it speaks an older minor). */
+  z.object({ code: z.literal('unknown_call'), call: z.string().max(64) }),
+  /** The asker's role is less than the call needs; `need` is the least role that may. */
+  z.object({ code: z.literal('not_allowed'), need: HomeRole }),
+  z.object({
+    code: z.literal('not_found'),
+    what: z.enum([
+      'room',
+      'device',
+      'value',
+      'difference',
+      'preview',
+      'backup',
+      'person',
+      'way',
+      'invite',
+      'join',
+      'box',
+      'tunnel',
+    ]),
+  }),
+  /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */
+  z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
+  /** The owner hasn't allowed this Whombat that job. */
+  z.object({ code: z.literal('job_off'), job: LinkJob }),
+  /** Joining: no Home box shows letters on the network, or not the one asked for. */
+  z.object({ code: z.literal('no_box_waiting') }),
+  /** Joining: the letters were wrong; the Home box shows new ones now. */
+  z.object({ code: z.literal('wrong_letters') }),
+  /** Joining: too many wrong tries; the Home box shows letters again at `until`. */
+  z.object({ code: z.literal('too_many_tries'), until: Timestamp }),
+  /** Joining: this way in is on the Home box already. */
+  z.object({ code: z.literal('already_joined') }),
+  /** Joining: the letters were right and the owner hasn't said yes yet; the join lapses at `until`. */
+  z.object({ code: z.literal('waiting_approval'), until: Timestamp }),
+  /** Joining: the owner said no, or didn't answer in time. */
+  z.object({ code: z.literal('not_approved') }),
+  /** An invite that isn't known, ran out, was used, or is for another Home box. */
+  z.object({
+    code: z.literal('invite'),
+    problem: z.enum(['unknown', 'expired', 'used', 'other_box']),
+  }),
+  /** The owner removed this person or this way in. */
+  z.object({ code: z.literal('removed') }),
+  /** The Home box has as many people, ways in, invites or waiting joins as it keeps. */
+  z.object({ code: z.literal('full'), what: z.enum(['people', 'ways', 'invites', 'joins']) }),
+  /** The owner can't leave, be removed or lose their role: there is always one owner. */
+  z.object({ code: z.literal('only_owner') }),
+  /** A sealed tunnel closed, or this Whombat carries as many as it may. */
+  z.object({ code: z.literal('tunnel'), problem: z.enum(['closed', 'too_many']) }),
+  /** A Bring in preview that is too old or was used; read Home Assistant again. */
+  z.object({ code: z.literal('expired') }),
+  /** The Home box is doing this already (bringing in); try again at `until`. */
+  z.object({ code: z.literal('busy'), until: Timestamp }),
+  /** Bring in or Compare: Home Assistant couldn't be read (1.1's problems). */
+  z.object({
+    code: z.literal('home_assistant'),
+    problem: z.enum(['not_connected', 'unreachable', 'refused', 'not_admin', 'no_knx']),
+  }),
+  /** The answer would be bigger than `HOME_MESSAGE_MAX_BYTES` even cut short; the Home box logs it as its own fault. */
+  z.object({ code: z.literal('too_big') }),
+  z.object({
+    code: z.literal('import_source'),
+    /** 2 reads only a zip the admin's app sends; 1.x's GitHub and Whombat uploads are gone. */
+    source: z.enum(['zip']),
+    problem: z.enum(['unreadable', 'not_found', 'too_big', 'no_config']),
+  }),
+  /** Restoring a backup or getting the Home box back: the recovery code doesn't open it; nothing was changed. */
+  z.object({ code: z.literal('wrong_recovery_code') }),
+  /* Control, as 1.2. */
+  /** The owner paused control: nothing was sent. */
+  z.object({ code: z.literal('paused'), since: Timestamp, by: Name.nullable() }),
+  /** The value doesn't fit what may be set; nothing was sent. */
+  z.object({ code: z.literal('out_of_range'), value: ValueId, range: ValueRange }),
+  /** Nothing was sent: the value is only read, this screen doesn't show it, or a door wants the screen unlocked. */
+  z.object({
+    code: z.literal('not_controllable'),
+    value: ValueId,
+    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first']),
+  }),
+  /** It was sent at `sentAt` and the device didn't report it back in time; a live message may still confirm it. */
+  z.object({ code: z.literal('not_confirmed'), request: RequestId, value: ValueId, sentAt: Timestamp }),
+]);
+export type HomeError = z.infer<typeof HomeError>;
+export type HomeErrorCode = HomeError['code'];

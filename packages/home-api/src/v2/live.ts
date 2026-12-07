@@ -1,0 +1,87 @@
+/**
+ * What changes on its own, in Home API 2, and where it goes.
+ *
+ * The Home box's own messages (values, Compare, the box, what changed, a join waiting) go to each person inside their
+ * sealed app session (`live` frames), and to a linked Whombat only for its screens and assistant. Whombat's own
+ * messages go as its realtime event (`HOME_IN_WHOMBAT.event`): that its links changed or one came up or went down, on
+ * the topic of the person the links are for (`me:`), and a tunnel's sealed pieces on that tunnel's topic
+ * (`homebox:<tunnel>`), which only the session that opened it follows. An app skips a kind it doesn't know.
+ */
+import { z } from 'zod';
+import { Timestamp } from '../common.js';
+import { HomeLiveMessage as HomeLive1 } from '../live.js';
+import { PeerIdString } from '../pairing.js';
+import { JoinId } from './people.js';
+import { SealedData, SealedSeq, TunnelClosedWhy, TunnelId } from './tunnel.js';
+
+export {
+  HOME_LIVE_VALUES_MAX,
+  HomeBoxMessageEvent,
+  HomeLiveCarried,
+  type HomeLiveChange,
+  splitLiveValues,
+} from '../live.js';
+
+type Live1Option = (typeof HomeLive1.options)[number];
+/** 1.x's message of this kind, the same schema. */
+function fromV1<K extends 'values' | 'compare' | 'box' | 'control'>(kind: K) {
+  const option = HomeLive1.options.find((o) => o.shape.kind.value === kind);
+  if (!option) throw new Error(`no 1.x live message ${kind}`);
+  return option as Extract<Live1Option, { shape: { kind: z.ZodLiteral<K> } }>;
+}
+
+export const HomeLiveMessage = z.discriminatedUnion('kind', [
+  /** From Whombat: the Home boxes it links for its person changed (joined, removed, jobs): read `boxes` again. */
+  z.object({ kind: z.literal('links') }),
+  /** From Whombat: its link to this Home box came up or went down. */
+  z.object({
+    kind: z.literal('link'),
+    box: PeerIdString,
+    state: z.enum(['connected', 'unreachable']),
+    since: Timestamp,
+  }),
+  /** From Whombat: the Home box's next sealed piece on a tunnel this session opened. */
+  z.object({ kind: z.literal('sealed'), tunnel: TunnelId, seq: SealedSeq, data: SealedData }),
+  /** From Whombat: the tunnel ended. */
+  z.object({ kind: z.literal('sealed_closed'), tunnel: TunnelId, why: TunnelClosedWhy }),
+  /** From the Home box: values, Compare's counts, the box itself and the owner's pause, as in 1.2. */
+  fromV1('values'),
+  fromV1('compare'),
+  fromV1('box'),
+  fromV1('control'),
+  /** From the Home box: something an app shows changed shape; read it again. `you`: this person's role or ways in. */
+  z.object({
+    kind: z.literal('changed'),
+    what: z
+      .array(z.enum(['rooms', 'devices', 'settings', 'people', 'invites', 'joins', 'you']))
+      .min(1)
+      .max(7),
+  }),
+  /** From the Home box, to the owner: someone proved the letters and waits for a yes. */
+  z.object({ kind: z.literal('join_waiting'), join: JoinId, name: z.string().trim().min(1).max(80) }),
+]);
+export type HomeLiveMessage = z.infer<typeof HomeLiveMessage>;
+export type HomeLiveKind = HomeLiveMessage['kind'];
+
+/**
+ * Where each kind goes: Whombat's realtime event on the person's topic (`me`) or the tunnel's (`tunnel`), or the Home
+ * box's sealed session and link (`sealed`), never a topic: Whombat can't read those.
+ */
+export const HOME_LIVE_ROUTE: Record<HomeLiveKind, 'me' | 'tunnel' | 'sealed'> = {
+  links: 'me',
+  link: 'me',
+  sealed: 'tunnel',
+  sealed_closed: 'tunnel',
+  values: 'sealed',
+  compare: 'sealed',
+  box: 'sealed',
+  control: 'sealed',
+  changed: 'sealed',
+  join_waiting: 'sealed',
+};
+
+/** A carried message as an app reads it: null for a kind it doesn't know; throws for a known kind that doesn't fit. */
+export function readHomeLive(message: { kind: string }): HomeLiveMessage | null {
+  if (!Object.hasOwn(HOME_LIVE_ROUTE, message.kind)) return null;
+  return HomeLiveMessage.parse(message);
+}

@@ -5,10 +5,12 @@
   "private": true,
   "type": "module",
   "sideEffects": false,
-  "description": "The Home API: what Whombat's apps, Whombat's box and a paired Home box say to each other. One request, one live message, the link between the boxes and pairing, with examples of each.",
+  "description": "The Home API: what Whombat's apps, Whombat's box and a Home box say to each other. One request, one live message, the link between the boxes, pairing and joining, with examples of each; `./v2` is Home API 2, a Home box shared by several people.",
   "exports": {
     ".": "./src/index.ts",
-    "./examples": "./src/examples.ts"
+    "./examples": "./src/examples.ts",
+    "./v2": "./src/v2/index.ts",
+    "./v2/examples": "./src/v2/examples.ts"
   },
   "files": [
     "dist"
@@ -22,6 +24,14 @@
       "./examples": {
         "types": "./dist/examples.d.ts",
         "default": "./dist/examples.js"
+      },
+      "./v2": {
+        "types": "./dist/v2/index.d.ts",
+        "default": "./dist/v2/index.js"
+      },
+      "./v2/examples": {
+        "types": "./dist/v2/examples.d.ts",
+        "default": "./dist/v2/examples.js"
       }
     }
   },

@@ -24,7 +24,7 @@ the rest of the workspace; this folder holds what isn't TypeScript, and what rel
 | `@whombat/control-contracts` | `.`, `./device`, `./local` | Control API; device-signed API; appliance-local IPC |
 | `@whombat/release` | `.` | Release tuples, integration manifest, update journal, assignments, client bundles and the client channel, compatibility |
 | `@whombat/secure-channel` | `.`, `./node` | Noise XX session over an injected byte stream |
-| `@whombat/home-api` | `.`, `./examples` | The Home API: what the apps, the box and a paired Whombat Home box say to each other, with an example of each |
+| `@whombat/home-api` | `.`, `./examples`, `./v2`, `./v2/examples` | The Home API: what the apps, the box and a Whombat Home box say to each other, with an example of each; `./v2` is Home API 2, a Home box shared by several people |
 | `@whombat/tokens` | `.`, `./tokens.css` | Design tokens: colours, type, radii, shadows, as TS and CSS variables |
 | `@whombat/brand` | `.`, `./react`, `./files` | The marks of Whombat and of the services it connects to |
 
