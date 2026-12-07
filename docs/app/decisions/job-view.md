@@ -1,4 +1,4 @@
-# The job view: a T3 Code job's progress in its thread (AP-7860…AP-7899, AP-8940…AP-8945, AP-9348…AP-9351)
+# The job view: a T3 Code job's progress in its thread (AP-7860…AP-7899, AP-8940…AP-8945, AP-9348…AP-9351, AP-10140)
 
 John, 2026-11-07, later the same day: Code went (Whombat `docs/decisions/one-chat.md` CODE-40, CODE-44); the job view is
 kept and shows in the thread the work was handed over from.
@@ -34,6 +34,14 @@ T3 Code opened a pull request. He agreed to take the track out.
 | AP-9349 | **What T3 Code does now is its latest step** (“changing the code”, “running the tests”, from `Handoff.steps`); `jobDoing` adds only what the box knows for sure: “fixing a failed check” while a check on its pull request failed, “waiting for the checks on #48” once its run ended waiting for them. Never the furthest stage reached. | The step follows the work back and forth; the furthest stage said “running the tests” through half an hour of editing. |
 | AP-9350 | **A Pull request part** (`jobPullRequest`, web `JobDetails`, phone `JobPanel`): once the job has a pull request and until the receipt says it, “PULL REQUEST · #48 · open” (draft, merged, closed) as a link to it, before Changes; on the phone one row at least 48dp / 44pt tall. A screen reader hears “Pull request #48, open”. | Whether it has a pull request and whether that is merged are GitHub's facts: the part of the track that was right. |
 | AP-9351 | **The demo worlds' jobs carry T3 Code's steps** (`@whombat/fixtures`' `jobSteps`, kept apart from `jobFixture` so a world's own steps aren't overwritten by its spread). | So their rows and lines say what each job does without a box. |
+
+## Unified live T3 Code card (John, 2026-12-07)
+
+John, 2026-12-07: a running job drew T3 Code's status line above a separate pill-shaped “Message T3 Code” box and hid what helpers were doing. Replaced with one cohesive live card on web and mobile.
+
+| ID | Decision | Why |
+|---|---|---|
+| AP-10140 | **One unified live T3 Code card** (`apps/web/src/features/messaging/JobView.tsx` `JobCard`, `apps/mobile/src/ui/job.tsx` `JobPanel`): merges the status row and job details into a single card aligned with the thread's avatar column (no floating message pill below a bare status line, and no duplicate bar on mobile). Shows model badge, live clock, subtle Open link (prominent solid “Open in T3 Code” only when a permission waits, never a fake Approve button, AP-8952), live commentary and project/branch/finish-line pills, active helpers with maker colors and elapsed times, pre-PR edited files, Approve & build / Request changes for a waiting plan, full question answering (single, multi-select, free-text, multi-question), live queue controls (Send now, Edit, Cancel), expandable remote Activity drawer, inline Message composer (steer, queue, restart, attachments on web), quiet Stop with confirmation, and Switch model (`DelegationAiMenu` / `DelegationAiSheet`). | One calm, glanceable surface for running coding work with full control on web and phone, including away from LAN. |
 
 ## The first build, in Code
 
