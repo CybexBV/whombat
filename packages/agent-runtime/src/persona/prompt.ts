@@ -420,7 +420,7 @@ export function settingCardLine(person: string, card: Pick<GuideCard, 'title' | 
     case 'started':
       return `${person} typed what your card ${title} asked for and the change has started; it finishes by itself. Say in one short line that it is on its way, and read the setting again only if what comes next needs it.`;
     case 'failed':
-      return `${person} typed what your card ${title} asked for, but the change didn’t go through${a.settingRefusal ? ` (${a.settingRefusal})` : ''}. Say in one short line what went wrong and what they can do.`;
+      return `${person} typed what your card ${title} asked for, but the change didn’t go through${a.settingRefusal ? ` (${defuseDelimiters(a.settingRefusal)})` : ''}. Say in one short line what went wrong and what they can do.`;
     default:
       return `${person} said no to your card ${title}: nothing changed. Carry on without it.`;
   }

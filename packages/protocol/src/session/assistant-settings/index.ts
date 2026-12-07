@@ -73,6 +73,12 @@ export const PEOPLE_ONLY_OPS: readonly (string | RegExp)[] = [
   'vault.setTotp',
   'vault.replaceSshKey',
   'vault.trustSshHostKey',
+  // A first check turns an entry's tools on, or trusts a server's key on first contact.
+  'vault.check',
+  'vault.checkSshServer',
+  // Whether updates wait for the owner, and their yes to one (ask-before-updating.md).
+  'appliance.update.ask',
+  'appliance.update.install',
   'backups.restore',
   'backup.restore',
   'backup.adopt',

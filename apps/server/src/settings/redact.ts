@@ -5,10 +5,10 @@
  * one: the person opens them where they are, on the page.
  */
 
-/** Ops whose answers hold such addresses, and the key each address is under. */
+/** Ops whose answers hold such addresses (Tailscale's status is part of `reach.get` too), and the key it is under. */
 const HIDDEN: readonly [ops: RegExp, key: string][] = [
   [/^shares\./, 'url'],
-  [/^host\.tailscale(\.|$)/, 'loginUrl'],
+  [/^(host\.tailscale(\..+)?|reach\.get)$/, 'loginUrl'],
 ];
 
 /** A copy without every `key` key, at any depth. */

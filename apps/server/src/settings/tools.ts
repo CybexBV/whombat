@@ -74,6 +74,8 @@ export const SETTINGS_TOOL_TEXT = {
   tooLong: 'That input is too long to put on a card.',
   noConnection: 'There is no such connection here. Read connections.list for its id.',
   tooManyParts: `That sets more parts than one card shows (${PREVIEW_LINES}). Set the ones that matter most now, and the rest in a second change. Nothing ran and nobody was asked.`,
+  nothingTyped:
+    'With that input there is nothing for the person to type (give the part it goes in, such as a new model’s draft). Nothing ran.',
   typedInChannel:
     'Others can see this conversation, so no card to type a secret goes here. Ask the person to ask you in their own Chat.',
 } as const;
@@ -441,10 +443,12 @@ async function askTyped(
       bound: { [row.id]: callTarget(row) },
     };
   }
+  const parts = typedFor(op, typed, full);
+  if (!Object.keys(parts).length) return failed('invalid', SETTINGS_TOOL_TEXT.nothingTyped);
   const card = typedCard({
     op,
     input: full,
-    typed: typedFor(op, typed, full),
+    typed: parts,
     agent: who.agent,
     locale: who.locale,
     ...(named ?? {}),

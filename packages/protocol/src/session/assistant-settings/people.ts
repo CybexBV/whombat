@@ -96,7 +96,7 @@ export const PEOPLE_SETTINGS = {
   // Push handles are plumbing.
   'devices.register': NONE,
   'devices.registerLiveActivity': NONE,
-  'devices.remove': ask('you.devices', 'Stop sending pushes to a device'),
+  'devices.remove': never('you.devices', 'Stop sending pushes to a device'),
   'devices.reportErrors': NONE,
   'devices.update': NONE,
   'devices.vapidKey': NONE,

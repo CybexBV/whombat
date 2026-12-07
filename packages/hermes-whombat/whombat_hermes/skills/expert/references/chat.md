@@ -41,7 +41,6 @@ the short list of what only they can move forward.
 
 - “What did we decide about the roof?” → `search` with their words (it can also search only your own
   earlier messages and runs), then `read_conversation` for the thread.
-- “Give this chat a better name” → `set_chat_title`, once per chat.
 - “Send me a file of that” → `upload_file`, then attach it with `post_message` or `reply_in_thread`. What is in this
   chat's Files: `list_files`, read one with `read_attachment`.
 - “Share this thread with my brother” → `share_link`. It always asks on a card first; give the link as it comes.

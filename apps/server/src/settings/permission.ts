@@ -43,12 +43,12 @@ function grantsOf(input: Record<string, unknown>): GrantIn[] | null {
 /** A scope in a stable form, to tell whether two are the same. */
 function scopeKey(scope: KeyScope | undefined): string {
   if (!scope) return '';
-  return JSON.stringify(
-    Object.entries(scope)
-      .filter(([, v]) => Array.isArray(v) && v.length)
-      .map(([k, v]) => [k, [...(v as string[])].sort()])
-      .sort(),
-  );
+  const parts = Object.entries(scope)
+    .filter(([, v]) => Array.isArray(v) && v.length)
+    .map(([k, v]) => [k, [...(v as string[])].sort()])
+    .sort();
+  // Holding everywhere reads the same with no scope at all or an empty one.
+  return parts.length ? JSON.stringify(parts) : '';
 }
 
 /** “ (only web, docs)”: where a key holds, in the line's words; nothing when it holds everywhere. */
@@ -159,10 +159,11 @@ export async function permissionChange(
     if (lines.length > LINES_MAX) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX) };
     // Only the keys the card shows are kept: one named as it is now would be put back on the yes, though the person
     // changed it while the card waited and the card never said so.
-    const moved = given.filter((g) => {
-      const was = before.get(g.keyId);
-      const now = after.get(g.keyId);
-      return !was || !now || was.tier !== now.tier || scopeKey(was.scope) !== scopeKey(now.scope);
+    const unset: Held = { tier: 'cannot' };
+    const moved = [...new Map(given.map((g) => [g.keyId, g])).values()].filter((g) => {
+      const was = before.get(g.keyId) ?? unset;
+      const now = after.get(g.keyId) ?? unset;
+      return isKeyId(g.keyId) && (was.tier !== now.tier || scopeKey(was.scope) !== scopeKey(now.scope));
     });
     const body = { ...(input.body as Record<string, unknown>), grants: moved };
     return { input: { ...input, body }, lines };
@@ -214,7 +215,9 @@ export async function permissionChange(
       .select({ name: vaultEntries.name })
       .from(vaultEntries)
       .where(and(eq(vaultEntries.id, params.entryId), eq(vaultEntries.burrowId, args.burrowId)));
-    const name = `Vault: ${row?.name ?? params.entryId}${params.tool ? ` · ${params.tool}` : ''}`;
+    const name = tServer(locale, 'settings.permission.vault', {
+      name: `${row?.name ?? params.entryId}${params.tool ? ` · ${params.tool}` : ''}`,
+    });
     return withRest(input, name);
   }
   return null;

@@ -95,7 +95,7 @@ function endpointDevice(e: EndpointFacts, timeZone: string, linkOn: boolean): No
   const [pushes, via] =
     e.platform === 'cli'
       ? [false, words.never]
-      : !linkOn && (e.boxPush || e.accountPush)
+      : !linkOn && (e.boxPush || e.accountPush || e.boxToken)
         ? [false, words.linkOff]
         : e.boxPush
           ? [true, words.link]

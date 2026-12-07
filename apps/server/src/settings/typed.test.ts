@@ -6,6 +6,7 @@ import { outputForAssistant } from './redact';
 import {
   answerTypedSetting,
   howItWent,
+  refusedKinds,
   TYPED_DECLINE,
   TYPED_FORM,
   typedCard,
@@ -64,7 +65,17 @@ describe('a typed setting’s card', () => {
     ]);
     expect(parts('sftp:nas.example.com:/backups').sort()).toEqual(['adoptPassword', 'sftpHostKey']);
     expect(parts('disk:')).toEqual(['adoptPassword']);
-    expect(typedFor('host.wifi.join', wifi, {})).toBe(wifi);
+    expect(typedFor('host.wifi.join', wifi, {})).toEqual(wifi);
+    // A password sign-in needs its password; testing the saved model has nothing to type.
+    const install = assistantSetting('hosts.startInstall').typed ?? {};
+    expect(typedFor('hosts.startInstall', install, { body: { auth: { kind: 'password' } } })).toEqual({
+      'body.auth.password': { field: 'password' },
+    });
+    const test = assistantSetting('burrows.testLocalModel').typed ?? {};
+    expect(typedFor('burrows.testLocalModel', test, { body: {} })).toEqual({});
+    expect(Object.keys(typedFor('burrows.testLocalModel', test, { body: { draft: {} } }))).toEqual([
+      'body.draft.apiKey',
+    ]);
   });
 
   it('has a form with one hidden field per typed part, Not now, and the op to run', () => {
@@ -108,6 +119,7 @@ describe('how a typed setting went', () => {
   it('reads a check that didn’t pass, a wrong key or password, and a network change still going', () => {
     expect(howItWent({ webSearch: { check: { state: 'ok' } } })).toBe('done');
     expect(howItWent({ localModel: { check: { state: 'unreachable' } } })).toBe('failed');
+    expect(howItWent({ localModel: { check: { state: 'refused' } } })).toBe('wrong');
     expect(howItWent({ check: { state: 'invalid_key' } })).toBe('wrong');
     expect(howItWent({ change: { phase: 'applying' } })).toBe('started');
     expect(howItWent({ change: { phase: 'failed', failure: 'wrong_password' } })).toBe('wrong');
@@ -115,6 +127,17 @@ describe('how a typed setting went', () => {
     expect(howItWent({ change: { phase: 'committed' } })).toBe('done');
     expect(howItWent({ id: 'hin_1', state: 'connecting' })).toBe('started');
     expect(howItWent(null)).toBe('done');
+  });
+});
+
+describe('a refusal that says what was typed wrong', () => {
+  it('names the part by its code: a screen’s code, an easy PIN, a token or code turned away', () => {
+    expect(refusedKinds({ code: 'wrong_code', triesLeft: 2 })).toEqual(['screenCode']);
+    expect(refusedKinds({ code: 'easy_pin' })).toEqual(['pin']);
+    expect(refusedKinds({ code: 'check_failed', status: 401 })).toEqual(['token']);
+    expect(refusedKinds({ code: 'check_failed', status: 502 })).toEqual([]);
+    expect(refusedKinds({ code: 'sign_in_refused', reason: 'code' })).toEqual(['oneTimeCode']);
+    expect(refusedKinds(undefined)).toEqual([]);
   });
 });
 
@@ -127,5 +150,6 @@ describe('what the assistant reads of an answer', () => {
     const tailscale = { state: 'needs_sign_in', loginUrl: 'https://login.tailscale.com/a/x1' };
     expect(outputForAssistant('host.tailscale.signIn', tailscale)).toEqual({ state: 'needs_sign_in' });
     expect(outputForAssistant('host.tailscale', tailscale)).toEqual({ state: 'needs_sign_in' });
+    expect(outputForAssistant('reach.get', { tailscale })).toEqual({ tailscale: { state: 'needs_sign_in' } });
   });
 });

@@ -99,18 +99,36 @@ const BACKUP_PARTS: readonly [prefix: string, parts: readonly string[]][] = [
 ];
 
 /**
- * The parts the card asks for with this input: all of them, except that a backup place asks only for what its kind of
- * place signs in with (and the backups' password, when it joins one that is there already).
+ * The parts the card asks for with this input: a backup place asks only for what its kind of place signs in with (and
+ * the backups' password, when it joins one that is there already); a server's sign-in with a password needs it; an
+ * optional part whose place isn't in the input (testing the saved model, not a new one) isn't asked for.
  */
 export function typedFor(
   op: string,
   typed: Readonly<Record<string, TypedPart>>,
   input: Record<string, unknown>,
 ): Readonly<Record<string, TypedPart>> {
-  if (op !== 'backup.configureDestination') return typed;
-  const repository = typeof input.repository === 'string' ? input.repository : '';
-  const own = BACKUP_PARTS.find(([prefix]) => repository.startsWith(prefix))?.[1] ?? [];
-  return Object.fromEntries(Object.entries(typed).filter(([p]) => p === 'adoptPassword' || own.includes(p)));
+  if (op === 'backup.configureDestination') {
+    const repository = typeof input.repository === 'string' ? input.repository : '';
+    const own = BACKUP_PARTS.find(([prefix]) => repository.startsWith(prefix))?.[1] ?? [];
+    return Object.fromEntries(
+      Object.entries(typed).filter(([p]) => p === 'adoptPassword' || own.includes(p)),
+    );
+  }
+  const auth = (input.body as { auth?: { kind?: unknown } } | undefined)?.auth;
+  if (op === 'hosts.startInstall' && auth?.kind === 'password')
+    return { 'body.auth.password': { field: 'password' } };
+  return Object.fromEntries(Object.entries(typed).filter(([p, part]) => !part.optional || placeOf(input, p)));
+}
+
+/** Whether the object a path's last part goes in is in the input already. */
+function placeOf(input: Record<string, unknown>, path: string): boolean {
+  let at: unknown = input;
+  for (const key of path.split('.').slice(0, -1)) {
+    if (!at || typeof at !== 'object' || Array.isArray(at)) return false;
+    at = (at as Record<string, unknown>)[key];
+  }
+  return !!at && typeof at === 'object' && !Array.isArray(at);
 }
 
 /** The card for a typed setting: the change in Whombat's words, a form for what the person types, and Not now. */
@@ -247,7 +265,9 @@ export function howItWent(output: unknown): 'done' | 'started' | 'failed' | 'wro
   const o = (output ?? {}) as Record<string, { check?: { state?: unknown } } & Record<string, unknown>>;
   const checks = [o.check, o.localModel?.check, o.webSearch?.check] as ({ state?: unknown } | undefined)[];
   const check = checks.find((c) => c && typeof c.state === 'string');
-  if (check && check.state !== 'ok') return check.state === 'invalid_key' ? 'wrong' : 'failed';
+  // A key the service turned away (Brave's `invalid_key`, a model's 401 or 403 `refused`) is typed again.
+  if (check && check.state !== 'ok')
+    return check.state === 'invalid_key' || check.state === 'refused' ? 'wrong' : 'failed';
   const change = o.change as { phase?: unknown; failure?: unknown } | undefined;
   if (change && typeof change.phase === 'string') {
     if (change.failure === 'wrong_password') return 'wrong';
@@ -258,6 +278,16 @@ export function howItWent(output: unknown): 'done' | 'started' | 'failed' | 'wro
   // A server's install answers as it starts connecting; how it ends comes later.
   if ((o as { state?: unknown }).state === 'connecting') return 'started';
   return 'done';
+}
+
+/** The kinds of typed part a refusal's code says were wrong: a screen's code, an easy PIN, a token or code turned away. */
+export function refusedKinds(details: unknown): string[] {
+  const d = (details ?? {}) as { code?: unknown; status?: unknown; reason?: unknown };
+  if (d.code === 'wrong_code') return ['screenCode'];
+  if (d.code === 'easy_pin') return ['pin'];
+  if (d.code === 'sign_in_refused') return d.reason === 'code' ? ['oneTimeCode'] : ['token'];
+  if (d.code === 'check_failed' && (d.status === 401 || d.status === 403)) return ['token'];
+  return [];
 }
 
 /** Parts kept exactly as typed: a password may start or end with a space. */
@@ -376,12 +406,19 @@ export async function answerTypedSetting(
       label: tServer(locale, went === 'started' ? 'settings.typed.started' : 'settings.typed.done'),
     };
   }
-  // A typed part the op refused (a Wi-Fi password too short, a code that doesn't fit): the person types it again. An op
-  // names the field by its whole path or only its last part (`apiKey` for `body.apiKey`).
-  const wrong = ask.fields.filter((f) =>
-    Object.keys(answer.fields ?? {}).some(
-      (k) => k === f.path || k.endsWith(`.${f.path}`) || f.path.endsWith(`.${k}`),
-    ),
+  // A typed part the op refused (a Wi-Fi password too short, a code that doesn't fit, a token the service turned away):
+  // the person types it again. An op names the field by its whole path or only its last part (`apiKey` for
+  // `body.apiKey`), or says by its code which kind of part was wrong; a bare “not valid” on a card of one part is that
+  // part.
+  const kinds = refusedKinds(answer.details);
+  const lone = answer.code === 'validation_failed' && !answer.fields && ask.fields.length === 1;
+  const wrong = ask.fields.filter(
+    (f) =>
+      lone ||
+      kinds.includes(typedParts[f.path]?.field ?? '') ||
+      Object.keys(answer.fields ?? {}).some(
+        (k) => k === f.path || k.endsWith(`.${f.path}`) || f.path.endsWith(`.${k}`),
+      ),
   );
   const refusal = scrub(answer.message, typed);
   if (wrong.length)

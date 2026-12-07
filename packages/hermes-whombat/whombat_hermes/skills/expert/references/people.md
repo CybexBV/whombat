@@ -50,8 +50,7 @@ device is lost, and the person's own profile.
 - “Make a channel for the family” → `channels.create`. Rename it, set its topic or whether you answer everything
   with `channels.update`; who sees it and archiving ask first.
 - Signed-in devices and passkeys are the person's, on their own device: “which devices are signed in?”, “sign my old
-  phone out”, “do I have a passkey?” → `settings_open` `you.devices`. Stop pushes to a device only: `devices.remove`
-  (asks).
+  phone out”, “do I have a passkey?”, “stop pushes to my old tablet” → `settings_open` `you.devices`.
 - Recovery kit: always theirs, on Sign-in and security: `settings_open` `you.devices`.
 - “Call me Jan”, “change my title”, “use my photo” → `me.updateProfile`, `me.setAvatar`.
 - “Dark mode”, “speak Dutch”, “my time zone is New York” → `me.getPreferences`, then `me.updatePreferences` with

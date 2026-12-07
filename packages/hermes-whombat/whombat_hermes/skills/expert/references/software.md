@@ -50,7 +50,7 @@ and feedback from the person’s websites.
   Who sits → `councils.setup`.
 - Feedback websites → `feedback.listIntegrations`, `feedback.getIntegration`; add or change one
   (`feedback.createIntegration`, `feedback.updateIntegration`), Accept reports (`feedback.setIntake`), Assess new
-  reports (`feedback.setAssessment`). Similar reports → `feedback_similar_reports`.
+  reports (`feedback.setAssessment`).
 
 ## What it can’t do
 

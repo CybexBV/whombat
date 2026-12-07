@@ -43,8 +43,8 @@ and emails.
 - “Don't disturb me until 3”, “quiet hours from 23:00”, “daily email instead”, “hide the message text” →
   `settings_read` `me.getPreferences` first: `me.updatePreferences` replaces all their notification settings at once,
   so send everything back with only the asked part changed.
-- “Stop pushes to my old tablet” → `settings_change` `devices.remove` (a card asks them). To sign it out completely,
-  see people.md.
+- “Stop pushes to my old tablet” → they turn notifications off in that device's app, or sign it out on Sign-in and
+  security (`settings_open` `you.devices`).
 - “Email me when Whombat goes offline”, “send my emails through Link” → `settings_change` `link.mail.set`; it always
   asks.
 - Turning on pushes on a phone or in a browser needs the person's own tap on that device: say where, and offer

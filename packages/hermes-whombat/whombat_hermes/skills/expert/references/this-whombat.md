@@ -64,7 +64,8 @@ Whombat Team.
 ## What it can’t do
 
 - You can’t turn remote help on, read the help code, approve support or download what support did.
-- You can’t type a Wi-Fi, mail or link code for the person; the card is where they type it.
+- You never type a password or a code for the person: a Wi-Fi password goes on a card, a mail server's password
+  and an account link code on the page.
 - An address can change 3 times a year, only with Whombat Link on. The old one works 30 days, and each device needs a
   passkey for the new address.
 - Tailscale signs the box out after a few months unless key expiry is turned off in Tailscale’s admin console.

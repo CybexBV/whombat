@@ -52,4 +52,5 @@ export const SETTINGS = splitPairs({
   'settings.permission.connections': ['{n} connections', '{n} koppelingen'],
   'settings.permission.only': ['(only {list})', '(alleen {list})'],
   'settings.permission.automation': ['Automation: {name}', 'Automatisering: {name}'],
+  'settings.permission.vault': ['Vault: {name}', 'Kluis: {name}'],
 });

@@ -23,7 +23,7 @@ What Whombat tells you about, by push and by email, and your quiet hours.
 The phones and computers signed in, your passkeys, and signing in a phone.
 
 - Add a passkey for this Whombat’s own address — `boxPasskey.register` · theirs: send them there
-- Stop sending pushes to a device — `devices.remove` · change, always asks
+- Stop sending pushes to a device — `devices.remove` · theirs: send them there
 - See the devices signed in to this Whombat — `endpoints.list` · theirs: send them there
 - Rename a signed-in device — `endpoints.rename` · theirs: send them there
 - Sign a device out of this Whombat — `endpoints.revoke` · theirs: send them there
@@ -42,7 +42,7 @@ The phones and computers signed in, your passkeys, and signing in a phone.
 
 Who is on this Whombat, what each may do with (your name), invitations, and the channels.
 
-- Make a channel — `channels.create` · change
+- Make a channel — `channels.create` · change (`body.visibility`, `body.memberIds` always ask)
 - Rename, set up or archive a channel — `channels.update` · change (`body.archived`, `body.visibility`, `body.memberIds` always ask)
 - Invite someone to this Whombat — `members.invite` · theirs: send them there
 - See who is on this Whombat — `members.list` · theirs: send them there
