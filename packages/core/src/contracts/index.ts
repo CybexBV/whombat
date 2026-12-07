@@ -116,6 +116,7 @@ export * from './finance-pays-item.js';
 export * from './finance-receipts.js';
 export * from './finance-same-supplier.js';
 export * from './finance-same-way.js';
+export * from './finance-standing.js';
 export * from './finance-supplier-choice.js';
 export * from './finance-todo.js';
 export * from './finance-uploads.js';

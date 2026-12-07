@@ -95,8 +95,17 @@ export const FinancePaymentHint = z.object({
 });
 export type FinancePaymentHint = z.infer<typeof FinancePaymentHint>;
 
-/** How many payments the owner's rules booked lately, and the day of the first of them (To do's quiet line). */
-export const FinanceRuleBooked = z.object({ count: Count, since: FinanceDate });
+/**
+ * How many payments Whombat booked by itself lately, and the day of the first of them (To do's quiet line): the owner's
+ * rules' bookings, from FINANCE_SURE_PAIRS_MINOR the payments it paired with their invoice, `paired` of `count`, and
+ * from FINANCE_SURE_TAXES_MINOR the tax payments it booked on their sure answer, `sure` of `count`.
+ */
+export const FinanceRuleBooked = z.object({
+  count: Count,
+  since: FinanceDate,
+  paired: Count.optional(),
+  sure: Count.optional(),
+});
 export type FinanceRuleBooked = z.infer<typeof FinanceRuleBooked>;
 
 /** The VAT rate the owner names for a customer's payment whose invoice isn't in Whombat, or that they don't know. */

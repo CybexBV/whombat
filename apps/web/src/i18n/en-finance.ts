@@ -10,6 +10,7 @@ import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_GROUPS } from './en-finance-groups';
 import { EN_FINANCE_GUESSES } from './en-finance-guesses';
 import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
+import { EN_FINANCE_INVOICE_GROUPS } from './en-finance-invoice-groups';
 import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_MONEY_PICTURE } from './en-finance-money-picture';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
@@ -1281,6 +1282,8 @@ export const EN_FINANCE = {
   'fin.bank.origin.edited': 'Changed by hand',
   'fin.bank.origin.match': 'Pays invoice {number}',
   'fin.bank.origin.matchNoNumber': 'Matched to an open invoice',
+  'fin.bank.origin.paired': 'Paired with invoice {number} by Whombat',
+  'fin.bank.origin.pairedNoNumber': 'Paired with its invoice by Whombat',
   'fin.bank.origin.bank_fee': 'Bank costs',
   'fin.bank.origin.own_transfer': 'Between my own accounts',
   'fin.bank.origin.fallback': 'Needs an account',
@@ -1405,4 +1408,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_START,
   ...EN_FINANCE_ASSISTANT,
   ...EN_FINANCE_GUESSES,
+  ...EN_FINANCE_INVOICE_GROUPS,
 } as const;

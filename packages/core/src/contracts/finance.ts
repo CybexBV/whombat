@@ -99,6 +99,7 @@ import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { FinanceSameSupplier, financeSameSupplierEndpoints } from './finance-same-supplier.js';
 import { financeSameWayEndpoints } from './finance-same-way.js';
+import { FinanceDossierItem } from './finance-standing.js';
 import { financeSupplierChoiceEndpoints } from './finance-supplier-choice.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
@@ -545,6 +546,8 @@ export const FinanceDossierAnswer = z.object({
    * `FINANCE_SUPPLIER_HINT_MINOR`.
    */
   supplierHint: FinanceSupplierHint.optional(),
+  /** A booked invoice's or receipt's money, for the sentence at the top of its page (from minor 114). */
+  item: FinanceDossierItem.optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 

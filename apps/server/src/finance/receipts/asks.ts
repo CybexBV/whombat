@@ -18,7 +18,9 @@
  * docs/decisions/finance.md, receipts with their payment, and own money.
  */
 import {
+  FINANCE_INVOICE_GROUPS_MAX,
   FINANCE_RECEIPT_GROUP_MAX,
+  type FinanceInvoiceGroup,
   type FinanceItemAsk,
   type FinanceItemPaidBy,
   type FinanceReceiptFacts,
@@ -60,6 +62,7 @@ import { uniqueOpenRoleAccount } from '../booking/answers';
 import { type OpenItemRow, openItems, type PostingBounds, postingBounds } from '../booking/facts';
 import { computeCanPaysItem } from '../booking/pays-item';
 import { itemReservationKey, loadItemReservations } from '../booking/reservations';
+import { readsFinanceDocumentGuesses, readsFinanceDocumentStanding } from '../views';
 import { ownMoneyAccount } from './accounts';
 import { lineHolders } from './holds';
 
@@ -318,6 +321,58 @@ function receiptOf(dossier: {
 }
 
 /**
+ * How the owner said an item was paid: *Business card* on its question (or *Later*, which says nothing), else what its
+ * receipt's form says.
+ */
+function ownerSaid(
+  wait: { paidBy: 'card' | null } | undefined,
+  dossier: { kind: string; receipt: FinanceReceiptFacts | null } | undefined,
+): ReceiptPaidWith | null {
+  if (wait) return wait.paidBy === 'card' ? 'card' : null;
+  return (dossier && receiptOf(dossier)?.paidWith) ?? null;
+}
+
+/**
+ * The booked receipts among `items` the owner said the business's card paid, as `<business>\0<item>`: their card
+ * payment pairs with them as an invoice's does (`todo-pairs.ts`), never one paid with own money, cash or not said.
+ */
+export async function cardPaidReceipts(
+  db: Reader,
+  items: readonly Pick<OpenItemRow, 'administrationId' | 'itemRef' | 'dossierId' | 'documentKind'>[],
+): Promise<Set<string>> {
+  const receipts = items.filter((i) => i.documentKind === 'receipt' && i.dossierId !== null);
+  if (receipts.length === 0) return new Set();
+  const [waits, dossiers] = await Promise.all([
+    db
+      .select({
+        adminId: financeItemWaits.adminId,
+        itemRef: financeItemWaits.itemRef,
+        paidBy: financeItemWaits.paidBy,
+      })
+      .from(financeItemWaits)
+      .where(inArray(financeItemWaits.adminId, [...new Set(receipts.map((i) => i.administrationId))])),
+    db
+      .select({
+        id: financeDossiers.id,
+        kind: financeDossiers.kind,
+        status: financeDossiers.status,
+        receipt: financeDossiers.receipt,
+      })
+      .from(financeDossiers)
+      .where(inArray(financeDossiers.id, [...new Set(receipts.map((i) => i.dossierId as string))])),
+  ]);
+  const waitOf = new Map(waits.map((w) => [`${w.adminId}\0${w.itemRef}`, w]));
+  const dossierOf = new Map(dossiers.map((d) => [d.id, d]));
+  const out = new Set<string>();
+  for (const item of receipts) {
+    const key = `${item.administrationId}\0${item.itemRef}`;
+    const dossier = dossierOf.get(item.dossierId as string);
+    if (dossier?.status === 'booked' && ownerSaid(waitOf.get(key), dossier) === 'card') out.add(key);
+  }
+  return out;
+}
+
+/**
  * The open receipts and purchase invoices that ask now (see the header), in every business of the box (To do scopes
  * them) or as `filter` says.
  */
@@ -402,6 +457,8 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
     /** Waiting for the card payment until this day: a line up to it may be the payment. */
     cardUntil: string | null;
     pointOnly: boolean;
+    /** The last day the business's statements cover from the document's day; null without statements. */
+    through: string | null;
   }[] = [];
   for (const item of items) {
     const admin = adminOf.get(item.administrationId);
@@ -416,8 +473,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
     const documentDate = item.documentDate ?? item.entryDate;
     const coverage = statementsCover(cover.get(item.administrationId) ?? [], documentDate);
     const wait = waitOf.get(`${item.administrationId}\0${item.itemRef}`);
-    const typedWith = dossier ? receiptOf(dossier)?.paidWith : undefined;
-    const said: ReceiptPaidWith | null = wait?.paidBy === 'card' ? 'card' : wait ? null : (typedWith ?? null);
+    const said = ownerSaid(wait, dossier);
     // A card payment is waited for until the day *Business card* set, or the card day a receipt typed with it has.
     const cardUntil =
       said !== 'card'
@@ -441,6 +497,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
       said,
       cardUntil,
       pointOnly: !asks,
+      through: coverage?.through ?? null,
     });
   }
   if (asking.length === 0) return [];
@@ -546,7 +603,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
   const lineOf = new Map(lines.map((l) => [l.id, l]));
 
   const found = asking.flatMap(
-    ({ item, open, documentDate, covered, unbounded, until, said, pointOnly }, i) => {
+    ({ item, open, documentDate, covered, unbounded, until, said, pointOnly, through }, i) => {
       const admin = adminOf.get(item.administrationId) as (typeof admins)[number];
       const entryDate = memorialDay(documentDate, bounds.get(item.administrationId));
       const chart = accounts.filter((a) => a.adminId === item.administrationId);
@@ -579,6 +636,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
         putOff: until !== null && !pointOnly,
         paidBy,
         ...(said ? { said } : {}),
+        ...(through ? { statementsThrough: through } : {}),
       };
       const one: ItemAskFound = {
         place: {
@@ -634,10 +692,17 @@ export async function claimedLines(
   return found;
 }
 
-/** An item's question as an app from before *Business card* reads it: without what the owner said. */
-export function withoutSaid(ask: FinanceItemAsk): FinanceItemAsk {
-  const { said: _, ...rest } = ask;
-  return rest;
+/**
+ * An item's question as an app reads it: from before *Business card* without what the owner said, and from before the
+ * page's plain sentence without the statements' last day.
+ */
+export function askForMinor(ask: FinanceItemAsk, minor: number | undefined): FinanceItemAsk {
+  const { said, statementsThrough, ...rest } = ask;
+  return {
+    ...rest,
+    ...(said && readsFinanceDocumentGuesses(minor) ? { said } : {}),
+    ...(statementsThrough && readsFinanceDocumentStanding(minor) ? { statementsThrough } : {}),
+  };
 }
 
 /**
@@ -662,4 +727,67 @@ export function receiptGroupsOf(found: readonly ItemAskFound[]): FinanceReceiptG
     const receipts = sorted.slice(0, FINANCE_RECEIPT_GROUP_MAX).map((f) => f.ask);
     return [{ administrationId, count: receipts.length, receipts }];
   });
+}
+
+/** Oldest first, by the document's day, then by dossier: the order a group's card lists its documents in. */
+const oldestFirst = (a: ItemAskFound, b: ItemAskFound) =>
+  (a.place.date ?? '').localeCompare(b.place.date ?? '') || a.ask.dossierId.localeCompare(b.ask.dossierId);
+
+/**
+ * A supplier's booked invoices that ask how they were paid, one group per supplier and business with two or more, oldest
+ * first: what one answer can settle together, as the receipts' groups are (`receiptGroupsOf`). The supplier is the one
+ * the invoice's document is from. An invoice a bank line may pay keeps its own row (it is paired, not answered), and so
+ * does one whose document names no supplier. The groups that settle the most come first.
+ */
+export async function invoiceGroupsOf(
+  db: Reader,
+  found: readonly ItemAskFound[],
+): Promise<FinanceInvoiceGroup[]> {
+  const invoices = found.filter(
+    (f) => f.place.administrationId && f.ask.documentKind === 'purchase_invoice' && !f.ask.paidBy,
+  );
+  if (invoices.length < 2) return [];
+  const suppliers = await db
+    .select({ id: financeDossiers.id, counterpartyId: financeDossiers.counterpartyId })
+    .from(financeDossiers)
+    .where(
+      inArray(
+        financeDossiers.id,
+        invoices.map((f) => f.ask.dossierId),
+      ),
+    );
+  const supplierOf = new Map(suppliers.map((d) => [d.id, d.counterpartyId]));
+  const bySupplier = new Map<
+    string,
+    { administrationId: string; counterpartyId: string; list: ItemAskFound[] }
+  >();
+  for (const f of invoices) {
+    const counterpartyId = supplierOf.get(f.ask.dossierId);
+    const administrationId = f.place.administrationId;
+    if (!counterpartyId || !administrationId) continue;
+    const key = `${administrationId}|${counterpartyId}`;
+    const held = bySupplier.get(key) ?? { administrationId, counterpartyId, list: [] };
+    held.list.push(f);
+    bySupplier.set(key, held);
+  }
+  return [...bySupplier.values()]
+    .flatMap(({ administrationId, counterpartyId, list }) => {
+      if (list.length < 2) return [];
+      // The card counts the invoices it lists: those past the bound stay rows of their own, counted there.
+      const invoices = [...list]
+        .sort(oldestFirst)
+        .slice(0, FINANCE_RECEIPT_GROUP_MAX)
+        .map((f) => f.ask);
+      const name = invoices.find((i) => i.counterpartyName)?.counterpartyName ?? null;
+      return [{ administrationId, counterpartyId, name, count: invoices.length, invoices }];
+    })
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        (a.name ?? '').localeCompare(b.name ?? '') ||
+        `${a.administrationId}|${a.counterpartyId}`.localeCompare(
+          `${b.administrationId}|${b.counterpartyId}`,
+        ),
+    )
+    .slice(0, FINANCE_INVOICE_GROUPS_MAX);
 }

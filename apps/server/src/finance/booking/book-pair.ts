@@ -168,6 +168,27 @@ export async function bookPair(
     item = { itemRef: shown.itemRef, side: shown.side, dossierId: open.dossierId };
   }
 
+  const payment = await bookItemPayment(tx, ctx, line, item, { key: keys.payment, ...minor }, ownerId);
+  return { invoice, payment, line: await lineRow(tx, burrowId, line.id, false) };
+}
+
+/**
+ * The payment's half of a pair: drafted against the item for exactly what is open, as *Pays an invoice* drafts it, and
+ * booked with what *Book all* checks but for another bill of the same amount, which the pair weighed already. Shared by
+ * the tap and by what Whombat pairs by itself (`sure-pairs.ts`, `pairedBy`), whose key is the drafted payment's own.
+ */
+export async function bookItemPayment(
+  tx: Tx,
+  ctx: ApplyContext,
+  line: BankLineRow,
+  item: { itemRef: string; side: 'receivable' | 'payable'; dossierId: string | null },
+  opts: {
+    key: string | ((proposalId: string) => string);
+    protocolMinor?: number;
+    pairedBy?: 'whombat';
+  },
+  ownerId: string,
+): Promise<ProposalRow> {
   // The payment takes exactly what is open: *Pays an invoice* refuses as stale when the item holds more or less.
   const open = settles(item.side, line.amount);
   const drafted = await payBankLineItem(
@@ -183,6 +204,7 @@ export async function bookPair(
       replacesDraft: null,
     },
     ownerId,
+    opts.pairedBy ? { pairedBy: opts.pairedBy } : {},
   );
   const paid = await approveDraft(
     tx,
@@ -190,14 +212,14 @@ export async function bookPair(
     {
       proposalId: drafted.proposal.id,
       expectedVersion: drafted.proposal.version,
-      idempotencyKey: keys.payment,
+      idempotencyKey: typeof opts.key === 'string' ? opts.key : opts.key(drafted.proposal.id),
       checkAsBookAll: true,
       // Another supplier's bill of the same amount is no doubt here: the pair took this payment for this supplier's one
       // bill by its name or account, and set it apart from the supplier's own bills of that amount.
       weighed: ['same_amount_other_item'],
-      ...minor,
+      ...(opts.protocolMinor !== undefined ? { protocolMinor: opts.protocolMinor } : {}),
     },
     ownerId,
   );
-  return { invoice, payment: paid.proposal, line: await lineRow(tx, burrowId, line.id, false) };
+  return paid.proposal;
 }

@@ -1,7 +1,8 @@
 /**
  * The obvious bank answer and the same answer for the rest (Whombat finance.md, “Quick answers”). A waiting bank line
  * whose own words make its answer sure carries it (`sureAnswer`), which To do shows as the row's first button with its
- * period (“VAT · Q2 2026”); the owner presses it, nothing is drafted by itself. After the owner answers one bank line,
+ * period (“VAT · Q2 2026”); a tax's answer Whombat books by itself, so the button is for what it left (*Decide later*, a
+ * salary, a payment taken back or held by a check), which the owner presses. After the owner answers one bank line,
  * when that party's other payments still wait and may take the same answer, To do asks “Answer the other 4 from
  * Voorbeeld B.V. the same way?” with *Yes, all 4* and *No* where the answered row was. *Yes* sends the box's offer back
  * as it was shown (`finance.bankAnswerSame`): each listed payment is answered as answering it alone would, each with its
@@ -76,7 +77,10 @@ export function sureAnswerLabel(sure: FinanceSureAnswer, words: SureWords): stri
       return t('fin.sure.vpb', { period: sure.fiscalYear.from.slice(0, 4) });
     case 'for_accountant':
     case 'decide_later':
-      return t(`fin.sure.dividend.${sure.answer}`, { period: surePeriod(sure.period, words) });
+      // A tax the accountant books: dividend tax, or payroll tax no payroll run covers.
+      return t(`fin.sure.${sure.tax === 'payroll_tax' ? 'payrollTax' : 'dividend'}.${sure.answer}`, {
+        period: surePeriod(sure.period, words),
+      });
   }
 }
 

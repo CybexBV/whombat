@@ -402,6 +402,11 @@ export interface WebFixtureOptions {
    */
   financeGuesses?: boolean;
   /**
+   * Finance's supplier's invoices asked together (`financeFixtureInvoiceGroups.ts`). Default:
+   * `VITE_FIXTURE_FINANCE_INVOICE_GROUPS`, else the switch `whombat:fixture-finance-invoice-groups`, else off.
+   */
+  financeInvoiceGroups?: boolean;
+  /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
    * calm (tests off, the machines' pages as drawn).
@@ -1094,6 +1099,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       ...(options.financeItemPayment === undefined ? {} : { itemPayment: options.financeItemPayment }),
       ...(options.financeSupplierHint === undefined ? {} : { supplierHint: options.financeSupplierHint }),
       ...(options.financeGuesses === undefined ? {} : { guesses: options.financeGuesses }),
+      ...(options.financeInvoiceGroups === undefined ? {} : { invoiceGroups: options.financeInvoiceGroups }),
       ...(options.financePaymentRules === undefined ? {} : { paymentRules: options.financePaymentRules }),
     });
     out = async (input, init) => {

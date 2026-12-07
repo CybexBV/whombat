@@ -2,8 +2,9 @@
  * Settings → Finance → “What Whombat does by itself” (from the payment rules minor; Whombat finance.md, “Payment groups
  * and rules”): each of the owner's rules, the party and the answer it gives, how many payments it booked and when last,
  * and *Stop*. Stopping only stops: what the rule booked stays booked, and the party's new payments ask again. A rule is
- * made only by the owner's own tick on an answer; the list says how, and *See what they booked*, there whenever the
- * rules booked something, opens the bookings with *Undo* per payment.
+ * made only by the owner's own tick on an answer; the list says how, and *See what Whombat booked by itself*, there
+ * whenever the rules booked something, Whombat paired a payment with its booked invoice or booked a tax payment on its
+ * sure answer, opens those bookings with *Undo* per payment.
  */
 import { useFinanceBankRules, useFinanceChange, useFinanceRuleBooked } from '@whombat/client/finance/react';
 import type { FinanceAdministration, FinanceBankRule } from '@whombat/core';

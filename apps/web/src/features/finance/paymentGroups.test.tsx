@@ -2,7 +2,8 @@
  * Payment groups, the owner's rules and the money-in answers on screen (Whombat finance.md, “Payment groups and rules”),
  * against the fixture world with its payment rules switch: a group answers in one press with the party's last answer
  * for the payments still ticked, and names the ones it couldn't; the answer menu for a customer's payments asks the VAT;
- * “Also for new payments from …” is off until ticked and then keeps the rule; what the rules booked opens with *Undo*;
+ * “Also for new payments from …” is off until ticked and then keeps the rule; what Whombat booked by itself (the rules'
+ * answers, a payment paired with its invoice and a tax payment on its sure answer) opens with *Undo*;
  * Settings lists the rules with *Stop*. A box below the payment rules minor gets none of it. Facts (which call, which
  * body, which marker), not sentences.
  */
@@ -165,7 +166,7 @@ describe('a party’s waiting payments as one group on To do', () => {
     });
   });
 
-  it('opens everything the rules booked, however long ago, and takes one back', async () => {
+  it('opens everything Whombat booked by itself, however long ago, and takes one back', async () => {
     const user = userEvent.setup();
     const { sent, reads } = open('/finance/todo');
     const line = await waitFor(() => {
@@ -173,8 +174,10 @@ describe('a party’s waiting payments as one group on To do', () => {
       if (!el) throw new Error('no rules line yet');
       return el;
     });
-    expect(line.dataset.ruleBooked).toBe('3');
-    // One payment waits for its invoice: its link says “it”; the rules' three, “them”.
+    // The rule's three, the card payment Whombat paired with its invoice and the VAT refund it booked.
+    expect(line.dataset.ruleBooked).toBe('5');
+    expect(line.textContent).toContain(EN_FINANCE['fin.pr.selfBooked'].other.split(' {n}')[0]);
+    // One payment waits for its invoice: its link says “it”; the five, “them”.
     const waits = document.querySelector<HTMLElement>('[data-invoice-waits]') as HTMLElement;
     expect(waits.dataset.invoiceWaits).toBe('1');
     expect(within(waits).getByRole('button').textContent).toBe(EN_FINANCE['fin.pr.seeThem'].one);
@@ -184,9 +187,22 @@ describe('a party’s waiting payments as one group on To do', () => {
     expect(dialog.textContent).toContain(EN_FINANCE['fin.pr.bookedLine']);
     const undo = await waitFor(() => {
       const buttons = dialog.querySelectorAll<HTMLButtonElement>('[data-rule-undo]');
-      if (buttons.length !== 3) throw new Error('not listed yet');
+      if (buttons.length !== 5) throw new Error('not listed yet');
       return buttons[0] as HTMLButtonElement;
     });
+    // The pair names the invoice it paid.
+    const pair = [...dialog.querySelectorAll<HTMLElement>('[data-rule-booking]')].find((li) =>
+      li.textContent?.includes('VS/2026/118'),
+    );
+    expect(pair?.querySelector('[data-rule-undo]')).toBeTruthy();
+    // The tax payment says what it was booked as, with its quarter, and can be taken back too.
+    const refundWords = EN_FINANCE['fin.pr.sure.vatRefund'].split(' {')[0] as string;
+    const tax = [...dialog.querySelectorAll<HTMLElement>('[data-rule-booking]')].find((li) =>
+      li.textContent?.includes(refundWords),
+    );
+    expect(tax?.textContent).toContain('Belastingdienst');
+    expect(tax?.textContent).toMatch(/Q[1-4] \d{4}/);
+    expect(tax?.querySelector('[data-rule-undo]')).toBeTruthy();
     // The list starts at no day: a booking older than the line's count keeps its Undo while its month is open.
     const listed = reads.filter((u) => u.pathname.endsWith('/bank/rules/booked'));
     expect(listed.length).toBeGreaterThan(0);
