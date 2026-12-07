@@ -10,6 +10,7 @@
  * go on. Remembering an answer for new payments and booking stay the owner's own in Finance.
  */
 import {
+  FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX,
   FinanceAdministrationId,
   FinanceAnswerGroupBody,
   type FinanceAnswersDone,
@@ -21,7 +22,6 @@ import {
   type FinanceProposeAnswersInput,
   type FinanceProposedAnswer,
   type FinanceProposedPaymentAnswer,
-  FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX,
   FinanceSetupKey,
   FinanceSupplierChoiceBody,
   type JsonObject,
