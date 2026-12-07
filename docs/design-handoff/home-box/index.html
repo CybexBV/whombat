@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whombat — a Home box of its own · mockups</title>
+<link rel="stylesheet" href="../dashboards/fonts/fonts.css">
+<link rel="stylesheet" href="tokens.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#0d0b0a}
+body{font-family:var(--font-sans);-webkit-font-smoothing:antialiased;padding:24px 40px 64px;color:#e8e1d8}
+body.shot{padding:0;background:transparent}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;text-align:left}
+ul{list-style:none}
+
+/* The mock's own bar and notes (hidden in pictures). */
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px;font:500 13px var(--font-sans)}
+.bar b{font:700 15px var(--font-sans);margin-right:8px}
+.bar select,.bar button{height:32px;padding:0 10px;border:1px solid #3a332d;border-radius:8px;background:#1c1815;color:#e8e1d8}
+.bar button[aria-pressed="true"]{background:#e8e1d8;color:#1c1815}
+.notes{max-width:1040px;margin-top:22px;font:400 14.5px/1.55 var(--font-sans);color:#d8cfc4}
+.notes h2{font:700 17px var(--font-sans);margin-bottom:8px;color:#f1ebe3}
+.notes ol{padding-left:22px;list-style:decimal}
+.notes li{margin:4px 0}
+.notes code{font:400 12.5px var(--font-mono);color:#e0c6ae}
+body.shot .bar,body.shot .notes{display:none}
+/* Pictures show a long screen whole: its frame grows past 900 (844) px and nothing in it scrolls. */
+body.shot .frame.grow{height:auto;min-height:900px}
+body.shot .frame.phone.grow{min-height:844px}
+body.shot .frame.grow .main,body.shot .frame.grow .scroll,body.shot .frame.grow .pbody{overflow:visible}
+
+/* ——— The frame ——— */
+.frame{position:relative;display:flex;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--font-sans)}
+.frame.desktop{width:1440px;height:900px}
+.frame.phone{width:390px;height:844px;flex-direction:column}
+body:not(.shot) .frame{border-radius:12px}
+svg.lucide{flex:none}
+.mono{font-family:var(--font-mono)}
+
+/* Sidebar (AssistantSidebar.module.css) */
+.side{position:relative;display:flex;flex:none;flex-direction:column;width:256px;padding:18px 12px 12px;border-right:1px solid var(--line);background:var(--side)}
+.switcher{position:relative;flex:none;margin-bottom:22px}
+.brandBtn{display:flex;align-items:center;gap:10px;width:100%;margin:-4px 0 0;padding:6px 8px;border-radius:var(--radius-button-small);color:var(--ink)}
+.brandBtn.open{background:var(--sel)}
+.brandBtn .logo{width:30px;height:24px;flex:none}
+.burrow{flex:1;min-width:0;overflow:hidden;font:700 17px var(--font-sans);white-space:nowrap;text-overflow:ellipsis}
+.chev{color:var(--mut)}
+.nav{display:flex;flex-direction:column}
+.navRow{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-radius:var(--radius-button);color:var(--ink2);font:400 15px/1.35 var(--font-sans)}
+.navRow.on{background:var(--sel);color:var(--ink);font-weight:600}
+.navRow .lbl{flex:1;min-width:0}
+.sub{display:flex;align-items:center;gap:8px;padding:5px 10px 5px 44px;color:var(--ink2);font:400 14px var(--font-sans)}
+.sub svg{color:var(--mut)}
+.count{margin-left:auto;color:var(--mut);font:500 11px var(--font-mono)}
+.badge{margin-left:auto;padding:1px 7px;border-radius:var(--radius-pill);background:var(--bad);color:var(--btnfg);font:600 11px var(--font-mono)}
+.kbd{margin-left:auto;padding:1px 6px;border:1px solid var(--line2);border-radius:6px;color:var(--mut);font:500 11px var(--font-mono)}
+.slabel{display:flex;align-items:center;padding:16px 10px 6px;color:var(--mut);font:500 11px var(--font-mono);letter-spacing:.05em;text-transform:uppercase}
+.me{display:flex;flex:none;align-items:center;gap:10px;margin-top:auto;padding:16px 8px 6px;border-top:1px solid var(--line)}
+.me .tx{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.me b{font:600 14.5px var(--font-sans)}
+.me small{color:var(--mut);font:400 13px var(--font-sans)}
+
+/* The name's menu */
+.menu{position:absolute;top:calc(100% + 6px);left:0;z-index:5;width:304px;padding:8px;border:1px solid var(--line2);border-radius:var(--radius-button-large);background:var(--sf);box-shadow:var(--shadow-modal)}
+.kicker{padding:6px 10px;color:var(--mut);font:500 11px var(--font-mono);letter-spacing:.05em}
+.mrow{display:flex;align-items:center;gap:11px;width:100%;padding:8px 10px;border-radius:var(--radius-button-small);color:var(--ink)}
+.mrow.here{background:var(--sel);--ring:var(--sel)}
+.mrow .tx{display:flex;flex:1;flex-direction:column;min-width:0}
+.mrow b{font:600 15px var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow small{color:var(--mut);font:400 13px var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow .tick{color:var(--ink2)}
+.mact{display:flex;align-items:center;gap:11px;width:100%;padding:8px 10px;border-radius:var(--radius-button-small);color:var(--ink2);font:400 14.5px var(--font-sans)}
+.mact svg{color:var(--mut)}
+.mdiv{margin:6px 4px;border:0;border-top:1px solid var(--line)}
+
+/* Marks (unified.module.css) */
+.mark{position:relative;display:inline-grid;flex:none;place-items:center;width:30px;height:30px;border-radius:50%;background:color-mix(in srgb,var(--acc,var(--mut)) 16%,var(--sf));color:var(--acct,var(--ink2));font:650 14px var(--font-sans)}
+.mark.s{width:22px;height:22px;font-size:11.5px}
+.mark.l{width:36px;height:36px;font-size:16px}
+.mark.all{background:var(--sf2);color:var(--ink2)}
+.mark.home{--acc:var(--room-wall);--acct:color-mix(in srgb,var(--room-wall) 72%,var(--ink))}
+.acc-purple{--acc:var(--chart4);--acct:color-mix(in srgb,var(--chart4) 72%,var(--ink))}
+.acc-teal{--acc:color-mix(in srgb,var(--chart3) 58%,var(--chart1));--acct:color-mix(in srgb,var(--chart3) 52%,var(--ink))}
+.acc-amber{--acc:var(--face-neo);--acct:var(--warn-text)}
+.acc-green{--acc:var(--face-banjo);--acct:var(--ok-text)}
+.st{position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px var(--ring,var(--sf))}
+.st.off{background:var(--mut)}
+.mark.s .st{width:8px;height:8px}
+.mark.agent .st{top:-1px;bottom:auto}
+.ag{position:absolute;right:-4px;bottom:-4px;width:18px;height:18px;border-radius:50%;background:color-mix(in srgb,var(--acc) 45%,var(--sf));box-shadow:0 0 0 2px var(--ring,var(--sf))}
+.mark.s .ag{width:16px;height:16px}
+.side .mark{--ring:var(--side)}
+.side .navRow.on .mark{--ring:var(--sel)}
+
+/* Main columns */
+.main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.scroll{flex:1;min-height:0;overflow-y:auto}
+.page{display:flex;flex-direction:column;gap:26px;max-width:880px;padding:28px 40px 48px;font-size:15px;line-height:1.45}
+.ptitle{font:700 36px/1.15 var(--font-sans);letter-spacing:-.02em}
+.lead{margin-top:6px;color:var(--mut);font:400 15px var(--font-sans)}
+.section{display:flex;flex-direction:column;gap:10px}
+.shead{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:20px}
+.label{color:var(--mut);font:500 11px var(--font-mono);letter-spacing:.05em;text-transform:uppercase}
+.hint{margin-top:-4px;color:var(--ink2);font:400 13.5px/1.5 var(--font-sans)}
+.card{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--sf);overflow:hidden}
+.row{display:flex;align-items:center;gap:14px;padding:14px 18px}
+.row + .row,.person + .person{border-top:1px solid var(--line)}
+.rmain{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}
+.rtitle{display:flex;align-items:center;gap:8px;font:600 15px var(--font-sans)}
+.rmeta{color:var(--mut);font:400 13.5px var(--font-sans)}
+.rdoes{color:var(--ink2);font:400 13.5px var(--font-sans)}
+.rbtns{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none}
+.cardsub{padding:14px 18px 2px;border-top:1px solid var(--line)}
+.ways{padding:2px 18px 6px}
+.ways.under{padding:0 18px 8px 68px}
+.way{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:10px 0}
+.way + .way,.way + .jobs + .way{border-top:1px solid var(--line)}
+.tile{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--radius-small);background:var(--sf2);color:var(--ink2)}
+.tile img{width:20px;height:16px}
+.chip{display:inline-flex;align-items:center;padding:2px 7px;border-radius:var(--radius-pill);background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok-text);font:500 10.5px var(--font-mono);letter-spacing:.05em;text-transform:uppercase}
+.chip.q{background:var(--sf2);color:var(--ink2)}
+.code{display:inline-flex;align-items:center;gap:8px;margin-top:6px;padding:5px 10px;border-radius:var(--radius-small);background:var(--sf2);color:var(--ink);font:500 14px var(--font-mono);letter-spacing:.08em}
+.code span{color:var(--mut);font:400 12px var(--font-sans);letter-spacing:0}
+.av{display:grid;flex:none;place-items:center;width:36px;height:36px;border-radius:50%;color:var(--avatar-ink);font:600 13px var(--font-sans)}
+.av.sm{width:32px;height:32px;font-size:12px}
+.t1{background:var(--tone-1)}.t2{background:var(--tone-2)}.t3{background:var(--tone-3)}.t4{background:var(--tone-4)}.t5{background:var(--tone-5)}
+.jobs{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;margin:2px 0 10px 44px;padding:6px 16px;border-radius:var(--radius-button-large);background:var(--sf2)}
+.jobs .label{grid-column:1/-1;padding:8px 0 2px}
+.job{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.job:nth-child(2),.job:nth-child(3){border-top:0}
+.job .tx{display:flex;flex:1;flex-direction:column;gap:1px;min-width:0}
+.job b{font:600 14px var(--font-sans)}
+.job small{color:var(--mut);font:400 13px var(--font-sans)}
+.empty{padding:16px 18px;color:var(--mut);font:400 14px var(--font-sans)}
+
+/* Buttons, switches, fields */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:7px 12px;border:1px solid var(--line2);border-radius:var(--radius-button);color:var(--ink);font:500 13.5px var(--font-sans);white-space:nowrap}
+.btn.p{border-color:transparent;background:var(--btn);color:var(--btnfg);font-weight:600}
+.btn.g{border-color:transparent;color:var(--mut)}
+.btn.bad{color:var(--bad)}
+.btn.md{padding:9px 16px;font-size:14.5px}
+.btn.lg{min-height:50px;padding:0 18px;font:600 16px var(--font-sans);border-radius:var(--radius-button-large)}
+.btn.full{width:100%}
+.btn svg{color:currentColor}
+.txtbtn{display:inline-flex;align-items:center;gap:6px;min-height:32px;color:var(--brand);font:600 13.5px var(--font-sans)}
+.sel{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:var(--radius-button);background:var(--sf);color:var(--ink);font:500 13.5px var(--font-sans)}
+.sel svg{color:var(--mut)}
+.tg{position:relative;flex:none;width:36px;height:22px;border-radius:11px;background:var(--line2)}
+.tg::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--knob)}
+.tg.on{background:var(--ok)}
+.tg.on::after{transform:translateX(14px)}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.flabel{font:600 13.5px var(--font-sans)}
+.fhint{color:var(--mut);font:400 13px var(--font-sans)}
+.input{display:block;overflow:hidden;line-height:38px;white-space:nowrap;text-overflow:ellipsis;height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:var(--radius-button);background:var(--bg);font:400 15px var(--font-sans)}
+.input.mono{font:400 13px var(--font-mono);color:var(--ink2)}
+.linkbox{display:block;padding:10px 12px;border:1px solid var(--line2);border-radius:var(--radius-button);background:var(--bg);color:var(--ink2);font:400 13px/1.5 var(--font-mono);word-break:break-all}
+.fsel{display:flex;align-items:center;justify-content:space-between;height:38px;padding:0 10px;border:1px solid var(--line2);border-radius:var(--radius-button);background:var(--bg);font:500 14px var(--font-sans)}
+.fsel svg{color:var(--mut)}
+.seg{display:flex;gap:4px;padding:3px;border:1px solid var(--line2);border-radius:var(--radius-segmented);background:var(--bg)}
+.seg span{flex:1;padding:7px 10px;border-radius:8px;color:var(--ink2);font:500 13.5px var(--font-sans);text-align:center}
+.seg span.on{background:var(--btn);color:var(--btnfg);font-weight:600}
+.letters{display:flex;align-items:center;gap:8px;margin:2px 0 4px}
+.letter{display:grid;place-items:center;width:48px;height:58px;border:1px solid var(--line2);border-radius:var(--radius-button-large);background:var(--bg);font:500 26px var(--font-mono)}
+.letter.gap{margin-left:10px}
+.letter.cur{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.found{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--bg)}
+.found .tx{display:flex;flex:1;flex-direction:column;gap:2px}
+.found b{font:600 14.5px var(--font-sans)}
+.found small{color:var(--mut);font:400 13px var(--font-sans)}
+.note{padding:10px 12px;border-radius:var(--radius-panel);background:var(--sf2);color:var(--ink2);font:400 13.5px/1.5 var(--font-sans)}
+.waitcode{padding:16px;border-radius:var(--radius-panel);background:var(--sf2);font:500 24px var(--font-mono);letter-spacing:.08em;text-align:center}
+
+/* Dialogs */
+.ov{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--ov)}
+.dlg{width:480px;padding:22px 24px 20px;border-radius:var(--radius-card-large);background:var(--sf);box-shadow:var(--shadow-modal)}
+.dlg h2{margin-bottom:6px;font:700 21px var(--font-sans);letter-spacing:-.01em}
+.dlg p{margin-bottom:14px;color:var(--ink2);font:400 14.5px/1.55 var(--font-sans)}
+.dlg .foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:18px}
+.dlg .foot .txtbtn{margin-right:auto}
+.choices{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.choice{display:flex;align-items:flex-start;gap:14px;padding:16px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--sf)}
+.choice .ci{display:grid;flex:none;place-items:center;width:40px;height:40px;border-radius:var(--radius-button);background:var(--sf2);color:var(--ink2)}
+.choice .ci.home{background:color-mix(in srgb,var(--room-wall) 16%,var(--sf));color:color-mix(in srgb,var(--room-wall) 72%,var(--ink))}
+.choice .ci img{width:26px;height:21px}
+.choice .tx{display:flex;flex-direction:column;gap:3px}
+.choice b{font:600 15.5px var(--font-sans)}
+.choice small{color:var(--mut);font:400 13.5px/1.45 var(--font-sans)}
+.choice .go{margin-left:auto;align-self:center;color:var(--mut)}
+.done{display:grid;place-items:center;width:44px;height:44px;margin-bottom:12px;border-radius:50%;background:color-mix(in srgb,var(--ok) 18%,var(--sf));color:var(--ok-text)}
+
+/* Chat behind (simplified: the screens under a menu or a dialog) */
+.list{display:flex;flex:none;flex-direction:column;width:392px;border-right:1px solid var(--line);background:var(--bg)}
+.lhead{padding:16px 16px 0}
+.lhead h1{font:700 21px var(--font-sans);letter-spacing:-.01em}
+.filters{display:flex;gap:14px;padding:12px 0 12px;border-bottom:1px solid var(--line);color:var(--ink2);font:500 13.5px var(--font-sans)}
+.filters span.on{padding:2px 8px;margin:-2px -4px;border-radius:999px;background:var(--sel);color:var(--ink);font-weight:600}
+.crow{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:4px 12px;padding:12px 16px}
+.crow .ava{grid-row:span 2;width:40px;height:40px;border-radius:50%;background:var(--sf2)}
+.crow b{overflow:hidden;font:600 14.5px var(--font-sans);white-space:nowrap;text-overflow:ellipsis}
+.crow time{color:var(--mut);font:400 12px var(--font-mono)}
+.crow small{grid-column:2/4;display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;color:var(--mut);font:400 13.5px var(--font-sans);white-space:nowrap}
+.pill{flex:none;white-space:nowrap;padding:1px 6px;border-radius:6px;background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn-text);font:600 12.5px var(--font-sans)}
+.tt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pill.q{background:var(--sf2);color:var(--ink2)}
+.wtag{display:inline-flex;flex:none;align-items:center;gap:5px;color:var(--mut);white-space:nowrap}
+.wtag::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.pane{display:flex;flex:1;flex-direction:column}
+.pane header{display:flex;align-items:center;height:66px;padding:0 28px;border-bottom:1px solid var(--line);font:700 17px var(--font-sans)}
+.pane .mid{display:grid;flex:1;place-items:center;color:var(--ink2);font:400 15px var(--font-sans)}
+.composer{display:flex;align-items:center;margin:0 32px 22px;padding:0 16px;height:56px;border:1px solid var(--line2);border-radius:var(--radius-card);color:var(--mut);font:400 15px var(--font-sans)}
+
+/* Home (today's Home screens, drawn for the frame) */
+.homeHead{display:flex;align-items:flex-start;justify-content:space-between}
+.status{display:flex;align-items:center;gap:14px;margin-top:8px;color:var(--ink2);font:400 14.5px var(--font-sans)}
+.status i{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:var(--ok)}
+.tabs{display:flex;gap:22px;margin-top:22px;border-bottom:1px solid var(--line);color:var(--ink2);font:500 14.5px var(--font-sans)}
+.tabs span{padding-bottom:10px}
+.tabs span.on{border-bottom:2px solid var(--ink);color:var(--ink);font-weight:600}
+.tabs sup{color:var(--mut);font:500 11px var(--font-mono)}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);margin-top:20px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--sf)}
+.stats div{padding:16px 18px;border-left:1px solid var(--line)}
+.stats div:first-child{border-left:0}
+.stats .label{display:block}
+.stats b{display:block;margin:8px 0 4px;font:500 21px var(--font-mono)}
+.stats b small{color:var(--mut);font-size:12px}
+.stats span{color:var(--mut);font:400 12.5px var(--font-sans)}
+.floor{display:flex;align-items:baseline;gap:10px;margin:26px 2px 12px;font:700 19px var(--font-sans)}
+.floor small{color:var(--mut);font:400 13.5px var(--font-sans)}
+.rooms{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.room{padding:16px 18px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--sf)}
+.room .top{display:flex;justify-content:space-between;font:600 16px var(--font-sans)}
+.room .top span{font:500 19px var(--font-mono)}
+.room .facts{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;color:var(--ink2);font:400 13px var(--font-sans)}
+.iconbtn{display:grid;place-items:center;width:38px;height:38px;border:1px solid var(--line2);border-radius:var(--radius-button)}
+
+/* Phone (the native app's drawing) */
+.os{display:flex;flex:none;align-items:center;justify-content:space-between;height:44px;padding:0 26px 0 32px;font:600 15px var(--font-sans)}
+.os .ind{display:flex;gap:6px;align-items:center}
+.os .ind i{display:block;width:17px;height:11px;border-radius:3px;background:var(--ink)}
+.os .ind i.b{width:24px;border-radius:4px}
+.ptop{display:flex;flex:none;align-items:center;justify-content:space-between;min-height:48px;padding:0 12px}
+.ptop .back{display:flex;align-items:center;gap:2px;min-height:44px;color:var(--brand);font:500 16px var(--font-sans)}
+.ptop .wbtn{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px;font:700 17px var(--font-sans)}
+.pbody{flex:1;min-height:0;overflow-y:auto;padding:4px 16px 24px}
+.ptitle2{font:700 34px var(--font-sans);letter-spacing:-.02em}
+.ptitle3{font:700 28px/1.15 var(--font-sans);letter-spacing:-.02em}
+.phone .lead{font-size:15.5px;line-height:1.45}
+.phone .section{margin-top:22px}
+.phone .row{flex-wrap:wrap;row-gap:10px;padding:14px 16px}
+.phone .rbtns{width:100%}
+.phone .rbtns .btn{min-height:44px;flex:1}
+.phone .way{grid-template-columns:32px minmax(0,1fr)}
+.phone .way .rbtns{grid-column:2}
+.phone .ways{padding:2px 16px 6px}
+.phone .cardsub{padding:14px 16px 2px}
+.tabbar{display:flex;flex:none;justify-content:space-around;height:83px;padding-top:8px;border-top:1px solid var(--line);background:var(--bg);color:var(--mut);font:500 11px var(--font-sans)}
+.tabbar span{display:flex;flex-direction:column;align-items:center;gap:4px}
+.tabbar span.on{color:var(--ink)}
+.sheetov{position:absolute;inset:0;z-index:20;background:var(--ov)}
+.sheet{position:absolute;right:0;bottom:0;left:0;z-index:21;padding:8px 0 34px;border-radius:var(--radius-modal) var(--radius-modal) 0 0;background:var(--sf);box-shadow:var(--shadow-modal)}
+.grab{width:36px;height:5px;margin:0 auto 10px;border-radius:3px;background:var(--line2)}
+.sheet .kicker{padding:10px 22px 6px}
+.srow{display:flex;align-items:center;gap:14px;min-height:60px;padding:10px 22px;border-top:1px solid var(--line)}
+.srow .tx{display:flex;flex:1;flex-direction:column;gap:1px;min-width:0}
+.srow b{font:600 16px var(--font-sans)}
+.srow small{color:var(--mut);font:400 14px var(--font-sans)}
+.srow.act{min-height:52px;color:var(--ink2);font:500 16px var(--font-sans)}
+.srow.act svg{color:var(--mut)}
+.srow .tick{color:var(--ink2)}
+.srow .mark{--ring:var(--sf)}
+.hair{border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div id="stage"></div>
+<div class="notes" id="notes"></div>
+<script>
+/*
+ * Mockups for a Whombat Home box as a box of its own (docs/decisions/home.md HOM-63, HOM-73…HOM-79): the name menu,
+ * All Whombats, a Home box's own frame, People and Add a box. One file; ?screen=…&theme=light|dark&width=desktop|phone
+ * opens a state, &shot=1 hides the mock's own bar and notes (how the pictures are taken). See NOTES.md.
+ */
+const Q = new URLSearchParams(location.search);
+const S = {
+  screen: Q.get('screen') || 'menu',
+  theme: Q.get('theme') === 'dark' ? 'dark' : 'light',
+  width: Q.get('width') === 'phone' ? 'phone' : 'desktop',
+  shot: Q.get('shot') === '1',
+};
+
+const I = {
+  house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  server: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+  card: '<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
+  key: '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  dots: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>',
+  bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  blinds: '<path d="M3 3h18"/><path d="M20 7H8"/><path d="M20 11H8"/><path d="M10 19h10"/><path d="M8 15h12"/><path d="M4 3v14"/><circle cx="4" cy="19" r="2"/>',
+  drop: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+  activity: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+  door: '<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+};
+const ic = (n, s = 20) =>
+  `<svg class="lucide" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const logo = (w = 30, h = 24) =>
+  `<img class="logo" data-logo alt="" width="${w}" height="${h}" src="../one-whombat/whombat-symbol-${S.theme === 'dark' ? 'paper' : 'ink'}.svg">`;
+
+// The made-up world (the fake Home box's: client/src/homeBoxApp/fake.ts), seen on Saturday 12 December 2026, 19:42.
+const P = {
+  mara: { name: 'Mara Okafor', ini: 'MO', tone: 1 },
+  ines: { name: 'Ines Rahman', ini: 'IR', tone: 3 },
+  teo: { name: 'Teo Lindqvist', ini: 'TL', tone: 4 },
+  sanne: { name: 'Sanne Visser', ini: 'SV', tone: 2 },
+};
+const av = (p, sm = false) => `<span class="av t${p.tone}${sm ? ' sm' : ''}" aria-hidden="true">${p.ini}</span>`;
+const HOME = 'Linden Lane';
+
+/* ——— Marks ——— */
+function mark({ letter, acc, home, all, small, large, online, agent }) {
+  const cls = ['mark', small && 's', large && 'l', home && 'home', all && 'all', acc && `acc-${acc}`, agent && 'agent']
+    .filter(Boolean)
+    .join(' ');
+  const inner = all ? ic('layers', small ? 13 : 16) : home ? ic('house', small ? 13 : large ? 18 : 16) : letter;
+  const dot = online === undefined || all ? '' : `<span class="st${online ? '' : ' off'}"></span>`;
+  const badge = agent ? '<span class="ag" data-avatar></span>' : '';
+  return `<span class="${cls}" aria-hidden="true">${inner}${dot}${badge}</span>`;
+}
+const WHOMBATS = {
+  hq: { name: 'Burrow HQ', letter: 'B', acc: 'purple' },
+  riverside: { name: 'Riverside', letter: 'R', acc: 'teal' },
+  teoHome: { name: 'Home Whombat', letter: 'H', acc: 'amber' },
+  teoOffice: { name: 'Office Whombat', letter: 'O', acc: 'green' },
+};
+
+/* ——— The name menu ——— */
+function nameMenu({ inHome = false } = {}) {
+  const hq = WHOMBATS.hq;
+  const rv = WHOMBATS.riverside;
+  return `<div class="menu" role="menu">
+    <h2 class="kicker">YOUR WHOMBATS</h2>
+    <ul>
+      <li><button class="mrow">${mark({ all: true })}<span class="tx"><b>All Whombats</b><small>Chat and Inbox of all 2</small></span><span class="badge">2</span></button></li>
+      <li><button class="mrow${inHome ? '' : ' here'}">${mark({ letter: hq.letter, acc: hq.acc, online: true, agent: true })}<span class="tx"><b>${hq.name}</b><small>${inHome ? 'Online' : 'This Whombat'}</small></span>${inHome ? '' : `<span class="tick">${ic('check', 15)}</span>`}</button></li>
+      <li><button class="mrow">${mark({ letter: rv.letter, acc: rv.acc, online: true, agent: true })}<span class="tx"><b>${rv.name}</b><small>2 waiting for you</small></span><span class="badge">2</span></button></li>
+    </ul>
+    <hr class="mdiv">
+    <h2 class="kicker">YOUR HOMES</h2>
+    <ul>
+      <li><button class="mrow${inHome ? ' here' : ''}">${mark({ home: true, online: true })}<span class="tx"><b>${HOME}</b><small>${inHome ? 'This home' : 'Through Burrow HQ'}</small></span>${inHome ? `<span class="tick">${ic('check', 15)}</span>` : ''}</button></li>
+    </ul>
+    <hr class="mdiv">
+    <button class="mact">${ic('plus', 15)}Add a box</button>
+    <button class="mact">${ic('grid', 15)}Manage your Whombats</button>
+    <button class="mact">${ic('card', 15)}Account &amp; billing</button>
+  </div>`;
+}
+
+/* ——— Sidebars ——— */
+function whombatSide({ name = 'Burrow HQ', menu = false, person = P.mara } = {}) {
+  return `<aside class="side">
+    <div class="switcher">
+      <button class="brandBtn${menu ? ' open' : ''}">${logo()}<span class="burrow">${name}</span><span class="chev">${ic('down', 15)}</span></button>
+      ${menu ? nameMenu() : ''}
+    </div>
+    <nav class="nav">
+      <a class="navRow on">${ic('chat')}<span class="lbl">Chat</span></a>
+      <a class="navRow">${ic('inbox')}<span class="lbl">Inbox</span><span class="badge">6</span></a>
+      <a class="navRow">${ic('server')}<span class="lbl">Servers</span></a>
+      <a class="navRow">${ic('plug')}<span class="lbl">Connections</span></a>
+      <a class="navRow">${ic('zap')}<span class="lbl">Automations</span></a>
+      <a class="navRow">${ic('folder')}<span class="lbl">Files</span></a>
+      <a class="navRow">${ic('lock')}<span class="lbl">Vault</span></a>
+    </nav>
+    <div class="me">${av(person, true)}<span class="tx"><b>${person.name}</b></span></div>
+  </aside>`;
+}
+
+function homeSide({ place = 'home', menu = false, person = P.mara, role = 'Owner' } = {}) {
+  return `<aside class="side">
+    <div class="switcher">
+      <button class="brandBtn${menu ? ' open' : ''}">${mark({ home: true, small: true })}<span class="burrow">${HOME}</span><span class="chev">${ic('down', 15)}</span></button>
+      ${menu ? nameMenu({ inHome: true }) : ''}
+    </div>
+    <nav class="nav" aria-label="Home box">
+      <a class="navRow${place === 'home' ? ' on' : ''}">${ic('house')}<span class="lbl">Home</span></a>
+      <a class="navRow${place === 'people' ? ' on' : ''}">${ic('users')}<span class="lbl">People</span>${role === 'Owner' ? '<span class="badge">1</span>' : ''}</a>
+      <a class="navRow${place === 'settings' ? ' on' : ''}">${ic('settings')}<span class="lbl">Settings</span></a>
+    </nav>
+    <div class="me">${av(person, true)}<span class="tx"><b>${person.name}</b><small>${role}</small></span></div>
+  </aside>`;
+}
+
+function allSide() {
+  const hq = WHOMBATS.hq;
+  const rv = WHOMBATS.riverside;
+  return `<aside class="side">
+    <div class="switcher"><button class="brandBtn">${logo()}<span class="burrow">All Whombats</span><span class="badge" style="margin-left:0">2</span><span class="chev">${ic('down', 15)}</span></button></div>
+    <nav class="nav">
+      <a class="navRow on">${ic('chat')}<span class="lbl">Chat</span><span class="count">3</span></a>
+      <a class="sub">${ic('lock', 14)}<span>Private</span></a>
+      <a class="navRow">${ic('inbox')}<span class="lbl">Inbox</span><span class="badge">8</span></a>
+      <a class="navRow">${ic('zap')}<span class="lbl">Automations</span></a>
+      <a class="navRow">${ic('search')}<span class="lbl">Search</span><span class="kbd">⌘ K</span></a>
+    </nav>
+    <div class="slabel">Your Whombats</div>
+    <a class="navRow">${mark({ letter: hq.letter, acc: hq.acc, small: true, online: true, agent: true })}<span class="lbl">${hq.name}</span></a>
+    <a class="navRow">${mark({ letter: rv.letter, acc: rv.acc, small: true, online: true, agent: true })}<span class="lbl">${rv.name}</span><span class="badge">2</span></a>
+    <div class="slabel">Your homes</div>
+    <a class="navRow">${mark({ home: true, small: true, online: true })}<span class="lbl">${HOME}</span></a>
+    <div class="me">${av(P.mara, true)}<span class="tx"><b>${P.mara.name}</b></span></div>
+  </aside>`;
+}
+
+/* ——— What sits behind a menu or a dialog ——— */
+function chatBehind({ all = false } = {}) {
+  const rows = [
+    ['Is there new firmware for the access points?', '10:12', '<span class="pill q">Neo is working</span>', 'purple', 'Burrow HQ'],
+    ['Why is pve-02 using so much memory?', '09:44', '<span class="pill">Waiting for you</span><span class="tt">Sure. It takes effect after a restart.</span>', 'purple', 'Burrow HQ'],
+    ['Did the invoice from Acme Supplies come in?', '08:30', '<span class="pill">Waiting for you</span><span class="tt">From Penny</span>', 'teal', 'Riverside'],
+    ['Last night’s backups ran for all 12 guests', '07:00', '<span class="tt">From Neo</span>', 'purple', 'Burrow HQ'],
+    ['Install the updates on thetitan and the-falcon?', 'Sun', '<span class="pill">Waiting for you</span><span class="tt">From Neo</span>', 'purple', 'Burrow HQ'],
+  ].filter((r) => all || r[4] === 'Burrow HQ');
+  return `<section class="list">
+      <div class="lhead"><h1>Chat</h1><div class="filters"><span class="on">All</span><span>Waiting 2</span><span>Working 1</span><span>Done</span><span>Unread</span></div></div>
+      ${rows
+        .map(
+          ([t, time, sub, acc, w]) =>
+            `<div class="crow"><span class="ava" data-avatar></span><b>${t}</b><time>${time}</time><small>${sub}${all ? ` <span class="wtag acc-${acc}">${w}</span>` : ''}</small></div>`,
+        )
+        .join('')}
+    </section>
+    <section class="pane"><header>New chat</header><div class="mid">${all ? 'Ask anything. Choose who answers in the box below.' : 'Ask me anything. Each question gets its own thread.'}</div><div class="composer">${all ? 'Ask anything' : 'Ask Neo anything'}</div></section>`;
+}
+
+function homeMain() {
+  const room = (name, temp, facts) =>
+    `<div class="room"><div class="top">${name}${temp ? `<span>${temp}</span>` : ''}</div><div class="facts">${facts}</div></div>`;
+  const f = (i, t) => `<span style="display:inline-flex;gap:5px;align-items:center">${ic(i, 14)}${t}</span>`;
+  return `<div class="page" style="max-width:none;padding:28px 104px 48px 40px;gap:0">
+    <div class="homeHead"><div><h1 class="ptitle">Home</h1><div class="status"><span><i></i>Home box connected</span><span>Live</span><span>24 devices · 55 values</span></div></div><span class="iconbtn">${ic('dots', 18)}</span></div>
+    <div class="tabs"><span class="on">Rooms</span><span>Devices</span><span>Energy</span><span>Compare <sup>2</sup></span></div>
+    <div class="stats">
+      <div><span class="label">Lights on</span><b>5</b><span>of 7 · 3 rooms</span></div>
+      <div><span class="label">Open</span><b>1</b><span>Window · Bathroom</span></div>
+      <div><span class="label">Using now</span><b>1.9<small>kW</small></b><span>0.6 kW from the sun</span></div>
+      <div><span class="label">Battery</span><b>64<small>%</small></b><span>Charging · 0.4 kW</span></div>
+      <div><span class="label">Outside</span><b>4.2<small>°C</small></b><span>Garden · 89 % humidity</span></div>
+    </div>
+    <div class="floor">Ground floor <small>4 rooms</small></div>
+    <div class="rooms">
+      ${room('Kitchen', '21.8 °C', f('bulb', '3 of 4 on') + f('blinds', 'Blinds open') + f('drop', '49 %') + f('activity', 'Someone here') + f('plug', '412 W'))}
+      ${room('Living room', '21.2 °C', f('bulb', '1 of 1 on') + f('blinds', 'Blinds 25 % closed'))}
+      ${room('Utility room', '', f('plug', '820 W'))}
+      ${room('Garage', '', '')}
+    </div>
+    <div class="floor">First floor <small>2 rooms</small></div>
+    <div class="rooms">
+      ${room('Bathroom', '22.0 °C', f('door', 'Window open'))}
+      ${room('Bedroom', '', f('bulb', 'Lights off'))}
+    </div>
+  </div>`;
+}
+
+/* ——— People ——— */
+const JOBS = [
+  ['Backups', 'Keeps its sealed backups'],
+  ['Updates', 'Fetches its updates'],
+  ['Screens', 'Shows Home on its screens'],
+  ['Assistant', 'Its assistant may read the home'],
+];
+function jobsPanel(on) {
+  return `<div class="jobs" role="group" aria-label="What it may do"><span class="label">What it may do</span>${JOBS.map(
+    ([t, l], i) => `<div class="job"><span class="tx"><b>${t}</b><small>${l}</small></span><span class="tg${on[i] ? ' on' : ''}" role="switch"></span></div>`,
+  ).join('')}</div>`;
+}
+function way({ kind, name, meta, does, thisOne, open, jobs, remove = true, change = true, owner = true }) {
+  const tile =
+    kind === 'whombat' ? logo(20, 16) : kind === 'browser' ? ic('globe', 16) : kind === 'phone' ? ic('phone', 16) : ic('key', 16);
+  const buttons = [
+    kind === 'whombat' && owner && change
+      ? `<button class="btn" aria-expanded="${open ? 'true' : 'false'}">What it may do ${ic(open ? 'up' : 'down', 14)}</button>`
+      : '',
+    remove && !thisOne ? '<button class="btn">Remove</button>' : '',
+  ].join('');
+  return `<li class="way"><span class="tile">${tile}</span><span class="rmain"><span class="rtitle">${name}${thisOne ? '<span class="chip">This one</span>' : ''}</span><span class="rmeta">${meta}</span>${does ? `<span class="rdoes">${does}</span>` : ''}</span><span class="rbtns">${buttons}</span></li>${open ? jobsPanel(jobs) : ''}`;
+}
+
+function peopleOwner({ jobsOpen = false } = {}) {
+  return `<div class="page">
+    <div><h1 class="ptitle">People</h1><p class="lead">Who may come into ${HOME}, and how.</p></div>
+
+    <section class="section" aria-label="Waiting to join">
+      <div class="shead"><h2 class="label">Waiting to join</h2></div>
+      <p class="hint">Check the code matches the one on their screen before you say yes.</p>
+      <div class="card"><div class="row">${av(P.sanne)}<span class="rmain"><span class="rtitle">${P.sanne.name}</span><span class="rmeta">Phone · until 19:52</span><span><span class="code"><span>Code</span>4K7QZ M2PXA 3RTWD</span></span></span>
+        <span class="rbtns"><button class="btn">No</button><button class="btn">Yes, as admin</button><button class="btn p">Yes, as member</button></span></div></div>
+    </section>
+
+    <section class="section" aria-label="You">
+      <div class="shead"><h2 class="label">You</h2></div>
+      <div class="card">
+        <div class="row">${av(P.mara)}<span class="rmain"><span class="rtitle">${P.mara.name}</span><span class="rmeta">Owner · Decides who comes in</span></span><span class="rbtns"><button class="btn">Rename</button></span></div>
+        <div class="cardsub"><h3 class="label">Your ways in</h3></div>
+        <ul class="ways">
+          ${way({ kind: 'whombat', name: 'Burrow HQ', meta: 'Whombat · since 9 December · seen 12 December', does: 'Does: Backups, Updates, Screens, Assistant', open: jobsOpen, jobs: [1, 1, 1, 1] })}
+          ${way({ kind: 'whombat', name: 'Riverside', meta: 'Whombat · since 11 December · seen 12 December', does: 'Only carries your sessions' })}
+          ${way({ kind: 'browser', name: 'Firefox at home', meta: 'Browser · since 9 December · seen 12 December', thisOne: true })}
+          ${way({ kind: 'passkey', name: 'iCloud Keychain', meta: 'Passkey · since 9 December · not seen yet' })}
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" aria-label="Everyone on ${HOME}">
+      <div class="shead"><h2 class="label">Everyone on ${HOME}</h2></div>
+      <div class="card">
+        <div class="person"><div class="row">${av(P.mara)}<span class="rmain"><span class="rtitle">${P.mara.name}</span><span class="rmeta">You · Owner</span></span></div></div>
+        <div class="person"><div class="row">${av(P.ines)}<span class="rmain"><span class="rtitle">${P.ines.name}</span><span class="rmeta">Admin · seen 12 December</span></span><span class="rbtns"><span class="sel">Admin ${ic('down', 14)}</span><button class="btn">Remove</button></span></div>
+          <ul class="ways under">${way({ kind: 'phone', name: 'Phone', meta: 'since 11 December · seen 12 December' })}</ul></div>
+        <div class="person"><div class="row">${av(P.teo)}<span class="rmain"><span class="rtitle">${P.teo.name}</span><span class="rmeta">Member · seen 12 December</span></span><span class="rbtns"><span class="sel">Member ${ic('down', 14)}</span><button class="btn">Remove</button></span></div>
+          <ul class="ways under">
+            ${way({ kind: 'whombat', name: 'Whombat', meta: 'since 10 December · seen 12 December', does: 'Does: Screens' })}
+            ${way({ kind: 'whombat', name: 'Whombat', meta: 'since 11 December · seen 12 December', does: 'Only carries their sessions' })}
+            ${way({ kind: 'browser', name: 'Browser', meta: 'since 10 December · seen 12 December' })}
+          </ul></div>
+      </div>
+    </section>
+
+    <section class="section" aria-label="Invites">
+      <div class="shead"><h2 class="label">Invites</h2><button class="btn">${ic('plus', 14)}Make an invite</button></div>
+      <p class="hint">An invite adds a way in for someone who is on ${HOME} already: a phone or browser, or a Whombat elsewhere.</p>
+      <div class="card"><div class="row"><span class="tile">${ic('link', 16)}</span><span class="rmain"><span class="rtitle">For ${P.teo.name}</span><span class="rmeta">A Whombat · until 18 December</span></span><span class="rbtns"><button class="btn">Cancel invite</button></span></div></div>
+    </section>
+  </div>`;
+}
+
+function peopleMember() {
+  return `<div class="page">
+    <div><h1 class="ptitle">People</h1><p class="lead">Who may come into ${HOME}, and how.</p></div>
+    <section class="section" aria-label="You">
+      <div class="shead"><h2 class="label">You</h2></div>
+      <div class="card">
+        <div class="row">${av(P.teo)}<span class="rmain"><span class="rtitle">${P.teo.name}</span><span class="rmeta">Member · Uses the home</span></span><span class="rbtns"><button class="btn">Rename</button></span></div>
+        <div class="cardsub"><h3 class="label">Your ways in</h3></div>
+        <ul class="ways">
+          ${way({ kind: 'whombat', name: 'Home Whombat', meta: 'Whombat · since 10 December · seen 12 December', does: 'Does: Screens', owner: false })}
+          ${way({ kind: 'whombat', name: 'Office Whombat', meta: 'Whombat · since 11 December · seen 12 December', does: 'Only carries your sessions', owner: false })}
+          ${way({ kind: 'browser', name: 'Browser', meta: 'Browser · since 10 December · seen 12 December', thisOne: true, owner: false })}
+        </ul>
+      </div>
+    </section>
+    <section class="section" aria-label="Everyone on ${HOME}">
+      <div class="shead"><h2 class="label">Everyone on ${HOME}</h2></div>
+      <p class="hint">Only the owner sees how others get in.</p>
+      <div class="card">
+        <div class="row">${av(P.mara)}<span class="rmain"><span class="rtitle">${P.mara.name}</span><span class="rmeta">Owner</span></span></div>
+        <div class="row">${av(P.ines)}<span class="rmain"><span class="rtitle">${P.ines.name}</span><span class="rmeta">Admin</span></span></div>
+        <div class="row">${av(P.teo)}<span class="rmain"><span class="rtitle">${P.teo.name}</span><span class="rmeta">You · Member</span></span></div>
+      </div>
+    </section>
+    <div><button class="btn bad">Leave this home</button></div>
+  </div>`;
+}
+
+/* ——— Dialogs ——— */
+const dialog = (body) => `<div class="ov"><div class="dlg" role="dialog">${body}</div></div>`;
+
+function addChooser() {
+  return dialog(`<h2>Add a box</h2><p>What are you adding?</p>
+    <div class="choices">
+      <button class="choice"><span class="ci">${logo(26, 21)}</span><span class="tx"><b>A Whombat</b><small>Your assistant’s box: chat, servers and connections.</small></span><span class="go">${ic('right', 18)}</span></button>
+      <button class="choice"><span class="ci home">${ic('house', 20)}</span><span class="tx"><b>A Whombat Home</b><small>The box that runs your home. You join it with the six letters on its screen.</small></span><span class="go">${ic('right', 18)}</span></button>
+    </div>
+    <div class="foot"><button class="btn md">Cancel</button></div>`);
+}
+
+function letters(typed) {
+  return `<div class="letters" role="group" aria-label="The six letters on its screen">${[0, 1, 2, 3, 4, 5]
+    .map((i) => `<span class="letter${i === 3 ? ' gap' : ''}${i === typed.length ? ' cur' : ''}">${typed[i] ?? ''}</span>`)
+    .join('')}</div>`;
+}
+
+function addHome() {
+  return dialog(`<h2>Add a Whombat Home</h2>
+    <div class="field" style="margin-top:12px"><span class="flabel">Look through</span><span class="fsel">Home Whombat ${ic('down', 16)}</span><span class="fhint">Home Whombat looks for the Home box on its home network.</span></div>
+    <div class="field"><div class="found"><span class="mark home">${ic('house', 16)}</span><span class="tx"><b>Home box at 10.100.20.40</b><small>Has an owner: they say yes after you join</small></span></div></div>
+    <div class="field"><span class="flabel">The six letters on its screen</span>${letters('KXQ')}</div>
+    <div class="field"><span class="flabel">Your name</span><span class="input">Teo Lindqvist</span><span class="fhint">How the others on this Home box see you.</span></div>
+    <p class="note" style="margin:0">The letters stay between you and the Home box: Home Whombat only carries them, sealed.</p>
+    <div class="foot"><button class="txtbtn">I have an invite link</button><button class="btn md">Cancel</button><button class="btn md p">Join</button></div>`);
+}
+
+function addWaiting() {
+  return dialog(`<h2>Waiting for the owner’s yes</h2>
+    <p>The owner sees your name in People. Read them this code, so they know it’s you:</p>
+    <div class="waitcode">OVY6U 23KBC 4NJRO</div>
+    <p style="margin:14px 0 0">It waits until 19:52. You can close this. Your home shows up in your boxes once the owner says yes.</p>
+    <div class="foot"><button class="btn md">Close</button></div>`);
+}
+
+function addDone() {
+  return dialog(`<span class="done">${ic('check', 22)}</span><h2>You’re on ${HOME} as member.</h2>
+    <p>You find it in the name menu, under Your homes.</p>
+    <div class="foot"><button class="btn md">Close</button><button class="btn md p">Open ${HOME}</button></div>`);
+}
+
+function inviteMake() {
+  return dialog(`<h2>Make an invite</h2><p>An invite adds a way in for someone who is on ${HOME} already.</p>
+    <div class="field"><span class="flabel">For</span><span class="fsel">${P.teo.name} ${ic('down', 16)}</span></div>
+    <div class="field"><span class="flabel">To add</span><div class="seg"><span>A phone or browser</span><span class="on">A Whombat</span></div></div>
+    <div class="field"><span class="flabel">Lasts</span><span class="fsel" style="width:160px">7 days ${ic('down', 16)}</span></div>
+    <div class="foot"><button class="btn md">Cancel</button><button class="btn md p">Make the invite</button></div>`);
+}
+
+function inviteMade() {
+  return dialog(`<h2>Invite for ${P.teo.name}</h2>
+    <p>Send this link to ${P.teo.name}. It works once, until 19 December, and it’s only shown now.</p>
+    <span class="linkbox">https://app.whombat.com/home/join#12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL.qrstuvwxyzABCDEFGHIJKL</span>
+    <div class="foot"><button class="btn md">Done</button><button class="btn md p">${ic('copy', 15)}Copy the link</button></div>`);
+}
+
+/* ——— Phone ——— */
+const os = () => `<div class="os"><span>19:42</span><span class="ind"><i></i><i></i><i class="b"></i></span></div>`;
+
+function phoneMenu() {
+  const hq = WHOMBATS.hq;
+  const rv = WHOMBATS.riverside;
+  return `${os()}
+    <div class="ptop"><span class="wbtn">${mark({ letter: hq.letter, acc: hq.acc, small: true, online: true })}Burrow HQ ${ic('down', 16)}</span><span class="txtbtn" style="font-size:15px">Places</span></div>
+    <div class="pbody"><h1 class="ptitle2">Chat</h1></div>
+    <div class="tabbar"><span class="on">${ic('chat', 22)}Chat</span><span>${ic('inbox', 22)}Inbox</span><span>${ic('server', 22)}Overview</span><span>${ic('zap', 22)}Automations</span><span>${ic('settings', 22)}Settings</span></div>
+    <div class="sheetov"></div>
+    <div class="sheet" role="dialog" aria-label="Your Whombats">
+      <div class="grab"></div>
+      <h2 class="kicker">YOUR WHOMBATS</h2>
+      <div class="srow">${mark({ all: true, large: true })}<span class="tx"><b>All Whombats</b><small>Chat and Inbox of all 2</small></span><span class="badge">2</span></div>
+      <div class="srow">${mark({ letter: hq.letter, acc: hq.acc, large: true, online: true, agent: true })}<span class="tx"><b>${hq.name}</b><small>This Whombat</small></span><span class="tick">${ic('check', 18)}</span></div>
+      <div class="srow">${mark({ letter: rv.letter, acc: rv.acc, large: true, online: true, agent: true })}<span class="tx"><b>${rv.name}</b><small>2 waiting for you</small></span><span class="badge">2</span></div>
+      <h2 class="kicker hair" style="padding-top:14px">YOUR HOMES</h2>
+      <div class="srow">${mark({ home: true, large: true, online: true })}<span class="tx"><b>${HOME}</b><small>On your home network</small></span></div>
+      <div class="srow act">${ic('plus', 20)}Add a box</div>
+      <div class="srow act">${ic('grid', 20)}Manage your Whombats</div>
+    </div>`;
+}
+
+function phonePeople() {
+  return `${os()}
+    <div class="ptop"><span class="back">${ic('left', 22)}${HOME}</span></div>
+    <div class="pbody">
+      <h1 class="ptitle2">People</h1><p class="lead">Who may come into ${HOME}, and how.</p>
+      <section class="section"><h2 class="label">Waiting to join</h2><p class="hint" style="margin-top:0">Check the code matches the one on their screen before you say yes.</p>
+        <div class="card"><div class="row">${av(P.sanne)}<span class="rmain"><span class="rtitle">${P.sanne.name}</span><span class="rmeta">Phone · until 19:52</span><span><span class="code"><span>Code</span>4K7QZ M2PXA 3RTWD</span></span></span>
+          <span class="rbtns"><button class="btn p">Yes, as member</button></span><span class="rbtns" style="margin-top:-2px"><button class="btn">Yes, as admin</button><button class="btn">No</button></span></div></div>
+      </section>
+      <section class="section"><h2 class="label">You</h2>
+        <div class="card"><div class="row" style="flex-wrap:nowrap">${av(P.mara)}<span class="rmain"><span class="rtitle">${P.mara.name}</span><span class="rmeta">Owner · Decides who comes in</span></span></div>
+          <div class="cardsub"><h3 class="label">Your ways in</h3></div>
+          <ul class="ways">${way({ kind: 'phone', name: 'Mara’s phone', meta: 'Phone · since 9 December · seen 12 December', thisOne: true })}
+          ${way({ kind: 'whombat', name: 'Burrow HQ', meta: 'Whombat · since 9 December', does: 'Does: Backups, Updates, Screens, Assistant' })}</ul></div>
+      </section>
+      <section class="section"><h2 class="label">Everyone on ${HOME}</h2>
+        <div class="card">
+          <div class="person"><div class="row" style="flex-wrap:nowrap">${av(P.mara)}<span class="rmain"><span class="rtitle">${P.mara.name}</span><span class="rmeta">You · Owner</span></span></div></div>
+          <div class="person"><div class="row">${av(P.ines)}<span class="rmain"><span class="rtitle">${P.ines.name}</span><span class="rmeta">Admin · seen 12 December</span></span><span class="rbtns"><span class="sel" style="min-height:44px;flex:1;justify-content:space-between">Admin ${ic('down', 14)}</span><button class="btn">Remove</button></span></div>
+            <ul class="ways">${way({ kind: 'phone', name: 'Phone', meta: 'since 11 December · seen 12 December' })}</ul></div>
+          <div class="person"><div class="row">${av(P.teo)}<span class="rmain"><span class="rtitle">${P.teo.name}</span><span class="rmeta">Member · seen 12 December</span></span><span class="rbtns"><span class="sel" style="min-height:44px;flex:1;justify-content:space-between">Member ${ic('down', 14)}</span><button class="btn">Remove</button></span></div>
+            <ul class="ways">
+              ${way({ kind: 'whombat', name: 'Whombat', meta: 'since 10 December · seen 12 December', does: 'Does: Screens' })}
+              ${way({ kind: 'whombat', name: 'Whombat', meta: 'since 11 December · seen 12 December', does: 'Only carries their sessions' })}
+              ${way({ kind: 'browser', name: 'Browser', meta: 'since 10 December · seen 12 December' })}
+            </ul></div>
+        </div>
+      </section>
+      <section class="section"><div class="shead"><h2 class="label">Invites</h2></div>
+        <p class="hint" style="margin-top:0">An invite adds a way in for someone who is on ${HOME} already: a phone or browser, or a Whombat elsewhere.</p>
+        <div class="card"><div class="row"><span class="tile">${ic('link', 16)}</span><span class="rmain"><span class="rtitle">For ${P.teo.name}</span><span class="rmeta">A Whombat · until 18 December</span></span><span class="rbtns"><button class="btn">Cancel invite</button></span></div></div>
+        <button class="btn full" style="min-height:44px">${ic('plus', 14)}Make an invite</button>
+      </section>
+    </div>`;
+}
+
+function phoneAddHome() {
+  return `${os()}
+    <div class="ptop"><span class="back">Cancel</span></div>
+    <div class="pbody">
+      <h1 class="ptitle3">Add a Whombat Home</h1>
+      <section class="section"><h2 class="label">On your home network</h2>
+        <div class="found" style="background:var(--sf)"><span class="mark home">${ic('house', 16)}</span><span class="tx"><b>Home box at 10.100.20.40</b><small>Has an owner: they say yes after you join</small></span></div></section>
+      <section class="section"><span class="flabel">The six letters on its screen</span>${letters('KXQ')}</section>
+      <section class="section" style="margin-top:14px"><span class="flabel">Your name</span><span class="input" style="height:48px;line-height:46px">${P.sanne.name}</span><span class="fhint">How the others on this Home box see you.</span></section>
+      <p class="note" style="margin-top:18px">The letters go straight to the Home box over your home network.</p>
+      <div style="margin-top:18px;display:flex;flex-direction:column;gap:6px"><button class="btn p lg full">Join</button><button class="txtbtn" style="align-self:center;min-height:44px">I have an invite link</button></div>
+    </div>`;
+}
+
+function phoneWaiting() {
+  return `${os()}
+    <div class="ptop"><span class="back">Close</span></div>
+    <div class="pbody">
+      <h1 class="ptitle3">Waiting for the owner’s yes</h1>
+      <p class="lead" style="margin-top:12px;color:var(--ink2)">The owner sees your name in People. Read them this code, so they know it’s you:</p>
+      <div class="waitcode" style="margin-top:16px;font-size:22px">4K7QZ M2PXA 3RTWD</div>
+      <p class="lead" style="margin-top:16px;color:var(--ink2)">It waits until 19:52. You can close this. Your home shows up in your boxes once the owner says yes.</p>
+      <div style="margin-top:24px"><button class="btn lg full">Close</button></div>
+    </div>`;
+}
+
+/* ——— Screens ——— */
+const DESKTOP = {
+  menu: {
+    label: 'Name menu, on a Whombat',
+    draw: () => whombatSide({ menu: true }) + `<main class="main" style="flex-direction:row">${chatBehind()}</main>`,
+    notes: [
+      'The name menu keeps today’s order and rows: <b>YOUR WHOMBATS</b> (All Whombats first, then each Whombat), then <b>YOUR HOMES</b>, then the actions. The homes’ kicker is set exactly as the Whombats’: mono 11px, uppercase, with a divider above.',
+      'A Home box is one row however many of the person’s Whombats reach it, keyed by the Home box. Its mark is a house on the Home’s wood tone (<code>--room-wall</code> at 16 %, like a Whombat’s accent), with the same state dot: green when one way reaches it, grey when none does.',
+      'The line under its name says how it opens now: “Through Burrow HQ” (the open Whombat when it carries it, else the first one that does), “This home” when it is open, “Waiting for the owner’s yes” while a join waits (no dot, not clickable), “Can’t reach it now”.',
+      'Add a box replaces Add a Whombat: one action for both kinds. Manage your Whombats and Account &amp; billing stay as they are.',
+    ],
+  },
+  all: {
+    label: 'All Whombats',
+    draw: () => allSide() + `<main class="main" style="flex-direction:row">${chatBehind({ all: true })}</main>`,
+    notes: [
+      'All Whombats lists the person’s homes in the sidebar under their own label, <b>YOUR HOMES</b>, after <b>YOUR WHOMBATS</b> (today they sit unlabelled between the places and the Whombats). Same order as the name menu.',
+      'A home row is drawn as a Whombat row: 44px, the small mark (22px, house on wood) with its state dot, the name. It opens the Home box’s own pages (<code>/homebox/&lt;key&gt;</code>) through a Whombat that reaches it.',
+      'All Whombats’ Chat, Inbox, Automations and Search stay the Whombats’: a Home box has no chat. A join waiting for the owner’s yes reaches the owner on the Home box’s People page (its count on People), not in All Whombats’ Inbox.',
+    ],
+  },
+  home: {
+    label: 'A Home box open, name menu',
+    draw: () => homeSide({ menu: true }) + `<main class="main"><div class="scroll">${homeMain()}</div></main>`,
+    notes: [
+      'A Home box has its own frame: the house mark and the home’s name at the top, three places (Home, People, Settings) and the person at the bottom.',
+      'The person at the bottom is who you are <i>on this Home box</i>: the name it knows you by and your role there (Owner, Admin or Member). It opens People. It has no account menu: the theme and signing out stay on a Whombat’s own pages.',
+      'People carries a red count while someone waits for the owner’s yes (the owner only).',
+      'In the name menu the open Home box is ticked with “This home”; the Whombat that carries it is not ticked and says its own state (“Online”), never “This Whombat”.',
+      'The Home page itself is today’s, unchanged (Rooms, Devices, Energy, Compare).',
+    ],
+  },
+  people: {
+    label: 'People, the owner',
+    tall: true,
+    draw: () => homeSide({ place: 'people' }) + `<main class="main"><div class="scroll">${peopleOwner()}</div></main>`,
+    notes: [
+      'People is Settings’ language: the 36px title and its lead, mono labels above each card, cards of rows (36px face, 15px/600 name, 13.5px meta, buttons at the right).',
+      '<b>Waiting to join</b> comes first and only while someone waits: their name, the kind of way in and until when, and the code to compare. The yes is the one filled button (“Yes, as member”); “Yes, as admin” and “No” are outlined beside it. The check hint sits above the card.',
+      '<b>You</b>: your name and role with Rename, then your ways in. A Whombat way says what it does on one line (“Does: Backups, Updates, Screens, Assistant”, or “Only carries your sessions”); <i>What it may do</i> unfolds its four switches (screen <code>people-jobs</code>). The way you use now says “This one” and has no Remove.',
+      '<b>Everyone</b>: each person with their role (a select for the owner: Member or Admin) and Remove; under them their ways in, by kind and date only, never another person’s Whombat names. Each way has its own Remove, and a Whombat way its jobs.',
+      '<b>Invites</b>: Make an invite at the label’s right, the hint, then open invites as rows (“For Teo Lindqvist”, “A Whombat · until 18 December”) with Cancel invite; “No open invites.” when none.',
+    ],
+  },
+  'people-jobs': {
+    label: 'People, a Whombat’s jobs open',
+    tall: true,
+    draw: () => homeSide({ place: 'people' }) + `<main class="main"><div class="scroll">${peopleOwner({ jobsOpen: true })}</div></main>`,
+    notes: [
+      'What it may do unfolds under its way: a 2 × 2 panel on <code>--sf2</code> with the four jobs, each a name, its line and a switch. A switch saves at once (a quiet “Saved” where it was), as Settings’ switches do.',
+      'The owner’s first Whombat starts with all four on; every other link starts with none (“Only carries …”).',
+    ],
+  },
+  'people-member': {
+    label: 'People, a member',
+    tall: true,
+    draw: () => homeSide({ place: 'people', person: P.teo, role: 'Member' }) + `<main class="main"><div class="scroll">${peopleMember()}</div></main>`,
+    notes: [
+      'A member (and an admin) sees their own ways in and may remove them; what a Whombat way does is a line, not a switch (the owner decides it).',
+      'Everyone shows names and roles only, with “Only the owner sees how others get in.” No waiting joins and no invites.',
+      'Leave this home closes the page: an outlined button whose words are in the danger colour (<code>--bad</code>), as Remove is elsewhere; it asks first (“Leave Linden Lane?”). The owner has no Leave.',
+    ],
+  },
+  invite: {
+    label: 'Make an invite',
+    draw: () => homeSide({ place: 'people' }) + `<main class="main"><div class="scroll">${peopleOwner()}</div></main>` + inviteMake(),
+    notes: [
+      'For lists everyone on the Home box, the owner too (“Mara Okafor (you)”): an invite adds a way in for someone already there and keeps their role.',
+      'To add is a two-part switch, A phone or browser or A Whombat; Lasts is 1 to 14 days, a week unless changed.',
+    ],
+  },
+  'invite-made': {
+    label: 'An invite made',
+    draw: () => homeSide({ place: 'people' }) + `<main class="main"><div class="scroll">${peopleOwner()}</div></main>` + inviteMade(),
+    notes: ['The link shows once and whole, in mono, wrapping (<code>https://app.whombat.com/home/join#&lt;Home box key&gt;.&lt;code&gt;</code>, as <code>homeInviteLink</code> writes it), with Copy the link as the filled button. Done closes it; the invite is then a row under Invites.'],
+  },
+  add: {
+    label: 'Add a box',
+    draw: () => whombatSide({ name: 'Home Whombat', person: P.teo }) + `<main class="main" style="flex-direction:row">${chatBehind()}</main>` + addChooser(),
+    notes: [
+      'Add a box is one dialog from the name menu (and from the phone’s sheet): two choices as cards. A Whombat shows the Whombat mark, A Whombat Home the house on wood, as in the menu. A chevron says each goes on.',
+      'A Whombat opens today’s way of adding one; A Whombat Home goes on in this dialog.',
+    ],
+  },
+  'add-home': {
+    label: 'Add a Whombat Home',
+    draw: () => whombatSide({ name: 'Home Whombat', person: P.teo }) + `<main class="main" style="flex-direction:row">${chatBehind()}</main>` + addHome(),
+    notes: [
+      'In a browser the join goes through one of the person’s own Whombats on the home network: Look through picks it (shown only with several), and the found Home box is one row: its address and whether it has an owner. With several found, each is a row to pick.',
+      'The six letters as six boxes, three and three; then the name the others will see.',
+      'The note says the Whombat only carries the letters, sealed. I have an invite link sits at the footer’s left as a text button.',
+    ],
+  },
+  'add-waiting': {
+    label: 'Waiting for the owner’s yes',
+    draw: () => whombatSide({ name: 'Home Whombat', person: P.teo }) + `<main class="main" style="flex-direction:row">${chatBehind()}</main>` + addWaiting(),
+    notes: ['The code to read out is large and mono, in three groups, as People shows it to the owner. Closing leaves the join waiting on the Home box; the menu shows the home as “Waiting for the owner’s yes”.'],
+  },
+  'add-done': {
+    label: 'Joined',
+    draw: () => whombatSide({ name: 'Home Whombat', person: P.teo }) + `<main class="main" style="flex-direction:row">${chatBehind()}</main>` + addDone(),
+    notes: ['After the owner’s yes (or straight away for the first person, who becomes the owner: “You’re the owner of Linden Lane.”) the dialog says the role and opens the home.'],
+  },
+};
+const PHONE = {
+  menu: {
+    label: 'Phone · your boxes',
+    draw: phoneMenu,
+    notes: [
+      'The phone’s sheet has the same sections as the web menu: YOUR WHOMBATS, YOUR HOMES, then Add a box. Rows run edge to edge between hairlines, 60dp, with 36px marks.',
+      'On the phone a home says “On your home network” when the phone reaches it directly; elsewhere “Through Burrow HQ”, as on the web.',
+    ],
+  },
+  people: {
+    label: 'Phone · People',
+    tall: true,
+    draw: phonePeople,
+    notes: [
+      'At phone width rows wrap: the buttons go under the words, 44px high, the yes filling the width; a role select and Remove share a line.',
+      'Make an invite moves under the open invites as a full-width button; the page scrolls under the back row.',
+    ],
+  },
+  'add-home': {
+    label: 'Phone · Add a Whombat Home',
+    draw: phoneAddHome,
+    notes: [
+      'The phone joins over the home network itself: no Look through, the Home boxes it finds under ON YOUR HOME NETWORK.',
+      'Join is the full-width filled button; I have an invite link under it.',
+    ],
+  },
+  'add-waiting': {
+    label: 'Phone · waiting for the yes',
+    draw: phoneWaiting,
+    notes: ['The same words and code as on the web; the code is the one the owner sees beside the person’s name in People.'],
+  },
+};
+
+function render() {
+  const set = S.width === 'phone' ? PHONE : DESKTOP;
+  if (!set[S.screen]) S.screen = Object.keys(set)[0];
+  const screen = set[S.screen];
+  document.body.classList.toggle('shot', S.shot);
+  document.documentElement.dataset.theme = S.theme;
+  const stage = document.getElementById('stage');
+  stage.innerHTML = `<div class="frame ${S.width}${screen.tall ? ' grow' : ''}" data-theme="${S.theme}" data-screen="${S.screen}">${screen.draw()}</div>`;
+  document.getElementById('notes').innerHTML = `<h2>${screen.label}</h2><ol>${screen.notes.map((n) => `<li>${n}</li>`).join('')}</ol>`;
+  const bar = document.getElementById('bar');
+  bar.innerHTML = `<b>Home box · mockups</b>
+    <select aria-label="Screen">${Object.entries(set)
+      .map(([id, s]) => `<option value="${id}"${id === S.screen ? ' selected' : ''}>${s.label}</option>`)
+      .join('')}</select>
+    <button data-theme-btn="light" aria-pressed="${S.theme === 'light'}">Light</button><button data-theme-btn="dark" aria-pressed="${S.theme === 'dark'}">Dark</button>
+    <button data-width="desktop" aria-pressed="${S.width === 'desktop'}">1440</button><button data-width="phone" aria-pressed="${S.width === 'phone'}">390</button>`;
+  bar.querySelector('select').onchange = (e) => go({ screen: e.target.value });
+  for (const b of bar.querySelectorAll('[data-theme-btn]')) b.onclick = () => go({ theme: b.dataset.themeBtn });
+  for (const b of bar.querySelectorAll('[data-width]')) b.onclick = () => go({ width: b.dataset.width });
+}
+function go(change) {
+  Object.assign(S, change);
+  const q = new URLSearchParams({ screen: S.screen, theme: S.theme, width: S.width });
+  history.replaceState(null, '', `?${q}`);
+  render();
+}
+render();
+</script>
+</body>
+</html>

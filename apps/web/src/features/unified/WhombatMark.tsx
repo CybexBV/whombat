@@ -63,7 +63,7 @@ export function WhombatMark({
   health?: WhombatHealthTone | null;
   small?: boolean;
   all?: boolean;
-  /** A shared Home box: a house instead of the letter. */
+  /** A shared Home box: a house on Home's wood tone instead of the letter. */
   home?: boolean;
   /** Its agent, drawn as a badge; absent or null: none. */
   agent?: MarkAgent | null;
@@ -82,7 +82,7 @@ export function WhombatMark({
       className={cx(
         styles.mark,
         small && styles.markSmall,
-        all || home ? styles.markAll : accentClassName(accent ?? null),
+        all ? styles.markAll : home ? styles.markHome : accentClassName(accent ?? null),
         badge && styles.markWithAgent,
       )}
       aria-hidden="true"

@@ -1,0 +1,234 @@
+import { deriveSeedKeypair } from '@whombat/core/audit';
+import { CLAIM_JOBS, type PeerIdString } from '@whombat/home-api/v2';
+import {
+  fingerprint,
+  generateIdentity,
+  memoryByteStreamPair,
+  peerIdFromEd25519PublicKey,
+} from '@whombat/secure-channel';
+import { describe, expect, it } from 'vitest';
+import { openHomeAppSessionOverPipe } from '../homeBox/v2/app-session';
+import { joinHomeBoxByInviteOverPipe, joinHomeBoxOverPipe } from '../homeBox/v2/join';
+import type { HomeLiveEvent } from '../homeBox/v2/session';
+import {
+  FAKE_WORLD_HOME_LETTERS,
+  type FakeWorldHome,
+  fakeWorldHomeScenario,
+  fakeWorldJoinCode,
+} from './fakeWorld';
+import { createFakeWorldHomeBox, type FakeWorldHomeBox, fakeWorldStreamPipe } from './fakeWorldBox';
+import { createFakeWorldWhombats } from './fakeWorldWhombat';
+
+const pair = deriveSeedKeypair('linden-lane', 'fake-world-box-test');
+const KEY = {
+  seed: pair.secretKey,
+  key: peerIdFromEd25519PublicKey(
+    Uint8Array.from(pair.publicKey.match(/../g) ?? [], (h) => Number.parseInt(h, 16)),
+  ),
+};
+const DEVICE = 'dev_7KQ2M4XD';
+
+async function start(scenario: 'fresh' | 'shared') {
+  const home = fakeWorldHomeScenario(scenario, {
+    now: new Date(),
+    key: { ...KEY, fingerprint: fingerprint(KEY.key) },
+    networks: [DEVICE],
+  }) as FakeWorldHome;
+  const saved: FakeWorldHome[] = [];
+  const linked: string[] = [];
+  const box = createFakeWorldHomeBox({
+    home,
+    publicKey: pair.publicKey,
+    save: (h) => saved.push(h),
+    deviceOf: () => DEVICE,
+    onLinks: (keys) => linked.push(...keys),
+  });
+  return { box, saved, linked };
+}
+
+function letters(box: FakeWorldHomeBox, from: 'app' | 'other' = 'app') {
+  const [mine, theirs] = memoryByteStreamPair();
+  box.accept('letters', theirs, from);
+  return fakeWorldStreamPipe(mine);
+}
+
+async function session(box: FakeWorldHomeBox, identity: Awaited<ReturnType<typeof generateIdentity>>) {
+  const [mine, theirs] = memoryByteStreamPair();
+  box.accept('app', theirs);
+  return openHomeAppSessionOverPipe({
+    box: box.key as PeerIdString,
+    pipe: fakeWorldStreamPipe(mine),
+    identity,
+    appKind: 'browser',
+    appVersion: '1.0.0',
+  });
+}
+
+const whombatKey = async () => (await generateIdentity()).peerId as PeerIdString;
+
+describe('the fake world’s Home box', () => {
+  it('makes the first to prove the letters its owner, with every job for the Whombat they name', async () => {
+    const { box, linked } = await start('fresh');
+    const app = await generateIdentity();
+    const link = await whombatKey();
+    const outcome = await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+      link: { key: link, device: 'Burrow HQ' },
+    });
+    expect(outcome.ok === true && outcome.done.role).toBe('owner');
+    const owner = box.home().people[0];
+    expect(owner?.ways.find((w) => w.kind === 'whombat')).toMatchObject({
+      key: link,
+      device: DEVICE,
+      jobs: CLAIM_JOBS,
+    });
+    expect(linked).toContain(link);
+
+    const s = await session(box, app);
+    expect(s.state()).toMatchObject({ state: 'open', you: { name: 'Mara Okafor', role: 'owner' } });
+    expect((await s.call('me', {})).ways).toHaveLength(2);
+    await s.close();
+  });
+
+  it('shows new letters after a wrong try', async () => {
+    const { box } = await start('fresh');
+    const outcome = await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: await generateIdentity(),
+      letters: 'AAAAAA',
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    expect(outcome.ok === false && outcome.refused.reason).toBe('wrong_letters');
+    expect(box.home().letters).not.toBe(FAKE_WORLD_HOME_LETTERS);
+    expect(box.home().tries).toBe(1);
+  });
+
+  it('keeps a later join waiting for the owner’s yes, and the owner sees others’ ways by kind only', async () => {
+    const { box } = await start('fresh');
+    const owner = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: owner,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    const s = await session(box, owner);
+    const heard: HomeLiveEvent[] = [];
+    s.onLive((e) => heard.push(e));
+
+    const code = await box.otherJoins({ name: 'Sanne Visser', kind: 'phone' });
+    const joins = await s.call('joins', {});
+    expect(joins.joins).toMatchObject([{ name: 'Sanne Visser', kind: 'phone', fingerprint: code }]);
+    await expect
+      .poll(() => heard.some((e) => e.type === 'message' && e.message.kind === 'join_waiting'))
+      .toBe(true);
+
+    const row = await s.call('joins.approve', { join: joins.joins[0]?.join as string, role: 'member' });
+    expect(row).toMatchObject({ name: 'Sanne Visser', role: 'member', ways: [{ kind: 'phone' }] });
+    expect(row.ways?.[0]).not.toHaveProperty('name');
+    expect(box.home().joins).toHaveLength(0);
+    await s.close();
+  });
+
+  it('answers the join of the app under test when the owner says yes from their phone', async () => {
+    const { box } = await start('shared');
+    const mara = await generateIdentity();
+    const link = await whombatKey();
+    const waiting = joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: mara,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+      link: { key: link, device: 'Burrow HQ' },
+    });
+    await expect.poll(() => box.home().joins.length).toBe(1);
+    expect(fakeWorldJoinCode(mara.peerId)).toBe(fakeWorldJoinCode(box.home().joins[0]?.key as string));
+    box.ownerAnswers('member');
+    const outcome = await waiting;
+    expect(outcome.ok === true && outcome.done.role).toBe('member');
+
+    // A member sees names and roles, never anyone's ways in.
+    const s = await session(box, mara);
+    const people = await s.call('people', {});
+    expect(people.people.map((p) => p.ways)).toEqual([null, null, null]);
+    await expect(s.call('joins', {})).rejects.toMatchObject({ error: { code: 'not_allowed' } });
+    expect(await s.call('me.leave', {})).toEqual({ left: true });
+    expect(box.home().people.some((p) => p.name === 'Mara Okafor')).toBe(false);
+  });
+
+  it('adds a Whombat to its owner through an invite, which works once', async () => {
+    const { box } = await start('fresh');
+    const mara = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: mara,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    const s = await session(box, mara);
+    const you = (await s.call('me', {})).person;
+    const made = await s.call('invites.make', { person: you, kind: 'whombat' });
+    expect(made.link.box).toBe(box.key);
+    expect(box.home().invites[0]?.codeHash).not.toContain(made.link.code);
+
+    const office = await whombatKey();
+    const use = () =>
+      joinHomeBoxByInviteOverPipe({
+        pipe: letters(box),
+        appIdentity: mara,
+        expectedHomeBoxPeerId: box.key as PeerIdString,
+        code: made.link.code,
+        joiner: { kind: 'browser', device: 'Firefox' },
+        link: { key: office, device: 'Spare room' },
+      });
+    expect((await use()).ok).toBe(true);
+    expect(box.home().people[0]?.ways.map((w) => w.kind)).toEqual(['browser', 'whombat']);
+    const again = await use();
+    expect(again.ok === false && again.refused.reason).toBe('invite');
+    await s.close();
+  });
+});
+
+describe('the fake world’s Whombats', () => {
+  it('list only their own link and carry a tunnel’s pieces in order', async () => {
+    const { box } = await start('shared');
+    const events: { topic: string; message: { kind: string; seq?: number } }[] = [];
+    const whombats = createFakeWorldWhombats({
+      box: () => box,
+      publish: (_device, topic, event) => events.push({ topic, message: event.message as never }),
+    });
+    const asker = { device: DEVICE, key: await whombatKey(), endpoint: 'endpoint', owner: true };
+    const call = (call: string, input: unknown = {}) =>
+      whombats.call(asker, { api: { major: 2, minor: 0 }, lang: 'en', call, input });
+
+    // Teo's Whombats are on it; this one isn't.
+    expect(call('boxes')).toMatchObject({ ok: true, output: { boxes: [] } });
+    expect(call('join.find')).toMatchObject({ ok: true, output: { waiting: [{ claimed: true }] } });
+    expect(call('tunnel.open', { to: 'home_box', box: box.key })).toMatchObject({
+      ok: false,
+      error: { code: 'not_linked' },
+    });
+
+    const handle = box.home().handle;
+    const opened = call('tunnel.open', { to: 'letters', box: handle });
+    if (!opened.ok) throw new Error('no tunnel');
+    const tunnel = (opened.output as { tunnel: string }).tunnel;
+    // A piece ahead of its turn waits; a repeat closes the tunnel.
+    expect(call('tunnel.send', { tunnel, seq: 1, data: 'AAAA' }).ok).toBe(true);
+    expect(call('tunnel.send', { tunnel, seq: 1, data: 'AAAA' })).toMatchObject({
+      ok: false,
+      error: { code: 'tunnel' },
+    });
+    await expect.poll(() => events.at(-1)?.message.kind).toBe('sealed_closed');
+    expect(events.every((e) => e.topic === `homebox:${tunnel}`)).toBe(true);
+    expect(whombats.open()).toBe(0);
+  });
+});

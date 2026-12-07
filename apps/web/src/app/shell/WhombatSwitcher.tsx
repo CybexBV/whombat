@@ -19,7 +19,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useHomeHub, useOpenHomeBox } from '../../features/homeBoxApp/context';
-import { HomeBoxMenuRows } from '../../features/homeBoxApp/HomeBoxMenuRows';
+import { HomeBoxMenuRows, useHomeRows } from '../../features/homeBoxApp/HomeBoxMenuRows';
 import type { HomeBoxHub } from '../../features/homeBoxApp/hub';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { labelWithAgent, markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
@@ -91,6 +91,8 @@ function HomeBoxesMenu({
   const navigate = useNavigate();
   const w = homeBoxAppWords(locale).menu;
   const whombat = managed?.applianceName ?? hub.whombats()[0]?.name ?? burrowName;
+  // In a Home box the Whombat that carries it isn't the open page: it says its state instead of “This Whombat”.
+  const inHome = homeBox !== null;
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const menuId = useId();
@@ -140,15 +142,15 @@ function HomeBoxesMenu({
                 type="button"
                 className={cx(styles.whombat, homeBox === null && styles.whombatHere)}
                 aria-current={homeBox === null ? 'true' : undefined}
-                data-whombat="this"
+                data-whombat={managed?.applianceId ?? 'this'}
                 onClick={choose(() => {
                   if (homeBox !== null) void navigate({ to: '/' });
                 })}
               >
-                <StatusDot tone="ok" size={8} label={null} />
+                <WhombatMark name={whombat} online />
                 <span className={styles.whombatText}>
                   <b>{whombat}</b>
-                  <small>{BOX_MENU_TEXT.here}</small>
+                  <small>{inHome ? unifiedWords(locale).switcher.online : BOX_MENU_TEXT.here}</small>
                 </span>
                 {homeBox === null ? <Icon icon={Check} size={15} className={styles.whombatTick} /> : null}
               </button>
@@ -209,6 +211,11 @@ export function UnifiedSwitcher({
   const inHome = homeBox !== null;
   const boxes = useSyncExternalStore(unified.subscribe, unified.snapshots, unified.snapshots);
   const menu = useMemo(() => unifiedSwitchMenu(boxes, current, locale), [boxes, current, locale]);
+  // In a Home box the Whombat that carries it says its state (“Online”), as any other Whombat row does.
+  const lines = useMemo(
+    () => (inHome ? new Map(unifiedSwitchMenu(boxes, null, locale).rows.map((r) => [r.device, r])) : null),
+    [inHome, boxes, locale],
+  );
   const w = unifiedWords(locale).switcher;
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -294,13 +301,14 @@ export function UnifiedSwitcher({
               const agent = markAgentOf(boxes.find((b) => b.device === r.device));
               // In a Home box no Whombat is the open page, though one of them carries it.
               const here = r.here && !inHome;
+              const line = lines?.get(r.device) ?? r;
               return (
                 <li key={r.device}>
                   <button
                     type="button"
                     className={cx(styles.whombat, here && styles.whombatHere)}
                     aria-current={here ? 'true' : undefined}
-                    aria-label={labelWithAgent(r.label, r.name, agent)}
+                    aria-label={labelWithAgent(line.label, r.name, agent)}
                     data-whombat={r.device}
                     onClick={choose(() => {
                       if (here) return;
@@ -318,7 +326,7 @@ export function UnifiedSwitcher({
                     />
                     <span className={styles.whombatText}>
                       <b>{r.name}</b>
-                      <small>{r.line}</small>
+                      <small>{line.line}</small>
                     </span>
                     {here ? tick : count(r.waiting)}
                   </button>
@@ -381,7 +389,13 @@ export function UnifiedSwitcher({
 function OrgSwitcher({ burrowName }: { burrowName: string }) {
   const managed = useManaged();
   const whombats = managed?.whombats ?? null;
+  const { tag: locale } = useWebI18n();
+  // The person's homes show here too, after the organization's Whombats, and Add a box adds either kind.
+  const hub = useHomeHub();
+  const homes = useHomeRows(null, managed?.applianceId ?? null);
+  const openHomeBox = useOpenHomeBox();
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const menuId = useId();
   const directory = useQuery({
     queryKey: ['managed', 'whombats', managed?.orgId ?? null],
@@ -400,7 +414,8 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
       <span className={styles.burrow}>{burrowName}</span>
     </>
   );
-  if (!whombats || !managed || !showsSwitcher(rows)) return <div className={styles.brand}>{brand}</div>;
+  if (!whombats || !managed || (!showsSwitcher(rows) && homes.length === 0))
+    return <div className={styles.brand}>{brand}</div>;
 
   const toggle = () => {
     if (!open) void directory.refetch();
@@ -464,6 +479,16 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
               </li>
             ))}
           </ul>
+          {hub ? (
+            <HomeBoxMenuRows
+              current={null}
+              prefer={managed.applianceId}
+              onChoose={(box) => {
+                setOpen(false);
+                openHomeBox(box);
+              }}
+            />
+          ) : null}
           <hr className={styles.menuDivider} />
           <button
             type="button"
@@ -481,14 +506,20 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
             className={styles.whombatAction}
             onClick={() => {
               setOpen(false);
-              whombats.claim();
+              if (hub) setAdding(true);
+              else whombats.claim();
             }}
           >
             <Icon icon={Plus} size={15} />
-            {SWITCHER_COPY.claim}
+            {hub ? homeBoxAppWords(locale).menu.add : SWITCHER_COPY.claim}
           </button>
         </div>
       )}
+      {adding ? (
+        <Suspense fallback={null}>
+          <AddBoxDialog open onClose={() => setAdding(false)} onAddWhombat={() => whombats.claim()} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

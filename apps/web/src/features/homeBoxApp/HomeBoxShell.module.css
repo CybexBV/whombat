@@ -97,3 +97,20 @@
     min-height: 44px;
   }
 }
+
+/* Said, not drawn: the number on People is drawn already. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The foot is a link to People, drawn as the Whombat's own foot is. */
+.meLink,
+.meLink:hover {
+  color: var(--ink);
+  text-decoration: none;
+}

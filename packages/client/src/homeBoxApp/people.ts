@@ -61,13 +61,17 @@ export interface WayRowView {
   kindLabel: string;
   /** What its person called it; null where another person's way shows (only its kind). */
   name: string | null;
+  /** The row's title: its name, or its kind where another person's way shows. */
+  title: string;
   /** “since 9 December · seen 14:32”. */
   line: string;
+  /** The line under the title: the kind first for the person's own ways (“Whombat · since …”), else `line`. */
+  meta: string;
   /** The way this session came in. */
   thisOne: boolean;
   /** A Whombat's jobs, each on or off; null for a phone, browser or passkey. */
   jobs: JobView[] | null;
-  /** The jobs that are on, or that it only carries sessions. */
+  /** “Does: Backups, Screens”, or that it only carries sessions. */
   jobsLine: string | null;
   /** May be removed here: never the way this session came in by. */
   removable: boolean;
@@ -91,16 +95,25 @@ function wayRow(way: OwnWayIn | OtherWayIn, o: PeopleViewOptions, yours: boolean
   const own = 'name' in way ? way : null;
   const thisOne = own?.thisOne ?? false;
   const whombat = way.kind === 'whombat';
+  const kindLabel = wayKindLabel(way.kind, o.locale);
+  const line = wayLine(way.since, way.lastSeen, o, w);
+  const does = whombat ? jobsLine(way.jobs, o.locale) : null;
   return {
     way: way.way,
     kind: way.kind,
-    kindLabel: wayKindLabel(way.kind, o.locale),
+    kindLabel,
     name: own?.name ?? null,
-    line: wayLine(way.since, way.lastSeen, o, w),
+    title: own?.name ?? kindLabel,
+    line,
+    meta: own ? `${kindLabel} · ${line}` : line,
     thisOne,
     jobs: whombat ? jobsView(way.jobs, o.locale) : null,
     jobsLine: whombat
-      ? (jobsLine(way.jobs, o.locale) ?? (yours ? words.jobs.noneYours : words.jobs.none))
+      ? does
+        ? fillWords(w.does, { jobs: does })
+        : yours
+          ? words.jobs.noneYours
+          : words.jobs.none
       : null,
     removable: !thisOne,
   };
@@ -135,6 +148,8 @@ export interface PersonView {
   name: string;
   role: HomeRole;
   roleLabel: string;
+  /** The line under the name: “You · Owner”, for the owner “Admin · seen 12 December”, else the role. */
+  line: string;
   isYou: boolean;
   /** Their ways in by kind and date: the owner's to see; null for everyone else. */
   ways: WayRowView[] | null;
@@ -145,30 +160,40 @@ export interface PersonView {
   otherRole: GivenRole | null;
 }
 
-/** Everyone on the Home box, the person first, then the owner, admins and members, each by name. */
+/** When any of a person's ways was last seen, or null. */
+function lastSeenOf(ways: readonly (OwnWayIn | OtherWayIn)[] | null): string | null {
+  let last: string | null = null;
+  for (const way of ways ?? []) if (way.lastSeen && (!last || way.lastSeen > last)) last = way.lastSeen;
+  return last;
+}
+
+/** Everyone on the Home box: the owner, admins and members, each by name. */
 export function peopleView(
   people: { you: string; people: readonly PersonRow[] },
   yourRole: HomeRole,
   o: PeopleViewOptions = {},
 ): PersonView[] {
+  const w = homeBoxAppWords(o.locale).people;
   const rank: Record<HomeRole, number> = { owner: 0, admin: 1, member: 2 };
   const owner = yourRole === 'owner';
   const collator = new Intl.Collator(o.locale ?? undefined, { sensitivity: 'base' });
   return [...people.people]
-    .sort(
-      (a, b) =>
-        Number(b.person === people.you) - Number(a.person === people.you) ||
-        rank[a.role] - rank[b.role] ||
-        collator.compare(a.name, b.name),
-    )
+    .sort((a, b) => rank[a.role] - rank[b.role] || collator.compare(a.name, b.name))
     .map((p) => {
       const isYou = p.person === people.you;
       const decidable = owner && !isYou && p.role !== 'owner';
+      const roleLabel = homeRoleView(p.role, o.locale).label;
+      const seen = owner && !isYou ? lastSeenOf(p.ways) : null;
       return {
         person: p.person,
         name: p.name,
         role: p.role,
-        roleLabel: homeRoleView(p.role, o.locale).label,
+        roleLabel,
+        line: isYou
+          ? fillWords(w.youRole, { role: roleLabel })
+          : seen
+            ? fillWords(w.roleSeen, { role: roleLabel, when: homeSince(seen, o) })
+            : roleLabel,
         isYou,
         ways: owner && p.ways ? p.ways.map((way) => wayRow(way, o, isYou)) : null,
         canChangeRole: decidable,
@@ -181,59 +206,82 @@ export function peopleView(
 export interface JoinView {
   join: string;
   name: string;
-  /** “Browser · until 19:41”. */
+  /** “Browser · until 19:41”, and “ · Brings a Whombat” when one came along. */
   line: string;
   /** “Code OVY6U 23KBC 4NJRO”: what the joiner's screen shows, for the owner to check. */
   code: string;
+  /** “Code”, the chip's label, and the code alone (“OVY6U 23KBC 4NJRO”). */
+  codeLabel: string;
+  fingerprint: string;
   /** “Brings a Whombat”, or null. */
   brings: string | null;
 }
 
 export function joinsView(joins: readonly JoinRow[], o: PeopleViewOptions = {}): JoinView[] {
   const w = homeBoxAppWords(o.locale).people;
-  return joins.map((j) => ({
-    join: j.join,
-    name: j.name,
-    line: fillWords(w.joinLine, { kind: wayKindLabel(j.kind, o.locale), time: homeSince(j.until, o) }),
-    code: fillWords(w.joinCode, { code: j.fingerprint }),
-    brings: j.link ? w.joinWhombat : null,
-  }));
+  return joins.map((j) => {
+    const brings = j.link ? w.joinWhombat : null;
+    const line = fillWords(w.joinLine, { kind: wayKindLabel(j.kind, o.locale), time: homeSince(j.until, o) });
+    return {
+      join: j.join,
+      name: j.name,
+      line: brings ? `${line} · ${brings}` : line,
+      code: fillWords(w.joinCode, { code: j.fingerprint }),
+      codeLabel: w.codeLabel,
+      fingerprint: j.fingerprint,
+      brings,
+    };
+  });
 }
 
 export interface InviteView {
   invite: string;
   person: string;
-  /** “For Teo Lindqvist · a Whombat · until 18 December”. */
+  /** “For Teo Lindqvist”. */
+  title: string;
+  /** “A Whombat · until 18 December”. */
+  meta: string;
+  /** Both, for a screen reader. */
   line: string;
 }
 
 export function invitesView(invites: readonly InviteRow[], o: PeopleViewOptions = {}): InviteView[] {
   const w = homeBoxAppWords(o.locale).people;
-  return invites.map((i) => ({
-    invite: i.invite,
-    person: i.person,
-    line: fillWords(w.inviteLine, {
-      name: i.personName,
+  return invites.map((i) => {
+    const title = fillWords(w.inviteFor, { name: i.personName });
+    const meta = fillWords(w.inviteMeta, {
       kind: i.kind === 'whombat' ? w.inviteKindWhombat : w.inviteKindApp,
       date: homeSince(i.until, o),
-    }),
-  }));
+    });
+    return { invite: i.invite, person: i.person, title, meta, line: `${title} · ${meta}` };
+  });
 }
 
-/** The invite form's choices: who, what kind, and how long (a week unless changed). */
+/**
+ * The invite form's choices: who (everyone on the Home box, the owner too as “Mara Okafor (you)”, in People's order),
+ * what kind, and how long (1 to 14 days, a week unless changed). `defaultPerson` is the first who isn't the asker.
+ */
 export function inviteChoices(
   people: readonly PersonRow[],
-  o: PeopleViewOptions = {},
+  o: PeopleViewOptions & { you?: string | null } = {},
 ): {
   people: { person: string; name: string }[];
+  defaultPerson: string | null;
   kinds: { kind: 'whombat' | 'app'; label: string }[];
   days: { days: number; label: string }[];
   defaultDays: number;
 } {
   const w = homeBoxAppWords(o.locale).people;
-  const dayChoices = [1, 3, INVITE_DAYS_DEFAULT, INVITE_DAYS_MAX];
+  const rank: Record<HomeRole, number> = { owner: 0, admin: 1, member: 2 };
+  const collator = new Intl.Collator(o.locale ?? undefined, { sensitivity: 'base' });
+  const ordered = [...people].sort((a, b) => rank[a.role] - rank[b.role] || collator.compare(a.name, b.name));
+  const dayChoices = Array.from({ length: INVITE_DAYS_MAX }, (_, i) => i + 1);
   return {
-    people: people.map((p) => ({ person: p.person, name: p.name })),
+    people: ordered.map((p) => ({
+      person: p.person,
+      name: p.person === o.you ? fillWords(w.makeForYou, { name: p.name }) : p.name,
+    })),
+    defaultPerson: (ordered.find((p) => p.person !== o.you) ?? ordered[0])?.person ?? null,
     kinds: [
       { kind: 'app', label: w.inviteKindApp },
       { kind: 'whombat', label: w.inviteKindWhombat },

@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- A Whombat Home shows once in your list of boxes and in All Whombats, and its own pages show your name and role
+  there; People puts whoever waits to join first, lets the owner change a role from a menu, and invites last one to
+  fourteen days.
 - Pictures you open full screen in a chat zoom: pinch or double tap on your phone, scroll or double click on a
   computer, and drag to look around.
 - Paused projects no longer show as working in Chat or on Home, and a project pull request with merge conflicts now

@@ -232,28 +232,35 @@ and a connection's own pages live at `/connections?connection=…`. Search's dev
 settling on a merge show only where GitHub or website feedback is connected
 ([settings-groups.md](../decisions/settings-groups.md)).
 
-A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-79, HOM-82) is a box of its own in the apps
+A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-79, HOM-89) is a box of its own in the apps
 (`@whombat/client` `homeBoxApp/`, kind `homebox`). The person's Home boxes come from the `boxes` of each Whombat of
 theirs in the pool (`WhombatPoolSnapshot.homeBoxes`) and the device's own list, merged once per key
-(`homeBox/v2/boxes.ts`); the name menu and All Whombats list them after the Whombats with a house
-(`homeBoxApp/menu.ts`; web `features/homeBoxApp/HomeBoxMenuRows.tsx`). Each device has its own key for Home, apart from
+(`homeBox/v2/boxes.ts`); the name menu (an organization's too) and All Whombats list them after the Whombats under
+their own label, Your homes, each a house on Home's wood tone (`homeBoxApp/menu.ts`; web `features/homeBoxApp/HomeBoxMenuRows.tsx`). While a
+Home box is open, the Whombat that carries it says its own state, not “This Whombat”. Each device has its own key for Home, apart from
 its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
 opens its own sealed session with each Home box (`homeBoxApp/connection.ts`): over the home network on the phone, else
 through a Whombat whose link is up (`homeBoxApp/routes.ts`), opened again when it drops. On the web the Home boxes
 service is `AppServices.homeBoxes` (`features/homeBoxApp/hub.ts`: over the pool on app.whombat.com, over the one
 Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/homebox/<key>` beside the Whombat's
-(`features/homeBoxApp/routes.tsx`, `HomeBoxShell.tsx`: the name menu, Home, People, Settings); the Home screens of
+(`features/homeBoxApp/routes.tsx`, `HomeBoxShell.tsx`: the name menu, Home, People, Settings, and at the foot the
+person as that Home box knows them, their name and role there, which opens People). The frame holds the Home box's
+query cache, so the foot and People's red count of joins waiting (the owner's only) read the same answers as the page.
+The Home screens of
 `features/homeBox/` read it through `useHomeApi()` (`features/homeBoxApp/context.tsx`), which gives them the session's
 calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its messages (`homeBoxApp/live.ts`). Its status
 says `switching` (`homeBoxApp/status.ts`), so its Home pages carry the controls; the pause card's Settings opens the Home
 box's own Settings, where its owner (`homePowers(role).decide`) has the Control switch first, and the name a change
 reads as “You set …” is the person's on that Home box (web `HomeBoxSettingsPage.tsx`, phone `homeBoxApp/SettingsPage.tsx`
 with `settings/HomeControlPart.tsx`). People
-(`HomePeoplePage.tsx`) and Add a box (`AddBoxDialog.tsx`, joining by the letters or an invite through one of the
-person's Whombats, `homeBoxApp/join.ts`) use Home API 2's calls; on a Whombat at minor 120, Settings → Whombat Home
+(`HomePeoplePage.tsx`, its lines from `homeBoxApp/people.ts`) and Add a box (`AddBoxDialog.tsx`, joining by the
+letters or an invite through one of the person's Whombats, `homeBoxApp/join.ts`, and ending on Joined with Open) use
+Home API 2's calls; on a Whombat at minor 120, Settings → Whombat Home
 lists the Home boxes it links (`WhombatHomeLinks.tsx`). Fixture mode adds the made-up Home box Linden Lane with its
 three people when asked (`homeBoxes`, `VITE_FIXTURE_HOMEBOXES`; `app/homeBoxAppFixtures.ts`,
-`homeBoxApp/fake.ts`). On the phone (`apps/mobile/src/homeBoxApp/`) the key and the list of joined Home boxes are in
+`homeBoxApp/fake.ts`). The managed fake world's Home box keeps its record, scenarios and reads in
+`homeBoxApp/fakeWorld.ts`, which its controls (`__WHOMBAT_FAKE__.homeBox`) and the browser journeys share. A
+home's row in a list reads one of six states (`homeRowReach` in `homeBoxApp/menu.ts`). On the phone (`apps/mobile/src/homeBoxApp/`) the key and the list of joined Home boxes are in
 SecureStore (`stores.ts`); the Whombats sheet and the name button list the Home boxes (`SwitchRows.tsx`, from the open
 Whombat and those All Whombats lists, `entries.ts`); one connection and query cache per Home box are shared by its
 screens (`held.ts`, `scope.tsx`), whose routes are `HomeBox`, `HomeBoxPeople`, `HomeBoxSettings` and `HomeBoxAdd`

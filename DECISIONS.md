@@ -338,9 +338,10 @@ decision gets a row in the section it belongs to.
 | HOM-67 | The Home box reads Home Assistant itself with a token an admin gives it, for Bring in (its connection or a zip from the app) and Compare. (`home.md`) |
 | HOM-68…HOM-72 | Whombat speaks Home 2 from session minor 120: a file per link under its own key, tunnels tied to their session, one `homebox` entry per Home box. (`home.md`) |
 | HOM-73…HOM-79 | The apps open a Home box at its own address over the person’s sealed session, with People, Add a box and the Whombat’s linked Home boxes. (`home.md`) |
-| HOM-80 | Home's controls follow `docs/design-handoff/home-controls/`: a name opens its device, a control waits for the device, and the pause shows on every Home page. (`home.md`) |
-| HOM-81 | A blind's Stop sends its writable `move` value `stop`, shown only when the Home box puts `move` on the blind's row. (`home.md`) |
-| HOM-82 | A shared Home box switches: its pages carry the controls, and its owner pauses control in its own Settings. (`home.md`) |
+| HOM-80…HOM-86 | The Home box’s screens follow `design-handoff/home-box`, a home’s row reads alike on web and phone (an organization’s menu too), and the fake world has a real Home box. (`home.md`) |
+| HOM-87 | Home's controls follow `docs/design-handoff/home-controls/`: a name opens its device, a control waits for the device, and the pause shows on every Home page. (`home.md`) |
+| HOM-88 | A blind's Stop sends its writable `move` value `stop`, shown only when the Home box puts `move` on the blind's row. (`home.md`) |
+| HOM-89 | A shared Home box switches: its pages carry the controls, and its owner pauses control in its own Settings. (`home.md`) |
 
 ## Conversations and behaviour
 

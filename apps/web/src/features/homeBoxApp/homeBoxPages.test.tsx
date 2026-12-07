@@ -9,6 +9,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fillWords, homeBoxAppWords } from '@whombat/client/home-box-app';
 import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
+import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Providers } from '../../app/providers';
@@ -46,9 +47,10 @@ function InHomeBox({ children }: { children: ReactNode }) {
   const hub = useHomeHub();
   const entry = useHomeBoxEntries(hub)[0];
   const connection = hub && entry ? hub.connection(entry.box) : null;
+  const client = useHomeBoxQueryClient(entry?.box ?? '');
   if (!hub || !entry || !connection) return null;
   return (
-    <HomeBoxProvider hub={hub} entry={entry} connection={connection}>
+    <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
       {children}
     </HomeBoxProvider>
   );
@@ -71,12 +73,28 @@ describe('People on a shared Home box', () => {
       return found as HTMLElement;
     });
     // The owner gives roles, removes people and makes invites; their own browser can't be removed here.
-    expect(all('[data-home-role-change]').length).toBeGreaterThan(0);
+    expect(all('[data-home-role-select]').length).toBeGreaterThan(0);
     expect(all('[data-home-person-remove]').length).toBeGreaterThan(0);
     expect(document.querySelector('[data-home-invites]')).toBeTruthy();
     expect(document.querySelector('[data-home-this-one]')).toBeTruthy();
     // The owner can't leave: there is always one.
     expect(screen.queryByRole('button', { name: W.people.leave })).toBeNull();
+
+    // A role changes from its menu, and a Whombat's jobs unfold under it.
+    const admin = document.querySelector('[data-home-person][data-home-role="admin"]') as HTMLElement;
+    const person = admin.getAttribute('data-home-person');
+    await user.selectOptions(within(admin).getByRole('combobox'), 'member');
+    await waitFor(() =>
+      expect(document.querySelector(`[data-home-person="${person}"]`)?.getAttribute('data-home-role')).toBe(
+        'member',
+      ),
+    );
+    const unfold = document.querySelector('[data-home-jobs-toggle]') as HTMLElement;
+    await user.click(unfold);
+    expect(unfold.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      within(document.querySelector('[data-home-jobs]') as HTMLElement).getAllByRole('switch'),
+    ).toHaveLength(4);
 
     const people = all('[data-home-person]').length;
     const join = joins.querySelector('[data-home-join]') as HTMLElement;
@@ -95,7 +113,8 @@ describe('People on a shared Home box', () => {
     );
     expect(await screen.findByText(W.people.othersHidden)).toBeTruthy();
     expect(all('[data-home-person]').length).toBe(3);
-    expect(all('[data-home-role-change]').length).toBe(0);
+    expect(all('[data-home-role-select]').length).toBe(0);
+    expect(all('[data-home-jobs-toggle]').length).toBe(0);
     expect(all('[data-home-person-remove]').length).toBe(0);
     expect(document.querySelector('[data-home-joins]')).toBeNull();
     expect(document.querySelector('[data-home-invites]')).toBeNull();

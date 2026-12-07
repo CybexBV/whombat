@@ -10,8 +10,10 @@ from their own phone, browser or Whombat.
   roles and removes people or their ways in. The owner can't leave.
 - Each person's app talks to the Home box over its own sealed connection. A Whombat only carries it and can't read it.
   At home the phone app goes straight to the Home box; a browser always goes through one of the person's own Whombats.
-- In the apps the Home box is its own row with a house in the name menu (and in All Whombats), once, however many of
-  the person's Whombats reach it. Opening it shows Home (rooms, devices, energy, Compare), People and Settings.
+- In the apps the Home box is its own row with a house in the name menu (and in All Whombats), under Your homes, once,
+  however many of the person's Whombats reach it. Opening it shows Home (rooms, devices, energy, Compare), People and
+  Settings; at the bottom is the person as the Home box knows them, their name and role there, which opens People.
+  The owner sees a red count on People while someone waits to join.
 - Adding one: the name menu → Add a box → A Whombat Home. One of the person's Whombats on the same home network finds
   the Home box showing six letters; the person types them and their name. The first person to do this becomes the
   owner. Anyone later waits up to ten minutes for the owner's yes and reads a short code to the owner, who sees it in
@@ -30,6 +32,10 @@ from their own phone, browser or Whombat.
 
 - The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key and set-up.
+- People: Waiting to join first (check the code, then “Yes, as member”, “Yes, as admin” or “No”), then You (your name,
+  Rename, your ways in), Everyone (the owner changes a role from the menu beside a person and opens What it may do
+  under a Whombat to switch its jobs), then Invites (Make an invite: for whom, a phone or browser or a Whombat, lasting
+  one to fourteen days, a week unless changed). A member or admin ends with Leave this home.
 - Settings → This Whombat → Whombat Home (`homebox`) on this Whombat: the Home boxes it links for its owner, Open,
   Unlink, the backups it keeps, Add a Whombat Home. Joining and approving are the person's own; offer `settings_open`.
 

@@ -35,10 +35,13 @@ import { ThemeRow } from './ThemeRow';
 /**
  * A settings page: “‹ Settings” (or the page it goes back to, `back`), its title (25/700), its parts under it; back to
  * the Settings tab without a stack. `scrollEnabled` false holds it still while something on it is dragged; `onRefresh`
- * lets a pull read the page again.
+ * lets a pull read the page again. A page drawn to a larger title (`titleSize`, a Home box's People at 34) sets it at
+ * the page's edge, with its `lead` right under it.
  */
 export function SettingsPage({
   title,
+  titleSize,
+  lead,
   children,
   scrollEnabled = true,
   back,
@@ -47,6 +50,8 @@ export function SettingsPage({
   onRefresh,
 }: {
   title: string;
+  titleSize?: number;
+  lead?: string;
   children: ReactNode;
   scrollEnabled?: boolean;
   back?: string;
@@ -93,16 +98,23 @@ export function SettingsPage({
             ) : undefined
           }
         >
-          <Text
-            size={25}
-            weight={700}
-            lh={1.15}
-            tracking={-0.02}
-            accessibilityRole="header"
-            style={{ paddingHorizontal: 6 }}
-          >
-            {title}
-          </Text>
+          <View style={{ gap: 6 }}>
+            <Text
+              size={titleSize ?? 25}
+              weight={700}
+              lh={1.15}
+              tracking={-0.02}
+              accessibilityRole="header"
+              style={{ paddingHorizontal: titleSize ? 0 : 6 }}
+            >
+              {title}
+            </Text>
+            {lead ? (
+              <Text size={15.5} lh={1.45} color={theme.colors.mut}>
+                {lead}
+              </Text>
+            ) : null}
+          </View>
           {children}
         </ScrollView>
       </KeyboardAvoidingView>

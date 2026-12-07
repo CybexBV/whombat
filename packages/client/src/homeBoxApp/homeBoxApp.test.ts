@@ -100,10 +100,31 @@ describe('three people on one Home box', () => {
     expect(member.connection.state()).toMatchObject({ phase: 'closed', why: 'removed' });
   });
 
-  it('offers invites for a few days, a week by default', () => {
-    const choices = inviteChoices([], { locale: 'en' });
-    expect(choices.days.map((d) => d.days)).toEqual([1, 3, 7, 14]);
+  it('offers invites for one to fourteen days, a week by default, for anyone (the owner too)', async () => {
+    const owner = await app.owner.session.call('people', {});
+    const choices = inviteChoices(owner.people, { locale: 'en', you: PEOPLE.mara.person });
+    expect(choices.days.map((d) => d.days)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(choices.days[6]?.label).toBe('7 days');
     expect(choices.defaultDays).toBe(7);
+    expect(choices.people[0]).toEqual({ person: PEOPLE.mara.person, name: 'Mara Okafor (you)' });
+    expect(choices.defaultPerson).not.toBe(PEOPLE.mara.person);
+  });
+
+  it('says each person’s role, and to the owner when they were seen, never a Whombat’s name', async () => {
+    const owner = await app.owner.session.call('people', {});
+    const view = peopleView(owner, 'owner', { locale: 'en' });
+    expect(view.map((p) => p.role)).toEqual(['owner', 'admin', 'member']);
+    expect(view[0]?.line).toBe('You · Owner');
+    expect(view.find((p) => p.person === PEOPLE.teo.person)?.line).toMatch(/^Member · seen /);
+    const teoWays = view.find((p) => p.person === PEOPLE.teo.person)?.ways ?? [];
+    expect(teoWays.filter((w) => w.kind === 'whombat').map((w) => w.title)).toEqual(['Whombat', 'Whombat']);
+    expect(teoWays.find((w) => w.kind === 'whombat')?.jobsLine).toMatch(
+      /^Does: |^Only carries their sessions$/,
+    );
+    const member = await app.member.session.call('people', {});
+    const memberView = peopleView(member, 'member', { locale: 'en' });
+    expect(memberView.find((p) => p.isYou)?.line).toBe('You · Member');
+    expect(memberView.find((p) => p.role === 'owner')?.line).toBe('Owner');
   });
 });
 
@@ -201,5 +222,91 @@ describe('the Home box’s messages', () => {
     expect([stale('people'), stale('joins'), stale('overview')]).toEqual([true, false, false]);
     applyHomeLiveEvent(qc, { type: 'read_again', why: 'reopened' });
     expect(stale('overview')).toBe(true);
+  });
+});
+
+describe('a home’s row says how it is reached', () => {
+  const ready = homeBoxEntries({
+    whombats: [{ device: 'dev_home', name: 'Burrow HQ', online: true, boxes: [as(PEOPLE.mara, 'owner')] }],
+    own: [],
+    app: 'web',
+  });
+
+  it('names the Whombat it goes through, with a green dot', () => {
+    expect(homeSwitchRows(ready, null, 'en')[0]).toMatchObject({
+      reach: 'whombat',
+      dot: 'on',
+      opens: true,
+      line: 'Through Burrow HQ',
+    });
+    expect(homeSwitchRows(ready, HOME_BOX.key, 'en')[0]).toMatchObject({ reach: 'here', dot: 'on' });
+  });
+
+  it('says the phone reaches it on the home network first', () => {
+    const entry = ready[0];
+    if (!entry) throw new Error('no entry');
+    const phone = [
+      {
+        ...entry,
+        reach: [
+          { route: 'home_network' as const, address: '10.100.20.40', handle: 'nhzrp4zb' },
+          ...entry.reach,
+        ],
+      },
+    ];
+    expect(homeSwitchRows(phone, null, 'en')[0]).toMatchObject({
+      reach: 'home_network',
+      line: 'On your home network',
+    });
+    expect(homeSwitchRows(phone, null, 'nl')[0]?.line).toBe('Op je thuisnetwerk');
+  });
+
+  it('greys the dot when nothing reaches it, and has none while a join waits', () => {
+    const down = homeBoxEntries({
+      whombats: [
+        {
+          device: 'dev_home',
+          name: 'Burrow HQ',
+          online: true,
+          boxes: [
+            {
+              ...as(PEOPLE.mara, 'owner'),
+              link: { state: 'unreachable', since: NOW.toISOString() },
+            } as LinkedBox,
+          ],
+        },
+      ],
+      own: [],
+      app: 'web',
+    });
+    expect(homeSwitchRows(down, null, 'en')[0]).toMatchObject({
+      reach: 'unreachable',
+      dot: 'off',
+      opens: true,
+    });
+    const waiting = homeBoxEntries({
+      whombats: [
+        {
+          device: 'dev_home',
+          name: 'Burrow HQ',
+          online: true,
+          boxes: [
+            {
+              state: 'waiting_approval',
+              box: linked.box,
+              fingerprint: linked.fingerprint,
+              until: new Date(NOW.getTime() + 600_000).toISOString(),
+            },
+          ],
+        },
+      ],
+      own: [],
+      app: 'web',
+    });
+    expect(homeSwitchRows(waiting, null, 'en')[0]).toMatchObject({
+      reach: 'waiting',
+      dot: null,
+      opens: false,
+    });
   });
 });

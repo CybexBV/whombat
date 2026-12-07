@@ -1,12 +1,14 @@
 /**
  * Whombat Home as boxes of their own on the phone, drawn over the made-up shared Home box: the switcher lists a Home box
- * once however many of the person's Whombats link it, People shows the owner's decisions and no member's, Settings gives
- * its owner the Control switch, joining waits
- * with the Home box's code on screen, and Settings → Whombat Home on a Whombat lists what it links.
+ * once under YOUR HOMES however many of the person's Whombats link it, and a join still waiting doesn't open; People
+ * puts its sections in the mock's order, shows the owner others' ways in by kind only and their decisions, and a member
+ * none of that but Leave; Settings gives its owner the Control switch; joining waits with the Home box's code on screen;
+ * Settings → Whombat Home on a Whombat lists what it links.
  */
 import { homeBoxWords, homeSince } from '@whombat/client/home-box';
 import {
   fillWords,
+  type HomeSwitchRow,
   homeAppApi,
   homeBoxAppWords,
   homeBoxName,
@@ -40,13 +42,26 @@ import { WhombatHomeV2Page } from './WhombatHomePage';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }));
+// The Whombat mark on a way in's tile is drawn with react-native-svg, which a test doesn't load.
+vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
 vi.mock('../navigation/hooks', () => ({
   useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
 }));
-// The pages' frame (back bar and scrolling) is every settings page's; drawn here as its parts alone.
-vi.mock('../settings/SettingsPages', () => ({
-  SettingsPage: ({ children }: { children: ReactNode }) => children,
-}));
+// The pages' frame (back bar and scrolling) is every settings page's; drawn here as its title, lead and parts alone.
+vi.mock('../settings/SettingsPages', async () => {
+  const { createElement } = await import('react');
+  const { Text, View } = await import('react-native');
+  return {
+    SettingsPage: ({ title, lead, children }: { title: string; lead?: string; children: ReactNode }) =>
+      createElement(
+        View,
+        null,
+        createElement(Text, null, title),
+        lead ? createElement(Text, null, lead) : null,
+        children,
+      ),
+  };
+});
 // The cards' parts draw the avatars, which a test can't load; plain stand-ins with the same words and fields.
 vi.mock('../managed/ui', async () => {
   const { createElement } = await import('react');
@@ -158,6 +173,7 @@ describe('Whombat Home on the phone', () => {
     const box = fake.box;
     const rows = screen.all('Pressable').filter((n) => String(n.props.testID ?? '').startsWith('homebox-'));
     expect(rows.map((n) => n.props.testID)).toEqual([`homebox-${box}`]);
+    expect(screen.texts()).toContain(W.menu.kicker);
     expect(screen.texts()).toContain(homeBoxName(fake.entry()));
     await act(async () => {
       rows[0]?.props.onPress?.({});
@@ -166,11 +182,57 @@ describe('Whombat Home on the phone', () => {
     pool.snapshots = [];
   });
 
+  it('doesn’t open a Home box whose join waits for the owner’s yes', async () => {
+    const waiting: HomeSwitchRow = {
+      box: 'hbx-waiting',
+      name: 'Linden Lane',
+      state: 'waiting',
+      reachable: false,
+      here: false,
+      reach: 'waiting',
+      dot: null,
+      opens: false,
+      line: W.menu.waiting,
+      label: `Linden Lane, ${W.menu.waiting}`,
+      via: null,
+    };
+    const screen = await renderOnPhone(<HomeBoxSwitchRows rows={[waiting]} onOpen={() => {}} />);
+    const row = screen.all('Pressable').find((n) => n.props.testID === 'homebox-hbx-waiting');
+    expect(row?.props.disabled).toBe(true);
+    expect(screen.texts()).toContain(W.menu.waiting);
+  });
+
+  it('shows People in the mock’s order, with others’ ways in by kind only, to the owner', async () => {
+    const owner = await renderOnPhone(
+      <HomeBoxHereProvider value={hereFor('owner')}>
+        <HomeBoxPeoplePage />
+      </HomeBoxHereProvider>,
+    );
+    await owner.settle();
+    const texts = owner.texts();
+    const home = hereFor('owner').name;
+    const order = [
+      W.people.title,
+      W.people.waiting.toUpperCase(),
+      W.people.you.toUpperCase(),
+      fillWords(W.people.everyone, { home }).toUpperCase(),
+      W.people.invites.toUpperCase(),
+    ].map((t) => texts.indexOf(t));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // Teo's Whombats show as “Whombat”, never by the names he gave them.
+    expect(texts).toContain(W.kinds.whombat);
+    expect(texts.some((t) => t.includes('Office Whombat'))).toBe(false);
+    // A waiting join shows its code in the chip.
+    expect(texts).toContain(W.people.codeLabel);
+    await owner.unmount();
+  });
+
   it('shows the owner who is waiting to join and lets them decide; a member sees no decisions', async () => {
     const decides = (label: string) =>
       label.startsWith(`${W.people.approveMember}:`) ||
       label.startsWith(`${W.people.refuse}:`) ||
-      label.startsWith(`${W.people.makeAdmin}:`) ||
+      label.startsWith(`${W.people.role},`) ||
       label === W.people.make;
 
     const owner = await renderOnPhone(
@@ -183,6 +245,7 @@ describe('Whombat Home on the phone', () => {
     expect(ownerLabels.some((l) => l.startsWith(`${W.people.approveMember}:`))).toBe(true);
     expect(ownerLabels.some((l) => l.startsWith(`${W.people.refuse}:`))).toBe(true);
     expect(ownerLabels).toContain(W.people.make);
+    expect(ownerLabels.some((l) => l.startsWith(`${W.people.role},`))).toBe(true);
     // The owner can't leave their own Home box.
     expect(ownerLabels).not.toContain(W.people.leave);
     await owner.unmount();
@@ -196,6 +259,8 @@ describe('Whombat Home on the phone', () => {
     const memberLabels = member.buttons().map((b) => b.label);
     expect(memberLabels.filter(decides)).toEqual([]);
     expect(memberLabels).toContain(W.people.leave);
+    expect(member.texts()).toContain(W.people.othersHidden);
+    expect(member.texts()).not.toContain(W.people.waiting.toUpperCase());
   });
 
   it('gives a Home box’s owner its Control switch in Settings, and a member none', async () => {
