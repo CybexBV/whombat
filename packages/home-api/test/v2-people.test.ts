@@ -1,13 +1,15 @@
 import { PERSONAL_PASSKEY_RP_IDS } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import { CALL_EXAMPLES, HOME_BOX, KEYS, LINK_EXAMPLES, PEOPLE } from '../src/v2/examples.js';
+import { APP_EXAMPLES, CALL_EXAMPLES, HOME_BOX, KEYS, LINK_EXAMPLES, PEOPLE } from '../src/v2/examples.js';
 import {
+  AppFrame,
   askerRefusal,
   BOX_ASKS,
   boxAskAllowed,
   CLAIM_JOBS,
   HOME_CALL_NAMES,
   HOME_CALLS,
+  HOME_IMPORT_ZIP_MAX_BYTES,
   HOME_LINK_FRAME_MAX_BYTES,
   HOME_MESSAGE_MAX_BYTES,
   HOME_PASSKEY_RP_IDS,
@@ -166,8 +168,8 @@ describe('nobody sees another person’s Whombats', () => {
 });
 
 describe('link jobs', () => {
-  it('has the five jobs the owner may allow, all on for the owner’s first Whombat', () => {
-    expect([...LINK_JOBS].sort()).toEqual(['agents', 'backups', 'home_assistant', 'screens', 'updates']);
+  it('has the four jobs the owner may allow, all on for the owner’s first Whombat', () => {
+    expect([...LINK_JOBS].sort()).toEqual(['agents', 'backups', 'screens', 'updates']);
     expect(CLAIM_JOBS).toEqual(LINK_JOBS);
   });
 
@@ -181,6 +183,34 @@ describe('link jobs', () => {
       expect(boxAskAllowed(ask, []), ask).toBe(false);
       expect(boxAskAllowed(ask, [job]), ask).toBe(true);
     }
+  });
+});
+
+describe('Home Assistant', () => {
+  it('is read by the Home box itself: no link reads it, carries its summary or holds its token', () => {
+    expect(Object.keys(BOX_ASKS).filter((ask) => ask.startsWith('ha.'))).toEqual([]);
+    const ask = LINK_EXAMPLES.find((f) => f.t === 'ask');
+    const attached = { kind: 'home_assistant_summary', bytes: 3, sha256: 'a'.repeat(64) };
+    expect(LinkFrame.parse({ ...ask, attached })).not.toHaveProperty('attached');
+    for (const name of ['homeAssistant', 'homeAssistant.set', 'import.preview'] as const) {
+      expect(HOME_CALLS[name].answeredBy, name).toBe('home_box');
+      expect(HOME_CALLS[name].need, name).toBe('admin');
+    }
+    const shown = JSON.stringify(CALL_EXAMPLES['homeAssistant.set'].output);
+    expect(shown).not.toContain(CALL_EXAMPLES['homeAssistant.set'].input.connection.token);
+  });
+
+  it('brings in from the Home box’s own connection, or a zip the admin’s app sends in its own session', () => {
+    expect(HOME_CALLS['import.preview'].input.parse({})).toEqual({ from: { kind: 'home_assistant' } });
+    const call = AppFrame.parse(APP_EXAMPLES.find((f) => f.t === 'call' && f.call === 'import.preview'));
+    if (call.t !== 'call') throw new Error('not a call');
+    const input = HOME_CALLS['import.preview'].input.parse(call.input);
+    const chunks = APP_EXAMPLES.filter((f) => f.t === 'chunk' && f.id === call.id);
+    expect(chunks.length).toBeGreaterThan(0);
+    if (input.from.kind !== 'zip') throw new Error('not a zip');
+    const bytes = chunks.reduce((n, f) => n + atob(f.t === 'chunk' ? f.data : '').length, 0);
+    expect(bytes).toBe(input.from.bytes);
+    expect(HOME_IMPORT_ZIP_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 });
 

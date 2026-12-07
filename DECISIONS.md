@@ -287,13 +287,13 @@ decision gets a row in the section it belongs to.
 |---|---|
 | HOM-01 | Whombat Home runs on a Home box of its own, from its own ISO on Whombat's appliance base. (`home.md`) |
 | HOM-06…HOM-08, HOM-11, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
-| HOM-13, HOM-14 | Home's backups and updates pass through a linked Whombat unread, and it reads Home Assistant for the Home box, as jobs the owner allows. (`home.md`) |
+| HOM-13 | Home's backups and updates pass through a linked Whombat unread, as jobs the owner allows. (`home.md`) |
 | HOM-17, HOM-18 | Home's widgets show on Screens, and doors and gates open from a screen only once it is unlocked. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
 | HOM-22…HOM-24, HOM-26 | Home's section: Rooms, Devices, Energy and Compare at `/home`, with controls that show what the device reports, drawn alike on web and phone. (`home.md`) |
 | HOM-27…HOM-29, HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds. (`home.md`) |
-| HOM-32…HOM-37 | A Home box is set up from Whombat, Bring in reads Home Assistant three ways, backups open with a recovery code and outlive unlinking. (`home.md`) |
-| HOM-38…HOM-42 | Whombat keeps the Home box's backups unread at its backup place, relays its updates, reads Home Assistant for it and sends Bring in's summary. (`home.md`) |
+| HOM-32, HOM-34…HOM-37 | A Home box is set up from Whombat; backups open with a recovery code and outlive unlinking. (`home.md`) |
+| HOM-38…HOM-40 | Whombat keeps the Home box's backups unread at its backup place and relays its updates. (`home.md`) |
 | HOM-43 | Support runs Bring in's and Compare's Home Assistant reads on the box through the root socket, read only, never a token. (`home.md`) |
 | HOM-44…HOM-46 | Home API 1.2: control within each value's range; one owner's pause stops all control; every control is written down on the Home box. (`home.md`) |
 | HOM-48…HOM-51 | Screens control what they show; Home Assistant runs beside Home, last writer wins; devices only directly; floor heating valves are valves. (`home.md`) |
@@ -303,6 +303,7 @@ decision gets a row in the section it belongs to.
 | HOM-59, HOM-60 | A link is one person's Whombat and does only the jobs the owner allows; removing a person or a link touches nobody else. (`home.md`) |
 | HOM-61…HOM-63 | The Home box's own Link is on only when the owner says so; Whombat holds each link as a file; the apps show a Home box as its own `homebox` entry. (`home.md`) |
 | HOM-64…HOM-66 | The person's app joins and names its Whombat as a link; each channel has its own port; 1.x pairings are claimed again. (`home.md`) |
+| HOM-67 | The Home box reads Home Assistant itself with a token an admin gives it, for Bring in (its connection or a zip from the app) and Compare. (`home.md`) |
 
 ## Conversations and behaviour
 

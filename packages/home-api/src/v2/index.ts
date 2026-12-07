@@ -32,7 +32,30 @@ export {
   PeerIdString,
   shortFingerprint,
 } from '../pairing.js';
-export * from '../setup.js';
+/* Bring in's sources are 2's own (`ImportFrom` in `calls.ts`): no GitHub, no Whombat upload. */
+export {
+  HomeBackups,
+  HomeNetworkAddress,
+  HomeSources,
+  MapInput,
+  Mapping,
+  MappingCursor,
+  MappingInput,
+  MappingRow,
+  READ_EVERY_FLOOR,
+  RECOVERY_CODE_ALPHABET,
+  RecoveryCode,
+  RecoveryState,
+  RestoreInput,
+  SHADOW_WEEK,
+  SHELLYS_MAX,
+  ShadowCheck,
+  ShadowCheckName,
+  ShadowDay,
+  ShadowWeek,
+  SourceSettings,
+  SourceState,
+} from '../setup.js';
 export * from '../widgets.js';
 export * from './app-session.js';
 export * from './calls.js';

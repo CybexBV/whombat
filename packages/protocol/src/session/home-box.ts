@@ -42,7 +42,7 @@ const HomeValueRange = z.discriminatedUnion('kind', [
   }),
 ]);
 const HomeRole = z.enum(['owner', 'admin', 'member']);
-const LinkJob = z.enum(['backups', 'updates', 'screens', 'agents', 'home_assistant']);
+const LinkJob = z.enum(['backups', 'updates', 'screens', 'agents']);
 
 const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('not_paired') }),
@@ -85,7 +85,7 @@ const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('too_big') }),
   z.object({
     code: z.literal('import_source'),
-    source: z.enum(['github', 'upload']),
+    source: z.enum(['github', 'upload', 'zip']),
     problem: z.enum(['unreadable', 'not_found', 'too_big', 'no_config']),
   }),
   z.object({ code: z.literal('wrong_recovery_code') }),

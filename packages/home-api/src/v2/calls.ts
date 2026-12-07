@@ -16,6 +16,10 @@
  * as 1.2: everyone on the Home box may control, and a Whombat's screen what it shows), its people (people, roles, ways
  * in, invites, joins, links' jobs), the backups a Whombat keeps, a Whombat's links, or a tunnel. No call changes Home
  * Assistant.
+ *
+ * The Home box reads Home Assistant itself, through a connection an admin gives it (`homeAssistant.set`), for Bring in
+ * and Compare; no Whombat reads it for the Home box, so a home without one works the same. A zip of Home Assistant's
+ * configuration comes in the admin's own session, as the call's `chunk`s.
  */
 import { z } from 'zod';
 import {
@@ -46,11 +50,11 @@ import {
   Version,
 } from '../common.js';
 import { ControlInput, ControlOutput, PauseSetInput, PauseState } from '../control.js';
+import { HomeAssistantAccess } from '../link.js';
 import { BoxHandle, Fingerprint, PeerIdString } from '../pairing.js';
 import {
   HomeBackups,
   HomeSources,
-  ImportPreviewInput,
   MapInput,
   Mapping,
   MappingInput,
@@ -148,6 +152,48 @@ export const BoxesAddInput = z.object({
 
 export const TunnelSendInput = z.object({ tunnel: TunnelId, seq: SealedSeq, data: SealedData });
 
+/* Home Assistant ------------------------------------------------------------------------------------------------- */
+
+/** The largest zip of Home Assistant's configuration Bring in takes. */
+export const HOME_IMPORT_ZIP_MAX_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Where Bring in reads Home Assistant: through the Home box's own connection (the default), or a zip of Home
+ * Assistant's configuration the admin's app sends after the call, as `chunk`s with the call's id, `bytes` long with this
+ * `sha256`. From a zip the Home box opens only `configuration.yaml` (its `knx:` part and what that includes) and the
+ * registries, never `secrets.yaml`, the login files or a `!secret`, and keeps nothing of it after the preview.
+ */
+export const ImportFrom = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('home_assistant') }),
+  z.object({
+    kind: z.literal('zip'),
+    bytes: z.number().int().min(22).max(HOME_IMPORT_ZIP_MAX_BYTES),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+]);
+export const ImportPreviewInput = z.object({ from: ImportFrom.default({ kind: 'home_assistant' }) });
+
+/**
+ * The Home box's own Home Assistant connection, as an admin sees it: its address and how it went the last time, never
+ * its token. `null`: none yet.
+ */
+export const HomeAssistantConnection = z.object({
+  connection: z
+    .object({
+      url: z.url({ protocol: /^https?$/ }),
+      state: z.enum(['ok', 'unreachable', 'refused', 'not_admin']),
+      checked: Timestamp,
+    })
+    .nullable(),
+});
+
+/**
+ * Give the Home box its Home Assistant connection (an administrator's long-lived token; Bring in reads what only
+ * administrators see), or take it away (`null`). The Home box checks it before it keeps it and never shows the token
+ * again.
+ */
+export const HomeAssistantSetInput = z.object({ connection: HomeAssistantAccess.nullable() });
+
 /* People --------------------------------------------------------------------------------------------------------- */
 
 export const People = z.object({ you: PersonId, people: z.array(PersonRow).min(1).max(HOME_PEOPLE_MAX) });
@@ -192,8 +238,6 @@ export interface HomeCallSpec {
   /** A linked Whombat's assistant may ask it over the link for the link's person, with the `agents` job. */
   readonly agents: boolean;
   readonly changes: 'nothing' | 'home_records' | 'devices' | 'people' | 'home_backups' | 'links' | 'tunnel';
-  /** The asker's Whombat reads Home Assistant for it and attaches what it read (Bring in), with `home_assistant`. */
-  readonly homeAssistant: boolean;
   /** The minor of major 2 that brought it. */
   readonly since: number;
 }
@@ -209,7 +253,6 @@ function read<I extends z.ZodType, O extends z.ZodType>(input: I, output: O) {
     screens: false,
     agents: false,
     changes: 'nothing' as HomeCallSpec['changes'],
-    homeAssistant: false,
     since: 0,
   };
 }
@@ -276,7 +319,7 @@ export const HOME_CALLS = {
     ...admin,
     changes: 'home_records',
   },
-  'import.preview': { ...read(ImportPreviewInput, ImportPreview), ...admin, homeAssistant: true },
+  'import.preview': { ...read(ImportPreviewInput, ImportPreview), ...admin },
   'import.commit': {
     ...read(z.object({ preview: PreviewId }), z.object({ added: Count, rooms: Count })),
     ...admin,
@@ -284,6 +327,12 @@ export const HOME_CALLS = {
   },
   settings: { ...read(Nothing, HomeBoxSettings), ...admin },
   sources: { ...read(Nothing, HomeSources), ...admin },
+  homeAssistant: { ...read(Nothing, HomeAssistantConnection), ...admin },
+  'homeAssistant.set': {
+    ...read(HomeAssistantSetInput, HomeAssistantConnection),
+    ...admin,
+    changes: 'home_records',
+  },
   'sources.set': { ...read(SourceSettings, HomeSources), ...admin, changes: 'home_records' },
   'compare.mapping': { ...read(MappingInput, Mapping), ...admin },
   'compare.map': {

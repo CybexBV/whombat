@@ -66,15 +66,15 @@ export type WayInKind = z.infer<typeof WayInKind>;
 
 /**
  * What a linked Whombat may do for its person, each on only when the owner allows it. Carrying the person's sealed
- * sessions and the Home box asking it the time need no job.
+ * sessions, the Home box asking it the time and telling the owner of a waiting join need no job. Home Assistant is no
+ * job: the Home box reads it itself (`homeAssistant.set`), so a home without a Whombat works the same.
  *
  * - `backups`: keep the Home box's sealed backups, unread (`backup.*`).
  * - `updates`: fetch Home's signed updates, unread (`update.*`).
  * - `screens`: show Home widgets on that Whombat's screens (`widget`, as a locked screen).
  * - `agents`: let that Whombat's assistant read Home for its person, with no more than the person's role.
- * - `home_assistant`: read the home's Home Assistant through that Whombat's connection, for Bring in and Compare.
  */
-export const LinkJob = z.enum(['backups', 'updates', 'screens', 'agents', 'home_assistant']);
+export const LinkJob = z.enum(['backups', 'updates', 'screens', 'agents']);
 export type LinkJob = z.infer<typeof LinkJob>;
 export const LINK_JOBS = LinkJob.options;
 /** The jobs the owner's own first Whombat starts with; every other link starts with none. */

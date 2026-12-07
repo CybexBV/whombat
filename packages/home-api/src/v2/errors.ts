@@ -117,7 +117,8 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('too_big') }),
   z.object({
     code: z.literal('import_source'),
-    source: z.enum(['github', 'upload']),
+    /** 2 reads only a zip the admin's app sends; 1.x's GitHub and Whombat uploads are gone. */
+    source: z.enum(['zip']),
     problem: z.enum(['unreadable', 'not_found', 'too_big', 'no_config']),
   }),
   /** Restoring a backup or getting the Home box back: the recovery code doesn't open it; nothing was changed. */

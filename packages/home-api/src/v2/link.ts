@@ -9,9 +9,10 @@
  * On the link Whombat speaks for nobody. It carries its people's sealed app sessions (`sealed_open`, `sealed`,
  * `sealed_close`; `tunnel.ts`), and does the jobs the owner allowed it (`LinkJob`): it asks for its screens' widgets as
  * a locked screen (`screens`), its assistant reads Home as the link's person and never more than that person's role
- * (`agents`), a screen controls what it shows (`screens`, as 1.2), it keeps the Home box's sealed backups (`backups`), fetches Home's signed updates (`updates`), and reads
- * Home Assistant for it (`home_assistant`). The Home box asks Whombat the time on any link, and the owner's links to
- * tell the owner someone waits to join (`notify`). The Home box tells Whombat
+ * (`agents`), a screen controls what it shows (`screens`, as 1.2), it keeps the Home box's sealed backups (`backups`)
+ * and fetches Home's signed updates (`updates`). Home Assistant isn't the link's: the Home box reads it itself. The
+ * Home box asks Whombat the time on any link, and the owner's links to tell the owner someone waits to join (`notify`).
+ * The Home box tells Whombat
  * when the owner changes its jobs (`jobs`) and when the owner removes it (`unlinked`); a Whombat leaving says
  * `unlinked` too. A job that is off is refused on both sides (`job_off`).
  *
@@ -22,7 +23,6 @@ import { z } from 'zod';
 import { Bytes, HomeBackupName, HomeReleaseChannel, Lang, Name, Timestamp, Version } from '../common.js';
 import { HomeMode } from '../control.js';
 import { HomeCallNameText } from '../envelope.js';
-import { HA_STATES_PER_ASK, HaStateReading } from '../ha-summary.js';
 import { AskerId, LinkId } from '../link.js';
 import { HomeLiveCarried } from '../live.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
@@ -107,11 +107,6 @@ export const BOX_ASKS = {
     input: z.object({ what: z.literal('join_waiting'), join: JoinId, name: Name, until: Timestamp }),
     output: z.object({ told: z.boolean() }),
   },
-  'ha.states': {
-    job: 'home_assistant',
-    input: z.object({ entities: z.array(z.string().min(3).max(255)).min(1).max(HA_STATES_PER_ASK) }),
-    output: z.object({ states: z.array(HaStateReading).max(HA_STATES_PER_ASK), readAt: Timestamp }),
-  },
 } as const satisfies Record<string, { job: LinkJob | null; input: z.ZodType; output: z.ZodType }>;
 export type BoxAskName = keyof typeof BOX_ASKS;
 
@@ -124,8 +119,6 @@ export const BoxAskError = z.object({
     'busy',
     'too_big',
     'invalid_input',
-    'no_home_assistant',
-    'home_assistant',
     'no_channel',
     'job_off',
   ]),
@@ -172,10 +165,6 @@ export const LinkFrame = z.discriminatedUnion('t', [
     lang: Lang,
     call: HomeCallNameText,
     input: z.unknown(),
-    /** Bring in's Home Assistant summary as `chunk`s after the ask (`home_assistant`), as in 1.1. */
-    attached: z
-      .object({ kind: z.literal('home_assistant_summary'), bytes: Bytes, sha256: Sha256Hex })
-      .optional(),
     deadlineMs: z.number().int().min(100).max(120_000),
   }),
   z.object({

@@ -68,13 +68,15 @@ export const WAYS = {
   teoBrowser: 'hw_teobrowseraaaaaa',
   inesPhone: 'hw_inesphoneaaaaaaa',
 } as const;
-const ALL_JOBS = ['backups', 'updates', 'screens', 'agents', 'home_assistant'] as const;
+const ALL_JOBS = ['backups', 'updates', 'screens', 'agents'] as const;
 const JOIN_ID = 'hj_teojoinsaaaaaaaa';
 const INVITE_ID = 'hi_teoofficeaaaaaaa';
 const INVITE_CODE = 'qrstuvwxyzABCDEFGHIJKL';
 const TUNNEL = 'tn_AAECAwQFBgcICQoLDA0ODw';
 const NONCE = 'EBESExQVFhcYGRobHB0eHw';
 const SEALED = 'AAEC';
+/** A made-up Home Assistant token: only its length is real. */
+const HA_TOKEN = '0'.repeat(183);
 
 /** What Mara's app sees on the Home box: herself, with all her ways in. */
 const maraYou = {
@@ -243,6 +245,18 @@ export const CALL_EXAMPLES = {
   'import.commit': CALLS_1['import.commit'],
   settings: CALLS_1.settings,
   sources: CALLS_1.sources,
+  homeAssistant: {
+    input: {},
+    output: {
+      connection: { url: 'http://10.100.20.10:8123', state: 'ok', checked: '2026-12-12T14:31:00+01:00' },
+    },
+  },
+  'homeAssistant.set': {
+    input: { connection: { url: 'http://10.100.20.10:8123', token: HA_TOKEN } },
+    output: {
+      connection: { url: 'http://10.100.20.10:8123', state: 'ok', checked: '2026-12-12T14:32:00+01:00' },
+    },
+  },
   'sources.set': CALLS_1['sources.set'],
   'compare.mapping': CALLS_1['compare.mapping'],
   'compare.map': CALLS_1['compare.map'],
@@ -348,7 +362,7 @@ export const ERROR_EXAMPLES = {
   busy: { code: 'busy', until: '2026-12-09T10:15:00+01:00' },
   home_assistant: { code: 'home_assistant', problem: 'refused' },
   too_big: { code: 'too_big' },
-  import_source: { code: 'import_source', source: 'github', problem: 'not_found' },
+  import_source: { code: 'import_source', source: 'zip', problem: 'no_config' },
   wrong_recovery_code: { code: 'wrong_recovery_code' },
   paused: ERRORS_1.paused,
   out_of_range: ERRORS_1.out_of_range,
@@ -496,7 +510,20 @@ export const APP_EXAMPLES = [
     result: { ok: false, error: { code: 'not_allowed', need: 'owner' } },
   },
   { t: 'live', seq: 0, message: { kind: 'changed', what: ['you'] } },
-  { t: 'chunk', id: 'call-00000002', seq: 0, last: true, data: 'AAEC' },
+  /** Bring in from a zip: the call, then the zip (here an empty one) as its chunks. */
+  {
+    t: 'call',
+    id: 'call-00000002',
+    call: 'import.preview',
+    input: {
+      from: {
+        kind: 'zip',
+        bytes: 22,
+        sha256: '8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85',
+      },
+    },
+  },
+  { t: 'chunk', id: 'call-00000002', seq: 0, last: true, data: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==' },
   { t: 'ping', n: 1 },
   { t: 'pong', n: 1 },
   { t: 'bye', reason: 'role_changed' },
@@ -825,12 +852,27 @@ export const REFUSED = [
   {
     call: 'people.jobs',
     input: { way: WAYS.teoHomeWhombat, jobs: ['shell'] },
-    why: 'no job beyond the five',
+    why: 'no job beyond the four',
   },
   {
     call: 'invites.make',
     input: { person: PEOPLE.teo.person, kind: 'app', days: 30 },
     why: 'two weeks at most',
+  },
+  {
+    call: 'people.jobs',
+    input: { way: WAYS.teoHomeWhombat, jobs: ['home_assistant'] },
+    why: 'the Home box reads it',
+  },
+  {
+    call: 'import.preview',
+    input: { from: { kind: 'github', repo: 'example/home-assistant' } },
+    why: 'Bring in reads the Home box’s own connection or a zip',
+  },
+  {
+    call: 'import.preview',
+    input: { from: { kind: 'zip', bytes: 268_435_457, sha256: 'a'.repeat(64) } },
+    why: 'a zip is at most 256 MiB',
   },
   { call: 'tunnel.send', input: { tunnel: TUNNEL, seq: 0, data: '' }, why: 'a piece carries bytes' },
   {

@@ -12,7 +12,8 @@
  * `homePasskeyChallenge` (both keys and the nonce), and the Home box adds the app's key as a way in of that person.
  *
  * After the welcome the app makes Home API calls (`call` → `result`), the Home box sends what changes (`live`,
- * numbered from 0), bytes travel as `chunk`s as on the link, and `bye` says why the Home box closes. Each frame is one
+ * numbered from 0), bytes travel as `chunk`s as on the link (both ways: an answer's bytes after its `result`, and Bring
+ * in's zip after its `call`, with the call's id), and `bye` says why the Home box closes. Each frame is one
  * channel message of UTF-8 JSON, at most `HOME_LINK_FRAME_MAX_BYTES`.
  */
 import { z } from 'zod';
@@ -166,6 +167,7 @@ export const AppFrame = z.discriminatedUnion('t', [
   }),
   /** Home box → app: `seq` counts up from 0 in each session; a gap means the app reads again. */
   z.object({ t: z.literal('live'), seq: z.number().int().min(0), message: HomeLiveCarried }),
+  /** Bytes for a call, either way: `seq` from 0, `last` on the final one, at most 32 KiB each. */
   z.object({
     t: z.literal('chunk'),
     id: CallId,
