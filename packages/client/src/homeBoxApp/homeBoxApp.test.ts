@@ -203,3 +203,89 @@ describe('the Home box’s messages', () => {
     expect(stale('overview')).toBe(true);
   });
 });
+
+describe('a home’s row says how it is reached', () => {
+  const ready = homeBoxEntries({
+    whombats: [{ device: 'dev_home', name: 'Burrow HQ', online: true, boxes: [as(PEOPLE.mara, 'owner')] }],
+    own: [],
+    app: 'web',
+  });
+
+  it('names the Whombat it goes through, with a green dot', () => {
+    expect(homeSwitchRows(ready, null, 'en')[0]).toMatchObject({
+      reach: 'whombat',
+      dot: 'on',
+      opens: true,
+      line: 'Through Burrow HQ',
+    });
+    expect(homeSwitchRows(ready, HOME_BOX.key, 'en')[0]).toMatchObject({ reach: 'here', dot: 'on' });
+  });
+
+  it('says the phone reaches it on the home network first', () => {
+    const entry = ready[0];
+    if (!entry) throw new Error('no entry');
+    const phone = [
+      {
+        ...entry,
+        reach: [
+          { route: 'home_network' as const, address: '10.100.20.40', handle: 'nhzrp4zb' },
+          ...entry.reach,
+        ],
+      },
+    ];
+    expect(homeSwitchRows(phone, null, 'en')[0]).toMatchObject({
+      reach: 'home_network',
+      line: 'On your home network',
+    });
+    expect(homeSwitchRows(phone, null, 'nl')[0]?.line).toBe('Op je thuisnetwerk');
+  });
+
+  it('greys the dot when nothing reaches it, and has none while a join waits', () => {
+    const down = homeBoxEntries({
+      whombats: [
+        {
+          device: 'dev_home',
+          name: 'Burrow HQ',
+          online: true,
+          boxes: [
+            {
+              ...as(PEOPLE.mara, 'owner'),
+              link: { state: 'unreachable', since: NOW.toISOString() },
+            } as LinkedBox,
+          ],
+        },
+      ],
+      own: [],
+      app: 'web',
+    });
+    expect(homeSwitchRows(down, null, 'en')[0]).toMatchObject({
+      reach: 'unreachable',
+      dot: 'off',
+      opens: true,
+    });
+    const waiting = homeBoxEntries({
+      whombats: [
+        {
+          device: 'dev_home',
+          name: 'Burrow HQ',
+          online: true,
+          boxes: [
+            {
+              state: 'waiting_approval',
+              box: linked.box,
+              fingerprint: linked.fingerprint,
+              until: new Date(NOW.getTime() + 600_000).toISOString(),
+            },
+          ],
+        },
+      ],
+      own: [],
+      app: 'web',
+    });
+    expect(homeSwitchRows(waiting, null, 'en')[0]).toMatchObject({
+      reach: 'waiting',
+      dot: null,
+      opens: false,
+    });
+  });
+});

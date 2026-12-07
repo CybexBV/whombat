@@ -241,7 +241,9 @@ calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its message
 person's Whombats, `homeBoxApp/join.ts`) use Home API 2's calls; on a Whombat at minor 120, Settings → Whombat Home
 lists the Home boxes it links (`WhombatHomeLinks.tsx`). Fixture mode adds the made-up Home box Linden Lane with its
 three people when asked (`homeBoxes`, `VITE_FIXTURE_HOMEBOXES`; `app/homeBoxAppFixtures.ts`,
-`homeBoxApp/fake.ts`). On the phone (`apps/mobile/src/homeBoxApp/`) the key and the list of joined Home boxes are in
+`homeBoxApp/fake.ts`). The managed fake world's Home box keeps its record, scenarios and reads in
+`homeBoxApp/fakeWorld.ts`, which its controls (`__WHOMBAT_FAKE__.homeBox`) and the browser journeys share. A
+home's row in a list reads one of six states (`homeRowReach` in `homeBoxApp/menu.ts`). On the phone (`apps/mobile/src/homeBoxApp/`) the key and the list of joined Home boxes are in
 SecureStore (`stores.ts`); the Whombats sheet and the name button list the Home boxes (`SwitchRows.tsx`, from the open
 Whombat and those All Whombats lists, `entries.ts`); one connection and query cache per Home box are shared by its
 screens (`held.ts`, `scope.tsx`), whose routes are `HomeBox`, `HomeBoxPeople`, `HomeBoxSettings` and `HomeBoxAdd`
