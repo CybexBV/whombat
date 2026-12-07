@@ -14,6 +14,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  BOX_ASKS,
   type BoxAskName,
   boxAskAllowed,
   HOME_API,
@@ -970,6 +971,13 @@ export class HomeBoxLink {
       return;
     }
 
+    // Validate the Home box's input against the contract before accepting chunks or running the ask.
+    const parsedInput = BOX_ASKS[frame.ask].input.safeParse(frame.input ?? {});
+    if (!parsedInput.success) {
+      void answer({ ok: false, error: { code: 'invalid_input' } });
+      return;
+    }
+
     const carries = ASKS_WITH_BYTES.has(frame.ask);
     if (this.boxAsksNow >= BOX_ASKS_AT_ONCE || this.incoming.has(frame.id)) {
       void answer({ ok: false, error: { code: 'busy' } });
@@ -985,7 +993,7 @@ export class HomeBoxLink {
     void (async () => {
       let result: BoxAnswerResult;
       try {
-        result = await this.answerBoxAsk(frame.ask, frame.input, bytes);
+        result = await this.answerBoxAsk(frame.ask, parsedInput.data, bytes);
       } catch {
         result = { ok: false, error: { code: 'offline' } };
       } finally {

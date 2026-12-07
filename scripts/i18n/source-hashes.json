@@ -15637,6 +15637,8 @@
   "server:managed.backup.restartFailed": "894c5bffbe51e6e1",
   "server:managed.backup.restored": "f7b329758319c06a",
   "server:managed.backup.restoredAt": "7b45a43c775f82b0",
+  "server:managed.homeBox.joinWaiting.body": "b23d31db66397c2f",
+  "server:managed.homeBox.joinWaiting.title": "1892b0eb50777e2e",
   "server:managed.link.endedBody": "3b16e4f2d586d88e",
   "server:managed.link.endedOpen": "88cb75622a8b33db",
   "server:managed.link.endedTitle": "1d4b2d0c21c39ecf",

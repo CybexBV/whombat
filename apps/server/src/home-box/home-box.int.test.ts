@@ -9,7 +9,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { topics } from '@whombat/core';
+import { notificationPreferencesOf, type PushPayload, topics } from '@whombat/core';
 import { HOME_API as HOME_API_V1 } from '@whombat/home-api';
 import {
   HOME_API,
@@ -22,8 +22,9 @@ import { CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
 import { generateIdentity } from '@whombat/secure-channel';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { principals } from '../db/schema/index';
+import { accounts, burrows, principals } from '../db/schema/index';
 import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
+import type { ControlPushOptions } from '../push/sender';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { homeLinkFilePath } from './store';
@@ -410,6 +411,96 @@ describe('Home API 2 over real encrypted Whombat sessions', () => {
 
     await appSession.close();
     offBus();
+
+    // `notify` box_ask uses the owner's real burrow slug, localizes EN/NL, and hides the joiner's name when previews are off.
+    const [burrowRow] = await m.t.services.db
+      .select({ slug: burrows.slug })
+      .from(burrows)
+      .where(eq(burrows.id, TEST_BURROW_ID));
+    expect(burrowRow?.slug).toBeTruthy();
+    const realBurrowSlug = burrowRow?.slug ?? '';
+    expect(realBurrowSlug).not.toBe('home');
+
+    const [ownerRow] = await m.t.services.db
+      .select({ accountId: principals.accountId, preferences: accounts.preferences })
+      .from(principals)
+      .innerJoin(accounts, eq(accounts.id, principals.accountId))
+      .where(eq(principals.id, IDS.mara));
+    const ownerAccountId = ownerRow?.accountId ?? '';
+    expect(ownerAccountId).toBeTruthy();
+    const origPreferences = ownerRow?.preferences ?? { theme: 'system' as const, timeZone: null };
+    const baseNotifications = notificationPreferencesOf(origPreferences);
+
+    const pushed: Array<{ to: readonly string[]; payload: PushPayload; options?: ControlPushOptions }> = [];
+    const origControl = m.t.services.push.control;
+    m.t.services.push.control = async (to, payload, options) => {
+      pushed.push({ to, payload, options });
+    };
+    try {
+      // 1) English owner, previews on (default)
+      const enNotify = await fakeBox.sendBoxAsk(m.appliance.peerId as PeerIdString, 'notify', {
+        what: 'join_waiting',
+        join: 'hj_abcdefghijklmnop',
+        name: 'Teo Lindholm',
+        until: '2026-12-12T10:15:00Z',
+      });
+      expect(enNotify).toEqual({ ok: true, output: { told: true } });
+      expect(pushed).toHaveLength(1);
+      expect(pushed[0]?.to).toEqual([IDS.mara]);
+      expect(pushed[0]?.payload.burrow).toBe(realBurrowSlug);
+      expect(pushed[0]?.payload.preview).toBeUndefined();
+      expect(pushed[0]?.payload.body).toContain('Teo Lindholm');
+      expect(pushed[0]?.options?.preview?.body).toContain('Teo Lindholm');
+
+      // 2) Dutch owner, previews on
+      await m.t.services.db
+        .update(accounts)
+        .set({ preferences: { ...origPreferences, locale: 'nl' } })
+        .where(eq(accounts.id, ownerAccountId));
+      const nlNotify = await fakeBox.sendBoxAsk(m.appliance.peerId as PeerIdString, 'notify', {
+        what: 'join_waiting',
+        join: 'hj_bcdefghijklmnopq',
+        name: 'Teo Lindholm',
+        until: '2026-12-12T10:15:00Z',
+      });
+      expect(nlNotify).toEqual({ ok: true, output: { told: true } });
+      expect(pushed).toHaveLength(2);
+      expect(pushed[1]?.payload.burrow).toBe(realBurrowSlug);
+      expect(pushed[1]?.payload.body).toContain('Teo Lindholm');
+      expect(pushed[1]?.payload.body).toContain('Home-box');
+      expect(pushed[1]?.options?.preview?.body).toContain('Home-box');
+
+      // 3) Owner with previews turned off: joiner's name must NOT appear anywhere, generic localized line used
+      await m.t.services.db
+        .update(accounts)
+        .set({
+          preferences: {
+            ...origPreferences,
+            locale: 'nl',
+            notifications: { ...baseNotifications, previews: false },
+          },
+        })
+        .where(eq(accounts.id, ownerAccountId));
+      const privateNotify = await fakeBox.sendBoxAsk(m.appliance.peerId as PeerIdString, 'notify', {
+        what: 'join_waiting',
+        join: 'hj_cdefghijklmnopqr',
+        name: 'Teo SecretName',
+        until: '2026-12-12T10:15:00Z',
+      });
+      expect(privateNotify).toEqual({ ok: true, output: { told: true } });
+      expect(pushed).toHaveLength(3);
+      expect(pushed[2]?.payload.burrow).toBe(realBurrowSlug);
+      expect(pushed[2]?.payload.preview).toBe(false);
+      expect(pushed[2]?.payload.title).toBe('Whombat');
+      expect(pushed[2]?.options?.preview).toBeUndefined();
+      expect(JSON.stringify(pushed[2])).not.toContain('Teo SecretName');
+    } finally {
+      m.t.services.push.control = origControl;
+      await m.t.services.db
+        .update(accounts)
+        .set({ preferences: origPreferences })
+        .where(eq(accounts.id, ownerAccountId));
+    }
 
     // Unlink from owner's second device deletes the link file cleanly.
     const unlinked = (await ownerSecondDevice.request('homeBox.call', {

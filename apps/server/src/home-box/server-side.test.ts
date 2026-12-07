@@ -401,4 +401,82 @@ describe('Home API 2 box asks (backups, updates, time, notify, job gating)', () 
     expect(Buffer.from(dl.received).equals(artifact)).toBe(true);
     expect(dl.chunks).toBe(2);
   });
+
+  it('validates every box_ask input against the contract and refuses malformed asks with invalid_input', async () => {
+    const place = await startFakePlace();
+    cleanups.push(() => place.close());
+    const { box, whombatPeerId } = await linkedSetup({
+      jobs: ['backups', 'updates'],
+      place,
+    });
+
+    // Malformed backup.put (path traversal name, bad sha256, negative bytes)
+    expect(
+      await box.sendBoxAsk(whombatPeerId, 'backup.put', {
+        name: '../escape.backup',
+        bytes: 10,
+        sha256: 'a'.repeat(64),
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid_input' } });
+    expect(
+      await box.sendBoxAsk(whombatPeerId, 'backup.put', {
+        name: 'home-20261212T030000Z.backup',
+        bytes: 10,
+        sha256: 'not-a-sha256',
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid_input' } });
+    expect(
+      await box.sendBoxAsk(whombatPeerId, 'backup.put', {
+        name: 'home-20261212T030000Z.backup',
+        bytes: -1,
+        sha256: 'a'.repeat(64),
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid_input' } });
+
+    // Malformed backup.get (invalid backup filename)
+    expect(await box.sendBoxAsk(whombatPeerId, 'backup.get', { name: 'not-a-backup' })).toEqual({
+      ok: false,
+      error: { code: 'invalid_input' },
+    });
+
+    // Malformed update.* (unknown channel, invalid semver)
+    expect(
+      await box.sendBoxAsk(whombatPeerId, 'update.check', { channel: 'nightly', current: '0.2.0' }),
+    ).toEqual({ ok: false, error: { code: 'invalid_input' } });
+    expect(
+      await box.sendBoxAsk(whombatPeerId, 'update.get', { channel: 'stable', version: '../bad' }),
+    ).toEqual({ ok: false, error: { code: 'invalid_input' } });
+
+    // Malformed notify (invalid JoinId, empty name, bad timestamp)
+    expect(
+      await box.sendBoxAsk(whombatPeerId, 'notify', {
+        what: 'join_waiting',
+        join: 'not-a-join-id',
+        name: 'Teo',
+        until: '2026-12-12T10:10:00Z',
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid_input' } });
+    expect(
+      await box.sendBoxAsk(whombatPeerId, 'notify', {
+        what: 'join_waiting',
+        join: 'hj_abcdefghijklmnop',
+        name: '   ',
+        until: '2026-12-12T10:10:00Z',
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid_input' } });
+    expect(
+      await box.sendBoxAsk(whombatPeerId, 'notify', {
+        what: 'join_waiting',
+        join: 'hj_abcdefghijklmnop',
+        name: 'Teo',
+        until: 'not-a-timestamp',
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid_input' } });
+
+    // Malformed time / backup.list (non-object input)
+    expect(await box.sendBoxAsk(whombatPeerId, 'time', 'bad')).toEqual({
+      ok: false,
+      error: { code: 'invalid_input' },
+    });
+  });
 });

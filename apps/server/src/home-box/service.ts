@@ -20,8 +20,10 @@ import { createHash } from 'node:crypto';
 import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { defaultWhombatHome } from '@whombat/agent-runtime/host';
-import { topics } from '@whombat/core';
+import { notificationPreferencesOf, type PushPayload, topics } from '@whombat/core';
+import { formatLocaleOf, safeLocaleOrNull } from '@whombat/core/i18n';
 import {
+  BOX_ASKS,
   type BoxAskName,
   type BoxHandle,
   HOME_API,
@@ -49,11 +51,16 @@ import {
 } from '@whombat/home-api/v2';
 import { type ByteStream, fingerprint, type Identity } from '@whombat/secure-channel';
 import { and, eq } from 'drizzle-orm';
-import { principals } from '../db/schema/index';
+import { accounts, burrows, principals } from '../db/schema/index';
 import type { HomeboxAnswer } from '../desk/widgets/homebox';
+import { GENERIC_PUSH_TITLE, genericPushText, previewBody, previewTitle } from '../domain/push-preview';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import type { BackupPort } from '../managed/backup-port';
 import { isMemberSession, type SessionPrincipal } from '../managed/trust';
 import { isMemberRow } from '../members/session';
+import { devicesForPrincipal } from '../push/devices';
+import type { ControlPushOptions } from '../push/sender';
 import type { Services } from '../services';
 import { buildInfo } from '../version';
 import { HOME_BACKUP_MAX_BYTES, HomeBackupError, HomeBackupShelf, homeBackupPlaceOf } from './backups';
@@ -624,29 +631,36 @@ export class HomeBoxService {
     input: unknown,
     bytes: BoxAskBytes,
   ): Promise<BoxAnswerResult> {
+    const raw = input ?? {};
     try {
       switch (ask) {
-        case 'time':
-          return { ok: true, output: { now: this.services.clock().toISOString() } };
-        case 'notify': {
-          const want = input as { what: 'join_waiting'; join: string; name: string; until: string };
-          if (want?.what !== 'join_waiting' || typeof want.name !== 'string') {
+        case 'time': {
+          if (!BOX_ASKS.time.input.safeParse(raw).success) {
             return { ok: false, error: { code: 'invalid_input' } };
           }
+          return { ok: true, output: { now: this.services.clock().toISOString() } };
+        }
+        case 'notify': {
+          const parsed = BOX_ASKS.notify.input.safeParse(raw);
+          if (!parsed.success) return { ok: false, error: { code: 'invalid_input' } };
           const told = await this.handleJoinWaitingNotify({
             box,
             principal: principalId,
-            join: want.join,
-            name: want.name,
-            until: want.until,
+            join: parsed.data.join,
+            name: parsed.data.name,
+            until: parsed.data.until,
           });
           return { ok: true, output: { told } };
         }
         case 'backup.put': {
-          const want = input as { name: string; bytes: number; sha256: string };
-          return { ok: true, output: await this.putBackup(box, want, bytes) };
+          const parsed = BOX_ASKS['backup.put'].input.safeParse(raw);
+          if (!parsed.success) return { ok: false, error: { code: 'invalid_input' } };
+          return { ok: true, output: await this.putBackup(box, parsed.data, bytes) };
         }
         case 'backup.list': {
+          if (!BOX_ASKS['backup.list'].input.safeParse(raw).success) {
+            return { ok: false, error: { code: 'invalid_input' } };
+          }
           const listed = await this.backups.list(box);
           if (!listed) return { ok: false, error: { code: 'no_backup_place' } };
           return {
@@ -655,31 +669,38 @@ export class HomeBoxService {
           };
         }
         case 'backup.get': {
-          const { name } = input as { name: string };
-          const found = await this.backups.get(name, box);
+          const parsed = BOX_ASKS['backup.get'].input.safeParse(raw);
+          if (!parsed.success) return { ok: false, error: { code: 'invalid_input' } };
+          const found = await this.backups.get(parsed.data.name, box);
           if (!found) return { ok: false, error: { code: 'not_found' } };
           const sent = await bytes.send(found.body);
           if (sent.bytes !== found.entry.bytes || sent.sha256 !== found.entry.sha256) {
             return { ok: false, error: { code: 'offline' } };
           }
-          return { ok: true, output: { name, bytes: sent.bytes, sha256: sent.sha256 } };
+          return { ok: true, output: { name: parsed.data.name, bytes: sent.bytes, sha256: sent.sha256 } };
         }
         case 'update.check': {
-          const { channel, current } = input as { channel: 'stable' | 'beta'; current: string };
-          return { ok: true, output: await this.releases.check(channel, current) };
+          const parsed = BOX_ASKS['update.check'].input.safeParse(raw);
+          if (!parsed.success) return { ok: false, error: { code: 'invalid_input' } };
+          return { ok: true, output: await this.releases.check(parsed.data.channel, parsed.data.current) };
         }
         case 'update.signed': {
-          const { channel, version } = input as { channel: 'stable' | 'beta'; version: string | null };
-          return { ok: true, output: await this.releases.signed(channel, version) };
+          const parsed = BOX_ASKS['update.signed'].input.safeParse(raw);
+          if (!parsed.success) return { ok: false, error: { code: 'invalid_input' } };
+          return { ok: true, output: await this.releases.signed(parsed.data.channel, parsed.data.version) };
         }
         case 'update.get': {
-          const { channel, version } = input as { channel: 'stable' | 'beta'; version: string };
-          const { file, body } = await this.releases.file(channel, version);
+          const parsed = BOX_ASKS['update.get'].input.safeParse(raw);
+          if (!parsed.success) return { ok: false, error: { code: 'invalid_input' } };
+          const { file, body } = await this.releases.file(parsed.data.channel, parsed.data.version);
           const sent = await bytes.send(body);
           if (sent.bytes !== file.bytes || sent.sha256 !== file.sha256) {
             return { ok: false, error: { code: 'offline' } };
           }
-          return { ok: true, output: { version, bytes: sent.bytes, sha256: sent.sha256 } };
+          return {
+            ok: true,
+            output: { version: parsed.data.version, bytes: sent.bytes, sha256: sent.sha256 },
+          };
         }
       }
     } catch (err) {
@@ -702,22 +723,57 @@ export class HomeBoxService {
     if (this.onJoinWaiting) {
       return Boolean(await this.onJoinWaiting(info));
     }
-    const controlPush = this.services.push?.control;
-    if (!controlPush) return false;
+    const push = this.services.push;
+    if (!push) return false;
     try {
-      await controlPush(
-        [info.principal],
-        {
-          burrow: 'home',
-          notificationId: null,
-          kind: 'needs_you',
-          title: 'Whombat Home',
-          body: `${info.name} wants to join your Home box.`,
-          path: '/home',
-        },
-        { group: `home-join:${info.join}` },
+      const [row] = await this.services.db
+        .select({
+          burrowSlug: burrows.slug,
+          preferences: accounts.preferences,
+        })
+        .from(principals)
+        .innerJoin(burrows, eq(burrows.id, principals.burrowId))
+        .leftJoin(accounts, eq(accounts.id, principals.accountId))
+        .where(eq(principals.id, info.principal))
+        .limit(1);
+      if (!row) return false;
+
+      const prefLocale = safeLocaleOrNull((row.preferences as { locale?: unknown } | null)?.locale);
+      const locale = prefLocale ? formatLocaleOf(prefLocale) : await burrowLocale(this.services);
+      const previewsOff = Boolean(
+        row.preferences && notificationPreferencesOf(row.preferences).previews === false,
       );
-      return true;
+      const preview = previewsOff
+        ? null
+        : {
+            title: previewTitle(tServer(locale, 'managed.homeBox.joinWaiting.title')),
+            body: previewBody(tServer(locale, 'managed.homeBox.joinWaiting.body', { name: info.name })),
+          };
+      const payload: PushPayload = {
+        burrow: row.burrowSlug,
+        notificationId: null,
+        kind: 'needs_you',
+        title: preview?.title ?? GENERIC_PUSH_TITLE,
+        body: preview?.body ?? genericPushText('needs_you', locale),
+        path: '/home',
+        ...(preview ? {} : { preview: false }),
+      };
+      const options: ControlPushOptions = {
+        group: `home-join:${info.join}`,
+        ...(preview ? { preview } : {}),
+      };
+
+      let sent = false;
+      if (push.control) {
+        await push.control([info.principal], payload, options);
+        sent = true;
+      }
+      const devices = await devicesForPrincipal(this.services.db, info.principal);
+      if (devices.length) {
+        await push.sendAll(devices, payload);
+        sent = true;
+      }
+      return sent;
     } catch {
       return false;
     }
