@@ -166,7 +166,10 @@ describe('the answers card’s words', () => {
     // A short group says everything on the card, and its Details add nothing.
     expect(answerCardDetails('Base.', answers.slice(0, 2), NAMES, 'en-GB')).toBe('Base.');
     // Past what the Details hold, as many as fit, the rest counted.
-    const many = Array.from({ length: 40 }, (_, i) => ({ ...(answers[0] as Answer), bankLineId: `bl_m${i}` }));
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      ...(answers[0] as Answer),
+      bankLineId: `bl_m${i}`,
+    }));
     const held = answerCardDetails('Base.', many, NAMES, 'en-GB');
     expect(held.length).toBeLessThanOrEqual(600);
     expect(held.split('76,36').length - 1).toBeLessThan(40);

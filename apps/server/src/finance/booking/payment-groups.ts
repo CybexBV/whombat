@@ -221,7 +221,9 @@ export async function todoPayments(
   });
   // A payment to a supplier that sends invoices is never in a group: it waits quietly for its invoice, then asks for it
   // in a row of its own, *Add the invoice* first, where a group would lead with an earlier answer.
-  const fromSender = new Set(free.filter((r) => invoiceSenderFor(facts.senders, r) !== null).map((r) => r.id));
+  const fromSender = new Set(
+    free.filter((r) => invoiceSenderFor(facts.senders, r) !== null).map((r) => r.id),
+  );
   const waits = free.filter((r) => fromSender.has(r.id) && waitsForInvoice(r.bookingDate, today));
   const waitIds = new Set(waits.map((r) => r.id));
   const groups = paymentGroups(free.filter((r) => !fromSender.has(r.id)).map(withRow))

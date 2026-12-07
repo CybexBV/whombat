@@ -2032,21 +2032,24 @@ The party of a payment is its counterparty IBAN, else its normalised name, and a
 (`readCardPayment`); a payment a provider collected has none. To do's first page of choices (without a reason, period,
 kind or staging filter) carries `paymentGroups`: two or more waiting payments (`new`, no draft, taking quick answers) of
 one party in one business, direction and currency, none the tax office's, none that a document or open invoice fits,
-each group with its payments (oldest first), total, first and last day and its newest payment's hint. A group holds
+none to a supplier that sends invoices, each group with its payments (oldest first), total, first and last day and its
+newest payment's hint. A group holds
 the party's newest 200 (`FINANCE_SAME_WAY_MAX`, what its one answer sends), and its count, total and days are theirs;
 older ones stay rows of their own. A group's payments leave To do's rows and the group counts as one choice. A payment to a supplier that sends invoices (a purchase
 invoice of theirs is in the business, booked or not) waits quietly for its invoice for `INVOICE_WAIT_DAYS` (14) after
-its booking day: it is in no group and To do counts it in `invoiceWaits`; from that day it asks. Each bank row of To do
+its booking day: it is never in a group, To do counts it in `invoiceWaits`, and from that day it asks in a row of its
+own, *Add the invoice* first. Each bank row of To do
 carries `paymentHint`, and the Bank tab's page the same as `hints`: the party's last answer in that business and
 direction (its account's name and day), an active rule's answer with why it waits (`document`, `amount`,
 `closed_period`, `before_start`, `answer`, `earlier`), and the invoice it probably pays with the day it asks.
 **`finance.bankAnswerGroup`** (owner only, no assistant form) answers the payment in its path as answering it alone
-does, then each other listed payment, re-read under the write lock, oldest first, and returns `done`, each refusal by
+does (refused whole as `stale`, reason `document_fits`, when a document or open invoice fits it now), then each other
+listed payment, re-read under the write lock, oldest first, and returns `done`, each refusal by
 payment (`group_changed`, `document_fits`, `cannot_answer`, `answer_unread`, `not_found`; the payment stays as it was)
 and, with `remember`, the rule it kept. **The owner's rules:** “Also for new payments from {party}” keeps the answer
 (`finance.bankRuleAdd` after answering one payment, or `remember` on a group's answer), never *Decide later*: one active
-rule per party, business, direction and currency (a newer one stops the older), at most 500 active, each with the
-largest payment it answered. Matching (`finance_match_bank_lines`, after a statement import and the bank link, 100 at
+rule per party, business, direction and currency (a newer one stops the older, and keeps the older's largest payment
+only when it is the same answer, category included), at most 500 active, each with the largest payment it answered. Matching (`finance_match_bank_lines`, after a statement import and the bank link, 100 at
 a time) hands the payments it left `new` to the rules in its own transaction (`bookByRules`), before it marks them
 looked at, so a stop in between never leaves one without its rule. A payment stored after its rule was made, that no
 document or open invoice fits, that no open receipt or invoice may be paid by (weighed as To do points to a payment,
@@ -3628,7 +3631,8 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
 **The card of answers** (`financeAnswerBatch`, `askAnswers`). Its title (“Answer 14 questions in Finance”) and the
 assistant's line above it (`cardText`: “I put your 14 answers on one card. Check them and say yes. To change one, say no
 and tell me which.”) name no amounts or names, and its question names nothing (“Use these answers?”). Its target is the
-business when every answer is for one, else Finance. “What happens” has one line per group of the same answer, with how
+business when every answer is for one, else Finance. “What happens” has one line per group of the same answer (and,
+for payments and receipts, the same business, which the line names when the card covers more than one), with how
 many and their total when they share a currency (“5 payments to Example Hosting B.V. → to sort out with your
 accountant · €605,00: 4 November 2026 · €121,00; …”), grouped by core's `groupAnswerLines`, each item of a group of more
 than one once, in its group's line, saying only what the line doesn't (a payment's day and amount, another item's
@@ -3636,8 +3640,10 @@ name). An answer alone in its group shows as its item; *Private* on a supplier s
 from whom, then a line that Whombat leaves the supplier's next invoices alone (also after a “Which business?” group of
 one supplier's documents answered *Private*). The lines speak to the owner (“your own money”). Every answer the tool takes has words in both languages (typed maps
 in `assistant/answers.ts`, walked by `answer-words.test.ts`). Every line stays on the
-card: the yes does exactly what it lists. The explainer adds that each answer is used as the owner's own tap would and
-one that changed since is left as it is. Cards can't take a row out, so the owner says yes to all, or no with a note
+card: the yes does exactly what it lists. A group whose items don't fit the one line an approval keeps (280
+characters) names its first three and “and {n} more”, never cut mid-item; its count and total cover all of them. The
+explainer, under the card's Details, adds that each answer is used as the owner's own tap would and one that changed
+since is left as it is, then every item of such a group, as far as its 600 characters hold (`answerCardDetails`). Cards can't take a row out, so the owner says yes to all, or no with a note
 saying which to change: the no wakes the assistant with the note as any declined card does.
 
 The card's facts are the answers as the box read them and the names of the businesses and categories its words use,
@@ -3648,7 +3654,9 @@ actor check, which the card's own `financeActor` and `cardStillTrue` already pas
 waits, *Later* on a setup question put off or left out since, or solved since: To do's setup list, read in the
 transaction, no longer asks it, named as already handled) is rolled back alone and named in the result with its
 code and reason; the others are used. A “Which business?” group whose documents partly changed is used for those still
-waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`. After the commit the assistant is woken in the card's thread (`answerAfterApproval`) with
+waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`, with why, so the
+card says it didn't happen and its reason. After a commit that used something the assistant is woken in the card's
+thread (`answerAfterApproval`) with
 what was used and what was left and why; when it can't be woken the owner reads a line in their language instead.
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
 (`finance.bankAnswerSame`), a payment paired with an invoice (`finance.bankPayItem`) and booking stay the owner's own.
@@ -3942,7 +3950,8 @@ with), opt-in AI reading, and one closed *For your accountant* section folding a
 `reference_vat_csv`, `payroll_csv`), *Accounts* (chart and account roles) and *Months* (closed and reopened with a
 reason, a fiscal year at a time), and from minor 107 *What Whombat does by itself* (`BankRulesSection.tsx`): each
 rule with its party, answer, business, direction, how many payments it booked and when last, and *Stop* (a stopped
-one says since when), with *See what your rules booked* opening the list with *Undo*. A business's accounts row names
+one says since when), with *See what your rules booked*, shown whenever the rules booked something (the first page of
+`finance.bankRuleBooked`, the list's own read), opening the list with *Undo*. A business's accounts row names
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`
@@ -4124,11 +4133,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   menu's order and a group's party and months), and *Something else…* (*What were these for?* without one) opens
   the answer dialog for the newest payment still ticked, its menu starting with that answer; either sends
   `finance.bankAnswerGroup` with the ticked payments. The payments it couldn't answer stay named with why above the
-  groups until *Close*. “Also for new payments from {party}” (`RememberRule.tsx`), off at first, sits on each group and
-  under the answer dialog's list (hidden while a money-in answer is open); ticked, the answer is kept as a rule and a
+  groups until *Close*. “Also for new payments from {party}” (`RememberRule.tsx`), off at first, sits on each group of money
+  out and under the answer dialog's list (hidden while a money-in answer is open); ticked, the answer is kept as a rule and a
   toast says so (*Decide later* can't be one: it is answered, and the toast says new payments still ask). Below the section two quiet lines: “Your rules booked 3 payments since 11 Nov · See them” (the last 30 days) opens everything the
-  rules booked, newest first a page at a time, with *Undo* on each while its month is open (`RuleBookedModal`, also
-  Settings' *See what they booked*), and “1 payment waits for its invoice”. A waiting payment's row
+  rules booked, newest first a page at a time (the dialog says so), with *Undo* on each while its month is open
+  (`RuleBookedModal`, also Settings' *See what they booked*), and “1 payment waits for its invoice”. A waiting payment's row
   adds what Whombat knows (`paymentRowWords`): the card's shop, place and moment, the last answer or why its rule
   waits, and “Probably a {supplier} invoice”; from its two weeks “No invoice from {supplier} for this payment yet” with
   *Add the invoice* as its main button and, under ⋯, *There is no invoice* (the answer dialog with the cost answer

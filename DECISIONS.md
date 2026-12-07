@@ -202,7 +202,7 @@ decision gets a row in the section it belongs to.
 | FIN-2442, FIN-2443 | The owner's tick “Also for new payments from …” keeps a rule that books the party's new payments as matching runs; the assistant can't make one. (`finance.md`) |
 | FIN-2444 | A rule's payment waits when a document fits, a receipt may be paid by it, its invoice may still come, it's over twice what the owner answered, its month is closed, or it was undone. (`finance.md`) |
 | FIN-2445, FIN-2446 | Stopping a rule keeps what it booked; To do's line counts 30 days of its bookings and lists all of them a page at a time, each with Undo. (`finance.md`) |
-| FIN-2447, FIN-2448 | A payment to a supplier that sends invoices waits 14 days for one, then asks with Add the invoice first; Missing invoices lists those without one, also on suspense. (`finance.md`) |
+| FIN-2447, FIN-2448 | A payment to a supplier that sends invoices waits 14 days for one, then asks in its own row with Add the invoice first; Missing invoices lists those without one, also on suspense. (`finance.md`) |
 | FIN-2449…FIN-2451 | Money in gets “A customer paid” (split at the VAT the owner names, unknown to the accountant) and “A refund from a supplier” (a cost, no VAT, listed for the accountant). (`finance.md`) |
 | FIN-2452, FIN-2453 | The money-in answers wait for a rollback release that reads them; session minor 107 gates groups, rules, hints and money in. (`finance.md`) |
 | FIN-2454, FIN-2455 | A waiting payment shows its card shop and moment, last answer and likely invoice; the answer dialog uses plain words and category names. (`finance.md`) |
@@ -235,7 +235,7 @@ decision gets a row in the section it belongs to.
 | FIN-2504, FIN-2505 | Settings → Finance folds accounts, months and accountant imports under *For your accountant*; the header *Add* menu keeps invoices/receipts and bank statements only. (`finance.md`) |
 | FIN-2520 | The assistant reads where the money stands per business and what waits in To do by kind, from what the owner's screens read. (`finance.md`) |
 | FIN-2521…FIN-2525 | The assistant puts many To do answers on one card, checked first; the owner's yes runs each as their tap, a changed one left and named. (`finance.md`) |
-| FIN-2526, FIN-2527 | After the yes the assistant hears what was used; rules for new payments, *for good* and booking stay the owner's own. (`finance.md`) |
+| FIN-2526, FIN-2527 | After a yes that used something the assistant hears what was used; rules for new payments, *for good* and booking stay the owner's own. (`finance.md`) |
 | FIN-2528 | A file the owner sends the assistant goes into Finance as their upload, no card; a receipt is placed only in their only business. (`finance.md`) |
 | FIN-2529…FIN-2531 | *Ask {assistant} to help* on To do (minor 111) starts the owner's own Finance turn; the four tools follow every Finance tool's rules. (`finance.md`) |
 | FIN-2540, FIN-2541 | The owner's phone shows Finance as a place (Finance on, minor 100): Snap receipt, To do's count, the money per business, Files and the web. (`finance.md`) |
