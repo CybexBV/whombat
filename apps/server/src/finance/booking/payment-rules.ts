@@ -3,7 +3,8 @@
  *
  * - **Made** only by the owner's own yes to “Also for new payments from {party}” after answering one payment
  *   (`finance_bank_rule_add`) or a group (`finance_bank_answer_group`). The assistant has no form of either. A newer
- *   answer for the same party, business and direction replaces the rule (the old one stops).
+ *   answer for the same party, business and direction replaces the rule (the old one stops), keeping the old one's
+ *   largest payment only when it is the same answer, category included.
  * - **Run** by matching, in its own transaction, on payments a statement import or the bank link stored
  *   (`bookByRules` from `finance_match_bank_lines`): a payment that came after the rule, of its party, business,
  *   direction and currency, that no document or open invoice fits and no open receipt or invoice may be paid by (asking
@@ -99,7 +100,8 @@ async function answerOnLine(db: Reader, line: BankLineRow, answer: FinanceSameWa
 
 /**
  * Stores the owner's rule for `line`'s party with `answer`, the line having taken it. A rule already active for the same
- * party, business, direction and currency stops: the newest answer is the one remembered.
+ * party, business, direction and currency stops: the newest answer is the one remembered, with the old rule's largest
+ * payment only when the answer is the same.
  */
 export async function storeRule(
   tx: Tx,
@@ -152,7 +154,11 @@ export async function storeRule(
       direction,
       currency: line.currency,
       answer,
-      largest: Math.max(Math.abs(largest), existing?.largest ?? 0),
+      // The earlier rule's largest payment holds only for the same answer: another category starts from this one.
+      largest: Math.max(
+        Math.abs(largest),
+        existing && sameAnswer(existing.answer, answer) ? existing.largest : 0,
+      ),
       madeAt: ctx.now,
       madeBy: ownerId,
     })

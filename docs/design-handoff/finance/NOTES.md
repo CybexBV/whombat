@@ -238,7 +238,8 @@ explain it (`lines {amount}, total {amount}` · `regels {amount}, totaal {amount
 
 **A party’s waiting payments, the owner’s rules and money in** (from session minor 107; `PaymentGroups.tsx`). Each
 group is a card in To do’s card slot, after the suppliers’ and businesses’ cards, with three of its payments, a tick
-on each once opened, the party’s last answer as its one button and the answer dialog behind the other; the quiet
+on each once opened, the party’s last answer as its one button and the answer dialog behind the other, and on a group
+of money out “Also for new payments from {name}” (money in offers it in the dialog, beside an answer that can be one); the quiet
 lines sit under the groups. A waiting payment’s row adds what Whombat knows to its line. The answer dialog has two
 answers for money in.
 
@@ -608,7 +609,8 @@ Open invoices, Balances and With your accountant:
 | {party} · {answer} | {party} · {answer} |
 | {business} · Money out · Booked {n} payments · last on {day} | {business} · Geld eruit · {n} betalingen geboekt · laatst op {day} |
 | Stopped on {day} · Stop | Gestopt op {day} · Stoppen |
-| See what your rules booked | Bekijk wat je regels boekten |
+| See what your rules booked (whenever they booked something) | Bekijk wat je regels boekten |
+| Everything your rules booked, newest first. Undo puts a payment back in To do. Your rule stays. | Alles wat je regels boekten, nieuwste eerst. Terugdraaien zet een betaling terug in Te doen. Je regel blijft. |
 
 ### 10 · Inbox
 

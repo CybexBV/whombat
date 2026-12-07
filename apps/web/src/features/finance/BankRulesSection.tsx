@@ -2,10 +2,10 @@
  * Settings → Finance → “What Whombat does by itself” (from the payment rules minor; Whombat finance.md, “Payment groups
  * and rules”): each of the owner's rules, the party and the answer it gives, how many payments it booked and when last,
  * and *Stop*. Stopping only stops: what the rule booked stays booked, and the party's new payments ask again. A rule is
- * made only by the owner's own tick on an answer; the list says how, and *See what they booked* opens the bookings with
- * *Undo* per payment.
+ * made only by the owner's own tick on an answer; the list says how, and *See what they booked*, there whenever the
+ * rules booked something, opens the bookings with *Undo* per payment.
  */
-import { useFinanceBankRules, useFinanceChange } from '@whombat/client/finance/react';
+import { useFinanceBankRules, useFinanceChange, useFinanceRuleBooked } from '@whombat/client/finance/react';
 import type { FinanceAdministration, FinanceBankRule } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
@@ -48,12 +48,14 @@ function Rules({
   const toast = useToast();
   const read = useFinanceBankRules({ params: { burrow }, query: {} });
   const stop = useFinanceChange(burrow, f.bankRuleStop);
-  const [booked, setBooked] = useState(false);
+  const [seeing, setSeeing] = useState(false);
   // Active first, then the stopped ones, each newest first.
   const rules = [...(read.data?.rules ?? [])].sort(
     (a, b) => Number(a.stoppedAt !== null) - Number(b.stoppedAt !== null) || b.madeAt.localeCompare(a.madeAt),
   );
-  const used = rules.some((r) => r.uses > 0);
+  // The link follows what the rules booked, not the rules listed: a booking of a rule past the ones listed keeps its
+  // Undo here. The list it opens reads the same page.
+  const booked = useFinanceRuleBooked(burrow, {}).pages.some((p) => p.bookings.length > 0);
   const business = (r: FinanceBankRule) =>
     admins.length > 1 ? (admins.find((a) => a.id === r.administrationId)?.name ?? null) : null;
   const stopIt = (r: FinanceBankRule) =>
@@ -118,13 +120,13 @@ function Rules({
             </div>
           ))
         )}
-        {used ? (
+        {booked ? (
           <div className={fin.row}>
             <button
               type="button"
               className={fin.linkish}
               data-rule-booked-open=""
-              onClick={() => setBooked(true)}
+              onClick={() => setSeeing(true)}
             >
               {t('fin.pr.seeBooked')}
             </button>
@@ -132,7 +134,7 @@ function Rules({
         ) : null}
       </section>
       <Refusal error={stop.error ?? read.error} />
-      {booked ? <RuleBookedModal burrow={burrow} fmt={fmt} onClose={() => setBooked(false)} /> : null}
+      {seeing ? <RuleBookedModal burrow={burrow} fmt={fmt} onClose={() => setSeeing(false)} /> : null}
     </div>
   );
 }

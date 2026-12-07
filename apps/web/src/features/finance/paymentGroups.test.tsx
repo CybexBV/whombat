@@ -25,7 +25,11 @@ beforeEach(() => openTodoFolds());
 /** The fixture world with its payment groups, recording each change; `answer` may stand in for the box's reply. */
 function open(
   path: string,
-  options: { minor?: number; answer?: (call: RecordedCall) => Response | null } = {},
+  options: {
+    minor?: number;
+    answer?: (call: RecordedCall) => Response | null;
+    read?: (url: URL) => Response | null;
+  } = {},
 ) {
   const world = createWebFixtureFetch({ finance: 'seeded', financePaymentRules: true });
   const calls: RecordedCall[] = [];
@@ -33,8 +37,11 @@ function open(
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const parsed = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
     const req = input instanceof Request ? input : new Request(parsed, init);
-    if (req.method === 'GET') reads.push(parsed);
-    else {
+    if (req.method === 'GET') {
+      reads.push(parsed);
+      const own = options.read?.(parsed);
+      if (own) return own;
+    } else {
       const text = await req.clone().text();
       const call = {
         method: req.method,
@@ -133,6 +140,8 @@ describe('a party’s waiting payments as one group on To do', () => {
     const { sent } = open('/finance/todo');
     const group = await card('iban:NL16BUNQ2034567890');
     expect(group.dataset.groupDirection).toBe('in');
+    // A customer's payments can't be kept as a rule: the card offers no tick; the dialog has it beside an answer that can.
+    expect(group.querySelector('[data-remember-rule]')).toBeNull();
     await user.click(within(group).getByRole('button', { name: /What were these for/ }));
     const dialog = await screen.findByRole('dialog');
     const first = await waitFor(() => {
@@ -168,6 +177,8 @@ describe('a party’s waiting payments as one group on To do', () => {
     expect(document.querySelector('[data-invoice-waits]')?.getAttribute('data-invoice-waits')).toBe('1');
     await user.click(within(line).getByRole('button', { name: EN_FINANCE['fin.pr.seeThem'] }));
     const dialog = await screen.findByRole('dialog');
+    // It says the list is everything they booked, beside the line's recent count.
+    expect(dialog.textContent).toContain(EN_FINANCE['fin.pr.bookedLine']);
     const undo = await waitFor(() => {
       const buttons = dialog.querySelectorAll<HTMLButtonElement>('[data-rule-undo]');
       if (buttons.length !== 3) throw new Error('not listed yet');
@@ -269,4 +280,43 @@ describe('Settings → Finance → What Whombat does by itself', () => {
     expect(sent('/stop')[0]?.path).toContain('/bank/rules/frl_fxenergy/stop');
     expect(sent('/undo')).toHaveLength(0);
   });
+
+  it('opens what the rules booked whenever there is something, even when no listed rule used itself', async () => {
+    const user = userEvent.setup();
+    // The rules listed (the newest 500) booked nothing; an older, stopped rule's bookings are still in the list.
+    open('/settings?tab=finance', {
+      read: (url) => {
+        if (!url.pathname.endsWith('/bank/rules')) return null;
+        return jsonAnswer({ rules: [{ ...UNUSED_RULE }] });
+      },
+    });
+    await waitFor(() => {
+      if (!document.querySelector('[data-bank-rule]')) throw new Error('no rule yet');
+    });
+    const link = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-bank-rules] [data-rule-booked-open]');
+      if (!el) throw new Error('no link yet');
+      return el;
+    });
+    await user.click(link);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.querySelectorAll('[data-rule-booking]').length).toBeGreaterThan(0));
+  });
 });
+
+/** A rule that booked nothing yet. */
+const UNUSED_RULE = {
+  id: 'frl_fxunused',
+  administrationId: 'fad_fxtrading',
+  partyIban: null,
+  name: 'Voorbeeld Koffie B.V.',
+  direction: 'out',
+  currency: 'EUR',
+  answer: { answer: 'no_receipt_kind', accountCode: '4300' },
+  accountName: 'Energy',
+  largest: 1_000,
+  madeAt: '2026-11-01T10:00:00.000Z',
+  uses: 0,
+  lastUsedAt: null,
+  stoppedAt: null,
+};

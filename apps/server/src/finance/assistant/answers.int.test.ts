@@ -6,7 +6,8 @@
  * go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
  * owner's own turn may ask; *Private* for a supplier takes out only the invoices the card counted; a group answered in
  * part says how many of its documents were left, and a setup question the owner put off since stays as they left it,
- * and one solved since is left as already handled; and a file the owner sent in Chat goes into Finance as their own
+ * and one solved since is left as already handled (a card that used nothing says it didn't happen, and why); and a
+ * file the owner sent in Chat goes into Finance as their own
  * upload.
  * Needs Postgres: bank lines, drafts, approvals, uploads and the savepoint each answer runs in are real rows.
  */
@@ -485,7 +486,7 @@ describe('other answers on the card', () => {
     expect(result?.text).toMatch(/put off/);
   });
 
-  it('puts off no setup question that was solved after the card was made', async () => {
+  it('puts off no setup question that was solved after the card was made, and says the card did nothing', async () => {
     const made = await kit.apiCall(
       'finance.administrationsCreate',
       { body: kit.adminBody('Solved Biz') },
@@ -516,15 +517,16 @@ describe('other answers on the card', () => {
       amount: -1000,
       bookingDate: '2026-05-04',
     });
-    await decide(card, 'approve');
+    const run = await decide(card, 'approve');
     // Nothing was put off: a question that comes back later asks at once.
     const rows = await db()
       .select()
       .from(financeSetupDismissals)
       .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
     expect(rows).toHaveLength(0);
-    const result = await grantedResultOf(db(), t.services.custody, card.id);
-    expect(result?.text).toMatch(/already handled/);
+    // The card used nothing: it says it didn't happen, and why, as a card whose facts changed does.
+    expect(run?.state).toBe('failed');
+    expect(run?.error).toMatch(/already handled/);
   });
 
   it('asks again when a business the card names was renamed before the yes', async () => {
