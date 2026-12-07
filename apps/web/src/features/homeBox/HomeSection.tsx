@@ -23,15 +23,16 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeBoxLive, useHomeBoxStatus, useHomeOverview } from '@whombat/client/home-box/react';
+import { homePowers } from '@whombat/client/home-box-app';
 import { useBootstrap, useMyRole, useSessionProtocol } from '@whombat/client/react';
 import { Ellipsis, Home } from 'lucide-react';
 import { type ReactNode, useMemo } from 'react';
-import { useAppServices } from '../../app/providers';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { BringInPage } from './HomeBringIn';
 import { CompareTab } from './HomeCompare';
 import { CompareSetupPage } from './HomeCompareSetup';
@@ -68,16 +69,20 @@ export function HomeSectionScreen({
 }) {
   const w = useLocaleWords(homeBoxWords);
   const { tag } = useWebI18n();
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const protocol = useSessionProtocol();
   const status = useHomeBoxStatus(homeBox);
+  const here = useHomeBoxHere();
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   const role = useMyRole(burrow);
-  const owner = role.known && role.role === 'owner';
-  const shown = homePlaceShown({ protocol, status: status.data });
+  // In a shared Home box what the person may set up is their role there, never their role on the Whombat.
+  const owner = here ? homePowers(here.role ?? 'member').setUp : role.known && role.role === 'owner';
+  // A shared Home box speaks for itself; the Whombat's version only decides its own one Home box.
+  const shown = here ? status.data?.paired === true : homePlaceShown({ protocol, status: status.data });
   const box = shown && status.data?.paired ? status.data : null;
   // The live topic only while Home is open and paired: unpairing (or leaving) unsubscribes at once.
-  useHomeBoxLive(bootstrap?.burrow.id, box !== null);
+  // A shared Home box's messages come in its own session, never on the Whombat's topics.
+  useHomeBoxLive(bootstrap?.burrow.id, box !== null && here === null);
   const o: HomeViewOptions = useMemo(() => ({ locale: tag }), [tag]);
 
   let page: ReactNode;
@@ -172,7 +177,7 @@ function Paired({
   compareDay: string | undefined;
   onCompareDay: (day: string | undefined) => void;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   // The overview gives the header its counts and Compare's tab its number, so every tab reads it.
   const overview = useHomeOverview(homeBox);
   const unreachable =
@@ -242,6 +247,7 @@ function HomeHead({
 }) {
   const navigate = useNavigate();
   const menu = useRowMenu();
+  const base = useHomeBase();
   const setup = useLocaleWords(homeSetupWords);
   const head = homeHeaderView(box, overview, o);
   const tabs = homeTabsView(overview, o);
@@ -264,7 +270,7 @@ function HomeHead({
                   [
                     {
                       label: setup.bringIn.menu,
-                      onSelect: () => void navigate({ to: '/home/bring-in' } as never),
+                      onSelect: () => void navigate({ to: `${base}/bring-in` } as never),
                     },
                     {
                       label: w.section.settingsLink,

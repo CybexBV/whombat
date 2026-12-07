@@ -1,0 +1,174 @@
+/**
+ * A shared Home box's frame in the web app (docs/decisions/home.md): the sidebar with the name's menu (the Home box
+ * ticked) and its places, Home, People and Settings, and the page. The page reads the Home box over this browser's own
+ * sealed session, which goes through one of the person's Whombats; while it isn't open the page says why in one line,
+ * and the last values stay where the session was open before.
+ */
+import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
+import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
+import {
+  type HomeBoxAppWords,
+  homeBoxAppWords,
+  homeBoxName,
+  homeBoxPath,
+  homeConnectionView,
+} from '@whombat/client/home-box-app';
+import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
+import { House, RotateCw, Settings, Users } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { useAppServices } from '../../app/providers';
+import side from '../../app/shell/AssistantSidebar.module.css';
+import { ShellLayout } from '../../app/shell/ShellLayout';
+import { WhombatSwitcher } from '../../app/shell/WhombatSwitcher';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import { StatusDot } from '../../components/StatusDot';
+import { useWebI18n } from '../../i18n/provider';
+import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
+import styles from './HomeBoxShell.module.css';
+import type { HomeBoxHub } from './hub';
+
+export function HomeBoxShell() {
+  const { box } = useParams({ strict: false }) as { box: string };
+  const hub = useHomeHub();
+  const entries = useHomeBoxEntries(hub);
+  const entry = entries.find((e) => e.box === box) ?? null;
+  const services = useAppServices();
+  const { tag } = useWebI18n();
+  const w = homeBoxAppWords(tag);
+  const device = services.managed?.applianceId ?? null;
+
+  // The Whombat open now carries the session; the pool holds the others.
+  useEffect(() => {
+    if (!hub || !device) return;
+    return hub.lend(device, services.session);
+  }, [hub, device, services.session]);
+
+  const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
+  const name = entry ? homeBoxName(entry) : w.nav.home;
+
+  return (
+    <ShellLayout
+      sidebar={<HomeBoxSidebar box={box} name={name} w={w} />}
+      navKey={useRouterState({ select: (s) => s.location.pathname })}
+    >
+      {hub && entry && connection ? (
+        <HomeBoxProvider hub={hub} entry={entry} connection={connection}>
+          <HomeBoxPage entry={entry} hub={hub} w={w} />
+        </HomeBoxProvider>
+      ) : (
+        <Notice tone="bad" line={w.session.notFound} />
+      )}
+    </ShellLayout>
+  );
+}
+
+function HomeBoxSidebar({ box, name, w }: { box: string; name: string; w: HomeBoxAppWords }) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const base = homeBoxPath(box);
+  const places = [
+    { id: 'people', href: `${base}/people`, label: w.nav.people, icon: Users },
+    { id: 'settings', href: `${base}/settings`, label: w.nav.settings, icon: Settings },
+  ];
+  const elsewhere = places.some((p) => pathname === p.href || pathname.startsWith(`${p.href}/`));
+  const rows = [{ id: 'home', href: base, label: w.nav.home, icon: House }, ...places];
+  return (
+    <aside className={side.side} aria-label={w.nav.label}>
+      <WhombatSwitcher burrowName={name} homeBox={box} />
+      <div className={side.lists}>
+        <nav className={side.nav} aria-label={w.nav.label}>
+          {rows.map((row) => {
+            const on =
+              row.id === 'home' ? !elsewhere : pathname === row.href || pathname.startsWith(`${row.href}/`);
+            return (
+              <Link
+                key={row.id}
+                to={row.href as never}
+                className={cx(side.navRow, on && side.on)}
+                aria-current={on ? 'page' : undefined}
+                data-nav={row.id}
+              >
+                <Icon icon={row.icon} size={20} />
+                <span className={side.navLabel}>{row.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+    </aside>
+  );
+}
+
+/** The page, or why the Home box can't be read now. */
+function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; w: HomeBoxAppWords }) {
+  const { tag } = useWebI18n();
+  const connection = hub.connection(entry.box);
+  const state = useHomeConnectionState(connection);
+  const hadOpen = useRef(false);
+  if (state.phase === 'open') hadOpen.current = true;
+  const home = homeBoxName(entry);
+
+  if (entry.state === 'waiting')
+    return <Notice tone="wait" line={w.join.waitingTitle} detail={w.join.waitingLeave} />;
+
+  const view = homeConnectionView(
+    state,
+    { home, viaName: (d) => hub.whombatName(d), hadOpen: hadOpen.current, ways: entry.reach.length },
+    tag,
+  );
+  const retry = view.retry ? () => connection?.retry() : null;
+  if (!view.readable)
+    return <Notice tone={view.tone} line={view.line} onRetry={retry} retryLabel={w.session.retry} />;
+  return (
+    <>
+      {state.phase === 'open' ? null : (
+        <div className={styles.bar} role="status" data-home-connection={state.phase}>
+          <StatusDot
+            tone={view.tone === 'wait' ? 'mut' : view.tone === 'bad' ? 'bad' : 'warn'}
+            size={8}
+            label={null}
+          />
+          <span>{view.line}</span>
+          {retry ? (
+            <button type="button" className={styles.barButton} onClick={retry}>
+              <Icon icon={RotateCw} size={14} />
+              {w.session.retry}
+            </button>
+          ) : null}
+        </div>
+      )}
+      <Outlet />
+    </>
+  );
+}
+
+function Notice({
+  tone,
+  line,
+  detail,
+  onRetry,
+  retryLabel,
+}: {
+  tone: 'ok' | 'wait' | 'warn' | 'bad';
+  line: string;
+  detail?: ReactNode;
+  onRetry?: (() => void) | null;
+  retryLabel?: string;
+}) {
+  return (
+    <div className={styles.notice} data-home-connection={tone}>
+      <div className={styles.noticeCard} role={tone === 'bad' ? 'alert' : 'status'}>
+        <span className={styles.noticeMark} aria-hidden="true">
+          <Icon icon={House} size={22} />
+        </span>
+        <p className={styles.noticeLine}>{line}</p>
+        {detail ? <p className={styles.noticeDetail}>{detail}</p> : null}
+        {onRetry && retryLabel ? (
+          <button type="button" className={styles.noticeButton} onClick={onRetry}>
+            {retryLabel}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}

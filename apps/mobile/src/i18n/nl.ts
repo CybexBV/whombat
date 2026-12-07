@@ -5,6 +5,7 @@ import { FINANCE_NL } from './messages/finance';
 import { FINANCE_INVOICES_NL } from './messages/financeInvoices';
 import { FINANCE_PAYMENTS_NL } from './messages/financePayments';
 import { FINANCE_TODO_NL } from './messages/financeTodo';
+import { HOME_BOX_APP_NL } from './messages/homeBoxApp';
 import { MEMBERS_NL } from './messages/members';
 import { SCREENS_NL } from './messages/screens';
 import { SETTINGS_NL } from './messages/settings';
@@ -18,6 +19,7 @@ export const NL = {
   ...FINANCE_TODO_NL,
   ...FINANCE_PAYMENTS_NL,
   ...FINANCE_INVOICES_NL,
+  ...HOME_BOX_APP_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',

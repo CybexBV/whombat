@@ -1,0 +1,149 @@
+/**
+ * A shared Home box's People page, Add a box and a Whombat's Whombat Home links (docs/decisions/home.md), against the
+ * fixture world's made-up Home box (`@whombat/client/home-box-app/fake`), seen by its owner or a member. Words come from
+ * the shared tree, so rewording doesn't mean editing these.
+ */
+import { QueryClient } from '@tanstack/react-query';
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { fillWords, homeBoxAppWords } from '@whombat/client/home-box-app';
+import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
+import type { ReactNode } from 'react';
+import { describe, expect, it } from 'vitest';
+import { Providers } from '../../app/providers';
+import { type AppServices, createAppServices } from '../../app/services';
+import { AddBoxDialog } from './AddBoxDialog';
+import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
+import { HomePeoplePage } from './HomePeoplePage';
+import { WhombatHomeLinks } from './WhombatHomeLinks';
+
+const W = homeBoxAppWords('en');
+
+function services(as: 'owner' | 'member'): AppServices {
+  return createAppServices({
+    fixtures: { homeBoxes: as, homeJoinMs: 1 },
+    queryClient: new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }),
+  });
+}
+
+function renderIn(app: AppServices, ui: ReactNode) {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => ui }),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    notFoundMode: 'root',
+  });
+  return render(
+    <Providers services={app}>
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+}
+
+/** The made-up Home box open, as its pages are inside the Home box's frame. */
+function InHomeBox({ children }: { children: ReactNode }) {
+  const hub = useHomeHub();
+  const entry = useHomeBoxEntries(hub)[0];
+  const connection = hub && entry ? hub.connection(entry.box) : null;
+  if (!hub || !entry || !connection) return null;
+  return (
+    <HomeBoxProvider hub={hub} entry={entry} connection={connection}>
+      {children}
+    </HomeBoxProvider>
+  );
+}
+
+const all = (selector: string) => document.querySelectorAll(selector);
+
+describe('People on a shared Home box', () => {
+  it('lets the owner decide, and a join said yes to joins everyone', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner'),
+      <InHomeBox>
+        <HomePeoplePage />
+      </InHomeBox>,
+    );
+    const joins = await waitFor(() => {
+      const found = document.querySelector('[data-home-joins]');
+      if (!found) throw new Error('no joins yet');
+      return found as HTMLElement;
+    });
+    // The owner gives roles, removes people and makes invites; their own browser can't be removed here.
+    expect(all('[data-home-role-change]').length).toBeGreaterThan(0);
+    expect(all('[data-home-person-remove]').length).toBeGreaterThan(0);
+    expect(document.querySelector('[data-home-invites]')).toBeTruthy();
+    expect(document.querySelector('[data-home-this-one]')).toBeTruthy();
+    // The owner can't leave: there is always one.
+    expect(screen.queryByRole('button', { name: W.people.leave })).toBeNull();
+
+    const people = all('[data-home-person]').length;
+    const join = joins.querySelector('[data-home-join]') as HTMLElement;
+    expect(within(join).getByText(/OVY6U 23KBC 4NJRO/)).toBeTruthy();
+    await user.click(within(join).getByRole('button', { name: W.people.approveMember }));
+    await waitFor(() => expect(all('[data-home-person]').length).toBe(people + 1));
+    expect(document.querySelector('[data-home-joins]')).toBeNull();
+  });
+
+  it('shows a member names and roles only, with nothing to decide', async () => {
+    renderIn(
+      services('member'),
+      <InHomeBox>
+        <HomePeoplePage />
+      </InHomeBox>,
+    );
+    expect(await screen.findByText(W.people.othersHidden)).toBeTruthy();
+    expect(all('[data-home-person]').length).toBe(3);
+    expect(all('[data-home-role-change]').length).toBe(0);
+    expect(all('[data-home-person-remove]').length).toBe(0);
+    expect(document.querySelector('[data-home-joins]')).toBeNull();
+    expect(document.querySelector('[data-home-invites]')).toBeNull();
+    expect(screen.getByRole('button', { name: W.people.leave })).toBeTruthy();
+  });
+});
+
+describe('Add a box', () => {
+  it('joins by the letters: a wrong try says so, the right ones wait for the owner with a code', async () => {
+    const user = userEvent.setup();
+    renderIn(services('owner'), <AddBoxDialog open onClose={() => {}} start="home" />);
+    const d = await screen.findByRole('dialog');
+    await waitFor(() => expect(d.querySelector('[data-add-box-found]')).toBeTruthy());
+    const letters = within(d).getByLabelText(W.join.letters) as HTMLInputElement;
+    await user.type(within(d).getByLabelText(W.join.yourName), 'Noor');
+    await user.type(letters, 'AAAAAA');
+    await user.click(within(d).getByRole('button', { name: W.join.submit }));
+    expect((await within(d).findByRole('alert')).textContent).toBe(W.errors.wrongLetters);
+    expect(letters.value).toBe('');
+
+    await user.type(letters, FAKE_HOME_LETTERS.toLowerCase());
+    await user.click(within(d).getByRole('button', { name: W.join.submit }));
+    expect(await within(d).findByText(W.join.waitingTitle)).toBeTruthy();
+    expect(d.querySelector('[data-add-box-code]')?.textContent).toMatch(
+      /^[A-Z2-7]{5} [A-Z2-7]{5} [A-Z2-7]{5}$/,
+    );
+  });
+});
+
+describe('Whombat Home on a Whombat', () => {
+  it('lists the Home box it carries, and removing it leaves none', async () => {
+    const user = userEvent.setup();
+    const app = services('owner');
+    const device = app.homeBoxes?.whombats()[0]?.device ?? '';
+    const name = app.homeBoxes?.whombatName(device) ?? '';
+    renderIn(app, <WhombatHomeLinks device={device} />);
+    const card = await waitFor(() => {
+      const found = document.querySelector('[data-whombat-home-box]');
+      if (!found) throw new Error('no box yet');
+      return found as HTMLElement;
+    });
+    expect(card.getAttribute('data-whombat-home-state')).toBe('linked');
+    expect(within(card).getByRole('button', { name: W.whombat.open })).toBeTruthy();
+    await user.click(
+      within(card).getByRole('button', { name: fillWords(W.whombat.unlink, { whombat: name }) }),
+    );
+    const d = await screen.findByRole('dialog');
+    await user.click(within(d).getByRole('button', { name: W.whombat.unlinkConfirm }));
+    await waitFor(() => expect(document.querySelector('[data-whombat-home-box]')).toBeNull());
+    expect(screen.getByText(fillWords(W.whombat.none, { whombat: name }))).toBeTruthy();
+  });
+});

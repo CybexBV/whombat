@@ -14,9 +14,9 @@ import {
 import { useHomeDevice, useHomeDevices, useHomeHistory } from '@whombat/client/home-box/react';
 import { Cable, GitCompareArrows, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
-import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useHomeApi } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import {
   BackLink,
@@ -50,7 +50,7 @@ export function DevicesTab({
   onSearch: (next: HomeDevicesSearch) => void;
   values: number | null;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const [typed, setTyped] = useState(search.find ?? '');
   // The box is asked once typing pauses, not at every letter.
   useEffect(() => {
@@ -206,7 +206,7 @@ export function DevicePageView({
   w: Words;
   banner: ReactNode;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const q = useHomeDevice(homeBox, device);
   const view = q.data ? homeDevicePageView(q.data, o) : null;
   const room = q.data?.device.room ?? null;

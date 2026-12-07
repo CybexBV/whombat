@@ -155,7 +155,14 @@ export async function joinHomeBoxOverPipe(params: {
   readonly waitTimeoutMs?: number;
   readonly randomBytes?: (n: number) => Uint8Array;
   readonly crypto?: InitiatorOptions['crypto'];
-  readonly onWaiting?: (frame: Extract<JoinFrame, { t: 'join_waiting' }>) => void;
+  /**
+   * The join waits for the owner's yes. `box` is the Home box as the letters proved it, so the app can have the Whombat it
+   * named open the link while it waits (`boxes.add`).
+   */
+  readonly onWaiting?: (
+    frame: Extract<JoinFrame, { t: 'join_waiting' }>,
+    box: { readonly homeBoxPeerId: PeerIdString; readonly homeBoxName: string },
+  ) => void;
   readonly stopOnWaiting?: boolean;
 }): Promise<JoinByLettersOutcome> {
   const api = params.api ?? HOME_API;
@@ -271,7 +278,7 @@ export async function joinHomeBoxOverPipe(params: {
       };
     }
     if (next.t === 'join_waiting') {
-      params.onWaiting?.(next);
+      params.onWaiting?.(next, { homeBoxPeerId, homeBoxName: proved.homeBox.name });
       if (params.stopOnWaiting) {
         return {
           ok: 'waiting',

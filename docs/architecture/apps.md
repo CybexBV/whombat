@@ -191,9 +191,9 @@ page that fixes it), then four headings — You (Profile, Notifications, Look an
 assistant by its name ({Name}, AI and model, What {Name} may do, Skills and prompts), Connected (Connections, Shared
 links on a box) and This Whombat (How it’s doing, Network and access, Backups, Updates, Screens where it has one, Voice
 and devices, Whombat Home for the owner where the Whombat speaks it, News and weather where it answers them, Help and
-about). Whombat Home pairs a Home box by the six letters on its screen and unpairs it, through the one Home request
-(`@whombat/client` `homeBox/`, web `features/homeBox/`, the phone's `settings/HomeBoxScreen.tsx`), and shows the Home
-box's own rows (what it reads, its updates, its backups, the wall screens) from its `settings` call; from Home API 1.1 an
+about). On a Whombat before Home API 2 (session minor 120), Whombat Home pairs a Home box by the six letters on its
+screen and unpairs it, through the one Home request (`@whombat/client` `homeBox/`, web `features/homeBox/`, the
+phone's `settings/HomeBoxScreen.tsx`), and shows the Home box's own rows (what it reads, its updates, its backups, the wall screens) from its `settings` call; from Home API 1.1 an
 owner changes what it reads (`sources.set`), writes the recovery code down, deletes or restores the backups Whombat
 keeps (also while none is paired), and Bring in (`/home/bring-in`) reads Home Assistant through this Whombat's
 connection, a GitHub repository or an uploaded zip; Compare adds an earlier day's report, Set up Compare
@@ -223,6 +223,31 @@ Vault, Files and Usage share the home's look (`features/settings/Place.tsx`, the
 and a connection's own pages live at `/connections?connection=…`. Search's developer kinds and
 settling on a merge show only where GitHub or website feedback is connected
 ([settings-groups.md](../decisions/settings-groups.md)).
+
+A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-79) is a box of its own in the apps
+(`@whombat/client` `homeBoxApp/`, kind `homebox`). The person's Home boxes come from the `boxes` of each Whombat of
+theirs in the pool (`WhombatPoolSnapshot.homeBoxes`) and the device's own list, merged once per key
+(`homeBox/v2/boxes.ts`); the name menu and All Whombats list them after the Whombats with a house
+(`homeBoxApp/menu.ts`; web `features/homeBoxApp/HomeBoxMenuRows.tsx`). Each device has its own key for Home, apart from
+its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
+opens its own sealed session with each Home box (`homeBoxApp/connection.ts`): over the home network on the phone, else
+through a Whombat whose link is up (`homeBoxApp/routes.ts`), opened again when it drops. On the web the Home boxes
+service is `AppServices.homeBoxes` (`features/homeBoxApp/hub.ts`: over the pool on app.whombat.com, over the one
+Whombat on a page that holds one, `webHub.ts`). A Home box's pages are at `/homebox/<key>` beside the Whombat's
+(`features/homeBoxApp/routes.tsx`, `HomeBoxShell.tsx`: the name menu, Home, People, Settings); the Home screens of
+`features/homeBox/` read it through `useHomeApi()` (`features/homeBoxApp/context.tsx`), which gives them the session's
+calls in 1.2's shapes (`homeBoxApp/api.ts`), its own query cache and its messages (`homeBoxApp/live.ts`). People
+(`HomePeoplePage.tsx`) and Add a box (`AddBoxDialog.tsx`, joining by the letters or an invite through one of the
+person's Whombats, `homeBoxApp/join.ts`) use Home API 2's calls; on a Whombat at minor 120, Settings → Whombat Home
+lists the Home boxes it links (`WhombatHomeLinks.tsx`). Fixture mode adds the made-up Home box Linden Lane with its
+three people when asked (`homeBoxes`, `VITE_FIXTURE_HOMEBOXES`; `app/homeBoxAppFixtures.ts`,
+`homeBoxApp/fake.ts`). On the phone (`apps/mobile/src/homeBoxApp/`) the key and the list of joined Home boxes are in
+SecureStore (`stores.ts`); the Whombats sheet and the name button list the Home boxes (`SwitchRows.tsx`, from the open
+Whombat and those All Whombats lists, `entries.ts`); one connection and query cache per Home box are shared by its
+screens (`held.ts`, `scope.tsx`), whose routes are `HomeBox`, `HomeBoxPeople`, `HomeBoxSettings` and `HomeBoxAdd`
+(`homebox/:box`, `home/join`); today's Home screens read it through `managed/useHomeBox.ts`, and Settings → Whombat Home
+on a Whombat at minor 120 is `WhombatHomePage.tsx`. The demo's made-up Home box opens from the name button
+(`fixtures/homeBoxApp.ts`).
 
 This Whombat → Backups is one page on the web and the phone, its words and views `@whombat/client/managed`'s
 (`backup-options.ts`): the top card follows where the backups stand (backing up now, the last backup didn't work with

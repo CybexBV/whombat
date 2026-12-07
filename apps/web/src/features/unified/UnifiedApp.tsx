@@ -12,6 +12,7 @@
  *   immediately without another box consuming or wiping the query string.
  */
 
+import { homeBoxPath, homeBoxVia } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   fingerprintOf,
@@ -53,6 +54,8 @@ import {
   resolvePushFromDevice,
   syncPushWhombatNames,
 } from '../../managed/webPush';
+import { createHomeBoxHub, type HomeBoxHub } from '../homeBoxApp/hub';
+import { webHubBasics } from '../homeBoxApp/webHub';
 import { AllWhombats } from './AllWhombats';
 import { type AllBox, isAllPath } from './allContext';
 import styles from './unified.module.css';
@@ -573,6 +576,40 @@ export function UnifiedApp({
     [selectAndPush],
   );
 
+  // The person's shared Home boxes, over every Whombat of theirs in the pool (docs/decisions/home.md).
+  const poolRef = useRef(pool);
+  poolRef.current = pool;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: made once, like the name's menu
+  const homeBoxes = useMemo((): HomeBoxHub => {
+    const hub: HomeBoxHub = createHomeBoxHub({
+      ...webHubBasics(),
+      whombats: () =>
+        displayRef.current.map((s) => ({
+          device: s.device,
+          name: s.name,
+          online: s.status === 'open',
+          owner: s.viewerRole !== 'member',
+          speaksHome: s.homeBoxes != null,
+          key: appliancesRef.current.find((a) => a.device === s.device)?.peerId ?? null,
+          boxes: s.homeBoxes ?? null,
+        })),
+      subscribeWhombats(listener) {
+        switchListeners.current.add(listener);
+        return () => switchListeners.current.delete(listener);
+      },
+      session: (device) => poolRef.current?.handle(device)?.session ?? null,
+      open(box, path) {
+        const entry = hub.entries().find((e) => e.box === box);
+        const open = selectionRef.current.kind === 'box' ? selectionRef.current.device : null;
+        const via = entry ? homeBoxVia(entry, open) : null;
+        if (via) selectAndPush({ kind: 'box', device: via }, homeBoxPath(box, path));
+      },
+      openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
+      refresh: () => void poolRef.current?.refresh(),
+    });
+    return hub;
+  }, []);
+
   // All Whombats: every Whombat's data over the pool's session to it, made once per session.
   const allMode = selection.kind === 'all';
   useEffect(() => {
@@ -600,6 +637,7 @@ export function UnifiedApp({
         if (!services) {
           services = createAppServices({
             session: handle.session,
+            homeBoxes,
             managed: {
               applianceId: appliance.device,
               applianceName: appliance.name,
@@ -630,7 +668,7 @@ export function UnifiedApp({
         services,
       };
     });
-  }, [allMode, pool, displaySnapshots, keyPair, unified, orgName]);
+  }, [allMode, pool, displaySnapshots, keyPair, unified, orgName, homeBoxes]);
 
   return (
     <div className={styles.shell}>
@@ -644,6 +682,7 @@ export function UnifiedApp({
             appliance={selectedAppliance}
             keyPair={keyPair}
             unified={unified}
+            homeBoxes={homeBoxes}
             onPoolSync={(patch) => {
               if (pool) {
                 pool.patchSnapshot(selectedAppliance.device, patch);

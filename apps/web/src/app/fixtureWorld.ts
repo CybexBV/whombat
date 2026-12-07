@@ -24,6 +24,7 @@ import type { ApplianceSession } from '@whombat/client/session';
 import { type FakeVoice, withFakeVoice } from '@whombat/client/voice/fake';
 import { createFixtureSession } from '../features/canvas/collab/fixture';
 import type { CanvasCollabFactory } from '../features/canvas/collab/types';
+import type { HomeBoxHub } from '../features/homeBoxApp/hub';
 import { createFakeBackupOptions } from './backupOptionsFixtures';
 import { channelsSeeded } from './channelsFixtures';
 import { deskFixture } from './deskFixtures';
@@ -37,6 +38,7 @@ import {
   settleSeeded,
   type WebFixtureOptions,
 } from './fixtureFetch';
+import { fixtureHomeBoxHub, homeBoxesFixturePerson } from './homeBoxAppFixtures';
 import { homeBoxFixture } from './homeBoxFixtures';
 import { hostMetricsFixture, hostPowerFixture } from './hostFixtures';
 import { type MachineFixture, machineFixture } from './machineFixtures';
@@ -73,6 +75,8 @@ export interface FixtureMode {
   screenMode(): Promise<typeof import('../features/screens/screenMode/FixtureScreenMode')>;
   /** Bring in's zip upload, which the made-up Whombat takes (docs/decisions/home.md). */
   homeImportUpload: NonNullable<HomeBoxApi['uploadImport']>;
+  /** The shared Home box (option `homeBoxes`, docs/decisions/home.md); null: none, the default. */
+  homeBoxes(options: WebFixtureOptions): HomeBoxHub | null;
 }
 
 /**
@@ -165,4 +169,16 @@ export const fixtureWorld: FixtureMode = {
   voice: (options) => voiceFixture(options.voice),
   screenMode: () => import('../features/screens/screenMode/FixtureScreenMode'),
   homeImportUpload: fakeHomeImportUpload,
+  homeBoxes: (options) => {
+    const as = homeBoxesFixturePerson(options.homeBoxes);
+    if (!as) return null;
+    return fixtureHomeBoxHub({
+      as,
+      whombatName: options.memberships?.[0]?.burrowName ?? 'Burrow HQ',
+      // One Whombat: its Home box opens in its own pages, never in another Whombat's.
+      open: () => {},
+      openWhombat: () => {},
+      ...(options.homeJoinMs !== undefined && { joinMs: options.homeJoinMs }),
+    });
+  },
 };

@@ -26,9 +26,9 @@ import {
   Thermometer,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useHomeApi } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import {
   BackLink,
@@ -182,7 +182,7 @@ export function RoomPageView({
   w: Words;
   banner: ReactNode;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const q = useHomeRoom(homeBox, room);
   const view = q.data ? homeRoomPageView(q.data, o) : null;
   return (

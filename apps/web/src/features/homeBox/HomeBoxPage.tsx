@@ -25,7 +25,8 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeBoxPairing, useHomeBoxSettings, useHomeBoxStatus } from '@whombat/client/home-box/react';
-import { useBootstrap } from '@whombat/client/react';
+import { whombatSpeaksHomeV2 } from '@whombat/client/home-box/v2';
+import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import { Home } from 'lucide-react';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
@@ -37,10 +38,24 @@ import { StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { WhombatHomeLinks } from '../homeBoxApp/WhombatHomeLinks';
 import styles from './HomeBox.module.css';
 import { BackupsRow, SourcesRow, UnpairedBackups } from './HomeBoxSetup';
 
+/**
+ * A Whombat that speaks Home API 2 no longer answers for one Home box of its own: it carries the person's own sessions
+ * with their Home boxes, so this page lists the Home boxes it links for its owner instead (`WhombatHomeLinks`).
+ */
 export function HomeBoxPage({ burrow }: { burrow: string }) {
+  const { homeBoxes, managed } = useAppServices();
+  const protocol = useSessionProtocol();
+  const device = managed?.applianceId ?? homeBoxes?.whombats()[0]?.device ?? null;
+  if (homeBoxes && device && whombatSpeaksHomeV2(protocol)) return <WhombatHomeLinks device={device} />;
+  return <PairedHomeBoxPage burrow={burrow} />;
+}
+
+/** The page of a Whombat answering for its one Home box (Home API 1). */
+function PairedHomeBoxPage({ burrow }: { burrow: string }) {
   const { homeBox } = useAppServices();
   const w = useLocaleWords(homeBoxWords);
   const status = useHomeBoxStatus(homeBox);
