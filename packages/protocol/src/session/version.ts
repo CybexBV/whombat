@@ -214,7 +214,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  *
  * Minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) is Finance's money picture, complete-up-to and period readiness:
  * `payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales` and `bank.otherCurrencies` on Overview, the
- * rough tax `estimate` on *Keep aside*, and `readiness` on `finance.vatFiling`.
+ * rough tax `estimate` on *Keep aside*, `readiness` on `finance.vatFiling`, and `vatYear` on `finance.exportsPackage`
+ * (a yearly VAT return's package, January to December).
  *
  * Minor 111 (`FINANCE_ASSISTANT_HELP_MINOR`) is the assistant's help with To do: its short reads of the money and of To
  * do, many of To do's answers on one card and a file from the owner's Chat into Finance; the web offers *Ask
@@ -256,7 +257,8 @@ export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 111 };
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's
  * `payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales` and `bank.otherCurrencies`, *Keep aside*'s rough
  * tax `estimate` (included in `setAside.amount` here and omitted below), and `readiness` on `finance.vatFiling`. Below
- * it every new field is omitted.
+ * it every new field is omitted. From it `finance.exportsPackage` takes `vatYear` (an older box reads the fiscal year,
+ * so the web sends it only from here).
  */
 export const FINANCE_MONEY_PICTURE_MINOR = 109;
 

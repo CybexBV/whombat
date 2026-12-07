@@ -183,12 +183,16 @@ export function packageKit(m: ManagedTest, owner: () => TestSessionClient) {
     return Buffer.from(got.bytes).toString('utf8');
   }
 
-  async function downloadPackage(administrationId: string, period: string) {
+  async function downloadPackage(
+    administrationId: string,
+    period: string,
+    query: { vatYear?: boolean } = {},
+  ) {
     const client = owner();
     const opened = await client.open({
       kind: 'export',
       op: 'finance.exportsPackage',
-      input: { params: B, query: { administrationId, period } },
+      input: { params: B, query: { administrationId, period, ...query } },
     });
     expect(opened.answer, JSON.stringify(opened.answer)).toMatchObject({
       t: 'opened',

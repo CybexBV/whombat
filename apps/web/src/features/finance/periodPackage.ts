@@ -80,13 +80,15 @@ export function packagePeriodFor(
 
 /**
  * The first and last day a package covers, as the box makes it: a quarter by the calendar, a year as the business's
- * fiscal year, which for a year starting in July isn't the calendar year of the same number.
+ * fiscal year, which for a year starting in July isn't the calendar year of the same number, unless it is a yearly VAT
+ * return's (`vatYear`), January to December.
  */
 export function packageRange(
   period: PackagePeriodKey,
   fiscalYearStartMonth: number,
+  vatYear = false,
 ): { from: string; to: string } {
-  return periodKind(period) === 'year'
+  return periodKind(period) === 'year' && !vatYear
     ? fiscalYearRange(Number(period), fiscalYearStartMonth)
     : periodRange(period);
 }

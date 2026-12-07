@@ -167,7 +167,7 @@ export const EN_FINANCE_MONEY_PICTURE = {
     other: '{n} bookings’ VAT is a guess for you to check',
   },
   'fin.ready.downloadPackage': 'Download package',
-  'fin.ready.downloadPackagePeriod': 'Package ({period})',
+  'fin.ready.downloadPackagePeriod': 'Download package ({dates})',
   'fin.ready.openTodo': 'Open To do',
   'fin.ready.openCompare': 'Compare',
   'fin.ready.openImport': 'Import',

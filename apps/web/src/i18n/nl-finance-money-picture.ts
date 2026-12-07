@@ -171,7 +171,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
     other: 'Btw van {n} boekingen is een inschatting die je zelf controleert',
   },
   'fin.ready.downloadPackage': 'Pakket downloaden',
-  'fin.ready.downloadPackagePeriod': 'Pakket ({period})',
+  'fin.ready.downloadPackagePeriod': 'Pakket downloaden ({dates})',
   'fin.ready.openTodo': 'Open Te doen',
   'fin.ready.openCompare': 'Vergelijken',
   'fin.ready.openImport': 'Importeren',

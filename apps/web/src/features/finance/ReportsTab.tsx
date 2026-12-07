@@ -25,6 +25,7 @@ import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contract
 import {
   fiscalYearOf,
   fiscalYearRange,
+  periodKind,
   periodRange,
   previousQuartersOf,
   quarterOfDay,
@@ -301,6 +302,12 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const csvName = CSV_NAMES[report];
   const canCsv = !!csvName && (report !== 'profit_loss' || plCsv) && !waitingForReturns && !waitingForIcp;
   const pkgPeriod = packagePeriodFor(period, report, day, admin);
+  // A year on the VAT return, Compare and the Opgaaf ICP is a calendar year, as is the list a yearly return opened: so is
+  // its package. A box from before it reads the fiscal year, and the button names those days.
+  const pkgVatYear =
+    moneyPictureOn &&
+    periodKind(pkgPeriod) === 'year' &&
+    (report === 'vat' || report === 'compare' || report === 'icp' || vatYear);
   // All bookings keeps months of its own: crossing into it or out of it starts with no period.
   const choose = (r: FinanceReport) =>
     onSearch({
@@ -399,10 +406,10 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
               type="button"
               className={cx(fin.btn, rt.pkgBtn)}
               disabled={pkg.busy !== null}
-              title={t('fin.rep.package', { dates: pkg.datesOf(pkgPeriod) })}
-              aria-label={t('fin.rep.package', { dates: pkg.datesOf(pkgPeriod) })}
+              title={t('fin.rep.package', { dates: pkg.datesOf(pkgPeriod, pkgVatYear) })}
+              aria-label={t('fin.rep.package', { dates: pkg.datesOf(pkgPeriod, pkgVatYear) })}
               data-export-package={pkgPeriod}
-              onClick={() => void pkg.download(pkgPeriod)}
+              onClick={() => void pkg.download(pkgPeriod, pkgVatYear)}
             >
               <Icon icon={Download} size={15} />
               <span>{t('fin.rep.packageBtn')}</span>
@@ -452,7 +459,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
       {pkg.busy ? (
         <div className={rt.packageStatus} role="status" data-package-busy={pkg.busy}>
-          <span>{t('fin.rep.packageBusy', { dates: pkg.datesOf(pkg.busy) })}</span>
+          <span>{t('fin.rep.packageBusy', { dates: pkg.busyDates })}</span>
           <button type="button" className={cx(fin.btn, fin.small)} onClick={pkg.abort}>
             {t('fin.cancel')}
           </button>

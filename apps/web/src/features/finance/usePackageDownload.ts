@@ -18,10 +18,13 @@ import {
 
 export interface PackageDownloadState {
   busy: PackagePeriodKey | null;
+  /** The days of the package being made, for the line that says so. */
+  busyDates: string | null;
   failed: 'failed' | 'too_large' | null;
-  download: (period: PackagePeriodKey) => Promise<void>;
+  /** `vatYear`: a year is a yearly VAT return's, January to December, not the fiscal year. */
+  download: (period: PackagePeriodKey, vatYear?: boolean) => Promise<void>;
   abort: () => void;
-  datesOf: (period: PackagePeriodKey) => string;
+  datesOf: (period: PackagePeriodKey, vatYear?: boolean) => string;
 }
 
 export function usePackageDownload(
@@ -31,7 +34,7 @@ export function usePackageDownload(
 ): PackageDownloadState {
   const { t } = fmt;
   const downloadPackage = useFinancePeriodPackage(burrow);
-  const [busy, setBusy] = useState<PackagePeriodKey | null>(null);
+  const [busy, setBusy] = useState<{ period: PackagePeriodKey; vatYear: boolean } | null>(null);
   const [failed, setFailed] = useState<'failed' | 'too_large' | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const startedRef = useRef(false);
@@ -39,13 +42,13 @@ export function usePackageDownload(
   useEffect(() => () => abortRef.current?.abort(), []);
   useEffect(() => void sweepPackageCopies(), []);
 
-  const datesOf = (p: PackagePeriodKey) => {
-    const r = packageRange(p, admin?.fiscalYearStartMonth ?? 1);
+  const datesOf = (p: PackagePeriodKey, vatYear = false) => {
+    const r = packageRange(p, admin?.fiscalYearStartMonth ?? 1, vatYear);
     const from = r.from.slice(0, 4) === r.to.slice(0, 4) ? fmt.dayShort(r.from) : fmt.day(r.from);
     return `${from} – ${fmt.day(r.to)}`;
   };
 
-  const download = async (target: PackagePeriodKey) => {
+  const download = async (target: PackagePeriodKey, vatYear = false) => {
     if (!admin || startedRef.current) return;
     startedRef.current = true;
     setFailed(null);
@@ -68,8 +71,12 @@ export function usePackageDownload(
         await Promise.resolve(sink.abort()).catch(() => {});
         return;
       }
-      setBusy(target);
-      await downloadPackage({ administrationId: admin.id, period: target }, sink, { signal: ac.signal });
+      setBusy({ period: target, vatYear });
+      await downloadPackage(
+        { administrationId: admin.id, period: target, ...(vatYear ? { vatYear: true } : {}) },
+        sink,
+        { signal: ac.signal },
+      );
     } catch (err) {
       if (err instanceof PackageTooLargeForBrowser) setFailed('too_large');
       else if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError') setFailed('failed');
@@ -81,7 +88,8 @@ export function usePackageDownload(
   };
 
   return {
-    busy,
+    busy: busy?.period ?? null,
+    busyDates: busy ? datesOf(busy.period, busy.vatYear) : null,
     failed,
     download,
     abort: () => abortRef.current?.abort(),

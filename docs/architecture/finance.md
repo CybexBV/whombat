@@ -3256,7 +3256,9 @@ transaction closes before the first byte goes out.
 Every file covers the package's dates (`packagePeriodBounds`). VAT runs by calendar, so a fiscal year that doesn't
 start in January gets the VAT returns and comparisons of its own quarters (its months when the business files monthly
 or the year doesn't start on a quarter), each named after its period (`reports/vat-2027-Q3.csv`); a quarter or a
-January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
+January year has one `vat.csv` and one `comparison.csv`. From minor 109 a year asked for with `vatYear` is the calendar
+year a yearly VAT return counts, January to December, with that return's `vat.csv` and its trial balance in two spans
+where the fiscal year starts inside it. The ZIP holds:
 
 - `reports/`: `profit-loss.csv`, `trial-balance.csv` (in two spans when a quarter crosses the fiscal year's start),
   `journal.csv` streamed in pages of 1,000 lines up to the snapshot's last entry number, `open-items.csv`, and for euro
@@ -4060,7 +4062,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   as money that isn't the owner's to spend, with *Tax bills* to enter the provisional ones and showing any rough tax
   estimate plainly. From minor 109, when an open VAT return is due within 30 days, a compact *Ready for your accountant*
   checklist (*Ready to file* where the owner files from these books) with a visible *Download package* button sits under
-  *Keep aside*; its title, and its VAT lines to decide and VAT guesses, open the period's VAT return. Its payments line
+  *Keep aside* (a yearly return's package is its calendar year, `vatYear`; a monthly return's is its quarter, and the
+  button names those days); its title, and its VAT lines to decide and VAT guesses, open the period's VAT return. Its payments line
   names the payments set aside on suspense (“wait for your accountant”, or, as a warning that holds *Ready* up, “wait
   until you decide” where no accountant files) instead of “Every payment explained”, with *See them* opening the
   period's accountant's list on the period's own days, and a line names the documents still asking “Which business?”
@@ -4399,8 +4402,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   line made before the chart came books the account its choice shows. Amounts are in the business's own currency. A
   draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
 - **Reports**: one business's (the header's, passed as `admin`), in four top-level views (a select at phone width),
-  with the period picker, a visible *Download package* button (`usePackageDownload`) and `⋯` (CSV) at its right, which
-  wrap at phone width:
+  with the period picker, a visible *Download package* button (`usePackageDownload`; a year on the VAT return, Compare,
+  the Opgaaf ICP or the list a yearly return opened is packaged as that calendar year, `vatYear`, from minor 109) and
+  `⋯` (CSV) at its right, which wrap at phone width:
   *Profit and loss* (the default, omitting zero-net lines), *VAT return* (with the *Ready for your accountant* checklist
   from minor 109, the same as Overview's with the same due day, the deadlines' own for the period: also for a return
   Whombat doesn't draft, under the cash scheme or a mixed or split scheme, while the period has one; it leaves the

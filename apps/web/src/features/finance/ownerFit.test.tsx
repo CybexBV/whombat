@@ -349,6 +349,47 @@ describe('See them shows the payments it counts', () => {
     expect(read.searchParams.get('from')).toBe('2026-01-01');
   });
 
+  it('downloads a yearly VAT return’s package on its calendar year, and names a monthly return’s quarter', async () => {
+    const user = userEvent.setup();
+    const withReadiness =
+      (over: Partial<FinancePeriodReadiness>, vatPeriod: FinanceAdministration['vatPeriod']): Answer =>
+      async (call, res) => {
+        if (isGet(call, `${FIN}/administrations`))
+          return admins(res, (a) => (a.id === HOLD ? { ...a, fiscalYearStartMonth: 5, vatPeriod } : a));
+        if (isGet(call, `${FIN}/overview`))
+          return figures(res, (b) =>
+            b.administrationId === HOLD ? { ...b, periodReadiness: readiness(over) } : b,
+          );
+        return res;
+      };
+    const yearly = open(
+      `/finance?admin=${HOLD}`,
+      withReadiness({ period: '2026', from: '2026-01-01', to: '2026-12-31', packagePeriod: '2026' }, 'year'),
+    );
+    const opened = vi
+      .spyOn(must(yearly.app.services.client.session), 'openResource')
+      .mockRejectedValue(new Error('no package here'));
+    const button = await found('[data-readiness-package]');
+    // The package is the checklist's own year, so the button names no other days.
+    expect(button.textContent).not.toContain('–');
+    await user.click(button);
+    await waitFor(() => expect(opened).toHaveBeenCalled());
+    expect(opened.mock.calls[0]?.[0]).toMatchObject({
+      op: 'finance.exportsPackage',
+      input: { query: { administrationId: HOLD, period: '2026', vatYear: true } },
+    });
+    yearly.app.unmount();
+
+    open(
+      `/finance?admin=${HOLD}`,
+      withReadiness(
+        { period: '2026-07', from: '2026-07-01', to: '2026-07-31', packagePeriod: '2026-Q3' },
+        'month',
+      ),
+    );
+    expect((await found('[data-readiness-package]')).textContent).toContain('30 Sep');
+  });
+
   it('gives a payment waiting on suspense a way to its booking', async () => {
     open(`/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q3`, async (call, res) => {
       if (!isGet(call, '/reports/accountant')) return res;
