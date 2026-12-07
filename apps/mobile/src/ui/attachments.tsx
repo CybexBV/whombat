@@ -87,6 +87,7 @@ import { Button } from './primitives';
 import { Sheet } from './sheet';
 import { Touchable } from './Touchable';
 import { hitSlopFor } from './touchTarget';
+import { ZoomView } from './zoomView';
 
 export type { FileAccess } from '../data/fileAccess';
 
@@ -833,8 +834,9 @@ function PageSetTile({
 }
 
 /**
- * An image (or a drawable SVG) full screen, with Share; also what a picture in Files opens (AP-772…). A message's
- * picture has Save to Files beside Share where the Whombat offers it (AP-840).
+ * An image (or a drawable SVG) full screen, with Share; also what a picture in Files opens (AP-772…). It zooms with a
+ * pinch or a double tap (`ZoomView`). A message's picture has Save to Files beside Share where the Whombat offers it
+ * (AP-840).
  */
 export function ImageViewer({
   attachment,
@@ -938,7 +940,7 @@ export function ImageViewer({
                 )}
               </Touchable>
             </View>
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <ZoomView key={attachment.id}>
               {isRaster(attachment) ? (
                 <AttachmentImage
                   attachment={attachment}
@@ -955,7 +957,7 @@ export function ImageViewer({
                   maxHeight={room.height}
                 />
               )}
-            </View>
+            </ZoomView>
             <Text size={11} mono color={theme.colors.mut} style={{ textAlign: 'center', paddingBottom: 12 }}>
               {attachmentMeta(attachment, rawLocale)}
             </Text>
