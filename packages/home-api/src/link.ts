@@ -9,13 +9,21 @@
  *
  * Whombat asks for the apps (`ask` → `answer`), saying who asks; the Home box sends what changes (`live`). The Home
  * box asks Whombat for the few things it can't do itself, never being on the internet (`box_ask` → `box_answer`):
- * keep and give back its backups, fetch its updates, tell the time. Bytes (a backup, an update) travel as `chunk`s with
- * the id of the ask they belong to, before its answer.
+ * keep and give back its backups, fetch its updates, tell the time, and read Home Assistant for Compare.
+ *
+ * Bytes travel as `chunk`s with the id of the ask they belong to. An ask that carries bytes (`backup.put`, or an `ask`
+ * with `attached`) is followed by its chunks, and its answer comes after the last one. An ask that fetches bytes
+ * (`backup.get`, `update.get`) gets its chunks first, then its answer.
+ *
+ * Unpairing on Whombat's side reaches the Home box as an `ask` for `unpair`, from the owner who unpaired: the Home box
+ * forgets Whombat's key, closes the link and shows new letters. A Home box off the network then unpairs on its own
+ * screen.
  */
 import { z } from 'zod';
-import { Bytes, Lang, Name, Timestamp, Version } from './common.js';
+import { Bytes, HomeBackupName, HomeReleaseChannel, Lang, Name, Timestamp, Version } from './common.js';
 import { HomeCallNameText } from './envelope.js';
 import { HomeError } from './errors.js';
+import { HA_STATES_PER_ASK, HaStateReading } from './ha-summary.js';
 import { HomeLiveCarried } from './live.js';
 import { HomeApiVersion, WhoMustUpdate } from './version.js';
 
@@ -32,9 +40,9 @@ export const Asker = z.discriminatedUnion('who', [
 export type Asker = z.infer<typeof Asker>;
 
 /**
- * The Home Assistant connection, which Whombat hands over with a call that needs it (Bring in). The Home box keeps it
- * locked with its own key to read Home Assistant for Compare, and forgets it when it is unpaired. The token is a
- * secret: neither side logs it.
+ * A Home Assistant connection. Only a 1.0 Whombat sent it, with Bring in; from 1.1 Whombat reads Home Assistant itself
+ * (an `attached` summary for Bring in, `ha.states` for Compare) and the Home box never holds a token. A Home box at 1.1
+ * ignores it and keeps nothing of it.
  */
 export const HomeAssistantAccess = z.object({
   url: z.url({ protocol: /^https?$/ }),
@@ -51,10 +59,6 @@ const ChunkData = z
   .max(Math.ceil(HOME_LINK_CHUNK_BYTES / 3) * 4)
   .regex(/^[A-Za-z0-9+/]*={0,2}$/);
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-
-/** A backup's file name at the backup place: the moment it was made, in UTC. */
-export const HomeBackupName = z.string().regex(/^home-\d{8}T\d{6}Z\.backup$/);
-export const HomeReleaseChannel = z.enum(['stable', 'beta']);
 
 /** What the Home box asks Whombat, and what each answer holds. */
 export const BOX_ASKS = {
@@ -85,13 +89,46 @@ export const BOX_ASKS = {
     input: z.object({ channel: HomeReleaseChannel, version: Version }),
     output: z.object({ version: Version, bytes: Bytes, sha256: Sha256Hex }),
   },
+  /**
+   * The signed papers of Home's release channel, unread: the channel's index, and the release's own when a version is
+   * named. The Home box checks every signature against Home's update key, which Whombat doesn't hold.
+   */
+  'update.signed': {
+    input: z.object({ channel: HomeReleaseChannel, version: Version.nullable() }),
+    output: z.object({
+      channel: z.record(z.string(), z.unknown()),
+      release: z.record(z.string(), z.unknown()).nullable(),
+    }),
+  },
   /** Whombat's clock, for a box that never reaches the internet. */
   time: { input: z.object({}), output: z.object({ now: Timestamp }) },
+  /**
+   * Home Assistant's states of these entities now, read by Whombat through its own connection, with only the
+   * attributes Compare reads. An entity Home Assistant doesn't have is left out of the answer.
+   */
+  'ha.states': {
+    input: z.object({ entities: z.array(z.string().min(3).max(255)).min(1).max(HA_STATES_PER_ASK) }),
+    output: z.object({ states: z.array(HaStateReading).max(HA_STATES_PER_ASK), readAt: Timestamp }),
+  },
 } as const satisfies Record<string, { input: z.ZodType; output: z.ZodType }>;
 export type BoxAskName = keyof typeof BOX_ASKS;
 
+/**
+ * Why Whombat didn't do what the Home box asked. `no_home_assistant`: this Whombat has no Home Assistant connection;
+ * `home_assistant`: Home Assistant didn't answer or turned Whombat away; `no_channel`: no release channel is set.
+ */
 export const BoxAskError = z.object({
-  code: z.enum(['not_found', 'no_backup_place', 'offline', 'busy', 'too_big', 'invalid_input']),
+  code: z.enum([
+    'not_found',
+    'no_backup_place',
+    'offline',
+    'busy',
+    'too_big',
+    'invalid_input',
+    'no_home_assistant',
+    'home_assistant',
+    'no_channel',
+  ]),
 });
 
 export const LinkFrame = z.discriminatedUnion('t', [
@@ -122,6 +159,13 @@ export const LinkFrame = z.discriminatedUnion('t', [
     call: HomeCallNameText,
     input: z.unknown(),
     homeAssistant: HomeAssistantAccess.optional(),
+    /**
+     * Bytes that come with this ask as its `chunk`s, after it: the Home Assistant summary Bring in reads
+     * (`HomeAssistantSummary`, as JSON).
+     */
+    attached: z
+      .object({ kind: z.literal('home_assistant_summary'), bytes: Bytes, sha256: Sha256Hex })
+      .optional(),
     deadlineMs: z.number().int().min(100).max(120_000),
   }),
   z.object({

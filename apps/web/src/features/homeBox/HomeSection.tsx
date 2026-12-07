@@ -2,8 +2,9 @@
  * Home (docs/decisions/home.md; Whombat Home's design reference): the home as the Home box reads it, for everyone on
  * this Whombat while a Home box is paired. Rooms (five tiles, each floor's rooms as cards, the devices without a room),
  * Devices (filters by maker and what differs, a table), Energy (the Victron GX, the car charger, the Shellys) and
- * Compare (the week against Home Assistant), then a room's page and a device's. Read only: the first step watches and
- * sends nothing to the devices, so nothing here switches anything. Every answer is the Home request's
+ * Compare (the week against Home Assistant, an earlier day's report, the shadow week), then a room's page and a
+ * device's, and for owners Bring in from Home Assistant and Set up Compare. Read only towards the devices: the first
+ * step watches and sends nothing to them, so nothing here switches anything. Every answer is the Home request's
  * (`homeBox.call`), kept only in memory; the live message (`homeBox.message`) changes a value on screen the moment it
  * arrives, and unpairing takes the place and all it read away.
  */
@@ -15,6 +16,7 @@ import {
   homeBoxWords,
   homeHeaderView,
   homePlaceShown,
+  homeSetupWords,
   homeSince,
   homeTabsView,
   type Overview,
@@ -30,7 +32,9 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { BringInPage } from './HomeBringIn';
 import { CompareTab } from './HomeCompare';
+import { CompareSetupPage } from './HomeCompareSetup';
 import { DevicePageView, DevicesTab } from './HomeDevices';
 import { EnergyTab } from './HomeEnergy';
 import { RoomPageView, RoomsTab } from './HomeRooms';
@@ -44,18 +48,23 @@ import {
   type Words,
 } from './homeParts';
 
-export type { HomeDevicesSearch, HomeView } from './homeParts';
+export type { HomeDevicesSearch, HomeSearch, HomeView } from './homeParts';
 
 export function HomeSectionScreen({
   burrow,
   view,
   devicesSearch = {},
   onDevicesSearch,
+  compareDay,
+  onCompareDay,
 }: {
   burrow: string;
   view: HomeView;
   devicesSearch?: HomeDevicesSearch;
   onDevicesSearch?: (next: HomeDevicesSearch) => void;
+  /** The earlier day Compare shows (`?day=`); undefined: today. */
+  compareDay?: string | undefined;
+  onCompareDay?: (day: string | undefined) => void;
 }) {
   const w = useLocaleWords(homeBoxWords);
   const { tag } = useWebI18n();
@@ -97,6 +106,8 @@ export function HomeSectionScreen({
         w={w}
         devicesSearch={devicesSearch}
         onDevicesSearch={onDevicesSearch ?? (() => {})}
+        compareDay={compareDay}
+        onCompareDay={onCompareDay ?? (() => {})}
       />
     );
   }
@@ -148,6 +159,8 @@ function Paired({
   w,
   devicesSearch,
   onDevicesSearch,
+  compareDay,
+  onCompareDay,
 }: {
   box: PairedBox;
   view: HomeView;
@@ -156,6 +169,8 @@ function Paired({
   w: Words;
   devicesSearch: HomeDevicesSearch;
   onDevicesSearch: (next: HomeDevicesSearch) => void;
+  compareDay: string | undefined;
+  onCompareDay: (day: string | undefined) => void;
 }) {
   const { homeBox } = useAppServices();
   // The overview gives the header its counts and Compare's tab its number, so every tab reads it.
@@ -174,6 +189,9 @@ function Paired({
     return <RoomPageView room={view.room} box={box} o={o} w={w} banner={unreachable} />;
   if (view.kind === 'device')
     return <DevicePageView device={view.device} box={box} o={o} w={w} banner={unreachable} />;
+  if (view.kind === 'bringIn') return <BringInPage owner={owner} o={o} w={w} banner={unreachable} />;
+  if (view.kind === 'compareSetup')
+    return <CompareSetupPage owner={owner} o={o} w={w} banner={unreachable} />;
 
   const tab = view.tab;
   return (
@@ -198,7 +216,7 @@ function Paired({
         ) : tab === 'energy' ? (
           <EnergyTab o={o} w={w} />
         ) : (
-          <CompareTab o={o} w={w} owner={owner} />
+          <CompareTab o={o} w={w} owner={owner} day={compareDay} onDay={onCompareDay} />
         )}
       </div>
     </>
@@ -224,6 +242,7 @@ function HomeHead({
 }) {
   const navigate = useNavigate();
   const menu = useRowMenu();
+  const setup = useLocaleWords(homeSetupWords);
   const head = homeHeaderView(box, overview, o);
   const tabs = homeTabsView(overview, o);
   return (
@@ -243,6 +262,10 @@ function HomeHead({
                   'home-more',
                   w.section.more,
                   [
+                    {
+                      label: setup.bringIn.menu,
+                      onSelect: () => void navigate({ to: '/home/bring-in' } as never),
+                    },
                     {
                       label: w.section.settingsLink,
                       onSelect: () => void navigate({ to: '/settings', search: { tab: 'homebox' } } as never),

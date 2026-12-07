@@ -56,7 +56,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       widgets: 'the Home widgets on your screens',
       kept: 'everything {whombat} kept about the Home box',
       keeps:
-        'The Home box keeps its own rooms and readings, and its backups stay where they are, locked with its key. To pair it again it shows new letters.',
+        'The Home box keeps its own rooms and readings. Its backups stay with this Whombat, locked with its key, until an owner deletes them. To pair it again it shows new letters.',
       cancel: 'Cancel',
       submit: 'Unpair',
       busy: 'Unpairing…',
@@ -79,9 +79,36 @@ export const HOME_BOX_WORDS = treeCatalogs(
       unreachable: 'Whombat can’t reach the Home box right now.',
       notFound: 'The Home box couldn’t find that.',
       expired: 'That preview has expired. Read Home Assistant again.',
-      haNotConnected: 'Connect Home Assistant in Connections first.',
-      haUnreachable: 'The Home box couldn’t reach Home Assistant.',
-      haRefused: 'Home Assistant turned the token away. Check the connection.',
+      haNotConnected:
+        'This Whombat has no Home Assistant connection. Connect Home Assistant in Connections, or bring in from GitHub or a zip.',
+      haUnreachable:
+        'Home Assistant doesn’t answer. Check that it’s on and that this Whombat can reach it, then try again.',
+      haRefused:
+        'Home Assistant turned the connection’s token away. Make a new token in Home Assistant and put it in the connection.',
+      haNotAdmin:
+        'Home Assistant shows its KNX setup to administrators only. Use a connection made by an administrator, or bring in from GitHub or a zip.',
+      haNoKnx:
+        'This Home Assistant runs no KNX. Set up its KNX integration first, or bring in from GitHub or a zip that has it.',
+      github: {
+        unreadable: 'Whombat couldn’t read that repository. Try again in a moment.',
+        not_found:
+          'Whombat can’t find that repository or branch. Check the name, and that this Whombat’s GitHub can see it.',
+        too_big: 'That repository is too big to read. Upload a zip of only the configuration folder instead.',
+        no_config:
+          'That repository holds no Home Assistant configuration. Pick the one with configuration.yaml in it.',
+      },
+      upload: {
+        unreadable: 'Whombat couldn’t open that zip. Zip the folder again and upload it.',
+        not_found: 'That upload is gone. Upload the zip again.',
+        too_big: 'That zip is too big. Zip only Home Assistant’s configuration folder.',
+        no_config:
+          'That zip holds no Home Assistant configuration. Zip the folder with configuration.yaml in it.',
+      },
+      wrongRecoveryCode:
+        'That recovery code doesn’t open this backup. Check it against what you wrote down and try again: nothing was changed.',
+      backupGone: 'That backup isn’t there any more.',
+      tooBig: 'That was too much for the Home box to answer at once. Try fewer at a time.',
+      invalidInput: 'Something in that wasn’t right. Check it and try again.',
       unknownCall: 'The Home box needs an update for this.',
       failed: 'That didn’t work. Try again.',
     },
@@ -450,7 +477,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       widgets: 'de Thuis-widgets op je schermen',
       kept: 'alles wat {whombat} over de Home-box bewaarde',
       keeps:
-        'De Home-box houdt zijn eigen ruimtes en metingen, en zijn back-ups blijven waar ze zijn, op slot met zijn sleutel. Om hem opnieuw te koppelen toont hij nieuwe letters.',
+        'De Home-box houdt zijn eigen ruimtes en metingen. Zijn back-ups blijven bij deze Whombat, op slot met zijn sleutel, tot een eigenaar ze verwijdert. Om hem opnieuw te koppelen toont hij nieuwe letters.',
       cancel: 'Annuleren',
       submit: 'Ontkoppelen',
       busy: 'Ontkoppelen…',
@@ -473,9 +500,37 @@ export const HOME_BOX_WORDS = treeCatalogs(
       unreachable: 'Whombat kan de Home-box nu niet bereiken.',
       notFound: 'De Home-box kon dat niet vinden.',
       expired: 'Dat voorbeeld is verlopen. Lees Home Assistant opnieuw in.',
-      haNotConnected: 'Koppel Home Assistant eerst bij Koppelingen.',
-      haUnreachable: 'De Home-box kon Home Assistant niet bereiken.',
-      haRefused: 'Home Assistant weigerde het token. Controleer de koppeling.',
+      haNotConnected:
+        'Deze Whombat heeft geen koppeling met Home Assistant. Koppel Home Assistant bij Koppelingen, of haal binnen uit GitHub of een zip.',
+      haUnreachable:
+        'Home Assistant antwoordt niet. Kijk of hij aan staat en of deze Whombat hem kan bereiken, en probeer het opnieuw.',
+      haRefused:
+        'Home Assistant weigerde het token van de koppeling. Maak een nieuw token in Home Assistant en zet het in de koppeling.',
+      haNotAdmin:
+        'Home Assistant toont zijn KNX-opzet alleen aan beheerders. Gebruik een koppeling die een beheerder maakte, of haal binnen uit GitHub of een zip.',
+      haNoKnx:
+        'Deze Home Assistant draait geen KNX. Zet daar eerst de KNX-integratie op, of haal binnen uit GitHub of een zip waar het in staat.',
+      github: {
+        unreadable: 'Whombat kon die repository niet lezen. Probeer het zo opnieuw.',
+        not_found:
+          'Whombat kan die repository of branch niet vinden. Controleer de naam, en of de GitHub van deze Whombat hem kan zien.',
+        too_big:
+          'Die repository is te groot om te lezen. Upload in plaats daarvan een zip van alleen de configuratiemap.',
+        no_config:
+          'Er staat geen Home Assistant-configuratie in die repository. Kies de repository met configuration.yaml erin.',
+      },
+      upload: {
+        unreadable: 'Whombat kon die zip niet openen. Zip de map opnieuw en upload hem.',
+        not_found: 'Die upload is weg. Upload de zip opnieuw.',
+        too_big: 'Die zip is te groot. Zip alleen de configuratiemap van Home Assistant.',
+        no_config:
+          'Er staat geen Home Assistant-configuratie in die zip. Zip de map met configuration.yaml erin.',
+      },
+      wrongRecoveryCode:
+        'Die herstelcode opent deze back-up niet. Vergelijk hem met wat je opschreef en probeer het opnieuw: er is niets veranderd.',
+      backupGone: 'Die back-up is er niet meer.',
+      tooBig: 'Dat was te veel om in één keer te beantwoorden voor de Home-box. Probeer minder tegelijk.',
+      invalidInput: 'Er klopte iets niet. Controleer het en probeer het opnieuw.',
       unknownCall: 'De Home-box heeft hiervoor een update nodig.',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
     },

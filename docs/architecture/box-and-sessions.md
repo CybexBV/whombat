@@ -298,6 +298,12 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   doesn't answer, the last view shows with when it was read. *Add a widget* lists Home as one service, its rooms and
   doors read with the person's own Home request; unpairing takes the widgets off every screen (`forgetHomeboxWidgets`,
   told by `HomeBoxService.onUnpaired`), and an app below session minor 105 doesn't see them.
+  What the Home box asks Whombat over its link (`box_ask`, at most eight at once, bytes as `chunk` frames) is answered
+  in `HomeBoxService.answerBoxAsk`: its backups at the box's backup app, unread (`home-box/backups.ts`), its updates
+  from `WHOMBAT_HOME_RELEASES_URL` (`updates.ts`), Home Assistant's states through the connection, kept two seconds
+  (`ha.ts`), and the time. Bring in's summary is made in `home-box/bring-in/` (the connection, GitHub, or a zip sent as
+  a `home-import` upload, `import-uploads.ts`) and goes with `import.preview` as its chunks
+  ([home.md](../decisions/home.md) HOM-38…HOM-42).
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a

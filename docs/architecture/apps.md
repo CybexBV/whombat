@@ -193,7 +193,11 @@ links on a box) and This Whombat (How it’s doing, Network and access, Backups,
 and devices, Whombat Home for the owner where the Whombat speaks it, News and weather where it answers them, Help and
 about). Whombat Home pairs a Home box by the six letters on its screen and unpairs it, through the one Home request
 (`@whombat/client` `homeBox/`, web `features/homeBox/`, the phone's `settings/HomeBoxScreen.tsx`), and shows the Home
-box's own rows (what it reads, its updates, its backups, the wall screens) from its `settings` call. Home itself
+box's own rows (what it reads, its updates, its backups, the wall screens) from its `settings` call; from Home API 1.1 an
+owner changes what it reads (`sources.set`), writes the recovery code down, deletes or restores the backups Whombat
+keeps (also while none is paired), and Bring in (`/home/bring-in`) reads Home Assistant through this Whombat's
+connection, a GitHub repository or an uploaded zip; Compare adds an earlier day's report, Set up Compare
+(`/home/compare/setup`) and the shadow week (`homeBox/setup.ts`, the made-up Home box's `homeBox/fakeSetup.ts`). Home itself
 (`/home`, [home.md](../decisions/home.md)) is the home as the Home box reads it, for everyone on the Whombat while one is
 paired: Rooms, Devices, Energy and Compare, a room's page and a device's, read only. Every word and figure on them
 comes from `homeBox/views.ts`, the reads are the Home request's hooks (`homeBox/react.ts`), kept only in the query

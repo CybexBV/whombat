@@ -111,3 +111,7 @@ export type CompareState = z.infer<typeof CompareState>;
 
 /** A Home Assistant entity id, only ever read (`climate.kitchen`). */
 export const HaEntityId = z.string().regex(/^[a-z_]{1,40}\.[a-z0-9_]{1,120}$/);
+
+/** A backup's file name at the backup place: the moment it was made, in UTC. */
+export const HomeBackupName = z.string().regex(/^home-\d{8}T\d{6}Z\.backup$/);
+export const HomeReleaseChannel = z.enum(['stable', 'beta']);

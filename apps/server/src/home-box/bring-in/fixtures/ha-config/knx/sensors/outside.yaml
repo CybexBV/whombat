@@ -1,0 +1,3 @@
+name: Outside temperature
+state_address: "4/0/1"
+type: temperature

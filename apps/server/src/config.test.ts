@@ -61,6 +61,29 @@ describe('loadConfig', () => {
     expect(dev.WHOMBAT_MANAGER_SOCKET).toBeUndefined();
   });
 
+  it('has no Home release channel unless one is set, and only an https one in production', () => {
+    expect(loadConfig({}).WHOMBAT_HOME_RELEASES_URL).toBeUndefined();
+    expect(loadConfig({ WHOMBAT_HOME_RELEASES_URL: ' ' }).WHOMBAT_HOME_RELEASES_URL).toBeUndefined();
+    expect(
+      loadConfig({ WHOMBAT_HOME_RELEASES_URL: 'https://releases.example.com/home' })
+        .WHOMBAT_HOME_RELEASES_URL,
+    ).toBe('https://releases.example.com/home');
+    expect(() => loadConfig({ WHOMBAT_HOME_RELEASES_URL: 'ftp://releases.example.com/home' })).toThrow(
+      /WHOMBAT_HOME_RELEASES_URL/,
+    );
+    expect(() => loadConfig({ WHOMBAT_HOME_RELEASES_URL: 'https://releases.example.com/?x=1' })).toThrow(
+      /WHOMBAT_HOME_RELEASES_URL/,
+    );
+    const key = Buffer.alloc(32, 7).toString('base64');
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        WHOMBAT_MASTER_KEY: key,
+        WHOMBAT_HOME_RELEASES_URL: 'http://releases.example.com/home',
+      }),
+    ).toThrow(/WHOMBAT_HOME_RELEASES_URL: https in production/);
+  });
+
   it('keeps the outbound private-address allowance out of production', () => {
     expect(loadConfig({}).WHOMBAT_OUTBOUND_ALLOW_PRIVATE).toBe(false);
     expect(loadConfig({ WHOMBAT_OUTBOUND_ALLOW_PRIVATE: 'true' }).WHOMBAT_OUTBOUND_ALLOW_PRIVATE).toBe(true);

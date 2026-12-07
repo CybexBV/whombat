@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CALL_EXAMPLES, ERROR_EXAMPLES, REFUSED } from '../src/examples.js';
 import {
+  ALSO_TOLD_TO_HOME_BOX,
   HOME_API,
   HOME_CALL_NAME_RE,
   HOME_CALL_NAMES,
@@ -46,32 +47,83 @@ describe('the calls', () => {
     }
   });
 
+  it('keeps the calls 1.1 added from an asker at 1.0', () => {
+    const added = HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === 1).sort();
+    expect(added).toEqual([
+      'backup.restore',
+      'backups',
+      'backups.delete',
+      'compare.map',
+      'compare.mapping',
+      'recovery.written',
+      'shadow.check',
+      'shadow.week',
+      'sources',
+      'sources.set',
+    ]);
+    for (const name of added) {
+      expect(readCall(name, CALL_EXAMPLES[name].input, 0, HOME_API.minor).ok).toBe(false);
+      expect(readCall(name, CALL_EXAMPLES[name].input, 1, 0).ok).toBe(false);
+    }
+  });
+
+  it('passes unpairing on to the Home box', () => {
+    expect(ALSO_TOLD_TO_HOME_BOX).toEqual(['unpair']);
+    expect(HOME_CALLS.unpair.answeredBy).toBe('whombat');
+  });
+
   it('lets only owners pair, unpair, bring in, answer for Compare and see the settings', () => {
     const owners = HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].owners).sort();
     expect(owners).toEqual([
+      'backup.restore',
+      'backups',
+      'backups.delete',
       'compare.homeIsRight',
+      'compare.map',
+      'compare.mapping',
       'import.commit',
       'import.preview',
       'pair.begin',
       'pair.prove',
+      'recovery.written',
       'settings',
+      'shadow.check',
+      'sources',
+      'sources.set',
       'unpair',
     ]);
   });
 
-  it('has Whombat answer only whether a Home box is paired, and the pairing', () => {
+  it('has Whombat answer only whether a Home box is paired, the pairing and the backups it keeps', () => {
     const whombat = HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].answeredBy === 'whombat').sort();
-    expect(whombat).toEqual(['box.status', 'pair.begin', 'pair.prove', 'unpair']);
+    expect(whombat).toEqual([
+      'backups',
+      'backups.delete',
+      'box.status',
+      'pair.begin',
+      'pair.prove',
+      'unpair',
+    ]);
   });
 
   it('changes no device and nothing in Home Assistant in this major', () => {
     const changes = new Set(HOME_CALL_NAMES.map((n) => HOME_CALLS[n].changes));
-    expect([...changes].sort()).toEqual(['home_records', 'nothing', 'pairing']);
+    expect([...changes].sort()).toEqual(['home_backups', 'home_records', 'nothing', 'pairing']);
     const changing = HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].changes !== 'nothing').sort();
-    expect(changing).toEqual(['compare.homeIsRight', 'import.commit', 'pair.prove', 'unpair']);
+    expect(changing).toEqual([
+      'backup.restore',
+      'backups.delete',
+      'compare.homeIsRight',
+      'compare.map',
+      'import.commit',
+      'pair.prove',
+      'recovery.written',
+      'sources.set',
+      'unpair',
+    ]);
   });
 
-  it('hands the Home Assistant connection over only to Bring in', () => {
+  it('reads Home Assistant for the Home box only for Bring in', () => {
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].homeAssistant)).toEqual(['import.preview']);
   });
 

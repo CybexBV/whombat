@@ -5,9 +5,10 @@
  * - `link` updates `box.status` in place; when `unreachable`, cached room/device values stay visible ("as of").
  * - `values` patches cached `device`, `room`, `devices`, `energy`, and `overview` data synchronously in place
  *   so live states change at once, with a calm refetch of `overview` for aggregate counts.
- * - `compare` patches `overview` and `compare` counts in place and calmly refreshes differences.
- * - `box` patches `box.status` and `settings` in place.
- * - `changed` invalidates only the affected Home calls (`rooms`, `devices`, `settings`).
+ * - `compare` patches `overview` and `compare` counts in place and calmly refreshes differences and the shadow week.
+ * - `box` patches `box.status` and `settings` in place, and calmly refreshes the kept backups after a new one.
+ * - `changed` invalidates only the affected Home calls (`rooms`, `devices`, `settings`): new devices also make Compare's
+ *   mapping and the shadow week's check read again, new settings what the Home box reads.
  * - Unknown future `kind`s are skipped cleanly.
  */
 import type { QueryClient, QueryKey } from '@tanstack/query-core';
@@ -550,6 +551,7 @@ export function applyHomeBoxMessage(
         { call: 'compare' },
       );
       invalidateHomeCallCalmly(qc, calm, 'compare');
+      invalidateHomeCallCalmly(qc, calm, 'shadow.week');
       return true;
 
     case 'box':
@@ -570,6 +572,7 @@ export function applyHomeBoxMessage(
         }),
         { call: 'settings' },
       );
+      if (msg.lastBackup) invalidateHomeCallCalmly(qc, calm, 'backups');
       return true;
 
     case 'changed': {
@@ -585,9 +588,13 @@ export function applyHomeBoxMessage(
           calls.add('device');
           calls.add('energy');
           calls.add('compare');
+          calls.add('compare.mapping');
+          calls.add('shadow.check');
         } else if (part === 'settings') {
           calls.add('settings');
           calls.add('box.status');
+          calls.add('sources');
+          calls.add('shadow.check');
         }
       }
       for (const call of calls) invalidateHomeCall(qc, call);

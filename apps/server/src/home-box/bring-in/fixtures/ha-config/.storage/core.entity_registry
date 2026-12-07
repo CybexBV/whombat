@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "minor_version": 15,
+  "key": "core.entity_registry",
+  "data": {
+    "entities": [
+      { "entity_id": "light.kitchen_ceiling", "unique_id": "1/0/1", "platform": "knx", "name": null, "original_name": "Kitchen ceiling", "area_id": "kitchen", "device_id": null, "disabled_by": null, "entity_category": null, "config_entry_id": "knx01", "hidden_by": null, "icon": null, "options": {} },
+      { "entity_id": "light.hall_spots", "unique_id": "1/0/11", "platform": "knx", "name": "Hall", "original_name": "Hall spots", "area_id": null, "device_id": null, "disabled_by": null, "entity_category": null, "config_entry_id": "knx01" },
+      { "entity_id": "light.bedroom", "unique_id": "1/1/1", "platform": "knx", "name": null, "original_name": "Bedroom", "area_id": "bedroom", "device_id": null, "disabled_by": null, "entity_category": null, "config_entry_id": "knx01" },
+      { "entity_id": "cover.living_room_blind", "unique_id": "2/0/1_2/0/2", "platform": "knx", "name": null, "original_name": "Living room blind", "area_id": "living_room", "device_id": null, "disabled_by": null, "entity_category": null, "config_entry_id": "knx01" },
+      { "entity_id": "sensor.outside_temperature", "unique_id": "4/0/1", "platform": "knx", "name": null, "original_name": "Outside temperature", "area_id": "garden", "device_id": null, "disabled_by": null, "entity_category": null, "config_entry_id": "knx01" },
+      { "entity_id": "sensor.knx_interface_telegrams", "unique_id": "knx_telegrams", "platform": "knx", "name": null, "original_name": "Telegrams", "area_id": null, "device_id": "dev_knx_interface", "disabled_by": "integration", "entity_category": "diagnostic", "config_entry_id": "knx01" },
+      { "entity_id": "light.reading_lamp", "unique_id": "bulb1", "platform": "hue", "name": null, "original_name": "Bedroom lamp", "area_id": null, "device_id": "dev_hue_bulb", "disabled_by": null, "entity_category": null, "config_entry_id": "hue01" },
+      { "entity_id": "weather.home", "unique_id": "home", "platform": "met", "name": null, "original_name": "Forecast", "area_id": null, "device_id": "dev_forecast", "disabled_by": null, "entity_category": null, "config_entry_id": "met01" },
+      { "entity_id": "automation.morning_lights", "unique_id": "1001", "platform": "automation", "name": null, "original_name": "Morning lights", "area_id": null, "device_id": null, "disabled_by": null, "entity_category": null },
+      { "entity_id": "automation.evening_blinds", "unique_id": "1002", "platform": "automation", "name": null, "original_name": "Evening blinds", "area_id": null, "device_id": null, "disabled_by": null, "entity_category": null },
+      { "entity_id": "scene.movie", "unique_id": "2001", "platform": "homeassistant", "name": null, "original_name": "Movie", "area_id": "living_room", "device_id": null, "disabled_by": null, "entity_category": null }
+    ],
+    "deleted_entities": []
+  }
+}

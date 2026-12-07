@@ -1,0 +1,5 @@
+- name: Living room blind
+  move_long_address: "2/0/1"
+  stop_address: "2/0/2"
+  position_address: "2/0/3"
+  position_state_address: "2/0/4"

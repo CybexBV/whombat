@@ -19,6 +19,7 @@ import { QUERY_ROOT } from '@whombat/client/query';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { homeTabOf } from '../../data/homeSection';
+import { useIsOwner } from '../../data/role';
 import { useI18n, useMobileT } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -52,6 +53,7 @@ export function HomeScreen({ navigation, route }: Props) {
   const bottomRoom = useBottomRoom();
   const qc = useQueryClient();
   const o = useHomeOptions();
+  const owner = useIsOwner();
   const here = useHomeHere();
   useHomeLive(here);
   const box = here.box;
@@ -124,13 +126,25 @@ export function HomeScreen({ navigation, route }: Props) {
             />
             <HomeUnreachableLine box={box} o={o} />
             {tab === 'rooms' ? (
-              <RoomsTab overview={overview} open={open} o={o} />
+              <RoomsTab
+                overview={overview}
+                open={open}
+                onBringIn={
+                  owner ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms }) : undefined
+                }
+                o={o}
+              />
             ) : tab === 'devices' ? (
               <DevicesTab api={here.api} valuesInAll={overview.data?.values ?? null} open={open} o={o} />
             ) : tab === 'energy' ? (
               <EnergyTab api={here.api} open={open} o={o} />
             ) : (
-              <CompareTab api={here.api} open={open} o={o} />
+              <CompareTab
+                api={here.api}
+                open={open}
+                onSetUp={() => navigation.push('HomeMapping', { back: w.tabs.compare })}
+                o={o}
+              />
             )}
           </>
         ) : here.status.isError ? (

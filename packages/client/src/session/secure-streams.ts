@@ -404,8 +404,8 @@ export function createStreams(core: StreamsCore) {
           target:
             target.type === 'backup-file'
               ? { type: 'backup-file', burrow: target.burrow, stagedBackupId: target.stagedBackupId }
-              : target.type === 'dictation'
-                ? { type: 'dictation', burrow: target.burrow }
+              : target.type === 'dictation' || target.type === 'home-import'
+                ? { type: target.type, burrow: target.burrow }
                 : target.type === 'finance-document'
                   ? { type: 'finance-document', burrow: target.burrow, uploadId: target.uploadId }
                   : { type: 'attachment', burrow: target.burrow, attachmentId: target.attachmentId },

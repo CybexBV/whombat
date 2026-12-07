@@ -362,6 +362,334 @@
   cursor: text;
 }
 
+/* What it reads: each source on a line, its address and pace, its state. */
+.rowActions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.rowButtons {
+  margin-top: 10px;
+}
+
+.rowActionSmall {
+  height: 28px;
+  font-size: 13px;
+}
+
+button.rowAction {
+  border: 0;
+  background: none;
+  font-family: var(--font-sans);
+  cursor: pointer;
+}
+
+.sources {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 12px;
+  padding: 3px 0;
+}
+
+.sourceName {
+  color: var(--ink);
+}
+
+.sourceWhere {
+  grid-row: 2;
+  min-width: 0;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.mono {
+  font: 400 12.5px var(--font-mono);
+}
+
+.sourceState {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.sourceOff .sourceName,
+.sourceOff .sourceWhere {
+  color: var(--mut);
+}
+
+/* Backups: the recovery code while it shows on the Home box, then the backups this Whombat keeps. */
+.recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+
+.recovery > span:first-child {
+  flex: 1 1 320px;
+}
+
+.kept {
+  margin-top: 8px;
+}
+
+.keptUnpaired {
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.keptUnpaired .kept {
+  margin-top: 0;
+}
+
+.backupList {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backupRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  border-top: 1px solid var(--line);
+}
+
+.backupRow:first-child {
+  border-top: 0;
+}
+
+.backupRow .rowAction {
+  margin-right: -8px;
+}
+
+.backupWhen {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+
+.newest {
+  padding: 1px 7px;
+  border-radius: var(--radius-tag);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* The dialogs' fields. */
+.dialogWide {
+  width: min(100%, 680px);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+}
+
+.sourceSet {
+  margin: 0;
+  padding: 14px 0 12px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.sourceHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 10px;
+  float: left;
+}
+
+.sourceHead + * {
+  clear: both;
+}
+
+.sourceLegend {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.switchLabel {
+  color: var(--ink2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.fieldHint {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
+.fieldProblem {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--bad);
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 14px var(--font-sans);
+}
+
+.input::placeholder {
+  color: var(--mut);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.input:focus-visible,
+.iconButton:focus-visible,
+.check:has(input:focus-visible),
+.pickRow:has(input:focus-visible),
+button.rowAction:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.monoInput {
+  font: 400 13.5px var(--font-mono);
+}
+
+.codeInput {
+  letter-spacing: 0.04em;
+}
+
+.codeField {
+  margin-top: 12px;
+}
+
+.shellys {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.shelly {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 96px auto 36px;
+  align-items: end;
+  gap: 10px;
+}
+
+.shellyProblem {
+  grid-column: 1 / -1;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  font-size: 13px;
+  color: var(--ink2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.check input,
+.pickRow input {
+  accent-color: var(--ink);
+}
+
+.iconButton {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button-small);
+  background: none;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.shellyAdd {
+  margin-bottom: 10px;
+}
+
+.pickRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  font-size: 14px;
+  color: var(--ink2);
+  cursor: pointer;
+}
+
+.dangerFill {
+  border-color: var(--bad);
+  background: var(--bad);
+}
+
 /* A phone's width: rows stack, buttons are 44px targets, the dialog's buttons share the row. */
 @media (max-width: 720px) {
   .unpairedRow {
@@ -397,6 +725,51 @@
     justify-self: start;
     min-height: 44px;
     margin-left: -8px;
+  }
+
+  .rowActions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .rowButtons > :global(button) {
+    min-height: 44px;
+  }
+
+  .backupRow .rowAction {
+    min-height: 44px;
+    margin-left: 0;
+  }
+
+  .keptUnpaired {
+    padding: 12px 16px 14px;
+  }
+
+  .fields,
+  .shelly {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shelly {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .input,
+  .check,
+  .iconButton,
+  .pickRow {
+    min-height: 44px;
+  }
+
+  .iconButton {
+    justify-self: start;
+    width: 44px;
+  }
+
+  .dialogWide {
+    width: calc(100% + 48px);
+    max-height: 92dvh;
   }
 
   .actionBar {

@@ -15,6 +15,7 @@ import { DESK_SCREENS_WORDS } from './deskScreens';
 import { EXPOSURE_PAGE_WORDS } from './exposure';
 import { GITHUB_SIGNIN_WORDS } from './github';
 import { HOME_BOX_WORDS } from './homeBox';
+import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
@@ -55,6 +56,7 @@ const AREAS = [
   VAULT_ROW_WORDS,
   UNIFIED_WORDS,
   HOME_BOX_WORDS,
+  HOME_SETUP_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

@@ -19,6 +19,7 @@ import {
   homeBoxWords,
   homeLettersInput,
   homeLettersReady,
+  homeSetupWords,
   PAIR_LETTERS_LENGTH,
   type PairedBox,
 } from '@whombat/client/home-box';
@@ -32,6 +33,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, TextInput, View } from 'react-native';
 import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
+import { useIsOwner } from '../data/role';
 import { toasts } from '../data/toast';
 import { demoHomeBox } from '../fixtures/homeBox';
 import { useI18n } from '../i18n';
@@ -45,6 +47,7 @@ import { House } from '../ui/icons';
 import { Button, StatusDot } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
+import { HomeBackupsPart, HomeSourcesPart, HomeUnpairedBackups, Part, PartLink } from './HomeBoxSetup';
 import { SettingsPage, usePageWords } from './SettingsPages';
 
 export function SettingsHomeBoxScreen() {
@@ -69,22 +72,25 @@ export function SettingsHomeBoxScreen() {
           </View>
         </Card>
       ) : status.data && !status.data.paired ? (
-        <Card>
-          <View style={{ padding: 16, gap: 14 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <IconTile icon={House} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text size={15} weight={600} lh={1.35}>
-                  {w.page.unpairedTitle}
-                </Text>
-                <Text size={13} lh={1.4} color={theme.colors.mut}>
-                  {w.page.unpairedLine}
-                </Text>
+        <>
+          <Card>
+            <View style={{ padding: 16, gap: 14 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <IconTile icon={House} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text size={15} weight={600} lh={1.35}>
+                    {w.page.unpairedTitle}
+                  </Text>
+                  <Text size={13} lh={1.4} color={theme.colors.mut}>
+                    {w.page.unpairedLine}
+                  </Text>
+                </View>
               </View>
+              <Button label={w.page.pair} onPress={() => setSheet('pair')} />
             </View>
-            <Button label={w.page.pair} onPress={() => setSheet('pair')} />
-          </View>
-        </Card>
+          </Card>
+          <HomeUnpairedBackups api={api} />
+        </>
       ) : status.data?.paired ? (
         <>
           <Text size={13.5} lh={1.4} color={theme.colors.mut} style={{ paddingHorizontal: 6, marginTop: -8 }}>
@@ -136,7 +142,9 @@ function PairedCard({
   const theme = useTheme();
   const navigation = useAppNavigation();
   const pageTitle = usePageWords().homebox.title;
+  const owner = useIsOwner();
   const words = homeBoxWords(rawLocale);
+  const setup = homeSetupWords(rawLocale);
   const w = words.page;
   const view = homeBoxCardView(box, { locale: rawLocale, now: clock(), timeZone });
   const settings = useHomeBoxSettings(api);
@@ -224,46 +232,44 @@ function PairedCard({
       </Part>
       {rows ? (
         <>
-          <Part title={words.box.reads}>
-            {rows.reads ? (
-              <Text size={14} lh={1.5} color={theme.colors.ink2}>
-                {rows.reads}
-              </Text>
-            ) : null}
-            <Text size={13} lh={1.4} color={theme.colors.mut}>
-              {rows.readsNote}
-            </Text>
-            <Touchable
-              accessibilityRole="link"
-              accessibilityLabel={words.box.readsDevices}
-              feedback="wash"
-              ringRadius={8}
-              onPress={() => navigation.navigate('Home', { tab: 'devices', back: pageTitle })}
-              style={{
-                alignSelf: 'flex-start',
-                minHeight: 44,
-                justifyContent: 'center',
-                paddingHorizontal: 2,
-              }}
-            >
-              <Text size={14} weight={600} color={theme.colors.brand}>
-                {words.box.readsDevices}
-              </Text>
-            </Touchable>
-          </Part>
+          <HomeSourcesPart
+            api={api}
+            title={words.box.reads}
+            fallback={
+              rows.reads ? (
+                <Text size={14} lh={1.5} color={theme.colors.ink2}>
+                  {rows.reads}
+                </Text>
+              ) : null
+            }
+            after={
+              <>
+                <Text size={13} lh={1.4} color={theme.colors.mut}>
+                  {rows.readsNote}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 }}>
+                  <PartLink
+                    label={words.box.readsDevices}
+                    onPress={() => navigation.navigate('Home', { tab: 'devices', back: pageTitle })}
+                  />
+                  {owner ? (
+                    <PartLink
+                      label={setup.bringIn.menu}
+                      onPress={() => navigation.navigate('HomeBringIn', { back: pageTitle })}
+                    />
+                  ) : null}
+                </View>
+              </>
+            }
+          />
           <Part title={words.box.updates}>
             <Text size={14} lh={1.5} color={theme.colors.ink2}>
               {rows.updates}
             </Text>
           </Part>
-          <Part title={words.box.backups}>
-            <Text size={14} lh={1.5} color={theme.colors.ink2}>
-              {rows.backups}
-            </Text>
-            <Text size={13} lh={1.4} color={theme.colors.mut}>
-              {rows.backupLast}
-            </Text>
-          </Part>
+          {settings.data ? (
+            <HomeBackupsPart api={api} title={words.box.backups} settings={settings.data} rows={rows} />
+          ) : null}
         </>
       ) : null}
       <Part title={w.whoSees}>
@@ -307,27 +313,6 @@ function PairedCard({
         </Text>
       </View>
     </Card>
-  );
-}
-
-/** A row of the card: its label over its words. */
-function Part({ title, children }: { title: string; children: React.ReactNode }) {
-  const theme = useTheme();
-  return (
-    <View
-      style={{
-        paddingHorizontal: 16,
-        paddingVertical: 13,
-        gap: 4,
-        borderTopWidth: 1,
-        borderTopColor: theme.colors.line,
-      }}
-    >
-      <Text size={14} weight={600}>
-        {title}
-      </Text>
-      {children}
-    </View>
   );
 }
 
