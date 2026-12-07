@@ -18310,6 +18310,7 @@
   "web:fin.group.close": "edc227e90230dff6",
   "web:fin.group.done": "1085bac8bb053f1b",
   "web:fin.group.from": "befcbaa1a15cd6c0",
+  "web:fin.group.fromEndsInStop": "ded643d72d18f52e",
   "web:fin.group.invoice": "1bb965e52940b743",
   "web:fin.group.leaveOut": "2ca79086a5a5b779",
   "web:fin.group.more": "41438108827b117a",

@@ -73,6 +73,13 @@ describe('To do’s “Which business?” groups', () => {
     expect(rowsText()).not.toContain('VS-24017');
   });
 
+  it('ends the line naming its suppliers with one full stop, also after “B.V.”', async () => {
+    open('/finance/todo');
+    const sam = await cardOf(SAM);
+    expect(sam.textContent).toContain('Water B.V.');
+    expect(sam.textContent).not.toContain('B.V..');
+  });
+
   it('answers the ticked invoices at the versions shown, leaving out the unticked one', async () => {
     const user = userEvent.setup();
     const { groupCalls } = open('/finance/todo');

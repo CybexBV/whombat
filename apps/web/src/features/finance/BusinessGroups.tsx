@@ -129,7 +129,11 @@ export function GroupCard({
   const list = new Intl.ListFormat(fmt.locale, { type: 'conjunction' }).format(
     rest > 0 ? [...named, tp('fin.group.more', rest)] : named,
   );
-  const line = by === 'addressee' ? t('fin.group.from', { suppliers: list }) : t('fin.group.supplierLine');
+  // A list ending in “B.V.” already ends the sentence: no second full stop.
+  const line =
+    by === 'addressee'
+      ? t(list.endsWith('.') ? 'fin.group.fromEndsInStop' : 'fin.group.from', { suppliers: list })
+      : t('fin.group.supplierLine');
   const [topPayer] = paidByBusiness(group);
   const payer = topPayer ? admins.find((a) => a.id === topPayer[0]) : undefined;
   // Whombat's reasons, when the box gives them, name the payer among others and point to the likely choice.

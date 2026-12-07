@@ -16,6 +16,7 @@ export const EN_FINANCE_GROUPS = {
   'fin.group.supplierNoName': { one: 'One supplier · 1 invoice', other: 'One supplier · {n} invoices' },
   'fin.group.supplierLine': 'Which business are they for? One answer does them all.',
   'fin.group.from': 'From {suppliers}.',
+  'fin.group.fromEndsInStop': 'From {suppliers}',
   'fin.group.more': { one: '1 more', other: '{n} more' },
   'fin.group.unknownSupplier': 'an unknown supplier',
   'fin.group.paid': {
