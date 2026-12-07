@@ -26,6 +26,7 @@ export type StageFail =
   | 'order'
   | 'review'
   | 'ci'
+  | 'conflict'
   | 'target'
   | 'no_number'
   | 'no_check'
