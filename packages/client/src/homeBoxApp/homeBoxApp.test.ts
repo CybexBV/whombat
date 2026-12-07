@@ -118,7 +118,9 @@ describe('three people on one Home box', () => {
     expect(view.find((p) => p.person === PEOPLE.teo.person)?.line).toMatch(/^Member · seen /);
     const teoWays = view.find((p) => p.person === PEOPLE.teo.person)?.ways ?? [];
     expect(teoWays.filter((w) => w.kind === 'whombat').map((w) => w.title)).toEqual(['Whombat', 'Whombat']);
-    expect(teoWays.find((w) => w.kind === 'whombat')?.jobsLine).toMatch(/^Does: |^Only carries their sessions$/);
+    expect(teoWays.find((w) => w.kind === 'whombat')?.jobsLine).toMatch(
+      /^Does: |^Only carries their sessions$/,
+    );
     const member = await app.member.session.call('people', {});
     const memberView = peopleView(member, 'member', { locale: 'en' });
     expect(memberView.find((p) => p.isYou)?.line).toBe('You · Member');
