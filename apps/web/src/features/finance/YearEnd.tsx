@@ -64,20 +64,26 @@ const f = api.finance;
 const keyOf = (c: Pick<FinanceYearEnd, 'administrationId' | 'fiscalYear'>) =>
   `${c.administrationId}|${c.fiscalYear}`;
 
-/** The checklists for a business and Reports' period; nothing while there are none. */
+/**
+ * The checklists for a business and Reports' period, around `children` (the accountant's list): those To do asks for
+ * above it, those of a year that still runs below it, so the list comes first until the form is due.
+ */
 export function YearEndChecklists({
   burrow,
   admin,
   from,
   to,
   fmt,
+  children,
 }: {
   burrow: string;
   admin: FinanceAdministration;
   from: string;
   to: string;
   fmt: FinanceFormat;
+  children?: ReactNode;
 }) {
+  const asksWhenOver = protocolAtLeast(useSessionProtocol(), FINANCE_SETUP_LATER_MINOR);
   const read = useFinanceYearEnd(
     { params: { burrow }, query: { administrationId: admin.id, from, to } },
     // Another period (a changed fiscal year makes one too) keeps the cards while it is read: a card leaves only when the
@@ -111,21 +117,33 @@ export function YearEndChecklists({
     }
   }, []);
   const cards = [...(listed ?? []), ...kept].sort((a, b) => b.fiscalYear - a.fiscalYear);
-  if (cards.length === 0) return null;
+  // Placed by the day To do asks for it alone, so a card never jumps over the list as it is handed over.
+  const notDue = (c: FinanceYearEnd) => asksWhenOver && today() < yearEndAsksOn(c.fiscalYear, admin);
+  const group = (list: readonly FinanceYearEnd[], which: 'due' | 'early') =>
+    list.length === 0 ? null : (
+      <div data-year-end-list={which}>
+        {list.map((c) => (
+          <YearEndCard
+            key={keyOf(c)}
+            burrow={burrow}
+            admin={admin}
+            checklist={c}
+            gone={kept.includes(c)}
+            onTyping={onTyping}
+            fmt={fmt}
+          />
+        ))}
+      </div>
+    );
   return (
-    <div data-year-end-list="">
-      {cards.map((c) => (
-        <YearEndCard
-          key={keyOf(c)}
-          burrow={burrow}
-          admin={admin}
-          checklist={c}
-          gone={kept.includes(c)}
-          onTyping={onTyping}
-          fmt={fmt}
-        />
-      ))}
-    </div>
+    <>
+      {group(
+        cards.filter((c) => !notDue(c)),
+        'due',
+      )}
+      {children}
+      {group(cards.filter(notDue), 'early')}
+    </>
   );
 }
 

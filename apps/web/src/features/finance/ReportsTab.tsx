@@ -106,6 +106,20 @@ export function trialRange(
   return upToDay({ from: from < start ? start : from, to });
 }
 
+/**
+ * The days the accountant's list covers: a year is the fiscal year, as in the trial balance, but a VAT period keeps its
+ * own days, the ones its checklist counts, also where they start before that fiscal year. One still going ends today.
+ */
+export function listRange(
+  period: string,
+  fiscalYearStartMonth: number,
+  day?: string,
+): { from: string; to: string } {
+  if (/^\d{4}$/.test(period)) return trialRange(period, fiscalYearStartMonth, day);
+  const { from, to } = periodRange(period);
+  return { from, to: day && from <= day && day < to ? day : to };
+}
+
 const ACCOUNTANT_SUBVIEWS = ['accountant', 'trial', 'bookings', 'compare', 'icp'] as const;
 type AccountantSubview = (typeof ACCOUNTANT_SUBVIEWS)[number];
 const isAccountantSubview = (r: FinanceReport): r is AccountantSubview =>
@@ -262,11 +276,16 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       : report === 'icp'
         ? (icpScheduled ?? lastFinishedPeriod(icpOwn, day) ?? year)
         : (lastFinishedPeriod(periods, day) ?? year));
-  const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
-  // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
+  const daysOf = (p: string) =>
+    report === 'accountant'
+      ? listRange(p, admin.fiscalYearStartMonth, day)
+      : trialRange(p, admin.fiscalYearStartMonth, day);
+  const range = byDays ? daysOf(period) : periodRange(period);
+  // The balances', profit and loss's and the accountant's list's picker says the days it covers; the others name the VAT
+  // period.
   const periodLabel = (p: string) => {
     if (!byDays) return fmt.period(p);
-    const r = trialRange(p, admin.fiscalYearStartMonth, day);
+    const r = daysOf(p);
     return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
   };
   // A year VAT period and a fiscal year can be the same key: each is offered once. Annual filers also get quarters
@@ -477,13 +496,14 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           inside
         />
       ) : report === 'accountant' ? (
-        <>
-          {/* The year-end checklist sits above the list, from a box that has it. */}
-          {protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) ? (
-            <YearEndChecklists burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
-          ) : null}
+        // The year-end checklist sits around the list, from a box that has it: above once To do asks for it.
+        protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) ? (
+          <YearEndChecklists burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt}>
+            <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+          </YearEndChecklists>
+        ) : (
           <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
-        </>
+        )
       ) : (
         <Compare burrow={burrow} admin={admin} period={period} fmt={fmt} />
       )}

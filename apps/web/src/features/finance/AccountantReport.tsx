@@ -54,6 +54,8 @@ export function AccountantReport({
     amount: { cents: number; currency: string } | null;
     dossierId?: string | null;
     bankTab?: boolean;
+    /** The month of its booking in All bookings, where it can be undone and answered again. */
+    bookingsMonth?: string;
     /** A pair the double check holds in To do until the owner answers. */
     held?: boolean;
     /** A cost without a receipt the owner changed by hand before it was posted. */
@@ -76,6 +78,7 @@ export function AccountantReport({
           // Left for the accountant with the invoice's own VAT: that VAT is a guess for them to check.
           ...(item.vatGuess ? { warn: t('fin.acct.vatGuess') } : {}),
           amount: { cents: item.debit - item.credit, currency },
+          bookingsMonth: item.entryDate.slice(0, 7),
         };
       case 'suspense_unpaired_memorial':
         return {
@@ -447,6 +450,14 @@ export function AccountantReport({
                           </DossierLink>
                         ) : row.bankTab ? (
                           <TabLink tab="bank" search={{ admin: admin.id }} className={fin.linkish}>
+                            {t('fin.open')}
+                          </TabLink>
+                        ) : row.bookingsMonth ? (
+                          <TabLink
+                            tab="reports"
+                            search={{ admin: admin.id, report: 'bookings', period: row.bookingsMonth }}
+                            className={fin.linkish}
+                          >
                             {t('fin.open')}
                           </TabLink>
                         ) : null}
