@@ -3650,7 +3650,7 @@ in `assistant/answers.ts`, walked by `answer-words.test.ts`). Every line stays o
 card: the yes does exactly what it lists. A group whose items don't fit the one line an approval keeps (280
 characters) names its first three and “and {n} more”, never cut mid-item; its count and total cover all of them. The
 explainer, under the card's Details, adds that each answer is used as the owner's own tap would and one that changed
-since is left as it is, then every item of such a group, each group's list on a line of its own (`answerCardDetails`;
+since is left as it is, then every item of such a group, each group's list a paragraph of its own (`answerCardDetails`;
 the web's Details keep the explainer's line breaks). A card carries only as many answers as it shows in full within the
 explainer's 600 characters, so every item the yes uses is on it. Cards can't take a row out, so the owner says yes to all, or no with a note
 saying which to change: the no wakes the assistant with the note as any declined card does.

@@ -3,8 +3,8 @@
  * assistant puts answers the owner gave it in Chat on one card. The box checks each against what waits now and turns it
  * into what the owner's own tap sends (the draft it replaces, the version it saw, the open amount); the card lists them
  * grouped by answer and business with counts and amounts, naming the business when it covers several, each item once:
- * in its group's line, or its first few there and all of them in the card's Details, each group's list on a line of its
- * own. A card carries only what it shows in full: past that the assistant is told how many fit, and puts the rest on a
+ * in its group's line, or its first few there and all of them in the card's Details, each group's list a paragraph of
+ * its own. A card carries only what it shows in full: past that the assistant is told how many fit, and puts the rest on a
  * next card. Only the owner's yes uses them: each then runs the command the owner's own tap runs, with its own checks
  * under the write lock, in a savepoint of its own, so one that changed since is left as it is and named, and the rest
  * go on. Remembering an answer for new payments and booking stay the owner's own in Finance.
@@ -981,7 +981,7 @@ function wholeGroup(g: LongGroup, t: Words): string {
 }
 
 /**
- * The card's Details: `base`, then every item of each group too long for its line, each group's list on a line of its
+ * The card's Details: `base`, then every item of each group too long for its line, each group's list a paragraph of its
  * own, as far as an approval's explainer holds; past that, a group names as many as fit and how many more (its line on
  * the card has its count and total). A card carries no more than its Details show in full (`answersShownInFull`).
  */
@@ -995,7 +995,7 @@ export function answerCardDetails(
   const t: Words = (key, vars) => tServer(locale, key, vars);
   let out = base;
   for (const g of answerCard(answers, names, locale).long) {
-    const room = max - out.length - 2;
+    const room = max - out.length - 3;
     const whole = wholeGroup(g, t);
     let said = whole.length <= room ? whole : null;
     for (let shown = g.items.length - 1; said === null && shown >= 1; shown--) {
@@ -1003,7 +1003,7 @@ export function answerCardDetails(
       if (some.length <= room) said = some;
     }
     if (said === null) break;
-    out = `${out}\n${said}.`;
+    out = `${out}\n\n${said}.`;
   }
   return out;
 }

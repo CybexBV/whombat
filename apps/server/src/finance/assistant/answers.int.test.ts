@@ -253,7 +253,7 @@ describe('one card for many answers', () => {
     expect(fits).toBeLessThan(40);
     expect(refused.text).toContain(`1 to ${fits}`);
     expect(await db().select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
-    // That many go on one card, each of them on it: every day in its Details, on a line of their own.
+    // That many go on one card, each of them on it: every day in its Details, in a paragraph of their own.
     const card = await cardOf(
       await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: all.slice(0, fits) }),
     );

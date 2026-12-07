@@ -28,7 +28,7 @@
   outline-offset: 2px;
 }
 
-/* The explainer keeps its own line breaks: a card's long list starts on a line of its own. */
+/* The explainer keeps its own line breaks: a card's long list is a paragraph of its own. */
 .explainer {
   white-space: pre-line;
 }

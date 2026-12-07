@@ -3,7 +3,7 @@
  * receipt was paid and each payment answer the tool takes goes through the card's lines without failing and without a
  * message key showing. A group lists each of its items once, in its own line, in the owner's second person; *Private*
  * for a supplier says what it does to the supplier's later invoices too. A group too long for its line names its first
- * few and how many more, never cut mid-item, with all of them in the card's Details on a line of their own, and a card
+ * few and how many more, never cut mid-item, with all of them in the card's Details in a paragraph of their own, and a card
  * carries only as many as it shows in full; two businesses' payments never share a line, and each line names its
  * business.
  */
@@ -159,8 +159,8 @@ describe('the answers card’s words', () => {
       expect(line).toMatch(/\b8\b/);
       expect(line.split('76,36')).toHaveLength(3 + 1);
       const details = answerCardDetails('Base.', answers, NAMES, locale);
-      // The list starts on a line of its own, after what every card says.
-      expect(details.startsWith('Base.\n')).toBe(true);
+      // The list is a paragraph of its own, after what every card says.
+      expect(details.startsWith('Base.\n\n')).toBe(true);
       expect(details.length).toBeLessThanOrEqual(600);
       // Every payment is in the Details: its day, once.
       expect(details.split('76,36')).toHaveLength(11 + 1);
