@@ -122,4 +122,52 @@ describe('the job view', () => {
     await screen.findByRole('button', { name: JOB_WORDS.message.open });
     expect(screen.queryByRole('button', { name: JOB_WORDS.answer.read })).toBeNull();
   });
+
+  it('shows active helpers, pre-PR touched files, live activity drawer, queue actions and model switch', async () => {
+    const user = userEvent.setup();
+    open(CODE_JOB_THREADS.editing);
+    // Active helpers and live commentary inside one unified card.
+    expect(await screen.findByText('Check mobile backup screen')).toBeTruthy();
+    expect(screen.getByText('Verify empty-list tests')).toBeTruthy();
+
+    // Expand pre-PR edited files before any PR exists.
+    const touchedBtn = document.querySelector('[data-job-touched-toggle]') as HTMLElement;
+    expect(touchedBtn).toBeTruthy();
+    await user.click(touchedBtn);
+    expect(document.querySelector('[data-job-touched]')).toBeTruthy();
+
+    // Expand live Activity drawer.
+    const actBtn = document.querySelector('[data-job-activity-toggle]') as HTMLElement;
+    await user.click(actBtn);
+    expect(await waitFor(() => document.querySelector('[data-job-activity]'))).toBeTruthy();
+
+    // Promote a queued follow-up message.
+    const queueSection = document.querySelector('[data-job-queue]') as HTMLElement;
+    expect(queueSection).toBeTruthy();
+    await user.click(within(queueSection).getByRole('button', { name: JOB_WORDS.queue.sendNow }));
+    expect(await screen.findByText(JOB_WORDS.queue.promoted)).toBeTruthy();
+
+    // Switch AI model from the model pill.
+    await user.click(screen.getByRole('button', { name: JOB_WORDS.model.switch }));
+    const done = await screen.findByRole('button', { name: 'Done' });
+    const radio = await screen.findByRole('radio', { name: /GPT 6\.1 Sol/i });
+    await user.click(radio);
+    await user.click(done);
+    expect(await screen.findByText(JOB_WORDS.model.switched('GPT 6.1 Sol'))).toBeTruthy();
+  });
+
+  it('approves a waiting plan directly from the card and stops a running job after confirmation', async () => {
+    const user = userEvent.setup();
+    open(CODE_JOB_THREADS.plan);
+    const approveBtn = await screen.findByRole('button', { name: JOB_WORDS.planWait.approve });
+    await user.click(approveBtn);
+    await waitFor(() => expect(document.querySelector('[data-job-plan-wait]')).toBeNull());
+    expect(await screen.findByText(JOB_WORDS.planWait.approved)).toBeTruthy();
+
+    // Stop the running job via confirmation modal.
+    await user.click(screen.getByRole('button', { name: JOB_WORDS.stop.button }));
+    const confirmBtn = await screen.findByRole('button', { name: JOB_WORDS.stop.confirm });
+    await user.click(confirmBtn);
+    expect(await screen.findByText(JOB_WORDS.stop.done)).toBeTruthy();
+  });
 });

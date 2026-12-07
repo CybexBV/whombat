@@ -1,15 +1,22 @@
 /**
- * The person's two actions on a job handed to T3 Code (docs/decisions/t3code.md T3-38, T3-39): answering the question
- * it waits on (`t3_pending_request` respond) and sending it a message (`t3_thread_send`, `auto` to steer the turn at work
- * or start one, `queue` for its next turn). Each is checked as a page's button is: a person, on a conversation they can
- * read, a job of that conversation, its connection set to Manage. The call goes to T3 Code first, then one commit signs
- * it and watches the thread again from where it was handed over, as the agent's own calls do, so the job's view and the
- * agent's wake follow what it does next. A permission request is never answered here: only T3 Code approves those.
+ * The person's actions on a job handed to T3 Code (docs/decisions/t3code.md): answering the question it waits on
+ * (`t3_pending_request` respond), sending it a message or attachment (`t3_thread_send` / `t3_thread_send_attachments`),
+ * stopping its active turn (`t3_thread_interrupt`), managing queued messages (`t3_queue`), switching its AI model
+ * (`t3_thread_configure`), and reading live activity through the box (`t3_thread_read`). Each mutating call goes to
+ * T3 Code first, then one commit signs it and updates the watch so the live card reflects it right away. A permission
+ * request is never answered here: only T3 Code approves those.
  */
 import {
   type ConversationHandoffs,
+  HANDOFF_QUEUE_MAX,
+  type HandoffActivityItem,
+  type HandoffActivityResponse,
   type HandoffAnswerBody,
+  type HandoffConfigureBody,
+  type HandoffQueueBody,
+  HandoffQueuedMessage,
   type HandoffSendBody,
+  type HandoffStopBody,
   JOB_RESULT_SENDS_MAX,
   type JobAnswersBody,
   JobResultAnswer,
@@ -17,22 +24,40 @@ import {
   type Message,
   topics,
 } from '@whombat/core';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
+import { signedConnectionFetch } from '../connections/http';
 import { LinksOffError } from '../connections/t3code-links';
 import type { CatalogConnectionRow } from '../connections/types';
-import { catalogConnections, messages, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
+import { chosenAi } from '../council/members';
+import { t3Providers } from '../council/setups';
+import {
+  attachments,
+  catalogConnections,
+  messages,
+  type T3WatchRow,
+  t3WatchColumns,
+  t3Watches,
+} from '../db/schema/index';
+import { readAll } from '../files/previews';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
+import { memberReader } from '../members/approval-view';
 import { loadMessageRow, loadMessages } from '../read/messages';
 import { readableConversation, readableMessage } from '../read/views';
 import type { Services } from '../services';
 import { callT3, requestIdsOf, requestOf, T3Failure, type T3Request } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
 import { rec, str } from '../things/words';
+import { activityItemsOf, programOf, shownSteps } from './handoff';
 import { conversationHandoffs, publishHandoffs } from './handoffs';
-import { HANDOFF_QUESTION_ID_MAX } from './progress';
+import { closeStages, HANDOFF_QUESTION_ID_MAX, progressOf, queuedOf } from './progress';
 import { sendPending } from './result';
+
+/** Images T3 Code accepts as `type: 'image'` attachments; everything else goes as `type: 'file'`. */
+const T3_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const T3_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+const T3_FILE_MAX_BYTES = 50 * 1024 * 1024;
 
 /** Who acts: the person, in their burrow. */
 export interface JobViewer {
@@ -40,15 +65,14 @@ export interface JobViewer {
   principal: { id: string; kind: string };
 }
 
-/** The job, its watch and its connection, after the checks a page's button has. */
-async function jobOf(
+/** Loads a conversation's watch and its T3 Code connection, checking conversation readability. */
+async function watchRowOf(
   services: Services,
   viewer: JobViewer,
   conversationId: string,
   handoffId: string,
   gone: () => Error = () => notFound('Job'),
 ): Promise<{ watch: T3WatchRow; connection: CatalogConnectionRow }> {
-  if (viewer.principal.kind !== 'person') throw forbidden('Only you can answer or message a job.');
   const conversation = await readableConversation(services.db, viewer.burrowId, conversationId);
   const [row] = await services.db
     .select({ watch: t3WatchColumns, connection: catalogConnections })
@@ -66,6 +90,19 @@ async function jobOf(
     )
     .limit(1);
   if (!row) throw gone();
+  return row;
+}
+
+/** The job, its watch and its connection, after the checks a page's button has. */
+async function jobOf(
+  services: Services,
+  viewer: JobViewer,
+  conversationId: string,
+  handoffId: string,
+  gone: () => Error = () => notFound('Job'),
+): Promise<{ watch: T3WatchRow; connection: CatalogConnectionRow }> {
+  if (viewer.principal.kind !== 'person') throw forbidden('Only you can answer or message a job.');
+  const row = await watchRowOf(services, viewer, conversationId, handoffId, gone);
   const refusal = buttonRefusal({ row: row.connection });
   if (refusal) throw forbidden(refusal);
   if (row.connection.status !== 'active') throw conflict('T3 Code needs signing in again first.');
@@ -109,7 +146,7 @@ async function rearm(ctx: ApplyContext, connectionId: string, threadId: string, 
         eq(t3Watches.threadId, threadId),
       ),
     )
-    .returning({ conversationId: t3Watches.conversationId });
+    .returning({ conversationId: t3Watches.conversationId, progress: t3Watches.progress });
 }
 
 /** Signs the person's answer or message and watches the thread again from where it was handed over. */
@@ -118,19 +155,190 @@ export const jobMessaged = defineCommand({
   schema: z.object({
     connectionId: z.string().min(1).max(64),
     threadId: z.string().min(1).max(300),
-    what: z.enum(['answer', 'steer', 'queue']),
+    what: z.enum(['answer', 'steer', 'queue', 'restart']),
+    queued: z.array(HandoffQueuedMessage).max(HANDOFF_QUEUE_MAX).optional(),
   }),
-  async apply(_tx, ctx, input) {
+  async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw forbidden('Only you can answer or message a job.');
-    const rows = await rearm(ctx, input.connectionId, input.threadId);
-    const conversationId = rows[0]?.conversationId;
-    if (!conversationId) throw notFound('Job');
+    const pk = and(
+      eq(t3Watches.burrowId, ctx.burrow.id),
+      eq(t3Watches.connectionId, input.connectionId),
+      eq(t3Watches.threadId, input.threadId),
+    );
+    let conversationId: string | undefined;
+    if (input.what === 'queue') {
+      const [existing] = await tx
+        .select({
+          conversationId: t3Watches.conversationId,
+          state: t3Watches.state,
+          progress: t3Watches.progress,
+        })
+        .from(t3Watches)
+        .where(pk)
+        .for('update');
+      if (!existing) throw notFound('Job');
+      conversationId = existing.conversationId;
+      if (existing.state === 'watching') {
+        const nextProgress =
+          input.queued !== undefined
+            ? { ...progressOf(existing.progress), queued: input.queued }
+            : existing.progress;
+        await tx
+          .update(t3Watches)
+          .set({ armedAt: ctx.now, goAheadSince: null, progress: nextProgress })
+          .where(pk);
+      } else {
+        await rearm(ctx, input.connectionId, input.threadId);
+        if (input.queued !== undefined) {
+          await tx
+            .update(t3Watches)
+            .set({ progress: { ...progressOf(null), queued: input.queued } })
+            .where(pk);
+        }
+      }
+    } else {
+      const rows = await rearm(ctx, input.connectionId, input.threadId);
+      conversationId = rows[0]?.conversationId;
+      if (!conversationId) throw notFound('Job');
+      if (input.queued !== undefined) {
+        const nextProgress = { ...progressOf(rows[0]?.progress), queued: input.queued };
+        await tx.update(t3Watches).set({ progress: nextProgress }).where(pk);
+      }
+    }
     await ctx.emit({
       type: 'job.messaged',
       kind: 'System',
       text: null,
       where: null,
       payload: { connectionId: input.connectionId, what: input.what },
+    });
+    return { conversationId };
+  },
+});
+
+/** Signs the person's stop of a running job and marks its watch interrupted right away. */
+export const jobStopped = defineCommand({
+  name: 't3code.job_stop',
+  schema: z.object({
+    connectionId: z.string().min(1).max(64),
+    threadId: z.string().min(1).max(300),
+  }),
+  async apply(tx, ctx, input) {
+    if (ctx.actor.kind !== 'person') throw forbidden('Only you can stop a job.');
+    const pk = and(
+      eq(t3Watches.burrowId, ctx.burrow.id),
+      eq(t3Watches.connectionId, input.connectionId),
+      eq(t3Watches.threadId, input.threadId),
+    );
+    const [existing] = await tx
+      .select({ conversationId: t3Watches.conversationId, progress: t3Watches.progress })
+      .from(t3Watches)
+      .where(pk)
+      .for('update');
+    if (!existing) throw notFound('Job');
+    const closed = closeStages(progressOf(existing.progress), ctx.now.toISOString());
+    const progress = { ...closed, held: null, question: null, questions: [], queued: [] };
+    await tx
+      .update(t3Watches)
+      .set({
+        state: 'idle',
+        status: 'interrupted',
+        pending: null,
+        asks: null,
+        goAheadSince: null,
+        runEndedAt: ctx.now,
+        checkedAt: ctx.now,
+        progress,
+      })
+      .where(pk);
+    await ctx.emit({
+      type: 'job.stopped',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { connectionId: input.connectionId },
+    });
+    return { conversationId: existing.conversationId };
+  },
+});
+
+/** Signs an update to a job's queued follow-up messages (promote, edit or cancel). */
+export const jobQueueChanged = defineCommand({
+  name: 't3code.job_queue',
+  schema: z.object({
+    connectionId: z.string().min(1).max(64),
+    threadId: z.string().min(1).max(300),
+    action: z.enum(['promote', 'edit', 'cancel']),
+    queuedRunId: z.string().min(1).max(300),
+    text: z.string().max(4000).optional(),
+    queued: z.array(HandoffQueuedMessage).max(HANDOFF_QUEUE_MAX).optional(),
+  }),
+  async apply(tx, ctx, input) {
+    if (ctx.actor.kind !== 'person') throw forbidden('Only you can change queued messages.');
+    const pk = and(
+      eq(t3Watches.burrowId, ctx.burrow.id),
+      eq(t3Watches.connectionId, input.connectionId),
+      eq(t3Watches.threadId, input.threadId),
+    );
+    const [existing] = await tx
+      .select({ conversationId: t3Watches.conversationId, progress: t3Watches.progress })
+      .from(t3Watches)
+      .where(pk)
+      .for('update');
+    if (!existing) throw notFound('Job');
+    const prev = progressOf(existing.progress);
+    const editedText = input.action === 'edit' ? input.text : undefined;
+    const nextQueued =
+      input.queued !== undefined
+        ? input.queued
+        : editedText !== undefined
+          ? prev.queued.map((q) =>
+              q.id === input.queuedRunId ? { ...q, text: editedText.slice(0, 400) } : q,
+            )
+          : prev.queued.filter((q) => q.id !== input.queuedRunId);
+    await tx
+      .update(t3Watches)
+      .set({ progress: { ...prev, queued: nextQueued } })
+      .where(pk);
+    await ctx.emit({
+      type: 'job.queue_updated',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { connectionId: input.connectionId, action: input.action },
+    });
+    return { conversationId: existing.conversationId };
+  },
+});
+
+/** Signs a live AI model switch on a job and updates its displayed program immediately. */
+export const jobConfigured = defineCommand({
+  name: 't3code.job_configure',
+  schema: z.object({
+    connectionId: z.string().min(1).max(64),
+    threadId: z.string().min(1).max(300),
+    program: z.string().max(80).nullable(),
+  }),
+  async apply(tx, ctx, input) {
+    if (ctx.actor.kind !== 'person') throw forbidden('Only you can switch a job’s model.');
+    const pk = and(
+      eq(t3Watches.burrowId, ctx.burrow.id),
+      eq(t3Watches.connectionId, input.connectionId),
+      eq(t3Watches.threadId, input.threadId),
+    );
+    const rows = await tx
+      .update(t3Watches)
+      .set({ program: input.program })
+      .where(pk)
+      .returning({ conversationId: t3Watches.conversationId });
+    const conversationId = rows[0]?.conversationId;
+    if (!conversationId) throw notFound('Job');
+    await ctx.emit({
+      type: 'job.configured',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { connectionId: input.connectionId, program: input.program },
     });
     return { conversationId };
   },
@@ -199,7 +407,75 @@ export async function answerJob(
   return signed(services, viewer, watch, 'answer');
 }
 
-/** `conversations.handoffSend`: the person's message to the job, steering it now or queued for its next turn. */
+/**
+ * Loads ready Whombat uploads owned by this person in this conversation and pushes them into T3 Code via
+ * `t3_attachment_prepare_upload` + authenticated HTTP POST, returning the descriptors `t3_thread_send_attachments` takes.
+ */
+async function uploadToT3(
+  services: Services,
+  viewer: JobViewer,
+  connection: CatalogConnectionRow,
+  conversationId: string,
+  attachmentIds: readonly string[],
+): Promise<{ type: 'image' | 'file'; id: string; name: string; mimeType: string; sizeBytes: number }[]> {
+  const rows = await services.db
+    .select()
+    .from(attachments)
+    .where(and(inArray(attachments.id, [...attachmentIds]), eq(attachments.burrowId, viewer.burrowId)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const prepared: {
+    type: 'image' | 'file';
+    id: string;
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+  }[] = [];
+  for (const id of attachmentIds) {
+    const row = byId.get(id);
+    if (!row || row.uploadedById !== viewer.principal.id || row.finance)
+      throw badRequest('Unknown attachment.');
+    if (row.conversationId !== conversationId)
+      throw badRequest('That file was uploaded for another conversation.');
+    if (row.state !== 'ready' || !row.blobKey) throw badRequest('That file hasn’t finished uploading.');
+    const bytes = await readAll(services.files.store, row.blobKey);
+    if (!bytes) throw badRequest('That file is no longer available.');
+    const type: 'image' | 'file' = T3_IMAGE_TYPES.has(row.contentType) ? 'image' : 'file';
+    const maxBytes = type === 'image' ? T3_IMAGE_MAX_BYTES : T3_FILE_MAX_BYTES;
+    if (bytes.length === 0 || bytes.length > maxBytes) throw badRequest('That file is too big for T3 Code.');
+    const prep = rec(
+      await callT3(
+        services,
+        connection,
+        't3_attachment_prepare_upload',
+        { upload: { type, name: row.name, mimeType: row.contentType, sizeBytes: bytes.length } },
+        'things.action',
+      ),
+    );
+    const t3Id = str(prep.attachmentId) ?? str(prep.id);
+    const rawUrl = str(prep.uploadUrl) ?? str(prep.relativeUrl);
+    if (!t3Id || !rawUrl) throw conflict('T3 Code didn’t accept file uploads right now.');
+    const targetUrl = /^https?:\/\//i.test(rawUrl)
+      ? rawUrl
+      : connection.baseUrl
+        ? new URL(rawUrl, connection.baseUrl).toString()
+        : null;
+    if (!targetUrl) throw conflict('T3 Code didn’t accept file uploads right now.');
+    const extraHeaders: Record<string, string> = {};
+    for (const [k, v] of Object.entries(rec(prep.headers))) if (typeof v === 'string') extraHeaders[k] = v;
+    const res = await signedConnectionFetch(services, connection, {
+      method: 'POST',
+      url: targetUrl,
+      headers: { 'content-type': row.contentType, ...extraHeaders },
+      body: bytes,
+    });
+    if (res.status < 200 || res.status >= 300)
+      throw conflict('T3 Code couldn’t receive that attachment. Try again or send it in T3 Code.');
+    prepared.push({ type, id: t3Id, name: row.name, mimeType: row.contentType, sizeBytes: bytes.length });
+  }
+  return prepared;
+}
+
+/** `conversations.handoffSend`: the person's message (and optional attachments) to the job. */
 export async function messageJob(
   services: Services,
   viewer: JobViewer,
@@ -207,8 +483,10 @@ export async function messageJob(
   body: HandoffSendBody,
 ): Promise<ConversationHandoffs> {
   const text = body.text.trim();
-  if (!text) throw badRequest('Write something to send.');
+  const attachmentIds = [...new Set(body.attachmentIds ?? [])];
+  if (!text && !attachmentIds.length) throw badRequest('Write something to send.');
   const { watch, connection } = await jobOf(services, viewer, conversationId, body.handoffId);
+  let queued: HandoffQueuedMessage[] | undefined;
   try {
     // T3 Code would hold the message until its question is answered, and the job would look stuck. Asked live only
     // when the job shows a question: it may have had its answer since.
@@ -225,43 +503,289 @@ export async function messageJob(
           )
         : [];
     if (asks.length) throw conflict('T3 Code is waiting for an answer to its question. Answer it first.');
-    const sent = await callT3(
-      services,
-      connection,
-      't3_thread_send',
-      { threadId: watch.threadId, message: text, mode: body.mode === 'steer' ? 'auto' : 'queue' },
-      'things.action',
-    );
-    if (str(rec(sent).status) === 'rejected')
-      throw conflict('T3 Code didn’t take it. Look at the job in T3 Code.');
+    if (attachmentIds.length) {
+      const uploaded = await uploadToT3(services, viewer, connection, watch.conversationId, attachmentIds);
+      if (body.mode === 'restart') {
+        await callT3(
+          services,
+          connection,
+          't3_thread_interrupt',
+          { threadId: watch.threadId, stop: true },
+          'things.action',
+        ).catch(() => null);
+      }
+      const sent = await callT3(
+        services,
+        connection,
+        't3_thread_send_attachments',
+        {
+          threadId: watch.threadId,
+          ...(text ? { message: text } : {}),
+          attachments: uploaded,
+        },
+        'things.action',
+      );
+      if (str(rec(sent).status) === 'rejected')
+        throw conflict('T3 Code didn’t take it. Look at the job in T3 Code.');
+    } else {
+      const t3Mode = body.mode === 'steer' ? 'auto' : body.mode === 'restart' ? 'restart' : 'queue';
+      const sent = await callT3(
+        services,
+        connection,
+        't3_thread_send',
+        { threadId: watch.threadId, message: text, mode: t3Mode },
+        'things.action',
+      );
+      if (str(rec(sent).status) === 'rejected')
+        throw conflict('T3 Code didn’t take it. Look at the job in T3 Code.');
+    }
+    if (body.mode === 'queue') {
+      const qBody = await callT3(services, connection, 't3_queue', {
+        action: 'list',
+        threadId: watch.threadId,
+        limit: HANDOFF_QUEUE_MAX,
+      }).catch(() => null);
+      if (qBody !== null) queued = queuedOf(qBody);
+    }
   } catch (err) {
     throw refused(err);
   }
-  return signed(services, viewer, watch, body.mode);
+  return signed(services, viewer, watch, body.mode, queued);
+}
+
+/** `conversations.handoffStop`: stops the job's running turn in T3 Code (`t3_thread_interrupt`). */
+export async function stopJob(
+  services: Services,
+  viewer: JobViewer,
+  conversationId: string,
+  body: HandoffStopBody,
+): Promise<ConversationHandoffs> {
+  const { watch, connection } = await jobOf(services, viewer, conversationId, body.handoffId);
+  try {
+    const reason = body.reason?.trim();
+    await callT3(
+      services,
+      connection,
+      't3_thread_interrupt',
+      { threadId: watch.threadId, stop: true, ...(reason ? { reason } : {}) },
+      'things.action',
+    );
+  } catch (err) {
+    throw refused(err);
+  }
+  await services.pipeline.commit(
+    jobStopped,
+    { connectionId: watch.connectionId, threadId: watch.threadId },
+    { burrowId: viewer.burrowId, actorId: viewer.principal.id },
+  );
+  return currentHandoffs(services, viewer, watch.conversationId);
+}
+
+/** `conversations.handoffQueue`: promotes, edits or cancels a queued message in T3 Code (`t3_queue`). */
+export async function queueJob(
+  services: Services,
+  viewer: JobViewer,
+  conversationId: string,
+  body: HandoffQueueBody,
+): Promise<ConversationHandoffs> {
+  const { watch, connection } = await jobOf(services, viewer, conversationId, body.handoffId);
+  let queued: HandoffQueuedMessage[] | undefined;
+  try {
+    if (body.action === 'promote') {
+      const summary = await callT3(services, connection, 't3_thread_read', {
+        threadId: watch.threadId,
+        view: 'summary',
+      }).catch(() => null);
+      const targetRunId = str(rec(rec(summary).thread).activeRunId);
+      await callT3(
+        services,
+        connection,
+        't3_queue',
+        {
+          action: 'promote_to_steer',
+          threadId: watch.threadId,
+          queuedRunId: body.queuedRunId,
+          ...(targetRunId ? { targetRunId } : {}),
+        },
+        'things.action',
+      );
+    } else if (body.action === 'edit') {
+      const text = body.text?.trim() ?? '';
+      if (!text) throw badRequest('Write something to save.');
+      await callT3(
+        services,
+        connection,
+        't3_queue',
+        { action: 'edit', threadId: watch.threadId, queuedRunId: body.queuedRunId, text },
+        'things.action',
+      );
+    } else {
+      await callT3(
+        services,
+        connection,
+        't3_queue',
+        { action: 'cancel', threadId: watch.threadId, queuedRunId: body.queuedRunId },
+        'things.action',
+      );
+    }
+    const qBody = await callT3(services, connection, 't3_queue', {
+      action: 'list',
+      threadId: watch.threadId,
+      limit: HANDOFF_QUEUE_MAX,
+    }).catch(() => null);
+    if (qBody !== null) queued = queuedOf(qBody);
+  } catch (err) {
+    throw refused(err);
+  }
+  await services.pipeline.commit(
+    jobQueueChanged,
+    {
+      connectionId: watch.connectionId,
+      threadId: watch.threadId,
+      action: body.action,
+      queuedRunId: body.queuedRunId,
+      ...(body.text !== undefined ? { text: body.text.trim() } : {}),
+      ...(queued !== undefined ? { queued } : {}),
+    },
+    { burrowId: viewer.burrowId, actorId: viewer.principal.id },
+  );
+  return currentHandoffs(services, viewer, watch.conversationId);
+}
+
+/** `conversations.handoffConfigure`: switches the job's AI provider, model and options (`t3_thread_configure`). */
+export async function configureJob(
+  services: Services,
+  viewer: JobViewer,
+  conversationId: string,
+  body: HandoffConfigureBody,
+): Promise<ConversationHandoffs> {
+  const { watch, connection } = await jobOf(services, viewer, conversationId, body.handoffId);
+  const { providers } = await t3Providers(services, viewer.burrowId);
+  const ai = providers ? chosenAi(providers, body.ai) : null;
+  if (!ai) throw badRequest('T3 Code can’t run that model now. Pick another.');
+  const options = Object.fromEntries(ai.options.map((o) => [o.id, o.value]));
+  let program: string | null = programOf({ thread: { providerInstanceId: ai.provider, model: ai.model } });
+  try {
+    const configured = await callT3(
+      services,
+      connection,
+      't3_thread_configure',
+      {
+        threadId: watch.threadId,
+        modelSelection: { instanceId: ai.provider, model: ai.model, options },
+      },
+      'things.action',
+    );
+    program = programOf(configured) ?? program;
+  } catch (err) {
+    throw refused(err);
+  }
+  await services.pipeline.commit(
+    jobConfigured,
+    { connectionId: watch.connectionId, threadId: watch.threadId, program },
+    { burrowId: viewer.burrowId, actorId: viewer.principal.id },
+  );
+  return currentHandoffs(services, viewer, watch.conversationId);
+}
+
+/** `conversations.handoffActivity`: reads live timeline activity and queue through the box (works away from LAN). */
+export async function activityJob(
+  services: Services,
+  viewer: JobViewer,
+  conversationId: string,
+  handoffId: string,
+): Promise<HandoffActivityResponse> {
+  const { watch, connection } = await watchRowOf(services, viewer, conversationId, handoffId);
+  const memberOnly = (await memberReader(services.db, viewer.principal.id)) !== null;
+  const fallback = (): HandoffActivityResponse => {
+    const steps = shownSteps(watch.steps);
+    const items: HandoffActivityItem[] = steps.map((s, i) => ({
+      id: `step-${i}`,
+      position: i,
+      kind: 'other',
+      text: s.text,
+      detail: memberOnly ? null : s.detail,
+      status: s.done ? 'done' : 'running',
+      at: null,
+      by: null,
+    }));
+    return {
+      handoffId: watch.threadId,
+      title: watch.title.slice(0, 160) || 'A T3 Code thread',
+      items,
+      queued: memberOnly ? [] : progressOf(watch.progress).queued,
+      total: watch.items || items.length,
+    };
+  };
+  if (connection.status !== 'active') return fallback();
+  try {
+    const [actBody, qBody] = await Promise.all([
+      callT3(services, connection, 't3_thread_read', {
+        threadId: watch.threadId,
+        view: 'activity',
+        limit: 40,
+        runLimit: 3,
+        maxCharsPerItem: 1200,
+      }),
+      memberOnly
+        ? Promise.resolve(null)
+        : callT3(services, connection, 't3_queue', {
+            action: 'list',
+            threadId: watch.threadId,
+            limit: HANDOFF_QUEUE_MAX,
+          }).catch(() => null),
+    ]);
+    const items = activityItemsOf(actBody, memberOnly);
+    const thread = rec(rec(actBody).thread);
+    const total =
+      typeof thread.itemCount === 'number' && Number.isInteger(thread.itemCount) && thread.itemCount >= 0
+        ? thread.itemCount
+        : Math.max(watch.items, items.length);
+    const queued = memberOnly ? [] : qBody !== null ? queuedOf(qBody) : progressOf(watch.progress).queued;
+    return {
+      handoffId: watch.threadId,
+      title: (str(thread.title) ?? watch.title).slice(0, 160) || 'A T3 Code thread',
+      items,
+      queued,
+      total,
+    };
+  } catch (err) {
+    if (err instanceof T3Failure || err instanceof LinksOffError) return fallback();
+    throw err;
+  }
+}
+
+async function currentHandoffs(
+  services: Services,
+  viewer: JobViewer,
+  conversationId: string,
+): Promise<ConversationHandoffs> {
+  // Whoever else has the conversation open sees it at once (T3-25).
+  await publishHandoffs(services, viewer.burrowId, conversationId);
+  return {
+    conversationId,
+    handoffs: await conversationHandoffs(services.db, viewer.burrowId, conversationId, services.clock()),
+  };
 }
 
 async function signed(
   services: Services,
   viewer: JobViewer,
   watch: T3WatchRow,
-  what: 'answer' | 'steer' | 'queue',
+  what: 'answer' | 'steer' | 'queue' | 'restart',
+  queued?: HandoffQueuedMessage[],
 ): Promise<ConversationHandoffs> {
   await services.pipeline.commit(
     jobMessaged,
-    { connectionId: watch.connectionId, threadId: watch.threadId, what },
+    {
+      connectionId: watch.connectionId,
+      threadId: watch.threadId,
+      what,
+      ...(queued !== undefined ? { queued } : {}),
+    },
     { burrowId: viewer.burrowId, actorId: viewer.principal.id },
   );
-  // Whoever else has the conversation open sees it at once (T3-25).
-  await publishHandoffs(services, viewer.burrowId, watch.conversationId);
-  return {
-    conversationId: watch.conversationId,
-    handoffs: await conversationHandoffs(
-      services.db,
-      viewer.burrowId,
-      watch.conversationId,
-      services.clock(),
-    ),
-  };
+  return currentHandoffs(services, viewer, watch.conversationId);
 }
 
 /**

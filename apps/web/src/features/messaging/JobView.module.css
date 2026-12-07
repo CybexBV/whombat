@@ -1,10 +1,44 @@
 /*
- * A job handed to T3 Code, in the thread it came from: its parts at the thread's end in one quiet box: the plan, the
- * pull request, the changes, the checks, a question's answers, the steer box and the receipt.
+ * Unified live T3 Code job card, aligned to the thread's 32px avatar column + 12px gap:
+ * calm surface, single cohesive border, zero raw hex literals (tokens only).
  */
 
-/* The job's parts ----------------------------------------------------------------------------------------------- */
+/* Outer unified alignment --------------------------------------------------------------------------------------- */
 
+.cardWrap {
+  container: job-card / inline-size;
+  min-width: 0;
+}
+
+.cardGrid {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 12px;
+}
+
+.markCell {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  padding-top: 8px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  overflow: visible;
+}
+
+.card[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--line));
+}
+
+/* Standalone mid-thread job box (anchored under an earlier message once chat moved on) */
 .job {
   display: flex;
   flex-direction: column;
@@ -14,14 +48,287 @@
   background: var(--sf);
 }
 
-.part,
-.question,
-.receipt {
-  padding: 12px 14px;
+/* Header -------------------------------------------------------------------------------------------------------- */
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 42px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
 }
 
-.job > * + * {
+.card[data-tone="warn"] .cardHead {
+  background: color-mix(in srgb, var(--warn) 8%, var(--sf));
+  border-top-left-radius: calc(var(--radius-card) - 1px);
+  border-top-right-radius: calc(var(--radius-card) - 1px);
+}
+
+.headMain {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.liveDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mut);
+}
+
+.liveDot[data-tone="live"] {
+  background: var(--status-working);
+  box-shadow: var(--shadow-live-halo);
+  animation: pulse var(--duration-live-tick) ease-in-out infinite;
+}
+
+.liveDot[data-tone="warn"] {
+  background: var(--status-waiting);
+}
+
+.liveDot[data-tone="ok"] {
+  background: var(--ok);
+}
+
+.liveDot[data-tone="bad"] {
+  background: var(--bad);
+}
+
+.headBrand {
+  flex: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.headSep {
+  flex: none;
+  color: var(--mut);
+}
+
+.headTitle {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--ink2);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headMeta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.modelPill,
+.modelPillStatic {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: var(--type-mono-meta);
+  white-space: nowrap;
+}
+
+.modelPill {
+  cursor: pointer;
+}
+
+.modelPill:hover {
+  border-color: var(--line2);
+  color: var(--ink);
+}
+
+.makerDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mut);
+}
+
+.makerDot[data-maker="claude"] {
+  background: var(--maker-claude);
+}
+
+.makerDot[data-maker="openai"] {
+  background: var(--maker-openai);
+}
+
+.makerDot[data-maker="gemini"] {
+  background: var(--maker-gemini);
+}
+
+.clock {
+  color: var(--mut);
+  font: var(--type-mono-meta);
+  white-space: nowrap;
+}
+
+.openLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 6px;
+  border-radius: var(--radius-tag-large);
+  color: var(--brand);
+  font: 500 13px var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.openLink:hover {
+  background: var(--sel);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.openSolid,
+.openSolid:hover {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-button-small);
+  background: var(--btn);
+  color: var(--btnfg);
+  text-decoration: none;
+}
+
+/* Body & sections ----------------------------------------------------------------------------------------------- */
+
+.body {
+  display: flex;
+  flex-direction: column;
+}
+
+.body > * + * {
   border-top: 1px solid var(--line);
+}
+
+.summaryBand {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 14px;
+}
+
+.liveText {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.liveSubStep {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.subStepDot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--status-working);
+}
+
+.subStepCode {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--mut);
+  font: var(--type-mono-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.pillMono {
+  font: var(--type-mono-meta);
+}
+
+.pillAccent {
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--line));
+  color: var(--brand);
+}
+
+.pillButton {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.pillButton:hover {
+  border-color: var(--line2);
+  color: var(--ink);
+}
+
+.warnBanner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 14px;
+  background: color-mix(in srgb, var(--warn) 7%, var(--sf));
+}
+
+.warnLabel {
+  color: var(--warn-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.warnText {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-mono-meta);
+  overflow-wrap: anywhere;
+}
+
+.part,
+.question,
+.receipt,
+.activity {
+  padding: 11px 14px;
 }
 
 .partHead,
@@ -30,7 +337,7 @@
   align-items: baseline;
   gap: 8px;
   width: 100%;
-  min-height: 24px;
+  min-height: 22px;
 }
 
 .planToggle {
@@ -49,7 +356,17 @@
 .option:focus-visible,
 .messageOpen:focus-visible,
 .mode:focus-within,
-.checkName:focus-visible {
+.checkName:focus-visible,
+.openLink:focus-visible,
+.modelPill:focus-visible,
+.pillButton:focus-visible,
+.footBtn:focus-visible,
+.iconBtn:focus-visible,
+.moreItem:focus-visible,
+.queueBtn:focus-visible,
+.queueIconBtn:focus-visible,
+.helperLink:focus-visible,
+.attachBtn:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
@@ -72,21 +389,7 @@
   font-size: 12.5px;
 }
 
-.partLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  color: var(--ink2);
-  font-size: 13px;
-  text-decoration: none;
-}
-
-.partLink:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
-
+.partLink,
 .prLink {
   display: inline-flex;
   align-items: center;
@@ -96,6 +399,11 @@
   text-decoration: none;
 }
 
+.partLink {
+  margin-left: auto;
+}
+
+.partLink:hover,
 .prLink:hover {
   color: var(--ink);
   text-decoration: underline;
@@ -128,7 +436,151 @@
   white-space: nowrap;
 }
 
-/* The plan */
+/* Helpers ------------------------------------------------------------------------------------------------------- */
+
+.helpers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.helperRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--bg);
+}
+
+.helperState {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--ok);
+}
+
+.helperState[data-state="failed"] {
+  color: var(--bad);
+}
+
+.helperPulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status-working);
+  animation: pulse var(--duration-live-tick) ease-in-out infinite;
+}
+
+.helperText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.helperTitle {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.helperStep {
+  overflow: hidden;
+  color: var(--mut);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.helperMeta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.helperModel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-tag);
+  background: var(--sf2);
+  color: var(--ink2);
+  font: var(--type-mono-meta);
+}
+
+.helperClock {
+  color: var(--mut);
+  font: var(--type-mono-meta);
+}
+
+.helperLink {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-tag);
+  color: var(--mut);
+}
+
+.helperLink:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+/* Plan approval bar --------------------------------------------------------------------------------------------- */
+
+.planWait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--warn) 7%, var(--sf));
+}
+
+.planWaitText {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.planWaitTitle {
+  color: var(--warn-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.planWaitBody {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.planWaitActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Plan ---------------------------------------------------------------------------------------------------------- */
 
 .plan {
   display: flex;
@@ -183,7 +635,7 @@
     inset 0 0 0 7px var(--progress);
 }
 
-/* The changes */
+/* Files & diffs ------------------------------------------------------------------------------------------------- */
 
 .files {
   display: flex;
@@ -222,7 +674,11 @@
   color: var(--bad);
 }
 
-/* The checks */
+.editTag {
+  color: var(--mut);
+}
+
+/* Checks -------------------------------------------------------------------------------------------------------- */
 
 .failure {
   margin: 6px 0 0;
@@ -292,37 +748,72 @@ a.checkName:hover {
   color: var(--bad);
 }
 
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
+/* Previews ------------------------------------------------------------------------------------------------------ */
+
+.previewRow {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .check[data-tone="live"] .checkDot {
-    animation: none;
-  }
+.previewThumb {
+  max-height: 120px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
 }
 
-/* The question */
+/* Questions ----------------------------------------------------------------------------------------------------- */
+
+.questionList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.questionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 
 .questionText {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: var(--ink);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
   line-height: 1.4;
+}
+
+.questionHint {
+  margin: 0;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.questionInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.questionInput:focus-visible {
+  border-color: var(--brand);
+  outline: none;
 }
 
 .options {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .option {
@@ -350,22 +841,189 @@ a.checkName:hover {
   opacity: 0.6;
 }
 
+.optionSelected,
 .option.optionSent:disabled {
-  border-color: var(--progress);
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, var(--bg));
   opacity: 1;
 }
 
 .optionLabel {
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
 .optionHint {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
-/* The steer box */
+.questionFoot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+/* Queue strip --------------------------------------------------------------------------------------------------- */
+
+.queueList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queueRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--bg);
+}
+
+.queueText {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.queueActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.queueBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-tag-large);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 12px var(--font-sans);
+  cursor: pointer;
+}
+
+.queueBtn:hover:not(:disabled) {
+  background: var(--sel);
+}
+
+.queueIconBtn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius-tag-large);
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.queueIconBtn:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.queueEditForm {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+}
+
+.queueInput {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-small);
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+/* Remote activity drawer ---------------------------------------------------------------------------------------- */
+
+.activity {
+  background: color-mix(in srgb, var(--sf2) 45%, var(--sf));
+}
+
+.activityHint {
+  margin: 6px 0 0;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.activityList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 260px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.activityRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.activityMark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 18px;
+  color: var(--ok);
+}
+
+.activityRow[data-status="failed"] .activityMark {
+  color: var(--bad);
+}
+
+.activityBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.activityText {
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+
+.activityDetail {
+  overflow: hidden;
+  color: var(--mut);
+  font: var(--type-mono-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Inline message composer --------------------------------------------------------------------------------------- */
 
 .messageOpen {
   display: inline-flex;
@@ -391,6 +1049,7 @@ a.checkName:hover {
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
+  background: color-mix(in srgb, var(--sf2) 35%, var(--sf));
 }
 
 .messageInput {
@@ -411,11 +1070,63 @@ a.checkName:hover {
   outline: none;
 }
 
+.uploadChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.uploadChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--ink2);
+  font-size: 12px;
+}
+
+.uploadName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uploadRemove {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mut);
+  cursor: pointer;
+}
+
 .messageActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.attachBtn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-small);
+  background: var(--bg);
+  color: var(--ink2);
+  cursor: pointer;
+}
+
+.attachBtn:hover {
+  color: var(--ink);
 }
 
 .modes {
@@ -424,13 +1135,14 @@ a.checkName:hover {
   padding: 2px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-button);
+  background: var(--bg);
 }
 
 .mode {
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: calc(var(--radius-button) - 2px);
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
@@ -444,10 +1156,153 @@ a.checkName:hover {
   flex: 1;
   min-width: 140px;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
-/* The receipt */
+/* Quiet card footer --------------------------------------------------------------------------------------------- */
+
+.cardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.footLeft,
+.footRight {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.footBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--ink2);
+  font: 500 12.5px var(--font-sans);
+  cursor: pointer;
+}
+
+.footBtn:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.footBtnOn {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.footBtnDanger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+  color: var(--bad);
+}
+
+.footCount {
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--mut);
+  font: var(--type-mono-meta);
+}
+
+.moreWrap {
+  position: relative;
+}
+
+.iconBtn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.iconBtn:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.moreMenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 176px;
+  padding: 4px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+  box-shadow: var(--shadow-toast);
+}
+
+.moreItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--ink);
+  font: 500 13px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.moreItem:hover {
+  background: var(--sel);
+}
+
+/* Modal copy ---------------------------------------------------------------------------------------------------- */
+
+.modalTitle {
+  margin: 0;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.modalBody {
+  margin: 8px 0 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.dangerBtn {
+  background: var(--bad);
+  color: var(--sf);
+}
+
+.dangerBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bad) 88%, var(--ink));
+}
+
+/* Receipt & folded answer --------------------------------------------------------------------------------------- */
 
 .receiptHead {
   display: flex;
@@ -517,8 +1372,6 @@ a.checkName:hover {
   border-radius: var(--radius-button);
 }
 
-/* T3 Code's whole answer under the receipt: a quiet word that opens it, then the answer with a rule at its side. */
-
 .answerPart {
   display: flex;
   flex-direction: column;
@@ -560,7 +1413,6 @@ a.checkName:hover {
   overflow-wrap: anywhere;
 }
 
-/* “The rest is in T3 Code”: a link to its thread. */
 .answerRest {
   align-self: flex-start;
   border-radius: var(--radius-tag-large);
@@ -579,4 +1431,68 @@ a.checkName:hover {
 .answerRest:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+/* Motion & narrow phone widths ---------------------------------------------------------------------------------- */
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveDot[data-tone="live"],
+  .check[data-tone="live"] .checkDot,
+  .helperPulse {
+    animation: none;
+  }
+}
+
+@container job-card (max-width: 420px) {
+  .cardGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .markCell {
+    display: none;
+  }
+
+  .cardHead {
+    padding: 10px 12px;
+  }
+
+  .headMeta {
+    margin-left: 0;
+  }
+
+  .queueRow {
+    flex-wrap: wrap;
+  }
+
+  .helperRow {
+    flex-wrap: wrap;
+  }
+
+  .footBtn,
+  .iconBtn,
+  .openLink,
+  .queueBtn,
+  .queueIconBtn {
+    min-height: 40px;
+  }
+
+  .cardFoot {
+    flex-wrap: wrap;
+    padding: 4px 8px;
+    gap: 2px 4px;
+  }
+
+  .footBtn {
+    padding: 0 7px;
+  }
 }

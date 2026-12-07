@@ -1268,3 +1268,139 @@ describe('the plan stop and its go-ahead guard', () => {
     await a.end();
   });
 });
+
+describe('live job controls (queue, model switch, activity, restart, stop)', () => {
+  it('queues, edits, promotes and cancels follow-ups, switches model, reads activity and stops a running job', async () => {
+    const threadId = await launch('Improve the handoff card');
+    t3.step(threadId, { type: 'file_change', text: 'apps/web/src/Handoff.tsx' });
+    await pass();
+    const { cookie } = await sessionFor(t.services, IDS.mara);
+    const call = async <B>(
+      ep: { method: string; base: string; path: string },
+      payload?: B,
+      extraParams: Record<string, string> = {},
+    ) =>
+      t.api.inject({
+        method: ep.method as 'GET' | 'POST',
+        url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq', conversationId: IDS.dmDusty, ...extraParams })}`,
+        headers: { cookie },
+        ...(payload !== undefined ? { payload } : {}),
+      });
+
+    // Queue a follow-up message without wiping the running turn's steps.
+    const queuedRes = await call(api.conversations.handoffSend, {
+      handoffId: threadId,
+      text: 'Also test dark mode',
+      mode: 'queue',
+    });
+    expect(queuedRes.statusCode).toBe(200);
+    const queuedBody = queuedRes.json() as {
+      handoffs: { id: string; queued?: { id: string; text: string }[] }[];
+    };
+    const queuedItem = queuedBody.handoffs.find((h) => h.id === threadId)?.queued?.[0];
+    expect(queuedItem?.text).toBe('Also test dark mode');
+    if (!queuedItem) throw new Error('expected queued item');
+
+    // Edit the queued message.
+    const editRes = await call(api.conversations.handoffQueue, {
+      handoffId: threadId,
+      action: 'edit',
+      queuedRunId: queuedItem.id,
+      text: 'Check both light and dark mode',
+    });
+    expect(editRes.statusCode).toBe(200);
+    expect(
+      (editRes.json() as { handoffs: { id: string; queued?: { text: string }[] }[] }).handoffs.find(
+        (h) => h.id === threadId,
+      )?.queued?.[0]?.text,
+    ).toBe('Check both light and dark mode');
+
+    // Read remote activity + queue through the box.
+    const actRes = await call(api.conversations.handoffActivity, undefined, { handoffId: threadId });
+    expect(actRes.statusCode).toBe(200);
+    expect(actRes.json()).toMatchObject({
+      handoffId: threadId,
+      queued: [expect.objectContaining({ text: 'Check both light and dark mode' })],
+    });
+
+    // Promote the queued message to steer now, then queue another and cancel it.
+    const promoteRes = await call(api.conversations.handoffQueue, {
+      handoffId: threadId,
+      action: 'promote',
+      queuedRunId: queuedItem.id,
+    });
+    expect(promoteRes.statusCode).toBe(200);
+    expect(t3.calls.filter((c) => c.name === 't3_queue').at(-2)?.args).toMatchObject({
+      action: 'promote_to_steer',
+      queuedRunId: queuedItem.id,
+    });
+
+    const q2Res = await call(api.conversations.handoffSend, {
+      handoffId: threadId,
+      text: 'Temporary note',
+      mode: 'queue',
+    });
+    const q2Id = (q2Res.json() as { handoffs: { id: string; queued?: { id: string }[] }[] }).handoffs.find(
+      (h) => h.id === threadId,
+    )?.queued?.[0]?.id;
+    if (!q2Id) throw new Error('expected second queued item id');
+    const cancelRes = await call(api.conversations.handoffQueue, {
+      handoffId: threadId,
+      action: 'cancel',
+      queuedRunId: q2Id,
+    });
+    expect(cancelRes.statusCode).toBe(200);
+    expect(
+      (cancelRes.json() as { handoffs: { id: string; queued?: unknown[] }[] }).handoffs.find(
+        (h) => h.id === threadId,
+      )?.queued,
+    ).toEqual([]);
+
+    // Switch AI model live via t3_thread_configure.
+    const cfgRes = await call(api.conversations.handoffConfigure, {
+      handoffId: threadId,
+      ai: { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh', fast: null },
+    });
+    expect(cfgRes.statusCode).toBe(200);
+    expect(
+      (cfgRes.json() as { handoffs: { id: string; program: string | null }[] }).handoffs.find(
+        (h) => h.id === threadId,
+      )?.program,
+    ).toBe('Claude · claude-opus-5-5');
+    expect(t3.calls.filter((c) => c.name === 't3_thread_configure').at(-1)?.args).toMatchObject({
+      threadId,
+      modelSelection: {
+        instanceId: 'claudeAgent',
+        model: 'claude-opus-5-5',
+        options: { effort: 'xhigh' },
+      },
+    });
+
+    // Restart turn via mode: 'restart'.
+    const restartRes = await call(api.conversations.handoffSend, {
+      handoffId: threadId,
+      text: 'Start over with a simpler layout.',
+      mode: 'restart',
+    });
+    expect(restartRes.statusCode).toBe(200);
+    expect(t3.calls.filter((c) => c.name === 't3_thread_send').at(-1)?.args).toMatchObject({
+      threadId,
+      mode: 'restart',
+    });
+
+    // Stop the running job via t3_thread_interrupt.
+    const stopRes = await call(api.conversations.handoffStop, {
+      handoffId: threadId,
+      reason: 'Wrong direction',
+    });
+    expect(stopRes.statusCode).toBe(200);
+    expect(t3.calls.filter((c) => c.name === 't3_thread_interrupt').at(-1)?.args).toMatchObject({
+      threadId,
+      stop: true,
+      reason: 'Wrong direction',
+    });
+    expect((await watchOf(threadId))?.status).toBe('interrupted');
+    expect((await watchOf(threadId))?.state).toBe('idle');
+    for (const w of await wakes()) await done(w.id);
+  });
+});

@@ -10,11 +10,15 @@ import {
   jobChanges,
   jobChecks,
   jobHandoffs,
+  jobHelpers,
   jobNotice,
   jobPlan,
+  jobPlanWait,
   jobPullRequest,
-  jobQuestion,
+  jobQuestions,
+  jobQueue,
   jobReceipt,
+  jobTouchedFiles,
 } from '@whombat/client';
 import type { Handoff } from '@whombat/core';
 
@@ -26,16 +30,31 @@ export const threadJob = (handoffs: readonly Handoff[], rootId: string): Handoff
   jobHandoffs(handoffs, rootId).at(-1) ?? null;
 
 /** The panel's parts, in the order they show; empty when the box gave none (the panel then isn't drawn). */
-export type JobPart = 'receipt' | 'question' | 'plan' | 'pullRequest' | 'changes' | 'checks' | 'message';
+export type JobPart =
+  | 'receipt'
+  | 'helpers'
+  | 'planWait'
+  | 'question'
+  | 'plan'
+  | 'touched'
+  | 'pullRequest'
+  | 'changes'
+  | 'checks'
+  | 'queue'
+  | 'message';
 
 export function jobParts(h: Handoff): JobPart[] {
   const parts: JobPart[] = [];
   if (jobReceipt(h)) parts.push('receipt');
-  if (jobQuestion(h)) parts.push('question');
+  if (h.state !== 'ended' && jobHelpers(h, Date.now())) parts.push('helpers');
+  if (h.state !== 'ended' && jobPlanWait(h)) parts.push('planWait');
+  if (jobQuestions(h)) parts.push('question');
   if (jobPlan(h)) parts.push('plan');
+  if (!jobChanges(h, PHONE_FILES) && jobTouchedFiles(h, PHONE_FILES)) parts.push('touched');
   if (jobPullRequest(h)) parts.push('pullRequest');
   if (jobChanges(h, PHONE_FILES)) parts.push('changes');
   if (jobChecks(h)) parts.push('checks');
+  if (h.state !== 'ended' && jobQueue(h)) parts.push('queue');
   if (jobCanMessage(h)) parts.push('message');
   return parts;
 }

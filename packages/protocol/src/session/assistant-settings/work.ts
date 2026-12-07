@@ -128,8 +128,12 @@ export const WORK_SETTINGS = {
 
   'conversations.bootstrap': NONE,
   'conversations.get': NONE,
+  'conversations.handoffActivity': NONE,
   'conversations.handoffAnswer': NONE,
+  'conversations.handoffConfigure': NONE,
+  'conversations.handoffQueue': NONE,
   'conversations.handoffSend': NONE,
+  'conversations.handoffStop': NONE,
   'conversations.handoffs': NONE,
   'conversations.list': NONE,
   'conversations.markRead': NONE,

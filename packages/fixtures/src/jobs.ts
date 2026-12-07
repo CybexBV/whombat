@@ -41,9 +41,19 @@ export type JobFixture = Pick<
   | 'changes'
   | 'checks'
   | 'question'
+  | 'questions'
   | 'pullRequest'
   | 'receipt'
   | 'answer'
+  | 'project'
+  | 'branch'
+  | 'finishLine'
+  | 'said'
+  | 'helpers'
+  | 'touchedFiles'
+  | 'queued'
+  | 'planWaiting'
+  | 'itemCount'
 >;
 
 const PR_URL = 'https://github.com/burrow-hq/whombat/pull/48';
@@ -188,42 +198,132 @@ export function jobFixture(state: JobFixtureState, nowMs: number, minutesAgo = 1
     changes: null,
     checks: null,
     question: null,
+    questions: [],
     pullRequest: null,
     receipt: null,
     answer: null,
+    project: 'Whombat',
+    branch: 'fix/backup-list',
+    finishLine: 'beta',
+    said: null,
+    helpers: [],
+    touchedFiles: [],
+    queued: [],
+    planWaiting: false,
+    itemCount: 12,
   };
   switch (state) {
     case 'reading':
-      return { ...base, stage: 'reading', stages: track('reading', start, nowMs) };
+      return {
+        ...base,
+        stage: 'reading',
+        stages: track('reading', start, nowMs),
+        said: 'Tracing where the backup list reads finished runs before touching the query.',
+        itemCount: 5,
+      };
     case 'plan':
       return {
         ...base,
         stage: 'plan',
         stages: track('plan', start, nowMs),
         plan: plan(0).map((s) => ({ ...s, state: 'next' })),
+        said: 'Drafted a four-step plan to include running backups without breaking older boxes.',
+        planWaiting: true,
+        itemCount: 8,
       };
     case 'editing':
-      return { ...base, stage: 'editing', stages: track('editing', start, nowMs), plan: plan(1) };
+      return {
+        ...base,
+        stage: 'editing',
+        stages: track('editing', start, nowMs),
+        plan: plan(1),
+        said: 'Updated the server query. Two helpers are checking mobile layout and unit tests in parallel.',
+        helpers: [
+          {
+            id: 'thread:helper-1',
+            title: 'Check mobile backup screen',
+            kind: 'subagent',
+            provider: 'claudeAgent',
+            model: 'claude-sonnet-5-5',
+            state: 'working',
+            step: 'Reading the code',
+            since: new Date(nowMs - 42_000).toISOString(),
+            endedAt: null,
+            url: 'http://thetitan:3773/env-1/thread%3Ahelper-1',
+          },
+          {
+            id: 'thread:helper-2',
+            title: 'Verify empty-list tests',
+            kind: 'subagent',
+            provider: 'codex',
+            model: 'gpt-6.1-sol',
+            state: 'working',
+            step: 'Running the tests',
+            since: new Date(nowMs - 38_000).toISOString(),
+            endedAt: null,
+            url: 'http://thetitan:3773/env-1/thread%3Ahelper-2',
+          },
+          {
+            id: 'thread:helper-3',
+            title: 'Audit backup list tokens',
+            kind: 'subagent',
+            provider: 'antigravity',
+            model: 'gemini-4-neon',
+            state: 'done',
+            step: 'Checked both themes',
+            since: new Date(nowMs - 70_000).toISOString(),
+            endedAt: new Date(nowMs - 51_000).toISOString(),
+            url: 'http://thetitan:3773/env-1/thread%3Ahelper-3',
+          },
+        ],
+        touchedFiles: [
+          { path: 'apps/server/src/backups/list.ts', edits: 2, additions: 42, deletions: 8 },
+          { path: 'apps/web/src/features/backups/BackupList.tsx', edits: 1, additions: 26, deletions: 4 },
+        ],
+        queued: [
+          {
+            id: 'run:queued:1',
+            text: 'Also check dark mode contrast on mobile before opening the PR.',
+            at: new Date(nowMs - 25_000).toISOString(),
+          },
+        ],
+        itemCount: 14,
+      };
     case 'tests':
-      return { ...base, stage: 'tests', stages: track('tests', start, nowMs), plan: plan(2) };
-    case 'question':
+      return {
+        ...base,
+        stage: 'tests',
+        stages: track('tests', start, nowMs),
+        plan: plan(2),
+        said: 'Changes are in place. Running the backup test suite now.',
+        touchedFiles: [
+          { path: 'apps/server/src/backups/list.ts', edits: 3, additions: 88, deletions: 12 },
+          { path: 'apps/web/src/features/backups/BackupList.tsx', edits: 2, additions: 142, deletions: 31 },
+          { path: 'apps/server/src/backups/list.test.ts', edits: 1, additions: 64, deletions: 0 },
+        ],
+        itemCount: 19,
+      };
+    case 'question': {
+      const q = {
+        requestId: 'req-fixture-1',
+        questionId: 'fallback',
+        text: 'Keep the old list as a fallback?',
+        options: [
+          { label: 'Yes, keep it', description: 'Show the old list when the new one fails' },
+          { label: 'No, remove it', description: null },
+        ],
+        multiSelect: false,
+      };
       return {
         ...base,
         state: 'asked',
         stages: track('editing', start, nowMs),
         plan: plan(1),
         asks: 'Keep the old list as a fallback?',
-        question: {
-          requestId: 'req-fixture-1',
-          questionId: 'fallback',
-          text: 'Keep the old list as a fallback?',
-          options: [
-            { label: 'Yes, keep it', description: 'Show the old list when the new one fails' },
-            { label: 'No, remove it', description: null },
-          ],
-          multiSelect: false,
-        },
+        question: q,
+        questions: [q],
       };
+    }
     case 'needs_ok':
       return {
         ...base,

@@ -22,6 +22,8 @@ const SAME_IN_DUTCH = new Set([
   // How a coding prompt works: the coding agents' own words, in English in every language.
   'Swarm',
   'Subagents',
+  'Helpers',
+  '→ Main',
   'Feedback',
   'Details',
   'Plan',

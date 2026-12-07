@@ -20,7 +20,15 @@ import {
 } from '../read/views';
 import type { Services } from '../services';
 import { conversationHandoffs } from '../t3code/handoffs';
-import { answerJob, answerJobReport, messageJob } from '../t3code/job';
+import {
+  activityJob,
+  answerJob,
+  answerJobReport,
+  configureJob,
+  messageJob,
+  queueJob,
+  stopJob,
+} from '../t3code/job';
 import { commitAs } from './burrows';
 import { route } from './define';
 
@@ -101,7 +109,7 @@ export const conversationRoutes = [
     };
   }),
 
-  // The person answers a job's question or sends it a message (t3code.md T3-38, T3-39).
+  // The person's live actions on a T3 Code job (answer, message/attach, stop, queue, model switch, activity).
   route(api.conversations.handoffAnswer, async ({ access, params, body, services }) =>
     answerJob(
       services,
@@ -116,6 +124,38 @@ export const conversationRoutes = [
       { burrowId: access.burrow.id, principal: access.principal },
       params.conversationId,
       body,
+    ),
+  ),
+  route(api.conversations.handoffStop, async ({ access, params, body, services }) =>
+    stopJob(
+      services,
+      { burrowId: access.burrow.id, principal: access.principal },
+      params.conversationId,
+      body,
+    ),
+  ),
+  route(api.conversations.handoffQueue, async ({ access, params, body, services }) =>
+    queueJob(
+      services,
+      { burrowId: access.burrow.id, principal: access.principal },
+      params.conversationId,
+      body,
+    ),
+  ),
+  route(api.conversations.handoffConfigure, async ({ access, params, body, services }) =>
+    configureJob(
+      services,
+      { burrowId: access.burrow.id, principal: access.principal },
+      params.conversationId,
+      body,
+    ),
+  ),
+  route(api.conversations.handoffActivity, async ({ access, params, services }) =>
+    activityJob(
+      services,
+      { burrowId: access.burrow.id, principal: access.principal },
+      params.conversationId,
+      params.handoffId,
     ),
   ),
 

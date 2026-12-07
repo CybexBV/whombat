@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activityItemsOf,
   HANDOFF_ENDED_SHOWN_MS,
   type HandoffRow,
   handoffOf,
@@ -180,5 +181,65 @@ describe('a watch as the person sees it', () => {
     const long = new Date(now.getTime() - HANDOFF_ENDED_SHOWN_MS - 1);
     expect(handoffOf(row({ state: 'idle', status: 'completed', runEndedAt: long }), now)).toBeNull();
     expect(handoffOf(row({ state: 'idle' }), now)).toBeNull();
+  });
+
+  it('exposes project, finish line, planWaiting and live activity items (redacted for members)', () => {
+    const waiting = handoffOf(
+      row({
+        finishLine: 'beta',
+        goAheadSince: new Date('2026-11-03T09:58:00Z'),
+        repo: 'acme/whombat',
+        items: 14,
+      }),
+      now,
+    );
+    expect(waiting).toMatchObject({
+      project: 'whombat',
+      finishLine: 'beta',
+      planWaiting: true,
+      itemCount: 14,
+    });
+    const body = {
+      items: [
+        {
+          itemId: 'i1',
+          position: 0,
+          type: 'user_message',
+          status: 'completed',
+          text: 'Ship the fix',
+          createdBy: 'user',
+        },
+        {
+          itemId: 'i2',
+          position: 1,
+          type: 'file_change',
+          status: 'completed',
+          text: 'apps/web/src/Secret.tsx',
+        },
+        {
+          itemId: 'i3',
+          position: 2,
+          type: 'command_execution',
+          status: 'running',
+          text: '$ pnpm test --secret',
+        },
+        { itemId: 'i4', position: 3, type: 'assistant_message', status: 'completed', text: 'Working on it.' },
+      ],
+    };
+    const owner = activityItemsOf(body, false);
+    expect(owner.map((x) => [x.kind, x.text, x.status])).toEqual([
+      ['message', 'Ship the fix', 'done'],
+      ['file', 'Changing Secret.tsx', 'done'],
+      ['command', 'Running the tests', 'running'],
+      ['message', 'Working on it.', 'done'],
+    ]);
+    expect(owner[2]?.detail).toBe('pnpm test --secret');
+    const member = activityItemsOf(body, true);
+    expect(member.map((x) => [x.kind, x.text, x.detail])).toEqual([
+      ['message', 'Sent a message', null],
+      ['file', 'Changing a file', null],
+      ['command', 'Running the tests', null],
+      ['message', 'Wrote an update', null],
+    ]);
   });
 });

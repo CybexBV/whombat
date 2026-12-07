@@ -1303,16 +1303,114 @@ export function createChatChannelFixtures(
     }
     if (route === `GET /conversations/${conversation.id}/handoffs`)
       return json({ conversationId: conversation.id, handoffs: handoffs() });
-    // A job's question answered or a message sent from the job (job-view.md): the job goes back to work.
+    // Remote live activity for a handoff (usable away from LAN).
+    const actMatch = new RegExp(`^/conversations/${conversation.id}/handoffs/([^/]+)/activity$`).exec(rest);
+    if (actMatch && req.method === 'GET') {
+      const id = decodeURIComponent(actMatch[1] ?? '');
+      const h = handoffs().find((x) => x.id === id);
+      if (!h) return json({ error: { code: 'not_found', message: 'Job not found.' } }, 404);
+      const items = [
+        ...(h.said
+          ? [
+              {
+                id: `${h.id}:said`,
+                position: 0,
+                kind: 'message' as const,
+                text: h.said,
+                detail: null,
+                status: 'done' as const,
+                at: h.since,
+                by: 'agent' as const,
+              },
+            ]
+          : []),
+        ...h.steps.map((s, i) => ({
+          id: `${h.id}:step:${i}`,
+          position: i + 1,
+          kind: 'other' as const,
+          text: s.text,
+          detail: s.detail,
+          status: s.done ? ('done' as const) : ('running' as const),
+          at: h.since,
+          by: 'agent' as const,
+        })),
+      ];
+      return json({
+        handoffId: h.id,
+        title: h.title,
+        items,
+        queued: h.queued ?? [],
+        total: h.itemCount ?? items.length,
+      });
+    }
+    // A job's question answered, message sent, stopped, queue updated or model switched.
     if (
       route === `POST /conversations/${conversation.id}/handoffs/answer` ||
-      route === `POST /conversations/${conversation.id}/handoffs/send`
+      route === `POST /conversations/${conversation.id}/handoffs/send` ||
+      route === `POST /conversations/${conversation.id}/handoffs/stop` ||
+      route === `POST /conversations/${conversation.id}/handoffs/queue` ||
+      route === `POST /conversations/${conversation.id}/handoffs/configure`
     ) {
-      const { handoffId } = await body<{ handoffId: string }>(req);
+      const payload = await body<Record<string, unknown>>(req);
+      const handoffId = String(payload.handoffId ?? '');
       const at = code.handoffs.findIndex((h) => h.id === handoffId);
       const was = code.handoffs[at];
       if (!was) return json({ code: 'not_found', message: 'Job not found.' }, 404);
-      if (was.state === 'asked') code.handoffs[at] = { ...was, state: 'working', asks: null, question: null };
+      if (route.endsWith('/answer')) {
+        code.handoffs[at] = { ...was, state: 'working', asks: null, question: null, questions: [] };
+      } else if (route.endsWith('/send')) {
+        const mode = String(payload.mode ?? 'steer');
+        const text = String(payload.text ?? '').trim();
+        if (mode === 'queue') {
+          const next = [
+            ...(was.queued ?? []),
+            { id: `q_${clock()}`, text, at: new Date(clock()).toISOString() },
+          ];
+          code.handoffs[at] = { ...was, planWaiting: false, queued: next };
+        } else {
+          code.handoffs[at] = {
+            ...was,
+            state: 'working',
+            asks: null,
+            question: null,
+            questions: [],
+            planWaiting: false,
+          };
+        }
+      } else if (route.endsWith('/stop')) {
+        code.handoffs[at] = {
+          ...was,
+          state: 'ended',
+          outcome: 'stopped',
+          endedAt: new Date(clock()).toISOString(),
+          asks: null,
+          question: null,
+          questions: [],
+          queued: [],
+          planWaiting: false,
+        };
+      } else if (route.endsWith('/queue')) {
+        const action = String(payload.action ?? '');
+        const queuedRunId = String(payload.queuedRunId ?? '');
+        const list = was.queued ?? [];
+        const next =
+          action === 'edit'
+            ? list.map((q) => (q.id === queuedRunId ? { ...q, text: String(payload.text ?? q.text) } : q))
+            : list.filter((q) => q.id !== queuedRunId);
+        code.handoffs[at] = { ...was, queued: next };
+      } else if (route.endsWith('/configure')) {
+        const ai = (payload.ai ?? {}) as { provider?: string; model?: string };
+        const names: Record<string, string> = {
+          claudeAgent: 'Claude',
+          codex: 'Codex',
+          antigravity: 'Antigravity',
+          muse: 'Muse',
+        };
+        const program = [ai.provider ? (names[ai.provider] ?? ai.provider) : null, ai.model]
+          .filter(Boolean)
+          .join(' · ');
+        code.handoffs[at] = { ...was, program: program || was.program };
+      }
       return json({ conversationId: conversation.id, handoffs: handoffs() });
     }
     if (route === 'GET /chats/unread') {
@@ -1453,8 +1551,8 @@ export function createChatChannelFixtures(
       return json({ councilId, stage: next.stage });
     }
 
-    // The AI chosen on a checklist, from the council's fixture models.
-    if (route === 'GET /delegations/models' && (options.delegation || options.council))
+    // The AI chosen on a checklist or live T3 Code job, from the council's fixture models.
+    if (route === 'GET /delegations/models' && (options.delegation || options.council || options.code))
       return json({ options: COUNCIL_PROVIDER_OPTIONS, t3: 'ready' });
     if (route === 'POST /delegations/ai' && (options.delegation || options.council)) {
       const sent = await body<{ delegationId: string; taskId?: string; ai: DelegationAiChoice | null }>(req);
