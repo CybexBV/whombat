@@ -4,7 +4,8 @@
  * rest come from whoever answers the call. The apps say each in plain words from their catalogs.
  */
 import { z } from 'zod';
-import { Timestamp } from './common.js';
+import { DeviceId, Name, Timestamp, ValueId } from './common.js';
+import { RequestId, ValueRange } from './control.js';
 import { HomeApiVersion, WhoMustUpdate } from './version.js';
 
 export const HOME_ERROR_CODES = [
@@ -25,13 +26,20 @@ export const HOME_ERROR_CODES = [
   'too_big',
   'import_source',
   'wrong_recovery_code',
+  'paused',
+  'out_of_range',
+  'not_controllable',
+  'not_confirmed',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
   /** No Home box is paired with this Whombat. */
   z.object({ code: z.literal('not_paired') }),
-  /** The Home box doesn't answer; `since` is when it last did. The apps keep showing what they had, as of then. */
-  z.object({ code: z.literal('unreachable'), since: Timestamp }),
+  /**
+   * The Home box doesn't answer; `since` is when it last did. The apps keep showing what they had, as of then. From 1.2,
+   * with `device`: the Home box answers, but that device doesn't (a control was not sent, or got no answer at all).
+   */
+  z.object({ code: z.literal('unreachable'), since: Timestamp, device: DeviceId.optional() }),
   z.object({ code: z.literal('unsupported_version'), homeBox: HomeApiVersion, whoMustUpdate: WhoMustUpdate }),
   /** The answering side doesn't have this call (it speaks an older minor). */
   z.object({ code: z.literal('unknown_call'), call: z.string().max(64) }),
@@ -79,6 +87,25 @@ export const HomeError = z.discriminatedUnion('code', [
   }),
   /** Restoring a backup: the recovery code doesn't open it (or the backup is damaged); nothing was changed. */
   z.object({ code: z.literal('wrong_recovery_code') }),
+  /* From 1.2: control. */
+  /** An owner paused control: nothing was sent. `since` and `by` say when and who. */
+  z.object({ code: z.literal('paused'), since: Timestamp, by: Name.nullable() }),
+  /** The value doesn't fit what may be set (outside min and max, off a step, not one of the states); nothing was sent. */
+  z.object({ code: z.literal('out_of_range'), value: ValueId, range: ValueRange }),
+  /**
+   * Nothing was sent: the value is only read (`read_only`), this screen shows no widget for it (`not_on_this_screen`),
+   * or it is a door or gate and the screen is locked (`unlock_first`).
+   */
+  z.object({
+    code: z.literal('not_controllable'),
+    value: ValueId,
+    why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first']),
+  }),
+  /**
+   * It was sent at `sentAt` and the device didn't report it back in time. It may still: a live message with this
+   * request and `confirmed: true` says so. The apps show the value as the device reports it, never as wanted.
+   */
+  z.object({ code: z.literal('not_confirmed'), request: RequestId, value: ValueId, sentAt: Timestamp }),
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

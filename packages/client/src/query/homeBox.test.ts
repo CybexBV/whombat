@@ -52,6 +52,19 @@ describe('applyHomeBoxMessage — live cache patching and unpair cleanup', () =>
     expect(qc.getQueryData(homeBoxQueryKey('settings'))).toBeUndefined();
   });
 
+  it('shows everyone when an owner pauses control (Home API 1.2)', async () => {
+    const api = fakeHomeBoxApi(createFakeHomeBox({ world: 'paired', now: () => new Date(AT) }));
+    const qc = new QueryClient();
+    qc.setQueryData(homeBoxQueryKey('overview'), await api.call('overview', {}));
+    const pause = { kind: 'control', paused: true, since: AT, by: 'Mara Okafor' };
+    expect(applyHomeBoxMessage(qc, pause)).toBe(true);
+    expect(qc.getQueryData<Overview>(homeBoxQueryKey('overview'))?.pause).toEqual({
+      paused: true,
+      since: AT,
+      by: 'Mara Okafor',
+    });
+  });
+
   it('patches link unreachable in place without discarding cached Home values', async () => {
     const qc = new QueryClient();
     const box = createFakeHomeBox({ world: 'paired', now: () => new Date(AT) });

@@ -768,7 +768,9 @@ export function homeShadowWeekView(week: ShadowWeek, o: HomeViewOptions = {}): H
       ? fill(w.passedLine, { from: shortDate(week.passed.from, o), to: shortDate(week.passed.to, o) })
       : week.verdict === 'running'
         ? w.runningLine(week.cleanInARow, { days: week.needs.days })
-        : w.notStartedLine;
+        : week.verdict === 'superseded'
+          ? w.supersededLine
+          : w.notStartedLine;
   return {
     verdict: week.verdict,
     verdictText: w.verdict[week.verdict],
