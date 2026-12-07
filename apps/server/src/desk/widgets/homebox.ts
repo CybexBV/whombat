@@ -22,14 +22,17 @@ import {
   DevicesList,
   HOME_API,
   HOME_WIDGET_VIEWS,
-  type HomeAnswer,
   type HomeCall,
-  type HomeError,
+  type HomeError as HomeErrorV1,
   type HomeWidgetView,
   type Lang,
   Overview,
   parseHomeWidgetRef,
 } from '@whombat/home-api';
+import type { HomeError as HomeErrorV2 } from '@whombat/home-api/v2';
+
+export type HomeboxError = HomeErrorV1 | HomeErrorV2;
+
 import { type ServerMessageKey, tServer } from '../../i18n/catalog';
 import { DESK } from '../../i18n/messages/desk';
 import type { SessionPrincipal } from '../../managed/trust';
@@ -38,21 +41,32 @@ import { clockIn } from './own';
 import type { Resolved } from './types';
 
 /** What the Home box answered for one widget: its view now, or why it has none. */
-export type HomeboxAnswer = { ok: true; view: HomeWidgetView } | { ok: false; error: HomeError };
+export type HomeboxAnswer = { ok: true; view: HomeWidgetView } | { ok: false; error: HomeboxError };
 
-/** The paired Home box as screens use it (`HomeBoxService`). */
+/** The linked Home box as screens use it (`HomeBoxService`). */
 export interface HomeboxPort {
   isPaired(): boolean;
   /** A widget's view now, asked as one of Whombat's screens. */
   screenWidget(ref: string, lang: Lang): Promise<HomeboxAnswer>;
-  /** A call as the person asks it in the Home section, for Add a widget's rooms and doors. */
-  handleCall(
+  /** Home API 2 assistant read over a link with the `agents` job, for Add a widget's rooms and doors. */
+  agentAsk?(
+    call: 'overview' | 'devices',
+    input: unknown,
+    lang: Lang,
+    options?: { deadlineMs?: number },
+  ): Promise<{ ok: true; output: unknown } | { ok: false; error: unknown }>;
+  /** Legacy 1.x fallback for tests that mock `handleCall`. */
+  handleCall?(
     principal: SessionPrincipal,
     call: HomeCall,
     options?: { deadlineMs?: number },
-  ): Promise<HomeAnswer>;
+  ): Promise<{ ok: true; output: unknown } | { ok: false; error: unknown }>;
   /** Once the Home box is unpaired, by the owner who unpaired it; returns what stops listening. */
   onUnpaired?(listener: (by: SessionPrincipal) => Promise<void>): () => void;
+  /** Home API 2: when Whombat loses its last link with the `screens` job (unlinked or job turned off). */
+  onScreensLost?(listener: (principalId: string) => Promise<void>): () => void;
+  /** Home API 2: when a screens-enabled link receives a live message from the Home box. */
+  onScreenLive?(listener: (box: string, message: { kind: string }) => void): () => void;
 }
 
 /** A layout without its Home widgets (unpairing takes them away); null when it has none. */
@@ -74,7 +88,7 @@ export function withoutHomeboxWidgets(layout: DeskLayout): DeskLayout | null {
 /** A widget's last view and, when the last ask failed, why: a view kept from before shows with when it was read. */
 export interface HomeboxKept {
   view: HomeWidgetView | null;
-  error: HomeError | null;
+  error: HomeboxError | null;
 }
 
 /** A Home widget's view is read again after this, or at once when the Home box says something changed. */
@@ -376,9 +390,11 @@ export function homeboxView(id: string, v: HomeWidgetView, w: HomeboxWords): Des
 }
 
 /** Why a widget has nothing to show, in the screen's words. */
-function homeboxProblem(error: HomeError, locale?: string | null): string {
+function homeboxProblem(error: HomeboxError, locale?: string | null): string {
   switch (error.code) {
     case 'not_paired':
+    case 'not_linked':
+    case 'job_off':
       return say(locale, 'notPaired');
     case 'not_found':
       return say(locale, 'gone');
@@ -491,18 +507,25 @@ export function homeboxGroupFor(refs: readonly string[], locale?: string | null)
 }
 
 /**
- * The room and the door a new Room, Climate and Door widget start with, asked as the person (what they may see in the
- * Home section): the home's rooms and its devices, a door being the first contact. Either may be unknown.
+ * The room and the door a new Room, Climate and Door widget start with, asked over an assistant-enabled link when
+ * available (`agentAsk`): the home's rooms and its devices, a door being the first contact. Either may be unknown.
  */
 export async function homeboxTargets(
   port: HomeboxPort,
   principal: SessionPrincipal,
   lang: Lang,
 ): Promise<{ room: string | null; door: string | null }> {
-  const ask = (call: 'overview' | 'devices', input: unknown) =>
-    port
-      .handleCall(principal, { api: HOME_API, lang, call, input }, { deadlineMs: HOMEBOX_ASK_MS })
-      .catch(() => null);
+  const ask = (call: 'overview' | 'devices', input: unknown) => {
+    if (port.agentAsk) {
+      return port.agentAsk(call, input, lang, { deadlineMs: HOMEBOX_ASK_MS }).catch(() => null);
+    }
+    if (port.handleCall) {
+      return port
+        .handleCall(principal, { api: HOME_API, lang, call, input }, { deadlineMs: HOMEBOX_ASK_MS })
+        .catch(() => null);
+    }
+    return Promise.resolve(null);
+  };
   const [overview, devices] = await Promise.all([ask('overview', {}), ask('devices', { limit: 200 })]);
   const rooms = overview?.ok ? Overview.safeParse(overview.output) : null;
   const list = devices?.ok ? DevicesList.safeParse(devices.output) : null;

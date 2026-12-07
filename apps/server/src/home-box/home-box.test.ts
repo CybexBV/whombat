@@ -1,17 +1,34 @@
+/**
+ * Unit tests for Whombat Home API 2 (docs/decisions/home.md):
+ * - Per-Home-box `HomeLinkFile` persistence, 1.x pairing file cleanup on start, max 8 links (`full: boxes`).
+ * - mDNS Home API 2 TXT record parsing (`claimed=yes|no`).
+ * - Version cutover (`unsupported_version` for 1.x), `unknown_call` for Home-box-only calls, `whombatOwner` checks.
+ * - Real letters-tunnel join + `boxes.add` + waiting approval + jobs enforcement (`screens`, `agents`, `backups`, `updates`).
+ * - Tunnel limits (4/session, 16/link), out-of-order reassembly within 8 pieces, repeat/gap close, idle timeout,
+ *   session ownership isolation.
+ * - Cryptographic unreadability and tamper proof: Whombat cannot read or forge a tunnelled Home app request.
+ */
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HOME_API } from '@whombat/home-api';
-import { CALL_EXAMPLES, PAIR_VECTOR, WIDGET_EXAMPLES } from '@whombat/home-api/examples';
-import { cpaceResponderRespond } from '@whombat/protocol/claim';
+import { HOME_API as HOME_API_V1 } from '@whombat/home-api';
+import {
+  HOME_API,
+  HOME_TUNNEL_PIECES_IN_FLIGHT,
+  HOME_TUNNELS_PER_LINK_MAX,
+  HOME_TUNNELS_PER_SESSION_MAX,
+  homeTunnelTopic,
+  type PeerIdString,
+  type TunnelClosedWhy,
+  type TunnelId,
+} from '@whombat/home-api/v2';
+import { WIDGET_EXAMPLES } from '@whombat/home-api/v2/examples';
 import { fingerprint, generateIdentity } from '@whombat/secure-channel';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionPrincipal } from '../managed/trust';
 import { RealtimeBus } from '../realtime/bus';
 import type { Services } from '../services';
-import { deriveHomePairConfirmTags, homePairConfirmEqual, startHomePairInitiator } from './cpace';
 import {
-  type DiscoveredHomeBox,
   decodeDnsName,
   encodeDnsName,
   encodeDnsQuery,
@@ -22,49 +39,53 @@ import {
 import { HomeBoxService } from './service';
 import {
   boxHandleFromFingerprint,
-  deleteHomeBoxPairing,
-  encodeLinkIdentity,
-  homeBoxPairingPath,
-  loadHomeBoxPairing,
-  saveHomeBoxPairing,
+  deleteHomeLinkFile,
+  HOME_BOX_PAIRING_FILENAME,
+  homeLinkFilePath,
+  homeLinksDir,
+  loadAllHomeLinkFiles,
+  loadHomeLinkFile,
+  saveHomeLinkFile,
 } from './store';
-import { type FakeHomeBoxHandle, startFakeHomeBox } from './testing';
-
-const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => Number.parseInt(b, 16));
+import {
+  joinTestHomeBoxByInviteOverPipe,
+  joinTestHomeBoxOverPipe,
+  openTestAppSessionOverPipe,
+  startFakeHomeBoxV2,
+  type TestSealedPipe,
+} from './testing';
 
 async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 15));
   }
   throw new Error(`Condition not met within ${timeoutMs}ms`);
 }
 
-function makeFakeServices(whombatHome: string): {
+function makeFakeServices(
+  whombatHome: string,
+  nowFn: () => Date = () => new Date(),
+): {
   services: Services;
   bus: RealtimeBus;
   frames: Array<{ topic: string; event: unknown }>;
+  logs: Array<{ level: string; args: unknown[] }>;
 } {
   const bus = new RealtimeBus();
   const frames: Array<{ topic: string; event: unknown }> = [];
+  const logs: Array<{ level: string; args: unknown[] }> = [];
   bus.onFrame((f) => frames.push({ topic: f.topic, event: f.event }));
 
   const fakeDb = {
     select: () => ({
-      from: (table: unknown) => {
-        const isBurrows = String(table).includes('burrow') || Object.keys(table as object).includes('slug');
-        const rows = isBurrows
-          ? [{ id: 'bur_test_home' }]
-          : [
-              { id: 'prn_owner', burrowId: 'bur_test_home', kind: 'person', memberAccess: null },
-              { id: 'prn_member', burrowId: 'bur_test_home', kind: 'person', memberAccess: 'talk' },
-            ];
-        const query = Object.assign(Promise.resolve(rows), {
-          where: () => Promise.resolve(rows),
-        });
-        return query;
-      },
+      from: () => ({
+        where: () =>
+          Promise.resolve([
+            { id: 'prn_owner', burrowId: 'bur_test_home', kind: 'person', memberAccess: null },
+          ]),
+      }),
     }),
   };
 
@@ -72,11 +93,16 @@ function makeFakeServices(whombatHome: string): {
     config: { WHOMBAT_HOME: whombatHome },
     db: fakeDb,
     bus,
-    clock: () => new Date(),
-    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    clock: nowFn,
+    log: {
+      info: (...args: unknown[]) => logs.push({ level: 'info', args }),
+      warn: (...args: unknown[]) => logs.push({ level: 'warn', args }),
+      error: (...args: unknown[]) => logs.push({ level: 'error', args }),
+      debug: (...args: unknown[]) => logs.push({ level: 'debug', args }),
+    },
   } as unknown as Services;
 
-  return { services, bus, frames };
+  return { services, bus, frames, logs };
 }
 
 function makeOwnerPrincipal(): SessionPrincipal {
@@ -85,7 +111,7 @@ function makeOwnerPrincipal(): SessionPrincipal {
     publicKey: new Uint8Array(32),
     endpoint: { id: 'end_owner', accountId: 'acc_owner', revokedAt: null },
     account: { id: 'acc_owner', name: 'Mara' },
-    protocolMinor: 104,
+    protocolMinor: 120,
   } as unknown as SessionPrincipal;
 }
 
@@ -94,38 +120,112 @@ function makeMemberPrincipal(): SessionPrincipal {
     peerId: '12D3KooWMemberPeer0000000000000000000000000000000000',
     publicKey: new Uint8Array(32),
     endpoint: { id: 'end_member', accountId: 'acc_member', revokedAt: null },
-    account: { id: 'acc_member', name: 'Bram' },
+    account: { id: 'acc_member', name: 'Teo' },
     member: {
       principalId: 'prn_member',
       burrowId: 'bur_test_home',
       access: 'talk',
       admin: false,
     },
-    protocolMinor: 104,
+    protocolMinor: 120,
   } as unknown as SessionPrincipal;
 }
 
-/** Builds a raw DNS mDNS response packet carrying PTR + SRV + TXT + A records (with compression pointers). */
+/** Builds a `TestSealedPipe` backed directly by `HomeBoxService.handleCall` + `RealtimeBus` (in-process). */
+async function openInProcessTunnelPipe(params: {
+  svc: HomeBoxService;
+  bus: RealtimeBus;
+  principal: SessionPrincipal;
+  sessionId: string;
+  to: { to: 'letters'; box: string } | { to: 'home_box'; box: PeerIdString };
+  onSend?: (seq: number, data: string) => void;
+  transformInbound?: (data: string) => string;
+}): Promise<{ pipe: TestSealedPipe; tunnel: TunnelId }> {
+  const opened = await params.svc.handleCall(
+    params.principal,
+    { api: HOME_API, lang: 'en', call: 'tunnel.open', input: params.to },
+    { sessionId: params.sessionId },
+  );
+  if (!opened.ok) throw new Error(`tunnel.open failed: ${opened.error.code}`);
+  const tunnel = (opened.output as { tunnel: TunnelId }).tunnel;
+  const topic = homeTunnelTopic(tunnel);
+
+  let closed = false;
+  let nextSendSeq = 0;
+  const dataListeners = new Set<(b: Uint8Array) => void>();
+  const closeListeners = new Set<(why: TunnelClosedWhy) => void>();
+  const early: Uint8Array[] = [];
+
+  const off = params.bus.onFrame((frame) => {
+    if (frame.topic !== topic || frame.event.type !== 'homeBox.message') return;
+    const msg = frame.event.message as { kind: string; data?: string; why?: TunnelClosedWhy };
+    if (msg.kind === 'sealed' && typeof msg.data === 'string') {
+      const encoded = params.transformInbound ? params.transformInbound(msg.data) : msg.data;
+      const bytes = new Uint8Array(Buffer.from(encoded, 'base64'));
+      if (dataListeners.size === 0) early.push(bytes);
+      else for (const l of dataListeners) l(bytes);
+    } else if (msg.kind === 'sealed_closed') {
+      if (closed) return;
+      closed = true;
+      off();
+      for (const l of closeListeners) l(msg.why ?? 'closed');
+    }
+  });
+
+  const pipe: TestSealedPipe = {
+    async send(bytes) {
+      if (closed) throw new Error('Pipe closed');
+      const seq = nextSendSeq++;
+      const data = Buffer.from(bytes).toString('base64');
+      params.onSend?.(seq, data);
+      const res = await params.svc.handleCall(
+        params.principal,
+        { api: HOME_API, lang: 'en', call: 'tunnel.send', input: { tunnel, seq, data } },
+        { sessionId: params.sessionId },
+      );
+      if (!res.ok) throw new Error(`tunnel.send failed: ${res.error.code}`);
+    },
+    onData(listener) {
+      dataListeners.add(listener);
+      for (const chunk of early.splice(0)) listener(chunk);
+      return () => dataListeners.delete(listener);
+    },
+    onClose(listener) {
+      closeListeners.add(listener);
+      return () => closeListeners.delete(listener);
+    },
+    async close() {
+      if (closed) return;
+      closed = true;
+      off();
+      await params.svc.handleCall(
+        params.principal,
+        { api: HOME_API, lang: 'en', call: 'tunnel.close', input: { tunnel } },
+        { sessionId: params.sessionId },
+      );
+    },
+  };
+  return { pipe, tunnel };
+}
+
 function buildMdnsResponsePacket(params: {
   instance: string;
   host: string;
   ip: string;
   port: number;
   txt: string[];
-  ttl?: number;
 }): Buffer {
-  const ttl = params.ttl ?? 120;
   const header = Buffer.alloc(12);
   header.writeUInt16BE(0, 0);
-  header.writeUInt16BE(0x8400, 2); // QR=1, AA=1
+  header.writeUInt16BE(0x8400, 2);
   header.writeUInt16BE(0, 4);
-  header.writeUInt16BE(4, 6); // 4 answers
+  header.writeUInt16BE(4, 6);
 
   const rr = (name: Buffer, type: number, rdata: Buffer) => {
     const meta = Buffer.alloc(10);
     meta.writeUInt16BE(type, 0);
     meta.writeUInt16BE(1, 2);
-    meta.writeUInt32BE(ttl, 4);
+    meta.writeUInt32BE(120, 4);
     meta.writeUInt16BE(rdata.length, 8);
     return Buffer.concat([name, meta, rdata]);
   };
@@ -133,20 +233,15 @@ function buildMdnsResponsePacket(params: {
   const svcName = encodeDnsName(HOME_BOX_MDNS_FULL);
   const instName = encodeDnsName(params.instance);
   const hostName = encodeDnsName(params.host);
-
-  // SRV rdata: priority(2), weight(2), port(2), target
   const srvHead = Buffer.alloc(6);
-  srvHead.writeUInt16BE(0, 0);
-  srvHead.writeUInt16BE(0, 2);
   srvHead.writeUInt16BE(params.port, 4);
   const srvRdata = Buffer.concat([srvHead, hostName]);
-
-  const txtParts = params.txt.map((s) => {
-    const b = Buffer.from(s, 'utf8');
-    return Buffer.concat([Buffer.from([b.length]), b]);
-  });
-  const txtRdata = Buffer.concat(txtParts);
-
+  const txtRdata = Buffer.concat(
+    params.txt.map((s) => {
+      const b = Buffer.from(s, 'utf8');
+      return Buffer.concat([Buffer.from([b.length]), b]);
+    }),
+  );
   const aRdata = Buffer.from(params.ip.split('.').map(Number));
 
   return Buffer.concat([
@@ -158,553 +253,794 @@ function buildMdnsResponsePacket(params: {
   ]);
 }
 
-describe('home-box CPace initiator', () => {
-  it('matches the canonical @whombat/home-api PAIR_VECTOR byte for byte', () => {
-    const initiator = startHomePairInitiator(
-      {
-        letters: PAIR_VECTOR.letters,
-        homeBoxPeerId: PAIR_VECTOR.homeBoxPeerId,
-        whombatPeerId: PAIR_VECTOR.whombatPeerId,
-        pairId: PAIR_VECTOR.pairId,
+describe('Home API 2 store, mDNS, and service', () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+  afterEach(async () => {
+    for (const fn of cleanups.splice(0).reverse()) await fn();
+  });
+
+  function mkTempHome(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'wb-home-v2-'));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    return dir;
+  }
+
+  it('persists one mode-0600 HomeLinkFile per Home box, validates fingerprints, and cleans up legacy 1.x pairing', async () => {
+    const home = mkTempHome();
+    const dir = homeLinksDir(home);
+    const boxId = (await generateIdentity()).peerId as PeerIdString;
+    const whombatId = (await generateIdentity()).peerId as PeerIdString;
+    const fp = fingerprint(boxId);
+
+    // Legacy 1.x pairing file present before upgrade to Home API 2.
+    const legacyPath = join(home, HOME_BOX_PAIRING_FILENAME);
+    writeFileSync(legacyPath, '{"schemaVersion":1}\n', { mode: 0o600 });
+    expect(existsSync(legacyPath)).toBe(true);
+
+    const { services } = makeFakeServices(home);
+    const svc = new HomeBoxService(services);
+    svc.start();
+    cleanups.push(() => svc.close());
+    expect(existsSync(legacyPath)).toBe(false);
+    expect(existsSync(dir)).toBe(false);
+
+    const saved = saveHomeLinkFile(dir, {
+      v: 1,
+      box: boxId,
+      fingerprint: fp,
+      reach: {
+        route: 'home_network',
+        handle: boxHandleFromFingerprint(fp),
+        address: '10.100.20.40',
+        port: 4791,
       },
-      () => hex(PAIR_VECTOR.whombatScalar),
-    );
-    expect(initiator.share).toBe(PAIR_VECTOR.whombatShare);
-
-    const tags = initiator.finish(PAIR_VECTOR.homeBoxShare);
-    expect(tags.whombat).toBe(PAIR_VECTOR.whombatConfirm);
-    expect(tags.homeBox).toBe(PAIR_VECTOR.homeBoxConfirm);
-    expect(homePairConfirmEqual(tags.homeBox, PAIR_VECTOR.homeBoxConfirm)).toBe(true);
-    expect(homePairConfirmEqual(tags.homeBox, PAIR_VECTOR.whombatConfirm)).toBe(false);
-  });
-
-  it('produces mismatched tags for different letters and rejects malformed shares', () => {
-    const wrong = startHomePairInitiator(
-      {
-        letters: 'KXQMTW',
-        homeBoxPeerId: PAIR_VECTOR.homeBoxPeerId,
-        whombatPeerId: PAIR_VECTOR.whombatPeerId,
-        pairId: PAIR_VECTOR.pairId,
+      whombat: whombatId,
+      principal: 'prn_owner',
+      link: {
+        state: 'linked',
+        name: 'Linden Lane',
+        you: { person: 'hp_maraokaforaaaaaa', name: 'Mara Okafor', role: 'owner' },
+        jobs: ['backups', 'updates', 'screens', 'agents'],
       },
-      () => hex(PAIR_VECTOR.whombatScalar),
-    );
-    const wrongTags = wrong.finish(PAIR_VECTOR.homeBoxShare);
-    expect(homePairConfirmEqual(wrongTags.whombat, PAIR_VECTOR.whombatConfirm)).toBe(false);
-    expect(() => wrong.finish('not-32-bytes')).toThrow();
-    // Sanity check against responder helper
-    const resp = cpaceResponderRespond(
-      {
-        prs: Buffer.from(PAIR_VECTOR.letters),
-        ci: Buffer.from('ci'),
-        sid: Buffer.from(PAIR_VECTOR.pairId),
-      },
-      new Uint8Array(Buffer.from(PAIR_VECTOR.whombatShare, 'base64url')),
-      () => hex(PAIR_VECTOR.homeBoxScalar),
-    );
-    expect(deriveHomePairConfirmTags(resp.isk, resp.transcript).whombat).not.toBe(PAIR_VECTOR.whombatConfirm);
-  });
-});
+      version: '0.2.0',
+      api: HOME_API,
+      since: '2026-12-12T10:00:00.000Z',
+      seen: '2026-12-12T10:01:00.000Z',
+    });
+    const filePath = homeLinkFilePath(dir, boxId);
+    expect(statSync(filePath).mode & 0o777).toBe(0o600);
+    expect(loadHomeLinkFile(filePath)).toEqual(saved);
+    expect(loadAllHomeLinkFiles(dir)).toHaveLength(1);
 
-describe('home-box single-file pairing store', () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    // Tampered fingerprint is rejected on load.
+    const otherFp = fingerprint((await generateIdentity()).peerId);
+    writeFileSync(filePath, JSON.stringify({ ...saved, fingerprint: otherFp }));
+    expect(() => loadHomeLinkFile(filePath)).toThrow(/fingerprint/i);
+
+    deleteHomeLinkFile(dir, boxId);
+    expect(existsSync(filePath)).toBe(false);
   });
 
-  it('writes mode 0600, verifies fingerprint against key, and deletes cleanly on unpair', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'wb-home-store-'));
-    dirs.push(dir);
-    const file = homeBoxPairingPath(dir);
-    expect(loadHomeBoxPairing(file)).toBeNull();
+  it('parses Home API 2 mDNS TXT records with claimed=yes|no', () => {
+    const query = encodeDnsQuery([{ name: HOME_BOX_MDNS_FULL, type: 12, unicastResponse: true }]);
+    expect(decodeDnsName(query, 12)?.name).toBe(HOME_BOX_MDNS_FULL);
 
-    const whombatId = await generateIdentity();
-    const homeBoxId = await generateIdentity();
-    const fp = fingerprint(homeBoxId.peerId);
-
-    saveHomeBoxPairing(file, {
-      schemaVersion: 1,
-      whombatLinkKeyBase64: encodeLinkIdentity(whombatId),
-      homeBoxKey: homeBoxId.peerId,
-      homeBoxFingerprint: fp,
-      address: '10.100.0.42',
+    const pkt = buildMdnsResponsePacket({
+      instance: 'nhzrp4zb._whombat-homebox._tcp.local',
+      host: 'homebox.local',
+      ip: '10.100.20.40',
       port: 4790,
-      homeBoxVersion: '0.1.0',
-      homeBoxApi: HOME_API,
-      pairedAt: '2026-12-06T12:00:00.000Z',
-      pairedBy: 'Mara',
+      txt: ['api=2.0', 'state=waiting', 'box=nhzrp4zb', 'claimed=yes'],
     });
-
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    const loaded = loadHomeBoxPairing(file);
-    expect(loaded?.record.homeBoxKey).toBe(homeBoxId.peerId);
-    expect(loaded?.whombatIdentity.peerId).toBe(whombatId.peerId);
-    expect(loaded?.boxHandle).toBe(boxHandleFromFingerprint(fp));
-
-    // Tampered fingerprint must be rejected on load.
-    const tampered = JSON.parse(readFileSync(file, 'utf8'));
-    tampered.homeBoxFingerprint = 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE';
-    writeFileSync(file, JSON.stringify(tampered), { mode: 0o600 });
-    expect(() => loadHomeBoxPairing(file)).toThrow(/fingerprint/i);
-
-    deleteHomeBoxPairing(file);
-    expect(existsSync(file)).toBe(false);
-    expect(loadHomeBoxPairing(file)).toBeNull();
-  });
-});
-
-describe('home-box mDNS wire parser', () => {
-  it('encodes queries, parses PTR/SRV/TXT/A responses, and filters waiting LAN boxes', () => {
-    const q = encodeDnsQuery([{ name: HOME_BOX_MDNS_FULL, type: 12, unicastResponse: true }]);
-    expect(q.readUInt16BE(4)).toBe(1);
-    expect(decodeDnsName(q, 12)?.name).toBe(HOME_BOX_MDNS_FULL);
-
-    const waitingPkt = buildMdnsResponsePacket({
-      instance: `whombat-home-a.${HOME_BOX_MDNS_FULL}`,
-      host: 'whombat-home-a.local',
-      ip: '10.100.0.42',
-      port: 4790,
-      txt: ['api=1.0', 'state=waiting', 'box=nhzrp4zb'],
-    });
-    const pairedPkt = buildMdnsResponsePacket({
-      instance: `whombat-home-b.${HOME_BOX_MDNS_FULL}`,
-      host: 'whombat-home-b.local',
-      ip: '10.100.0.43',
-      port: 4790,
-      txt: ['api=1.0', 'state=paired', 'box=abcde234'],
-    });
-    const publicIpPkt = buildMdnsResponsePacket({
-      instance: `whombat-home-c.${HOME_BOX_MDNS_FULL}`,
-      host: 'whombat-home-c.local',
-      ip: '203.0.113.10',
-      port: 4790,
-      txt: ['api=1.0', 'state=waiting', 'box=zzzzz234'],
-    });
-
-    const records = [
-      ...parseDnsResponse(waitingPkt),
-      ...parseDnsResponse(pairedPkt),
-      ...parseDnsResponse(publicIpPkt),
-    ];
-
-    const waiting = extractHomeBoxesFromRecords(records, {
+    const found = extractHomeBoxesFromRecords(parseDnsResponse(pkt), {
       state: 'waiting',
-      since: '2026-12-06T12:00:00.000Z',
+      since: '2026-12-12T10:00:00.000Z',
       allowLoopback: false,
     });
-    expect(waiting).toEqual([
+    expect(found).toEqual([
       {
         box: 'nhzrp4zb',
         state: 'waiting',
-        api: { major: 1, minor: 0 },
-        address: '10.100.0.42',
+        claimed: true,
+        api: { major: 2, minor: 0 },
+        address: '10.100.20.40',
         port: 4790,
-        since: '2026-12-06T12:00:00.000Z',
+        since: '2026-12-12T10:00:00.000Z',
       },
     ]);
+  });
 
-    const paired = extractHomeBoxesFromRecords(records, {
-      state: 'paired',
-      since: '2026-12-06T12:00:00.000Z',
-      allowLoopback: false,
+  it('refuses 1.x calls with unsupported_version (whombat), Home-box calls with unknown_call, and member owner-calls with not_allowed', async () => {
+    const home = mkTempHome();
+    const { services } = makeFakeServices(home);
+    const svc = new HomeBoxService(services, { whombatIdentity: await generateIdentity() });
+    svc.start();
+    cleanups.push(() => svc.close());
+
+    const owner = makeOwnerPrincipal();
+    const member = makeMemberPrincipal();
+
+    // 1.x call hears unsupported_version with whombat as who must update.
+    expect(
+      await svc.handleCall(owner, { api: HOME_API_V1, lang: 'en', call: 'box.status', input: {} }),
+    ).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'unsupported_version', homeBox: HOME_API, whoMustUpdate: 'whombat' },
     });
-    expect(paired.map((b) => b.box)).toEqual(['abcde234']);
-  });
 
-  it('rejects DNS compression pointer loops without hanging', () => {
-    const loop = Buffer.from([0xc0, 0x00]);
-    expect(decodeDnsName(loop, 0)).toBeNull();
-  });
-});
+    // Home-box-only calls are never forwarded for a person: unknown_call.
+    for (const call of ['overview', 'room', 'control', 'people', 'box.status', 'pair.begin']) {
+      expect(await svc.handleCall(owner, { api: HOME_API, lang: 'en', call, input: {} })).toEqual({
+        ok: false,
+        api: HOME_API,
+        error: { code: 'unknown_call', call },
+      });
+    }
 
-describe('HomeBoxService end-to-end TCP pairing, key pinning, unpair and re-pair', () => {
-  const dirs: string[] = [];
-  const boxes: FakeHomeBoxHandle[] = [];
-  const svcs: HomeBoxService[] = [];
-
-  afterEach(async () => {
-    for (const s of svcs.splice(0)) await s.close();
-    for (const b of boxes.splice(0)) await b.close();
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-  });
-
-  function makeDir() {
-    const d = mkdtempSync(join(tmpdir(), 'wb-home-svc-'));
-    dirs.push(d);
-    return d;
-  }
-
-  function makeService(
-    dir: string,
-    getBoxes: () => DiscoveredHomeBox[],
-  ): { svc: HomeBoxService; frames: Array<{ topic: string; event: unknown }> } {
-    const { services, frames } = makeFakeServices(dir);
-    const svc = new HomeBoxService(services, {
-      discover: async (opts) => {
-        const list = getBoxes();
-        const want = opts?.state ?? 'waiting';
-        return want === 'any' ? list : list.filter((b) => b.state === want);
-      },
-      link: {
-        connectTimeoutMs: 1_000,
-        handshakeTimeoutMs: 2_000,
-        pingIntervalMs: 5_000,
-        pongTimeoutMs: 2_000,
-        reconnectBaseMs: 80,
-        reconnectMaxMs: 200,
-        postPairWaitMs: 2_000,
-      },
+    // Member is refused owner-only calls (`boxes`, `boxes.add`, `unlink`, `backups`, `backups.delete`).
+    expect(await svc.handleCall(member, { api: HOME_API, lang: 'en', call: 'boxes', input: {} })).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'not_allowed', need: 'owner' },
     });
-    svcs.push(svc);
-    return { svc, frames };
-  }
+    const fakePeer = (await generateIdentity()).peerId;
+    expect(
+      await svc.handleCall(member, { api: HOME_API, lang: 'en', call: 'unlink', input: { box: fakePeer } }),
+    ).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'not_allowed', need: 'owner' },
+    });
+    expect(
+      await svc.handleCall(member, { api: HOME_API, lang: 'en', call: 'backups', input: { box: fakePeer } }),
+    ).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'not_allowed', need: 'owner' },
+    });
 
-  it('pairs by typing the six letters, connects the pinned link, persists across restart, and forwards calls + live events', async () => {
-    const dir = makeDir();
-    const box = await startFakeHomeBox({
+    // Member MAY call `join.find`.
+    expect(await svc.handleCall(member, { api: HOME_API, lang: 'en', call: 'join.find', input: {} })).toEqual(
+      {
+        ok: true,
+        api: HOME_API,
+        output: { waiting: [] },
+      },
+    );
+  });
+
+  it('joins via letters tunnel, links via boxes.add, enforces jobs, and proves Whombat cannot read or tamper with a tunnelled request', async () => {
+    const home = mkTempHome();
+    const whombatIdentity = await generateIdentity();
+    const appIdentity = await generateIdentity();
+    const REQ_CANARY = 'CANARY-SECRET-REQ-8f3c2a1b9e';
+    const RESP_CANARY = 'CANARY-SECRET-RESP-7d4e6f0a2c';
+
+    const fakeBox = await startFakeHomeBoxV2({
       initialLetters: 'KXQMTR',
-      onAsk: async (frame) => {
-        if (frame.call === 'overview') {
-          return { ok: true, output: CALL_EXAMPLES.overview.output };
-        }
+      onLinkAsk: (frame) => {
         if (frame.call === 'widget') {
-          widgetAskers.push(frame.asker);
-          return { ok: true, output: WIDGET_EXAMPLES[0].view };
+          return { ok: true, output: WIDGET_EXAMPLES[0]?.view };
+        }
+        return { ok: false, error: { code: 'unknown_call', call: frame.call } };
+      },
+      onAppCall: (frame, sess) => {
+        if (frame.call === 'me.rename') {
+          const nextName = (frame.input as { name: string }).name;
+          return {
+            ok: true,
+            output: {
+              person: sess.person,
+              name: `${nextName} :: ${RESP_CANARY}`,
+              role: sess.role,
+              since: '2026-12-12T10:00:00.000Z',
+              ways: [
+                {
+                  way: sess.way,
+                  kind: 'browser',
+                  name: 'Mara browser',
+                  key: sess.appKey,
+                  since: '2026-12-12T10:00:00.000Z',
+                  lastSeen: null,
+                  jobs: [],
+                  thisOne: true,
+                },
+              ],
+            },
+          };
         }
         return { ok: false, error: { code: 'unknown_call', call: frame.call } };
       },
     });
-    boxes.push(box);
-    const widgetAskers: unknown[] = [];
+    cleanups.push(() => fakeBox.close());
+
+    const { services, bus, frames, logs } = makeFakeServices(home);
+    const svc = new HomeBoxService(services, {
+      whombatIdentity,
+      discover: async () => [fakeBox.discovered()],
+      link: { reconnectBaseMs: 50, reconnectMaxMs: 100, addWaitMs: 3_000 },
+    });
+    svc.start();
+    cleanups.push(() => svc.close());
 
     const owner = makeOwnerPrincipal();
-    const member = makeMemberPrincipal();
-    const { svc, frames } = makeService(dir, () => [box.discovered()]);
-    svc.start();
-
-    // Off by default: unpaired, no file created.
-    expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
-    const before = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'box.status', input: {} });
-    expect(before).toEqual({ ok: true, api: HOME_API, output: { paired: false } });
-    expect(await svc.screenWidget('homebox:energy', 'en')).toEqual({
-      ok: false,
-      error: { code: 'not_paired' },
+    const find = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'join.find', input: {} });
+    expect(find).toMatchObject({
+      ok: true,
+      output: { waiting: [{ box: fakeBox.boxHandle, claimed: false }] },
     });
 
-    // Members cannot pair or unpair.
-    const memberPair = await svc.handleCall(member, {
+    // 1. App opens a `letters` tunnel through Whombat and claims the Home box, naming this Whombat as its link.
+    const { pipe: lettersPipe } = await openInProcessTunnelPipe({
+      svc,
+      bus,
+      principal: owner,
+      sessionId: 'ses_claim',
+      to: { to: 'letters', box: fakeBox.boxHandle },
+    });
+    const joined = await joinTestHomeBoxOverPipe({
+      pipe: lettersPipe,
+      appIdentity,
+      letters: 'KXQMTR',
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Mara browser' },
+      link: { key: whombatIdentity.peerId as PeerIdString, device: 'Home Whombat' },
+    });
+    expect(joined.ok).toBe(true);
+    if (joined.ok !== true) throw new Error('expected join_done');
+    expect(joined.done.role).toBe('owner');
+    expect(joined.done.link?.key).toBe(whombatIdentity.peerId);
+
+    // 2. Owner calls `boxes.add` so Whombat opens its link under its own content key and writes HomeLinkFile.
+    const added = await svc.handleCall(owner, {
       api: HOME_API,
       lang: 'en',
-      call: 'pair.begin',
-      input: {},
+      call: 'boxes.add',
+      input: { box: fakeBox.peerId, via: { route: 'home_network', handle: fakeBox.boxHandle } },
     });
-    expect(memberPair).toEqual({ ok: false, api: HOME_API, error: { code: 'owners_only' } });
-
-    // Owner starts pairing and discovers the waiting Home box.
-    const begin = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-    expect(begin.ok).toBe(true);
-    if (!begin.ok) throw new Error('expected ok');
-    expect((begin.output as { waiting: Array<{ box: string }> }).waiting).toMatchObject([
-      { box: box.boxHandle, address: '127.0.0.1' },
-    ]);
-
-    // Typing the six letters completes CPace, saves home-box-pairing.json, and brings up the Noise XX link.
-    const proved = await svc.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: box.boxHandle, letters: 'KXQMTR' },
-    });
-    expect(proved.ok).toBe(true);
-    if (!proved.ok) throw new Error('expected ok');
-    expect(proved.output).toMatchObject({
-      paired: true,
-      homeBox: {
-        key: box.peerId,
-        fingerprint: box.fingerprint,
-        version: '0.1.0',
-        api: HOME_API,
-      },
-      pairedBy: 'Mara',
-      link: { state: 'connected' },
-      mode: 'watching',
-    });
-    expect(existsSync(homeBoxPairingPath(dir))).toBe(true);
-    expect(box.isLinkConnected()).toBe(true);
-
-    // Owner and member both receive `pairing` + `link` live events.
-    expect(
-      frames.some(
-        (f) =>
-          f.topic === 'burrow:bur_test_home' &&
-          (f.event as { message: { kind: string; paired?: boolean } }).message.kind === 'pairing' &&
-          (f.event as { message: { paired?: boolean } }).message.paired === true,
-      ),
-    ).toBe(true);
-    expect(
-      frames.some(
-        (f) =>
-          f.topic === 'me:prn_member' &&
-          (f.event as { message: { kind: string } }).message.kind === 'pairing',
-      ),
-    ).toBe(true);
-
-    // Member can read `overview`, but is refused `settings`.
-    const memberOverview = await svc.handleCall(member, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'overview',
-      input: {},
-    });
-    expect(memberOverview.ok).toBe(true);
-    const memberSettings = await svc.handleCall(member, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'settings',
-      input: {},
-    });
-    expect(memberSettings).toEqual({ ok: false, api: HOME_API, error: { code: 'owners_only' } });
-
-    // A screen's Home widget is asked as one of Whombat's screens, locked, never as a person.
-    const widget = await svc.screenWidget('homebox:room:kitchen', 'en');
-    expect(widget.ok && widget.view.view).toBe('room');
-    expect(widgetAskers).toEqual([{ who: 'screen', screen: 'screens', locked: true }]);
-
-    // Home box live messages arrive on `homebox:<burrowId>` and `box_ask: time` answers cleanly.
-    await box.sendLive({ kind: 'changed', what: ['rooms'] });
-    await waitFor(() => frames.some((f) => f.topic === 'homebox:bur_test_home'));
-    const timeReply = await box.sendBoxAsk('time', {});
-    expect(timeReply.ok).toBe(true);
-
-    // Restart Whombat: loads home-box-pairing.json and reconnects automatically with the pinned key.
-    await svc.close();
-    const { svc: restarted } = makeService(dir, () => [box.discovered()]);
-    restarted.start();
-    await waitFor(() => restarted.linkState()?.state === 'connected');
-    const statusAfterRestart = await restarted.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'box.status',
-      input: {},
-    });
-    expect(statusAfterRestart.ok).toBe(true);
-    if (statusAfterRestart.ok) {
-      expect(statusAfterRestart.output).toMatchObject({
-        paired: true,
+    expect(added).toMatchObject({
+      ok: true,
+      output: {
+        state: 'linked',
+        box: fakeBox.peerId,
+        name: 'Linden Lane',
         link: { state: 'connected' },
-      });
+        you: { name: 'Mara Okafor', role: 'owner' },
+        jobs: ['backups', 'updates', 'screens', 'agents'],
+      },
+    });
+    expect(existsSync(homeLinkFilePath(homeLinksDir(home), fakeBox.peerId))).toBe(true);
+    expect(svc.isPaired()).toBe(true);
+
+    // Link events went ONLY to the owner's `me:` topic.
+    expect(frames.some((f) => f.topic === 'me:prn_owner')).toBe(true);
+
+    // 3. App opens its own sealed `HomeAppSession` THROUGH Whombat's tunnel and sends the secret canary!
+    const seenTunnelSendData: string[] = [];
+    const { pipe: appPipe } = await openInProcessTunnelPipe({
+      svc,
+      bus,
+      principal: owner,
+      sessionId: 'ses_app',
+      to: { to: 'home_box', box: fakeBox.peerId },
+      onSend: (_seq, data) => seenTunnelSendData.push(data),
+    });
+    const appSession = await openTestAppSessionOverPipe({
+      box: fakeBox.peerId,
+      pipe: appPipe,
+      identity: appIdentity,
+    });
+    cleanups.push(() => appSession.close());
+    expect(appSession.state()).toMatchObject({
+      state: 'open',
+      route: 'whombat',
+      you: { name: 'Mara Okafor', role: 'owner' },
+    });
+
+    const renamed = (await appSession.call('me.rename', { name: REQ_CANARY })) as { name: string };
+    expect(renamed.name).toContain(REQ_CANARY);
+    expect(renamed.name).toContain(RESP_CANARY);
+
+    // PROOF OF UNREADABILITY: inspect EVERY byte Whombat ever touched (tunnel.send, bus frames, link frames,
+    // link files on disk, logs) — neither canary, nor the call name, nor the app's Home key appears in plaintext!
+    const allCarrierStrings: string[] = [];
+    for (const d of seenTunnelSendData) {
+      allCarrierStrings.push(d, Buffer.from(d, 'base64').toString('utf8'));
     }
-  });
+    for (const f of frames) {
+      allCarrierStrings.push(JSON.stringify(f));
+      const msg = (f.event as { message?: { data?: string } }).message;
+      if (typeof msg?.data === 'string') {
+        allCarrierStrings.push(Buffer.from(msg.data, 'base64').toString('utf8'));
+      }
+    }
+    for (const lf of fakeBox.stats().linkSealedFrames) {
+      allCarrierStrings.push(lf.data, Buffer.from(lf.data, 'base64').toString('utf8'));
+    }
+    allCarrierStrings.push(readFileSync(homeLinkFilePath(homeLinksDir(home), fakeBox.peerId), 'utf8'));
+    allCarrierStrings.push(JSON.stringify(logs));
+    const blob = allCarrierStrings.join('\n');
 
-  it('refuses wrong letters, forwards 5-try lockout, and rejects a forged homeBox confirmation tag', async () => {
-    const dir = makeDir();
-    const box = await startFakeHomeBox({ initialLetters: 'KXQMTR' });
-    boxes.push(box);
-
-    const owner = makeOwnerPrincipal();
-    const { svc } = makeService(dir, () => [box.discovered()]);
-    svc.start();
-    await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-
-    // 4 wrong tries → wrong_letters (and Home box rotates letters each time).
-    for (let i = 0; i < 4; i++) {
-      const r = await svc.handleCall(owner, {
-        api: HOME_API,
-        lang: 'en',
-        call: 'pair.prove',
-        input: { box: box.boxHandle, letters: 'AAAAAA' },
-      });
-      expect(r).toEqual({ ok: false, api: HOME_API, error: { code: 'wrong_letters' } });
-      expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
+    for (const secret of [
+      REQ_CANARY,
+      Buffer.from(REQ_CANARY, 'utf8').toString('base64'),
+      RESP_CANARY,
+      Buffer.from(RESP_CANARY, 'utf8').toString('base64'),
+      'me.rename',
+      appIdentity.peerId,
+    ]) {
+      expect(blob).not.toContain(secret);
     }
 
-    // 5th wrong try → too_many_tries with backoff timestamp.
-    const locked = await svc.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: box.boxHandle, letters: 'AAAAAA' },
+    // PROOF OF TAMPER RESISTANCE: flipping 1 bit of an inbound sealed piece aborts the sealed app session!
+    let corruptedOnce = false;
+    const { pipe: tamperedPipe } = await openInProcessTunnelPipe({
+      svc,
+      bus,
+      principal: owner,
+      sessionId: 'ses_tamper',
+      to: { to: 'home_box', box: fakeBox.peerId },
+      transformInbound: (data) => {
+        if (corruptedOnce) return data;
+        corruptedOnce = true;
+        const buf = Buffer.from(data, 'base64');
+        buf[buf.length - 1] = (buf[buf.length - 1] ?? 0) ^ 0x01;
+        return buf.toString('base64');
+      },
     });
-    expect(locked.ok).toBe(false);
-    if (!locked.ok) {
-      expect(locked.error.code).toBe('too_many_tries');
-    }
-    expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
-
-    // Rogue Home box returning a forged `pair_done` confirm tag must never be paired.
-    const rogue = await startFakeHomeBox({ initialLetters: 'PRTVWX', corruptDoneConfirm: true });
-    boxes.push(rogue);
-    const { svc: svc2 } = makeService(makeDir(), () => [rogue.discovered()]);
-    svc2.start();
-    await svc2.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-    const badDone = await svc2.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: rogue.boxHandle, letters: 'PRTVWX' },
+    const tamperedSession = await openTestAppSessionOverPipe({
+      box: fakeBox.peerId,
+      pipe: tamperedPipe,
+      identity: appIdentity,
+      handshakeTimeoutMs: 1_500,
     });
-    expect(badDone).toEqual({ ok: false, api: HOME_API, error: { code: 'wrong_letters' } });
-    expect(svc2.isPaired()).toBe(false);
-  });
+    expect(tamperedSession.state().state).toBe('closed');
 
-  it('refuses a box with another Ed25519 key before sending or reading any frame', async () => {
-    const dir = makeDir();
-    const realBox = await startFakeHomeBox({ initialLetters: 'KXQMTR' });
-    boxes.push(realBox);
-    const fixedPort = realBox.port;
-
-    const owner = makeOwnerPrincipal();
-    const { svc } = makeService(dir, () => [realBox.discovered()]);
-    svc.start();
-    await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-    const paired = await svc.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: realBox.boxHandle, letters: 'KXQMTR' },
+    // PROOF WHOMBAT CANNOT IMPERSONATE THE PERSON: opening an app session with Whombat's own key is refused!
+    const { pipe: impersonatePipe } = await openInProcessTunnelPipe({
+      svc,
+      bus,
+      principal: owner,
+      sessionId: 'ses_imp',
+      to: { to: 'home_box', box: fakeBox.peerId },
     });
-    expect(paired.ok).toBe(true);
-    expect(realBox.isLinkConnected()).toBe(true);
-
-    // Stop the real Home box and bind an impostor with a DIFFERENT Ed25519 key on the exact same port.
-    await realBox.close();
-    await waitFor(() => svc.linkState()?.state === 'unreachable');
-
-    const impostor = await startFakeHomeBox({ port: fixedPort });
-    boxes.push(impostor);
-
-    // Let Whombat try to reconnect several times.
-    await new Promise((r) => setTimeout(r, 400));
-
-    // Impostor must NEVER receive `hello`, and Whombat must stay `unreachable`.
-    expect(impostor.stats().helloCount).toBe(0);
-    expect(impostor.isLinkConnected()).toBe(false);
-    expect(svc.linkState()?.state).toBe('unreachable');
-
-    const overview = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'overview', input: {} });
-    expect(overview.ok).toBe(false);
-    if (!overview.ok) expect(overview.error.code).toBe('unreachable');
-  });
-
-  it('supports pair, unpair, and pair again from both Whombat and the Home box side', async () => {
-    const dir = makeDir();
-    const box = await startFakeHomeBox({ initialLetters: 'KXQMTR' });
-    boxes.push(box);
-
-    const owner = makeOwnerPrincipal();
-    const { svc } = makeService(dir, () => [box.discovered()]);
-    svc.start();
-
-    // 1. Pair initially.
-    await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-    const firstPair = await svc.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: box.boxHandle, letters: 'KXQMTR' },
+    const impSession = await openTestAppSessionOverPipe({
+      box: fakeBox.peerId,
+      pipe: impersonatePipe,
+      identity: whombatIdentity,
     });
-    expect(firstPair.ok).toBe(true);
-    const firstWhombatKey = box.pinnedWhombatPeerId();
-    expect(firstWhombatKey).toBeTruthy();
+    expect(impSession.state()).toMatchObject({ state: 'refused', refusal: { reason: 'unknown_key' } });
 
-    // 2. Unpair from the Home box side: link drops immediately and Whombat stays unreachable until unpaired.
-    box.unpairLocally('PRTVWX');
-    await waitFor(() => svc.linkState()?.state === 'unreachable');
-    expect(box.isLinkConnected()).toBe(false);
-
-    // Unpair in Whombat, then pair again with the Home box's fresh letters. The screens hear who unpaired it, so its
-    // widgets leave them.
-    const unpairedBy: unknown[] = [];
-    svc.onUnpaired(async (by) => {
-      unpairedBy.push(by);
+    // 4. Screens job works when enabled, and removing `screens` job triggers `onScreensLost` and `job_off`.
+    expect(await svc.screenWidget('homebox:room:kitchen', 'en')).toMatchObject({ ok: true });
+    const screensLostCalls: string[] = [];
+    svc.onScreensLost(async (p) => {
+      screensLostCalls.push(p);
     });
-    const unpair1 = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'unpair', input: {} });
-    expect(unpair1).toEqual({ ok: true, api: HOME_API, output: { unpaired: true } });
-    expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
-    expect(unpairedBy).toEqual([owner]);
-
-    await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-    const secondPair = await svc.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: box.boxHandle, letters: 'PRTVWX' },
-    });
-    expect(secondPair.ok).toBe(true);
-    expect(box.isLinkConnected()).toBe(true);
-    const secondWhombatKey = box.pinnedWhombatPeerId();
-    expect(secondWhombatKey).toBeTruthy();
-    // Each pairing generates a fresh Whombat link key.
-    expect(secondWhombatKey).not.toBe(firstWhombatKey);
-
-    // 3. Unpair from Whombat's side: the Home box hears it over the link, forgets Whombat and shows new letters.
-    const unpair2 = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'unpair', input: {} });
-    expect(unpair2).toEqual({ ok: true, api: HOME_API, output: { unpaired: true } });
-    expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
-    await waitFor(() => !box.isLinkConnected());
-    expect(box.stats().unpairedByWhombat).toBe(1);
-    expect(box.pinnedWhombatPeerId()).toBeNull();
-    const shown = box.letters();
-    expect(shown).not.toBeNull();
-
-    // Calling unpair when already unpaired returns `not_paired`.
-    const unpairAgain = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'unpair', input: {} });
-    expect(unpairAgain).toEqual({ ok: false, api: HOME_API, error: { code: 'not_paired' } });
-
-    // Nothing to do on the Home box: Whombat pairs again with the letters it shows now.
-    await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-    const thirdPair = await svc.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: box.boxHandle, letters: shown as string },
-    });
-    expect(thirdPair.ok).toBe(true);
-    expect(box.isLinkConnected()).toBe(true);
-  });
-
-  it('unpairs at once when the Home box is off the network or doesn’t hear it', async () => {
-    const dir = makeDir();
-    const box = await startFakeHomeBox({ initialLetters: 'KXQMTR', forgetsOnUnpair: false });
-    boxes.push(box);
-    const owner = makeOwnerPrincipal();
-    const { svc } = makeService(dir, () => [box.discovered()]);
-    svc.start();
-    await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-    const paired = await svc.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: box.boxHandle, letters: 'KXQMTR' },
-    });
-    expect(paired.ok).toBe(true);
-
-    // An older Home box answers that it doesn't know the call: Whombat forgets it all the same.
-    const unpaired = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'unpair', input: {} });
-    expect(unpaired).toEqual({ ok: true, api: HOME_API, output: { unpaired: true } });
-    expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
-    expect(box.stats().unpairedByWhombat).toBe(0);
-  });
-
-  it('refuses a Home box speaking another major API version', async () => {
-    const dir = makeDir();
-    const v2Box = await startFakeHomeBox({ initialLetters: 'KXQMTR', api: { major: 2, minor: 0 } });
-    boxes.push(v2Box);
-    const owner = makeOwnerPrincipal();
-    const { svc } = makeService(dir, () => [v2Box.discovered()]);
-    svc.start();
-
-    await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'pair.begin', input: {} });
-    const res = await svc.handleCall(owner, {
-      api: HOME_API,
-      lang: 'en',
-      call: 'pair.prove',
-      input: { box: v2Box.boxHandle, letters: 'KXQMTR' },
-    });
-    expect(res).toEqual({
+    await fakeBox.setLinkJobs(whombatIdentity.peerId as PeerIdString, ['backups', 'updates']);
+    await waitFor(() => screensLostCalls.length === 1);
+    expect(screensLostCalls).toEqual(['prn_owner']);
+    expect(svc.isPaired()).toBe(false);
+    expect(await svc.screenWidget('homebox:room:kitchen', 'en')).toEqual({
       ok: false,
-      api: HOME_API,
-      error: { code: 'unsupported_version', homeBox: { major: 2, minor: 0 }, whoMustUpdate: 'whombat' },
+      error: { code: 'not_linked' },
     });
-    expect(existsSync(homeBoxPairingPath(dir))).toBe(false);
+
+    // Home box `live` frames over the link are NEVER published to any realtime topic.
+    await fakeBox.setLinkJobs(whombatIdentity.peerId as PeerIdString, ['screens']);
+    await waitFor(() => svc.isPaired());
+    const screenLives: string[] = [];
+    svc.onScreenLive((_box, msg) => screenLives.push(msg.kind));
+    const frameCountBefore = frames.length;
+    await fakeBox.sendLinkLive(whombatIdentity.peerId as PeerIdString, { kind: 'changed', what: ['rooms'] });
+    await waitFor(() => screenLives.includes('changed'));
+    // Zero `changed` events were published on the bus!
+    expect(
+      frames
+        .slice(frameCountBefore)
+        .some((f) => (f.event as { message?: { kind?: string } }).message?.kind === 'changed'),
+    ).toBe(false);
+
+    // 5. Unlinking notifies the Home box (`unlinked: left`), deletes the link file, and closes active tunnels.
+    const unlinkRes = await svc.handleCall(owner, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'unlink',
+      input: { box: fakeBox.peerId },
+    });
+    expect(unlinkRes).toEqual({ ok: true, api: HOME_API, output: { unlinked: true } });
+    expect(existsSync(homeLinkFilePath(homeLinksDir(home), fakeBox.peerId))).toBe(false);
+    await waitFor(() => fakeBox.stats().unlinkedByWhombat === 1);
+    expect(await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'boxes', input: {} })).toEqual({
+      ok: true,
+      api: HOME_API,
+      output: { boxes: [] },
+    });
+  });
+
+  it('handles waiting_approval on boxes.add, promotes to linked when owner approves, and deletes when refused or expired', async () => {
+    const home = mkTempHome();
+    const whombatA = await generateIdentity();
+    const appA = await generateIdentity();
+    const fakeBox = await startFakeHomeBoxV2({
+      seedOwner: { name: 'Mara' },
+      initialLetters: 'KXQMTR',
+    });
+    cleanups.push(() => fakeBox.close());
+
+    const until = new Date(Date.now() + 600_000).toISOString();
+    const joinId = fakeBox.addWaitingJoin({
+      name: 'Teo',
+      appKey: appA.peerId as PeerIdString,
+      whombatKey: whombatA.peerId as PeerIdString,
+      until,
+    });
+
+    const { services, frames } = makeFakeServices(home);
+    const svc = new HomeBoxService(services, {
+      whombatIdentity: whombatA,
+      discover: async () => [fakeBox.discovered()],
+      link: { reconnectBaseMs: 40, reconnectMaxMs: 80, addWaitMs: 2_000 },
+    });
+    svc.start();
+    cleanups.push(() => svc.close());
+
+    const owner = makeOwnerPrincipal();
+    // `boxes.add` gets `waiting_approval` and persists a waiting link file.
+    const added = await svc.handleCall(owner, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'boxes.add',
+      input: { box: fakeBox.peerId, via: { route: 'home_network', handle: fakeBox.boxHandle } },
+    });
+    expect(added).toEqual({
+      ok: true,
+      api: HOME_API,
+      output: {
+        state: 'waiting_approval',
+        box: fakeBox.peerId,
+        fingerprint: fakeBox.fingerprint,
+        until,
+      },
+    });
+    expect(existsSync(homeLinkFilePath(homeLinksDir(home), fakeBox.peerId))).toBe(true);
+
+    // Owner approves the waiting join on the Home box: Whombat's reconnect receives `welcome` and promotes the file!
+    fakeBox.approveJoin(joinId, 'member');
+    await waitFor(
+      () =>
+        frames.some(
+          (f) =>
+            f.topic === 'me:prn_owner' &&
+            (f.event as { message?: { kind?: string; state?: string } }).message?.kind === 'link' &&
+            (f.event as { message?: { state?: string } }).message?.state === 'connected',
+        ),
+      5_000,
+    );
+    const boxes = await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'boxes', input: {} });
+    expect(boxes).toMatchObject({
+      ok: true,
+      output: {
+        boxes: [
+          {
+            state: 'linked',
+            box: fakeBox.peerId,
+            name: 'Linden Lane',
+            you: { name: 'Teo', role: 'member' },
+            jobs: [],
+          },
+        ],
+      },
+    });
+    expect(
+      frames.some(
+        (f) =>
+          f.topic === 'me:prn_owner' &&
+          (f.event as { message?: { kind?: string; state?: string } }).message?.kind === 'link' &&
+          (f.event as { message?: { state?: string } }).message?.state === 'connected',
+      ),
+    ).toBe(true);
+
+    // Home box removes this Whombat's link: Whombat deletes the link file and emits `links`.
+    await fakeBox.unlinkWhombat(whombatA.peerId as PeerIdString);
+    await waitFor(() => !existsSync(homeLinkFilePath(homeLinksDir(home), fakeBox.peerId)));
+    expect(await svc.handleCall(owner, { api: HOME_API, lang: 'en', call: 'boxes', input: {} })).toEqual({
+      ok: true,
+      api: HOME_API,
+      output: { boxes: [] },
+    });
+
+    // `boxes.add` for an unknown/removed Whombat writes NOTHING and answers `removed`.
+    const again = await svc.handleCall(owner, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'boxes.add',
+      input: { box: fakeBox.peerId, via: { route: 'home_network', handle: fakeBox.boxHandle } },
+    });
+    expect(again).toEqual({ ok: false, api: HOME_API, error: { code: 'removed' } });
+    expect(existsSync(homeLinkFilePath(homeLinksDir(home), fakeBox.peerId))).toBe(false);
+  });
+
+  it('supports invite join over a letters tunnel for adding a second Whombat without letters', async () => {
+    const home = mkTempHome();
+    const whombatOffice = await generateIdentity();
+    const appIdentity = await generateIdentity();
+    const fakeBox = await startFakeHomeBoxV2({
+      seedOwner: { name: 'Mara' },
+    });
+    cleanups.push(() => fakeBox.close());
+    const teo = fakeBox.addPerson({
+      name: 'Teo',
+      role: 'member',
+      appKey: appIdentity.peerId as PeerIdString,
+    });
+    const inviteCode = fakeBox.createInvite(teo.person, 'whombat');
+
+    const { services, bus } = makeFakeServices(home);
+    const svc = new HomeBoxService(services, {
+      whombatIdentity: whombatOffice,
+      discover: async () => [fakeBox.discovered()],
+      link: { reconnectBaseMs: 50, reconnectMaxMs: 100, addWaitMs: 3_000 },
+    });
+    svc.start();
+    cleanups.push(() => svc.close());
+
+    const owner = makeOwnerPrincipal();
+    const { pipe } = await openInProcessTunnelPipe({
+      svc,
+      bus,
+      principal: owner,
+      sessionId: 'ses_invite',
+      to: { to: 'letters', box: fakeBox.boxHandle },
+    });
+    const res = await joinTestHomeBoxByInviteOverPipe({
+      pipe,
+      appIdentity,
+      expectedHomeBoxPeerId: fakeBox.peerId,
+      code: inviteCode,
+      joiner: { kind: 'browser', device: 'Office browser' },
+      link: { key: whombatOffice.peerId as PeerIdString, device: 'Office Whombat' },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error('expected invite join_done');
+    expect(res.done.role).toBe('member');
+    expect(res.done.link?.key).toBe(whombatOffice.peerId);
+
+    const added = await svc.handleCall(owner, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'boxes.add',
+      input: { box: fakeBox.peerId, via: { route: 'home_network', handle: fakeBox.boxHandle } },
+    });
+    expect(added).toMatchObject({
+      ok: true,
+      output: { state: 'linked', you: { name: 'Teo', role: 'member' } },
+    });
+  });
+
+  it('enforces tunnel limits (4/session, 16/link), strict seq ordering within 8 pieces, repeat/gap closure, idle timeout, and session isolation', async () => {
+    const home = mkTempHome();
+    const whombatId = await generateIdentity();
+    const fakeBox = await startFakeHomeBoxV2({
+      seedOwner: { name: 'Mara', whombatKey: whombatId.peerId as PeerIdString },
+    });
+    cleanups.push(() => fakeBox.close());
+
+    const { services, frames } = makeFakeServices(home);
+    const svc = new HomeBoxService(services, {
+      whombatIdentity: whombatId,
+      discover: async () => [fakeBox.discovered()],
+      link: { reconnectBaseMs: 50, reconnectMaxMs: 100, addWaitMs: 3_000, tunnelIdleMs: 120 },
+    });
+    svc.start();
+    cleanups.push(() => svc.close());
+
+    const owner = makeOwnerPrincipal();
+    const added = await svc.handleCall(owner, {
+      api: HOME_API,
+      lang: 'en',
+      call: 'boxes.add',
+      input: { box: fakeBox.peerId, via: { route: 'home_network', handle: fakeBox.boxHandle } },
+    });
+    expect(added.ok).toBe(true);
+
+    // 1. Per-session limit (4): 5th open hears `tunnel: too_many`.
+    const opened: TunnelId[] = [];
+    for (let i = 0; i < HOME_TUNNELS_PER_SESSION_MAX; i++) {
+      const r = await svc.handleCall(
+        owner,
+        { api: HOME_API, lang: 'en', call: 'tunnel.open', input: { to: 'home_box', box: fakeBox.peerId } },
+        { sessionId: 'ses_A' },
+      );
+      expect(r.ok).toBe(true);
+      if (r.ok) opened.push((r.output as { tunnel: TunnelId }).tunnel);
+    }
+    expect(
+      await svc.handleCall(
+        owner,
+        { api: HOME_API, lang: 'en', call: 'tunnel.open', input: { to: 'home_box', box: fakeBox.peerId } },
+        { sessionId: 'ses_A' },
+      ),
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'tunnel', problem: 'too_many' } });
+
+    // 2. Session isolation: another session hears `not_found` for send, close, and ownsTunnel.
+    const t0 = opened[0];
+    if (!t0) throw new Error('expected first tunnel');
+    expect(svc.ownsTunnel(t0, 'ses_A')).toBe(true);
+    expect(svc.ownsTunnel(t0, 'ses_B')).toBe(false);
+    expect(
+      await svc.handleCall(
+        owner,
+        { api: HOME_API, lang: 'en', call: 'tunnel.send', input: { tunnel: t0, seq: 0, data: 'AAEC' } },
+        { sessionId: 'ses_B' },
+      ),
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'not_found', what: 'tunnel' } });
+    expect(
+      await svc.handleCall(
+        owner,
+        { api: HOME_API, lang: 'en', call: 'tunnel.close', input: { tunnel: t0 } },
+        { sessionId: 'ses_B' },
+      ),
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'not_found', what: 'tunnel' } });
+
+    // 3. Out-of-order within window (seq 1 before seq 0) forwards in order (0 then 1) to Home box!
+    const beforeCount = fakeBox.stats().linkSealedFrames.length;
+    expect(
+      await svc.handleCall(
+        owner,
+        {
+          api: HOME_API,
+          lang: 'en',
+          call: 'tunnel.send',
+          input: { tunnel: t0, seq: 1, data: Buffer.from('two').toString('base64') },
+        },
+        { sessionId: 'ses_A' },
+      ),
+    ).toEqual({ ok: true, api: HOME_API, output: { sent: true } });
+    // Seq 1 held back until seq 0 arrives.
+    expect(fakeBox.stats().linkSealedFrames.filter((f) => f.tunnel === t0).length).toBe(0);
+    expect(
+      await svc.handleCall(
+        owner,
+        {
+          api: HOME_API,
+          lang: 'en',
+          call: 'tunnel.send',
+          input: { tunnel: t0, seq: 0, data: Buffer.from('one').toString('base64') },
+        },
+        { sessionId: 'ses_A' },
+      ),
+    ).toEqual({ ok: true, api: HOME_API, output: { sent: true } });
+    await waitFor(() => fakeBox.stats().linkSealedFrames.filter((f) => f.tunnel === t0).length >= 2);
+    const sentFrames = fakeBox
+      .stats()
+      .linkSealedFrames.slice(beforeCount)
+      .filter((f) => f.tunnel === t0);
+    expect(sentFrames.slice(0, 2).map((f) => f.seq)).toEqual([0, 1]);
+
+    // 4. Repeat seq closes the tunnel (`tunnel: closed`) and emits `sealed_closed`.
+    expect(
+      await svc.handleCall(
+        owner,
+        { api: HOME_API, lang: 'en', call: 'tunnel.send', input: { tunnel: t0, seq: 1, data: 'AAEC' } },
+        { sessionId: 'ses_A' },
+      ),
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'tunnel', problem: 'closed' } });
+    expect(svc.ownsTunnel(t0, 'ses_A')).toBe(false);
+
+    // 5. Gap past HOME_TUNNEL_PIECES_IN_FLIGHT (8) closes the tunnel immediately.
+    const t1 = opened[1];
+    if (!t1) throw new Error('expected second tunnel');
+    expect(
+      await svc.handleCall(
+        owner,
+        {
+          api: HOME_API,
+          lang: 'en',
+          call: 'tunnel.send',
+          input: { tunnel: t1, seq: HOME_TUNNEL_PIECES_IN_FLIGHT, data: 'AAEC' },
+        },
+        { sessionId: 'ses_A' },
+      ),
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'tunnel', problem: 'closed' } });
+
+    // 6. Idle timeout closes remaining tunnels with `sealed_closed { why: 'idle' }`.
+    const t2 = opened[2];
+    if (!t2) throw new Error('expected third tunnel');
+    await waitFor(() =>
+      frames.some(
+        (f) =>
+          f.topic === homeTunnelTopic(t2) &&
+          (f.event as { message?: { kind?: string; why?: string } }).message?.kind === 'sealed_closed' &&
+          (f.event as { message?: { why?: string } }).message?.why === 'idle',
+      ),
+    );
+    expect(svc.activeTunnelCount()).toBe(0);
+
+    // 7. Per-link limit (16 across 4 sessions): 17th open hears `tunnel: too_many`.
+    const svc2 = new HomeBoxService(services, {
+      whombatIdentity: whombatId,
+      linksDir: homeLinksDir(home),
+      discover: async () => [fakeBox.discovered()],
+      link: { reconnectBaseMs: 50, reconnectMaxMs: 100, addWaitMs: 3_000, tunnelIdleMs: 10_000 },
+    });
+    svc2.start();
+    cleanups.push(() => svc2.close());
+    await waitFor(() => svc2.linkState(fakeBox.peerId)?.state === 'connected');
+
+    for (let s = 0; s < 4; s++) {
+      for (let i = 0; i < 4; i++) {
+        const r = await svc2.handleCall(
+          owner,
+          { api: HOME_API, lang: 'en', call: 'tunnel.open', input: { to: 'home_box', box: fakeBox.peerId } },
+          { sessionId: `ses_link_${s}` },
+        );
+        expect(r.ok).toBe(true);
+      }
+    }
+    expect(svc2.activeTunnelCount()).toBe(HOME_TUNNELS_PER_LINK_MAX);
+    expect(
+      await svc2.handleCall(
+        owner,
+        { api: HOME_API, lang: 'en', call: 'tunnel.open', input: { to: 'home_box', box: fakeBox.peerId } },
+        { sessionId: 'ses_link_extra' },
+      ),
+    ).toEqual({ ok: false, api: HOME_API, error: { code: 'tunnel', problem: 'too_many' } });
+
+    // Closing one session frees its 4 tunnels.
+    svc2.closeSessionTunnels('ses_link_0');
+    expect(svc2.activeTunnelCount()).toBe(12);
+  });
+
+  it('refuses boxes.add past 8 linked Home boxes with full (boxes)', async () => {
+    const home = mkTempHome();
+    const whombatId = await generateIdentity();
+    const dir = homeLinksDir(home);
+    // Pre-populate 8 valid link files.
+    for (let i = 0; i < 8; i++) {
+      const box = (await generateIdentity()).peerId as PeerIdString;
+      const fp = fingerprint(box);
+      saveHomeLinkFile(dir, {
+        v: 1,
+        box,
+        fingerprint: fp,
+        reach: {
+          route: 'home_network',
+          handle: boxHandleFromFingerprint(fp),
+          address: '10.100.20.40',
+          port: 4791,
+        },
+        whombat: whombatId.peerId as PeerIdString,
+        principal: 'prn_owner',
+        link: {
+          state: 'linked',
+          name: `House ${i}`,
+          you: { person: 'hp_maraokaforaaaaaa', name: 'Mara', role: 'owner' },
+          jobs: [],
+        },
+        version: '0.2.0',
+        api: HOME_API,
+        since: '2026-12-12T10:00:00.000Z',
+        seen: null,
+      });
+    }
+
+    const { services } = makeFakeServices(home);
+    const svc = new HomeBoxService(services, {
+      whombatIdentity: whombatId,
+      link: { connectTimeoutMs: 50, reconnectBaseMs: 5_000 },
+    });
+    svc.start();
+    cleanups.push(() => svc.close());
+
+    const ninth = (await generateIdentity()).peerId as PeerIdString;
+    const res = await svc.handleCall(makeOwnerPrincipal(), {
+      api: HOME_API,
+      lang: 'en',
+      call: 'boxes.add',
+      input: { box: ninth, via: { route: 'own_link' } },
+    });
+    expect(res).toEqual({ ok: false, api: HOME_API, error: { code: 'full', what: 'boxes' } });
   });
 });

@@ -1,109 +1,106 @@
 /**
- * Single-file persistence for a paired Whombat Home box (docs/decisions/home.md).
+ * Per-Home-box link file persistence for Home API 2 (docs/decisions/home.md).
  *
- * Whombat stores nothing about Home in Postgres, backups or reserved names: all pairing state
- * (the Home box's pinned Ed25519 key and address, who paired it and when, and Whombat's own
- * dedicated link key) lives in one mode-0600 JSON file under `WHOMBAT_HOME`. Unpairing deletes
- * the file completely so no data remains behind.
+ * Whombat stores nothing about Home in Postgres, its backups or reserved names: each linked Home box lives in its own
+ * mode-0600 JSON file under `$WHOMBAT_HOME/home-links/<box>.json` (`HomeLinkFile`), holding where the Home box is,
+ * whose link it is on both sides, and what the Home box last said — and nothing secret (Whombat links under its own
+ * content key). Unlinking, or the Home box saying `unlinked`, deletes the file so nothing remains behind.
+ *
+ * On startup at Home API 2, any legacy 1.x `home-box-pairing.json` file is removed.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   type BoxHandle,
-  Fingerprint,
-  HomeApiVersion,
-  Name,
-  PeerIdString,
-  Timestamp,
-  Version,
-} from '@whombat/home-api';
-import { deserializeIdentity, fingerprint, type Identity, serializeIdentity } from '@whombat/secure-channel';
-import { z } from 'zod';
+  type Fingerprint,
+  HOME_LINK_FILES_MAX,
+  HOME_LINKS_DIR,
+  HomeLinkFile,
+  homeLinkFileName,
+  type PeerIdString,
+} from '@whombat/home-api/v2';
+import { fingerprint } from '@whombat/secure-channel';
 
-export const DEFAULT_HOME_BOX_PORT = 4790;
+/** Legacy 1.x single pairing file name, removed when Whombat starts at Home API 2. */
 export const HOME_BOX_PAIRING_FILENAME = 'home-box-pairing.json';
-
-export const HomeBoxPairingRecord = z.strictObject({
-  schemaVersion: z.literal(1),
-  /** Whombat's dedicated Ed25519 link identity for this pairing, serialized as base64. */
-  whombatLinkKeyBase64: z.string().min(1),
-  /** The paired Home box's pinned Ed25519 PeerId (`12D3KooW...`). */
-  homeBoxKey: PeerIdString,
-  /** Derived 125-bit fingerprint, checked against `homeBoxKey` on load. */
-  homeBoxFingerprint: Fingerprint,
-  /** Last known LAN IPv4 address of the Home box. */
-  address: z.ipv4(),
-  /** TCP port of the Home box pairing/link listener (default 4790). */
-  port: z.number().int().min(1).max(65_535),
-  homeBoxVersion: Version.nullable(),
-  homeBoxApi: HomeApiVersion.nullable(),
-  pairedAt: Timestamp,
-  pairedBy: Name,
-});
-export type HomeBoxPairingRecord = z.infer<typeof HomeBoxPairingRecord>;
-
-export interface LoadedHomeBoxPairing {
-  readonly record: HomeBoxPairingRecord;
-  readonly whombatIdentity: Identity;
-  readonly boxHandle: BoxHandle;
-}
 
 /** First 8 characters of a fingerprint without hyphens, lowercase (matches mDNS `box=`). */
 export function boxHandleFromFingerprint(fp: Fingerprint): BoxHandle {
   return fp.replace(/-/g, '').slice(0, 8).toLowerCase();
 }
 
-/** Path to Whombat's single Home box pairing file. */
-export function homeBoxPairingPath(whombatHome: string): string {
-  return join(whombatHome, HOME_BOX_PAIRING_FILENAME);
+/** Folder under `whombatHome` holding one file per linked Home box (`home-links/`). */
+export function homeLinksDir(whombatHome: string): string {
+  return join(whombatHome, HOME_LINKS_DIR);
 }
 
-/** Encodes a `@whombat/secure-channel` Identity for storage in `home-box-pairing.json`. */
-export function encodeLinkIdentity(identity: Identity): string {
-  return Buffer.from(serializeIdentity(identity)).toString('base64');
+/** Path to one linked Home box's file (`<dir>/<box>.json`). */
+export function homeLinkFilePath(dir: string, box: PeerIdString): string {
+  return join(dir, homeLinkFileName(box));
 }
 
-/** Reads and validates the pairing file, or returns `null` if no Home box is paired. */
-export function loadHomeBoxPairing(filePath: string): LoadedHomeBoxPairing | null {
+/** Reads and validates one `HomeLinkFile`, checking its fingerprint against `box`, or returns `null` if absent. */
+export function loadHomeLinkFile(filePath: string): HomeLinkFile | null {
   if (!existsSync(filePath)) return null;
   const raw = readFileSync(filePath, 'utf8');
-  const record = HomeBoxPairingRecord.parse(JSON.parse(raw));
-  const derivedFp = fingerprint(record.homeBoxKey);
-  if (derivedFp !== record.homeBoxFingerprint) {
-    throw new Error('Stored home-box-pairing.json fingerprint does not match homeBoxKey');
+  const file = HomeLinkFile.parse(JSON.parse(raw));
+  const derived = fingerprint(file.box);
+  if (derived !== file.fingerprint) {
+    throw new Error(`Stored link file fingerprint does not match ${file.box}`);
   }
-  const whombatIdentity = deserializeIdentity(
-    new Uint8Array(Buffer.from(record.whombatLinkKeyBase64, 'base64')),
-  );
-  return {
-    record,
-    whombatIdentity,
-    boxHandle: boxHandleFromFingerprint(derivedFp),
-  };
+  return file;
 }
 
-/** Writes the pairing file atomically with mode 0600. */
-export function saveHomeBoxPairing(filePath: string, record: HomeBoxPairingRecord): LoadedHomeBoxPairing {
-  const validated = HomeBoxPairingRecord.parse(record);
-  const derivedFp = fingerprint(validated.homeBoxKey);
-  if (derivedFp !== validated.homeBoxFingerprint) {
-    throw new Error('homeBoxFingerprint does not match homeBoxKey');
+/**
+ * Reads all valid `HomeLinkFile`s in `dir` (up to `HOME_LINK_FILES_MAX`). Returns an empty array without creating
+ * `dir` when it does not exist yet. Invalid files or filename/box mismatches are skipped and reported to `onInvalid`.
+ */
+export function loadAllHomeLinkFiles(
+  dir: string,
+  onInvalid?: (fileName: string, err: unknown) => void,
+): HomeLinkFile[] {
+  if (!existsSync(dir)) return [];
+  const entries = readdirSync(dir)
+    .filter((name) => name.endsWith('.json') && !name.includes('.tmp.'))
+    .sort();
+  const out: HomeLinkFile[] = [];
+  for (const name of entries) {
+    if (out.length >= HOME_LINK_FILES_MAX) break;
+    try {
+      const file = loadHomeLinkFile(join(dir, name));
+      if (!file) continue;
+      if (homeLinkFileName(file.box) !== name) {
+        throw new Error(`Link file name ${name} does not match box ${file.box}`);
+      }
+      out.push(file);
+    } catch (err) {
+      onInvalid?.(name, err);
+    }
   }
-  const whombatIdentity = deserializeIdentity(
-    new Uint8Array(Buffer.from(validated.whombatLinkKeyBase64, 'base64')),
-  );
-  mkdirSync(dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  return out;
+}
+
+/** Writes one `HomeLinkFile` atomically with mode 0600, checking `box` against `fingerprint`. */
+export function saveHomeLinkFile(dir: string, file: HomeLinkFile): HomeLinkFile {
+  const validated = HomeLinkFile.parse(file);
+  const derived = fingerprint(validated.box);
+  if (derived !== validated.fingerprint) {
+    throw new Error('HomeLinkFile fingerprint does not match box');
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const target = homeLinkFilePath(dir, validated.box);
+  const tmp = `${target}.tmp.${process.pid}.${Date.now()}`;
   writeFileSync(tmp, `${JSON.stringify(validated, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, filePath);
-  return {
-    record: validated,
-    whombatIdentity,
-    boxHandle: boxHandleFromFingerprint(derivedFp),
-  };
+  renameSync(tmp, target);
+  return validated;
 }
 
-/** Deletes the pairing file cleanly so unpairing leaves nothing behind. */
-export function deleteHomeBoxPairing(filePath: string): void {
-  rmSync(filePath, { force: true });
+/** Deletes one Home box's link file cleanly so unlinking leaves nothing behind. */
+export function deleteHomeLinkFile(dir: string, box: PeerIdString): void {
+  rmSync(homeLinkFilePath(dir, box), { force: true });
+}
+
+/** Removes the legacy 1.x pairing file (`home-box-pairing.json`) if present. */
+export function deleteLegacyHomeBoxPairing(whombatHome: string): void {
+  rmSync(join(whombatHome, HOME_BOX_PAIRING_FILENAME), { force: true });
 }

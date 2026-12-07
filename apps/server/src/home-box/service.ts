@@ -1,18 +1,20 @@
 /**
- * Whombat's Home box coordinator (docs/decisions/home.md):
- * - Off by default: runs zero sockets or timers until a Home box is paired (`home-box-pairing.json`).
- * - Answers `box.status`, `pair.begin`, `pair.prove`, and `unpair` directly. Unpairing first tells the Home box over
- *   the link (it forgets this Whombat too and shows new letters), waiting a few seconds at most.
- * - Forwards every other call over the pinned Noise XX link, checking `owners_only` first.
- * - Emits `homeBox.message` on `burrow:<burrowId>` (and members' `me:<principalId>`) for pairing
- *   and link changes, and on `homebox:<burrowId>` for live Home box updates.
- * - Asks the Home box for screens' widgets (`screenWidget`) as one of Whombat's screens, never as a person, and tells
- *   who listens (`onUnpaired`: the screens) once it is unpaired, so its widgets leave with it.
- * - Answers what the Home box asks (`box_ask`): its backups at Whombat's backup place (`backups.ts`), its updates from
- *   Home's release channel (`updates.ts`), the time, and Home Assistant's states for Compare (`ha.ts`). The Home box's
- *   backups are Whombat's to list and delete for owners (`backups`, `backups.delete`), paired or not.
- * - Bring in (`import.preview`): reads Home Assistant through the connection, a GitHub repository or an uploaded zip,
- *   and sends its summary with the ask as chunks (`bring-in/`); the Home box never gets a token or a file.
+ * Whombat's Home API 2 coordinator (docs/decisions/home.md):
+ * - Off by default: runs zero sockets or timers when `$WHOMBAT_HOME/home-links/` has no files; deletes any legacy 1.x
+ *   `home-box-pairing.json` on startup.
+ * - Links under Whombat's own content key (`whombatIdentity`), keeping one mode-0600 `HomeLinkFile` per linked Home
+ *   box in `$WHOMBAT_HOME/home-links/<box>.json` (at most `HOME_LINK_FILES_MAX` = 8).
+ * - Answers Whombat's own calls on `homeBox.call` at Home API major 2: `boxes`, `boxes.add`, `join.find`, `unlink`,
+ *   `tunnel.open`, `tunnel.send`, `tunnel.close`, `backups`, `backups.delete`. Refuses 1.x with `unsupported_version`
+ *   (`whoMustUpdate: 'whombat'`) and Home-box-only calls with `unknown_call`.
+ * - Enforces `whombatOwner` (`not_allowed`, `need: 'owner'`): anyone signed in may call `join.find` and tunnels; only
+ *   the Whombat's owner manages its links and kept backups.
+ * - Carries sealed tunnels (`HomeTunnelManager`) unread between the opening session (`homebox:<tunnel>`) and either a
+ *   waiting Home box's letters port or a linked Home box over its link.
+ * - Publishes link changes (`links`, `link`) only on the owner's `me:<principalId>` topic. Never publishes the Home
+ *   box's own live messages to any topic.
+ * - Asks a linked Home box for screens' widgets (`screens` job) and assistant reads (`agents` job), and answers the
+ *   Home box's `box_ask`s (`time`, `notify`, `backup.*` with `backups` job, `update.*` with `updates` job).
  */
 import { createHash } from 'node:crypto';
 import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
@@ -20,92 +22,80 @@ import { join } from 'node:path';
 import { defaultWhombatHome } from '@whombat/agent-runtime/host';
 import { topics } from '@whombat/core';
 import {
-  type Asker,
-  BOX_ASKS,
   type BoxAskName,
   type BoxHandle,
-  type BoxStatus,
-  HA_SUMMARY_MAX_BYTES,
   HOME_API,
+  HOME_BOX_PORTS,
   HOME_CALLS,
-  HOME_LIVE_TOPIC,
-  HOME_MESSAGE_MAX_BYTES,
+  HOME_LINK_FILES_MAX,
   type HomeAnswer,
   type HomeApiVersion,
-  type HomeAssistantSummary,
   type HomeCall,
+  type HomeCallName,
   type HomeError,
+  type HomeLinkFile,
+  type HomeLinkReach,
   HomeWidgetView,
   homeApiAgreement,
-  homeJsonBytes,
-  type ImportFrom,
-  isHomeCallName,
-  type PairedBox,
+  type Lang,
+  type LinkAsker,
+  type LinkJob,
+  type LinkRefused,
+  linkedBoxOf,
+  type PeerIdString,
   readCall,
-} from '@whombat/home-api';
-import { generateIdentity } from '@whombat/secure-channel';
-import { eq } from 'drizzle-orm';
-import { burrows, principals } from '../db/schema/index';
+  type TunnelClosedWhy,
+  type TunnelId,
+} from '@whombat/home-api/v2';
+import { type ByteStream, fingerprint, type Identity } from '@whombat/secure-channel';
+import { and, eq } from 'drizzle-orm';
+import { principals } from '../db/schema/index';
 import type { HomeboxAnswer } from '../desk/widgets/homebox';
-import { hostsFor } from '../hosts/service';
 import type { BackupPort } from '../managed/backup-port';
-import { githubScope } from '../managed/providers/github-adapter';
 import { isMemberSession, type SessionPrincipal } from '../managed/trust';
 import { isMemberRow } from '../members/session';
 import type { Services } from '../services';
 import { buildInfo } from '../version';
 import { HOME_BACKUP_MAX_BYTES, HomeBackupError, HomeBackupShelf, homeBackupPlaceOf } from './backups';
 import {
-  BringInError,
-  type GithubReader,
-  HaReadError,
-  SummaryTooBigError,
-  summaryFromGithub,
-  summaryFromZip,
-} from './bring-in/index';
-import { connectionHomeAssistant, type FindHomeAssistant, HaStatesError, HomeAssistantReads } from './ha';
-import { type HomeImportUploads, homeImportUploads } from './import-uploads';
-import {
   type BoxAnswerResult,
   type BoxAskBytes,
   HomeBoxLink,
   type HomeBoxLinkState,
   type HomeLivePayload,
+  type LinkWelcomeInfo,
 } from './link';
 import { type DiscoveredHomeBox, discoverHomeBoxesViaMdns, type HomeBoxDiscoverer } from './mdns';
-import { type PairWithHomeBoxOutcome, type PairWithHomeBoxParams, pairWithHomeBox } from './pair';
 import {
-  deleteHomeBoxPairing,
-  encodeLinkIdentity,
-  homeBoxPairingPath,
-  type LoadedHomeBoxPairing,
-  loadHomeBoxPairing,
-  saveHomeBoxPairing,
+  boxHandleFromFingerprint,
+  deleteHomeLinkFile,
+  deleteLegacyHomeBoxPairing,
+  homeLinksDir,
+  loadAllHomeLinkFiles,
+  saveHomeLinkFile,
 } from './store';
+import { HomeTunnelManager } from './tunnels';
 import { HomeReleases, HomeUpdateError } from './updates';
 
 const DISCOVERY_CACHE_TTL_MS = 60_000;
-const POST_PAIR_LINK_WAIT_MS = 2_000;
-/** How long unpairing waits for the Home box to hear it; a Home box off the network is forgotten all the same. */
-const UNPAIR_TELL_MS = 3_000;
-/** How long a screen's widget waits for the Home box: a screen shows what it had meanwhile. */
+/** How long `boxes.add` waits for the Home box's `welcome` or `refused` on the new link. */
+const ADD_LINK_WAIT_MS = 10_000;
+/** How long `unlink` waits to send `unlinked: left` before stopping the link anyway. */
+const UNLINK_TELL_MS = 2_000;
+/** How long a screen's widget ask waits for the Home box. */
 const SCREEN_ASK_MS = 4_000;
-/**
- * Screens ask as one screen that is locked: a Home widget names no person and shows the same locked or not, so one
- * answer serves every screen, and the Home box never takes a screen's ask for more than a locked screen may see.
- */
-const SCREEN_ASKER: Asker = { who: 'screen', screen: 'screens', locked: true };
-/** How long the Home box may take over Bring in's preview, the summary's chunks included. */
-const IMPORT_ASK_MS = 120_000;
+const SCREEN_ASKER: LinkAsker = { who: 'screen', screen: 'screens', locked: true };
 
 export interface HomeBoxServiceOptions {
-  /** Override path to `home-box-pairing.json` (defaults to `$WHOMBAT_HOME/home-box-pairing.json`). */
-  readonly pairingFilePath?: string;
+  /** Override folder holding `<box>.json` link files (defaults to `$WHOMBAT_HOME/home-links`). */
+  readonly linksDir?: string;
+  /** Whombat's own Ed25519 content identity (the key its apps' sessions show). */
+  readonly whombatIdentity?: Identity;
   /** Override mDNS discovery (for unit/integration tests). */
   readonly discover?: HomeBoxDiscoverer;
-  /** Override pairing transport (for unit tests). */
-  readonly pairFn?: (params: PairWithHomeBoxParams) => Promise<PairWithHomeBoxOutcome>;
-  /** Tuning overrides for link keepalive/reconnect timers (shortened in tests). */
+  /** Optional connector for reaching a Home box through its own Link (relay). */
+  readonly connectOwnLink?: (box: PeerIdString) => Promise<ByteStream>;
+  /** Tuning overrides for link and tunnel timers (shortened in tests). */
   readonly link?: {
     readonly connectTimeoutMs?: number;
     readonly handshakeTimeoutMs?: number;
@@ -113,18 +103,27 @@ export interface HomeBoxServiceOptions {
     readonly pongTimeoutMs?: number;
     readonly reconnectBaseMs?: number;
     readonly reconnectMaxMs?: number;
-    readonly postPairWaitMs?: number;
-    readonly unpairTellMs?: number;
+    readonly addWaitMs?: number;
+    readonly unlinkTellMs?: number;
+    readonly tunnelIdleMs?: number;
   };
   /** The backup service's local API: where the box backs up to, and so where the Home box's backups go. */
   readonly backupPort?: BackupPort;
-  /** Overrides (tests): the Home box's backups, Home's release channel, the Home Assistant Whombat reads. */
+  /** Overrides (tests): the Home box's backups, Home's release channel, join-waiting notification hook. */
   readonly backups?: HomeBackupShelf;
   readonly releases?: HomeReleases;
-  readonly homeAssistant?: FindHomeAssistant;
-  /** GitHub as this Whombat's connection reads it for Bring in; null when GitHub isn't connected. */
-  readonly github?: () => Promise<GithubReader | null>;
-  readonly imports?: HomeImportUploads;
+  readonly onJoinWaiting?: (info: {
+    readonly box: PeerIdString;
+    readonly principal: string;
+    readonly join: string;
+    readonly name: string;
+    readonly until: string;
+  }) => Promise<boolean> | boolean;
+}
+
+interface ManagedLink {
+  file: HomeLinkFile;
+  link: HomeBoxLink | null;
 }
 
 function answerOk(api: HomeApiVersion, output: unknown): HomeAnswer {
@@ -135,47 +134,37 @@ function answerErr(api: HomeApiVersion, error: HomeError): HomeAnswer {
   return { ok: false, api, error };
 }
 
-function sanitizeAskerId(raw: string): string {
-  const cleaned = raw.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
-  return cleaned.length > 0 ? cleaned : 'whombat';
-}
-
-function sanitizeAskerName(raw: string | null | undefined, fallback: string): string {
-  const trimmed = (raw ?? '').trim().slice(0, 80);
-  return trimmed.length > 0 ? trimmed : fallback;
-}
-
 export class HomeBoxService {
-  private readonly pairingFilePath: string;
+  private readonly whombatHome: string;
+  private readonly linksDir: string;
+  private readonly whombatIdentity: Identity | null;
   private readonly discover: HomeBoxDiscoverer;
-  private readonly pairFn: (params: PairWithHomeBoxParams) => Promise<PairWithHomeBoxOutcome>;
+  private readonly connectOwnLink?: (box: PeerIdString) => Promise<ByteStream>;
   private readonly linkOptions: NonNullable<HomeBoxServiceOptions['link']>;
+  private readonly backups: HomeBackupShelf;
+  private readonly releases: HomeReleases;
+  private readonly onJoinWaiting?: HomeBoxServiceOptions['onJoinWaiting'];
+  private readonly spoolDir: string;
+  private readonly tunnels: HomeTunnelManager;
 
-  private pairing: LoadedHomeBoxPairing | null = null;
-  private link: HomeBoxLink | null = null;
+  private readonly links = new Map<PeerIdString, ManagedLink>();
   private waitingCache: { atMs: number; boxes: Map<BoxHandle, DiscoveredHomeBox> } = {
     atMs: 0,
     boxes: new Map(),
   };
-  private pairInFlight = false;
   private closed = false;
-  private readonly unpairedListeners = new Set<(by: SessionPrincipal) => Promise<void>>();
-  private readonly backups: HomeBackupShelf;
-  private readonly releases: HomeReleases;
-  private readonly homeAssistant: HomeAssistantReads;
-  private readonly github: () => Promise<GithubReader | null>;
-  private readonly importsOverride: HomeImportUploads | undefined;
-  /** Where a backup's chunks wait, checked, before they go to the backup place. */
-  private readonly spoolDir: string;
+  private readonly screensLostListeners = new Set<(principalId: string) => Promise<void>>();
+  private readonly screenLiveListeners = new Set<(box: PeerIdString, message: HomeLivePayload) => void>();
 
   constructor(
     private readonly services: Services,
     options: HomeBoxServiceOptions = {},
   ) {
-    const whombatHome = defaultWhombatHome({ WHOMBAT_HOME: services.config.WHOMBAT_HOME });
-    this.pairingFilePath = options.pairingFilePath ?? homeBoxPairingPath(whombatHome);
+    this.whombatHome = defaultWhombatHome({ WHOMBAT_HOME: services.config.WHOMBAT_HOME });
+    this.linksDir = options.linksDir ?? homeLinksDir(this.whombatHome);
+    this.whombatIdentity = options.whombatIdentity ?? null;
     this.discover = options.discover ?? discoverHomeBoxesViaMdns;
-    this.pairFn = options.pairFn ?? pairWithHomeBox;
+    this.connectOwnLink = options.connectOwnLink;
     this.linkOptions = options.link ?? {};
     this.backups =
       options.backups ??
@@ -186,66 +175,111 @@ export class HomeBoxService {
         baseUrl: services.config.WHOMBAT_HOME_RELEASES_URL,
         policy: { allowPrivate: services.config.WHOMBAT_OUTBOUND_ALLOW_PRIVATE === true },
       });
-    this.homeAssistant = new HomeAssistantReads(
-      options.homeAssistant ?? connectionHomeAssistant(services),
-      services.clock,
-    );
-    this.github = options.github ?? (() => connectedGithub(services));
-    this.importsOverride = options.imports;
-    this.spoolDir = join(whombatHome, 'home-box-spool');
+    this.onJoinWaiting = options.onJoinWaiting;
+    this.spoolDir = join(this.whombatHome, 'home-box-spool');
+    this.tunnels = new HomeTunnelManager({
+      idleMs: this.linkOptions.tunnelIdleMs,
+      connectTimeoutMs: this.linkOptions.connectTimeoutMs,
+      emit: (topic, message) => {
+        if (this.closed) return;
+        this.services.bus.publish({
+          topic,
+          event: { type: 'homeBox.message', api: HOME_API, message },
+          eventId: null,
+          at: this.services.clock().toISOString(),
+          outboxId: null,
+        });
+      },
+    });
   }
 
-  private get imports(): HomeImportUploads {
-    return this.importsOverride ?? homeImportUploads(this.services);
-  }
-
-  /** Loads an existing pairing file if present and starts the link; stays completely idle if unpaired. */
+  /** Loads stored Home API 2 link files and starts their links; deletes any legacy 1.x pairing file. */
   start(): void {
     if (this.closed) return;
-    // A backup a restart cut short is let go: the Home box sends it again.
     rmSync(this.spoolDir, { recursive: true, force: true });
-    try {
-      const loaded = loadHomeBoxPairing(this.pairingFilePath);
-      if (!loaded) return;
-      this.pairing = loaded;
-      this.startLink(loaded);
-    } catch (err) {
-      this.services.log.warn({ err: String(err) }, 'home-box: stored pairing file could not be loaded');
+    deleteLegacyHomeBoxPairing(this.whombatHome);
+
+    const files = loadAllHomeLinkFiles(this.linksDir, (name, err) => {
+      this.services.log.warn(
+        { file: name, err: String(err) },
+        'home-box: stored link file could not be loaded',
+      );
+    });
+    const nowMs = this.services.clock().getTime();
+    for (const file of files) {
+      if (file.link.state === 'waiting_approval' && Date.parse(file.link.until) <= nowMs) {
+        deleteHomeLinkFile(this.linksDir, file.box);
+        continue;
+      }
+      if (!this.whombatIdentity || file.whombat !== this.whombatIdentity.peerId) {
+        this.services.log.warn(
+          { box: file.box },
+          'home-box: stored link belongs to a different Whombat key; leaving unreachable',
+        );
+        this.links.set(file.box, { file, link: null });
+        continue;
+      }
+      const entry: ManagedLink = { file, link: null };
+      this.links.set(file.box, entry);
+      entry.link = this.createLink(entry);
+      entry.link.start();
     }
   }
 
   async close(): Promise<void> {
     this.closed = true;
-    const active = this.link;
-    this.link = null;
-    if (active) await active.stop();
+    this.tunnels.closeAll();
+    const active = [...this.links.values()];
+    this.links.clear();
+    await Promise.all(active.map((e) => e.link?.stop()));
   }
 
+  /** Whether this Whombat has any linked Home box that allows the `screens` job. */
   isPaired(): boolean {
-    return this.pairing !== null;
+    return this.firstScreenLink() !== null;
   }
 
-  linkState(): HomeBoxLinkState | null {
-    return this.link?.status() ?? null;
+  /** Snapshot of one linked Home box's live link state (or the first link's when `box` is omitted). */
+  linkState(box?: PeerIdString): HomeBoxLinkState | null {
+    const entry = box ? this.links.get(box) : this.links.values().next().value;
+    return entry?.link?.status() ?? null;
   }
 
-  /** Calls `listener` with the owner who unpaired, once a Home box is unpaired here; returns what stops it. */
-  onUnpaired(listener: (by: SessionPrincipal) => Promise<void>): () => void {
-    this.unpairedListeners.add(listener);
-    return () => this.unpairedListeners.delete(listener);
+  /** Active tunnel count (diagnostics & tests). */
+  activeTunnelCount(): number {
+    return this.tunnels.activeCount();
+  }
+
+  /** Whether `sessionId` owns the active tunnel `tunnelId` (authorizes `homebox:<tunnel>` subscriptions). */
+  ownsTunnel(tunnelId: string, sessionId: string | undefined): boolean {
+    return this.tunnels.owns(tunnelId, sessionId);
+  }
+
+  /** Closes every tunnel opened by `sessionId` when that Whombat session closes. */
+  closeSessionTunnels(sessionId: string): void {
+    this.tunnels.closeForSession(sessionId);
+  }
+
+  /** Called when this Whombat loses its last link with the `screens` job (unlinked or job turned off). */
+  onScreensLost(listener: (principalId: string) => Promise<void>): () => void {
+    this.screensLostListeners.add(listener);
+    return () => this.screensLostListeners.delete(listener);
+  }
+
+  /** Called when a linked Home box with the `screens` job sends a `live` frame over the link (never on a topic). */
+  onScreenLive(listener: (box: PeerIdString, message: HomeLivePayload) => void): () => void {
+    this.screenLiveListeners.add(listener);
+    return () => this.screenLiveListeners.delete(listener);
   }
 
   /**
-   * What one of a screen's Home widgets shows now (the Home box's `widget` call), checked against the contract; not
-   * paired, unreachable or an answer that isn't a widget's view says why instead.
+   * What one of a screen's Home widgets shows now (the Home box's `widget` call, with `screens` job), checked against
+   * the contract; no screens-enabled link, unreachable, or an invalid answer says why instead.
    */
-  async screenWidget(
-    ref: string,
-    lang: HomeCall['lang'],
-    deadlineMs = SCREEN_ASK_MS,
-  ): Promise<HomeboxAnswer> {
-    if (!this.pairing || !this.link) return { ok: false, error: { code: 'not_paired' } };
-    const answer = await this.link.ask({
+  async screenWidget(ref: string, lang: Lang, deadlineMs = SCREEN_ASK_MS): Promise<HomeboxAnswer> {
+    const entry = this.firstScreenLink();
+    if (!entry?.link) return { ok: false, error: { code: 'not_linked' } };
+    const answer = await entry.link.ask({
       asker: SCREEN_ASKER,
       minor: HOME_API.minor,
       lang,
@@ -260,11 +294,35 @@ export class HomeBoxService {
     return { ok: false, error: { code: 'unreachable', since: this.services.clock().toISOString() } };
   }
 
-  /** Handles the single `homeBox.call` session request; Whombat's own asks for a person may wait less (`deadlineMs`). */
+  /** Asks a linked Home box with the `agents` job on behalf of the Whombat's assistant (read-only home calls). */
+  async agentAsk(
+    call: HomeCallName,
+    input: unknown,
+    lang: Lang,
+    options: { readonly box?: PeerIdString; readonly deadlineMs?: number } = {},
+  ): Promise<HomeAnswer> {
+    if (!HOME_CALLS[call].agents) {
+      return answerErr(HOME_API, { code: 'not_allowed', need: HOME_CALLS[call].need ?? 'owner' });
+    }
+    const entry = options.box ? this.links.get(options.box) : this.firstAgentLink();
+    if (!entry?.link || entry.file.link.state !== 'linked') {
+      return answerErr(HOME_API, { code: 'not_linked' });
+    }
+    return entry.link.ask({
+      asker: { who: 'agent' },
+      minor: HOME_API.minor,
+      lang,
+      call,
+      input,
+      deadlineMs: options.deadlineMs,
+    });
+  }
+
+  /** Handles the single `homeBox.call` session request at Home API 2. */
   async handleCall(
     principal: SessionPrincipal,
     call: HomeCall,
-    options: { deadlineMs?: number } = {},
+    options: { readonly sessionId?: string | null; readonly deadlineMs?: number } = {},
   ): Promise<HomeAnswer> {
     const versionCheck = homeApiAgreement(call.api, HOME_API);
     if (!versionCheck.ok) {
@@ -275,75 +333,265 @@ export class HomeBoxService {
       });
     }
 
+    const parsed = readCall('whombat', call.call, call.input, call.api.minor, HOME_API.minor);
+    if (!parsed.ok) {
+      return answerErr(HOME_API, parsed.error);
+    }
+
     const isOwner = !isMemberSession(principal);
-    const asker: Asker = {
-      who: 'person',
-      person: sanitizeAskerId(principal.account?.id ?? principal.peerId),
-      name: sanitizeAskerName(principal.account?.name, isOwner ? 'Owner' : 'Member'),
-      role: isOwner ? 'owner' : 'member',
-    };
+    if (HOME_CALLS[parsed.call].whombatOwner && !isOwner) {
+      return answerErr(HOME_API, { code: 'not_allowed', need: 'owner' });
+    }
 
-    if (
-      call.call === 'box.status' ||
-      call.call === 'pair.begin' ||
-      call.call === 'pair.prove' ||
-      call.call === 'unpair'
-    ) {
-      if (HOME_CALLS[call.call].owners && !isOwner) {
-        return answerErr(HOME_API, { code: 'owners_only' });
+    switch (parsed.call) {
+      case 'boxes':
+        return this.handleBoxes();
+      case 'join.find':
+        return this.handleJoinFind();
+      case 'boxes.add':
+        return this.handleBoxesAdd(
+          principal,
+          parsed.input as {
+            box: PeerIdString;
+            via: { route: 'home_network'; handle: BoxHandle } | { route: 'own_link' };
+          },
+        );
+      case 'unlink':
+        return this.handleUnlink((parsed.input as { box: PeerIdString }).box);
+      case 'tunnel.open':
+        return this.handleTunnelOpen(
+          options.sessionId ?? null,
+          parsed.input as { to: 'letters'; box: BoxHandle } | { to: 'home_box'; box: PeerIdString },
+        );
+      case 'tunnel.send':
+        return this.handleTunnelSend(
+          options.sessionId ?? null,
+          parsed.input as { tunnel: TunnelId; seq: number; data: string },
+        );
+      case 'tunnel.close':
+        return this.handleTunnelClose(
+          options.sessionId ?? null,
+          (parsed.input as { tunnel: TunnelId }).tunnel,
+        );
+      case 'backups':
+        return this.listBackups((parsed.input as { box: PeerIdString }).box);
+      case 'backups.delete': {
+        const { box, name } = parsed.input as { box: PeerIdString; name: string };
+        return this.deleteBackup(box, name);
       }
-      const parsed = readCall(call.call, call.input, call.api.minor, HOME_API.minor);
-      if (!parsed.ok) return answerErr(HOME_API, parsed.error);
-
-      switch (call.call) {
-        case 'box.status':
-          return answerOk(HOME_API, this.buildStatus());
-        case 'pair.begin':
-          return this.handlePairBegin();
-        case 'pair.prove':
-          return this.handlePairProve(asker.name, parsed.input as { box: BoxHandle; letters: string });
-        case 'unpair':
-          return this.handleUnpair(principal, asker, call.lang);
-      }
+      default:
+        return answerErr(HOME_API, { code: 'unknown_call', call: call.call.slice(0, 64) });
     }
-
-    // The Home box's backups Whombat keeps: Whombat's own to answer, paired or not.
-    if (call.call === 'backups' || call.call === 'backups.delete') {
-      if (!isOwner) return answerErr(HOME_API, { code: 'owners_only' });
-      const parsed = readCall(call.call, call.input, call.api.minor, HOME_API.minor);
-      if (!parsed.ok) return answerErr(HOME_API, parsed.error);
-      return call.call === 'backups'
-        ? this.listBackups()
-        : this.deleteBackup((parsed.input as { name: string }).name);
-    }
-
-    // Calls answered by the Home box.
-    if (!this.pairing || !this.link) {
-      return answerErr(HOME_API, { code: 'not_paired' });
-    }
-    if (isHomeCallName(call.call) && HOME_CALLS[call.call].owners && !isOwner) {
-      return answerErr(HOME_API, { code: 'owners_only' });
-    }
-    if (isHomeCallName(call.call) && HOME_CALLS[call.call].homeAssistant) {
-      return this.bringIn(asker, call);
-    }
-
-    const answer = await this.link.ask({
-      asker,
-      minor: call.api.minor,
-      lang: call.lang,
-      call: call.call,
-      input: call.input,
-      ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
-    });
-    if (call.call === 'settings' && answer.ok) return this.withHomeAssistant(answer);
-    return answer;
   }
 
-  /** The Home box's backups at the backup place, newest last; `place` false when Whombat has none. */
-  private async listBackups(): Promise<HomeAnswer> {
+  /* Whombat's own calls ---------------------------------------------------------------------------------------- */
+
+  private handleBoxes(): HomeAnswer {
+    const boxes = [...this.links.values()].map((entry) => {
+      const st = entry.link?.status() ?? null;
+      return linkedBoxOf(entry.file, st ? { state: st.state, since: st.since } : null);
+    });
+    return answerOk(HOME_API, { boxes });
+  }
+
+  private async handleJoinFind(): Promise<HomeAnswer> {
+    const found = await this.scanWaitingBoxes();
+    return answerOk(HOME_API, {
+      waiting: found.map((b) => ({
+        box: b.box,
+        address: b.address,
+        since: b.since,
+        claimed: b.claimed,
+      })),
+    });
+  }
+
+  private async handleBoxesAdd(
+    principal: SessionPrincipal,
+    input: {
+      box: PeerIdString;
+      via: { route: 'home_network'; handle: BoxHandle } | { route: 'own_link' };
+    },
+  ): Promise<HomeAnswer> {
+    if (!this.whombatIdentity) {
+      return answerErr(HOME_API, { code: 'unreachable', since: this.services.clock().toISOString() });
+    }
+    const existing = this.links.get(input.box);
+    if (!existing && this.links.size >= HOME_LINK_FILES_MAX) {
+      return answerErr(HOME_API, { code: 'full', what: 'boxes' });
+    }
+
+    let reach: HomeLinkReach;
+    if (input.via.route === 'home_network') {
+      const target = await this.findWaitingBox(input.via.handle);
+      if (!target) {
+        return answerErr(HOME_API, { code: 'no_box_waiting' });
+      }
+      reach = {
+        route: 'home_network',
+        handle: input.via.handle,
+        address: target.address,
+        port: target.linkPort ?? HOME_BOX_PORTS.link,
+      };
+    } else {
+      reach = { route: 'own_link' };
+    }
+
+    const ownerPrincipal = await this.resolveOwnerPrincipalId(principal);
+    const boxFingerprint = fingerprint(input.box);
+    const since = existing?.file.since ?? this.services.clock().toISOString();
+
+    if (existing?.link) {
+      await existing.link.stop();
+      existing.link = null;
+    }
+
+    // Start the link and wait for the Home box's first answer before writing any file.
+    let committed: ManagedLink | null = null;
+    const probe = this.createProbeLink(input.box, reach, {
+      onAfterCommitted: () => committed,
+    });
+    probe.start();
+    const first = await probe.waitForFirstOutcome(this.linkOptions.addWaitMs ?? ADD_LINK_WAIT_MS);
+
+    if (first.kind === 'welcome') {
+      const file = saveHomeLinkFile(this.linksDir, {
+        v: 1,
+        box: input.box,
+        fingerprint: boxFingerprint,
+        reach,
+        whombat: this.whombatIdentity.peerId,
+        principal: ownerPrincipal,
+        link: {
+          state: 'linked',
+          name: first.info.name,
+          you: first.info.you,
+          jobs: [...first.info.jobs],
+        },
+        version: first.info.version,
+        api: first.info.api,
+        since,
+        seen: first.info.since,
+      });
+      committed = { file, link: probe };
+      this.links.set(input.box, committed);
+      this.publishMe(file.principal, { kind: 'links' });
+      this.publishMe(file.principal, {
+        kind: 'link',
+        box: file.box,
+        state: 'connected',
+        since: first.info.since,
+      });
+      return answerOk(HOME_API, linkedBoxOf(file, { state: 'connected', since: first.info.since }));
+    }
+
+    if (first.kind === 'refused' && first.refused.reason === 'waiting_approval') {
+      const file = saveHomeLinkFile(this.linksDir, {
+        v: 1,
+        box: input.box,
+        fingerprint: boxFingerprint,
+        reach,
+        whombat: this.whombatIdentity.peerId,
+        principal: ownerPrincipal,
+        link: { state: 'waiting_approval', until: first.refused.until },
+        version: null,
+        api: null,
+        since,
+        seen: null,
+      });
+      committed = { file, link: probe };
+      this.links.set(input.box, committed);
+      this.publishMe(file.principal, { kind: 'links' });
+      return answerOk(HOME_API, linkedBoxOf(file, null));
+    }
+
+    // Any other refusal or unreachable writes nothing; stop the probe and restore previous link if any.
+    await probe.stop();
+    if (existing && this.whombatIdentity && existing.file.whombat === this.whombatIdentity.peerId) {
+      existing.link = this.createLink(existing);
+      existing.link.start();
+    }
+
+    if (first.kind === 'refused') {
+      return answerErr(HOME_API, errorFromLinkRefusal(first.refused));
+    }
+    return answerErr(HOME_API, { code: 'unreachable', since: first.since });
+  }
+
+  private async handleUnlink(box: PeerIdString): Promise<HomeAnswer> {
+    const entry = this.links.get(box);
+    if (!entry) {
+      return answerErr(HOME_API, { code: 'not_linked' });
+    }
+    const hadScreens = entry.file.link.state === 'linked' && entry.file.link.jobs.includes('screens');
+    this.links.delete(box);
+    this.tunnels.closeForBox(box, 'removed');
+    if (entry.link) {
+      await entry.link.sendUnlinkedAndStop(this.linkOptions.unlinkTellMs ?? UNLINK_TELL_MS);
+    }
+    deleteHomeLinkFile(this.linksDir, box);
+    this.publishMe(entry.file.principal, { kind: 'links' });
+    if (hadScreens && !this.hasScreenLink()) {
+      await this.notifyScreensLost(entry.file.principal);
+    }
+    return answerOk(HOME_API, { unlinked: true as const });
+  }
+
+  private async handleTunnelOpen(
+    sessionId: string | null,
+    input: { to: 'letters'; box: BoxHandle } | { to: 'home_box'; box: PeerIdString },
+  ): Promise<HomeAnswer> {
+    if (!sessionId) {
+      return answerErr(HOME_API, { code: 'tunnel', problem: 'closed' });
+    }
+    if (input.to === 'letters') {
+      const target = await this.findWaitingBox(input.box);
+      if (!target) {
+        return answerErr(HOME_API, { code: 'no_box_waiting' });
+      }
+      const opened = await this.tunnels.openLetters(
+        sessionId,
+        { address: target.address, port: target.port },
+        this.services.clock().toISOString(),
+      );
+      if (!opened.ok) return answerErr(HOME_API, opened.error);
+      return answerOk(HOME_API, { tunnel: opened.tunnel, route: 'whombat' as const });
+    }
+    const entry = this.links.get(input.box);
+    if (!entry?.link || entry.file.link.state !== 'linked') {
+      return answerErr(HOME_API, { code: 'not_linked' });
+    }
+    const opened = await this.tunnels.openHomeBox(sessionId, entry.link);
+    if (!opened.ok) return answerErr(HOME_API, opened.error);
+    return answerOk(HOME_API, { tunnel: opened.tunnel, route: 'whombat' as const });
+  }
+
+  private async handleTunnelSend(
+    sessionId: string | null,
+    input: { tunnel: TunnelId; seq: number; data: string },
+  ): Promise<HomeAnswer> {
+    if (!sessionId) {
+      return answerErr(HOME_API, { code: 'not_found', what: 'tunnel' });
+    }
+    const res = await this.tunnels.send(sessionId, input.tunnel, input.seq, input.data);
+    if (!res.ok) return answerErr(HOME_API, res.error);
+    return answerOk(HOME_API, { sent: true as const });
+  }
+
+  private handleTunnelClose(sessionId: string | null, tunnel: TunnelId): HomeAnswer {
+    if (!sessionId) {
+      return answerErr(HOME_API, { code: 'not_found', what: 'tunnel' });
+    }
+    const res = this.tunnels.close(sessionId, tunnel);
+    if (!res.ok) return answerErr(HOME_API, res.error);
+    return answerOk(HOME_API, { closed: true as const });
+  }
+
+  /* Backups (per Home box, kept after unlinking) --------------------------------------------------------------- */
+
+  private async listBackups(box: PeerIdString): Promise<HomeAnswer> {
     try {
-      const listed = await this.backups.list();
+      const listed = await this.backups.list(box);
       return answerOk(HOME_API, {
         backups: (listed ?? []).map((b) => ({ name: b.name, bytes: b.bytes, at: b.at })),
         place: listed !== null,
@@ -353,93 +601,53 @@ export class HomeBoxService {
     }
   }
 
-  private async deleteBackup(name: string): Promise<HomeAnswer> {
+  private async deleteBackup(box: PeerIdString, name: string): Promise<HomeAnswer> {
     try {
-      if (!(await this.backups.delete(name)))
+      if (!(await this.backups.delete(name, box))) {
         return answerErr(HOME_API, { code: 'not_found', what: 'backup' });
+      }
       return answerOk(HOME_API, { deleted: true as const });
     } catch (err) {
-      if (err instanceof HomeBackupError && err.code === 'no_backup_place')
+      if (err instanceof HomeBackupError && err.code === 'no_backup_place') {
         return answerErr(HOME_API, { code: 'not_found', what: 'backup' });
+      }
       return answerErr(HOME_API, { code: 'unreachable', since: this.services.clock().toISOString() });
     }
   }
 
-  /** The settings' Home Assistant as Whombat's connection has it: the Home box keeps none of its own. */
-  private async withHomeAssistant(answer: Extract<HomeAnswer, { ok: true }>): Promise<HomeAnswer> {
-    const output = answer.output;
-    if (!output || typeof output !== 'object' || Array.isArray(output)) return answer;
-    const homeAssistant = await this.homeAssistant.settings().catch(() => null);
-    if (!homeAssistant) return answer;
-    const filled = { ...answer, output: { ...(output as Record<string, unknown>), homeAssistant } };
-    return homeJsonBytes(filled) <= HOME_MESSAGE_MAX_BYTES ? filled : answer;
-  }
+  /* Box asks from a linked Home box ---------------------------------------------------------------------------- */
 
-  /**
-   * Bring in's preview: Whombat reads Home Assistant the way the owner chose, sums it up, and asks the Home box with the
-   * summary as the ask's chunks. What couldn't be read is answered here and never reaches the Home box.
-   */
-  private async bringIn(asker: Asker, call: HomeCall): Promise<HomeAnswer> {
-    const link = this.link;
-    if (!link) return answerErr(HOME_API, { code: 'not_paired' });
-    const parsed = readCall(call.call, call.input, call.api.minor, HOME_API.minor);
-    if (!parsed.ok) return answerErr(HOME_API, parsed.error);
-    const from = (parsed.input as { from: ImportFrom }).from;
-    let summary: HomeAssistantSummary;
-    try {
-      summary = await this.summaryFrom(from);
-    } catch (err) {
-      return answerErr(HOME_API, bringInRefusal(err, call.api.minor));
-    }
-    const bytes = new Uint8Array(Buffer.from(JSON.stringify(summary), 'utf8'));
-    if (bytes.byteLength > HA_SUMMARY_MAX_BYTES) return answerErr(HOME_API, { code: 'too_big' });
-    return link.ask({
-      asker,
-      minor: call.api.minor,
-      lang: call.lang,
-      call: call.call,
-      input: call.input,
-      attached: { kind: 'home_assistant_summary', bytes },
-      deadlineMs: IMPORT_ASK_MS,
-    });
-  }
-
-  private async summaryFrom(from: ImportFrom): Promise<HomeAssistantSummary> {
-    const readAt = this.services.clock();
-    if (from.kind === 'home_assistant') {
-      const summary = await this.homeAssistant.summary();
-      if (!summary) throw new HaNotConnected();
-      return summary;
-    }
-    if (from.kind === 'github') {
-      const github = await this.github().catch(() => null);
-      if (!github) throw new BringInError({ code: 'import_source', source: 'github', problem: 'not_found' });
-      return summaryFromGithub(github, from.repo, from.ref, readAt);
-    }
-    const file = this.imports.take(from.upload);
-    if (!file) throw new BringInError({ code: 'import_source', source: 'upload', problem: 'not_found' });
-    try {
-      return await summaryFromZip(file, readAt);
-    } finally {
-      // Read once: the zip goes whatever Bring in made of it.
-      rmSync(file, { force: true });
-    }
-  }
-
-  /** What the Home box asks Whombat; every input is checked against the contract first. */
-  private async answerBoxAsk(ask: BoxAskName, input: unknown, bytes: BoxAskBytes): Promise<BoxAnswerResult> {
-    const parsed = BOX_ASKS[ask].input.safeParse(input ?? {});
-    if (!parsed.success) return { ok: false, error: { code: 'invalid_input' } };
+  private async answerBoxAsk(
+    box: PeerIdString,
+    principalId: string,
+    ask: BoxAskName,
+    input: unknown,
+    bytes: BoxAskBytes,
+  ): Promise<BoxAnswerResult> {
     try {
       switch (ask) {
         case 'time':
           return { ok: true, output: { now: this.services.clock().toISOString() } };
+        case 'notify': {
+          const want = input as { what: 'join_waiting'; join: string; name: string; until: string };
+          if (want?.what !== 'join_waiting' || typeof want.name !== 'string') {
+            return { ok: false, error: { code: 'invalid_input' } };
+          }
+          const told = await this.handleJoinWaitingNotify({
+            box,
+            principal: principalId,
+            join: want.join,
+            name: want.name,
+            until: want.until,
+          });
+          return { ok: true, output: { told } };
+        }
         case 'backup.put': {
-          const want = parsed.data as { name: string; bytes: number; sha256: string };
-          return { ok: true, output: await this.putBackup(want, bytes) };
+          const want = input as { name: string; bytes: number; sha256: string };
+          return { ok: true, output: await this.putBackup(box, want, bytes) };
         }
         case 'backup.list': {
-          const listed = await this.backups.list();
+          const listed = await this.backups.list(box);
           if (!listed) return { ok: false, error: { code: 'no_backup_place' } };
           return {
             ok: true,
@@ -447,54 +655,76 @@ export class HomeBoxService {
           };
         }
         case 'backup.get': {
-          const { name } = parsed.data as { name: string };
-          const found = await this.backups.get(name);
+          const { name } = input as { name: string };
+          const found = await this.backups.get(name, box);
           if (!found) return { ok: false, error: { code: 'not_found' } };
           const sent = await bytes.send(found.body);
-          if (sent.bytes !== found.entry.bytes || sent.sha256 !== found.entry.sha256)
+          if (sent.bytes !== found.entry.bytes || sent.sha256 !== found.entry.sha256) {
             return { ok: false, error: { code: 'offline' } };
+          }
           return { ok: true, output: { name, bytes: sent.bytes, sha256: sent.sha256 } };
         }
         case 'update.check': {
-          const { channel, current } = parsed.data as { channel: 'stable' | 'beta'; current: string };
+          const { channel, current } = input as { channel: 'stable' | 'beta'; current: string };
           return { ok: true, output: await this.releases.check(channel, current) };
         }
         case 'update.signed': {
-          const { channel, version } = parsed.data as { channel: 'stable' | 'beta'; version: string | null };
+          const { channel, version } = input as { channel: 'stable' | 'beta'; version: string | null };
           return { ok: true, output: await this.releases.signed(channel, version) };
         }
         case 'update.get': {
-          const { channel, version } = parsed.data as { channel: 'stable' | 'beta'; version: string };
+          const { channel, version } = input as { channel: 'stable' | 'beta'; version: string };
           const { file, body } = await this.releases.file(channel, version);
           const sent = await bytes.send(body);
-          if (sent.bytes !== file.bytes || sent.sha256 !== file.sha256)
+          if (sent.bytes !== file.bytes || sent.sha256 !== file.sha256) {
             return { ok: false, error: { code: 'offline' } };
+          }
           return { ok: true, output: { version, bytes: sent.bytes, sha256: sent.sha256 } };
-        }
-        case 'ha.states': {
-          const { entities } = parsed.data as { entities: string[] };
-          return { ok: true, output: await this.homeAssistant.states(entities) };
         }
       }
     } catch (err) {
-      if (
-        err instanceof HomeBackupError ||
-        err instanceof HomeUpdateError ||
-        err instanceof HaStatesError ||
-        err instanceof BoxAskRefused
-      )
+      if (err instanceof HomeBackupError || err instanceof HomeUpdateError || err instanceof BoxAskRefused) {
         return { ok: false, error: { code: err.code } };
+      }
       this.services.log.warn({ ask, err: String(err) }, 'home-box: a box ask failed');
       return { ok: false, error: { code: 'offline' } };
     }
     return { ok: false, error: { code: 'invalid_input' } };
   }
 
-  /**
-   * A backup from the Home box: its chunks are written to a file as they come and checked against the size and sha256
-   * it named, and only a whole, matching backup goes to the backup place.
-   */
+  private async handleJoinWaitingNotify(info: {
+    readonly box: PeerIdString;
+    readonly principal: string;
+    readonly join: string;
+    readonly name: string;
+    readonly until: string;
+  }): Promise<boolean> {
+    if (this.onJoinWaiting) {
+      return Boolean(await this.onJoinWaiting(info));
+    }
+    const controlPush = this.services.push?.control;
+    if (!controlPush) return false;
+    try {
+      await controlPush(
+        [info.principal],
+        {
+          burrow: 'home',
+          notificationId: null,
+          kind: 'needs_you',
+          title: 'Whombat Home',
+          body: `${info.name} wants to join your Home box.`,
+          path: '/home',
+        },
+        { group: `home-join:${info.join}` },
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async putBackup(
+    box: PeerIdString,
     want: { name: string; bytes: number; sha256: string },
     bytes: BoxAskBytes,
   ): Promise<{ kept: true; at: string }> {
@@ -504,7 +734,7 @@ export class HomeBoxService {
     mkdirSync(this.spoolDir, { recursive: true, mode: 0o700 });
     const file = join(
       this.spoolDir,
-      `${createHash('sha256').update(want.name).digest('hex').slice(0, 16)}-${Date.now()}`,
+      `${createHash('sha256').update(`${box}:${want.name}`).digest('hex').slice(0, 16)}-${Date.now()}`,
     );
     try {
       const hash = createHash('sha256');
@@ -526,168 +756,271 @@ export class HomeBoxService {
         await closed;
       }
       if (got !== want.bytes || hash.digest('hex') !== want.sha256) throw new BoxAskRefused('invalid_input');
-      const { at } = await this.backups.put(want.name, file, want.bytes, want.sha256);
+      const { at } = await this.backups.put(want.name, file, want.bytes, want.sha256, box);
       return { kept: true, at };
     } finally {
       rmSync(file, { force: true });
     }
   }
 
-  private buildStatus(): BoxStatus {
-    if (!this.pairing) return { paired: false };
-    const linkStatus = this.link?.status();
-    const record = this.pairing.record;
-    const output: PairedBox = {
-      paired: true,
-      homeBox: {
-        key: record.homeBoxKey,
-        fingerprint: record.homeBoxFingerprint,
-        version: linkStatus?.version ?? record.homeBoxVersion,
-        api: linkStatus?.api ?? record.homeBoxApi,
-      },
-      pairedAt: record.pairedAt,
-      pairedBy: record.pairedBy,
-      link: {
-        state: linkStatus?.state ?? 'unreachable',
-        since: linkStatus?.since ?? record.pairedAt,
-      },
-      mode: 'watching',
-    };
-    return output;
-  }
+  /* Link lifecycle & persistence ------------------------------------------------------------------------------- */
 
-  private async handlePairBegin(): Promise<HomeAnswer> {
-    if (this.pairing) {
-      return answerErr(HOME_API, { code: 'already_paired' });
-    }
-    const found = await this.scanWaitingBoxes();
-    return answerOk(HOME_API, {
-      waiting: found.map((b) => ({ box: b.box, address: b.address, since: b.since })),
+  private createLink(entry: ManagedLink): HomeBoxLink {
+    return this.createProbeLink(entry.file.box, entry.file.reach, {
+      initialVersion: entry.file.version,
+      initialApi: entry.file.api,
+      initialJobs: entry.file.link.state === 'linked' ? entry.file.link.jobs : [],
+      initialSeen: entry.file.seen ?? entry.file.since,
+      waitingUntil: entry.file.link.state === 'waiting_approval' ? entry.file.link.until : null,
+      onAfterCommitted: () => (this.links.get(entry.file.box) === entry ? entry : null),
     });
   }
 
-  private async handlePairProve(
-    pairedBy: string,
-    input: { box: BoxHandle; letters: string },
-  ): Promise<HomeAnswer> {
-    if (this.pairing) {
-      return answerErr(HOME_API, { code: 'already_paired' });
-    }
-    if (this.pairInFlight) {
-      return answerErr(HOME_API, {
-        code: 'busy',
-        until: new Date(this.services.clock().getTime() + 5_000).toISOString(),
-      });
-    }
-    this.pairInFlight = true;
-    try {
-      const target = await this.findWaitingBox(input.box);
-      if (!target) {
-        return answerErr(HOME_API, { code: 'no_box_waiting' });
-      }
+  private createProbeLink(
+    box: PeerIdString,
+    reach: HomeLinkReach,
+    extra: {
+      readonly initialVersion?: string | null;
+      readonly initialApi?: HomeApiVersion | null;
+      readonly initialJobs?: readonly LinkJob[];
+      readonly initialSeen?: string | null;
+      readonly waitingUntil?: string | null;
+      readonly onAfterCommitted: () => ManagedLink | null;
+    },
+  ): HomeBoxLink {
+    const whombatIdentity = this.whombatIdentity as Identity;
+    const handle = reach.route === 'home_network' ? reach.handle : boxHandleFromFingerprint(fingerprint(box));
+    const version = buildInfo().version;
 
-      const whombatIdentity = await generateIdentity();
-      const outcome = await this.pairFn({
-        address: target.address,
-        port: target.port,
-        expectedBoxHandle: input.box,
-        letters: input.letters,
-        whombatIdentity,
-        ownApi: HOME_API,
-      });
-
-      if (!outcome.ok) {
-        switch (outcome.reason) {
-          case 'wrong_letters':
-            return answerErr(HOME_API, { code: 'wrong_letters' });
-          case 'already_paired':
-            return answerErr(HOME_API, { code: 'already_paired' });
-          case 'too_many_tries':
-            return answerErr(HOME_API, {
-              code: 'too_many_tries',
-              until: outcome.until ?? this.services.clock().toISOString(),
-            });
-          case 'unsupported_version':
-            return answerErr(HOME_API, {
-              code: 'unsupported_version',
-              homeBox: outcome.homeBoxApi ?? HOME_API,
-              whoMustUpdate: outcome.whoMustUpdate ?? 'home_box',
-            });
-          default:
-            return answerErr(HOME_API, { code: 'no_box_waiting' });
+    return new HomeBoxLink({
+      box,
+      reach,
+      whombatIdentity,
+      whombatVersion: version,
+      ownApi: HOME_API,
+      initialVersion: extra.initialVersion,
+      initialApi: extra.initialApi,
+      initialJobs: extra.initialJobs,
+      initialSeen: extra.initialSeen,
+      waitingUntil: extra.waitingUntil,
+      clock: this.services.clock,
+      connectTimeoutMs: this.linkOptions.connectTimeoutMs,
+      handshakeTimeoutMs: this.linkOptions.handshakeTimeoutMs,
+      pingIntervalMs: this.linkOptions.pingIntervalMs,
+      pongTimeoutMs: this.linkOptions.pongTimeoutMs,
+      reconnectBaseMs: this.linkOptions.reconnectBaseMs,
+      reconnectMaxMs: this.linkOptions.reconnectMaxMs,
+      connectOwnLink: this.connectOwnLink,
+      resolveAddress:
+        reach.route === 'home_network'
+          ? async () => {
+              const boxes = await this.discover({ state: 'waiting', now: this.services.clock });
+              const match = boxes.find((b) => b.box === handle);
+              return match ? { address: match.address, port: match.linkPort ?? HOME_BOX_PORTS.link } : null;
+            }
+          : undefined,
+      onAddressConfirmed: (address, port) => {
+        const entry = extra.onAfterCommitted();
+        if (entry?.file.reach.route !== 'home_network') return;
+        try {
+          entry.file = saveHomeLinkFile(this.linksDir, {
+            ...entry.file,
+            reach: { ...entry.file.reach, address, port },
+          });
+        } catch (err) {
+          this.services.log.warn({ err: String(err) }, 'home-box: could not update confirmed address');
         }
-      }
+      },
+      onWelcome: (info) => {
+        const entry = extra.onAfterCommitted();
+        if (!entry) return;
+        this.handleLinkWelcome(entry, info);
+      },
+      onRefused: (refused) => {
+        const entry = extra.onAfterCommitted();
+        if (!entry) return;
+        this.handleLinkRefused(entry, refused);
+      },
+      onWaitingExpired: () => {
+        const entry = extra.onAfterCommitted();
+        if (!entry) return;
+        void this.dropLink(entry, 'removed');
+      },
+      onJobsChange: (jobs) => {
+        const entry = extra.onAfterCommitted();
+        if (entry?.file.link.state !== 'linked') return;
+        const hadScreens = entry.file.link.jobs.includes('screens');
+        try {
+          entry.file = saveHomeLinkFile(this.linksDir, {
+            ...entry.file,
+            link: { ...entry.file.link, jobs: [...jobs] },
+          });
+        } catch (err) {
+          this.services.log.warn({ err: String(err) }, 'home-box: could not persist link jobs');
+        }
+        this.publishMe(entry.file.principal, { kind: 'links' });
+        if (hadScreens && !jobs.includes('screens') && !this.hasScreenLink()) {
+          void this.notifyScreensLost(entry.file.principal);
+        }
+      },
+      onUnlinked: () => {
+        const entry = extra.onAfterCommitted();
+        if (!entry) return;
+        void this.dropLink(entry, 'removed');
+      },
+      onStateChange: (state) => {
+        const entry = extra.onAfterCommitted();
+        if (entry?.file.link.state !== 'linked') return;
+        if (state.state === 'unreachable') {
+          this.publishMe(entry.file.principal, {
+            kind: 'link',
+            box,
+            state: 'unreachable',
+            since: state.since,
+          });
+        }
+      },
+      onDisconnect: () => {
+        this.tunnels.closeForBox(box, 'unreachable');
+      },
+      onLive: (_api, message) => {
+        const entry = extra.onAfterCommitted();
+        if (entry?.file.link.state !== 'linked') return;
+        if (entry.file.link.jobs.includes('screens')) {
+          for (const listener of this.screenLiveListeners) {
+            try {
+              listener(box, message);
+            } catch {
+              // ignore broken screen listener
+            }
+          }
+        }
+      },
+      onPeerMismatch: () => {
+        this.services.log.warn(
+          { box },
+          'home-box: refused connection to a box presenting a different Ed25519 key',
+        );
+      },
+      onBoxAsk: (ask, input, bytes) => {
+        const entry = extra.onAfterCommitted();
+        const principalId = entry?.file.principal ?? 'owner';
+        return this.answerBoxAsk(box, principalId, ask, input, bytes);
+      },
+      onSealedData: (tunnel, seq, data) => {
+        this.tunnels.onLinkSealedData(box, tunnel, seq, data);
+      },
+      onSealedClose: (tunnel, why) => {
+        this.tunnels.onLinkSealedClose(box, tunnel, why);
+      },
+    });
+  }
 
-      const pairedAt = this.services.clock().toISOString();
-      const loaded = saveHomeBoxPairing(this.pairingFilePath, {
-        schemaVersion: 1,
-        whombatLinkKeyBase64: encodeLinkIdentity(whombatIdentity),
-        homeBoxKey: outcome.homeBoxKey,
-        homeBoxFingerprint: outcome.homeBoxFingerprint,
-        address: target.address,
-        port: target.port,
-        homeBoxVersion: outcome.homeBoxVersion,
-        homeBoxApi: outcome.homeBoxApi,
-        pairedAt,
-        pairedBy,
+  private handleLinkWelcome(entry: ManagedLink, info: LinkWelcomeInfo): void {
+    const prev = entry.file.link;
+    const wasWaiting = prev.state === 'waiting_approval';
+    const metaChanged =
+      wasWaiting ||
+      prev.name !== info.name ||
+      prev.you.person !== info.you.person ||
+      prev.you.name !== info.you.name ||
+      prev.you.role !== info.you.role ||
+      prev.jobs.length !== info.jobs.length ||
+      prev.jobs.some((j, i) => j !== info.jobs[i]);
+    const hadScreens = prev.state === 'linked' && prev.jobs.includes('screens');
+
+    try {
+      entry.file = saveHomeLinkFile(this.linksDir, {
+        ...entry.file,
+        link: {
+          state: 'linked',
+          name: info.name,
+          you: info.you,
+          jobs: [...info.jobs],
+        },
+        version: info.version,
+        api: info.api,
+        seen: info.since,
       });
+    } catch (err) {
+      this.services.log.warn({ err: String(err) }, 'home-box: could not persist link welcome');
+    }
 
-      this.pairing = loaded;
-      this.waitingCache = { atMs: 0, boxes: new Map() };
-      await this.publishLive(HOME_API, { kind: 'pairing', paired: true });
-      const link = this.startLink(loaded);
-      await link.waitUntilConnected(this.linkOptions.postPairWaitMs ?? POST_PAIR_LINK_WAIT_MS);
-      return answerOk(HOME_API, this.buildStatus());
-    } finally {
-      this.pairInFlight = false;
+    if (metaChanged) {
+      this.publishMe(entry.file.principal, { kind: 'links' });
+    }
+    this.publishMe(entry.file.principal, {
+      kind: 'link',
+      box: entry.file.box,
+      state: 'connected',
+      since: info.since,
+    });
+    if (hadScreens && !info.jobs.includes('screens') && !this.hasScreenLink()) {
+      void this.notifyScreensLost(entry.file.principal);
     }
   }
 
-  private async handleUnpair(
-    principal: SessionPrincipal,
-    asker: Asker,
-    lang: HomeCall['lang'],
-  ): Promise<HomeAnswer> {
-    if (!this.pairing) {
-      return answerErr(HOME_API, { code: 'not_paired' });
+  private handleLinkRefused(entry: ManagedLink, refused: LinkRefused): void {
+    if (refused.reason === 'waiting_approval') {
+      if (entry.file.link.state === 'waiting_approval' && entry.file.link.until !== refused.until) {
+        try {
+          entry.file = saveHomeLinkFile(this.linksDir, {
+            ...entry.file,
+            link: { state: 'waiting_approval', until: refused.until },
+          });
+          this.publishMe(entry.file.principal, { kind: 'links' });
+        } catch {
+          // ignore
+        }
+      }
+      return;
     }
-    const active = this.link;
-    this.link = null;
-    this.pairing = null;
-    this.waitingCache = { atMs: 0, boxes: new Map() };
-    if (active) {
-      // Tell the Home box first, so unpairing here unpairs both: it forgets this Whombat's key and shows new letters.
-      // One that is off the network or doesn't answer in time is forgotten here all the same; it is then unpaired on
-      // its own screen.
-      await active
-        .ask({
-          asker,
-          minor: HOME_API.minor,
-          lang,
-          call: 'unpair',
-          input: {},
-          deadlineMs: this.linkOptions.unpairTellMs ?? UNPAIR_TELL_MS,
-        })
-        .catch(() => null);
-      await active.stop();
+    if (refused.reason === 'removed' || refused.reason === 'not_linked') {
+      void this.dropLink(entry, 'removed');
     }
-    deleteHomeBoxPairing(this.pairingFilePath);
-    // Purge buffered live Home box frames from the in-memory replay log so unpairing leaves nothing behind.
-    const burrowRows = await this.services.db.select({ id: burrows.id }).from(burrows);
-    for (const row of burrowRows) {
-      this.services.bus.erase({ burrowId: row.id, homebox: true });
+  }
+
+  private async dropLink(entry: ManagedLink, why: TunnelClosedWhy): Promise<void> {
+    if (this.links.get(entry.file.box) !== entry) return;
+    const hadScreens = entry.file.link.state === 'linked' && entry.file.link.jobs.includes('screens');
+    this.links.delete(entry.file.box);
+    this.tunnels.closeForBox(entry.file.box, why);
+    if (entry.link) await entry.link.stop();
+    deleteHomeLinkFile(this.linksDir, entry.file.box);
+    this.publishMe(entry.file.principal, { kind: 'links' });
+    if (hadScreens && !this.hasScreenLink()) {
+      await this.notifyScreensLost(entry.file.principal);
     }
-    await this.publishLive(HOME_API, { kind: 'pairing', paired: false });
-    // What else Whombat showed of the Home box leaves with it (its widgets on the screens); a failure there is logged,
-    // the Home box is unpaired all the same.
-    for (const listener of this.unpairedListeners)
-      await listener(principal).catch((err) =>
-        this.services.log.warn(
-          { err: String(err) },
-          'home-box: what showed the Home box wasn’t all taken away',
-        ),
-      );
-    return answerOk(HOME_API, { unpaired: true as const });
+  }
+
+  /* Helpers ---------------------------------------------------------------------------------------------------- */
+
+  private hasScreenLink(): boolean {
+    return this.firstScreenLink() !== null;
+  }
+
+  private firstScreenLink(): ManagedLink | null {
+    let fallback: ManagedLink | null = null;
+    for (const entry of this.links.values()) {
+      if (entry.file.link.state !== 'linked' || !entry.file.link.jobs.includes('screens') || !entry.link) {
+        continue;
+      }
+      if (entry.link.isConnected()) return entry;
+      fallback ??= entry;
+    }
+    return fallback;
+  }
+
+  private firstAgentLink(): ManagedLink | null {
+    let fallback: ManagedLink | null = null;
+    for (const entry of this.links.values()) {
+      if (entry.file.link.state !== 'linked' || !entry.file.link.jobs.includes('agents') || !entry.link) {
+        continue;
+      }
+      if (entry.link.isConnected()) return entry;
+      fallback ??= entry;
+    }
+    return fallback;
   }
 
   private async scanWaitingBoxes(): Promise<DiscoveredHomeBox[]> {
@@ -708,173 +1041,71 @@ export class HomeBoxService {
     return fresh.find((b) => b.box === box) ?? null;
   }
 
-  private startLink(loaded: LoadedHomeBoxPairing): HomeBoxLink {
-    const prev = this.link;
-    if (prev) void prev.stop();
-    const version = buildInfo().version;
-
-    const link = new HomeBoxLink({
-      pairing: loaded,
-      whombatVersion: version,
-      ownApi: HOME_API,
-      clock: this.services.clock,
-      connectTimeoutMs: this.linkOptions.connectTimeoutMs,
-      handshakeTimeoutMs: this.linkOptions.handshakeTimeoutMs,
-      pingIntervalMs: this.linkOptions.pingIntervalMs,
-      pongTimeoutMs: this.linkOptions.pongTimeoutMs,
-      reconnectBaseMs: this.linkOptions.reconnectBaseMs,
-      reconnectMaxMs: this.linkOptions.reconnectMaxMs,
-      resolveAddress: async () => {
-        const boxes = await this.discover({ state: 'paired', now: this.services.clock });
-        const match = boxes.find((b) => b.box === loaded.boxHandle);
-        return match ? { address: match.address, port: match.port } : null;
-      },
-      onAddressConfirmed: (address, port) => {
-        if (!this.pairing || this.pairing.record.homeBoxKey !== loaded.record.homeBoxKey) return;
-        try {
-          this.pairing = saveHomeBoxPairing(this.pairingFilePath, {
-            ...this.pairing.record,
-            address,
-            port,
-          });
-        } catch (err) {
-          this.services.log.warn({ err: String(err) }, 'home-box: could not update confirmed address');
-        }
-      },
-      onStateChange: (state) => {
-        if (this.link !== link) return;
-        if (
-          this.pairing &&
-          state.state === 'connected' &&
-          (state.version !== this.pairing.record.homeBoxVersion ||
-            state.api?.major !== this.pairing.record.homeBoxApi?.major ||
-            state.api?.minor !== this.pairing.record.homeBoxApi?.minor)
-        ) {
-          try {
-            this.pairing = saveHomeBoxPairing(this.pairingFilePath, {
-              ...this.pairing.record,
-              homeBoxVersion: state.version,
-              homeBoxApi: state.api,
-            });
-          } catch (err) {
-            this.services.log.warn({ err: String(err) }, 'home-box: could not persist Home box version');
-          }
-        }
-        void this.publishLive(HOME_API, {
-          kind: 'link',
-          state: state.state,
-          since: state.since,
-        }).catch((err) =>
-          this.services.log.warn({ err: String(err) }, 'home-box: failed to publish link event'),
-        );
-      },
-      onLive: (api, message) => {
-        if (this.link !== link) return;
-        void this.publishLive(api, message).catch((err) =>
-          this.services.log.warn({ err: String(err) }, 'home-box: failed to publish live event'),
-        );
-      },
-      onPeerMismatch: () => {
-        this.services.log.warn(
-          { box: loaded.boxHandle },
-          'home-box: refused connection to a box presenting a different Ed25519 key',
-        );
-      },
-      onBoxAsk: (ask, input, bytes) => this.answerBoxAsk(ask, input, bytes),
-    });
-    this.link = link;
-    link.start();
-    return link;
+  private async resolveOwnerPrincipalId(principal: SessionPrincipal): Promise<string> {
+    const accountId = principal.account?.id;
+    if (accountId) {
+      try {
+        const rows = await this.services.db
+          .select({ id: principals.id, memberAccess: principals.memberAccess })
+          .from(principals)
+          .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')));
+        const ownerRow = rows.find((r) => !isMemberRow(r));
+        if (ownerRow?.id) return ownerRow.id;
+      } catch {
+        // Fallback for unit tests with minimal fake DBs.
+      }
+    }
+    const raw = (accountId ?? principal.peerId).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+    return raw.length > 0 ? raw : 'owner';
   }
 
-  private async publishLive(api: HomeApiVersion, message: HomeLivePayload): Promise<void> {
+  private publishMe(
+    principalId: string,
+    message:
+      | { kind: 'links' }
+      | { kind: 'link'; box: PeerIdString; state: 'connected' | 'unreachable'; since: string },
+  ): void {
     if (this.closed) return;
-    const at = this.services.clock().toISOString();
-    const event = { type: 'homeBox.message' as const, api, message };
-    const topicKind = Object.hasOwn(HOME_LIVE_TOPIC, message.kind)
-      ? HOME_LIVE_TOPIC[message.kind as keyof typeof HOME_LIVE_TOPIC]
-      : 'homebox';
+    this.services.bus.publish({
+      topic: topics.me(principalId),
+      event: { type: 'homeBox.message', api: HOME_API, message },
+      eventId: null,
+      at: this.services.clock().toISOString(),
+      outboxId: null,
+    });
+  }
 
-    const burrowRows = await this.services.db.select({ id: burrows.id }).from(burrows);
-    for (const row of burrowRows) {
-      if (topicKind === 'burrow') {
-        this.services.bus.publish({
-          topic: topics.burrow(row.id),
-          event,
-          eventId: null,
-          at,
-          outboxId: null,
-        });
-        // Members do not subscribe to `burrow:`; deliver pairing/link updates on their `me:` topic too.
-        const people = await this.services.db
-          .select()
-          .from(principals)
-          .where(eq(principals.burrowId, row.id));
-        for (const p of people) {
-          if (p.kind === 'person' && isMemberRow(p)) {
-            this.services.bus.publish({
-              topic: topics.me(p.id),
-              event,
-              eventId: null,
-              at,
-              outboxId: null,
-            });
-          }
-        }
-      } else {
-        this.services.bus.publish({
-          topic: topics.homebox(row.id),
-          event,
-          eventId: null,
-          at,
-          outboxId: null,
-        });
-      }
+  private async notifyScreensLost(principalId: string): Promise<void> {
+    for (const listener of this.screensLostListeners) {
+      await listener(principalId).catch((err) =>
+        this.services.log.warn(
+          { err: String(err) },
+          'home-box: what showed the Home box wasn’t all taken away',
+        ),
+      );
     }
   }
 }
 
-/** A box ask Whombat turns down with one of the link's codes. */
+function errorFromLinkRefusal(refused: LinkRefused): HomeError {
+  switch (refused.reason) {
+    case 'not_linked':
+      return { code: 'not_linked' };
+    case 'removed':
+      return { code: 'removed' };
+    case 'waiting_approval':
+      return { code: 'waiting_approval', until: refused.until };
+    case 'unsupported_version':
+      return {
+        code: 'unsupported_version',
+        homeBox: refused.api,
+        whoMustUpdate: refused.whoMustUpdate,
+      };
+  }
+}
+
 class BoxAskRefused extends Error {
-  constructor(readonly code: 'invalid_input' | 'too_big') {
+  constructor(readonly code: 'invalid_input' | 'too_big' | 'offline') {
     super(code);
-    this.name = 'BoxAskRefused';
   }
-}
-
-/** This Whombat has no Home Assistant connection. */
-class HaNotConnected extends Error {
-  override name = 'HaNotConnected';
-}
-
-/**
- * Why Bring in couldn't read Home Assistant, as the asker understands it: an app below minor 1 doesn't know `not_admin`
- * or `no_knx`, and hears `refused` instead.
- */
-export function bringInRefusal(err: unknown, askerMinor: number): HomeError {
-  if (err instanceof HaNotConnected) return { code: 'home_assistant', problem: 'not_connected' };
-  if (err instanceof HaReadError) {
-    const problem = err.problem;
-    if (askerMinor < 1 && (problem === 'not_admin' || problem === 'no_knx'))
-      return { code: 'home_assistant', problem: 'refused' };
-    return { code: 'home_assistant', problem };
-  }
-  if (err instanceof BringInError) return err.error;
-  if (err instanceof SummaryTooBigError) return { code: 'too_big' };
-  return { code: 'home_assistant', problem: 'unreachable' };
-}
-
-/** GitHub as this Whombat's connection reads it, for the burrow it was connected for; null when it isn't. */
-async function connectedGithub(services: Services): Promise<GithubReader | null> {
-  const adapter = services.github?.adapter;
-  if (!adapter) return null;
-  const burrowId = await hostsFor(services)
-    .homeBurrowId()
-    .catch(() => null);
-  if (!burrowId || !(await services.github.isConnected(burrowId))) return null;
-  const scoped = <T>(read: () => Promise<T>) => githubScope.run({ burrowId }, read);
-  return {
-    branchTree: (repo, ref) => scoped(() => adapter.branchTree(repo, ref)),
-    blobAt: (repo, sha, max) => scoped(() => adapter.blobAt(repo, sha, max)),
-  };
 }

@@ -1,0 +1,579 @@
+/**
+ * Client-side Home API 2 tests (`@whombat/client/home-box/v2`):
+ * - `openWhombatTunnelPipe` over an `ApplianceSession` (tunnel open, topic subscription, pipelined 32 KiB chunks,
+ *   in-order sealed delivery, session disconnect teardown, topic denial).
+ * - `openHomeAppSession` & `openHomeAppSessionOverPipe`: route failover (`home_network` -> `whombat` -> `own_link`),
+ *   sealed call/result, `live` delivery + `read_again` (`gap`), unknown live kind skipped, `bye` close, `app_refused`.
+ * - `joinHomeBoxOverPipe` & `joinHomeBoxByInviteOverPipe`: pure-JS CPace against a real Noise XX responder.
+ * - `whombatLinksFromPool` & `SessionPool` per-person Home link list (owners fetch `boxes` on >= HOME_V2_MINOR;
+ *   members never fetch another person's Whombat links).
+ */
+import {
+  AppFrame,
+  HOME_API,
+  HOME_APP_PROLOGUE,
+  HOME_LETTERS_PROLOGUE,
+  HOME_LINK_FRAME_MAX_BYTES,
+  HOME_SEALED_PIECE_BYTES,
+  homeJoinCpaceInputs,
+  homeTunnelTopic,
+  JoinFrame,
+  LinkedBox,
+  type PeerIdString,
+  type TunnelClosedWhy,
+  type TunnelId,
+} from '@whombat/home-api/v2';
+import { CALL_EXAMPLES, HOME_BOX, KEYS, LINK_FILE_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { cpaceResponderRespond } from '@whombat/protocol/claim';
+import { HOME_V2_MINOR } from '@whombat/protocol/session';
+import { acceptResponder, generateIdentity, type Identity } from '@whombat/secure-channel';
+import { describe, expect, it } from 'vitest';
+import type {
+  ApplianceSession,
+  ConnectionState,
+  SessionEvent,
+  SubscriptionHandlers,
+} from '../../session/types';
+import {
+  decodeBase64,
+  deriveHomeJoinConfirmTags,
+  encodeBase64,
+  type HomeSealedPipe,
+  joinHomeBoxByInviteOverPipe,
+  joinHomeBoxOverPipe,
+  openHomeAppSession,
+  openHomeAppSessionOverPipe,
+  openWhombatTunnelPipe,
+  pipeByteStream,
+  whombatLinksFromPool,
+  whombatSpeaksHomeV2,
+} from './index';
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/** Creates a connected pair of in-memory `HomeSealedPipe`s for pure client-side Noise XX tests. */
+function memoryPipePair(): [HomeSealedPipe, HomeSealedPipe] {
+  let closed = false;
+  const listenersA = new Set<(b: Uint8Array) => void>();
+  const listenersB = new Set<(b: Uint8Array) => void>();
+  const closeA = new Set<(w: TunnelClosedWhy) => void>();
+  const closeB = new Set<(w: TunnelClosedWhy) => void>();
+  const earlyA: Uint8Array[] = [];
+  const earlyB: Uint8Array[] = [];
+
+  const endBoth = (why: TunnelClosedWhy) => {
+    if (closed) return;
+    closed = true;
+    for (const l of [...closeA]) l(why);
+    for (const l of [...closeB]) l(why);
+    closeA.clear();
+    closeB.clear();
+  };
+
+  const make = (
+    myData: Set<(b: Uint8Array) => void>,
+    myEarly: Uint8Array[],
+    myClose: Set<(w: TunnelClosedWhy) => void>,
+    peerData: Set<(b: Uint8Array) => void>,
+    peerEarly: Uint8Array[],
+  ): HomeSealedPipe => ({
+    route: 'whombat',
+    async send(bytes) {
+      if (closed) throw new Error('Pipe closed');
+      const copy = new Uint8Array(bytes);
+      queueMicrotask(() => {
+        if (closed) return;
+        if (peerData.size === 0) peerEarly.push(copy);
+        else for (const l of [...peerData]) l(copy);
+      });
+    },
+    onData(listener) {
+      myData.add(listener);
+      for (const b of myEarly.splice(0)) listener(b);
+      return () => myData.delete(listener);
+    },
+    onClose(listener) {
+      if (closed) {
+        listener('closed');
+        return () => {};
+      }
+      myClose.add(listener);
+      return () => myClose.delete(listener);
+    },
+    async close() {
+      endBoth('closed');
+    },
+  });
+
+  return [
+    make(listenersA, earlyA, closeA, listenersB, earlyB),
+    make(listenersB, earlyB, closeB, listenersA, earlyA),
+  ];
+}
+
+/** Minimal in-process Noise XX Home box responder for pure client tests (no sockets). */
+function startInMemoryHomeBox(params: {
+  boxIdentity: Identity;
+  pipe: HomeSealedPipe;
+  allowAppPeerId: PeerIdString;
+  onCall?: (call: string, input: unknown) => { ok: true; output: unknown } | { ok: false; error: unknown };
+}): {
+  sendLive: (seq: number, message: Record<string, unknown>) => Promise<void>;
+  sendBye: (reason: 'removed' | 'role_changed' | 'restarting') => Promise<void>;
+} {
+  let activeCh: Awaited<ReturnType<typeof acceptResponder>> | null = null;
+  let readyResolve!: () => void;
+  const ready = new Promise<void>((r) => {
+    readyResolve = r;
+  });
+
+  void (async () => {
+    const ch = await acceptResponder({
+      stream: pipeByteStream(params.pipe),
+      identity: params.boxIdentity,
+      prologue: HOME_APP_PROLOGUE,
+      limits: { handshakeTimeoutMs: 5_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES },
+    });
+    activeCh = ch;
+    await ch.send(
+      encoder.encode(
+        JSON.stringify({
+          t: 'app_ready',
+          api: HOME_API,
+          nonce: 'EBESExQVFhcYGRobHB0eHw',
+          homeBox: { kind: 'homebox', name: 'Linden Lane', version: '0.2.0' },
+        }),
+      ),
+    );
+    const helloRaw = await ch.receive();
+    if (!helloRaw) return;
+    const hello = AppFrame.parse(JSON.parse(decoder.decode(helloRaw)));
+    if (hello.t !== 'app_hello') return;
+    if (ch.remotePeerId !== params.allowAppPeerId) {
+      await ch.send(encoder.encode(JSON.stringify({ t: 'app_refused', reason: 'unknown_key' })));
+      await ch.close().catch(() => {});
+      return;
+    }
+    await ch.send(
+      encoder.encode(
+        JSON.stringify({
+          t: 'app_welcome',
+          api: HOME_API,
+          you: { person: 'hp_maraokaforaaaaaa', name: 'Mara Okafor', role: 'owner' },
+          way: 'hw_marabrowseraaaaa',
+          route: 'whombat',
+        }),
+      ),
+    );
+    readyResolve();
+    for (;;) {
+      const raw = await ch.receive();
+      if (raw === null) break;
+      const frame = AppFrame.parse(JSON.parse(decoder.decode(raw)));
+      if (frame.t === 'call') {
+        const result = params.onCall
+          ? params.onCall(frame.call, frame.input)
+          : { ok: false as const, error: { code: 'unknown_call', call: frame.call } };
+        await ch.send(encoder.encode(JSON.stringify({ t: 'result', id: frame.id, result })));
+      }
+    }
+  })().catch(() => {});
+
+  return {
+    async sendLive(seq, message) {
+      await ready;
+      await activeCh?.send(encoder.encode(JSON.stringify({ t: 'live', seq, message })));
+    },
+    async sendBye(reason) {
+      await ready;
+      await activeCh?.send(encoder.encode(JSON.stringify({ t: 'bye', reason })));
+      await activeCh?.close().catch(() => {});
+    },
+  };
+}
+
+describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)', () => {
+  it('encodes and decodes base64 cleanly across edge sizes', () => {
+    for (const len of [0, 1, 2, 3, 4, 17, 1024]) {
+      const bytes = Uint8Array.from({ length: len }, (_, i) => (i * 37) & 0xff);
+      const b64 = encodeBase64(bytes);
+      if (len === 0) {
+        expect(b64).toBe('');
+      } else {
+        expect(decodeBase64(b64)).toEqual(bytes);
+      }
+    }
+  });
+
+  it('opens a Whombat tunnel pipe, pipelines 32 KiB pieces, delivers sealed data, and closes on session drop', async () => {
+    const tunnelId = 'tn_AAECAwQFBgcICQoLDA0ODw' as TunnelId;
+    const sentSeqs: Array<{ seq: number; bytes: number }> = [];
+    const closedTunnels: string[] = [];
+    const stateListeners = new Set<(s: ConnectionState) => void>();
+    let currentState: ConnectionState = {
+      status: 'open',
+      info: {
+        protocol: { major: 5, minor: HOME_V2_MINOR },
+        capabilities: [],
+        appliance: { id: KEYS.maraWhombat, name: 'Home Whombat' },
+        account: { id: 'acc_1', name: 'Mara', principals: [] },
+        endpointId: 'end_1',
+        authzGeneration: 1,
+        clearCache: false,
+        channel: 'app',
+        direct: null,
+        edition: 'commercial',
+      },
+    };
+    const subRef: { handlers: SubscriptionHandlers | null } = { handlers: null };
+
+    const fakeSession = {
+      state: () => currentState,
+      onState(l: (s: ConnectionState) => void) {
+        stateListeners.add(l);
+        return () => stateListeners.delete(l);
+      },
+      async invoke(_op: string, input: { call: string; input: Record<string, unknown> }) {
+        if (input.call === 'tunnel.open') {
+          return {
+            status: 200,
+            body: { ok: true, api: HOME_API, output: { tunnel: tunnelId, route: 'whombat' } },
+          };
+        }
+        if (input.call === 'tunnel.send') {
+          const seq = input.input.seq as number;
+          const data = input.input.data as string;
+          sentSeqs.push({ seq, bytes: decodeBase64(data).byteLength });
+          return {
+            status: 200,
+            body: { ok: true, api: HOME_API, output: { sent: true } },
+          };
+        }
+        if (input.call === 'tunnel.close') {
+          closedTunnels.push(input.input.tunnel as string);
+          return {
+            status: 200,
+            body: { ok: true, api: HOME_API, output: { closed: true } },
+          };
+        }
+        throw new Error(`unexpected call ${input.call}`);
+      },
+      subscribe(topics: readonly string[], handlers: SubscriptionHandlers) {
+        expect(topics).toEqual([homeTunnelTopic(tunnelId)]);
+        subRef.handlers = handlers;
+        queueMicrotask(() => handlers.onReady?.({ resumed: false, topics, denied: [] }));
+        return {
+          setTopics: () => {},
+          close: () => {
+            subRef.handlers = null;
+          },
+        };
+      },
+    } as unknown as ApplianceSession;
+
+    const pipe = await openWhombatTunnelPipe({
+      session: fakeSession,
+      to: { to: 'home_box', box: HOME_BOX.key },
+    });
+
+    // Sending > 2 * 32 KiB splits into 3 ordered pieces.
+    const big = new Uint8Array(HOME_SEALED_PIECE_BYTES * 2 + 100);
+    big.fill(0x5a);
+    await pipe.send(big);
+    expect(sentSeqs).toEqual([
+      { seq: 0, bytes: HOME_SEALED_PIECE_BYTES },
+      { seq: 1, bytes: HOME_SEALED_PIECE_BYTES },
+      { seq: 2, bytes: 100 },
+    ]);
+
+    // Receiving sealed event delivers raw bytes.
+    const received: Uint8Array[] = [];
+    pipe.onData((b) => received.push(b));
+    const ev: SessionEvent = {
+      topic: homeTunnelTopic(tunnelId),
+      at: '2026-12-12T10:00:00.000Z',
+      cursor: null,
+      event: {
+        type: 'homeBox.message',
+        api: HOME_API,
+        message: {
+          kind: 'sealed',
+          tunnel: tunnelId,
+          seq: 0,
+          data: encodeBase64(Uint8Array.from([1, 2, 3, 4])),
+        },
+      },
+    };
+    subRef.handlers?.onEvent(ev);
+    expect(received).toEqual([Uint8Array.from([1, 2, 3, 4])]);
+
+    // Dropping the Whombat session closes the pipe with `unreachable`.
+    const closes: TunnelClosedWhy[] = [];
+    pipe.onClose((w) => closes.push(w));
+    currentState = { status: 'reconnecting', attempt: 1, reason: 'lost', retryAt: Date.now() + 1000 };
+    for (const l of stateListeners) l(currentState);
+    expect(closes).toEqual(['unreachable']);
+  });
+
+  it('opens a sealed HomeAppSession with route failover, handles live seq gaps with read_again, skips unknown kinds, and handles bye', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const [clientPipe, boxPipe] = memoryPipePair();
+
+    const responder = startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: boxPipe,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      onCall: (call) => {
+        if (call === 'overview') return { ok: true, output: CALL_EXAMPLES.overview.output };
+        return { ok: false, error: { code: 'unknown_call', call } };
+      },
+    });
+
+    const tried: string[] = [];
+    const session = await openHomeAppSession({
+      box: boxId.peerId as PeerIdString,
+      identity: appId,
+      appKind: 'phone',
+      appVersion: '3.270.0',
+      reach: [
+        { route: 'home_network', address: '10.100.20.40', handle: HOME_BOX.handle },
+        { route: 'whombat', device: 'wb_home' },
+      ],
+      openRoute: async (_box, reach) => {
+        tried.push(reach.route);
+        if (reach.route === 'home_network') throw new Error('away from home');
+        return clientPipe;
+      },
+    });
+
+    expect(tried).toEqual(['home_network', 'whombat']);
+    expect(session.state()).toMatchObject({
+      state: 'open',
+      route: 'whombat',
+      you: { name: 'Mara Okafor', role: 'owner' },
+    });
+
+    expect(await session.call('overview', {})).toEqual(CALL_EXAMPLES.overview.output);
+
+    const liveEvents: unknown[] = [];
+    session.onLive((e) => liveEvents.push(e));
+    await responder.sendLive(0, { kind: 'changed', what: ['rooms'] });
+    // Unknown future kind at seq 1 is counted and skipped without emitting.
+    await responder.sendLive(1, { kind: 'future_widget_thing', extra: true });
+    // Gap (seq 3 after seq 1) emits `read_again { why: 'gap' }` before delivering seq 3.
+    await responder.sendLive(3, { kind: 'changed', what: ['devices'] });
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(liveEvents).toEqual([
+      { type: 'message', seq: 0, message: { kind: 'changed', what: ['rooms'] } },
+      { type: 'read_again', why: 'gap' },
+      { type: 'message', seq: 3, message: { kind: 'changed', what: ['devices'] } },
+    ]);
+
+    await responder.sendBye('role_changed');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(session.state()).toEqual({ state: 'closed', why: 'role_changed' });
+  });
+
+  it('reports refused state when Home box refuses an unknown app key', async () => {
+    const boxId = await generateIdentity();
+    const allowedApp = await generateIdentity();
+    const unknownApp = await generateIdentity();
+    const [clientPipe, boxPipe] = memoryPipePair();
+
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: boxPipe,
+      allowAppPeerId: allowedApp.peerId as PeerIdString,
+    });
+
+    const session = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: clientPipe,
+      identity: unknownApp,
+      appKind: 'browser',
+      appVersion: '3.270.0',
+    });
+    expect(session.state()).toEqual({
+      state: 'refused',
+      refusal: { t: 'app_refused', reason: 'unknown_key' },
+    });
+  });
+
+  it('maps SessionPool snapshots to per-person WhombatLinks (owners only) and checks HOME_V2_MINOR', () => {
+    expect(whombatSpeaksHomeV2({ major: 5, minor: HOME_V2_MINOR })).toBe(true);
+    expect(whombatSpeaksHomeV2({ major: 5, minor: HOME_V2_MINOR - 1 })).toBe(false);
+    expect(whombatSpeaksHomeV2(null)).toBe(false);
+
+    const linked = LinkedBox.parse(CALL_EXAMPLES.boxes.output.boxes[0]);
+    const links = whombatLinksFromPool([
+      { device: 'wb_owner', name: 'Home Whombat', status: 'open', viewerRole: 'owner', homeBoxes: [linked] },
+      {
+        device: 'wb_member',
+        name: 'Partner Whombat',
+        status: 'open',
+        viewerRole: 'member',
+        homeBoxes: [linked],
+      },
+      {
+        device: 'wb_offline',
+        name: 'Office Whombat',
+        status: 'offline',
+        viewerRole: 'owner',
+        homeBoxes: [linked],
+      },
+    ]);
+    expect(links).toEqual([
+      { device: 'wb_owner', name: 'Home Whombat', online: true, boxes: [linked] },
+      // Member snapshots never expose another person's Whombat links.
+      { device: 'wb_member', name: 'Partner Whombat', online: true, boxes: null },
+      { device: 'wb_offline', name: 'Office Whombat', online: false, boxes: [linked] },
+    ]);
+    expect(LINK_FILE_EXAMPLES.teoHome.v).toBe(1);
+    expect(HOME_LETTERS_PROLOGUE).toBe('whombat-home-pair/1');
+  });
+
+  it('joins a Home box by six letters (pure-JS CPace via openPairingInitiator) and by owner invite', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const [clientPipe, boxPipe] = memoryPipePair();
+
+    // Letters join responder (pure in-memory Noise XX + CPace responder).
+    void (async () => {
+      const ch = await acceptResponder({
+        stream: pipeByteStream(boxPipe),
+        identity: boxId,
+        prologue: HOME_LETTERS_PROLOGUE,
+        limits: { handshakeTimeoutMs: 5_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES },
+      });
+      await ch.send(
+        encoder.encode(
+          JSON.stringify({
+            t: 'pair_ready',
+            api: HOME_API,
+            pairId: 'AAECAwQFBgcICQoLDA0ODw',
+            claimed: false,
+            nonce: 'EBESExQVFhcYGRobHB0eHw',
+          }),
+        ),
+      );
+      const startRaw = await ch.receive();
+      if (!startRaw) return;
+      const start = JoinFrame.parse(JSON.parse(decoder.decode(startRaw)));
+      if (start.t !== 'join_start') return;
+      const inputs = homeJoinCpaceInputs({
+        letters: 'KXQMTR',
+        homeBoxPeerId: boxId.peerId as PeerIdString,
+        joinerPeerId: ch.remotePeerId as PeerIdString,
+        pairId: 'AAECAwQFBgcICQoLDA0ODw',
+      });
+      const padded =
+        start.share.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (start.share.length % 4)) % 4);
+      const resp = cpaceResponderRespond(inputs, decodeBase64(padded), (n) => {
+        const b = new Uint8Array(n);
+        crypto.getRandomValues(b);
+        return b;
+      });
+      const b64u = encodeBase64(resp.share).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      await ch.send(encoder.encode(JSON.stringify({ t: 'join_share', share: b64u })));
+      const confirmRaw = await ch.receive();
+      if (!confirmRaw) return;
+      const confirm = JoinFrame.parse(JSON.parse(decoder.decode(confirmRaw)));
+      if (confirm.t !== 'join_confirm') return;
+      const tags = deriveHomeJoinConfirmTags(resp.isk, resp.transcript);
+      expect(confirm.confirm).toBe(tags.joiner);
+      await ch.send(
+        encoder.encode(
+          JSON.stringify({
+            t: 'join_proved',
+            confirm: tags.homeBox,
+            homeBox: { api: HOME_API, version: '0.2.0', name: 'Linden Lane' },
+          }),
+        ),
+      );
+      await ch.send(
+        encoder.encode(
+          JSON.stringify({
+            t: 'join_done',
+            person: 'hp_maraokaforaaaaaa',
+            name: 'Mara Okafor',
+            role: 'owner',
+            way: 'hw_marabrowseraaaaa',
+            recoveryCode: 'K7R4-N2XP-M9TW-H5QF',
+            link: null,
+          }),
+        ),
+      );
+      await ch.close().catch(() => {});
+    })();
+
+    const lettersOutcome = await joinHomeBoxOverPipe({
+      pipe: clientPipe,
+      appIdentity: appId,
+      letters: 'KXQMTR',
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Mara browser' },
+    });
+    expect(lettersOutcome).toMatchObject({
+      ok: true,
+      homeBoxPeerId: boxId.peerId,
+      homeBoxName: 'Linden Lane',
+      done: { person: 'hp_maraokaforaaaaaa', name: 'Mara Okafor', role: 'owner' },
+    });
+
+    // Invite join responder (pinned Home box PeerId).
+    const [invClientPipe, invBoxPipe] = memoryPipePair();
+    void (async () => {
+      const ch = await acceptResponder({
+        stream: pipeByteStream(invBoxPipe),
+        identity: boxId,
+        prologue: HOME_LETTERS_PROLOGUE,
+        limits: { handshakeTimeoutMs: 5_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES },
+      });
+      await ch.send(
+        encoder.encode(
+          JSON.stringify({
+            t: 'pair_ready',
+            api: HOME_API,
+            pairId: 'BBECAwQFBgcICQoLDA0ODw',
+            claimed: true,
+            nonce: 'EBESExQVFhcYGRobHB0eHw',
+          }),
+        ),
+      );
+      const raw = await ch.receive();
+      if (!raw) return;
+      const inv = JoinFrame.parse(JSON.parse(decoder.decode(raw)));
+      if (inv.t !== 'join_invite') return;
+      expect(inv.code).toBe('CCECAwQFBgcICQoLDA0ODw');
+      await ch.send(
+        encoder.encode(
+          JSON.stringify({
+            t: 'join_done',
+            person: 'hp_maraokaforaaaaaa',
+            name: 'Mara Okafor',
+            role: 'owner',
+            way: 'hw_maraofficeaaaaaa',
+            link: { way: 'hw_maraofficewhomba', key: KEYS.maraWhombat, jobs: [] },
+          }),
+        ),
+      );
+      await ch.close().catch(() => {});
+    })();
+
+    const invOutcome = await joinHomeBoxByInviteOverPipe({
+      pipe: invClientPipe,
+      appIdentity: appId,
+      expectedHomeBoxPeerId: boxId.peerId as PeerIdString,
+      code: 'CCECAwQFBgcICQoLDA0ODw',
+      joiner: { kind: 'phone', device: 'Mara iPhone' },
+      link: { key: KEYS.maraWhombat, device: 'Office Whombat' },
+    });
+    expect(invOutcome).toMatchObject({
+      ok: true,
+      done: { link: { way: 'hw_maraofficewhomba', key: KEYS.maraWhombat, jobs: [] } },
+    });
+  });
+});

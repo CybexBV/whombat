@@ -6,6 +6,7 @@
 import { existsSync } from 'node:fs';
 import type { Edition } from '@whombat/protocol';
 import type { DirectAddresses } from '@whombat/protocol/session';
+import type { Identity } from '@whombat/secure-channel';
 import { outsideCommandScope } from '../commit/scope';
 import { HostPower } from '../desk/power';
 import type { DeskService } from '../desk/service';
@@ -58,6 +59,8 @@ export interface ManagedRuntimeOptions {
   manager: ManagerPort;
   /** The appliance content PeerId (from the content key; `identity.ts`). */
   appliancePeerId: string;
+  /** The appliance content identity (used by Home API 2 links; docs/decisions/home.md). */
+  applianceIdentity?: Identity;
   /** The backup service's local API (`WHOMBAT_BACKUP_SOCKET`). */
   backup?: BackupPort;
   /** Event log retention (defaults from config). */
@@ -253,8 +256,9 @@ export class ManagedRuntime {
     this.dispatcher.link = this.link;
     this.dispatcher.pushTokens = this.pushTokens;
     this.dispatcher.linkEmail = this.linkEmail;
-    // The Home box's backups go where the box backs up to (docs/decisions/home.md).
+    // The Home box's links use this Whombat's own content key, and its backups go where the box backs up to.
     this.homeBox = new HomeBoxService(services, {
+      ...(options.applianceIdentity ? { whombatIdentity: options.applianceIdentity } : {}),
       ...(options.backup ? { backupPort: options.backup } : {}),
       ...options.homeBox,
     });
@@ -264,6 +268,7 @@ export class ManagedRuntime {
       maxCount: options.events?.maxCount ?? config.WHOMBAT_SESSION_EVENTS_MAX_COUNT,
       ...(options.events?.sweepMs ? { sweepMs: options.events.sweepMs } : {}),
     });
+    this.events.setTunnelOwnerCheck((tunnelId, sessionId) => this.homeBox.ownsTunnel(tunnelId, sessionId));
     this.sessions = new SessionRegistry(services, options.sessions);
     // A browser with the claim link open: the screen says to type the letters there.
     this.trust.ceremony.pageOpen = () => this.sessions.claimPageOpen;
