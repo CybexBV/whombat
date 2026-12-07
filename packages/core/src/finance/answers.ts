@@ -22,6 +22,7 @@ import type {
 } from '../domain/finance.js';
 import { type BankLineFacts, type OpenItemFacts, scoreBankMatch } from './booking.js';
 import { normalizeIban } from './fields.js';
+import type { PaymentPartyKind } from './payment-party.js';
 import {
   addDays,
   addMonths,
@@ -336,6 +337,11 @@ export interface OrderBankAnswersInput {
    * release the box would go back to knows the double check on costs. Off when left out.
    */
   costAnswers?: boolean;
+  /**
+   * What the payment's party is (`paymentPartyKind`): money out to a company puts the cost answers first, to what is
+   * usually private the owner's own money first. Left out, or null, keeps the order below.
+   */
+  party?: PaymentPartyKind | null;
 }
 
 /**
@@ -350,7 +356,9 @@ export interface OrderBankAnswersInput {
  *   *Money to you* / *Money from you* first for an eenmanszaak (then the tax answers), and tax answers first (with
  *   *Current account with you* beside them) for a BV.
  * - *Receipt lost* and *No receipt for this kind* (money out, with `costAnswers`, never to the tax office or another
- *   business on the box) come right before *For my accountant* / *Decide later*.
+ *   business on the box) come right before *For my accountant* / *Decide later*; for money out to a company (`party`)
+ *   they come first instead, after only an exact match above. Money out to what is usually private puts *Money to you*
+ *   (eenmanszaak) or *Current account with you* (BV) first the same way.
  */
 export function orderBankAnswers(input: OrderBankAnswersInput): DraftAnswer[] {
   const suspense = suspenseAnswerFor(input.officialFiler);
@@ -397,6 +405,15 @@ export function orderBankAnswers(input: OrderBankAnswersInput): DraftAnswer[] {
     push('own_transfer');
     push(suspense);
   } else {
+    // A payment to a company is what it bought: asking first whether it was an own transfer or a tax confuses.
+    if (direction === 'out' && input.party === 'company') {
+      push('receipt_lost');
+      push('no_receipt_kind');
+    }
+    if (direction === 'out' && input.party === 'private') {
+      push('money_to_you');
+      push('current_account');
+    }
     push('own_transfer');
     push('vat');
     push('vpb');

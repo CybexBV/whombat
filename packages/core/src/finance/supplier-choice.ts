@@ -134,6 +134,24 @@ export function supplierChoiceTemplateAccount(
   return own ?? { code: wanted.code, name: wanted.name, type: wanted.type, role: null, defaultVatCode: null };
 }
 
+/**
+ * The account among `accounts` a plain choice books on: the bank's costs wherever the chart keeps them (the account with
+ * that role, whatever its name), else the template's code and name, else its name (an imported chart). Null when none
+ * is: the caller decides which accounts may take it.
+ */
+export function choiceAccountIn<A extends { code: string; name: string; role: string | null }>(
+  accounts: readonly A[],
+  choice: PlainSupplierChoice,
+): A | null {
+  const wanted = SUPPLIER_CHOICE_ACCOUNTS[choice];
+  return (
+    (choice === 'bank_costs' ? accounts.find((a) => a.role === 'bank_costs') : undefined) ??
+    accounts.find((a) => a.code === wanted.code && a.name === wanted.name) ??
+    accounts.find((a) => a.name === wanted.name) ??
+    null
+  );
+}
+
 /** Roles whose account is an ordinary cost a supplier's invoices may still book on: the bank's own costs. */
 const LEARNABLE_ROLES: ReadonlySet<string> = new Set<AccountRole>(['bank_costs']);
 

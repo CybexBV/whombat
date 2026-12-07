@@ -49,6 +49,19 @@ describe('the list of well-known suppliers', () => {
     expect(known(['Hetzner'], ['noreply@example.com'])).toMatchObject({ by: 'name' });
   });
 
+  it('reads a card payment’s shop past its 3-D Secure marker and the city after it', () => {
+    expect(known(['OpenProvider3DS ROTTERDAM'])).toMatchObject({
+      supplier: { choice: 'hosting' },
+      by: 'name',
+    });
+    expect(known(['PORKBUN3DS PORTLAND'])?.supplier.choice).toBe('hosting');
+    expect(known(['Neostrada 3DS AMSTERDAM'])?.supplier.choice).toBe('hosting');
+    expect(known(['HETZNER3DS GUNZENHAUSEN'])?.supplier.choice).toBe('hosting');
+    // A stand-in shop stays unknown, and the marker alone names nobody.
+    expect(known(['VOORBEELDWINKEL3DS UTRECHT'])).toBeNull();
+    expect(known(['3DS'])).toBeNull();
+  });
+
   it('takes the more particular of two names that fit', () => {
     expect(known(['Vattenfall InCharge B.V.'])?.supplier.choice).toBe('car');
     expect(known(['Vattenfall Klantenservice N.V.'])?.supplier.choice).toBe('energy');

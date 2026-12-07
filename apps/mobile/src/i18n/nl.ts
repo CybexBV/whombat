@@ -2,6 +2,7 @@ import type { MessageValue } from '@whombat/core/i18n';
 import type { EN } from './en';
 import { DATA_NL } from './messages/data';
 import { FINANCE_NL } from './messages/finance';
+import { FINANCE_CHAT_NL } from './messages/financeChat';
 import { FINANCE_INVOICES_NL } from './messages/financeInvoices';
 import { FINANCE_PAYMENTS_NL } from './messages/financePayments';
 import { FINANCE_TODO_NL } from './messages/financeTodo';
@@ -20,6 +21,7 @@ export const NL = {
   ...FINANCE_PAYMENTS_NL,
   ...FINANCE_INVOICES_NL,
   ...HOME_BOX_APP_NL,
+  ...FINANCE_CHAT_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',
@@ -751,6 +753,11 @@ export const NL = {
   'copy.copy.connection.unsupported': 'Deze telefoon kan geen apparaatsleutel veilig bewaren.',
   'copy.copy.connection.belowFloor':
     'Voor jouw veiligheid geeft je Whombat deze versie van de app geen toegang meer. Werk de app bij en open hem opnieuw.',
+  'copy.copy.connection.checkAddressPrompt':
+    'Kan deze Whombat niet bereiken. Als het adres is gewijzigd, controleer het met je passkey.',
+  'copy.copy.connection.checkAddress': 'Controleer adres',
+  'copy.copy.connection.checkAddressUnchanged': 'Zelfde adres — we blijven opnieuw verbinden.',
+  'copy.copy.connection.checkAddressFailed': 'Kon het adres niet controleren. Probeer het opnieuw.',
   'copy.copy.update.label': 'App bijwerken',
   'copy.copy.update.phoneTooOld': 'Werk de app bij naar de nieuwste versie.',
   'copy.copy.update.soon': 'De update is hier binnenkort beschikbaar.',

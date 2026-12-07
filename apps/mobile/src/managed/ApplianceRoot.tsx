@@ -28,6 +28,7 @@ import {
   linkBannerView,
   type ManagedWhombats,
   ownAddressToKeep,
+  PasskeyCancelled,
   passkeyCopy,
   passkeyName,
   reachText,
@@ -136,6 +137,7 @@ import { VersionGate } from './VersionGate';
 import { useWhatsNewNotice, WhatsNewNoticeView } from './WhatsNewNotice';
 import { stripNotices } from './whatsNew';
 import { usePersonalNudge } from './YourPasskey';
+import type { RefreshAddressResult } from './yourPasskey';
 
 const REAL_CLOCK = () => new Date();
 
@@ -307,6 +309,8 @@ export interface ApplianceRootProps {
    * so nothing breaks meanwhile.
    */
   onOwnAddress?: (url: string) => void;
+  /** Refreshes the saved own address through the person's passkey when a direct-only Whombat stops answering. */
+  onRefreshAddress?: () => Promise<RefreshAddressResult>;
   /** The box's own name, when it differs from the one this phone keeps. */
   onName?: (name: string) => void;
   /** Persists purpose and accent updates seen from bootstrap or Settings into this phone's registry. */
@@ -518,6 +522,13 @@ export function ApplianceRoot(props: ApplianceRootProps) {
     current.current = { ...current.current, ownAddress: url };
     callbacks.current.onOwnAddress?.(url);
   }, []);
+  const refreshOwnAddress = useCallback(async () => {
+    const refresh = callbacks.current.onRefreshAddress;
+    if (!refresh) return null;
+    const res = await refresh();
+    if (res.address) current.current = { ...current.current, ownAddress: res.address };
+    return res;
+  }, []);
   const opened = state.status === 'open';
   useEffect(() => {
     if (!setup || !opened) return;
@@ -558,7 +569,13 @@ export function ApplianceRoot(props: ApplianceRootProps) {
           {state.status === 'closed' ? (
             <Gate state={state} {...props} />
           ) : (
-            <Shell setup={setup} state={state} keepOwnAddress={keepOwnAddress} {...props} />
+            <Shell
+              setup={setup}
+              state={state}
+              keepOwnAddress={keepOwnAddress}
+              refreshOwnAddress={refreshOwnAddress}
+              {...props}
+            />
           )}
         </BoxI18nProvider>
       </WhombatClientProvider>
@@ -570,12 +587,15 @@ function Shell({
   setup,
   state,
   keepOwnAddress,
+  refreshOwnAddress,
   ...props
 }: ApplianceRootProps & {
   setup: Setup;
   state: ConnectionState;
   keepOwnAddress: (own: Pick<OwnAddressSummary, 'host' | 'url'> | null) => void;
+  refreshOwnAddress: () => Promise<RefreshAddressResult | null>;
 }) {
+  const { rawLocale } = useI18n();
   // A box this phone joined without a cloud account (its record says so): no control behind it here. The edition in
   // the welcome no longer decides it: every box is the same image now (whombat-link.md LNK-01).
   const community = props.community === true;
@@ -678,9 +698,38 @@ function Shell({
       community,
     ],
   );
+  const [refreshBusy, setRefreshBusy] = useState(false);
+  const [refreshHint, setRefreshHint] = useState<string | null>(null);
+  useEffect(() => {
+    if (state.status === 'open') setRefreshHint(null);
+  }, [state.status]);
+  const onCheckAddress = useCallback(() => {
+    if (refreshBusy) return;
+    setRefreshBusy(true);
+    setRefreshHint(null);
+    void refreshOwnAddress()
+      .then((res) => {
+        if (!res) return;
+        setup.raw.reconnectNow();
+        if (!res.updated) setRefreshHint(managedCopy(rawLocale).connection.checkAddressUnchanged);
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof PasskeyCancelled)) {
+          setRefreshHint(managedCopy(rawLocale).connection.checkAddressFailed);
+        }
+      })
+      .finally(() => setRefreshBusy(false));
+  }, [refreshBusy, refreshOwnAddress, setup, rawLocale]);
   // The strip, the passkey nudge and the update notice are asked for here, once for the app; every screen shows the
   // same view of them (AP-931).
-  const line = useStrip({ state, session: setup.raw, updates: props.env.control, note });
+  const line = useStrip({
+    state,
+    session: setup.raw,
+    updates: props.env.control,
+    note,
+    canRefreshAddress: Boolean(props.onRefreshAddress),
+    refreshHint,
+  });
   const me = state.status === 'open' ? (state.info.account?.id ?? null) : null;
   const accountNudge = usePasskeyNudge({
     session: setup.raw,
@@ -712,12 +761,19 @@ function Shell({
     const shows = stripNotices({ open, nudge: Boolean(nudge), whatsNew: Boolean(whatsNew) });
     return (
       <>
-        {line ? <StripLine line={line} onRetry={() => setup.raw.reconnectNow()} /> : null}
+        {line ? (
+          <StripLine
+            line={line}
+            onRetry={() => setup.raw.reconnectNow()}
+            onCheckAddress={onCheckAddress}
+            refreshBusy={refreshBusy}
+          />
+        ) : null}
         {shows.nudge && nudge ? <PasskeyNudgeView nudge={nudge} /> : null}
         {shows.whatsNew && whatsNew ? <WhatsNewNoticeView notice={whatsNew} /> : null}
       </>
     );
-  }, [line, nudge, whatsNew, open, setup]);
+  }, [line, nudge, whatsNew, open, setup, onCheckAddress, refreshBusy]);
   return (
     <ManagedContext.Provider value={value}>
       <ScreenStripContext.Provider value={strip}>
@@ -1097,7 +1153,7 @@ interface Strip {
    * “Try again” (connection trouble), “Update the app”, or, while Whombat Link ends or ended, “Turn on Tailscale” and
    * then Tailscale's sign-in (LNK-06a).
    */
-  action: 'retry' | 'store' | 'tailscale' | 'tailscaleSignIn' | null;
+  action: 'retry' | 'refreshAddress' | 'store' | 'tailscale' | 'tailscaleSignIn' | null;
   tailscale: { turnOn: () => void; signInUrl: string | null; busy: boolean };
 }
 
@@ -1106,12 +1162,16 @@ function useStrip({
   session,
   updates,
   note,
+  canRefreshAddress,
+  refreshHint,
 }: {
   state: ConnectionState;
   session: ApplianceSession;
   /** Where a newer build of this app is announced: asked on every box, one reached directly too. */
   updates: AppUpdateSource;
   note: string | null;
+  canRefreshAddress: boolean;
+  refreshHint: string | null;
 }): Strip | null {
   const { rawLocale } = useI18n();
   const partNeedsNewerAppTextHere = mobileTranslator(rawLocale).t('managed2.partNeedsNewerApp');
@@ -1164,8 +1224,11 @@ function useStrip({
           ? itemsNeedNewerApp(left.items, rawLocale)
           : null;
   const leftText = leftOutText && !newer ? `${leftOutText} ${managedCopyHere.update.soon}` : leftOutText;
-  const text =
-    trouble && shown && state.status === 'reconnecting'
+  const canCheckAddress =
+    trouble && shown && state.status === 'reconnecting' && canRefreshAddress && state.attempt >= 2;
+  const text = canCheckAddress
+    ? (refreshHint ?? managedCopyHere.connection.checkAddressPrompt)
+    : trouble && shown && state.status === 'reconnecting'
       ? state.reason === 'offline'
         ? managedCopyHere.connection.offline
         : state.reason === 'appliance_offline'
@@ -1187,15 +1250,17 @@ function useStrip({
   const tone = banner && text === banner.text ? banner.tone : leftShown && newer ? 'warn' : null;
   const connection = !tone && text !== note && !leftShown;
   const bannerShown = banner !== null && text === banner.text;
-  const action = connection
-    ? 'retry'
-    : newer && leftShown
-      ? 'store'
-      : bannerShown && tailscale.signInUrl
-        ? 'tailscaleSignIn'
-        : bannerShown && linkBanner?.tailscale && !tailscale.state
-          ? 'tailscale'
-          : null;
+  const action = canCheckAddress
+    ? 'refreshAddress'
+    : connection
+      ? 'retry'
+      : newer && leftShown
+        ? 'store'
+        : bannerShown && tailscale.signInUrl
+          ? 'tailscaleSignIn'
+          : bannerShown && linkBanner?.tailscale && !tailscale.state
+            ? 'tailscale'
+            : null;
   const { turnOn, signInUrl, busy } = tailscale;
   return useMemo(
     () => (text ? { text, tone, action, tailscale: { turnOn, signInUrl, busy } } : null),
@@ -1203,15 +1268,25 @@ function useStrip({
   );
 }
 
-function StripLine({ line, onRetry }: { line: Strip; onRetry: () => void }) {
+function StripLine({
+  line,
+  onRetry,
+  onCheckAddress,
+  refreshBusy,
+}: {
+  line: Strip;
+  onRetry: () => void;
+  onCheckAddress: () => void;
+  refreshBusy: boolean;
+}) {
   const { rawLocale } = useI18n();
   const tailscaleTextHere = tailscaleText(rawLocale);
   const reachTextHere = reachText(rawLocale);
   const managedCopyHere = managedCopy(rawLocale);
 
   const theme = useTheme();
-  // “Turn on Tailscale” is too long to sit beside the Link sentence on a phone: it goes under it.
-  const below = line.action === 'tailscale';
+  // Longer action rows sit cleanly under the strip sentence on narrow phone screens.
+  const below = line.action === 'tailscale' || line.action === 'refreshAddress';
   return (
     <View
       accessibilityRole="alert"
@@ -1245,7 +1320,17 @@ function StripLine({ line, onRetry }: { line: Strip; onRetry: () => void }) {
       >
         {line.text}
       </Text>
-      {line.action === 'retry' ? (
+      {line.action === 'refreshAddress' ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Button
+            label={managedCopyHere.connection.checkAddress}
+            variant="secondary"
+            busy={refreshBusy}
+            onPress={onCheckAddress}
+          />
+          <Button label={managedCopyHere.connection.retry} variant="quiet" onPress={onRetry} />
+        </View>
+      ) : line.action === 'retry' ? (
         <Button label={managedCopyHere.connection.retry} variant="quiet" onPress={onRetry} />
       ) : line.action === 'store' ? (
         <StoreButton variant="quiet" />

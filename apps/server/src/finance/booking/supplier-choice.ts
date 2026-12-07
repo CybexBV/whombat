@@ -34,6 +34,7 @@ import {
 } from '@whombat/core';
 import { FinanceSupplierChoiceBody, FinanceSupplierChoicesBody } from '@whombat/core/contracts';
 import {
+  choiceAccountIn,
   choiceOfAccount,
   commonDutchCode,
   dutchRateCode,
@@ -159,13 +160,7 @@ function choiceAccount(
   const fitting = chart.filter(
     (a) => fitsSupplierAccount(a) && a.type === wanted.type && supplierAccountOpen(a, days),
   );
-  return (
-    // The bank's costs are wherever the chart keeps them: the account with that role, whatever its name.
-    (choice === 'bank_costs' ? fitting.find((a) => a.role === 'bank_costs') : undefined) ??
-    fitting.find((a) => a.code === wanted.code && a.name === wanted.name) ??
-    fitting.find((a) => a.name === wanted.name) ??
-    null
-  );
+  return choiceAccountIn(fitting, choice);
 }
 
 /**

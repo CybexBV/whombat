@@ -14,6 +14,7 @@ import {
   type ApplianceRegistry,
   type ControlApi,
   forgetEnrollments,
+  holdBackupKey,
   joinWithLink,
   type KnownAppliance,
   knownSummaries,
@@ -53,13 +54,14 @@ import type { createLinkBus, createPushTaps } from './context';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneClient, phoneLabel } from './env';
 import { InviteJoinScreen } from './InviteJoin';
 import { LocalClaim } from './LocalClaim';
+import { PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
 import { QrScanner } from './QrScanner';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import { PairScreen } from './screens';
 import { Card, ErrorLine, Field, Frame, Note, Row } from './ui';
 import { useAppUpdate } from './useAppUpdate';
 import { YourPasskeyButton } from './YourPasskey';
-import { nameUnnamedWhombats } from './yourPasskey';
+import { nameUnnamedWhombats, personalPasskeyHere, refreshPersonalAddresses } from './yourPasskey';
 
 export type CommunityRoute =
   | { name: 'join'; note?: string | null }
@@ -85,6 +87,7 @@ export interface CommunityAppProps {
 
 export function CommunityApp(props: CommunityAppProps) {
   const { env, keyPair, registry, onLeave } = props;
+  const { rawLocale } = useI18n();
   const [route, setRoute] = useState<CommunityRoute>(props.start);
   const [, bump] = useState(0);
   const join = useCallback((note?: string | null) => setRoute({ name: 'join', note: note ?? null }), []);
@@ -279,12 +282,39 @@ export function CommunityApp(props: CommunityAppProps) {
         }}
         onDirect={(direct) => {
           const k = registry.get(active.device);
-          if (k) registry.put({ ...k, direct });
+          if (k && JSON.stringify(k.direct ?? null) !== JSON.stringify(direct ?? null)) {
+            registry.put({ ...k, direct });
+            bump((n) => n + 1);
+          }
         }}
         onOwnAddress={(ownAddress) => {
           const k = registry.get(active.device);
-          if (k) registry.put({ ...k, ownAddress });
+          if (k && k.ownAddress !== ownAddress) {
+            registry.put({ ...k, ownAddress });
+            bump((n) => n + 1);
+          }
         }}
+        onRefreshAddress={(() => {
+          const passkeys = PASSKEYS;
+          if (!passkeys || !personalPasskeyHere(active.ownAddress)) return undefined;
+          return async () => {
+            const res = await refreshPersonalAddresses({
+              control: env.control,
+              platform: passkeys,
+              endpoint: {
+                peerId: keyPair.peerId,
+                label: phoneLabel(rawLocale),
+                platform: PHONE_PLATFORM,
+              },
+              registry,
+              targetDevice: active.device,
+              onList: (list) => PERSONAL_LIST.put(list),
+              onBackupKey: (id, key) => holdBackupKey(id, key),
+            });
+            if (res.updated) bump((n) => n + 1);
+            return res;
+          };
+        })()}
         onName={(name) => {
           const k = registry.get(active.device);
           if (k && k.name !== name) registry.put({ ...k, name });

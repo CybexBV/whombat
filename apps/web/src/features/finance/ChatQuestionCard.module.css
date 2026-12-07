@@ -1,0 +1,215 @@
+/*
+ * A Finance question in Chat: To do's own card under the assistant's words, with the documents it is about. As wide as
+ * a chat card and no wider; To do's cards and buttons fit a phone's column and the thread pane. Tokens only.
+ */
+
+.card {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--max-card);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.toTodo {
+  font-size: 13px;
+}
+
+/* To do's card fits the column: a long word wraps and its buttons take the width they have. */
+.question {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.question button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.skeleton {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.skeleton span {
+  width: 60%;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+/* Answered: a calm, locked frame with its documents under the line that says so. */
+.answeredCard {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.answered {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.check {
+  flex: none;
+  color: var(--ok-text);
+}
+
+.docs {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.docList {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+  list-style: none;
+}
+
+.doc + .doc {
+  border-top: 1px solid var(--line);
+}
+
+.docButton {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.docButton:hover {
+  background: var(--sel);
+}
+
+.docButton:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.docMain {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.docName,
+.docAbout {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docName {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.docAbout {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.docAmount {
+  flex: none;
+  font: 400 13.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.docLoading {
+  display: block;
+  width: 50%;
+  height: 12px;
+  margin: 16px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+}
+
+.more {
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.flush {
+  gap: 0;
+}
+
+.flush .docList {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.flush .more {
+  margin: 0 14px;
+}
+
+.peekLine {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+/* In a dialog the original scrolls with it: it doesn't stick as it does beside a document's page. */
+.peekDoc > [data-finance-original] {
+  position: static;
+}
+
+@media (max-width: 720px) {
+  .toTodo,
+  .more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

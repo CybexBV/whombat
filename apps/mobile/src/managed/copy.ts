@@ -230,6 +230,10 @@ export function managedCopy(locale?: string) {
       applianceTooOld: refusal.appliance,
       unsupported: t('copy.copy.connection.unsupported'),
       belowFloor: t('copy.copy.connection.belowFloor'),
+      checkAddressPrompt: t('copy.copy.connection.checkAddressPrompt'),
+      checkAddress: t('copy.copy.connection.checkAddress'),
+      checkAddressUnchanged: t('copy.copy.connection.checkAddressUnchanged'),
+      checkAddressFailed: t('copy.copy.connection.checkAddressFailed'),
     },
     /**
      * Until the app is in the Play Store, Android downloads and installs the published APK itself (AP-813); the iPhone

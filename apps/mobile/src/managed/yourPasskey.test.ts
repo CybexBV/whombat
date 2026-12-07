@@ -1,8 +1,11 @@
 /** Your passkey on the phone (docs/app/decisions/one-passkey.md): what a sign-in keeps and says, what still lacks it. */
 import {
+  type ControlApi,
+  ControlError,
   createRegistry,
   PasskeyCancelled,
   PasskeyError,
+  type PasskeyPlatform,
   PersonalPasskeyListMissing,
   type PersonalSignInOutcome,
   personalPasskeyWords,
@@ -10,8 +13,15 @@ import {
 } from '@whombat/client/managed';
 import { OperationError } from '@whombat/client/session';
 import { base64urlEncode } from '@whombat/protocol';
-import { newPasskeyOwner, sealPasskeyOwner, signOwnerPasskey } from '@whombat/protocol/session';
-import { describe, expect, it } from 'vitest';
+import {
+  HOSTED_APP_RP_ID,
+  newPasskeyOwner,
+  PERSONAL_PASSKEY_RP_ID,
+  passkeyEnrollChallengeBase64url,
+  sealPasskeyOwner,
+  signOwnerPasskey,
+} from '@whombat/protocol/session';
+import { describe, expect, it, vi } from 'vitest';
 import { COMMUNITY_ORG } from './community';
 import {
   createPersonalNudgeMemory,
@@ -25,6 +35,7 @@ import {
   personalPasskeyHere,
   personalSignInSummary,
   phonePersonalProblem,
+  refreshPersonalAddresses,
   signedInRecord,
   yourPasskeyText,
 } from './yourPasskey';
@@ -311,5 +322,101 @@ describe('“Use your passkey here too”, put off', () => {
     const memory = createPersonalNudgeMemory(broken);
     memory.later(HOME, 'key-1');
     expect(memory.shows(HOME, 'key-1')).toBe(true);
+  });
+});
+
+describe('refreshing saved addresses with your passkey', () => {
+  function fakeControlAndPlatform(
+    appliances: string[],
+    places: { appliance: string; host: string | null }[],
+    options: { rejectHosted?: boolean } = {},
+  ) {
+    const list = { ...listOf(appliances), places };
+    const askedRps: string[] = [];
+    const control = {
+      personalPasskeyOptions: vi.fn(async (endpoint: string, rpId?: string) => {
+        const chosen = rpId ?? PERSONAL_PASSKEY_RP_ID;
+        const nonce = 'a'.repeat(64);
+        askedRps.push(chosen);
+        return {
+          challengeId: `ch-${chosen}`,
+          nonce,
+          options: {
+            challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint }),
+            rpId: chosen,
+          },
+        };
+      }),
+      personalPasskeyVerify: vi.fn(async (challengeId: string) => {
+        if (options.rejectHosted && challengeId === `ch-${HOSTED_APP_RP_ID}`) {
+          throw new ControlError('not_found', 'unknown', {}, 'passkey_unknown');
+        }
+        return { list };
+      }),
+    } as unknown as ControlApi;
+    const platform: PasskeyPlatform = {
+      isAvailable: async () => true,
+      supportsConditional: async () => false,
+      create: vi.fn(),
+      get: vi.fn(async () => ({
+        id: list.record.credentialId,
+        rawId: list.record.credentialId,
+        type: 'public-key' as const,
+        response: {
+          clientDataJSON: 'e30',
+          authenticatorData: 'AA',
+          signature: 'AA',
+          userHandle: list.record.userHandle,
+        },
+        clientExtensionResults: {},
+      })),
+    };
+    return { control, platform, askedRps, list };
+  }
+
+  it('falls back from app.whombat.com to whombat.app and updates only enrolled boxes', async () => {
+    const registry = createRegistry('community', memoryStorage());
+    registry.put(signedInRecord(open(HOME, 'old-name.whombat.app') as never, undefined));
+    const { control, platform, askedRps } = fakeControlAndPlatform(
+      [HOME, CABIN],
+      [
+        { appliance: HOME, host: 'new-name.whombat.app' },
+        { appliance: CABIN, host: 'cabin.whombat.app' },
+      ],
+      { rejectHosted: true },
+    );
+
+    const res = await refreshPersonalAddresses({
+      control,
+      platform,
+      endpoint: { peerId: SHED, label: 'Phone', platform: 'android' },
+      registry,
+      targetDevice: HOME,
+    });
+
+    expect(askedRps).toEqual([HOSTED_APP_RP_ID, PERSONAL_PASSKEY_RP_ID]);
+    expect(res).toEqual({ updated: true, address: 'https://new-name.whombat.app/' });
+    expect(registry.get(HOME)?.ownAddress).toBe('https://new-name.whombat.app/');
+    // Unenrolled Whombats in the signed list are never marked enrolled by an address refresh.
+    expect(registry.get(CABIN)).toBeUndefined();
+  });
+
+  it('reports unchanged when control returns the same host', async () => {
+    const registry = createRegistry('community', memoryStorage());
+    registry.put(signedInRecord(open(HOME, 'home.whombat.app') as never, undefined));
+    const { control, platform } = fakeControlAndPlatform(
+      [HOME],
+      [{ appliance: HOME, host: 'home.whombat.app' }],
+    );
+
+    const res = await refreshPersonalAddresses({
+      control,
+      platform,
+      endpoint: { peerId: SHED, label: 'Phone', platform: 'ios' },
+      registry,
+      targetDevice: HOME,
+    });
+
+    expect(res).toEqual({ updated: false, address: 'https://home.whombat.app/' });
   });
 });

@@ -413,6 +413,7 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
           ...(options.chat !== undefined ? { chat: options.chat } : {}),
           ...(options.tasks !== undefined ? { tasks: options.tasks } : {}),
           ...(options.watches !== undefined ? { watches: options.watches } : {}),
+          ...(options.finance !== undefined ? { finance: options.finance } : {}),
           ...(options.signIns !== undefined ? { signIns: options.signIns } : {}),
           ...(options.councils !== undefined ? { councils: options.councils } : {}),
           ...(options.delegation !== undefined ? { delegation: options.delegation } : {}),

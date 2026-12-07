@@ -10,6 +10,7 @@ import {
 import { chartTemplate } from './chart-template.js';
 import { emptyInvoiceFields } from './fields.js';
 import {
+  choiceAccountIn,
   choiceOfAccount,
   commonDutchCode,
   fitsSupplierAccount,
@@ -109,6 +110,18 @@ describe('the plain choices', () => {
     expect(choiceOfAccount({ code: '4220', name: 'Software en abonnementen' })).toBe('software');
     expect(choiceOfAccount({ code: '6100', name: 'Telefoon en internet' })).toBe('phone_internet');
     expect(choiceOfAccount({ code: '4220', name: 'Something of my own' })).toBeNull();
+  });
+
+  it('finds a choice’s account in a chart by code and name, else its name, the bank’s costs by role', () => {
+    const chart = [
+      { code: '4220', name: 'Software en abonnementen', role: null },
+      { code: '7100', name: 'Telefoon en internet', role: null },
+      { code: '7900', name: 'Kosten bank', role: 'bank_costs' },
+    ];
+    expect(choiceAccountIn(chart, 'hosting')?.code).toBe('4220');
+    expect(choiceAccountIn(chart, 'phone_internet')?.code).toBe('7100');
+    expect(choiceAccountIn(chart, 'bank_costs')?.code).toBe('7900');
+    expect(choiceAccountIn(chart, 'travel')).toBeNull();
   });
 
   it('takes no account with a role as a supplier’s account but bank costs, as a booking teaches them', () => {
