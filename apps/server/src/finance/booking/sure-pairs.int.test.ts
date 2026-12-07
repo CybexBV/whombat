@@ -256,7 +256,7 @@ describe('what Whombat pairs by itself', () => {
     await bill('2026-06-25', 'VAI-2026-0006');
     await bill('2026-07-25', 'VAI-2026-0007');
     const sub = (bookingDate: string, moment: string) =>
-      storeCard(-18_150, bookingDate, 'VOORBEELD AI* CLAUDE SUB', moment);
+      storeCard(-18_150, bookingDate, 'VOORBEELD AI* PLAN', moment);
 
     // On import: June's payment, booked by the bank a day after the card's day.
     const june = await sub('2026-06-26', '25-06-2026 08:25');

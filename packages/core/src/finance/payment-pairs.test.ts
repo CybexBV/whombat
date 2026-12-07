@@ -401,21 +401,21 @@ describe('a subscription paid by card', () => {
       amount: -amount,
       counterpartyName: null,
       counterpartyIban: null,
-      description: `VOORBEELD AI* CLAUDE SUB ${cardDay} 08:25 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001 TRANSACTION NO.: I12345`,
+      description: `VOORBEELD AI* PLAN ${cardDay} 08:25 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001 TRANSACTION NO.: I12345`,
       ...brand,
     });
 
   const bills = [
-    bill('2026-07-25', 16_204),
-    bill('2026-08-25', 18_000),
-    bill('2026-09-03', 9_000),
-    bill('2026-09-23', 14_782),
-    bill('2026-09-25', 9_000),
-    bill('2026-09-25', 18_000),
-    bill('2026-09-25', 9_034),
-    bill('2026-11-23', 18_000),
+    bill('2026-07-25', 12_875),
+    bill('2026-08-25', 15_000),
+    bill('2026-09-03', 7_500),
+    bill('2026-09-23', 11_437),
+    bill('2026-09-25', 7_500),
+    bill('2026-09-25', 15_000),
+    bill('2026-09-25', 6_215),
+    bill('2026-11-23', 15_000),
     // The other party's bills, in another business: no doubt about this business's payments.
-    bill('2026-09-25', 18_000, {
+    bill('2026-09-25', 15_000, {
       id: 'fds_pbc_b',
       administrationId: 'fad_b',
       counterpartyId: PBC,
@@ -423,33 +423,33 @@ describe('a subscription paid by card', () => {
     }),
   ];
   const payments = [
-    card('2026-07-26', '25-07-2026', 16_204),
-    card('2026-08-27', '25-08-2026', 18_000),
-    card('2026-09-04', '03-09-2026', 9_000),
-    card('2026-09-24', '23-09-2026', 14_782),
-    card('2026-09-26', '25-09-2026', 18_000),
-    card('2026-09-26', '25-09-2026', 9_000),
-    card('2026-09-26', '25-09-2026', 9_034),
+    card('2026-07-26', '25-07-2026', 12_875),
+    card('2026-08-27', '25-08-2026', 15_000),
+    card('2026-09-04', '03-09-2026', 7_500),
+    card('2026-09-24', '23-09-2026', 11_437),
+    card('2026-09-26', '25-09-2026', 15_000),
+    card('2026-09-26', '25-09-2026', 7_500),
+    card('2026-09-26', '25-09-2026', 6_215),
     // October's bills aren't in: two payments each on the 23rd and the 25th.
-    card('2026-10-24', '23-10-2026', 18_000, 'fbl_oct_1'),
-    card('2026-10-24', '23-10-2026', 18_000, 'fbl_oct_2'),
-    card('2026-10-26', '25-10-2026', 18_000, 'fbl_oct_3'),
-    card('2026-10-26', '25-10-2026', 18_000, 'fbl_oct_4'),
-    card('2026-11-24', '23-11-2026', 18_000),
-    card('2026-11-26', '25-11-2026', 18_000, 'fbl_nov_1'),
-    card('2026-11-26', '25-11-2026', 18_000, 'fbl_nov_2'),
+    card('2026-10-24', '23-10-2026', 15_000, 'fbl_oct_1'),
+    card('2026-10-24', '23-10-2026', 15_000, 'fbl_oct_2'),
+    card('2026-10-26', '25-10-2026', 15_000, 'fbl_oct_3'),
+    card('2026-10-26', '25-10-2026', 15_000, 'fbl_oct_4'),
+    card('2026-11-24', '23-11-2026', 15_000),
+    card('2026-11-26', '25-11-2026', 15_000, 'fbl_nov_1'),
+    card('2026-11-26', '25-11-2026', 15_000, 'fbl_nov_2'),
   ];
 
   it('pairs each payment with the bill of its card’s day, and leaves the months without a bill', () => {
     expect(Object.fromEntries(paymentPairs(payments, bills).invoiceOf)).toEqual({
-      'fbl_2026-07-26_16204': 'fds_2026-07-25_16204',
-      'fbl_2026-08-27_18000': 'fds_2026-08-25_18000',
-      'fbl_2026-09-04_9000': 'fds_2026-09-03_9000',
-      'fbl_2026-09-24_14782': 'fds_2026-09-23_14782',
-      'fbl_2026-09-26_18000': 'fds_2026-09-25_18000',
-      'fbl_2026-09-26_9000': 'fds_2026-09-25_9000',
-      'fbl_2026-09-26_9034': 'fds_2026-09-25_9034',
-      'fbl_2026-11-24_18000': 'fds_2026-11-23_18000',
+      'fbl_2026-07-26_12875': 'fds_2026-07-25_12875',
+      'fbl_2026-08-27_15000': 'fds_2026-08-25_15000',
+      'fbl_2026-09-04_7500': 'fds_2026-09-03_7500',
+      'fbl_2026-09-24_11437': 'fds_2026-09-23_11437',
+      'fbl_2026-09-26_15000': 'fds_2026-09-25_15000',
+      'fbl_2026-09-26_7500': 'fds_2026-09-25_7500',
+      'fbl_2026-09-26_6215': 'fds_2026-09-25_6215',
+      'fbl_2026-11-24_15000': 'fds_2026-11-23_15000',
     });
   });
 
@@ -463,13 +463,13 @@ describe('a subscription paid by card', () => {
 
   it('pairs nothing when another party of that name has a bill of the amount the payment could pay', () => {
     const third = { ...brand, nameMatchIds: [PBC, IRELAND, 'fcp_eu'] };
-    const july = { ...card('2026-07-26', '25-07-2026', 16_204), ...third };
-    const theirs = bill('2026-07-20', 16_204, {
+    const july = { ...card('2026-07-26', '25-07-2026', 12_875), ...third };
+    const theirs = bill('2026-07-20', 12_875, {
       id: 'fds_eu',
       counterpartyId: 'fcp_eu',
       counterpartyName: 'Voorbeeld AI Europe B.V.',
     });
-    const ours = bill('2026-07-25', 16_204);
+    const ours = bill('2026-07-25', 12_875);
     expect(paymentPairs([july], [ours, theirs]).invoiceOf.size).toBe(0);
     // Paid already, or in no business yet, it leaves the same doubt.
     expect(paymentPairs([july], [ours, { ...theirs, paid: true }]).invoiceOf.size).toBe(0);
@@ -482,15 +482,15 @@ describe('a subscription paid by card', () => {
   });
 
   it('pairs nothing when two card payments of the amount fall on the bill’s day', () => {
-    const recurring = [bill('2026-08-25', 18_000), bill('2026-09-25', 18_000)];
+    const recurring = [bill('2026-08-25', 15_000), bill('2026-09-25', 15_000)];
     const twice = [
-      card('2026-09-26', '25-09-2026', 18_000, 'fbl_a'),
-      card('2026-09-27', '26-09-2026', 18_000, 'fbl_b'),
+      card('2026-09-26', '25-09-2026', 15_000, 'fbl_a'),
+      card('2026-09-27', '26-09-2026', 15_000, 'fbl_b'),
     ];
     expect(paymentPairs(twice, recurring).invoiceOf.size).toBe(0);
     // A transfer of the amount on that day is one of them too.
     const transfer = {
-      ...card('2026-09-25', '25-09-2026', 18_000, 'fbl_t'),
+      ...card('2026-09-25', '25-09-2026', 15_000, 'fbl_t'),
       counterpartyName: 'Voorbeeld AI Ireland Limited',
       nameHolderIds: [IRELAND],
       description: 'Abonnement',
@@ -499,42 +499,42 @@ describe('a subscription paid by card', () => {
   });
 
   it('sets no bill apart two days from the card’s day, nor one with another bill of the amount a day off', () => {
-    const lone = card('2026-09-26', '25-09-2026', 18_000);
+    const lone = card('2026-09-26', '25-09-2026', 15_000);
     // Two days off, with August's bill of the amount: no shift onto the nearest bill.
     expect(
-      paymentPairs([lone], [bill('2026-08-25', 18_000), bill('2026-09-23', 18_000)]).invoiceOf.size,
+      paymentPairs([lone], [bill('2026-08-25', 15_000), bill('2026-09-23', 15_000)]).invoiceOf.size,
     ).toBe(0);
     // The bill a day off has another of the amount the day before it.
     expect(
-      paymentPairs([lone], [bill('2026-09-23', 18_000), bill('2026-09-24', 18_000)]).invoiceOf.size,
+      paymentPairs([lone], [bill('2026-09-23', 15_000), bill('2026-09-24', 15_000)]).invoiceOf.size,
     ).toBe(0);
     // A bill of the amount nobody is known to have sent, that day: it could be the one.
-    const unknown = bill('2026-09-25', 18_000, { id: 'fds_x', counterpartyId: null, paid: true });
+    const unknown = bill('2026-09-25', 15_000, { id: 'fds_x', counterpartyId: null, paid: true });
     expect(
-      paymentPairs([lone], [bill('2026-08-25', 18_000), bill('2026-09-25', 18_000), unknown]).invoiceOf.size,
+      paymentPairs([lone], [bill('2026-08-25', 15_000), bill('2026-09-25', 15_000), unknown]).invoiceOf.size,
     ).toBe(0);
   });
 
   it('never moves a payment that names one bill onto another by its card’s day', () => {
     // It names August's bill, which September's (no number) keeps from being named apart.
     const naming = {
-      ...card('2026-09-26', '25-09-2026', 18_000),
-      description: `VAI-0901 ${card('2026-09-26', '25-09-2026', 18_000).description}`,
+      ...card('2026-09-26', '25-09-2026', 15_000),
+      description: `VAI-0901 ${card('2026-09-26', '25-09-2026', 15_000).description}`,
     };
-    const august = bill('2026-08-25', 18_000, { invoiceNumber: 'VAI-0901' });
-    const september = bill('2026-09-25', 18_000, { invoiceNumber: null });
+    const august = bill('2026-08-25', 15_000, { invoiceNumber: 'VAI-0901' });
+    const september = bill('2026-09-25', 15_000, { invoiceNumber: null });
     expect(paymentPairs([naming], [august, september]).invoiceOf.size).toBe(0);
   });
 
   it('sets a bill apart by the card’s day only, never a transfer’s booking day', () => {
     const transfer = {
-      ...card('2026-09-25', '25-09-2026', 18_000),
+      ...card('2026-09-25', '25-09-2026', 15_000),
       counterpartyName: 'Voorbeeld AI Ireland Limited',
       nameHolderIds: [IRELAND],
       description: 'Abonnement september',
     };
     expect(
-      paymentPairs([transfer], [bill('2026-08-25', 18_000), bill('2026-09-25', 18_000)]).invoiceOf.size,
+      paymentPairs([transfer], [bill('2026-08-25', 15_000), bill('2026-09-25', 15_000)]).invoiceOf.size,
     ).toBe(0);
   });
 });
