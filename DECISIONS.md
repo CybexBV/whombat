@@ -253,7 +253,7 @@ decision gets a row in the section it belongs to.
 | FIN-2622 | A phone card answering many receipts or payments at once lets the owner open every one first; its count is what the answer sends. (`finance.md`) |
 | FIN-2600 | Finance's Dutch calls the owner's accountant *accountant*, never *boekhouder*, on the web, the phone and the box. (`finance.md`) |
 | FIN-2601 | A new business in Settings → Finance starts as B.V. filing VAT returns, as the guided start does, so Save takes what it shows. (`finance.md`) |
-| FIN-2610 | A “Which business?” card stands for all its questions, past the 200 it lists; beside a filter they are rows, counted as rows. (`finance.md`) |
+| FIN-2610 | A “Which business?” card stands for all its questions, past the 200 it lists, wherever it shows (also its own filter); beside other filters they are rows. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |

@@ -882,10 +882,11 @@ key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most o
 (`groupName`), how many wait, and its documents (at most 200, oldest first) with id, version, supplier, number, day,
 total and the business whose account paid it when To do knows its one payment. From minor 99
 (`FINANCE_ONE_PAYMENT_ROW_MINOR`) a group's card stands for all its questions, also those past the 200 documents it
-lists (they wait for its next answer): beside every business they leave To do's counts, which the app makes up by
-counting each card as one choice, and its list, unless the list is narrowed to that question (`reason`), to one kind of
-row (`only`) or to a return's `period`, where they stay rows and are counted as rows, as no card shows for them there;
-an older app keeps them as rows in *Your choice*, counted. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
+lists (they wait for its next answer), wherever the card shows: beside every business, everything or that question's
+own filter (`reason=choose_administration`), they leave To do's counts, which the app makes up by counting each card as
+one choice, and its list. Narrowed to another question (`reason`), to one kind of row (`only`) or to a return's
+`period`, no card shows, and they stay rows and are counted as rows; an older app keeps them as rows in *Your choice*,
+counted. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
 `finance_answer_group` command, the owner's only. Under the box's write lock what waits is read again, and each listed
 document still at that version and still under that group's key (core's `waitingUnderKey`: also the last one left when
 the others were answered elsewhere, but not one a new bill put in a person's group since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
@@ -2031,8 +2032,9 @@ The party of a payment is its counterparty IBAN, else its normalised name, and a
 (`readCardPayment`); a payment a provider collected has none. To do's first page of choices (without a reason, period,
 kind or staging filter) carries `paymentGroups`: two or more waiting payments (`new`, no draft, taking quick answers) of
 one party in one business, direction and currency, none the tax office's, none that a document or open invoice fits,
-each group with its payments (oldest first), total, first and last day and its newest payment's hint. A group's
-payments leave To do's rows and the group counts as one choice. A payment to a supplier that sends invoices (a purchase
+each group with its payments (oldest first), total, first and last day and its newest payment's hint. A group holds
+the party's newest 200 (`FINANCE_SAME_WAY_MAX`, what its one answer sends), and its count, total and days are theirs;
+older ones stay rows of their own. A group's payments leave To do's rows and the group counts as one choice. A payment to a supplier that sends invoices (a purchase
 invoice of theirs is in the business, booked or not) waits quietly for its invoice for `INVOICE_WAIT_DAYS` (14) after
 its booking day: it is in no group and To do counts it in `invoiceWaits`; from that day it asks. Each bank row of To do
 carries `paymentHint`, and the Bank tab's page the same as `hints`: the party's last answer in that business and
