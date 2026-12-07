@@ -252,6 +252,35 @@ describe('See them shows the payments it counts', () => {
     expect(read.searchParams.get('to')).toBe('2026-06-30');
   });
 
+  it('opens a yearly VAT return’s list on its calendar year, not the fiscal year of the same number', async () => {
+    const user = userEvent.setup();
+    // Yearly VAT returns and a fiscal year from May: the 2026 return counts January to December 2026.
+    const { urls } = open(`/finance?admin=${HOLD}`, async (call, res) => {
+      if (isGet(call, `${FIN}/administrations`))
+        return admins(res, (a) => (a.id === HOLD ? { ...a, fiscalYearStartMonth: 5, vatPeriod: 'year' } : a));
+      if (isGet(call, `${FIN}/overview`))
+        return figures(res, (b) =>
+          b.administrationId === HOLD
+            ? {
+                ...b,
+                periodReadiness: readiness({
+                  period: '2026',
+                  from: '2026-01-01',
+                  to: '2026-12-31',
+                  packagePeriod: '2026',
+                  setAsidePayments: 1,
+                }),
+              }
+            : b,
+        );
+      return res;
+    });
+    await user.click(await found('[data-readiness-set-aside]'));
+    await found('[data-finance-accountant]');
+    const read = must(urls.findLast((u) => u.pathname.endsWith('/reports/accountant')));
+    expect(read.searchParams.get('from')).toBe('2026-01-01');
+  });
+
   it('gives a payment waiting on suspense a way to its booking', async () => {
     open(`/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q3`, async (call, res) => {
       if (!isGet(call, '/reports/accountant')) return res;

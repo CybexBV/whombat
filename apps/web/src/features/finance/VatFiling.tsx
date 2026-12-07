@@ -23,6 +23,7 @@ import { Icon } from '../../components/Icon';
 import { useAccountLabel } from './accountNames';
 import type { FinanceFormat } from './format';
 import { DossierLink, FinanceModal, fin, Notice, Refusal, StatusChip, TabLink } from './parts';
+import { accountantListOf } from './search';
 import css from './VatFiling.module.css';
 import { MarkFiled } from './VatFilingMark';
 import { correctionWords, lateDocumentLine } from './vatAccountantRows';
@@ -187,7 +188,7 @@ function NotFiled({
               {fmt.tp('fin.vf.forAccountant', view.accountantItems)}{' '}
               <TabLink
                 tab="reports"
-                search={{ admin: admin.id, report: 'accountant', period: view.period }}
+                search={accountantListOf(admin.id, view.period)}
                 className={fin.linkish}
               >
                 {t('fin.vf.forAccountantOpen')}

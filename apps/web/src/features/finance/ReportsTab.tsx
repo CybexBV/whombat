@@ -108,14 +108,16 @@ export function trialRange(
 
 /**
  * The days the accountant's list covers: a year is the fiscal year, as in the trial balance, but a VAT period keeps its
- * own days, the ones its checklist counts, also where they start before that fiscal year. One still going ends today.
+ * own days, the ones its checklist counts, also where they start before that fiscal year; a yearly VAT return's year
+ * (`vatYear`) is January to December. One still going ends today.
  */
 export function listRange(
   period: string,
   fiscalYearStartMonth: number,
   day?: string,
+  vatYear = false,
 ): { from: string; to: string } {
-  if (/^\d{4}$/.test(period)) return trialRange(period, fiscalYearStartMonth, day);
+  if (/^\d{4}$/.test(period) && !vatYear) return trialRange(period, fiscalYearStartMonth, day);
   const { from, to } = periodRange(period);
   return { from, to: day && from <= day && day < to ? day : to };
 }
@@ -276,9 +278,11 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       : report === 'icp'
         ? (icpScheduled ?? lastFinishedPeriod(icpOwn, day) ?? year)
         : (lastFinishedPeriod(periods, day) ?? year));
+  // A yearly VAT return's checklist opens the list on its own year; another choice in the picker is a fiscal year again.
+  const vatYear = report === 'accountant' && !!search.vatYear && !!carried;
   const daysOf = (p: string) =>
     report === 'accountant'
-      ? listRange(p, admin.fiscalYearStartMonth, day)
+      ? listRange(p, admin.fiscalYearStartMonth, day, vatYear && p === period)
       : trialRange(p, admin.fiscalYearStartMonth, day);
   const range = byDays ? daysOf(period) : periodRange(period);
   // The balances', profit and loss's and the accountant's list's picker says the days it covers; the others name the VAT
@@ -304,6 +308,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       report: r === 'profit_loss' ? undefined : r,
       account: undefined,
       period: (r === 'bookings') === (report === 'bookings') ? search.period : undefined,
+      vatYear: undefined,
     });
 
   const exportCsv = async () => {
@@ -379,7 +384,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
             <PlainSelect
               label={t('fin.rep.period')}
               value={period}
-              onChange={(next) => onSearch({ ...search, period: next, account: undefined })}
+              onChange={(next) => onSearch({ ...search, period: next, account: undefined, vatYear: undefined })}
               options={
                 choices.some((c) => c.value === period)
                   ? choices
