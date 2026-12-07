@@ -4,7 +4,8 @@
  * - payroll tax no payroll run covers goes to the accountant with its own month, also paid during that month, and the
  *   press drafts it by its tax and month; omitted below minor 115;
  * - the answer's reply offers the party's other waiting lines (`sameWay`): the same tax with each line's own period,
- *   the same account, never the other direction, an unreadable line or one a document fits; omitted below minor 100;
+ *   the same account, never the other direction, an unreadable line or one a document fits, and a salary word that is
+ *   the party's own name (“Van Loon”) makes none of its payments a salary; omitted below minor 100;
  * - the owner's yes (`finance.bankAnswerSame`) drafts the listed lines, leaves the rest for the next offer, and is
  *   refused once the answer was taken back;
  * - a new line between two of the business's own accounts is drafted once through transit, and not at all when the
@@ -334,6 +335,25 @@ describe('the same answer for the rest', () => {
       MINOR,
     );
     expect(provider).not.toHaveProperty('sameWay');
+
+    // A salary word that is the party's own name makes none of its payments a salary: they go together.
+    const loon = { name: 'Van Loon Installatie', iban: 'NL69INGB0123456789' };
+    const l1 = await pay({ ...loon, bookingDate: '2026-05-14' });
+    const l2 = await kit.seedBankLine({
+      adminId,
+      bankAccountId: bank,
+      amount: -1_210,
+      bookingDate: '2026-06-14',
+      counterpartyName: loon.name,
+      counterpartyIban: loon.iban,
+      description: 'Van Loon juni 2026',
+    });
+    const byLoon = await apiCall(
+      'finance.bankAnswer',
+      { params: { bankLineId: l1 }, body: { answer: 'decide_later', expectedDraft: null } },
+      MINOR,
+    );
+    expect(byLoon.sameWay?.bankLineIds).toEqual([l2]);
 
     // Below minor 100 the reply never carries an offer.
     const older = await apiCall(

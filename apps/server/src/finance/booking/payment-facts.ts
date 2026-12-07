@@ -227,7 +227,7 @@ export function groupable(line: BankLineRow) {
 /** The body a rule gives one payment, read from its own words, or null when they don't give it (a tax's period). */
 export function ruleBody(rule: BankRuleRow, line: BankLineRow, biz: SureAnswerBusiness) {
   // A salary is never answered like another payment to the same person, nor another payment like a salary.
-  const salary = readSalaryMonth(line.description, line.bookingDate) !== null;
+  const salary = readSalaryMonth(line.description, line.bookingDate, line.counterpartyName) !== null;
   const ruleSalary = rule.answer.answer === 'payroll' && rule.answer.part === 'net_salary';
   if (salary !== ruleSalary) return null;
   return sameWayBody(rule.answer, sureLine(line), {
