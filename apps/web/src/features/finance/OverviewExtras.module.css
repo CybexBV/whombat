@@ -17,7 +17,8 @@
   font-weight: 600;
 }
 
-.completeBlock {
+.completeBlock,
+.completeSep {
   color: var(--mut);
 }
 
@@ -76,6 +77,14 @@
   .whyBar {
     padding-left: 16px;
     padding-right: 16px;
+  }
+
+  .completeSep {
+    display: none;
+  }
+
+  .completeBlock {
+    flex-basis: 100%;
   }
 
   .whyToggle {

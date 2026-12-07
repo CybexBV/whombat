@@ -85,6 +85,7 @@ import { seedItemPayment } from './financeFixtureItemPayment';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { enrichFixtureOverviewFigures } from './financeFixtureMoneyPicture';
 import { createPaymentRulesFixture, financePaymentRulesSeeded } from './financeFixturePaymentRules';
+import { applyReadyCountsFiler } from './financeFixtureReadyCounts';
 import {
   fixtureAnswerSameSupplier,
   fixtureSameSupplier,
@@ -263,6 +264,7 @@ export function createFinanceFixtures(
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   applyFixtureStartMode(world, links);
+  applyReadyCountsFiler(world);
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
   // First guesses and answers for many at once, behind their own switch.
   const guesses =

@@ -41,9 +41,12 @@ export function shownBusiness(
   return admins[0] ?? null;
 }
 
-/** What a link to `view` keeps of the address: the business, and staging only where the picker offers it. */
+/**
+ * What a link to `view` keeps of the address: the business, and staging only where the picker offers it. Set up shows
+ * no picker and counts every business, so it keeps nothing, as its tab does.
+ */
 export function keptSearch(view: FinanceView, search: FinanceSearch): FinanceSearch {
-  if (!search.admin) return {};
+  if (!search.admin || view === 'setup') return {};
   if (search.admin === STAGING) return pickerRules(view).staging ? { admin: STAGING } : {};
   return { admin: search.admin };
 }

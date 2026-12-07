@@ -659,10 +659,13 @@ async function bankLine(
   return id;
 }
 
-/** The owner answers *For my accountant* and posts it: the payment goes onto suspense. */
-async function setAsideForAccountant(bankLineId: string) {
+/** The owner answers *For my accountant* (or *Decide later*) and posts it: the payment goes onto suspense. */
+async function setAsideForAccountant(
+  bankLineId: string,
+  answer: 'for_accountant' | 'decide_later' = 'for_accountant',
+) {
   const answered = await call('POST', `/bank/lines/${bankLineId}/answer`, {
-    answer: 'for_accountant',
+    answer,
     expectedDraft: null,
   });
   expect(answered.statusCode, answered.body).toBe(200);
@@ -706,11 +709,29 @@ describe('everything counted before the books are complete or ready', () => {
       upTo: '2026-02-09',
       blocker: { kind: 'set_aside_payments', count: 1, firstDay: '2026-02-10' },
     });
+    // The accountant gets them in the package: they don't hold the checklist up.
     expect(ov?.periodReadiness).toMatchObject({
       period: '2026-Q1',
       unexplainedPayments: 0,
       setAsidePayments: 1,
       statementsCovered: true,
+      ready: true,
+    });
+  });
+
+  it('holds the checklist up while an owner who keeps their own books still has payments to decide', async () => {
+    const admin = await createBusiness('OwnBooksBV', { officialFiler: 'whombat' });
+    const bank = await addBank(admin, 'NL07INGB0001234573', 'Main account');
+    const st = await insertStatement(admin, bank, '2026-01-01', '2026-03-31', 0, 0);
+    const line = await bankLine(admin, bank, st, '2026-02-10', -12_100);
+    await setAsideForAccountant(line, 'decide_later');
+
+    const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(ov?.periodReadiness).toMatchObject({
+      unexplainedPayments: 0,
+      setAsidePayments: 1,
+      statementsCovered: true,
+      ready: false,
     });
   });
 

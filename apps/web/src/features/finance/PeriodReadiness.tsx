@@ -1,7 +1,8 @@
 /**
- * Short “Ready for your accountant” checklist for one VAT period. Rendered as a standalone card on Reports → VAT return,
- * where the page's own bar has the button to download the accountant package, and as a compact section on Overview's
- * business card when a VAT return is due within 30 days, with that button and a link to the period's VAT return.
+ * Short “Ready for your accountant” checklist for one VAT period (“Ready to file” for an owner who files from these
+ * books). Rendered as a standalone card on Reports → VAT return, where the page's own bar has the button to download the
+ * accountant package, and as a compact section on Overview's business card when a VAT return is due within 30 days,
+ * with that button and a link to the period's VAT return.
  */
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinancePeriodReadiness, PackagePeriodKey } from '@whombat/core';
@@ -38,17 +39,43 @@ export function PeriodReadiness({
   const vatReturn = { admin: admin.id, report: 'vat' as const, period: readiness.period };
   const pkg = usePackageDownload(burrow, admin, fmt);
   const pkgPeriod = readiness.packagePeriod as PackagePeriodKey;
-  // Payments on suspense wait for the accountant when one keeps the books, else in To do until the owner decides.
+  // Payments on suspense wait for the accountant when one keeps the books (the package carries them), else until the
+  // owner decides, which holds the period up. The period's accountant's list shows them either way.
   const setAside = readiness.setAsidePayments ?? 0;
-  const setAsideWords =
-    admin.officialFiler === 'accountant' ? 'fin.ready.setAsidePayments' : 'fin.ready.setAsidePaymentsLater';
+  const forAccountant = admin.officialFiler === 'accountant';
+  const setAsideWords = forAccountant ? 'fin.ready.setAsidePayments' : 'fin.ready.setAsidePaymentsLater';
+  const setAsideWaits = setAside > 0 && !forAccountant;
+  const setAsideList = { admin: admin.id, report: 'accountant' as const, period: readiness.period };
   const unrouted = readiness.unroutedDocuments ?? 0;
   const periodName = fmt.period(readiness.period);
+  // An owner who files from these books has no accountant to get it ready for.
+  const ownBooks = admin.officialFiler === 'whombat';
+  const title = t(ownBooks ? 'fin.ready.titleOwn' : 'fin.ready.title', { period: periodName });
   const subtitle = readiness.filed
     ? t('fin.ready.filed')
     : readiness.due
       ? t('fin.ready.due', { day: fmt.dayShort(readiness.due) })
       : null;
+
+  // What the set-aside payments wait for, warning only when they wait for the owner, with the list that shows them.
+  const setAsideRow = (
+    <>
+      <span className={cx(css.itemIcon, setAsideWaits ? css.iconWarn : css.iconInfo)}>
+        <Icon icon={setAsideWaits ? AlertCircle : Info} size={15} />
+      </span>
+      <span className={cx(css.itemText, setAsideWaits && css.itemWarn)}>
+        {fmt.tp(setAsideWords, setAside)}
+      </span>
+      <TabLink
+        tab="reports"
+        search={setAsideList}
+        className={cx(fin.linkish, css.itemLink)}
+        data-readiness-set-aside=""
+      >
+        {t('fin.ready.seeSetAside')}
+      </TabLink>
+    </>
+  );
 
   const list = (
     <>
@@ -84,71 +111,73 @@ export function PeriodReadiness({
         <li
           className={css.item}
           data-readiness-item="payments"
-          data-readiness-ok={readiness.unexplainedPayments === 0 ? '1' : '0'}
+          data-readiness-ok={readiness.unexplainedPayments === 0 && !setAsideWaits ? '1' : '0'}
         >
-          <span
-            className={cx(
-              css.itemIcon,
-              readiness.unexplainedPayments !== 0 ? css.iconWarn : setAside === 0 ? css.iconOk : css.iconInfo,
-            )}
-          >
-            <Icon
-              icon={readiness.unexplainedPayments !== 0 ? AlertCircle : setAside === 0 ? Check : Info}
-              size={15}
-            />
-          </span>
-          <span className={cx(css.itemText, readiness.unexplainedPayments !== 0 && css.itemWarn)}>
-            {readiness.unexplainedPayments !== 0
-              ? fmt.tp('fin.ready.paymentsWait', readiness.unexplainedPayments)
-              : setAside === 0
-                ? t('fin.ready.paymentsOk')
-                : fmt.tp(setAsideWords, setAside)}
-          </span>
-          {readiness.unexplainedPayments > 0 ? (
-            <TabLink
-              tab="todo"
-              search={{ admin: admin.id, needs: readiness.period }}
-              className={cx(fin.linkish, css.itemLink)}
-            >
-              {t('fin.ready.openTodo')}
-            </TabLink>
-          ) : null}
+          {readiness.unexplainedPayments !== 0 ? (
+            <>
+              <span className={cx(css.itemIcon, css.iconWarn)}>
+                <Icon icon={AlertCircle} size={15} />
+              </span>
+              <span className={cx(css.itemText, css.itemWarn)}>
+                {fmt.tp('fin.ready.paymentsWait', readiness.unexplainedPayments)}
+              </span>
+              <TabLink
+                tab="todo"
+                search={{ admin: admin.id, needs: readiness.period }}
+                className={cx(fin.linkish, css.itemLink)}
+              >
+                {t('fin.ready.openTodo')}
+              </TabLink>
+            </>
+          ) : setAside === 0 ? (
+            <>
+              <span className={cx(css.itemIcon, css.iconOk)}>
+                <Icon icon={Check} size={15} />
+              </span>
+              <span className={css.itemText}>{t('fin.ready.paymentsOk')}</span>
+            </>
+          ) : (
+            setAsideRow
+          )}
         </li>
 
         {/* Payments set aside, beside payments not explained yet */}
         {readiness.unexplainedPayments !== 0 && setAside > 0 ? (
-          <li className={css.item} data-readiness-item="set-aside-payments">
-            <span className={cx(css.itemIcon, css.iconInfo)}>
-              <Icon icon={Info} size={15} />
-            </span>
-            <span className={css.itemText}>{fmt.tp(setAsideWords, setAside)}</span>
+          <li
+            className={css.item}
+            data-readiness-item="set-aside-payments"
+            data-readiness-ok={setAsideWaits ? '0' : '1'}
+          >
+            {setAsideRow}
           </li>
         ) : null}
 
-        {/* Waiting documents */}
-        <li
-          className={css.item}
-          data-readiness-item="documents"
-          data-readiness-ok={readiness.waitingDocuments === 0 ? '1' : '0'}
-        >
-          <span className={cx(css.itemIcon, readiness.waitingDocuments === 0 ? css.iconOk : css.iconWarn)}>
-            <Icon icon={readiness.waitingDocuments === 0 ? Check : AlertCircle} size={15} />
-          </span>
-          <span className={cx(css.itemText, readiness.waitingDocuments !== 0 && css.itemWarn)}>
-            {readiness.waitingDocuments === 0
-              ? t('fin.ready.docsOk')
-              : fmt.tp('fin.ready.docsWait', readiness.waitingDocuments)}
-          </span>
-          {readiness.waitingDocuments > 0 ? (
-            <TabLink
-              tab="todo"
-              search={{ admin: admin.id, needs: readiness.period }}
-              className={cx(fin.linkish, css.itemLink)}
-            >
-              {t('fin.ready.openTodo')}
-            </TabLink>
-          ) : null}
-        </li>
+        {/* Waiting documents; with none of this business's but some still asking which business, only those */}
+        {readiness.waitingDocuments === 0 && unrouted > 0 ? null : (
+          <li
+            className={css.item}
+            data-readiness-item="documents"
+            data-readiness-ok={readiness.waitingDocuments === 0 ? '1' : '0'}
+          >
+            <span className={cx(css.itemIcon, readiness.waitingDocuments === 0 ? css.iconOk : css.iconWarn)}>
+              <Icon icon={readiness.waitingDocuments === 0 ? Check : AlertCircle} size={15} />
+            </span>
+            <span className={cx(css.itemText, readiness.waitingDocuments !== 0 && css.itemWarn)}>
+              {readiness.waitingDocuments === 0
+                ? t('fin.ready.docsOk')
+                : fmt.tp('fin.ready.docsWait', readiness.waitingDocuments)}
+            </span>
+            {readiness.waitingDocuments > 0 ? (
+              <TabLink
+                tab="todo"
+                search={{ admin: admin.id, needs: readiness.period }}
+                className={cx(fin.linkish, css.itemLink)}
+              >
+                {t('fin.ready.openTodo')}
+              </TabLink>
+            ) : null}
+          </li>
+        )}
 
         {/* Documents still asking which business they belong to: they may be this one's */}
         {unrouted > 0 ? (
@@ -279,8 +308,14 @@ export function PeriodReadiness({
         <div className={css.head}>
           <div className={css.headText}>
             <h3 className={css.title}>
-              <TabLink tab="reports" search={vatReturn} className={css.titleLink} data-readiness-open="">
-                {t('fin.ready.title', { period: periodName })}
+              <TabLink
+                tab="reports"
+                search={vatReturn}
+                className={css.titleLink}
+                data-readiness-open=""
+                data-readiness-heading={ownBooks ? 'own' : 'accountant'}
+              >
+                {title}
               </TabLink>
             </h3>
             {subtitle ? <small className={css.sub}>{subtitle}</small> : null}
@@ -308,7 +343,7 @@ export function PeriodReadiness({
           <Icon icon={ClipboardCheck} size={18} />
         </span>
         <div>
-          <h3>{t('fin.ready.title', { period: periodName })}</h3>
+          <h3 data-readiness-heading={ownBooks ? 'own' : 'accountant'}>{title}</h3>
           {subtitle ? <small>{subtitle}</small> : null}
         </div>
         <div className={cx(fin.chRight, css.acts)}>

@@ -662,7 +662,11 @@ function StepBusiness({
               key={who}
               name="start-official-filer"
               checked={draft.officialFiler === who}
-              onChoose={() => setDraft((d) => ({ ...d, officialFiler: who }))}
+              onChoose={() => {
+                setDraft((d) => ({ ...d, officialFiler: who }));
+                // Nobody to ask once the owner keeps the books: back to the plain default.
+                if (who === 'whombat' && vatChoice === 'ask') setVatChoice('returns');
+              }}
             >
               {t(`fin.start.s1.who.${who}`)}
               <small>{t(`fin.start.s1.who.${who}Hint`)}</small>
@@ -715,13 +719,14 @@ function StepBusiness({
       {formsOn ? (
         <div className={fin.fld}>
           <span className={fin.fldLabel}>{t('fin.biz.vatFiling')}</span>
+          {/* The same pressed look and phone size as the form's other choices (the day the books start). */}
           {/* biome-ignore lint/a11y/useSemanticElements: choice buttons, not form fields */}
           <div className={stripCss.choices} role="group" aria-label={t('fin.biz.vatFiling')}>
             {VAT_FILINGS.map((filing) => (
               <button
                 key={filing}
                 type="button"
-                className={stripCss.choice}
+                className={s.preset}
                 aria-pressed={vatChoice === filing}
                 data-start-vat={filing}
                 onClick={() => setVatChoice(filing)}
@@ -729,15 +734,17 @@ function StepBusiness({
                 {t(`fin.biz.vatFiling.${filing}`)}
               </button>
             ))}
-            <button
-              type="button"
-              className={stripCss.choice}
-              aria-pressed={vatChoice === 'ask'}
-              data-start-vat="ask"
-              onClick={() => setVatChoice('ask')}
-            >
-              {t('fin.start.s1.vatAsk')}
-            </button>
+            {draft.officialFiler === 'whombat' ? null : (
+              <button
+                type="button"
+                className={s.preset}
+                aria-pressed={vatChoice === 'ask'}
+                data-start-vat="ask"
+                onClick={() => setVatChoice('ask')}
+              >
+                {t('fin.start.s1.vatAsk')}
+              </button>
+            )}
           </div>
           {vatChoice === 'ask' ? (
             <div className={fin.hint}>{t('fin.start.s1.vatAskHint')}</div>
@@ -1165,7 +1172,8 @@ function StepAccountant({
           className={cx(fin.btn, !done && fin.primary)}
           data-start-import-accountant={openingImportKind(spec)}
         >
-          {t(ownBooks ? 'fin.start.s4.importOwn' : 'fin.start.s4.importFile')}
+          {/* Books that start within the year take their starting figures as a CSV, whoever sends them. */}
+          {t(ownBooks || !spec.isYearStart ? 'fin.start.s4.importOwn' : 'fin.start.s4.importFile')}
         </TabLink>
         <button
           type="button"

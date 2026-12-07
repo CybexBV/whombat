@@ -29,7 +29,7 @@ import { financeCommand, financeError, publishFinanceChanged, staleError } from 
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { datingRules, dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
-import { lastCoveredDay, statementGaps } from './coverage';
+import { lastCoveredDay, statementDays, statementGaps } from './coverage';
 import { filedRubricsNow } from './documents';
 import { bankStatementSpans, type FilingRow, lastEntryNumber, liveFilings, settledPeriods } from './facts';
 import { draftFollowsArrival } from './follow';
@@ -38,7 +38,7 @@ import { settlementPlanOf } from './plan';
 import { draftVatSettlement, storeSettledPeriods } from './refresh';
 import { assessmentKindOf, taxAssessmentsOf } from './set-aside';
 import { filingCorrection } from './status';
-import { filingBlocks, filingFacts, filingUnavailable, statementDays } from './view';
+import { filingBlocks, filingFacts, filingUnavailable } from './view';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
   const [row] = await tx

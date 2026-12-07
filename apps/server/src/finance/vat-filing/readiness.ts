@@ -27,7 +27,7 @@ import { compareFigures, comparisonView, storedDifferences } from '../reports/co
 import { vatReturnWhole } from '../reports/vat';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
-import { coveredThroughFromStart, statementGaps } from './coverage';
+import { coveredThroughFromStart, statementDays, statementGaps } from './coverage';
 import { type DatingContext, unbookedDocumentCount } from './documents';
 import { bankStatementSpans, closedMonths } from './facts';
 import { type CadenceOn, vatCadence } from './movement';
@@ -35,16 +35,6 @@ import { type CadenceOn, vatCadence } from './movement';
 type StatementSpanAccount = Awaited<ReturnType<typeof bankStatementSpans>>[number];
 
 type Reader = Db | Tx;
-
-/** Days of a VAT period up to the stop day of a business that stopped within it. */
-function periodDays(
-  admin: Pick<AdministrationRow, 'endedOn'>,
-  period: PeriodKey,
-): { from: FinanceDate; to: FinanceDate } {
-  const { from, to } = periodRange(period);
-  const ended = admin.endedOn;
-  return { from, to: ended && ended >= from && ended < to ? ended : to };
-}
 
 /** The day a waiting document counts on: its invoice date when it has a real one, else the day Whombat stored it. */
 function documentDay(issueDate: string | null, createdAt: Date, timeZone: string): FinanceDate {
@@ -137,8 +127,10 @@ export async function periodReadinessOf(
   period: PeriodKey,
   preloaded: PeriodReadinessPreloaded = {},
 ): Promise<FinancePeriodReadiness> {
-  const days = periodDays(admin, period);
-  const payFrom = days.from < admin.startDate ? admin.startDate : days.from;
+  // The days the business kept books on, as *Mark as filed* reads them: a business that starts within the period has
+  // no days before it.
+  const days = statementDays(admin, period);
+  const periodFrom = periodRange(period).from;
   const quietIds = preloaded.quietAccountIds ?? new Set<string>();
   const filed = preloaded.filed ?? false;
 
@@ -162,29 +154,32 @@ export async function periodReadinessOf(
   const [spans, unexplainedPayments, setAside, waitingDocuments, unrouted, reviewLines, cmp, vatGuesses] =
     await Promise.all([
       preloaded.spans ? Promise.resolve(preloaded.spans) : bankStatementSpans(db, admin.id),
-      unexplainedPaymentsInRange(db, admin.id, payFrom, days.to),
-      setAsidePaymentDays(db, admin.id, payFrom, days.to, days.to),
+      unexplainedPaymentsInRange(db, admin.id, days.from, days.to),
+      setAsidePaymentDays(db, admin.id, days.from, days.to, days.to),
       loadWaitingDocs(),
       unroutedDocumentDays(db, admin.burrowId, timeZone),
       loadReviewLines(),
       comparisonReadiness(db, admin, period),
-      vatGuessCount(db, admin.id, days.from, days.to),
+      vatGuessCount(db, admin.id, periodFrom, days.to),
     ]);
-  const unroutedDocuments = within(unrouted, payFrom, days.to).length;
+  const unroutedDocuments = within(unrouted, days.from, days.to).length;
 
   const noBankAccounts = spans.length === 0;
   let statementGapsCount = 0;
   for (const account of spans) {
-    // From the books' first day, as payments are: a business that starts within the period has no days before it.
-    for (const gap of statementGaps(account.statements, payFrom, days.to)) {
+    for (const gap of statementGaps(account.statements, days.from, days.to)) {
       if (filed && gap.confirmable && quietIds.has(account.id)) continue;
       statementGapsCount += 1;
     }
   }
   const statementsCovered = !noBankAccounts && statementGapsCount === 0;
+  // Payments set aside for the accountant go to them in the package; those waiting until the owner decides (no
+  // accountant files) are still the owner's to answer.
+  const setAsideWaits = admin.officialFiler !== 'accountant' && setAside.length > 0;
   const ready =
     statementsCovered &&
     unexplainedPayments === 0 &&
+    !setAsideWaits &&
     waitingDocuments === 0 &&
     unroutedDocuments === 0 &&
     reviewLines === 0 &&
@@ -192,7 +187,7 @@ export async function periodReadinessOf(
 
   return {
     period,
-    from: days.from,
+    from: periodFrom,
     to: days.to,
     due: preloaded.due ?? null,
     packagePeriod: packagePeriodForVatPeriod(period),

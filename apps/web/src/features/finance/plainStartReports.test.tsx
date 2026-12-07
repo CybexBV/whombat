@@ -272,6 +272,47 @@ describe('Account numbers stay out of sight with Show account numbers off', () =
     await waitFor(() => expect(document.querySelector('#fin-bka-account')).toBeTruthy());
   });
 
+  it('saves a new bank account only once its category is known, never with an empty one', async () => {
+    const user = userEvent.setup();
+    // The chart never comes: Save waits for it.
+    const waiting = open('/settings?tab=finance', (call, res) =>
+      call.method === 'GET' && /\/administrations\/[^/]+\/accounts$/.test(call.path)
+        ? new Promise<Response>(() => undefined)
+        : res,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Add a bank account' }));
+    await user.type(
+      await waitFor(() => must(document.querySelector<HTMLInputElement>('#fin-bka-iban'))),
+      'NL91ABNA0417164300',
+    );
+    const save = () => must(document.querySelector<HTMLButtonElement>('form button[type="submit"]'));
+    expect(save().disabled).toBe(true);
+    waiting.app.unmount();
+
+    // No account has the bank's part: the field asks to choose one, and Save waits for it.
+    const asked = open('/settings?tab=finance', async (call, res) => {
+      if (call.method !== 'GET' || !/\/administrations\/[^/]+\/accounts$/.test(call.path)) return res;
+      const data = (await res.clone().json()) as { accounts: { role: string | null }[] };
+      return jsonAnswer({
+        ...data,
+        accounts: data.accounts.map((a) => (a.role === 'bank' ? { ...a, role: null } : a)),
+      });
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add a bank account' }));
+    const field = await waitFor(() => must(document.querySelector<HTMLSelectElement>('#fin-bka-account')));
+    await user.type(must(document.querySelector<HTMLInputElement>('#fin-bka-iban')), 'NL91ABNA0417164300');
+    expect(field.value).toBe('');
+    expect(save().disabled).toBe(true);
+    const picked = must(field.querySelectorAll('option')[1], 'an account').getAttribute('value') ?? '';
+    await user.selectOptions(field, picked);
+    await user.click(save());
+    await waitFor(() => {
+      const saved = asked.calls.find((c) => c.method === 'PUT' && c.path.endsWith('/bank-accounts'));
+      expect(saved?.body).toMatchObject({ accountCode: picked });
+    });
+    expect(picked).not.toBe('');
+  });
+
   it('names the VAT accounts that held amounts before the books by name on the VAT return', async () => {
     open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q2`, async (call, res) => {
       if (isGet(call, `${FIN}/vat/filings`)) {

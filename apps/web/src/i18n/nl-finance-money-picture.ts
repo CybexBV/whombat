@@ -97,7 +97,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.complete.block.no_statements': 'Voeg eerst bankafschriften toe',
   'fin.complete.block.no_statementsAccount': 'Voeg afschriften toe voor {account}',
   'fin.complete.block.statement_gap': 'Er ontbreekt een stuk in de afschriften',
-  'fin.complete.block.statement_gapAccount': 'Afschriften van {account} stoppen of missen dagen',
+  'fin.complete.block.statement_gapAccount': 'Afschriften van {account} missen dagen',
   'fin.complete.block.statements_end': 'Afschriften stoppen op {day}',
   'fin.complete.block.statements_endAccount': 'Afschriften van {account} stoppen op {day}',
   'fin.complete.block.set_aside_payments': {
@@ -122,6 +122,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
   },
   // Checklist Klaar voor je accountant (Overzicht & btw-aangifte)
   'fin.ready.title': 'Klaar voor je accountant · {period}',
+  'fin.ready.titleOwn': 'Klaar voor je aangifte · {period}',
   'fin.ready.due': 'Aangifte voor {day}',
   'fin.ready.filed': 'Aangifte als ingediend gemarkeerd',
   'fin.ready.statusReady': 'Klaar',
@@ -171,6 +172,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.ready.openCompare': 'Vergelijken',
   'fin.ready.openImport': 'Importeren',
   'fin.ready.openVatReturn': 'Btw-aangifte openen',
+  'fin.ready.seeSetAside': 'Bekijken',
   // Eenvoudigere Rapporten (4 overzichten + accountant-subtabbladen + zichtbare pakketknop + btw-inklap)
   'fin.rep.group.accountant': 'Voor je accountant',
   'fin.rep.sub.label': 'Overzichten voor je accountant',

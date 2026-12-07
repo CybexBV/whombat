@@ -225,7 +225,7 @@ decision gets a row in the section it belongs to.
 | FIN-2481 | Without a provisional tax bill for the current year, Keep aside adds a labelled rough tax estimate (VPB 19 %/25.8 %, IB 30 %) on positive euro profit. (`finance.md`) |
 | FIN-2482 | A business whose only bank accounts are in another currency shows “No euro balance” and each account in its own currency (`bank.otherCurrencies`). (`finance.md`) |
 | FIN-2483 | Complete up to `{day}` stops at statements, unexplained or set-aside payments and waiting or unrouted documents, or shows its one-line blocker. (`finance.md`) |
-| FIN-2484 | Each VAT period's Ready for your accountant checklist, the same on Overview and Reports, names set-aside payments; the package lists missing invoices. (`finance.md`) |
+| FIN-2484 | Each VAT period's checklist, the same on Overview and Reports, names set-aside payments (those left to the owner hold it up); the package lists missing invoices. (`finance.md`) |
 | FIN-2485 | Reports shows four views (accountant views grouped, ICP only for EU B2B), folds VAT debit/credit, hides thresholds below 70 % and omits €0.00 P&L rows. (`finance.md`) |
 | FIN-2486 | Session minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) gates the money picture, completeness, readiness, tax estimate, foreign bank and books' part fields. (`finance.md`) |
 | FIN-2580 | The overview's bank never adds the books' balance of a ledger account a statement covers; its books' part goes apart and stays out of Yours to spend. (`finance.md`) |
@@ -254,6 +254,7 @@ decision gets a row in the section it belongs to.
 | FIN-2600 | Finance's Dutch calls the owner's accountant *accountant*, never *boekhouder*, on the web, the phone and the box. (`finance.md`) |
 | FIN-2601 | A new business in Settings → Finance starts as B.V. filing VAT returns, as the guided start does, so Save takes what it shows. (`finance.md`) |
 | FIN-2610 | A “Which business?” card stands for all its questions, past the 200 it lists; beside a filter they are rows, counted as rows. (`finance.md`) |
+| FIN-2640 | A VAT return's filing panel and Mark as filed need statements on the days the business kept books in the period, as its checklist does. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |

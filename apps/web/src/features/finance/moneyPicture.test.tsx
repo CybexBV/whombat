@@ -246,15 +246,79 @@ describe('Overview money picture, completeness, foreign bank balances and per-bu
       expect(el).toBeTruthy();
       return el as HTMLElement;
     });
-    const payments = readiness.querySelector('[data-readiness-item="payments"]')?.textContent ?? '';
-    expect(payments).toContain('2');
-    expect(payments).toContain('accountant');
-    expect(payments).not.toContain('explained');
+    const payments = readiness.querySelector('[data-readiness-item="payments"]');
+    expect(payments?.textContent).toContain('2');
+    expect(payments?.textContent).toContain('accountant');
+    expect(payments?.textContent).not.toContain('explained');
+    // They can be seen on the accountant's list of the period.
+    const seeThem = payments?.querySelector('a')?.getAttribute('href') ?? '';
+    expect(seeThem).toContain('report=accountant');
+    expect(seeThem).toContain('period=2026-Q3');
     const unrouted = readiness.querySelector('[data-readiness-item="unrouted-documents"]');
     expect(unrouted?.textContent).toContain('4');
     expect(unrouted?.querySelector('a')?.getAttribute('href')).toContain('admin=staging');
+    // No “No documents waiting” tick above documents that still wait for a business.
+    expect(readiness.querySelector('[data-readiness-item="documents"]')).toBeNull();
     const strip = document.querySelector('[data-complete-blocker="set_aside_payments"]');
     expect(strip?.textContent).toContain('accountant');
+  });
+
+  it('holds an own-books owner’s checklist up on payments left to decide, under a heading without an accountant', async () => {
+    open(`/finance?admin=${HOLD}`, FINANCE_MONEY_PICTURE_MINOR, async (call, res) => {
+      if (call.method === 'GET' && call.path.endsWith('/finance/administrations')) {
+        const data = (await res.clone().json()) as { administrations: { id: string }[] };
+        return jsonAnswer({
+          ...data,
+          administrations: data.administrations.map((a) =>
+            a.id === HOLD ? { ...a, officialFiler: 'whombat' } : a,
+          ),
+        });
+      }
+      if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
+        const body = (await res.json()) as { businesses: FinanceBusinessFigures[] };
+        return jsonAnswer({
+          businesses: body.businesses.map((b) =>
+            b.administrationId === HOLD
+              ? {
+                  ...b,
+                  periodReadiness: {
+                    period: '2026-Q3',
+                    from: '2026-07-01',
+                    to: '2026-09-30',
+                    due: '2026-10-31',
+                    packagePeriod: '2026-Q3',
+                    filed: false,
+                    statementsCovered: true,
+                    statementGapsCount: 0,
+                    noBankAccounts: false,
+                    unexplainedPayments: 0,
+                    setAsidePayments: 2,
+                    waitingDocuments: 0,
+                    unroutedDocuments: 0,
+                    reviewLines: 0,
+                    hasAccountantFigures: false,
+                    differencesOpen: 0,
+                    vatGuesses: 0,
+                    ready: false,
+                  },
+                }
+              : b,
+          ),
+        });
+      }
+      return res;
+    });
+
+    const readiness = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-period-readiness="2026-Q3"]');
+      if (!el?.querySelector('[data-readiness-heading="own"]')) throw new Error('no own-books heading');
+      return el;
+    });
+    expect(readiness.textContent).not.toContain('Ready for your accountant');
+    const payments = readiness.querySelector('[data-readiness-item="payments"]');
+    expect(payments?.getAttribute('data-readiness-ok')).toBe('0');
+    expect(payments?.textContent).toContain('decide');
+    expect(payments?.querySelector('a')?.getAttribute('href')).toContain('report=accountant');
   });
 });
 
@@ -330,6 +394,30 @@ describe('Yours to spend says what it leaves out', () => {
     // The bank tile says which part of its figure the books give.
     const tile = document.querySelector(`[data-finance-business="${TRADE}"] [data-finance-tile="bank"]`);
     expect(tile?.textContent).toContain('from the books');
+  });
+
+  it('keeps the books’ part on the bank tile beside a difference nobody explained', async () => {
+    open(
+      `/finance?admin=${TRADE}`,
+      FINANCE_MONEY_PICTURE_MINOR,
+      withBank(TRADE, {
+        amount: 677_400,
+        at: '2026-09-20',
+        accounts: 2,
+        unexplained: 4_500,
+        withoutStatements: 1,
+        fromBooks: 500_000,
+      }),
+    );
+    const tile = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-finance-business="${TRADE}"] [data-finance-tile="bank"]`,
+      );
+      if (!el?.textContent?.includes('unexplained')) throw new Error('no unexplained line');
+      return el;
+    });
+    expect(tile.textContent).toContain('5,000');
+    expect(tile.textContent).toContain('from the books');
   });
 });
 

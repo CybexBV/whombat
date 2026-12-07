@@ -56,12 +56,15 @@ function Actions({
   label,
   onCancel,
   before,
+  disabled = false,
 }: {
   pending: boolean;
   label?: string;
   onCancel: () => void;
   /** A button of the dialog's own, first in the row (a mailbox's Test run). */
   before?: ReactNode;
+  /** Save waits: something it sends isn't known yet. */
+  disabled?: boolean;
 }) {
   const { t } = useFinanceFormat();
   return (
@@ -70,7 +73,7 @@ function Actions({
       <button type="button" className={fin.btn} onClick={onCancel}>
         {t('fin.cancel')}
       </button>
-      <button type="submit" className={cx(fin.btn, fin.primary)} disabled={pending}>
+      <button type="submit" className={cx(fin.btn, fin.primary)} disabled={pending || disabled}>
         {pending ? t('fin.saving') : (label ?? t('fin.save'))}
       </button>
     </div>
@@ -441,18 +444,22 @@ export function BankAccountModal({
   const accounts = useFinanceChart(burrow, adminId);
   const upsert = useFinanceChange(burrow, f.bankAccountsUpsert);
   const choices = (accounts.data?.accounts ?? []).filter((a) => a.type === 'asset');
-  const chosen = code || choices.find((a) => a.role === 'bank')?.code || '';
+  const bankCode = choices.find((a) => a.role === 'bank')?.code;
   // Which category the account books to is set by itself (the business's bank category): the field shows with this
-  // browser's Show account numbers on, or when there is nothing to set it to by itself.
+  // browser's Show account numbers on, or when there is nothing to set it to by itself, and then asks the owner to
+  // choose, as no other account is the bank's for sure. Until there is one to send (the chart may still be on its
+  // way), Save waits.
+  const chosen = code || bankCode || '';
   const numbers = useAccountNumbers();
   const label = useAccountLabel();
-  const askAccount = numbers || (accounts.isSuccess && !chosen);
+  const askAccount = numbers || (accounts.isSuccess && !bankCode);
   return (
     <FinanceModal onClose={onClose} title={t('fin.bka.title')}>
       <form
         className={fin.modalBody}
         onSubmit={(e) => {
           e.preventDefault();
+          if (!chosen) return;
           const normal = normalizeIban(iban);
           if (!normal || !isValidIban(normal)) {
             setBad(true);
@@ -550,6 +557,11 @@ export function BankAccountModal({
               value={chosen}
               onChange={(e) => setCode(e.target.value)}
             >
+              {chosen ? null : (
+                <option value="" disabled>
+                  {t('fin.bka.accountPick')}
+                </option>
+              )}
               {choices.map((a) => (
                 <option key={a.code} value={a.code}>
                   {label(a)}
@@ -560,7 +572,7 @@ export function BankAccountModal({
         ) : null}
         <ChartCut chart={accounts.data} />
         {bankVat(upsert.error) ? <BankRefusal error={upsert.error} /> : <Refusal error={upsert.error} />}
-        <Actions pending={upsert.isPending} onCancel={onClose} />
+        <Actions pending={upsert.isPending} disabled={!chosen} onCancel={onClose} />
       </form>
     </FinanceModal>
   );

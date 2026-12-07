@@ -96,8 +96,8 @@ export const FinancePeriodReadiness = z.object({
   unexplainedPayments: z.number().int().min(0),
   /**
    * Bank lines in the period booked on suspense (*For my accountant*, *Decide later*) and not cleared by the period's
-   * end: explained to nobody yet, so never “every payment explained”. They don't hold `ready` up: the accountant gets
-   * them in the package.
+   * end: explained to nobody yet, so never “every payment explained”. Set aside for an accountant who files, they don't
+   * hold `ready` up (the accountant gets them in the package); waiting until the owner decides, they do.
    */
   setAsidePayments: z.number().int().min(0).optional(),
   /** Unbooked documents whose booking day falls in the period. */
@@ -113,8 +113,8 @@ export const FinancePeriodReadiness = z.object({
   /** Bookings in this period whose VAT is a guess for the accountant to check. */
   vatGuesses: z.number().int().min(0),
   /**
-   * True when statements cover the period, no payments, documents (also those asking “Which business?”) or review lines
-   * wait, and no differences are open.
+   * True when statements cover the period, no payments (also those set aside until the owner decides), documents (also
+   * those asking “Which business?”) or review lines wait, and no differences are open.
    */
   ready: z.boolean(),
 });
