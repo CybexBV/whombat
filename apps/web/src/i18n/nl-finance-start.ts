@@ -47,6 +47,8 @@ export const NL_FINANCE_START = {
   'fin.start.s1.save': 'Bedrijf opslaan en verder',
   'fin.start.s1.addAnother': 'Nog een bedrijf toevoegen',
   'fin.start.s1.editInSettings': 'Wijzigen bij Instellingen',
+  // Instellingen → Financiën → een bankrekening, als geen rekening vanzelf die van de bank is
+  'fin.bka.accountPick': 'Kiezen…',
   // Stap 2 · Waar facturen binnenkomen
   'fin.start.s2.title': 'Waar facturen binnenkomen',
   'fin.start.s2.line':

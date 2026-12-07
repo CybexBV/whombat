@@ -43,6 +43,8 @@ export const EN_FINANCE_START = {
   'fin.start.s1.save': 'Save business and continue',
   'fin.start.s1.addAnother': 'Add another business',
   'fin.start.s1.editInSettings': 'Change in Settings',
+  // Settings → Finance → a bank account, when no category is the bank's by itself
+  'fin.bka.accountPick': 'Choose…',
   // Step 2 · Where invoices arrive
   'fin.start.s2.title': 'Where invoices arrive',
   'fin.start.s2.line': 'Connect a mailbox so Whombat reads incoming invoices, or add files yourself.',
