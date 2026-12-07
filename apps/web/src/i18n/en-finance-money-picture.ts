@@ -118,6 +118,7 @@ export const EN_FINANCE_MONEY_PICTURE = {
   },
   // Ready for your accountant checklist (Overview & VAT return)
   'fin.ready.title': 'Ready for your accountant · {period}',
+  'fin.ready.titleOwn': 'Ready to file · {period}',
   'fin.ready.due': 'Return due {day}',
   'fin.ready.filed': 'Return marked filed',
   'fin.ready.statusReady': 'Ready',
@@ -167,6 +168,7 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.ready.openCompare': 'Compare',
   'fin.ready.openImport': 'Import',
   'fin.ready.openVatReturn': 'Open the VAT return',
+  'fin.ready.seeSetAside': 'See them',
   // Simpler Reports (4 views + accountant sub-views + visible package button + VAT fold)
   'fin.rep.group.accountant': 'For your accountant',
   'fin.rep.sub.label': 'Accountant views',

@@ -122,6 +122,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
   },
   // Checklist Klaar voor je accountant (Overzicht & btw-aangifte)
   'fin.ready.title': 'Klaar voor je accountant · {period}',
+  'fin.ready.titleOwn': 'Klaar voor je aangifte · {period}',
   'fin.ready.due': 'Aangifte voor {day}',
   'fin.ready.filed': 'Aangifte als ingediend gemarkeerd',
   'fin.ready.statusReady': 'Klaar',
@@ -171,6 +172,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.ready.openCompare': 'Vergelijken',
   'fin.ready.openImport': 'Importeren',
   'fin.ready.openVatReturn': 'Btw-aangifte openen',
+  'fin.ready.seeSetAside': 'Bekijken',
   // Eenvoudigere Rapporten (4 overzichten + accountant-subtabbladen + zichtbare pakketknop + btw-inklap)
   'fin.rep.group.accountant': 'Voor je accountant',
   'fin.rep.sub.label': 'Overzichten voor je accountant',
