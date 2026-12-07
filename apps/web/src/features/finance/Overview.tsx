@@ -631,7 +631,13 @@ function CompleteStrip({
       <Dot tone={tone} />
       <b>{t('fin.complete.none')}</b>
       {complete.blocker ? (
-        <span className={extraCss.completeBlock}>· {completeBlockerWords(complete.blocker, fmt, filer)}</span>
+        <>
+          {/* On a phone the reason takes a line of its own, without a dot leading it. */}
+          <span className={extraCss.completeSep} aria-hidden="true">
+            ·
+          </span>
+          <span className={extraCss.completeBlock}>{completeBlockerWords(complete.blocker, fmt, filer)}</span>
+        </>
       ) : null}
     </div>
   );
@@ -705,21 +711,23 @@ function BankTile({
         </span>
       </div>
     );
+  // Which part of the figure the books give, for accounts no statement covers: said beside a difference too.
+  const fromBooks = bank.fromBooks
+    ? t('fin.mp.fromBooksPart', { amount: fmt.money(bank.fromBooks, figures.currency) })
+    : null;
   const sub = bank.unexplained ? (
-    <span className={cx(fin.tileS, fin.tileWarn)}>
-      {t('fin.fig.unexplained', { amount: fmt.money(Math.abs(bank.unexplained), figures.currency) })}
-    </span>
+    <>
+      <span className={cx(fin.tileS, fin.tileWarn)}>
+        {t('fin.fig.unexplained', { amount: fmt.money(Math.abs(bank.unexplained), figures.currency) })}
+      </span>
+      {fromBooks ? <span className={fin.tileS}>{fromBooks}</span> : null}
+    </>
   ) : (
     <span className={fin.tileS}>
       {[
         bank.at ? t('fin.fig.bankOn', { day: fmt.dayShort(bank.at) }) : t('fin.fig.fromBooks'),
         bank.accounts > 1 ? fmt.tp('fin.fig.accounts', bank.accounts) : null,
-        // Which part of the figure the books give, for accounts no statement covers.
-        bank.fromBooks
-          ? t('fin.mp.fromBooksPart', { amount: fmt.money(bank.fromBooks, figures.currency) })
-          : without > 0
-            ? fmt.tp('fin.fig.withoutStatements', without)
-            : null,
+        fromBooks ?? (without > 0 ? fmt.tp('fin.fig.withoutStatements', without) : null),
       ]
         .filter(Boolean)
         .join(' · ')}

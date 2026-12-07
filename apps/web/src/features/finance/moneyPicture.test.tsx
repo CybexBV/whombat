@@ -395,6 +395,30 @@ describe('Yours to spend says what it leaves out', () => {
     const tile = document.querySelector(`[data-finance-business="${TRADE}"] [data-finance-tile="bank"]`);
     expect(tile?.textContent).toContain('from the books');
   });
+
+  it('keeps the books’ part on the bank tile beside a difference nobody explained', async () => {
+    open(
+      `/finance?admin=${TRADE}`,
+      FINANCE_MONEY_PICTURE_MINOR,
+      withBank(TRADE, {
+        amount: 677_400,
+        at: '2026-09-20',
+        accounts: 2,
+        unexplained: 4_500,
+        withoutStatements: 1,
+        fromBooks: 500_000,
+      }),
+    );
+    const tile = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-finance-business="${TRADE}"] [data-finance-tile="bank"]`,
+      );
+      if (!el?.textContent?.includes('unexplained')) throw new Error('no unexplained line');
+      return el;
+    });
+    expect(tile.textContent).toContain('5,000');
+    expect(tile.textContent).toContain('from the books');
+  });
 });
 
 describe('Simpler Reports: 4 views, accountant sub-views, ICP gating, VAT details fold, 70% thresholds and P&L zero-net', () => {

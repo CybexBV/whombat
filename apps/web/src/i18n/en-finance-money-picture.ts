@@ -93,7 +93,7 @@ export const EN_FINANCE_MONEY_PICTURE = {
   'fin.complete.block.no_statements': 'Add bank statements first',
   'fin.complete.block.no_statementsAccount': 'Add statements for {account}',
   'fin.complete.block.statement_gap': 'Statements have a gap',
-  'fin.complete.block.statement_gapAccount': 'Statements for {account} stop or have a gap',
+  'fin.complete.block.statement_gapAccount': 'Statements for {account} have a gap',
   'fin.complete.block.statements_end': 'Statements stop on {day}',
   'fin.complete.block.statements_endAccount': 'Statements for {account} stop on {day}',
   'fin.complete.block.set_aside_payments': {

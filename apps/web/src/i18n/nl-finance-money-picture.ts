@@ -97,7 +97,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
   'fin.complete.block.no_statements': 'Voeg eerst bankafschriften toe',
   'fin.complete.block.no_statementsAccount': 'Voeg afschriften toe voor {account}',
   'fin.complete.block.statement_gap': 'Er ontbreekt een stuk in de afschriften',
-  'fin.complete.block.statement_gapAccount': 'Afschriften van {account} stoppen of missen dagen',
+  'fin.complete.block.statement_gapAccount': 'Afschriften van {account} missen dagen',
   'fin.complete.block.statements_end': 'Afschriften stoppen op {day}',
   'fin.complete.block.statements_endAccount': 'Afschriften van {account} stoppen op {day}',
   'fin.complete.block.set_aside_payments': {
