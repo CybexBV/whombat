@@ -291,6 +291,7 @@ decision gets a row in the section it belongs to.
 | FIN-2801 | The business's own name with its legal form, or a bank's savings product without an account, is an own transfer, never for an eenmanszaak. (`finance.md`) |
 | FIN-2802, FIN-2803 | Both book themselves like the tax payments, a salary never to a party that sends invoices; the pass reads them through a cheap database filter. (`finance.md`) |
 | FIN-2804, FIN-2805 | Below minor 118 apps read none of it; the assistant's card says why the payroll answer can't be used and what to give instead. (`finance.md`) |
+| FIN-2900…FIN-2903 | To do's digest names the documents a question is about and why; the assistant says that in each question, one at a time, one per reply button. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |

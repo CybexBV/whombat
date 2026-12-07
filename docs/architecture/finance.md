@@ -3702,7 +3702,11 @@ to 50 seconds; a run still reading answers how far it got, and a call with its `
 
 **Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`; tools in
 `packages/core/src/contracts/mcp-finance-help.ts`). The tools' descriptions tell the assistant to talk like a colleague,
-in plain words without account numbers, ids or bookkeeping words, and to ask about one group at a time.
+in plain words without account numbers, ids or bookkeeping words, and to ask one question at a time. The owner sees no
+document in Chat, so each question says what it is about: who the documents are from, what for, how many, their dates
+and amounts, and why Whombat thinks what it thinks (“9 bills sent to you at home: 5 from an energy company and 4 from
+an internet provider, all paid from your own account. Are they private?”), never a count or a name alone. Reply
+buttons it offers (`REPLIES:`) each answer the one question asked, never several.
 
 - `finance_money_summary` reads, per business, the figures Finance's overview shows (`overview.ts`): the bank balance
   with the day of its latest statement, this year's result, this period's VAT, what to keep aside, what is owed both
@@ -3715,7 +3719,15 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
   suggested one (`ownBooks` on a business whose owner keeps the books, where `for_accountant` is “decide later”),
   each payment group with the answer its words make sure of (`sure`: the answer, and what it is for a payroll part,
   the accountant or an own transfer, `for_accountant: net salary`, `own_transfer: own account`),
-  “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns.
+  “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns. A question
+  about documents comes with the documents: each “Which business?” group with its first 8 documents (oldest first:
+  supplier, date, total, invoice number, the business whose account paid it, `about`), who they are from with how
+  many (up to 10, most first) and To do's own reasons (`why`: the business each speaks for or private, what it rests
+  on, how many documents, and the likely answer); a single “Which business?” document with its invoice number and
+  `about`; each supplier card with its newest 5 invoices (date, total, invoice number), its first and last day and
+  `about` for the newest that says. `about` is a few words of what a document is for, the first of its first three
+  lines' descriptions that says something (at most 80 characters, null when none was read), read for only the
+  documents the digest names in one query of a few fields (`dossierReads`).
 - `finance_propose_answers` saves the answers the owner gave in the message the turn answers, at once and without a
   card: their message is their word. It takes only these: a waiting payment's quick answer
   (`finance.bankAnswer`'s answers, a cost with *receipt lost* or *no receipt for this* in its category included), a
@@ -3749,7 +3761,7 @@ answered meanwhile, a draft changed, a group that no longer waits, *Later* on a 
 solved meanwhile) is rolled back alone and named in the result with its code and reason; the others are saved. A
 “Which business?” group whose documents partly changed is saved for those still waiting and named in `partly` with how
 many were left. A call that saved nothing fails as `stale`. The result comes back to the assistant in the same turn,
-which says in one short sentence what it saved and asks its next few questions in the same message. The answers make
+which says in one short sentence what it saved and asks its next question in the same message. The answers make
 drafts, so nothing is in the books before the owner presses Book; a wrong one is changed in Finance or by telling the
 assistant. A card an earlier release asked runs on its yes the same way, without waking the assistant.
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
