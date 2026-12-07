@@ -128,6 +128,11 @@ describe('Finance questions on the phone', () => {
     expect(kind()).toBe(t('finance.kind.receipts'));
     expect(phone.texts()).toContain(tp('finance.rg.title', 4));
     expect(labels()).toContain(t('finance.rg.web'));
+    // Every receipt the one press answers can be seen first: “and 1 more” opens the fourth.
+    expect(phone.texts().join(' ')).not.toContain('Example Parking B.V.');
+    await press(tp('finance.rg.andMore', 1));
+    expect(phone.texts().join(' ')).toContain('Example Parking B.V.');
+    expect(labels()).not.toContain(tp('finance.rg.andMore', 1));
     await press(t('finance.rg.card'));
     expect(notices.shown.at(-1)).toBe(tp('finance.rg.done', 4));
     expect(kind()).toBe(t('finance.kind.which'));

@@ -152,10 +152,12 @@ export interface QuestionCard {
   more: AnswerButton[];
   /**
    * The first few receipts a receipts' card stands for, or the newest payments of a party's group, and how many more it
-   * answers with them (“and 1 more”).
+   * answers with them (“and 1 more”), which opens `listAll`: every row its one answer changes, so the owner can see
+   * them all before pressing it.
    */
   list?: ListedRow[] | undefined;
   listMore?: string | undefined;
+  listAll?: ListedRow[] | undefined;
   /** Short lines under the buttons: what an answer does, why one can't be pressed. */
   notes?: string[] | undefined;
   /** Where the web takes everything the phone doesn't ask. */
@@ -328,6 +330,20 @@ function answerOffered(choices: FinanceBankAnswers['choices'], body: FinanceBank
 }
 
 /**
+ * A payment's answers with the first drawn as the main button only when Whombat knows it: the sure answer, the invoice
+ * the payment pays, or the party's rule or last answer (`suggested`, also as the box lists it). Otherwise every answer
+ * looks the same, as the web's menu has them: a quick answer the box happens to list first is not advice.
+ */
+function knownFirst(answers: readonly AnswerButton[], suggested: string | undefined): AnswerButton[] {
+  const known = (a: AnswerButton) =>
+    a.id === 'sure' ||
+    a.id === 'pair' ||
+    a.id === 'last' ||
+    (!!suggested && a.answer.kind === 'bank' && a.answer.body.answer === suggested);
+  return answers.map((a, i) => ({ ...a, main: i === 0 && known(a) }));
+}
+
+/**
  * A payment's card with the box's own quick answers: the sure answer and the invoice it pays stay first, then the box's
  * list in its order in place of the answers the phone assumed while it was being read.
  */
@@ -366,11 +382,7 @@ export function withQuickAnswers(
   const ordered = suggestedFirst(keyed, card.suggested ? { answer: card.suggested } : null).map(
     (k) => k.button,
   );
-  const answersNow = [...first, ...(last ? [last] : []), ...ordered];
-  return {
-    ...card,
-    answers: answersNow.map((a, i) => ({ ...a, main: i === 0 })),
-  };
+  return { ...card, answers: knownFirst([...first, ...(last ? [last] : []), ...ordered], card.suggested) };
 }
 
 /** The businesses a document dated `day` can be for, the likeliest first. */
@@ -554,7 +566,7 @@ function groupCard(group: FinanceBusinessGroup, input: QuestionInput): QuestionC
   };
 }
 
-/** Receipts a receipts' card lists by name; the rest are counted under them. */
+/** Receipts a receipts' card lists by name; the rest open under “and {n} more”. */
 const LISTED = 3;
 
 /**
@@ -578,6 +590,12 @@ function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, seve
     ...(to === 'own_money' && blocked ? { disabled: true } : {}),
   });
   const shown = receipts.slice(0, LISTED);
+  const row = (r: FinanceReceiptGroup['receipts'][number]): ListedRow => ({
+    key: r.dossierId,
+    name: r.counterpartyName?.trim() || t('finance.q.unnamed'),
+    note: r.documentDate ? financeDate(r.documentDate, input.locale) : null,
+    amount: financeMoney(r.open, r.currency, input.locale),
+  });
   return {
     key: receiptGroupEntryKey(group),
     kind: 'receipt_group',
@@ -589,19 +607,15 @@ function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, seve
       administrationId: group.administrationId,
     },
     kicker: t('finance.kind.receipts'),
-    title: tp('finance.rg.title', count),
+    // What one press answers: the receipts it sends, every one of which the card can show.
+    title: tp('finance.rg.title', items.length),
     amount: null,
     facts: [several && business ? business.name : null, t('finance.rg.line')].filter((f): f is string => !!f),
-    list: shown.map((r) => ({
-      key: r.dossierId,
-      name: r.counterpartyName?.trim() || t('finance.q.unnamed'),
-      note: r.documentDate ? financeDate(r.documentDate, input.locale) : null,
-      amount: financeMoney(r.open, r.currency, input.locale),
-    })),
+    list: shown.map(row),
     ...(receipts.length > shown.length
-      ? { listMore: tp('finance.rg.andMore', receipts.length - shown.length) }
+      ? { listMore: tp('finance.rg.andMore', receipts.length - shown.length), listAll: receipts.map(row) }
       : {}),
-    question: tp('finance.rg.ask', count),
+    question: tp('finance.rg.ask', items.length),
     answers: [
       answer('card', t('finance.rg.card')),
       answer('own_money', t('finance.rg.own')),
@@ -680,7 +694,7 @@ export function paymentHintFacts(
   return out;
 }
 
-/** Payments a group's card lists by day, the newest; the rest are counted under them. */
+/** Payments a group's card lists by day, the newest; the rest open under “and {n} more”. */
 const LISTED_PAYMENTS = 3;
 
 /**
@@ -704,6 +718,14 @@ function paymentGroupCard(group: FinancePaymentGroup, input: QuestionInput, seve
           to: financeDate(group.to, input.locale),
         });
   const shown = lines.slice(-LISTED_PAYMENTS);
+  const row = (l: FinancePaymentGroup['lines'][number]): ListedRow => ({
+    key: l.id,
+    name: financeDay(l.bookingDate, input.locale),
+    note: l.description
+      ? (cardMoment(l.description, l.bookingDate, input.locale) ?? l.description.slice(0, 60))
+      : null,
+    amount: financeMoney(l.amount, group.currency, input.locale),
+  });
   const web = `/finance/todo?admin=${enc(group.administrationId)}`;
   const answers: AnswerButton[] = tap
     ? [
@@ -739,15 +761,11 @@ function paymentGroupCard(group: FinancePaymentGroup, input: QuestionInput, seve
       several && business ? business.name : null,
       ...paymentHintFacts(group.hint, businessName, input.today, input.locale),
     ].filter((f): f is string => !!f),
-    list: shown.map((l) => ({
-      key: l.id,
-      name: financeDay(l.bookingDate, input.locale),
-      note: l.description
-        ? (cardMoment(l.description, l.bookingDate, input.locale) ?? l.description.slice(0, 60))
-        : null,
-      amount: financeMoney(l.amount, group.currency, input.locale),
-    })),
-    ...(waiting > shown.length ? { listMore: tp('finance.pg.andMore', waiting - shown.length) } : {}),
+    list: shown.map(row),
+    // The rest of the payments the one press answers; those past the bound come next, as a note says.
+    ...(lines.length > shown.length
+      ? { listMore: tp('finance.pg.andMore', lines.length - shown.length), listAll: lines.map(row) }
+      : {}),
     question: tp('finance.pg.ask', waiting),
     answers,
     more: [],
@@ -1167,7 +1185,9 @@ export function itemCard(
       });
     }
     if (!line.canAnswer)
-      return answers.length ? { ...web(), answers: [...answers, ...web().answers] } : web();
+      return answers.length
+        ? { ...web(), answers: knownFirst([...answers, ...web().answers], undefined) }
+        : web();
     if (item.sureAnswer)
       answers.push({
         id: 'sure',
@@ -1239,7 +1259,7 @@ export function itemCard(
         ...paymentHintFacts(item.paymentHint, business?.name ?? '', input.today, input.locale),
       ),
       question,
-      answers: answers.map((a, i) => ({ ...a, main: i === 0 })),
+      answers: knownFirst(answers, suggestion?.answer.answer),
       native: true,
       bankLineId: line.id,
       ...(suggestion ? { suggested: suggestion.answer.answer } : {}),

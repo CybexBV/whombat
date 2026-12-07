@@ -245,13 +245,30 @@ describe('the phone’s Finance questions', () => {
         })),
       },
     });
-    // The first three by name, the fourth counted; the fuel receipt's VAT said.
+    // The first three by name, the fourth behind “and 1 more”, which opens every receipt the answer changes.
     expect(card?.list?.map((r) => r.key)).toEqual(group.receipts.slice(0, 3).map((r) => r.dossierId));
     expect(card?.listMore).toBe(tp('finance.rg.andMore', 1));
+    const sent = card?.answers[0]?.answer;
+    expect(card?.listAll?.map((r) => r.key)).toEqual(
+      sent?.kind === 'items' ? sent.body.items.map((i) => i.dossierId) : [],
+    );
+    // The fuel receipt's VAT said.
     expect(card?.notes).toContain(tp('finance.rg.fuelVat', 1));
     // Leaving some out is the web's.
     expect(card?.webLabel).toBe(t('finance.rg.web'));
     expect(card?.web).toBe(`/finance/todo?admin=${DEMO_TRADING}`);
+  });
+
+  it('counts on a receipts’ card exactly the receipts its answer changes', () => {
+    const group = input.receiptGroups?.[0] as FinanceReceiptGroup;
+    // A box that counts more than it lists: the title and the question count only what one press answers.
+    const [card] = byKind(
+      financeQuestionCards({ ...input, receiptGroups: [{ ...group, count: group.receipts.length + 2 }] }),
+      'receipt_group',
+    );
+    expect(card?.title).toBe(tp('finance.rg.title', group.receipts.length));
+    expect(card?.listAll).toHaveLength(group.receipts.length);
+    expect(card?.notes).toContain(tp('finance.rg.later', 2));
   });
 
   it('keeps My own money off while one of the receipts can’t take it', () => {
@@ -275,8 +292,75 @@ describe('the phone’s Finance questions', () => {
     const payments = byKind(financeQuestionCards(input), 'payment');
     const tax = payments.find((p) => p.answers[0]?.id === 'sure');
     expect(tax?.answers[0]?.answer).toMatchObject({ kind: 'bank', body: { answer: 'vat' } });
-    const own = payments.find((p) => p !== tax);
+    const own = payments.find((p) => p !== tax && !p.answers.some((a) => a.id === 'last'));
     expect(own?.answers.map((a) => a.id)).toEqual(['bank:own_transfer', 'bank:for_accountant']);
+  });
+
+  it('draws no answer as the main one on a payment Whombat knows nothing of', () => {
+    const payments = byKind(financeQuestionCards(input), 'payment');
+    const own = payments.find(
+      (p) => !p.answers.some((a) => a.id === 'sure' || a.id === 'last' || a.id === 'pair'),
+    ) as QuestionCard;
+    expect(own.answers.length).toBeGreaterThan(1);
+    expect(own.answers.filter((a) => a.main)).toEqual([]);
+    // Nor once the box's own list is read: its first quick answer is a choice like the others, not advice.
+    const choice = (answer: string) => ({
+      answer,
+      available: true,
+      missingRole: null,
+      skippedRole: false,
+      accountCode: null,
+      accountName: null,
+    });
+    const read = withQuickAnswers(own, {
+      bankLineId: own.bankLineId as string,
+      administrationName: 'Voorbeeld Holding',
+      currentDraft: null,
+      choices: [choice('own_transfer'), choice('money_to_you'), choice('for_accountant')] as never,
+    });
+    expect(read.answers.map((a) => a.id)).toEqual([
+      'bank:own_transfer',
+      'bank:money_to_you',
+      'bank:for_accountant',
+    ]);
+    expect(read.answers.filter((a) => a.main)).toEqual([]);
+    // The party's last answer, given only as the box lists it, is the main one once it leads the list.
+    const known = withQuickAnswers(
+      { ...own, suggested: 'money_to_you' },
+      {
+        bankLineId: own.bankLineId as string,
+        administrationName: 'Voorbeeld Holding',
+        currentDraft: null,
+        choices: [choice('own_transfer'), choice('money_to_you')] as never,
+      },
+    );
+    expect(known.answers.filter((a) => a.main).map((a) => a.id)).toEqual(['bank:money_to_you']);
+  });
+
+  it('draws only the invoice a payment pays as the main answer when the rest is on the web', () => {
+    const asked = input.items.find((i) => i.kind === 'bank_line' && !i.sureAnswer) as FinanceTodoItem;
+    const line = asked.bankLine as NonNullable<FinanceTodoItem['bankLine']>;
+    const paired = {
+      ...asked,
+      paymentHint: null,
+      bankLine: { ...line, canAnswer: false },
+      pair: {
+        bankLine: line,
+        proposal: null,
+        item: { itemRef: 'fit_x', side: 'payable', open: Math.abs(line.amount) },
+        dossier: { id: 'fds_x', invoiceNumber: 'INV-7' },
+      },
+    } as unknown as FinanceTodoItem;
+    const [card] = financeQuestionCards({
+      ...input,
+      items: [paired],
+      supplierCards: [],
+      businessGroups: [],
+      receiptGroups: [],
+      paymentGroups: [],
+    });
+    expect(card?.answers.map((a) => a.id)).toEqual(['pair', 'web']);
+    expect(card?.answers.filter((a) => a.main).map((a) => a.id)).toEqual(['pair']);
   });
 
   it('takes the box’s own quick answers once read, keeping the sure answer first', () => {
@@ -408,9 +492,11 @@ describe('the phone’s Finance questions', () => {
     expect(card?.review).toMatchObject({ kind: 'payment_group', clears: 4, date: group.from });
     expect(card?.facts).toContain(t('finance.pg.last', { answer: 'Phone and internet' }));
     expect(card?.facts.some((f) => f.startsWith(tp('finance.pg.count', 4)))).toBe(true);
-    // The newest three, the oldest counted; the one press answers every payment the group lists.
+    // The newest three, the oldest behind “and 1 more”; the one press answers every payment the group lists, and the
+    // owner can open them all first.
     expect(card?.list?.map((r) => r.key)).toEqual(group.lines.slice(-3).map((l) => l.id));
     expect(card?.listMore).toBe(tp('finance.pg.andMore', 1));
+    expect(card?.listAll?.map((r) => r.key)).toEqual(group.lines.map((l) => l.id));
     expect(card?.answers).toHaveLength(1);
     expect(card?.answers[0]).toMatchObject({
       label: 'Phone and internet',
