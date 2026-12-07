@@ -34,10 +34,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
+import { useHomeApi, useHomeBase } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
 import styles from './HomeSection.module.css';
 
@@ -68,7 +68,7 @@ export function HomeControlsProvider({
   me: string | null;
   children: ReactNode;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const refusals = useHomeControlRefusals();
   const act = useHomeControl(homeBox, me);
   const switching = box.mode === 'switching';
@@ -87,8 +87,13 @@ export function useHomeControls(): HomeControls {
 
 /* The pause ------------------------------------------------------------------------------------------------------ */
 
-/** The calm amber card under every Home page's header while control is paused; owners get Settings. */
+/**
+ * The calm amber card under every Home page's header while control is paused; those who may turn it back on get
+ * Settings: the shared Home box's own, or Settings → This Whombat → Whombat Home for a Whombat's own Home.
+ */
 export function PauseCard({ view }: { view: HomePauseCardView }) {
+  const base = useHomeBase();
+  const shared = base !== '/home';
   return (
     <section className={cx(styles.card, c.pause)} data-home-paused="">
       <span className={cx(styles.ic, c.pauseIcon)} aria-hidden="true">
@@ -99,7 +104,11 @@ export function PauseCard({ view }: { view: HomePauseCardView }) {
         <small className={c.pauseLine}>{view.line}</small>
       </div>
       {view.settings ? (
-        <Link to="/settings" search={{ tab: 'homebox' } as never} className={cx(styles.btn, c.pauseBtn)}>
+        <Link
+          to={(shared ? `${base}/settings` : '/settings') as never}
+          {...(shared ? {} : { search: { tab: 'homebox' } as never })}
+          className={cx(styles.btn, c.pauseBtn)}
+        >
           {view.settings}
         </Link>
       ) : null}

@@ -9,7 +9,7 @@
  */
 import { z } from 'zod';
 import { ConnectionId, VaultEntryId, VaultSshServerId } from '../ids.js';
-import { Timestamp, Tone } from './common.js';
+import { ThingImageRef, Timestamp, Tone } from './common.js';
 import { CONNECTION_LABEL_MAX, ConnectionAccessLevel, TokenAuth } from './connections-catalog/shared.js';
 import { UptimeFields } from './connections-catalog/uptime.js';
 import { ConnectorProvider, ConnectorService, ReturnPath } from './connectors.js';
@@ -39,6 +39,7 @@ export const GUIDE_TOPICS = [
   'add_connection',
   'secret',
   'settings',
+  'picnic',
 ] as const;
 export const KnownGuideTopic = z.enum(GUIDE_TOPICS);
 export type KnownGuideTopic = z.infer<typeof KnownGuideTopic>;
@@ -96,6 +97,7 @@ export const GUIDE_TOPIC_LABELS: Record<KnownGuideTopic, string> = {
   add_connection: 'Connections',
   secret: 'Vault',
   settings: 'Settings',
+  picnic: 'Picnic',
 };
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -103,7 +105,7 @@ export const GUIDE_TOPIC_LABELS: Record<KnownGuideTopic, string> = {
 /* ---------------------------------------------------------------------------------------------- */
 
 /** Fixed-colour brand marks in `@whombat/brand` (AG-16). `mail` is the generic “Other email” mark. */
-export const GUIDE_BRANDS = ['google', 'microsoft', 'mail', 'claude', 'openai', 'github'] as const;
+export const GUIDE_BRANDS = ['google', 'microsoft', 'mail', 'claude', 'openai', 'github', 'picnic'] as const;
 export const GuideBrand = z.enum(GUIDE_BRANDS);
 export type GuideBrand = z.infer<typeof GuideBrand>;
 
@@ -180,11 +182,24 @@ export const GUIDE_TEXT_MAX = {
   answer: 200,
 } as const;
 
+/** Optional product or thumbnail photo on a choice tile, loaded through the thing-image proxy. */
+export const GuideOptionImage = z.object({
+  /** The thing parameter (`connection:<connectionId>`) whose image proxy serves `ref`. */
+  thing: z.string().min(3).max(220),
+  ref: ThingImageRef,
+  alt: z.string().max(120).default(''),
+});
+export type GuideOptionImage = z.infer<typeof GuideOptionImage>;
+
 export const GuideOption = z.object({
   id: GuideElementId,
   title: z.string().trim().min(1).max(GUIDE_TEXT_MAX.optionTitle),
   description: z.string().trim().max(GUIDE_TEXT_MAX.optionDescription).default(''),
   icon: IconSlot,
+  /** Optional product or service thumbnail, shown beside the option title. */
+  image: GuideOptionImage.nullable().optional(),
+  /** Optional right-aligned price or quantity figure (e.g. “€2.49 · ×2”). */
+  right: z.string().trim().max(40).nullable().optional(),
   badge: GuideBadge.nullable().default(null),
   /** Shown at 55% with its badge; can't be chosen. */
   disabled: z.boolean().default(false),
@@ -199,7 +214,9 @@ export const GuideChoicesBlock = z.object({
   type: z.literal('choices'),
   id: GuideElementId,
   mode: z.enum(['single', 'multi']).default('single'),
-  options: z.array(GuideOption).min(1).max(8),
+  options: z.array(GuideOption).min(1).max(16),
+  /** Option ids pre-ticked when a `multi` block opens. */
+  defaultSelected: z.array(GuideElementId).max(16).optional(),
   submitLabel: z.string().trim().min(1).max(GUIDE_TEXT_MAX.label).nullable().default(null),
 });
 
@@ -410,7 +427,7 @@ export type GuideVaultRefusal = z.infer<typeof GuideVaultRefusal>;
 /** What the person did, shown as a quiet row on the locked card (“You chose Google”). */
 export const GuideAnswer = z.object({
   actionId: GuideElementId,
-  optionIds: z.array(GuideElementId).max(8).nullable().default(null),
+  optionIds: z.array(GuideElementId).max(16).nullable().default(null),
   /** Plain words, never a secret: “Google”, “Client ID 1234567890ab… saved”. */
   label: z.string().trim().min(1).max(GUIDE_TEXT_MAX.answer),
   at: Timestamp,
@@ -566,6 +583,26 @@ export const GuideSettingAsk = z.object({
 });
 export type GuideSettingAsk = z.infer<typeof GuideSettingAsk>;
 
+/** Action and choices block ids used on interactive Picnic product cards. */
+export const PICNIC_CARD_CHOICES = 'items';
+export const PICNIC_CARD_DECLINE = 'picnic_skip';
+
+/** One item a `picnic` product card adds to the Picnic cart when ticked. */
+export const GuidePicnicCartItem = z.object({
+  optionId: GuideElementId,
+  productId: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(120),
+  count: z.number().int().min(1).max(50).default(1),
+});
+export type GuidePicnicCartItem = z.infer<typeof GuidePicnicCartItem>;
+
+/** Server-stored Picnic cart target for a `picnic` product card; read back when the person submits. */
+export const GuidePicnicCart = z.object({
+  connectionId: ConnectionId,
+  items: z.array(GuidePicnicCartItem).min(1).max(16),
+});
+export type GuidePicnicCart = z.infer<typeof GuidePicnicCart>;
+
 /** One step of a guide, posted by the agent in the person's Chat (AG-02). Stored as it is. */
 export const GuideCard = z.object({
   kind: z.literal('guide'),
@@ -587,6 +624,8 @@ export const GuideCard = z.object({
   connectOAuth: GuideConnectOAuth.optional(),
   /** A `settings` card the person finishes by typing (`settings_change` on a typed setting); absent on the others. */
   settingAsk: GuideSettingAsk.optional(),
+  /** A `picnic` product picker card's cart target (`picnic_show_products`); absent on other cards. */
+  picnicCart: GuidePicnicCart.optional(),
   /**
    * A standing card states something already done (a setting as set) and keeps its buttons as controls for later:
    * it is `open`, so they still work, but it waits for nobody, so its thread can be settled and it never expires.

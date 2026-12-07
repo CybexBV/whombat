@@ -156,7 +156,7 @@ export const FINANCE_EN = {
   'finance.supplier.useSame': 'Use the same category',
   'finance.supplier.suggested': 'What you chose in your other business',
   'finance.supplier.c.software': 'Software',
-  'finance.supplier.c.hosting': 'Hosting',
+  'finance.supplier.c.hosting': 'Hosting and domains',
   'finance.supplier.c.phone_internet': 'Phone and internet',
   'finance.supplier.c.accountant': 'Accountant',
   'finance.supplier.c.energy': 'Energy',
@@ -207,6 +207,8 @@ export const FINANCE_EN = {
   'finance.sure.dividend.decide_later': 'Dividend tax, decide later · {period}',
   'finance.sure.payrollTax.for_accountant': 'Payroll tax for {period} · for my accountant to book',
   'finance.sure.payrollTax.decide_later': 'Payroll tax for {period} · decide later',
+  'finance.sure.netSalary.for_accountant': 'Net salary for {period} · for my accountant to book',
+  'finance.sure.netSalary.decide_later': 'Net salary for {period} · decide later',
   'finance.sure.fourWeeks': 'Period {n} {year}',
 
   'finance.same.wayAsk': {
@@ -399,7 +401,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.supplier.useSame': 'Dezelfde categorie gebruiken',
   'finance.supplier.suggested': 'Wat je bij je andere bedrijf koos',
   'finance.supplier.c.software': 'Software',
-  'finance.supplier.c.hosting': 'Hosting',
+  'finance.supplier.c.hosting': 'Hosting en domeinen',
   'finance.supplier.c.phone_internet': 'Telefoon en internet',
   'finance.supplier.c.accountant': 'Accountant',
   'finance.supplier.c.energy': 'Energie',
@@ -450,6 +452,8 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.sure.dividend.decide_later': 'Dividendbelasting, later beslissen · {period}',
   'finance.sure.payrollTax.for_accountant': 'Loonheffing over {period} · boekt mijn accountant',
   'finance.sure.payrollTax.decide_later': 'Loonheffing over {period} · later beslissen',
+  'finance.sure.netSalary.for_accountant': 'Nettoloon over {period} · boekt mijn accountant',
+  'finance.sure.netSalary.decide_later': 'Nettoloon over {period} · later beslissen',
   'finance.sure.fourWeeks': 'Periode {n} {year}',
 
   'finance.same.wayAsk': {

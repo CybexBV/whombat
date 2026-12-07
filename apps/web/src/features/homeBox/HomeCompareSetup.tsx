@@ -22,10 +22,10 @@ import {
 } from '@whombat/client/home-box';
 import { useHomeCompareMap, useHomeMapping } from '@whombat/client/home-box/react';
 import { type ReactNode, useRef, useState } from 'react';
-import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
+import { useHomeApi } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';
 import { BackLink, Problem, problemText, Template, type Words } from './homeParts';
@@ -66,7 +66,7 @@ export function CompareSetupPage({
 }
 
 function Mapping({ o, w, banner }: { o: HomeViewOptions; w: Words; banner: ReactNode }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const t = useLocaleWords(homeSetupWords).mapping;
   const toast = useToast();
   const [maker, setMaker] = useState<Maker | undefined>(undefined);

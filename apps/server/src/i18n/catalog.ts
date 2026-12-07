@@ -22,7 +22,6 @@ import { CHAT } from './messages/chat';
 import { DESK } from './messages/desk';
 import { EXPOSURE } from './messages/exposure';
 import { FINANCE } from './messages/finance';
-import { FINANCE_HELP } from './messages/finance-help';
 import { GUIDES } from './messages/guides';
 import { HOME } from './messages/home';
 import { HOSTS } from './messages/hosts';
@@ -53,7 +52,6 @@ export const EN = {
   ...APPS.en,
   ...AUTOMATIONS.en,
   ...FINANCE.en,
-  ...FINANCE_HELP.en,
   ...PROJECTS.en,
 };
 
@@ -77,7 +75,6 @@ export const NL: { [K in ServerMessageKey]: MessageValue } = {
   ...APPS.nl,
   ...AUTOMATIONS.nl,
   ...FINANCE.nl,
-  ...FINANCE_HELP.nl,
   ...PROJECTS.nl,
 };
 

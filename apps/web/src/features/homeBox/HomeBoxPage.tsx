@@ -12,6 +12,7 @@
  */
 
 import {
+  type HomeBoxApi,
   type HomeBoxCardView,
   homeBoxCardView,
   homeBoxErrorCode,
@@ -33,7 +34,8 @@ import {
   useHomePause,
   useHomePauseSet,
 } from '@whombat/client/home-box/react';
-import { useBootstrap } from '@whombat/client/react';
+import { whombatSpeaksHomeV2 } from '@whombat/client/home-box/v2';
+import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import { Home } from 'lucide-react';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
@@ -46,10 +48,24 @@ import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
+import { WhombatHomeLinks } from '../homeBoxApp/WhombatHomeLinks';
 import styles from './HomeBox.module.css';
 import { BackupsRow, SourcesRow, UnpairedBackups } from './HomeBoxSetup';
 
+/**
+ * A Whombat that speaks Home API 2 no longer answers for one Home box of its own: it carries the person's own sessions
+ * with their Home boxes, so this page lists the Home boxes it links for its owner instead (`WhombatHomeLinks`).
+ */
 export function HomeBoxPage({ burrow }: { burrow: string }) {
+  const { homeBoxes, managed } = useAppServices();
+  const protocol = useSessionProtocol();
+  const device = managed?.applianceId ?? homeBoxes?.whombats()[0]?.device ?? null;
+  if (homeBoxes && device && whombatSpeaksHomeV2(protocol)) return <WhombatHomeLinks device={device} />;
+  return <PairedHomeBoxPage burrow={burrow} />;
+}
+
+/** The page of a Whombat answering for its one Home box (Home API 1). */
+function PairedHomeBoxPage({ burrow }: { burrow: string }) {
   const { homeBox } = useAppServices();
   const w = useLocaleWords(homeBoxWords);
   const status = useHomeBoxStatus(homeBox);
@@ -153,7 +169,7 @@ function PairedCard({ box, me, onUnpair }: { box: PairedBox; me: string | null; 
         </p>
       ) : null}
       <dl className={styles.rows}>
-        {switching ? <ControlRow me={me} /> : null}
+        {switching ? <ControlRow api={homeBox} me={me} /> : null}
         <div className={styles.row}>
           <dt className={styles.rowLabel}>{w.link}</dt>
           <dd className={styles.rowText}>
@@ -214,10 +230,9 @@ function PairedCard({ box, me, onUnpair }: { box: PairedBox; me: string | null; 
  * The owners' Control switch: on while control works, off pauses all control at once. It acts at once, both ways,
  * without asking: it is the stop for when something goes wrong.
  */
-function ControlRow({ me }: { me: string | null }) {
-  const { homeBox } = useAppServices();
-  const pause = useHomePause(homeBox);
-  const set = useHomePauseSet(homeBox);
+export function ControlRow({ api, me }: { api: HomeBoxApi; me: string | null }) {
+  const pause = useHomePause(api);
+  const set = useHomePauseSet(api);
   const toast = useToast();
   const w = useLocaleWords(homeBoxWords);
   const labelId = useId();

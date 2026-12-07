@@ -39,12 +39,14 @@ import { ChatTab } from '../all/AllChat';
 import { AllDataProvider } from '../all/data';
 import { AllHops, useAllOn } from '../all/host';
 import { tabIn, tabsIn } from '../all/model';
-import { useBurrowBase } from '../data/BurrowProvider';
+import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
 import { tabFor, tabsFor } from '../data/memberApp';
 import { useIsOwner, useRole } from '../data/role';
 import { isShareUrl } from '../data/shareInbox';
 import { INBOX_TAB, knownTab, type Tab as TabName, tabWords } from '../data/shell';
 import { noteRoute } from '../errors/nativeErrorNotes';
+import { demoHomeDevice } from '../fixtures/homeBoxApp';
+import { type HomeDevice, HomeDeviceContext } from '../homeBoxApp/device';
 import { useI18n } from '../i18n';
 import { useBurrowSwitch, useManaged } from '../managed/context';
 import { managedCopy } from '../managed/copy';
@@ -470,6 +472,19 @@ function AppLinks() {
  * `persistScope`: the storage scope (`server:<url>`, `managed:<org>/<Whombat>`) the navigation state is kept under across
  * a killed process (MN-01); null keeps nothing (the demo world).
  */
+/**
+ * The phone's part of Whombat Home: its own key and list in the secure store on a real phone; in the demo world the
+ * made-up Home box the demo's Whombat links.
+ */
+function useHomeDeviceHere(): HomeDevice | null {
+  const managed = useManaged();
+  const { mode } = useBurrowBase();
+  const name = useBurrowName();
+  if (managed)
+    return (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).nativeHomeDevice();
+  return mode === 'fixtures' ? demoHomeDevice(name ?? undefined) : null;
+}
+
 export function RootNavigator({ persistScope = null }: { persistScope?: string | null }) {
   const theme = useTheme();
   // Not the bootstrap: every new message changes it, and this draws the whole navigator.
@@ -477,6 +492,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
   const { client } = useWhombat();
   const managed = useManaged();
   const owner = useIsOwner();
+  const homeDevice = useHomeDeviceHere();
   const markRead = useMarkNotificationsRead(slug);
   const navRef = navigationRef;
   usePushTaps(navRef);
@@ -706,33 +722,51 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           <Stack.Screen
             name="HomeRoom"
             getComponent={() =>
-              (
-                require('../screens/homeBox/HomeRoomScreen') as typeof import('../screens/homeBox/HomeRoomScreen')
-              ).HomeRoomScreen
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeRoomScreen
             }
           />
           <Stack.Screen
             name="HomeDevice"
             getComponent={() =>
-              (
-                require('../screens/homeBox/HomeDeviceScreen') as typeof import('../screens/homeBox/HomeDeviceScreen')
-              ).HomeDeviceScreen
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeDeviceScreen
             }
           />
           <Stack.Screen
             name="HomeBringIn"
             getComponent={() =>
-              (
-                require('../screens/homeBox/HomeBringInScreen') as typeof import('../screens/homeBox/HomeBringInScreen')
-              ).HomeBringInScreen
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBringInScreen
             }
           />
           <Stack.Screen
             name="HomeMapping"
             getComponent={() =>
-              (
-                require('../screens/homeBox/HomeMappingScreen') as typeof import('../screens/homeBox/HomeMappingScreen')
-              ).HomeMappingScreen
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeMappingScreen
+            }
+          />
+          {/* A Whombat Home box of the person's (home.md): its Home pages, settings and People, and adding one. */}
+          <Stack.Screen
+            name="HomeBox"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBoxScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBoxSettings"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
+                .HomeBoxSettingsScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBoxPeople"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBoxPeopleScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBoxAdd"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBoxAddScreen
             }
           />
           {/* Finance on the phone: the owner's money, *Snap receipt* and To do's questions, one at a time. */}
@@ -1254,6 +1288,11 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       <ToastHost />
     </NavigationContainer>
   );
-  // What is on screen, told to this Whombat so it keeps back the push for what the person is reading.
-  return <ViewingProvider>{container}</ViewingProvider>;
+  // What is on screen, told to this Whombat so it keeps back the push for what the person is reading. The phone's own
+  // part of Whombat Home (its key for Home and the Home boxes it joined) is there for every page and the switcher.
+  return (
+    <HomeDeviceContext.Provider value={homeDevice}>
+      <ViewingProvider>{container}</ViewingProvider>
+    </HomeDeviceContext.Provider>
+  );
 }

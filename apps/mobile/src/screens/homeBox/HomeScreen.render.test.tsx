@@ -252,6 +252,8 @@ describe('Home’s controls on the phone', () => {
       input: { device: string; control: string; value: unknown };
     };
     expect(control.input).toMatchObject({ device: 'kitchen-dining-table', control: 'on', value: true });
+    // The query cache tells the screen on its next tick; the light takes longer than that to report back.
+    await until(() => texts().includes(W.control.waiting));
     expect(texts()).toContain(W.control.waiting);
     expect(switchNamed('Dining table')?.props.accessibilityState).toMatchObject({
       checked: false,

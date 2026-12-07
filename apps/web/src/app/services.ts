@@ -39,6 +39,7 @@ import { type VoiceApi, voiceApi } from '@whombat/client/voice';
 import { VOICE_QUERY_KEY } from '@whombat/client/voice/react';
 import { createObjectUrlCache, type ObjectUrlCache } from '@whombat/client/web';
 import type { Edition } from '@whombat/protocol/session';
+import type { HomeBoxHub } from '../features/homeBoxApp/hub';
 import type { UnifiedSwitch } from '../features/unified/unifiedSwitch';
 import { currentLocale } from '../i18n/provider';
 import type { ManagedAgents } from '../managed/knownAgents';
@@ -137,6 +138,11 @@ export interface AppServices {
    * answers with the made-up Home box of `VITE_FIXTURE_HOMEBOX`, `waiting` by default).
    */
   homeBox: HomeBoxApi;
+  /**
+   * The person's shared Home boxes (docs/decisions/home.md): those their Whombats link and those this browser joined,
+   * and this browser's own session with each. Null where the app has none (fixture mode unless asked for).
+   */
+  homeBoxes: HomeBoxHub | null;
 }
 
 /** What managed screens need beyond the burrow app (set by `ManagedRoot`). */
@@ -235,6 +241,8 @@ export interface CreateServicesOptions {
   managed?: ManagedContext;
   /** Where the open burrow is remembered (tests); the browser's storage by default. */
   burrowMemory?: BurrowMemory;
+  /** The person's shared Home boxes (the hosted app's, over all their Whombats); fixture mode makes its own. */
+  homeBoxes?: HomeBoxHub | null;
 }
 
 export function fixturesFromEnv(): boolean {
@@ -313,5 +321,6 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
     homeBox: fixtures
       ? { ...homeBoxApi(session, currentLocale), uploadImport: fixtures.homeImportUpload }
       : homeBoxApi(session, currentLocale),
+    homeBoxes: options.homeBoxes ?? (fixtures ? fixtures.homeBoxes(fixtureOptions) : null),
   };
 }

@@ -62,14 +62,9 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
 
 - Settings → Screens (`appliance.screen`): each screen’s Settings and Edit layout, + Add a screen, Screens in the app,
   and for the box’s own: What it shows, Lock and PIN, Night, Talk.
-- Settings → Whombat Home (`homebox`): pairing a Home box (the six letters on its screen), whether Whombat reaches it,
-  and unpairing it. Pairing is the person’s; offer `settings_open`. Its first row, Control, is the owners’ switch that
-  pauses all control at once (on while control works); everyone sees a “Control is paused” card in Home while it is off.
-- Home (the place, while a Home box is paired): once the Home box switches, everyone switches lights, dims them, moves
-  blinds (Stop stops one), opens floor heating valves and sets thermostats from a room’s rows, a device’s Set it here
-  and Energy (the car charger, the Victron). A change shows only once the device confirms it (“Waiting…” until then).
-  Home Assistant still runs beside it, so its automations may change something back; the row then says who set what
-  and that something else changed it.
+- Settings → Whombat Home (`homebox`): on a Whombat before Home 2, pairing a Home box (the six letters on its screen),
+  whether Whombat reaches it, and unpairing it; on a newer one, the Home boxes it links (`references/home.md`). Pairing
+  and joining are the person’s; offer `settings_open`.
 - Pinned widgets: on the page of the connection, device or server, in Servers and Connections (`overview`).
 
 ## When something seems wrong
@@ -84,7 +79,4 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
   asleep; letters that “ran out” mean choosing Use as a screen again.
 - “My layout changed” → a different size rearranged it; their layout for the other size is kept.
 - “Home widgets are stale” → the Home box isn’t answering; the screen shows the last reading and when it was read.
-- “A light won’t switch from Home” → control is paused (the card in Home says by whom; an owner turns Control back on in
-  Settings → Whombat Home), the Home box can’t be reached, or the row says “Doesn’t answer” or “Not confirmed”: the
-  device didn’t report back.
 - “Nothing popped up” → the screen is set to problems only or doesn’t pop up.

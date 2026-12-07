@@ -1,0 +1,538 @@
+/**
+ * A made-up shared Home box for fixture mode, the phone's demo and tests (docs/decisions/home.md): Linden Lane from
+ * Home API 2's examples, with Mara (the owner), Teo (a member, with two Whombats) and Ines (an admin), one join waiting
+ * and one open invite. The person's session with it answers the home's calls from the made-up home of 1.2
+ * (`../homeBox/fake`) and People's calls from a list kept here, and says what changed as the Home box would. The
+ * made-up Whombat answers its own calls: the Home box it links, the one showing letters, and joining by them.
+ */
+import { HOME_API as HOME_API_1 } from '@whombat/home-api';
+import {
+  HOME_API,
+  HOME_CALLS,
+  type HomeCallInput,
+  type HomeCallName,
+  type HomeCallOutput,
+  type HomeError,
+  type HomeLiveMessage,
+  type HomeRole,
+  type InviteRow,
+  type JoinRow,
+  type LinkedBox,
+  type LinkJob,
+  type OwnWayIn,
+  type PersonRow,
+  type You,
+} from '@whombat/home-api/v2';
+import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
+import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import type { HomeBoxEntry } from '../homeBox/v2/boxes';
+import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import type { HomeConnection, HomeConnectionState } from './connection';
+
+/** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
+export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
+export type FakeHomePerson = (typeof FAKE_HOME_PEOPLE)[number];
+
+/** The letters the made-up Home box shows, for joining it in the demo. */
+export const FAKE_HOME_LETTERS = 'KXQMTR';
+
+export interface FakeHomeAppOptions {
+  /** Whose app this is. */
+  as?: FakeHomePerson;
+  now?: () => Date;
+  /** The Whombat the made-up session goes through: its device in the pool, and its name. */
+  via?: { device: string; name: string };
+}
+
+export interface FakeHomeApp {
+  readonly box: string;
+  /** The person's connection to it, open from the start. */
+  readonly connection: HomeConnection;
+  readonly session: HomeAppSession;
+  /** The Home box as the name menu lists it. */
+  entry(): HomeBoxEntry;
+  /** What the made-up Whombat answers to `boxes` for its owner. */
+  linked(): LinkedBox;
+  /** The made-up home itself, to change a value or drop the link in a test. */
+  readonly home: FakeHomeBox;
+  /** Takes the Home box out of reach (`false`) or back. */
+  setReachable(on: boolean): void;
+  /** A Home box message, as the Home box sends it in the session. */
+  emit(message: HomeLiveMessage): void;
+}
+
+const iso = (d: Date) => d.toISOString();
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** A Home box shared by three people, from Home API 2's examples, seen by one of them. */
+export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp {
+  const now = options.now ?? (() => new Date());
+  const as = options.as ?? 'owner';
+  const via = options.via ?? { device: 'fixture-whombat', name: 'Home Whombat' };
+  const home = createFakeHomeBox({ world: 'paired', now, owner: PEOPLE.mara.name });
+
+  // People, from the examples: Mara's own view, then everyone as the owner sees them.
+  const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
+  let people: PersonRow[] = clone(examplePeople);
+  const maraYou = clone(CALL_EXAMPLES.me.output) as unknown as You;
+  let invites: InviteRow[] = clone(CALL_EXAMPLES.invites.output.invites) as unknown as InviteRow[];
+  let joins: JoinRow[] = clone(CALL_EXAMPLES.joins.output.joins) as unknown as JoinRow[];
+  let ownLink = {
+    on: false,
+    state: 'off' as 'off' | 'connecting' | 'connected' | 'unreachable',
+    since: null as string | null,
+  };
+  let haConnection: HomeCallOutput<'homeAssistant'>['connection'] = clone(
+    CALL_EXAMPLES.homeAssistant.output.connection,
+  );
+  let seq = 0;
+  let ids = 0;
+  const nextId = (prefix: string) =>
+    `${prefix}_fake${String(++ids)
+      .padStart(12, 'a')
+      .replace(/[^a-z2-7]/g, 'a')}`;
+
+  const youPerson =
+    as === 'owner' ? PEOPLE.mara.person : as === 'admin' ? PEOPLE.ines.person : PEOPLE.teo.person;
+  const youWays = (): OwnWayIn[] => {
+    if (as === 'owner') return maraYou.ways;
+    const row = people.find((p) => p.person === youPerson);
+    const thisWay = as === 'admin' ? WAYS.inesPhone : WAYS.teoBrowser;
+    return (row?.ways ?? []).map((w) => {
+      const name =
+        w.kind === 'whombat'
+          ? w.way === WAYS.teoHomeWhombat
+            ? 'Home Whombat'
+            : 'Office Whombat'
+          : w.kind === 'phone'
+            ? 'Phone'
+            : w.kind === 'browser'
+              ? 'Browser'
+              : 'Passkey';
+      const key =
+        w.way === WAYS.teoHomeWhombat
+          ? KEYS.teoHomeWhombat
+          : w.way === WAYS.teoOfficeWhombat
+            ? KEYS.teoOfficeWhombat
+            : w.way === WAYS.inesPhone
+              ? KEYS.inesPhone
+              : KEYS.teoBrowser;
+      return w.kind === 'passkey'
+        ? {
+            way: w.way,
+            kind: 'passkey',
+            name,
+            since: w.since,
+            lastSeen: w.lastSeen,
+            jobs: [],
+            thisOne: false,
+          }
+        : {
+            way: w.way,
+            kind: w.kind,
+            name,
+            key,
+            since: w.since,
+            lastSeen: w.lastSeen,
+            jobs: w.jobs,
+            thisOne: w.way === thisWay,
+          };
+    }) as OwnWayIn[];
+  };
+  const you = (): You => {
+    const row = people.find((p) => p.person === youPerson);
+    return {
+      person: youPerson,
+      name: row?.name ?? maraYou.name,
+      role: row?.role ?? 'owner',
+      since: row?.since ?? maraYou.since,
+      ways: youWays(),
+    } as You;
+  };
+  const role = (): HomeRole => you().role;
+
+  let reachable = true;
+  const stateListeners = new Set<(state: HomeSessionState) => void>();
+  const liveListeners = new Set<(event: HomeLiveEvent) => void>();
+  const sessionState = (): HomeSessionState =>
+    reachable
+      ? {
+          state: 'open',
+          you: { person: youPerson, name: you().name, role: role() },
+          way: 'hw_fakeway',
+          route: 'whombat',
+        }
+      : { state: 'closed', why: 'unreachable' };
+  const emit = (message: HomeLiveMessage) => {
+    const event: HomeLiveEvent = { type: 'message', seq: seq++, message };
+    for (const l of [...liveListeners]) l(event);
+  };
+  home.subscribeLive?.((message) => {
+    if (
+      message.kind === 'values' ||
+      message.kind === 'compare' ||
+      message.kind === 'box' ||
+      message.kind === 'control'
+    )
+      emit(message as unknown as HomeLiveMessage);
+    else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
+  });
+  const changed = (...what: ('people' | 'invites' | 'joins' | 'you')[]) => emit({ kind: 'changed', what });
+
+  const refuse = (error: HomeError): never => {
+    throw new HomeBoxV2Error(error);
+  };
+  const need = (least: HomeRole) => {
+    const rank: Record<HomeRole, number> = { member: 0, admin: 1, owner: 2 };
+    if (rank[role()] < rank[least]) refuse({ code: 'not_allowed', need: least });
+  };
+  const ownerOnly = () => need('owner');
+
+  const peopleAnswer = () => ({
+    you: youPerson,
+    people: people.map((p) => (as === 'owner' ? p : { ...p, ways: null })),
+  });
+
+  const answerPeople = async (call: HomeCallName, input: Record<string, unknown>): Promise<unknown> => {
+    switch (call) {
+      case 'me':
+        return you();
+      case 'me.rename': {
+        const name = String(input.name);
+        people = people.map((p) => (p.person === youPerson ? { ...p, name } : p));
+        if (as === 'owner') maraYou.name = name;
+        changed('you', 'people');
+        return you();
+      }
+      case 'me.ways.rename':
+        return you();
+      case 'me.ways.remove': {
+        const way = String(input.way);
+        if (youWays().find((w) => w.way === way)?.thisOne) refuse({ code: 'invalid_input', paths: ['way'] });
+        if (as === 'owner') maraYou.ways = maraYou.ways.filter((w) => w.way !== way);
+        people = people.map((p) =>
+          p.person === youPerson ? { ...p, ways: (p.ways ?? []).filter((w) => w.way !== way) } : p,
+        );
+        changed('you', 'people');
+        return you();
+      }
+      case 'me.leave':
+        if (role() === 'owner') refuse({ code: 'only_owner' });
+        people = people.filter((p) => p.person !== youPerson);
+        reachable = false;
+        for (const l of [...stateListeners]) l({ state: 'closed', why: 'removed' });
+        return { left: true };
+      case 'people':
+        return peopleAnswer();
+      case 'people.role': {
+        ownerOnly();
+        const person = String(input.person);
+        const target = people.find((p) => p.person === person);
+        if (!target) return refuse({ code: 'not_found', what: 'person' } as HomeError);
+        if (target.role === 'owner') refuse({ code: 'only_owner' });
+        const next = { ...target, role: input.role as HomeRole };
+        people = people.map((p) => (p.person === person ? next : p));
+        changed('people');
+        return next;
+      }
+      case 'people.remove': {
+        ownerOnly();
+        const person = String(input.person);
+        if (people.find((p) => p.person === person)?.role === 'owner') refuse({ code: 'only_owner' });
+        people = people.filter((p) => p.person !== person);
+        invites = invites.filter((i) => i.person !== person);
+        changed('people', 'invites');
+        return { removed: true };
+      }
+      case 'people.ways.remove': {
+        ownerOnly();
+        const person = String(input.person);
+        const way = String(input.way);
+        people = people.flatMap((p) => {
+          if (p.person !== person) return [p];
+          const ways = (p.ways ?? []).filter((w) => w.way !== way);
+          // The last way in going takes the person with it.
+          return ways.length === 0 && p.role !== 'owner' ? [] : [{ ...p, ways }];
+        });
+        changed('people');
+        return { removed: true };
+      }
+      case 'people.jobs': {
+        ownerOnly();
+        const way = String(input.way);
+        const jobs = input.jobs as LinkJob[];
+        people = people.map((p) => ({
+          ...p,
+          ways: p.ways ? p.ways.map((w) => (w.way === way ? { ...w, jobs } : w)) : p.ways,
+        }));
+        if (as === 'owner')
+          maraYou.ways = maraYou.ways.map((w) => (w.way === way ? { ...w, jobs } : w)) as never;
+        changed('people', 'you');
+        return { way, jobs };
+      }
+      case 'invites':
+        ownerOnly();
+        return { invites };
+      case 'invites.make': {
+        ownerOnly();
+        const person = people.find((p) => p.person === input.person);
+        if (!person) return refuse({ code: 'not_found', what: 'person' } as HomeError);
+        const days = typeof input.days === 'number' ? input.days : 7;
+        const made = now();
+        const row: InviteRow = {
+          invite: nextId('hi'),
+          person: person.person,
+          personName: person.name,
+          kind: input.kind === 'whombat' ? 'whombat' : 'app',
+          made: iso(made),
+          until: iso(new Date(made.getTime() + days * 86_400_000)),
+        };
+        invites = [...invites, row];
+        changed('invites');
+        return { invite: row, link: { box: HOME_BOX.key, code: 'qrstuvwxyzABCDEFGHIJKL' } };
+      }
+      case 'invites.cancel':
+        ownerOnly();
+        invites = invites.filter((i) => i.invite !== input.invite);
+        changed('invites');
+        return { cancelled: true };
+      case 'joins':
+        ownerOnly();
+        return { joins };
+      case 'joins.approve': {
+        ownerOnly();
+        const join = joins.find((j) => j.join === input.join);
+        if (!join) return refuse({ code: 'not_found', what: 'join' } as HomeError);
+        joins = joins.filter((j) => j.join !== join.join);
+        const at = iso(now());
+        const row: PersonRow = {
+          person: nextId('hp'),
+          name: join.name,
+          role: input.role as HomeRole,
+          since: at,
+          ways: [
+            { way: nextId('hw'), kind: join.kind, since: at, lastSeen: null, jobs: [] },
+            ...(join.link
+              ? [{ way: nextId('hw'), kind: 'whombat' as const, since: at, lastSeen: null, jobs: [] }]
+              : []),
+          ],
+        };
+        people = [...people, row];
+        changed('people', 'joins');
+        return row;
+      }
+      case 'joins.refuse':
+        ownerOnly();
+        joins = joins.filter((j) => j.join !== input.join);
+        changed('joins');
+        return { refused: true };
+      case 'ownLink':
+        ownerOnly();
+        return ownLink;
+      case 'ownLink.set': {
+        ownerOnly();
+        const on = Boolean(input.on);
+        ownLink = on ? { on, state: 'connected', since: iso(now()) } : { on, state: 'off', since: null };
+        return ownLink;
+      }
+      case 'homeAssistant':
+        need('admin');
+        return { connection: haConnection };
+      case 'homeAssistant.set': {
+        need('admin');
+        const conn = input.connection as { url: string } | null;
+        haConnection = conn ? { url: conn.url, state: 'ok', checked: iso(now()) } : null;
+        return { connection: haConnection };
+      }
+      case 'me.passkey.begin':
+      case 'me.passkey.add':
+        return refuse({ code: 'unknown_call', call });
+      default:
+        return undefined;
+    }
+  };
+
+  const session: HomeAppSession = {
+    box: HOME_BOX.key,
+    state: sessionState,
+    onState(listener) {
+      stateListeners.add(listener);
+      return () => {
+        stateListeners.delete(listener);
+      };
+    },
+    async call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
+      if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
+      const spec = HOME_CALLS[call];
+      if (spec?.answeredBy !== 'home_box') refuse({ code: 'unknown_call', call });
+      if (spec.need) need(spec.need);
+      const parsed = spec.input.safeParse(input ?? {});
+      if (!parsed.success) refuse({ code: 'invalid_input', paths: [] });
+      const own = await answerPeople(call, (parsed.data ?? {}) as Record<string, unknown>);
+      if (own !== undefined) return own as HomeCallOutput<N>;
+      const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input: parsed.data ?? {} });
+      const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
+      if (!answer.ok) refuse(answer.error as HomeError);
+      return answer.output as HomeCallOutput<N>;
+    },
+    onLive(listener) {
+      liveListeners.add(listener);
+      return () => {
+        liveListeners.delete(listener);
+      };
+    },
+    async close() {},
+  };
+
+  const connListeners = new Set<() => void>();
+  const readConnState = (): HomeConnectionState => {
+    const st = sessionState();
+    if (st.state === 'open')
+      return {
+        phase: 'open',
+        you: st.you,
+        route: 'whombat',
+        reach: { route: 'whombat', device: via.device },
+      };
+    if (st.state === 'closed') {
+      const removed = !people.some((p) => p.person === youPerson);
+      return { phase: 'closed', why: removed ? 'removed' : 'unreachable', since: iso(now()), retryAt: null };
+    }
+    return { phase: 'connecting' };
+  };
+  // The same object until it changes, as React's external stores need.
+  let connSnapshot = readConnState();
+  const connectionChanged = () => {
+    connSnapshot = readConnState();
+    for (const l of [...connListeners]) l();
+  };
+  stateListeners.add(connectionChanged);
+
+  const connection: HomeConnection = {
+    box: HOME_BOX.key,
+    state: () => connSnapshot,
+    subscribe(listener) {
+      connListeners.add(listener);
+      return () => {
+        connListeners.delete(listener);
+      };
+    },
+    session: () => (reachable ? session : null),
+    onLive: (listener) => session.onLive(listener),
+    retry() {
+      if (!reachable && people.some((p) => p.person === youPerson)) {
+        reachable = true;
+        connectionChanged();
+        for (const l of [...liveListeners]) l({ type: 'read_again', why: 'reopened' });
+      }
+    },
+    close() {},
+  };
+
+  const linked = (): LinkedBox => {
+    const me = you();
+    const whombatWay = me.ways.find((w) => w.kind === 'whombat');
+    return {
+      state: 'linked',
+      box: HOME_BOX.key,
+      fingerprint: HOME_BOX.fingerprint,
+      name: HOME_BOX.name,
+      version: HOME_BOX.version,
+      api: HOME_API,
+      link: {
+        state: reachable ? 'connected' : 'unreachable',
+        since: iso(new Date(now().getTime() - 3_600_000)),
+      },
+      you: { person: me.person, name: me.name, role: me.role },
+      jobs: whombatWay?.jobs ?? [],
+      since: me.since,
+    } as LinkedBox;
+  };
+
+  return {
+    box: HOME_BOX.key,
+    connection,
+    session,
+    entry: () => {
+      const l = linked();
+      return {
+        kind: 'homebox',
+        box: HOME_BOX.key,
+        fingerprint: HOME_BOX.fingerprint,
+        name: HOME_BOX.name,
+        state: 'ready',
+        until: null,
+        you: l.state === 'linked' ? l.you : null,
+        via: [
+          {
+            device: via.device,
+            name: via.name,
+            link: reachable ? 'connected' : 'unreachable',
+            since: l.state === 'linked' ? l.link.since : null,
+            jobs: l.state === 'linked' ? l.jobs : [],
+          },
+        ],
+        reach: reachable ? [{ route: 'whombat', device: via.device }] : [],
+      };
+    },
+    linked,
+    home,
+    setReachable(on) {
+      if (reachable === on) return;
+      reachable = on;
+      for (const l of [...stateListeners]) l(sessionState());
+      if (on) for (const l of [...liveListeners]) l({ type: 'read_again', why: 'reopened' });
+    },
+    emit,
+  };
+}
+
+/** The made-up Whombat's answers to its own Home API 2 calls, for its owner, with this made-up Home box. */
+export function fakeWhombatHomeCall(
+  app: FakeHomeApp | null,
+  call: string,
+  _input: Record<string, unknown>,
+  options: { now?: () => Date; letters?: boolean } = {},
+): { ok: true; output: unknown } | { ok: false; error: HomeError } {
+  const now = options.now ?? (() => new Date());
+  switch (call) {
+    case 'boxes':
+      return { ok: true, output: { boxes: app ? [app.linked()] : [] } };
+    case 'join.find':
+      return {
+        ok: true,
+        output: {
+          waiting:
+            options.letters === false
+              ? []
+              : [
+                  {
+                    box: HOME_BOX.handle,
+                    address: '10.100.20.40',
+                    since: now().toISOString(),
+                    claimed: app !== null,
+                  },
+                ],
+        },
+      };
+    case 'boxes.add':
+      return app
+        ? { ok: true, output: app.linked() }
+        : { ok: false, error: { code: 'unreachable', since: now().toISOString() } };
+    case 'unlink':
+      return { ok: true, output: { unlinked: true } };
+    case 'backups':
+      return { ok: true, output: CALL_EXAMPLES.backups.output };
+    case 'backups.delete':
+      return { ok: true, output: { deleted: true } };
+    default:
+      return { ok: false, error: { code: 'unknown_call', call } };
+  }
+}
+
+export { HOME_BOX as FAKE_HOME_BOX, KEYS as FAKE_HOME_KEYS } from '@whombat/home-api/v2/examples';
+export { HOME_API as FAKE_HOME_API };

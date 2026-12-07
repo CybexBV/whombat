@@ -5,7 +5,8 @@
  *   *For my accountant* / *Decide later* (`paidByOtherAnswer`);
  * - Reads ordered quick-answer choices for one bank line in a single repeatable-read snapshot, including VAT 5g
  *   match detection, payroll recent-activity gating and part rooms, current-account balance preview and notes,
- *   unbooked-document detection, missing/skipped roles and payment reference extraction.
+ *   unbooked-document detection, missing/skipped roles and payment reference extraction; a payment between the business
+ *   and an account of its own outside Finance (core's `readOwnAccountOutside`) has *Between my own accounts* first.
  */
 import type {
   AccountRole,
@@ -33,8 +34,10 @@ import {
   isTaxOfficeIban,
   normalizeIban,
   orderBankAnswers,
+  paymentPartyKind,
   periodRange,
   rangeFilesRegularReturn,
+  readOwnAccountOutside,
   readVatRefundQuarter,
   suspenseAnswerFor,
   taxReferencePick,
@@ -495,6 +498,17 @@ export async function readBankLineAnswers(
     const skippedSet = new Set<string>(admin.skippedRoles ?? []);
     const isOwnAccount = isOwnAccountLine(line, ownAccounts);
     const isOtherBusiness = otherBizRows.length > 0;
+    // Money with an account of the business's own that isn't in Finance (its own name, a bank's savings product).
+    const ownOutside =
+      !isOwnAccount &&
+      !isOtherBusiness &&
+      readOwnAccountOutside(line, {
+        name: admin.name,
+        legalName: admin.legalName,
+        formKind: (admin.formKind as FormKind | null) ?? null,
+        ownIbans: new Set(ownAccounts.map((a) => a.iban)),
+        otherBusinessIbans: new Set(),
+      });
     const isTaxOffice = isTaxOfficeIban(line.counterpartyIban);
     const ownIbanMap = new Map(ownAccounts.map((a) => [a.id, a.iban]));
     const paymentReference = extractTaxPaymentReference(line);
@@ -632,6 +646,7 @@ export async function readBankLineAnswers(
       vat5gMatched: vatMatchInfo.matched,
       payrollRoomMatched,
       costAnswers: costSetup !== null,
+      party: costSetup ? paymentPartyKind(line, costSetup.preferred !== null) : null,
     });
 
     const roleChoice = (
@@ -744,6 +759,9 @@ export async function readBankLineAnswers(
           break;
       }
     }
+    // A transfer with the business's own account outside Finance is that, whatever else it could be: it comes first.
+    const own = ownOutside ? choices.findIndex((c) => c.answer === 'own_transfer') : -1;
+    if (own > 0) choices.unshift(...choices.splice(own, 1));
 
     return {
       bankLineId: line.id,
@@ -780,6 +798,7 @@ async function moneyInChoices(
     bookingDate: FinanceDate;
     counterpartyIban: string | null;
     counterpartyName: string | null;
+    description: string | null;
   },
   accounts: readonly MoneyInChartAccount[],
 ): Promise<BankAnswerChoice[]> {

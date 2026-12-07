@@ -89,3 +89,14 @@ export type TestCounts = z.infer<typeof TestCounts>;
 
 /** Opaque cursor for keyset pagination. */
 export const Cursor = z.string().min(1).max(512);
+
+/**
+ * Signed opaque picture ref served through `things.image` or the session's `thing-image` download.
+ * Kept in `common.ts` so both `thing-page.ts` and `guides.ts` can reference it without circular imports.
+ */
+export const ThingImageRef = z
+  .string()
+  .min(16)
+  .max(600)
+  .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+export type ThingImageRef = z.infer<typeof ThingImageRef>;

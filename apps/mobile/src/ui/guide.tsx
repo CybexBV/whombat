@@ -6,7 +6,7 @@
  */
 
 import type { GuideActInput } from '@whombat/client';
-import { problemText, vaultAskOf } from '@whombat/client';
+import { problemText, thingImageInitial, vaultAskOf } from '@whombat/client';
 import { cardOAuthStartBody, connectFormText, connectProblem } from '@whombat/client/connections';
 import {
   useConnectionWrite,
@@ -57,6 +57,7 @@ import { mobileTranslator, useI18n, useMobileT } from '../i18n';
 import { holdPhoneConnect } from '../managed/connectReturn';
 import { useManaged } from '../managed/context';
 import { openAppUrl } from '../navigation/hooks';
+import { ThingPicture } from '../screens/thing/Picture';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
@@ -154,6 +155,7 @@ export function GuideCardView({ card, onAct, web }: GuideCardViewProps) {
       // biome-ignore lint/suspicious/noArrayIndexKey: a card's blocks are positional and never reorder
       key={`${block.type}-${i}`}
       block={block}
+      guide={card.guide}
       locked={locked}
       chosen={view.chosen}
       act={act}
@@ -178,9 +180,12 @@ export function GuideCardView({ card, onAct, web }: GuideCardViewProps) {
       }}
     >
       <View style={{ gap: 6 }}>
-        <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut}>
-          {view.label}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {card.guide === 'picnic' ? <BrandMark mark="picnic" size={15} /> : null}
+          <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut}>
+            {view.label}
+          </Text>
+        </View>
         <Text size={17} weight={600} lh={1.3} accessibilityRole="header">
           {view.title}
         </Text>
@@ -214,6 +219,7 @@ export function GuideCardView({ card, onAct, web }: GuideCardViewProps) {
 
 function GuideBlockView({
   block,
+  guide,
   locked,
   chosen,
   act,
@@ -223,6 +229,7 @@ function GuideBlockView({
   connectOAuth,
 }: {
   block: GuideBlock;
+  guide: GuideCard['guide'];
   locked: boolean;
   chosen: readonly string[];
   act: (input: GuideActInput) => Promise<GuideActOutcome>;
@@ -235,7 +242,16 @@ function GuideBlockView({
 }) {
   switch (block.type) {
     case 'choices':
-      return <ChoicesBlock block={block} locked={locked} chosen={chosen} act={act} busy={busy} />;
+      return (
+        <ChoicesBlock
+          block={block}
+          lightThumb={guide === 'picnic'}
+          locked={locked}
+          chosen={chosen}
+          act={act}
+          busy={busy}
+        />
+      );
     case 'actions':
       return locked ? null : (
         <ActionsBlock block={block} act={act} busy={busy} web={web} connectOAuth={connectOAuth} />
@@ -277,27 +293,38 @@ function OptionIcon({ icon }: { icon: GuideIcon | null }) {
 
 function ChoicesBlock({
   block,
+  lightThumb = false,
   locked,
   chosen,
   act,
   busy,
 }: {
   block: GuideChoicesBlock;
+  lightThumb?: boolean;
   locked: boolean;
   chosen: readonly string[];
   act: (input: GuideActInput) => Promise<GuideActOutcome>;
   busy: boolean;
 }) {
-  const { tClient } = useI18n();
-  const [ticked, setTicked] = useState<string[]>([]);
+  const { rawLocale, tClient } = useI18n();
+  const words = guideText(rawLocale);
+  const selectableIds = block.options.filter((o) => !o.disabled).map((o) => o.id);
+  const [ticked, setTicked] = useState<string[]>(() =>
+    (block.defaultSelected ?? []).filter((id) => selectableIds.includes(id)),
+  );
   const multi = block.mode === 'multi';
   const selected = locked ? chosen : ticked;
+  const allSelected = selectableIds.length > 0 && ticked.length === selectableIds.length;
+  const baseSubmit = block.submitLabel ?? tClient('connectAi.continue');
+  const submitLabel =
+    multi && ticked.length > 0 && block.options.length > 1 ? `${baseSubmit} (${ticked.length})` : baseSubmit;
   return (
     <View style={{ gap: 8 }}>
       {block.options.map((option) => (
         <OptionTile
           key={option.id}
           option={option}
+          lightThumb={lightThumb}
           multi={multi}
           locked={locked}
           selected={selected.includes(option.id)}
@@ -309,12 +336,22 @@ function ChoicesBlock({
         />
       ))}
       {multi && !locked ? (
-        <Button
-          label={block.submitLabel ?? tClient('connectAi.continue')}
-          disabled={ticked.length === 0}
-          busy={busy}
-          onPress={() => void act({ actionId: block.id, optionIds: ticked })}
-        />
+        <View style={{ gap: 8 }}>
+          <Button
+            label={submitLabel}
+            disabled={ticked.length === 0}
+            busy={busy}
+            onPress={() => void act({ actionId: block.id, optionIds: ticked })}
+          />
+          {selectableIds.length >= 3 ? (
+            <Button
+              label={allSelected ? words.clear : words.selectAll}
+              variant="quiet"
+              disabled={busy}
+              onPress={() => setTicked(allSelected ? [] : selectableIds)}
+            />
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
@@ -322,6 +359,7 @@ function ChoicesBlock({
 
 function OptionTile({
   option,
+  lightThumb = false,
   multi,
   locked,
   selected,
@@ -329,6 +367,7 @@ function OptionTile({
   onPress,
 }: {
   option: GuideOption;
+  lightThumb?: boolean;
   multi: boolean;
   locked: boolean;
   selected: boolean;
@@ -341,32 +380,55 @@ function OptionTile({
   const badgeColor = option.badge ? toneColor(theme, option.badge.tone) : theme.colors.mut;
   const content = (
     <>
-      <OptionIcon icon={option.icon} />
+      {option.image ? (
+        <ThingPicture
+          thing={option.image.thing}
+          image={{ ref: option.image.ref, alt: option.image.alt, shape: 'square' }}
+          shape="square"
+          initial={thingImageInitial(option.title)}
+          width={52}
+          radius={10}
+          letterSize={18}
+          fit="contain"
+          lightSurface={lightThumb}
+        />
+      ) : (
+        <OptionIcon icon={option.icon} />
+      )}
       <View style={{ flex: 1, gap: 3 }}>
         <Text size={15} weight={600} lh={1.3}>
           {option.title}
         </Text>
+        {option.right || option.badge ? (
+          <View
+            style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 1 }}
+          >
+            {option.right ? (
+              <Text size={13} weight={600} mono color={theme.colors.ink}>
+                {option.right}
+              </Text>
+            ) : null}
+            {option.badge ? (
+              <View
+                style={{
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: badgeColor,
+                }}
+              >
+                <Text size={10.5} weight={500} mono tracking={0.04} uppercase color={badgeColor}>
+                  {option.badge.label}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
         {option.description ? (
           <Text size={13.5} lh={1.42} color={theme.colors.ink2}>
             {option.description}
           </Text>
-        ) : null}
-        {option.badge ? (
-          <View
-            style={{
-              alignSelf: 'flex-start',
-              marginTop: 3,
-              paddingHorizontal: 7,
-              paddingVertical: 2,
-              borderRadius: 999,
-              borderWidth: 1,
-              borderColor: badgeColor,
-            }}
-          >
-            <Text size={10.5} weight={500} mono tracking={0.04} uppercase color={badgeColor}>
-              {option.badge.label}
-            </Text>
-          </View>
         ) : null}
       </View>
       {multi && !locked ? (

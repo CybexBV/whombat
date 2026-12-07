@@ -74,7 +74,7 @@ export const NL_FINANCE_PAYMENT_RULES = {
 
   'fin.pr.bookedTitle': 'Wat Whombat zelf boekte',
   'fin.pr.bookedLine':
-    'Alles wat Whombat zelf boekte, nieuwste eerst: wat je regels beantwoordden, betalingen die het aan hun factuur koppelde, en belastingbetalingen waarvan het betalingskenmerk zegt wat ze zijn. Terugdraaien zet een betaling terug in Te doen. Je regels blijven.',
+    'Alles wat Whombat zelf boekte, nieuwste eerst: wat je regels beantwoordden, betalingen die het aan hun factuur koppelde, belastingbetalingen waarvan het betalingskenmerk zegt wat ze zijn, salarissen die je accountant boekt en geld tussen je eigen rekeningen. Terugdraaien zet een betaling terug in Te doen. Je regels blijven.',
   'fin.pr.bookedEmpty': 'Whombat heeft nog niets zelf geboekt.',
   'fin.pr.paired': 'Gekoppeld aan factuur {number}',
   'fin.pr.pairedNoNumber': 'Gekoppeld aan de factuur',
@@ -84,6 +84,8 @@ export const NL_FINANCE_PAYMENT_RULES = {
   'fin.pr.sure.payrollTax': 'Loonheffing over {period}',
   'fin.pr.sure.payrollTaxAccountant': 'Loonheffing over {period} · voor je accountant',
   'fin.pr.sure.dividendAccountant': 'Dividendbelasting over {period} · voor je accountant',
+  'fin.pr.sure.netSalaryAccountant': 'Nettoloon over {period} · voor je accountant',
+  'fin.pr.sure.ownTransfer': 'Tussen je eigen rekeningen',
   'fin.pr.undo': 'Terugdraaien',
   'fin.pr.undone': 'Teruggedraaid',
   'fin.pr.closedMonth': 'De maand is afgesloten',

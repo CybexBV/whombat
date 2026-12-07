@@ -24,12 +24,11 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { useHomeControl, useHomeControlRefusals, useHomeOverview } from '@whombat/client/home-box/react';
-import { useMe } from '@whombat/client/react';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, PanResponder, View } from 'react-native';
-import { useBurrowBase } from '../../data/BurrowProvider';
 import { useIsOwner } from '../../data/role';
-import type { HomeHere } from '../../managed/useHomeBox';
+import { useHomeBoxScope } from '../../homeBoxApp/here';
+import { type HomeHere, homeBoxMe, useHomeMe } from '../../managed/useHomeBox';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { tint } from '../../ui/glanceColors';
@@ -39,13 +38,6 @@ import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeSmallButton } from './parts';
 
 export type HomeControls = ReturnType<typeof useHomeControl>;
-
-/** The person's name on this Whombat, as the Home box writes who set a value (the demo's own person there). */
-export function useHomeMe(): string | null {
-  const { mode, me } = useBurrowBase();
-  const account = useMe(mode === 'fixtures' ? null : {}).data?.account.name;
-  return mode === 'fixtures' ? (me?.name ?? null) : (account ?? me?.name ?? null);
-}
 
 /**
  * What the person may do on a Home page now: whether the Home box switches (1.2, `switching`), whether an owner paused
@@ -58,8 +50,12 @@ export function useHomeControls(
 ) {
   const box: PairedBox | null = here.box;
   const overview = useHomeOverview(here.api, box !== null);
-  const me = useHomeMe();
-  const owner = useIsOwner();
+  const scope = useHomeBoxScope();
+  const whombatMe = useHomeMe();
+  const whombatOwner = useIsOwner();
+  // On a shared Home box the name and the right to pause are the person's there, never on a Whombat.
+  const me = scope ? homeBoxMe(scope) : whombatMe;
+  const owner = scope ? scope.powers.decide : whombatOwner;
   const refusals = useHomeControlRefusals();
   const controls = useHomeControl(here.api, me);
   const pause = overview.data?.pause ?? null;

@@ -17,7 +17,6 @@ import {
   homeBoxSettingsRows,
   homeBoxWaitingLabel,
   homeBoxWords,
-  homeControlSettingView,
   homeLettersInput,
   homeLettersReady,
   homeSetupWords,
@@ -25,38 +24,48 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { isFakeHomeBoxWorld } from '@whombat/client/home-box/fake';
-import {
-  useHomeBoxPairing,
-  useHomeBoxSettings,
-  useHomeBoxStatus,
-  useHomePause,
-  useHomePauseSet,
-} from '@whombat/client/home-box/react';
+import { useHomeBoxPairing, useHomeBoxSettings, useHomeBoxStatus } from '@whombat/client/home-box/react';
 import { QUERY_ROOT } from '@whombat/client/query';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, TextInput, View } from 'react-native';
 import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { toasts } from '../data/toast';
 import { demoHomeBox } from '../fixtures/homeBox';
+import { SettingsWhombatHomeV2, useWhombatHomeV2 } from '../homeBoxApp/WhombatHomePage';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine, IconTile } from '../managed/ui';
 import { useHomeBoxApi } from '../managed/useHomeBox';
 import { useAppNavigation } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
-import { useHomeMe } from '../screens/homeBox/controls';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { tint } from '../ui/glanceColors';
 import { House } from '../ui/icons';
 import { Button, StatusDot } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
-import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { HomeBackupsPart, HomeSourcesPart, HomeUnpairedBackups, Part, PartLink } from './HomeBoxSetup';
+import { ControlPart } from './HomeControlPart';
 import { SettingsPage, usePageWords } from './SettingsPages';
 
 export function SettingsHomeBoxScreen() {
+  const world = useRoute<RouteProp<RootStackParamList, 'SettingsHomeBox'>>().params?.homeBox;
+  const v2 = useWhombatHomeV2();
+  // A Whombat at Home API 2 links Home boxes per person and refuses pairing; the demo's older worlds keep pairing.
+  return v2 && !isFakeHomeBoxWorld(world) ? <LinksPage /> : <PairingPage />;
+}
+
+/** The page of a Whombat at Home API 2: the Home boxes it links for its owner. */
+function LinksPage() {
+  return (
+    <SettingsPage title={usePageWords().homebox.title}>
+      <SettingsWhombatHomeV2 />
+    </SettingsPage>
+  );
+}
+
+/** The page of a Whombat at Home API 1: pairing its one Home box, and that Home box's card once paired. */
+function PairingPage() {
   const { rawLocale } = useI18n();
   const w = homeBoxWords(rawLocale);
   const api = useHomeBoxApi();
@@ -322,68 +331,6 @@ function PairedCard({
         </Text>
       </View>
     </Card>
-  );
-}
-
-/**
- * The owners' Control row, first in the Home box's card (Home API 1.2): a switch, on while control works and off while
- * it is paused, that acts at once both ways without asking (it is the stop for when something goes wrong), with what
- * that means under it. Paused, the row takes the amber of a warning.
- */
-function ControlPart({ api, reachable }: { api: HomeBoxApi | null; reachable: boolean }) {
-  const { rawLocale } = useI18n();
-  const { timeZone, clock } = useBurrowBase();
-  const theme = useTheme();
-  const me = useHomeMe();
-  const pause = useHomePause(api, reachable);
-  const pauseSet = useHomePauseSet(api);
-  const [problem, setProblem] = useState<string | null>(null);
-  const view = homeControlSettingView(pause.data, me, { locale: rawLocale, now: clock(), timeZone });
-  // While the change goes, the switch stands where it was put.
-  const on = pauseSet.isPending && typeof pauseSet.variables === 'boolean' ? !pauseSet.variables : view.on;
-  const set = (value: boolean) => {
-    setProblem(null);
-    pauseSet.mutate(!value, {
-      onError: (error) => setProblem(homeBoxErrorText(error, { locale: rawLocale })),
-    });
-  };
-  return (
-    <View
-      style={{
-        paddingHorizontal: 16,
-        paddingVertical: 13,
-        gap: 4,
-        borderTopWidth: 1,
-        borderTopColor: theme.colors.line,
-        backgroundColor: view.on ? theme.colors.sel : tint(theme.colors.warn, 0.09),
-      }}
-    >
-      <Text size={14} weight={600} accessibilityRole="header">
-        {view.label}
-      </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ flex: 1, gap: 2 }} accessibilityLiveRegion="polite">
-          <Text size={14} lh={1.5} color={theme.colors.ink2}>
-            <Text size={14} lh={1.5} weight={600} color={theme.colors.ink}>
-              {view.lead}
-            </Text>
-            {` ${view.text}`}
-          </Text>
-          <Text size={13} lh={1.4} color={theme.colors.mut}>
-            {view.note}
-          </Text>
-        </View>
-        <Switch
-          value={on}
-          onValueChange={set}
-          disabled={!api || !reachable || pause.data === undefined}
-          accessibilityLabel={view.label}
-          accessibilityRole="switch"
-          {...switchColors(theme, on)}
-        />
-      </View>
-      <ErrorLine text={problem} />
-    </View>
   );
 }
 

@@ -1,0 +1,93 @@
+/**
+ * The one shared request in Home API 2, and how the answering side reads a call and its asker.
+ *
+ * An app sends a `HomeCall` through Whombat's session request for Home only for the Whombat's own calls; every other
+ * call goes inside the person's sealed app session (`call` → `result`), with the same name, input and output. A
+ * Whombat reads a call loosely and answers a 2.x call at another major with `unsupported_version`.
+ */
+import { z } from 'zod';
+import { Lang } from '../common.js';
+import { HomeCallNameText } from '../envelope.js';
+import { HomeApiVersion } from '../version.js';
+import { HOME_CALLS, type HomeCallName, type HomeCallOutput, isHomeCallName } from './calls.js';
+import { HomeError } from './errors.js';
+import { type HomeRole, type LinkJob, roleMay } from './people.js';
+
+export { HOME_CALL_NAME_RE, HomeCallNameText } from '../envelope.js';
+
+export const HomeCall = z.object({
+  api: HomeApiVersion,
+  lang: Lang,
+  call: HomeCallNameText,
+  input: z.unknown(),
+});
+export type HomeCall = z.infer<typeof HomeCall>;
+
+export const HomeAnswer = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), api: HomeApiVersion, output: z.unknown() }),
+  z.object({ ok: z.literal(false), api: HomeApiVersion, error: HomeError }),
+]);
+export type HomeAnswer = z.infer<typeof HomeAnswer>;
+
+export type ReadCall =
+  | { ok: true; call: HomeCallName; input: unknown }
+  | { ok: false; error: Extract<HomeError, { code: 'unknown_call' | 'invalid_input' }> };
+
+/**
+ * What the answering side does first: the call is one it answers, at the asker's minor, and its input fits. A Home box
+ * reads only its own calls and a Whombat only its own, so a call sent to the wrong side is `unknown_call`.
+ */
+export function readCall(
+  side: 'whombat' | 'home_box',
+  call: string,
+  input: unknown,
+  askerMinor: number,
+  ownMinor: number,
+): ReadCall {
+  if (
+    !isHomeCallName(call) ||
+    HOME_CALLS[call].answeredBy !== side ||
+    HOME_CALLS[call].since > Math.min(askerMinor, ownMinor)
+  ) {
+    return { ok: false, error: { code: 'unknown_call', call: call.slice(0, 64) } };
+  }
+  const parsed = HOME_CALLS[call].input.safeParse(input ?? {});
+  if (!parsed.success) {
+    const paths = parsed.error.issues.slice(0, 8).map((i) => i.path.join('.').slice(0, 120) || '(input)');
+    return { ok: false, error: { code: 'invalid_input', paths } };
+  }
+  return { ok: true, call, input: parsed.data };
+}
+
+/**
+ * Who asks the Home box: a person in their sealed session, or over a link a Whombat's screen or its assistant, which
+ * asks for the link's person and with that link's jobs.
+ */
+export type HomeAsker =
+  | { who: 'person'; role: HomeRole }
+  | { who: 'screen'; jobs: readonly LinkJob[] }
+  | { who: 'agent'; role: HomeRole; jobs: readonly LinkJob[] };
+
+/** Whether this asker may make this call on the Home box: null when it may, else the error to answer. */
+export function askerRefusal(
+  call: HomeCallName,
+  asker: HomeAsker,
+): Extract<HomeError, { code: 'not_allowed' | 'job_off' | 'unknown_call' }> | null {
+  const spec = HOME_CALLS[call];
+  if (spec.answeredBy !== 'home_box' || spec.need === null) return { code: 'unknown_call', call };
+  switch (asker.who) {
+    case 'person':
+      return roleMay(asker.role, spec.need) ? null : { code: 'not_allowed', need: spec.need };
+    case 'screen':
+      if (!spec.screens) return { code: 'not_allowed', need: spec.need };
+      return asker.jobs.includes('screens') ? null : { code: 'job_off', job: 'screens' };
+    case 'agent':
+      if (!spec.agents || !roleMay(asker.role, spec.need)) return { code: 'not_allowed', need: spec.need };
+      return asker.jobs.includes('agents') ? null : { code: 'job_off', job: 'agents' };
+  }
+}
+
+/** An answer's output, checked against the call's own schema; throws when it doesn't fit. */
+export function homeAnswerOutput<N extends HomeCallName>(call: N, output: unknown): HomeCallOutput<N> {
+  return HOME_CALLS[call].output.parse(output) as HomeCallOutput<N>;
+}

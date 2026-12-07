@@ -1,3 +1,6 @@
+import { HOME_API } from '@whombat/home-api/v2';
+import { CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { HOME_V2_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import type { WhombatClient } from '../http/client';
 import type { KnownAppliance } from '../managed/registry';
@@ -675,6 +678,139 @@ describe('createSessionPool', () => {
 
     // After the hold window elapses, the follower releases the background socket cleanly.
     await vi.waitFor(() => expect(fakes.get('helpdesk')?.isClosed()).toBe(true), { timeout: 500 });
+    pool.close();
+  });
+
+  it('fetches linked Home boxes for owner sessions on HOME_V2_MINOR+ and refreshes on homeBox.message, skipping members', async () => {
+    const eventHook: {
+      fire: ((ev: { topic: string; event: unknown; cursor: string; at: string }) => void) | null;
+    } = {
+      fire: null,
+    };
+    let boxesCalls = 0;
+    const linkedBoxes = CALL_EXAMPLES.boxes.output.boxes;
+
+    const makeRoleSession = (minor: number) => {
+      let state: ConnectionState = { status: 'idle' };
+      const stateListeners = new Set<(s: ConnectionState) => void>();
+      const setState = (next: ConnectionState) => {
+        state = next;
+        for (const l of stateListeners) l(next);
+      };
+      const invoked: Array<{ op: string; input: unknown }> = [];
+      const session: ApplianceSession = {
+        state: () => state,
+        onState: (l) => {
+          stateListeners.add(l);
+          return () => stateListeners.delete(l);
+        },
+        onNotice: () => () => {},
+        connect: () => {
+          if (state.status === 'idle') setState({ status: 'connecting', attempt: 1 });
+        },
+        reconnectNow: () => {},
+        close: () => setState({ status: 'closed', reason: 'closed' }),
+        warmBulk: vi.fn(),
+        supports: () => true,
+        call: vi.fn(),
+        invoke: vi.fn(async (op: string, input: unknown) => {
+          invoked.push({ op, input });
+          if (op === 'homeBox.call') {
+            boxesCalls++;
+            return {
+              status: 200,
+              body: { ok: true, api: HOME_API, output: { boxes: linkedBoxes } },
+              requestId: 'req_hb',
+            };
+          }
+          return { status: 200, body: {}, requestId: 'req_1' };
+        }),
+        status: vi.fn(),
+        subscribe: vi.fn((_topics, handlers) => {
+          eventHook.fire = handlers.onEvent;
+          return { setTopics: () => {}, close: () => {} };
+        }),
+        openResource: vi.fn(),
+        upload: vi.fn(),
+        openCollab: () => null,
+        openConsole: () => null,
+      };
+      return {
+        session,
+        invoked,
+        open: () => setState({ status: 'open', info: { ...OPEN_INFO, protocol: { major: 5, minor } } }),
+      };
+    };
+
+    const ownerV2 = makeRoleSession(HOME_V2_MINOR);
+    const memberV2 = makeRoleSession(HOME_V2_MINOR);
+    const ownerV1 = makeRoleSession(HOME_V2_MINOR - 1);
+
+    const pool = createSessionPool({
+      refreshDebounceMs: 5,
+      createSession: ({ appliance }) => {
+        if (appliance.device === 'owner-v2') return ownerV2.session;
+        if (appliance.device === 'member-v2') return memberV2.session;
+        return ownerV1.session;
+      },
+      createClient: (session) => {
+        const isMember = session === memberV2.session;
+        const base = makeFakeClient({
+          slug: 'box',
+          name: 'Box',
+          purpose: 'home',
+          waiting: 0,
+          unread: 0,
+        }).client;
+        if (isMember) {
+          return {
+            me: {
+              get: vi.fn(async () => ({
+                account: { id: 'acc_member', name: 'Noor' },
+                memberships: [{ burrowSlug: 'box', burrowName: 'Box', role: 'member' }],
+                preferences: {},
+              })),
+            },
+            conversations: base.conversations,
+            home: base.home,
+            channels: {
+              list: vi.fn(async () => ({ channels: [] })),
+              people: vi.fn(async () => ({ people: [] })),
+            },
+          } as unknown as WhombatClient;
+        }
+        return base;
+      },
+    });
+
+    pool.sync([
+      makeAppliance('owner-v2', 'Owner V2'),
+      makeAppliance('member-v2', 'Member V2'),
+      makeAppliance('owner-v1', 'Owner V1'),
+    ]);
+    ownerV2.open();
+    memberV2.open();
+    ownerV1.open();
+
+    await vi.waitFor(() => {
+      expect(pool.snapshotOf('owner-v2')?.homeBoxes).toEqual(linkedBoxes);
+      expect(pool.snapshotOf('member-v2')?.viewerRole).toBe('member');
+      expect(pool.snapshotOf('owner-v1')?.viewerRole).toBe('owner');
+    });
+
+    expect(memberV2.invoked.some((x) => x.op === 'homeBox.call')).toBe(false);
+    expect(ownerV1.invoked.some((x) => x.op === 'homeBox.call')).toBe(false);
+    expect(pool.snapshotOf('member-v2')?.homeBoxes).toBeNull();
+    expect(pool.snapshotOf('owner-v1')?.homeBoxes).toBeNull();
+
+    const before = boxesCalls;
+    eventHook.fire?.({
+      topic: 'me:prn_me',
+      event: { type: 'homeBox.message', api: HOME_API, message: { kind: 'links' } },
+      cursor: '2',
+      at: '2026-12-05T10:01:00Z',
+    });
+    await vi.waitFor(() => expect(boxesCalls).toBeGreaterThan(before));
     pool.close();
   });
 });

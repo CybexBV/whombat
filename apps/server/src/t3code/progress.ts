@@ -8,17 +8,26 @@ import {
   HANDOFF_ANSWER_MAX,
   HANDOFF_CHECKS_MAX,
   HANDOFF_FILES_MAX,
+  HANDOFF_HELPERS_MAX,
   HANDOFF_PLAN_MAX,
+  HANDOFF_PREVIEWS_MAX,
+  HANDOFF_QUESTIONS_MAX,
+  HANDOFF_QUEUE_MAX,
   HANDOFF_STAGES,
+  HANDOFF_TOUCHED_FILES_MAX,
   type Handoff,
   type HandoffChanges,
   type HandoffCheck,
   type HandoffCheckState,
+  type HandoffHelper,
   type HandoffPlanStep,
+  type HandoffPreview,
   type HandoffPullRequest,
   type HandoffQuestion,
+  type HandoffQueuedMessage,
   type HandoffReceipt,
   type HandoffStageTime,
+  type HandoffTouchedFile,
   type HandoffTrackStage,
   T3_PERSON_SAID_COUNT,
   T3_PERSON_SAID_MAX,
@@ -84,11 +93,22 @@ export interface T3Progress {
    * earlier one (`result.ts`); a run T3 Code started by itself (a command the thread left running ended) goes on with it.
    */
   asked: boolean;
-  /**
-   * What the person wrote to the thread in T3 Code itself since its last end was told, oldest first, the latest
+  /** What the person wrote to the thread in T3 Code itself since its last end was told, oldest first, the latest
    * `T3_PERSON_SAID_COUNT`: the agent is told them with the end, so its next message doesn't overrule them.
    */
   personSaid: string[];
+  /** T3 Code project name resolved from `t3_project_list`. */
+  project: string | null;
+  /** Active and recent helpers (subagents and background tasks) started by this thread. */
+  helpers: HandoffHelper[];
+  /** Files edited in the workspace before a pull request exists. */
+  touchedFiles: HandoffTouchedFile[];
+  /** Queued follow-up messages waiting in T3 Code (`t3_queue`). */
+  queued: HandoffQueuedMessage[];
+  /** Every question in the pending request (supports multi-question, multi-select and free-text). */
+  questions: HandoffQuestion[];
+  /** Inline preview pictures surfaced from the thread when available. */
+  previews: HandoffPreview[];
 }
 
 export const EMPTY_PROGRESS: T3Progress = {
@@ -115,6 +135,12 @@ export const EMPTY_PROGRESS: T3Progress = {
   settle: null,
   asked: false,
   personSaid: [],
+  project: null,
+  helpers: [],
+  touchedFiles: [],
+  queued: [],
+  questions: [],
+  previews: [],
 };
 
 /** GitHub is read at most this often per job. */
@@ -134,7 +160,19 @@ const isoOf = (v: unknown): string | null => {
 /** The kept progress, whatever the column holds (an older row has none). */
 export function progressOf(v: unknown): T3Progress {
   const r = rec(v);
-  if (!Object.keys(r).length) return { ...EMPTY_PROGRESS, stages: [], plan: [], reported: {} };
+  if (!Object.keys(r).length)
+    return {
+      ...EMPTY_PROGRESS,
+      stages: [],
+      plan: [],
+      reported: {},
+      personSaid: [],
+      helpers: [],
+      touchedFiles: [],
+      queued: [],
+      questions: [],
+      previews: [],
+    };
   const stages = list(r.stages).flatMap((raw): HandoffStageTime[] => {
     const s = rec(raw);
     const startedAt = isoOf(s.startedAt);
@@ -194,7 +232,81 @@ export function progressOf(v: unknown): T3Progress {
       .filter((t): t is string => typeof t === 'string' && t.length > 0)
       .slice(-T3_PERSON_SAID_COUNT)
       .map((t) => cut(t, T3_PERSON_SAID_MAX)),
+    project: str(r.project)?.slice(0, 80) ?? null,
+    helpers: helpersFromJson(r.helpers),
+    touchedFiles: touchedFilesFromJson(r.touchedFiles),
+    queued: queuedFromJson(r.queued),
+    questions: list(r.questions)
+      .map((x) => x as HandoffQuestion)
+      .filter((q) => !!q && typeof q.requestId === 'string' && typeof q.questionId === 'string')
+      .slice(0, HANDOFF_QUESTIONS_MAX),
+    previews: list(r.previews)
+      .map(rec)
+      .flatMap((x): HandoffPreview[] => {
+        const id = str(x.id);
+        const url = str(x.url);
+        return id && url
+          ? [{ id: id.slice(0, 200), url: url.slice(0, 2000), alt: str(x.alt)?.slice(0, 200) ?? '' }]
+          : [];
+      })
+      .slice(0, HANDOFF_PREVIEWS_MAX),
   };
+}
+
+function helpersFromJson(v: unknown): HandoffHelper[] {
+  return list(v)
+    .map(rec)
+    .flatMap((x): HandoffHelper[] => {
+      const id = str(x.id);
+      const title = str(x.title);
+      const kind = x.kind === 'shell' ? 'shell' : 'subagent';
+      const state =
+        x.state === 'working' || x.state === 'done' || x.state === 'failed' || x.state === 'stopped'
+          ? x.state
+          : null;
+      if (!id || !title || !state) return [];
+      return [
+        {
+          id: id.slice(0, 300),
+          title: cut(title, 160),
+          kind,
+          provider: str(x.provider)?.slice(0, 40) ?? null,
+          model: str(x.model)?.slice(0, 80) ?? null,
+          state,
+          step: str(x.step) ? cut(str(x.step) as string, 160) : null,
+          since: isoOf(x.since),
+          endedAt: isoOf(x.endedAt),
+          url: str(x.url)?.slice(0, 2000) ?? null,
+        },
+      ];
+    })
+    .slice(0, HANDOFF_HELPERS_MAX);
+}
+
+function touchedFilesFromJson(v: unknown): HandoffTouchedFile[] {
+  return list(v)
+    .map(rec)
+    .flatMap((x): HandoffTouchedFile[] => {
+      const path = str(x.path);
+      const edits =
+        typeof x.edits === 'number' && Number.isFinite(x.edits) && x.edits > 0 ? Math.floor(x.edits) : 1;
+      if (!path) return [];
+      const num = (n: unknown) =>
+        typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+      return [{ path: cut(path, 300), edits, additions: num(x.additions), deletions: num(x.deletions) }];
+    })
+    .slice(0, HANDOFF_TOUCHED_FILES_MAX);
+}
+
+function queuedFromJson(v: unknown): HandoffQueuedMessage[] {
+  return list(v)
+    .map(rec)
+    .flatMap((x): HandoffQueuedMessage[] => {
+      const id = str(x.id);
+      const text = str(x.text);
+      return id && text ? [{ id: id.slice(0, 300), text: cut(text, 500), at: isoOf(x.at) }] : [];
+    })
+    .slice(0, HANDOFF_QUEUE_MAX);
 }
 
 /** Back off unavailable GitHub reads from fifteen seconds to fifteen minutes, scoped to one completed run. */
@@ -415,18 +527,39 @@ export function closeStages(p: T3Progress, at: string): T3Progress {
 /**
  * The progress after one `t3_thread_read` (activity view): each item moves the track, the latest test command says how
  * the tests went, the thread's pull request is the one T3 Code links last, and a message to the thread marks it asked.
- * `now` stands in for an item without a time. `since`: when the work was handed over (the watch armed), before which a
- * job that has read nothing yet takes nothing the person wrote as new.
+ * Also extracts live commentary (`said`), live helpers/subagents (`helpers`), and live edited files before a PR
+ * (`touchedFiles`). `now` stands in for an item without a time. `since`: when the work was handed over (the watch
+ * armed), before which a job that has read nothing yet takes nothing the person wrote as new.
  */
 export function readProgress(p: T3Progress, body: unknown, now: Date, since: Date | null = null): T3Progress {
   let next = p;
+  const thread = rec(rec(body).thread);
+  const worktree = str(thread.worktreePath)?.replace(/\/+$/, '') ?? null;
   const items = list(rec(body).items).map(rec);
+  const delegateTargets = new Map<
+    string,
+    { provider: string | null; model: string | null; at: string | null }
+  >();
+  for (const item of items) {
+    const type = str(item.type);
+    if (type === 'dynamic_tool' || type === 'mcp_tool_call') {
+      const target = delegateTargetOf(str(item.text) ?? '');
+      if (target)
+        delegateTargets.set(target.title, {
+          provider: target.provider,
+          model: target.model,
+          at: isoOf(item.updatedAt),
+        });
+    }
+  }
   for (const item of items) {
     const at = isoOf(item.updatedAt) ?? now.toISOString();
+    const type = str(item.type);
+    const text = str(item.text) ?? '';
     // A pass reads the last few items again: only a message after what was read before is new.
     const fresh = typeof item.position !== 'number' || p.readTo === null || item.position > p.readTo;
-    if (str(item.type) === 'user_message' && fresh) {
-      next = { ...next, asked: true };
+    if (type === 'user_message' && fresh) {
+      next = { ...next, asked: true, said: null };
       // T3 Code marks what the person typed in its app as theirs; the agent's own messages are marked as an agent's.
       // New work on an idle thread reads its last items again: what they wrote before it was handed over is old news.
       const said = item.createdBy === 'user' ? str(item.text) : null;
@@ -440,13 +573,60 @@ export function readProgress(p: T3Progress, body: unknown, now: Date, since: Dat
           ].slice(-T3_PERSON_SAID_COUNT),
         };
     }
+    if (type === 'assistant_message' && text.trim()) {
+      const snippet = saidOf(text);
+      if (snippet) next = { ...next, said: snippet };
+    }
+    // Track live helpers from subagent timeline items.
+    if (type === 'subagent') {
+      const helper = helperOfSubagentItem(item, delegateTargets, at);
+      if (helper) next = { ...next, helpers: upsertHelper(next.helpers, helper) };
+    }
+    // Track edited files live before a pull request exists.
+    if (fresh) {
+      const edit = touchedFileOf(item, worktree);
+      if (edit) next = { ...next, touchedFiles: upsertTouchedFile(next.touchedFiles, edit) };
+    }
     // Any work at all starts with reading the code.
-    if (!next.stage && str(item.type) && str(item.type) !== 'user_message')
-      next = advance(next, 'reading', at);
+    if (!next.stage && type && type !== 'user_message') next = advance(next, 'reading', at);
     const stage = stageOfItem(item);
     if (stage) next = advance(next, stage, at);
     const tests = testOutcomeOf(item);
     if (tests) next = { ...next, tests };
+  }
+  // Merge live `pendingBackgroundTasks` from the thread descriptor (delegates and background shell commands).
+  const bg = list(thread.pendingBackgroundTasks).map(rec);
+  if (bg.length || next.helpers.some((h) => h.kind === 'shell' && h.state === 'working')) {
+    const activeIds = new Set<string>();
+    let helpers = next.helpers;
+    for (const task of bg) {
+      const id = str(task.childThreadId) ?? str(task.taskId);
+      const desc = str(task.description) ?? str(task.title);
+      if (!id || !desc) continue;
+      activeIds.add(id);
+      const kind = str(task.kind) === 'subagent' || str(task.childThreadId) ? 'subagent' : 'shell';
+      const existing = helpers.find((h) => h.id === id);
+      const target = delegateTargets.get(desc);
+      helpers = upsertHelper(helpers, {
+        id: id.slice(0, 300),
+        title: cut(desc, 160),
+        kind,
+        provider: existing?.provider ?? target?.provider ?? null,
+        model: existing?.model ?? target?.model ?? null,
+        state: 'working',
+        step: existing?.step ?? null,
+        since: existing?.since ?? target?.at ?? now.toISOString(),
+        endedAt: null,
+        url: existing?.url ?? null,
+      });
+    }
+    // A background shell task that dropped off `pendingBackgroundTasks` finished.
+    helpers = helpers.map((h) =>
+      h.kind === 'shell' && h.state === 'working' && !activeIds.has(h.id)
+        ? { ...h, state: 'done', endedAt: h.endedAt ?? now.toISOString() }
+        : h,
+    );
+    next = { ...next, helpers };
   }
   const pr = pullRequestOf(body);
   if (pr) {
@@ -454,9 +634,222 @@ export function readProgress(p: T3Progress, body: unknown, now: Date, since: Dat
     next = advance(next, 'pull_request', now.toISOString());
     if (pr.state === 'merged') next = advance(next, 'merged', now.toISOString());
   }
-  const branch = str(rec(rec(body).thread).branch)?.trim();
+  const branch = str(thread.branch)?.trim();
   if (branch && branch.length <= 255 && branch !== next.branch) next = { ...next, branch };
   return next;
+}
+
+/** Extracts title, provider and model from a `delegate_task` call item. */
+function delegateTargetOf(
+  text: string,
+): { title: string; provider: string | null; model: string | null } | null {
+  if (!/"toolName"\s*:\s*"[^"]*delegate_task"/.test(text)) return null;
+  const raw = /"title"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text)?.[1];
+  if (!raw) return null;
+  let title = raw;
+  try {
+    title = JSON.parse(`"${raw}"`) as string;
+  } catch {
+    // Escaped sequence cut in half: keep as-is.
+  }
+  const at = text.search(/"target"\s*:\s*\{/);
+  const target = at < 0 ? '' : text.slice(at, at + 400);
+  const field = (name: string) => new RegExp(`"${name}"\\s*:\\s*"([^"]+)"`).exec(target)?.[1] ?? null;
+  return {
+    title,
+    provider: field('providerInstanceId')?.slice(0, 40) ?? null,
+    model: field('model')?.slice(0, 80) ?? null,
+  };
+}
+
+function helperThreadIdOf(item: Record<string, unknown>): string | null {
+  const node = str(item.subagentId);
+  if (node?.startsWith('node:')) return `thread:${node.slice('node:'.length)}`;
+  if (node) return node;
+  const id = str(item.itemId);
+  if (id?.startsWith('turn-item:')) return `thread:${id.slice('turn-item:'.length)}`;
+  return id ?? null;
+}
+
+function helperStateOf(status: string | null): HandoffHelper['state'] {
+  if (status === 'completed') return 'done';
+  if (status === 'failed' || status === 'error' || status === 'rolled_back') return 'failed';
+  if (status === 'interrupted' || status === 'cancelled' || status === 'declined') return 'stopped';
+  return 'working';
+}
+
+function helperOfSubagentItem(
+  item: Record<string, unknown>,
+  targets: ReadonlyMap<string, { provider: string | null; model: string | null; at: string | null }>,
+  at: string,
+): HandoffHelper | null {
+  const id = helperThreadIdOf(item);
+  if (!id) return null;
+  const title = str(item.title)?.trim() || 'Helper';
+  const state = helperStateOf(str(item.status));
+  const target = targets.get(title);
+  const summary = state === 'done' ? saidOf(str(item.text) ?? '') : null;
+  return {
+    id: id.slice(0, 300),
+    title: cut(title, 160),
+    kind: 'subagent',
+    provider: target?.provider ?? null,
+    model: target?.model ?? null,
+    state,
+    step: summary ? cut(summary, 160) : null,
+    since: target?.at ?? at,
+    endedAt: state === 'working' ? null : at,
+    url: null,
+  };
+}
+
+/** Inserts or updates one helper, keeping working helpers first and capping at `HANDOFF_HELPERS_MAX`. */
+export function upsertHelper(helpers: readonly HandoffHelper[], next: HandoffHelper): HandoffHelper[] {
+  const out = [...helpers];
+  const at = out.findIndex((h) => h.id === next.id);
+  if (at >= 0) {
+    const prev = out[at] as HandoffHelper;
+    out[at] = {
+      ...prev,
+      ...next,
+      provider: next.provider ?? prev.provider,
+      model: next.model ?? prev.model,
+      step: next.step ?? prev.step,
+      since: prev.since ?? next.since,
+      endedAt: next.state === 'working' ? null : (next.endedAt ?? prev.endedAt),
+      url: next.url ?? prev.url,
+    };
+  } else {
+    out.push(next);
+  }
+  out.sort((a, b) => Number(a.state !== 'working') - Number(b.state !== 'working'));
+  return out.slice(0, HANDOFF_HELPERS_MAX);
+}
+
+/** Strips the thread's worktree root prefix from an absolute file path for clean display. */
+function cleanFilePath(raw: string, worktree: string | null): string | null {
+  const trimmed = raw.trim().replace(/^['"]|['"]$/g, '');
+  if (!trimmed || SCRATCH.test(trimmed)) return null;
+  let rel = trimmed;
+  if (worktree && rel.startsWith(`${worktree}/`)) rel = rel.slice(worktree.length + 1);
+  rel = rel.replace(/^\.\//, '');
+  if (!rel || rel.length > 300) return null;
+  return rel;
+}
+
+/** Extracts a touched file path (and approximate diff line counts when present) from one timeline item. */
+function touchedFileOf(
+  item: Record<string, unknown>,
+  worktree: string | null,
+): { path: string; additions: number | null; deletions: number | null } | null {
+  const type = str(item.type);
+  const text = str(item.text) ?? '';
+  if (type === 'file_change') {
+    const lines = text.split('\n');
+    const path = cleanFilePath(lines[0] ?? '', worktree);
+    if (!path) return null;
+    let add = 0;
+    let del = 0;
+    let sawDiff = false;
+    for (const line of lines.slice(1)) {
+      if (line.startsWith('+') && !line.startsWith('+++')) {
+        add++;
+        sawDiff = true;
+      } else if (line.startsWith('-') && !line.startsWith('---')) {
+        del++;
+        sawDiff = true;
+      }
+    }
+    return { path, additions: sawDiff ? add : null, deletions: sawDiff ? del : null };
+  }
+  if (type === 'command_execution') {
+    const file = shellWriteOf(commandOf(text));
+    const path = file ? cleanFilePath(file, worktree) : null;
+    return path ? { path, additions: null, deletions: null } : null;
+  }
+  if (type === 'dynamic_tool' || type === 'mcp_tool_call') {
+    const name = toolNameOf(text);
+    if (!EDIT_TOOLS.test(name)) return null;
+    const rawPath = /"(?:file_path|filePath|path|Path)"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(text)?.[1];
+    if (!rawPath) return null;
+    let decoded = rawPath;
+    try {
+      decoded = JSON.parse(`"${rawPath}"`) as string;
+    } catch {
+      // Keep raw.
+    }
+    const path = cleanFilePath(decoded, worktree);
+    if (!path) return null;
+    // If full JSON is present with old/new strings, compute exact line delta without guessing.
+    try {
+      const parsed = rec(JSON.parse(text));
+      const input = rec(parsed.input);
+      const oldStr = str(input.old_string) ?? str(input.Target);
+      const newStr =
+        str(input.new_string) ?? str(input.Replacement) ?? str(input.content) ?? str(input.Content);
+      if (oldStr !== null && newStr !== null) {
+        return {
+          path,
+          additions: newStr ? newStr.split('\n').length : 0,
+          deletions: oldStr ? oldStr.split('\n').length : 0,
+        };
+      }
+      if (newStr !== null && /^(write|write_file)$/i.test(name)) {
+        return { path, additions: newStr ? newStr.split('\n').length : 0, deletions: 0 };
+      }
+    } catch {
+      // Truncated JSON item: keep path with null diff counts.
+    }
+    return { path, additions: null, deletions: null };
+  }
+  return null;
+}
+
+function upsertTouchedFile(
+  files: readonly HandoffTouchedFile[],
+  edit: { path: string; additions: number | null; deletions: number | null },
+): HandoffTouchedFile[] {
+  const out = [...files];
+  const at = out.findIndex((f) => f.path === edit.path);
+  if (at >= 0) {
+    const prev = out[at] as HandoffTouchedFile;
+    out[at] = {
+      path: prev.path,
+      edits: prev.edits + 1,
+      additions: edit.additions !== null ? (prev.additions ?? 0) + edit.additions : prev.additions,
+      deletions: edit.deletions !== null ? (prev.deletions ?? 0) + edit.deletions : prev.deletions,
+    };
+  } else {
+    out.push({
+      path: cut(edit.path, 300),
+      edits: 1,
+      additions: edit.additions,
+      deletions: edit.deletions,
+    });
+  }
+  return out.slice(-HANDOFF_TOUCHED_FILES_MAX);
+}
+
+/** Queued follow-up messages from `t3_queue` (`action: 'list'`). */
+export function queuedOf(body: unknown): HandoffQueuedMessage[] {
+  const r = rec(body);
+  const raw = [r.items, r.queuedRuns, r.queue, r.messages].find(Array.isArray) as unknown[] | undefined;
+  if (!raw) return [];
+  return raw
+    .map(rec)
+    .flatMap((q): HandoffQueuedMessage[] => {
+      const id = str(q.queuedRunId) ?? str(q.runId) ?? str(q.id);
+      const text = str(q.text) ?? str(q.message) ?? str(q.preview);
+      if (!id || !text?.trim()) return [];
+      return [
+        {
+          id: id.slice(0, 300),
+          text: cut(text.replace(/\s+/g, ' ').trim(), 500),
+          at: isoOf(q.createdAt) ?? isoOf(q.queuedAt) ?? isoOf(q.requestedAt),
+        },
+      ];
+    })
+    .slice(0, HANDOFF_QUEUE_MAX);
 }
 
 /**
@@ -657,11 +1050,10 @@ export function githubDue(p: T3Progress, now: Date): boolean {
 /** The longest question id the job shows (the apps' contract); a longer one is cut, and `checkedAnswers` finds it. */
 export const HANDOFF_QUESTION_ID_MAX = 200;
 
-/** The first question of a request T3 Code waits on, as the job shows it. */
-export function questionOf(request: T3Request | null): HandoffQuestion | null {
-  const q = request?.questions[0];
-  if (!request || !q) return null;
-  return {
+/** Every question of a request T3 Code waits on, as the job shows them. */
+export function questionsOf(request: T3Request | null): HandoffQuestion[] {
+  if (!request?.questions.length) return [];
+  return request.questions.slice(0, HANDOFF_QUESTIONS_MAX).map((q) => ({
     requestId: request.requestId.slice(0, 2000),
     questionId: q.id.slice(0, HANDOFF_QUESTION_ID_MAX),
     text: cut(q.question, 300),
@@ -670,7 +1062,12 @@ export function questionOf(request: T3Request | null): HandoffQuestion | null {
       description: o.description ? cut(o.description, 300) : null,
     })),
     multiSelect: q.multiSelect,
-  };
+  }));
+}
+
+/** The first question of a request T3 Code waits on, as the job shows it. */
+export function questionOf(request: T3Request | null): HandoffQuestion | null {
+  return questionsOf(request)[0] ?? null;
 }
 
 /** The first sentence of the job's last answer, without its markdown. */
@@ -726,9 +1123,26 @@ export function progressParts(
   ended: 'completed' | 'failed' | 'stopped' | null,
 ): Pick<
   Handoff,
-  'stage' | 'stages' | 'plan' | 'changes' | 'checks' | 'question' | 'pullRequest' | 'receipt' | 'answer'
+  | 'stage'
+  | 'stages'
+  | 'plan'
+  | 'changes'
+  | 'checks'
+  | 'question'
+  | 'questions'
+  | 'pullRequest'
+  | 'receipt'
+  | 'answer'
+  | 'project'
+  | 'branch'
+  | 'said'
+  | 'helpers'
+  | 'touchedFiles'
+  | 'queued'
+  | 'previews'
 > {
   const checks = p.github?.checks;
+  const questions = p.questions.length ? p.questions : p.question ? [p.question] : [];
   return {
     stage: ended === 'failed' || ended === 'stopped' ? ended : p.stage,
     stages: p.stages,
@@ -736,11 +1150,19 @@ export function progressParts(
     changes: p.github?.changes ?? null,
     checks: checks?.length ? { runs: checks, failing: p.failing?.name ?? null, attempts: p.attempts } : null,
     question: p.question,
+    questions,
     pullRequest: p.pullRequest
       ? { number: p.pullRequest.number, url: p.pullRequest.url, state: p.pullRequest.state }
       : null,
     receipt: ended ? p.receipt : null,
     // The answer of the run that ended; while a new run works there is none to read yet.
     answer: ended ? p.answer : null,
+    project: p.project,
+    branch: p.branch,
+    said: ended ? null : p.said,
+    helpers: p.helpers,
+    touchedFiles: p.touchedFiles,
+    queued: ended ? [] : p.queued,
+    previews: p.previews,
   };
 }

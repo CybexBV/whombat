@@ -88,6 +88,7 @@ export const PROJECTS = splitPairs({
   'project.step.landing': ['Landing', 'Wordt binnengehaald'],
   'project.step.inBeta': ['In Beta', 'In Beta'],
   'project.step.done': ['Done', 'Klaar'],
+  'project.step.paused': ['Paused', 'Gepauzeerd'],
   'project.step.stopped': ['Stopped', 'Gestopt'],
   'project.step.cancelled': ['Cancelled', 'Geannuleerd'],
   'project.phase.building': ['Building', 'Wordt gebouwd'],

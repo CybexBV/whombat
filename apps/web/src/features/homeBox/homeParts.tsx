@@ -29,6 +29,7 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { TimeChart, type TimeSeries } from '../../components/charts';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useHomeBase } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 
 export type HomeView =
@@ -52,8 +53,24 @@ export interface HomeSearch extends HomeDevicesSearch {
 
 export type Words = ReturnType<typeof homeBoxWords>;
 
-/** The address of a page of Home, for links. */
-export function homePath(target: HomeTarget): { to: string; params?: Record<string, string> } {
+/**
+ * The address of a page of Home, for links: under `/home` on a Whombat's own Home, under `/homebox/<key>` in a shared
+ * Home box (`base`, its pages' start).
+ */
+export function homePath(
+  target: HomeTarget,
+  base = '/home',
+): { to: string; params?: Record<string, string> } {
+  if (base !== '/home') {
+    switch (target.kind) {
+      case 'tab':
+        return { to: target.tab === 'rooms' ? base : `${base}/${target.tab}` };
+      case 'room':
+        return { to: `${base}/rooms/${encodeURIComponent(target.room)}` };
+      case 'device':
+        return { to: `${base}/devices/${encodeURIComponent(target.device)}` };
+    }
+  }
   switch (target.kind) {
     case 'tab':
       return target.tab === 'rooms' ? { to: '/home' } : { to: '/home/$tab', params: { tab: target.tab } };
@@ -77,7 +94,7 @@ export function HomeLink({
   'aria-current'?: 'page';
   'aria-label'?: string;
 }) {
-  const { to, params } = homePath(target);
+  const { to, params } = homePath(target, useHomeBase());
   return (
     // Only the page itself is current: Rooms (`/home`) isn't marked on the pages under it.
     <Link

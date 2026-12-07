@@ -172,6 +172,13 @@ describe('what Whombat booked a tax payment as', () => {
     );
   });
 
+  it('names a salary for the accountant by its month, and an own transfer as one', () => {
+    expect(sureBookedWords({ answer: 'for_accountant', tax: 'net_salary', period: '2026-06' }, words)).toBe(
+      w.t('fin.pr.sure.netSalaryAccountant', { period: 'p:2026-06' }),
+    );
+    expect(sureBookedWords({ answer: 'own_transfer' }, words)).toBe(w.t('fin.pr.sure.ownTransfer'));
+  });
+
   it('names four weeks as a period of its year', () => {
     expect(sureBookedWords({ answer: 'for_accountant', tax: 'payroll_tax', period: '2026-P03' }, words)).toBe(
       w.t('fin.pr.sure.payrollTaxAccountant', { period: w.t('fin.sure.fourWeeks', { n: 3, year: '2026' }) }),

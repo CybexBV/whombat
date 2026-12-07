@@ -17,6 +17,8 @@ import {
   progressOf,
   progressParts,
   questionOf,
+  questionsOf,
+  queuedOf,
   readProgress,
   readSaid,
   receiptOf,
@@ -553,8 +555,114 @@ describe('what a lead thread says while it works', () => {
     expect(saidOf('The **route** test found `four` places. They now refuse strangers first.')).toBe(
       'The route test found four places. They now refuse strangers first.',
     );
-    const long = saidOf(`${'word '.repeat(60)}end.`);
-    expect(long?.length).toBeLessThanOrEqual(200);
+    const long = `${'word '.repeat(60)}end.`;
+    expect(saidOf(long)?.length).toBeLessThanOrEqual(200);
     expect(saidOf('   ')).toBeNull();
+  });
+});
+
+describe('live helpers, pre-PR touched files, queue and multi-question parsing', () => {
+  it('tracks live helpers from subagent items, delegate_task calls and pendingBackgroundTasks', () => {
+    const body = {
+      thread: {
+        branch: 'feat/handoff-card',
+        pendingBackgroundTasks: [
+          { taskId: 'bg-1', title: 'Run Playwright checks', state: 'running', startedAt: at(-2) },
+        ],
+      },
+      items: [
+        {
+          itemId: 'i1',
+          type: 'dynamic_tool',
+          status: 'completed',
+          text: JSON.stringify({
+            toolName: 'mcp__t3-code__delegate_task',
+            input: {
+              title: 'Web card UI',
+              role: 'implementation',
+              target: { providerInstanceId: 'claudeAgent', model: 'claude-opus-5-5' },
+            },
+          }),
+          updatedAt: at(-4),
+        },
+        {
+          itemId: 'turn-item:delegated-task:1',
+          subagentId: 'node:delegated-task:1',
+          type: 'subagent',
+          status: 'running',
+          title: 'Web card UI',
+          text: '',
+          updatedAt: at(-3),
+        },
+        {
+          itemId: 'i3',
+          type: 'file_change',
+          status: 'completed',
+          text: 'apps/web/src/Handoff.tsx\n--- a/Handoff.tsx\n+++ b/Handoff.tsx\n+line 1\n+line 2\n-old 1',
+        },
+        {
+          itemId: 'i4',
+          type: 'assistant_message',
+          status: 'completed',
+          text: 'Rebuilt the live handoff card layout.',
+        },
+      ],
+    };
+    const p = readProgress(fresh(), body, now, new Date(at(-5)));
+    expect(p.branch).toBe('feat/handoff-card');
+    expect(p.said).toBe('Rebuilt the live handoff card layout.');
+    expect(p.touchedFiles).toEqual([
+      { path: 'apps/web/src/Handoff.tsx', additions: 2, deletions: 1, edits: 1 },
+    ]);
+    expect(p.helpers).toHaveLength(2);
+    expect(p.helpers[0]).toMatchObject({
+      id: 'thread:delegated-task:1',
+      title: 'Web card UI',
+      kind: 'subagent',
+      state: 'working',
+      provider: 'claudeAgent',
+      model: 'claude-opus-5-5',
+    });
+    expect(p.helpers[1]).toMatchObject({
+      id: 'bg-1',
+      title: 'Run Playwright checks',
+      kind: 'shell',
+      state: 'working',
+    });
+  });
+
+  it('parses queued messages and multiple questions from a single request', () => {
+    expect(
+      queuedOf({
+        items: [
+          { queuedRunId: 'q-1', text: 'Also check dark mode', createdAt: at(-1) },
+          { id: 'q-2', message: 'Add a screenshot test', queuedAt: at(0) },
+        ],
+      }),
+    ).toEqual([
+      { id: 'q-1', text: 'Also check dark mode', at: at(-1) },
+      { id: 'q-2', text: 'Add a screenshot test', at: at(0) },
+    ]);
+
+    const qs = questionsOf({
+      threadId: 'mcp:t',
+      requestId: 'req-multi',
+      questions: [
+        {
+          id: 'q1',
+          question: 'Which layout?',
+          options: [{ label: 'Card', description: null }],
+          multiSelect: false,
+        },
+        { id: 'q2', question: 'Any extras?', options: [], multiSelect: false },
+      ],
+    });
+    expect(qs).toHaveLength(2);
+    expect(qs[1]).toMatchObject({
+      requestId: 'req-multi',
+      questionId: 'q2',
+      text: 'Any extras?',
+      options: [],
+    });
   });
 });

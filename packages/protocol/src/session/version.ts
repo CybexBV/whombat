@@ -240,6 +240,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`sure`), and a draft's `answer` origin says so (`bookedBy`). Below it those bookings are left out of the list and the
  * count.
  *
+ * Minor 118 (`FINANCE_SALARY_TRANSFER_SURE_MINOR`) is a net salary for the accountant and an own transfer with an account
+ * outside Finance as sure answers: To do's `sureAnswer` `for_accountant` / `decide_later` with `tax: 'net_salary'` and
+ * its month, and `own_transfer`; the same as `sure` on what Whombat booked by itself. Below it To do leaves them out and
+ * a booking lists without `sure`.
+ *
+ * Minor 119 (`PICNIC_CARDS_MINOR`) adds interactive Picnic product cards in Chat (`GuideOption.image`/`right`,
+ * `GuideChoicesBlock.defaultSelected`, `GuideCard.picnicCart`, up to 16 options) and signed Picnic product photos.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -277,8 +285,11 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 115 adds payroll tax for the accountant as a sure answer (`FINANCE_PAYROLL_TAX_SURE_MINOR`).
 // Minor 116 adds the tax payments Finance books by itself on their sure answer (`FINANCE_SURE_TAXES_MINOR`).
 // Minor 117 adds Picnic (Beta) and account+2FA Sign in again on `connections.setSecret` (`PICNIC_MINOR`).
+// Minor 118 adds net salaries for the accountant and own transfers as sure answers (`FINANCE_SALARY_TRANSFER_SURE_MINOR`).
+// Minor 119 adds interactive Picnic product cards with product photos in Chat (`PICNIC_CARDS_MINOR`).
+// Minor 120 adds Home API 2 on Whombat: its own Home calls, sealed tunnels and per-person links (`HOME_V2_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 117 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 120 };
 
 /**
  * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
@@ -313,6 +324,21 @@ export const FINANCE_SURE_TAXES_MINOR = 116;
 export const PICNIC_MINOR = 117;
 
 /**
+ * Session protocol minor (major 5) for interactive Picnic product cards in Chat (`GuideOption.image`/`right`,
+ * `GuideChoicesBlock.defaultSelected`, `GuideCard.picnicCart`, up to 16 choices) and signed Picnic product thumbnails.
+ */
+export const PICNIC_CARDS_MINOR = 119;
+
+/**
+ * Session protocol minor (major 5) whose apps read two more sure answers, which Whombat also books by itself: a net
+ * salary where no payroll runs in Whombat, for the accountant (`sureAnswer` `for_accountant` / `decide_later` with
+ * `tax: 'net_salary'` and its month), and money between the business and an account of its own outside Finance
+ * (`own_transfer`). To do carries them, and `finance.bankRuleBooked` names them in `sure`. Below it To do leaves such a
+ * line's sure answer out, and a booking of one lists without `sure` (its `answer` still names it).
+ */
+export const FINANCE_SALARY_TRANSFER_SURE_MINOR = 118;
+
+/**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's
  * `payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales` and `bank.otherCurrencies`, *Keep aside*'s rough
  * tax `estimate` (included in `setAside.amount` here and omitted below), and `readiness` on `finance.vatFiling`. Below
@@ -339,6 +365,15 @@ export const HOME_SCREENS_MINOR = 105;
  * Whombat Home's Bring in reads (docs/decisions/home.md). An app offers the upload only to a box at this minor or later.
  */
 export const HOME_IMPORT_UPLOAD_MINOR = 106;
+
+/**
+ * Session protocol minor (major 5) whose box speaks Home API 2 (docs/decisions/home.md): `homeBox.call` at `api.major`
+ * 2 answers the Whombat's own calls (its person's links, the Home boxes waiting on its network, sealed tunnels, the
+ * backups it keeps), a tunnel's sealed pieces go on `homebox:<tunnel>` to the session that opened it, and its links'
+ * changes on its owner's `me:` topic. The apps reach a Home box through a Whombat only from this minor; an older box
+ * speaks 1.x, which a Home box at 2 refuses, so the apps say that Whombat must update.
+ */
+export const HOME_V2_MINOR = 120;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral

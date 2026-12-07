@@ -19,6 +19,7 @@ import { useToast } from '../../components/Toast';
 import type { FinanceFormat } from './format';
 import { refusalKey } from './model';
 import { fin, useRefusalWords } from './parts';
+import { SUSPENSE_SURE_KEY } from './paymentRulesModel';
 
 const f = api.finance;
 
@@ -77,10 +78,13 @@ export function sureAnswerLabel(sure: FinanceSureAnswer, words: SureWords): stri
       return t('fin.sure.vpb', { period: sure.fiscalYear.from.slice(0, 4) });
     case 'for_accountant':
     case 'decide_later':
-      // A tax the accountant books: dividend tax, or payroll tax no payroll run covers.
-      return t(`fin.sure.${sure.tax === 'payroll_tax' ? 'payrollTax' : 'dividend'}.${sure.answer}`, {
+      // What the accountant books: dividend tax, or payroll tax or a salary no payroll run in Whombat covers.
+      return t(`fin.sure.${SUSPENSE_SURE_KEY[sure.tax]}.${sure.answer}`, {
         period: surePeriod(sure.period, words),
       });
+    case 'own_transfer':
+      // The menu's own words for it.
+      return t('fin.ans.own_transfer');
   }
 }
 

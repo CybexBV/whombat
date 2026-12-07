@@ -18,6 +18,7 @@ import {
 import { useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
+import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n, useMobileT } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -55,6 +56,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
   const bottomRoom = useBottomRoom();
   const o = useHomeOptions();
   const here = useHomeHere();
+  const inBox = useHomeBoxScope();
   useHomeLive(here);
   const box = here.box;
   const device = useHomeDevice(here.api, route.params.device, box !== null);
@@ -130,7 +132,14 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 header={homeHeaderView(box, null, o)}
               />
             </View>
-            <HomePauseCard card={card} onSettings={() => navigation.navigate('SettingsHomeBox')} />
+            <HomePauseCard
+              card={card}
+              onSettings={() =>
+                inBox
+                  ? navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })
+                  : navigation.navigate('SettingsHomeBox')
+              }
+            />
             <HomeUnreachableLine box={box} o={o} />
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
             {view.setItHere ? (

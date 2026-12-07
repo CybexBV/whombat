@@ -5,6 +5,28 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- Paused projects no longer show as working in Chat or on Home, and a project pull request with merge conflicts now
+  sends the builder to resolve them straight away instead of waiting three hours for checks that cannot run.
+- Share your Whombat Home with your household: everyone joins the Home box from their own phone, browser or Whombat,
+  finds it once in the name menu with a house, and the owner looks after who's on it in People.
+- Add a box is one place for both: a new Whombat, or a Whombat Home you join with the six letters on its screen.
+- Renaming your Whombat after its address moved keeps the previous address working for 30 days, and if the phone app can’t reach a renamed Whombat it offers Check address to reconnect with your passkey.
+- When Finance asks what a payment to a company was for, its cost comes first with Whombat’s guess of what it is, such
+  as hosting and domains for a domain registrar.
+- When Dusty asks you something about your books in Chat, it shows the question as a card with the invoices or
+  payments it is about, each opening with one tap, and you answer with the same buttons as in Finance’s To do.
+- When Dusty asks about your invoices in Chat, it says which ones: who they’re from, what for, their dates and amounts,
+  and why it thinks so, one question at a time.
+- Picnic product photos now render on a crisp white square background so transparent product cutouts stay bright and uncropped in dark mode across Chat cards and the Picnic page.
+- Coding jobs handed to T3 Code now appear as one live card in Chat on web and mobile, showing what T3 Code and its
+  helpers are doing, files edited so far, queued follow-ups you can send now, edit or cancel, live activity away from
+  home, plan approval, model switching, file attachments and a quiet Stop button.
+- When you go through Finance’s To do with Dusty, your answers are saved as soon as you give them: no card to approve
+  afterwards, and one message with the next questions.
+- Picnic in Chat now shows interactive product cards with real product photos, offer badges and one-tap Add selected to cart — and matching this week’s offers against your usuals and past orders runs in one quick step.
+- Picnic’s page now shows product photos and +1/−1/Swap buttons on your cart, an “Offers on your usuals” shelf with one-tap Add, a Delivery slots tab to pick a window, and live delivery ETA when your driver is on the way.
+- When your accountant does the payroll, Finance books salaries for your accountant by itself, and money between your
+  business and its own savings or investment account books itself too.
 - A subscription paid by card now pairs with its invoice by itself, also when the card's shop name fits two companies
   of the same brand.
 - Connect your Picnic supermarket account (Beta, in the Netherlands, Germany and France): sign in with your email,

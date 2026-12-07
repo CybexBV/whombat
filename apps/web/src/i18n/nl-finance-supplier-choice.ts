@@ -13,7 +13,7 @@ export const NL_FINANCE_SUPPLIER_CHOICE = {
   'fin.sup.paymentsWait': { one: '1 betaling wacht hierop', other: '{n} betalingen wachten hierop' },
   'fin.sup.ask': 'Waar is dit voor?',
   'fin.sup.c.software': 'Software',
-  'fin.sup.c.hosting': 'Hosting',
+  'fin.sup.c.hosting': 'Hosting en domeinen',
   'fin.sup.c.phone_internet': 'Telefoon en internet',
   'fin.sup.c.accountant': 'Accountant',
   'fin.sup.c.energy': 'Energie',

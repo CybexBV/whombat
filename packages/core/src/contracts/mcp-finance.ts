@@ -8,7 +8,7 @@
  * `finance_propose`) change only drafts and a dossier's fields, marked as the assistant's, with no card. Acts (posting,
  * rejecting, routing, a dossier's or a bank line's action, a reversal, explaining a difference and Finance's settings)
  * always put a card in front of the owner with exactly what would happen; only their yes runs it. Each runs the same
- * command the owner's own tap runs. The assistant's help with To do (two short reads, many answers on one card, a file
+ * command the owner's own tap runs. The assistant's help with To do (two short reads, saving the owner's answers, a file
  * from the owner's Chat) is in `./mcp-finance-help`.
  */
 import { z } from 'zod';
@@ -648,7 +648,8 @@ export const FINANCE_MCP_TOOLS = {
     input: FinanceSettingsToolInput,
     output: commitOutcome({ administrationId: FinanceAdministrationId.nullable() }),
   }),
-  // The short reads, many answers on one card and a file from the owner's Chat (`./mcp-finance-help`).
+  // The short reads, the owner's answers saved at once, a file from the owner's Chat and To do's questions shown there as
+  // cards (`./mcp-finance-help`).
   ...FINANCE_HELP_MCP_TOOLS,
 } as const;
 

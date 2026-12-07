@@ -8,7 +8,12 @@
  * - dividend tax for the accountant;
  * - not *Decide later* (a business that keeps its own books), nor in a closed month;
  * - corporate tax that waited before the update, through the hourly catch-up;
- * - *Undo* takes it back on its own day, and the catch-up leaves that payment to the owner from then on.
+ * - *Undo* takes it back on its own day, and the catch-up leaves that payment to the owner from then on;
+ * - a salary where no payroll runs in Whombat, for the accountant by its month, while a business that runs its payroll
+ *   here, *Decide later* and a party that sends the business invoices leave it to the owner;
+ * - money between the business and its own account outside Finance (its own name with its legal form, a bank's savings
+ *   product), as an own transfer, *Between my own accounts* first in the menu once taken back;
+ * - an app below the salary and transfer minor reads no such sure answer, and the booking without it.
  * Needs Postgres: the answers read the business's chart, VAT periods, payroll entries and closed months, and book
  * through the ledger, the write lock and matching's own transaction.
  */
@@ -18,10 +23,10 @@ import {
   DUTCH_TAX_OFFICE_IBANS,
   proposalLine,
 } from '@whombat/core/finance';
-import { FINANCE_SURE_TAXES_MINOR } from '@whombat/protocol/session';
+import { FINANCE_SALARY_TRANSFER_SURE_MINOR, FINANCE_SURE_TAXES_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeBankLines, financeProposals } from '../../db/schema/index';
+import { financeBankAccounts, financeBankLines, financeProposals } from '../../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
@@ -33,7 +38,8 @@ const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
 const { db, key, apiCall } = kit;
 
-const MINOR = FINANCE_SURE_TAXES_MINOR;
+const MINOR = FINANCE_SALARY_TRANSFER_SURE_MINOR;
+const SURE_TAXES = FINANCE_SURE_TAXES_MINOR;
 const TAX = DUTCH_TAX_OFFICE_IBANS[0] as string;
 const DIVIDEND = DUTCH_DIVIDEND_TAX_IBANS[0] as string;
 
@@ -166,7 +172,7 @@ describe('a tax payment whose answer is certain books itself', () => {
     expect((await apiCall('finance.todo', query, MINOR)).ruleBooked).toMatchObject({ count: 1, sure: 1 });
 
     // An app from before the sure taxes reads neither, and the draft as the owner's own answer.
-    const older = MINOR - 1;
+    const older = SURE_TAXES - 1;
     expect((await booked(biz.adminId, older)).some((b) => b.proposalId === proposal?.id)).toBe(false);
     expect((await apiCall('finance.todo', query, older)).ruleBooked ?? null).toBeNull();
     const asOlder = await apiCall(
@@ -300,5 +306,192 @@ describe('a tax payment whose answer is certain books itself', () => {
       (i) => i.bankLine?.id === id,
     );
     expect(row?.sureAnswer).toMatchObject({ answer: 'vpb' });
+  });
+});
+
+/** A payment of someone else's, stored as a statement stores it and handed to matching. */
+async function paidTo(
+  biz: Biz,
+  amount: number,
+  bookingDate: string,
+  party: { name: string; iban: string | null },
+  description: string,
+) {
+  const id = await kit.seedBankLine({
+    ...biz,
+    amount,
+    bookingDate,
+    counterpartyName: party.name,
+    counterpartyIban: party.iban,
+    description,
+  });
+  await match(id);
+  return id;
+}
+
+type Row = { bankLine?: { id: string } | null; sureAnswer?: unknown };
+
+/** A line's row in To do, as an app of `minor` reads it. */
+async function todoRow(adminId: string, id: string, minor = MINOR) {
+  const todo = await apiCall('finance.todo', { query: { administrationId: adminId, limit: 50 } }, minor);
+  return (todo.items as Row[]).find((i) => i.bankLine?.id === id);
+}
+
+/** Books a payroll run for May with a little payroll tax, as a business that runs its payroll here does. */
+async function mayRun(adminId: string) {
+  const created = await t.commit(IDS.mara, financeCreateProposal, {
+    administrationId: adminId,
+    kind: 'payroll',
+    entryDate: '2026-05-31',
+    description: 'Payroll run 2026-05',
+    lines: [
+      proposalLine('4000', 10_000, { description: 'Wages', vatCode: 'none' }),
+      proposalLine('1760', -10_000, { description: 'Payroll tax', vatCode: 'none' }),
+    ],
+  });
+  if (created.status !== 'ok') throw new Error(created.status);
+  const run = await t.commit(IDS.mara, financeApproveProposal, {
+    proposalId: created.result.id,
+    expectedVersion: created.result.version,
+    idempotencyKey: key(),
+  });
+  expect(run.status).toBe('ok');
+}
+
+const SAM = { name: 'Sam Jansen', iban: 'NL20INGB0001234567' };
+
+describe('a salary no payroll run covers', () => {
+  it('books itself for the accountant by its month where no payroll runs in Whombat', async () => {
+    const biz = await business('Sure Salary');
+    const id = await paidTo(biz, -320_000, '2026-06-25', SAM, 'Salaris Juni 2026');
+
+    const { line, proposal } = await lineNow(id);
+    expect(line.status).toBe('booked');
+    expect(proposal).toMatchObject({
+      status: 'posted',
+      madeBy: 'rule',
+      description: 'Net salary · 2026-06',
+      origin: { kind: 'answer', answer: 'for_accountant', bookedBy: 'whombat' },
+    });
+    const listed = (await booked(biz.adminId)).find((b) => b.proposalId === proposal?.id);
+    expect(listed?.sure).toEqual({ answer: 'for_accountant', tax: 'net_salary', period: '2026-06' });
+    // An app from before reads the booking by its answer alone.
+    const older = (await booked(biz.adminId, MINOR - 1)).find((b) => b.proposalId === proposal?.id);
+    expect(older).toMatchObject({ answer: { answer: 'for_accountant' } });
+    expect(older).not.toHaveProperty('sure');
+  });
+
+  it('stays a question where payroll runs in Whombat', async () => {
+    const biz = await business('Salary With Runs');
+    await mayRun(biz.adminId);
+    const id = await paidTo(biz, -320_000, '2026-06-25', SAM, 'Salaris Juni 2026');
+    expect((await lineNow(id)).line.status).toBe('new');
+    expect(await todoRow(biz.adminId, id)).not.toHaveProperty('sureAnswer');
+  });
+
+  it('waits for the press with Decide later, read only from the minor', async () => {
+    const biz = await business('Salary Own Books', { officialFiler: 'whombat' });
+    const id = await paidTo(biz, -320_000, '2026-06-25', SAM, 'Salaris Juni 2026');
+    await bookSureEverywhere(t.services, TEST_BURROW_ID);
+    expect((await lineNow(id)).line.status).toBe('new');
+    expect((await todoRow(biz.adminId, id))?.sureAnswer).toEqual({
+      answer: 'decide_later',
+      tax: 'net_salary',
+      period: '2026-06',
+    });
+    // An older app reads no sure answer there rather than one it can't.
+    const older = await todoRow(biz.adminId, id, MINOR - 1);
+    expect(older).toBeDefined();
+    expect(older).not.toHaveProperty('sureAnswer');
+  });
+
+  it('never books a salary to a party that sends the business invoices', async () => {
+    const biz = await business('Salary Supplier');
+    const party = await kit.seedParty(biz.adminId, 'Sam Jansen', { accountCode: '4220', vatCode: 'nl_high' });
+    await kit.seedDossier({
+      adminId: biz.adminId,
+      counterpartyId: party,
+      issueDate: '2026-05-10',
+      invoiceNumber: 'SJ-0510',
+      net: 100_000,
+      vat: 21_000,
+      vatRate: '21',
+      supplierName: 'Sam Jansen',
+    });
+    const id = await paidTo(biz, -320_000, '2026-06-25', SAM, 'Salaris Juni 2026');
+    await bookSureEverywhere(t.services, TEST_BURROW_ID);
+    expect((await lineNow(id)).line.status).toBe('new');
+  });
+});
+
+describe('money with the business’s own account outside Finance', () => {
+  it('books a deposit from its own name as an own transfer, whatever its words say', async () => {
+    const biz = await business('Own Name');
+    // Its investment account isn't in Finance; the bank names it by the business's legal name, without an account.
+    const id = await paidTo(biz, 4_000_000, '2026-08-18', { name: 'Own Name B.V.', iban: null }, 'Dividend');
+
+    const { line, proposal } = await lineNow(id);
+    expect(line.status).toBe('booked');
+    expect(proposal).toMatchObject({
+      status: 'posted',
+      madeBy: 'rule',
+      origin: { kind: 'answer', answer: 'own_transfer', bookedBy: 'whombat' },
+    });
+    const listed = (await booked(biz.adminId)).find((b) => b.proposalId === proposal?.id);
+    expect(listed).toMatchObject({ sure: { answer: 'own_transfer' }, answer: { answer: 'own_transfer' } });
+    const older = (await booked(biz.adminId, MINOR - 1)).find((b) => b.proposalId === proposal?.id);
+    expect(older).toMatchObject({ answer: { answer: 'own_transfer' } });
+    expect(older).not.toHaveProperty('sure');
+
+    // Taken back, it waits with its answer first, for the owner alone.
+    const undo = await apiCall(
+      'finance.bankRuleUndo',
+      { params: { proposalId: proposal?.id as string }, body: { idempotencyKey: key() } },
+      MINOR,
+    );
+    expect(undo.bankLine).toMatchObject({ id, status: 'new' });
+    await bookSureEverywhere(t.services, TEST_BURROW_ID);
+    expect((await lineNow(id)).line.status).toBe('new');
+    expect((await todoRow(biz.adminId, id))?.sureAnswer).toEqual({ answer: 'own_transfer' });
+    expect(await todoRow(biz.adminId, id, MINOR - 1)).not.toHaveProperty('sureAnswer');
+    const menu = await apiCall('finance.bankAnswers', { params: { bankLineId: id } }, MINOR);
+    expect(menu.choices[0]?.answer).toBe('own_transfer');
+  });
+
+  it('books money to a bank’s savings product without an account number, through the catch-up', async () => {
+    const biz = await business('Own Savings');
+    const savings = { name: 'Zakelijke Oranje Spaarrekening', iban: null };
+    const id = await kit.seedBankLine({
+      ...biz,
+      amount: -2_500_000,
+      bookingDate: '2026-09-01',
+      counterpartyName: savings.name,
+      counterpartyIban: savings.iban,
+      description: 'Naar spaarrekening',
+    });
+    await bookSureEverywhere(t.services, TEST_BURROW_ID);
+    const { line, proposal } = await lineNow(id);
+    expect(line.status).toBe('booked');
+    expect(proposal?.origin).toMatchObject({ answer: 'own_transfer', bookedBy: 'whombat' });
+  });
+
+  it('leaves money with another business on this Whombat, or under another legal form, to the owner', async () => {
+    const biz = await business('Two Forms');
+    const other = await business('Two Forms Holding');
+    const [otherAccount] = await db()
+      .select({ iban: financeBankAccounts.iban })
+      .from(financeBankAccounts)
+      .where(eq(financeBankAccounts.id, other.bankAccountId));
+    const holding = await paidTo(
+      biz,
+      -500_000,
+      '2026-09-02',
+      { name: 'Two Forms B.V.', iban: otherAccount?.iban ?? null },
+      'Lening',
+    );
+    const cv = await paidTo(biz, -500_000, '2026-09-03', { name: 'Two Forms C.V.', iban: null }, 'Lening');
+    await bookSureEverywhere(t.services, TEST_BURROW_ID);
+    expect((await lineNow(holding)).line.status).toBe('new');
+    expect((await lineNow(cv)).line.status).toBe('new');
   });
 });

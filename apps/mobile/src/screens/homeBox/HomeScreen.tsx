@@ -16,17 +16,20 @@ import {
   homeTabsView,
 } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
+import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import { QUERY_ROOT } from '@whombat/client/query';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { homeTabOf } from '../../data/homeSection';
-import { useIsOwner } from '../../data/role';
+import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
+import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n, useMobileT } from '../../i18n';
-import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
+import { useHomeHere, useHomeLive, useHomeMaySetUp } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
+import { Settings as SettingsIcon } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
@@ -45,6 +48,7 @@ import {
 } from './parts';
 import { RoomsTab } from './RoomsTab';
 
+/** Home on this Whombat, or a Home box's own Home page (`HomeBox`, inside its `HomeBoxScope`). */
 type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
 
 export function HomeScreen({ navigation, route }: Props) {
@@ -55,7 +59,10 @@ export function HomeScreen({ navigation, route }: Props) {
   const bottomRoom = useBottomRoom();
   const qc = useQueryClient();
   const o = useHomeOptions();
-  const owner = useIsOwner();
+  const owner = useHomeMaySetUp();
+  const inBox = useHomeBoxScope();
+  // Pages opened from a Home box's own pages stay that Home box's.
+  const boxParam = inBox ? { homeBox: inBox.box } : {};
   const here = useHomeHere();
   useHomeLive(here);
   const box = here.box;
@@ -76,8 +83,8 @@ export function HomeScreen({ navigation, route }: Props) {
         : w.section.backToHome;
   const open = (to: HomeTarget) => {
     if (to.kind === 'tab') navigation.setParams({ tab: to.tab });
-    else if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back });
-    else navigation.push('HomeDevice', { device: to.device, back });
+    else if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back, ...boxParam });
+    else navigation.push('HomeDevice', { device: to.device, back, ...boxParam });
   };
   const refresh = async () => {
     setRefreshing(true);
@@ -93,7 +100,16 @@ export function HomeScreen({ navigation, route }: Props) {
       <BackBar
         label={route.params?.back ?? t('managed.back')}
         onPress={goBack}
-        right={<PlacesButton current="home" here={w.section.placeName} />}
+        right={
+          inBox ? (
+            <HomeBoxSettingsButton
+              label={homeBoxAppWords(rawLocale).session.settings}
+              onPress={() => navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })}
+            />
+          ) : (
+            <PlacesButton current="home" here={w.section.placeName} />
+          )
+        }
       />
       <ScrollView
         style={{ flex: 1 }}
@@ -116,9 +132,10 @@ export function HomeScreen({ navigation, route }: Props) {
         }
       >
         <View>
-          <HomeTitle title={w.section.placeName} />
-          {box ? <HomeSubLine header={homeHeaderView(box, overview.data, o)} showState /> : null}
+          <HomeTitle title={inBox ? inBox.name : w.section.placeName} />
+          {box && !inBox ? <HomeSubLine header={homeHeaderView(box, overview.data, o)} showState /> : null}
         </View>
+        {inBox ? <HomeConnectionLine here={inBox} /> : null}
         {box ? (
           <>
             <HomeTabsRow
@@ -127,14 +144,23 @@ export function HomeScreen({ navigation, route }: Props) {
               label={w.tabs.label}
               onPick={(id) => navigation.setParams({ tab: id })}
             />
-            <HomePauseCard card={card} onSettings={() => navigation.navigate('SettingsHomeBox')} />
-            <HomeUnreachableLine box={box} o={o} />
+            <HomePauseCard
+              card={card}
+              onSettings={() =>
+                inBox
+                  ? navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })
+                  : navigation.navigate('SettingsHomeBox')
+              }
+            />
+            {inBox ? null : <HomeUnreachableLine box={box} o={o} />}
             {tab === 'rooms' ? (
               <RoomsTab
                 overview={overview}
                 open={open}
                 onBringIn={
-                  owner ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms }) : undefined
+                  owner
+                    ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
+                    : undefined
                 }
                 switching={ctx.switching}
                 o={o}
@@ -147,7 +173,7 @@ export function HomeScreen({ navigation, route }: Props) {
               <CompareTab
                 api={here.api}
                 open={open}
-                onSetUp={() => navigation.push('HomeMapping', { back: w.tabs.compare })}
+                onSetUp={() => navigation.push('HomeMapping', { back: w.tabs.compare, ...boxParam })}
                 o={o}
               />
             )}
@@ -232,5 +258,22 @@ function HomeTabsRow({
         );
       })}
     </View>
+  );
+}
+
+/** A Home box's own settings and People, where a Whombat's Home has Places: 44 square, read by its name. */
+function HomeBoxSettingsButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="fade"
+      ringRadius={22}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <SettingsIcon size={21} color={theme.colors.ink} strokeWidth={1.9} />
+    </Touchable>
   );
 }

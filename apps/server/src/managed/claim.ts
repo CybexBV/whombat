@@ -109,6 +109,8 @@ export interface ClaimWindow {
 
 /** Per-session state the dispatcher hands to session ops (the connection owns it; it goes when the session closes). */
 export interface SessionScope {
+  /** Unique id for this live connection, used to scope Home API 2 sealed tunnels to the opening session. */
+  sessionId?: string;
   claimBegin: ClaimBegin | null;
   /** The live `enroll.claim.local.start`: only this session begins its exchange. */
   localStart?: LocalClaimStart | null;

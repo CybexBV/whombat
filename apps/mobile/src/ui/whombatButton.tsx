@@ -4,7 +4,8 @@
  * opens the switcher's sheet. A count on it says how much waits on the person's other Whombats (the notifications they
  * sent, `push/elsewhere.ts`), so it is clear when to switch; All Whombats shows those in its own lists and has none.
  * Where the row is narrow or the text large, the mark alone stands for it. On every Whombat the app opens, joined with
- * an account or without one (a community box lists the Whombats this phone joined); not in the demo world. The mark
+ * an account or without one (a community box lists the Whombats this phone joined); in the demo world its one Whombat,
+ * whose sheet lists the made-up Whombat Home box it links. The mark
  * wears the Whombat's agent's small head as a badge, so a person with several Whombats sees whose it is.
  */
 import type { AvatarLook } from '@whombat/avatars/looks';
@@ -17,6 +18,7 @@ import { useWindowDimensions, View } from 'react-native';
 import { useAllOn } from '../all/host';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { useBurrowAgent, useBurrowName } from '../data/BurrowProvider';
+import { useHomeDevice } from '../homeBoxApp/device';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useElsewhere } from '../push/useElsewhere';
@@ -35,8 +37,70 @@ const LARGE_TEXT = 1.3;
 
 export function WhombatButton() {
   const managed = useManaged();
-  if (!managed) return null;
-  return <Button />;
+  const demo = useHomeDevice()?.demo ?? null;
+  if (managed) return <Button />;
+  return demo ? <DemoButton /> : null;
+}
+
+/** The demo world's Whombat: its name and mark, opening the sheet with the made-up Home box it links. */
+function DemoButton() {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const w = unifiedWords(rawLocale).switcher;
+  const page = usePageFrame();
+  const { fontScale } = useWindowDimensions();
+  const [open, setOpen] = useState(false);
+  const name = useBurrowName()?.trim() || '';
+  const compact = page.right - page.left < NARROW_PAGE || fontScale > LARGE_TEXT;
+  return (
+    <>
+      <Touchable
+        onPress={() => setOpen(true)}
+        feedback="fade"
+        ringRadius={SHELL_TARGET / 2}
+        accessibilityRole="button"
+        accessibilityLabel={w.label(name)}
+        accessibilityState={{ expanded: open }}
+        testID="whombat-button"
+        style={{
+          minHeight: SHELL_TARGET,
+          minWidth: SHELL_TARGET,
+          justifyContent: 'center',
+          alignItems: 'center',
+        }}
+      >
+        <View
+          style={{
+            height: 34,
+            borderRadius: 17,
+            paddingLeft: 4,
+            paddingRight: compact ? 4 : 8,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            backgroundColor: compact ? undefined : theme.colors.sf2,
+          }}
+        >
+          <Mark name={name} accent={null} agent={null} ring={compact ? theme.colors.bg : theme.colors.sf2} />
+          {compact ? null : (
+            <>
+              <Text
+                size={14}
+                weight={600}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
+                style={{ maxWidth: 112 }}
+              >
+                {name}
+              </Text>
+              <ChevronDown size={14} color={theme.colors.mut} strokeWidth={2.25} />
+            </>
+          )}
+        </View>
+      </Touchable>
+      <WhombatsSheet visible={open} onClose={() => setOpen(false)} />
+    </>
+  );
 }
 
 /**

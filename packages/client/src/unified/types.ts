@@ -7,6 +7,7 @@ import type {
   HomeChat,
   NeedsYouItem,
 } from '@whombat/core';
+import type { LinkedBox } from '@whombat/home-api/v2';
 import type { KnownAppliance } from '../managed/registry';
 
 /** Connection and lifecycle status of one Whombat inside the multi-box session pool. */
@@ -61,4 +62,6 @@ export interface WhombatPoolSnapshot {
   focused: boolean;
   /** Reference to the known appliance metadata, if present. */
   appliance?: KnownAppliance;
+  /** Home API 2 boxes linked by this Whombat for its owner; null for members, offline boxes, or < HOME_V2_MINOR. */
+  homeBoxes?: readonly LinkedBox[] | null;
 }

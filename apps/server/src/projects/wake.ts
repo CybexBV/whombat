@@ -117,6 +117,8 @@ const cut = (text: string, max: number) =>
 const FAILED: Record<string, string> = {
   review: 'the second reviewer found problems; the builder is fixing them',
   ci: 'the repository’s checks failed; the builder is fixing them',
+  conflict:
+    'the pull request has merge conflicts so GitHub’s checks won’t run; the builder is merging the base branch and resolving them',
   target: 'the check didn’t reach its target; the builder is working on it',
   no_number: 'the check printed no number; the builder is fixing it',
   no_check: 'the named check never ran; the builder is fixing it',

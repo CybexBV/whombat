@@ -501,6 +501,8 @@ export const DATA_EN = {
   'data.guides.fileTooBig': 'That file is too big to be Google’s client_secret JSON.',
   'data.guides.fileUnreadable': 'That file couldn’t be read. Try again.',
   'data.guides.youChose': 'You chose {label}',
+  'data.guides.selectAll': 'Select all',
+  'data.guides.clear': 'Clear',
   'data.guides.desktopClient': 'This is a Desktop app client. Create one of type Web application.',
   'data.guides.notAClientFile': 'That isn’t the client_secret JSON file Google lets you download.',
   'data.guides.connectOnWeb': 'Connect {name} on the web',
@@ -1107,6 +1109,8 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.guides.fileTooBig': 'Dat bestand is te groot voor de client_secret-JSON van Google.',
   'data.guides.fileUnreadable': 'Dat bestand kon niet gelezen worden. Probeer het opnieuw.',
   'data.guides.youChose': 'Je koos {label}',
+  'data.guides.selectAll': 'Alles kiezen',
+  'data.guides.clear': 'Wissen',
   'data.guides.desktopClient':
     'Dit is een client voor een desktop-app. Maak er een van het type Webapplicatie.',
   'data.guides.notAClientFile': 'Dat is niet het client_secret-JSON-bestand dat je bij Google downloadt.',

@@ -1,0 +1,642 @@
+/**
+ * Add a box (docs/decisions/home.md): a Whombat or a Whombat Home. A Whombat Home is joined by this browser itself,
+ * through one of the person's Whombats on the home network: it looks for Home boxes showing letters there, the person
+ * types the six letters on the Home box's screen and their name, and either owns it (the first to prove the letters) or
+ * waits for the owner's yes, reading out the code the owner sees in People. Someone already on a Home box uses an
+ * owner's invite link instead. Closing stops waiting here; the join keeps waiting on the Home box.
+ */
+
+import { homeLettersInput, homeLettersReady, homeSince, PAIR_LETTERS_LENGTH } from '@whombat/client/home-box';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
+import {
+  type BoxHandle,
+  fillWords,
+  type HomeInvite,
+  homeAppErrorText,
+  homeBoxAppWords,
+  type OwnHomeBox,
+  type PairLetters,
+  readHomeInviteLink,
+} from '@whombat/client/home-box-app';
+import { fingerprint } from '@whombat/secure-channel';
+import { Box, House } from 'lucide-react';
+import { type FormEvent, type Ref, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Button } from '../../components/Button';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import { Input } from '../../components/Input';
+import { Modal, ModalTitle } from '../../components/Modal';
+import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
+import hb from '../homeBox/HomeBox.module.css';
+import a from './AddBoxDialog.module.css';
+import { useHomeBoxEntries, useHomeHub, useOpenHomeBox } from './context';
+import type { FoundHomeBox, HomeBoxHub, HomeBoxWhombat } from './hub';
+
+type Words = ReturnType<typeof homeBoxAppWords>;
+type Step = 'choose' | 'home' | 'invite';
+
+/** `NHZRP 4ZBFM 2NR2L`: the part of a key's fingerprint people compare. */
+function shortKey(fp: string): string {
+  return fp.split('-').slice(0, 3).join(' ');
+}
+
+/** How a Home box names itself on the network: the first eight characters of its key's fingerprint, lowercase. */
+function handleOf(box: string): string | null {
+  try {
+    return fingerprint(box).replace(/-/g, '').slice(0, 8).toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The person's Whombats that can carry a join now: online and speaking Home API 2, theirs first (only a Whombat they
+ * own becomes their link; any other only carries the letters).
+ */
+function carriers(hub: HomeBoxHub | null): { ready: HomeBoxWhombat[]; old: HomeBoxWhombat[] } {
+  const all = hub?.whombats() ?? [];
+  const ready = all.filter((w) => w.online && w.speaksHome);
+  return {
+    ready: [...ready.filter((w) => w.owner), ...ready.filter((w) => !w.owner)],
+    old: all.filter((w) => w.online && !w.speaksHome),
+  };
+}
+
+export function AddBoxDialog({
+  open,
+  onClose,
+  onAddWhombat,
+  start = 'choose',
+  device,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** Add a Whombat instead; without it, only a Whombat Home is offered. */
+  onAddWhombat?: () => void;
+  start?: 'choose' | 'home';
+  /** The Whombat to look through first (Settings → This Whombat). */
+  device?: string;
+}) {
+  const hub = useHomeHub();
+  // The Whombats' list changes with the hub.
+  useHomeBoxEntries(hub);
+  const { tag } = useWebI18n();
+  const words = useMemo(() => homeBoxAppWords(tag), [tag]);
+  const [step, setStep] = useState<Step>(start);
+  const abort = useRef<AbortController | null>(null);
+
+  // Each opening starts again where it was asked to.
+  useEffect(() => {
+    if (open) setStep(start);
+  }, [open, start]);
+  // Closing stops waiting here; the Home box keeps the join waiting for the owner.
+  useEffect(() => {
+    if (!open) abort.current?.abort();
+    return () => abort.current?.abort();
+  }, [open]);
+
+  const close = () => {
+    abort.current?.abort();
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onOpenChange={(next) => (next ? undefined : close())}
+      padded={false}
+      className={hb.dialog}
+    >
+      {step === 'choose' ? (
+        <Choose
+          w={words}
+          onWhombat={
+            onAddWhombat
+              ? () => {
+                  onAddWhombat();
+                  onClose();
+                }
+              : null
+          }
+          onHome={() => setStep('home')}
+          onClose={close}
+        />
+      ) : (
+        <Join
+          key={step}
+          hub={hub}
+          w={words}
+          invite={step === 'invite'}
+          device={device ?? null}
+          abort={abort}
+          onInvite={() => setStep('invite')}
+          onClose={close}
+          onDone={onClose}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function Choose({
+  w,
+  onWhombat,
+  onHome,
+  onClose,
+}: {
+  w: Words;
+  onWhombat: (() => void) | null;
+  onHome: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div data-add-box="choose">
+      <ModalTitle className={hb.dialogTitle}>{w.addBox.title}</ModalTitle>
+      <p className={hb.dialogText}>{w.addBox.lead}</p>
+      <div className={a.choices}>
+        {onWhombat ? (
+          <button type="button" className={a.choice} onClick={onWhombat} data-add-box-choice="whombat">
+            <span className={a.choiceIcon} aria-hidden="true">
+              <Icon icon={Box} size={20} />
+            </span>
+            <span className={a.choiceText}>
+              <span className={a.choiceTitle}>{w.addBox.whombat}</span>
+              <span className={a.choiceLine}>{w.addBox.whombatLine}</span>
+            </span>
+          </button>
+        ) : null}
+        <button type="button" className={a.choice} onClick={onHome} data-add-box-choice="home">
+          <span className={a.choiceIcon} aria-hidden="true">
+            <Icon icon={House} size={20} />
+          </span>
+          <span className={a.choiceText}>
+            <span className={a.choiceTitle}>{w.addBox.home}</span>
+            <span className={a.choiceLine}>{w.addBox.homeLine}</span>
+          </span>
+        </button>
+      </div>
+      <div className={hb.dialogButtons}>
+        <Button size="lg" onClick={onClose}>
+          {w.addBox.cancel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Joining by the letters (or, with `invite`, by an invite link), through one of the person's Whombats. */
+function Join({
+  hub,
+  w,
+  invite,
+  device: preferred,
+  abort,
+  onInvite,
+  onClose,
+  onDone,
+}: {
+  hub: HomeBoxHub | null;
+  w: Words;
+  invite: boolean;
+  device: string | null;
+  abort: RefObject<AbortController | null>;
+  onInvite: () => void;
+  onClose: () => void;
+  /** It's added: the dialog closes without stopping anything. */
+  onDone: () => void;
+}) {
+  const { tag } = useWebI18n();
+  const o = { locale: tag };
+  const j = w.join;
+  const toast = useToast();
+  const openHomeBox = useOpenHomeBox();
+  const id = useId();
+  const { ready: whombats, old } = carriers(hub);
+  const [device, setDevice] = useState<string | null>(null);
+  const via =
+    whombats.find((x) => x.device === device) ??
+    whombats.find((x) => x.device === preferred) ??
+    whombats[0] ??
+    null;
+
+  const [found, setFound] = useState<FoundHomeBox[] | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [lookProblem, setLookProblem] = useState<string | null>(null);
+  const [look, setLook] = useState(0);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [letters, setLetters] = useState('');
+  const [name, setName] = useState('');
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ letters: boolean; text: string } | null>(null);
+  const [waiting, setWaiting] = useState<{ until: string; code: string; home: string } | null>(null);
+  const lettersInput = useRef<HTMLInputElement>(null);
+
+  // Look for Home boxes showing letters on the chosen Whombat's network, at once and on Look again.
+  const viaDevice = via?.device ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `look` asks again
+  useEffect(() => {
+    if (!hub || !viaDevice || invite) return;
+    let stale = false;
+    setLooking(true);
+    setLookProblem(null);
+    setFound(null);
+    setChosen(null);
+    hub.find(viaDevice).then(
+      (boxes) => {
+        if (stale) return;
+        setFound(boxes);
+        setLooking(false);
+      },
+      (error: unknown) => {
+        if (stale) return;
+        setFound([]);
+        setLookProblem(homeAppErrorText(error, o));
+        setLooking(false);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [hub, viaDevice, invite, look]);
+
+  if (!hub || !via) {
+    const line = old[0] ? fillWords(j.oldWhombat, { whombat: old[0].name }) : j.needsWhombat;
+    return (
+      <div data-add-box="home">
+        <ModalTitle className={hb.dialogTitle}>{invite ? j.inviteTitle : j.title}</ModalTitle>
+        <p className={a.notice} role="status" data-add-box-no-whombat="">
+          {line}
+        </p>
+        <div className={hb.dialogButtons}>
+          <Button size="lg" onClick={onClose}>
+            {j.close}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // A Home box added: kept in this browser's list, the Whombats asked again, and opened.
+  const remember = (box: string, home: string, handle: string) => {
+    const fp = fingerprint(box);
+    const entry: OwnHomeBox = {
+      box,
+      fingerprint: fp,
+      name: home || shortKey(fp),
+      handle,
+      address: null,
+      ownLink: false,
+      joined: new Date().toISOString(),
+    };
+    hub.remember(entry);
+  };
+
+  if (waiting) {
+    return (
+      <div data-add-box="waiting">
+        <ModalTitle className={hb.dialogTitle}>{j.waitingTitle}</ModalTitle>
+        <p className={hb.dialogText}>{j.waitingLine}</p>
+        <p className={a.waitCode} data-add-box-code="">
+          {waiting.code}
+        </p>
+        <p className={hb.dialogText}>{fillWords(j.waitingUntil, { time: homeSince(waiting.until, o) })}</p>
+        <p className={hb.dialogNote}>{j.waitingLeave}</p>
+        {problem ? (
+          <p className={hb.problem} role="alert">
+            {problem.text}
+          </p>
+        ) : null}
+        <div className={hb.dialogButtons}>
+          <Button size="lg" onClick={onClose}>
+            {j.close}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const whombatPicker =
+    whombats.length > 1 ? (
+      <div className={cx(hb.field, a.block)}>
+        <label className={hb.fieldLabel} htmlFor={`${id}-via`}>
+          {j.through}
+        </label>
+        <select
+          id={`${id}-via`}
+          className={a.select}
+          value={via.device}
+          onChange={(e) => setDevice(e.target.value)}
+          aria-describedby={`${id}-via-line`}
+        >
+          {whombats.map((x) => (
+            <option key={x.device} value={x.device}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+        <span className={hb.fieldHint} id={`${id}-via-line`}>
+          {fillWords(j.throughLine, { whombat: via.name })}
+        </span>
+      </div>
+    ) : (
+      <p className={hb.dialogNote}>{fillWords(j.throughLine, { whombat: via.name })}</p>
+    );
+
+  if (invite) {
+    const sendInvite = async (event: FormEvent) => {
+      event.preventDefault();
+      if (busy) return;
+      const read = readHomeInviteLink(link);
+      const handle = read ? handleOf(read.box) : null;
+      if (!read || !handle) {
+        setProblem({ letters: false, text: j.inviteBad });
+        return;
+      }
+      setBusy(true);
+      setProblem(null);
+      const through = await findInvited(hub, [via, ...whombats.filter((x) => x !== via)], handle);
+      if (!through) {
+        setBusy(false);
+        setProblem({ letters: false, text: j.inviteNoRoute });
+        return;
+      }
+      const out = await hub.invite({
+        device: through,
+        handle: handle as BoxHandle,
+        invite: read as HomeInvite,
+      });
+      setBusy(false);
+      if (out.ok) {
+        const home = out.linked?.state === 'linked' ? out.linked.name : '';
+        remember(out.box, home, handle);
+        hub.refresh();
+        toast.show(fillWords(j.inviteDone, { home: home || shortKey(fingerprint(out.box)) }));
+        openHomeBox(out.box);
+        onDone();
+        return;
+      }
+      setProblem({ letters: false, text: homeAppErrorText(new HomeBoxV2Error(out.error), o) });
+    };
+    return (
+      <form onSubmit={sendInvite} noValidate className={a.form} data-add-box="invite">
+        <ModalTitle className={hb.dialogTitle}>{j.inviteTitle}</ModalTitle>
+        <p className={hb.dialogText}>{j.inviteLead}</p>
+        <div className={cx(hb.field, a.block)}>
+          <label className={hb.fieldLabel} htmlFor={`${id}-link`}>
+            {j.inviteLink}
+          </label>
+          <Input
+            id={`${id}-link`}
+            value={link}
+            onChange={(e) => {
+              setLink(e.target.value);
+              if (problem) setProblem(null);
+            }}
+            invalid={problem !== null}
+            aria-describedby={problem ? `${id}-problem` : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            data-add-box-invite-link=""
+          />
+        </div>
+        {whombatPicker}
+        {problem ? (
+          <p className={hb.problem} id={`${id}-problem`} role="alert">
+            {problem.text}
+          </p>
+        ) : null}
+        <div className={hb.dialogButtons}>
+          <Button size="lg" onClick={onClose}>
+            {j.cancel}
+          </Button>
+          <Button size="lg" variant="primary" type="submit" disabled={busy || link.trim() === ''}>
+            {busy ? j.busy : j.inviteSubmit}
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
+  const boxes = found ?? [];
+  const handle = chosen ?? (boxes.length === 1 ? (boxes[0]?.box ?? null) : null);
+  const ready = homeLettersReady(letters);
+  const named = name.trim();
+  const noneFound = found !== null && boxes.length === 0;
+
+  const join = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready || !handle || !named || busy) return;
+    abort.current?.abort();
+    const stop = new AbortController();
+    abort.current = stop;
+    setBusy(true);
+    setProblem(null);
+    const out = await hub.join({
+      device: via.device,
+      handle: handle as BoxHandle,
+      letters: ready as PairLetters,
+      name: named,
+      signal: stop.signal,
+      onWaiting: (wait) => {
+        if (!stop.signal.aborted) setWaiting(wait);
+      },
+    });
+    // Closed meanwhile: what the Home box said still counts, but nothing here shows it any more.
+    const gone = stop.signal.aborted;
+    setBusy(false);
+    if (out.ok === true) {
+      remember(out.box, out.home, handle);
+      hub.refresh();
+      if (gone) return;
+      toast.show(
+        out.role === 'owner'
+          ? fillWords(j.claimed, { home: out.home })
+          : fillWords(j.joined, { home: out.home, role: w.roles.asWord[out.role] }),
+      );
+      openHomeBox(out.box);
+      onDone();
+      return;
+    }
+    if (out.ok === 'waiting') {
+      // A Whombat of the person's that they named as their link lists it as waiting by itself; through anyone else's,
+      // this browser keeps it, so it shows up once the owner says yes.
+      if (!(via.owner && via.key)) remember(out.box, out.home, handle);
+      hub.refresh();
+      if (gone) return;
+      const code = await hub.joinCode();
+      setWaiting((was) => was ?? { until: out.until, code, home: out.home });
+      return;
+    }
+    if (gone) return;
+    const code = out.error.code;
+    // New letters on the Home box: the old ones go; a Home box gone from the network is looked for again.
+    if (code === 'wrong_letters' || code === 'too_many_tries') {
+      setLetters('');
+      lettersInput.current?.focus();
+    }
+    if (code === 'no_box_waiting') setLook((n) => n + 1);
+    setProblem({
+      letters: code === 'wrong_letters' || code === 'too_many_tries',
+      text: homeAppErrorText(new HomeBoxV2Error(out.error), o),
+    });
+  };
+
+  return (
+    <form onSubmit={join} noValidate className={a.form} data-add-box="home">
+      <ModalTitle className={hb.dialogTitle}>{j.title}</ModalTitle>
+      {whombatPicker}
+      {looking ? (
+        <p className={hb.dialogStatus} role="status">
+          {j.looking}
+        </p>
+      ) : null}
+      {noneFound ? (
+        <div className={cx(hb.none, a.block)} role="alert">
+          <span>{lookProblem ?? fillWords(j.none, { whombat: via.name })}</span>
+          <Button size="sm" onClick={() => setLook((n) => n + 1)} data-add-box-look="">
+            {j.lookAgain}
+          </Button>
+        </div>
+      ) : boxes.length > 1 ? (
+        <fieldset className={hb.which}>
+          <legend className={hb.dialogStatus}>{j.which}</legend>
+          {boxes.map((b) => (
+            <label key={b.box} className={hb.whichRow}>
+              <input
+                type="radio"
+                name={`${id}-box`}
+                value={b.box}
+                checked={handle === b.box}
+                onChange={() => setChosen(b.box)}
+              />
+              {fillWords(j.boxAt, { address: b.address })} · {b.claimed ? j.hasOwner : j.isNew}
+            </label>
+          ))}
+        </fieldset>
+      ) : boxes[0] ? (
+        <p className={hb.dialogStatus} data-add-box-found="">
+          {fillWords(j.boxAt, { address: boxes[0].address })} · {boxes[0].claimed ? j.hasOwner : j.isNew}
+        </p>
+      ) : null}
+      <HomeLetters
+        id={`${id}-letters`}
+        inputRef={lettersInput}
+        value={letters}
+        label={j.letters}
+        onChange={(v) => {
+          setLetters(v);
+          if (problem?.letters) setProblem(null);
+        }}
+        invalid={problem?.letters === true}
+        describedBy={problem ? `${id}-problem` : undefined}
+      />
+      <div className={cx(hb.field, a.block)}>
+        <label className={hb.fieldLabel} htmlFor={`${id}-name`}>
+          {j.yourName}
+        </label>
+        <Input
+          id={`${id}-name`}
+          value={name}
+          maxLength={80}
+          autoComplete="name"
+          onChange={(e) => setName(e.target.value)}
+          aria-describedby={`${id}-name-hint`}
+          data-add-box-name=""
+        />
+        <span className={hb.fieldHint} id={`${id}-name-hint`}>
+          {j.yourNameHint}
+        </span>
+      </div>
+      {problem ? (
+        <p className={hb.problem} id={`${id}-problem`} role="alert">
+          {problem.text}
+        </p>
+      ) : null}
+      <p className={hb.dialogNote}>{fillWords(j.note, { whombat: via.name })}</p>
+      <button type="button" className={a.textButton} onClick={onInvite} data-add-box-invite="">
+        {j.invite}
+      </button>
+      <div className={hb.dialogButtons}>
+        <Button size="lg" onClick={onClose}>
+          {j.cancel}
+        </Button>
+        <Button size="lg" variant="primary" type="submit" disabled={!ready || !handle || !named || busy}>
+          {busy ? j.busy : j.submit}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** The first of the person's Whombats that sees the invited Home box showing letters on its network. */
+async function findInvited(
+  hub: HomeBoxHub,
+  whombats: readonly HomeBoxWhombat[],
+  handle: string,
+): Promise<string | null> {
+  for (const whombat of whombats) {
+    const boxes = await hub.find(whombat.device).catch(() => [] as FoundHomeBox[]);
+    if (boxes.some((b) => b.box === handle)) return whombat.device;
+  }
+  return null;
+}
+
+/**
+ * Six letter boxes over one real input (typing, pasting, the keyboard and a screen reader work as for any field),
+ * grouped three and three as the Home box shows them (`KXQ MTR`).
+ */
+function HomeLetters({
+  id,
+  value,
+  label,
+  onChange,
+  invalid,
+  describedBy,
+  inputRef,
+}: {
+  id: string;
+  value: string;
+  label: string;
+  inputRef?: Ref<HTMLInputElement>;
+  onChange: (value: string) => void;
+  invalid?: boolean;
+  describedBy?: string | undefined;
+}) {
+  const [focused, setFocused] = useState(false);
+  const cur = Math.min(value.length, PAIR_LETTERS_LENGTH - 1);
+  return (
+    <div className={cx(hb.letters, invalid && hb.lettersInvalid)}>
+      {Array.from({ length: PAIR_LETTERS_LENGTH }, (_, i) => (
+        <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: the six boxes are places, not items
+          key={i}
+          className={cx(hb.letter, i === 3 && hb.letterGap, focused && i === cur && hb.letterCur)}
+          aria-hidden="true"
+        >
+          {value[i] ?? ''}
+        </span>
+      ))}
+      <input
+        id={id}
+        className={hb.lettersInput}
+        ref={inputRef}
+        value={value}
+        onChange={(e) => onChange(homeLettersInput(e.target.value))}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        autoComplete="off"
+        autoCapitalize="characters"
+        autoCorrect="off"
+        spellCheck={false}
+        inputMode="text"
+        maxLength={16}
+        data-add-box-letters=""
+      />
+    </div>
+  );
+}

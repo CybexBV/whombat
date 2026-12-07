@@ -9,6 +9,7 @@
 import { THING_IMAGE_ASPECT } from '@whombat/client';
 import { resourceKey } from '@whombat/client/session';
 import type { ThingImage, ThingImageShape } from '@whombat/core';
+import { nativeThemes } from '@whombat/tokens';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { Image, type ImageURISource, StyleSheet, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
@@ -110,6 +111,8 @@ export function ThingPicture({
   radius = 10,
   letterSize = 22,
   muted = false,
+  fit = 'cover',
+  lightSurface = false,
 }: {
   /** The page's thingId. */
   thing: string;
@@ -123,6 +126,10 @@ export function ThingPicture({
   letterSize?: number;
   /** Greyed: an offline camera. */
   muted?: boolean;
+  /** How the image scales inside its box (`contain` for product cutouts; `cover` default). */
+  fit?: 'cover' | 'contain';
+  /** Keep a light surface behind product cutouts even in dark theme. */
+  lightSurface?: boolean;
 }) {
   const theme = useTheme();
   const { source, failed } = usePictureSource(thing, image?.ref ?? null);
@@ -148,7 +155,7 @@ export function ThingPicture({
         aspectRatio: THING_IMAGE_ASPECT[shape],
         borderRadius: radius,
         overflow: 'hidden',
-        backgroundColor: theme.colors.sf2,
+        backgroundColor: lightSurface ? nativeThemes.light.colors.sf : theme.colors.sf2,
         alignItems: 'center',
         justifyContent: 'center',
       }}
@@ -161,7 +168,7 @@ export function ThingPicture({
       {shown ? (
         <Image
           source={shown}
-          resizeMode="cover"
+          resizeMode={fit}
           style={[StyleSheet.absoluteFill, muted ? { opacity: 0.4 } : null]}
         />
       ) : null}
@@ -169,7 +176,7 @@ export function ThingPicture({
         <Image
           key={next.uri}
           source={next}
-          resizeMode="cover"
+          resizeMode={fit}
           style={[StyleSheet.absoluteFill, { opacity: 0 }]}
           onLoad={() => {
             setShown(next);

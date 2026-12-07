@@ -670,6 +670,39 @@ describe('the phone’s Finance questions', () => {
     expect(merged.answers.filter((a) => a.main).map((a) => a.id)).toEqual(['sure']);
   });
 
+  it('offers a cost in one press when the box starts it at an account, once and first where the box puts it', () => {
+    const cost = (answer: 'receipt_lost' | 'no_receipt_kind', accountCode: string | null) => ({
+      answer,
+      available: true,
+      accountCode,
+      accountName: accountCode ? 'Software en abonnementen' : null,
+      accounts: [{ code: '4220', name: 'Software en abonnementen' }],
+    });
+    const own = {
+      answer: 'own_transfer' as const,
+      available: true,
+      missingRole: null,
+      skippedRole: false,
+      accountCode: null,
+      accountName: null,
+    };
+    const read = (choices: FinanceBankAnswers['choices']) =>
+      quickAnswerButtons({
+        bankLineId: 'fbl_x',
+        administrationName: 'Voorbeeld Holding',
+        currentDraft: null,
+        choices,
+      });
+    const buttons = read([cost('receipt_lost', '4220'), cost('no_receipt_kind', '4220'), own]);
+    expect(buttons.map((a) => a.id)).toEqual(['bank:cost', 'bank:own_transfer']);
+    expect(buttons[0]).toMatchObject({
+      label: 'Software en abonnementen',
+      answer: { kind: 'bank', body: { answer: 'receipt_lost', accountCode: '4220' } },
+    });
+    // Without an account to start at, the account is chosen on the web.
+    expect(read([cost('receipt_lost', null), own]).map((a) => a.id)).toEqual(['bank:own_transfer']);
+  });
+
   it('sends a payment before the books start, or in another currency, to the web', () => {
     const own = input.items.find((i) => i.kind === 'bank_line' && !i.sureAnswer) as FinanceTodoItem;
     const line = own.bankLine as NonNullable<FinanceTodoItem['bankLine']>;
@@ -708,6 +741,20 @@ describe('the phone’s Finance questions', () => {
     expect(en).not.toBe(sureAnswerLabel({ ...payroll, answer: 'decide_later' }, 'en'));
     expect(sureAnswerLabel(payroll, 'nl')).toContain('Loonheffing');
     expect(sureAnswerBody(payroll)).toEqual({ answer: 'for_accountant', expectedDraft: null });
+  });
+
+  it('names a salary for the accountant by its month, and an own transfer by the menu’s words', () => {
+    const salary = { answer: 'for_accountant', tax: 'net_salary', period: '2026-06' } as const;
+    const en = sureAnswerLabel(salary, 'en');
+    expect(en).toContain('Net salary');
+    expect(en).toContain('2026');
+    expect(en).not.toBe(sureAnswerLabel({ ...salary, answer: 'decide_later' }, 'en'));
+    expect(sureAnswerLabel(salary, 'nl')).toContain('Nettoloon');
+    expect(sureAnswerLabel({ answer: 'own_transfer' }, 'en')).toBe('Between my own accounts');
+    expect(sureAnswerBody({ answer: 'own_transfer' })).toEqual({
+      answer: 'own_transfer',
+      expectedDraft: null,
+    });
   });
 
   it('offers the same answer for the rest, with No sending nothing', () => {
@@ -1010,6 +1057,17 @@ describe('the phone’s Finance questions', () => {
     const kept = read([choice('own_transfer'), cost(['4510']), choice('for_accountant')]);
     expect(kept.answers.map((a) => a.id)).toEqual(['last', 'bank:own_transfer', 'bank:for_accountant']);
     expect(kept.answers[0]?.answer).toMatchObject({ body: { expectedDraft: { proposalId: 'fpp_x' } } });
+    // The party's last cost is a cost already: no second button for the one the box starts at an account.
+    const started = {
+      ...cost(['4510']),
+      answer: 'receipt_lost' as const,
+      accountCode: '4510',
+      accountName: '4510',
+    };
+    expect(read([started, cost(['4510']), choice('own_transfer')]).answers.map((a) => a.id)).toEqual([
+      'last',
+      'bank:own_transfer',
+    ]);
     // Not on one of the box's accounts any more: the box's own list.
     expect(read([choice('own_transfer'), cost(['4100'])]).answers.map((a) => a.id)).toEqual([
       'bank:own_transfer',

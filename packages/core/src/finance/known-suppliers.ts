@@ -5,8 +5,9 @@
  * A few are usually private (supermarkets, streaming, health insurers): those suggest *Private?*.
  *
  * A supplier is matched by its VAT id first, then the domain of its email address, then its name: the name as
- * compared (`normalizeName`: lower case, punctuation and legal forms left out) starts with a listed name, word for
- * word. Short or common names (`Plus`, `Coop`, `Mega`) match only when the whole name is that word. Pure.
+ * compared (`normalizeName`: lower case, punctuation and legal forms left out, and a card payment's 3-D Secure marker)
+ * starts with a listed name, word for word. Short or common names (`Plus`, `Coop`, `Mega`) match only when the whole
+ * name is that word. Pure.
  */
 import type { SupplierChoiceKey } from '../domain/finance-supplier-choice.js';
 import { normalizeName } from './fields.js';
@@ -143,6 +144,23 @@ const ROWS: Readonly<Record<KnownSupplierChoice, readonly Row[]>> = {
     ['siteground', 'siteground.com'],
     ['hostinger', 'hostinger.com hostinger.nl'],
     ['ionos|1&1 ionos', 'ionos.com ionos.nl ionos.de'],
+    // Domain registrars: a domain is part of hosting a website or mail.
+    ['openprovider', 'openprovider.nl openprovider.com openprovider.eu'],
+    ['neostrada', 'neostrada.nl'],
+    ['mijndomein|mijn domein', 'mijndomein.nl'],
+    ['realtime register', 'realtimeregister.com'],
+    ['yourhosting', 'yourhosting.nl'],
+    ['hosting2go', 'hosting2go.nl'],
+    ['vevida', 'vevida.com vevida.nl'],
+    ['savvii', 'savvii.nl savvii.com'],
+    ['flexwebhosting', 'flexwebhosting.nl'],
+    ['greenhost', 'greenhost.nl'],
+    ['infomaniak', 'infomaniak.com'],
+    ['porkbun', 'porkbun.com'],
+    ['dynadot', 'dynadot.com'],
+    ['name com', 'name.com'],
+    ['namesilo', 'namesilo.com'],
+    ['=hover|hover com|tucows', 'hover.com tucows.com'],
   ],
   phone_internet: [
     ['kpn|koninklijke kpn', 'kpn.com kpn.nl'],
@@ -582,6 +600,19 @@ function domainOf(email: string): string | null {
 /** Whether a domain is the listed one or one of its subdomains (`mail.kpn.com` is `kpn.com`'s). */
 const underDomain = (domain: string, listed: string) => domain === listed || domain.endsWith(`.${listed}`);
 
+/**
+ * A name's words as the list compares them. A card payment's shop can carry the 3-D Secure marker the card network
+ * glued to its name (`OpenProvider3DS ROTTERDAM`) or wrote as a word of its own: it says how the card was checked, not
+ * who was paid, so it is left out. A city after the name is no matter: a listed name matches the start.
+ */
+function comparedWords(name: string): string[] {
+  return name.split(' ').flatMap((word) => {
+    if (word === '3ds') return [];
+    const glued = /^([a-z0-9]*[a-z])3ds$/.exec(word)?.[1];
+    return [glued && glued.length >= 2 ? glued : word];
+  });
+}
+
 /** The words of a listed name, as `normalizeName` makes names (the list is written that way already). */
 const listedWords = (name: string) => normalizeName(name)?.split(' ') ?? [];
 
@@ -618,7 +649,8 @@ export function knownSupplierOf(
   if (best) return { supplier: best.supplier, by: 'domain' };
   const names = supplier.names.flatMap((n) => {
     const norm = normalizeName(n);
-    return norm ? [norm.split(' ')] : [];
+    const words = norm ? comparedWords(norm) : [];
+    return words.length > 0 ? [words] : [];
   });
   for (const k of KNOWN_SUPPLIERS)
     for (const { name, exact } of k.names)

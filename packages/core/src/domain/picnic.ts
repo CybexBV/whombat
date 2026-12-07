@@ -123,3 +123,149 @@ export const PicnicRecipeCartArgs = z.object({
     .optional()
     .describe('Optional delivery day offset (0 = earliest) when adding'),
 });
+
+export const PicnicMyOffersArgs = z.object({
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .optional()
+    .describe('Maximum matched offers to return (default 12, max 20)'),
+  historyOrders: z
+    .number()
+    .int()
+    .min(1)
+    .max(10)
+    .optional()
+    .describe(
+      'Recent completed deliveries to inspect for usual groceries and past prices (default 6, max 10)',
+    ),
+  includeOtherHighlights: z
+    .boolean()
+    .optional()
+    .describe(
+      'Also include top general weekly offers not found in favorites or order history (default false)',
+    ),
+});
+
+export const PicnicShowProductsArgs = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe('Short card title, like “This week’s offers on your usuals”'),
+  body: z
+    .string()
+    .trim()
+    .max(400)
+    .optional()
+    .describe('Optional one-line context above the products (for example cart total or offer summary)'),
+  submitLabel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe('Submit button label (default “Add selected to cart”)'),
+  items: z
+    .array(
+      z.object({
+        productId: PicnicId.describe('Picnic product id (selling unit id, e.g. s1004201)'),
+        name: z.string().trim().min(1).max(80).describe('Product name'),
+        count: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe('Quantity to add when ticked (default 1; use 2 for 1+1, 3 for 2+1)'),
+        price: z
+          .string()
+          .trim()
+          .max(24)
+          .optional()
+          .describe('Short formatted price, e.g. “€2.49” or “2 for €4.99”'),
+        badge: z
+          .string()
+          .trim()
+          .max(24)
+          .optional()
+          .describe('Short promo or highlight pill, e.g. “1+1 gratis” or “−25%”'),
+        note: z
+          .string()
+          .trim()
+          .max(180)
+          .optional()
+          .describe('Short plain detail (pack size, price vs usual, or why it matches)'),
+        imageId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(160)
+          .optional()
+          .describe('Product imageId from Picnic tools so the card shows the real product photo'),
+        selected: z.boolean().optional().describe('Pre-tick this item by default (default false)'),
+      }),
+    )
+    .min(1)
+    .max(12)
+    .describe('Products to display on the interactive picker card (1 to 12 items)'),
+});
+
+export const PicnicForgottenArgs = z.object({
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .optional()
+    .describe('Maximum missing usual staples to return (default 10, max 20)'),
+  historyOrders: z
+    .number()
+    .int()
+    .min(1)
+    .max(10)
+    .optional()
+    .describe('Recent completed deliveries to inspect for recurring staples (default 6, max 10)'),
+});
+
+export const PicnicReplacementsArgs = z.object({
+  productId: PicnicId.optional().describe(
+    'Unavailable cart product id; omit to read replacements for every unavailable item currently in the cart',
+  ),
+});
+
+export const PicnicRecipeCreateArgs = z.object({
+  name: z.string().trim().min(1).max(43).describe('Recipe name in Picnic (at most 43 characters)'),
+  portions: z
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .optional()
+    .describe('Default number of portions the quantities are based on (default 4)'),
+  note: z
+    .string()
+    .trim()
+    .max(2000)
+    .optional()
+    .describe('Optional plain-text preparation steps or notes saved on the recipe'),
+  ingredients: z
+    .array(
+      z.object({
+        productId: PicnicId.describe('Picnic product id (selling unit id)'),
+        quantity: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe('Number of selling units for the default portions (default 1)'),
+      }),
+    )
+    .min(1)
+    .max(30)
+    .describe('Products to include in the recipe'),
+});

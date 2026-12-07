@@ -9,7 +9,7 @@ export const EN_FINANCE_SUPPLIER_CHOICE = {
   'fin.sup.paymentsWait': { one: '1 payment waits for these', other: '{n} payments wait for these' },
   'fin.sup.ask': 'What is this for?',
   'fin.sup.c.software': 'Software',
-  'fin.sup.c.hosting': 'Hosting',
+  'fin.sup.c.hosting': 'Hosting and domains',
   'fin.sup.c.phone_internet': 'Phone and internet',
   'fin.sup.c.accountant': 'Accountant',
   'fin.sup.c.energy': 'Energy',

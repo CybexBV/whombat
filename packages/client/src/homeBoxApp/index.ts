@@ -1,0 +1,38 @@
+/**
+ * A shared Home box in the apps (docs/decisions/home.md): the person's Home boxes in the name menu, their own sealed
+ * session with each (over the home network or one of their Whombats), the Home screens' calls over it, People, and
+ * adding a Home box by its letters or an invite. Pure and shared by the web and the phone; the platforms bring their
+ * own stores for the device's key and its own list.
+ */
+
+// The contract's names the apps use with these, so an app needs no dependency of its own on the contract.
+export {
+  type BoxHandle,
+  type HomeError,
+  type HomeInvite,
+  type HomeRole,
+  homeInviteLink,
+  type InviteRow,
+  type JoinRow,
+  LINK_JOBS,
+  type LinkedBox,
+  type LinkJob,
+  type OwnWayIn,
+  type PairLetters,
+  type PeerIdString,
+  type PersonRow,
+  readHomeInviteLink,
+  type WayInKind,
+  type You,
+} from '@whombat/home-api/v2';
+export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
+export * from './api';
+export * from './connection';
+export * from './join';
+export * from './live';
+export * from './menu';
+export * from './own';
+export * from './people';
+export * from './routes';
+export * from './status';
+export * from './words';

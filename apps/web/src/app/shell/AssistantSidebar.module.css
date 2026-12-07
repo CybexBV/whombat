@@ -236,6 +236,15 @@ a.whombatAction {
   text-decoration: none;
 }
 
+/* A place that opens elsewhere (a shared Home box in All Whombats) is a button drawn as the other places. */
+button.navRow {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+
 .navLabel {
   flex: 1;
   min-width: 0;

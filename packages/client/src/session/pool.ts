@@ -23,6 +23,7 @@ import {
   needsYouGroupOf,
   topics,
 } from '@whombat/core';
+import { whombatHomeApi, whombatSpeaksHomeV2 } from '../homeBox/v2/whombat';
 import { createClient, type WhombatClient } from '../http/client';
 import type { KnownAppliance } from '../managed/registry';
 import { healthToneFromThings } from '../unified/switch';
@@ -199,6 +200,7 @@ function initialSnapshot(appliance: KnownAppliance, focused: boolean): WhombatPo
     error: null,
     focused,
     appliance,
+    homeBoxes: null,
   };
 }
 
@@ -252,12 +254,18 @@ const POOL_REFRESH_EVENTS: ReadonlySet<string> = new Set([
   'chat.settled',
   'chat.cleared',
   'channel.settled',
+  'homeBox.message',
 ]);
 
 function shouldPoolRefresh(event: unknown): boolean {
   if (!event || typeof event !== 'object') return true;
-  const type = (event as { type?: unknown }).type;
-  return typeof type !== 'string' || POOL_REFRESH_EVENTS.has(type);
+  const rec = event as { type?: unknown; message?: { kind?: unknown } };
+  if (typeof rec.type !== 'string') return true;
+  if (rec.type === 'homeBox.message') {
+    const kind = rec.message?.kind;
+    return kind === 'links' || kind === 'link';
+  }
+  return POOL_REFRESH_EVENTS.has(rec.type);
 }
 
 function isOwnerOnlyError(err: unknown): boolean {
@@ -304,6 +312,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
       waitingCount: 0,
       unreadChatCount: 0,
       updatedAt: null,
+      homeBoxes: null,
     };
   }
 
@@ -442,9 +451,16 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         throw err;
       }
 
-      const [overview, channelList] = await Promise.all([
+      const speaksHomeV2 = entry.session ? whombatSpeaksHomeV2(st.info.protocol) : false;
+      const [overview, channelList, homeBoxesRes] = await Promise.all([
         entry.client.home.overview({ params: { burrow: slug } }).catch(() => null),
         entry.client.channels.list({ params: { burrow: slug } }).catch(() => null),
+        speaksHomeV2 && entry.session
+          ? whombatHomeApi(entry.session)
+              .call('boxes', {})
+              .then((res) => res.boxes)
+              .catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (closed || !entries.has(entry.appliance.device)) return;
 
@@ -492,6 +508,7 @@ export function createSessionPool(options: SessionPoolOptions): SessionPool {
         unreadChatCount,
         updatedAt: boot.serverTime || new Date().toISOString(),
         error: null,
+        homeBoxes: speaksHomeV2 ? (homeBoxesRes ?? entry.snapshot.homeBoxes ?? null) : null,
       });
 
       options.onMetadata?.({

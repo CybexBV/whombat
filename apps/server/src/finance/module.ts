@@ -324,6 +324,29 @@ async function inOwnersTurn(db: Db | Tx, owner: PrincipalRow, agentId: string): 
   return !!turn && turn.agentId === agentId && (await ownersOwnTurn(db, owner, turn));
 }
 
+/** Why the assistant may not save To do's answers in a turn the owner's own message didn't start. */
+export const ANSWERS_ONLY_FROM_OWNER =
+  'Only answers the owner just gave you in their own message are saved: ask them in this chat first.';
+
+/**
+ * Whether the agent acts now in a turn the owner's own message started in their private Chat (a message to the
+ * assistant, or a mention the owner wrote, or a retry of one): the one kind of turn whose To do answers are the
+ * owner's word. A turn woken by a card's yes or no, by an automation or by anything else is not.
+ */
+export async function ownersAnswerTurn(db: Db | Tx, burrowId: string, agentId: string): Promise<boolean> {
+  const owner = await thePerson(db, burrowId);
+  const scope = currentDispatchScope();
+  if (!owner || !scope?.dispatchId || scope.agentId !== agentId) return false;
+  const [turn] = await db.select().from(dispatches).where(eq(dispatches.id, scope.dispatchId));
+  if (!turn || turn.agentId !== agentId || !(await ownersOwnTurn(db, owner, turn))) return false;
+  const start = await readerStart(db, owner, turn);
+  return (
+    !!start &&
+    (start.started.trigger === 'dm' || start.started.trigger === 'mention') &&
+    start.said?.authorId === owner.id
+  );
+}
+
 /**
  * Whether an approved card is the owner's yes to the assistant's ask in their own turn: the owner decided it, it was
  * asked for them, and the turn that asked was neither capped nor a member's.

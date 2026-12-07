@@ -17,9 +17,10 @@
  * - **Undo** of one booking (`finance_bank_rule_undo`): its entry reversed on its own day while that month is open, the
  *   payment back in To do, where the rule leaves it to the owner.
  *
- * What Whombat paired with its invoice by itself (`sure-pairs.ts`) and the tax payments it booked on their sure answer
- * (`sure-taxes.ts`) are listed, counted and taken back here too, for an app that knows them (`readsFinanceSurePairs`,
- * `readsFinanceSureTaxes`): the owner sees everything Whombat booked by itself in one place.
+ * What Whombat paired with its invoice by itself (`sure-pairs.ts`) and the payments it booked on their sure answer
+ * (`sure-taxes.ts`: tax payments, a net salary for the accountant, an own transfer) are listed, counted and taken back
+ * here too, for an app that knows them (`readsFinanceSurePairs`, `readsFinanceSureTaxes`): the owner sees everything
+ * Whombat booked by itself in one place.
  */
 import {
   type DraftOrigin,
@@ -67,7 +68,7 @@ import { reverseEntry } from '../ledger/approve';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import { cursorOf, pageAfter } from '../reads';
 import { claimedLines } from '../receipts/asks';
-import { readsFinanceSurePairs, readsFinanceSureTaxes } from '../views';
+import { readsFinanceSurePairs, readsFinanceSureTaxes, sureAnswerForMinor } from '../views';
 import { applyBankLineAnswer } from './answers-command';
 import { approveDraft } from './approve-draft';
 import { dayBlockedReason, postingBounds } from './facts';
@@ -358,7 +359,10 @@ export async function bookByRules(
 
 /** Whether a proposal is a payment Whombat paired with its invoice by itself (`sure-pairs.ts`). */
 const pairedByWhombat = sql<boolean>`${financeProposals.origin}->>'pairedBy' = 'whombat'`;
-/** Whether a proposal is a tax payment Whombat booked on its sure answer by itself (`sure-taxes.ts`). */
+/**
+ * Whether a proposal is a payment Whombat booked on its sure answer by itself (`sure-taxes.ts`): a tax payment, a net
+ * salary for the accountant, an own transfer.
+ */
 const sureByWhombat = sql<boolean>`${financeProposals.origin}->>'bookedBy' = 'whombat'`;
 
 /** Which of Whombat's own bookings an app reads besides the rules': its pairs, its sure tax answers. */
@@ -495,8 +499,10 @@ export async function ruleBookings(
     }
     const answer = draftSameWayAnswer(r.origin, r.lines);
     if (r.origin?.kind === 'answer' && r.origin.bookedBy) {
-      // A tax payment booked on its sure answer: what it was booked as, with its period, as its own words name it.
-      const sure = sureAnswerOfBooking(r.origin, sureLine(r.line));
+      // A payment booked on its sure answer: what it was booked as, with its period, as its own words name it; for an
+      // older app only what it can read (its answer still names it).
+      const booked = sureAnswerOfBooking(r.origin, sureLine(r.line));
+      const sure = booked && sureAnswerForMinor(booked, protocolMinor);
       if (!answer) return [];
       return [
         {

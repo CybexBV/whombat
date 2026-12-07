@@ -44,7 +44,7 @@
 import { z } from 'zod';
 import { ChangeId, ConnectionId, DeviceSkillProposalId } from '../ids.js';
 import { SettingsCopyView } from './changes.js';
-import { Timestamp } from './common.js';
+import { ThingImageRef, Timestamp } from './common.js';
 import { HomeHref, ThingKind, ThingStatus } from './home.js';
 import { HostSeriesRange } from './hosts.js';
 import { ThingUptime } from './incidents.js';
@@ -103,12 +103,7 @@ export type ThingPageLink = z.infer<typeof ThingPageLink>;
  * when; Whombat SD-S03), good for 24 hours and only on its own thing's page. Clients put it in `thingImagePath` or the
  * session's `thing-image` download as it is; they never build or read one.
  */
-export const ThingImageRef = z
-  .string()
-  .min(16)
-  .max(600)
-  .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-export type ThingImageRef = z.infer<typeof ThingImageRef>;
+export { ThingImageRef } from './common.js';
 
 /** The box a picture keeps before it arrives: `poster` 2:3, `wide` 16:9, `square` 1:1. */
 export const THING_IMAGE_SHAPES = ['poster', 'wide', 'square'] as const;

@@ -1,33 +1,82 @@
 /**
- * A job handed to T3 Code on the phone (docs/app/decisions/job-view.md AP-7886…AP-7899): at the thread's end the job's
- * parts — the receipt, a question's options as buttons, the plan, its pull request, the changes, the checks with the
- * fix attempt and the field that steers or queues a message. A permission isn't a part: T3 Code's line above the composer says it (`handoff.tsx`). Every word
- * is `@whombat/client`'s `job.ts`; a part the box didn't give is not drawn (`data/job.ts` `jobParts`).
+ * A job handed to T3 Code on the phone (docs/app/decisions/job-view.md): one cohesive live card at the thread's end
+ * combining T3 Code's mark, status header, model switcher, ticking clock, Open link (prominent solid button when a
+ * permission waits in T3 Code), live commentary + project/branch/finish-line pills, active helpers, plan approval bar,
+ * full question answering (1-tap single-select, multi-select, free-text, multi-question), plan, live pre-PR edited
+ * files, PR changes, checks, queued follow-ups (Send now / Edit / Cancel), remote live Activity drawer, inline Message
+ * composer (Send now / Send next / Restart), and quiet footer with Stop confirmation. Every touch target is at least
+ * 44pt (iOS) / 48dp (Android).
  */
 import {
-  type JobQuestion,
+  currentStep,
+  delegationAiChoice,
+  delegationAiWords,
+  handoffLine,
+  handoffMinutes,
+  handoffWords,
   jobAnswer,
+  jobCanMessage,
+  jobCanStop,
   jobChanges,
   jobChecks,
+  jobFinishLabel,
+  jobHelpers,
+  jobMaker,
+  jobModelShort,
   jobPlan,
+  jobPlanWait,
   jobPullRequest,
-  jobQuestion,
+  jobQuestions,
+  jobQueue,
   jobReceipt,
+  jobTouchedFiles,
   jobWords,
+  shortModelLabel,
+  T3_CODE_NAME,
 } from '@whombat/client';
-import { useJobActions } from '@whombat/client/react';
-import type { Handoff } from '@whombat/core';
+import { queryHook, useJobActions } from '@whombat/client/react';
+import { api, HANDOFF_COUNCIL_STEP, type Handoff } from '@whombat/core';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Platform, TextInput, View } from 'react-native';
+import { Alert, Image, View } from 'react-native';
 import { jobParts, jobToasts, PHONE_FILES } from '../data/job';
 import { showToast } from '../data/toast';
 import { useI18n } from '../i18n';
 import { useOpenUrl } from '../navigation/hooks';
+import { DelegationAiSheet } from '../screens/DelegationAiSheet';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { Check, ChevronDown, ChevronUp, GitPullRequest, MessageSquare, X } from './icons';
+import { CouncilFaces } from './councilFaces';
+import { T3Tile } from './handoff';
+import {
+  Activity,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  FileText,
+  GitBranch,
+  GitPullRequest,
+  MessageSquare,
+  Sparkles,
+  Square,
+  X,
+} from './icons';
+import {
+  ActivityPart,
+  HelpersPart,
+  JobKicker as Kicker,
+  MessageField,
+  makerDotColor,
+  JOB_PAD as PAD,
+  PlanWaitPart,
+  QuestionPart,
+  QueuePart,
+  JOB_TARGET as TARGET,
+} from './jobControls';
 import { RichText } from './rich';
 import { Touchable } from './Touchable';
+
+const useDelegationModels = queryHook(api.delegations.models);
 
 /**
  * A toast while the app is open when a job starts to need the person's OK, is done or failed; never for a stage, a step
@@ -43,78 +92,632 @@ export function useJobToasts(handoffs: readonly Handoff[]): void {
   }, [handoffs, rawLocale]);
 }
 
-/** iOS's 44pt, Android's 48dp. */
-const TARGET = Platform.OS === 'android' ? 48 : 44;
-
 const live = (h: Handoff) =>
   h.state === 'working' || h.state === 'finishing' || h.state === 'asked' || h.state === 'needs_ok';
 
-/** The job's parts at the thread's end; nothing when the box gave none. */
+function cleanJobTitle(title: string, agentName?: string): string {
+  const trimmed = title.trim();
+  if (agentName?.trim()) {
+    const escaped = agentName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const own = new RegExp(`^${escaped}\\s*[-–—:]\\s*`, 'i');
+    if (own.test(trimmed)) return trimmed.replace(own, '').trim() || trimmed;
+  }
+  const generic = /^[A-Za-z0-9_ ]{2,24}\s+[-–—]\s+/;
+  return generic.test(trimmed) ? trimmed.replace(generic, '').trim() || trimmed : trimmed;
+}
+
+function useClock(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, [on]);
+  return now;
+}
+
+/** The unified live card (or receipt card) at the thread's end; nothing when the box gave none. */
 export function JobPanel({
   slug,
   conversationId,
   handoff,
+  agentName = 'the agent',
 }: {
   slug: string;
   conversationId: string;
   handoff: Handoff;
+  agentName?: string;
 }) {
+  const { rawLocale } = useI18n();
+  const jobWordsHere = jobWords(rawLocale);
+  const delegationAiWordsHere = delegationAiWords(rawLocale);
   const theme = useTheme();
+  const openUrl = useOpenUrl();
   const parts = jobParts(handoff);
-  if (!parts.length) return null;
+  const line = handoffLine(handoff, agentName, rawLocale);
+  const step = currentStep(handoff);
+  const ended = handoff.state === 'ended';
+  const doing = handoff.state === 'working' || handoff.state === 'finishing';
+  const council = doing && !!step && !step.done && step.text.trim().toLowerCase() === HANDOFF_COUNCIL_STEP;
+  const planWait = jobPlanWait(handoff);
+  const warn = line.tone === 'warn' || planWait;
+  const canMessage = jobCanMessage(handoff);
+  const canStop = jobCanStop(handoff);
+  const modelShort = jobModelShort(handoff);
+  const maker = jobMaker(handoff.program);
+  const finishLabel = jobFinishLabel(handoff, rawLocale);
+  const receipt = jobReceipt(handoff, rawLocale);
+  const touched = jobTouchedFiles(handoff, PHONE_FILES, rawLocale);
+  const now = useClock(line.clockFrom !== null || (handoff.helpers ?? []).some((h) => h.state === 'working'));
+
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerMode, setComposerMode] = useState<'steer' | 'queue' | 'restart'>('steer');
+  const [touchedOpen, setTouchedOpen] = useState(false);
+  const [modelSheet, setModelSheet] = useState<{ open: boolean; opening: number }>({
+    open: false,
+    opening: 0,
+  });
+
+  const { stop, configure } = useJobActions(slug, conversationId);
+  const modelsQuery = useDelegationModels(
+    { params: { burrow: slug } },
+    { enabled: modelSheet.open, retry: false, staleTime: 60_000 },
+  );
+
+  if (!parts.length && ended) return null;
+
+  const titleText = cleanJobTitle(handoff.title, agentName);
+  const statusLine = handoff.said
+    ? handoff.said
+    : step
+      ? step.text
+      : handoff.state === 'checks'
+        ? line.title
+        : handoff.state === 'asked' || handoff.state === 'needs_ok'
+          ? null
+          : line.title;
+  const showSummary =
+    !ended && (!!statusLine || !!handoff.project || !!handoff.branch || !!finishLabel || !!touched);
+  const activityCount = handoff.itemCount ?? handoff.steps.length;
+  const showFooter = !ended || handoff.steps.length > 0;
+  const dotColor = ended
+    ? handoff.outcome === 'failed'
+      ? theme.colors.bad
+      : handoff.outcome === 'completed'
+        ? theme.colors.ok
+        : theme.colors.mut
+    : warn
+      ? theme.status.waiting
+      : theme.status.working;
+
+  const confirmStop = () => {
+    Alert.alert(jobWordsHere.stop.title, jobWordsHere.stop.body, [
+      { text: jobWordsHere.stop.keep, style: 'cancel' },
+      {
+        text: jobWordsHere.stop.confirm,
+        style: 'destructive',
+        onPress: () => {
+          void stop
+            .mutateAsync({ handoffId: handoff.id })
+            .then((r) => showToast(r.status === 'ok' ? jobWordsHere.stop.done : jobWordsHere.stop.failed))
+            .catch(() => showToast(jobWordsHere.stop.failed));
+        },
+      },
+    ]);
+  };
+
+  const openComposer = (mode: 'steer' | 'queue' | 'restart' = 'steer') => {
+    setComposerMode(mode);
+    setComposerOpen(true);
+  };
+
+  const questions = jobQuestions(handoff);
+  const helpers = !ended ? jobHelpers(handoff, now, rawLocale) : null;
+  const queue = !ended ? jobQueue(handoff) : null;
+
   return (
     <View
       style={{
         marginHorizontal: 12,
         marginTop: 8,
         borderWidth: 1,
-        borderColor: theme.colors.line,
-        borderRadius: 12,
+        borderColor: warn ? theme.colors.warn : theme.colors.line,
+        borderRadius: 14,
         backgroundColor: theme.colors.sf,
         overflow: 'hidden',
       }}
       testID={`job-panel-${handoff.state}`}
     >
-      {parts.map((p, i) => (
-        <View key={p} style={i > 0 ? { borderTopWidth: 1, borderTopColor: theme.colors.line } : undefined}>
-          {p === 'receipt' ? <Receipt handoff={handoff} /> : null}
-          {p === 'question' ? (
-            <QuestionPart
-              slug={slug}
-              conversationId={conversationId}
-              question={jobQuestion(handoff) as JobQuestion}
-            />
+      {/* Unified header */}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 9,
+          paddingLeft: 12,
+          paddingRight: handoff.url ? 6 : 12,
+          paddingVertical: 9,
+          borderBottomWidth: 1,
+          borderBottomColor: theme.colors.line,
+        }}
+      >
+        {ended ? (
+          <T3Tile size={18} />
+        ) : council ? (
+          <CouncilFaces size={18} overlap={9} ring={theme.colors.sf} />
+        ) : (
+          <T3Tile size={26} live={line.live} warn={warn} />
+        )}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: dotColor }} />
+            <Text
+              size={14}
+              weight={600}
+              color={warn ? theme.colors.warnText : theme.colors.ink}
+              numberOfLines={1}
+              style={{ flexShrink: 1 }}
+            >
+              {council
+                ? (step?.text ?? HANDOFF_COUNCIL_STEP)
+                : ended && receipt
+                  ? `${T3_CODE_NAME} · ${receipt.title}`
+                  : `${T3_CODE_NAME} · ${titleText}`}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {modelShort ? (
+              <Touchable
+                onPress={
+                  canMessage
+                    ? () => setModelSheet((s) => ({ open: true, opening: s.opening + 1 }))
+                    : undefined
+                }
+                disabled={!canMessage}
+                feedback="fade"
+                accessibilityRole={canMessage ? 'button' : 'text'}
+                accessibilityLabel={canMessage ? jobWordsHere.model.switch : modelShort}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                  borderRadius: 999,
+                  backgroundColor: theme.colors.sf2,
+                }}
+              >
+                {maker ? (
+                  <View
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: makerDotColor(maker, theme.name, theme.colors.mut),
+                    }}
+                  />
+                ) : null}
+                <Text size={11.5} mono color={theme.colors.ink2}>
+                  {modelShort}
+                </Text>
+              </Touchable>
+            ) : null}
+            {line.clockFrom !== null ? (
+              <Text size={11.5} mono color={theme.colors.mut}>
+                {handoffMinutes(line.clockFrom, now)}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+        {handoff.url ? (
+          <Touchable
+            onPress={() => openUrl(handoff.url as string)}
+            feedback="wash"
+            accessibilityRole="link"
+            accessibilityLabel={handoffWords(rawLocale).openInT3Code}
+            ringRadius={9}
+            style={{
+              minWidth: TARGET,
+              minHeight: TARGET,
+              paddingHorizontal: handoff.state === 'needs_ok' ? 10 : 0,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                height: 34,
+                paddingHorizontal: handoff.state === 'needs_ok' ? 10 : 8,
+                borderRadius: 9,
+                borderWidth: 1,
+                borderColor: handoff.state === 'needs_ok' ? theme.colors.btn : theme.colors.line2,
+                backgroundColor: handoff.state === 'needs_ok' ? theme.colors.btn : theme.colors.bg,
+              }}
+            >
+              {handoff.state === 'needs_ok' ? (
+                <Text size={12.5} weight={600} color={theme.colors.btnfg}>
+                  {jobWordsHere.openShort}
+                </Text>
+              ) : null}
+              <ExternalLink
+                size={14}
+                color={handoff.state === 'needs_ok' ? theme.colors.btnfg : theme.colors.ink}
+              />
+            </View>
+          </Touchable>
+        ) : null}
+      </View>
+
+      {/* Permission banner (approved in T3 Code only) */}
+      {handoff.state === 'needs_ok' && line.now ? (
+        <View style={[PAD, { borderBottomWidth: 1, borderBottomColor: theme.colors.line, gap: 4 }]}>
+          <Text size={13} weight={600} color={theme.colors.warnText}>
+            {line.title}
+          </Text>
+          <Text size={12.5} mono color={theme.colors.ink}>
+            {line.now}
+          </Text>
+        </View>
+      ) : null}
+
+      {/* Live commentary + context pills */}
+      {showSummary ? (
+        <View style={[PAD, { gap: 8 }]}>
+          {statusLine ? (
+            <Text size={14} color={theme.colors.ink}>
+              {statusLine}
+            </Text>
           ) : null}
-          {p === 'plan' ? <PlanPart key={`${handoff.id}:${live(handoff)}`} handoff={handoff} /> : null}
-          {p === 'pullRequest' ? <PullRequest handoff={handoff} /> : null}
-          {p === 'changes' ? <Changes handoff={handoff} /> : null}
-          {p === 'checks' ? <Checks handoff={handoff} /> : null}
-          {p === 'message' ? (
-            <MessageField slug={slug} conversationId={conversationId} handoffId={handoff.id} />
+          {handoff.project || handoff.branch || finishLabel || touched ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {handoff.project ? <ContextPill label={handoff.project} /> : null}
+              {handoff.branch ? <ContextPill label={handoff.branch} mono icon="branch" /> : null}
+              {finishLabel ? <ContextPill label={finishLabel} accent /> : null}
+              {touched ? (
+                <Touchable
+                  onPress={() => setTouchedOpen((o) => !o)}
+                  feedback="fade"
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: touchedOpen }}
+                  style={{
+                    minHeight: 28,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    paddingHorizontal: 9,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: theme.colors.line2,
+                    backgroundColor: theme.colors.bg,
+                  }}
+                >
+                  <FileText size={11} color={theme.colors.ink2} />
+                  <Text size={12} color={theme.colors.ink2}>
+                    {touched.summary}
+                  </Text>
+                  {touched.additions !== null ? (
+                    <Text size={11.5} mono color={theme.colors.okText}>
+                      +{touched.additions}
+                    </Text>
+                  ) : null}
+                  {touched.deletions !== null ? (
+                    <Text size={11.5} mono color={theme.colors.bad}>
+                      −{touched.deletions}
+                    </Text>
+                  ) : null}
+                </Touchable>
+              ) : null}
+            </View>
           ) : null}
         </View>
-      ))}
+      ) : null}
+
+      {touched && touchedOpen ? (
+        <Section>
+          <Kicker title={jobWordsHere.touched.title} count={touched.summary} />
+          <View style={{ gap: 4, marginTop: 8 }}>
+            {touched.files.map((f) => (
+              <View key={f.path} style={{ flexDirection: 'row', gap: 8 }}>
+                <Text size={12} mono color={theme.colors.ink} numberOfLines={1} style={{ flex: 1 }}>
+                  {f.name}
+                </Text>
+                {f.plus ? (
+                  <Text size={12} mono color={theme.colors.okText}>
+                    {f.plus}
+                  </Text>
+                ) : null}
+                {f.minus ? (
+                  <Text size={12} mono color={theme.colors.bad}>
+                    {f.minus}
+                  </Text>
+                ) : null}
+                {!f.plus && !f.minus && f.edits > 1 ? (
+                  <Text size={12} mono color={theme.colors.mut}>
+                    ×{f.edits}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+          {touched.more ? (
+            <Text size={12.5} color={theme.colors.mut} style={{ marginTop: 6 }}>
+              {touched.more}
+            </Text>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {receipt ? (
+        <Section>
+          <Receipt handoff={handoff} />
+        </Section>
+      ) : null}
+
+      {helpers ? (
+        <Section>
+          <HelpersPart helpers={helpers} />
+        </Section>
+      ) : null}
+
+      {planWait && !ended ? (
+        <Section>
+          <PlanWaitPart
+            slug={slug}
+            conversationId={conversationId}
+            handoffId={handoff.id}
+            onRequestChanges={() => openComposer('steer')}
+          />
+        </Section>
+      ) : null}
+
+      {questions ? (
+        <Section>
+          <QuestionPart
+            slug={slug}
+            conversationId={conversationId}
+            handoffId={questions.handoffId}
+            requestId={questions.requestId}
+            questions={questions.items}
+          />
+        </Section>
+      ) : null}
+
+      {jobPlan(handoff, rawLocale) ? (
+        <Section>
+          <PlanPart key={`${handoff.id}:${live(handoff)}`} handoff={handoff} />
+        </Section>
+      ) : null}
+
+      {jobPullRequest(handoff, rawLocale) ? (
+        <Section noPad>
+          <PullRequest handoff={handoff} />
+        </Section>
+      ) : null}
+
+      {jobChanges(handoff, PHONE_FILES, rawLocale) ? (
+        <Section noPad>
+          <Changes handoff={handoff} />
+        </Section>
+      ) : null}
+
+      {jobChecks(handoff, rawLocale) ? (
+        <Section noPad>
+          <Checks handoff={handoff} />
+        </Section>
+      ) : null}
+
+      {queue ? (
+        <Section>
+          <QueuePart slug={slug} conversationId={conversationId} handoffId={handoff.id} items={queue} />
+        </Section>
+      ) : null}
+
+      {activityOpen ? (
+        <Section>
+          <ActivityPart slug={slug} conversationId={conversationId} handoff={handoff} />
+        </Section>
+      ) : null}
+
+      {canMessage && composerOpen ? (
+        <Section noPad>
+          <MessageField
+            slug={slug}
+            conversationId={conversationId}
+            handoffId={handoff.id}
+            mode={composerMode}
+            onModeChange={setComposerMode}
+            onClose={() => setComposerOpen(false)}
+          />
+        </Section>
+      ) : null}
+
+      {/* Quiet card footer */}
+      {showFooter ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.line,
+            paddingHorizontal: 6,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+            <Touchable
+              onPress={() => setActivityOpen((o) => !o)}
+              feedback="wash"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: activityOpen }}
+              accessibilityLabel={
+                activityCount > 0
+                  ? jobWordsHere.activity.showCount(activityCount)
+                  : jobWordsHere.activity.show
+              }
+              style={{
+                minHeight: TARGET,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingHorizontal: 10,
+              }}
+            >
+              <Activity size={14} color={activityOpen ? theme.colors.ink : theme.colors.ink2} />
+              <Text
+                size={13}
+                weight={activityOpen ? 600 : 500}
+                color={activityOpen ? theme.colors.ink : theme.colors.ink2}
+              >
+                {activityCount > 0
+                  ? jobWordsHere.activity.showCount(activityCount)
+                  : jobWordsHere.activity.show}
+              </Text>
+            </Touchable>
+            {canMessage ? (
+              <Touchable
+                onPress={() => (composerOpen ? setComposerOpen(false) : openComposer('steer'))}
+                feedback="wash"
+                accessibilityRole="button"
+                accessibilityState={{ expanded: composerOpen }}
+                accessibilityLabel={jobWordsHere.message.open}
+                style={{
+                  minHeight: TARGET,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  paddingHorizontal: 10,
+                }}
+              >
+                <MessageSquare size={14} color={composerOpen ? theme.colors.ink : theme.colors.ink2} />
+                <Text
+                  size={13}
+                  weight={composerOpen ? 600 : 500}
+                  color={composerOpen ? theme.colors.ink : theme.colors.ink2}
+                >
+                  {jobWordsHere.message.short}
+                </Text>
+              </Touchable>
+            ) : null}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+            {canMessage ? (
+              <Touchable
+                onPress={() => setModelSheet((s) => ({ open: true, opening: s.opening + 1 }))}
+                feedback="wash"
+                accessibilityRole="button"
+                accessibilityLabel={jobWordsHere.model.switch}
+                style={{
+                  minWidth: TARGET,
+                  minHeight: TARGET,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Sparkles size={15} color={theme.colors.mut} />
+              </Touchable>
+            ) : null}
+            {canStop ? (
+              <Touchable
+                onPress={confirmStop}
+                disabled={stop.isPending}
+                feedback="wash"
+                accessibilityRole="button"
+                accessibilityLabel={jobWordsHere.stop.button}
+                style={{
+                  minHeight: TARGET,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  paddingHorizontal: 10,
+                }}
+              >
+                <Square size={12} color={theme.colors.bad} />
+                <Text size={13} weight={500} color={theme.colors.bad}>
+                  {jobWordsHere.stop.button}
+                </Text>
+              </Touchable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+
+      <DelegationAiSheet
+        visible={modelSheet.open}
+        opening={modelSheet.opening}
+        title={jobWordsHere.model.title}
+        subtitle={handoff.program}
+        first={delegationAiWordsHere.t3Default}
+        current={null}
+        models={modelsQuery.data}
+        error={modelsQuery.error}
+        onClose={() => setModelSheet((s) => ({ ...s, open: false }))}
+        onDone={(draft, options) => {
+          setModelSheet((s) => ({ ...s, open: false }));
+          const choice = delegationAiChoice(draft, options);
+          if (!choice) return;
+          void configure
+            .mutateAsync({ handoffId: handoff.id, ai: choice })
+            .then((r) =>
+              showToast(
+                r.status === 'ok'
+                  ? jobWordsHere.model.switched(shortModelLabel(choice.model) ?? choice.model)
+                  : jobWordsHere.model.failed,
+              ),
+            )
+            .catch(() => showToast(jobWordsHere.model.failed));
+        }}
+      />
     </View>
   );
 }
 
-function Kicker({ title, count }: { title: string; count?: string | null }) {
+function Section({ children, noPad = false }: { children: React.ReactNode; noPad?: boolean }) {
   const theme = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexShrink: 1 }}>
-      <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut}>
-        {title.toUpperCase()}
-      </Text>
-      {count ? (
-        <Text size={13} color={theme.colors.ink2} numberOfLines={1} style={{ flexShrink: 1 }}>
-          {count}
-        </Text>
-      ) : null}
+    <View style={[{ borderTopWidth: 1, borderTopColor: theme.colors.line }, noPad ? undefined : PAD]}>
+      {children}
     </View>
   );
 }
 
-const PAD = { paddingHorizontal: 14, paddingVertical: 12 } as const;
+function ContextPill({
+  label,
+  mono = false,
+  accent = false,
+  icon,
+}: {
+  label: string;
+  mono?: boolean;
+  accent?: boolean;
+  icon?: 'branch';
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        minHeight: 24,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingHorizontal: 8,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: accent ? theme.colors.brand : theme.colors.line,
+        backgroundColor: theme.colors.bg,
+      }}
+    >
+      {icon === 'branch' ? <GitBranch size={11} color={theme.colors.mut} /> : null}
+      <Text size={11.5} mono={mono} color={accent ? theme.colors.brand : theme.colors.ink2}>
+        {label}
+      </Text>
+    </View>
+  );
+}
 
 function PlanPart({ handoff }: { handoff: Handoff }) {
   const { rawLocale } = useI18n();
@@ -124,7 +727,7 @@ function PlanPart({ handoff }: { handoff: Handoff }) {
   const [open, setOpen] = useState(plan?.open ?? false);
   if (!plan) return null;
   return (
-    <View style={PAD}>
+    <View>
       <Touchable
         onPress={() => setOpen((o) => !o)}
         feedback="fade"
@@ -340,226 +943,6 @@ function Checks({ handoff }: { handoff: Handoff }) {
   );
 }
 
-function QuestionPart({
-  slug,
-  conversationId,
-  question,
-}: {
-  slug: string;
-  conversationId: string;
-  question: JobQuestion;
-}) {
-  const { rawLocale } = useI18n();
-  const jobWordsHere = jobWords(rawLocale);
-  const theme = useTheme();
-  const { answer } = useJobActions(slug, conversationId);
-  const [sent, setSent] = useState<string | null>(null);
-  const pick = async (label: string, answers: Record<string, string>) => {
-    try {
-      const r = await answer.mutateAsync({
-        handoffId: question.handoffId,
-        requestId: question.requestId,
-        answers,
-      });
-      if (r.status === 'ok') {
-        setSent(label);
-        showToast(jobWordsHere.question.answered(label));
-      } else showToast(jobWordsHere.question.failed);
-    } catch {
-      showToast(jobWordsHere.question.failed);
-    }
-  };
-  return (
-    <View style={PAD}>
-      <Kicker title={jobWordsHere.question.title} />
-      <Text size={15.5} weight={600} color={theme.colors.ink} style={{ marginTop: 6 }}>
-        {question.text}
-      </Text>
-      {!question.multiSelect && question.options.length > 0 ? (
-        <View style={{ gap: 8, marginTop: 10 }}>
-          {question.options.map((o) => (
-            <Touchable
-              key={o.label}
-              onPress={() => void pick(o.label, o.answers)}
-              disabled={answer.isPending || sent !== null}
-              feedback="wash"
-              accessibilityRole="button"
-              accessibilityLabel={[o.label, o.description].filter(Boolean).join(', ')}
-              accessibilityState={{ disabled: answer.isPending || sent !== null, selected: sent === o.label }}
-              ringRadius={theme.radii.button}
-              style={{
-                minHeight: TARGET,
-                justifyContent: 'center',
-                paddingHorizontal: 14,
-                paddingVertical: 8,
-                borderRadius: theme.radii.button,
-                borderWidth: 1,
-                borderColor: sent === o.label ? theme.colors.progress : theme.colors.line2,
-                backgroundColor: theme.colors.bg,
-                opacity: sent !== null && sent !== o.label ? 0.5 : 1,
-              }}
-            >
-              <Text size={15} weight={600} color={theme.colors.ink}>
-                {o.label}
-              </Text>
-              {o.description ? (
-                <Text size={13} color={theme.colors.mut}>
-                  {o.description}
-                </Text>
-              ) : null}
-            </Touchable>
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function MessageField({
-  slug,
-  conversationId,
-  handoffId,
-}: {
-  slug: string;
-  conversationId: string;
-  handoffId: string;
-}) {
-  const { rawLocale } = useI18n();
-  const jobWordsHere = jobWords(rawLocale);
-  const theme = useTheme();
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
-  const [mode, setMode] = useState<'steer' | 'queue'>('steer');
-  const { send } = useJobActions(slug, conversationId);
-  const submit = async () => {
-    const t = text.trim();
-    if (!t || send.isPending) return;
-    try {
-      const r = await send.mutateAsync({ handoffId, text: t, mode });
-      if (r.status !== 'ok') {
-        showToast(jobWordsHere.message.failed);
-        return;
-      }
-      showToast(mode === 'steer' ? jobWordsHere.message.sentNow : jobWordsHere.message.sentNext);
-      setText('');
-      setOpen(false);
-    } catch {
-      showToast(jobWordsHere.message.failed);
-    }
-  };
-  if (!open)
-    return (
-      <Touchable
-        onPress={() => setOpen(true)}
-        feedback="wash"
-        accessibilityRole="button"
-        accessibilityLabel={jobWordsHere.message.open}
-        style={{
-          minHeight: TARGET,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 8,
-          paddingHorizontal: 14,
-        }}
-      >
-        <MessageSquare size={15} color={theme.colors.ink2} strokeWidth={1.75} />
-        <Text size={14.5} color={theme.colors.ink2}>
-          {jobWordsHere.message.open}
-        </Text>
-      </Touchable>
-    );
-  return (
-    <View style={[PAD, { gap: 8 }]}>
-      <TextInput
-        autoFocus
-        value={text}
-        onChangeText={setText}
-        multiline
-        placeholder={jobWordsHere.message.placeholder}
-        placeholderTextColor={theme.colors.placeholder}
-        accessibilityLabel={jobWordsHere.message.open}
-        selectionColor={theme.colors.brand}
-        style={{
-          minHeight: 64,
-          paddingVertical: 10,
-          paddingHorizontal: 12,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: theme.colors.line2,
-          backgroundColor: theme.colors.bg,
-          color: theme.colors.ink,
-          fontSize: 15,
-          textAlignVertical: 'top',
-        }}
-      />
-      <View style={{ flexDirection: 'row', gap: 8 }} accessibilityRole="radiogroup">
-        {(['steer', 'queue'] as const).map((m) => (
-          <Touchable
-            key={m}
-            onPress={() => setMode(m)}
-            feedback="fade"
-            accessibilityRole="radio"
-            accessibilityState={{ checked: mode === m }}
-            accessibilityHint={m === 'steer' ? jobWordsHere.message.nowHint : jobWordsHere.message.nextHint}
-            style={{
-              flex: 1,
-              minHeight: TARGET,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: theme.radii.button,
-              borderWidth: 1,
-              borderColor: mode === m ? theme.colors.ink2 : theme.colors.line2,
-              backgroundColor: mode === m ? theme.colors.sel : 'transparent',
-            }}
-          >
-            <Text size={14} weight={mode === m ? 600 : 400} color={theme.colors.ink}>
-              {m === 'steer' ? jobWordsHere.message.now : jobWordsHere.message.next}
-            </Text>
-          </Touchable>
-        ))}
-      </View>
-      <Text size={12.5} color={theme.colors.mut}>
-        {mode === 'steer' ? jobWordsHere.message.nowHint : jobWordsHere.message.nextHint}
-      </Text>
-      <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
-        <Touchable
-          onPress={() => {
-            setOpen(false);
-            setText('');
-          }}
-          feedback="wash"
-          accessibilityRole="button"
-          style={{ minHeight: TARGET, paddingHorizontal: 14, justifyContent: 'center' }}
-        >
-          <Text size={15} color={theme.colors.ink2}>
-            {jobWordsHere.message.close}
-          </Text>
-        </Touchable>
-        <Touchable
-          onPress={() => void submit()}
-          disabled={!text.trim() || send.isPending}
-          feedback="wash"
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !text.trim() || send.isPending }}
-          ringRadius={theme.radii.button}
-          style={{
-            minHeight: TARGET,
-            paddingHorizontal: 16,
-            justifyContent: 'center',
-            borderRadius: theme.radii.button,
-            backgroundColor: theme.colors.btn,
-            opacity: !text.trim() || send.isPending ? 0.5 : 1,
-          }}
-        >
-          <Text size={15} weight={600} color={theme.colors.btnfg}>
-            {mode === 'steer' ? jobWordsHere.message.now : jobWordsHere.message.next}
-          </Text>
-        </Touchable>
-      </View>
-    </View>
-  );
-}
-
 function Receipt({ handoff }: { handoff: Handoff }) {
   const { rawLocale } = useI18n();
   const jobWordsHere = jobWords(rawLocale);
@@ -570,7 +953,7 @@ function Receipt({ handoff }: { handoff: Handoff }) {
   const mark =
     r.tone === 'bad' ? theme.colors.bad : r.tone === 'quiet' ? theme.colors.mut : theme.colors.progress;
   return (
-    <View style={PAD} testID="job-receipt">
+    <View testID="job-receipt">
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View
           style={{

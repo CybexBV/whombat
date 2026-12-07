@@ -7,7 +7,7 @@ import { type FinanceChart, type FinanceView, financeRefusal } from '@whombat/cl
 import type { FinanceAdministration } from '@whombat/core';
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import { Building2, ChevronDown, ChevronRight, Info } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { createContext, type MouseEvent, type ReactNode, useContext } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -224,6 +224,12 @@ export function TabLink({
   );
 }
 
+/**
+ * Where a document's link shows the document in place instead of going to its page: a Finance question in Chat keeps
+ * the owner in the conversation. A click with a modifier key still opens the page, as any link does.
+ */
+export const DossierOpenContext = createContext<((dossierId: string) => void) | null>(null);
+
 /** A link to a document's page; from To do it says so (`?from=todo`), so its page steps through To do. */
 export function DossierLink({
   id,
@@ -239,12 +245,22 @@ export function DossierLink({
   'aria-label'?: string;
   role?: string;
 }) {
+  const openHere = useContext(DossierOpenContext);
   return (
     <Link
       to={'/finance/documents/$dossierId' as never}
       params={{ dossierId: id } as never}
       search={(search ?? {}) as never}
       className={className}
+      {...(openHere
+        ? {
+            onClick: (e: MouseEvent) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openHere(id);
+            },
+          }
+        : {})}
       {...rest}
     >
       {children}

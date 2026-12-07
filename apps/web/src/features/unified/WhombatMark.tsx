@@ -7,7 +7,7 @@ import {
   whombatLetter,
 } from '@whombat/client/unified';
 import { type AgentLook, type BurrowAccent, DEFAULT_AGENT_LOOK } from '@whombat/core';
-import { Layers } from 'lucide-react';
+import { House, Layers } from 'lucide-react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
@@ -52,6 +52,7 @@ export function WhombatMark({
   health,
   small = false,
   all = false,
+  home = false,
   agent = null,
 }: {
   name: string;
@@ -62,6 +63,8 @@ export function WhombatMark({
   health?: WhombatHealthTone | null;
   small?: boolean;
   all?: boolean;
+  /** A shared Home box: a house instead of the letter. */
+  home?: boolean;
   /** Its agent, drawn as a badge; absent or null: none. */
   agent?: MarkAgent | null;
 }) {
@@ -79,12 +82,18 @@ export function WhombatMark({
       className={cx(
         styles.mark,
         small && styles.markSmall,
-        all ? styles.markAll : accentClassName(accent ?? null),
+        all || home ? styles.markAll : accentClassName(accent ?? null),
         badge && styles.markWithAgent,
       )}
       aria-hidden="true"
     >
-      {all ? <Icon icon={Layers} size={small ? 13 : 16} /> : whombatLetter(name)}
+      {all ? (
+        <Icon icon={Layers} size={small ? 13 : 16} />
+      ) : home ? (
+        <Icon icon={House} size={small ? 13 : 16} />
+      ) : (
+        whombatLetter(name)
+      )}
       {online !== undefined && !all ? (
         <span
           className={cx(styles.markState, dotClass)}

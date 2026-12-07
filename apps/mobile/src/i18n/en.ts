@@ -1,8 +1,10 @@
 import { DATA_EN } from './messages/data';
 import { FINANCE_EN } from './messages/finance';
+import { FINANCE_CHAT_EN } from './messages/financeChat';
 import { FINANCE_INVOICES_EN } from './messages/financeInvoices';
 import { FINANCE_PAYMENTS_EN } from './messages/financePayments';
 import { FINANCE_TODO_EN } from './messages/financeTodo';
+import { HOME_BOX_APP_EN } from './messages/homeBoxApp';
 import { MEMBERS_EN } from './messages/members';
 import { SCREENS_EN } from './messages/screens';
 import { SETTINGS_EN } from './messages/settings';
@@ -16,6 +18,8 @@ export const EN = {
   ...FINANCE_TODO_EN,
   ...FINANCE_PAYMENTS_EN,
   ...FINANCE_INVOICES_EN,
+  ...HOME_BOX_APP_EN,
+  ...FINANCE_CHAT_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':
     'Your Whombat needs an update before you can choose a language here. Whombats update themselves.',
@@ -741,6 +745,11 @@ export const EN = {
   'copy.copy.connection.unsupported': 'This phone can’t keep a device key safely.',
   'copy.copy.connection.belowFloor':
     'For your security, your Whombat no longer lets this version of the app in. Update the app, then open it again.',
+  'copy.copy.connection.checkAddressPrompt':
+    'Can’t reach this Whombat. If its address changed, check it with your passkey.',
+  'copy.copy.connection.checkAddress': 'Check address',
+  'copy.copy.connection.checkAddressUnchanged': 'Same address — still trying to reconnect.',
+  'copy.copy.connection.checkAddressFailed': 'Couldn’t check the address. Try again.',
   'copy.copy.update.label': 'Update the app',
   'copy.copy.update.phoneTooOld': 'Update the app to the newest version.',
   'copy.copy.update.soon': 'The update will be here soon.',

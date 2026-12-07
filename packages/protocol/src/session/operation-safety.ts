@@ -124,9 +124,13 @@ const TABLE = {
   'conversations.setNotify': RECEIPT,
   'conversations.pins': READ,
   'conversations.handoffs': READ,
-  // An answer or a message reaches T3 Code, outside the receipt: sent again it could answer or say it twice.
+  // An answer, message, stop, queue edit or model switch reaches T3 Code, outside the receipt: never resent blindly.
   'conversations.handoffAnswer': NEVER,
   'conversations.handoffSend': NEVER,
+  'conversations.handoffStop': NEVER,
+  'conversations.handoffQueue': NEVER,
+  'conversations.handoffConfigure': NEVER,
+  'conversations.handoffActivity': READ,
 
   'messages.list': READ,
   // Agent turns, link previews and pushes start after the commit.

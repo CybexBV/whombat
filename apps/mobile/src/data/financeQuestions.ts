@@ -271,12 +271,20 @@ export function sureAnswerLabel(sure: FinanceSureAnswer, locale?: string | null)
       return t('finance.sure.vpb', { period: sure.fiscalYear.from.slice(0, 4) });
     case 'for_accountant':
     case 'decide_later':
-      // A tax the accountant books: dividend tax, or payroll tax no payroll run covers.
-      return t(`finance.sure.${sure.tax === 'payroll_tax' ? 'payrollTax' : 'dividend'}.${sure.answer}`, {
-        period: period(sure.period),
-      });
+      // What the accountant books: dividend tax, or payroll tax or a salary no payroll run in Whombat covers.
+      return t(`finance.sure.${SUSPENSE_SURE_KEY[sure.tax]}.${sure.answer}`, { period: period(sure.period) });
+    case 'own_transfer':
+      // The menu's own words for it.
+      return t('finance.ans.own_transfer');
   }
 }
+
+/** The catalog's name for what the accountant books on a sure answer: dividend tax, payroll tax or a net salary. */
+const SUSPENSE_SURE_KEY = {
+  dividend_tax: 'dividend',
+  payroll_tax: 'payrollTax',
+  net_salary: 'netSalary',
+} as const;
 
 /** The answers that need nothing more than a press, of those `finance.bankAnswers` lists. */
 const PLAIN_BANK_ANSWERS = new Set([
@@ -290,8 +298,10 @@ const PLAIN_BANK_ANSWERS = new Set([
 
 /**
  * A payment's quick answers as the box lists them for it, in its order, keeping only those that need nothing more than
- * a press: own transfers, money between the owner and the business, for the accountant, later; and VAT when the line
- * matches that period's return. The others (a period to pick, an account, payroll) are asked on the web.
+ * a press: own transfers, money between the owner and the business, for the accountant, later; VAT when the line
+ * matches that period's return; and a cost the box starts at an account for (the party's usual one, or Whombat's guess
+ * of what it bought), once, named by its category as a party's last cost is. The others (a period to pick, an account
+ * to choose, payroll) are asked on the web.
  */
 export function quickAnswerButtons(
   answers: Pick<FinanceBankAnswers, 'bankLineId' | 'administrationName' | 'currentDraft' | 'choices'>,
@@ -299,8 +309,25 @@ export function quickAnswerButtons(
 ): AnswerButton[] {
   const { t } = mobileTranslator(locale);
   const expectedDraft = answers.currentDraft;
+  let costShown = false;
   return answers.choices.flatMap((choice): AnswerButton[] => {
     if (!choice.available) return [];
+    if (choice.answer === 'receipt_lost' || choice.answer === 'no_receipt_kind') {
+      if (costShown || !choice.accountCode || !choice.accountName) return [];
+      costShown = true;
+      return [
+        {
+          id: 'bank:cost',
+          label: choice.accountName,
+          answer: {
+            kind: 'bank',
+            bankLineId: answers.bankLineId,
+            body: { answer: choice.answer, accountCode: choice.accountCode, expectedDraft },
+          },
+          main: false,
+        },
+      ];
+    }
     if (choice.answer === 'vat') {
       if (!choice.matched5g) return [];
       return [
@@ -395,9 +422,14 @@ export function withQuickAnswers(
         }
       : null;
   const lastKind = last?.answer.body.answer ?? null;
+  // A party's last cost is a cost already, whichever of the two it was: no second button for one.
+  const cost = (kind: string | null) => kind === 'receipt_lost' || kind === 'no_receipt_kind';
   const quick = quickAnswerButtons(answers, locale).filter(
     (a) =>
-      a.answer.kind !== 'bank' || (a.answer.body.answer !== sureKind && a.answer.body.answer !== lastKind),
+      a.answer.kind !== 'bank' ||
+      (a.answer.body.answer !== sureKind &&
+        a.answer.body.answer !== lastKind &&
+        !(cost(lastKind) && cost(a.answer.body.answer))),
   );
   // An answer the phone gives only as the box lists it (VAT of the matching return) still comes first when it was the
   // party's last.

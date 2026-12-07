@@ -236,8 +236,8 @@ decision gets a row in the section it belongs to.
 | FIN-2503 | Standard account roles apply automatically from the form's chart template; To do's strip hides role dropdowns, leaving role editing under Settings → For your accountant. (`finance.md`) |
 | FIN-2504, FIN-2505 | Settings → Finance folds accounts, months and accountant imports under *For your accountant*; the header *Add* menu keeps invoices/receipts and bank statements only. (`finance.md`) |
 | FIN-2520 | The assistant reads where the money stands per business and what waits in To do by kind, from what the owner's screens read. (`finance.md`) |
-| FIN-2521…FIN-2525 | The assistant puts many To do answers on one card, checked first; the owner's yes runs each as their tap, a changed one left and named. (`finance.md`) |
-| FIN-2526, FIN-2527 | After a yes that used something the assistant hears what was used; rules for new payments, *for good* and booking stay the owner's own. (`finance.md`) |
+| FIN-2521, FIN-2522, FIN-2525, FIN-2806…FIN-2808 | The assistant saves To do answers the owner gave in their own message at once, checked, each as their tap; no card. (`finance.md`) |
+| FIN-2527 | Rules for new payments, *for good* and booking stay the owner's own: the assistant's saved answers set none of them. (`finance.md`) |
 | FIN-2528 | A file the owner sends the assistant goes into Finance as their upload, no card; a receipt is placed only in their only business. (`finance.md`) |
 | FIN-2529…FIN-2531 | *Ask {assistant} to help* on To do (minor 111) starts the owner's own Finance turn; the four tools follow every Finance tool's rules. (`finance.md`) |
 | FIN-2540, FIN-2541 | The owner's phone shows Finance as a place (Finance on, minor 100): Snap receipt, To do's count, the money per business, Files and the web. (`finance.md`) |
@@ -284,11 +284,25 @@ decision gets a row in the section it belongs to.
 | FIN-2764 | The phone's card asking how a document was paid says the same sentence as its page on the web. (`finance.md`) |
 | FIN-2770, FIN-2771, FIN-2772 | A payroll tax payment's month counts once started; payroll tax no payroll run covers goes to the accountant as its sure answer (from minor 115). (`finance.md`) |
 | FIN-2780, FIN-2781 | A tax payment whose reference makes its answer certain books itself as the press would: on import after the pairs, and hourly. (`finance.md`) |
-| FIN-2782 | Not by itself: Decide later, a salary, payroll tax where payroll runs in Whombat, a payment taken back, a closed month, or what Book all holds. (`finance.md`) |
+| FIN-2782 | Not by itself: Decide later, payroll tax or a salary where payroll runs in Whombat, a payment taken back, a closed month, or what Book all holds. (`finance.md`) |
 | FIN-2783, FIN-2784 | Tax payments Whombat booked show in “What Whombat booked by itself” with their tax and period (minor 116), each with Undo. (`finance.md`) |
 | FIN-2790…FIN-2792 | A card payment pairs with a subscription's bill of its card's day, and a shop name two parts of a brand share fits the one that bills that exact amount. (`finance.md`) |
+| FIN-2800 | A salary where no payroll runs in Whombat goes to the accountant as its sure answer; a party's own name (“Van Loon”) makes nothing a salary. (`finance.md`) |
+| FIN-2801 | The business's own name with its legal form, or a bank's savings product without an account, is an own transfer, never for an eenmanszaak. (`finance.md`) |
+| FIN-2802, FIN-2803 | Both book themselves like the tax payments, a salary never to a party that sends invoices; the pass reads them through a cheap database filter. (`finance.md`) |
+| FIN-2804, FIN-2805 | Below minor 118 apps read none of it; the assistant's card says why the payroll answer can't be used and what to give instead. (`finance.md`) |
+| FIN-2900…FIN-2903 | To do's digest names the documents a question is about and why; the assistant says that in each question, one at a time, one per reply button. (`finance.md`) |
+| FIN-2910…FIN-2913 | The assistant shows a waiting To do question in the owner's Chat as a card: To do's key and its documents; the apps read it live. (`finance.md`) |
+| FIN-2914, FIN-2915 | At most three a turn; the message is a Finance answer by itself, so everywhere but the owner's Chat it is the fixed line, without the card. (`finance.md`) |
+| FIN-2916, FIN-2917 | The digest names each question's card; the assistant asks about documents and payments on cards, one per question, never confirmed again. (`finance.md`) |
+| FIN-2930, FIN-2931 | Chat's Finance question card draws To do's own card and answers live by its key; once To do no longer holds it, a locked Answered frame. (`finance.md`) |
+| FIN-2932, FIN-2933 | The card lists the question's documents once, five then Show all; each opens over Chat, To do's own links there too. (`finance.md`) |
+| FIN-2934, FIN-2935 | Only the owner with Finance shown sees the card, loaded with the first one; the fixture's To do thread shows one. (`finance.md`) |
+| FIN-2950…FIN-2953 | Money out to a company asks the cost first, at the party's usual account else Whombat's guess, named before it opens; a guess books only when pressed. (`finance.md`) |
+| FIN-2954…FIN-2958 | The supplier list reads card shops past the 3DS marker, holds domain registrars as Hosting and domains; the digest and the phone carry the guess. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
+| FIN-2940…FIN-2943 | The phone draws the assistant's Finance question in Chat live from To do, with To do's buttons and its documents, each opening; gone from To do, “Answered”. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |
@@ -303,21 +317,30 @@ decision gets a row in the section it belongs to.
 
 | # | Decision |
 |---|---|
-| HOM-01…HOM-05 | Whombat Home runs on a Home box of its own, never on the internet, paired by six letters on its screen; each side keeps only the other's key. (`home.md`) |
-| HOM-06…HOM-11, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
-| HOM-12…HOM-14 | Whombat keeps no table, backup kind or name for Home; Home's backups and updates pass through it unread, and it reads Home Assistant for the Home box. (`home.md`) |
-| HOM-15, HOM-17, HOM-18 | Home is a place only while a Home box is paired; its widgets show on Screens, and doors and gates open from a screen only once it is unlocked. (`home.md`) |
+| HOM-01 | Whombat Home runs on a Home box of its own, from its own ISO on Whombat's appliance base. (`home.md`) |
+| HOM-06…HOM-08, HOM-11, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
+| HOM-13 | Home's backups and updates pass through a linked Whombat unread, as jobs the owner allows. (`home.md`) |
+| HOM-17, HOM-18 | Home's widgets show on Screens, and doors and gates open from a screen only once it is unlocked. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
-| HOM-20, HOM-21 | Owners pair and unpair a Home box at Settings → This Whombat → Whombat Home, on the web and the phone; unpairing on either side unpairs both. (`home.md`) |
 | HOM-22…HOM-24, HOM-26 | Home's section: Rooms, Devices, Energy and Compare at `/home`, with controls that show what the device reports, drawn alike on web and phone. (`home.md`) |
-| HOM-27…HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds; unpairing takes them off the screens. (`home.md`) |
-| HOM-32…HOM-37 | A Home box is set up from Whombat, Bring in reads Home Assistant three ways, backups open with a recovery code and outlive unpairing. (`home.md`) |
-| HOM-38…HOM-42 | Whombat keeps the Home box's backups unread at its backup place, relays its updates, reads Home Assistant for it and sends Bring in's summary. (`home.md`) |
+| HOM-27…HOM-29, HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds. (`home.md`) |
+| HOM-32, HOM-34…HOM-37 | A Home box is set up from Whombat; backups open with a recovery code and outlive unlinking. (`home.md`) |
+| HOM-38…HOM-40 | Whombat keeps the Home box's backups unread at its backup place and relays its updates. (`home.md`) |
 | HOM-43 | Support runs Bring in's and Compare's Home Assistant reads on the box through the root socket, read only, never a token. (`home.md`) |
-| HOM-44…HOM-47 | Home API 1.2: everyone controls within each value's range; one owners' pause stops all control; every control is written down on the Home box. (`home.md`) |
+| HOM-44…HOM-46 | Home API 1.2: control within each value's range; one owner's pause stops all control; every control is written down on the Home box. (`home.md`) |
 | HOM-48…HOM-51 | Screens control what they show; Home Assistant runs beside Home, last writer wins; devices only directly; floor heating valves are valves. (`home.md`) |
-| HOM-52 | Home's controls follow `docs/design-handoff/home-controls/`: a name opens its device, a control waits for the device, and the pause shows on every Home page. (`home.md`) |
-| HOM-53 | A blind's Stop sends its writable `move` value `stop`, shown only when the Home box puts `move` on the blind's row. (`home.md`) |
+| HOM-52, HOM-53 | Home API 2: a Home box shared by several people, each with a role and several ways in, kept on the Home box alone; 1.x and 2 refuse each other cleanly. (`home.md`) |
+| HOM-54, HOM-57, HOM-58 | The Home box checks every person itself in a sealed app session; a Whombat or the relay only carries it, unread. (`home.md`) |
+| HOM-55, HOM-56 | Joining is by the letters at home with the owner's yes (the first claims it); invites add a way in for someone already on it, from anywhere. (`home.md`) |
+| HOM-59, HOM-60 | A link is one person's Whombat and does only the jobs the owner allows; removing a person or a link touches nobody else. (`home.md`) |
+| HOM-61…HOM-63 | The Home box's own Link is on only when the owner says so; Whombat holds each link as a file; the apps show a Home box as its own `homebox` entry. (`home.md`) |
+| HOM-64…HOM-66 | The person's app joins and names its Whombat as a link; each channel has its own port; 1.x pairings are claimed again. (`home.md`) |
+| HOM-67 | The Home box reads Home Assistant itself with a token an admin gives it, for Bring in (its connection or a zip from the app) and Compare. (`home.md`) |
+| HOM-68…HOM-72 | Whombat speaks Home 2 from session minor 120: a file per link under its own key, tunnels tied to their session, one `homebox` entry per Home box. (`home.md`) |
+| HOM-73…HOM-79 | The apps open a Home box at its own address over the person’s sealed session, with People, Add a box and the Whombat’s linked Home boxes. (`home.md`) |
+| HOM-80 | Home's controls follow `docs/design-handoff/home-controls/`: a name opens its device, a control waits for the device, and the pause shows on every Home page. (`home.md`) |
+| HOM-81 | A blind's Stop sends its writable `move` value `stop`, shown only when the Home box puts `move` on the blind's row. (`home.md`) |
+| HOM-82 | A shared Home box switches: its pages carry the controls, and its owner pauses control in its own Settings. (`home.md`) |
 
 ## Conversations and behaviour
 
@@ -420,6 +443,7 @@ decision gets a row in the section it belongs to.
 | T3-72 | The assistant tells what came of a job and takes the next step; T3 Code's report shows folded and notifies nobody. (`t3code.md`) |
 | T3-73 | Whombat signs in to T3 Code as a link, which stays while used; without Linked environments it lasts 30 days, as before. (`t3code.md`) |
 | T3-74 | T3 Code's thread lists are read 20 threads a page, so no answer passes what a connection's answer holds. (`t3code.md`) |
+| T3-75, T3-76 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
 | DLR-01…DLR-07 | Delegations recover from GitHub outages without repeating reviews that passed. (`delegation-recovery.md`) |
 | CNL-01…CNL-94, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code. (`council.md`) |
@@ -427,7 +451,7 @@ decision gets a row in the section it belongs to.
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-11 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person. (`factory.md`) |
-| PRJ-01…PRJ-62 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code by itself, shows its progress, pauses on a brake. (`projects.md`) |
+| PRJ-01…PRJ-64 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code by itself, shows its progress, pauses on a brake. (`projects.md`) |
 | SDV-01…SDV-24 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
@@ -449,7 +473,7 @@ decision gets a row in the section it belongs to.
 | FW-01…FW-15, FW-22 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |
 | VIC-01…VIC-09, VIC-13…VIC-19 | Victron is two connections over local Modbus TCP: a GX with its devices, and an EV Charging Station alone; Victron's own register list, calm checks. (`victron.md`) |
 | VIC-10…VIC-12 | Victron writes are read back, ask first, and undo only on the same GX; never external control; relay 1 is left to the GX. (`victron.md`) |
-| PIC-01…PIC-08 | Picnic is a Beta catalog connection with email + SMS 2FA sign-in, 13 typed cart/slot/search tools through Whombat outbound, no checkout, and calm caches. (`picnic.md`) |
+| PIC-01…PIC-12 | Picnic (Beta): SMS 2FA sign-in, 18 typed tools, signed product photos, interactive chat picker cards, fast offer matching, interactive cart/slots page and calm caches. (`picnic.md`) |
 
 ## Automations and Feedback
 
@@ -565,6 +589,7 @@ decision gets a row in the section it belongs to.
 | AP-10060…AP-10065, AP-10125 | What's new in the apps is `docs/changelog.md`, and the apps say when Whombat updated in one slim line. (`docs/app/decisions/whats-new.md`) |
 | AP-10126…AP-10128 | Updates shows an update on its way as steps (Download, Prepare, Install, Check), through the restart to “Update installed”. (`docs/app/decisions/update-progress.md`) |
 | AP-10130…AP-10139 | The web message box has an emoji button (phones use their keyboard's), emoji in text use the emoji font, and one to three alone show large. (`docs/app/decisions/composer-emoji.md`) |
+| AP-10140 | A T3 Code job renders as one unified live card in Chat on web and phone with helpers, edited files, plan go-ahead, queue, activity log and model switch. (`docs/app/decisions/job-view.md`) |
 | DOC-01…DOC-14 | The docs describe the present: one architecture page per area, one short row each here, history archived. (`docs.md`) |
 | RDM-01…RDM-06 | The README is the public front door; developers get `docs/development.md`. (`public-readme.md`) |
 | DID-01…DID-04 | Decision ids stay findable: one file defines each id, and ids cited in code are in the docs. (`decision-ids.md`) |

@@ -8,18 +8,24 @@
 import { createClient } from '@whombat/client';
 import {
   type ApplianceRegistry,
+  type ControlApi,
   type KnownAppliance,
   operationReason,
+  type PasskeyPlatform,
   type PersonalSignIn,
   type PersonalSignInOutcome,
   PinConflictError,
   passkeyErrorOf,
+  personalPasskeyNoneHere,
   personalPasskeyProblem,
   personalPasskeyWords,
   type SyncStorage,
+  signInWithPersonalPasskey,
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError } from '@whombat/client/session';
 import {
+  type EndpointPlatform,
+  HOSTED_APP_RP_ID,
   PERSONAL_PASSKEY_RP_ID,
   type PersonalPasskeyList,
   personalPasskeyRpIdFor,
@@ -102,6 +108,61 @@ export function keepSignedIn(
   }
   const last = registry.lastUsed();
   return { opened, open: last && opened.includes(last) ? last : (opened[0] ?? null) };
+}
+
+export interface RefreshAddressResult {
+  /** True when the target Whombat's saved own address changed to a new host. */
+  updated: boolean;
+  /** The target Whombat's refreshed own address (`https://<host>/`), or null when unavailable. */
+  address: string | null;
+}
+
+/**
+ * Refreshes the saved own addresses of enrolled Whombats on the person's passkey list without signing out or leaving
+ * the active screen. Tries `app.whombat.com` first and falls back to `whombat.app` for passkeys made before the move;
+ * only updates already-enrolled records so unenrolled boxes are never marked enrolled.
+ */
+export async function refreshPersonalAddresses(input: {
+  control: ControlApi;
+  platform: PasskeyPlatform;
+  endpoint: { peerId: string; label: string; platform: EndpointPlatform };
+  registry: ApplianceRegistry;
+  targetDevice: string;
+  onList?: (list: PersonalPasskeyList) => void;
+  onBackupKey?: (
+    device: string,
+    key: NonNullable<Extract<PersonalSignInOutcome, { kind: 'open' }>['backupKey']>,
+  ) => void;
+}): Promise<RefreshAddressResult> {
+  const before = input.registry.get(input.targetDevice)?.ownAddress ?? null;
+  const deps = {
+    control: input.control,
+    platform: input.platform,
+    endpoint: input.endpoint,
+    openEnroll: () => Promise.resolve(null),
+  };
+  let result: PersonalSignIn;
+  try {
+    result = await signInWithPersonalPasskey(deps, { rpId: HOSTED_APP_RP_ID });
+  } catch (error) {
+    if (!personalPasskeyNoneHere(error)) throw error;
+    result = await signInWithPersonalPasskey(deps, { rpId: PERSONAL_PASSKEY_RP_ID });
+  }
+  input.onList?.(result.list);
+  for (const outcome of result.outcomes) {
+    if (outcome.kind !== 'open') continue;
+    const known =
+      input.registry.get(outcome.appliance) ??
+      input.registry.list().find((k) => k.enrolled && k.peerId === outcome.appliance);
+    if (!known?.enrolled || known.peerId !== outcome.appliance) continue;
+    const own = ownAddressOf(outcome.host);
+    if (own && own !== known.ownAddress) {
+      input.registry.put({ ...known, ownAddress: own });
+    }
+    if (outcome.backupKey) input.onBackupKey?.(known.device, outcome.backupKey);
+  }
+  const after = input.registry.get(input.targetDevice)?.ownAddress ?? null;
+  return { updated: after !== null && after !== before, address: after };
 }
 
 /* Their names ------------------------------------------------------------------------------------------------- */

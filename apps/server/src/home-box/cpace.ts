@@ -13,11 +13,15 @@ import {
   type PairLetters,
   type PeerIdString,
 } from '@whombat/home-api';
-import { cpaceInitiatorFinish, cpaceInitiatorStart } from '@whombat/protocol/claim';
+import { HOME_JOIN_CONFIRM_INFO, HOME_JOIN_ROLES, homeJoinCpaceInputs } from '@whombat/home-api/v2';
+import { cpaceInitiatorFinish, cpaceInitiatorStart, cpaceResponderRespond } from '@whombat/protocol/claim';
 
 const CONFIRM_INFO_BYTES = Buffer.from(HOME_PAIR_CONFIRM_INFO, 'utf8');
 const WHOMBAT_ROLE_BYTES = Buffer.from(HOME_PAIR_ROLES.whombat, 'utf8');
 const HOME_BOX_ROLE_BYTES = Buffer.from(HOME_PAIR_ROLES.homeBox, 'utf8');
+const JOIN_CONFIRM_INFO_BYTES = Buffer.from(HOME_JOIN_CONFIRM_INFO, 'utf8');
+const JOINER_ROLE_BYTES = Buffer.from(HOME_JOIN_ROLES.joiner, 'utf8');
+const JOIN_HOME_BOX_ROLE_BYTES = Buffer.from(HOME_JOIN_ROLES.homeBox, 'utf8');
 
 function toBase64Url(bytes: Uint8Array): string {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64url');
@@ -87,5 +91,53 @@ export function startHomePairInitiator(
       const finished = cpaceInitiatorFinish(state, peerBytes);
       return deriveHomePairConfirmTags(finished.isk, finished.transcript);
     },
+  };
+}
+
+export interface HomeJoinConfirmTags {
+  readonly joiner: string;
+  readonly homeBox: string;
+}
+
+/** Derives Home API 2 CPace key-confirmation tags (`whombat-home-join-confirm/2`). */
+export function deriveHomeJoinConfirmTags(isk: Uint8Array, transcript: Uint8Array): HomeJoinConfirmTags {
+  const key = Buffer.from(hkdfSync('sha512', isk, Buffer.alloc(0), JOIN_CONFIRM_INFO_BYTES, 64));
+  const joinerTag = createHmac('sha512', key)
+    .update(JOINER_ROLE_BYTES)
+    .update(transcript)
+    .digest()
+    .subarray(0, PAIR_CONFIRM_TAG_BYTES);
+  const homeBoxTag = createHmac('sha512', key)
+    .update(JOIN_HOME_BOX_ROLE_BYTES)
+    .update(transcript)
+    .digest()
+    .subarray(0, PAIR_CONFIRM_TAG_BYTES);
+  return {
+    joiner: joinerTag.toString('base64url'),
+    homeBox: homeBoxTag.toString('base64url'),
+  };
+}
+
+/** Responder side of Home API 2 CPace (used by the in-process fake Home box in tests). */
+export function respondHomeJoinCpace(
+  params: {
+    readonly letters: PairLetters;
+    readonly homeBoxPeerId: PeerIdString;
+    readonly joinerPeerId: PeerIdString;
+    readonly pairId: PairId;
+    readonly joinerShare: string;
+  },
+  randomBytes?: (n: number) => Uint8Array,
+): { readonly share: string; readonly tags: HomeJoinConfirmTags } {
+  const inputs = homeJoinCpaceInputs(params);
+  const peerBytes = fromBase64Url(params.joinerShare, 32);
+  const resp = cpaceResponderRespond(
+    inputs,
+    peerBytes,
+    randomBytes ?? ((n) => new Uint8Array(nodeRandomBytes(n))),
+  );
+  return {
+    share: toBase64Url(resp.share),
+    tags: deriveHomeJoinConfirmTags(resp.isk, resp.transcript),
   };
 }

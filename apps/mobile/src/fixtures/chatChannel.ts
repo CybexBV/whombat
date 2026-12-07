@@ -32,7 +32,8 @@
  * With `watches` (`EXPO_PUBLIC_WHOMBAT_WATCHES=1`, findmy-watch.md) two one-time Find My watches are in Chat, each in a
  * thread of Mara's ask: Noor Visser leaving Keizersgracht, still watching with Cancel (`connections.findMyWatchCancel`
  * turns it cancelled on its message, `message.updated`), and Ruben Dekker arriving at Home, which happened. Made-up
- * people.
+ * people. With `finance` (the demo world's Finance, `EXPO_PUBLIC_WHOMBAT_FINANCE=1`) Neo asks in a thread which business
+ * the documents addressed to Mara are for, with To do's question card under its words.
  *
  * Pure TypeScript over `Response`; every answer parses with its endpoint's schema (tested).
  */
@@ -80,6 +81,7 @@ import {
   thingWatchStartText,
   VAULT_BLANKED,
 } from '@whombat/core';
+import { groupEntryKey } from '@whombat/core/finance';
 import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
 import { at, deployApproval, JOB_RESULT_REPORT, jobResultFixture, mara } from '@whombat/fixtures';
 import { createChatRuntimeFixtures, DEMO_RAN_ON } from './chatRuntime';
@@ -92,6 +94,7 @@ import {
   delegationPress,
   delegationThread,
 } from './delegation';
+import { DEMO_ADDRESSEE_GROUP } from './finance';
 import { jobOf } from './jobs';
 import type { LookThreadSeed } from './looks';
 
@@ -124,6 +127,7 @@ export const CHAT_ROOTS = {
   watchNoor: 'msg_chat-watch-noor',
   watchRuben: 'msg_chat-watch-ruben',
   watchPlex: 'msg_chat-watch-plex',
+  finance: 'msg_chat-finance',
   prod1: 'msg_chat-prod1',
   githubCode: 'msg_chat-github-code',
   nas: 'msg_chat-nas',
@@ -155,6 +159,11 @@ export interface ChatChannelOptions {
   tasks?: boolean;
   /** Two one-time Find My watches (findmy-watch.md): one watching, one that happened. Off by default. */
   watches?: boolean;
+  /**
+   * Finance's question in Chat (finance.md, “Finance questions in Chat”): Neo asks which business the documents
+   * addressed to Mara are for, with To do's card. Off by default; on with the demo world's Finance.
+   */
+  finance?: boolean;
   /**
    * The sign-in cards (vault-simplify.md VLT-42, VLT-44; app vault-asks.md AP-6680): prod-1 refused Neo's key, and
    * github.com sent a code after its login was saved. Off by default.
@@ -557,6 +566,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
   );
   if (options.tasks) taskThread();
   if (options.watches) watchThreads();
+  if (options.finance) financeThread();
   if (options.signIns) signInThreads();
   if (options.councils) councilThreadsIn();
   if (options.delegation) delegationThreadIn(options.delegation);
@@ -861,6 +871,27 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
         ],
       ],
     );
+  }
+
+  /**
+   * Mara asked what waits in Finance; Neo asks about the documents addressed to her as To do's “Which business?” card
+   * (`fixtures/finance.ts` holds the group and its documents), which the phone reads live and answers in place.
+   */
+  function financeThread() {
+    thread(chat, msg(CHAT_ROOTS.finance, chatId, mara.id, at('11:40'), 'What’s waiting in Finance?'), [
+      [
+        assistantId,
+        at('11:41'),
+        'Which business are the 3 bills addressed to you personally for? Two are from Voorbeeld Energie, one from Example Internet.',
+        {
+          card: {
+            kind: 'finance_question',
+            entry: groupEntryKey({ key: DEMO_ADDRESSEE_GROUP.key }),
+            dossierIds: [...DEMO_ADDRESSEE_GROUP.dossierIds],
+          },
+        },
+      ],
+    ]);
   }
 
   /** The watch card's Cancel: the watch cancelled on its message, out to the room; one that ended answers as it is. */
@@ -1247,15 +1278,117 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
           if (params.conversationId !== chatId) return null;
           return json({ conversationId: chatId, handoffs });
         }
-        // A job's question answered or a message sent from the job (job-view.md): the job goes back to work.
-        case 'conversations.handoffAnswer':
-        case 'conversations.handoffSend': {
+        case 'conversations.handoffActivity': {
           if (params.conversationId !== chatId) return null;
-          const body = await bodyOf<{ handoffId: string }>(init);
-          const at = handoffs.findIndex((h) => h.id === body.handoffId);
+          const id = params.handoffId ?? '';
+          const h = handoffs.find((x) => x.id === id);
+          if (!h) return notFound('No such job');
+          const items = [
+            ...(h.said
+              ? [
+                  {
+                    id: `${h.id}:said`,
+                    position: 0,
+                    kind: 'message' as const,
+                    text: h.said,
+                    detail: null,
+                    status: 'done' as const,
+                    at: h.since,
+                    by: 'agent' as const,
+                  },
+                ]
+              : []),
+            ...h.steps.map((s, i) => ({
+              id: `${h.id}:step:${i}`,
+              position: i + 1,
+              kind: 'other' as const,
+              text: s.text,
+              detail: s.detail,
+              status: s.done ? ('done' as const) : ('running' as const),
+              at: h.since,
+              by: 'agent' as const,
+            })),
+          ];
+          return json({
+            handoffId: h.id,
+            title: h.title,
+            items,
+            queued: h.queued ?? [],
+            total: h.itemCount ?? items.length,
+          });
+        }
+        // A job's question answered, message sent, stopped, queue updated or model switched.
+        case 'conversations.handoffAnswer':
+        case 'conversations.handoffSend':
+        case 'conversations.handoffStop':
+        case 'conversations.handoffQueue':
+        case 'conversations.handoffConfigure': {
+          if (params.conversationId !== chatId) return null;
+          const body = await bodyOf<Record<string, unknown>>(init);
+          const handoffId = String(body.handoffId ?? '');
+          const at = handoffs.findIndex((h) => h.id === handoffId);
           const was = handoffs[at];
           if (!was) return notFound('No such job');
-          if (was.state === 'asked') handoffs[at] = { ...was, state: 'working', asks: null, question: null };
+          if (id === 'conversations.handoffAnswer') {
+            handoffs[at] = { ...was, state: 'working', asks: null, question: null, questions: [] };
+          } else if (id === 'conversations.handoffSend') {
+            const mode = String(body.mode ?? 'steer');
+            const text = String(body.text ?? '').trim();
+            if (mode === 'queue') {
+              handoffs[at] = {
+                ...was,
+                planWaiting: false,
+                queued: [
+                  ...(was.queued ?? []),
+                  { id: `q_${now().getTime()}`, text, at: now().toISOString() },
+                ],
+              };
+            } else {
+              handoffs[at] = {
+                ...was,
+                state: 'working',
+                asks: null,
+                question: null,
+                questions: [],
+                planWaiting: false,
+              };
+            }
+          } else if (id === 'conversations.handoffStop') {
+            handoffs[at] = {
+              ...was,
+              state: 'ended',
+              outcome: 'stopped',
+              endedAt: now().toISOString(),
+              asks: null,
+              question: null,
+              questions: [],
+              queued: [],
+              planWaiting: false,
+            };
+          } else if (id === 'conversations.handoffQueue') {
+            const action = String(body.action ?? '');
+            const queuedRunId = String(body.queuedRunId ?? '');
+            const list = was.queued ?? [];
+            handoffs[at] = {
+              ...was,
+              queued:
+                action === 'edit'
+                  ? list.map((q) => (q.id === queuedRunId ? { ...q, text: String(body.text ?? q.text) } : q))
+                  : list.filter((q) => q.id !== queuedRunId),
+            };
+          } else if (id === 'conversations.handoffConfigure') {
+            const ai = (body.ai ?? {}) as { provider?: string; model?: string };
+            const names: Record<string, string> = {
+              claudeAgent: 'Claude',
+              codex: 'Codex',
+              antigravity: 'Antigravity',
+              muse: 'Muse',
+            };
+            const program = [ai.provider ? (names[ai.provider] ?? ai.provider) : null, ai.model]
+              .filter(Boolean)
+              .join(' · ');
+            handoffs[at] = { ...was, program: program || was.program };
+          }
           emit(`conv:${chatId}`, { type: 'conversation.handoffs', conversationId: chatId, handoffs });
           return json({ conversationId: chatId, handoffs });
         }

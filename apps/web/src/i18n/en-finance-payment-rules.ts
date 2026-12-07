@@ -70,7 +70,7 @@ export const EN_FINANCE_PAYMENT_RULES = {
   // What the rules booked
   'fin.pr.bookedTitle': 'What Whombat booked by itself',
   'fin.pr.bookedLine':
-    'Everything Whombat booked by itself, newest first: what your rules answered, payments it paired with their invoice, and tax payments whose reference says what they are. Undo puts a payment back in To do. Your rules stay.',
+    'Everything Whombat booked by itself, newest first: what your rules answered, payments it paired with their invoice, tax payments whose reference says what they are, salaries your accountant books and money between your own accounts. Undo puts a payment back in To do. Your rules stay.',
   'fin.pr.bookedEmpty': 'Whombat hasn’t booked anything by itself yet.',
   'fin.pr.paired': 'Paired with invoice {number}',
   'fin.pr.pairedNoNumber': 'Paired with its invoice',
@@ -80,6 +80,8 @@ export const EN_FINANCE_PAYMENT_RULES = {
   'fin.pr.sure.payrollTax': 'Payroll tax for {period}',
   'fin.pr.sure.payrollTaxAccountant': 'Payroll tax for {period} · for your accountant',
   'fin.pr.sure.dividendAccountant': 'Dividend tax for {period} · for your accountant',
+  'fin.pr.sure.netSalaryAccountant': 'Net salary for {period} · for your accountant',
+  'fin.pr.sure.ownTransfer': 'Between your own accounts',
   'fin.pr.undo': 'Undo',
   'fin.pr.undone': 'Taken back',
   'fin.pr.closedMonth': 'Its month is closed',

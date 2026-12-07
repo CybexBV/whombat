@@ -16,6 +16,7 @@ import {
   type FinanceLine,
   type FinancePeriod,
   type FinanceProposal,
+  type FinanceSureAnswer,
   type FormKind,
   type ProposalItemInfo,
   type ProposalProblem,
@@ -54,6 +55,7 @@ import {
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
+  FINANCE_SALARY_TRANSFER_SURE_MINOR,
   FINANCE_SAME_WAY_MINOR,
   FINANCE_SETUP_LATER_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
@@ -215,6 +217,25 @@ export const readsFinanceSameWay = (minor: number | undefined): boolean =>
  */
 export const readsFinancePayrollTaxSure = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_PAYROLL_TAX_SURE_MINOR;
+
+/**
+ * Whether the caller reads a net salary for the accountant (`tax: 'net_salary'`) and an own transfer as a sure answer, in
+ * To do and on what Whombat booked by itself.
+ */
+export const readsFinanceSalaryTransferSure = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SALARY_TRANSFER_SURE_MINOR;
+
+/** A sure answer as a caller's session minor reads it: null for one its contract doesn't know yet. */
+export function sureAnswerForMinor(
+  sure: FinanceSureAnswer,
+  minor: number | undefined,
+): FinanceSureAnswer | null {
+  if (sure.answer === 'own_transfer' || ('tax' in sure && sure.tax === 'net_salary'))
+    return readsFinanceSalaryTransferSure(minor) ? sure : null;
+  // An older app reads only dividend tax as the accountant's sure answer.
+  if ('tax' in sure && sure.tax === 'payroll_tax') return readsFinancePayrollTaxSure(minor) ? sure : null;
+  return sure;
+}
 
 /**
  * Whether the caller reads To do's supplier cards (`supplierCards`) and may answer one (`finance.supplierChoice`): only

@@ -16,10 +16,10 @@ import {
 } from '@whombat/client/home-box';
 import { useHomeCompare, useHomeCompareMarkRight } from '@whombat/client/home-box/react';
 import { Check } from 'lucide-react';
-import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useLocaleWords } from '../../i18n/words';
+import { useHomeApi, useHomeBase } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';
 import { ShadowWeekCard } from './HomeShadow';
@@ -41,8 +41,9 @@ export function CompareTab({
   day?: string | undefined;
   onDay?: (day: string | undefined) => void;
 }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const t = useLocaleWords(homeSetupWords).compare;
+  const base = useHomeBase();
   const q = useHomeCompare(homeBox, day ? { day } : {});
   const mark = useHomeCompareMarkRight(owner ? homeBox : null);
   const narrow = useNarrow();
@@ -78,7 +79,7 @@ export function CompareTab({
           {owner ? (
             <div className={styles.chEnd}>
               <Link
-                to={'/home/compare/setup' as never}
+                to={`${base}/compare/setup` as never}
                 className={cx(styles.btn, styles.small)}
                 data-home-compare-setup=""
               >

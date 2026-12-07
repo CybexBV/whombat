@@ -3,7 +3,8 @@
  * pause told in its thread, and the launches of a milestone or a stage ended. Shared by the project's commands.
  */
 import { and, eq, inArray } from 'drizzle-orm';
-import type { ApplyContext } from '../commit/types';
+import { z } from 'zod';
+import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
   type ProjectMilestone,
@@ -49,14 +50,38 @@ export async function pause(
   vars?: Record<string, string>,
 ): Promise<boolean> {
   if (project.state === 'paused' || isEnded(project)) return false;
+  const next: ProjectRow = {
+    ...project,
+    state: 'paused',
+    pausedWhy: why,
+    pausedFrom: project.state,
+    updatedAt: ctx.now,
+  };
   await tx
     .update(projects)
     .set({ state: 'paused', pausedWhy: why, pausedFrom: project.state, updatedAt: ctx.now })
     .where(eq(projects.id, project.id));
+  const plan = project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
+  if (plan) await syncPlan(ctx, plan, next);
   const notice = PAUSE_NOTICE[why];
   if (notice && ctx.actor.kind === 'agent') await tellProject(ctx, project, notice, stepId, vars);
   return true;
 }
+
+/** Brings a paused project's plan card in step with its paused state when an earlier pause left an active step behind. */
+export const syncProjectPlan = defineCommand({
+  name: 'project.sync_plan',
+  schema: z.object({ projectId: z.string().min(1).max(80) }),
+  async apply(tx, ctx, input): Promise<{ synced: boolean }> {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    if (project.state !== 'paused' || !project.planId) return { synced: false };
+    const plan = await lockPlanRow(tx, ctx.burrow.id, project.planId);
+    if (!plan?.steps.some((s) => s.state === 'active')) return { synced: false };
+    await syncPlan(ctx, plan, project);
+    return { synced: true };
+  },
+});
 
 /** Saves a project's milestones (and more) and shows them on its plan. */
 export async function saveMilestones(

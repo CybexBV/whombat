@@ -1,7 +1,8 @@
 /**
  * Whombat Home session operation envelope (docs/decisions/home.md): one shared request (`homeBox.call`) carrying
- * `@whombat/home-api`'s `HomeCall` in and `HomeAnswer` out. Kept in `@whombat/protocol` without adding a dependency on
- * `@whombat/home-api`; `packages/home-api/test/names.test.ts` checks the two shapes stay identical.
+ * `@whombat/home-api`'s `HomeCall` in and `HomeAnswer` out, for Home API 1.x and 2 alike: an answer's error is any
+ * code either major has. Kept in `@whombat/protocol` without adding a dependency on `@whombat/home-api`;
+ * `packages/home-api/test/names.test.ts` and `v2-roundtrip.test.ts` check the shapes stay in step.
  */
 import { z } from 'zod';
 
@@ -40,6 +41,8 @@ const HomeValueRange = z.discriminatedUnion('kind', [
       .max(16),
   }),
 ]);
+const HomeRole = z.enum(['owner', 'admin', 'member']);
+const LinkJob = z.enum(['backups', 'updates', 'screens', 'agents']);
 
 const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('not_paired') }),
@@ -53,7 +56,20 @@ const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('owners_only') }),
   z.object({
     code: z.literal('not_found'),
-    what: z.enum(['room', 'device', 'value', 'difference', 'preview', 'backup']),
+    what: z.enum([
+      'room',
+      'device',
+      'value',
+      'difference',
+      'preview',
+      'backup',
+      'person',
+      'way',
+      'invite',
+      'join',
+      'box',
+      'tunnel',
+    ]),
   }),
   z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
   z.object({ code: z.literal('no_box_waiting') }),
@@ -69,7 +85,7 @@ const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('too_big') }),
   z.object({
     code: z.literal('import_source'),
-    source: z.enum(['github', 'upload']),
+    source: z.enum(['github', 'upload', 'zip']),
     problem: z.enum(['unreadable', 'not_found', 'too_big', 'no_config']),
   }),
   z.object({ code: z.literal('wrong_recovery_code') }),
@@ -87,6 +103,18 @@ const HomeErrorShape = z.discriminatedUnion('code', [
     value: HomeValueId,
     sentAt: HomeTimestamp,
   }),
+  // Home API 2: a Home box shared by several people.
+  z.object({ code: z.literal('not_linked') }),
+  z.object({ code: z.literal('not_allowed'), need: HomeRole }),
+  z.object({ code: z.literal('job_off'), job: LinkJob }),
+  z.object({ code: z.literal('already_joined') }),
+  z.object({ code: z.literal('waiting_approval'), until: HomeTimestamp }),
+  z.object({ code: z.literal('not_approved') }),
+  z.object({ code: z.literal('invite'), problem: z.enum(['unknown', 'expired', 'used', 'other_box']) }),
+  z.object({ code: z.literal('removed') }),
+  z.object({ code: z.literal('full'), what: z.enum(['people', 'ways', 'invites', 'joins', 'boxes']) }),
+  z.object({ code: z.literal('only_owner') }),
+  z.object({ code: z.literal('tunnel'), problem: z.enum(['closed', 'too_many']) }),
 ]);
 
 /** Input of `homeBox.call`: matches `@whombat/home-api` `HomeCall`. */

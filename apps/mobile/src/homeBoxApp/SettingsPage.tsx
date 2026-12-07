@@ -1,0 +1,96 @@
+/**
+ * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, for its owner the
+ * Control switch that pauses all control at once, People (who may come in, and how), this Home box (its version and
+ * its key, the whole key a tap away) and the person's role here.
+ */
+import { fillWords, homeBoxAppWords, homeBoxName, homeRoleView } from '@whombat/client/home-box-app';
+import { useState } from 'react';
+import { View } from 'react-native';
+import { useI18n, useMobileT } from '../i18n';
+import { Card, LinkRow, Row } from '../managed/ui';
+import { homeBoxMe } from '../managed/useHomeBox';
+import { useAppNavigation } from '../navigation/hooks';
+import { ControlPart } from '../settings/HomeControlPart';
+import { SettingsPage } from '../settings/SettingsPages';
+import { Text } from '../theme/Text';
+import { useTheme } from '../theme/theme';
+import { Users } from '../ui/icons';
+import { Touchable } from '../ui/Touchable';
+import { HomeConnectionLine } from './ConnectionLine';
+import { useHomeBoxScope } from './here';
+
+export function HomeBoxSettingsPage({ back }: { back?: string }) {
+  const here = useHomeBoxScope();
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const { t } = useMobileT();
+  const navigation = useAppNavigation();
+  const words = homeBoxAppWords(rawLocale);
+  const w = words.settings;
+  const [wholeKey, setWholeKey] = useState(false);
+  if (!here) return null;
+  const fingerprint = here.entry?.fingerprint ?? here.linked?.fingerprint ?? null;
+  const version = here.linked?.state === 'linked' ? here.linked.version : null;
+  // The short form, as the name menu says a Home box nobody has named yet.
+  const short = fingerprint ? homeBoxName({ name: null, fingerprint }) : '';
+  const role = here.role ? homeRoleView(here.role, rawLocale) : null;
+  return (
+    <SettingsPage title={w.title} back={back ?? here.name}>
+      <HomeConnectionLine here={here} />
+      {here.powers.decide && here.state.phase === 'open' ? (
+        <Card>
+          <ControlPart api={here.api} reachable me={homeBoxMe(here)} first />
+        </Card>
+      ) : null}
+      <Card>
+        <LinkRow
+          icon={Users}
+          title={words.people.title}
+          body={fillWords(words.people.lead, { home: here.name })}
+          label={words.people.title}
+          first
+          onPress={() => navigation.navigate('HomeBoxPeople', { box: here.box, back: w.title })}
+        />
+      </Card>
+      <Card label={w.about}>
+        <Row first title={here.name} meta={version ? `${t('homeBoxApp.version')} ${version}` : null} />
+        {fingerprint ? (
+          <Touchable
+            onPress={() => setWholeKey((v) => !v)}
+            feedback="wash"
+            accessibilityRole="button"
+            accessibilityState={{ expanded: wholeKey }}
+            accessibilityLabel={`${t('homeBoxApp.key')}: ${wholeKey ? fingerprint : short}`}
+            style={{
+              minHeight: 56,
+              paddingVertical: 12,
+              paddingHorizontal: 16,
+              gap: 3,
+              borderTopWidth: 1,
+              borderTopColor: theme.colors.line,
+            }}
+          >
+            <Text size={15} weight={500}>
+              {t('homeBoxApp.key')}
+            </Text>
+            <Text size={12.5} mono lh={1.45} color={theme.colors.mut}>
+              {wholeKey ? fingerprint : short}
+            </Text>
+          </Touchable>
+        ) : null}
+      </Card>
+      {role && here.role ? (
+        <Card label={t('homeBoxApp.role')}>
+          <View style={{ padding: 16, gap: 2 }}>
+            <Text size={15} weight={500}>
+              {fillWords(w.you, { role: words.roles.asWord[here.role] })}
+            </Text>
+            <Text size={13} lh={1.4} color={theme.colors.mut}>
+              {role.line}
+            </Text>
+          </View>
+        </Card>
+      ) : null}
+    </SettingsPage>
+  );
+}

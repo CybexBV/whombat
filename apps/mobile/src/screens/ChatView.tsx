@@ -57,7 +57,6 @@ import {
 import { newClientId, queryKeys } from '@whombat/client/query';
 import {
   cachedThingHead,
-  useAgentNow,
   useApiMutation,
   useConversation,
   useDeleteMessage,
@@ -76,7 +75,6 @@ import {
   useSubscription,
   useThingWatchCancel,
   useThread,
-  useTyping,
   useWhombat,
 } from '@whombat/client/react';
 import {
@@ -135,7 +133,6 @@ import {
 import { type ChatItem, chatItems, dayOf, flattenPages, keepSameItems } from '../data/messages';
 import { parseNativeMenuPick } from '../data/nativeMenu';
 import { useDraft, useOutboxSend } from '../data/OutboxProvider';
-import type { People } from '../data/people';
 import { preparePhotos } from '../data/photoUpload';
 import { pullRequestTarget } from '../data/pullRequest';
 import { quickReactions } from '../data/reactions';
@@ -143,7 +140,7 @@ import { readHere } from '../data/readHere';
 import { createRowMenus } from '../data/rowMenus';
 import { movedCardLinks, threadMessages, threadQuery } from '../data/threadPages';
 import { settleOffer, withoutSettledItems } from '../data/threadSettle';
-import { isFinalRetryRefusal, offersStop, retriedNotice, retryFailureText, stopConfirm } from '../data/turns';
+import { isFinalRetryRefusal, retriedNotice, retryFailureText, stopConfirm } from '../data/turns';
 import { draftAfterSend, type SendEnd } from '../data/unsentDraft';
 import { useComposerUploads } from '../data/useComposerUploads';
 import { useMessageFiles } from '../data/useFiles';
@@ -160,7 +157,7 @@ import { useForeground } from '../managed/useHostStatus';
 import { useAppNavigation, useOpenLink, useOpenUrl } from '../navigation/hooks';
 import { isBesideThread, useBeside } from '../navigation/panes';
 import { type AddChoice, type AttachChoice, attachChoices } from '../ui/attachments';
-import { Composer, WorkingBubble } from '../ui/chat';
+import { Composer } from '../ui/chat';
 import { copyToClipboard } from '../ui/clipboard';
 import type { GuideActOutcome } from '../ui/guide';
 import { ThreadHandoffBar } from '../ui/handoff';
@@ -177,6 +174,7 @@ import { focusRowSoon, rowAfter } from '../ui/rowFocus';
 import { closeSwipeRows } from '../ui/swipeRow';
 import { ReadStatePill } from '../ui/updatingPill';
 import { useVoiceSource } from '../voice/useComposerVoice';
+import { ChatFooter } from './ChatFooter';
 import { ChatRuntimeControl, useChatRuntimeChoice } from './ChatRuntimeSheet';
 import { useComposerAbove, useRoomThreadReads } from './chatViewChannel';
 import { EditMessageSheet, type EditTarget } from './EditMessageSheet';
@@ -287,6 +285,7 @@ export interface ChatViewProps {
    */
   inbox?: ReactNode;
   /** A channel's (`chatViewChannel.tsx`): its threads' reads are a channel's, `@` lists the people. */ channel?: boolean;
+  skipHandoffId?: string | null;
 }
 
 export function ChatView({
@@ -311,6 +310,7 @@ export function ChatView({
   onRootInView,
   inbox = null,
   channel = false,
+  skipHandoffId = null,
 }: ChatViewProps) {
   const { rawLocale } = useI18n();
 
@@ -1584,6 +1584,7 @@ export function ChatView({
           rootId={threadRootId}
           lastAt={messages.at(-1)?.createdAt ?? null}
           nameOf={people.name}
+          skipId={skipHandoffId}
         />
       ) : null}
       {question && !outbox.answered.has(question.messageId) && !(inbox && !threadRootId) ? (
@@ -1702,55 +1703,5 @@ export function ChatView({
         onClose={() => setEditing(null)}
       />
     </KeyboardAvoidingView>
-  );
-}
-
-/**
- * After the newest message: the screen's footer, then who is thinking here and what they do (AP-734, on the app clock).
- * It follows typing and the agents' activity itself, so those don't re-render the conversation around it.
- */
-function ChatFooter({
-  conversationId,
-  threadRootId,
-  footer,
-  people,
-  clock,
-  stopViewer,
-  stopping,
-  onStop,
-}: {
-  conversationId: string | null;
-  threadRootId: string | null;
-  footer: ReactNode;
-  people: People;
-  clock: () => number;
-  stopViewer: { id: string; kind: 'person' };
-  stopping: string | null;
-  onStop: (dispatchId: string, agentName: string) => void;
-}) {
-  const { typing } = useTyping(conversationId, threadRootId);
-  const agentNow = useAgentNow(conversationId);
-  if (!footer && typing.length === 0) return null;
-  return (
-    <View style={{ gap: 14 }}>
-      {footer}
-      {typing.map((t) => (
-        <WorkingBubble
-          key={t.principalId}
-          principalId={t.principalId}
-          agent={people.get(t.principalId)}
-          name={people.name(t.principalId)}
-          threadRootId={threadRootId}
-          agentNow={agentNow}
-          clock={clock}
-          {...(t.dispatchId && offersStop({ typing: t, viewer: stopViewer })
-            ? {
-                onStop: () => onStop(t.dispatchId ?? '', people.name(t.principalId)),
-                stopping: stopping === t.dispatchId,
-              }
-            : {})}
-        />
-      ))}
-    </View>
   );
 }

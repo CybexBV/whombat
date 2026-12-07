@@ -10,6 +10,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { homeBoxWords, homeHeaderView, homeRoomPageView, homeSectionNote } from '@whombat/client/home-box';
 import { useHomeRoom } from '@whombat/client/home-box/react';
 import { RefreshControl, ScrollView, View } from 'react-native';
+import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -44,11 +45,14 @@ export function HomeRoomScreen({ navigation, route }: Props) {
   const bottomRoom = useBottomRoom();
   const o = useHomeOptions();
   const here = useHomeHere();
+  const inBox = useHomeBoxScope();
   useHomeLive(here);
   const box = here.box;
   const room = useHomeRoom(here.api, route.params.room, box !== null);
   const { ctx, controls, card } = useHomeControls(here, o);
   const view = box && room.data ? homeRoomPageView(room.data, o, ctx) : null;
+  // Pages opened from a Home box's own pages stay that Home box's.
+  const boxParam = route.params.homeBox ? { homeBox: route.params.homeBox } : {};
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'));
 
   return (
@@ -96,7 +100,14 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                 header={homeHeaderView(box, null, o)}
               />
             </View>
-            <HomePauseCard card={card} onSettings={() => navigation.navigate('SettingsHomeBox')} />
+            <HomePauseCard
+              card={card}
+              onSettings={() =>
+                inBox
+                  ? navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name })
+                  : navigation.navigate('SettingsHomeBox')
+              }
+            />
             <HomeUnreachableLine box={box} o={o} />
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
             {[...view.columns[0], ...view.columns[1]].map((group) => (
@@ -115,7 +126,9 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                       row={row}
                       controls={controls}
                       differsNote={w.room.differsFromHa}
-                      onOpen={() => navigation.push('HomeDevice', { device: row.id, back: view.name })}
+                      onOpen={() =>
+                        navigation.push('HomeDevice', { device: row.id, back: view.name, ...boxParam })
+                      }
                     />
                   ) : (
                     <HomeRow
@@ -129,7 +142,9 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                       valueSub={row.sub}
                       off={row.off}
                       warn={row.differs}
-                      onPress={() => navigation.push('HomeDevice', { device: row.id, back: view.name })}
+                      onPress={() =>
+                        navigation.push('HomeDevice', { device: row.id, back: view.name, ...boxParam })
+                      }
                     />
                   ),
                 )}

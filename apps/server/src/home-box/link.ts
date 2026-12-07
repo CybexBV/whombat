@@ -1,15 +1,22 @@
 /**
- * Persistent encrypted link from Whombat to its paired Home box on the local network
- * (docs/decisions/home.md).
+ * Persistent encrypted Home API 2 link from Whombat to one linked Home box (docs/decisions/home.md).
  *
- * Uses `@whombat/secure-channel`'s Noise XX initiator with prologue `whombat-home-link/1` and
- * pins the Home box's Ed25519 PeerId (`expectedAppliancePeerId`) inside the handshake so a box
- * with any other key is rejected before a single frame is sent or read.
+ * Uses `@whombat/secure-channel`'s Noise XX initiator with Whombat's own content key (`whombatIdentity`), prologue
+ * `whombat-home-link/1`, and pins the Home box's Ed25519 PeerId (`expectedAppliancePeerId`) inside the handshake so
+ * a box with any other key is rejected before a single frame is sent or read.
+ *
+ * Carries:
+ * - Sealed app sessions (`sealed_open`, `sealed`, `sealed_close`) unread between the opening app session and Home box.
+ * - `ask` / `answer` only for Whombat's own screens (`screens` job) and assistant (`agents` job).
+ * - `box_ask` / `box_answer` (`time`, `notify`, `backup.*` with `backups` job, `update.*` with `updates` job).
+ * - `jobs` (job updates from the owner) and `unlinked` (removal from either side).
+ * - `live` frames only for internal screen/agent invalidation (never published to any realtime topic).
  */
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  type Asker,
+  BOX_ASKS,
   type BoxAskName,
+  boxAskAllowed,
   HOME_API,
   HOME_LINK_CHUNK_BYTES,
   HOME_LINK_FRAME_MAX_BYTES,
@@ -17,27 +24,37 @@ import {
   HOME_MESSAGE_MAX_BYTES,
   type HomeApiVersion,
   type HomeError,
-  type HomeLiveCarried as HomeLiveCarriedSchema,
+  type HomeLinkReach,
+  type HomeLiveCarried,
+  type HomeRole,
   homeApiAgreement,
   homeJsonBytes,
+  homeRelayPreface,
   type Lang,
+  type LinkAsker,
   LinkFrame,
+  type LinkJob,
+  type LinkRefused,
+  type PeerIdString,
+  type PersonId,
+  type TunnelClosedWhy,
+  type TunnelId,
   type Version,
+  type WayInId,
   type WhoMustUpdate,
-} from '@whombat/home-api';
-import type { z } from 'zod';
-
-export type HomeLivePayload = z.infer<typeof HomeLiveCarriedSchema>;
-
+} from '@whombat/home-api/v2';
 import {
+  type ByteStream,
   type Identity,
   openInitiator,
   PeerMismatchError,
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { nodeNoiseCrypto } from '@whombat/secure-channel/node';
+import type { z } from 'zod';
 import { connectTcpSocket, socketByteStream } from './socket-stream';
-import type { LoadedHomeBoxPairing } from './store';
+
+export type HomeLivePayload = z.infer<typeof HomeLiveCarried>;
 
 /** What a box ask is answered with. */
 export type BoxAnswerResult = Extract<LinkFrame, { t: 'box_answer' }>['result'];
@@ -60,11 +77,6 @@ const BOX_ASKS_AT_ONCE = 8;
 /** Chunks waiting for their ask's handler before the link reads on (the Home box then waits for credit). */
 const INCOMING_CHUNKS_QUEUED = 8;
 
-/**
- * One box ask's incoming chunks: checked as they come (in order, each at most a chunk, nothing after the last) and
- * handed to the ask's handler in order. Reading the link waits while the handler is behind, so a backup is never held
- * in memory whole; once the handler is done (or gave up), what still comes is dropped.
- */
 class IncomingChunks implements AsyncIterable<Uint8Array> {
   private readonly queue: Uint8Array[] = [];
   private nextSeq = 0;
@@ -74,7 +86,6 @@ class IncomingChunks implements AsyncIterable<Uint8Array> {
   private wakeReader: (() => void) | null = null;
   private wakeWriter: (() => void) | null = null;
 
-  /** Takes one chunk frame; resolves once there is room for the next. */
   async push(frame: Extract<LinkFrame, { t: 'chunk' }>): Promise<void> {
     if (this.dropped || this.ended || this.failure) return;
     if (frame.seq !== this.nextSeq) return this.fail(new Error('Chunks came out of order.'));
@@ -97,7 +108,6 @@ class IncomingChunks implements AsyncIterable<Uint8Array> {
     this.wake();
   }
 
-  /** The handler is done with them: nothing more is kept. */
   drop(): void {
     this.dropped = true;
     this.queue.length = 0;
@@ -132,7 +142,6 @@ class IncomingChunks implements AsyncIterable<Uint8Array> {
   }
 }
 
-/** Bytes from any source cut into pieces of at most `size`, the last one marked. */
 async function* pieces(
   source: AsyncIterable<Uint8Array>,
   size: number,
@@ -161,11 +170,27 @@ async function* pieces(
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+export interface LinkWelcomeInfo {
+  readonly version: Version;
+  readonly api: HomeApiVersion;
+  readonly name: string;
+  readonly you: { readonly person: PersonId; readonly name: string; readonly role: HomeRole };
+  readonly way: WayInId;
+  readonly jobs: readonly LinkJob[];
+  readonly since: string;
+}
+
+export type InitialLinkOutcome =
+  | { readonly kind: 'welcome'; readonly info: LinkWelcomeInfo }
+  | { readonly kind: 'refused'; readonly refused: LinkRefused }
+  | { readonly kind: 'unreachable'; readonly since: string };
+
 export interface HomeBoxLinkState {
   readonly state: 'connected' | 'unreachable';
   readonly since: string;
   readonly version: Version | null;
   readonly api: HomeApiVersion | null;
+  readonly jobs: readonly LinkJob[];
   readonly versionRefusal: {
     readonly homeBox: HomeApiVersion;
     readonly whoMustUpdate: WhoMustUpdate;
@@ -173,9 +198,17 @@ export interface HomeBoxLinkState {
 }
 
 export interface HomeBoxLinkOptions {
-  readonly pairing: LoadedHomeBoxPairing;
+  readonly box: PeerIdString;
+  readonly reach: HomeLinkReach;
+  readonly whombatIdentity: Identity;
   readonly whombatVersion: string;
   readonly ownApi?: HomeApiVersion;
+  readonly initialVersion?: Version | null;
+  readonly initialApi?: HomeApiVersion | null;
+  readonly initialJobs?: readonly LinkJob[];
+  readonly initialSeen?: string | null;
+  /** Non-null while this link is waiting for the Home box owner's approval; stops retrying once passed. */
+  readonly waitingUntil?: string | null;
   readonly clock?: () => Date;
   readonly connectTimeoutMs?: number;
   readonly handshakeTimeoutMs?: number;
@@ -183,14 +216,23 @@ export interface HomeBoxLinkOptions {
   readonly pongTimeoutMs?: number;
   readonly reconnectBaseMs?: number;
   readonly reconnectMaxMs?: number;
+  /** Optional hook to open a byte stream to a Home box via its own Link (relay). */
+  readonly connectOwnLink?: (box: PeerIdString) => Promise<ByteStream>;
   /** Optional hook to look up an updated LAN address when reconnects keep failing (key pin still rules). */
   readonly resolveAddress?: () => Promise<{ address: string; port: number } | null>;
   readonly onAddressConfirmed?: (address: string, port: number) => void;
+  readonly onWelcome?: (info: LinkWelcomeInfo) => void;
+  readonly onRefused?: (refused: LinkRefused) => void;
+  readonly onWaitingExpired?: () => void;
+  readonly onJobsChange?: (jobs: readonly LinkJob[]) => void;
+  readonly onUnlinked?: (why: 'removed' | 'left') => void;
   readonly onStateChange?: (state: HomeBoxLinkState) => void;
+  readonly onDisconnect?: () => void;
   readonly onLive?: (api: HomeApiVersion, message: HomeLivePayload) => void;
   readonly onPeerMismatch?: (err: PeerMismatchError) => void;
-  /** Answers what the Home box asks Whombat; its bytes come and go through `bytes`. */
   readonly onBoxAsk?: (ask: BoxAskName, input: unknown, bytes: BoxAskBytes) => Promise<BoxAnswerResult>;
+  readonly onSealedData?: (tunnel: TunnelId, seq: number, data: string) => void;
+  readonly onSealedClose?: (tunnel: TunnelId, why: TunnelClosedWhy) => void;
 }
 
 interface PendingAsk {
@@ -199,8 +241,8 @@ interface PendingAsk {
 }
 
 export class HomeBoxLink {
+  readonly box: PeerIdString;
   private readonly whombatIdentity: Identity;
-  private readonly homeBoxKey: string;
   private readonly whombatVersion: string;
   private readonly ownApi: HomeApiVersion;
   private readonly clock: () => Date;
@@ -210,17 +252,27 @@ export class HomeBoxLink {
   private readonly pongTimeoutMs: number;
   private readonly reconnectBaseMs: number;
   private readonly reconnectMaxMs: number;
+  private readonly connectOwnLink?: (box: PeerIdString) => Promise<ByteStream>;
   private readonly resolveAddress?: () => Promise<{ address: string; port: number } | null>;
   private readonly onAddressConfirmed?: (address: string, port: number) => void;
+  private readonly onWelcome?: (info: LinkWelcomeInfo) => void;
+  private readonly onRefused?: (refused: LinkRefused) => void;
+  private readonly onWaitingExpired?: () => void;
+  private readonly onJobsChange?: (jobs: readonly LinkJob[]) => void;
+  private readonly onUnlinked?: (why: 'removed' | 'left') => void;
   private readonly onStateChange?: (state: HomeBoxLinkState) => void;
+  private readonly onDisconnect?: () => void;
   private readonly onLive?: (api: HomeApiVersion, message: HomeLivePayload) => void;
   private readonly onPeerMismatch?: (err: PeerMismatchError) => void;
   private readonly onBoxAsk?: HomeBoxLinkOptions['onBoxAsk'];
+  private readonly onSealedData?: HomeBoxLinkOptions['onSealedData'];
+  private readonly onSealedClose?: HomeBoxLinkOptions['onSealedClose'];
 
-  private address: string;
-  private port: number;
+  private reach: HomeLinkReach;
+  private waitingUntilMs: number | null;
   private stopped = false;
   private activeChannel: SecureConnection | null = null;
+  private sendChain: Promise<void> = Promise.resolve();
   private reconnectTimer: NodeJS.Timeout | null = null;
   private pingTimer: NodeJS.Timeout | null = null;
   private pongTimer: NodeJS.Timeout | null = null;
@@ -229,18 +281,18 @@ export class HomeBoxLink {
   private consecutiveFailures = 0;
   private expectedLiveSeq = 0;
   private readonly pendingAsks = new Map<string, PendingAsk>();
-  /** Box asks being answered now, and the incoming chunks of those that carry bytes. */
   private boxAsksNow = 0;
   private readonly incoming = new Map<string, IncomingChunks>();
+  private firstOutcome: InitialLinkOutcome | null = null;
+  private firstWaiters: Array<(outcome: InitialLinkOutcome) => void> = [];
   private connectWaiters: Array<() => void> = [];
-
+  private currentJobs: readonly LinkJob[];
   private linkState: HomeBoxLinkState;
 
   constructor(options: HomeBoxLinkOptions) {
-    this.whombatIdentity = options.pairing.whombatIdentity;
-    this.homeBoxKey = options.pairing.record.homeBoxKey;
-    this.address = options.pairing.record.address;
-    this.port = options.pairing.record.port;
+    this.box = options.box;
+    this.reach = options.reach;
+    this.whombatIdentity = options.whombatIdentity;
     this.whombatVersion = options.whombatVersion;
     this.ownApi = options.ownApi ?? HOME_API;
     this.clock = options.clock ?? (() => new Date());
@@ -250,18 +302,30 @@ export class HomeBoxLink {
     this.pongTimeoutMs = options.pongTimeoutMs ?? 10_000;
     this.reconnectBaseMs = options.reconnectBaseMs ?? 1_000;
     this.reconnectMaxMs = options.reconnectMaxMs ?? 30_000;
+    this.connectOwnLink = options.connectOwnLink;
     this.resolveAddress = options.resolveAddress;
     this.onAddressConfirmed = options.onAddressConfirmed;
+    this.onWelcome = options.onWelcome;
+    this.onRefused = options.onRefused;
+    this.onWaitingExpired = options.onWaitingExpired;
+    this.onJobsChange = options.onJobsChange;
+    this.onUnlinked = options.onUnlinked;
     this.onStateChange = options.onStateChange;
+    this.onDisconnect = options.onDisconnect;
     this.onLive = options.onLive;
     this.onPeerMismatch = options.onPeerMismatch;
     this.onBoxAsk = options.onBoxAsk;
+    this.onSealedData = options.onSealedData;
+    this.onSealedClose = options.onSealedClose;
+    this.waitingUntilMs = options.waitingUntil ? Date.parse(options.waitingUntil) : null;
+    this.currentJobs = [...(options.initialJobs ?? [])];
 
     this.linkState = {
       state: 'unreachable',
-      since: this.clock().toISOString(),
-      version: options.pairing.record.homeBoxVersion,
-      api: options.pairing.record.homeBoxApi,
+      since: options.initialSeen ?? this.clock().toISOString(),
+      version: options.initialVersion ?? null,
+      api: options.initialApi ?? null,
+      jobs: this.currentJobs,
       versionRefusal: null,
     };
   }
@@ -270,13 +334,44 @@ export class HomeBoxLink {
     return this.linkState;
   }
 
+  jobs(): readonly LinkJob[] {
+    return this.currentJobs;
+  }
+
+  isConnected(): boolean {
+    return this.activeChannel !== null && this.linkState.state === 'connected';
+  }
+
   /** Starts connecting to the pinned Home box and maintaining the link until `stop()` is called. */
   start(): void {
     if (this.stopped) return;
     void this.connectLoop();
   }
 
-  /** Waits up to `timeoutMs` for the link to reach `connected` (used right after pairing). */
+  /** Resolves once the first handshake attempt yields `welcome`, `refused`, or `unreachable`. */
+  async waitForFirstOutcome(timeoutMs: number): Promise<InitialLinkOutcome> {
+    if (this.firstOutcome) return this.firstOutcome;
+    if (this.stopped) return { kind: 'unreachable', since: this.linkState.since };
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (outcome: InitialLinkOutcome) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.firstWaiters = this.firstWaiters.filter((w) => w !== onOutcome);
+        resolve(outcome);
+      };
+      const onOutcome = (o: InitialLinkOutcome) => finish(o);
+      const timer = setTimeout(
+        () => finish(this.firstOutcome ?? { kind: 'unreachable', since: this.clock().toISOString() }),
+        timeoutMs,
+      );
+      timer.unref?.();
+      this.firstWaiters.push(onOutcome);
+    });
+  }
+
+  /** Waits up to `timeoutMs` for the link to reach `connected`. */
   async waitUntilConnected(timeoutMs: number): Promise<boolean> {
     if (this.linkState.state === 'connected') return true;
     if (this.stopped) return false;
@@ -296,6 +391,21 @@ export class HomeBoxLink {
     });
   }
 
+  /** Sends `{ t: 'unlinked', why: 'left' }` on an open link (best-effort) and then stops the link. */
+  async sendUnlinkedAndStop(timeoutMs = 2_000): Promise<void> {
+    const channel = this.activeChannel;
+    if (channel && this.linkState.state === 'connected') {
+      await Promise.race([
+        this.sendFrame(channel, { t: 'unlinked', why: 'left' }).catch(() => {}),
+        new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, timeoutMs);
+          t.unref?.();
+        }),
+      ]);
+    }
+    await this.stop();
+  }
+
   /** Stops reconnecting, rejects in-flight asks, and closes any open link immediately. */
   async stop(): Promise<void> {
     if (this.stopped) return;
@@ -306,6 +416,7 @@ export class HomeBoxLink {
     }
     this.clearKeepalive();
     this.rejectAllAsks({ code: 'unreachable', since: this.linkState.since });
+    this.resolveFirst({ kind: 'unreachable', since: this.linkState.since });
     for (const w of this.connectWaiters.splice(0)) w();
     const channel = this.activeChannel;
     this.activeChannel = null;
@@ -314,19 +425,47 @@ export class HomeBoxLink {
     }
   }
 
-  /** Forwards one `ask` frame to the connected Home box and awaits its `answer`. */
+  /** Sends `{ t: 'sealed_open', tunnel }` over the open link. */
+  async openSealedTunnel(tunnel: TunnelId): Promise<void> {
+    const channel = this.activeChannel;
+    if (!channel || this.linkState.state !== 'connected') {
+      throw new Error('Home box link is not connected');
+    }
+    await this.sendFrame(channel, { t: 'sealed_open', tunnel });
+  }
+
+  /** Sends one sealed piece (`sealed`) over the open link, unread. */
+  async sendSealedData(tunnel: TunnelId, seq: number, data: string): Promise<void> {
+    const channel = this.activeChannel;
+    if (!channel || this.linkState.state !== 'connected') {
+      throw new Error('Home box link is not connected');
+    }
+    await this.sendFrame(channel, { t: 'sealed', tunnel, seq, data });
+  }
+
+  /** Sends `{ t: 'sealed_close', tunnel, why }` over the open link (best-effort). */
+  closeSealedTunnel(tunnel: TunnelId, why: TunnelClosedWhy): void {
+    const channel = this.activeChannel;
+    if (!channel || this.linkState.state !== 'connected') return;
+    void this.sendFrame(channel, { t: 'sealed_close', tunnel, why }).catch(() => {});
+  }
+
+  /** Forwards one `ask` frame (only for `screen` or `agent` jobs) to the connected Home box and awaits its `answer`. */
   async ask(params: {
-    readonly asker: Asker;
+    readonly asker: LinkAsker;
     readonly minor: number;
     readonly lang: Lang;
     readonly call: string;
     readonly input: unknown;
     readonly deadlineMs?: number;
-    /** Bytes sent with the ask as its chunks (the Home Assistant summary Bring in reads). */
-    readonly attached?: { readonly kind: 'home_assistant_summary'; readonly bytes: Uint8Array };
   }): Promise<
     { ok: true; api: HomeApiVersion; output: unknown } | { ok: false; api: HomeApiVersion; error: HomeError }
   > {
+    const requiredJob: LinkJob = params.asker.who === 'screen' ? 'screens' : 'agents';
+    if (!this.currentJobs.includes(requiredJob)) {
+      return { ok: false, api: this.ownApi, error: { code: 'job_off', job: requiredJob } };
+    }
+
     const channel = this.activeChannel;
     const state = this.linkState;
     if (!channel || state.state !== 'connected') {
@@ -358,15 +497,6 @@ export class HomeBoxLink {
       lang: params.lang,
       call: params.call,
       input: params.input,
-      ...(params.attached
-        ? {
-            attached: {
-              kind: params.attached.kind,
-              bytes: params.attached.bytes.byteLength,
-              sha256: createHash('sha256').update(params.attached.bytes).digest('hex'),
-            },
-          }
-        : {}),
       deadlineMs,
     });
     const encoded = encoder.encode(JSON.stringify(frame));
@@ -384,9 +514,7 @@ export class HomeBoxLink {
     });
 
     try {
-      await channel.send(encoded);
-      // The ask's bytes follow it; its answer comes after the last of them.
-      if (params.attached) await this.sendChunks(channel, id, oneOf(params.attached.bytes));
+      await this.sendRaw(channel, encoded);
     } catch {
       const pending = this.pendingAsks.get(id);
       if (pending) {
@@ -406,6 +534,12 @@ export class HomeBoxLink {
       return { ok: false, api: answerApi, error: { code: 'too_big' } };
     }
     return candidate;
+  }
+
+  private resolveFirst(outcome: InitialLinkOutcome): void {
+    if (this.firstOutcome) return;
+    this.firstOutcome = outcome;
+    for (const w of this.firstWaiters.splice(0)) w(outcome);
   }
 
   private setState(next: HomeBoxLinkState): void {
@@ -431,10 +565,6 @@ export class HomeBoxLink {
     this.incoming.clear();
   }
 
-  /**
-   * Sends bytes as chunks of the ask or box ask `id`, in order, each waiting for the channel (its flow control holds a
-   * big file back rather than queueing it). Throws when the link closed meanwhile.
-   */
   private async sendChunks(
     channel: SecureConnection,
     id: string,
@@ -472,8 +602,17 @@ export class HomeBoxLink {
 
   private scheduleReconnect(): void {
     if (this.stopped || this.reconnectTimer) return;
+    if (this.waitingUntilMs !== null && this.clock().getTime() >= this.waitingUntilMs) {
+      this.stopped = true;
+      this.onWaitingExpired?.();
+      return;
+    }
     const exp = Math.min(this.consecutiveFailures, 6);
-    const delay = Math.min(this.reconnectMaxMs, this.reconnectBaseMs * 2 ** Math.max(0, exp - 1));
+    let delay = Math.min(this.reconnectMaxMs, this.reconnectBaseMs * 2 ** Math.max(0, exp - 1));
+    if (this.waitingUntilMs !== null) {
+      const remaining = Math.max(10, this.waitingUntilMs - this.clock().getTime());
+      delay = Math.min(delay, remaining);
+    }
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       void this.connectLoop();
@@ -481,19 +620,33 @@ export class HomeBoxLink {
     this.reconnectTimer.unref?.();
   }
 
-  private async sendFrame(channel: SecureConnection, frame: LinkFrame): Promise<void> {
-    const bytes = encoder.encode(JSON.stringify(frame));
+  private sendRaw(channel: SecureConnection, bytes: Uint8Array): Promise<void> {
     if (bytes.byteLength > HOME_LINK_FRAME_MAX_BYTES) {
-      throw new Error(`Link frame exceeds ${HOME_LINK_FRAME_MAX_BYTES} bytes`);
+      return Promise.reject(new Error(`Link frame exceeds ${HOME_LINK_FRAME_MAX_BYTES} bytes`));
     }
-    await channel.send(bytes);
+    const next = this.sendChain.then(async () => {
+      if (this.activeChannel !== channel) throw new Error('Home box link closed');
+      await channel.send(bytes);
+    });
+    this.sendChain = next.catch(() => {});
+    return next;
   }
 
-  private async connectLoop(): Promise<void> {
-    if (this.stopped || this.activeChannel) return;
+  private sendFrame(channel: SecureConnection, frame: LinkFrame): Promise<void> {
+    return this.sendRaw(channel, encoder.encode(JSON.stringify(frame)));
+  }
 
-    let tryAddress = this.address;
-    let tryPort = this.port;
+  private async openStream(): Promise<{ stream: ByteStream; address?: string; port?: number }> {
+    if (this.reach.route === 'own_link') {
+      if (!this.connectOwnLink) {
+        throw new Error('Own Link connector is not configured');
+      }
+      const stream = await this.connectOwnLink(this.box);
+      await stream.write(encoder.encode(homeRelayPreface('link')));
+      return { stream };
+    }
+    let tryAddress = this.reach.address;
+    let tryPort = this.reach.port;
     if (this.consecutiveFailures >= 2 && this.resolveAddress) {
       try {
         const refreshed = await this.resolveAddress();
@@ -502,18 +655,32 @@ export class HomeBoxLink {
           tryPort = refreshed.port;
         }
       } catch {
-        // ignore address lookup failures and keep trying stored address
+        // Keep trying the last known address.
       }
     }
-    if (this.stopped) return;
+    const socket = await connectTcpSocket(tryAddress, tryPort, this.connectTimeoutMs);
+    return { stream: socketByteStream(socket), address: tryAddress, port: tryPort };
+  }
+
+  private async connectLoop(): Promise<void> {
+    if (this.stopped || this.activeChannel) return;
+    if (this.waitingUntilMs !== null && this.clock().getTime() >= this.waitingUntilMs) {
+      this.stopped = true;
+      this.onWaitingExpired?.();
+      return;
+    }
 
     let channel: SecureConnection;
+    let triedAddress: string | undefined;
+    let triedPort: number | undefined;
     try {
-      const socket = await connectTcpSocket(tryAddress, tryPort, this.connectTimeoutMs);
+      const opened = await this.openStream();
+      triedAddress = opened.address;
+      triedPort = opened.port;
       channel = await openInitiator({
-        stream: socketByteStream(socket),
+        stream: opened.stream,
         identity: this.whombatIdentity,
-        expectedAppliancePeerId: this.homeBoxKey,
+        expectedAppliancePeerId: this.box,
         prologue: HOME_LINK_PROLOGUE,
         limits: {
           handshakeTimeoutMs: this.handshakeTimeoutMs,
@@ -525,6 +692,7 @@ export class HomeBoxLink {
       if (err instanceof PeerMismatchError) {
         this.onPeerMismatch?.(err);
       }
+      this.resolveFirst({ kind: 'unreachable', since: this.clock().toISOString() });
       this.consecutiveFailures += 1;
       this.scheduleReconnect();
       return;
@@ -535,15 +703,17 @@ export class HomeBoxLink {
       return;
     }
 
-    // Defense in depth: verify the authenticated peer id matches our pinned Home box key.
-    if (channel.remotePeerId !== this.homeBoxKey) {
+    if (channel.remotePeerId !== this.box) {
       channel.abort(new PeerMismatchError('Home box peer id does not match pinned key'));
+      this.resolveFirst({ kind: 'unreachable', since: this.clock().toISOString() });
       this.consecutiveFailures += 1;
       this.scheduleReconnect();
       return;
     }
 
     this.activeChannel = channel;
+    this.sendChain = Promise.resolve();
+    let terminalUnlink = false;
     try {
       await this.sendFrame(
         channel,
@@ -568,16 +738,33 @@ export class HomeBoxLink {
       if (firstRaw === null) throw new Error('Link closed before welcome');
       const first = LinkFrame.parse(JSON.parse(decoder.decode(firstRaw)));
       if (first.t === 'refused') {
-        this.setState({
-          state: 'unreachable',
-          since: this.clock().toISOString(),
-          version: this.linkState.version,
-          api: first.api,
-          versionRefusal: { homeBox: first.api, whoMustUpdate: first.whoMustUpdate },
-        });
+        this.resolveFirst({ kind: 'refused', refused: first });
         await channel.close().catch(() => {});
-        this.consecutiveFailures += 1;
-        this.scheduleReconnect();
+        if (first.reason === 'unsupported_version') {
+          this.setState({
+            state: 'unreachable',
+            since: this.clock().toISOString(),
+            version: this.linkState.version,
+            api: first.api,
+            jobs: this.currentJobs,
+            versionRefusal: { homeBox: first.api, whoMustUpdate: first.whoMustUpdate },
+          });
+          this.onRefused?.(first);
+          this.consecutiveFailures += 1;
+          this.scheduleReconnect();
+          return;
+        }
+        if (first.reason === 'waiting_approval') {
+          this.waitingUntilMs = Date.parse(first.until);
+          this.onRefused?.(first);
+          this.consecutiveFailures += 1;
+          this.scheduleReconnect();
+          return;
+        }
+        // `not_linked` or `removed`: permanent removal; stop reconnecting and let the service delete the link file.
+        terminalUnlink = true;
+        this.stopped = true;
+        this.onRefused?.(first);
         return;
       }
       if (first.t !== 'welcome') {
@@ -586,34 +773,62 @@ export class HomeBoxLink {
 
       const agreement = homeApiAgreement(this.ownApi, first.api);
       if (!agreement.ok) {
+        const versionRefused: LinkRefused = {
+          t: 'refused',
+          reason: 'unsupported_version',
+          api: first.api,
+          whoMustUpdate: agreement.whoMustUpdate,
+        };
+        this.resolveFirst({ kind: 'refused', refused: versionRefused });
         this.setState({
           state: 'unreachable',
           since: this.clock().toISOString(),
           version: first.homeBox.version,
           api: first.api,
+          jobs: this.currentJobs,
           versionRefusal: { homeBox: first.api, whoMustUpdate: agreement.whoMustUpdate },
         });
         await channel.close().catch(() => {});
+        this.onRefused?.(versionRefused);
         this.consecutiveFailures += 1;
         this.scheduleReconnect();
         return;
       }
 
-      if (tryAddress !== this.address || tryPort !== this.port) {
-        this.address = tryAddress;
-        this.port = tryPort;
-        this.onAddressConfirmed?.(tryAddress, tryPort);
+      if (
+        this.reach.route === 'home_network' &&
+        triedAddress !== undefined &&
+        triedPort !== undefined &&
+        (triedAddress !== this.reach.address || triedPort !== this.reach.port)
+      ) {
+        this.reach = { ...this.reach, address: triedAddress, port: triedPort };
+        this.onAddressConfirmed?.(triedAddress, triedPort);
       }
 
+      this.waitingUntilMs = null;
       this.consecutiveFailures = 0;
       this.expectedLiveSeq = 0;
-      this.setState({
-        state: 'connected',
-        since: this.clock().toISOString(),
+      this.currentJobs = [...first.link.jobs];
+      const since = this.clock().toISOString();
+      const welcomeInfo: LinkWelcomeInfo = {
         version: first.homeBox.version,
         api: first.api,
+        name: first.homeBox.name,
+        you: { person: first.link.person, name: first.link.name, role: first.link.role },
+        way: first.link.way,
+        jobs: this.currentJobs,
+        since,
+      };
+      this.setState({
+        state: 'connected',
+        since,
+        version: first.homeBox.version,
+        api: first.api,
+        jobs: this.currentJobs,
         versionRefusal: null,
       });
+      this.onWelcome?.(welcomeInfo);
+      this.resolveFirst({ kind: 'welcome', info: welcomeInfo });
 
       this.startKeepalive(channel);
 
@@ -627,24 +842,31 @@ export class HomeBoxLink {
         if (!parsed.success) {
           throw new Error('Invalid link frame');
         }
-        await this.handleFrame(channel, parsed.data);
+        const keepOpen = await this.handleFrame(channel, parsed.data);
+        if (!keepOpen) {
+          terminalUnlink = true;
+          break;
+        }
       }
     } catch {
+      this.resolveFirst({ kind: 'unreachable', since: this.clock().toISOString() });
       channel.abort(new Error('Home box link interrupted'));
     } finally {
       this.clearKeepalive();
       if (this.activeChannel === channel) {
         this.activeChannel = null;
       }
-      if (!this.stopped) {
+      if (!terminalUnlink && !this.stopped) {
         const since = this.clock().toISOString();
         this.rejectAllAsks({ code: 'unreachable', since });
         if (this.linkState.state === 'connected') {
+          this.onDisconnect?.();
           this.setState({
             state: 'unreachable',
             since,
             version: this.linkState.version,
             api: this.linkState.api,
+            jobs: this.currentJobs,
             versionRefusal: this.linkState.versionRefusal,
           });
         }
@@ -676,11 +898,12 @@ export class HomeBoxLink {
     this.pingTimer.unref?.();
   }
 
-  private async handleFrame(channel: SecureConnection, frame: LinkFrame): Promise<void> {
+  /** Returns `false` when the link received `unlinked` and should stop permanently. */
+  private async handleFrame(channel: SecureConnection, frame: LinkFrame): Promise<boolean> {
     switch (frame.t) {
       case 'ping':
         await this.sendFrame(channel, { t: 'pong', n: frame.n });
-        return;
+        return true;
       case 'pong':
         if (this.pendingPing === frame.n) {
           this.pendingPing = null;
@@ -689,7 +912,7 @@ export class HomeBoxLink {
             this.pongTimer = null;
           }
         }
-        return;
+        return true;
       case 'answer': {
         const pending = this.pendingAsks.get(frame.id);
         if (pending) {
@@ -697,45 +920,69 @@ export class HomeBoxLink {
           this.pendingAsks.delete(frame.id);
           pending.resolve(frame.result);
         }
-        return;
+        return true;
       }
       case 'live': {
         const api = this.linkState.api ?? this.ownApi;
         if (frame.seq > this.expectedLiveSeq) {
-          // Dropped sequence numbers: ask apps to refetch rooms, devices and settings.
           this.onLive?.(api, { kind: 'changed', what: ['rooms', 'devices', 'settings'] });
         }
         this.expectedLiveSeq = Math.max(this.expectedLiveSeq, frame.seq + 1);
-        const eventCandidate = { type: 'homeBox.message', api, message: frame.message };
-        if (homeJsonBytes(eventCandidate) <= HOME_MESSAGE_MAX_BYTES) {
-          this.onLive?.(api, frame.message);
-        }
-        return;
+        this.onLive?.(api, frame.message);
+        return true;
       }
       case 'box_ask':
-        // Answered beside the link's reading: a backup's chunks come after its ask and are read meanwhile.
         this.startBoxAsk(channel, frame);
-        return;
+        return true;
       case 'chunk':
-        // Chunks of an ask Whombat isn't reading (done, refused or unknown) are let go.
         await this.incoming.get(frame.id)?.push(frame);
-        return;
+        return true;
+      case 'jobs':
+        this.currentJobs = [...frame.jobs];
+        this.linkState = { ...this.linkState, jobs: this.currentJobs };
+        this.onJobsChange?.(this.currentJobs);
+        return true;
+      case 'unlinked':
+        this.stopped = true;
+        this.rejectAllAsks({ code: 'not_linked' });
+        await channel.close().catch(() => {});
+        this.onUnlinked?.(frame.why);
+        return false;
+      case 'sealed':
+        this.onSealedData?.(frame.tunnel, frame.seq, frame.data);
+        return true;
+      case 'sealed_close':
+        this.onSealedClose?.(frame.tunnel, frame.why);
+        return true;
       default:
         throw new Error(`Unexpected frame type ${frame.t} on open link`);
     }
   }
 
   private startBoxAsk(channel: SecureConnection, frame: Extract<LinkFrame, { t: 'box_ask' }>): void {
-    const carries = ASKS_WITH_BYTES.has(frame.ask);
     const answer = (result: BoxAnswerResult) =>
       this.activeChannel === channel
         ? this.sendFrame(channel, { t: 'box_answer', id: frame.id, result }).catch(() => {})
         : Promise.resolve();
+
+    // Enforce the owner's allowed jobs before running any ask.
+    if (!boxAskAllowed(frame.ask, this.currentJobs)) {
+      void answer({ ok: false, error: { code: 'job_off' } });
+      return;
+    }
+
+    // Validate the Home box's input against the contract before accepting chunks or running the ask.
+    const parsedInput = BOX_ASKS[frame.ask].input.safeParse(frame.input ?? {});
+    if (!parsedInput.success) {
+      void answer({ ok: false, error: { code: 'invalid_input' } });
+      return;
+    }
+
+    const carries = ASKS_WITH_BYTES.has(frame.ask);
     if (this.boxAsksNow >= BOX_ASKS_AT_ONCE || this.incoming.has(frame.id)) {
       void answer({ ok: false, error: { code: 'busy' } });
       return;
     }
-    // Made before the next frame is read, so the ask's first chunk finds it.
     const chunks = carries ? new IncomingChunks() : null;
     if (chunks) this.incoming.set(frame.id, chunks);
     this.boxAsksNow += 1;
@@ -746,7 +993,7 @@ export class HomeBoxLink {
     void (async () => {
       let result: BoxAnswerResult;
       try {
-        result = await this.answerBoxAsk(frame.ask, frame.input, bytes);
+        result = await this.answerBoxAsk(frame.ask, parsedInput.data, bytes);
       } catch {
         result = { ok: false, error: { code: 'offline' } };
       } finally {
@@ -765,13 +1012,12 @@ export class HomeBoxLink {
     if (ask === 'time') {
       return { ok: true, output: { now: this.clock().toISOString() } };
     }
+    if (ask === 'notify') {
+      return { ok: true, output: { told: false } };
+    }
     if (ask.startsWith('backup.')) {
       return { ok: false, error: { code: 'no_backup_place' } };
     }
     return { ok: false, error: { code: 'offline' } };
   }
-}
-
-async function* oneOf(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
-  yield bytes;
 }

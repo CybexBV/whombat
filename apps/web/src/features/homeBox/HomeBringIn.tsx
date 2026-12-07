@@ -25,12 +25,11 @@ import {
 import { useHomeBoxSettings, useHomeBoxStatus, useHomeBringIn } from '@whombat/client/home-box/react';
 import { Info, Layers, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
-import { useAppServices } from '../../app/providers';
-import { useOpenBurrow } from '../../app/routing/openBurrow';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
+import { useHomeApi, useHomeBase, useHomeBoxHere, useHomeBurrow } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';
 import { BackLink, ShadowLine, type Words } from './homeParts';
@@ -71,14 +70,16 @@ export function BringInPage({
 }
 
 function BringIn({ o }: { o: HomeViewOptions }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const t = useLocaleWords(homeSetupWords).bringIn;
   const toast = useToast();
   const navigate = useNavigate();
   const settings = useHomeBoxSettings(homeBox);
   const status = useHomeBoxStatus(homeBox).data;
   const switching = status?.paired === true && status.mode === 'switching';
-  const { upload, preview, commit } = useHomeBringIn(homeBox, useOpenBurrow());
+  const shared = useHomeBoxHere() !== null;
+  const base = useHomeBase();
+  const { upload, preview, commit } = useHomeBringIn(homeBox, useHomeBurrow());
   const hasHa = settings.data ? settings.data.homeAssistant !== null : false;
   // This Home Assistant is chosen at first when this Whombat has a connection to one (as `settings` says).
   const [typed, setDraft] = useState<HomeImportDraft | null>(null);
@@ -134,7 +135,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
     commit.mutate(previewId, {
       onSuccess: (result) => {
         toast.show(homeImportDoneText(result, o));
-        void navigate({ to: '/home' } as never);
+        void navigate({ to: base } as never);
       },
     });
 
@@ -287,20 +288,25 @@ function BringIn({ o }: { o: HomeViewOptions }) {
             title={t.fromHa}
             line={settings.data && !hasHa ? t.fromHaNone : t.fromHaLine}
           />
-          <Choice
-            name={`${id}-kind`}
-            checked={draft.kind === 'github'}
-            onChoose={() => choose('github')}
-            title={t.fromGithub}
-            line={t.fromGithubLine}
-          />
-          <Choice
-            name={`${id}-kind`}
-            checked={draft.kind === 'upload'}
-            onChoose={() => choose('upload')}
-            title={t.fromUpload}
-            line={t.fromUploadLine}
-          />
+          {/* A shared Home box reads Home Assistant itself; a file or a repository would have to come through a Whombat. */}
+          {shared ? null : (
+            <>
+              <Choice
+                name={`${id}-kind`}
+                checked={draft.kind === 'github'}
+                onChoose={() => choose('github')}
+                title={t.fromGithub}
+                line={t.fromGithubLine}
+              />
+              <Choice
+                name={`${id}-kind`}
+                checked={draft.kind === 'upload'}
+                onChoose={() => choose('upload')}
+                title={t.fromUpload}
+                line={t.fromUploadLine}
+              />
+            </>
+          )}
         </fieldset>
         {draft.kind === 'github' ? (
           <div className={s.choiceFields}>
