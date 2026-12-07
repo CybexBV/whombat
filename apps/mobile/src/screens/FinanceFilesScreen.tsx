@@ -19,12 +19,10 @@ import type { FinanceArchiveEntry, FinanceArchiveFolder } from '@whombat/core/co
 import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import * as Sharing from 'expo-sharing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, RefreshControl, ScrollView, View } from 'react-native';
 import { fromDocumentAsset, type PickedFile } from '../data/attachments';
 import { useBurrow } from '../data/BurrowProvider';
-import { useFileAccess } from '../data/fileAccess';
 import {
   addToFinance,
   chosenFileHead,
@@ -39,7 +37,7 @@ import { prepareFinancePhoto, prepareFinancePhotos } from '../data/photoUpload';
 import { useFilesSpace } from '../data/useFiles';
 import { useI18n, useMobileT } from '../i18n';
 import { expoFileApi } from '../managed/expoFiles';
-import { fileChunkSource, resourceToCacheFile } from '../managed/files';
+import { fileChunkSource } from '../managed/files';
 import { openHref } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
@@ -54,6 +52,7 @@ import { useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { FilesGroup, FilesTitle, FolderTile, IconTile } from './FilesParts';
 import { useDecisionFeedback } from './feedback';
+import { useOpenFinanceDocument } from './finance/useOpenFinanceDocument';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FinanceFiles'>;
 
@@ -230,7 +229,6 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
   const feedback = useDecisionFeedback();
   const qc = useQueryClient();
   const { slug } = useBurrow();
-  const access = useFileAccess();
   const on = useFilesSpace();
   const status = useFinanceStatus(slug);
   const shown = on && status.files;
@@ -404,27 +402,8 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
   };
 
   /* Opening a document ------------------------------------------------------------------------- */
-  const [opening, setOpening] = useState<string | null>(null);
-  const openDocument = (entry: FinanceArchiveEntry) => {
-    if (!access || opening) return;
-    const { document } = entry;
-    setOpening(document.id);
-    // Streamed through the session into this Whombat's scoped cache (gone at sign-out), then the share sheet.
-    resourceToCacheFile(
-      expoFileApi,
-      access.session,
-      { kind: 'finance-document', burrow: slug, documentId: document.id },
-      { scope: access.scope, name: document.name, locale: rawLocale },
-    )
-      .then((uri) => Sharing.shareAsync(uri, { mimeType: document.mediaType, dialogTitle: document.name }))
-      .catch(() =>
-        Alert.alert(
-          tMobile('screens.couldnt-open-it'),
-          tMobile('screens2.files.didntDownload', { name: document.name }),
-        ),
-      )
-      .finally(() => setOpening(null));
-  };
+  const { opening, open: openOriginal } = useOpenFinanceDocument();
+  const openDocument = (entry: FinanceArchiveEntry) => openOriginal(entry.document);
 
   // Whether Finance shows here is still being asked: wait for it rather than say the folder isn't here.
   const waiting = on && status.available && status.data === undefined && !status.error;
