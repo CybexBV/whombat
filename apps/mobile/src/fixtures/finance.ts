@@ -122,7 +122,21 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
       vat: { period: quarterOf(today), amount: 23100, due: vatDue(today), toReview: 0 },
       receivable: { amount: 181500, invoices: 1, counterparties: 1 },
       payable: { amount: 80100, invoices: 3, counterparties: 3 },
-      setAside: { amount: 23100, vat: 23100, vatRefund: 0, assessments: [] },
+      // A profit and no tax bill entered yet: part of what to keep aside is a rough corporate-tax estimate.
+      setAside: {
+        amount: 199200,
+        vat: 23100,
+        vatRefund: 0,
+        assessments: [],
+        estimate: {
+          kind: 'vpb',
+          from: yearStart,
+          to: `${today.slice(0, 4)}-12-31`,
+          profit: 927000,
+          amount: 176100,
+          paid: 0,
+        },
+      },
     },
     {
       administrationId: DEMO_TRADING,

@@ -12,6 +12,7 @@ import {
   SESSION_PROTOCOL,
 } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
+import { mobileTranslator } from '../i18n/translate';
 import { financeDay, financeMoney, financePeriod, financeWhole } from './financeFormat';
 import {
   financeCardOn,
@@ -20,6 +21,7 @@ import {
   financePhoneOn,
   financeShareFiles,
   financeWebPath,
+  type MoneyTile,
   type PhoneBusiness,
   phoneToday,
   phoneTodoCountsOn,
@@ -73,6 +75,11 @@ describe('Finance’s place on the phone', () => {
 });
 
 describe('the money at a glance', () => {
+  const { t, tp } = mobileTranslator('en');
+  const texts = (tile: MoneyTile | null | undefined) => tile?.lines.map((l) => l.text) ?? [];
+  const warned = (tile: MoneyTile | null | undefined) =>
+    tile?.lines.filter((l) => l.warn).map((l) => l.text) ?? [];
+
   it('shows the bank with its day, the result, the VAT of this period and what to keep aside', () => {
     const [card] = financeMoneyCards({
       figures: [figures('fad_h')],
@@ -81,20 +88,112 @@ describe('the money at a glance', () => {
       locale: 'en',
     });
     expect(card?.tiles.map((t) => t.key)).toEqual(['bank', 'result', 'vat', 'aside']);
-    expect(card?.tiles[0]).toMatchObject({ value: '€8,185', line: 'On 30 Nov' });
+    expect(card?.tiles[0]).toMatchObject({ value: '€8,185' });
+    expect(texts(card?.tiles[0])).toEqual(['On 30 Nov']);
     expect(card?.tiles[1]).toMatchObject({ value: '+€9,270', tone: 'ok' });
-    expect(card?.tiles[2]?.line).toContain('31 Jan');
+    expect(texts(card?.tiles[2]).join(' ')).toContain('31 Jan');
     expect(card?.label).toContain('Voorbeeld Holding');
   });
 
-  it('takes what is yours to spend from the caller, first', () => {
+  it('works out what is yours to spend as the Overview does, above the other figures', () => {
     const [card] = financeMoneyCards({
       figures: [figures('fad_h')],
       businesses: [holding],
       today: '2026-12-06',
-      yoursToSpend: (f) => (f.bank?.amount ?? 0) - (f.setAside?.amount ?? 0),
     });
-    expect(card?.tiles[0]).toMatchObject({ key: 'spend', value: '€7,954' });
+    expect(card?.spend).toMatchObject({ key: 'spend', value: '€7,954', tone: 'ink' });
+    expect(warned(card?.spend)).toEqual([]);
+    expect(card?.tiles.map((t) => t.key)).not.toContain('spend');
+  });
+
+  it('says right with what is yours to spend how old the bank balance is and what it leaves out', () => {
+    const [card] = financeMoneyCards({
+      figures: [
+        figures('fad_h', {
+          bank: {
+            amount: 868540,
+            at: '2026-11-10',
+            accounts: 2,
+            unexplained: null,
+            withoutStatements: 1,
+            fromBooks: 50000,
+          },
+        }),
+      ],
+      businesses: [holding],
+      today: '2026-12-06',
+    });
+    // The books' €500 of the account without statements isn't counted: the statements' balance less the VAT.
+    expect(card?.spend?.value).toBe('€7,954');
+    expect(warned(card?.spend)).toEqual([
+      t('finance.money.stale', { day: '10 Nov' }),
+      tp('finance.money.notCounted', 1),
+    ]);
+    // The bank names the books' part of its figure.
+    expect(card?.tiles[0]?.value).toBe('€8,685');
+    expect(texts(card?.tiles[0])).toContain(t('finance.money.fromBooksPart', { amount: '€500' }));
+  });
+
+  it('shows less than nothing to spend in the warning colour', () => {
+    const [card] = financeMoneyCards({
+      figures: [
+        figures('fad_h', {
+          bank: { amount: 10000, at: '2026-12-05', accounts: 1, unexplained: null, withoutStatements: 0 },
+        }),
+      ],
+      businesses: [holding],
+      today: '2026-12-06',
+    });
+    expect(card?.spend).toMatchObject({ value: '−€131', tone: 'warn' });
+  });
+
+  it('says a business with only foreign accounts has no euro balance', () => {
+    const [card] = financeMoneyCards({
+      figures: [
+        figures('fad_t', {
+          bank: {
+            amount: 0,
+            at: null,
+            accounts: 0,
+            unexplained: null,
+            withoutStatements: 0,
+            otherCurrencies: [
+              { currency: 'USD', amount: 120000, at: '2026-12-03', accounts: 1, withoutStatements: 0 },
+            ],
+          },
+        }),
+      ],
+      businesses: [trading],
+      today: '2026-12-06',
+    });
+    expect(card?.spend).toBeNull();
+    expect(card?.tiles[0]).toMatchObject({ key: 'bank', value: t('finance.money.foreignOnly') });
+    expect(texts(card?.tiles[0]).join(' ')).toContain('3 Dec');
+  });
+
+  it('says how much of what to keep aside is a rough tax estimate', () => {
+    const estimate = {
+      kind: 'vpb' as const,
+      from: '2026-01-01',
+      to: '2026-12-31',
+      profit: 927000,
+      amount: 176000,
+      paid: 0,
+    };
+    const [card] = financeMoneyCards({
+      figures: [
+        figures('fad_h', {
+          setAside: { amount: 199100, vat: 23100, vatRefund: 0, assessments: [], estimate },
+        }),
+      ],
+      businesses: [holding],
+      today: '2026-12-06',
+    });
+    const aside = card?.tiles.find((tile) => tile.key === 'aside');
+    expect(aside?.value).toBe('€1,991');
+    expect(texts(aside)).toEqual([t('finance.money.asideEstimate', { amount: '€1,760' })]);
+    // The spending figure leaves the estimate out too.
+    expect(card?.spend?.value).toBe('€6,194');
   });
 
   it('asks for statements instead of showing the books’ balance as the bank’s', () => {
@@ -107,7 +206,9 @@ describe('the money at a glance', () => {
       businesses: [trading],
       today: '2026-12-06',
     });
-    expect(card?.tiles[0]).toMatchObject({ value: '—', tone: 'warn' });
+    expect(card?.spend).toBeNull();
+    expect(card?.tiles[0]).toMatchObject({ value: '—' });
+    expect(warned(card?.tiles[0])).toEqual([t('finance.money.noStatements')]);
   });
 
   it('shows VAT to claim back, and no VAT under the small business scheme', () => {
@@ -119,10 +220,9 @@ describe('the money at a glance', () => {
       businesses: [holding, trading],
       today: '2026-12-06',
     });
-    expect(claim?.tiles.find((t) => t.key === 'vat')).toMatchObject({
-      value: '€126',
-      line: 'To claim back so far',
-    });
+    const vat = claim?.tiles.find((t) => t.key === 'vat');
+    expect(vat?.value).toBe('€126');
+    expect(vat?.lines.map((l) => l.text)).toEqual(['To claim back so far']);
     expect(kor?.tiles.map((t) => t.key)).not.toContain('vat');
   });
 
@@ -133,6 +233,7 @@ describe('the money at a glance', () => {
       today: '2026-12-06',
     });
     expect(cards.map((c) => c.administrationId)).toEqual(['fad_h', 'fad_s']);
+    expect(cards[1]?.spend).toBeNull();
     expect(cards[1]?.tiles.map((t) => t.key)).toEqual(['bank', 'result']);
     expect(cards[1]?.stopped).toContain('30 Jun');
   });
