@@ -6,8 +6,9 @@
  * that offer back (`finance_same_supplier`): while the answer still holds on the answered invoice, for the supplier
  * offered, each listed one that still waits, at the version the offer read when it carried versions, gets what
  * answering it alone does, oldest first, except that *Private* never marks the supplier: that stays the owner's own
- * answer to one invoice. One read again or edited since is left as it is and offered again as it is now. Nothing the
- * offer didn't list, and nothing remembered as a rule: without the owner's yes nothing happens.
+ * answer to one invoice. One read again or edited since is left as it is and offered again as it is now; *Private*
+ * only with the versions (an app from before them is offered none). Nothing the offer didn't list, and nothing
+ * remembered as a rule: without the owner's yes nothing happens.
  */
 import {
   FINANCE_SAME_SUPPLIER_MAX,
@@ -58,16 +59,25 @@ interface Offered {
 export const readsSameSupplier = (minor: number | undefined) =>
   minor === undefined || minor >= FINANCE_SAME_SUPPLIER_MINOR;
 
-/** An offer as a session at `minor` reads it: without the invoices' versions before they came. */
-export function sameSupplierFor(offer: FinanceSameSupplier, minor: number | undefined): FinanceSameSupplier {
+/**
+ * An offer as a session at `minor` reads it: without the invoices' versions before they came, and then none for
+ * *Private*, whose yes needs them (that app would set aside an invoice read again since, as it was before).
+ */
+export function sameSupplierFor(
+  offer: FinanceSameSupplier,
+  minor: number | undefined,
+): FinanceSameSupplier | null {
   if (minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR) return offer;
+  if (offer.answer.to === 'private') return null;
   const { versions: _versions, ...older } = offer;
   return older;
 }
 
 /** What a yes did, as a session at `minor` reads it. */
 export function sameSupplierDoneFor(done: FinanceSameSupplierDone, minor: number | undefined) {
-  return done.next ? { ...done, next: sameSupplierFor(done.next, minor) } : done;
+  if (!done.next) return done;
+  const next = sameSupplierFor(done.next, minor);
+  return next ? { ...done, next } : { done: done.done, left: done.left };
 }
 
 /** A dossier whose “Which business?” question is open, or answered: someone already chose for it. */
@@ -282,6 +292,12 @@ export const financeSameSupplier = financeCommand({
     if (!inEffect(source, input))
       throw financeError('not_ready', 'This invoice changed since you answered it. Answer it again first.', {
         reason: 'same_supplier_changed',
+      });
+    // Setting invoices aside takes them out of the books unseen: only at the versions the owner saw them at. An app from
+    // before the versions sends none, also for an offer it showed before the update.
+    if (input.answer.to === 'private' && !input.versions)
+      throw financeError('stale', 'Nothing was set aside: answer these invoices one at a time.', {
+        reason: 'same_supplier_unseen',
       });
     const offered: Offered = {
       burrowId: ctx.burrow.id,

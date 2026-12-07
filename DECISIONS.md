@@ -263,7 +263,7 @@ decision gets a row in the section it belongs to.
 | FIN-2690 | The accountant's list reads a VAT period on its own days, the ones its checklist counts, also across a fiscal year's first day and for a yearly return. (`finance.md`) |
 | FIN-2691 | A payment waiting on suspense on the accountant's list opens its booking in All bookings, where it can be undone and answered again. (`finance.md`) |
 | FIN-2692 | On the accountant's list a year-end checklist sits below the list until To do asks for it, then above it. (`finance.md`) |
-| FIN-2700 | The offer after Private holds each invoice to the version it read; one changed since is offered again; without versions no Private follow-up. (`finance.md`) |
+| FIN-2700 | The offer after Private holds each invoice to the version it read; one changed since is offered again; without versions no Private offer, and its yes is refused. (`finance.md`) |
 | FIN-2710 | An owner who keeps their own books meets no accountant on the Overview's footer, a supplier card's choice left to sort out or the VAT notes. (`finance.md`) |
 | FIN-2720 | “The others the same way” and To do's groups leave out a payment a receipt waiting for its card payment may be, offer and yes alike. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |

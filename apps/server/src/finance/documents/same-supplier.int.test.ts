@@ -8,8 +8,8 @@
  * changed since is refused; past the bound the answer says how many are left; an older app and a sale hear of none. A
  * yes after the answer was taken back (set aside, a copy, another's choice, read as a sale) is refused too. From minor
  * 108 the offer carries each invoice's version and the yes sends them back: one read again since is left as it is and
- * offered again as it is now. Needs
- * Postgres: what waits is dossiers and questions read together under the write lock, and each answer goes through the
+ * offered again as it is now; an app before it is offered no *Private*, and a *Private* yes without them is refused.
+ * Needs Postgres: what waits is dossiers and questions read together under the write lock, and each answer goes through the
  * commit pipeline.
  */
 import {
@@ -32,7 +32,7 @@ import { financeSameSupplier, sameSupplierOffer } from './same-supplier';
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
 const { db, adminBody, seedParty } = kit;
-const MINOR = FINANCE_SAME_SUPPLIER_MINOR;
+const MINOR = FINANCE_DOCUMENT_GUESSES_MINOR;
 // biome-ignore lint/suspicious/noExplicitAny: the answers are checked against the contract by `apiCall`
 const apiCall = <R = any>(id: Parameters<typeof kit.apiCall>[0], input: object, minor = MINOR) =>
   kit.apiCall<R>(id, input, minor);
@@ -144,13 +144,13 @@ const route = (dossierId: string, administrationId: string, minor = MINOR) =>
     ),
   );
 
-/** The yes to `offer`, sent as the web sends it: everything the offer named. */
+/** The yes to `offer`, sent as the web sends it: everything the offer named, its versions unless `over` lists others. */
 const yes = (dossierId: string, offer: FinanceSameSupplier | null | undefined, over: object = {}) => {
   if (!offer) throw new Error('no offer');
-  const { counterpartyId, answer, dossierIds } = offer;
+  const { counterpartyId, answer, dossierIds, versions } = offer;
   return apiCall<FinanceSameSupplierDone>('finance.dossiersSameSupplier', {
     params: { dossierId },
-    body: { counterpartyId, answer, dossierIds, ...over },
+    body: { counterpartyId, answer, dossierIds, ...('dossierIds' in over ? {} : { versions }), ...over },
   });
 };
 
@@ -216,6 +216,7 @@ describe('the same answer for a supplier’s other invoices', () => {
       name: supplier.name,
       answer: { to: 'business', administrationId: trading },
       dossierIds: [second, third, fourth],
+      versions: [1, 1, 1],
       waiting: 3,
     });
 
@@ -433,6 +434,48 @@ describe('the same answer for a supplier’s other invoices', () => {
     expect(olderOffer).not.toHaveProperty('versions');
   });
 
+  it('offers an app from before the versions no Private for the others, and refuses a Private yes without them', async () => {
+    const supplier = await party('Voorbeeld Kapper B.V.');
+    const first = await seed(supplier);
+    const second = await seed(supplier);
+    const waiting = await seed(supplier);
+    const older = FINANCE_DOCUMENT_GUESSES_MINOR - 1;
+    const answered = await apiCall(
+      'finance.dossiersAct',
+      {
+        params: { dossierId: first },
+        body: { action: 'private', expectedVersion: (await dossier(first)).version },
+      },
+      older,
+    );
+    expect(answered.dossier).toMatchObject({ private: true });
+    expect(answered).not.toHaveProperty('sameSupplier');
+
+    // An offer an older app still shows (it came before the update) can't set aside what it can't show as it is now.
+    const offer = (
+      await apiCall(
+        'finance.dossiersAct',
+        {
+          params: { dossierId: second },
+          body: { action: 'private', expectedVersion: (await dossier(second)).version },
+        },
+        FINANCE_DOCUMENT_GUESSES_MINOR,
+      )
+    ).sameSupplier as FinanceSameSupplier;
+    expect(offer.dossierIds).toEqual([waiting]);
+    await expect(
+      apiCall(
+        'finance.dossiersSameSupplier',
+        {
+          params: { dossierId: second },
+          body: { counterpartyId: offer.counterpartyId, answer: offer.answer, dossierIds: offer.dossierIds },
+        },
+        older,
+      ),
+    ).rejects.toMatchObject({ extra: { details: { code: 'stale', reason: 'same_supplier_unseen' } } });
+    expect(await dossier(waiting)).toMatchObject({ privateAt: null, setAsideAt: null });
+  });
+
   it('refuses a yes when the answered invoice’s answer or supplier changed since the offer', async () => {
     const supplier = await party('Voorbeeld Drukwerk B.V.');
     const other = await party('Voorbeeld Papier B.V.');
@@ -538,7 +581,8 @@ describe('the same answer for a supplier’s other invoices', () => {
       body: { action: 'private', expectedVersion: (await dossier(first)).version },
     });
     expect(answered.sameSupplier?.dossierIds).toEqual([plain]);
-    expect(await yes(first, answered.sameSupplier, { dossierIds: [plain, weak] })).toEqual({
+    const versions = [(await dossier(plain)).version, (await dossier(weak)).version];
+    expect(await yes(first, answered.sameSupplier, { dossierIds: [plain, weak], versions })).toEqual({
       done: 1,
       left: 0,
     });
@@ -574,7 +618,7 @@ describe('the same answer for a supplier’s other invoices', () => {
     const first = await seed(supplier);
     const waiting = await seed(supplier);
     // An app from before the offer gets the answer as it always did.
-    const older = await route(first, holding, MINOR - 1);
+    const older = await route(first, holding, FINANCE_SAME_SUPPLIER_MINOR - 1);
     expect(older.dossier.administrationId).toBe(holding);
     expect(older).not.toHaveProperty('sameSupplier');
     // Moving an invoice that didn't wait for the question (Choose another) offers nothing either.

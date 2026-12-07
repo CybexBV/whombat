@@ -1759,7 +1759,7 @@ FIN-2525 are amended in place. No new session minor or migration: the versions j
 
 | ID | Decision | Why |
 |---|---|---|
-| FIN-2700 | **The offer for a supplier's other invoices carries each one's version (`versions`, from minor 108), and the yes sends them back:** one read again or edited since is left as it is, and the next offer (`next`) lists it as it is now. An app that gets no versions (an older box) offers no *Private* for the others, on the web or the phone; a business still goes. Supersedes FIN-2148 in part. | The yes checked only that each still waited, so an invoice read again after the offer could leave the books without the owner seeing it as it is now. |
+| FIN-2700 | **The offer for a supplier's other invoices carries each one's version (`versions`, from minor 108), and the yes sends them back:** one read again or edited since is left as it is, and the next offer (`next`) lists it as it is now. An app that gets no versions (an older box) offers no *Private* for the others, on the web or the phone; a business still goes. An app below minor 108 is sent no *Private* offer, and a *Private* yes without versions is refused as `stale` (`same_supplier_unseen`), also for an offer shown before the update. Supersedes FIN-2148 in part. | The yes checked only that each still waited, so an invoice read again after the offer could leave the books without the owner seeing it as it is now. |
 
 ## Private says what it does, and no accountant for an owner without one
 

@@ -846,7 +846,8 @@ the pipeline), in its transaction under the write lock: whether the question was
 offer after it, from the row it saved, and only while the answer is in effect on it. It names the supplier (its
 counterparty and name), the answer given (`{ to: 'business', administrationId }` or `{ to: 'private' }`), the other
 invoices it counted, oldest first and at most 200 (`FINANCE_SAME_SUPPLIER_MAX`), each one's version from minor 108
-(`versions`, in the order of the ids; left out below it, `sameSupplierFor`), and how many wait in all. Counted are
+(`versions`, in the order of the ids; left out below it, `sameSupplierFor`, which then sends no *Private* offer at
+all), and how many wait in all. Counted are
 the documents bought from that supplier that still wait for that question as nobody answered it: in no business with
 routing asking, not set aside, private, a duplicate or booked, no `choose_administration` answered before (an invoice
 brought back after *Private* is the owner's own choice), no field the assistant set, and nothing on them pointing
@@ -858,7 +859,8 @@ their mail arrives). The owner's yes is `dossiersSameSupplier` with the offer as
 ids and, when the offer had them, their versions): one `finance_same_supplier` command, the owner's only. Under the box's write lock it first checks that the answer
 is still in effect on the answered dossier, for that supplier, and still bought: for a business, a live invoice (not set
 aside, not “not an invoice”, not a copy, not private) in that business with routing rule `person`; for *Private*, still
-put aside as private. Otherwise it refuses (`not_ready`, reason `same_supplier_changed`) without changing anything; then
+put aside as private. Otherwise it refuses (`not_ready`, reason `same_supplier_changed`) without changing anything, and
+a *Private* yes without versions (an offer an older app showed) is refused as `stale` (`same_supplier_unseen`); then
 it runs `finance_route_dossier`, or `finance_act_on_dossier`'s `private` putting aside (`putAsidePrivate`), on each
 listed one that still waits, oldest first, at the version the offer read when the yes sends versions (one read again
 or edited since is left as it is, and the next offer lists it as it is now). Each gets what its own answer gives: routing rule `person`,
