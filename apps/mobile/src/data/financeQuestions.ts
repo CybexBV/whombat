@@ -1396,11 +1396,11 @@ export function sameWayCard(offer: FinanceSameWay, locale?: string | null): Ques
 }
 
 /**
- * Whether a yes to the offer for a supplier's others left every document it sent because they changed since, and the
- * box offers them again as they are now.
+ * How many documents a yes to the offer for a supplier's others left because they changed since, when it did none and
+ * the box offers them again as they are now; 0 otherwise.
  */
-export function sameSupplierChanged(sent: readonly string[], reply: FinanceSameSupplierDone): boolean {
-  return reply.done === 0 && !!reply.next?.dossierIds.some((id) => sent.includes(id));
+export function sameSupplierChanged(sent: readonly string[], reply: FinanceSameSupplierDone): number {
+  return reply.done === 0 ? (reply.next?.dossierIds.filter((id) => sent.includes(id)).length ?? 0) : 0;
 }
 
 /**
@@ -1413,7 +1413,7 @@ export function sameSupplierCard(
   dossierId: string,
   offer: FinanceSameSupplier,
   locale?: string | null,
-  changed = false,
+  changed = 0,
 ): QuestionCard | null {
   if (!offer.dossierIds.length) return null;
   if (offer.answer.to === 'private' && !offer.versions) return null;
@@ -1429,7 +1429,7 @@ export function sameSupplierCard(
       : tp('finance.same.supplierAskNoName', n, { n }),
     amount: null,
     facts: [],
-    question: t(changed ? 'finance.same.supplierChanged' : 'finance.same.supplierLine'),
+    question: changed > 0 ? tp('finance.same.supplierChanged', changed) : t('finance.same.supplierLine'),
     answers: [
       {
         id: 'yes',

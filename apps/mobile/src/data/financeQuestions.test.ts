@@ -605,12 +605,14 @@ describe('the phone’s Finance questions', () => {
     expect(kinds(sameSupplierCard('fds_x', business) ?? undefined)).toEqual(['same_supplier', 'no']);
     // A yes that left every invoice it sent because they changed since: the next card says so, not “0 answered”.
     const changed = sameSupplierChanged(['fds_y'], { done: 0, left: 1, next: offer });
-    expect(changed).toBe(true);
-    expect(sameSupplierCard('fds_x', offer, 'en', changed)?.question).toBe(t('finance.same.supplierChanged'));
+    expect(changed).toBe(1);
+    expect(sameSupplierCard('fds_x', offer, 'en', changed)?.question).toBe(
+      tp('finance.same.supplierChanged', 1),
+    );
     expect(sameSupplierCard('fds_x', offer)?.question).toBe(t('finance.same.supplierLine'));
     // One that arrived since, or a yes that did some: as before.
-    expect(sameSupplierChanged(['fds_z'], { done: 0, left: 1, next: offer })).toBe(false);
-    expect(sameSupplierChanged(['fds_y', 'fds_z'], { done: 1, left: 1, next: offer })).toBe(false);
+    expect(sameSupplierChanged(['fds_z'], { done: 0, left: 1, next: offer })).toBe(0);
+    expect(sameSupplierChanged(['fds_y', 'fds_z'], { done: 1, left: 1, next: offer })).toBe(0);
     expect(
       sameWayCard({
         bankLineId: 'fbn_x',

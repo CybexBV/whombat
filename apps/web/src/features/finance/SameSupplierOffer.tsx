@@ -83,8 +83,8 @@ export function SameSupplierOffer({
   const words = useRefusalWords();
   const [offer, setOffer] = useState(ask.offer);
   const [done, setDone] = useState<number | null>(null);
-  // The last yes left every invoice it listed because they changed since: they are offered again as they are now.
-  const [changed, setChanged] = useState(false);
+  // How many the last yes left because they changed since, none done: they are offered again as they are now.
+  const [changed, setChanged] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const { name } = offer;
@@ -108,7 +108,7 @@ export function SameSupplierOffer({
       if (next && sameSupplierAsks(next)) {
         // Some still wait (past the bound, arrived or changed since): say how far it got and ask again with the box's
         // new offer.
-        setChanged(now === 0 && next.dossierIds.some((id) => offer.dossierIds.includes(id)));
+        setChanged(now === 0 ? next.dossierIds.filter((id) => offer.dossierIds.includes(id)).length : 0);
         setDone(total);
         setOffer(next);
       } else {
@@ -150,8 +150,8 @@ export function SameSupplierOffer({
   const doneLine =
     done === null
       ? null
-      : changed
-        ? t('fin.same.changed')
+      : changed > 0
+        ? tp('fin.same.changed', changed)
         : done > 0
           ? tp('fin.same.done', done)
           : t('fin.same.none');

@@ -15,7 +15,10 @@ export const EN_FINANCE_SAME_SUPPLIER = {
   'fin.same.no': 'No',
   'fin.same.done': { one: 'Done for 1 invoice.', other: 'Done for {n} invoices.' },
   'fin.same.none': 'Nothing left to do: they were answered already.',
-  'fin.same.changed': 'Nothing was done: they changed after you looked. Asked again as they are now.',
+  'fin.same.changed': {
+    one: 'Nothing was done: the invoice changed after you looked. Asked again as it is now.',
+    other: 'Nothing was done: the invoices changed after you looked. Asked again as they are now.',
+  },
   'fin.err.same_supplier_changed':
     'This invoice changed after your answer, so nothing was done. Answer it again to do the same for the others.',
 } as const;

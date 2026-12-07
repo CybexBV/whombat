@@ -250,7 +250,7 @@ describe('To do’s offer after a “Which business?” answer', () => {
       if (!el) throw new Error('not asked again yet');
       return el;
     });
-    expect(line.textContent).toBe(EN_FINANCE_SAME_SUPPLIER['fin.same.changed']);
+    expect(line.textContent).toBe(EN_FINANCE_SAME_SUPPLIER['fin.same.changed'].other);
     expect(
       (offerEl() as HTMLElement).querySelector<HTMLButtonElement>('[data-same-yes]')?.dataset.sameYes,
     ).toBe('2');
