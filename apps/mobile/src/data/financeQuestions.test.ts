@@ -1,10 +1,17 @@
 /**
  * Finance's questions on the phone: which To do items the phone answers in place and with which commands, which go to
- * the web, the order it asks them in (the web's walk), *Book all*, a business's receipts at once, and the box's offers.
- * Built over the demo world's To do, so the cards are checked against data that parses with the contract.
+ * the web, the order it asks them in (the web's walk), *Book all*, a business's receipts at once, a party's payments at
+ * once, a payment's last answer first, and the box's offers. Built over the demo world's To do, so the cards are
+ * checked against data that parses with the contract.
  */
 import { reviewEntries, reviewOrder } from '@whombat/client/finance/review';
-import type { FinanceBankAnswers, FinanceItemAsk, FinanceReceiptGroup, FinanceTodoItem } from '@whombat/core';
+import type {
+  FinanceBankAnswers,
+  FinanceItemAsk,
+  FinancePaymentGroup,
+  FinanceReceiptGroup,
+  FinanceTodoItem,
+} from '@whombat/core';
 import { api } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
@@ -19,6 +26,7 @@ import {
   bookAllCount,
   bookAllSteps,
   financeQuestionCards,
+  paymentGroupRefusals,
   type QuestionCard,
   type QuestionInput,
   quickAnswerButtons,
@@ -46,6 +54,7 @@ beforeAll(async () => {
     supplierCards: todo.data.supplierCards,
     businessGroups: todo.data.businessGroups,
     receiptGroups: todo.data.receiptGroups,
+    paymentGroups: todo.data.paymentGroups,
     vatLines: todo.data.vatLines,
     // The demo world is today's box: receipts' cards and the business card.
     cardOn: true,
@@ -68,18 +77,20 @@ describe('the phone’s Finance questions', () => {
         supplierCards: input.supplierCards ?? [],
         businessGroups: input.businessGroups ?? [],
         receiptGroups: input.receiptGroups ?? [],
+        paymentGroups: input.paymentGroups ?? [],
       }),
       input.vatLines,
     ).map((e) => e.key);
     const here = cards.filter((c) => c.native).map((c) => c.key);
     expect(here).toEqual(web.filter((key) => here.includes(key)));
-    // Ready first, then the cards by how much they clear: the supplier (3 invoices, 2 payments), the 4 receipts, the
-    // 3 documents for one person.
-    expect(cards.slice(0, 6).map((c) => c.kind)).toEqual([
+    // Ready first, then the cards by how much they clear: the supplier (3 invoices, 2 payments), a party's 4 payments
+    // and a business's 4 receipts (the older first), the 3 documents for one person.
+    expect(cards.slice(0, 7).map((c) => c.kind)).toEqual([
       'ready',
       'ready',
       'ready',
       'supplier',
+      'payment_group',
       'receipt_group',
       'business_group',
     ]);
@@ -105,7 +116,8 @@ describe('the phone’s Finance questions', () => {
     expect(byKind(cards, 'business_group')).toHaveLength(1);
     expect(byKind(cards, 'supplier')).toHaveLength(1);
     expect(byKind(cards, 'how_paid')).toHaveLength(1);
-    expect(byKind(cards, 'payment')).toHaveLength(2);
+    expect(byKind(cards, 'payment')).toHaveLength(3);
+    expect(byKind(cards, 'payment_group')).toHaveLength(2);
     const web = byKind(cards, 'web');
     expect(web).toHaveLength(1);
     expect(web[0]?.native).toBe(false);
@@ -343,6 +355,7 @@ describe('the phone’s Finance questions', () => {
       supplierCards: [],
       businessGroups: [],
       receiptGroups: [],
+      paymentGroups: [],
     });
     expect(cards.map((c) => c.kind)).toEqual(['web', 'web']);
   });
@@ -385,6 +398,173 @@ describe('the phone’s Finance questions', () => {
         waiting: 1,
       } as never),
     ).toBeNull();
+  });
+
+  it('answers a party’s payments at once with its last answer, beside “Also for new payments”', () => {
+    const [card] = byKind(financeQuestionCards(input), 'payment_group');
+    const group = input.paymentGroups?.[0] as FinancePaymentGroup;
+    expect(card?.native).toBe(true);
+    expect(card?.title).toBe('Example Mobile B.V.');
+    expect(card?.review).toMatchObject({ kind: 'payment_group', clears: 4, date: group.from });
+    expect(card?.facts).toContain(t('finance.pg.last', { answer: 'Phone and internet' }));
+    expect(card?.facts.some((f) => f.startsWith(tp('finance.pg.count', 4)))).toBe(true);
+    // The newest three, the oldest counted; the one press answers every payment the group lists.
+    expect(card?.list?.map((r) => r.key)).toEqual(group.lines.slice(-3).map((l) => l.id));
+    expect(card?.listMore).toBe(tp('finance.pg.andMore', 1));
+    expect(card?.answers).toHaveLength(1);
+    expect(card?.answers[0]).toMatchObject({
+      label: 'Phone and internet',
+      main: true,
+      answer: {
+        kind: 'bank_group',
+        bankLineId: group.line.id,
+        body: {
+          body: { answer: 'no_receipt_kind', accountCode: '4520', expectedDraft: null },
+          bankLineIds: group.lines.map((l) => l.id),
+        },
+      },
+    });
+    // The rule only by the owner's own switch: nothing in the body until then.
+    const first = card?.answers[0]?.answer;
+    if (first?.kind === 'bank_group') expect(first.body.remember).toBeUndefined();
+    expect(card?.remember?.label).toBe(t('finance.pg.remember', { name: 'Example Mobile B.V.' }));
+    expect(card?.webLabel).toBe(t('finance.pg.web'));
+    expect(card?.web).toBe(`/finance/todo?admin=${DEMO_TRADING}`);
+  });
+
+  it('opens a group on the web when its party has no answer one press gives', () => {
+    const cards = byKind(financeQuestionCards(input), 'payment_group');
+    const shop = cards.find((c) => !c.native);
+    // A card payment's group by its shop and place, in plain capitals.
+    expect(shop?.title).toBe('Voorbeeld Bakkerij, Utrecht');
+    expect(shop?.answers.map((a) => a.answer)).toEqual([
+      { kind: 'web', path: `/finance/todo?admin=${DEMO_HOLDING}` },
+    ]);
+    expect(shop?.notes).toEqual([t('finance.pg.webOnly')]);
+    expect(shop?.remember).toBeUndefined();
+    // Each payment by its day and the card's moment.
+    expect(shop?.list?.every((r) => r.note?.startsWith('card · '))).toBe(true);
+    // A last answer that needs a period (VAT) is a form too.
+    const group = input.paymentGroups?.[0] as FinancePaymentGroup;
+    const vat = {
+      ...group,
+      hint: {
+        ...group.hint,
+        last: { answer: { answer: 'vat' as const }, accountName: null, on: '2026-10-01' },
+      },
+    };
+    const [asked] = byKind(financeQuestionCards({ ...input, paymentGroups: [vat] }), 'payment_group');
+    expect(asked?.native).toBe(false);
+  });
+
+  it('never offers Decide later as a rule', () => {
+    const group = input.paymentGroups?.[0] as FinancePaymentGroup;
+    const later = {
+      ...group,
+      hint: {
+        ...group.hint,
+        last: { answer: { answer: 'decide_later' as const }, accountName: null, on: '2026-10-01' },
+      },
+    };
+    const [card] = byKind(financeQuestionCards({ ...input, paymentGroups: [later] }), 'payment_group');
+    expect(card?.answers[0]?.label).toBe(t('finance.ans.decide_later'));
+    expect(card?.remember).toBeUndefined();
+  });
+
+  it('shows no payment groups without them, and asks a grouped payment only in its group', () => {
+    expect(byKind(financeQuestionCards({ ...input, paymentGroups: undefined }), 'payment_group')).toEqual([]);
+    const group = input.paymentGroups?.[0] as FinancePaymentGroup;
+    const row = {
+      ...(input.items.find((i) => i.kind === 'bank_line' && !i.sureAnswer) as FinanceTodoItem),
+      key: `b:${group.line.id}`,
+      bankLine: group.line,
+    };
+    const cards = financeQuestionCards({ ...input, items: [...input.items, row] });
+    expect(cards.map((c) => c.key)).not.toContain(row.key);
+  });
+
+  it('names the payments a group’s answer left in To do, each with why', () => {
+    const group = input.paymentGroups?.[0] as FinancePaymentGroup;
+    const [oldest] = group.lines;
+    expect(paymentGroupRefusals({ done: 4, refused: [] }, group.lines, 'EUR', 'en')).toBeNull();
+    const told = paymentGroupRefusals(
+      {
+        done: 2,
+        refused: [
+          { bankLineId: oldest?.id as string, code: 'not_ready', reason: 'document_fits' },
+          { bankLineId: 'fbn_gone', code: 'not_found', reason: null },
+          { bankLineId: 'fbn_new', code: 'refused', reason: 'something_new' },
+        ],
+      },
+      group.lines,
+      'EUR',
+      'en',
+    );
+    expect(told?.title).toBe(tp('finance.pg.done', 2));
+    expect(told?.body).toContain(tp('finance.pg.refusedHead', 3));
+    expect(told?.body).toContain(t('finance.pg.why.document_fits'));
+    expect(told?.body).toContain(t('finance.pg.why.not_found'));
+    expect(told?.body).toContain(t('finance.pg.why.other'));
+  });
+
+  it('puts a payment’s last answer first after the sure answer, and says so', () => {
+    const payments = byKind(financeQuestionCards(input), 'payment');
+    const known = payments.find((p) => p.answers.some((a) => a.id === 'last')) as QuestionCard;
+    expect(known.answers.map((a) => a.id)).toEqual(['last', 'bank:own_transfer', 'bank:for_accountant']);
+    expect(known.answers[0]).toMatchObject({
+      label: 'Software',
+      main: true,
+      answer: { kind: 'bank', body: { answer: 'no_receipt_kind', accountCode: '4510' } },
+    });
+    expect(known.facts).toContain(t('finance.pg.last', { answer: 'Software' }));
+    // With a sure answer, that stays first.
+    const item = input.items.find((i) => i.key === `b:${known.bankLineId}`) as FinanceTodoItem;
+    const sure = { ...item, sureAnswer: { answer: 'vat' as const, vatPeriod: '2026-Q3', refund: false } };
+    const [both] = byKind(financeQuestionCards({ ...input, items: [sure] }), 'payment');
+    expect(both?.answers.map((a) => a.id).slice(0, 2)).toEqual(['sure', 'last']);
+  });
+
+  it('keeps a payment’s last answer next while the box offers it, against the draft as read', () => {
+    const payments = byKind(financeQuestionCards(input), 'payment');
+    const known = payments.find((p) => p.answers.some((a) => a.id === 'last')) as QuestionCard;
+    const choice = (answer: string, available = true) => ({
+      answer,
+      available,
+      missingRole: null,
+      skippedRole: false,
+      accountCode: null,
+      accountName: null,
+    });
+    const cost = (codes: string[]) => ({
+      answer: 'no_receipt_kind' as const,
+      available: true,
+      accountCode: null,
+      accountName: null,
+      accounts: codes.map((code) => ({ code, name: code })),
+    });
+    const read = (choices: unknown[]) =>
+      withQuickAnswers(known, {
+        bankLineId: known.bankLineId as string,
+        administrationName: 'Voorbeeld Holding',
+        currentDraft: { proposalId: 'fpp_x', version: 2 },
+        choices: choices as FinanceBankAnswers['choices'],
+      } as never);
+    const kept = read([choice('own_transfer'), cost(['4510']), choice('for_accountant')]);
+    expect(kept.answers.map((a) => a.id)).toEqual(['last', 'bank:own_transfer', 'bank:for_accountant']);
+    expect(kept.answers[0]?.answer).toMatchObject({ body: { expectedDraft: { proposalId: 'fpp_x' } } });
+    // Not on one of the box's accounts any more: the box's own list.
+    expect(read([choice('own_transfer'), cost(['4100'])]).answers.map((a) => a.id)).toEqual([
+      'bank:own_transfer',
+    ]);
+    // A last answer the phone gives only from the box's list goes first of it.
+    const vat = { ...known, suggested: 'own_transfer' };
+    const order = withQuickAnswers(vat, {
+      bankLineId: known.bankLineId as string,
+      administrationName: 'Voorbeeld Holding',
+      currentDraft: null,
+      choices: [choice('for_accountant'), choice('own_transfer')] as FinanceBankAnswers['choices'],
+    });
+    expect(order.answers.map((a) => a.id).slice(-2)).toEqual(['bank:own_transfer', 'bank:for_accountant']);
   });
 
   it('reads in Dutch', () => {

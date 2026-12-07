@@ -3,6 +3,7 @@
  * the buttons that answer it in the row, and the page its title and Open lead to. Worked out from one `finance.todo`
  * item, apart from the screen so it is tested on its own. Pure: the words come from the formatter it is given.
  */
+import { groupSuggestion, invoiceAsks } from '@whombat/client/finance/payments';
 import type {
   BankAnswerChoice,
   DeadlineKind,
@@ -37,7 +38,7 @@ import {
   lookReasonText,
   readyNoteText,
 } from './lookWords';
-import { groupSuggestion, invoiceAsks, localDay, paymentRowWords } from './paymentRulesModel';
+import { localDay, paymentRowWords } from './paymentRulesModel';
 import { type ItemAnswerAction, itemAnswerActions, itemAskLine, type ReceiptBankLine } from './receiptModel';
 import type { FinanceReport, FinanceSearch } from './search';
 import { supplierHintLine } from './supplierHintModel';

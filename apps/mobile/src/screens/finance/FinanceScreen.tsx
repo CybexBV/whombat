@@ -1,11 +1,13 @@
 /**
  * Finance on the phone (docs/decisions/finance.md, “Finance on the phone”), the place for its owner while Finance is on:
- * *Snap receipt* first (the camera, or a photo already taken), then To do's count with *Answer questions*, the money at
- * a glance per business (in the bank, the result this year, the VAT of this period, what to keep aside), and the way to
- * the archive in Files and to Finance on the web, where everything else is. Bookkeeping stays on the web.
+ * *Snap receipt* first (the camera, or a photo already taken), then To do's count with *Answer questions* and a quiet
+ * line of what the owner's rules booked lately, the money at a glance per business (in the bank, the result this year,
+ * the VAT of this period, what to keep aside), and the way to the archive in Files and to Finance on the web, where
+ * everything else is. Bookkeeping stays on the web.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
+import { paymentGroupsShown } from '@whombat/client/finance/payments';
 import { useFinanceAdministrations, useFinanceOverview, useFinanceTodo } from '@whombat/client/finance/react';
 import { todoCountsShown, todoTotal } from '@whombat/client/finance/review';
 import { invalidateFinance } from '@whombat/client/query';
@@ -18,11 +20,13 @@ import { useBurrowBase } from '../../data/BurrowProvider';
 import {
   financeCardOn,
   financeMoneyCards,
+  financePaymentRulesOn,
   financeWebPath,
   type MoneyCard,
   type MoneyTile,
   phoneToday,
   phoneTodoCountsOn,
+  ruleBookedWords,
 } from '../../data/financePhone';
 import { financeQuestionCards, questionCounts } from '../../data/financeQuestions';
 import { usePhoneFinance } from '../../data/usePhoneFinance';
@@ -58,6 +62,7 @@ export function FinanceScreen({ navigation, route }: Props) {
   const on = usePhoneFinance();
   const protocol = useSessionProtocol();
   const cardOn = financeCardOn(protocol);
+  const rulesOn = financePaymentRulesOn(protocol);
   const today = phoneToday();
   const title = t('finance.title');
 
@@ -92,6 +97,7 @@ export function FinanceScreen({ navigation, route }: Props) {
               supplierCards: todo.data.supplierCards,
               businessGroups: todo.data.businessGroups,
               receiptGroups: todo.data.receiptGroups,
+              paymentGroups: paymentGroupsShown([todo.data], {}, rulesOn),
               vatLines: todo.data.vatLines,
               cardOn,
               businesses,
@@ -100,8 +106,9 @@ export function FinanceScreen({ navigation, route }: Props) {
             }),
           ).here
         : 0,
-    [todo.data, businesses, today, rawLocale, cardOn],
+    [todo.data, businesses, today, rawLocale, cardOn, rulesOn],
   );
+  const ruleBooked = ruleBookedWords(todo.data?.ruleBooked, rulesOn, rawLocale);
   const snap = useSnapReceipt();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -173,6 +180,14 @@ export function FinanceScreen({ navigation, route }: Props) {
                 web: t('finance.q.openTodo'),
               }}
             />
+
+            {ruleBooked ? (
+              <QuietLink
+                line={ruleBooked}
+                link={t('finance.pg.seeOnWeb')}
+                onPress={() => openFinanceWeb('/finance/todo')}
+              />
+            ) : null}
 
             <View>
               <SectionLabel>{t('finance.money.label')}</SectionLabel>
@@ -285,6 +300,33 @@ function TodoCard({
         <Button label={words.web} variant="secondary" onPress={onWeb} />
       ) : null}
     </View>
+  );
+}
+
+/**
+ * A quiet line under To do with its way to the web: what the owner's rules booked lately, which the web lists with
+ * *Undo* on each.
+ */
+function QuietLink({ line, link, onPress }: { line: string; link: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="wash"
+      accessibilityRole="link"
+      accessibilityLabel={`${line}. ${link}`}
+      style={{ minHeight: 44, justifyContent: 'center', gap: 2, paddingHorizontal: 6, marginTop: -6 }}
+    >
+      <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+        {line}
+      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Text size={13.5} weight={500} color={theme.colors.ink2}>
+          {link}
+        </Text>
+        <ExternalLink size={14} color={theme.colors.ink2} strokeWidth={1.75} />
+      </View>
+    </Touchable>
   );
 }
 

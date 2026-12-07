@@ -45,8 +45,12 @@ describe('Finance in the demo world', () => {
     expect(todo.supplierCards).toHaveLength(1);
     expect(todo.businessGroups).toHaveLength(1);
     expect(todo.receiptGroups?.[0]?.receipts).toHaveLength(4);
-    // The box's counts are its rows; the cards are counted by the app, each once.
-    expect(todo.counts.ready + todo.counts.choice + todo.counts.look).toBe(todo.items.length);
+    expect(todo.paymentGroups).toHaveLength(2);
+    // The box's counts are its rows and each payment group as one choice (its payments aren't rows); the other cards
+    // are counted by the app, each once.
+    expect(todo.counts.ready + todo.counts.choice + todo.counts.look).toBe(
+      todo.items.length + (todo.paymentGroups?.length ?? 0),
+    );
     const payment = todo.items.find((i) => i.kind === 'bank_line' && !i.sureAnswer);
     const answers = ok(
       await client.request(f.bankAnswers, { params: { burrow, bankLineId: payment?.bankLine?.id ?? '' } }),

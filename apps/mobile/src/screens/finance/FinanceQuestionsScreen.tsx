@@ -4,10 +4,12 @@
  * card asks one thing with big buttons; the answer is the same command the web's To do sends, and the next card comes.
  * A card that needs a form says so and offers the web. After an answer the box may offer to answer the others the same
  * way: that offer is the next card. *Skip* passes a card for now, *Previous* goes back to one passed. A business's
- * receipts that ask how they were paid are one card, answered all at once (`finance.itemAnswers`).
+ * receipts that ask how they were paid are one card, answered all at once (`finance.itemAnswers`), and so are a party's
+ * waiting payments (`finance.bankAnswerGroup`), with “Also for new payments from {party}” beside the answer.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
+import { paymentGroupsShown } from '@whombat/client/finance/payments';
 import {
   useApproveProposal,
   useBookPair,
@@ -16,18 +18,20 @@ import {
   useFinanceChange,
   useFinanceTodo,
 } from '@whombat/client/finance/react';
+import { paymentGroupEntryKey } from '@whombat/client/finance/review';
 import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import { api, FINANCE_LIST_MAX, QuestionReason } from '@whombat/core';
 import { useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, Switch, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
-import { financeCardOn, phoneToday } from '../../data/financePhone';
+import { financeCardOn, financePaymentRulesOn, phoneToday } from '../../data/financePhone';
 import {
   type AnswerButton,
   bookAllSteps,
   financeQuestionCards,
-  type ListedReceipt,
+  type ListedRow,
   type PhoneAnswer,
+  paymentGroupRefusals,
   type QuestionCard,
   questionCounts,
   runBookAll,
@@ -45,7 +49,8 @@ import { BackBar, Screen } from '../../ui/headers';
 import { PlacesButton } from '../../ui/places';
 import { Button, ErrorState, Loading } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
-import { errorText, showFailure, showNotice } from '../feedback';
+import { switchColors } from '../../ui/switchColors';
+import { errorText, showFailure, showHeldBack, showNotice } from '../feedback';
 import { openFinanceWeb } from './FinanceScreen';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FinanceQuestions'>;
@@ -66,7 +71,9 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   const { rawLocale } = useI18n();
   const { t, tp } = useMobileT();
   const on = usePhoneFinance();
-  const cardOn = financeCardOn(useSessionProtocol());
+  const protocol = useSessionProtocol();
+  const cardOn = financeCardOn(protocol);
+  const rulesOn = financePaymentRulesOn(protocol);
   const today = phoneToday();
   const params = route.params;
 
@@ -86,6 +93,14 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   const todo = useFinanceTodo(on ? { params: { burrow: slug }, query } : null);
   const admins = useFinanceAdministrations(on ? { params: { burrow: slug } } : null);
   const businesses = useMemo(() => admins.data?.administrations ?? [], [admins.data]);
+  // A party's payments as one card, beside everything or one business only, as the web's To do shows them.
+  const paymentGroups = useMemo(
+    () =>
+      todo.data
+        ? paymentGroupsShown([todo.data], { reason: params?.reason, only: params?.only }, rulesOn)
+        : [],
+    [todo.data, params?.reason, params?.only, rulesOn],
+  );
   const cards = useMemo(
     () =>
       todo.data && admins.data
@@ -94,6 +109,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
             supplierCards: todo.data.supplierCards,
             businessGroups: todo.data.businessGroups,
             receiptGroups: todo.data.receiptGroups,
+            paymentGroups,
             vatLines: todo.data.vatLines,
             cardOn,
             businesses,
@@ -101,7 +117,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
             locale: rawLocale,
           })
         : [],
-    [todo.data, admins.data, businesses, today, rawLocale, cardOn],
+    [todo.data, admins.data, businesses, today, rawLocale, cardOn, paymentGroups],
   );
 
   /** The cards answered or skipped, in the order they went; offers to answer the rest the same way, first. */
@@ -109,6 +125,8 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   const [offers, setOffers] = useState<QuestionCard[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [more, setMore] = useState(false);
+  /** The card whose “Also for new payments from {party}” the owner ticked: off again on any other card. */
+  const [rememberOn, setRememberOn] = useState<string | null>(null);
   const remaining = cards.filter((c) => !passed.includes(c.key));
   const asked = offers[0] ?? remaining[0] ?? null;
   // A payment's quick answers as the box lists them for it, once read; the answers every payment takes until then.
@@ -131,6 +149,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   const item = useFinanceChange(slug, f.itemAnswer);
   const items = useFinanceChange(slug, f.itemAnswers);
   const bank = useFinanceChange(slug, f.bankAnswer);
+  const bankGroup = useFinanceChange(slug, f.bankAnswerGroup);
   const sameWay = useFinanceChange(slug, f.bankAnswerSame);
   const sameSupplier = useFinanceChange(slug, f.dossiersSameSupplier);
 
@@ -142,7 +161,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   };
 
   /** Sends one answer; what comes back that asks something more (an offer) is returned as the next card. */
-  const send = async (answer: PhoneAnswer): Promise<QuestionCard | null> => {
+  const send = async (answer: PhoneAnswer, shown: QuestionCard): Promise<QuestionCard | null> => {
     switch (answer.kind) {
       case 'book':
         await approve.mutateAsync(answer.proposal);
@@ -225,6 +244,25 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
         });
         return reply.sameWay ? sameWayCard(reply.sameWay, rawLocale) : null;
       }
+      case 'bank_group': {
+        const remember = !!shown.remember && rememberOn === shown.key;
+        const reply = await bankGroup.mutateAsync({
+          params: { bankLineId: answer.bankLineId },
+          body: remember ? { ...answer.body, remember: true } : answer.body,
+        });
+        const group = paymentGroups.find((g) => paymentGroupEntryKey(g) === shown.key);
+        const refused = paymentGroupRefusals(reply, group?.lines ?? [], group?.currency ?? 'EUR', rawLocale);
+        const kept = reply.rule
+          ? answer.name
+            ? t('finance.pg.ruleSaved', { name: answer.name })
+            : t('finance.pg.ruleSavedNoName')
+          : null;
+        // The ones it couldn't answer stay named until tapped away; otherwise a short notice.
+        if (refused)
+          showHeldBack({ title: refused.title, body: [refused.body, kept].filter(Boolean).join('\n\n') });
+        else showNotice([tp('finance.pg.done', reply.done), kept].filter(Boolean).join(' '));
+        return null;
+      }
       case 'same_way': {
         const reply = await sameWay.mutateAsync({
           params: { bankLineId: answer.bankLineId },
@@ -252,6 +290,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   /** The card is done with: an offer goes, any other card is passed. */
   const done = (shown: QuestionCard, next: QuestionCard | null) => {
     setMore(false);
+    setRememberOn(null);
     if (offers[0]?.key === shown.key) setOffers((list) => [...(next ? [next] : []), ...list.slice(1)]);
     else {
       setPassed((list) => (list.includes(shown.key) ? list : [...list, shown.key]));
@@ -263,7 +302,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
     if (busy) return;
     setBusy(button.id);
     try {
-      done(shown, await send(button.answer));
+      done(shown, await send(button.answer, shown));
     } catch (error) {
       // Changed meanwhile (answered elsewhere, made again): the card shows it as it is now.
       if (financeRefusal(error)?.code === 'stale') showNotice(t('finance.q.stale'));
@@ -277,6 +316,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   const goPrevious = () => {
     if (!previous) return;
     setMore(false);
+    setRememberOn(null);
     setOffers([]);
     setPassed((list) => list.filter((key) => key !== previous));
   };
@@ -330,6 +370,8 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
               card={card}
               busy={busy}
               more={more}
+              remember={rememberOn === card.key}
+              onRemember={(on) => setRememberOn(on ? card.key : null)}
               onMore={() => setMore((m) => !m)}
               onPress={(button) => void press(card, button)}
             />
@@ -399,12 +441,17 @@ function QuestionView({
   card,
   busy,
   more,
+  remember,
+  onRemember,
   onMore,
   onPress,
 }: {
   card: QuestionCard;
   busy: string | null;
   more: boolean;
+  /** “Also for new payments from {party}” ticked on this card. */
+  remember: boolean;
+  onRemember: (on: boolean) => void;
   onMore: () => void;
   onPress: (button: AnswerButton) => void;
 }) {
@@ -453,10 +500,13 @@ function QuestionView({
           </Text>
         ))}
       </View>
-      {card.list?.length ? <ReceiptList list={card.list} more={card.listMore} /> : null}
+      {card.list?.length ? <ListedRows list={card.list} more={card.listMore} /> : null}
       <Text size={15.5} weight={600}>
         {card.question}
       </Text>
+      {card.remember ? (
+        <RememberRow words={card.remember} on={remember} disabled={!!busy} onChange={onRemember} />
+      ) : null}
       <View style={{ gap: 10 }}>
         {card.answers.map(button)}
         {[...hints, ...(card.notes ?? [])].map((line) => (
@@ -480,8 +530,48 @@ function QuestionView({
   );
 }
 
-/** The receipts a card lists: each one's shop and day, and what is open of it. */
-function ReceiptList({ list, more }: { list: ListedReceipt[]; more?: string | undefined }) {
+/**
+ * “Also for new payments from {party}”: off until the owner switches it on; then the card's answer is kept as their
+ * rule and Whombat books the party's new payments by itself.
+ */
+function RememberRow({
+  words,
+  on,
+  disabled,
+  onChange,
+}: {
+  words: { label: string; line: string };
+  on: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text size={14.5} weight={500}>
+          {words.label}
+        </Text>
+        <Text size={12.5} lh={1.4} color={theme.colors.mut}>
+          {words.line}
+        </Text>
+      </View>
+      <Switch
+        value={on}
+        disabled={disabled}
+        onValueChange={onChange}
+        accessibilityLabel={words.label}
+        accessibilityHint={words.line}
+        accessibilityRole="switch"
+        {...switchColors(theme, on)}
+        style={{ minHeight: 44 }}
+      />
+    </View>
+  );
+}
+
+/** What a card lists: each receipt's shop and day, or each payment's day and words, and its amount. */
+function ListedRows({ list, more }: { list: ListedRow[]; more?: string | undefined }) {
   const theme = useTheme();
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line }}>
@@ -489,7 +579,7 @@ function ReceiptList({ list, more }: { list: ListedReceipt[]; more?: string | un
         <View
           key={r.key}
           accessible
-          accessibilityLabel={[r.name, r.day, r.amount].filter(Boolean).join(', ')}
+          accessibilityLabel={[r.name, r.note, r.amount].filter(Boolean).join(', ')}
           style={{
             flexDirection: 'row',
             alignItems: 'baseline',
@@ -501,7 +591,7 @@ function ReceiptList({ list, more }: { list: ListedReceipt[]; more?: string | un
         >
           <Text size={14} numberOfLines={1} style={{ flex: 1 }}>
             {r.name}
-            {r.day ? <Text size={12.5} color={theme.colors.mut}>{`  ${r.day}`}</Text> : null}
+            {r.note ? <Text size={12.5} color={theme.colors.mut}>{`  ${r.note}`}</Text> : null}
           </Text>
           <Text size={14} mono>
             {r.amount}

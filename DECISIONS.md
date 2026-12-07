@@ -245,6 +245,9 @@ decision gets a row in the section it belongs to.
 | FIN-2561, FIN-2562 | The phone answers a business's receipts as one card (Business card, My own money, Cash) and asks a single receipt in the web's order. (`finance.md`) |
 | FIN-2563 | A supplier card's suggestion on the phone says where it comes from, in the web's words. (`finance.md`) |
 | FIN-2564 | The phone walks To do in the web's order (`reviewOrder`); only cards it can't answer in place move to the end. (`finance.md`) |
+| FIN-2565, FIN-2566 | The phone answers a party's payments as one card, its last answer in one press; “Also for new payments” is a switch beside it, off at first. (`finance.md`) |
+| FIN-2567, FIN-2568 | The phone walks payment groups with the other cards by what they settle, and puts a payment's last answer first. (`finance.md`) |
+| FIN-2569 | The phone's Finance place says what the owner's rules booked lately, with a link to the web where each can be undone. (`finance.md`) |
 | FIN-2600 | Finance's Dutch calls the owner's accountant *accountant*, never *boekhouder*, on the web, the phone and the box. (`finance.md`) |
 | FIN-2601 | A new business in Settings → Finance starts as B.V. filing VAT returns, as the guided start does, so Save takes what it shows. (`finance.md`) |
 | FIN-2610 | A “Which business?” card stands for all its questions, past the 200 it lists; beside a filter they are rows, counted as rows. (`finance.md`) |

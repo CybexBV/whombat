@@ -1,7 +1,7 @@
 /**
  * The order the phone asks Finance's questions in, one at a time: To do's own walk order, the web's (`reviewOrder` in
  * `@whombat/client/finance/review`). What is ready first, then the cards that clear the most rows (a supplier, a
- * group, a business's receipts), then what each business's next VAT return needs, then the rest, questions before
+ * group, a business's receipts, a party's payments), then what each business's next VAT return needs, then the rest, questions before
  * what needs a look, oldest first. Where the phone differs: a card it can't answer in place (it opens the web) comes
  * after every card it can, in the same order among themselves. Pure.
  */

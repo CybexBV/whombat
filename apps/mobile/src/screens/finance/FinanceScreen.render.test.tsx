@@ -1,6 +1,7 @@
 /**
  * Finance's place on the phone over the demo world's made-up businesses: *Snap receipt*, To do's count with *Answer
- * questions*, the money per business, and the ways to Files and the web. Words from the phone's own catalog.
+ * questions*, what the owner's rules booked lately, the money per business, and the ways to Files and the web. Words
+ * from the phone's own catalog.
  */
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
@@ -73,10 +74,20 @@ describe('Finance on the phone', () => {
     // Each business's figures: in the bank first, with the demo world's balance.
     expect(texts.filter((text) => text === t('finance.money.bank').toLocaleUpperCase())).toHaveLength(2);
     expect(texts.some((text) => text.includes('8,185'))).toBe(true);
-    // Eleven things wait in the demo's To do, each card once as the web counts them (eight rows, a supplier, a group
-    // and a business's receipts); ten of them are answered here.
-    expect(texts).toContain(tp('finance.todo.count', 11));
-    expect(texts).toContain(t('finance.todo.here', { count: 10 }));
+    // Fourteen things wait in the demo's To do, each card once as the web counts them (nine rows, a supplier, a group of
+    // documents, a business's receipts and two parties' payments); twelve of them are answered here, a shop's card
+    // payments and an unreadable invoice on the web.
+    expect(texts).toContain(tp('finance.todo.count', 14));
+    expect(texts).toContain(t('finance.todo.here', { count: 12 }));
+    // What the owner's rules booked lately, a quiet line to the web, where each can be undone.
+    const booked = tp('finance.pg.ruleBooked', 3, { day: '' }).trim();
+    expect(texts.some((text) => text.startsWith(booked))).toBe(true);
+    const link = phone
+      .all('Pressable')
+      .find(
+        (n) => n.props.accessibilityRole === 'link' && String(n.props.accessibilityLabel).startsWith(booked),
+      );
+    expect(String(link?.props.accessibilityLabel)).toContain(t('finance.pg.seeOnWeb'));
 
     await press(t('finance.snap.button'));
     await press(t('finance.snap.library'));

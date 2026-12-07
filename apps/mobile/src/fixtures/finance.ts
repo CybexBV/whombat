@@ -1,7 +1,8 @@
 /**
  * Finance in the phone's demo world (Whombat docs/decisions/finance.md, “Finance on the phone”): Mara's two made-up
  * businesses, their money at a glance and a To do with one of each question the phone answers in place, plus one it
- * sends to the web. Its counts are the box's: rows only, the cards counted by the app (`todoCountsShown`). Answers take the item off To do, as the box does; the offers to answer the rest the same way come
+ * sends to the web; a party's payments as a group with its last answer and one without, a payment whose last answer
+ * goes first, and what the owner's rules booked lately. Its counts are the box's: rows only, the cards counted by the app (`todoCountsShown`). Answers take the item off To do, as the box does; the offers to answer the rest the same way come
  * back as the box sends them. Off unless asked for (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`, or the `finance` option), so the
  * rest of the demo world's screens stay as drawn.
  *
@@ -18,6 +19,7 @@ import type {
   FinanceDossierSummary,
   FinanceEntry,
   FinanceItemAsk,
+  FinancePaymentGroup,
   FinanceProposal,
   FinanceReceiptGroup,
   FinanceSupplierCard,
@@ -337,6 +339,26 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
     'Loan',
   );
 
+  // A party's last answer that goes first on its payment's card (a box from minor 107 sends `paymentHint`).
+  const softwareLine = line(
+    'fbn_demosoftware',
+    DEMO_HOLDING,
+    shift(today, -2),
+    -1199,
+    'Example Software B.V.',
+    'Subscription',
+  );
+  const softwareHint = {
+    bankLineId: softwareLine.id,
+    last: {
+      answer: { answer: 'no_receipt_kind' as const, accountCode: '4510' },
+      accountName: 'Software',
+      on: shift(today, -33),
+    },
+    rule: null,
+    invoice: null,
+  };
+
   let items: FinanceTodoItem[] = [
     item({
       key: 'p:fpp_demohosting',
@@ -463,6 +485,15 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
       bankLine: ownLine,
     }),
     item({
+      key: `b:${softwareLine.id}`,
+      group: 'choice',
+      kind: 'bank_line',
+      administrationId: DEMO_HOLDING,
+      date: softwareLine.bookingDate,
+      bankLine: softwareLine,
+      paymentHint: softwareHint,
+    }),
+    item({
       key: 'q:fqs_demolease',
       group: 'look',
       kind: 'question',
@@ -565,10 +596,100 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
     },
   ];
 
-  // The box's counts are its rows: what a card stands for is left out, and the app counts each card once.
+  // A party's waiting payments as one group (a box from minor 107): one whose last answer goes in one press, and one of
+  // card payments at a shop with nothing known yet, which the phone opens on the web.
+  const groupLine = (id: string, days: number, amount: number, description: string) => ({
+    id,
+    bookingDate: shift(today, days),
+    amount,
+    description,
+  });
+  const mobileLines = [
+    groupLine('fbn_demomobile1', -95, -4840, 'Mobiel abonnement'),
+    groupLine('fbn_demomobile2', -65, -4840, 'Mobiel abonnement'),
+    groupLine('fbn_demomobile3', -35, -4840, 'Mobiel abonnement'),
+    groupLine('fbn_demomobile4', -5, -5265, 'Mobiel abonnement'),
+  ];
+  const cardWords = (days: number, time: string) => {
+    const [y, m, d] = shift(today, days).split('-');
+    return `VOORBEELD BAKKERIJ     UTRECHT      NLD ${d}-${m}-${y} ${time} TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001`;
+  };
+  const bakeryLines = [
+    groupLine('fbn_demobakery1', -26, -1475, cardWords(-26, '08:12')),
+    groupLine('fbn_demobakery2', -12, -2230, cardWords(-13, '17:45')),
+    groupLine('fbn_demobakery3', -4, -1890, cardWords(-4, '08:05')),
+  ];
+  const paymentGroup = (
+    key: string,
+    administrationId: string,
+    name: string | null,
+    lines: { id: string; bookingDate: string; amount: number; description: string }[],
+    counterpartyName: string | null,
+    hint: FinancePaymentGroup['hint'],
+  ): FinancePaymentGroup => {
+    const newest = lines[lines.length - 1] as (typeof lines)[number];
+    return {
+      key,
+      administrationId,
+      name,
+      direction: 'out',
+      currency: 'EUR',
+      waiting: lines.length,
+      total: lines.reduce((n, l) => n + l.amount, 0),
+      from: (lines[0] as (typeof lines)[number]).bookingDate,
+      to: newest.bookingDate,
+      line: {
+        ...line(
+          newest.id,
+          administrationId,
+          newest.bookingDate,
+          newest.amount,
+          counterpartyName,
+          newest.description,
+        ),
+      },
+      lines,
+      hint: { ...hint, bankLineId: newest.id },
+    };
+  };
+  let paymentGroups: FinancePaymentGroup[] = [
+    paymentGroup(
+      'fad_demotrading|out|EUR|name:example mobile',
+      DEMO_TRADING,
+      'Example Mobile B.V.',
+      mobileLines,
+      'Example Mobile B.V.',
+      {
+        bankLineId: '',
+        last: {
+          answer: { answer: 'no_receipt_kind', accountCode: '4520' },
+          accountName: 'Phone and internet',
+          on: shift(today, -125),
+        },
+        rule: null,
+        invoice: null,
+      },
+    ),
+    paymentGroup(
+      'fad_demoholding|out|EUR|shop:voorbeeld bakkerij',
+      DEMO_HOLDING,
+      'VOORBEELD BAKKERIJ',
+      bakeryLines,
+      null,
+      {
+        bankLineId: '',
+        last: null,
+        rule: null,
+        invoice: null,
+      },
+    ),
+  ];
+
+  // The box's counts are its rows, and a payment group as one: what another card stands for is left out, and the app
+  // counts each such card once.
   const counts = () => ({
     ready: items.filter((i) => i.group === 'ready').length,
-    choice: items.filter((i) => i.group === 'choice').length,
+    choice: items.filter((i) => i.group === 'choice').length + paymentGroups.length,
     look: items.filter((i) => i.group === 'look').length,
     reading: 1,
   });
@@ -691,6 +812,18 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
           interestNote: false,
           limitWarning: null,
         } as BankAnswerChoice,
+        // A cost without a receipt, on the category this party's payments usually go to.
+        {
+          answer: 'no_receipt_kind',
+          available: found.amount < 0,
+          accountCode: '4510',
+          accountName: 'Software',
+          accounts: [
+            { code: '4510', name: 'Software' },
+            { code: '4520', name: 'Phone and internet' },
+            { code: '4100', name: 'Office supplies' },
+          ],
+        } as BankAnswerChoice,
         plain('for_accountant'),
         plain('decide_later'),
       ],
@@ -762,6 +895,9 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
             supplierCards,
             businessGroups,
             receiptGroups,
+            paymentGroups,
+            // What the owner's rules booked by themselves in the last 30 days.
+            ruleBooked: { count: 3, since: shift(today, -24) },
           });
         }
         case 'finance.bankAnswers': {
@@ -902,6 +1038,68 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
                   },
                 }
               : {}),
+          });
+        }
+        case 'finance.bankAnswerGroup': {
+          const sent = body<{ bankLineIds: string[]; remember?: boolean }>(init);
+          const answered = new Set(sent.bankLineIds);
+          const group = paymentGroups.find((g) => g.lines.some((l) => answered.has(l.id)));
+          paymentGroups = paymentGroups.filter((g) => g !== group);
+          // The mobile company's oldest payment has an invoice that fits it now: it stays in To do as a row.
+          const fits = group?.lines.find((l) => l.id === 'fbn_demomobile1' && answered.has(l.id));
+          if (fits && group)
+            items = [
+              ...items,
+              item({
+                key: `b:${fits.id}`,
+                group: 'choice',
+                kind: 'bank_line',
+                administrationId: group.administrationId,
+                date: fits.bookingDate,
+                bankLine: line(
+                  fits.id,
+                  group.administrationId,
+                  fits.bookingDate,
+                  fits.amount,
+                  group.name,
+                  fits.description,
+                ),
+                // The invoice that fits it: pairing them is a choice the web asks.
+                related: {
+                  dossier: dossier(
+                    'fds_demomobileinv',
+                    group.administrationId,
+                    'Example Mobile B.V.',
+                    'EM-0912',
+                    fits.bookingDate,
+                    -fits.amount,
+                  ),
+                  bankLine: null,
+                },
+              }),
+            ];
+          const at = `${today}T08:00:00.000Z`;
+          return json({
+            done: answered.size - (fits ? 1 : 0),
+            refused: fits ? [{ bankLineId: fits.id, code: 'not_ready', reason: 'document_fits' }] : [],
+            rule:
+              sent.remember && group
+                ? {
+                    id: nextId('frl'),
+                    administrationId: group.administrationId,
+                    partyIban: null,
+                    name: group.name,
+                    direction: group.direction,
+                    currency: group.currency,
+                    answer: group.hint.last?.answer ?? { answer: 'for_accountant' },
+                    accountName: group.hint.last?.accountName ?? null,
+                    largest: Math.max(...group.lines.map((l) => Math.abs(l.amount))),
+                    madeAt: at,
+                    uses: 0,
+                    lastUsedAt: null,
+                    stoppedAt: null,
+                  }
+                : null,
           });
         }
         case 'finance.bankAnswerSame':

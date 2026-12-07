@@ -1,24 +1,19 @@
 /**
- * The words and choices of payment groups and the owner's rules (Whombat finance.md, “Payment groups and rules”): which
- * hint a waiting payment shows, which answers go in one press, the months a group spans, the card's shop, what a group's
- * answer sends when payments are left out, and the menu's order. Catalog keys and values, not sentences.
+ * The words of payment groups and the owner's rules (Whombat finance.md, “Payment groups and rules”): which hint a
+ * waiting payment shows, a card payment's shop and moment, and a group's title. The choices the phone shares (one press,
+ * the menu's order, the months, what a group's answer sends) are tested in `@whombat/client/finance/payments`. Catalog
+ * keys and values, not sentences.
  */
 import type { FinanceBankLine, FinancePaymentGroup, FinancePaymentHint } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   answerName,
   cardMomentWords,
-  cardShopName,
   cardShopWords,
-  groupAnswerTarget,
-  groupMonths,
-  groupName,
   groupTitle,
-  oneTapBody,
   type PaymentWords,
   paymentHintWords,
   paymentRowWords,
-  suggestedFirst,
 } from './paymentRulesModel';
 
 const w: PaymentWords = {
@@ -122,65 +117,23 @@ describe('a waiting payment’s hints', () => {
     expect(cardMomentWords(CARD, '2026-11-04', w)).toBe('fin.pr.cardMoment {"when":"10:42"}');
     expect(cardMomentWords(CARD, '2026-11-05', w)).toBe('fin.pr.cardMoment {"when":"day:2026-11-04 10:42"}');
     expect(cardMomentWords('Abonnement', '2026-11-04', w)).toBeNull();
-    expect(cardShopName({ counterpartyName: null, description: CARD })).toBe('Voorbeeld Print, Utrecht');
-    expect(cardShopName({ counterpartyName: 'Voorbeeld Print B.V.', description: CARD })).toBeNull();
     expect(paymentRowWords({ description: CARD }, undefined, '2026-12-06', w)).toEqual([]);
     expect(paymentRowWords({ description: CARD }, hint(), '2026-12-06', w)).toHaveLength(1);
   });
 });
 
 describe('a group', () => {
-  it('answers in one press only what needs nothing more', () => {
-    expect(oneTapBody({ answer: 'receipt_lost', accountCode: '4400' })).toEqual({
-      answer: 'receipt_lost',
-      accountCode: '4400',
-      expectedDraft: null,
-    });
-    expect(oneTapBody({ answer: 'for_accountant' })).toEqual({
-      answer: 'for_accountant',
-      expectedDraft: null,
-    });
-    expect(oneTapBody({ answer: 'vat' })).toBeNull();
-    expect(oneTapBody({ answer: 'current_account' })).toBeNull();
-  });
-
-  it('spans its months, across a year too', () => {
-    expect(groupMonths('2026-01-14', '2026-11-14', w)).toBe('m01–m11');
-    expect(groupMonths('2026-11-02', '2026-11-30', w)).toBe('m11');
-    expect(groupMonths('2025-11-02', '2026-02-01', w)).toBe('m11 2025–m02 2026');
-  });
-
   it('is titled by its party, a card payment by its shop, and sums what moved', () => {
     expect(groupTitle(group(), w)).toContain('fin.pr.group#3');
     expect(groupTitle(group(), w)).toContain('"total":"€22908"');
+    expect(groupTitle(group(), w)).toContain('"months":"m01–m11"');
     const card = group({
       name: 'VOORBEELD PRINT UTRECHT',
       line: { ...LINE, counterpartyName: null, description: CARD },
     });
-    expect(groupName(card)).toBe('Voorbeeld Print, Utrecht');
+    expect(groupTitle(card, w)).toContain('"name":"Voorbeeld Print, Utrecht"');
     expect(groupTitle(group({ name: null, line: { ...LINE, counterpartyName: null } }), w)).toContain(
       'fin.pr.groupNoName#3',
     );
-  });
-
-  it('sends the newest payment still ticked first, and the others ticked', () => {
-    expect(groupAnswerTarget(group(), new Set())).toMatchObject({
-      line: { id: 'fbn_1' },
-      bankLineIds: ['fbn_a', 'fbn_b', 'fbn_1'],
-    });
-    const left = groupAnswerTarget(group(), new Set(['fbn_1']));
-    expect(left?.line).toMatchObject({ id: 'fbn_b', bookingDate: '2026-06-14' });
-    expect(left?.bankLineIds).toEqual(['fbn_a', 'fbn_b']);
-    expect(groupAnswerTarget(group(), new Set(['fbn_a', 'fbn_b', 'fbn_1']))).toBeNull();
-  });
-
-  it('puts the party’s last answer first in the menu and keeps the rest in order', () => {
-    const choices = [{ answer: 'vat' }, { answer: 'for_accountant' }, { answer: 'no_receipt_kind' }];
-    expect(suggestedFirst(choices, { answer: 'no_receipt_kind' }).map((c) => c.answer)).toEqual([
-      'no_receipt_kind',
-      'vat',
-      'for_accountant',
-    ]);
-    expect(suggestedFirst(choices, null)).toEqual(choices);
   });
 });
