@@ -2,8 +2,8 @@
  * The assistant going through To do with Mara in fixture mode (Whombat finance.md, “The assistant”), behind
  * `localStorage['whombat:fixture-finance-assistant'] = '1'`: a thread in her Chat
  * that starts with the words *Ask {assistant} to help* sends, Neo's question, her answers, and the one card that carries
- * fourteen of them, with its lines as the box writes them (grouped by answer with counts and totals, then each item of
- * the groups that hold more than one). Yes and No change the card as the box does. Made-up names and amounts.
+ * fourteen of them, with its lines as the box writes them (grouped by answer with counts and totals, each item of a
+ * group once, in its group's line). Yes and No change the card as the box does. Made-up names and amounts.
  *
  * i18n-ignore-file: the box's own words for the card, as the server writes them in English.
  */
@@ -61,22 +61,20 @@ export function financeAssistantWorld({
     });
   const item = (party: string, daysBack: number, cents: number, answer: string) =>
     `${party} · ${day(daysBack)} · ${formatEuro(cents)} → ${answer}`;
+  // A group's items in its own line, each once: a payment by its day and amount, a receipt with its shop too.
+  const parts = (backs: number[], cents: number) =>
+    backs.map((back) => `${day(back)} · ${formatEuro(cents)}`).join('; ');
   const accountant = 'to sort out with your accountant';
   const mine = 'money between you and Example Trading';
-  const own = 'paid with my own money';
+  const own = 'paid with your own money';
   const whatHappens = [
-    `5 payments to Example Hosting B.V. → ${accountant} · ${formatEuro(5 * 12_100)}`,
-    `3 payments from M. Okafor → ${mine} · ${formatEuro(3 * 150_000)}`,
+    `5 payments to Example Hosting B.V. → ${accountant} · ${formatEuro(5 * 12_100)}: ${parts([153, 123, 92, 62, 31], 12_100)}`,
+    `3 payments from M. Okafor → ${mine} · ${formatEuro(3 * 150_000)}: ${parts([96, 65, 35], 150_000)}`,
     'Invoices from Voorbeeld Telecom B.V. in Example Trading → Phone and internet',
     '4 documents addressed to Voorbeeld Holding B.V. → Voorbeeld Holding',
-    `2 receipts → ${own} · ${formatEuro(1_240 + 3_540)}`,
+    `2 receipts → ${own} · ${formatEuro(1_240 + 3_540)}: Bakkerij Voorbeeld · ${day(8)} · ${formatEuro(1_240)}; Voorbeeld Bouwmarkt · ${day(4)} · ${formatEuro(3_540)}`,
     'Example Trading: bank statements of Savings account → ask again in four weeks',
     item('Drukkerij Voorbeeld', 22, 8_950, 'Example Trading'),
-    'One by one:',
-    ...[153, 123, 92, 62, 31].map((back) => item('Example Hosting B.V.', back, 12_100, accountant)),
-    ...[96, 65, 35].map((back) => item('M. Okafor', back, 150_000, mine)),
-    item('Bakkerij Voorbeeld', 8, 1_240, own),
-    item('Voorbeeld Bouwmarkt', 4, 3_540, own),
   ];
   let approval: Approval = {
     ...deployApproval(),

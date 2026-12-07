@@ -20,9 +20,6 @@ import { answerName, partyName, paymentWords } from './paymentRulesModel';
 
 const f = api.finance;
 
-/** How far back *See what they booked* looks: the box's own default for the quiet line on To do. */
-const BOOKED_DAYS = 30;
-
 export function BankRulesSection({
   burrow,
   admins,
@@ -129,20 +126,7 @@ function Rules({
         ) : null}
       </section>
       <Refusal error={stop.error ?? read.error} />
-      {booked ? (
-        <RuleBookedModal
-          burrow={burrow}
-          since={daysAgo(BOOKED_DAYS)}
-          fmt={fmt}
-          onClose={() => setBooked(false)}
-        />
-      ) : null}
+      {booked ? <RuleBookedModal burrow={burrow} fmt={fmt} onClose={() => setBooked(false)} /> : null}
     </div>
   );
-}
-
-/** The browser's day `n` days ago, `YYYY-MM-DD`. */
-function daysAgo(n: number, now = new Date()): string {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

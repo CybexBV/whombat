@@ -466,11 +466,13 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
     return { rules: rules.filter((r) => !adminId || r.administrationId === adminId) };
   }
 
+  /** What the rules booked, as the box answers: since a day, or every booking without one. */
   function booked(adminId: string | undefined, since: string | undefined) {
-    const from = since ?? shiftDay(new Date().toISOString().slice(0, 10), -30);
     return {
       bookings: bookings.filter(
-        (b) => (!adminId || b.bankLine.administrationId === adminId) && b.bookedAt.slice(0, 10) >= from,
+        (b) =>
+          (!adminId || b.bankLine.administrationId === adminId) &&
+          (!since || b.bookedAt.slice(0, 10) >= since),
       ),
       // The fixture's few bookings fit on one page.
       nextCursor: null,

@@ -2050,14 +2050,16 @@ largest payment it answered. Matching (`finance_match_bank_lines`, after a state
 a time) hands the payments it left `new` to the rules in its own transaction (`bookByRules`), before it marks them
 looked at, so a stop in between never leaves one without its rule. A payment stored after its rule was made, that no
 document or open invoice fits, that no open receipt or invoice may be paid by (weighed as To do points to a payment,
-whether the item asks yet or not: `claimedLines` in `receipts/asks.ts`) and that no receipt holds, on an open day from
-the books' first day, at most `RULE_AMOUNT_FACTOR` (2) times the largest the
-rule answered, whose own words give the answer (a tax's period) and that the owner never answered before, is answered
+whether the item asks yet or not: `claimedLines` in `receipts/asks.ts`) and that no receipt holds, that isn't to a
+supplier that sends invoices within the two weeks To do waits for one (`invoiceSenderFor`, `waitsForInvoice`), on an
+open day from the books' first day, at most `RULE_AMOUNT_FACTOR` (2) times the largest payment the owner answered for
+the rule, whose own words give the answer (a tax's period) and that the owner never answered before, is answered
 as the owner's answer alone would be (`madeBy: rule`, `origin.rule`) and approved with *Book all*'s checks, each step
-in a savepoint (`ctx.attempt`). A refusal leaves it, or its draft, to the owner, and matching and the others go on. The rule counts its uses, its last use and its largest
-payment. `finance.bankRules` lists the rules and `finance.bankRuleStop` stops one; nothing it booked changes.
+in a savepoint (`ctx.attempt`). A refusal leaves it, or its draft, to the owner, and matching and the others go on. The rule counts its uses and its last use;
+its largest payment stays the one the owner answered, whatever it books. `finance.bankRules` lists the rules and `finance.bankRuleStop` stops one; nothing it booked changes.
 `finance.bankRuleBooked` lists what the rules booked, newest first, 200 a page (`cursor`, `nextCursor`, by booking
-moment and proposal id), each with whether it can still be undone, and To do's first page carries `ruleBooked` (how
+moment and proposal id), since `since` when given and else every booking however long ago, each with whether it can
+still be undone, and To do's first page carries `ruleBooked` (how
 many in the last 30 days still stand, counted in the database whatever their number, from which day). **`finance.bankRuleUndo`** (owner
 only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back in To
 do, where its rule leaves it to the owner (`earlier`). **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
@@ -2959,14 +2961,15 @@ reverse-charge code fits only the invoices from where it says, so a Swiss invoic
 `eu_services` from its Belgian ones keeps its VAT on `review`; the answer counts them and those core's `placeTodo` puts in *Ready*
 (`ready`: no problem, no look reason, nothing approval refuses, no open question about the document), and the event
 `finance.supplier_chosen` carries ids, the choice and those counts. *Private* (from minor 108) instead puts aside as
-private only the invoices the card listed (`dossierIds` on the card, at most 500, required with *Private* and only
-there, on the card, *Use all suggestions* and the assistant's card): one of them changed or gone since refuses as
-`stale` (each must still be Whombat's untouched draft), and one that arrived after the card was shown stays in To do
+private only the invoices the card listed (`dossiers` on the card, each id with the version shown, at most 500,
+required with *Private* and only there, on the card and the assistant's card): one of them changed, read again or gone
+since refuses as `stale` (each must still be Whombat's untouched draft at the version shown), and one that arrived after the card was shown stays in To do
 on the card that comes back. It forgets
 what an earlier choice taught in that business, marks the supplier as one that sent private invoices, and the card
 goes; the answer counts them (`private`). `finance.supplierChoices` (`financeSupplierChoices`, from minor 108, owner
 only, no assistant form, at most 200) makes the choices the owner left ticked under *Use all suggestions*, each as
-`finance.supplierChoice` makes it against its own `expected`; a card that refuses is named in `refused` with its code
+`finance.supplierChoice` makes it against its own `expected`, never *Private* (the body refuses it: its effect on the
+supplier's later mail is said only on its own card); a card that refuses is named in `refused` with its code
 and left as it is, and the rest go on.
 
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
@@ -3627,9 +3630,11 @@ assistant's line above it (`cardText`: “I put your 14 answers on one card. Che
 and tell me which.”) name no amounts or names, and its question names nothing (“Use these answers?”). Its target is the
 business when every answer is for one, else Finance. “What happens” has one line per group of the same answer, with how
 many and their total when they share a currency (“5 payments to Example Hosting B.V. → to sort out with your
-accountant · €605,00”), grouped by core's `groupAnswerLines`; then “One by one:” and every item of each group of more
-than one (party, day, amount and its answer). An answer alone in its group shows as its item; *Private* on a supplier
-says how many invoices it takes out and from whom. Every answer the tool takes has words in both languages (typed maps
+accountant · €605,00: 4 November 2026 · €121,00; …”), grouped by core's `groupAnswerLines`, each item of a group of more
+than one once, in its group's line, saying only what the line doesn't (a payment's day and amount, another item's
+name). An answer alone in its group shows as its item; *Private* on a supplier says how many invoices it takes out and
+from whom, then a line that Whombat leaves the supplier's next invoices alone (also after a “Which business?” group of
+one supplier's documents answered *Private*). The lines speak to the owner (“your own money”). Every answer the tool takes has words in both languages (typed maps
 in `assistant/answers.ts`, walked by `answer-words.test.ts`). Every line stays on the
 card: the yes does exactly what it lists. The explainer adds that each answer is used as the owner's own tap would and
 one that changed since is left as it is. Cards can't take a row out, so the owner says yes to all, or no with a note
@@ -3640,7 +3645,8 @@ so only a rename between the card and the yes makes the whole card `stale`. At t
 command's own work (`financeOwnWork` in `module.ts`: the command's apply, its input read by its own schema, past its
 actor check, which the card's own `financeActor` and `cardStillTrue` already passed), in a savepoint of its own
 (`ctx.attempt`). An answer its own command refuses (an item answered since, a draft changed, a group that no longer
-waits, *Later* on a setup question put off or left out since) is rolled back alone and named in the result with its
+waits, *Later* on a setup question put off or left out since, or solved since: To do's setup list, read in the
+transaction, no longer asks it, named as already handled) is rolled back alone and named in the result with its
 code and reason; the others are used. A “Which business?” group whose documents partly changed is used for those still
 waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`. After the commit the assistant is woken in the card's thread (`answerAfterApproval`) with
 what was used and what was left and why; when it can't be woken the owner reads a line in their language instead.
@@ -4120,8 +4126,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `finance.bankAnswerGroup` with the ticked payments. The payments it couldn't answer stay named with why above the
   groups until *Close*. “Also for new payments from {party}” (`RememberRule.tsx`), off at first, sits on each group and
   under the answer dialog's list (hidden while a money-in answer is open); ticked, the answer is kept as a rule and a
-  toast says so (*Decide later* can't be one: it is answered, and the toast says new payments still ask). Below the section two quiet lines: “Your rules booked 3 payments since 11 Nov · See them” opens what the
-  rules booked with *Undo* on each (`RuleBookedModal`), and “1 payment waits for its invoice”. A waiting payment's row
+  toast says so (*Decide later* can't be one: it is answered, and the toast says new payments still ask). Below the section two quiet lines: “Your rules booked 3 payments since 11 Nov · See them” (the last 30 days) opens everything the
+  rules booked, newest first a page at a time, with *Undo* on each while its month is open (`RuleBookedModal`, also
+  Settings' *See what they booked*), and “1 payment waits for its invoice”. A waiting payment's row
   adds what Whombat knows (`paymentRowWords`): the card's shop, place and moment, the last answer or why its rule
   waits, and “Probably a {supplier} invoice”; from its two weeks “No invoice from {supplier} for this payment yet” with
   *Add the invoice* as its main button and, under ⋯, *There is no invoice* (the answer dialog with the cost answer
@@ -4168,8 +4175,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   account). From minor 99 the card's line says how many payments wait under it (“3 payments wait for these”). From
   minor 108 a card with a suggestion is one line (“Phone and internet?”, where it comes from, *Use* and *Something
   else*, which opens the choices), a chosen card is one quiet line naming the choice with *Change* until something is
-  booked with it, the choices add *Private*, and the opened suppliers' section starts with “4 suggestions ready” and *Check and use all*: a list
-  of the suggested cards (not *Something else…*), ticked, whose *Use 4 suggestions* sends them to
+  booked with it, the choices add *Private* (its line says it also leaves the supplier's next private invoices alone, and
+  a card that suggests it stays open, never folded), and the opened suppliers' section starts with “4 suggestions ready” and *Check and use all*: a list
+  of the suggested cards (not *Something else…* or *Private*), ticked, whose *Use 4 suggestions* sends them to
   `finance.supplierChoices` and names any that refused. Before 108 the card shows the choice with *Change* the same way
   but in full. The tab and the overview's bar count each card still waiting as one choice (`todoCountsShown`).
   From minor 91, with no filter or only “Which business?” (not beside *Only what Q4 needs*), a card per
@@ -4520,7 +4528,9 @@ rest; rows only a later statement or document settles stay out, as in the web's 
 (`finance.proposalsApprove`, `finance.bookPair`, *Book all* one at a time with one press key, passing over
 `needs_look` and `draft_outdated`), “Which business?” (`finance.dossiersRoute`, `finance.dossiersAct` with `private`
 or `not_invoice`, at the dossier's version read first), a group (`finance.dossiersAnswerGroup`), a supplier's category
-(`finance.supplierChoice`, its hint saying where a suggestion comes from, `suggestedFrom`), “How was it paid?”
+(`finance.supplierChoice`, its hint saying where a suggestion comes from, `suggestedFrom`; *Private* only on a card
+that suggests it or nothing, with a note under the answers that it leaves the supplier's next private invoices alone
+too, and so on a group of one supplier's documents), “How was it paid?”
 (`finance.itemAnswer`, with `itemAnswerChoices`' answers and order from `@whombat/client/finance/review`, the web's
 too: *Business card* first from minor 108, what the owner already said first of all), a business's receipts at once on
 a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash* through `finance.itemAnswers` for

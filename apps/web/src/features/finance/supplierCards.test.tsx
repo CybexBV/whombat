@@ -4,8 +4,9 @@
  * session minor 108; before it the suggestion starts selected) and sends nothing until *Use*; a choice sends what the
  * card showed (the choice and its account) as expected, and the card then folds to the choice with *Change*; what a
  * choice does names its category, never an account number; *Something else…* offers only accounts a supplier's
- * invoice may take; *Check and use all* sends the suggestions left ticked in one call and names one that refuses; an
- * older box shows no cards. Facts (which call, which body, which choices), not sentences.
+ * invoice may take; *Check and use all* sends the suggestions left ticked in one call and names one that refuses, never
+ * *Private*, which only its own open card uses, saying that the supplier's later invoices are left alone too; an older
+ * box shows no cards. Facts (which call, which body, which choices), not sentences.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -225,23 +226,24 @@ describe('supplier cards in To do', () => {
     const section = await screen.findByRole('region', { name: 'Suppliers' });
     // The folded section shows its first five cards: open all of them.
     await user.click(section.querySelector('[data-todo-fold-all]') as HTMLElement);
-    // A supplier Whombat knows, a word on its invoices, another business's choice and a supermarket as Private.
+    // A supplier Whombat knows, a word on its invoices and another business's choice.
     const from = [...section.querySelectorAll('[data-supplier-from]')].map((e) =>
       e.getAttribute('data-supplier-from'),
     );
     expect(from).toEqual(expect.arrayContaining(['known_supplier', 'invoice_words', 'other_business']));
-    expect(cardOf(`${TRADE}:fcp_fxsuper`)?.getAttribute('data-supplier-suggested')).toBe('private');
     expect(section.textContent).toContain('advertising');
+    // The supermarket's Private isn't one of them: it is counted and listed nowhere but on its own card.
+    expect(
+      section.querySelector('[data-supplier-suggestions]')?.getAttribute('data-supplier-suggestions'),
+    ).toBe('4');
 
     await user.click(within(section).getByRole('button', { name: 'Check and use all' }));
     const list = section.querySelector('[data-supplier-use-all]') as HTMLElement;
     const rows = [...list.querySelectorAll('[data-supplier-use]')].map((r) =>
       r.getAttribute('data-supplier-use'),
     );
-    expect(rows).toHaveLength(5);
-    // Untick the supermarket: it stays for the owner.
-    const superRow = list.querySelector(`[data-supplier-use="${TRADE}|fcp_fxsuper"]`) as HTMLElement;
-    await user.click(within(superRow).getByRole('checkbox'));
+    expect(rows).toHaveLength(4);
+    expect(rows).not.toContain(`${TRADE}|fcp_fxsuper`);
     await user.click(within(list).getByRole('button', { name: 'Use 4 suggestions' }));
     await waitFor(() => expect(useAllCalls(calls)).toHaveLength(1));
     const body = useAllCalls(calls)[0]?.body as { choices: { counterpartyId: string; choice: string }[] };
@@ -262,6 +264,33 @@ describe('supplier cards in To do', () => {
       return el;
     });
     expect(refused.textContent).toContain('Example Ads Ltd');
+  });
+
+  it('uses Private only on its own open card, which says what it does to later invoices too', async () => {
+    const user = userEvent.setup();
+    const { fetch, calls } = recordingWorld({ finance: 'seeded', financeGuesses: true });
+    renderApp('/finance/todo', mockedServices(fetch));
+    const section = await screen.findByRole('region', { name: 'Suppliers' });
+    await user.click(section.querySelector('[data-todo-fold-all]') as HTMLElement);
+    // Not folded to one line with a one-press Use: the whole card, Private picked, and what it does said.
+    const shop = cardOf(`${TRADE}:fcp_fxsuper`) as HTMLElement;
+    expect(within(shop).queryByRole('button', { name: 'Use' })).toBeNull();
+    expect(shop.querySelector('[aria-pressed="true"]')?.getAttribute('data-supplier-choice')).toBe('private');
+    expect(effectOf(shop)).toContain('3');
+    expect(effectOf(shop)).toContain('next private invoices');
+    expect(choiceCalls(calls)).toHaveLength(0);
+
+    await user.click(within(shop).getByRole('button', { name: 'Use this' }));
+    await waitFor(() => expect(choiceCalls(calls)).toHaveLength(1));
+    // It sends back the invoices the card listed, each at the version it showed.
+    const body = choiceCalls(calls)[0]?.body as {
+      choice: string;
+      dossiers: { id: string; version: number }[];
+    };
+    expect(body.choice).toBe('private');
+    expect(body.dossiers).toHaveLength(3);
+    for (const d of body.dossiers) expect(d.version).toBeGreaterThan(0);
+    expect(useAllCalls(calls)).toHaveLength(0);
   });
 
   it('keeps the suggestion selected on the full card on a box before the one-line suggestions', async () => {

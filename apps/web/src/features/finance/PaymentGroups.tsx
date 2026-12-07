@@ -363,7 +363,10 @@ function Refused({ told, fmt, onClose }: { told: Told; fmt: FinanceFormat; onClo
   );
 }
 
-/** “Your rules booked 14 payments since 6 Nov · See them”: opens what they booked, with Undo per payment. */
+/**
+ * “Your rules booked 14 payments since 6 Nov · See them”: the last 30 days' count, which opens everything they booked,
+ * newest first, so a booking whose month is still open keeps its Undo however long ago it was.
+ */
 function RuleBookedLine({
   burrow,
   booked,
@@ -384,28 +387,20 @@ function RuleBookedLine({
         {t('fin.pr.seeThem')}
       </button>
       {open ? (
-        <RuleBookedModal
-          burrow={burrow}
-          since={booked.since}
-          admin={admin}
-          fmt={fmt}
-          onClose={() => setOpen(false)}
-        />
+        <RuleBookedModal burrow={burrow} admin={admin} fmt={fmt} onClose={() => setOpen(false)} />
       ) : null}
     </p>
   );
 }
 
-/** What the rules booked since a day, newest first, each with *Undo* while its month is open. */
+/** Everything the rules booked, newest first, a page at a time, each with *Undo* while its month is open. */
 export function RuleBookedModal({
   burrow,
-  since,
   admin,
   fmt,
   onClose,
 }: {
   burrow: string;
-  since: string;
   /** The business To do shows, when one. */
   admin?: string | undefined;
   fmt: FinanceFormat;
@@ -414,10 +409,7 @@ export function RuleBookedModal({
   const { t } = fmt;
   const w = paymentWords(fmt, useAccountLabel());
   const toast = useToast();
-  const read = useFinanceRuleBooked(burrow, {
-    since,
-    ...(admin && admin !== 'staging' ? { administrationId: admin } : {}),
-  });
+  const read = useFinanceRuleBooked(burrow, admin && admin !== 'staging' ? { administrationId: admin } : {});
   const undo = useFinanceChange(burrow, f.bankRuleUndo);
   const keys = useRef(attemptKeys()).current;
   const [busy, setBusy] = useState<string | null>(null);

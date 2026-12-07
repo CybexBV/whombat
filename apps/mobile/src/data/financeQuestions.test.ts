@@ -169,6 +169,48 @@ describe('the phone’s Finance questions', () => {
     expect(card?.answers[0]?.hint).toBe(t('finance.supplier.from.invoice_words', { word: 'Hosting' }));
   });
 
+  it('offers Private for a supplier only with the note that its later invoices are left alone too', () => {
+    const [supplier] = input.supplierCards ?? [];
+    const options = [
+      ...(supplier?.options ?? []).filter((o) => o.choice !== 'private'),
+      { choice: 'private' as const, accountCode: null, accountName: '' },
+    ];
+    const dossiers = [
+      { id: 'fds_shop1', version: 2 },
+      { id: 'fds_shop2', version: 1 },
+    ];
+    const cardWith = (extra: object) =>
+      byKind(
+        financeQuestionCards({
+          ...input,
+          supplierCards: [{ ...supplier, options, dossiers, ...extra } as never],
+        }),
+        'supplier',
+      )[0];
+    const note = tp('finance.supplier.privateNote', 2);
+    // Private suggested: its button sends the invoices as shown, and the note says what it does now and later.
+    const suggested = cardWith({ suggested: 'private', suggestedFrom: 'known_supplier' });
+    expect(suggested?.answers[0]?.answer).toMatchObject({ body: { choice: 'private', dossiers } });
+    expect(suggested?.notes).toEqual([note]);
+    // Every choice at once: Private among them, with the note.
+    const none = cardWith({ suggested: null, suggestedFrom: undefined });
+    expect(none?.answers.map((a) => a.id)).toContain('supplier:private');
+    expect(none?.notes).toEqual([note]);
+    // Another suggestion first: Private isn't folded under More, where no note would show.
+    const other = cardWith({ suggested: 'hosting' });
+    expect(other?.more.map((m) => m.id)).not.toContain('supplier:private');
+    expect(other?.notes).toBeUndefined();
+    // A supplier's documents said private together: the group card says so too; a person's group marks nobody.
+    const [base] = input.businessGroups ?? [];
+    const groupBy = (by: 'supplier' | 'addressee') =>
+      byKind(
+        financeQuestionCards({ ...input, businessGroups: [{ ...base, by } as never] }),
+        'business_group',
+      )[0];
+    expect(groupBy('supplier')?.notes).toHaveLength(1);
+    expect(groupBy('addressee')?.notes).toBeUndefined();
+  });
+
   it('says where a supplier’s suggestion comes from, in the web’s words', () => {
     const [supplier] = input.supplierCards ?? [];
     const hint = (extra: object) =>

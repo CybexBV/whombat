@@ -8,8 +8,10 @@
  *   hands in payments that may take one answer together (no document or open invoice fits, not the tax office's).
  * - **A rule** answers new payments of its party, business and direction by itself, unless the payment waits: before
  *   the books' first day, in a closed month, a document fits it (pairing comes first), it is more than twice the largest
- *   payment the rule has answered, its own words don't give the answer (a tax's period), or it came before the rule.
- * - **A likely invoice**: a payment to a supplier that sends invoices waits two weeks for one before it asks.
+ *   payment the owner answered for the rule (what the rule booked itself never counts), its own words don't give the
+ *   answer (a tax's period), it came before the rule, or it waits for its invoice.
+ * - **A likely invoice**: a payment to a supplier that sends invoices waits two weeks for one before it asks; a rule
+ *   never books it meanwhile.
  * - **A customer's payment** whose invoice isn't in Whombat is split at the rate the owner names.
  */
 import type { DraftOrigin, FinanceDate, ProposalLine } from '../domain/finance.js';
@@ -134,7 +136,7 @@ export interface RuleFacts {
   partyKey: string;
   direction: PaymentDirection;
   currency: string;
-  /** The largest payment it answered, positive. */
+  /** The largest payment the owner answered for it, positive: never one the rule booked itself. */
   largest: number;
   stopped: boolean;
 }
@@ -171,7 +173,10 @@ export interface RuleWaitFacts {
   amountFits: boolean;
   /** Its own words give the answer (a tax's period, a salary's month). */
   answerReads: boolean;
-  /** It came before the rule, or the owner took the rule's booking of it back: the rule leaves it to the owner. */
+  /**
+   * It came before the rule, the owner took the rule's booking of it back, or it came in while it waited for its
+   * invoice: the rule leaves it to the owner.
+   */
   earlier: boolean;
 }
 

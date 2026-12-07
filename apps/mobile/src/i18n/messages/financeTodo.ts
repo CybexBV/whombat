@@ -42,6 +42,15 @@ export const FINANCE_TODO_EN = {
   'finance.supplier.from.other_business': 'What you chose for it in another business',
   'finance.supplier.from.known_supplier': 'A supplier Whombat knows',
   'finance.supplier.from.invoice_words': 'From “{word}” on its invoices',
+
+  // *Private* for a supplier also leaves its later mail alone: said under the buttons, in the web's words.
+  'finance.supplier.privateNote': {
+    one: 'Private takes this invoice out of the business. Whombat leaves this supplier’s next private invoices alone too.',
+    other:
+      'Private takes these {count} invoices out of the business. Whombat leaves this supplier’s next private invoices alone too.',
+  },
+  'finance.group.privateNote':
+    'Private for all of them: Whombat leaves {name}’s next private invoices alone too.',
 } as const;
 
 export const FINANCE_TODO_NL: Record<keyof typeof FINANCE_TODO_EN, MessageValue> = {
@@ -82,4 +91,12 @@ export const FINANCE_TODO_NL: Record<keyof typeof FINANCE_TODO_EN, MessageValue>
   'finance.supplier.from.other_business': 'Wat je er in een ander bedrijf voor koos',
   'finance.supplier.from.known_supplier': 'Een leverancier die Whombat kent',
   'finance.supplier.from.invoice_words': 'Door “{word}” op de facturen',
+
+  'finance.supplier.privateNote': {
+    one: 'Privé haalt deze factuur uit het bedrijf. Whombat laat de volgende privéfacturen van deze leverancier ook met rust.',
+    other:
+      'Privé haalt deze {count} facturen uit het bedrijf. Whombat laat de volgende privéfacturen van deze leverancier ook met rust.',
+  },
+  'finance.group.privateNote':
+    'Privé voor allemaal: Whombat laat de volgende privéfacturen van {name} ook met rust.',
 };

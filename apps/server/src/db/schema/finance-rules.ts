@@ -13,8 +13,8 @@ import { principals } from './principals';
 import { burrows } from './tenancy';
 
 /**
- * One rule. `party_key` is core's `paymentPartyKey` (`iban:NL…`, else `name:…`); `largest` the largest payment it
- * answered (positive cents), so one more than twice as large waits for the owner. A stopped rule stays for its
+ * One rule. `party_key` is core's `paymentPartyKey` (`iban:NL…`, else `name:…`); `largest` the largest payment the
+ * owner answered for it (positive cents; never one it booked itself), so one more than twice as large waits for the owner. A stopped rule stays for its
  * bookings' trail; one party, business, direction and currency has at most one active rule.
  */
 export const financeBankRules = pgTable(

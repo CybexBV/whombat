@@ -148,7 +148,10 @@ export type FinanceRuleBooking = z.infer<typeof FinanceRuleBooking>;
 
 export const FinanceRuleBookedQuery = z.object({
   administrationId: FinanceAdministrationId.optional(),
-  /** Booked on or after this day (the box's calendar); absent: the last 30 days. */
+  /**
+   * Booked on or after this day (the box's calendar); absent: every booking, however long ago, so each one *Undo* can
+   * still take back is in the list.
+   */
   since: FinanceDate.optional(),
   /** The page after this one (`nextCursor` of the page before). */
   cursor: Cursor.optional(),

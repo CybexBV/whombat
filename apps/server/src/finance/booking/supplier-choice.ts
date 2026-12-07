@@ -8,7 +8,8 @@
  * changed. *Let my accountant decide* books on the suspense account on purpose, with the invoice's own VAT; *Private*
  * takes the invoices out of the business. Each card carries Whombat's first guess (`suggestSupplierChoice`: the owner's
  * choice in another business, the list of well-known suppliers, the words on the invoices), never applied by itself;
- * the owner may use many at once (`finance_supplier_choices`), each checked as one card's choice is.
+ * the owner may use many at once (`finance_supplier_choices`), each checked as one card's choice is, never *Private*: it
+ * also leaves the supplier's later mail alone, which only its own card says before the press.
  */
 import {
   type DossierStatus,
@@ -84,6 +85,8 @@ const SCAN = 5_000;
 interface WaitingDraft {
   proposalId: string;
   dossierId: string;
+  /** Its document's version: one read again or changed since the card was shown has another. */
+  dossierVersion: number;
   adminId: string;
   counterpartyId: string;
   entryDate: string;
@@ -108,6 +111,7 @@ async function waitingDrafts(
     .select({
       proposalId: financeProposals.id,
       dossierId: financeDossiers.id,
+      dossierVersion: financeDossiers.version,
       adminId: financeProposals.adminId,
       counterpartyId: financeDossiers.counterpartyId,
       entryDate: financeProposals.entryDate,
@@ -330,7 +334,9 @@ export async function loadSupplierCards(
       counterpartyId,
       name: party.name.slice(0, 200),
       documents: group.length,
-      dossierIds: [...new Set(group.map((d) => d.dossierId))].slice(0, FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX),
+      dossiers: [...new Map(group.map((d) => [d.dossierId, d.dossierVersion]))]
+        .slice(0, FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX)
+        .map(([id, version]) => ({ id, version })),
       firstDay: days[0] as string,
       lastDay: days.at(-1) as string,
       chosen:
@@ -554,7 +560,7 @@ export async function chooseForSupplier(
   const chart = await bookingChart(tx, ctx.burrow.id, adminId);
   const drafts = await waitingDrafts(tx, ctx.burrow.id, { adminId, counterpartyId });
   if (body.choice === 'private')
-    return choosePrivate(tx, ctx, ownerId, party, adminId, drafts, body.dossierIds ?? []);
+    return choosePrivate(tx, ctx, ownerId, party, adminId, drafts, body.dossiers ?? []);
   const days = [...new Set(drafts.map((d) => d.entryDate))];
   let account: Pick<AccountRow, 'code' | 'name' | 'type' | 'role'> | null;
   let added = false;
@@ -678,11 +684,13 @@ async function chosenEvent(
 }
 
 /**
- * *Private* for a supplier's card: the invoices the card listed (`listed`) aren't the business's. Each is taken out of it
- * as *Private* on the document's page takes one (Whombat's own untouched draft goes with it), what an earlier choice on
- * the card taught goes, and the supplier is marked as one whose next mail that names none of the businesses is left
- * alone. Only the listed ones: one that arrived after the card was shown stays in To do, on the card again. A listed one
- * that no longer waits on the card refuses the whole choice, and every document is checked before any is changed.
+ * *Private* for a supplier's card: the invoices the card listed (`listed`, each at the version it showed) aren't the
+ * business's. Each is taken out of it as *Private* on the document's page takes one (Whombat's own untouched draft goes
+ * with it), what an earlier choice on the card taught goes, and the supplier is marked as one whose next mail that names
+ * none of the businesses is left alone. Only the listed ones as shown: one that arrived after the card was shown stays in
+ * To do, on the card again. A listed one that no longer waits on the card, or was read again or changed since (another
+ * version, also when it stays on the card), refuses the whole choice, and every document is checked under its lock
+ * before any is changed.
  */
 async function choosePrivate(
   tx: Tx,
@@ -691,12 +699,13 @@ async function choosePrivate(
   party: PartyRow,
   adminId: string,
   drafts: readonly WaitingDraft[],
-  listed: readonly string[],
+  listed: readonly { id: string; version: number }[],
 ): Promise<SupplierChoiceDone> {
-  const waiting = new Set(drafts.map((d) => d.dossierId));
-  if (listed.length === 0 || listed.some((id) => !waiting.has(id)))
+  const waiting = new Map(drafts.map((d) => [d.dossierId, d.dossierVersion]));
+  if (listed.length === 0 || listed.some((d) => waiting.get(d.id) !== d.version))
     throw financeError('stale', 'What this card showed has changed since. Look again.');
-  const dossierIds = [...listed];
+  const shown = new Map(listed.map((d) => [d.id, d.version]));
+  const dossierIds = listed.map((d) => d.id);
   const rows = [];
   for (const id of dossierIds) rows.push(await lockDossier(tx, ctx, id));
   // Only what a card covers: still proposed, in this business, with nothing but Whombat's own draft on it.
@@ -713,7 +722,10 @@ async function choosePrivate(
         )
         .limit(1)
     : [];
-  if (rows.some((r) => r.adminId !== adminId || r.status !== 'proposed') || others.length > 0)
+  if (
+    rows.some((r) => r.adminId !== adminId || r.status !== 'proposed' || r.version !== shown.get(r.id)) ||
+    others.length > 0
+  )
     throw financeError('stale', 'What this card showed has changed since. Look again.');
   for (const row of rows) await putAsidePrivate(tx, ctx, row, ownerId, { markSupplier: false });
   const prev = party.supplierChoice[adminId] ?? null;
@@ -764,7 +776,8 @@ function refusalOf(
 
 /**
  * *Use all suggestions*: the choices the owner left ticked, each made as its own card's command makes it, against the
- * card as it was shown; a card that refuses is named with its refusal and left as it is, and the rest go on.
+ * card as it was shown; a card that refuses is named with its refusal and left as it is, and the rest go on. Its body
+ * never carries *Private* (`FinanceSupplierChoicesBody`).
  */
 export const financeSupplierChoices = financeCommand({
   name: 'finance_supplier_choices',
@@ -802,7 +815,7 @@ export function supplierCardForMinor(
   minor: number | undefined,
 ): FinanceSupplierCard {
   if (minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR) return card;
-  const { suggestedFrom, suggestedWord: _word, dossierIds: _documents, ...rest } = card;
+  const { suggestedFrom, suggestedWord: _word, dossiers: _documents, ...rest } = card;
   const known = (c: SupplierChoiceKey) => SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(c);
   const chosen =
     rest.chosen && !known(rest.chosen.choice)

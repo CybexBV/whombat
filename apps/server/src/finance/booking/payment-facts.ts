@@ -326,7 +326,9 @@ export async function paymentHints(
           documentFits,
           amountFits: ruleAmountFits(rule.largest, line.amount),
           answerReads: biz !== undefined && ruleBody(rule.row, line, biz) !== null,
-          earlier: line.createdAt < rule.row.madeAt || before.has(line.id),
+          // A payment to a supplier that sends invoices that still waits came in while it waited for its invoice: the
+          // rule left it, and leaves it, to the owner.
+          earlier: line.createdAt < rule.row.madeAt || before.has(line.id) || sender !== null,
         }) ?? 'answer';
       ruleHint = {
         id: rule.row.id,
