@@ -583,6 +583,7 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     'internet_exposure',
     'what_changed',
     'whats_protected',
+    'whombat_whats_new',
   ];
   const REVIEWED_REPLY = ['reply_in_thread'];
   const REVIEWED_KEYED = [

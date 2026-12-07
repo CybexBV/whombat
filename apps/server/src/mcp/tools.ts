@@ -90,6 +90,7 @@ import { whombatBackupTool } from '../managed/backup-tool';
 import { tailnetDevicesTool } from '../managed/tailnet-tool';
 import { messageForMember, turnReadsAsMember } from '../members/approval-view';
 import { newsHeadlinesTool } from '../news/tool';
+import { notificationsStatusTool } from '../notifications/tool';
 import { PAGES_TOOL_HANDLERS } from '../pages/tool';
 import { PROJECT_TOOL_HANDLERS } from '../projects/tools';
 import { loadConversationRow } from '../read/conversations';
@@ -113,6 +114,7 @@ import { watchChecksTool } from '../things/quiet/agent';
 import { quietUntilTool } from '../things/quiet/window-service';
 import { trackerItemTool, trackerReadTool } from '../trackers/access';
 import { writeUpdateNote } from '../update-notes/commands';
+import { whombatWhatsNewTool } from '../update-notes/whats-new';
 import { vaultAddServerTool } from '../vault/add-server';
 import { vaultAskTool } from '../vault/ask';
 import { vaultSaveTool } from '../vault/save';
@@ -797,6 +799,9 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // The weather where this Whombat is and the person's news sites' headlines (weather-news.md): read-only.
   weather_forecast: (ctx, input) => weatherForecastTool(ctx, input),
   news_headlines: (ctx, input) => newsHeadlinesTool(ctx, input),
+  // Whombat about itself (read-only): What’s new in the release it runs, and the person's notification setup.
+  whombat_whats_new: (ctx, input) => whombatWhatsNewTool(ctx, input),
+  notifications_status: (ctx) => notificationsStatusTool(ctx),
   // Whombat's browser tools are gone for Hermes's (hermes-engine.md HE-20); `browser_preview` stays (HE-S142).
   ...BROWSER_TOOL_HANDLERS,
   ...PAGES_TOOL_HANDLERS,

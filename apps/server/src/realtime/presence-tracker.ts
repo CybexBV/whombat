@@ -116,6 +116,15 @@ export class PresenceTracker {
     return false;
   }
 
+  /** What each of the person's devices shows now (one view per device), for the assistant to say why a push waited. */
+  viewsOf(principalId: string): ScreenView[] {
+    const out: ScreenView[] = [];
+    for (const v of this.views.values())
+      if (v.principalId === principalId)
+        out.push({ conversationId: v.conversationId, threadRootId: v.threadRootId });
+    return out;
+  }
+
   /** Whether someone is active in a burrow now. */
   activeIn(burrowId: string): boolean {
     for (const c of this.conns.values()) if (c.burrowId === burrowId && c.state === 'active') return true;

@@ -463,6 +463,7 @@ export const CAPPED_LOOK_TOOLS = [
   'internet_exposure',
   'what_changed',
   'whats_protected',
+  'whombat_whats_new',
 ] as const satisfies readonly McpToolName[];
 
 /**
