@@ -298,9 +298,7 @@ export const financeSameSupplier = financeCommand({
       .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id));
     // The version each was offered at: one read again or edited since stays as it is, and the next offer shows it as
     // it is now, so nothing is answered that the owner didn't see.
-    const shown = input.versions
-      ? new Map(input.dossierIds.map((id, i) => [id, input.versions?.[i]]))
-      : null;
+    const shown = input.versions ? new Map(input.dossierIds.map((id, i) => [id, input.versions?.[i]])) : null;
     if (shown && input.versions?.length !== input.dossierIds.length)
       throw badRequest('One version for each invoice.');
     let done = 0;

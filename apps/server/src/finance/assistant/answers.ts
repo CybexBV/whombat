@@ -156,7 +156,8 @@ const PROBLEM = {
   category_only_with_other: 'A category goes only with the choice other.',
   no_business: 'That business isn’t in Finance.',
   paid_by_line: 'A bank payment may be this one: the owner pairs it in Finance.',
-  document_fits: 'A document, an open invoice or a receipt may be paired with this payment: the owner pairs it in Finance.',
+  document_fits:
+    'A document, an open invoice or a receipt may be paired with this payment: the owner pairs it in Finance.',
   own_money_blocked: 'Paid with own money can’t be used for this business yet.',
 } as const;
 

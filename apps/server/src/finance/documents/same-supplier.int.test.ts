@@ -386,7 +386,10 @@ describe('the same answer for a supplier’s other invoices', () => {
     const newer = FINANCE_DOCUMENT_GUESSES_MINOR;
     const answered = await apiCall(
       'finance.dossiersAct',
-      { params: { dossierId: first }, body: { action: 'private', expectedVersion: (await dossier(first)).version } },
+      {
+        params: { dossierId: first },
+        body: { action: 'private', expectedVersion: (await dossier(first)).version },
+      },
       newer,
     );
     const offer = answered.sameSupplier as FinanceSameSupplier;
