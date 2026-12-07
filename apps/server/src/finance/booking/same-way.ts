@@ -4,10 +4,11 @@
  * (`withSameWayOffer`), read in its transaction from the draft it just saved: the same business, the same party (its
  * account, else its name when the line has no account; never a payment provider's), the same direction, waiting as
  * `new` with no draft and taking quick answers, with no open invoice or unbooked document that fits it and no receipt
- * waiting for its card payment that it may pay (those are the pairing's), and each with the answer its own words allow: for the tax office only the same tax, each with the period
- * its own reference names (a line whose period doesn't read is left out), for a salary its own month. The owner's yes
- * (`finance_bank_answer_same`) answers each listed line that still fits as answering it alone does, oldest first, and
- * names each it couldn't with its refusal; nothing it didn't list. A rule is only the owner's own “Also for new payments
+ * waiting for its card payment that it may pay (those are the pairing's), and each with the answer its own words allow:
+ * for the tax office only the same tax, each with the period its own reference names (a line whose period doesn't read
+ * is left out), for a salary its own month. The owner's yes (`finance_bank_answer_same`) answers each listed line that
+ * still fits as answering it alone does, oldest first, and names each it couldn't with its refusal; nothing it didn't
+ * list. A rule is only the owner's own “Also for new payments
  * from {party}” (`payment-rules.ts`).
  */
 import {
