@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- On the Software page, each line between a thread and its change has one colour for how the change is doing, and
+  the arrow badge on lines going back to be fixed is gone.
 - On the Software page, a change being checked or fixed now draws its line to the thread actually working on it, also
   when a helper of that thread made the change.
 
