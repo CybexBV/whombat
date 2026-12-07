@@ -91,8 +91,9 @@ books and never pays, files or writes anywhere else.
 - A business you add is Dutch, in euros, with the Dutch chart of accounts. Finance can’t read Microsoft (Outlook)
   mail yet: Gmail and other IMAP mailboxes work.
 - Members and admins can’t use Finance, and in their chats you have no Finance tools.
-- The phone has no Finance screens of its own: its links open the web app. Files on web and phone show Finance’s
-  documents in a folder named Finance, to open and download only.
+- On the phone Finance has the money at a glance, Snap receipt and To do’s questions one at a time; a question card
+  you show in Chat works there too, with its documents and buttons. The rest opens the web app. Files on web and phone
+  show Finance’s documents in a folder named Finance, to open and download only.
 
 ## Where it is
 

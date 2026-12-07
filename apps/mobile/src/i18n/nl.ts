@@ -2,6 +2,7 @@ import type { MessageValue } from '@whombat/core/i18n';
 import type { EN } from './en';
 import { DATA_NL } from './messages/data';
 import { FINANCE_NL } from './messages/finance';
+import { FINANCE_CHAT_NL } from './messages/financeChat';
 import { FINANCE_INVOICES_NL } from './messages/financeInvoices';
 import { FINANCE_PAYMENTS_NL } from './messages/financePayments';
 import { FINANCE_TODO_NL } from './messages/financeTodo';
@@ -18,6 +19,7 @@ export const NL = {
   ...FINANCE_TODO_NL,
   ...FINANCE_PAYMENTS_NL,
   ...FINANCE_INVOICES_NL,
+  ...FINANCE_CHAT_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',
