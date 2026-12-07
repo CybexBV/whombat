@@ -3,8 +3,8 @@
  * - a payment of an invoice a supplier's card stands for waits under that card, counted on it, beside the period filter
  *   only when the card shows there, and an older app keeps its row;
  * - a “Which business?” group's card stands for its questions, also those past the documents it lists: they leave the
- *   list and its counts, and stay rows, counted, where the list is narrowed to that question or to one return's period,
- *   and for an older app.
+ *   list and its counts beside everything and beside that question's own filter, where the card shows, and stay rows,
+ *   counted, where the list is narrowed to another question or to one return's period, and for an older app.
  * Needs Postgres: the cards, the drafts the commit pipeline made, the questions and the payments are read together in
  * To do's one snapshot.
  */
@@ -150,7 +150,7 @@ async function waiting(party: { id: string; name: string }): Promise<string> {
 }
 
 describe('a “Which business?” group’s card', () => {
-  it('stands for its questions in the list and the counts, not where the list is narrowed', async () => {
+  it('stands for its questions in the list and the counts where it shows, not where the list is narrowed', async () => {
     const holding = await business('GroupHolding');
     const party = { id: await seedParty(holding, 'Voorbeeld Energie B.V.'), name: 'Voorbeeld Energie B.V.' };
     const grouped = [await waiting(party), await waiting(party)];
@@ -166,15 +166,17 @@ describe('a “Which business?” group’s card', () => {
     // The app counts the group's card as one choice in place of its questions.
     expect(older.counts.choice - all.counts.choice).toBe(2);
 
-    // Narrowed to that question, or to a return's period (where no group shows), the questions are rows.
-    const narrowed = await todo({ reason: 'choose_administration' });
-    expect(asks(narrowed.items)).toBe(2);
-    const q4 = await todo({ period: '2026-Q4' });
-    expect(q4.businessGroups).toBeUndefined();
-    expect(asks(q4.items)).toBe(2);
-    // Where the questions are rows, the counts hold them: none left out for a card the list doesn't carry.
-    expect(narrowed.counts.choice - all.counts.choice).toBe(2);
-    expect(q4.counts.choice - all.counts.choice).toBe(2);
+    // Beside that question's own filter the card shows, and stands for them there too.
+    const which = await todo({ reason: 'choose_administration' });
+    expect(which.businessGroups?.some((g) => g.dossiers.some((d) => d.id === grouped[0]))).toBe(true);
+    expect(asks(which.items)).toBe(0);
+    expect(which.counts.choice).toBe(all.counts.choice);
+    // Narrowed to another question, or to a return's period, no card shows: the questions are rows, counted.
+    for (const narrowed of [await todo({ reason: 'unreadable' }), await todo({ period: '2026-Q4' })]) {
+      expect(narrowed.businessGroups).toBeUndefined();
+      expect(narrowed.counts.choice - all.counts.choice).toBe(2);
+    }
+    expect(asks((await todo({ period: '2026-Q4' })).items)).toBe(2);
   });
 
   it('stands for all it counts: a document past the bound is on the card, not a row as well', async () => {
