@@ -29,7 +29,8 @@ export const FINANCE_HELP = splitPairs({
     'Each answer is used as your own tap would. One that changed since is left as it is.',
     'Elk antwoord wordt gebruikt zoals je eigen tik. Wat intussen veranderd is, blijft zoals het is.',
   ],
-  'finance.card.answers.each': ['One by one:', 'Een voor een:'],
+  // A group's line with each of its items once: what the line doesn't say already (a payment's day and amount).
+  'finance.card.answers.withItems': ['{line}: {items}', '{line}: {items}'],
 
   // Group lines: how many items take one answer, with their total when they share a currency.
   'finance.card.answers.paymentsOut': [
@@ -76,6 +77,11 @@ export const FINANCE_HELP = splitPairs({
       one: '{count} factuur van {party} in {business} → {answer}',
       other: '{count} facturen van {party} in {business} → {answer}',
     },
+  ],
+  // Under a *Private* line for a supplier: what it also does to the supplier's later mail, as its card says.
+  'finance.card.answers.privateLater': [
+    'Whombat leaves {party}’s next invoices alone when they don’t name one of your businesses.',
+    'Whombat laat de volgende facturen van {party} met rust als ze geen van je bedrijven noemen.',
   ],
   'finance.card.answers.setup': ['{business}: {what} → {answer}', '{business}: {what} → {answer}'],
   'finance.card.answers.total': ['{line} · {total}', '{line} · {total}'],
@@ -140,7 +146,7 @@ export const FINANCE_HELP = splitPairs({
   // A document's business, and how a receipt was paid.
   'finance.card.answers.private': ['private, not for a business', 'privé, niet voor een bedrijf'],
   'finance.card.answers.r.card': ['paid with the business card', 'betaald met de zakelijke pas'],
-  'finance.card.answers.r.own_money': ['paid with my own money', 'betaald met mijn eigen geld'],
+  'finance.card.answers.r.own_money': ['paid with your own money', 'betaald met je eigen geld'],
   'finance.card.answers.r.cash': ['paid from the business’s cash', 'betaald uit de kas van het bedrijf'],
   'finance.card.answers.r.later': ['ask again later', 'later nog eens vragen'],
 

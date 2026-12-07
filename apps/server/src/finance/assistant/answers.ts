@@ -2,7 +2,7 @@
  * One card for many of To do's answers (`finance_propose_answers`, docs/architecture/finance.md, “The assistant”): the
  * assistant puts answers the owner gave it in Chat on one card. The box checks each against what waits now and turns it
  * into what the owner's own tap sends (the draft it replaces, the version it saw, the open amount); the card lists them
- * grouped by answer with counts and amounts, and every item of a group under it. Only the owner's yes uses them: each
+ * grouped by answer with counts and amounts, each item once, in its group's line. Only the owner's yes uses them: each
  * then runs the command the owner's own tap runs, with its own checks under the write lock, in a savepoint of its own,
  * so one that changed since is left as it is and named, and the rest go on. Remembering an answer for new payments and
  * booking stay the owner's own in Finance.
@@ -58,6 +58,7 @@ import { financeSupplierChoice, loadSupplierCards } from '../booking/supplier-ch
 import { financeBankAnswer } from '../commands/booking';
 import { financeSetupDismiss } from '../commands/setup';
 import { dayIn } from '../dates';
+import { loadBusinessDeadlines } from '../deadlines';
 import { financeRouteDossier } from '../documents/commands';
 import { toFinanceDossierSummary } from '../documents/views';
 import { businessGroupsOf, financeAnswerGroup, toBusinessGroups } from '../documents/which-business';
@@ -73,6 +74,7 @@ import {
 import { loadItemAsks } from '../receipts/asks';
 import { financeItemAnswer } from '../receipts/items';
 import { financeTodo } from '../todo';
+import { nextReturns, setupList } from '../todo-top';
 import { cardDay, cardMoney, shortName } from './cards';
 
 /* What the card carries ------------------------------------------------------------------------------------------- */
@@ -770,8 +772,12 @@ function itemWords(shown: Shown, t: Words, locale: string | null): string {
 interface Placed extends AnswerLine {
   line: (count: number) => string;
   item: string;
+  /** The item in its group's line: what the line doesn't say already (a payment's day and amount, its party named). */
+  part: string;
   /** Alone in its group it shows as its item (who, which day, how much): “1 document” wouldn't say which. */
   single?: boolean;
+  /** A line after its group's: what the answer also does later (*Private* leaves the supplier's next mail alone). */
+  after?: string;
 }
 
 function place(
@@ -783,7 +789,8 @@ function place(
   locale: string | null,
 ): Placed {
   const answer = answerWords(a, names, t, locale);
-  const item = t('finance.card.answers.item', { what: itemWords(a.shown, t, locale), answer });
+  const what = itemWords(a.shown, t, locale);
+  const item = t('finance.card.answers.item', { what, answer });
   const money = (shown: Shown) => ({
     amount: shown.amount === null ? null : Math.abs(shown.amount),
     currency: shown.currency,
@@ -795,6 +802,8 @@ function place(
         group: `p|${a.direction}|${(a.shown.party ?? '').toLowerCase()}|${answer}`,
         ...money(a.shown),
         item,
+        // The group's line names the party: each payment in it is its day and amount.
+        part: itemWords({ ...a.shown, party: null }, t, locale),
         single: true,
         line: (count) =>
           tp(
@@ -809,6 +818,7 @@ function place(
         group: `b|${a.administrationId}`,
         ...money(a.shown),
         item,
+        part: what,
         single: true,
         line: (count) => tp('finance.card.answers.documents', count, { answer }),
       };
@@ -817,6 +827,7 @@ function place(
         group: `r|${a.body.answer}`,
         ...money(a.shown),
         item,
+        part: what,
         single: true,
         line: (count) => tp('finance.card.answers.receipts', count, { answer }),
       };
@@ -832,10 +843,13 @@ function place(
         amount: null,
         currency: null,
         item,
+        part: what,
         line: () =>
           aside
             ? tp('finance.card.answers.supplierPrivate', aside, words)
             : t('finance.card.answers.supplier', words),
+        // *Private* marks the supplier: said on the card, as the supplier's card says it before the owner's press.
+        ...(a.body.choice === 'private' ? { after: t('finance.card.answers.privateLater', words) } : {}),
       };
     }
     case 'business_group': {
@@ -846,6 +860,11 @@ function place(
         amount: null,
         currency: null,
         item,
+        part: what,
+        // A supplier's whole lot said private marks the supplier, as its card says.
+        ...(a.body.answer.to === 'private' && a.body.by === 'supplier'
+          ? { after: t('finance.card.answers.privateLater', { party: name }) }
+          : {}),
         line: (count) =>
           tp(
             a.body.by === 'addressee' ? 'finance.card.answers.groupTo' : 'finance.card.answers.groupFrom',
@@ -860,6 +879,7 @@ function place(
         amount: null,
         currency: null,
         item,
+        part: what,
         line: () =>
           t('finance.card.answers.setup', {
             business: names.businesses[a.administrationId] ?? '',
@@ -870,7 +890,10 @@ function place(
   }
 }
 
-/** The card's lines: one per group with its count and total, then every item of the groups that hold more than one. */
+/**
+ * The card's lines: one per group with its count and total, and each item of a group that holds more than one in that
+ * line, once (what the line says already, its party and answer, isn't said again); an answer alone shows as its item.
+ */
 export function answerCardLines(
   answers: readonly ReadyAnswer[],
   names: Names,
@@ -885,19 +908,21 @@ export function answerCardLines(
     const first = placed[g.lines[0] as number] as Placed;
     if (g.lines.length === 1 && first.single) {
       lines.push(first.item);
-      continue;
+    } else if (g.lines.length === 1) {
+      lines.push(first.line(g.count));
+    } else {
+      const line = first.line(g.count);
+      lines.push(
+        t('finance.card.answers.withItems', {
+          line:
+            g.total !== null
+              ? t('finance.card.answers.total', { line, total: cardMoney(g.total, g.currency ?? 'EUR') })
+              : line,
+          items: g.lines.map((at) => (placed[at] as Placed).part).join('; '),
+        }),
+      );
     }
-    const line = first.line(g.count);
-    lines.push(
-      g.total !== null && g.lines.length > 1
-        ? t('finance.card.answers.total', { line, total: cardMoney(g.total, g.currency ?? 'EUR') })
-        : line,
-    );
-  }
-  const many = groups.filter((g) => g.lines.length > 1);
-  if (many.length > 0) {
-    lines.push(t('finance.card.answers.each'));
-    for (const g of many) for (const at of g.lines) lines.push((placed[at] as Placed).item);
+    if (first.after) lines.push(first.after);
   }
   return lines;
 }
@@ -965,10 +990,14 @@ async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: str
     case 'receipt':
       await financeOwnWork(financeItemAnswer, tx, ctx, a.body, finance);
       return 0;
-    case 'setup_later':
-      // The card showed the question asking: put off or left out since, it is the owner's as they left it.
-      if (await setupPutOff(tx, a.administrationId, a.key, dayIn(ctx.now, ctx.burrow.timeZone)))
+    case 'setup_later': {
+      const today = dayIn(ctx.now, ctx.burrow.timeZone);
+      // The card showed the question asking: put off or left out since, it is the owner's as they left it; solved
+      // since (the statements came in, the starting figures were entered), there is nothing left to put off.
+      if (await setupPutOff(tx, a.administrationId, a.key, today))
         throw financeError('stale', 'This was put off or left out since.');
+      if (!(await setupAsks(tx, ctx.burrow.id, a.administrationId, a.key, today)))
+        throw financeError('stale', 'This is already handled: there is nothing to put off.');
       await financeOwnWork(
         financeSetupDismiss,
         tx,
@@ -977,7 +1006,25 @@ async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: str
         finance,
       );
       return 0;
+    }
   }
+}
+
+/** Whether To do's setup list asks this fact of the business today, read in the transaction under its lock. */
+async function setupAsks(
+  tx: Tx,
+  burrowId: string,
+  administrationId: string,
+  key: string,
+  today: string,
+): Promise<boolean> {
+  const loaded = await loadBusinessDeadlines(tx, burrowId, today, administrationId, {
+    allowMissing: true,
+    periods: true,
+  });
+  const returns = await nextReturns(tx, loaded, today);
+  const facts = await setupList(tx, burrowId, loaded, returns.next, returns.filed, today);
+  return facts.some((f) => f.administrationId === administrationId && f.key === key);
 }
 
 /** Whether a setup question doesn't ask today: left out for good, or put off past today. */

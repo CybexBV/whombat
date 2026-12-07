@@ -1,12 +1,13 @@
 /**
  * The assistant takes To do's questions off the owner's hands (docs/architecture/finance.md, “The assistant”): it reads
  * what waits in To do, payments grouped by who was paid, and where the money stands; many answers go on one card that
- * groups them by answer and lists every item, and nothing changes before the owner's yes; on the yes each is used
+ * groups them by answer and lists every item once, and nothing changes before the owner's yes; on the yes each is used
  * through the owner's own command, one that changed since is left as it was and named to the assistant, and the rest
  * go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
  * owner's own turn may ask; *Private* for a supplier takes out only the invoices the card counted; a group answered in
- * part says how many of its documents were left, and a setup question the owner put off since stays as they left it;
- * and a file the owner sent in Chat goes into Finance as their own upload.
+ * part says how many of its documents were left, and a setup question the owner put off since stays as they left it,
+ * and one solved since is left as already handled; and a file the owner sent in Chat goes into Finance as their own
+ * upload.
  * Needs Postgres: bank lines, drafts, approvals, uploads and the savepoint each answer runs in are real rows.
  */
 import { newId } from '@whombat/core';
@@ -139,7 +140,7 @@ describe('what the assistant reads', () => {
 });
 
 describe('one card for many answers', () => {
-  it('groups them by answer, lists every item, changes nothing before the yes and uses each on it', async () => {
+  it('groups them by answer, lists every item once, changes nothing before the yes and uses each on it', async () => {
     const a = await paid(TELECOM, 4000);
     const b = await paid(TELECOM, 5000);
     const c = await paid(OFFICE, 2500);
@@ -148,12 +149,12 @@ describe('one card for many answers', () => {
         answers: [payment(a, 'for_accountant'), payment(b, 'for_accountant'), payment(c, 'current_account')],
       }),
     );
-    // One line for the two to the same party with their total, each of the two below, and the one alone in its group
-    // as itself (its amount, not a count of one).
+    // One line for the two to the same party with their total and each of the two in it, and the one alone in its
+    // group as itself (its amount, not a count of one).
     const telecom = card.whatHappens.filter((l) => l.includes(TELECOM));
-    expect(telecom).toHaveLength(3);
+    expect(telecom).toHaveLength(1);
     expect(telecom[0]).toMatch(/^2 /);
-    expect(telecom[0]).toContain('90,00');
+    for (const amount of ['90,00', '40,00', '50,00']) expect(telecom[0]).toContain(amount);
     const office = card.whatHappens.filter((l) => l.includes(OFFICE));
     expect(office).toHaveLength(1);
     expect(office[0]).toContain('25,00');
@@ -482,6 +483,48 @@ describe('other answers on the card', () => {
     expect(result?.text).toContain(supplier);
     expect(result?.text).toMatch(/in part/);
     expect(result?.text).toMatch(/put off/);
+  });
+
+  it('puts off no setup question that was solved after the card was made', async () => {
+    const made = await kit.apiCall(
+      'finance.administrationsCreate',
+      { body: kit.adminBody('Solved Biz') },
+      MINOR,
+    );
+    const admin = made.administration.id as string;
+    const account = await kit.apiCall(
+      'finance.bankAccountsUpsert',
+      {
+        params: { administrationId: admin },
+        body: { iban: 'NL02ABNA0123456789', name: 'Zakelijk', currency: 'EUR', accountCode: '1100' },
+      },
+      MINOR,
+    );
+    const setup = await call(await kit.ownerTurn(), 'finance_todo_digest', { administrationId: admin });
+    const fact = setup.body.setup.find((f: { kind: string }) => f.kind === 'no_statements');
+    expect(fact?.key).toContain(account.bankAccount.id);
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [{ kind: 'setup_later', administrationId: admin, key: fact.key }],
+      }),
+    );
+
+    // Before the yes, the account's statements come in: the question asks no more.
+    await kit.seedBankLine({
+      adminId: admin,
+      bankAccountId: account.bankAccount.id,
+      amount: -1000,
+      bookingDate: '2026-05-04',
+    });
+    await decide(card, 'approve');
+    // Nothing was put off: a question that comes back later asks at once.
+    const rows = await db()
+      .select()
+      .from(financeSetupDismissals)
+      .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
+    expect(rows).toHaveLength(0);
+    const result = await grantedResultOf(db(), t.services.custody, card.id);
+    expect(result?.text).toMatch(/already handled/);
   });
 
   it('asks again when a business the card names was renamed before the yes', async () => {

@@ -1,13 +1,15 @@
 /**
  * Every answer the assistant may put on its answers card has words in both languages: each supplier choice, each way a
  * receipt was paid and each payment answer the tool takes goes through the card's lines without failing and without a
- * message key showing.
+ * message key showing. A group lists each of its items once, in its own line, in the owner's second person; *Private*
+ * for a supplier says what it does to the supplier's later invoices too.
  */
 import { FinanceProposedPaymentAnswer, ItemAnswer, PayrollPart, SupplierChoiceKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { answerCardLines, type FinanceAnswerBatch } from './answers';
 
 type Answer = FinanceAnswerBatch['answers'][number];
+type Of<K extends Answer['kind']> = Extract<Answer, { kind: K }>;
 
 const SHOWN = { party: 'Voorbeeld Tankstation B.V.', date: '2026-11-04', amount: -4_250, currency: 'EUR' };
 const BIZ = 'adm_1';
@@ -33,7 +35,7 @@ const supplier = (choice: SupplierChoiceKey): Answer => ({
   shown: { ...SHOWN, date: null, amount: null, currency: null },
 });
 
-const receipt = (answer: Exclude<ItemAnswer, 'not_receipt'>): Answer => ({
+const receipt = (answer: Exclude<ItemAnswer, 'not_receipt'>): Of<'receipt'> => ({
   kind: 'receipt',
   body: { administrationId: BIZ, dossierId: 'dos_1', itemRef: 'item_1', answer, open: 4_250 },
   shown: SHOWN,
@@ -65,7 +67,7 @@ function payments(): FinanceProposedPaymentAnswer[] {
   return out;
 }
 
-const payment = (answer: FinanceProposedPaymentAnswer): Answer => ({
+const payment = (answer: FinanceProposedPaymentAnswer): Of<'payment'> => ({
   kind: 'payment',
   bankLineId: 'bl_1',
   administrationId: BIZ,
@@ -92,10 +94,48 @@ describe('the answers card’s words', () => {
     }
   });
 
-  it('says how many invoices Private sets aside, and from whom', () => {
-    const [line] = answerCardLines([supplier('private')], NAMES, 'en-GB');
-    expect(line).toContain('2');
-    expect(line).toContain('Voorbeeld Tankstation');
-    expect(line).toContain('Voorbeeld Studio');
+  it.each(['en-GB', 'nl-NL'])(
+    'says how many invoices Private sets aside, from whom, and what follows (%s)',
+    (locale) => {
+      const lines = answerCardLines([supplier('private')], NAMES, locale);
+      expect(lines).toHaveLength(2);
+      const [line, later] = lines;
+      expect(line).toContain('2');
+      expect(line).toContain('Voorbeeld Tankstation');
+      expect(line).toContain('Voorbeeld Studio');
+      // The supplier's later mail is left alone too: said on the card, naming the supplier.
+      expect(later).toContain('Voorbeeld Tankstation');
+      expect(later).toContain('Whombat');
+      // A plain choice says nothing of later invoices.
+      expect(answerCardLines([supplier('software')], NAMES, locale)).toHaveLength(1);
+    },
+  );
+
+  it('lists each item of a group once, in the group’s own line', () => {
+    const own = receipt('own_money');
+    const answers: Answer[] = [
+      payment({ answer: 'for_accountant' }),
+      {
+        ...payment({ answer: 'for_accountant' }),
+        bankLineId: 'bl_2',
+        shown: { ...SHOWN, date: '2026-12-04' },
+      },
+      own,
+      { ...own, body: { ...own.body, dossierId: 'dos_2' }, shown: { ...SHOWN, party: 'Voorbeeld Bakkerij' } },
+    ];
+    const lines = answerCardLines(answers, NAMES, 'en-GB');
+    // One line per group, no list of the items after them.
+    expect(lines).toHaveLength(2);
+    const [payments, receipts] = lines;
+    expect(payments).toMatch(/^2 /);
+    expect(payments).toContain('4 November 2026');
+    expect(payments).toContain('4 December 2026');
+    // The party is in the line once, not again for each payment.
+    expect(payments?.split('Voorbeeld Tankstation')).toHaveLength(2);
+    expect(receipts).toContain('Voorbeeld Bakkerij');
+    // The owner's own words, said to them: “your”, never “my”.
+    expect(receipts).toContain('your own money');
+    expect(lines.join(' ')).not.toMatch(/\bmy\b/i);
+    expect(answerCardLines(answers, NAMES, 'nl-NL')[1]).toContain('je eigen geld');
   });
 });
