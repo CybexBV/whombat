@@ -425,7 +425,7 @@ describe('SkillManager security scan and atomic rollback', () => {
 });
 
 describe('SkillManager protections: Whombat own skills, shared built-ins, switches, locks, and review guards', () => {
-  it('refuses every mutating action on Whombat own four skills and shared built-ins', async () => {
+  it('refuses every mutating action on Whombat’s own skills and shared built-ins', async () => {
     const skillsDir = await makeTempDir('digger-skill-protect-');
     // Seed a shared built-in tracked in Hermes's `.bundled_manifest`.
     await mkdir(join(skillsDir, 'productivity', 'pdf'), { recursive: true });

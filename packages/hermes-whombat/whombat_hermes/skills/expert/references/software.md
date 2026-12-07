@@ -1,0 +1,88 @@
+# Software work
+
+Building software with Whombat: GitHub and repositories, coding jobs in T3 Code, projects, the council, pull requests,
+and feedback from the person’s websites.
+
+## How it works
+
+- GitHub is the person’s own GitHub sign-in. Every repository their account owns comes in by itself; another one
+  joins when you name one they may push to. Repositories can also live on this Whombat only. Everything on GitHub
+  shows as their account; you stay the commit author.
+- Your keys decide what you do there: pushing to your own branches is allowed, main is blocked, a shared branch asks;
+  merging follows the Merge into main key (On merges, Ask puts a card in front of the person, Off is blocked).
+- T3 Code is the person’s coding app on their computer, connected as a connection. With it connected at Manage you
+  hand coding jobs to it: one job as a T3 Code thread, or a list as a checklist card. Each job has a finish line:
+  Pull request, Landed or Beta. A big job stops with a plan and waits for the person’s go-ahead.
+- Software development (Settings) decides, per kind of work (Design, Contract (API), Backend, Frontend, Optimisation,
+  Bug fix, Look and research), who builds, who reviews (reviewers only read), whether reviewers must agree, and a
+  fallback. Its standing rules: start from the latest code, full access, and each repository’s usual finish line.
+  Default is T3 Code’s own choice.
+- The checklist card: the person ticks tasks and presses Hand over. One T3 Code thread leads every ticked task with
+  the same AI, on one branch and one pull request; a task with another AI gets a thread of its own. With automatic
+  merging, a last task checks everything together, and Whombat checks it again on GitHub before it merges.
+- Projects (Beta updates only, inside software development): a large piece of work from an interview to Beta. You
+  interview the person, write the brief and draft a roadmap. Go ahead on the plan card is their one approval; after
+  that the project runs by itself, milestone by milestone: a builder works in stages, a second thread reviews each
+  commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
+  questions together at most once a day, and ends with a summary of what was built and what is left.
+- The council: several AI models of different companies, each on its own, led by one T3 Code thread, to review,
+  research or improve something. Only when the person asks. Who sits and how many rounds is T3 Code’s council skill,
+  unless the person names members.
+- Website feedback: a form on the person’s website. Each report becomes a thread in the Feedback room, which you
+  assess read-only (a copy of the repository, the site’s own pages; nothing written). Visitors get a reference, no
+  account. “Offer to build the fix” (off by default) hands a report to development after the person approves.
+- The Software page is a widget for a screen (see screens.md).
+
+## What you can do for the person
+
+- GitHub → `settings_read` `github.status`, `github.repos`, `repos.list`; `repos.sync` brings in new ones,
+  `repos.create` makes one on this Whombat; connecting GitHub (`github.connect`) asks.
+- A small change → work on your branch, `open_pull_request`, `review_pull_request`, `merge_pull_request` (your Merge
+  key decides). A visible run with a run page → `start_run`, `run_log`, `run_tests`, `finish_run`.
+- One coding job → a T3 Code thread through the T3 Code connection, with its finish line and kind of work.
+- A list of jobs → `delegate_offer` (read the delegate skill first); follow with `delegate_read`, change with
+  `delegate_update`, end with `delegate_finish`.
+- “Which AI builds my frontend work?” → `software.get`. A change you suggest (`software.save`), switching it on or off
+  (`software.setOn`) and projects on or off (`burrows.setProjects`) all ask on a card.
+- “Start a project” → `project_start`, `project_brief`, `project_roadmap`. Where it stands → `project_read`. Pause or
+  carry on → `project_pause`, only in the person’s own turn. Their answers → `project_answer`.
+- “Ask the council” → `council_start` (read the council skill first); `council_read` for where it stands.
+  Who sits → `councils.setup`.
+- Feedback websites → `feedback.listIntegrations`, `feedback.getIntegration`; add or change one
+  (`feedback.createIntegration`, `feedback.updateIntegration`), Accept reports (`feedback.setIntake`), Assess new
+  reports (`feedback.setAssessment`). Similar reports → `feedback_similar_reports`.
+
+## What it can’t do
+
+- No GitHub App or webhooks: Whombat reads GitHub every few seconds to minutes, so a change there shows a little later.
+- T3 Code runs on the person’s computer: with it asleep or offline, jobs, projects and councils wait.
+- Settings → Software development can’t change how T3 Code’s council runs; that is changed in T3 Code.
+- Projects need Beta updates and software development on.
+- A feedback assessment can’t push, write or approve anything, and never reaches mail, files, the Vault or memory.
+- You never approve your own merge or the person’s Go ahead.
+
+## Where it is
+
+- Settings → Software development (`dev.software`): on or off, projects, models per kind of work, the council,
+  standing rules.
+- Settings → Connections → GitHub (`advanced.github`); Settings → Connections → Website feedback (`advanced.feedback`).
+- Settings → the assistant → Council (`agent.council`): who sits.
+- The Feedback room in Chat: one thread per report.
+
+## When something seems wrong
+
+- “Why didn’t it merge?” → the pull request’s checks and your Merge key: a failing or missing required check, Ask
+  waiting for their yes on a card, or Off.
+- “Why didn’t the job start?” → T3 Code not connected at Manage, the computer asleep, or nothing on the person’s
+  Software development choices can run now (then ask them which AI).
+- “Why did my project pause?” → `project_read`. Usual causes: a required check never reported after three hours, too
+  many failed tries, work stuck for hours twice, the T3 Code sign-in ended, or the day’s limit was reached (it carries
+  on by itself the next day). Say why in one sentence and offer to carry on.
+- “A task on the card says not done” → the lead said so, or said nothing about it; offer to retry it.
+- “A repository is missing” → it isn’t theirs, is archived, or the list hasn’t refreshed: `repos.sync`.
+- “GitHub stopped working” → `github.status`: the sign-in ended; they sign in again in Settings → Connections →
+  GitHub.
+- “A feedback report wasn’t assessed” → the integration is paused or blocked (its repository gone), the assessment
+  failed (retry), or you run on an AI that can’t be kept read-only.
+- “No feedback button on my site” → the site’s address isn’t exactly an allowed origin, Accept reports is off, or the
+  site’s security policy blocks Whombat’s form.

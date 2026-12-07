@@ -1,4 +1,4 @@
-"""The plugin's own skills (Whombat assistant-settings.md, council.md, delegate.md): ``whombat:settings`` is registered from the files
+"""The plugin's own skills (Whombat assistant-settings.md, council.md, delegate.md, assistant-expert.md): ``whombat:settings`` is registered from the files
 the settings map writes, ``whombat:council`` from its own, and through Hermes's own registrar where Hermes is installed."""
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def test_registers_the_settings_skill_from_its_files() -> None:
     ctx = Recorder()
     plugin.register_skills(ctx)
     names = [name for name, _, _ in ctx.skills]
-    assert names == ["settings", "council", "delegate", "connection-pages"]
+    assert names == ["settings", "council", "delegate", "connection-pages", "expert"]
     _, path, description = ctx.skills[0]
     assert path.is_file() and path.name == "SKILL.md"
     assert "name: settings" in path.read_text(encoding="utf-8")
@@ -67,6 +67,21 @@ def test_registers_the_connection_pages_skill_from_its_file() -> None:
     for word in ("connection_look", "connection_tools", "important", "simple-icons", "dashboard-icons"):
         assert word in text
     assert "logo" in description
+
+
+def test_registers_the_expert_skill_with_every_page_it_lists() -> None:
+    ctx = Recorder()
+    plugin.register_skills(ctx)
+    _, path, description = next(s for s in ctx.skills if s[0] == "expert")
+    text = path.read_text(encoding="utf-8")
+    assert path.is_file() and "name: expert" in text
+    for tool in ("whombat_whats_new", "notifications_status", "whombat:settings"):
+        assert tool in text
+    pages = sorted(p.name for p in (path.parent / "references").glob("*.md"))
+    assert pages, "the expert skill has its pages"
+    for page in pages:
+        assert f"references/{page}" in text
+    assert "Whombat" in description
 
 
 @needs_hermes

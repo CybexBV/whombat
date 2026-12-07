@@ -1,0 +1,112 @@
+# Finance
+
+Finance keeps the books of the owner’s businesses on their own Whombat: invoices and receipts come in, Whombat reads
+them, proposes the bookings and matches the bank, and the owner says yes. It sits next to the accountant’s official
+books and never pays, files or writes anywhere else.
+
+## How it works
+
+- Only the owner uses Finance. Members and admins never see it, and you get the Finance tools only in the owner’s own
+  private chat with you, while Finance is on. In a channel, a member’s chat, an automation or Looks ahead you have none.
+- Each business (one legal entity, Dutch, in euros) has its own facts, accounts, bank accounts and months. Documents
+  that fit no business yet wait under “Waiting for a business”.
+- Documents come in three ways: the owner adds them (Add → Invoices or receipts), Finance reads the mail folders the
+  owner chose (only PDF and XML attachments; it never sends, moves or marks mail), or an import.
+- Whombat reads each one: an e-invoice exactly, a PDF from its text. A receipt photo or a scanned PDF waits for the
+  owner to type it, unless they turned on “Reading photos and scans with AI” for that business; then the fields read
+  by AI are marked “Read by AI — confirm before booking”.
+- Whombat checks what it read (totals, VAT, copies, which business). What it can’t settle becomes a question in To do.
+  A document that passes gets a draft booking by itself.
+- Bank lines come from imported bank statements, or by themselves through a bank link (Ponto, read only). Whombat
+  proposes what each payment was for and matches it to open invoices.
+- Nothing is in the books until the owner presses Book (or says yes on your card). A booked entry is only undone by
+  a reversal. A closed month can’t change until it is reopened with a reason.
+- Reports give profit and loss, the VAT return, open invoices, balances, all bookings, a comparison with the
+  accountant’s figures and a year-end checklist with a period package for the accountant. Whombat files nothing: the
+  owner or the accountant files, and the owner marks the return as filed.
+- To do also lists tax, KVK and handover dates and sales invoices past their due date. Finance’s figures never go into
+  your memory notes.
+
+## What you can do for the person
+
+- “How are my books?”, “what waits?” → `finance_overview` (with a business: its facts, accounts, bank accounts,
+  months). Say the gist in a line or two.
+- “Show me the invoice from X”, “what did Whombat read?” → `finance_dossiers`, then `finance_dossier`;
+  `finance_document_text` for the words on the page.
+- A field is wrong or missing → read the text, then `finance_set_fields` with the words on the page as evidence. No
+  card; it books nothing. A value no document shows, the owner fills in themselves.
+- “Which business is this for?” → `finance_route` (card). Not an invoice, private, a copy, a credit note’s invoice,
+  ready to book or reopen → `finance_dossier_act` (card).
+- Bookings → `finance_proposals` to read drafts and their problems; `finance_propose` to make or fix a draft (no card,
+  must balance); `finance_post` to ask them to book or reject it (card). Fix a draft’s problems first: a draft with
+  problems gets no card.
+- Bank → `finance_bank_lines`; `finance_bank_act` with propose drafts a booking for a line (no card); ignore and
+  restore ask on a card.
+- “Undo that booking” → `finance_reverse` on a day in an open month (card). `finance_entries` reads the journal and
+  one entry’s trail: where it came from and who approved it.
+- Reports → `finance_report`: trial balance, ledger, open items, VAT return, comparison with the accountant, the
+  accountant report, the ICP listing and the VAT thresholds (KOR and the EU limits). Read the accountant report before
+  you clear suspense with a memorial draft. A difference with the accountant →
+  `finance_explain_difference` (card).
+- “Would Finance pick up my invoices from this mailbox?” → `finance_mail_test`: a test run on the 100 newest mails that
+  keeps nothing. It takes a minute or two; call again with its trialId. Tell them how many would come in and where.
+- Add a business, change its facts (names, KVK, VAT number, fiscal year, first day, VAT return and schemes, who
+  files), add or rename accounts, add or change a bank account, close or reopen a month → `finance_settings`. Always a
+  card. Finance’s settings never go through `settings_change`.
+- Every card waits for the owner’s yes, and only on the card itself. Say in one line that it waits for them. A yes
+  comes back stale when the books changed since you asked: read again and ask again.
+- Amounts come as cents: say them as Whombat writes them (€121,00).
+
+## What it can’t do
+
+- You can’t turn Finance on or off: that switch is the owner’s, in Settings → Finance (“Keep books in Whombat”).
+  Turning it off hides Finance and deletes nothing.
+- You can’t add mail folders, link a bank, run imports, upload documents, change addresses or trade names, set account
+  roles or switch on AI reading. Those stay with the owner, in Finance and Settings → Finance. Tell them where in one
+  sentence.
+- You can’t book or approve anything yourself, or answer the owner’s card for them.
+- Whombat never pays, files a return, or sends anything to the bank, the tax office or the accountant. It works out no
+  income or corporate tax. The period package and the “For your accountant” report are for the owner to hand over.
+- A business you add is Dutch, in euros, with the Dutch chart of accounts. Finance can’t read Microsoft (Outlook)
+  mail yet: Gmail and other IMAP mailboxes work.
+- Members and admins can’t use Finance, and in their chats you have no Finance tools.
+- The phone has no Finance screens of its own: its links open the web app. Files on web and phone show Finance’s
+  documents in a folder named Finance, to open and download only.
+
+## Where it is
+
+- Finance in the sidebar, after Automations: Overview, To do, Documents, Bank and Reports, with a business picker
+  and Add (invoices or receipts, a bank statement, something else to import). Import is under Add. On a narrow screen
+  Documents, Reports and Import sit under More.
+- Reports: Profit and loss, VAT return, Open invoices, Balances, All bookings, With your accountant, For your
+  accountant (with the year-end checklist and the period package).
+- Settings → Finance (owner only): the switch, the businesses and their form, accounts, bank accounts, Bank link (only where
+  linking a bank is open on this Whombat), Mail (“Add a mailbox”), Months, deadlines per business, and “Reading photos and scans with AI”. It has no page id
+  for `settings_open`: say where it is in words.
+- A mail folder whose mailbox needs signing in again is fixed under Settings → Connections (`connections`).
+
+## When something seems wrong
+
+- “Why wasn’t this invoice booked?” → `finance_dossier` (its status, questions and draft), then `finance_proposals`.
+  Usual causes: it waits in To do for an answer (which business, a possible copy, fields to confirm, totals that don’t
+  add up, unknown VAT); a draft is ready but nobody pressed Book; the draft needs a look; the business’s VAT return
+  isn’t confirmed yet, so its drafts are held; it is dated before the books start or in a closed month; or it is still
+  being read. Say which one and what they press.
+- “Why didn’t my invoice from the mail come in?” → `finance_mail_test` on that mailbox. Usual causes: the folder isn’t
+  one Finance reads, or the mail came before its start day; the file isn’t a PDF or XML; the supplier was marked
+  private; the mailbox needs signing in again or its folder is gone (Settings → Finance → Mail shows the problem).
+- “Why is this receipt still empty?” → it is a photo or scan and AI reading is off for that business: they type it
+  (Type receipt) or turn AI reading on in Settings → Finance. With it on, the model may be unavailable or need their
+  OK again because its place changed.
+- “Why is this payment still in To do?” → `finance_bank_lines`, then its draft. Usual causes: no invoice in the books
+  fits it yet (book the document first, then pay it here); it needs an answer (what it was for, own transfer, for the
+  accountant); or a receipt is missing. Lines waiting more than two weeks show in the Inbox.
+- “Why is my bank balance off?” → `finance_overview`: a statement may be missing, or the bank link needs them (it
+  stops when Ponto refuses its sign-in). Import the missing statement under Import.
+- “Why doesn’t the VAT match my accountant’s?” → `finance_report`, the comparison and the VAT return for the period. Usual causes:
+  unbooked documents of that period, a missing statement, a different VAT scheme, or bookings made after the return.
+  Mark one explained with `finance_explain_difference`.
+- “Why can’t I change this booking?” → it is booked (reverse it) or its month is closed (reopen with a reason, card).
+- “Why don’t you see my books?” → this isn’t the owner’s own chat with you, or Finance is off.
+- “Why didn’t Whombat tell me about my VAT deadline?” → deadlines show in To do and, as the date comes near, in the
+  Inbox. `notifications_status` says whether their pushes reach their devices.

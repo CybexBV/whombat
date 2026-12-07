@@ -20,6 +20,8 @@
   docs/decisions/delegate.md);
 - the ``whombat:connection-pages`` skill: a Custom connection's logo and page (``skills/connection-pages``;
   docs/decisions/connection-looks.md);
+- the ``whombat:expert`` skill: how Whombat works, what is new and where to look when something didn't happen as the
+  person expected (``skills/expert``; docs/decisions/assistant-expert.md);
 - a marker while Hermes's memory and skill review runs (``review.py``, HN-08), so the runner waits after an answer only
   when a review started.
 
@@ -116,6 +118,8 @@ SKILLS = {
     " the person talks about it.",
     "connection-pages": "A logo and a page of its own for a Custom connection (an MCP server or API you set up): find"
     " its SVG logo, and build its page from what it can read with connection_look.",
+    "expert": "How Whombat works: what each part is for, what it can and can't do, what's new, and why something"
+    " didn't happen as the person expected (a notification, an automation, a backup, an answer).",
 }
 
 

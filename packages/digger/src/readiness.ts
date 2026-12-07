@@ -45,9 +45,9 @@ export type ClaudeReadinessResult =
 export interface DiggerReadinessOptions {
   /** Person's profile folder (e.g. `<root>/<profile>`), checked for write access. */
   profileDir: string;
-  /** Explicit list of engine files that must exist. Defaults to Digger's entry files and Whombat's four skills. */
+  /** Explicit list of engine files that must exist. Defaults to Digger's entry files and Whombat's own skills. */
   engineFiles?: readonly string[];
-  /** Directory containing Whombat's four built-in skills (used when `engineFiles` is omitted). */
+  /** Directory containing Whombat's own skills (used when `engineFiles` is omitted). */
   whombatSkillsDir?: string;
   /** Override Node version string for testing (defaults to `process.versions.node` when `nodeBin` is unset). */
   nodeVersion?: string;
@@ -282,7 +282,7 @@ export async function checkDiggerReadiness(options: DiggerReadinessOptions): Pro
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   const minNodeMajor = options.minNodeMajor ?? DIGGER_MIN_NODE_MAJOR;
 
-  // 1. Digger's own files (and Whombat's four built-in skills).
+  // 1. Digger's own files (and Whombat's own skills).
   const requiredFiles =
     options.engineFiles ?? defaultDiggerEngineFiles({ whombatSkillsDir: options.whombatSkillsDir, env });
   const missing: string[] = [];
