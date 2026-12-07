@@ -1,6 +1,7 @@
 /**
- * The obvious bank answer and the same answer for the rest in fixture mode: Holding's VAT payments to the tax office
- * (behind `localStorage['whombat:fixture-finance-same-way']`, so the seeded world's other screens stay as they are),
+ * The obvious bank answer and the same answer for the rest in fixture mode: Holding's VAT payments to the tax office and
+ * a payroll tax payment no payroll run covers (behind `localStorage['whombat:fixture-finance-same-way']`, so the seeded
+ * world's other screens stay as they are),
  * each bank line's sure answer for To do as the box reads it (core's own readings), the offer after one answer and the
  * owner's yes. The references are made up, with a fitting check digit.
  */
@@ -46,6 +47,12 @@ function vatReference(quarter: string): string {
   return `${betalingskenmerkCheckDigit(fifteen)}${fifteen}`;
 }
 
+/** A made-up payroll tax return reference for a month (`2026-06`): payroll tax, the year's last digit, the month. */
+function payrollReference(month: string): string {
+  const fifteen = `123456786${month.slice(3, 4)}01${month.slice(5, 7)}0`;
+  return `${betalingskenmerkCheckDigit(fifteen)}${fifteen}`;
+}
+
 /** The quarter before `quarter` (`2026-Q1` → `2025-Q4`). */
 function quarterBefore(quarter: string): string {
   const year = Number(quarter.slice(0, 4));
@@ -55,7 +62,8 @@ function quarterBefore(quarter: string): string {
 
 /**
  * Holding catches up on its last three quarters' VAT in the first month its books are open, as a new business
- * paying its first returns at once might: three payments to the tax office, on a statement of their own.
+ * paying its first returns at once might, and pays that month's payroll tax with its salaries before the month ends,
+ * with no payroll run in Whombat: four payments to the tax office, on a statement of their own.
  */
 export function seedSameWay(world: World): void {
   const admin = world.admins.find((a) => a.id === HOLD);
@@ -67,11 +75,14 @@ export function seedSameWay(world: World): void {
   // The last quarter that ended before the open month, and the two before it.
   const last = quarterBefore(`${year}-Q${Math.floor((Number(open.slice(5)) - 1) / 3) + 1}`);
   const quarters = [quarterBefore(quarterBefore(last)), quarterBefore(last), last];
-  const rows = quarters.map((quarter, i) => ({
-    day: `${open}-${['05', '06', '28'][i]}`,
-    quarter,
-    amount: [-412_300, -386_950, -401_120][i] as number,
-  }));
+  const rows = [
+    ...quarters.map((quarter, i) => ({
+      day: `${open}-${['05', '06', '28'][i]}`,
+      description: vatReference(quarter),
+      amount: [-412_300, -386_950, -401_120][i] as number,
+    })),
+    { day: `${open}-24`, description: payrollReference(open), amount: -186_420 },
+  ].sort((a, b) => a.day.localeCompare(b.day));
   const statementId = 'fsm_fxsameway';
   const documentId = addDocument(world, `statement-tax-${open}.xml`, 'application/xml', 'upload', null);
   world.statements.push({
@@ -102,7 +113,7 @@ export function seedSameWay(world: World): void {
       currency: 'EUR',
       counterpartyName: 'Belastingdienst',
       counterpartyIban: DUTCH_TAX_OFFICE_IBANS[0] ?? null,
-      description: vatReference(r.quarter),
+      description: r.description,
       endToEndId: null,
       status: 'new',
       proposalId: null,

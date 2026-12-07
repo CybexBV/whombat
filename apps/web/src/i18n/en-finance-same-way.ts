@@ -11,6 +11,8 @@ export const EN_FINANCE_SAME_WAY = {
   'fin.sure.vpb': 'Corporate tax · {period}',
   'fin.sure.dividend.for_accountant': 'Dividend tax for my accountant · {period}',
   'fin.sure.dividend.decide_later': 'Dividend tax, decide later · {period}',
+  'fin.sure.payrollTax.for_accountant': 'Payroll tax for {period} · for my accountant to book',
+  'fin.sure.payrollTax.decide_later': 'Payroll tax for {period} · decide later',
   'fin.sure.fourWeeks': 'Period {n} {year}',
   'fin.sameWay.ask': {
     one: 'Answer the other payment from {name} the same way?',

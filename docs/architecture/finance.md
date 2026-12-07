@@ -2012,11 +2012,15 @@ checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallbac
 To do's bank line that waits as `new` with no draft and takes quick answers carries `sureAnswer` when its own words
 make the answer sure and its business can draft it now: `vat` from the tax office's reference (a period of the
 business's own that ended before the payment) or, on money in, a refund's text (“TERUGGAAF … OB.2EKWART26”, one
-quarter), each with `refund`; `payroll` with `payroll_tax` from its reference or `net_salary` from a salary word and one
-month in the text (money out, not a provider's payment), only after a payroll run and while that part can be tapped;
-`vpb` for a BV with a calendar year; and, for a BV, dividend tax from its return number (RSIN, `DIB`, the year and month;
-on either dividend tax account or in the tax office's name) as `for_accountant` or `decide_later` with the tax and
-month, drafted as “Dividend tax · 2026-05”. Income tax and Zvw are only pre-picked. Nothing is drafted until the owner
+quarter), each with `refund`; `payroll` with `payroll_tax` from its reference (its month counts once it has started by
+the payment day, as a small business pays the month's payroll tax with its salaries) or `net_salary` from a salary word
+and one month in the text (money out, not a provider's payment), only after a payroll run and while that part can be
+tapped; `vpb` for a BV with a calendar year; and, for a BV, dividend tax from its return number (RSIN, `DIB`, the year
+and month; on either dividend tax account or in the tax office's name) as `for_accountant` or `decide_later` with the
+tax and month, drafted as “Dividend tax · 2026-05”. Payroll tax the payroll answer can't take (no run in Whombat covers
+it) is, from `FINANCE_PAYROLL_TAX_SURE_MINOR` 115, the same suspense answer with `tax: 'payroll_tax'` and its period,
+drafted as “Payroll tax · 2026-06” (core's `suspenseTaxDescription`, never the reference); below that minor such a line
+gets no sure answer. Income tax and Zvw are only pre-picked. Nothing is drafted until the owner
 presses it; it sends `finance.bankAnswer` with the body the reading fills in. **The same way for the rest:**
 `finance.bankAnswer`'s own command (`booking/same-way.ts`, `withSameWayOffer`) adds `sameWay` to its reply when other
 lines of the same business may take the same answer: the same party (the counterparty IBAN, normalised; only without
@@ -4155,7 +4159,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
   From minor 100 a bank row's `sureAnswer` is its main button, named by its tax and short period (“VAT · Q2 2026”,
   “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* under ⋯ (a dividend tax answer for the
-  accountant takes the plain *To sort out with my accountant*'s place), and an answer from the row or from *Quick answer…* that comes
+  accountant, and from minor 115 payroll tax no payroll run covers, “Payroll tax for Jun 2026 · for my accountant to
+  book” or “… · decide later”, takes the plain *To sort out with my accountant*'s place and wraps its words inside the
+  action column with ⋯ beside it; the phone's card names it the same), and an answer from the row or from *Quick answer…* that comes
   back with `sameWay` asks in the row's place “Answer the other 4 from {party} the same way?” with *Yes, all 4* and *No*
   (`SameWayOffer.tsx`): *Yes* sends the offer back once to `finance.bankAnswerSame`, asks again with the box's `next`
   offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.

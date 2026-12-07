@@ -269,6 +269,7 @@ decision gets a row in the section it belongs to.
 | FIN-2710 | An owner who keeps their own books meets no accountant on the Overview, a supplier card's choice left to sort out, the VAT notes, the starting figures or the categories. (`finance.md`) |
 | FIN-2720 | “The others the same way” and To do's groups leave out a payment a receipt waiting for its card payment may be, offer and yes alike. (`finance.md`) |
 | FIN-2730 | A yearly VAT return's period package is its calendar year (`vatYear`), as its checklist counts it; a monthly return's checklist names its quarter's days. (`finance.md`) |
+| FIN-2770, FIN-2771, FIN-2772 | A payroll tax payment's month counts once started; payroll tax no payroll run covers goes to the accountant as its sure answer (from minor 115). (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |

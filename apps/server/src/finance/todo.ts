@@ -137,6 +137,7 @@ import {
   readsFinanceOnePaymentRow,
   readsFinancePaymentPairs,
   readsFinancePaymentRules,
+  readsFinancePayrollTaxSure,
   readsFinancePaysItem,
   readsFinanceRatesBeforeStart,
   readsFinanceReceipts,
@@ -1306,6 +1307,11 @@ async function fill(
           ctx.today,
         )
       : new Map<string, FinanceSureAnswer>();
+  // An older app reads only dividend tax as the accountant's sure answer: payroll tax gets none there.
+  if (!readsFinancePayrollTaxSure(protocolMinor)) {
+    for (const [id, sure] of sureAnswers)
+      if ('tax' in sure && sure.tax === 'payroll_tax') sureAnswers.delete(id);
+  }
   // What Whombat knows of a waiting payment's party (its last answer, a rule's, a likely invoice), for its row.
   const paymentHintOf = readsFinancePaymentRules(protocolMinor)
     ? await paymentHints(

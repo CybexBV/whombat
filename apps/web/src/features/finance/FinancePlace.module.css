@@ -402,6 +402,12 @@ a.todoTitle:focus-visible {
   max-width: 100%;
 }
 
+/* A long one-tap answer keeps ⋯ beside it: it takes what the column leaves and wraps its words there. */
+.todoActs > .todoBtnBeside {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 /* Invoices dated before a business's first day: one grouped block per business with its list underneath. */
 .beforeStartGroup + .beforeStartGroup {
   border-top: 1px solid var(--line);

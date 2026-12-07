@@ -76,7 +76,10 @@ export function sureAnswerLabel(sure: FinanceSureAnswer, words: SureWords): stri
       return t('fin.sure.vpb', { period: sure.fiscalYear.from.slice(0, 4) });
     case 'for_accountant':
     case 'decide_later':
-      return t(`fin.sure.dividend.${sure.answer}`, { period: surePeriod(sure.period, words) });
+      // A tax the accountant books: dividend tax, or payroll tax no payroll run covers.
+      return t(`fin.sure.${sure.tax === 'payroll_tax' ? 'payrollTax' : 'dividend'}.${sure.answer}`, {
+        period: surePeriod(sure.period, words),
+      });
   }
 }
 
