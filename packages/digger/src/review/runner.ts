@@ -83,7 +83,8 @@ export interface ReviewBudgetOptions {
   /** Maximum model calls in one review pass (default 16). */
   maxIterations?: number;
   /**
-   * Explicit aggregate input-token budget across all model calls in the review.
+   * Explicit aggregate budget of uncached input tokens across all model calls in the review (cache reads and writes
+   * don't count, as in Hermes).
    * Values `<= 0` disable the input-token cap; omitted derives `min(600_000, floor(contextWindow * 0.75))`
    * from `contextWindow`, else from the review model's known window, else falls back to `120_000`.
    */
@@ -144,9 +145,9 @@ const UNATTENDED_MEMORY_DELETE_ERROR =
   "Background review may not delete memory entries ('patch'/'remove', including in a batch); 'add' is still available.";
 
 /**
- * Resolves Hermes's aggregate input-token budget for one review pass (`null` = disabled): 75% of the
- * context window, at most 600k, so a long chat leaves room to list, read and save a skill. Without a given
- * window the review model's known window is used; an unknown model keeps the cautious 120k.
+ * Resolves Hermes's aggregate budget of uncached input tokens for one review pass (`null` = disabled): 75% of the
+ * context window, at most 600k. Without a given window the review model's known window is used; an unknown model
+ * keeps the cautious 120k.
  */
 export function resolveReviewInputTokenBudget(
   options: ReviewBudgetOptions & { model?: string } = {},
@@ -574,7 +575,9 @@ export async function runPostTurnReview(options: RunPostTurnReviewOptions): Prom
         cacheWriteTokens: result.usage.cacheWriteTokens,
         ...(typeof result.usage.costUsd === 'number' ? { costUsd: result.usage.costUsd } : {}),
       });
-      totalInputTokens += result.usage.inputTokens;
+      // Only input the model hadn't cached counts, as in Hermes: replaying a long chat from the cache would
+      // otherwise use the whole budget on the first call and leave the review no room to save anything.
+      totalInputTokens += result.usage.uncachedInputTokens;
       lastText = result.text;
 
       messages.push(result.message);

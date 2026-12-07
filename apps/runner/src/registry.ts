@@ -416,7 +416,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       const engineFiles = diggerOptions.connect
         ? []
         : cfg?.bundled
-          ? [cfg.entry]
+          ? (cfg.engineFiles ?? [cfg.entry])
           : [...new Set([...(cfg ? [cfg.entry] : []), ...defaultDiggerEngineFiles({ env })])];
       const requireClaude = !diggerOptions.connect && !isScriptedHermes(hermes.version);
       const readiness = await checkDiggerReadiness({
