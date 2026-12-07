@@ -4510,8 +4510,8 @@ or `not_invoice`, at the dossier's version read first), a group (`finance.dossie
 (`finance.supplierChoice`, its hint saying where a suggestion comes from, `suggestedFrom`), “How was it paid?”
 (`finance.itemAnswer`, with `itemAnswerChoices`' answers and order from `@whombat/client/finance/review`, the web's
 too: *Business card* first from minor 108, what the owner already said first of all), a business's receipts at once on
-a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash* through `finance.itemAnswers` for
-every receipt the card lists, with its item and open amount, `receiptGroupItems`; the first three by name and “and {n}
+a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash*, alike as on the web's card, through
+`finance.itemAnswers` for every receipt the card lists, with its item and open amount, `receiptGroupItems`; the first three by name and “and {n}
 more” opening the rest, so every receipt the answer sends can be seen first; *My own money* off while one can't
 take it; leaving some out opens To do on the web), a party's waiting payments at once on a box from minor 107
 (`paymentGroups`: the party, a card payment's by its shop and place, how many, the total, the days they span, the

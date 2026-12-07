@@ -594,8 +594,9 @@ const LISTED = 3;
 
 /**
  * A business's receipts that ask how they were paid, answered all at once as the web's card answers them: *Business
- * card*, *My own money* or *Cash* for every receipt it lists, each with its item and open amount. *My own money* stays
- * off while one of them can't take it. Leaving some out is the web's: the card says so and opens it there.
+ * card*, *My own money* or *Cash*, all three alike, for every receipt it lists, each with its item and open amount. *My
+ * own money* stays off while one of them can't take it. Leaving some out is the web's: the card says so and opens it
+ * there.
  */
 function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, several: boolean): QuestionCard {
   const { t, tp } = mobileTranslator(input.locale);
@@ -609,7 +610,8 @@ function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, seve
     id: `items:${to}`,
     label,
     answer: { kind: 'items', body: { answer: to, items } },
-    main: to === 'card',
+    // None is advice: the bank shows no payment of them, and the web's card gives the three one look.
+    main: false,
     ...(to === 'own_money' && blocked ? { disabled: true } : {}),
   });
   const shown = receipts.slice(0, LISTED);

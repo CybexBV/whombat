@@ -233,7 +233,8 @@ describe('the phone’s Finance questions', () => {
     const group = input.receiptGroups?.[0] as FinanceReceiptGroup;
     expect(card?.title).toBe(tp('finance.rg.title', 4));
     expect(card?.answers.map((a) => a.id)).toEqual(['items:card', 'items:own_money', 'items:cash']);
-    expect(card?.answers[0]?.main).toBe(true);
+    // The three look alike, as on the web's card: the bank shows no payment, so none of them is advice.
+    expect(card?.answers.filter((a) => a.main)).toEqual([]);
     // Every receipt it stands for, each with its item and the open amount shown.
     expect(card?.answers[1]?.answer).toEqual({
       kind: 'items',
