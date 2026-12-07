@@ -2,8 +2,8 @@
  * A change to what the assistant may do, as its card shows it (docs/decisions/assistant-settings.md): the person reads
  * exactly which permission moves from what to what, in the words of What the assistant may do (“Send email for you: Ask
  * me first → Go ahead”), never the op's JSON. The op takes its keys as a whole set, so the assistant names only those
- * that change: the card keeps just those, and they are put onto the keys it holds when the change runs, so a key the
- * person changed while the card waited stays as they set it.
+ * that change: the card keeps just those, each as it shows it, and they replace those keys on the ones it holds when the
+ * change runs, so a key the person changed while the card waited stays as they set it.
  */
 import {
   clampGrants,
@@ -85,17 +85,22 @@ function diffLines(
   return lines;
 }
 
-/** The assistant's keys as they are now, with the ones `given` names put on top: what the op is sent. */
+/**
+ * The assistant's keys as they are now, with the ones `given` names put on top: what the op is sent. Asked for, a key
+ * named by its tier alone keeps where it holds now (`inherit`); when the yes runs, each named key is exactly what its
+ * card showed, where it holds included.
+ */
 async function mergedOntoHeld(
   db: Db,
   agentId: string,
   given: readonly GrantIn[],
+  inherit: boolean,
 ): Promise<{ held: Grant[]; merged: GrantIn[] }> {
   const held: Grant[] = await loadGrants(db, agentId, { asStored: true });
   const merged = new Map<string, GrantIn>(
     held.map((g) => [g.keyId, { keyId: g.keyId, tier: g.tier, ...(g.scope ? { scope: g.scope } : {}) }]),
   );
-  for (const g of given) merged.set(g.keyId, { ...merged.get(g.keyId), ...g });
+  for (const g of given) merged.set(g.keyId, inherit ? { ...merged.get(g.keyId), ...g } : g);
   return { held, merged: [...merged.values()] };
 }
 
@@ -107,7 +112,7 @@ export async function inputWhenRun(db: Db, agentId: string, op: string, input: u
   if (op !== 'agent.setKeys' || !input || typeof input !== 'object') return input;
   const given = grantsOf(input as Record<string, unknown>);
   if (!given) return input;
-  const { merged } = await mergedOntoHeld(db, agentId, given);
+  const { merged } = await mergedOntoHeld(db, agentId, given, false);
   const body = { ...((input as { body?: Record<string, unknown> }).body ?? {}), grants: merged };
   return { ...(input as Record<string, unknown>), body };
 }
@@ -118,7 +123,13 @@ export const PERMISSION_TEXT = {
   tooMany: (most: number) =>
     `That changes more than ${most} keys at once, more than one card shows. Ask for at most ${most} at a time.`,
   noAutomation: 'There is no such automation here. Read automations.list for its id.',
+  twice: 'Name each key once. No card was posted.',
 } as const;
+
+/** Whether a key is named twice: the card would show one and the op could keep the other. */
+function named(grants: readonly { keyId: string }[]): boolean {
+  return new Set(grants.map((g) => g.keyId)).size !== grants.length;
+}
 
 type Change = { input: Record<string, unknown>; lines: string[] } | { refused: string } | null;
 
@@ -148,7 +159,8 @@ export async function permissionChange(
   if (op === 'agent.setKeys') {
     const given = grantsOf(input);
     if (!given) return null;
-    const { held, merged } = await mergedOntoHeld(db, args.agentId, given);
+    if (named(given)) return { refused: PERMISSION_TEXT.twice };
+    const { held, merged } = await mergedOntoHeld(db, args.agentId, given, true);
     const before = new Map<string, Held>(held.map((g) => [g.keyId, g]));
     // As it is stored: a key that can't go above Ask me first shows Ask me first.
     const after = new Map<string, Held>(
@@ -157,14 +169,18 @@ export async function permissionChange(
     const lines = diffLines(before, after, locale);
     if (!lines.length) return { refused: PERMISSION_TEXT.nothing };
     if (lines.length > LINES_MAX) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX) };
-    // Only the keys the card shows are kept: one named as it is now would be put back on the yes, though the person
-    // changed it while the card waited and the card never said so.
+    // Only the keys the card shows are kept, each exactly as it shows it (its tier and where it holds): one named as it
+    // is now would be put back on the yes though the person changed it while the card waited, and one named by its tier
+    // alone would take wherever it holds by then.
     const unset: Held = { tier: 'cannot' };
-    const moved = [...new Map(given.map((g) => [g.keyId, g])).values()].filter((g) => {
+    const moved: GrantIn[] = [];
+    for (const g of given) {
       const was = before.get(g.keyId) ?? unset;
       const now = after.get(g.keyId) ?? unset;
-      return isKeyId(g.keyId) && (was.tier !== now.tier || scopeKey(was.scope) !== scopeKey(now.scope));
-    });
+      if (!isKeyId(g.keyId) || (was.tier === now.tier && scopeKey(was.scope) === scopeKey(now.scope)))
+        continue;
+      moved.push({ keyId: g.keyId, tier: now.tier, ...(scopeKey(now.scope) ? { scope: now.scope } : {}) });
+    }
     const body = { ...(input.body as Record<string, unknown>), grants: moved };
     return { input: { ...input, body }, lines };
   }
@@ -173,6 +189,7 @@ export async function permissionChange(
     // going to Just watch. Its keys hold where `repos` and `connections` say, as the op reads them.
     const given = (input.body as { grants?: unknown } | undefined)?.grants;
     if (!Array.isArray(given) || !params.id) return null;
+    if (named(given as { keyId: string }[])) return { refused: PERMISSION_TEXT.twice };
     const [row] = await db
       .select({ name: automations.name, principalId: automations.principalId })
       .from(automations)

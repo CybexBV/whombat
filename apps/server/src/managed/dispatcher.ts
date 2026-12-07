@@ -44,6 +44,7 @@ import { type BurrowAccess, burrowAccess, type RequestAuth } from '../auth/reque
 import { answerFor, readsThingAutomations } from '../automations/older-apps';
 import { BACKUP_PLACE_HANDLERS } from '../backup-places/ops';
 import { type CommandScope, CommandStopped, type EffectEnd, runInCommandScope } from '../commit/scope';
+import { ConnectionChangedError } from '../connections/call-target';
 import type { Tx } from '../db/client';
 import { binarySchema } from '../db/migrate';
 import { DESK_SESSION_HANDLERS } from '../desk/ops';
@@ -631,6 +632,8 @@ export function errorAnswer(err: unknown, services: Services): ErrorAnswer {
       ...(body.fields ? { fields: body.fields } : {}),
     });
   }
+  // A connection replaced while the request ran sent nothing: the caller hears that, not that something broke.
+  if (err instanceof ConnectionChangedError) return errorOf('conflict', err.message);
   if (err instanceof DeadlineExceeded)
     return errorOf('deadline_exceeded', 'The deadline passed before it was accepted. Nothing was done.');
   if (err instanceof CancelledBeforeAccept)

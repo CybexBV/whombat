@@ -308,6 +308,12 @@ describe('the assistant’s settings tools', () => {
     }));
     const many = await settingsChangeTool(ctx(), { op: 'agent.setKeys', input: { body: { grants: seven } } });
     expect(many).toMatchObject({ status: 'failed', reason: 'invalid' });
+    // Nor for a key named twice: the card would show one of them.
+    const twice = await settingsChangeTool(ctx(), {
+      op: 'agent.setKeys',
+      input: { body: { grants: [seven[0], { ...seven[0], tier: 'cannot' }] } },
+    });
+    expect(twice).toMatchObject({ status: 'failed', reason: 'invalid' });
   });
 
   it('lets the person type a key on its card: the assistant never holds it, and their press runs it once', async () => {

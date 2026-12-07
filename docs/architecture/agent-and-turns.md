@@ -117,7 +117,7 @@ Automations. Code finds it by kind
   (`check`, `looksAgain`: whether Claude and ChatGPT are ready, a connection, a plan's usage, the web search key) is a
   read: it runs at once with no card, whatever the key says. A change to what the agent may do (its keys, a
   connection tool's choice) always asks, and its card says each key's old and new choice in the person's words; the
-  keys it names are put onto the ones it holds when it runs (`settings/permission.ts`). A setting with a secret
+  keys it names, exactly as the card shows them, replace those it holds when it runs (`settings/permission.ts`). A setting with a secret
   (`typed`: a Wi-Fi password, an API key, a screen's code) posts a card instead (`settings/typed.ts`,
   `ask_typed_setting`): a form of just those parts, whose press `guides.act` turns into the op, run once as the person
   with what they typed (`typedByPerson`); the values go nowhere else, the card is never posted in a channel, and the agent is woken

@@ -54,6 +54,7 @@ import {
   removeSyncedEntries,
 } from '../vault/onepassword/commands';
 import { ONEPASSWORD_CONNECTION_EXISTS, onePasswordConnectionOf } from '../vault/onepassword/store';
+import { requireBoundTo } from './bound-targets';
 import { connectionError } from './errors';
 import { automaticLabel } from './labels';
 import { emitConnectionLifecycle } from './lifecycle';
@@ -245,6 +246,9 @@ export const changeConnection = defineCommand({
   async apply(tx, ctx, input) {
     requirePerson(ctx);
     const before = await lockedRow(tx, ctx.burrow.id, input.connectionId);
+    // Checked again on the locked row: a token typed for where the card said doesn't land on a connection replaced
+    // while it was being checked.
+    requireBoundTo(before);
     const set: ConnectionChanges = { ...input.set };
     if (before.catalogId === UPTIME_ID && input.what.includes('fields')) {
       // The previous target's result and confirmation counts say nothing about the saved check.

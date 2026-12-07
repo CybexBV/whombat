@@ -371,20 +371,24 @@ export async function answerTypedSetting(
     };
   const run = () =>
     dispatcher.runForAssistant(account, place.agent.id, ask.op, input, { typedByPerson: true });
+  const movedMeanwhile = async (): Promise<SavedSetting> => ({
+    outcome: 'failed',
+    refusal: tServer(locale, 'settings.typed.moved', {
+      name: (await changedSince(services, ask.bound ?? {})) ?? '',
+    }),
+    label: tServer(locale, 'settings.typed.failed'),
+  });
   let answer: Awaited<ReturnType<typeof run>>;
   try {
     // Bound to where the card said: a connection that moves while it runs refuses to take what was typed.
     answer = ask.bound ? (await signingOnlyAs(ask.bound, run)).value : await run();
   } catch (err) {
     if (!(err instanceof ConnectionChangedError)) throw err;
-    return {
-      outcome: 'failed',
-      refusal: tServer(locale, 'settings.typed.moved', {
-        name: (await changedSince(services, ask.bound ?? {})) ?? '',
-      }),
-      label: tServer(locale, 'settings.typed.failed'),
-    };
+    return movedMeanwhile();
   }
+  // The op said no because the connection moved while it ran (it answers as a conflict): say that, as before it ran.
+  if (answer.type === 'error' && ask.bound && (await changedSince(services, ask.bound)))
+    return movedMeanwhile();
   if (answer.type !== 'error') {
     const went = howItWent(answer.type === 'result' ? answer.output : null);
     if (went === 'wrong')

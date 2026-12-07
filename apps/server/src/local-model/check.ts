@@ -281,7 +281,25 @@ export async function testLocalModel(services: Services, target: LocalModelTarge
       completion = { kind: 'failed', detail: outboundErrorOf(err).message };
     }
   }
-  return localModelCheckOf(target.model, listing, completion, services.clock().toISOString());
+  return withoutKey(
+    localModelCheckOf(target.model, listing, completion, services.clock().toISOString()),
+    target.apiKey,
+  );
+}
+
+/**
+ * The check with the key nowhere in it: the server's words and its model list may say back the key it was sent, and the
+ * check is kept and shown (to the assistant too, when the person typed the key on its card). A key too short to cut out
+ * of a sentence takes the sentence with it.
+ */
+export function withoutKey(check: LocalModelCheck, key: string | null): LocalModelCheck {
+  if (!key) return check;
+  const detail = check.detail?.includes(key)
+    ? key.length >= 4
+      ? check.detail.split(key).join('…')
+      : null
+    : check.detail;
+  return { ...check, models: check.models.filter((m) => !m.includes(key)), detail };
 }
 
 /**
