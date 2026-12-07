@@ -27,7 +27,8 @@
   bill arrives), what is coming in and how far each business is complete, with Why? explaining the sum. It names a
   business or account without bank statements that isn't counted yet, and shows the balance's date when it's old.
 - Reports opens in four views, with a checklist of what's left before your return (Ready for your accountant, or
-  Ready to file when you keep the books yourself) and a visible Download package button; it also says how many
+  Ready to file when you keep the books yourself) and a visible Download package button that covers the return's own
+  days (January to December for a yearly return); it also says how many
   bookings' VAT is only a guess, for your accountant to check or, when you keep the books yourself, for you.
 - A business whose books start partway through a VAT quarter can mark that quarter filed; Whombat no longer asks for
   bank statements from before its books began.
