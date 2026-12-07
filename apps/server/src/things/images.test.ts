@@ -10,6 +10,7 @@ import { KeyCustody } from '../keys/custody';
 import { OutboundError } from '../lib/outbound';
 import type { Services } from '../services';
 import {
+  fromPicnic,
   fromTmdb,
   IMAGE_LARGE_EDGE,
   IMAGE_MAX_EDGE,
@@ -19,6 +20,9 @@ import {
   largeImageRef,
   type Picture,
   PictureCache,
+  picnicImagePath,
+  picnicImageRef,
+  picnicProductImage,
   pictureFor,
   readImageRef,
   refExpiry,
@@ -140,6 +144,30 @@ describe('refs (SD-S03)', () => {
     expect(thingImage(ref, 'x'.repeat(200), 'poster')).toMatchObject({ ref, shape: 'poster' });
     expect(thingImage(ref, 'x'.repeat(200), 'poster')?.alt).toHaveLength(120);
   });
+
+  it('signs Picnic product and recipe image paths and rejects arbitrary paths', () => {
+    expect(picnicImagePath('abc123_DEF-456', 'medium')).toBe('/abc123_DEF-456/medium.png');
+    expect(picnicImagePath('recipes/abc123', 'small')).toBe('/recipes/abc123/small.png');
+    expect(picnicImagePath('../secret', 'medium')).toBe('');
+    expect(picnicImagePath('https://evil.example/a', 'medium')).toBe('');
+    expect(imagePathProblem('p', '/abc123/medium.png')).toBeNull();
+    expect(imagePathProblem('p', '/recipes/abc123/large.png')).toBeNull();
+    expect(imagePathProblem('p', '/abc123/huge.png')).not.toBeNull();
+    expect(imagePathProblem('p', '/a/b/c/medium.png')).not.toBeNull();
+
+    const ref = picnicImageRef(ctx, 'abc123def456', 'medium');
+    expect(readImageRef(custody, ref, now)).toMatchObject({
+      c: row.id,
+      s: 'p',
+      p: '/abc123def456/medium.png',
+    });
+    expect(picnicProductImage(ctx, 'abc123def456', 'Halfvolle melk')).toEqual({
+      ref,
+      alt: 'Halfvolle melk',
+      shape: 'square',
+    });
+    expect(picnicProductImage(ctx, null, 'No image')).toBeUndefined();
+  });
 });
 
 describe('what is served (SD-S03)', () => {
@@ -232,6 +260,18 @@ describe('what is served (SD-S03)', () => {
       fromTmdb('/poster.jpg', { resolve: async () => [{ address: '10.0.0.7', family: 4 }] }),
     ).rejects.toBeInstanceOf(OutboundError);
     expect(await fromTmdb('/../x.jpg')).toBeNull();
+  });
+
+  it('fetches Picnic product images only for Picnic connections on public addresses', async () => {
+    const picnicRow = { catalogId: 'picnic', fields: { country: 'nl' } };
+    const otherRow = { catalogId: 'plex', fields: {} };
+    expect(await fromPicnic(otherRow, '/abc123/medium.png')).toBeNull();
+    expect(await fromPicnic(picnicRow, '/../x.png')).toBeNull();
+    await expect(
+      fromPicnic(picnicRow, '/abc123/medium.png', {
+        resolve: async () => [{ address: '10.0.0.7', family: 4 }],
+      }),
+    ).rejects.toBeInstanceOf(OutboundError);
   });
 });
 

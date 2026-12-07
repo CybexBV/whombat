@@ -245,6 +245,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * its month, and `own_transfer`; the same as `sure` on what Whombat booked by itself. Below it To do leaves them out and
  * a booking lists without `sure`.
  *
+ * Minor 119 (`PICNIC_CARDS_MINOR`) adds interactive Picnic product cards in Chat (`GuideOption.image`/`right`,
+ * `GuideChoicesBlock.defaultSelected`, `GuideCard.picnicCart`, up to 16 options) and signed Picnic product photos.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -283,8 +286,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 116 adds the tax payments Finance books by itself on their sure answer (`FINANCE_SURE_TAXES_MINOR`).
 // Minor 117 adds Picnic (Beta) and account+2FA Sign in again on `connections.setSecret` (`PICNIC_MINOR`).
 // Minor 118 adds net salaries for the accountant and own transfers as sure answers (`FINANCE_SALARY_TRANSFER_SURE_MINOR`).
+// Minor 119 adds interactive Picnic product cards with product photos in Chat (`PICNIC_CARDS_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 118 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 119 };
 
 /**
  * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
@@ -317,6 +321,12 @@ export const FINANCE_SURE_TAXES_MINOR = 116;
  * password+2FA connections like Picnic can sign in again in place.
  */
 export const PICNIC_MINOR = 117;
+
+/**
+ * Session protocol minor (major 5) for interactive Picnic product cards in Chat (`GuideOption.image`/`right`,
+ * `GuideChoicesBlock.defaultSelected`, `GuideCard.picnicCart`, up to 16 choices) and signed Picnic product thumbnails.
+ */
+export const PICNIC_CARDS_MINOR = 119;
 
 /**
  * Session protocol minor (major 5) whose apps read two more sure answers, which Whombat also books by itself: a net

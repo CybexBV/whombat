@@ -100,6 +100,24 @@ describe('guide card view', () => {
     expect(toggleOption([], 'a')).toEqual(['a']);
     expect(toggleOption(['a', 'b'], 'a')).toEqual(['b']);
   });
+
+  it('shows a locked Picnic product card summary directly without a “You chose” prefix', () => {
+    const v = guideView(
+      card({
+        guide: 'picnic',
+        step: null,
+        state: 'done',
+        answer: {
+          actionId: 'items',
+          optionIds: ['p0', 'p1'],
+          label: 'Added 4 items · Cart €17.14 (saved €17.14)',
+          at: AT,
+        },
+      }),
+    );
+    expect(v.label).toBe('PICNIC');
+    expect(v.answer).toBe('Added 4 items · Cart €17.14 (saved €17.14)');
+  });
 });
 
 describe('guide form', () => {

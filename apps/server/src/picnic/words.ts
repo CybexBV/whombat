@@ -24,6 +24,10 @@ export const PICNIC_CALL_WORDS: CallWords = {
         return args.action === 'remove'
           ? 'remove a recipe from your Picnic cart'
           : 'add a recipe’s ingredients to your Picnic cart';
+      case 'picnic_recipe_create':
+        return typeof args.name === 'string' && args.name.trim()
+          ? `save the recipe “${args.name.trim()}” in Picnic`
+          : 'save a new recipe in Picnic';
       default:
         return null;
     }
@@ -43,6 +47,10 @@ export const PICNIC_CALL_WORDS: CallWords = {
         return args.action === 'remove'
           ? 'Removed the recipe from your Picnic cart.'
           : 'Added the recipe’s ingredients to your Picnic cart.';
+      case 'picnic_recipe_create':
+        return typeof args.name === 'string' && args.name.trim()
+          ? `Saved “${args.name.trim()}” to your Picnic recipes.`
+          : 'Saved the recipe to Picnic.';
       default:
         return null;
     }

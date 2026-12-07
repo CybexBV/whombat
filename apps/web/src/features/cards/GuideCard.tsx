@@ -1,3 +1,4 @@
+import { BrandMark } from '@whombat/brand/react';
 import { type GuideActInput, vaultAskOf } from '@whombat/client';
 import { useTheAgent } from '@whombat/client/react';
 import {
@@ -22,6 +23,7 @@ import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
 import { liveT, liveText } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
+import { Picture } from '../things/dashboard/Picture';
 import styles from './Card.module.css';
 import guide from './GuideCard.module.css';
 import { GuideConnect } from './GuideConnect';
@@ -45,10 +47,10 @@ export interface GuideCardProps {
   navigate?: (url: string) => void;
 }
 
-/** “You chose Google” for a choice, the server's words (“Client ID 1234567890ab… saved”) for anything else. */
-export function guideAnswerText(card: Pick<GuideCardData, 'state' | 'answer'>): string | null {
+/** “You chose Google” for a choice, the server's words (“Client ID 1234567890ab… saved” / Picnic cart summary) for anything else. */
+export function guideAnswerText(card: Pick<GuideCardData, 'guide' | 'state' | 'answer'>): string | null {
   if (card.answer)
-    return card.answer.optionIds
+    return card.answer.optionIds && card.guide !== 'picnic'
       ? liveT('actionText.guide.chose', { choice: card.answer.label })
       : card.answer.label;
   if (card.state === 'expired') return liveT('actionText.guide.expired');
@@ -114,7 +116,10 @@ export function GuideCard({
       data-guide={card.guide}
     >
       <div className={styles.header}>
-        <span className={styles.label}>{guideCardLabel(card)}</span>
+        <span className={guide.brandLabel}>
+          {card.guide === 'picnic' ? <BrandMark mark="picnic" size={16} /> : null}
+          <span className={styles.label}>{guideCardLabel(card)}</span>
+        </span>
       </div>
       <h3 className={cx(styles.title, guide.title)} id={titleId}>
         {card.title}
@@ -221,11 +226,16 @@ function submitForm(
 
 /* Choices ---------------------------------------------------------------------------------------------------- */
 
-function ChoicesBlock({ block, card, open, busy, onAct }: BlockProps & { block: GuideChoicesBlock }) {
-  const [ticked, setTicked] = useState<string[]>([]);
+function ChoicesBlock({ burrow, block, card, open, busy, onAct }: BlockProps & { block: GuideChoicesBlock }) {
+  const { t } = useWebI18n();
+  const selectableIds = block.options.filter((o) => !o.disabled).map((o) => o.id);
+  const [ticked, setTicked] = useState<string[]>(() =>
+    (block.defaultSelected ?? []).filter((id) => selectableIds.includes(id)),
+  );
   const answered = card.answer?.actionId === block.id ? (card.answer.optionIds ?? []) : [];
   const multi = block.mode === 'multi';
   const badgeIds = useId();
+  const allSelected = selectableIds.length > 0 && ticked.length === selectableIds.length;
 
   if (!open) {
     return (
@@ -233,8 +243,14 @@ function ChoicesBlock({ block, card, open, busy, onAct }: BlockProps & { block: 
         {block.options.map((o) => {
           const chosen = answered.includes(o.id);
           return (
-            <li key={o.id} className={guide.option} data-locked data-selected={chosen || undefined}>
-              <OptionFace option={o} selected={chosen} />
+            <li
+              key={o.id}
+              className={guide.option}
+              data-locked
+              data-multi={multi || undefined}
+              data-selected={chosen || undefined}
+            >
+              <OptionFace burrow={burrow} option={o} multi={multi} locked selected={chosen} />
               {chosen ? <span className={styles.srOnly}> (your choice)</span> : null}
             </li>
           );
@@ -244,6 +260,9 @@ function ChoicesBlock({ block, card, open, busy, onAct }: BlockProps & { block: 
   }
 
   const act = (optionIds: string[]) => void onAct?.({ actionId: block.id, optionIds });
+  const baseSubmit = block.submitLabel ?? 'Continue';
+  const submitText =
+    multi && ticked.length > 0 && block.options.length > 1 ? `${baseSubmit} (${ticked.length})` : baseSubmit;
   return (
     <div className={guide.choicesBlock}>
       {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not a fieldset of inputs */}
@@ -258,19 +277,27 @@ function ChoicesBlock({ block, card, open, busy, onAct }: BlockProps & { block: 
               className={guide.option}
               disabled={o.disabled || busy}
               data-unavailable={o.disabled || undefined}
+              data-multi={multi || undefined}
               data-selected={selected || undefined}
               aria-pressed={multi ? selected : undefined}
               aria-describedby={badgeId}
               onClick={() => {
                 if (!multi) return act([o.id]);
-                setTicked((t) =>
-                  t.includes(o.id)
-                    ? t.filter((id) => id !== o.id)
-                    : block.options.filter((x) => x.id === o.id || t.includes(x.id)).map((x) => x.id),
+                setTicked((current) =>
+                  current.includes(o.id)
+                    ? current.filter((id) => id !== o.id)
+                    : block.options.filter((x) => x.id === o.id || current.includes(x.id)).map((x) => x.id),
                 );
               }}
             >
-              <OptionFace option={o} selected={selected} badgeId={badgeId} />
+              <OptionFace
+                burrow={burrow}
+                option={o}
+                multi={multi}
+                locked={false}
+                selected={selected}
+                badgeId={badgeId}
+              />
             </button>
           );
         })}
@@ -283,8 +310,18 @@ function ChoicesBlock({ block, card, open, busy, onAct }: BlockProps & { block: 
             disabled={busy || ticked.length === 0}
             onClick={() => act(ticked)}
           >
-            {block.submitLabel ?? 'Continue'}
+            {submitText}
           </Button>
+          {selectableIds.length >= 3 ? (
+            <Button
+              variant="ghost"
+              size="lg"
+              disabled={busy}
+              onClick={() => setTicked(allSelected ? [] : selectableIds)}
+            >
+              {allSelected ? t('actionText.guide.clear') : t('actionText.guide.selectAll')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -292,36 +329,69 @@ function ChoicesBlock({ block, card, open, busy, onAct }: BlockProps & { block: 
 }
 
 function OptionFace({
+  burrow,
   option,
+  multi,
+  locked,
   selected,
   badgeId,
 }: {
+  burrow: string;
   option: GuideChoicesBlock['options'][number];
+  multi: boolean;
+  locked: boolean;
   selected: boolean;
   badgeId?: string;
 }) {
   return (
     <>
-      {option.icon ? (
+      {option.image ? (
+        <span className={guide.optionThumb}>
+          <Picture
+            burrow={burrow}
+            thing={option.image.thing}
+            image={{ ref: option.image.ref, alt: option.image.alt, shape: 'square' }}
+            shape="square"
+            title={option.title}
+            className={guide.optionThumbPic}
+          />
+        </span>
+      ) : option.icon ? (
         <span className={guide.optionIcon}>
           <GuideIconView icon={option.icon} />
         </span>
       ) : null}
       <span className={guide.optionText}>
-        <span className={guide.optionTitle}>
-          {option.title}
-          {option.badge ? (
-            <span id={badgeId} className={cx(guide.badge, TONE_CLASS[option.badge.tone])}>
-              {option.badge.label}
+        {option.right ? (
+          <>
+            <span className={guide.optionTitle}>{option.title}</span>
+            <span className={guide.optionMeta}>
+              <span className={guide.optionRight}>{option.right}</span>
+              {option.badge ? (
+                <span id={badgeId} className={cx(guide.badge, TONE_CLASS[option.badge.tone])}>
+                  {option.badge.label}
+                </span>
+              ) : null}
             </span>
-          ) : null}
-        </span>
+          </>
+        ) : (
+          <span className={guide.optionTitle}>
+            {option.title}
+            {option.badge ? (
+              <span id={badgeId} className={cx(guide.badge, TONE_CLASS[option.badge.tone])}>
+                {option.badge.label}
+              </span>
+            ) : null}
+          </span>
+        )}
         {option.description ? <span className={guide.optionDescription}>{option.description}</span> : null}
       </span>
       {selected ? (
         <span className={guide.check} aria-hidden="true">
           <Icon name="can" size={12} />
         </span>
+      ) : multi && !locked ? (
+        <span className={guide.uncheck} aria-hidden="true" />
       ) : null}
     </>
   );

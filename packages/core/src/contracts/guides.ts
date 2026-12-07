@@ -23,7 +23,7 @@ export const GuideActBody = z.object({
   /** A button's `id`, or a `choices` / `form` block's `id`. */
   actionId: GuideElementId,
   /** The chosen options of a `choices` block (one for `single`). */
-  optionIds: z.array(GuideElementId).min(1).max(8).optional(),
+  optionIds: z.array(GuideElementId).min(1).max(16).optional(),
   /** A `form` block's values by field id (as typed; not trimmed). Omitted optional fields may be left out. */
   values: z
     .record(GuideElementId, z.string().max(GUIDE_VALUE_MAX))
