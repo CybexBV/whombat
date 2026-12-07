@@ -41,7 +41,7 @@ describe('a booked invoice whose payment isn’t in the statements', () => {
     const { calls } = open(ITEM_UNPAID.key);
     const standing = await standingOf('how_paid');
     expect(standing.textContent).toContain(ITEM_UNPAID.shop);
-    expect(standing.textContent).toContain('32.15');
+    expect(standing.textContent).toContain('41.50');
     // The fixture's statements end on the 10th of last month.
     const today = new Date().toISOString().slice(0, 10);
     const lastMonth = addMonths(monthOf(today), -1);

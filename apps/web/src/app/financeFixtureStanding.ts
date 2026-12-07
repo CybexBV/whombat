@@ -18,7 +18,7 @@ import { fixtureItemAsks, ITEM_PAID } from './financeFixtureItemPayment';
 import { addDossier, dayOf, TRADE, type World } from './financeFixtureWorld';
 
 /** The hosting company's invoice, made up: booked last month, its payment nowhere in the statements. */
-export const ITEM_UNPAID = { key: 'hostunpaid', shop: 'Voorbeeld Hosting B.V.', no: 'VH-31207', gross: 3215 };
+export const ITEM_UNPAID = { key: 'hostunpaid', shop: 'Voorbeeld Hosting B.V.', no: 'VH-31207', gross: 4150 };
 
 /** Adds the hosting company's booked invoice. */
 export function seedUnpaidItem(world: World, now: number): void {

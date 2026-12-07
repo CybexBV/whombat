@@ -8,7 +8,7 @@ import {
   standingWords,
 } from './standing';
 
-const BIZ = 'Cybex BV';
+const BIZ = 'Voorbeeld B.V.';
 
 const facts = (over: Partial<StandingFacts> = {}): StandingFacts => ({
   status: 'booked',
@@ -26,11 +26,11 @@ const ask = (over: Partial<FinanceItemAsk> = {}): FinanceItemAsk => ({
   itemRef: 'cp_0001:2027-0412',
   dossierId: 'fds_0000000000000000000001',
   documentKind: 'purchase_invoice',
-  counterpartyName: 'Hetzner',
+  counterpartyName: 'Voorbeeld Hosting',
   invoiceNumber: '2027-0412',
   documentDate: '2026-07-20',
   dueDate: null,
-  open: 3215,
+  open: 4150,
   currency: 'EUR',
   ownMoney: { role: 'current_account', accountCode: '1700', accountName: 'Current account' },
   ownMoneyBlocked: null,
@@ -45,7 +45,7 @@ const ask = (over: Partial<FinanceItemAsk> = {}): FinanceItemAsk => ({
 
 const item = (over: Partial<FinanceDossierItem> = {}): FinanceDossierItem => ({
   side: 'payable',
-  open: 3215,
+  open: 4150,
   currency: 'EUR',
   paymentDrafted: false,
   paid: null,
@@ -67,15 +67,16 @@ describe('where a booked document stands', () => {
     expect(standing).toEqual({
       kind: 'how_paid',
       business: BIZ,
-      amount: 3215,
+      amount: 4150,
       currency: 'EUR',
-      party: 'Hetzner',
+      party: 'Voorbeeld Hosting',
       statementsThrough: '2026-12-03',
       said: null,
     });
     const words = standingWords(standing as DossierStanding, fmt);
     expect(words.lead).toContain(BIZ);
-    for (const fact of ['EUR:3215', 'Hetzner', BIZ, 'day:2026-12-03']) expect(words.rest).toContain(fact);
+    for (const fact of ['EUR:4150', 'Voorbeeld Hosting', BIZ, 'day:2026-12-03'])
+      expect(words.rest).toContain(fact);
   });
 
   it('leaves out the party when there is none, and the statements when the owner said how', () => {
@@ -94,29 +95,29 @@ describe('where a booked document stands', () => {
     const paidBy = {
       id: 'fbl_0000000000000000000001',
       administrationId: 'fad_0000000000000000000001',
-      bookingDate: '2026-07-28',
-      amount: -16204,
+      bookingDate: '2026-03-06',
+      amount: -12875,
       currency: 'EUR',
       counterpartyName: null,
-      description: 'HETZNER ONLINE 26-07-2026 10:42 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001',
+      description: 'VOORBEELD HOSTING 04-03-2026 10:42 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001',
     };
     const standing = dossierStanding(
-      facts({ item: item({ open: 16204, ask: ask({ open: 16204, paidBy }) }) }),
+      facts({ item: item({ open: 12875, ask: ask({ open: 12875, paidBy }) }) }),
     );
     expect(standing).toEqual({
       kind: 'looks_paid',
       business: BIZ,
-      line: { amount: 16204, currency: 'EUR', on: '2026-07-26', card: true },
+      line: { amount: 12875, currency: 'EUR', on: '2026-03-04', card: true },
     });
     const rest = standingWords(standing as DossierStanding, fmt).rest;
-    expect(rest).toContain('EUR:16204');
-    expect(rest).toContain('day:2026-07-26');
+    expect(rest).toContain('EUR:12875');
+    expect(rest).toContain('day:2026-03-04');
   });
 
   it('says paid with the day and how, and nothing left', () => {
-    const bank = dossierStanding(facts({ item: item({ open: 0, paid: { on: '2026-07-26', by: 'bank' } }) }));
-    expect(bank).toEqual({ kind: 'paid', business: BIZ, on: '2026-07-26', by: 'bank' });
-    expect(standingWords(bank as DossierStanding, fmt).lead).toContain('day:2026-07-26');
+    const bank = dossierStanding(facts({ item: item({ open: 0, paid: { on: '2026-03-04', by: 'bank' } }) }));
+    expect(bank).toEqual({ kind: 'paid', business: BIZ, on: '2026-03-04', by: 'bank' });
+    expect(standingWords(bank as DossierStanding, fmt).lead).toContain('day:2026-03-04');
 
     const own = dossierStanding(
       facts({ item: item({ open: 0, paid: { on: '2026-07-20', by: 'own_money' } }) }),
@@ -173,6 +174,7 @@ describe('where a document not booked yet stands', () => {
     const nl = standingWords(standing, { ...fmt, locale: 'nl-NL' });
     const en = standingWords(standing, fmt);
     expect(nl.rest).not.toBe(en.rest);
-    for (const fact of ['EUR:3215', 'Hetzner', BIZ, 'day:2026-12-03']) expect(nl.rest).toContain(fact);
+    for (const fact of ['EUR:4150', 'Voorbeeld Hosting', BIZ, 'day:2026-12-03'])
+      expect(nl.rest).toContain(fact);
   });
 });

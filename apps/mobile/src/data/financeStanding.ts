@@ -6,7 +6,7 @@ import { askStanding, standingLine } from '@whombat/client/finance/standing';
 import type { FinanceItemAsk } from '@whombat/core';
 import { financeDayMonth, financeMoney } from './financeFormat';
 
-/** “Booked in Cybex BV. One thing isn’t clear: how it was paid. …”, for the question how it was paid. */
+/** “Booked in Voorbeeld B.V.. One thing isn’t clear: how it was paid. …”, for the question how it was paid. */
 export function askSentence(ask: FinanceItemAsk, business: string, locale?: string | null): string {
   return standingLine(askStanding(ask, business), {
     locale,

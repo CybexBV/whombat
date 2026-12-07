@@ -69,18 +69,18 @@ beforeAll(async () => {
 describe('a booked invoice whose payment isn’t in the statements', () => {
   it('asks how it was paid on its page as To do does, naming the statements’ last day', async () => {
     const invoice = await purchaseInvoice(
-      { shop: 'Hosting Voorbeeld', date: '2026-02-02', total: 3215 },
+      { shop: 'Hosting Voorbeeld', date: '2026-02-02', total: 4150 },
       '2026-02-16',
     );
     const { item } = await page(invoice);
     expect(item).toMatchObject({
       side: 'payable',
-      open: 3215,
+      open: 4150,
       currency: 'EUR',
       paymentDrafted: false,
       paid: null,
       pair: null,
-      ask: { dossierId: invoice, open: 3215, paidBy: null, statementsThrough: '2026-04-30' },
+      ask: { dossierId: invoice, open: 4150, paidBy: null, statementsThrough: '2026-04-30' },
     });
     expect(item?.ask?.counterpartyName).toBe('Hosting Voorbeeld');
 
@@ -117,10 +117,10 @@ describe('a booked invoice whose payment isn’t in the statements', () => {
 describe('a booked invoice the bank shows a payment of', () => {
   it('names the card payment with the one press, then says it was paid on the card’s day', async () => {
     const invoice = await purchaseInvoice(
-      { shop: 'Leverancier Voorbeeld', date: '2026-03-02', total: 16204 },
+      { shop: 'Leverancier Voorbeeld', date: '2026-03-02', total: 12875 },
       '2026-03-16',
     );
-    const line = await seedBankLine(-16204, '2026-03-04', undefined, {
+    const line = await seedBankLine(-12875, '2026-03-04', undefined, {
       counterpartyName: null,
       description: cardWords('LEVERANCIER VOORBEELD UTRECHT NLD', '03-03-2026'),
     });
@@ -130,7 +130,7 @@ describe('a booked invoice the bank shows a payment of', () => {
       bankLine: { id: line },
       dossier: { id: invoice },
       proposal: null,
-      item: { itemRef: item?.ask?.itemRef, side: 'payable', open: 16204 },
+      item: { itemRef: item?.ask?.itemRef, side: 'payable', open: 12875 },
     });
 
     const pressed = item?.pair?.item;
