@@ -7,6 +7,7 @@
 import { reviewEntries, reviewOrder } from '@whombat/client/finance/review';
 import type {
   FinanceBankAnswers,
+  FinanceInvoiceGroup,
   FinanceItemAsk,
   FinancePaymentGroup,
   FinancePaymentHint,
@@ -28,6 +29,7 @@ import {
   bookAllCount,
   bookAllSteps,
   financeQuestionCards,
+  invoiceGroupRefusals,
   paymentGroupRefusals,
   type QuestionCard,
   type QuestionInput,
@@ -57,10 +59,12 @@ beforeAll(async () => {
     supplierCards: todo.data.supplierCards,
     businessGroups: todo.data.businessGroups,
     receiptGroups: todo.data.receiptGroups,
+    invoiceGroups: todo.data.invoiceGroups,
     paymentGroups: todo.data.paymentGroups,
     vatLines: todo.data.vatLines,
-    // The demo world is today's box: receipts' cards and the business card.
+    // The demo world is today's box: receipts' cards, the business card and a supplier's invoices' card.
     cardOn: true,
+    invoiceGroupsOn: true,
     businesses: admins.data.administrations,
     today: now().toISOString().slice(0, 10),
     locale: 'en',
@@ -80,18 +84,20 @@ describe('the phone’s Finance questions', () => {
         supplierCards: input.supplierCards ?? [],
         businessGroups: input.businessGroups ?? [],
         receiptGroups: input.receiptGroups ?? [],
+        invoiceGroups: input.invoiceGroups ?? [],
         paymentGroups: input.paymentGroups ?? [],
       }),
       input.vatLines,
     ).map((e) => e.key);
     const here = cards.filter((c) => c.native).map((c) => c.key);
     expect(here).toEqual(web.filter((key) => here.includes(key)));
-    // Ready first, then the cards by how much they clear: the supplier (3 invoices, 2 payments), a party's 4 payments
-    // and a business's 4 receipts (the older first), the 3 documents for one person.
-    expect(cards.slice(0, 7).map((c) => c.kind)).toEqual([
+    // Ready first, then the cards by how much they clear: a supplier's 5 invoices (the older first) and the supplier
+    // (3 invoices, 2 payments), a party's 4 payments and a business's 4 receipts, the 3 documents for one person.
+    expect(cards.slice(0, 8).map((c) => c.kind)).toEqual([
       'ready',
       'ready',
       'ready',
+      'invoice_group',
       'supplier',
       'payment_group',
       'receipt_group',
@@ -410,6 +416,82 @@ describe('the phone’s Finance questions', () => {
     expect(byKind(financeQuestionCards({ ...input, cardOn: false }), 'receipt_group')).toEqual([]);
   });
 
+  it('asks a supplier’s invoices at once with own money or Not paid yet, naming its business', () => {
+    const [card] = byKind(financeQuestionCards(input), 'invoice_group');
+    const group = input.invoiceGroups?.[0] as FinanceInvoiceGroup;
+    expect(card?.title).toBe(group.name);
+    expect(card?.facts.join(' ')).toContain(tp('finance.ig.count', 5));
+    expect(card?.facts.join(' ')).toContain('Voorbeeld Holding');
+    // No cash box in Holding: one press never adds one for many invoices. None is advice.
+    expect(card?.answers.map((a) => a.id)).toEqual(['invoices:own_money', 'invoices:later']);
+    expect(card?.answers.filter((a) => a.main)).toEqual([]);
+    const sent = card?.answers[0]?.answer;
+    expect(sent?.kind).toBe('invoices');
+    if (sent?.kind !== 'invoices') return;
+    expect(sent.body).toEqual({
+      answer: 'own_money',
+      items: group.invoices.map((r) => ({
+        administrationId: group.administrationId,
+        dossierId: r.dossierId,
+        itemRef: r.itemRef,
+        open: r.open,
+      })),
+    });
+    // The oldest three by number, the rest behind “and 2 more”.
+    expect(card?.list?.map((r) => r.name)).toEqual(group.invoices.slice(0, 3).map((r) => r.invoiceNumber));
+    expect(card?.listAll).toHaveLength(5);
+    expect(sent.names[group.invoices[0]?.dossierId ?? '']).toBe(group.invoices[0]?.invoiceNumber);
+    expect(card?.web).toBe(`/finance/todo?admin=${DEMO_HOLDING}`);
+    // A row that still names one of them (read between two changes) is asked in the card only.
+    const row = input.items.find((i) => i.itemAsk) as FinanceTodoItem;
+    const stray = {
+      ...row,
+      key: 'i:stray',
+      itemAsk: { ...(row.itemAsk as FinanceItemAsk), dossierId: group.invoices[0]?.dossierId },
+    } as FinanceTodoItem;
+    const keys = (items: FinanceTodoItem[]) => financeQuestionCards({ ...input, items }).map((c) => c.key);
+    expect(keys([stray])).not.toContain('i:stray');
+    expect(keys([{ ...stray, itemAsk: row.itemAsk } as FinanceTodoItem])).toContain('i:stray');
+  });
+
+  it('offers the business’s cash only where it has a cash box, and keeps own money off while one can’t take it', () => {
+    const group = input.invoiceGroups?.[0] as FinanceInvoiceGroup;
+    const [first, ...rest] = group.invoices;
+    const cash = { accountCode: '1000', accountName: 'Kas' };
+    const changed = {
+      ...group,
+      invoices: [
+        { ...(first as FinanceItemAsk), ownMoney: null, ownMoneyBlocked: 'no_account', cashAccount: cash },
+        ...rest.map((r) => ({ ...r, cashAccount: cash })),
+      ],
+    } as FinanceInvoiceGroup;
+    const [card] = byKind(financeQuestionCards({ ...input, invoiceGroups: [changed] }), 'invoice_group');
+    expect(card?.answers.map((a) => a.id)).toEqual(['invoices:own_money', 'invoices:cash', 'invoices:later']);
+    expect(card?.answers.find((a) => a.id === 'invoices:own_money')?.disabled).toBe(true);
+    expect(card?.answers.find((a) => a.id === 'invoices:cash')?.disabled).toBeUndefined();
+    expect(card?.notes).toContain(t('finance.paid.blocked.no_account'));
+  });
+
+  it('names an invoice that changed meanwhile by its number', () => {
+    const group = input.invoiceGroups?.[0] as FinanceInvoiceGroup;
+    const [card] = byKind(financeQuestionCards(input), 'invoice_group');
+    const sent = card?.answers[1]?.answer;
+    if (sent?.kind !== 'invoices') throw new Error('no invoices answer');
+    const changed = group.invoices[1] as FinanceItemAsk;
+    const said = invoiceGroupRefusals(
+      { done: 4, refused: [{ dossierId: changed.dossierId, code: 'conflict', reason: 'paid_by_line' }] },
+      'later',
+      sent.names,
+    );
+    expect(said?.title).toBe(tp('finance.ig.laterDone', 4));
+    expect(said?.body).toContain(changed.invoiceNumber as string);
+    expect(invoiceGroupRefusals({ done: 5, refused: [] }, 'later', sent.names)).toBeNull();
+  });
+
+  it('shows no invoices’ card for an older box, and asks its invoices one by one there', () => {
+    expect(byKind(financeQuestionCards({ ...input, invoiceGroupsOn: false }), 'invoice_group')).toEqual([]);
+  });
+
   it('puts a payment’s sure answer first, then the answers that need no form', () => {
     const payments = byKind(financeQuestionCards(input), 'payment');
     const tax = payments.find((p) => p.answers[0]?.id === 'sure');
@@ -479,6 +561,7 @@ describe('the phone’s Finance questions', () => {
       supplierCards: [],
       businessGroups: [],
       receiptGroups: [],
+      invoiceGroups: [],
       paymentGroups: [],
     });
     expect(card?.answers.map((a) => a.id)).toEqual(['pair', 'web']);
@@ -561,6 +644,7 @@ describe('the phone’s Finance questions', () => {
       supplierCards: [],
       businessGroups: [],
       receiptGroups: [],
+      invoiceGroups: [],
       paymentGroups: [],
     });
     expect(cards.map((c) => c.kind)).toEqual(['web', 'web']);

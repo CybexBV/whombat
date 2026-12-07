@@ -11,6 +11,7 @@
  * - a supplier's card: its suggestion (*Use …*) or one of the plain choices; a guessed *Private* is no suggestion;
  * - a receipt or invoice the bank shows no payment of: how it was paid (the business card first on a newer box);
  * - a business's receipts that ask how they were paid, all at once: *Business card*, *My own money* or *Cash*;
+ * - a supplier's invoices the bank's statements show no payment of, all at once: an invoice's own answers;
  * - a party's waiting payments, all at once: the party's last answer in one press, when it needs nothing more;
  * - a payment: the answer its own words make sure of, the invoice it pays, the party's last answer, and the quick
  *   answers that need nothing more;
@@ -19,6 +20,7 @@
 import {
   answerName,
   cardShopName,
+  groupMonths,
   groupName,
   groupOneTap,
   groupSuggestion,
@@ -29,6 +31,10 @@ import {
 } from '@whombat/client/finance/payments';
 import {
   groupEntryKey,
+  invoiceGroupAnswers,
+  invoiceGroupEntryKey,
+  invoiceGroupFacts,
+  invoiceGroupItems,
   itemAnswerChoices,
   paymentGroupEntryKey,
   type ReviewEntry,
@@ -43,6 +49,8 @@ import type {
   FinanceBankAnswers,
   FinanceBankLine,
   FinanceBusinessGroup,
+  FinanceInvoiceGroup,
+  FinanceItemAnswersDone,
   FinancePaymentGroup,
   FinancePaymentHint,
   FinanceReceiptGroup,
@@ -70,7 +78,14 @@ import type {
 } from '@whombat/core/contracts';
 import { readCardShop } from '@whombat/core/finance';
 import { mobileTranslator } from '../i18n/translate';
-import { financeDate, financeDay, financeMoney, financeMonth, financePeriod } from './financeFormat';
+import {
+  financeDate,
+  financeDay,
+  financeMoney,
+  financeMonth,
+  financeMonthShort,
+  financePeriod,
+} from './financeFormat';
 import type { PhoneBusiness } from './financePhone';
 import { tradesOn } from './financePhone';
 import { orderFinanceQuestions } from './financeQuestionOrder';
@@ -95,6 +110,8 @@ export type PhoneAnswer =
   | { kind: 'item'; body: FinanceItemAnswerBody }
   /** A business's receipts all paid the same way (`finance.itemAnswers`). */
   | { kind: 'items'; body: FinanceItemAnswersBody }
+  /** A supplier's invoices all paid the same way (`finance.itemAnswers`); `names` says each, for one that changed. */
+  | { kind: 'invoices'; body: FinanceItemAnswersBody; names: Readonly<Record<string, string>> }
   | { kind: 'bank'; bankLineId: string; body: FinanceBankAnswerBody }
   /** One answer for a party's waiting payments (`finance.bankAnswerGroup`); `name` is the party, for the notice. */
   | { kind: 'bank_group'; bankLineId: string; body: FinanceBankAnswerGroupBody; name: string | null }
@@ -128,6 +145,7 @@ export type QuestionKind =
   | 'supplier'
   | 'how_paid'
   | 'receipt_group'
+  | 'invoice_group'
   | 'payment_group'
   | 'payment'
   | 'same_way'
@@ -199,6 +217,8 @@ export interface QuestionInput {
   businessGroups?: readonly FinanceBusinessGroup[] | undefined;
   /** A business's receipts that ask how they were paid, one card each (a box from the document-guesses minor). */
   receiptGroups?: readonly FinanceReceiptGroup[] | undefined;
+  /** A supplier's invoices that ask how they were paid, one card each (a box from the invoice-groups minor). */
+  invoiceGroups?: readonly FinanceInvoiceGroup[] | undefined;
   /**
    * A party's waiting payments, one card each (a box from the payment-rules minor, as `paymentGroupsShown` reads them:
    * never beside a filter). The box leaves their payments out of the rows.
@@ -208,6 +228,8 @@ export interface QuestionInput {
   vatLines?: readonly Pick<FinanceTodoVatLine, 'administrationId' | 'period' | 'due'>[] | undefined;
   /** The box knows *Business card* and receipts' cards (`financeCardOn`). */
   cardOn?: boolean | undefined;
+  /** The box asks a supplier's invoices together (`financeInvoiceGroupsOn`). */
+  invoiceGroupsOn?: boolean | undefined;
   businesses: readonly (PhoneBusiness & { officialFiler?: OfficialFiler | undefined })[];
   /** Today on the box's calendar (`YYYY-MM-DD`). */
   today: string;
@@ -709,6 +731,107 @@ function receiptGroupCard(group: FinanceReceiptGroup, input: QuestionInput, seve
     web: `/finance/todo?admin=${enc(group.administrationId)}`,
     webLabel: t('finance.rg.web'),
     native: true,
+  };
+}
+
+/** How a supplier's invoices' card names one invoice: its number, else its day. */
+function invoiceName(i: FinanceInvoiceGroup['invoices'][number], locale?: string | null): string {
+  if (i.invoiceNumber) return i.invoiceNumber;
+  return i.documentDate
+    ? financeDate(i.documentDate, locale)
+    : mobileTranslator(locale).t('finance.q.unnamed');
+}
+
+/**
+ * A supplier's invoices that ask how they were paid and that no payment in the business's statements may pay, answered
+ * all at once as the web's card answers them: the answers an invoice's own question gives (*Paid with my own money*,
+ * the business's cash where it has a cash box, *Not paid yet*), all alike, for every invoice it lists, each with its
+ * item and open amount. *Paid with my own money* stays off while one of them can't take it. Leaving some out is the
+ * web's: the card says so and opens it there.
+ */
+function invoiceGroupCard(group: FinanceInvoiceGroup, input: QuestionInput): QuestionCard {
+  const { t, tp } = mobileTranslator(input.locale);
+  const business = input.businesses.find((b) => b.id === group.administrationId);
+  const { invoices, count } = group;
+  const items = invoiceGroupItems(group);
+  const facts = invoiceGroupFacts(group);
+  const blocked = invoices.find((i) => i.ownMoney === null);
+  const names = Object.fromEntries(invoices.map((i) => [i.dossierId, invoiceName(i, input.locale)]));
+  const label: Record<'own_money' | 'cash' | 'later', string> = {
+    own_money: t('finance.paid.ownMoney'),
+    cash: t('finance.paid.cash'),
+    later: t('finance.paid.notPaidYet'),
+  };
+  const months =
+    facts.from && facts.to
+      ? groupMonths(facts.from, facts.to, { monthShort: (m) => financeMonthShort(m, input.locale) })
+      : null;
+  const shown = invoices.slice(0, LISTED);
+  const row = (i: FinanceInvoiceGroup['invoices'][number]): ListedRow => ({
+    key: i.dossierId,
+    name: invoiceName(i, input.locale),
+    note: i.invoiceNumber && i.documentDate ? financeDate(i.documentDate, input.locale) : null,
+    amount: financeMoney(i.open, i.currency, input.locale),
+  });
+  return {
+    key: invoiceGroupEntryKey(group),
+    kind: 'invoice_group',
+    review: {
+      kind: 'invoice_group',
+      clears: count,
+      date: facts.from,
+      group: null,
+      administrationId: group.administrationId,
+    },
+    kicker: t('finance.kind.invoices'),
+    title: group.name?.trim() || t('finance.q.unnamed'),
+    amount: financeMoney(facts.total, facts.currency, input.locale),
+    facts: [
+      [tp('finance.ig.count', items.length), months].filter(Boolean).join(' · '),
+      business ? t('finance.ig.line', { business: business.name }) : null,
+    ].filter((f): f is string => !!f),
+    list: shown.map(row),
+    ...(invoices.length > shown.length
+      ? { listMore: tp('finance.rg.andMore', invoices.length - shown.length), listAll: invoices.map(row) }
+      : {}),
+    question: tp('finance.ig.ask', items.length),
+    answers: invoiceGroupAnswers(invoices).map((a) => ({
+      id: `invoices:${a.answer}`,
+      label: label[a.answer],
+      answer: { kind: 'invoices', body: { answer: a.answer, items }, names },
+      // None is advice: the bank shows no payment of them, and the web's card gives the answers one look.
+      main: false,
+      ...(a.disabled ? { disabled: true } : {}),
+    })),
+    more: [],
+    notes: [
+      t('finance.ig.laterNote'),
+      blocked?.ownMoneyBlocked ? t(`finance.paid.blocked.${blocked.ownMoneyBlocked}`) : null,
+    ].filter((n): n is string => !!n),
+    web: `/finance/todo?admin=${enc(group.administrationId)}`,
+    webLabel: t('finance.rg.web'),
+    native: true,
+  };
+}
+
+/**
+ * What a supplier's invoices' answer did, in plain words: how many were answered (or put off), and each one that changed
+ * meanwhile by its number or day, which stays in To do. Null when all were answered: a short notice says so instead.
+ */
+export function invoiceGroupRefusals(
+  result: Pick<FinanceItemAnswersDone, 'done' | 'refused'>,
+  answer: FinanceItemAnswersBody['answer'],
+  names: Readonly<Record<string, string>>,
+  locale?: string | null,
+): { title: string; body: string } | null {
+  const { tp } = mobileTranslator(locale);
+  if (result.refused.length === 0) return null;
+  return {
+    title: tp(answer === 'later' ? 'finance.ig.laterDone' : 'finance.ig.done', result.done),
+    body: [
+      tp('finance.ig.refusedHead', result.refused.length),
+      ...result.refused.map((r) => names[r.dossierId] ?? r.dossierId),
+    ].join('\n'),
   };
 }
 
@@ -1456,15 +1579,20 @@ export function sameSupplierCard(
 
 /**
  * Every card To do's first pages hold, in the order the phone asks them: one per item, supplier card, “Which
- * business?” group, receipts' card and party's payments (an item a group stands for is asked once, in its group). Rows only a later
- * statement or document settles (an unpaid invoice, one still to arrive) stay out, as in the web's walk.
+ * business?” group, receipts' card, a supplier's invoices' card and party's payments (an item a group stands for is
+ * asked once, in its group). Rows only a later statement or document settles (an unpaid invoice, one still to arrive)
+ * stay out, as in the web's walk.
  */
 export function financeQuestionCards(input: QuestionInput): QuestionCard[] {
   const steps = bookAllSteps(input.items, input.locale);
   const context = { readyCount: steps.length, bookAllCount: bookAllCount(steps) };
   const grouped = new Set((input.businessGroups ?? []).flatMap((g) => g.dossiers.map((d) => d.id)));
   const receiptGroups = input.cardOn ? (input.receiptGroups ?? []) : [];
-  const inReceiptGroup = new Set(receiptGroups.flatMap((g) => g.receipts.map((r) => r.dossierId)));
+  const invoiceGroups = input.invoiceGroupsOn ? (input.invoiceGroups ?? []) : [];
+  const inItemCard = new Set([
+    ...receiptGroups.flatMap((g) => g.receipts.map((r) => r.dossierId)),
+    ...invoiceGroups.flatMap((g) => g.invoices.map((r) => r.dossierId)),
+  ]);
   // The box leaves a group's payments out of its rows; a row that still names one (read between two changes) is asked
   // in its group.
   const inPaymentGroup = new Set((input.paymentGroups ?? []).flatMap((g) => g.lines.map((l) => l.id)));
@@ -1479,7 +1607,7 @@ export function financeQuestionCards(input: QuestionInput): QuestionCard[] {
   for (const item of input.items) {
     if (item.dossier && grouped.has(item.dossier.id) && item.question?.reason === 'choose_administration')
       continue;
-    if (item.itemAsk && inReceiptGroup.has(item.itemAsk.dossierId)) continue;
+    if (item.itemAsk && inItemCard.has(item.itemAsk.dossierId)) continue;
     if (item.kind === 'bank_line' && item.bankLine && inPaymentGroup.has(item.bankLine.id)) continue;
     if (waitsForLater(item)) continue;
     add(itemCard(item, input, context));
@@ -1487,6 +1615,7 @@ export function financeQuestionCards(input: QuestionInput): QuestionCard[] {
   for (const card of input.supplierCards ?? []) add(supplierCard(card, input, several));
   for (const group of input.businessGroups ?? []) add(groupCard(group, input));
   for (const group of receiptGroups) add(receiptGroupCard(group, input, several));
+  for (const group of invoiceGroups) add(invoiceGroupCard(group, input));
   for (const group of input.paymentGroups ?? []) add(paymentGroupCard(group, input, several));
   return orderFinanceQuestions(cards, input.vatLines);
 }

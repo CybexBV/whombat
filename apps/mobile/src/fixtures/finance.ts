@@ -18,6 +18,7 @@ import type {
   FinanceDossier,
   FinanceDossierSummary,
   FinanceEntry,
+  FinanceInvoiceGroup,
   FinanceItemAsk,
   FinancePaymentGroup,
   FinanceProposal,
@@ -611,6 +612,32 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
     },
   ];
 
+  // Five invoices of one supplier whose payments aren't in Holding's statements: one card for all five (a box from
+  // minor 113), with own money, no cash box, and *Not paid yet*.
+  const hosting = (n: number, days: number, open: number): FinanceItemAsk => ({
+    ...receipt(`fds_demohosting${n}`, 'Example Hosting GmbH', days, open),
+    itemRef: `fcp_demohosting:EH-${2026_000 + n}`,
+    documentKind: 'purchase_invoice',
+    invoiceNumber: `EH-${2026_000 + n}`,
+    dueDate: shift(today, days + 14),
+    canNotReceipt: false,
+  });
+  let invoiceGroups: FinanceInvoiceGroup[] = [
+    {
+      administrationId: DEMO_HOLDING,
+      counterpartyId: 'fcp_demohosting',
+      name: 'Example Hosting GmbH',
+      count: 5,
+      invoices: [
+        hosting(1, -150, 3025),
+        hosting(2, -120, 3025),
+        hosting(3, -90, 3146),
+        hosting(4, -60, 3146),
+        hosting(5, -30, 3267),
+      ],
+    },
+  ];
+
   // A party's waiting payments as one group (a box from minor 107): one whose last answer goes in one press, and one of
   // card payments at a shop with nothing known yet, which the phone opens on the web.
   const groupLine = (id: string, days: number, amount: number, description: string) => ({
@@ -910,6 +937,7 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
             supplierCards,
             businessGroups,
             receiptGroups,
+            invoiceGroups,
             paymentGroups,
             // What the owner's rules booked by themselves in the last 30 days.
             ruleBooked: { count: 3, since: shift(today, -24) },
@@ -1026,9 +1054,13 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
             .map((g) => ({ ...g, receipts: g.receipts.filter((r) => !answered.has(r.dossierId)) }))
             .map((g) => ({ ...g, count: g.receipts.length }))
             .filter((g) => g.receipts.length >= 2);
+          invoiceGroups = invoiceGroups
+            .map((g) => ({ ...g, invoices: g.invoices.filter((r) => !answered.has(r.dossierId)) }))
+            .map((g) => ({ ...g, count: g.invoices.length }))
+            .filter((g) => g.invoices.length >= 2);
           return json({
             done: answered.size,
-            drafted: sent.answer === 'card' ? 0 : answered.size,
+            drafted: sent.answer === 'card' || sent.answer === 'later' ? 0 : answered.size,
             refused: [],
           });
         }

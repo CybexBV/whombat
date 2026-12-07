@@ -24,11 +24,17 @@ import { api, FINANCE_LIST_MAX, QuestionReason } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
-import { financeCardOn, financePaymentRulesOn, phoneToday } from '../../data/financePhone';
+import {
+  financeCardOn,
+  financeInvoiceGroupsOn,
+  financePaymentRulesOn,
+  phoneToday,
+} from '../../data/financePhone';
 import {
   type AnswerButton,
   bookAllSteps,
   financeQuestionCards,
+  invoiceGroupRefusals,
   type ListedRow,
   type PhoneAnswer,
   paymentGroupRefusals,
@@ -76,6 +82,7 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
   const on = usePhoneFinance();
   const protocol = useSessionProtocol();
   const cardOn = financeCardOn(protocol);
+  const invoiceGroupsOn = financeInvoiceGroupsOn(protocol);
   const rulesOn = financePaymentRulesOn(protocol);
   const today = phoneToday();
   const params = route.params;
@@ -112,15 +119,17 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
             supplierCards: todo.data.supplierCards,
             businessGroups: todo.data.businessGroups,
             receiptGroups: todo.data.receiptGroups,
+            invoiceGroups: todo.data.invoiceGroups,
             paymentGroups,
             vatLines: todo.data.vatLines,
             cardOn,
+            invoiceGroupsOn,
             businesses,
             today,
             locale: rawLocale,
           })
         : [],
-    [todo.data, admins.data, businesses, today, rawLocale, cardOn, paymentGroups],
+    [todo.data, admins.data, businesses, today, rawLocale, cardOn, invoiceGroupsOn, paymentGroups],
   );
 
   /** The cards answered or skipped, in the order they went; offers to answer the rest the same way, first. */
@@ -242,6 +251,17 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
             .filter(Boolean)
             .join(' '),
         );
+        return null;
+      }
+      case 'invoices': {
+        const reply = await items.mutateAsync({ body: answer.body });
+        // An invoice that changed since the card was read is refused and keeps its own question: named until tapped away.
+        const refused = invoiceGroupRefusals(reply, answer.body.answer, answer.names, rawLocale);
+        if (refused) showHeldBack(refused);
+        else
+          showNotice(
+            tp(answer.body.answer === 'later' ? 'finance.ig.laterDone' : 'finance.ig.done', reply.done),
+          );
         return null;
       }
       case 'bank': {
