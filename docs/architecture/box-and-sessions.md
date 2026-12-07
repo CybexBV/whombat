@@ -326,7 +326,7 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   T3 Code threads, a dedicated Whombat card and a split Council Chamber in the middle (reading cached T3 Code reviewer
   scores and verdicts, switching across multiple active councils, showing per-seat timers, open-ended round pips,
   wrapping synthesis, last-council resting summaries, and a matching lantern glow with live seat dots on the active
-  council's lead thread), and maker-to-status hand-off streams, reverse amber fix loops and vertical release and
+  council's lead thread), and hand-off streams in the colour of their change's state, reverse amber fix loops and vertical release and
   phone-app drops flowing into *On its way* on the right (with canvas 3-stop transit rails and scanning check comets, maker-coloured cargo beads on the
   Release bar, one-off transition moments diffed between snapshots for passed parts/stops, fixes turning green, conduit
   bead drops, Beta landings, phone-app completions and safety-net counter pops, end-to-end tap tracing across both
