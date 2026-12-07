@@ -11,6 +11,7 @@
  * it is delivered, so a member taken out of a channel stops hearing it at once). An owner's app from before channels gets nothing about one (`aboutChannel`).
  */
 import { parseTopic, type RealtimeEvent } from '@whombat/core';
+import { TunnelId } from '@whombat/home-api/v2';
 import { eq } from 'drizzle-orm';
 import { memberSeesChannel } from '../channels/access';
 import { canvases, conversations, runs } from '../db/schema/index';
@@ -44,8 +45,7 @@ export async function authorizeTopic(
   if (parsed.kind === 'house') return { ok: false, reason: 'not_found' };
   if (isMemberRow(who)) {
     if (parsed.kind === 'me') return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
-    if (parsed.kind === 'homebox')
-      return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
+    if (parsed.kind === 'homebox') return { ok: false, reason: 'not_found' };
     if (parsed.kind === 'conv')
       return (await liveChannel(services, { id: who.id, burrowId: conn.burrowId }, parsed.id))
         ? { ok: true }
@@ -55,11 +55,12 @@ export async function authorizeTopic(
   switch (parsed.kind) {
     case 'burrow':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
-    // A burrow's server events, live metrics, and Whombat Home live updates.
+    // A burrow's server events and live metrics; Home API 2 tunnel topics (`homebox:<tunnel>`) are checked per session.
     case 'hosts':
     case 'hosts-metrics':
-    case 'homebox':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
+    case 'homebox':
+      return { ok: false, reason: 'not_found' };
     case 'me':
       return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
     case 'conv':
@@ -150,10 +151,14 @@ export async function memberMayReceive(
   if (!parsed) return false;
   if (parsed.kind === 'conv')
     return MEMBER_CONV_EVENTS.has(event.type) && (await liveChannel(services, member, parsed.id));
-  if (parsed.kind === 'homebox') return parsed.id === member.burrowId && event.type === 'homeBox.message';
+  if (parsed.kind === 'homebox') {
+    return (
+      TunnelId.safeParse(parsed.id).success &&
+      event.type === 'homeBox.message' &&
+      (event.message.kind === 'sealed' || event.message.kind === 'sealed_closed')
+    );
+  }
   if (parsed.kind !== 'me' || parsed.id !== member.id) return false;
-  if (event.type === 'homeBox.message' && (event.message.kind === 'pairing' || event.message.kind === 'link'))
-    return true;
   if (aboutOwnAccount(event, member.id)) return true;
   const conversationId = meEventConversation(event);
   if (!conversationId) return false;

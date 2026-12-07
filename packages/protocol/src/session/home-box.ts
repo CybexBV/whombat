@@ -112,7 +112,7 @@ const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('not_approved') }),
   z.object({ code: z.literal('invite'), problem: z.enum(['unknown', 'expired', 'used', 'other_box']) }),
   z.object({ code: z.literal('removed') }),
-  z.object({ code: z.literal('full'), what: z.enum(['people', 'ways', 'invites', 'joins']) }),
+  z.object({ code: z.literal('full'), what: z.enum(['people', 'ways', 'invites', 'joins', 'boxes']) }),
   z.object({ code: z.literal('only_owner') }),
   z.object({ code: z.literal('tunnel'), problem: z.enum(['closed', 'too_many']) }),
 ]);

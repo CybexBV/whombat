@@ -27,11 +27,10 @@ import {
 import { useHomeCompareMap, useHomeMapping } from '@whombat/client/home-box/react';
 import { memo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, TextInput, View } from 'react-native';
-import { useIsOwner } from '../../data/role';
 import { toasts } from '../../data/toast';
 import { useI18n } from '../../i18n';
 import { ErrorLine } from '../../managed/ui';
-import { useHomeHere } from '../../managed/useHomeBox';
+import { useHomeHere, useHomeMaySetUp } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -60,7 +59,7 @@ export function HomeMappingScreen({ navigation, route }: Props) {
   const theme = useTheme();
   const bottomRoom = useBottomRoom();
   const o = useHomeOptions();
-  const owner = useIsOwner();
+  const owner = useHomeMaySetUp();
   const here = useHomeHere();
   const box = here.box;
   const w = homeSetupWords(rawLocale).mapping;

@@ -1,9 +1,11 @@
 /**
- * Which Whombat Home the phone talks to (docs/decisions/home.md): this Whombat's `homeBox.call` through its session, in
- * the language the app speaks, or the demo world's made-up Home box (`fixtures/homeBox.ts`). Whether the Home place
- * shows, and the Home screens' live updates: the session's `homebox:` topic while a Home screen is open and a Home box
- * is paired, or in the demo the made-up box's own messages, put in the query cache as the session's are. The rest is
- * `@whombat/client/home-box` and `home-box/react`, as on the web.
+ * Which Whombat Home the phone talks to (docs/decisions/home.md): on a Home box's own pages (`HomeBoxScope`) the
+ * person's sealed session with that Home box; elsewhere this Whombat's `homeBox.call` through its session, in the
+ * language the app speaks, or the demo world's made-up Home box (`fixtures/homeBox.ts`). Whether the Home place shows,
+ * and the Home screens' live updates: the session's `homebox:` topic while a Home screen is open and a Home box is
+ * paired, or in the demo the made-up box's own messages, put in the query cache as the session's are; a Home box's own
+ * pages hear theirs in its session (`homeBoxApp/held.ts`). The rest is `@whombat/client/home-box` and `home-box/react`,
+ * as on the web.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -18,12 +20,15 @@ import { applyHomeBoxMessage } from '@whombat/client/query';
 import { useSessionProtocol } from '@whombat/client/react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
+import { useIsOwner } from '../data/role';
 import { demoHomeBox } from '../fixtures/homeBox';
+import { useHomeBoxScope } from '../homeBoxApp/here';
 import { useI18n } from '../i18n';
 import { useManaged } from './context';
 
 /** Whombat Home's calls here, or null where there is neither a session nor the demo. */
 export function useHomeBoxApi(): HomeBoxApi | null {
+  const scope = useHomeBoxScope();
   const managed = useManaged();
   const { mode, me, clock } = useBurrowBase();
   const { rawLocale } = useI18n();
@@ -32,7 +37,7 @@ export function useHomeBoxApi(): HomeBoxApi | null {
   locale.current = rawLocale;
   const session = managed?.session ?? null;
   const demo = !session && mode === 'fixtures';
-  return useMemo(
+  const own = useMemo(
     () =>
       session
         ? homeBoxApi(session, () => locale.current)
@@ -41,6 +46,17 @@ export function useHomeBoxApi(): HomeBoxApi | null {
           : null,
     [session, demo, me.name, clock],
   );
+  return scope ? scope.api : own;
+}
+
+/**
+ * Whether the person may set the home up here (what it reads, Compare, Bring in): on a Home box's own pages their role
+ * there (an admin or the owner), elsewhere whether they own this Whombat.
+ */
+export function useHomeMaySetUp(): boolean {
+  const scope = useHomeBoxScope();
+  const owner = useIsOwner();
+  return scope ? scope.powers.setUp : owner;
 }
 
 /** Whether the phone talks to the demo world's made-up Home box rather than a session's. */
@@ -64,13 +80,19 @@ export interface HomeHere {
  * whether the Home place shows. Pairing and unpairing reach the status at once through the Whombat's own topic.
  */
 export function useHomeHere(): HomeHere {
+  const scope = useHomeBoxScope();
   const api = useHomeBoxApi();
-  const demo = useDemoHome();
+  const demo = useDemoHome() && !scope;
   const protocol = useSessionProtocol();
-  const speaks = demo || homeBoxSpoken(protocol);
+  const speaks = scope !== null || demo || homeBoxSpoken(protocol);
   const status = useHomeBoxStatus(api, speaks);
   const data = speaks ? status.data : undefined;
-  const shown = demo ? data?.paired === true : homePlaceShown({ protocol, status: data });
+  // A Home box's own pages always show it: its status comes from the person's own session.
+  const shown = scope
+    ? data?.paired === true
+    : demo
+      ? data?.paired === true
+      : homePlaceShown({ protocol, status: data });
   return { api, status, box: shown && data?.paired ? data : null, shown };
 }
 
@@ -84,10 +106,11 @@ const demoLive: { users: number; stop: (() => void) | null } = { users: 0, stop:
  */
 export function useHomeLive(here: HomeHere): void {
   const { me, clock, currentBootstrap } = useBurrowBase();
-  const demo = useDemoHome();
+  const inBox = useHomeBoxScope() !== null;
+  const demo = useDemoHome() && !inBox;
   const qc = useQueryClient();
-  const paired = here.box !== null;
-  const unpaired = here.status.data?.paired === false;
+  const paired = here.box !== null && !inBox;
+  const unpaired = here.status.data?.paired === false && !inBox;
   useHomeBoxLive(currentBootstrap().burrow.id, paired && !demo);
   useEffect(() => {
     if (!demo || !paired) return;

@@ -145,7 +145,10 @@ export class SessionConnection {
   private readonly collabBudget = new CollabBudget();
   private readonly inflight = new Map<string, RequestControl>();
   /** This session's own state for session ops: the live claim and screen sign-in begins (CC-07, MR-49). Memory only. */
-  readonly scope: SessionScope = { claimBegin: null, presenceKey: `session:${++presenceSessions}:` };
+  readonly scope: SessionScope = (() => {
+    const id = ++presenceSessions;
+    return { sessionId: `ses_${id}`, claimBegin: null, presenceKey: `session:${id}:` };
+  })();
   private readonly subscriptions = new Map<string, SubscriptionSlot>();
   /**
    * Subscriptions this session dropped with `snapshot_required`: the client subscribes them again by itself, which is
@@ -798,6 +801,7 @@ export class SessionConnection {
     this.budget.wakeAll();
     this.runtime.sessions.detach(this);
     this.scope.closed = true;
+    if (this.scope.sessionId) this.runtime.homeBox.closeSessionTunnels(this.scope.sessionId);
     if (this.scope.presenceKey) presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
     await this.sendChain.catch(() => {});
     await this.channel.close().catch(() => this.channel.abort());
@@ -1117,6 +1121,7 @@ export class SessionConnection {
         accountId: principal.account.id,
         generation: principal.authzGeneration,
         protocolMinor: this.minor,
+        ...(this.scope.sessionId ? { sessionId: this.scope.sessionId } : {}),
         send: (e) => {
           if (reg.dropped !== null || !current()) return;
           if (e.ephemeral || e.cursor === null) {

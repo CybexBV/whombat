@@ -1,0 +1,61 @@
+/**
+ * What a Home box says in the person's sealed session, into the query cache (docs/decisions/home.md). The home's own
+ * messages (values, Compare, the box, the pause, rooms/devices/settings changed) patch the Home screens' reads as
+ * Whombat's `homeBox.message` did; people, invites, joins and the person's own ways in make People read again; a
+ * skipped message or a new session reads everything again.
+ */
+import type { QueryClient } from '@tanstack/query-core';
+import type { HomeLiveMessage } from '@whombat/home-api/v2';
+import type { HomeLiveEvent } from '../homeBox/v2/session';
+import { applyHomeBoxMessage } from '../query/homeBox';
+import { QUERY_ROOT } from '../query/keys';
+
+/** People's reads, each read again when the Home box says its part changed. */
+const PEOPLE_CALLS = {
+  people: ['people'],
+  invites: ['invites'],
+  joins: ['joins'],
+  you: ['me', 'people'],
+} as const;
+
+function readAgain(qc: QueryClient, call: string): void {
+  void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
+}
+
+/** One message of the Home box's own, into the cache. Returns false for a known kind that doesn't fit. */
+export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage): boolean {
+  switch (message.kind) {
+    case 'values':
+    case 'compare':
+    case 'box':
+    case 'control':
+      return applyHomeBoxMessage(qc, message);
+    case 'changed': {
+      const home = message.what.filter(
+        (part): part is 'rooms' | 'devices' | 'settings' =>
+          part === 'rooms' || part === 'devices' || part === 'settings',
+      );
+      if (home.length > 0) applyHomeBoxMessage(qc, { kind: 'changed', what: home });
+      for (const part of message.what) {
+        if (part === 'people' || part === 'invites' || part === 'joins' || part === 'you')
+          for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
+      }
+      return true;
+    }
+    case 'join_waiting':
+      readAgain(qc, 'joins');
+      return true;
+    default:
+      // Whombat's own messages (links, tunnels) never come in the sealed session.
+      return true;
+  }
+}
+
+/** A sealed session's live event, into the cache: a message, or read everything of Home again. */
+export function applyHomeLiveEvent(qc: QueryClient, event: HomeLiveEvent): boolean {
+  if (event.type === 'read_again') {
+    void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
+    return true;
+  }
+  return applyHomeLiveMessage(qc, event.message);
+}

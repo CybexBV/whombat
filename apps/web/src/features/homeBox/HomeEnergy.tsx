@@ -10,9 +10,9 @@ import {
 import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
 import { Battery, Car, Info, Plug, Sun } from 'lucide-react';
 import { useState } from 'react';
-import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useHomeApi } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import {
   type ChartLine,
@@ -29,7 +29,7 @@ import {
 /* Energy ------------------------------------------------------------------------------------------------------- */
 
 export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const q = useHomeEnergy(homeBox);
   const [allVictron, setAllVictron] = useState(false);
   const e = q.data;

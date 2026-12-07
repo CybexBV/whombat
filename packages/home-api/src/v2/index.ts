@@ -63,6 +63,7 @@ export * from './envelope.js';
 export * from './errors.js';
 export * from './join.js';
 export * from './link.js';
+export * from './link-file.js';
 export * from './live.js';
 export * from './people.js';
 export * from './tunnel.js';

@@ -122,11 +122,14 @@ export async function startManaged(
   if (!config.WHOMBAT_ADMIN_SOCKET) throw new Error('WHOMBAT_ADMIN_SOCKET is required');
   let responder = overrides.responder;
   let appliancePeerId = overrides.appliancePeerId;
-  // The content key signs the box's part of Whombat Link's registration (whombat-link.md LNK-03).
+  let applianceIdentity: ReturnType<typeof loadContentIdentity> | undefined;
+  // The content key signs the box's part of Whombat Link's registration (whombat-link.md LNK-03) and is Whombat's own
+  // key for Home API 2 links (docs/decisions/home.md).
   let contentProof: (() => Promise<string | null>) | undefined;
   if (!responder || !appliancePeerId || config.WHOMBAT_CONTENT_KEY_FILE) {
     if (!config.WHOMBAT_CONTENT_KEY_FILE) throw new Error('WHOMBAT_CONTENT_KEY_FILE is required');
     const identity = loadContentIdentity(config.WHOMBAT_CONTENT_KEY_FILE);
+    applianceIdentity = identity;
     responder ??= secureResponder(identity);
     appliancePeerId ??= identity.peerId;
     contentProof = contentProofSigner(config, identity);
@@ -139,6 +142,7 @@ export async function startManaged(
   const runtime = new ManagedRuntime(services, {
     manager,
     appliancePeerId,
+    ...(applianceIdentity ? { applianceIdentity } : {}),
     ...(contentProof ? { contentProof } : {}),
     ...(config.WHOMBAT_BACKUP_SOCKET ? { backup: new BackupSocketClient(config.WHOMBAT_BACKUP_SOCKET) } : {}),
   });

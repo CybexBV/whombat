@@ -1,0 +1,133 @@
+/**
+ * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Rooms), `/homebox/<key>/<tab>`, a room's
+ * and a device's page, Bring in, Set up Compare, People and its settings. They sit beside the Whombat's pages, not in
+ * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
+ * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
+ */
+import { type AnyRoute, createRoute, notFound, redirect, useSearch } from '@tanstack/react-router';
+import { HOME_TABS } from '@whombat/client/home-box';
+import {
+  HomeBoxSettingsScreen,
+  HomeBoxShellScreen,
+  HomePeopleScreen,
+  HomeSectionScreen,
+  withScreens,
+} from '../../app/routing/lazyScreens';
+import { useSearchUpdate } from '../../app/routing/navigation';
+import type { HomeSearch, HomeView } from '../homeBox/homeParts';
+import { homeTabOf, validateHomeSearch } from '../homeBox/search';
+import { useHomeBurrow } from './context';
+
+function HomeBoxPage({ view }: { view: HomeView }) {
+  const burrow = useHomeBurrow();
+  const search = useSearch({ strict: false }) as HomeSearch;
+  const updateSearch = useSearchUpdate();
+  return (
+    <HomeSectionScreen
+      burrow={burrow}
+      view={view}
+      devicesSearch={search}
+      onDevicesSearch={(next) =>
+        updateSearch(
+          (prev) => ({
+            ...prev,
+            maker: next.maker,
+            differs: next.differs ? true : undefined,
+            find: next.find,
+          }),
+          { replace: true },
+        )
+      }
+      compareDay={search.day}
+      onCompareDay={(day) => updateSearch((prev) => ({ ...prev, day }))}
+    />
+  );
+}
+
+/** A shared Home box's routes, beside the Whombat's (under the root). */
+export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
+  const shell = createRoute({
+    getParentRoute: parent,
+    path: 'homebox/$box',
+    component: withScreens([HomeBoxShellScreen], function HomeBoxShellRoute() {
+      return <HomeBoxShellScreen />;
+    }),
+  });
+
+  const rooms = createRoute({
+    getParentRoute: () => shell,
+    path: '/',
+    component: withScreens([HomeSectionScreen], function HomeBoxRoomsRoute() {
+      return <HomeBoxPage view={{ kind: 'tab', tab: 'rooms' }} />;
+    }),
+  });
+
+  // Static paths win over `$tab`, so `people`, `settings` and `bring-in` are never taken for a tab.
+  const people = createRoute({
+    getParentRoute: () => shell,
+    path: 'people',
+    component: withScreens([HomePeopleScreen], function HomeBoxPeopleRoute() {
+      return <HomePeopleScreen />;
+    }),
+  });
+
+  const settings = createRoute({
+    getParentRoute: () => shell,
+    path: 'settings',
+    component: withScreens([HomeBoxSettingsScreen], function HomeBoxSettingsRoute() {
+      return <HomeBoxSettingsScreen />;
+    }),
+  });
+
+  const bringIn = createRoute({
+    getParentRoute: () => shell,
+    path: 'bring-in',
+    component: withScreens([HomeSectionScreen], function HomeBoxBringInRoute() {
+      return <HomeBoxPage view={{ kind: 'bringIn' }} />;
+    }),
+  });
+
+  const compareSetup = createRoute({
+    getParentRoute: () => shell,
+    path: 'compare/setup',
+    component: withScreens([HomeSectionScreen], function HomeBoxCompareSetupRoute() {
+      return <HomeBoxPage view={{ kind: 'compareSetup' }} />;
+    }),
+  });
+
+  const tab = createRoute({
+    getParentRoute: () => shell,
+    path: '$tab',
+    validateSearch: validateHomeSearch,
+    beforeLoad: ({ params }) => {
+      const { box, tab: name } = params as { box: string; tab: string };
+      if (name === 'rooms')
+        throw redirect({ to: `/homebox/${encodeURIComponent(box)}` as never, replace: true });
+      if (!(HOME_TABS as readonly string[]).includes(name)) throw notFound();
+    },
+    component: withScreens([HomeSectionScreen], function HomeBoxTabRoute() {
+      const { tab: name } = tab.useParams() as { tab: string };
+      return <HomeBoxPage view={{ kind: 'tab', tab: homeTabOf(name) }} />;
+    }),
+  });
+
+  const room = createRoute({
+    getParentRoute: () => shell,
+    path: 'rooms/$room',
+    component: withScreens([HomeSectionScreen], function HomeBoxRoomRoute() {
+      const { room: id } = room.useParams() as { room: string };
+      return <HomeBoxPage key={id} view={{ kind: 'room', room: id }} />;
+    }),
+  });
+
+  const device = createRoute({
+    getParentRoute: () => shell,
+    path: 'devices/$device',
+    component: withScreens([HomeSectionScreen], function HomeBoxDeviceRoute() {
+      const { device: id } = device.useParams() as { device: string };
+      return <HomeBoxPage key={id} view={{ kind: 'device', device: id }} />;
+    }),
+  });
+
+  return shell.addChildren([rooms, people, settings, bringIn, compareSetup, tab, room, device]);
+}

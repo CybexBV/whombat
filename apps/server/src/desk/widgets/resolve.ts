@@ -315,6 +315,13 @@ export class WidgetResolver {
     else this.#kept.forget(match);
   }
 
+  /** Invalidates every cached Home widget across all burrows (Home API 2 link live/state changes). */
+  invalidateAllHomebox(how: 'changed' | 'paired'): void {
+    const match = (key: string) => key.startsWith('homebox\n');
+    if (how === 'changed') this.#kept.expire(match);
+    else this.#kept.forget(match);
+  }
+
   /**
    * The widgets' resolutions now, by widget id (at most `DESK_SCREEN_VIEWS_MAX` different ones); widgets without a view
    * of their own (the clock, the calm glance's three) and widgets never read within `waitMs` have none.

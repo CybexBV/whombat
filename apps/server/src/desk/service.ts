@@ -107,7 +107,7 @@ import { decideApproval } from '../commands/approvals';
 import type { CommandDef } from '../commit/types';
 import { managedAppOrigin } from '../config';
 import { foundScansFor, putFoundAway } from '../connections/found-scans';
-import { accounts, burrows } from '../db/schema/index';
+import { accounts, burrows, principals } from '../db/schema/index';
 import { zoneOf } from '../domain/notify';
 import { thePerson } from '../domain/the-person';
 import { personalPlace } from '../guides/place';
@@ -509,8 +509,22 @@ export class DeskService {
       wanted: () => this.cameraWanted(this.#now()),
       warn: (message, err) => services.log.warn({ err: String(err) }, message),
     });
-    // Unpairing the Home box takes its widgets off every screen, as unpairing says it does.
-    this.#offUnpaired = options.homeBox?.onUnpaired?.((by) => this.forgetHomeboxWidgets(by)) ?? (() => {});
+    // Unlinking the Home box or turning off its `screens` job takes its widgets off every screen.
+    const offUnpaired = options.homeBox?.onUnpaired?.((by) => this.forgetHomeboxWidgets(by)) ?? (() => {});
+    const offScreensLost =
+      options.homeBox?.onScreensLost?.((principalId) => this.forgetHomeboxWidgetsForPrincipal(principalId)) ??
+      (() => {});
+    const offScreenLive =
+      options.homeBox?.onScreenLive?.((_box, msg) => {
+        if (msg.kind === 'compare') return;
+        this.#resolver.invalidateAllHomebox('changed');
+        this.#viewsDirty = true;
+      }) ?? (() => {});
+    this.#offUnpaired = () => {
+      offUnpaired();
+      offScreensLost();
+      offScreenLive();
+    };
     this.#offFrames = onScreenChanges(services, this.#resolver, (match, homeChanged) => {
       if (!((this.#building && match(this.#building)) || (this.#cache && match(this.#cache)))) return;
       this.#viewsDirty = true;
@@ -2592,6 +2606,21 @@ export class DeskService {
   /** The Home box was unpaired by `by`: its widgets leave every screen, and a draft being tried with one ends. */
   async forgetHomeboxWidgets(by: SessionPrincipal): Promise<void> {
     const target = await this.#screensTarget(by);
+    await this.#forgetHomeboxWidgetsForTarget(target);
+  }
+
+  /** Home API 2: the Home box link or its `screens` job went away: remove Home widgets on the owner's screens. */
+  async forgetHomeboxWidgetsForPrincipal(principalId: string): Promise<void> {
+    const [row] = await this.services.db
+      .select({ id: principals.id, burrowId: principals.burrowId })
+      .from(principals)
+      .where(eq(principals.id, principalId));
+    if (!row) return;
+    this.#resolver.invalidateHomebox(row.burrowId, 'paired');
+    await this.#forgetHomeboxWidgetsForTarget({ id: row.id, burrowId: row.burrowId });
+  }
+
+  async #forgetHomeboxWidgetsForTarget(target: { id: string; burrowId: string }): Promise<void> {
     let changed = false;
     for (const record of await this.#store.list(target.burrowId)) {
       const layout = withoutHomeboxWidgets(record.layout);

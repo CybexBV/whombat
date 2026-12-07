@@ -20,7 +20,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { HomeBackupName, Timestamp } from '@whombat/home-api';
+import { HomeBackupName, PeerIdString, Timestamp } from '@whombat/home-api/v2';
 import { z } from 'zod';
 import { type RestTarget, restTarget } from '../backup-places/kit-copy';
 import { recoveryMaterial } from '../backup-places/use';
@@ -53,16 +53,22 @@ export interface HomeBackupEntry {
   at: string;
 }
 
-/** One record file: a backup kept, or one marked gone. */
+/** One record file: a backup kept, or one marked gone. `box` scopes backups per Home box in Home API 2. */
 const ShelfRecord = z.union([
   z.strictObject({
     homeBox: z.literal(1),
+    box: PeerIdString.optional(),
     name: HomeBackupName,
     bytes: z.number().int().min(0),
     sha256: z.string().regex(SHA256),
     at: Timestamp,
   }),
-  z.strictObject({ homeBox: z.literal(1), gone: HomeBackupName, at: Timestamp }),
+  z.strictObject({
+    homeBox: z.literal(1),
+    box: PeerIdString.optional(),
+    gone: HomeBackupName,
+    at: Timestamp,
+  }),
 ]);
 type ShelfRecord = z.infer<typeof ShelfRecord>;
 
@@ -122,17 +128,23 @@ export class HomeBackupShelf {
   }
 
   /** The backups kept, newest last; null without a place. Throws `HomeBackupError` `offline` when it doesn't answer. */
-  async list(): Promise<HomeBackupEntry[] | null> {
+  async list(box?: PeerIdString): Promise<HomeBackupEntry[] | null> {
     const place = await this.place();
     if (!place) return null;
-    return this.live(place);
+    return this.live(place, box);
   }
 
   /**
    * Keeps the backup in `file` (its size and sha256 already checked) under `name`, then prunes. Its bytes go up once:
    * the same bytes kept before (under any name) are only named again.
    */
-  async put(name: string, file: string, bytes: number, sha256: string): Promise<{ at: string }> {
+  async put(
+    name: string,
+    file: string,
+    bytes: number,
+    sha256: string,
+    box?: PeerIdString,
+  ): Promise<{ at: string }> {
     const place = await this.required();
     if (bytes > HOME_BACKUP_MAX_BYTES) throw new HomeBackupError('too_big', 'That backup is too big.');
     await this.make(place);
@@ -155,15 +167,18 @@ export class HomeBackupShelf {
       if (res.status !== 200 && res.status !== 403) throw this.offline(`It said ${res.status}.`);
     }
     const at = this.clock().toISOString();
-    await this.write(place, { homeBox: 1, name, bytes, sha256, at });
-    await this.prune(place);
+    await this.write(place, { homeBox: 1, ...(box ? { box } : {}), name, bytes, sha256, at });
+    await this.prune(place, box);
     return { at };
   }
 
   /** A backup's entry and its bytes as they come from the place; null when there is none by that name. */
-  async get(name: string): Promise<{ entry: HomeBackupEntry; body: AsyncIterable<Uint8Array> } | null> {
+  async get(
+    name: string,
+    box?: PeerIdString,
+  ): Promise<{ entry: HomeBackupEntry; body: AsyncIterable<Uint8Array> } | null> {
     const place = await this.required();
-    const entry = (await this.live(place)).find((e) => e.name === name);
+    const entry = (await this.live(place, box)).find((e) => e.name === name);
     if (!entry) return null;
     const res = await this.call(
       place,
@@ -183,11 +198,11 @@ export class HomeBackupShelf {
   }
 
   /** Marks a backup gone; false when there is none by that name. */
-  async delete(name: string): Promise<boolean> {
+  async delete(name: string, box?: PeerIdString): Promise<boolean> {
     const place = await this.required();
-    const entry = (await this.live(place)).find((e) => e.name === name);
+    const entry = (await this.live(place, box)).find((e) => e.name === name);
     if (!entry) return false;
-    await this.write(place, { homeBox: 1, gone: name, at: this.after(entry.at) });
+    await this.write(place, { homeBox: 1, ...(box ? { box } : {}), gone: name, at: this.after(entry.at) });
     return true;
   }
 
@@ -324,18 +339,23 @@ export class HomeBackupShelf {
   }
 
   /** The backups shown: for each name its newest record, unless a later one says it is gone; newest last, at most 60. */
-  private async live(place: HomeBackupPlace): Promise<HomeBackupEntry[]> {
-    return liveBackups(await this.allRecords(place)).slice(-HOME_BACKUPS_KEPT);
+  private async live(place: HomeBackupPlace, box?: PeerIdString): Promise<HomeBackupEntry[]> {
+    const all = await this.allRecords(place);
+    const scoped = box ? all.filter((r) => r.box === box) : all.filter((r) => r.box === undefined);
+    return liveBackups(scoped).slice(-HOME_BACKUPS_KEPT);
   }
 
-  private async prune(place: HomeBackupPlace): Promise<void> {
-    const live = liveBackups(await this.allRecords(place));
+  private async prune(place: HomeBackupPlace, box?: PeerIdString): Promise<void> {
+    const all = await this.allRecords(place);
+    const scoped = box ? all.filter((r) => r.box === box) : all.filter((r) => r.box === undefined);
+    const live = liveBackups(scoped);
     const oldest = this.clock().getTime() - HOME_BACKUPS_MAX_AGE_DAYS * 86_400_000;
     const newest = live.at(-1);
     const gone = live.filter(
       (e, i) => e !== newest && (i < live.length - HOME_BACKUPS_KEPT || Date.parse(e.at) < oldest),
     );
-    for (const e of gone) await this.write(place, { homeBox: 1, gone: e.name, at: this.after(e.at) });
+    for (const e of gone)
+      await this.write(place, { homeBox: 1, ...(box ? { box } : {}), gone: e.name, at: this.after(e.at) });
   }
 
   /** Now, or just after `at`: a record that marks a backup gone always comes after the backup's. */

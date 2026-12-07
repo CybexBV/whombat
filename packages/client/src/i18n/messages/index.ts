@@ -16,6 +16,7 @@ import { EXPOSURE_PAGE_WORDS } from './exposure';
 import { FINANCE_STANDING_WORDS } from './financeStanding';
 import { GITHUB_SIGNIN_WORDS } from './github';
 import { HOME_BOX_WORDS } from './homeBox';
+import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
@@ -57,6 +58,7 @@ const AREAS = [
   VAULT_ROW_WORDS,
   UNIFIED_WORDS,
   HOME_BOX_WORDS,
+  HOME_BOX_APP_WORDS,
   HOME_SETUP_WORDS,
   FINANCE_STANDING_WORDS,
   ...CHAT_WORK_AREAS,

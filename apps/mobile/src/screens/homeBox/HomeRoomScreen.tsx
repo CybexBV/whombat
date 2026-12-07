@@ -114,7 +114,13 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                     valueSub={row.sub}
                     off={row.off}
                     warn={row.differs}
-                    onPress={() => navigation.push('HomeDevice', { device: row.id, back: view.name })}
+                    onPress={() =>
+                      navigation.push('HomeDevice', {
+                        device: row.id,
+                        back: view.name,
+                        ...(route.params.homeBox ? { homeBox: route.params.homeBox } : {}),
+                      })
+                    }
                   />
                 ))}
               </HomeCard>

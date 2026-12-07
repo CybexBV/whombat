@@ -860,17 +860,17 @@ export class SessionDispatcher {
       return this.run(spec, principal, request.input, control.session);
     }
     if (spec.op === 'homeBox.call') {
-      // Ephemeral (Whombat keeps no Home tables or Postgres receipts), bounded by the ephemeral
-      // rate limit; pairing/unpairing calls also share the stricter enrollment budget so nobody
-      // can flood LAN mDNS scans or pairing handshakes. Respects cancellation, deadlines and drain.
-      if (!this.ephemeralLimiter.take(principal.peerId))
-        return errorOf('rate_limited', 'Too many requests. Wait a minute.');
+      // Ephemeral (Whombat keeps no Home tables or Postgres receipts). `tunnel.send` is bounded by the tunnel's
+      // in-flight piece window and per-session tunnel cap so bulk transfers aren't throttled by the generic ephemeral
+      // limit; discovery and link-management calls share the stricter budget so nobody can flood LAN mDNS scans.
       const innerCall =
         request.input && typeof request.input === 'object'
           ? (request.input as { call?: unknown }).call
           : undefined;
+      if (innerCall !== 'tunnel.send' && !this.ephemeralLimiter.take(principal.peerId))
+        return errorOf('rate_limited', 'Too many requests. Wait a minute.');
       if (
-        (innerCall === 'pair.begin' || innerCall === 'pair.prove' || innerCall === 'unpair') &&
+        (innerCall === 'join.find' || innerCall === 'boxes.add' || innerCall === 'unlink') &&
         !this.limiter.take(principal.peerId)
       )
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');

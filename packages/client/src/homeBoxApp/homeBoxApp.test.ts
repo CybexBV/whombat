@@ -1,0 +1,205 @@
+import { QueryClient } from '@tanstack/query-core';
+import { LinkedBox } from '@whombat/home-api/v2';
+import { CALL_EXAMPLES, HOME_BOX, PEOPLE } from '@whombat/home-api/v2/examples';
+import { describe, expect, it, vi } from 'vitest';
+import { HomeBoxError } from '../homeBox/index';
+import { homeBoxEntries, type WhombatLinks } from '../homeBox/v2/boxes';
+import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
+import { QUERY_ROOT } from '../query/keys';
+import { homeAppApi, homeAppError, homeSessionApi } from './api';
+import { createFakeHomeApp, fakeWhombatHomeCall } from './fake';
+import { applyHomeLiveEvent } from './live';
+import { homeBoxOfPath, homeBoxPath, homeSwitchRows } from './menu';
+import { homePowers, inviteChoices, peopleView, youView } from './people';
+import { homeBoxStatus, homeConnectionView } from './status';
+
+const NOW = new Date('2026-12-12T14:00:00+01:00');
+const now = () => NOW;
+const linked = LinkedBox.parse(CALL_EXAMPLES.boxes.output.boxes[0]) as LinkedBox & { state: 'linked' };
+const as = (person: (typeof PEOPLE)[keyof typeof PEOPLE], role: 'owner' | 'admin' | 'member'): LinkedBox => ({
+  ...linked,
+  you: { ...person, role },
+});
+
+describe('the name menu', () => {
+  it('shows the Home box once, through the open Whombat when it reaches it', () => {
+    const teo: WhombatLinks[] = [
+      { device: 'dev_home', name: 'Teo at home', online: true, boxes: [as(PEOPLE.teo, 'member')] },
+      { device: 'dev_office', name: 'Office', online: true, boxes: [as(PEOPLE.teo, 'member')] },
+    ];
+    const entries = homeBoxEntries({ whombats: teo, own: [], app: 'web' });
+    const rows = homeSwitchRows(entries, null, 'en', 'dev_office');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, name: HOME_BOX.name, via: 'dev_office', here: false });
+    expect(rows[0]?.line).toContain('Office');
+    expect(homeSwitchRows(entries, HOME_BOX.key, 'en')[0]?.here).toBe(true);
+  });
+
+  it('keeps a Home box’s pages under its own address', () => {
+    expect(homeBoxOfPath(homeBoxPath(HOME_BOX.key, '/people'))).toBe(HOME_BOX.key);
+    expect(homeBoxOfPath('/home/devices')).toBeNull();
+  });
+});
+
+describe('three people on one Home box', () => {
+  const app = {
+    owner: createFakeHomeApp({ as: 'owner', now }),
+    admin: createFakeHomeApp({ as: 'admin', now }),
+    member: createFakeHomeApp({ as: 'member', now }),
+  };
+
+  it('each reaches the same house', async () => {
+    const homes = await Promise.all(
+      Object.values(app).map((a) => a.session.call('overview', {}).then((o) => JSON.stringify(o.tiles))),
+    );
+    expect(new Set(homes).size).toBe(1);
+    expect(new Set(Object.values(app).map((a) => a.box))).toEqual(new Set([HOME_BOX.key]));
+  });
+
+  it('shows the others’ Whombats only to the owner, and only the owner decides', async () => {
+    const member = await app.member.session.call('people', {});
+    expect(member.people.every((p) => p.ways === null)).toBe(true);
+    const memberView = peopleView(member, 'member', { locale: 'en' });
+    expect(memberView.some((p) => p.canChangeRole || p.canRemove || p.ways)).toBe(false);
+
+    const owner = await app.owner.session.call('people', {});
+    const teo = owner.people.find((p) => p.person === PEOPLE.teo.person);
+    expect(teo?.ways?.filter((w) => w.kind === 'whombat')).toHaveLength(2);
+    const ownerView = peopleView(owner, 'owner', { locale: 'en' });
+    expect(ownerView.find((p) => p.person === PEOPLE.teo.person)).toMatchObject({
+      canRemove: true,
+      otherRole: 'admin',
+    });
+    expect(ownerView.find((p) => p.isYou)).toMatchObject({ canRemove: false, canChangeRole: false });
+
+    expect(homePowers('member')).toEqual({ setUp: false, decide: false });
+    expect(homePowers('admin')).toEqual({ setUp: true, decide: false });
+    await expect(
+      app.admin.session.call('people.remove', { person: PEOPLE.teo.person }),
+    ).rejects.toMatchObject({
+      error: { code: 'not_allowed' },
+    });
+  });
+
+  it('removes one person without touching the others', async () => {
+    const home = createFakeHomeApp({ as: 'owner', now });
+    await home.session.call('people.remove', { person: PEOPLE.ines.person });
+    const left = await home.session.call('people', {});
+    expect(left.people.map((p) => p.person).sort()).toEqual([PEOPLE.mara.person, PEOPLE.teo.person].sort());
+    // The owner can't be removed, by anyone.
+    await expect(home.session.call('people.remove', { person: PEOPLE.mara.person })).rejects.toBeInstanceOf(
+      HomeBoxV2Error,
+    );
+  });
+
+  it('lets anyone but the owner leave', async () => {
+    const you = await app.owner.session.call('me', {});
+    expect(youView(you, { locale: 'en' }).canLeave).toBe(false);
+    const member = createFakeHomeApp({ as: 'member', now });
+    await member.session.call('me.leave', {});
+    expect(member.connection.state()).toMatchObject({ phase: 'closed', why: 'removed' });
+  });
+
+  it('offers invites for a few days, a week by default', () => {
+    const choices = inviteChoices([], { locale: 'en' });
+    expect(choices.days.map((d) => d.days)).toEqual([1, 3, 7, 14]);
+    expect(choices.defaultDays).toBe(7);
+  });
+});
+
+describe('the Home screens over the session', () => {
+  const app = createFakeHomeApp({ as: 'admin', now });
+  const entry = app.entry();
+  const backupsApi: WhombatHomeApi = {
+    call: vi.fn(async (call, input) => {
+      const out = fakeWhombatHomeCall(app, call, input as Record<string, unknown>, { now });
+      if (!out.ok) throw new HomeBoxV2Error(out.error);
+      return out.output as never;
+    }),
+  };
+  const api = homeSessionApi({
+    app: homeAppApi(() => app.connection.session(), now),
+    status: () => homeBoxStatus(entry, app.connection.state(), { openedAt: NOW.toISOString(), now }),
+    backups: () => ({ api: backupsApi, box: app.box }),
+  });
+
+  it('reads the home through the session, and says it is live while the session is up', async () => {
+    const overview = await api.call('overview', {});
+    expect(overview.devices).toBeGreaterThan(0);
+    const status = await api.call('box.status', {});
+    expect(status).toMatchObject({ paired: true, link: { state: 'connected' } });
+  });
+
+  it('refuses what only a Whombat answered for its one Home box', async () => {
+    await expect(api.call('unpair', {})).rejects.toBeInstanceOf(HomeBoxError);
+  });
+
+  it('asks the Whombat that keeps the backups for them', async () => {
+    const backups = await api.call('backups', {});
+    expect(backups.backups.length).toBeGreaterThan(0);
+    expect(backupsApi.call).toHaveBeenCalledWith('backups', expect.anything());
+  });
+
+  it('says the Home box is out of reach when the session isn’t open', async () => {
+    const down = createFakeHomeApp({ as: 'member', now });
+    down.setReachable(false);
+    const status = homeBoxStatus(down.entry(), down.connection.state(), { openedAt: null, now });
+    expect(status).toMatchObject({ link: { state: 'unreachable' } });
+    await expect(homeAppApi(() => down.connection.session(), now).call('me', {})).rejects.toMatchObject({
+      error: { code: 'unreachable' },
+    });
+  });
+});
+
+describe('the connection in a line', () => {
+  it('names the Whombat it goes through, and has nothing to try without a way', () => {
+    const open = homeConnectionView(
+      {
+        phase: 'open',
+        you: { ...PEOPLE.teo, role: 'member' },
+        route: 'whombat',
+        reach: { route: 'whombat', device: 'd' },
+      },
+      { home: HOME_BOX.name, viaName: () => 'Office', hadOpen: true, ways: 1 },
+      'en',
+    );
+    expect(open).toMatchObject({ tone: 'ok', readable: true });
+    expect(open.line).toContain('Office');
+    const closed = { phase: 'closed', why: 'unreachable', since: NOW.toISOString(), retryAt: null } as const;
+    const none = homeConnectionView(
+      closed,
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: false, ways: 0 },
+      'en',
+    );
+    const some = homeConnectionView(
+      closed,
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1 },
+      'en',
+    );
+    expect(none.line).not.toBe(some.line);
+    expect(some).toMatchObject({ retry: true, readable: true });
+    const removed = homeConnectionView(
+      { ...closed, why: 'removed' },
+      { home: HOME_BOX.name, viaName: () => null, hadOpen: true, ways: 1 },
+      'en',
+    );
+    expect(removed).toMatchObject({ tone: 'bad', retry: false, readable: false });
+  });
+
+  it('words every refusal in the person’s language', () => {
+    expect(homeAppError(new HomeBoxV2Error({ code: 'wrong_letters' }))).toEqual({ code: 'wrong_letters' });
+  });
+});
+
+describe('the Home box’s messages', () => {
+  it('reads People again when people change, and everything after a new session', () => {
+    const qc = new QueryClient();
+    const key = (call: string) => [QUERY_ROOT, 'homeBox', { call }, {}];
+    for (const call of ['people', 'me', 'joins', 'overview']) qc.setQueryData(key(call), { call });
+    applyHomeLiveEvent(qc, { type: 'message', seq: 0, message: { kind: 'changed', what: ['people'] } });
+    const stale = (call: string) => qc.getQueryState(key(call))?.isInvalidated;
+    expect([stale('people'), stale('joins'), stale('overview')]).toEqual([true, false, false]);
+    applyHomeLiveEvent(qc, { type: 'read_again', why: 'reopened' });
+    expect(stale('overview')).toBe(true);
+  });
+});

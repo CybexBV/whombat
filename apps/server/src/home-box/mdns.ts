@@ -12,11 +12,11 @@ import {
   type BoxHandle,
   HOME_BOX_MDNS_SERVICE,
   type HomeApiVersion,
-  HomeBoxTxt,
+  HomeBoxTxt as HomeBoxTxtV1,
   parseHomeApiVersion,
 } from '@whombat/home-api';
+import { HOME_BOX_PORTS, HomeBoxTxt as HomeBoxTxtV2 } from '@whombat/home-api/v2';
 import { z } from 'zod';
-import { DEFAULT_HOME_BOX_PORT } from './store';
 
 export const MDNS_ADDR = '224.0.0.251';
 export const MDNS_PORT = 5353;
@@ -32,9 +32,13 @@ const CLASS_QU_IN = 0x8001;
 export interface DiscoveredHomeBox {
   readonly box: BoxHandle;
   readonly state: 'waiting' | 'paired';
+  readonly claimed: boolean;
   readonly api: HomeApiVersion;
   readonly address: string;
+  /** Letters channel TCP port (4790 on the home network). */
   readonly port: number;
+  /** Link channel TCP port (4791 on the home network); omitted on standard LAN discovery. */
+  readonly linkPort?: number;
   readonly since: string;
 }
 
@@ -244,21 +248,38 @@ export function extractHomeBoxesFromRecords(
   for (const instance of collector.instances) {
     const rawTxt = collector.txtByInstance.get(instance);
     if (!rawTxt) continue;
-    const parsedTxt = HomeBoxTxt.safeParse(rawTxt);
-    if (!parsedTxt.success) continue;
-    if (options.state !== 'any' && parsedTxt.data.state !== options.state) continue;
-    const api = parseHomeApiVersion(parsedTxt.data.api);
+    const v2 = HomeBoxTxtV2.safeParse(rawTxt);
+    const v1 = v2.success ? null : HomeBoxTxtV1.safeParse(rawTxt);
+    const parsed = v2.success
+      ? {
+          box: v2.data.box,
+          state: v2.data.state,
+          claimed: v2.data.claimed === 'yes',
+          apiText: v2.data.api,
+        }
+      : v1?.success
+        ? {
+            box: v1.data.box,
+            state: v1.data.state,
+            claimed: v1.data.state === 'paired',
+            apiText: v1.data.api,
+          }
+        : null;
+    if (!parsed) continue;
+    if (options.state !== 'any' && parsed.state !== options.state) continue;
+    const api = parseHomeApiVersion(parsed.apiText);
     if (!api) continue;
     const srv = collector.srvByInstance.get(instance);
     if (!srv) continue;
     const address = collector.ipByHost.get(srv.target);
     if (!address) continue;
-    byBox.set(parsedTxt.data.box, {
-      box: parsedTxt.data.box,
-      state: parsedTxt.data.state,
+    byBox.set(parsed.box, {
+      box: parsed.box,
+      state: parsed.state,
+      claimed: parsed.claimed,
       api,
       address,
-      port: srv.port || DEFAULT_HOME_BOX_PORT,
+      port: srv.port || HOME_BOX_PORTS.letters,
       since: options.since,
     });
   }

@@ -13,9 +13,9 @@ import {
 } from '@whombat/client/home-box';
 import { useHomeShadowCheck, useHomeShadowWeek } from '@whombat/client/home-box/react';
 import { useId } from 'react';
-import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
 import { useLocaleWords } from '../../i18n/words';
+import { useHomeApi } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';
 
@@ -25,7 +25,7 @@ const toneChip = (tone: 'ok' | 'warn' | 'mute') =>
   cx(styles.chip, tone === 'ok' ? styles.chipOk : tone === 'warn' ? styles.chipWarn : undefined);
 
 export function ShadowWeekCard({ o, owner }: { o: HomeViewOptions; owner: boolean }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const t = useLocaleWords(homeSetupWords).shadow;
   const week = useHomeShadowWeek(homeBox);
   const titleId = useId();
@@ -71,7 +71,7 @@ export function ShadowWeekCard({ o, owner }: { o: HomeViewOptions; owner: boolea
 }
 
 function ShadowCheckPart({ o }: { o: HomeViewOptions }) {
-  const { homeBox } = useAppServices();
+  const homeBox = useHomeApi();
   const t = useLocaleWords(homeSetupWords).shadow;
   const check = useHomeShadowCheck(homeBox);
   if (homeBoxErrorCode(check.error) === 'unknown_call' || !check.data) return null;

@@ -62,8 +62,9 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
 
 - Settings → Screens (`appliance.screen`): each screen’s Settings and Edit layout, + Add a screen, Screens in the app,
   and for the box’s own: What it shows, Lock and PIN, Night, Talk.
-- Settings → Whombat Home (`homebox`): pairing a Home box (the six letters on its screen), whether Whombat reaches it,
-  and unpairing it. Pairing is the person’s; offer `settings_open`.
+- Settings → Whombat Home (`homebox`): on a Whombat before Home 2, pairing a Home box (the six letters on its screen),
+  whether Whombat reaches it, and unpairing it; on a newer one, the Home boxes it links (`references/home.md`). Pairing
+  and joining are the person’s; offer `settings_open`.
 - Pinned widgets: on the page of the connection, device or server, in Servers and Connections (`overview`).
 
 ## When something seems wrong

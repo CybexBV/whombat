@@ -57,6 +57,7 @@ interface ImportMetaEnv {
   /** Voice typing in fixture mode (`voiceFixtures.ts`): `ready`, `gpu`, `downloading`, `failed` or `off`. */
   readonly VITE_FIXTURE_VOICE?: string;
   readonly VITE_FIXTURE_HOMEBOX?: string;
+  readonly VITE_FIXTURE_HOMEBOXES?: string;
   /** With the box: its battery, `ac` or `battery` (AP-3021); plugged in by default when there is a desk. */
   readonly VITE_FIXTURE_POWER?: string;
   /**

@@ -1,0 +1,38 @@
+# Whombat Home: a shared Home box
+
+The Home box runs the home (lights, blinds, heating, energy). It is a box of its own that several people share, each
+from their own phone, browser or Whombat.
+
+## How it works
+
+- The Home box keeps its own list of people: one owner, admins and members. Members read and control the home; admins
+  also set it up (what it reads, Compare, Bring in from Home Assistant); only the owner invites, approves joins, changes
+  roles and removes people or their ways in. The owner can't leave.
+- Each person's app talks to the Home box over its own sealed connection. A Whombat only carries it and can't read it.
+  At home the phone app goes straight to the Home box; a browser always goes through one of the person's own Whombats.
+- In the apps the Home box is its own row with a house in the name menu (and in All Whombats), once, however many of
+  the person's Whombats reach it. Opening it shows Home (rooms, devices, energy, Compare), People and Settings.
+- Adding one: the name menu → Add a box → A Whombat Home. One of the person's Whombats on the same home network finds
+  the Home box showing six letters; the person types them and their name. The first person to do this becomes the
+  owner. Anyone later waits up to ten minutes for the owner's yes and reads a short code to the owner, who sees it in
+  People. An owner's invite link adds a new phone, browser or Whombat for someone already on it.
+- A person's Whombat linked to the Home box can do jobs the owner allows: keep its sealed backups, fetch its updates,
+  show its widgets on screens, let you read the home for that person.
+- Removing someone, or one of their ways in, touches nobody else.
+
+## Where it is
+
+- The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
+  name, key and set-up.
+- Settings → This Whombat → Whombat Home (`homebox`) on this Whombat: the Home boxes it links for its owner, Open,
+  Unlink, the backups it keeps, Add a Whombat Home. Joining and approving are the person's own; offer `settings_open`.
+
+## When something seems wrong
+
+- “Can't reach the Home box” → none of the person's Whombats has its link up now, or the Home box is off. The page
+  keeps the last values and tries again by itself; Try again tries at once.
+- “It says waiting for the owner's yes” → the owner must approve the join in People within ten minutes; after that,
+  join again.
+- “I don't see the Home box in my menu” → the person hasn't joined it from this device or one of their Whombats, or
+  their join is still waiting.
+- “Whombat needs an update before it can carry Whombat Home” → that Whombat is older than Home 2; update it.

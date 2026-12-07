@@ -893,3 +893,49 @@ export const FROM_1X = {
   hello: LINK_1[0],
   personAsk: LINK_1[3],
 } as const;
+
+/**
+ * The link files Teo's two Whombats keep: the one at home reaches the Home box on its network, the office one through
+ * the Home box's own Link; and the one whose join still waits for Mara's yes.
+ */
+export const LINK_FILE_EXAMPLES = {
+  teoHome: {
+    v: 1,
+    box: HOME_BOX.key,
+    fingerprint: HOME_BOX.fingerprint,
+    reach: { route: 'home_network', handle: HOME_BOX.handle, address: '10.100.20.40', port: 4791 },
+    whombat: KEYS.teoHomeWhombat,
+    principal: 'prn_teoaaaaaaaaaaaaaaaaaaa',
+    link: { state: 'linked', name: HOME_BOX.name, you: { ...PEOPLE.teo, role: 'member' }, jobs: ['screens'] },
+    version: HOME_BOX.version,
+    api: API,
+    since: '2026-12-10T19:40:00+01:00',
+    seen: '2026-12-12T03:12:00+01:00',
+  },
+  teoOffice: {
+    v: 1,
+    box: HOME_BOX.key,
+    fingerprint: HOME_BOX.fingerprint,
+    reach: { route: 'own_link' },
+    whombat: KEYS.teoOfficeWhombat,
+    principal: 'prn_teoofficeaaaaaaaaaaaa',
+    link: { state: 'linked', name: HOME_BOX.name, you: { ...PEOPLE.teo, role: 'member' }, jobs: [] },
+    version: HOME_BOX.version,
+    api: API,
+    since: '2026-12-11T09:05:00+01:00',
+    seen: null,
+  },
+  waiting: {
+    v: 1,
+    box: HOME_BOX.key,
+    fingerprint: HOME_BOX.fingerprint,
+    reach: { route: 'home_network', handle: HOME_BOX.handle, address: '10.100.20.40', port: 4791 },
+    whombat: KEYS.teoOfficeWhombat,
+    principal: 'prn_teoofficeaaaaaaaaaaaa',
+    link: { state: 'waiting_approval', until: '2026-12-10T19:41:00+01:00' },
+    version: null,
+    api: null,
+    since: '2026-12-10T19:31:00+01:00',
+    seen: null,
+  },
+} as const;

@@ -12,6 +12,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { parseTopic, type RealtimeEvent, topics as topicBuilders } from '@whombat/core';
+import { TunnelId } from '@whombat/home-api/v2';
 import { WIRE_EFFICIENCY_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
@@ -98,6 +99,8 @@ export interface LogSubscriber {
   generation: number;
   /** The session protocol minor of the subscriber's app: one from before channels gets nothing about one. */
   protocolMinor?: number;
+  /** The live session's id, used to authorize session-owned Home API 2 tunnel topics (`homebox:<tunnel>`). */
+  sessionId?: string;
   send(event: LogEvent): void;
   /** The subscription fell too far behind and was dropped: answer `snapshot_required{overflow}`. */
   overflow(subscription: string, cursor: string): void;
@@ -188,11 +191,17 @@ export class SessionEventLog {
   private readonly off: (() => void)[] = [];
   private timer: NodeJS.Timeout | null = null;
   private started = false;
+  private tunnelOwnerCheck: ((tunnelId: string, sessionId: string | undefined) => boolean) | null = null;
 
   constructor(
     private readonly services: Services,
     private readonly options: { maxAgeMs: number; maxCount: number; maxBytes?: number; sweepMs?: number },
   ) {}
+
+  /** Registers who checks ownership of Home API 2 sealed tunnel topics (`homebox:<tunnel>`). */
+  setTunnelOwnerCheck(check: (tunnelId: string, sessionId: string | undefined) => boolean): void {
+    this.tunnelOwnerCheck = check;
+  }
 
   async start(): Promise<void> {
     if (this.started) return;
@@ -295,7 +304,8 @@ export class SessionEventLog {
   }
 
   private onFrame(frame: BusFrame): void {
-    if (EPHEMERAL_EVENTS.has(frame.event.type)) {
+    const isTunnelFrame = frame.event.type === 'homeBox.message' && frame.topic.startsWith('homebox:tn_');
+    if (EPHEMERAL_EVENTS.has(frame.event.type) || isTunnelFrame) {
       this.deliverAll({ id: null, ...frameRow(frame) });
       return;
     }
@@ -519,9 +529,30 @@ export class SessionEventLog {
     const topics = new Map<string, { principal: PrincipalRow }>();
     const denied: { topic: string; reason: TopicDenial }[] = [];
     for (const topic of new Set(input.topics)) {
+      const parsedTopic = parseTopic(topic);
       // Whombat House is gone: an older app may still ask for its topic and hears it isn't there, nothing more.
-      if (parseTopic(topic)?.kind === 'house') {
+      if (parsedTopic?.kind === 'house') {
         denied.push({ topic, reason: 'not_found' });
+        continue;
+      }
+      // Home API 2 sealed tunnel topic (`homebox:<tunnel>`): only the session that opened the tunnel may follow it.
+      if (parsedTopic?.kind === 'homebox') {
+        if (
+          !TunnelId.safeParse(parsedTopic.id).success ||
+          !this.tunnelOwnerCheck?.(parsedTopic.id, subscriber.sessionId)
+        ) {
+          denied.push({ topic, reason: 'not_found' });
+          continue;
+        }
+        const [person] = await this.services.db
+          .select()
+          .from(principals)
+          .where(and(eq(principals.accountId, subscriber.accountId), eq(principals.kind, 'person')));
+        if (!person) {
+          denied.push({ topic, reason: 'not_member' });
+          continue;
+        }
+        topics.set(topic, { principal: person as PrincipalRow });
         continue;
       }
       const found = await this.principalFor(subscriber.accountId, topic);
