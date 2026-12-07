@@ -3,10 +3,11 @@
  * assistant puts answers the owner gave it in Chat on one card. The box checks each against what waits now and turns it
  * into what the owner's own tap sends (the draft it replaces, the version it saw, the open amount); the card lists them
  * grouped by answer and business with counts and amounts, naming the business when it covers several, each item once:
- * in its group's line, or its first few there and all of them in the card's Details. Only the owner's yes uses them: each
- * then runs the command the owner's own tap runs, with its own checks under the write lock, in a savepoint of its own,
- * so one that changed since is left as it is and named, and the rest go on. Remembering an answer for new payments and
- * booking stay the owner's own in Finance.
+ * in its group's line, or its first few there and all of them in the card's Details, each group's list on a line of its
+ * own. A card carries only what it shows in full: past that the assistant is told how many fit, and puts the rest on a
+ * next card. Only the owner's yes uses them: each then runs the command the owner's own tap runs, with its own checks
+ * under the write lock, in a savepoint of its own, so one that changed since is left as it is and named, and the rest
+ * go on. Remembering an answer for new payments and booking stay the owner's own in Finance.
  */
 import {
   FinanceAdministrationId,
@@ -974,9 +975,15 @@ export function answerCardLines(
   return answerCard(answers, names, locale).lines;
 }
 
+/** A long group's line with every one of its items, as the card's Details say it. */
+function wholeGroup(g: LongGroup, t: Words): string {
+  return t('finance.card.answers.withItems', { line: g.head, items: g.items.join('; ') });
+}
+
 /**
- * The card's Details: `base`, then every item of each group too long for its line, as far as an approval's explainer
- * holds; past that, a group names as many as fit and how many more (its line on the card has its count and total).
+ * The card's Details: `base`, then every item of each group too long for its line, each group's list on a line of its
+ * own, as far as an approval's explainer holds; past that, a group names as many as fit and how many more (its line on
+ * the card has its count and total). A card carries no more than its Details show in full (`answersShownInFull`).
  */
 export function answerCardDetails(
   base: string,
@@ -989,16 +996,36 @@ export function answerCardDetails(
   let out = base;
   for (const g of answerCard(answers, names, locale).long) {
     const room = max - out.length - 2;
-    const whole = t('finance.card.answers.withItems', { line: g.head, items: g.items.join('; ') });
+    const whole = wholeGroup(g, t);
     let said = whole.length <= room ? whole : null;
     for (let shown = g.items.length - 1; said === null && shown >= 1; shown--) {
       const some = withSome(g.head, g.items, shown, t);
       if (some.length <= room) said = some;
     }
     if (said === null) break;
-    out = `${out} ${said}.`;
+    out = `${out}\n${said}.`;
   }
   return out;
+}
+
+/**
+ * How many of `answers`, from the first, one card shows in full: each item in its group's line, or with all of its
+ * group's items in the card's Details after `base`. A card carries no more, so the owner sees every item its yes uses.
+ */
+export function answersShownInFull(
+  answers: readonly ReadyAnswer[],
+  names: Names,
+  locale: string | null,
+  base: string,
+): number {
+  const t: Words = (key, vars) => tServer(locale, key, vars);
+  const all = (list: readonly ReadyAnswer[]) => {
+    const details = answerCardDetails(base, list, names, locale);
+    return answerCard(list, names, locale).long.every((g) => details.includes(wholeGroup(g, t)));
+  };
+  let fits = answers.length;
+  while (fits > 1 && !all(answers.slice(0, fits))) fits--;
+  return fits;
 }
 
 /** The one card for many answers: every item and its answer, in the owner's words. */
@@ -1008,6 +1035,15 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
   const count = input.answers.length;
   const only = [...new Set(input.answers.map(businessOfAnswer))];
   const business = only.length === 1 && only[0] ? (names.businesses[only[0]] ?? null) : null;
+  const base = `${t('finance.card.explainer', { agent: ask.agent })} ${t('finance.card.answers.after')}`;
+  // Every item the yes uses is on the card: past what it shows in full, the assistant puts the rest on a next card.
+  const fits = answersShownInFull(input.answers, names, ask.locale, base);
+  if (fits < count)
+    throw financeError(
+      'not_ready',
+      `One card shows only the first ${fits} of these ${count} answers in full, and the owner must see each one the yes uses. Put answers 1 to ${fits} on this card; after the owner's yes, put the rest on a next card.`,
+      { fits },
+    );
   const card: FinanceCard = {
     attempt: 'answer questions in Finance',
     act: 'answers',
@@ -1015,12 +1051,7 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
     question: t('finance.card.answers.question'),
     target: business ?? t('finance.card.finance'),
     whatHappens: answerCardLines(input.answers, names, ask.locale),
-    explainer: answerCardDetails(
-      `${t('finance.card.explainer', { agent: ask.agent })} ${t('finance.card.answers.after')}`,
-      input.answers,
-      names,
-      ask.locale,
-    ),
+    explainer: answerCardDetails(base, input.answers, names, ask.locale),
     cardText: tpServer(ask.locale, 'finance.card.answers.ask', count, { count }),
     // What the yes does is the answers as the box read them when they were proposed; the names are what the card
     // wrote them with, so a business or a category renamed since asks again.
@@ -1189,13 +1220,15 @@ export const financeAnswerBatch = financeCommand({
         refused.push(refusalOf(at, error));
       }
     }
-    // Nothing the card showed was left to use: the card says it didn't happen, and why, as a card whose facts changed
-    // since does; the owner reads it there.
+    // Nothing the card showed was left to use: the card says it didn't happen, as a card whose facts changed since
+    // does, in one plain line in the owner's language. Why each was left is the assistant's, with the refusal.
     if (done === 0)
       throw financeError(
         'stale',
-        [...new Set(refused.map((r) => r.reason ?? r.code))].join(' ').slice(0, 300) ||
-          'Nothing on this card waits any more.',
+        tServer(await financeOwnerLocale(ctx.services.db, ctx.burrow.id), 'finance.answers.nothing', {
+          agent: ctx.actor.shortName,
+        }),
+        { refused: refused as unknown as JsonValue },
       );
     const outcome: FinanceAnswersDone = { done, refused, ...(partly.length ? { partly } : {}) };
     const approvalId = ctx.approvalId;
