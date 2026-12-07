@@ -27,7 +27,7 @@
   business or account without bank statements that isn't counted yet, and shows the balance's date when it's old.
 - Reports opens in four views, with a checklist of what's left before your return (Ready for your accountant, or
   Ready to file when you keep the books yourself) and a visible Download package button; it also says how many
-  bookings' VAT is only a guess for your accountant to check.
+  bookings' VAT is only a guess, for your accountant to check or, when you keep the books yourself, for you.
 - A business whose books start partway through a VAT quarter can mark that quarter filed; Whombat no longer asks for
   bank statements from before its books began.
 - Finance opens with a four-step setup guide: your business, where invoices arrive, your bank and your starting
