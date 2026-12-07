@@ -23,6 +23,8 @@ export const HOME_ERROR_CODES = [
   'busy',
   'home_assistant',
   'too_big',
+  'import_source',
+  'wrong_recovery_code',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -37,7 +39,7 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('owners_only') }),
   z.object({
     code: z.literal('not_found'),
-    what: z.enum(['room', 'device', 'value', 'difference', 'preview']),
+    what: z.enum(['room', 'device', 'value', 'difference', 'preview', 'backup']),
   }),
   /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */
   z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
@@ -55,14 +57,28 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('busy'), until: Timestamp }),
   /**
    * Bring in: Home Assistant couldn't be read. `not_connected` when this Whombat has no Home Assistant connection,
-   * `unreachable` when it doesn't answer, `refused` when it turns the token away.
+   * `unreachable` when it doesn't answer, `refused` when it turns the token away, `not_admin` when the connection's
+   * user may not read the KNX setup (Home Assistant shows it to administrators only), `no_knx` when Home Assistant
+   * runs no KNX integration. An asker below 1.1 gets the last two as `refused`.
    */
   z.object({
     code: z.literal('home_assistant'),
-    problem: z.enum(['not_connected', 'unreachable', 'refused']),
+    problem: z.enum(['not_connected', 'unreachable', 'refused', 'not_admin', 'no_knx']),
   }),
   /** The answer would be bigger than `HOME_MESSAGE_MAX_BYTES` even cut short; the Home box logs it as its own fault. */
   z.object({ code: z.literal('too_big') }),
+  /**
+   * Bring in from a GitHub repository or an upload: it couldn't be read (`unreadable`), it isn't there or this
+   * Whombat's GitHub can't see it (`not_found`), it is too big (`too_big`), or it holds no Home Assistant configuration
+   * (`no_config`).
+   */
+  z.object({
+    code: z.literal('import_source'),
+    source: z.enum(['github', 'upload']),
+    problem: z.enum(['unreadable', 'not_found', 'too_big', 'no_config']),
+  }),
+  /** Restoring a backup: the recovery code doesn't open it (or the backup is damaged); nothing was changed. */
+  z.object({ code: z.literal('wrong_recovery_code') }),
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

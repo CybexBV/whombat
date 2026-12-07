@@ -211,12 +211,13 @@ decision gets a row in the section it belongs to.
 |---|---|
 | HOM-01…HOM-05 | Whombat Home runs on a Home box of its own, never on the internet, paired by six letters on its screen; each side keeps only the other's key. (`home.md`) |
 | HOM-06…HOM-11, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
-| HOM-12…HOM-14 | Whombat keeps no table, backup kind or reserved name for Home; the Home box's backups and updates pass through Whombat unread. (`home.md`) |
+| HOM-12…HOM-14 | Whombat keeps no table, backup kind or name for Home; Home's backups and updates pass through it unread, and it reads Home Assistant for the Home box. (`home.md`) |
 | HOM-15, HOM-17, HOM-18 | Home is a place only while a Home box is paired; its widgets show on Screens, and doors and gates open without unlocking only where an owner chose so. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
 | HOM-20, HOM-21 | Owners pair and unpair a Home box at Settings → This Whombat → Whombat Home, on the web and the phone; unpairing on either side unpairs both. (`home.md`) |
-| HOM-22…HOM-26 | Home's section reads only: Rooms, Devices, Energy and Compare at `/home`, drawn alike on web and phone from one view layer; Bring in comes later. (`home.md`) |
+| HOM-22…HOM-24, HOM-26 | Home's section reads only: Rooms, Devices, Energy and Compare at `/home`, drawn alike on web and phone from one view layer. (`home.md`) |
 | HOM-27…HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds; unpairing takes them off the screens. (`home.md`) |
+| HOM-32…HOM-37 | A Home box is set up from Whombat, Bring in reads Home Assistant three ways, backups open with a recovery code and outlive unpairing. (`home.md`) |
 
 ## Conversations and behaviour
 
