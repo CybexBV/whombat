@@ -175,6 +175,11 @@ export interface QuestionCard {
   remember?: { label: string; line: string } | undefined;
   /** A payment's party's last answer (or its rule's), which goes first of the box's answers once they are read. */
   suggested?: string | undefined;
+  /**
+   * That answer goes first but looks like the rest (`suggestionKnown`): the rule held this payment back, it was *Decide
+   * later*, or the payment's invoice now asks.
+   */
+  suggestedPlain?: true | undefined;
 }
 
 /** What the cards are made from: To do's first pages and the businesses. */
@@ -330,16 +335,28 @@ function answerOffered(choices: FinanceBankAnswers['choices'], body: FinanceBank
 }
 
 /**
+ * Whether the party's answer (its rule's, else its last) is advice the phone may draw as the main button: not when the
+ * rule held this payment back (anything but its coming before the rule), not *Decide later*, and not once the payment's
+ * invoice asks, where the web leads with *Add the invoice* because a cost without it gives up the VAT.
+ */
+function suggestionKnown(hint: FinancePaymentHint, suggestion: PaymentSuggestion, today: string): boolean {
+  if (hint.rule && hint.rule.waits !== 'earlier') return false;
+  if (suggestion.answer.answer === 'decide_later') return false;
+  return !(hint.invoice && invoiceAsks(hint.invoice, today));
+}
+
+/**
  * A payment's answers with the first drawn as the main button only when Whombat knows it: the sure answer, the invoice
- * the payment pays, or the party's rule or last answer (`suggested`, also as the box lists it). Otherwise every answer
- * looks the same, as the web's menu has them: a quick answer the box happens to list first is not advice.
+ * the payment pays, or the party's rule or last answer (`suggested`, also as the box lists it) when `suggestionKnown`
+ * says it is advice. Otherwise every answer looks the same, as the web's menu has them: a quick answer the box happens
+ * to list first is not advice.
  */
 function knownFirst(answers: readonly AnswerButton[], suggested: string | undefined): AnswerButton[] {
   const known = (a: AnswerButton) =>
     a.id === 'sure' ||
     a.id === 'pair' ||
-    a.id === 'last' ||
-    (!!suggested && a.answer.kind === 'bank' && a.answer.body.answer === suggested);
+    (!!suggested &&
+      (a.id === 'last' || (a.answer.kind === 'bank' && a.answer.body.answer === suggested)));
   return answers.map((a, i) => ({ ...a, main: i === 0 && known(a) }));
 }
 
@@ -382,7 +399,13 @@ export function withQuickAnswers(
   const ordered = suggestedFirst(keyed, card.suggested ? { answer: card.suggested } : null).map(
     (k) => k.button,
   );
-  return { ...card, answers: knownFirst([...first, ...(last ? [last] : []), ...ordered], card.suggested) };
+  return {
+    ...card,
+    answers: knownFirst(
+      [...first, ...(last ? [last] : []), ...ordered],
+      card.suggestedPlain ? undefined : card.suggested,
+    ),
+  };
 }
 
 /** The businesses a document dated `day` can be for, the likeliest first. */
@@ -1196,8 +1219,11 @@ export function itemCard(
         main: answers.length === 0,
       });
     // The party's last answer (or its rule's) next, in one press when it needs nothing more, as the web's menu has it
-    // first; one that needs a form stays first of the box's list once read.
+    // first; one that needs a form stays first of the box's list once read. It looks like the rest where the web keeps
+    // the row neutral (`suggestionKnown`).
     const suggestion: PaymentSuggestion | null = item.paymentHint ? groupSuggestion(item.paymentHint) : null;
+    const plain =
+      !!suggestion && !!item.paymentHint && !suggestionKnown(item.paymentHint, suggestion, input.today);
     const lastBody = suggestion ? oneTapBody(suggestion.answer) : null;
     if (suggestion && lastBody)
       answers.push({
@@ -1259,10 +1285,11 @@ export function itemCard(
         ...paymentHintFacts(item.paymentHint, business?.name ?? '', input.today, input.locale),
       ),
       question,
-      answers: knownFirst(answers, suggestion?.answer.answer),
+      answers: knownFirst(answers, plain ? undefined : suggestion?.answer.answer),
       native: true,
       bankLineId: line.id,
       ...(suggestion ? { suggested: suggestion.answer.answer } : {}),
+      ...(plain ? { suggestedPlain: true as const } : {}),
     };
   }
 

@@ -9,6 +9,8 @@ import type {
   FinanceBankAnswers,
   FinanceItemAsk,
   FinancePaymentGroup,
+  FinancePaymentHint,
+  FinancePaymentRuleWait,
   FinanceReceiptGroup,
   FinanceTodoItem,
 } from '@whombat/core';
@@ -608,6 +610,74 @@ describe('the phone’s Finance questions', () => {
     const sure = { ...item, sureAnswer: { answer: 'vat' as const, vatPeriod: '2026-Q3', refund: false } };
     const [both] = byKind(financeQuestionCards({ ...input, items: [sure] }), 'payment');
     expect(both?.answers.map((a) => a.id).slice(0, 2)).toEqual(['sure', 'last']);
+  });
+
+  describe('a party’s answer the web leaves neutral stays first but looks like the rest', () => {
+    // The demo payment whose party's last answer is a cost (Software), with its hint changed per case.
+    const withHint = (change: (hint: FinancePaymentHint) => FinancePaymentHint) => {
+      const known = byKind(financeQuestionCards(input), 'payment').find((p) =>
+        p.answers.some((a) => a.id === 'last'),
+      ) as QuestionCard;
+      const item = input.items.find((i) => i.key === `b:${known.bankLineId}`) as FinanceTodoItem;
+      const paymentHint = change(item.paymentHint as FinancePaymentHint);
+      const [card] = byKind(financeQuestionCards({ ...input, items: [{ ...item, paymentHint }] }), 'payment');
+      return card as QuestionCard;
+    };
+    const mains = (card: QuestionCard) => card.answers.filter((a) => a.main).map((a) => a.id);
+    const ruled = (hint: FinancePaymentHint, waits: FinancePaymentRuleWait): FinancePaymentHint => ({
+      ...hint,
+      rule: {
+        id: 'fbr_demo',
+        answer: (hint.last as NonNullable<FinancePaymentHint['last']>).answer,
+        accountName: 'Software',
+        waits,
+      },
+    });
+    // The box's own list once read: the party's answer (a cost on its account) still first, still plain.
+    const read = (card: QuestionCard) =>
+      withQuickAnswers(card, {
+        bankLineId: card.bankLineId as string,
+        administrationName: 'Voorbeeld Holding',
+        currentDraft: null,
+        choices: [
+          {
+            answer: 'no_receipt_kind',
+            available: true,
+            accountCode: null,
+            accountName: null,
+            accounts: [{ code: '4510', name: 'Software' }],
+          },
+          { answer: 'own_transfer', available: true, missingRole: null, skippedRole: false },
+        ] as never,
+      });
+
+    it('when the party’s rule held this payment back', () => {
+      const held = withHint((h) => ruled(h, 'amount'));
+      expect(held.answers[0]?.id).toBe('last');
+      expect(mains(held)).toEqual([]);
+      expect(mains(read(held))).toEqual([]);
+      // A payment from before the rule is one it would have answered: its answer is advice.
+      expect(mains(withHint((h) => ruled(h, 'earlier')))).toEqual(['last']);
+    });
+
+    it('when the party’s last answer was Decide later', () => {
+      const later = withHint((h) => ({ ...h, last: { answer: { answer: 'decide_later' }, accountName: null, on: '2026-10-01' } }));
+      expect(later.answers[0]).toMatchObject({ id: 'last', label: t('finance.ans.decide_later') });
+      expect(mains(later)).toEqual([]);
+      expect(mains(read(later))).toEqual([]);
+    });
+
+    it('when the party sends invoices and the two weeks for this one’s are over', () => {
+      const asks = withHint((h) => ({ ...h, invoice: { name: 'Example Hosting B.V.', asksOn: input.today } }));
+      expect(asks.answers[0]?.id).toBe('last');
+      expect(mains(asks)).toEqual([]);
+      expect(mains(read(asks))).toEqual([]);
+      // Still inside the two weeks: the invoice doesn't ask yet, and the party's answer is drawn as known.
+      const tomorrow = new Date(Date.parse(`${input.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      expect(mains(withHint((h) => ({ ...h, invoice: { name: 'Example Hosting B.V.', asksOn: tomorrow } })))).toEqual(
+        ['last'],
+      );
+    });
   });
 
   it('keeps a payment’s last answer next while the box offers it, against the draft as read', () => {

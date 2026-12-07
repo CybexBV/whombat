@@ -4527,8 +4527,10 @@ web's To do; a row a group stands for is asked only in its group) and a payment'
 nothing more, then those `finance.bankAnswers` lists for the line, the last answer kept only while that list offers it
 and first of it when it needs a form; its facts the card's shop and moment, the last answer or why its rule left it, the
 invoice it probably pays, `paymentHintFacts`). A payment's first answer is drawn as the main button only when
-Whombat knows it: the sure answer, the invoice it pays, or the party's rule or last answer; otherwise every answer looks
-the same. Any other card says what it needs and opens on the web. An answer's
+Whombat knows it: the sure answer, the invoice it pays, or the party's rule or last answer, but not when the rule held
+this payment back (anything but the payment coming before it), when the last answer was *Decide later*, or once the
+payment's invoice asks (`suggestionKnown`; the card keeps that answer first, `suggestedPlain`); otherwise every answer
+looks the same. Any other card says what it needs and opens on the web. An answer's
 `sameWay` or `sameSupplier` offer becomes the next card, and *Yes* sends it back (`finance.bankAnswerSame`,
 `finance.dossiersSameSupplier`). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
 were answered or skipped, for *Previous* and the count.
