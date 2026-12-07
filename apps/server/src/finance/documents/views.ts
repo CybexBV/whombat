@@ -26,6 +26,7 @@ import { untypedReceiptUpload } from '../receipts/untyped';
 import {
   readsFinanceAiReading,
   readsFinanceAiSharedMail,
+  readsFinanceDocumentGuesses,
   readsFinanceRatesBeforeStart,
   readsFinanceReceipts,
   readsFinanceSupplierHint,
@@ -221,7 +222,8 @@ export function isBeforeStart(row: Pick<DossierRow, 'status' | 'beforeStartAt'>)
  * - below `FINANCE_AI_READING_MINOR`, `aiRead` and a typed receipt's `aiPrefilled` are omitted and `'ai'` evidence maps
  *   to `'assistant'`;
  * - below `FINANCE_RATES_BEFORE_START_MINOR`, `beforeStart` is omitted;
- * - below `FINANCE_AI_SHARED_MAIL_MINOR`, `aiRead.askedByOwner` is omitted.
+ * - below `FINANCE_AI_SHARED_MAIL_MINOR`, `aiRead.askedByOwner` is omitted;
+ * - below `FINANCE_DOCUMENT_GUESSES_MINOR`, a typed receipt's `paidWith` is omitted.
  */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
   const keepsReceipts = readsFinanceReceipts(protocolMinor);
@@ -229,8 +231,14 @@ export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number |
   const keepsBeforeStart = readsFinanceRatesBeforeStart(protocolMinor);
   const keepsSharedMail = readsFinanceAiSharedMail(protocolMinor);
   const keepsHints = readsFinanceSupplierHint(protocolMinor);
-  if (keepsReceipts && keepsAi && keepsBeforeStart && keepsSharedMail && keepsHints) return dossier;
+  const keepsPaidWith = readsFinanceDocumentGuesses(protocolMinor);
+  if (keepsReceipts && keepsAi && keepsBeforeStart && keepsSharedMail && keepsHints && keepsPaidWith)
+    return dossier;
   let next: FinanceDossier = dossier;
+  if (!keepsPaidWith && next.receipt?.paidWith !== undefined) {
+    const { paidWith: _, ...receipt } = next.receipt;
+    next = { ...next, receipt };
+  }
   // An app from before names from the payment or the mail gets the name without its evidence: it knows no such source.
   if (
     !keepsHints &&

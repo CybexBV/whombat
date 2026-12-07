@@ -118,7 +118,7 @@ function streetAndNumber(line: string | null | undefined): { street: string; num
 }
 
 /** An address as one key: postcode and house number, else street, number and city; null when too little is read. */
-function addressKey(address: InvoiceParty['address']): string | null {
+export function addressKey(address: InvoiceParty['address']): string | null {
   if (!address) return null;
   const parsed = streetAndNumber(address.street);
   if (!parsed) return null;

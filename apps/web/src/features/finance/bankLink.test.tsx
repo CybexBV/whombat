@@ -154,6 +154,11 @@ describe('what the link needs, in To do and the Bank tab', () => {
     );
     expect(actions).toEqual(['ponto', 'import']);
     expect(section.textContent).toContain('NL02 RABO');
+    // Each row wears the bank's chip, not a payment's.
+    const chips = [...section.querySelectorAll('[data-bank-link-todo] > span:first-child')].map(
+      (el) => el.textContent,
+    );
+    expect(chips).toEqual(['Bank', 'Bank']);
     // The link covers both businesses; the statement for Trading's account goes to Trading.
     const importLink = section.querySelector('[data-bank-link-todo="import"] a') as HTMLAnchorElement;
     expect(importLink.getAttribute('href')).toContain('admin=fad_fxtrading');
@@ -208,6 +213,7 @@ describe('closing a month the bank link hasn’t brought in yet', () => {
     }) as typeof services.client.request;
     const user = userEvent.setup();
     renderApp('/settings?tab=finance', services);
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     // Months' own Close button for the next month (“Close November”).
     const close = await waitFor(() => {
       const el = [...document.querySelectorAll('button')].find((b) =>

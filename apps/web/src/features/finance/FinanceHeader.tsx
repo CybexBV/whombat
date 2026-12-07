@@ -8,19 +8,23 @@ import { useNavigate } from '@tanstack/react-router';
 import { FINANCE_TABS, type FinanceTab, type FinanceView } from '@whombat/client/finance';
 import { financeFileSource } from '@whombat/client/finance/photo';
 import { useFinanceUpload } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_DOCUMENT_MAX_BYTES, type FinanceAdministration, type FinanceStatus } from '@whombat/core';
+import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronDown, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
+import { useGuidedStart } from './GuidedStart';
 import { BusinessSelect, fin, TabLink, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
+import { addedFilePurpose } from './uploadPurpose';
 
 /** What the business picker offers on a page: every business together, and what waits for a business. */
 export function pickerRules(view: FinanceView): { all: boolean; staging: boolean } {
-  if (view === 'reports' || view === 'import') return { all: false, staging: false };
+  if (view === 'reports' || view === 'import' || view === 'setup') return { all: false, staging: false };
   return { all: true, staging: view === 'todo' || view === 'documents' };
 }
 
@@ -37,9 +41,12 @@ export function shownBusiness(
   return admins[0] ?? null;
 }
 
-/** What a link to `view` keeps of the address: the business, and staging only where the picker offers it. */
+/**
+ * What a link to `view` keeps of the address: the business, and staging only where the picker offers it. Set up shows
+ * no picker and counts every business, so it keeps nothing, as its tab does.
+ */
 export function keptSearch(view: FinanceView, search: FinanceSearch): FinanceSearch {
-  if (!search.admin) return {};
+  if (!search.admin || view === 'setup') return {};
   if (search.admin === STAGING) return pickerRules(view).staging ? { admin: STAGING } : {};
   return { admin: search.admin };
 }
@@ -104,8 +111,8 @@ export function FinanceHeader({
     : search.admin === STAGING && !staging
       ? undefined
       : search.admin;
-  // On a document's page the choice filters the list it came from. Another business leaves an Inbox item's filter and
-  // the filter to the VAT return of the one before.
+  // On a document's page the choice filters the list it came from. Another business leaves an Inbox item's filter, the
+  // filter to the VAT return of the one before and the yearly return's year its list was opened on.
   const choose = (admin: string | undefined) =>
     dossierId
       ? void navigate({
@@ -113,9 +120,9 @@ export function FinanceHeader({
           params: { tab: 'documents' },
           search: admin ? { admin } : {},
         } as never)
-      : onSearch({ ...search, admin, reason: undefined, needs: undefined });
+      : onSearch({ ...search, admin, reason: undefined, needs: undefined, vatYear: undefined });
   const picker = (className?: string) =>
-    admins.length > 0 ? (
+    admins.length > 0 && view !== 'setup' ? (
       <span className={className}>
         <BusinessSelect
           admins={admins}
@@ -130,6 +137,8 @@ export function FinanceHeader({
       </span>
     ) : null;
   const count = todoCount ? <small className={fin.tabCount}>{todoCount}</small> : null;
+  const guide = useGuidedStart(burrow, Boolean(status?.enabled), admins);
+  const setupOpen = guide.setupOpen;
 
   return (
     <>
@@ -156,10 +165,21 @@ export function FinanceHeader({
             {id === 'todo' ? count : null}
           </TabLink>
         ))}
+        {setupOpen || view === 'setup' ? (
+          <TabLink
+            tab="setup"
+            search={{}}
+            className={fin.tab}
+            aria-current={view === 'setup' ? 'page' : undefined}
+            data-finance-tab="setup"
+          >
+            {t('fin.tab.setup')}
+          </TabLink>
+        ) : null}
       </nav>
       {dossierId ? null : (
         <>
-          <PhoneTabs view={view} search={search} count={count} />
+          <PhoneTabs view={view} search={search} count={count} setupOpen={setupOpen} />
           {picker(cx(fin.narrowOnly, fin.phonePick))}
         </>
       )}
@@ -167,11 +187,25 @@ export function FinanceHeader({
   );
 }
 
-/** The phone's four: Overview, To do, Bank, and More with Documents, Reports and Import. */
-function PhoneTabs({ view, search, count }: { view: FinanceView; search: FinanceSearch; count: ReactNode }) {
+/** The phone's four: Overview, To do, Bank, and More with Documents, Reports, Import and Set up (while open). */
+function PhoneTabs({
+  view,
+  search,
+  count,
+  setupOpen,
+}: {
+  view: FinanceView;
+  search: FinanceSearch;
+  count: ReactNode;
+  setupOpen: boolean;
+}) {
   const { t } = useFinanceFormat();
   const more = useMenu();
-  const inMore = view === 'documents' || view === 'reports' || view === 'import';
+  const inMore = view === 'documents' || view === 'reports' || view === 'import' || view === 'setup';
+  const moreTabs: readonly FinanceView[] =
+    setupOpen || view === 'setup'
+      ? ['documents', 'reports', 'import', 'setup']
+      : ['documents', 'reports', 'import'];
   const link = (id: FinanceTab, children: ReactNode) => (
     <TabLink
       tab={id}
@@ -206,7 +240,7 @@ function PhoneTabs({ view, search, count }: { view: FinanceView; search: Finance
         </button>
         {more.open ? (
           <span className={cx(fin.menu, fin.addMenu)} role="menu">
-            {(['documents', 'reports', 'import'] as const).map((id) => (
+            {moreTabs.map((id) => (
               <TabLink
                 key={id}
                 tab={id}
@@ -250,6 +284,8 @@ function AddMenu({
   const input = useRef<HTMLInputElement>(null);
   const { upload } = useFinanceUpload(burrow);
   const refusal = useRefusalWords();
+  // A photo goes as a receipt once the box knows receipts, as from Files.
+  const receiptsOn = protocolAtLeast(useSessionProtocol(), FINANCE_RECEIPTS_MINOR);
   const setState = onSend;
   // The file field stays once made, so the files chosen in it arrive after the menu closed.
   const [armed, setArmed] = useState(false);
@@ -268,7 +304,9 @@ function AddMenu({
         continue;
       }
       financeFileSource(file)
-        .then((source) => upload(source, { purpose: 'dossier', administrationId: business }))
+        .then((source) =>
+          upload(source, { purpose: addedFilePurpose(file, receiptsOn), administrationId: business }),
+        )
         .then(
           () => setState((s) => (s ? { ...s, sending: s.sending - 1, sent: s.sent + 1 } : s)),
           (error) => failed(refusal(error)),
@@ -321,15 +359,6 @@ function AddMenu({
             onClick={() => menu.setOpen(false)}
           >
             {t('fin.add.statement')}
-          </TabLink>
-          <TabLink
-            tab="import"
-            search={importSearch()}
-            className={fin.menuLink}
-            role="menuitem"
-            onClick={() => menu.setOpen(false)}
-          >
-            {t('fin.add.other')}
           </TabLink>
         </span>
       ) : null}

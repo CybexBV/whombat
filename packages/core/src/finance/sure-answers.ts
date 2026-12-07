@@ -365,6 +365,10 @@ export function sameWayAnswerOf(body: FinanceBankAnswerBody): FinanceSameWayAnsw
     case 'receipt_lost':
     case 'no_receipt_kind':
       return body.accountCode ? { answer: body.answer, accountCode: body.accountCode } : null;
+    // Money in that needs its invoice, or the accountant's check, is never offered for the others or remembered.
+    case 'customer_paid':
+    case 'supplier_refund':
+      return null;
     default:
       return { answer: body.answer };
   }

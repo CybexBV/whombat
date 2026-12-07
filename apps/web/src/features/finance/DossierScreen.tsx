@@ -14,6 +14,7 @@ import {
   useApproveProposal,
   useFinanceChange,
   useFinanceDossier,
+  useFinanceDossierArrival,
   useFinancePages,
   useFinanceProposal,
 } from '@whombat/client/finance/react';
@@ -21,6 +22,7 @@ import { useSessionProtocol, useTheAgent } from '@whombat/client/react';
 import type {
   DossierKind,
   FinanceAdministration,
+  FinanceBusinessReasons,
   FinanceDossier,
   FinancePaidFrom,
   FinanceProposal,
@@ -31,6 +33,7 @@ import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
 import {
   FINANCE_AI_READING_MINOR,
   FINANCE_AI_SHARED_MAIL_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -55,7 +58,7 @@ import {
 import { useBusinessGroupsOn } from './BusinessGroups';
 import groups from './BusinessGroups.module.css';
 import { copyFactsOf, copyQuestion, offersKeepBoth } from './copyModel';
-import { DossierArrival } from './DossierArrival';
+import { arrivalCard, DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import { EndKorDialog } from './EndKor';
 import pg from './FinancePages.module.css';
@@ -97,7 +100,13 @@ import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { supplierHintLine } from './supplierHintModel';
 import { WhatGetsBooked } from './WhatGetsBooked';
-import { businessesOn, buyerPointers } from './whichBusinessModel';
+import {
+  businessesOn,
+  buyerPointers,
+  likelyChoice,
+  privateMarksSupplier,
+  reasonLines,
+} from './whichBusinessModel';
 
 const f = api.finance;
 
@@ -149,6 +158,7 @@ export function DossierScreen({
   const sharedAiMinor = protocolAtLeast(protocol, FINANCE_AI_SHARED_MAIL_MINOR);
   const ratesBeforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
   const supplierHintOn = protocolAtLeast(protocol, FINANCE_SUPPLIER_HINT_MINOR);
+  const reasonsOn = protocolAtLeast(protocol, FINANCE_DOCUMENT_GUESSES_MINOR);
   const [typing, setTyping] = useState(false);
   // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
   const sameOn = useSameSupplierOn();
@@ -158,6 +168,21 @@ export function DossierScreen({
   const groupsOn = useBusinessGroupsOn();
   // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
   const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
+  const arrivalShown =
+    !!dossier &&
+    arrivalOn &&
+    !dossier.setAside &&
+    !dossier.beforeStart &&
+    !!dossier.administrationId &&
+    (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note');
+  // While the page asks when it arrived, that answer comes first and booking waits for it (the box refuses it too).
+  const arrivalRead = useFinanceDossierArrival(
+    arrivalShown ? { params: { burrow }, query: { dossierId } } : null,
+  );
+  const arrivalAsked =
+    arrivalShown &&
+    !!arrivalRead.data &&
+    arrivalCard(arrivalRead.data, dossier?.status === 'booked') === 'ask';
   const error = act.error ?? route.error ?? readAi.error ?? useName.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
@@ -176,6 +201,7 @@ export function DossierScreen({
     proposal.status === 'draft' &&
     proposal.problems.length === 0 &&
     proposal.refuses !== true &&
+    !arrivalAsked &&
     checksOk &&
     !!totals?.balanced;
   // Until the page reads the booked draft again, the one just approved still shows: a second press would only be refused
@@ -255,6 +281,18 @@ export function DossierScreen({
       params: { dossierId },
       body: body.action === 'ready' && confirmsAi ? { ...body, confirmAi: true } : body,
     });
+  // When it arrived: the first thing to answer while it is asked, else after what gets booked.
+  const arrival = arrivalShown ? (
+    <DossierArrival
+      key={dossier.id}
+      burrow={burrow}
+      dossierId={dossier.id}
+      issueDate={dossier.fields.issueDate}
+      fiscalYearStartMonth={admin?.fiscalYearStartMonth ?? 1}
+      booked={dossier.status === 'booked'}
+      fmt={fmt}
+    />
+  ) : null;
   const business = (
     <BusinessCard
       dossier={dossier}
@@ -271,6 +309,7 @@ export function DossierScreen({
         )
       }
       paidFrom={groupsOn ? (query.data?.paidFrom ?? null) : null}
+      reasons={reasonsOn ? (query.data?.businessReasons ?? null) : null}
       privateLeaves={groupsOn}
       onPrivate={
         privateOn &&
@@ -376,7 +415,14 @@ export function DossierScreen({
         {dossier.setAside ? (
           <Notice>
             <span data-set-aside={dossier.private ? 'private' : ''}>
-              {t(dossier.private ? 'fin.dos.privateNotice' : 'fin.dos.asideNotice')}
+              {/* Only Private on what the owner buys, from a supplier Whombat read, leaves that supplier's mail alone. */}
+              {t(
+                !dossier.private
+                  ? 'fin.dos.asideNotice'
+                  : privateMarksSupplier(dossier.kind, !!dossier.counterpartyId)
+                    ? 'fin.dos.privateNotice'
+                    : 'fin.dos.privateNoticeOnly',
+              )}
             </span>
           </Notice>
         ) : null}
@@ -545,6 +591,11 @@ export function DossierScreen({
             onClose={() => setConfirmKorEndDay(null)}
           />
         ) : null}
+        {arrivalAsked && proposal?.status === 'draft' ? (
+          <Notice>
+            <span data-books-after-arrival="">{t('fin.arr.booksAfter')}</span>
+          </Notice>
+        ) : null}
         {readyNotes.length > 0 ? (
           <Notice>
             <span data-ready-notes="">
@@ -575,6 +626,7 @@ export function DossierScreen({
               onClose={() => setSame(null)}
             />
           ) : null}
+          {arrivalAsked ? arrival : null}
           {/* What is put aside or from before the books gets no booking; the notice above says why. */}
           {dossier.setAside || dossier.beforeStart ? null : (
             <WhatGetsBooked
@@ -595,23 +647,10 @@ export function DossierScreen({
                 doAct({ action: 'ready', expectedVersion: dossier.version, ...(fxRate ? { fxRate } : {}) })
               }
               onTypeReceipt={canType ? () => setTyping(true) : null}
+              arrivalAsked={arrivalAsked}
             />
           )}
-          {arrivalOn &&
-          !dossier.setAside &&
-          !dossier.beforeStart &&
-          dossier.administrationId &&
-          (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note') ? (
-            <DossierArrival
-              key={dossier.id}
-              burrow={burrow}
-              dossierId={dossier.id}
-              issueDate={dossier.fields.issueDate}
-              fiscalYearStartMonth={admin?.fiscalYearStartMonth ?? 1}
-              booked={dossier.status === 'booked'}
-              fmt={fmt}
-            />
-          ) : null}
+          {arrivalAsked ? null : arrival}
           <section className={fin.card} data-finance-fields="">
             <div className={fin.ch}>
               <h3>{t('fin.dos.read')}</h3>
@@ -859,6 +898,7 @@ function BusinessCard({
   fmt,
   pending,
   paidFrom,
+  reasons: given,
   privateLeaves,
   onChoose,
   onPrivate,
@@ -869,14 +909,18 @@ function BusinessCard({
   fmt: FinanceFormat;
   pending: boolean;
   paidFrom: FinancePaidFrom | null;
+  /** Whombat's reasons for each choice while it asks (session minor 108). */
+  reasons: FinanceBusinessReasons | null;
   privateLeaves: boolean;
   onChoose: (administrationId: string) => void;
   onPrivate: (() => void) | null;
 }) {
-  const { t } = fmt;
+  const { t, tp } = fmt;
   const [choosing, setChoosing] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
+  // The reasons speak to the question as it was asked, not to choosing another business afterwards.
+  const reasons = choosing ? null : given;
   const routing = dossier.routing;
   // A dossier in a business can still ask, when what was filled in later points to another one.
   if (admin && !choosing && routing?.decision !== 'ask') {
@@ -922,17 +966,29 @@ function BusinessCard({
     routing?.candidates.length && !choosing
       ? active.filter((a) => routing.candidates.includes(a.id))
       : active.filter((a) => a.id !== dossier.administrationId);
-  const candidates = [...listed].sort((a, b) => Number(b.id === payer?.id) - Number(a.id === payer?.id));
+  // The likely choice comes first and keeps its outline; without reasons, the business whose account paid it.
+  const likely = reasons ? likelyChoice(reasons) : (payer?.id ?? null);
+  const candidates = [...listed].sort((a, b) => Number(b.id === likely) - Number(a.id === likely));
+  const why = (forChoice: string) => {
+    const lines = reasonLines(reasons, admins, (key, n, values) => tp(key as never, n, values), forChoice);
+    return lines.length > 0 ? (
+      <small data-why-for={forChoice}>{lines.map((l) => l.words).join(' · ')}</small>
+    ) : null;
+  };
   const ask = routing?.reason ?? 'no_evidence';
   const pointers = !choosing && ask === 'conflict' ? buyerPointers(dossier.fields.buyer, admins) : [];
+  // A reason that it was paid from a business's account says so already.
   const paidLine =
-    payer && paidFrom
+    payer && paidFrom && !reasons?.reasons.some((r) => r.why === 'paid_from')
       ? t(paidFrom.bankLine.amount < 0 ? 'fin.todo.paidFrom' : 'fin.todo.paidInto', {
           business: payer.name,
           day: fmt.dayShort(paidFrom.bankLine.bookingDate),
         })
       : null;
   const privateOffered = !!onPrivate && (!choosing || (privateLeaves && !!admin));
+  // Private marks a supplier Whombat could tell, on what the owner buys (a sale's marks nobody): its later mail is
+  // left alone, so the choice says so before the press, also beside leaving the business it is in.
+  const marksSupplier = privateMarksSupplier(dossier.kind, !!dossier.counterpartyId);
   return (
     <section className={cx(fin.card, fin.qcard)} data-finance-ask="">
       <div className={fin.ch}>
@@ -974,25 +1030,27 @@ function BusinessCard({
             key={a.id}
             name={`business-${dossier.id}`}
             checked={choice === a.id}
+            likely={reasons !== null && a.id === likely}
             onChoose={() => setChoice(a.id)}
           >
             {a.legalName}
             {a.registrationId ? <small>{t('fin.kvk', { number: a.registrationId })}</small> : null}
+            {why(a.id)}
           </ChoiceOption>
         ))}
         {privateOffered ? (
           <ChoiceOption
             name={`business-${dossier.id}`}
             checked={choice === PRIVATE}
+            likely={reasons !== null && likely === 'private'}
             onChoose={() => setChoice(PRIVATE)}
           >
             {t('fin.dos.private')}
+            {why('private')}
             {choosing && admin ? (
-              <small>{t('fin.dos.privateLeaves', { business: admin.name })}</small>
-            ) : dossier.counterpartyId ? (
-              // Only a supplier Whombat could tell is remembered.
-              <small>{t('fin.dos.privateLine')}</small>
+              <small data-private-leaves="">{t('fin.dos.privateLeaves', { business: admin.name })}</small>
             ) : null}
+            {marksSupplier ? <small data-private-later="">{t('fin.dos.privateLine')}</small> : null}
           </ChoiceOption>
         ) : null}
       </ChoiceList>

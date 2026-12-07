@@ -27,9 +27,13 @@ export interface SameSupplierAsk {
   offer: FinanceSameSupplier;
 }
 
+/** Whether an offer can be said yes to as shown: *Private* only with the invoices' versions, which hold it to them. */
+export const sameSupplierAsks = (offer: FinanceSameSupplier): boolean =>
+  offer.dossierIds.length > 0 && (offer.answer.to !== 'private' || offer.versions !== undefined);
+
 /**
- * The offer a single answer's reply carries, on a box that has it: null when nothing else waits, on an older box, or
- * when the reply isn't an answer to “Which business?”.
+ * The offer a single answer's reply carries, on a box that has it: null when nothing else waits, on an older box, when
+ * the reply isn't an answer to “Which business?”, or for *Private* from a box that doesn't say the invoices' versions.
  */
 export function sameSupplierAsk(
   reply: Pick<FinanceDossierAnswer, 'sameSupplier'> | undefined,
@@ -37,13 +41,13 @@ export function sameSupplierAsk(
   knows: boolean,
 ): SameSupplierAsk | null {
   const offer = reply?.sameSupplier;
-  return knows && offer && offer.dossierIds.length > 0 ? { dossierId, offer } : null;
+  return knows && offer && sameSupplierAsks(offer) ? { dossierId, offer } : null;
 }
 
-/** The yes to an offer: everything it named, so the box answers exactly what it showed. */
+/** The yes to an offer: everything it named, so the box answers exactly what it showed, at the versions it showed. */
 export function sameSupplierYes(offer: FinanceSameSupplier) {
-  const { counterpartyId, answer, dossierIds } = offer;
-  return { counterpartyId, answer, dossierIds };
+  const { counterpartyId, answer, dossierIds, versions } = offer;
+  return { counterpartyId, answer, dossierIds, ...(versions ? { versions } : {}) };
 }
 
 /** A list with the offer at `index`, where the answered row was (at the end once the list is shorter). */
@@ -79,6 +83,8 @@ export function SameSupplierOffer({
   const words = useRefusalWords();
   const [offer, setOffer] = useState(ask.offer);
   const [done, setDone] = useState<number | null>(null);
+  // How many the last yes left because they changed since, none done: they are offered again as they are now.
+  const [changed, setChanged] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const { name } = offer;
@@ -99,8 +105,10 @@ export function SameSupplierOffer({
       if (result.status !== 'ok') throw new Error(result.status);
       const { done: now, next } = result.data;
       const total = (done ?? 0) + now;
-      if (next) {
-        // Some still wait (past the bound, or arrived since): say how far it got and ask again with the box's new offer.
+      if (next && sameSupplierAsks(next)) {
+        // Some still wait (past the bound, arrived or changed since): say how far it got and ask again with the box's
+        // new offer.
+        setChanged(now === 0 ? next.dossierIds.filter((id) => offer.dossierIds.includes(id)).length : 0);
         setDone(total);
         setOffer(next);
       } else {
@@ -137,9 +145,16 @@ export function SameSupplierOffer({
       </button>
     </>
   );
-  // Asked again with none done yet (the listed ones were answered elsewhere, a new one arrived): say they were answered,
-  // never “done for 0”.
-  const doneLine = done === null ? null : done > 0 ? tp('fin.same.done', done) : t('fin.same.none');
+  // Asked again with none done yet: the listed ones changed since and are offered again as they are now, or they were
+  // answered elsewhere and a new one arrived; never “done for 0”.
+  const doneLine =
+    done === null
+      ? null
+      : changed > 0
+        ? tp('fin.same.changed', changed)
+        : done > 0
+          ? tp('fin.same.done', done)
+          : t('fin.same.none');
   const refusal = error ? (
     <p className={fin.rowError} role="alert" data-same-error="">
       {words(error)}

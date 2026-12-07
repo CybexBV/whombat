@@ -21,11 +21,13 @@ import type {
 } from '@whombat/core';
 import {
   addDays,
+  estimateTax,
   fiscalYearOf,
   fiscalYearRange,
   periodRange,
   VAT_NL_RUBRIC_COVERAGE,
 } from '@whombat/core/finance';
+import { fixturePeriodReadiness } from './financeFixtureMoneyPicture';
 import { RUBRIC_ROWS, TRADE, type World } from './financeFixtureWorld';
 
 /** Holding's energy bill, whose mail's own date Finance still looks up. */
@@ -59,7 +61,15 @@ export function createVatFilingFixture(world: World) {
     ];
   }
 
-  function view(adminId: string, period: string, today: string): FinanceVatFilingView | null {
+  function view(
+    adminId: string,
+    period: string,
+    today: string,
+    /** The VAT return's lines to decide, so the checklist counts what the return shows. */
+    toReview?: number,
+    /** The VAT return's bookings whose VAT is a guess, so the checklist says the return's count. */
+    vatGuesses?: number,
+  ): FinanceVatFilingView | null {
     const admin = world.admins.find((a) => a.id === adminId);
     if (!admin) return null;
     const { from, to } = periodRange(period);
@@ -123,6 +133,15 @@ export function createVatFilingFixture(world: World) {
         : [],
       filing,
       correction: null,
+      ...(admin.baseCurrency === 'EUR'
+        ? {
+            readiness: fixturePeriodReadiness(world, admin, period, {
+              filed: filing !== null,
+              ...(toReview !== undefined ? { toReview } : {}),
+              ...(vatGuesses !== undefined ? { vatGuesses } : {}),
+            }),
+          }
+        : {}),
     };
   }
 
@@ -190,11 +209,23 @@ export function createVatFilingFixture(world: World) {
     return taxAssessments(body.administrationId, today);
   }
 
-  function setAside(adminId: string): FinanceSetAside {
+  function setAside(
+    adminId: string,
+    options?: {
+      vat5g?: number;
+      result?: number;
+      beforeCorporateTax?: boolean;
+      today?: string;
+    },
+  ): FinanceSetAside {
     const admin = world.admins.find((a) => a.id === adminId);
     const stoppedBeforeBooks = Boolean(admin?.endedOn && admin.endedOn < admin.startDate);
-    const owed = stoppedBeforeBooks ? 0 : Math.max(0, vat('5g'));
-    const items = (assessments.get(adminId) ?? []).map((a) => ({
+    // Per-business VAT: Example Trading claims VAT back (−€214), never borrowing Holding's €1,361.
+    const netVat = options?.vat5g ?? (adminId === TRADE ? -21400 : vat('5g'));
+    const owed = stoppedBeforeBooks ? 0 : Math.max(0, netVat);
+    const vatRefund = stoppedBeforeBooks ? 0 : Math.max(0, -netVat);
+    const saved = assessments.get(adminId) ?? [];
+    const items = saved.map((a) => ({
       kind: a.kind,
       from: a.from,
       to: a.to,
@@ -202,12 +233,38 @@ export function createVatFilingFixture(world: World) {
       paid: a.paid,
       open: Math.max(0, a.amount - a.paid),
     }));
+    let estimate: FinanceSetAside['estimate'] = null;
+    if (admin && options?.result !== undefined && options.today) {
+      const taxKind =
+        admin.formKind === 'bv' ? 'vpb' : admin.formKind === 'eenmanszaak' ? 'income_tax' : null;
+      if (taxKind) {
+        const startMonth = taxKind === 'vpb' ? admin.fiscalYearStartMonth : 1;
+        const yearRange = fiscalYearRange(fiscalYearOf(options.today, startMonth), startMonth);
+        const hasCurrent = saved.some((a) => a.kind === taxKind && a.from === yearRange.from);
+        estimate = estimateTax({
+          formKind: admin.formKind ?? null,
+          currency: admin.baseCurrency,
+          from: yearRange.from,
+          to: yearRange.to,
+          resultCents: options.result,
+          beforeCorporateTax: options.beforeCorporateTax,
+          hasAssessmentForCurrentYear: hasCurrent,
+          paidCents: 0,
+          stoppedBeforeBooks,
+        });
+      }
+    }
     return {
-      amount: owed + items.reduce((n, a) => n + a.open, 0),
+      amount: owed + items.reduce((n, a) => n + a.open, 0) + (estimate?.amount ?? 0),
       vat: owed,
-      vatRefund: 0,
+      vatRefund,
       assessments: items,
+      estimate,
     };
+  }
+
+  function isFiled(adminId: string, period: string): boolean {
+    return filed.has(`${adminId}|${period}`);
   }
 
   /** The day a purchase invoice arrived: the first of each business's came in after its quarter and asks. */
@@ -272,10 +329,18 @@ export function createVatFilingFixture(world: World) {
     };
   }
 
+  /** What an unbooked purchase invoice's draft waits on: the day asked on its page, or the mailbox's date looked up. */
+  function hold(dossierId: string, today: string): 'arrival' | 'arrival_lookup' | null {
+    const d = world.dossiers.find((x) => x.id === dossierId);
+    if (!d || d.status === 'booked') return null;
+    const state = arrival(dossierId, today)?.state;
+    return state === 'ask' ? 'arrival' : state === 'looking_up' ? 'arrival_lookup' : null;
+  }
+
   function setArrival(body: FinanceDossierArrivalSetBody, today: string): FinanceDossierArrival | null {
     arrived.set(body.dossierId, body.arrivedOn);
     return arrival(body.dossierId, today);
   }
 
-  return { view, file, undo, taxAssessments, setAssessment, setAside, arrival, setArrival };
+  return { view, file, undo, isFiled, taxAssessments, setAssessment, setAside, arrival, setArrival, hold };
 }

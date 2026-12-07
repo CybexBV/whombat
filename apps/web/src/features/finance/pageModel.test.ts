@@ -128,6 +128,19 @@ describe('the checks as chips', () => {
       ['vat_id', false, 'fin.ck.vatIdOff'],
     ]);
   });
+
+  it('doesn’t say “Nothing missing” while the day it arrived is asked', () => {
+    const checks = [
+      { id: 'sums', ok: true },
+      { id: 'required', ok: true },
+    ];
+    expect(checkChips(checks, { arrivalAsked: true }).find((c) => c.id === 'required')).toEqual({
+      id: 'required',
+      ok: false,
+      key: 'fin.dos.chip.arrivalOff',
+    });
+    expect(checkChips(checks).find((c) => c.id === 'required')?.ok).toBe(true);
+  });
 });
 
 describe('To do’s stepper', () => {

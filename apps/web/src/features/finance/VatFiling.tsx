@@ -6,7 +6,7 @@
  * changed since; a filed return stays in view after the business's VAT settings change. Whombat files nothing:
  * *Filed* records that the owner or the accountant did. A box at session minor 72.
  */
-import { useFinanceChange, useFinanceVatFiling } from '@whombat/client/finance/react';
+import { useFinanceChange, useFinanceChart, useFinanceVatFiling } from '@whombat/client/finance/react';
 import type {
   FinanceAdministration,
   FinanceVatFilingView,
@@ -16,12 +16,14 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { monthOf } from '@whombat/core/finance';
-import { AlertTriangle, Info, Stamp } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Info, Stamp } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useAccountLabel } from './accountNames';
 import type { FinanceFormat } from './format';
 import { DossierLink, FinanceModal, fin, Notice, Refusal, StatusChip, TabLink } from './parts';
+import { accountantListOf } from './search';
 import css from './VatFiling.module.css';
 import { MarkFiled } from './VatFilingMark';
 import { correctionWords, lateDocumentLine } from './vatAccountantRows';
@@ -61,7 +63,7 @@ export function VatFiling({
       {view.filing ? (
         <Filed burrow={burrow} admin={admin} view={view} filing={view.filing} fmt={fmt} />
       ) : (
-        <NotFiled admin={admin} view={view} fmt={fmt} onMark={() => setMarking(true)} />
+        <NotFiled burrow={burrow} admin={admin} view={view} fmt={fmt} onMark={() => setMarking(true)} />
       )}
       <LateDocuments view={view} fmt={fmt} />
       {marking && !view.filing ? (
@@ -107,17 +109,27 @@ function blockWords(block: VatFilingBlock, fmt: FinanceFormat): string {
 }
 
 function NotFiled({
+  burrow,
   admin,
   view,
   fmt,
   onMark,
 }: {
+  burrow: string;
   admin: FinanceAdministration;
   view: FinanceVatFilingView;
   fmt: FinanceFormat;
   onMark: () => void;
 }) {
   const { t } = fmt;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  // The VAT accounts named as the owner's screens name them: by name, their numbers only when this browser shows them.
+  const chart = useFinanceChart(burrow, view.openingBalance ? admin.id : null);
+  const label = useAccountLabel();
+  const accountName = (code: string) => {
+    const account = chart.data?.accounts.find((a) => a.code === code);
+    return account ? label(account) : code;
+  };
   // An account without statements up to the end is confirmed in the dialog; anything else waits.
   const waits = view.blocks.some((b) => !quietBlock(b));
   return (
@@ -173,24 +185,24 @@ function NotFiled({
           <p className={fin.shadow} data-vat-accountant-items={view.accountantItems}>
             <Icon icon={Info} size={16} />
             <span>
-              {fmt.tp('fin.vf.forAccountant', view.accountantItems)}{' '}
-              <TabLink
-                tab="reports"
-                search={{ admin: admin.id, report: 'accountant', period: view.period }}
-                className={fin.linkish}
-              >
+              {fmt.tp(
+                admin.officialFiler === 'whombat' ? 'fin.vf.forYou' : 'fin.vf.forAccountant',
+                view.accountantItems,
+              )}{' '}
+              <TabLink tab="reports" search={accountantListOf(admin.id, view.period)} className={fin.linkish}>
                 {t('fin.vf.forAccountantOpen')}
               </TabLink>
             </span>
           </p>
         ) : null}
-        {view.openingBalance ? (
+        {/* Said once the chart is in, so a number never stands in for a name. */}
+        {view.openingBalance && !chart.isPending ? (
           <p className={fin.shadow} data-vat-opening={view.openingBalance.balance}>
             <Icon icon={Info} size={16} />
             <span>
               {t('fin.vf.opening', {
                 accounts: view.openingBalance.accounts
-                  .map((a) => `${a.accountCode} ${fmt.money(a.balance, admin.baseCurrency)}`)
+                  .map((a) => `${accountName(a.accountCode)} ${fmt.money(a.balance, admin.baseCurrency)}`)
                   .join(', '),
                 day: fmt.dayShort(view.openingBalance.asOf),
               })}
@@ -205,9 +217,30 @@ function NotFiled({
         ) : null}
       </div>
       {view.preview.kind === 'lines' ? (
-        <div data-vat-preview="lines">
-          <div className={css.listHead}>{t('fin.vf.preview', { day: fmt.dayShort(view.settlementDay) })}</div>
-          <SettlementLines lines={view.preview.lines} admin={admin} fmt={fmt} />
+        <div className={css.detailsWrap}>
+          <div className={css.detailsRow}>
+            <span className={css.detailsNote}>
+              {t('fin.vf.previewSummary', { day: fmt.dayShort(view.settlementDay) })}
+            </span>
+            <button
+              type="button"
+              className={css.detailsBtn}
+              aria-expanded={detailsOpen}
+              data-vat-accounting-details=""
+              onClick={() => setDetailsOpen((v) => !v)}
+            >
+              <span>{t(detailsOpen ? 'fin.vf.accountingDetailsHide' : 'fin.vf.accountingDetails')}</span>
+              <Icon icon={detailsOpen ? ChevronUp : ChevronDown} size={14} />
+            </button>
+          </div>
+          {detailsOpen ? (
+            <div data-vat-preview="lines">
+              <div className={css.listHead}>
+                {t('fin.vf.preview', { day: fmt.dayShort(view.settlementDay) })}
+              </div>
+              <SettlementLines lines={view.preview.lines} admin={admin} fmt={fmt} />
+            </div>
+          ) : null}
         </div>
       ) : view.preview.kind === 'nothing' ? (
         <p className={cx(fin.shadow, css.pad)} data-vat-preview="nothing">

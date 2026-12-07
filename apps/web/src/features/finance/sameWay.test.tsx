@@ -186,11 +186,12 @@ describe('To do’s same answer for the rest', () => {
       return b;
     });
     const rowEl = button.closest<HTMLElement>('[data-todo-row]') as HTMLElement;
-    // First in its row, the menu beside it.
+    // The row's main button, the other answers under ⋯ beside it.
     const acts = [...rowEl.querySelectorAll<HTMLElement>('[data-todo-action]')].map(
       (b) => b.dataset.todoAction,
     );
-    expect(acts.slice(0, 2)).toEqual(['sure_answer', 'quick_answer']);
+    expect(acts).toEqual(['sure_answer']);
+    expect(rowEl.querySelector('[data-todo-more]')).not.toBeNull();
     expect(button.textContent).toContain('Q2 2026');
 
     await user.click(button);

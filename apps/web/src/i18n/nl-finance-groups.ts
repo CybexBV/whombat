@@ -19,6 +19,7 @@ export const NL_FINANCE_GROUPS = {
   'fin.group.supplierNoName': { one: 'Eén leverancier · 1 factuur', other: 'Eén leverancier · {n} facturen' },
   'fin.group.supplierLine': 'Voor welk bedrijf zijn ze? Eén antwoord doet ze allemaal.',
   'fin.group.from': 'Van {suppliers}.',
+  'fin.group.fromEndsInStop': 'Van {suppliers}',
   'fin.group.more': { one: '1 andere', other: '{n} andere' },
   'fin.group.unknownSupplier': 'een onbekende leverancier',
   'fin.group.paid': {
@@ -26,11 +27,11 @@ export const NL_FINANCE_GROUPS = {
     other: '{n} zijn betaald vanaf de rekening van {business}.',
   },
   'fin.group.privateAddressee':
-    'Privé houdt ze buiten de boeken. Whombat zet deze leveranciers niet op privé: ze kunnen ook een bedrijf factureren.',
+    'Privé, niet voor een bedrijf: ze blijven buiten de boeken. De volgende facturen van hun leveranciers komen gewoon binnen, want die kunnen ook een bedrijf factureren.',
   'fin.group.privateSupplier':
-    'Privé voor allemaal: Whombat laat de volgende privéfacturen van {name} ook met rust.',
+    'Privé, niet voor een bedrijf: Whombat laat ook de volgende facturen van {name} met rust als ze geen van je bedrijven noemen.',
   'fin.group.privateSupplierNoName':
-    'Privé voor allemaal: Whombat laat de volgende privéfacturen van deze leverancier ook met rust.',
+    'Privé, niet voor een bedrijf: Whombat laat ook de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
   'fin.group.showAll': { one: 'Laat hem zien', other: 'Alle {n} laten zien' },
   'fin.group.pick': 'Een paar weglaten',
   'fin.group.close': 'Lijst sluiten',
@@ -48,7 +49,8 @@ export const NL_FINANCE_GROUPS = {
     other: '{n} waren intussen veranderd en zijn gelaten zoals ze zijn.',
   },
   'fin.group.none': 'Er is niets gedaan: ze waren intussen veranderd. Te doen laat ze zien zoals ze nu zijn.',
-  'fin.group.supplierMarked': 'Whombat laat de volgende privéfacturen van {name} ook met rust.',
+  'fin.group.supplierMarked':
+    'Whombat laat de volgende facturen van {name} met rust als ze geen van je bedrijven noemen.',
   'fin.dos.billedTo': 'Gefactureerd aan',
   'fin.dos.buyer.name': 'Naam “{value}”: {business}',
   'fin.dos.buyer.vatId': 'Btw-id {value}: {business}',

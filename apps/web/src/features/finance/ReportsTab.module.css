@@ -1,4 +1,15 @@
-/* Reports' own styles: the period package's status while it downloads. */
+/* Reports' own styles: the accountant sub-view bar, visible package download button, and download status. Tokens only. */
+.subNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pkgBtn {
+  gap: 6px;
+}
+
 .packageStatus {
   display: flex;
   align-items: center;
@@ -10,4 +21,10 @@
   background: var(--sf);
   color: var(--ink2);
   font-size: 13.5px;
+}
+
+@media (max-width: 720px) {
+  .pkgBtn {
+    height: 44px;
+  }
 }

@@ -147,6 +147,8 @@
   color: var(--ink2);
   font-size: 14px;
   line-height: 1.5;
+  /* Its own line breaks kept: a card's long list is a paragraph of its own. */
+  white-space: pre-line;
 }
 
 .actions {

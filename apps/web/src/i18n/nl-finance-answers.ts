@@ -22,7 +22,7 @@ export const NL_FINANCE_ANSWERS = {
   'fin.look.current_account_limit':
     'Boven {limit} op 31 december (de standaardgrens; die van jou kan hoger zijn), voor alle bv’s van jou en je partner samen, wordt het meerdere meestal belast als inkomen: overleg met je accountant.',
   'fin.look.payroll_exceeds_balance': 'Dit is meer dan er nog openstaat op loon ({room}).',
-  'fin.look.payroll_another_draft_first': 'Een ander loonconcept gebruikt dit saldo al.',
+  'fin.look.payroll_another_draft_first': 'Een ander loonvoorstel gebruikt dit saldo al.',
   'fin.look.payroll_period_paid.net_salary': 'Het nettoloon van dit tijdvak lijkt al betaald.',
   'fin.look.payroll_period_paid.payroll_tax': 'De loonheffing van dit tijdvak lijkt al betaald.',
   'fin.look.payroll_period_paid.pension': 'Het pensioen van dit tijdvak lijkt al betaald.',
@@ -38,36 +38,37 @@ export const NL_FINANCE_ANSWERS = {
 
   // Draft origin subtitles (C1)
   'fin.todo.origin.for_accountant': '{day} · Je accountant beslist waar dit hoort',
-  'fin.todo.origin.decide_later': '{day} · Wacht op Vraagposten tot je beslist',
+  'fin.todo.origin.decide_later': '{day} · Het wacht in Te doen tot je kiest',
   'fin.bank.origin.for_accountant': 'Je accountant beslist waar dit hoort',
-  'fin.bank.origin.decide_later': 'Wacht op Vraagposten tot je beslist',
+  'fin.bank.origin.decide_later': 'Het wacht in Te doen tot je kiest',
   'fin.todo.origin.answerDetail': '{day} · {detail}',
   'fin.ans.refLabel': 'Kenmerk: {ref}',
 
   // Quick answer labels, buttons and modal copy
-  'fin.ans.action': 'Snel antwoorden…',
-  'fin.ans.title': 'Snel antwoorden',
+  'fin.ans.action': 'Iets anders…',
+  'fin.ans.title': 'Waar was dit voor?',
   'fin.ans.loading': 'Antwoorden laden…',
   'fin.ans.empty': 'Er zijn geen snelle antwoorden beschikbaar voor deze betaling.',
-  'fin.ans.for_accountant': 'Voor mijn accountant',
+  'fin.ans.for_accountant': 'Uitzoeken met mijn accountant',
   'fin.ans.decide_later': 'Later beslissen',
-  'fin.ans.for_accountant.inBiz': 'Voor mijn accountant ({business})',
+  'fin.ans.for_accountant.inBiz': 'Uitzoeken met mijn accountant ({business})',
   'fin.ans.decide_later.inBiz': 'Later beslissen ({business})',
-  'fin.ans.own_transfer': 'Eigen overboeking',
+  'fin.ans.own_transfer': 'Tussen mijn eigen rekeningen',
   'fin.ans.vat': 'Btw',
   'fin.ans.vpb': 'Vennootschapsbelasting (vpb)',
   'fin.ans.payroll': 'Loon',
-  'fin.ans.money_to_you': 'Geld naar jou',
-  'fin.ans.money_from_you': 'Geld van jou',
+  'fin.ans.money_to_you': 'Geld dat ik voor mezelf nam',
+  'fin.ans.money_from_you': 'Geld dat ik erin stopte',
   'fin.ans.money_to_you.hint': 'Privé-opnamen (ook je inkomstenbelasting en Zvw).',
   'fin.ans.money_from_you.hint': 'Privé-stortingen (ook teruggaven van inkomstenbelasting en Zvw).',
-  'fin.ans.current_account': 'Rekening-courant met jou',
+  'fin.ans.current_account': 'Geld tussen mij en {business}',
+  'fin.ans.myBusiness': 'mijn bedrijf',
   'fin.ans.current_account.taxHint': 'Je eigen inkomstenbelasting, betaald door de bv',
   'fin.ans.for_accountant.hint': 'Je accountant beslist waar dit hoort.',
-  'fin.ans.decide_later.hint': 'Wacht op Vraagposten tot je beslist.',
+  'fin.ans.decide_later.hint': 'Het wacht in Te doen tot je kiest.',
   'fin.ans.own_transfer.hint': 'Geld tussen rekeningen van dit bedrijf.',
   'fin.ans.otherBusinessNote':
-    'Geld tussen je eigen bedrijven gaat naar Voor mijn accountant, behalve als het een factuur tussen hen betaalt (Betaalt een factuur).',
+    'Geld tussen je eigen bedrijven: kies Uitzoeken met mijn accountant, behalve als het een factuur tussen hen betaalt (Betaalt een factuur).',
   'fin.ans.otherBusinessNoteDecide':
     'Geld tussen je eigen bedrijven gaat naar Later beslissen, behalve als het een factuur tussen hen betaalt (Betaalt een factuur).',
   'fin.ans.unconfirmedFormNote':
@@ -79,7 +80,7 @@ export const NL_FINANCE_ANSWERS = {
   'fin.ans.skippedRole':
     'Je hebt “{role}” overgeslagen: zet hem weer aan bij Instellingen → Financiën → Grootboekrekeningen om dit antwoord te gebruiken.',
   'fin.ans.taxWarning':
-    'Alleen de belasting zelf. Rente, een boete of dividendbelasting: Voor mijn accountant.',
+    'Alleen de belasting zelf. Rente, een boete of dividendbelasting: Uitzoeken met mijn accountant.',
   'fin.ans.vpbWarning':
     'Alleen de eigen vennootschapsbelasting van deze bv aan de Belastingdienst (in een fiscale eenheid voor de vpb betaalt de moedermaatschappij die).',
   'fin.ans.taxOfficeAssessmentHint':
@@ -99,15 +100,16 @@ export const NL_FINANCE_ANSWERS = {
   'fin.ans.payroll.bookRunFirstPeriod': 'Boek eerst de loonrun ({period} is nog een concept)',
   'fin.ans.payroll.exceedsRoom': 'Dit is meer dan er nog openstaat op loon ({room})',
   'fin.ans.payroll.exceedsRoomOpening': 'Dit is meer dan er nog openstaat op loon',
-  'fin.ans.payroll.useAccountant': 'Gebruik in plaats daarvan Voor mijn accountant.',
+  'fin.ans.payroll.useAccountant': 'Kies in plaats daarvan Uitzoeken met mijn accountant.',
   'fin.ans.payroll.useDecideLater': 'Gebruik in plaats daarvan Later beslissen.',
   'fin.ans.payroll.noAccount': 'Geen open loonschuldrekening in je rekeningschema.',
   'fin.ans.payroll.matchesRoom': 'Komt overeen met wat nog openstaat',
-  'fin.ans.payroll.eenmanszaakNote': 'Alleen voor werknemers. Geld voor jezelf is Geld naar jou.',
+  'fin.ans.payroll.eenmanszaakNote':
+    'Alleen voor werknemers. Geld voor jezelf is Geld dat ik voor mezelf nam.',
   'fin.ans.current_account.confirm':
     'Alleen geld tussen jou en de bv op je rekening-courant. Op deze manier geld opnemen in plaats van loon voorkomt niet het gebruikelijk loon dat de Belastingdienst van je verwacht. Geen loon — dat hoort in een loonrun — en geen dividend. Is dit dividend, dan zijn een aandeelhoudersbesluit en de uitkeringstoets van het bestuur nodig, en moet de dividendbelasting binnen een maand na beschikbaarstelling worden aangegeven en betaald: geef het door aan je accountant.',
   'fin.ans.current_account.balanceLabel': 'Saldo na deze betaling',
-  'fin.ans.submit': 'Concept maken',
+  'fin.ans.submit': 'Dit antwoord gebruiken',
   'fin.ans.confirmCurrentAccount': 'Bevestigen en concept maken',
   'fin.ans.draftOnQuestion': 'Concept gemaakt voor {business}',
 
@@ -116,7 +118,6 @@ export const NL_FINANCE_ANSWERS = {
     one: '1 betaling wacht op je accountant of op jou: dit resultaat kan nog veranderen.',
     other: '{n} betalingen wachten op je accountant of op jou: dit resultaat kan nog veranderen.',
   },
-  'fin.fig.beforeCorporateTax': 'vóór vennootschapsbelasting, die je accountant boekt',
   'fin.fig.vatIncomingWaiting': {
     one: '1 inkomende betaling is nog niet geboekt: als het omzet is, kan deze btw nog veranderen',
     other: '{n} inkomende betalingen zijn nog niet geboekt: als het omzet is, kan deze btw nog veranderen',

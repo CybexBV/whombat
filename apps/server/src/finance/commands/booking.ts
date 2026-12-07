@@ -50,7 +50,7 @@ import {
   withProblems,
 } from '../booking/proposals';
 import { financeBankAnswerSame, withSameWayOffer } from '../booking/same-way';
-import { financeSupplierChoice } from '../booking/supplier-choice';
+import { financeSupplierChoice, financeSupplierChoices } from '../booking/supplier-choice';
 import { financeRedraftForVatSchemes } from '../booking/vat-update-redraft';
 import { reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
@@ -339,6 +339,7 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeBankAnswer,
   financeBankAnswerSame,
   financeSupplierChoice,
+  financeSupplierChoices,
   financeDraftDossiers,
   financeMatchBankLines,
   financeRedraftForVatSchemes,

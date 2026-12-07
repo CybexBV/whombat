@@ -25,17 +25,32 @@ import type {
 import { api } from '@whombat/core/contracts';
 import { fiscalYearOf, isNoVatScheme, vatSchemeOn, vatSchemeRefDay } from '@whombat/core/finance';
 import { FINANCE_AI_READING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { Book, Building2, Check, Landmark, Mail, Plus } from 'lucide-react';
+import {
+  Book,
+  Building2,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileUp,
+  Landmark,
+  Mail,
+  Plus,
+} from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
 import { useNow } from '../messaging/useRoom';
 import { SplitNudgeBanner } from '../unified/PurposePicker';
+import { AccountNumbersSetting } from './AccountNumbersSetting';
 import { AiReadingSection } from './AiReadingSection';
+import { useAccountLabel, useAccountNumbers } from './accountNames';
 import { BankLinkSettings } from './BankLink';
+import { BankRulesSection } from './BankRulesSection';
 import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
+import { useGuidedStart } from './GuidedStart';
+import startCss from './GuidedStart.module.css';
 import { lastClosed, nextToClose } from './model';
 import {
   businessesWords,
@@ -46,6 +61,7 @@ import {
   PlainSelect,
   Refusal,
   readingWords,
+  TabLink,
   today,
 } from './parts';
 import {
@@ -75,8 +91,9 @@ function FinanceSettings({ burrow }: { burrow: string }) {
   const toggle = useFinanceChange(burrow, f.setEnabled);
   const enabled = status.data?.enabled ?? false;
   const admins = useFinanceAdministrations(status.data?.enabled ? { params: { burrow } } : null);
-  if (!status.available) return null;
   const list = admins.data?.administrations ?? [];
+  const guide = useGuidedStart(burrow, enabled, list);
+  if (!status.available) return null;
   return (
     <div className={fin.settings} data-finance-settings="">
       {!enabled && bootstrap?.burrow && (
@@ -108,15 +125,31 @@ function FinanceSettings({ burrow }: { burrow: string }) {
       ) : null}
       {enabled ? (
         <>
+          {list.length > 0 && guide.setupOpen ? (
+            <div className={fin.sgroup} data-settings-setup-guide="">
+              <section className={fin.card}>
+                <div className={cx(fin.row, fin.first)}>
+                  <div className={fin.tx}>
+                    <b>{t('fin.set.guideRow')}</b>
+                    <small>{fmt.tp('fin.set.guideLine', guide.openCount)}</small>
+                  </div>
+                  <TabLink tab="setup" search={{}} className={cx(fin.btn, fin.small)}>
+                    {t('fin.set.guideOpen')}
+                  </TabLink>
+                </div>
+              </section>
+            </div>
+          ) : null}
           <Businesses admins={list} fmt={fmt} />
           {list.length > 0 ? (
             <>
-              <Accounts burrow={burrow} admins={list} fmt={fmt} />
               <BankAccounts burrow={burrow} admins={list} fmt={fmt} />
               <BankLinkSettings burrow={burrow} fmt={fmt} />
+              <BankRulesSection burrow={burrow} admins={list} fmt={fmt} />
               <Mailboxes burrow={burrow} admins={list} fmt={fmt} />
               {aiReadingOn ? <AiReadingSection burrow={burrow} admins={list} fmt={fmt} /> : null}
-              <Months burrow={burrow} admins={list} fmt={fmt} />
+              <AccountNumbersSetting />
+              <ForYourAccountant burrow={burrow} admins={list} fmt={fmt} />
             </>
           ) : null}
         </>
@@ -205,6 +238,88 @@ function Businesses({ admins, fmt }: { admins: FinanceAdministration[]; fmt: Fin
   );
 }
 
+function ForYourAccountant({
+  burrow,
+  admins,
+  fmt,
+}: {
+  burrow: string;
+  admins: FinanceAdministration[];
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const [open, setOpen] = useState(false);
+  return (
+    <section className={fin.sgroup} data-settings-accountant="">
+      <div className={fin.card}>
+        <button
+          type="button"
+          className={cx(startCss.foldToggle, startCss.settingsFoldToggle)}
+          aria-expanded={open}
+          data-settings-accountant-toggle=""
+          onClick={() => setOpen((o) => !o)}
+        >
+          <span>
+            <b>{t('fin.set.accountant.title')}</b>
+            <small>{t('fin.set.accountant.line')}</small>
+          </span>
+          <span className={startCss.foldRight}>
+            <span className={fin.muted}>
+              {t(open ? 'fin.set.accountant.hide' : 'fin.set.accountant.show')}
+            </span>
+            <Icon icon={open ? ChevronDown : ChevronRight} size={16} />
+          </span>
+        </button>
+      </div>
+      {open ? (
+        <div data-settings-accountant-body="">
+          <AccountantImports admins={admins} fmt={fmt} />
+          <Accounts burrow={burrow} admins={admins} fmt={fmt} />
+          <Months burrow={burrow} admins={admins} fmt={fmt} />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function AccountantImports({ admins, fmt }: { admins: FinanceAdministration[]; fmt: FinanceFormat }) {
+  const { t } = fmt;
+  const firstAdmin = admins[0]?.id;
+  const links: readonly { kind: 'xaf' | 'opening_csv' | 'reference_vat_csv' | 'payroll_csv'; key: string }[] =
+    [
+      { kind: 'xaf', key: 'fin.set.accountant.importXaf' },
+      { kind: 'opening_csv', key: 'fin.set.accountant.importOpening' },
+      { kind: 'reference_vat_csv', key: 'fin.set.accountant.importVat' },
+      { kind: 'payroll_csv', key: 'fin.set.accountant.importPayroll' },
+    ];
+  return (
+    <div className={fin.sgroup} data-settings-accountant-imports="">
+      <h2>{t('fin.set.accountant.imports')}</h2>
+      <p>{t('fin.set.accountant.importsLine')}</p>
+      <section className={fin.card}>
+        {links.map((item, i) => (
+          <TabLink
+            key={item.kind}
+            tab="import"
+            search={{ ...(firstAdmin ? { admin: firstAdmin } : {}), kind: item.kind }}
+            className={cx(fin.row, fin.rowLink, fin.click, i === 0 && fin.first)}
+            data-settings-import={item.kind}
+          >
+            <span className={fin.ic}>
+              <Icon icon={FileUp} size={17} />
+            </span>
+            <span className={fin.tx}>
+              <b>{t(item.key as never)}</b>
+              <small>{t(`fin.imp.kind.${item.kind}.line`)}</small>
+            </span>
+            <Chevron />
+          </TabLink>
+        ))}
+      </section>
+    </div>
+  );
+}
+
 function Accounts({
   burrow,
   admins,
@@ -219,7 +334,7 @@ function Accounts({
   return (
     <div className={fin.sgroup}>
       <h2>{t('fin.set.accounts')}</h2>
-      <p>{t('fin.set.accountsLine')}</p>
+      <p>{t('fin.set.accountant.rolesHint')}</p>
       <section className={fin.card}>
         {admins.map((a, i) => (
           <AccountsRow
@@ -347,19 +462,25 @@ function BankRow({
   // The same list the accounts row reads, so one request serves both.
   const accounts = useFinanceChart(burrow, bank.administrationId);
   const account = accounts.data?.accounts.find((a) => a.code === bank.accountCode);
+  const label = useAccountLabel();
+  const numbers = useAccountNumbers();
   return (
-    <div className={cx(fin.row, first && fin.first)}>
+    <div className={cx(fin.row, first && fin.first)} data-settings-bank={bank.id}>
       <span className={fin.ic}>
         <Icon icon={Landmark} size={17} />
       </span>
       <div className={fin.tx}>
         <b>{ibanGroups(bank.iban)}</b>
         <small>
-          {t('fin.set.bankLine', {
-            business: admin?.name ?? '',
-            name: bank.name,
-            account: account ? `${account.code} ${account.name}` : bank.accountCode,
-          })}
+          {/* The category by name, its number only with this browser's Show account numbers on; while the chart
+              isn't known, a bare number only then too. */}
+          {account || numbers
+            ? t('fin.set.bankLine', {
+                business: admin?.name ?? '',
+                name: bank.name,
+                account: account ? label(account) : bank.accountCode,
+              })
+            : t('fin.set.bankLineShort', { business: admin?.name ?? '', name: bank.name })}
         </small>
       </div>
       <button type="button" className={cx(fin.btn, fin.small)} onClick={onChange}>
@@ -389,7 +510,7 @@ function Mailboxes({
     mailFolderName(t, s.provider, { id: s.folderId, name: s.folderName });
   return (
     <div className={fin.sgroup}>
-      <h2>{t('fin.set.mail')}</h2>
+      <h2>{t('fin.set.mailPlain')}</h2>
       <p>{t('fin.set.mailLine')}</p>
       <section className={fin.card}>
         {list.map((s, i) => (

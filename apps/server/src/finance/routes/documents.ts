@@ -31,10 +31,12 @@ import {
   financeRouteDossierOffering,
   financeSameSupplier,
   readsSameSupplier,
+  sameSupplierDoneFor,
+  sameSupplierFor,
 } from '../documents/same-supplier';
 import { supplierHintOn } from '../documents/supplier-hint';
 import { dossierForMinor, dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
-import { financeAnswerGroup, readsBusinessGroups } from '../documents/which-business';
+import { dossierBusinessReasons, financeAnswerGroup, readsBusinessGroups } from '../documents/which-business';
 import { dossierRates } from '../fx/page-rates';
 import { financeRoute, staleError } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
@@ -44,6 +46,7 @@ import {
   readsEcbRates,
   readsFinanceAiReading,
   readsFinanceAiSharedMail,
+  readsFinanceDocumentGuesses,
   readsFinanceRatesBeforeStart,
   readsFinanceSupplierHint,
   routingFor,
@@ -92,7 +95,8 @@ async function answerForBusiness<S extends z.ZodType>(
     made.sameSupplier = answered.sameSupplier;
     return answered.dossier;
   });
-  return made.sameSupplier ? { ...answer, sameSupplier: made.sameSupplier } : answer;
+  const sameSupplier = made.sameSupplier && sameSupplierFor(made.sameSupplier, ctx.protocolMinor);
+  return sameSupplier ? { ...answer, sameSupplier } : answer;
 }
 
 /**
@@ -195,6 +199,17 @@ export const financeDocumentRoutes: RouteDef[] = [
     const paidFrom = readsBusinessGroups(protocolMinor)
       ? await waitingPayment(services.db, access.burrow.id, dossier, protocolMinor)
       : null;
+    // Why each answer of “Which business?” may be the one, while the document waits for it.
+    const asks = dossier.questions.some((q) => q.status === 'open' && q.reason === 'choose_administration');
+    const businessReasons =
+      asks && readsFinanceDocumentGuesses(protocolMinor)
+        ? await dossierBusinessReasons(
+            services.db,
+            access.burrow.id,
+            { counterpartyId: row.counterpartyId, buyer: row.fields.buyer },
+            paidFrom?.administrationId ?? null,
+          )
+        : null;
     const aiConsent = readsFinanceAiSharedMail(protocolMinor)
       ? await dossierAiConsentFor(services.db, access.burrow.id, row)
       : null;
@@ -218,6 +233,7 @@ export const financeDocumentRoutes: RouteDef[] = [
       payment: await dossierPayment(services.db, row, protocolMinor),
       ...rateFields,
       ...(paidFrom ? { paidFrom } : {}),
+      ...(businessReasons ? { businessReasons } : {}),
       ...(aiConsent ? { aiConsent } : {}),
       ...(supplierHint ? { supplierHint } : {}),
     };
@@ -248,8 +264,11 @@ export const financeDocumentRoutes: RouteDef[] = [
       : dossierChange(ctx.protocolMinor, () => commitAs(ctx, financeActOnDossier, input));
   }),
 
-  financeRoute(F.dossiersSameSupplier, (ctx) =>
-    commitAs(ctx, financeSameSupplier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+  financeRoute(F.dossiersSameSupplier, async (ctx) =>
+    sameSupplierDoneFor(
+      await commitAs(ctx, financeSameSupplier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+      ctx.protocolMinor,
+    ),
   ),
 
   financeRoute(F.dossiersAnswerGroup, (ctx) => commitAs(ctx, financeAnswerGroup, ctx.body)),

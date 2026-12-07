@@ -84,10 +84,11 @@ export const BURROW_ROUTES = [
   '/reports',
   '/reports/new',
   '/reports/$reportId',
-  // Whombat Finance (Whombat finance.md): the place's overview, its tabs (`/finance/questions`, …) and a dossier's page,
-  // which the Finance Inbox item and the screens open.
+  // Whombat Finance (Whombat finance.md): the place's overview, its tabs (`/finance/questions`, …), To do one card at a
+  // time and a dossier's page, which the Finance Inbox item and the screens open.
   '/finance',
   '/finance/$tab',
+  '/finance/todo/review',
   '/finance/documents/$dossierId',
   // Home (docs/decisions/home.md), while a Home box is paired: Rooms, a tab, a room's page and a device's page, and
   // the owners' Bring in and Set up Compare.

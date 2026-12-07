@@ -28,6 +28,7 @@ describe('profitAndLoss', () => {
         row('8100', 'revenue', 10_000, 0),
         row('4300', 'expense', 115_000, 0),
         row('4500', 'expense', 36_300, 6_300),
+        row('4550', 'expense', 30_000, 30_000),
         row('4600', 'expense', 0, 0),
       ],
     });

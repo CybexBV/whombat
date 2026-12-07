@@ -11,11 +11,12 @@ import userEvent from '@testing-library/user-event';
 import type { FinanceBusinessGroup } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { FINANCE_BUSINESS_GROUPS_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { withBusinessGroups } from './BusinessGroups';
+import { openTodoFolds } from './todoTestKit';
 import { buyerPointers, groupSuppliers, paidByBusiness } from './whichBusinessModel';
 
 pinMockDate();
@@ -47,6 +48,9 @@ const cardOf = (key: string) =>
     return el;
   });
 
+// The owner opened To do's folded sections once on this browser.
+beforeEach(() => openTodoFolds());
+
 describe('To do’s “Which business?” groups', () => {
   it('shows a card for the person’s invoices first, then the supplier’s, the paying business first', async () => {
     open('/finance/todo');
@@ -67,6 +71,13 @@ describe('To do’s “Which business?” groups', () => {
     // The card stands for its questions: they leave the list.
     await screen.findByRole('region', { name: /Questions for you/ });
     expect(rowsText()).not.toContain('VS-24017');
+  });
+
+  it('ends the line naming its suppliers with one full stop, also after “B.V.”', async () => {
+    open('/finance/todo');
+    const sam = await cardOf(SAM);
+    expect(sam.textContent).toContain('Water B.V.');
+    expect(sam.textContent).not.toContain('B.V..');
   });
 
   it('answers the ticked invoices at the versions shown, leaving out the unticked one', async () => {
@@ -120,10 +131,12 @@ describe('To do’s “Which business?” groups', () => {
     await waitFor(() => expect(sam.querySelector('[data-group-error]')).not.toBeNull());
   });
 
-  it('keeps its questions as rows beside that question’s own filter', async () => {
+  it('stands for its questions beside that question’s own filter too: each invoice once, on its card', async () => {
     open('/finance/todo?reason=choose_administration');
     await cardOf(SAM);
-    await waitFor(() => expect(rowsText()).toContain('VS-24017'));
+    // A question in no group is a row there; one on the card isn't a row as well.
+    await waitFor(() => expect(rowsText()).toContain('AC-55120'));
+    expect(rowsText()).not.toContain('VS-24017');
   });
 
   it('adds each card to To do’s choices, as the box leaves its questions out', () => {
@@ -191,6 +204,35 @@ describe('the document’s business card', () => {
         action: 'private',
       }),
     );
+  });
+
+  it('says what Private does to later mail whenever it marks the supplier, also when choosing another', async () => {
+    const user = userEvent.setup();
+    // The box knows the energy supplier; the second time the document is a sale, whose Private marks nobody.
+    let kind = 'purchase_invoice';
+    const answer = async (call: RecordedCall, res: Response) => {
+      if (call.method !== 'GET' || call.path !== `${FIN}/dossiers/fds_fxenergy`) return res;
+      const body = (await res.clone().json()) as { dossier: { counterpartyId: string | null; kind: string } };
+      return jsonAnswer({ ...body, dossier: { ...body.dossier, counterpartyId: 'fcp_fxenergy', kind } });
+    };
+    open('/finance/documents/fds_fxenergy', { answer });
+    await user.click(await screen.findByRole('button', { name: 'Choose another' }));
+    let ask = await askCard();
+    let choice = within(ask)
+      .getByRole('radio', { name: /Private, not for a business/ })
+      .closest('label');
+    expect(choice?.querySelector('[data-private-leaves]')).not.toBeNull();
+    expect(choice?.querySelector('[data-private-later]')).not.toBeNull();
+    cleanup();
+    kind = 'sales_invoice';
+    open('/finance/documents/fds_fxenergy', { answer });
+    await user.click(await screen.findByRole('button', { name: 'Choose another' }));
+    ask = await askCard();
+    choice = within(ask)
+      .getByRole('radio', { name: /Private, not for a business/ })
+      .closest('label');
+    expect(choice?.querySelector('[data-private-leaves]')).not.toBeNull();
+    expect(choice?.querySelector('[data-private-later]')).toBeNull();
   });
 
   it('offers no Private there on an older box', async () => {

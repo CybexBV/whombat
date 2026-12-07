@@ -10,7 +10,6 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { invalidateFinance } from '@whombat/client/query';
 import {
   type FinanceAccount,
   type FinanceAccountantReport,
@@ -25,6 +24,7 @@ import { FINANCE_ANSWERS_MINOR, FINANCE_EENMANSZAAK_MINOR } from '@whombat/proto
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -166,51 +166,27 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
       return el;
     });
 
-    // Both eenmanszaak notes appear on the strip.
+    // Both eenmanszaak notes appear on the strip, with no role dropdowns for the owner.
     expect(stripEl.querySelector('[data-strip-private-note]')).not.toBeNull();
     expect(stripEl.querySelector('[data-strip-balance0700]')?.textContent).toContain('0700');
+    expect(stripEl.querySelectorAll('select')).toHaveLength(0);
 
-    // Both private roles offer adding the template's 0560 and 0570 accounts alongside the combined 0555 account.
-    const wSelect = await waitFor(() => {
-      const sel = stripEl.querySelector(
-        '[data-strip-role="private_withdrawals"] select',
-      ) as HTMLSelectElement | null;
-      if (!sel || sel.options.length < 3) throw new Error('options not loaded');
-      return sel;
-    });
-    const dSelect = stripEl.querySelector('[data-strip-role="private_deposits"] select') as HTMLSelectElement;
-    expect(
-      [...wSelect.options].some((o) => o.value === 'add_template' && o.textContent?.includes('0560')),
-    ).toBe(true);
-    expect(
-      [...dSelect.options].some((o) => o.value === 'add_template' && o.textContent?.includes('0570')),
-    ).toBe(true);
-    expect([...wSelect.options].some((o) => o.value === 'pick:0555')).toBe(true);
-    expect([...dSelect.options].some((o) => o.value === 'pick:0555')).toBe(true);
-
-    // Once one row picks 0555 Privé, it is taken out of the other row's choices so one account can't take both roles.
-    await user.selectOptions(wSelect, 'pick:0555');
-    expect([...dSelect.options].some((o) => o.value === 'pick:0555')).toBe(false);
-    // Changing back to add_template restores 0555 in the other row's choices.
-    await user.selectOptions(wSelect, 'add_template');
-    expect([...dSelect.options].some((o) => o.value === 'pick:0555')).toBe(true);
-
-    await user.selectOptions(dSelect, 'add_template');
-    await user.click(stripEl.querySelector('[data-strip-roles-save]') as HTMLElement);
+    const saveBtn = stripEl.querySelector<HTMLButtonElement>('[data-strip-roles-save]');
+    if (!saveBtn) throw new Error('missing save button');
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+    await user.click(saveBtn);
 
     await waitFor(() =>
       expect(
         calls.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`)),
-      ).toHaveLength(2),
+      ).toHaveLength(1),
     );
-    const puts = calls.filter(
-      (c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`),
-    );
-    expect(puts[0]?.body).toMatchObject({
-      accounts: [{ code: '0560', type: 'equity', role: 'private_withdrawals' }],
-    });
-    expect(puts[1]?.body).toMatchObject({
-      accounts: [{ code: '0570', type: 'equity', role: 'private_deposits' }],
+    const put = calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`));
+    expect(put?.body).toMatchObject({
+      accounts: [
+        { code: '0560', type: 'equity', role: 'private_withdrawals' },
+        { code: '0570', type: 'equity', role: 'private_deposits' },
+      ],
     });
   });
 
@@ -319,366 +295,26 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
       },
     });
 
-    const wSelect = await waitFor(() => {
-      const sel = document.querySelector(
-        `[data-finance-strip="${HOLD}"] [data-strip-role="private_withdrawals"] select`,
-      ) as HTMLSelectElement | null;
-      if (!sel || sel.disabled) throw new Error('options not loaded');
-      return sel;
+    const saveBtn = await waitFor(() => {
+      const btn = document.querySelector<HTMLButtonElement>(
+        `[data-finance-strip="${HOLD}"] [data-strip-roles-save]`,
+      );
+      if (!btn || btn.disabled) throw new Error('chart not loaded');
+      return btn;
     });
-    const dSelect = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-    ) as HTMLSelectElement;
-
-    const wAddNew = [...wSelect.options].find((o) => o.value.startsWith('add_new:'));
-    const dAddNew = [...dSelect.options].find((o) => o.value.startsWith('add_new:'));
-    expect(wAddNew?.value).toBe('add_new:0571');
-    expect(dAddNew?.value).toBe('add_new:0572');
-
-    await user.selectOptions(wSelect, 'add_new:0571');
-    await user.selectOptions(dSelect, 'add_new:0572');
-    await user.click(
-      document.querySelector(`[data-finance-strip="${HOLD}"] [data-strip-roles-save]`) as HTMLElement,
-    );
-    await waitFor(() =>
-      expect(
-        calls.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`)),
-      ).toHaveLength(2),
-    );
-    const puts = calls.filter(
-      (c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`),
-    );
-    expect(puts[0]?.body).toMatchObject({
-      accounts: [{ code: '0571', type: 'equity', role: 'private_withdrawals' }],
-    });
-    expect(puts[1]?.body).toMatchObject({
-      accounts: [{ code: '0572', type: 'equity', role: 'private_deposits' }],
-    });
-  });
-
-  it('keeps a chosen add_new code across refresh while still free, and clears + disables Save when it is taken', async () => {
-    const user = userEvent.setup({ delay: null });
-    let missingRoles: FinanceTodoStrip['missingRoles'] = ['private_withdrawals', 'private_deposits'];
-    let chartVersion = 12;
-    let extraTaken: FinanceAccount[] = [];
-    const occupied: FinanceAccount[] = Array.from({ length: 11 }, (_, idx) => ({
-      id: newId('financeAccount'),
-      administrationId: HOLD,
-      code: String(560 + idx).padStart(4, '0'),
-      name: `Occupied ${560 + idx}`,
-      type: 'asset',
-      rgsCode: null,
-      defaultVatCode: null,
-      role: null,
-      activeFrom: null,
-      activeUntil: null,
-    }));
-
-    const buildAnswer = () => async (call: RecordedCall & { search: URLSearchParams }, res: Response) => {
-      if (call.method === 'GET' && call.path.endsWith('/administrations')) {
-        const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
-        return jsonAnswer({
-          administrations: data.administrations.map((a) =>
-            a.id === HOLD
-              ? { ...a, formKind: 'eenmanszaak', vatFiling: 'returns', version: chartVersion }
-              : a,
-          ),
-        });
-      }
-      if (call.method === 'GET' && call.path.endsWith(`/administrations/${HOLD}/accounts`)) {
-        const data = (await res.clone().json()) as { accounts: FinanceAccount[] };
-        const extraCodes = new Set([...occupied, ...extraTaken].map((o) => o.code));
-        return jsonAnswer({
-          administrationVersion: chartVersion,
-          accounts: [...data.accounts.filter((a) => !extraCodes.has(a.code)), ...occupied, ...extraTaken],
-          nextCursor: null,
-        });
-      }
-      if (call.method === 'PUT' && call.path.endsWith(`/administrations/${HOLD}/accounts`)) {
-        chartVersion += 1;
-        return jsonAnswer({
-          administrationVersion: chartVersion,
-          accounts: [],
-          leftBehindBalances: [],
-          freedAnswerDrafts: 0,
-        });
-      }
-      if (call.method === 'GET' && call.path.endsWith('/todo')) {
-        const data = (await res.clone().json()) as Record<string, unknown>;
-        return jsonAnswer({
-          ...data,
-          strips: [
-            {
-              administrationId: HOLD,
-              name: 'Studio Refresh',
-              needsForm: false,
-              vatHeldCount: 0,
-              missingRoles,
-              rolesReady: true,
-              bankMappedCodes: ['1100'],
-              vatBlockedCodes: [],
-              balance0700: 0,
-            } satisfies FinanceTodoStrip,
-          ],
-        });
-      }
-      return res;
-    };
-
-    // Case 1: Withdrawals resolved on another device; chosen add_new:0572 for deposits is still free -> kept & saved.
-    const { app, calls } = open('/finance/todo', { answer: buildAnswer() });
-    const wSelect = await waitFor(() => {
-      const sel = document.querySelector(
-        `[data-finance-strip="${HOLD}"] [data-strip-role="private_withdrawals"] select`,
-      ) as HTMLSelectElement | null;
-      if (!sel || sel.disabled) throw new Error('options not loaded');
-      return sel;
-    });
-    const dSelect = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-    ) as HTMLSelectElement;
-    await user.selectOptions(wSelect, 'add_new:0571');
-    await user.selectOptions(dSelect, 'add_new:0572');
-
-    // Another device assigns private_withdrawals to an existing account; refresh queries.
-    missingRoles = ['private_deposits'];
-    chartVersion += 1;
-    await invalidateFinance(app.services.queryClient);
-
-    await waitFor(() => {
-      expect(
-        document.querySelector(`[data-finance-strip="${HOLD}"] [data-strip-role="private_withdrawals"]`),
-      ).toBeNull();
-    });
-    const dSelectAfter = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-    ) as HTMLSelectElement;
-    expect(dSelectAfter.value).toBe('add_new:0572');
-    const saveBtn = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-roles-save]`,
-    ) as HTMLButtonElement;
-    expect(saveBtn.disabled).toBe(false);
     await user.click(saveBtn);
     await waitFor(() =>
       expect(
         calls.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`)),
       ).toHaveLength(1),
     );
-    expect(
-      calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`))?.body,
-    ).toMatchObject({
-      accounts: [{ code: '0572', type: 'equity', role: 'private_deposits' }],
+    const put = calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`));
+    expect(put?.body).toMatchObject({
+      accounts: [
+        { code: '0571', type: 'equity', role: 'private_withdrawals' },
+        { code: '0572', type: 'equity', role: 'private_deposits' },
+      ],
     });
-    app.unmount();
-
-    // Case 2: Another device resolves withdrawals AND occupies 0572 -> selection clears, Save disables until re-chosen.
-    missingRoles = ['private_withdrawals', 'private_deposits'];
-    extraTaken = [];
-    const { app: app2, calls: calls2 } = open('/finance/todo', { answer: buildAnswer() });
-    const wSelect2 = await waitFor(() => {
-      const sel = document.querySelector(
-        `[data-finance-strip="${HOLD}"] [data-strip-role="private_withdrawals"] select`,
-      ) as HTMLSelectElement | null;
-      if (!sel || sel.disabled) throw new Error('options not loaded');
-      return sel;
-    });
-    const dSelect2 = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-    ) as HTMLSelectElement;
-    await user.selectOptions(wSelect2, 'add_new:0571');
-    await user.selectOptions(dSelect2, 'add_new:0572');
-
-    missingRoles = ['private_deposits'];
-    extraTaken = [
-      {
-        id: newId('financeAccount'),
-        administrationId: HOLD,
-        code: '0572',
-        name: 'Taken by other device',
-        type: 'asset',
-        rgsCode: null,
-        defaultVatCode: null,
-        role: null,
-        activeFrom: null,
-        activeUntil: null,
-      },
-    ];
-    chartVersion += 1;
-    await invalidateFinance(app2.services.queryClient);
-
-    await waitFor(() => {
-      const sel = document.querySelector(
-        `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-      ) as HTMLSelectElement | null;
-      if (sel?.value !== '') throw new Error('selection not cleared yet');
-      return sel;
-    });
-    const dSelect2After = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-    ) as HTMLSelectElement;
-    expect([...dSelect2After.options].some((o) => o.value === 'add_new:0571')).toBe(true);
-    expect([...dSelect2After.options].some((o) => o.value === 'add_new:0572')).toBe(false);
-    const saveBtn2 = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-roles-save]`,
-    ) as HTMLButtonElement;
-    expect(saveBtn2.disabled).toBe(true);
-
-    await user.selectOptions(dSelect2After, 'add_new:0571');
-    expect(saveBtn2.disabled).toBe(false);
-    await user.click(saveBtn2);
-    await waitFor(() =>
-      expect(
-        calls2.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`)),
-      ).toHaveLength(1),
-    );
-    expect(
-      calls2.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`))?.body,
-    ).toMatchObject({
-      accounts: [{ code: '0571', type: 'equity', role: 'private_deposits' }],
-    });
-    app2.unmount();
-  });
-
-  it('keeps a cleared strip selection blank on refresh even when an exact template match becomes available', async () => {
-    const user = userEvent.setup({ delay: null });
-    let chartVersion = 20;
-    let renamed0570 = false;
-    let taken0572 = false;
-    const baseOccupied: FinanceAccount[] = Array.from({ length: 12 }, (_, idx) => ({
-      id: newId('financeAccount'),
-      administrationId: HOLD,
-      code: String(560 + idx).padStart(4, '0'),
-      name: idx === 10 ? 'Overig eigen vermogen' : `Occupied ${560 + idx}`,
-      type: idx === 10 ? 'equity' : 'asset',
-      rgsCode: null,
-      defaultVatCode: null,
-      role: null,
-      activeFrom: null,
-      activeUntil: null,
-    }));
-
-    const { app, calls } = open('/finance/todo', {
-      answer: async (call, res) => {
-        if (call.method === 'GET' && call.path.endsWith('/administrations')) {
-          const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
-          return jsonAnswer({
-            administrations: data.administrations.map((a) =>
-              a.id === HOLD
-                ? { ...a, formKind: 'eenmanszaak', vatFiling: 'returns', version: chartVersion }
-                : a,
-            ),
-          });
-        }
-        if (call.method === 'GET' && call.path.endsWith(`/administrations/${HOLD}/accounts`)) {
-          const data = (await res.clone().json()) as { accounts: FinanceAccount[] };
-          const custom = baseOccupied.map((a) =>
-            a.code === '0570' && renamed0570 ? { ...a, name: 'Privé-stortingen' } : a,
-          );
-          if (taken0572) {
-            custom.push({
-              id: newId('financeAccount'),
-              administrationId: HOLD,
-              code: '0572',
-              name: 'Taken by other device',
-              type: 'asset',
-              rgsCode: null,
-              defaultVatCode: null,
-              role: null,
-              activeFrom: null,
-              activeUntil: null,
-            });
-          }
-          const customCodes = new Set(custom.map((a) => a.code));
-          return jsonAnswer({
-            administrationVersion: chartVersion,
-            accounts: [...data.accounts.filter((a) => !customCodes.has(a.code)), ...custom],
-            nextCursor: null,
-          });
-        }
-        if (call.method === 'PUT' && call.path.endsWith(`/administrations/${HOLD}/accounts`)) {
-          chartVersion += 1;
-          return jsonAnswer({
-            administrationVersion: chartVersion,
-            accounts: [],
-            leftBehindBalances: [],
-            freedAnswerDrafts: 0,
-          });
-        }
-        if (call.method === 'GET' && call.path.endsWith('/todo')) {
-          const data = (await res.clone().json()) as Record<string, unknown>;
-          return jsonAnswer({
-            ...data,
-            strips: [
-              {
-                administrationId: HOLD,
-                name: 'Studio Exact Match Refresh',
-                needsForm: false,
-                vatHeldCount: 0,
-                missingRoles: ['private_deposits'],
-                rolesReady: true,
-                bankMappedCodes: ['1100'],
-                vatBlockedCodes: [],
-                balance0700: 0,
-              } satisfies FinanceTodoStrip,
-            ],
-          });
-        }
-        return res;
-      },
-    });
-
-    const dSelect = await waitFor(() => {
-      const sel = document.querySelector(
-        `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-      ) as HTMLSelectElement | null;
-      if (!sel || sel.disabled) throw new Error('options not loaded');
-      return sel;
-    });
-    expect(dSelect.value).toBe('');
-    await user.selectOptions(dSelect, 'add_new:0572');
-    expect(dSelect.value).toBe('add_new:0572');
-
-    // Another device creates 0572 AND renames unassigned equity 0570 to exact template match "Privé-stortingen".
-    taken0572 = true;
-    renamed0570 = true;
-    chartVersion += 1;
-    await invalidateFinance(app.services.queryClient);
-
-    await waitFor(() => {
-      const sel = document.querySelector(
-        `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-      ) as HTMLSelectElement | null;
-      if (!sel || [...sel.options].some((o) => o.value === 'add_new:0572'))
-        throw new Error('refreshed chart not applied yet');
-      return sel;
-    });
-    const dSelectAfter = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
-    ) as HTMLSelectElement;
-    // Must stay blank (never auto-pick 0570 for the owner) and keep Save disabled until the owner picks again.
-    expect(dSelectAfter.value).toBe('');
-    expect([...dSelectAfter.options].some((o) => o.value === 'pick:0570')).toBe(true);
-    expect([...dSelectAfter.options].some((o) => o.value === 'add_new:0573')).toBe(true);
-    const saveBtn = document.querySelector(
-      `[data-finance-strip="${HOLD}"] [data-strip-roles-save]`,
-    ) as HTMLButtonElement;
-    expect(saveBtn.disabled).toBe(true);
-
-    // Owner explicitly picks add_new:0573 -> Save enables and submits 0573 (never 0570).
-    await user.selectOptions(dSelectAfter, 'add_new:0573');
-    expect(saveBtn.disabled).toBe(false);
-    await user.click(saveBtn);
-    await waitFor(() =>
-      expect(
-        calls.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`)),
-      ).toHaveLength(1),
-    );
-    expect(
-      calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`))?.body,
-    ).toMatchObject({
-      accounts: [{ code: '0573', type: 'equity', role: 'private_deposits' }],
-    });
-    app.unmount();
   });
 
   it('hides the private-accounts note when no private role is on the strip', async () => {
@@ -811,7 +447,8 @@ describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsM
       },
     });
 
-    // Settings row shows the eenmanszaak template name.
+    // Settings row shows the eenmanszaak template name inside For your accountant.
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     await screen.findByText(/Eenmanszaak \(RGS\)/);
 
     // Open Accounts modal for the eenmanszaak business.
@@ -887,6 +524,7 @@ describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsM
         return res;
       },
     });
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     const editButtons40 = await screen.findAllByRole('button', { name: /Accounts|Chart|Edit/i });
     const accountsBtn40 = editButtons40.find((b) =>
       b.closest('div')?.textContent?.includes('Eenmanszaak (RGS)'),
@@ -1042,7 +680,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
       },
     });
 
-    const quickBtns = await screen.findAllByRole('button', { name: /Quick answer/i });
+    const quickBtns = await screen.findAllByRole('button', { name: /Something else|What was this for/i });
     const firstQuickBtn = quickBtns[0];
     if (!firstQuickBtn) throw new Error('quick answer button not found');
     await user.click(firstQuickBtn);
@@ -1061,7 +699,9 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
     expect(list.querySelector('[data-answer-choice="payroll"]')?.textContent).toContain('For employees only');
 
     // Payroll button itself renders data-payroll-eenmanszaak-note for an eenmanszaak at minor 43.
-    expect(list.querySelector('[data-payroll-eenmanszaak-note]')?.textContent).toContain('Money to you');
+    expect(list.querySelector('[data-payroll-eenmanszaak-note]')?.textContent).toContain(
+      EN_FINANCE['fin.ans.money_to_you'],
+    );
 
     // Click Money to you -> submits finance.bankAnswer with money_to_you.
     await user.click(list.querySelector('[data-answer-pick="money_to_you"]') as HTMLElement);
@@ -1169,7 +809,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
         return res;
       },
     });
-    const inQuickBtns = await screen.findAllByRole('button', { name: /Quick answer/i });
+    const inQuickBtns = await screen.findAllByRole('button', { name: /Something else|What was this for/i });
     const inQuickBtn = inQuickBtns[0];
     if (!inQuickBtn) throw new Error('incoming quick answer button not found');
     await user.click(inQuickBtn);
@@ -1275,8 +915,8 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
 
     const accTab = await screen.findByRole('button', { name: /For your accountant/i });
     await user.click(accTab);
-    await screen.findByText(/Private · Money to you/);
-    await screen.findByText(/Private · Money from you/);
+    await screen.findByText(`Private · ${EN_FINANCE['fin.ans.money_to_you']}`, { exact: false });
+    await screen.findByText(`Private · ${EN_FINANCE['fin.ans.money_from_you']}`, { exact: false });
     app.unmount();
 
     // Overview hides the corporate-tax note when beforeCorporateTax is false (eenmanszaak), once the result tile loads.
@@ -1327,6 +967,10 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
       },
     });
     await waitFor(() => expect(document.querySelector('[data-finance-tile="result"]')).not.toBeNull());
+    // Small-print caveats move behind the card's Why? fold so each tile stays one line.
+    const whyBtn = document.querySelector<HTMLButtonElement>('[data-business-why]');
+    expect(whyBtn).not.toBeNull();
+    await user.click(whyBtn as HTMLButtonElement);
     expect(document.querySelector('[data-result-before-vpb]')).not.toBeNull();
     expect(screen.getAllByText(/before corporate tax/i).length).toBeGreaterThan(0);
   });
@@ -1335,9 +979,9 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
     const user = userEvent.setup({ delay: null });
     // Short phrases that tell the refusals apart: a draft must be rejected first, an answer only needs another choice.
     const tc = {
-      pickerExpected: 'Own transfer',
-      reject: 'Reject this draft',
-      lookExpected: 'reject this draft',
+      pickerExpected: EN_FINANCE['fin.ans.own_transfer'],
+      reject: 'Reject this suggestion',
+      lookExpected: 'reject this suggestion',
       lookForbidden: 'Make a booking',
       fixIbanHint: 'Settings',
     };
@@ -1658,7 +1302,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
 
     // 3. Picker refusal (no draft yet) names Own transfer without asking to reject a draft.
     const pickerRow = document.querySelector(`[data-todo-row="b:${pickerLineId}"]`) as HTMLElement;
-    await user.click(within(pickerRow).getByRole('button', { name: /Quick answer/i }));
+    await user.click(within(pickerRow).getByRole('button', { name: /Something else|What was this for/i }));
     const pickBtn = await waitFor(() => {
       const el = document.querySelector('[data-answer-pick="money_to_you"]') as HTMLElement | null;
       if (!el) throw new Error('picker button not rendered');

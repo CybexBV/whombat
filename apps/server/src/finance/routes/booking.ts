@@ -4,6 +4,7 @@
  * (`financeRoute`); every change goes through a command (`../commands/booking`).
  */
 import { type AnyEndpoint, api, type JsonObject } from '@whombat/core';
+import { FINANCE_DOCUMENT_GUESSES_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { financeProposals } from '../../db/schema/index';
 import { tServer } from '../../i18n/catalog';
@@ -14,7 +15,11 @@ import type { HandlerContext, RouteDef } from '../../routes/define';
 import { countEntries, entryWithTrail, listEntries } from '../booking/entries';
 import { olderPairRefusal } from '../booking/pairs';
 import { listProposals, proposalView } from '../booking/proposals';
-import { financeSupplierChoice } from '../booking/supplier-choice';
+import {
+  financeSupplierChoice,
+  financeSupplierChoices,
+  supplierCardForMinor,
+} from '../booking/supplier-choice';
 import {
   financeApproveProposal,
   financeCreateProposal,
@@ -143,9 +148,23 @@ export const financeBookingRoutes: RouteDef[] = [
   }),
 
   // One plain choice for a supplier's waiting invoices in a business (session minor 90): owner only.
-  financeRoute(F.supplierChoice, (ctx) =>
-    commitAs(ctx, financeSupplierChoice, { counterpartyId: ctx.params.counterpartyId, body: ctx.body }),
-  ),
+  financeRoute(F.supplierChoice, async (ctx) => {
+    const out = await commitAs(ctx, financeSupplierChoice, {
+      counterpartyId: ctx.params.counterpartyId,
+      body: ctx.body,
+    });
+    const minor = ctx.protocolMinor;
+    const newer = minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR;
+    return {
+      redrafted: out.redrafted,
+      ready: out.ready,
+      ...(newer && out.privateCount > 0 ? { private: out.privateCount } : {}),
+      card: out.card ? supplierCardForMinor(out.card, minor) : null,
+    };
+  }),
+
+  // Many supplier cards' choices at once, *Use all suggestions* (session minor 108): owner only.
+  financeRoute(F.supplierChoices, (ctx) => commitAs(ctx, financeSupplierChoices, ctx.body)),
 
   financeRoute(F.entriesSetVat, async (ctx) => {
     const out = await commitAs(ctx, financeSetEntryVat, {

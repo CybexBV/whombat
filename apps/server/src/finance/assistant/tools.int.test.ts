@@ -584,7 +584,7 @@ describe('in the owner’s own turn', () => {
     const shown = card.whatHappens.filter((line) => line.startsWith(expense) || line.startsWith(liability));
     expect(shown).toHaveLength(lines.length);
     for (let i = 0; i < 7; i++) expect(shown.join('\n')).toContain(`€10,${String(i + 1).padStart(2, '0')}`);
-    expect(card.whatHappens.join('\n')).toContain(`version ${proposal.version}`);
+    expect(card.whatHappens.join('\n')).toMatch(new RegExp(`\\bversion ${proposal.version}\\b`, 'i'));
   });
 
   it('keeps a card’s words on the card: Inbox, search, a member’s copy and the log name only the act', async () => {

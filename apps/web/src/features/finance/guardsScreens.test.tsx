@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { press } from './todoTestKit';
 
 pinMockDate();
 
@@ -45,7 +46,17 @@ describe('Bank tab guards', () => {
           waiting?: unknown;
           nextCursor: string | null;
         };
-        const proposals = data.proposals ?? [];
+        // The seeded world has one bank draft: the second, for the non-refusal note, goes on a payment without one.
+        const noDraftLines = data.lines.filter((l) => !l.proposalId && l.status === 'new');
+        const first = data.proposals?.[0];
+        const spare = first && !data.proposals?.[1] ? noDraftLines.pop() : undefined;
+        const proposals = [
+          ...(data.proposals ?? []),
+          ...(first && spare ? [{ ...first, id: 'fpp_fxsecond', bankLineId: spare.id }] : []),
+        ];
+        const lines = data.lines.map((l) =>
+          spare && l.id === spare.id ? { ...l, status: 'proposed' as const, proposalId: 'fpp_fxsecond' } : l,
+        );
         const p0 = proposals[0];
         const p1 = proposals[1];
         const updatedProposals = proposals.map((p) => {
@@ -83,10 +94,9 @@ describe('Bank tab guards', () => {
           }
           return p;
         });
-        const noDraftLines = data.lines.filter((l) => !l.proposalId && l.status === 'new');
         const lBefore = noDraftLines[0];
         const lBatch = noDraftLines[1];
-        const updatedLines = data.lines.map((l) => {
+        const updatedLines = lines.map((l) => {
           if (lBefore && l.id === lBefore.id) {
             return { ...l, notes: [{ code: 'before_start' as const, canChangeStartDate: false }] };
           }
@@ -109,30 +119,31 @@ describe('Bank tab guards', () => {
       expect(document.querySelector('[data-look-reason="item_not_in_books"]')).toBeTruthy(),
     );
 
-    // Refused draft: Book hidden, Choose… shown, origin subtitle reads answer (not "every month").
+    // Refused draft: Book hidden, Change the booking first and the rest under ⋯, origin subtitle reads answer (not
+    // "every month").
     const refusedRow = (
       document.querySelector('[data-look-reason="item_not_in_books"]') as HTMLElement
     ).closest('[data-bank-line]') as HTMLElement;
     expect(refusedRow.querySelector('[data-book]')).toBeNull();
-    expect(within(refusedRow).getByRole('button', { name: 'Choose…' })).toBeTruthy();
+    expect(within(refusedRow).getByRole('button', { name: 'Change the booking' })).toBeTruthy();
+    expect(refusedRow.querySelector('[data-todo-more]')).toBeTruthy();
     expect(refusedRow.querySelector('[data-draft-origin]')?.textContent).toBe('Chosen by you');
 
-    // Non-refusal note: Book stays usable alongside Choose…, edited draft says Changed by hand.
+    // Non-refusal note: Book stays usable with the other ways out under ⋯, edited draft says Changed by hand.
     const noteRow = (
       document.querySelector('[data-look-reason="another_draft_first"]') as HTMLElement
     ).closest('[data-bank-line]') as HTMLElement;
     expect(noteRow.querySelector('[data-book]')).toBeTruthy();
-    expect(within(noteRow).getByRole('button', { name: 'Choose…' })).toBeTruthy();
+    expect(noteRow.querySelector('[data-todo-more]')).toBeTruthy();
     expect(noteRow.querySelector('[data-draft-origin]')?.textContent).toBe('Changed by hand');
 
-    // before_start line: hides Propose a booking in Choose….
+    // before_start line: no Propose a booking, only Not something to book.
     const beforeRow = (document.querySelector('[data-line-note="before_start"]') as HTMLElement).closest(
       '[data-bank-line]',
     ) as HTMLElement;
-    await user.click(within(beforeRow).getByRole('button', { name: 'Choose…' }));
-    const beforeMenu = within(beforeRow).getByRole('menu');
-    expect(within(beforeMenu).queryByRole('menuitem', { name: 'Propose a booking' })).toBeNull();
-    expect(within(beforeMenu).getByRole('menuitem', { name: 'Not something to book' })).toBeTruthy();
+    expect(within(beforeRow).getByRole('button', { name: 'Not something to book' })).toBeTruthy();
+    expect(beforeRow.querySelector('[data-todo-more]')).toBeNull();
+    expect(beforeRow.querySelector('[data-todo-action="propose"]')).toBeNull();
 
     // Settled + batch line: shows both notes and sends expectedDraft: null on Propose.
     const batchRow = (document.querySelector('[data-line-note="batch_line"]') as HTMLElement).closest(
@@ -140,8 +151,7 @@ describe('Bank tab guards', () => {
     ) as HTMLElement;
     expect(batchRow.querySelector('[data-line-note="settled_reference"]')).toBeTruthy();
     expect(batchRow.querySelector('[data-line-note="batch_line"]')?.textContent).toContain('3');
-    await user.click(within(batchRow).getByRole('button', { name: 'Choose…' }));
-    await user.click(within(batchRow).getByRole('menuitem', { name: 'Propose a booking' }));
+    await press(user, batchRow, 'Propose a booking');
     await waitFor(() =>
       expect(calls.find((c) => c.path.includes('/bank/lines/') && c.path.endsWith('/act'))?.body).toEqual({
         action: 'propose',
@@ -178,10 +188,10 @@ describe('Bank tab guards', () => {
     expect(screen.getAllByText('Booked like this every month').length).toBeGreaterThan(0);
 
     const newRow = [...document.querySelectorAll<HTMLElement>('[data-bank-line]')].find(
-      (r) => !r.querySelector('[data-book]') && within(r).queryByRole('button', { name: 'Choose…' }),
+      (r) =>
+        !r.querySelector('[data-book]') && r.querySelector('[data-todo-more], [data-todo-action="propose"]'),
     ) as HTMLElement;
-    await user.click(within(newRow).getByRole('button', { name: 'Choose…' }));
-    await user.click(within(newRow).getByRole('menuitem', { name: 'Propose a booking' }));
+    await press(user, newRow, 'Propose a booking');
     await waitFor(() =>
       expect(calls.find((c) => c.path.includes('/bank/lines/') && c.path.endsWith('/act'))?.body).toEqual({
         action: 'propose',
@@ -234,8 +244,7 @@ describe('Edit draft item display and drop', () => {
     const row = (document.querySelector('[data-look-reason="item_not_in_books"]') as HTMLElement).closest(
       '[data-bank-line]',
     ) as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Choose…' }));
-    await user.click(within(row).getByRole('menuitem', { name: 'Change the booking' }));
+    await press(user, row, 'Change the booking');
     const dialog = await screen.findByRole('dialog');
 
     await waitFor(() => expect(dialog.querySelector('[data-line-item="fcp_acme:2026-031"]')).toBeTruthy());
@@ -245,7 +254,7 @@ describe('Edit draft item display and drop', () => {
     // Move the payable line to an expense account (4500): item label vanishes and save sends itemRef: null.
     const itemRow = (dialog.querySelector('[data-line-item]') as HTMLElement).closest('tr') as HTMLElement;
     const select = within(itemRow).getByRole('combobox', { name: 'Account' });
-    await waitFor(() => expect(within(select).getByRole('option', { name: /^4500/ })).toBeTruthy());
+    await waitFor(() => expect(select.querySelector('option[value="4500"]')).toBeTruthy());
     await user.selectOptions(select, '4500');
     expect(dialog.querySelector('[data-line-item]')).toBeNull();
 

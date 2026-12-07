@@ -69,11 +69,13 @@ function offerOf(
   const supplier = supplierOf(source);
   const waiting = othersWaiting(dossiers, source, answer);
   if (!supplier || waiting.length === 0) return null;
+  const listed = waiting.slice(0, FINANCE_SAME_SUPPLIER_MAX);
   return {
     counterpartyId: supplier,
     name: source.fields.supplier.name,
     answer,
-    dossierIds: waiting.slice(0, FINANCE_SAME_SUPPLIER_MAX).map((d) => d.id),
+    dossierIds: listed.map((d) => d.id),
+    versions: listed.map((d) => d.version),
     waiting: waiting.length,
   };
 }
@@ -104,7 +106,11 @@ export function fixtureAnswerSameSupplier(
     bought(source) &&
     (answer.to === 'private' ? !!source.private : source.administrationId === answer.administrationId);
   if (!carries) return null;
-  const listed = othersWaiting(dossiers, source, answer).filter((d) => yes.dossierIds.includes(d.id));
+  // At the version the offer showed, when it said them: one changed since stays and is offered again.
+  const shown = new Map(yes.dossierIds.map((id, i) => [id, yes.versions?.[i]]));
+  const listed = othersWaiting(dossiers, source, answer).filter(
+    (d) => shown.has(d.id) && (yes.versions === undefined || shown.get(d.id) === d.version),
+  );
   for (const d of listed) answerOne(d, answer);
   const next = offerOf(dossiers, source, answer);
   return next ? { done: listed.length, left: next.waiting, next } : { done: listed.length, left: 0 };

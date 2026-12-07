@@ -37,6 +37,7 @@ export const EN_FINANCE_PAIRS = {
   'fin.acct.note.documentDraft': 'Document not booked yet',
   'fin.acct.kind.cost_answer.receipt_lost': 'Cost without a receipt: receipt lost',
   'fin.acct.kind.cost_answer.no_receipt_kind': 'Cost without a receipt: none for this kind',
+  'fin.acct.kind.cost_answer.supplier_refund': 'Refund from a supplier: check the VAT on its credit note',
   'fin.acct.note.changedByHand': 'Changed by hand',
 
   // Cost answers (session minor 68)

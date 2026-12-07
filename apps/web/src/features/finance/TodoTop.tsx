@@ -9,11 +9,14 @@ import { useFinanceChange } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceSetupFact, FinanceTodoVatLine, ImportKind } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { accountantEmailSpec, isFiscalYearStart } from '@whombat/core/finance';
 import { FINANCE_SETUP_LATER_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
+import { AccountantEmailBox, openingImportKind } from './GuidedStart';
 import { fin, Refusal, TabLink } from './parts';
 import type { FinanceSearch } from './search';
 
@@ -30,8 +33,16 @@ export interface SetupWords {
   dismiss: string;
 }
 
-/** A setup fact in the page's words, for the business it is about. */
-export function setupWords(fact: FinanceSetupFact, business: string, fmt: FinanceFormat): SetupWords {
+/**
+ * A setup fact in the page's words, for the business it is about (`admin` tells a year's first day, and who keeps the
+ * official books, apart).
+ */
+export function setupWords(
+  fact: FinanceSetupFact,
+  business: string,
+  fmt: FinanceFormat,
+  admin?: Pick<FinanceAdministration, 'fiscalYearStartMonth' | 'officialFiler'>,
+): SetupWords {
   const { t } = fmt;
   switch (fact.kind) {
     case 'no_statements':
@@ -58,22 +69,39 @@ export function setupWords(fact: FinanceSetupFact, business: string, fmt: Financ
         action: t('fin.setup.importStatements'),
         dismiss: t('fin.setup.dismiss'),
       };
-    case 'opening_balance':
+    case 'opening_balance': {
+      // A year's export (auditfile) opens on the year's first day; books that start later take the figures as a CSV.
+      const kind = openingImportKind({
+        isYearStart: isFiscalYearStart(fact.startDate, admin?.fiscalYearStartMonth ?? 1),
+      });
+      const own = admin?.officialFiler === 'whombat';
+      const day = fmt.day(fact.startDate);
       return {
-        title: t('fin.setup.opening_balance', { business, day: fmt.day(fact.startDate) }),
-        // The accountant's file of the year before the books start.
-        line: t('fin.setup.opening_balance.line', { year: Number(fact.startDate.slice(0, 4)) - 1 }),
-        kind: 'xaf',
+        title: t('fin.setup.opening_balance', { business, day }),
+        line:
+          kind === 'xaf'
+            ? t(own ? 'fin.setup.opening_balance.lineOwn' : 'fin.setup.opening_balance.line', { day })
+            : t(own ? 'fin.setup.opening_balance.lineCsvOwn' : 'fin.setup.opening_balance.lineCsv', {
+                day,
+              }),
+        kind,
         action: t('fin.setup.importFile'),
         dismiss: t('fin.setup.dismissNo'),
       };
+    }
     case 'earlier_returns': {
       const periods =
         fact.count === 1
           ? fmt.period(fact.first)
           : t('fin.setup.periods', { first: fmt.period(fact.first), last: fmt.period(fact.last) });
       return {
-        title: t('fin.setup.earlier_returns', { periods, business }),
+        title: t(
+          admin?.officialFiler === 'whombat' ? 'fin.setup.earlier_returnsOwn' : 'fin.setup.earlier_returns',
+          {
+            periods,
+            business,
+          },
+        ),
         line: t('fin.setup.earlier_returns.line'),
         kind: 'reference_vat_csv',
         action: t('fin.setup.importReturns'),
@@ -104,15 +132,19 @@ export function SetupTodo({
         <span>{fmt.t('fin.setup.line')}</span>
       </div>
       <div className={cx(fin.card, fin.todoCard)}>
-        {facts.map((fact) => (
-          <SetupRow
-            key={`${fact.administrationId}|${fact.key}`}
-            burrow={burrow}
-            fact={fact}
-            business={admins.find((a) => a.id === fact.administrationId)?.name ?? ''}
-            fmt={fmt}
-          />
-        ))}
+        {facts.map((fact) => {
+          const admin = admins.find((a) => a.id === fact.administrationId);
+          return (
+            <SetupRow
+              key={`${fact.administrationId}|${fact.key}`}
+              burrow={burrow}
+              fact={fact}
+              admin={admin}
+              business={admin?.name ?? ''}
+              fmt={fmt}
+            />
+          );
+        })}
       </div>
     </section>
   );
@@ -121,20 +153,38 @@ export function SetupTodo({
 function SetupRow({
   burrow,
   fact,
+  admin,
   business,
   fmt,
 }: {
   burrow: string;
   fact: FinanceSetupFact;
+  admin: FinanceAdministration | undefined;
   business: string;
   fmt: FinanceFormat;
 }) {
   const dismiss = useFinanceChange(burrow, f.setupDismiss);
   const toast = useToast();
+  const [emailOpen, setEmailOpen] = useState(false);
   // *Later* only for a box that brings the fact back: an older one knows only leaving it out for good.
   const laterOn = protocolAtLeast(useSessionProtocol(), FINANCE_SETUP_LATER_MINOR);
-  const words = setupWords(fact, business, fmt);
+  const words = setupWords(fact, business, fmt, admin);
   const busy = dismiss.isPending || dismiss.isSuccess;
+  // An owner who keeps the official books has no accountant to write to.
+  const canShowEmail =
+    (fact.kind === 'opening_balance' || fact.kind === 'earlier_returns') &&
+    admin?.officialFiler !== 'whombat';
+  const emailSpec =
+    canShowEmail && (fact.kind === 'opening_balance' || admin)
+      ? accountantEmailSpec({
+          businessName: admin?.legalName ?? business,
+          startDate: fact.kind === 'opening_balance' ? fact.startDate : (admin?.startDate ?? ''),
+          fiscalYearStartMonth: admin?.fiscalYearStartMonth ?? 1,
+          // Null is “I'll ask my accountant”, so the email asks; an older box that doesn't send it leaves it out.
+          vatFiling: admin?.vatFiling,
+          earlierPeriods: fact.kind === 'earlier_returns' ? [fact.first, fact.last] : undefined,
+        })
+      : null;
   const answer = (later: boolean) =>
     dismiss.mutate(
       {
@@ -153,7 +203,7 @@ function SetupRow({
     );
   return (
     <div
-      className={cx(fin.todoRow, dismiss.error ? fin.todoRowWrap : undefined)}
+      className={cx(fin.todoRow, dismiss.error || emailOpen ? fin.todoRowWrap : undefined)}
       data-todo-row={`setup:${fact.administrationId}:${fact.key}`}
       data-setup={fact.kind}
     >
@@ -161,6 +211,19 @@ function SetupRow({
       <div className={fin.todoMain}>
         <b className={fin.todoTitle}>{words.title}</b>
         <small className={fin.todoLine}>{words.line}</small>
+        {emailSpec ? (
+          <div>
+            <button
+              type="button"
+              className={fin.linkish}
+              aria-expanded={emailOpen}
+              data-setup-email={fact.key}
+              onClick={() => setEmailOpen((o) => !o)}
+            >
+              {fmt.t(emailOpen ? 'fin.start.s4.emailHide' : 'fin.start.s4.emailToggle')}
+            </button>
+          </div>
+        ) : null}
       </div>
       <div className={fin.todoActs}>
         <TabLink
@@ -192,6 +255,9 @@ function SetupRow({
           {words.dismiss}
         </button>
       </div>
+      {emailOpen && emailSpec ? (
+        <AccountantEmailBox spec={emailSpec} fmt={fmt} includeVatReturns compact />
+      ) : null}
       <Refusal error={dismiss.error} />
     </div>
   );

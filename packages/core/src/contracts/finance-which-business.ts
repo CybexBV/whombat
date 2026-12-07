@@ -6,12 +6,15 @@
  * - `finance.dossiersAnswerGroup`: the owner's answer for a group, a business or *Private*, for the documents they kept
  *   ticked. Each is answered as answering it alone would; one that changed since To do showed it is left as it is.
  * - `paidFrom` on a document's page: the business whose account paid an invoice that waits for “Which business?”.
+ * - `why` on a group and `businessReasons` on a document's page (from session minor 108): Whombat's reasons for each
+ *   choice and the likely one, from evidence the box has (`@whombat/core/finance` `whichBusinessReasons`).
  * Part of `financeEndpoints`, kept in its own file so `contracts/finance.ts` stays under the file-size cap.
  */
 import { z } from 'zod';
 import { Count } from '../domain/common.js';
 import {
   CurrencyCode,
+  FINANCE_ADMINISTRATIONS_MAX,
   FinanceAdministrationId,
   FinanceBankLine,
   FinanceDate,
@@ -53,6 +56,37 @@ export const FinanceBusinessGroupDossier = z.object({
 });
 export type FinanceBusinessGroupDossier = z.infer<typeof FinanceBusinessGroupDossier>;
 
+/**
+ * What a reason for a choice rests on: the business's account paid them (`paid_from`), they are sent to its own address
+ * (`billed_to`), the supplier's earlier ones went to it (`earlier_invoices`); for *Private*, they are addressed to a
+ * person who is none of the businesses (`addressed_to_person`) or the supplier's earlier ones were private
+ * (`earlier_private`).
+ */
+export const FinanceBusinessReasonWhy = z.enum([
+  'paid_from',
+  'billed_to',
+  'earlier_invoices',
+  'addressed_to_person',
+  'earlier_private',
+]);
+export type FinanceBusinessReasonWhy = z.infer<typeof FinanceBusinessReasonWhy>;
+
+export const FinanceBusinessReason = z.object({
+  /** The business it speaks for; null for *Private*. */
+  administrationId: FinanceAdministrationId.nullable(),
+  why: FinanceBusinessReasonWhy,
+  /** How many documents it rests on: of these, or of the supplier's earlier ones. */
+  count: z.number().int().min(1),
+});
+export type FinanceBusinessReason = z.infer<typeof FinanceBusinessReason>;
+
+/** Whombat's reasons for the choices of “Which business?”, the strongest first, and the answer they point to. */
+export const FinanceBusinessReasons = z.object({
+  reasons: z.array(FinanceBusinessReason).max(3 * FINANCE_ADMINISTRATIONS_MAX + 2),
+  likely: FinanceSameSupplierAnswer.nullable(),
+});
+export type FinanceBusinessReasons = z.infer<typeof FinanceBusinessReasons>;
+
 export const FinanceBusinessGroupBy = z.enum(['addressee', 'supplier']);
 export type FinanceBusinessGroupBy = z.infer<typeof FinanceBusinessGroupBy>;
 
@@ -71,6 +105,8 @@ export const FinanceBusinessGroup = z.object({
   dossiers: z.array(FinanceBusinessGroupDossier).min(1).max(FINANCE_BUSINESS_GROUP_MAX),
   /** How many wait in the group in all: more than `dossiers` holds when past the bound. */
   waiting: z.number().int().min(1),
+  /** Whombat's reasons for each choice and the likely one (from session minor 108). */
+  why: FinanceBusinessReasons.optional(),
 });
 export type FinanceBusinessGroup = z.infer<typeof FinanceBusinessGroup>;
 

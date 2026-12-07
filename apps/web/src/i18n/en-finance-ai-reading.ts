@@ -92,9 +92,9 @@ export const EN_FINANCE_AI_READING = {
   // Dossier review screen & receipt form
   'fin.ai.reading': 'Reading this document with {model}…',
   'fin.ai.unconfirmed':
-    'Read by AI ({model}). Check every marked field and confirm before Whombat drafts a booking.',
+    'Read by AI ({model}). Check every marked field and confirm before Whombat suggests a booking.',
   'fin.ai.unconfirmedReceipt':
-    'Read by AI ({model}). Check it in Type receipt before Whombat drafts a booking.',
+    'Read by AI ({model}). Check it in Type receipt before Whombat suggests a booking.',
   'fin.ai.totalsOff': 'The figures don’t add up — check the amounts before confirming.',
   'fin.ai.coverage': 'AI saw the first {pages} of {of} pages: check the rest yourself.',
   'fin.ai.coverageUnknown': 'AI may not have seen every page: check them yourself.',
@@ -103,8 +103,8 @@ export const EN_FINANCE_AI_READING = {
   'fin.ai.confirmReceipt': 'Confirm and save receipt',
   'fin.ai.readNow': 'Read with AI',
   'fin.ai.readAgain': 'Try AI reading again',
-  'fin.ai.waitsConfirm': 'Confirm the AI-read fields before Whombat drafts a booking.',
-  'fin.ai.waitsReceipt': 'Check what AI read in Type receipt before Whombat drafts a booking.',
+  'fin.ai.waitsConfirm': 'Confirm the AI-read fields before Whombat suggests a booking.',
+  'fin.ai.waitsReceipt': 'Check what AI read in Type receipt before Whombat suggests a booking.',
   'fin.ai.receiptReading': 'Reading this receipt with {model}…',
   'fin.ai.receiptNotice': 'Fields marked AI were read by {model}. Check each one before saving.',
   'fin.ai.failed.unreadable': 'AI couldn’t read this document. Type the fields yourself.',

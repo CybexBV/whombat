@@ -32,7 +32,7 @@ export interface CostAnswerSetup {
  * exactly as compared) and the account its bookings in this business usually go to. Two counterparties holding the
  * IBAN or the name point nowhere.
  */
-async function usualAccountCode(
+export async function usualAccountCode(
   db: Reader,
   burrowId: string,
   adminId: string,

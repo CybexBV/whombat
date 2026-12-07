@@ -7,6 +7,7 @@ import {
   MULTI_ROLES,
   missingRoles,
   nextFreeCodeAfter,
+  planDefaultRoles,
   ROLES_ON_FIRST_USE,
   roleFitsAccountType,
   rolesFor,
@@ -136,5 +137,48 @@ describe('the Dutch chart templates (BV and eenmanszaak)', () => {
 
     expect(nextFreeCodeAfter('1190', new Set(['1190']))).toBe('1191');
     expect(nextFreeCodeAfter('0700', new Set(['0700', '0701']))).toBe('0702');
+  });
+
+  it('plans standard template defaults for missing roles without overwriting custom, bank-mapped or VAT-blocked accounts', () => {
+    const plan = planDefaultRoles({
+      formKind: 'bv',
+      roles: stripRolesFor('bv'),
+      accounts: [
+        // Exact unroled template match -> assigned.
+        { code: '1190', name: 'Kruisposten', type: 'asset', role: null },
+        // Occupied by a custom account -> gets next free code 1541.
+        { code: '1540', name: 'Custom tax', type: 'liability', role: null },
+        // Already assigned -> skipped.
+        { code: '1800', name: 'Te betalen vennootschapsbelasting', type: 'liability', role: 'vpb_payable' },
+        // Exact match on 0700 but VAT-blocked asset -> gets next free code 0701.
+        { code: '0700', name: 'Rekening-courant directie', type: 'asset', role: null },
+      ],
+      vatBlockedCodes: new Set(['0700']),
+    });
+    expect(plan).toEqual([
+      expect.objectContaining({ kind: 'assign', code: '1190', role: 'transit' }),
+      expect.objectContaining({ kind: 'add', code: '1541', role: 'vat_settlement' }),
+      expect.objectContaining({ kind: 'add', code: '0701', role: 'current_account' }),
+    ]);
+
+    // Eenmanszaak adds 0560 and 0570 from nl_eenmanszaak while keeping existing BV accounts untouched.
+    const ezPlan = planDefaultRoles({
+      formKind: 'eenmanszaak',
+      roles: stripRolesFor('eenmanszaak'),
+      accounts: chart.map((a) => ({ code: a.code, name: a.name, type: a.type, role: a.role })),
+    });
+    expect(ezPlan).toEqual([
+      expect.objectContaining({ kind: 'add', code: '0560', role: 'private_withdrawals', type: 'equity' }),
+      expect.objectContaining({ kind: 'add', code: '0570', role: 'private_deposits', type: 'equity' }),
+    ]);
+
+    // Bank-mapped account at template code -> falls back to next free code.
+    const bankPlan = planDefaultRoles({
+      formKind: 'other',
+      roles: ['transit'],
+      accounts: [{ code: '1190', name: 'Kruisposten', type: 'asset', role: null }],
+      bankMappedCodes: new Set(['1190']),
+    });
+    expect(bankPlan).toEqual([expect.objectContaining({ kind: 'add', code: '1191', role: 'transit' })]);
   });
 });

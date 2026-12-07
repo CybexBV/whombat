@@ -31,7 +31,9 @@ import type {
 import {
   api,
   type FinanceAdministrationChange,
+  type FinanceItemAnswersBody,
   type FinanceSupplierChoiceBody,
+  type FinanceSupplierChoicesBody,
   matchPath,
 } from '@whombat/core/contracts';
 import {
@@ -63,6 +65,16 @@ import { fixtureForget, fixtureLinksAnswer, fixtureSaveLink, seedBankLinks } fro
 import { createFixtureDeadlines, fixtureOpenItems } from './financeFixtureDeadlines';
 import { fixtureAtRate, fixtureEcbRate, fixtureSuggestedRate } from './financeFixtureFx';
 import {
+  financeGuessesSeeded,
+  fixtureBusinessReasons,
+  fixtureItemAnswers,
+  fixtureReceiptGroups,
+  fixtureVatGuesses,
+  seedGuesses,
+  withFixtureReasons,
+  withFixtureVatGuesses,
+} from './financeFixtureGuesses';
+import {
   fixtureEuKorCsv,
   fixtureIcpCsv,
   fixtureIcpReport,
@@ -71,6 +83,9 @@ import {
 } from './financeFixtureIcpKor';
 import { seedItemPayment } from './financeFixtureItemPayment';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
+import { enrichFixtureOverviewFigures } from './financeFixtureMoneyPicture';
+import { createPaymentRulesFixture, financePaymentRulesSeeded } from './financeFixturePaymentRules';
+import { applyReadyCountsFiler } from './financeFixtureReadyCounts';
 import {
   fixtureAnswerSameSupplier,
   fixtureSameSupplier,
@@ -82,7 +97,12 @@ import {
   fixtureSameWayOffer,
   seedSameWay,
 } from './financeFixtureSameWay';
-import { fixtureSupplierChoice, seedSupplierCards } from './financeFixtureSupplierChoice';
+import { applyFixtureStartMode } from './financeFixtureStart';
+import {
+  fixtureSupplierChoice,
+  fixtureSupplierChoices,
+  seedSupplierCards,
+} from './financeFixtureSupplierChoice';
 import {
   financeSupplierHintOn,
   fixtureSupplierHint,
@@ -109,6 +129,8 @@ import {
   comparisonRows,
   dayOf,
   type FinanceFixtureKind,
+  fixtureArrivalHold,
+  fixtureHeldDraft,
   fixturePdf,
   HOLD,
   importSummary,
@@ -221,6 +243,8 @@ export function createFinanceFixtures(
     itemPayment?: boolean;
     supplierHint?: boolean;
     sameWay?: boolean;
+    guesses?: boolean;
+    paymentRules?: boolean;
   } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
@@ -232,9 +256,22 @@ export function createFinanceFixtures(
   if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
     seedSupplierHintExtras(world, startedAt);
   if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
+  const payRules = createPaymentRulesFixture(
+    world,
+    kind === 'seeded' && (options.paymentRules ?? financePaymentRulesSeeded()),
+    startedAt,
+  );
+  // Who files before the dates: a business that files itself has no handover date unless someone enters one.
+  applyReadyCountsFiler(world);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
+  applyFixtureStartMode(world, links);
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
+  // First guesses and answers for many at once, behind their own switch.
+  const guesses =
+    kind === 'seeded' && financeGuessesSeeded(options.guesses)
+      ? seedGuesses(world, suppliers, startedAt)
+      : null;
   const adminChanges = new Map<string, FinanceAdministrationChange[]>();
   const today = () => new Date().toISOString().slice(0, 10);
 
@@ -256,6 +293,8 @@ export function createFinanceFixtures(
   const corrected = new Set<string>();
   const vatAnswers = new Map<string, unknown>();
   const vatFiling = createVatFilingFixture(world);
+  // A purchase invoice whose arrival is asked holds its draft, as the box does: To do, its page and approval agree.
+  world.arrivalHold = (dossierId) => vatFiling.hold(dossierId, today());
   // What the owner left out of To do's setup list, by business.
   const setupDismissed: FixtureSetupDismissals = new Map();
   /**
@@ -649,6 +688,8 @@ export function createFinanceFixtures(
         const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
         const admin = adminOf(d.administrationId ?? undefined);
         const supplierHint = fixtureSupplierHint(world, d);
+        const businessReasons =
+          guesses && asks ? fixtureBusinessReasons(d, paidFrom?.administrationId ?? null) : null;
         return json({
           dossier: d,
           payment: paymentOf(d),
@@ -657,6 +698,7 @@ export function createFinanceFixtures(
           ...(paidFrom ? { paidFrom } : {}),
           ...(aiConsent ? { aiConsent } : {}),
           ...(supplierHint ? { supplierHint } : {}),
+          ...(businessReasons ? { businessReasons } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {
@@ -807,7 +849,15 @@ export function createFinanceFixtures(
             ? []
             : fixtureBusinessGroups(world, () => null).flatMap((g) => g.dossiers.map((d) => d.id)),
         );
-        const page = todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed, grouped);
+        // Payment groups, invoice waits and what the rules booked, behind their own switch.
+        const page = {
+          ...payRules.todo(
+            todoAnswer(world, query, today(), deadlines, links, suppliers, setupDismissed, grouped),
+            query,
+            today(),
+          ),
+          ...(guesses ? fixtureReceiptGroups(guesses, query) : {}),
+        };
         // “Which business?” in groups, on the first page of everything or of that question's own list; not beside the
         // filter to a VAT period.
         const groupsShown =
@@ -819,11 +869,20 @@ export function createFinanceFixtures(
           (!q('reason') || q('reason') === 'choose_administration');
         if (!groupsShown) return json(page);
         const paid = paidFromOf();
+        const businessGroups = fixtureBusinessGroups(world, (d) => paid.get(d.id)?.administrationId ?? null);
         return json({
           ...page,
-          businessGroups: fixtureBusinessGroups(world, (d) => paid.get(d.id)?.administrationId ?? null),
+          businessGroups: guesses ? withFixtureReasons(businessGroups) : businessGroups,
         });
       }
+      case f.supplierChoices.id:
+        return json(
+          fixtureSupplierChoices(suppliers, world.accounts, await body<FinanceSupplierChoicesBody>(req)),
+        );
+      case f.itemAnswers.id:
+        return guesses
+          ? json(fixtureItemAnswers(guesses, await body<FinanceItemAnswersBody>(req)))
+          : notFound();
       case f.supplierChoice.id: {
         const b = await body<FinanceSupplierChoiceBody>(req);
         const done = fixtureSupplierChoice(suppliers, world.accounts, params.counterpartyId ?? '', b);
@@ -842,6 +901,7 @@ export function createFinanceFixtures(
           const vat = (await read(f.reportsVat, { period: vatPeriodOf(day, a.vatPeriod) })) as {
             rubrics: VatRubricRow[];
             toReview: unknown[];
+            vatGuesses?: number;
           };
           const open = (await read(f.reportsOpenItems, {})) as { items: OpenItem[] };
           // Trading claims VAT back this quarter, as the mock has it; Holding pays what its return says.
@@ -853,8 +913,29 @@ export function createFinanceFixtures(
             deadlines,
           });
           const thresholds = fixtureOverviewThresholds(a, day);
-          const shown = figures ? { ...figures, setAside: vatFiling.setAside(a.id) } : figures;
-          businesses.push(shown && thresholds.length > 0 ? { ...shown, thresholds } : shown);
+          const enriched = figures
+            ? enrichFixtureOverviewFigures(
+                world,
+                a,
+                {
+                  ...figures,
+                  setAside: vatFiling.setAside(a.id, {
+                    vat5g,
+                    result: figures.result.amount,
+                    beforeCorporateTax: figures.result.beforeCorporateTax,
+                    today: day,
+                  }),
+                },
+                {
+                  today: day,
+                  items: open.items,
+                  isFiled: (p) => vatFiling.isFiled(a.id, p),
+                  toReview: a.id === TRADE ? 0 : vat.toReview.length,
+                  ...(vat.vatGuesses !== undefined ? { vatGuesses: vat.vatGuesses } : {}),
+                },
+              )
+            : figures;
+          businesses.push(enriched && thresholds.length > 0 ? { ...enriched, thresholds } : enriched);
         }
         return json({ businesses });
       }
@@ -895,14 +976,14 @@ export function createFinanceFixtures(
         const limit = Number(q('limit') ?? 50);
         const start = Number(q('cursor')?.replace('p', '') ?? 0);
         return json({
-          proposals: proposals.slice(start, start + limit),
+          proposals: proposals.slice(start, start + limit).map((p) => fixtureHeldDraft(world, p)),
           nextCursor: start + limit < proposals.length ? `p${start + limit}` : null,
           ...(start === 0 ? { total: proposals.length } : {}),
         });
       }
       case f.proposalsGet.id: {
         const p = proposalOf(params.proposalId);
-        return p ? json({ proposal: p }) : notFound();
+        return p ? json({ proposal: fixtureHeldDraft(world, p) }) : notFound();
       }
       case f.proposalsCreate.id: {
         const b = await body<Omit<FinanceProposal, 'id' | 'status' | 'version' | 'madeBy' | 'problems'>>(req);
@@ -939,6 +1020,8 @@ export function createFinanceFixtures(
         const b = await body<{ expectedVersion: number }>(req);
         if (b.expectedVersion !== p.version) return stale(p);
         if (p.problems.length) return refuse(409, 'conflict', 'proposal_problems', { problems: p.problems });
+        const held = fixtureArrivalHold(world, p);
+        if (held) return refuse(409, 'conflict', 'not_ready', { reason: held });
         const closed = world.closed[p.administrationId];
         if (
           closed &&
@@ -1115,6 +1198,7 @@ export function createFinanceFixtures(
           proposals: world.proposals.filter(
             (p) => p.status === 'draft' && page.some((l) => l.proposalId === p.id),
           ),
+          hints: payRules.hints(page),
         });
       }
       case f.bankAct.id: {
@@ -1433,6 +1517,37 @@ export function createFinanceFixtures(
         }
         return json({ ...res.data, ...fixtureSameWayOffer(world, params.bankLineId as string, b) });
       }
+      case f.bankAnswerGroup.id: {
+        const b = await body<Parameters<typeof payRules.answerGroup>[1]>(req);
+        const res = payRules.answerGroup(params.bankLineId as string, b);
+        if (!('data' in res))
+          return res.status === 404
+            ? notFound()
+            : refuse(409, 'conflict', 'not_ready', { reason: 'cannot_answer' });
+        return json(res.data);
+      }
+      case f.bankRules.id:
+        return json(payRules.listRules(q('administrationId')));
+      case f.bankRuleAdd.id: {
+        const rule = payRules.ruleAdd(await body<Parameters<typeof payRules.ruleAdd>[0]>(req));
+        return rule ? json(rule) : refuse(400, 'bad_request', 'invalid');
+      }
+      case f.bankRuleStop.id: {
+        const rule = payRules.ruleStop(params.ruleId as string);
+        return rule ? json(rule) : notFound();
+      }
+      case f.bankRuleBooked.id:
+        return json(payRules.booked(q('administrationId'), q('since')));
+      case f.bankRuleUndo.id: {
+        const bankLine = payRules.undo(params.proposalId as string);
+        return bankLine
+          ? json({ bankLine })
+          : refuse(409, 'conflict', 'not_ready', { reason: 'period_closed' });
+      }
+      case f.missingInvoices.id:
+        return json({
+          invoices: payRules.missing(q('administrationId') ?? '', q('from') ?? '', q('to') ?? '', today()),
+        });
       case f.bankAnswerSame.id: {
         const b = await body<Parameters<typeof fixtureAnswerSameWay>[2]>(req);
         const done = fixtureAnswerSameWay(world, params.bankLineId as string, b);
@@ -1607,6 +1722,7 @@ export function createFinanceFixtures(
           from: range.from,
           to: range.to,
           ...(vatScheme ? { vatScheme } : {}),
+          ...(guesses ? fixtureVatGuesses(adminId) : {}),
           rubrics,
           // Two of the business's purchase lines, as the mock's review card has them.
           // Lines answered from the page leave it: their entry is reversed and its corrected copy is fine.
@@ -1633,7 +1749,7 @@ export function createFinanceFixtures(
           q('from') as string,
           q('to') as string,
         );
-        return rep ? json(rep) : notFound();
+        return rep ? json(guesses ? withFixtureVatGuesses(rep) : rep) : notFound();
       }
       case f.reportsIcp.id: {
         const admin = adminOf(q('administrationId') as string);
@@ -1807,7 +1923,14 @@ export function createFinanceFixtures(
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));
       // The VAT return, from financeFixtureVatFiling.ts.
       case f.vatFiling.id: {
-        const v = vatFiling.view(q('administrationId') as string, q('period') as string, today());
+        const adminId = q('administrationId') as string;
+        const period = q('period') as string;
+        // The checklist's VAT lines to decide are the return's own, counted as the overview counts them.
+        const vat = (await (
+          await answer(f.reportsVat, {}, new URLSearchParams({ administrationId: adminId, period }), req)
+        ).json()) as { toReview?: unknown[]; vatGuesses?: number };
+        const toReview = adminId === TRADE ? 0 : (vat.toReview?.length ?? 0);
+        const v = vatFiling.view(adminId, period, today(), toReview, vat.vatGuesses);
         return v ? json(v) : notFound();
       }
       case f.vatFile.id:

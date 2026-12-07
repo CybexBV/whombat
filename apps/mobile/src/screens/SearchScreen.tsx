@@ -27,6 +27,7 @@ import {
   searchView,
 } from '../data/search';
 import { useAgentWords } from '../data/useAgent';
+import { usePhoneFinance } from '../data/usePhoneFinance';
 import { useI18n } from '../i18n';
 import { useHomeHere } from '../managed/useHomeBox';
 import { openHref } from '../navigation/hooks';
@@ -91,6 +92,7 @@ export function SearchScreen({ navigation, route }: Props) {
     () => threadRows([...chat.threads, ...feedback.threads], now, timeZone),
     [chat.threads, feedback.threads, now, timeZone],
   );
+  const finance = usePhoneFinance();
   const entries = useMemo(
     () =>
       searchEntries({
@@ -101,9 +103,10 @@ export function SearchScreen({ navigation, route }: Props) {
         servers,
         feedback: !!rooms.feedback,
         home,
+        finance,
         locale: rawLocale,
       }),
-    [threads, overview.data?.things, settings, words.Name, servers, rooms.feedback, home, rawLocale],
+    [threads, overview.data?.things, settings, words.Name, servers, rooms.feedback, home, finance, rawLocale],
   );
   const loading = !rooms.known || chat.isLoading || feedback.isLoading || overview.isLoading;
   const failed =

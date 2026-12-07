@@ -22,9 +22,11 @@ import type {
 import { FINANCE_FORMS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { answersOf } from './todoTestKit';
 
 pinMockDate();
 
@@ -327,47 +329,28 @@ describe('To do business setup strip', () => {
       return el;
     });
 
-    // Transit exact match 1190 is prefilled!
-    const transitSelect = await waitFor(() => {
-      const sel = stripEl.querySelector('[data-strip-role="transit"] select') as HTMLSelectElement | null;
-      if (sel?.value !== 'pick:1190') throw new Error('transit not prefilled');
-      return sel;
-    });
-    expect(transitSelect.value).toBe('pick:1190');
+    // No role dropdowns for the owner: one click applies the template's standard accounts and roles.
+    expect(stripEl.querySelectorAll('select')).toHaveLength(0);
+    const saveBtn = stripEl.querySelector<HTMLButtonElement>('[data-strip-roles-save]');
+    if (!saveBtn) throw new Error('missing save button');
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+    await user.click(saveBtn);
 
-    // vat_settlement offers add_template because 1540 is missing.
-    const vatSelect = stripEl.querySelector('[data-strip-role="vat_settlement"] select') as HTMLSelectElement;
-    expect([...vatSelect.options].some((o) => o.value === 'add_template')).toBe(true);
-    await user.selectOptions(vatSelect, 'add_template');
-
-    // vpb_payable: 1800 is taken -> offers add_new:1801 and skip; pick skip!
-    const vpbSelect = stripEl.querySelector('[data-strip-role="vpb_payable"] select') as HTMLSelectElement;
-    expect([...vpbSelect.options].some((o) => o.value === 'add_new:1801')).toBe(true);
-    await user.selectOptions(vpbSelect, 'skip');
-
-    await user.click(stripEl.querySelector('[data-strip-roles-save]') as HTMLElement);
-
-    // Chained sequential versions: 10 -> 11 for the two accountsUpsert calls, plus PATCH for skippedRoles!
+    // One atomic accountsUpsert with exact match 1190, template 1540, and next free code 1801.
     await waitFor(() =>
       expect(
         calls.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`))
           .length,
-      ).toBe(2),
+      ).toBe(1),
     );
-    const puts = calls.filter(
-      (c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`),
-    );
-    expect((puts[0]?.body as { expectedVersion?: number } | undefined)?.expectedVersion).toBe(10);
-    expect((puts[1]?.body as { expectedVersion?: number } | undefined)?.expectedVersion).toBe(11);
-    await waitFor(() =>
-      expect(calls.some((c) => c.method === 'PATCH' && c.path.endsWith(`/administrations/${HOLD}`))).toBe(
-        true,
-      ),
-    );
-    const skipPatch = calls.find((c) => c.method === 'PATCH' && c.path.endsWith(`/administrations/${HOLD}`));
-    expect(skipPatch?.body).toMatchObject({
-      expectedVersion: 12,
-      changes: { skippedRoles: ['vpb_payable'] },
+    const put = calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`));
+    expect(put?.body).toMatchObject({
+      expectedVersion: 10,
+      accounts: [
+        { code: '1190', role: 'transit' },
+        { code: '1540', role: 'vat_settlement' },
+        { code: '1801', role: 'vpb_payable' },
+      ],
     });
   });
 });
@@ -562,9 +545,9 @@ describe('BusinessForm legal form, VAT filing and cash scheme', () => {
 
     const nameInput = await screen.findByLabelText(/Legal name/i);
     await user.type(nameInput, 'Studio Voorbeeld');
-    await user.click(screen.getByRole('button', { name: /Add business|Save/i }));
-    // Missing form & VAT blocks submission.
-    expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/administrations'))).toBe(false);
+    // A new business starts as the B.V. it shows, filing VAT returns (the guided start's start).
+    expect((screen.getByRole('combobox', { name: /Legal form/i }) as HTMLSelectElement).value).toBe('B.V.');
+    expect(document.querySelector('[data-vat-filing="returns"]')?.getAttribute('aria-pressed')).toBe('true');
 
     // The legal form says the kind too: there is no second question; choose KOR -> cadence hidden.
     expect(screen.queryByRole('group', { name: 'Legal form type' })).toBeNull();
@@ -684,7 +667,11 @@ describe('Overview and Reports VAT filing notes', () => {
     expect(korNote.textContent).toContain('€20,000');
     const unityVatTile = document.querySelector('[data-finance-tile="vat"]') as HTMLElement;
     expect(unityVatTile).toBeTruthy();
-    expect(unityVatTile.textContent).toContain('invoice date');
+    const tradeCard = unityVatTile.closest('[data-finance-business]') as HTMLElement;
+    const whyBtn = tradeCard.querySelector<HTMLButtonElement>('[data-business-why]');
+    expect(whyBtn).toBeTruthy();
+    await userEvent.setup().click(whyBtn as HTMLButtonElement);
+    expect(tradeCard.querySelector('[data-business-why-panel]')?.textContent).toContain('invoice date');
   });
 
   it('shows VatReturn top notes and cash-scheme note', async () => {
@@ -864,29 +851,23 @@ describe('Own transfer button order & rules in TodoTab', () => {
     const [row0, row1, row2, row3] = [...choice.querySelectorAll<HTMLElement>('[data-todo-row]')];
     if (!row0 || !row1 || !row2 || !row3) throw new Error('expected 4 rows');
 
-    // Row 0 (own_account_transfer): Own transfer is FIRST button!
-    const btns0 = within(row0)
-      .getAllByRole('button')
-      .map((b) => b.textContent);
-    expect(btns0[0]).toBe('Own transfer');
+    // Row 0 (own_account_transfer): Own transfer is the main button!
+    const own = EN_FINANCE['fin.todo.ownTransfer'];
+    expect((await answersOf(user, row0))[0]).toBe(own);
 
-    // Row 1 (transfer_already_booked): Not to book is FIRST button, Own transfer second!
-    const btns1 = within(row1)
-      .getAllByRole('button')
-      .map((b) => b.textContent);
-    expect(btns1[0]).toBe('Not to book');
-    expect(btns1).toContain('Own transfer');
+    // Row 1 (transfer_already_booked): Not to book is the main button, Own transfer second!
+    expect((await answersOf(user, row1)).slice(0, 2)).toEqual(['Leave out of the books', own]);
 
     // Row 2 (other_business_account): Own transfer hidden, names the other business!
-    expect(within(row2).queryByRole('button', { name: 'Own transfer' })).toBeNull();
+    expect(await answersOf(user, row2)).not.toContain(own);
     expect(row2.textContent).toContain('Trading');
 
     // Row 3 (missing_transit_role): Own transfer hidden, note names transit role!
-    expect(within(row3).queryByRole('button', { name: 'Own transfer' })).toBeNull();
+    expect(await answersOf(user, row3)).not.toContain(own);
     expect(row3.textContent).toContain('Transfers between own accounts');
 
     // Clicking Own transfer on Row 0 posts finance.bankAnswer!
-    await user.click(within(row0).getByRole('button', { name: 'Own transfer' }));
+    await user.click(within(row0).getByRole('button', { name: own }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/bank/lines/fbn_own1/answer'))).toBe(
         true,
@@ -914,6 +895,7 @@ describe('AccountsModal roles per legal form', () => {
       },
     });
 
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
     const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
       ?.parentElement as HTMLElement;

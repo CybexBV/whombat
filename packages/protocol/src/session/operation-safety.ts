@@ -1010,14 +1010,25 @@ const TABLE = {
   'finance.bookPair': NEVER,
   // One supplier's choice of account makes its waiting drafts again (session minor 90).
   'finance.supplierChoice': NEVER,
+  'finance.supplierChoices': NEVER,
   // Leaves a setup fact out of To do for good (session minor 93).
   'finance.setupDismiss': NEVER,
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,
   'finance.bankAnswerSame': NEVER,
+  // A group's answer, the owner's rules, and what they booked: the owner's own, never the assistant's (session minor 107).
+  'finance.bankAnswerGroup': NEVER,
+  'finance.bankRules': READ,
+  'finance.bankRuleAdd': NEVER,
+  'finance.bankRuleStop': NEVER,
+  'finance.bankRuleBooked': READ,
+  // *Undo* reverses the rule's booking.
+  'finance.bankRuleUndo': DESTRUCTIVE_NEVER,
+  'finance.missingInvoices': READ,
   'finance.receiptType': NEVER,
   // *Not a receipt* reverses the receipt's entry (session minor 62).
   'finance.itemAnswer': DESTRUCTIVE_NEVER,
+  'finance.itemAnswers': DESTRUCTIVE_NEVER,
   // *Same purchase* reverses a posted cost booking (session minor 67).
   'finance.purchasePair': DESTRUCTIVE_NEVER,
   // Opt-in per-business AI reading for receipt photos and unreadable PDFs (session minor 71).

@@ -125,6 +125,8 @@ export function searchEntries(input: {
   feedback?: boolean;
   /** Whether a Home box is paired: Places lists Home only then. */
   home?: boolean;
+  /** Whether Finance is a place here: for its owner while it is on. */
+  finance?: boolean;
   locale?: string;
 }): SearchEntry[] {
   const labels = placeWords(input.locale);
@@ -179,6 +181,7 @@ export function searchEntries(input: {
     if (place === 'servers' && !servers.length) continue;
     if (place === 'feedback' && !input.feedback) continue;
     if (place === 'home' && !input.home) continue;
+    if (place === 'finance' && !input.finance) continue;
     out.push({
       key: `place:${place}`,
       group: 'places',

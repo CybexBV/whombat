@@ -31,6 +31,7 @@ import type {
 import { api, type FinanceDossierAnswer } from '@whombat/core/contracts';
 import {
   draftBooksNoInputVat,
+  evidencedCountry,
   fiscalYearOf,
   isReverseCharge,
   monthOf,
@@ -39,14 +40,18 @@ import {
 import { FINANCE_ECB_RATES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
+import { plainAccountName, useAccountNumbers } from './accountNames';
 import { dossierHasUnconfirmedAi, receiptAiWaits } from './aiReadingModel';
 import { DraftRateLine, EcbRateNote, InvoiceRateNote } from './DraftRate';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { bookingTotals, chooseVatLines, fxRateOf, rateFor, VAT_CHOICES } from './model';
+import css from './Plain.module.css';
+import { PlainDraftForm } from './PlainDraftForm';
 import { bookedLines, checkChips, partyOf } from './pageModel';
 import { ChoiceList, ChoiceOption, Dot, FinanceModal, fin, Refusal } from './parts';
+import { readPlainDraft } from './plainDraft';
 
 const f = api.finance;
 
@@ -72,6 +77,7 @@ export function WhatGetsBooked({
   pending,
   onLooksRight,
   onTypeReceipt = null,
+  arrivalAsked = false,
 }: {
   burrow: string;
   dossier: FinanceDossier;
@@ -99,10 +105,14 @@ export function WhatGetsBooked({
    * where a receipt's AI suggestion is checked and confirmed.
    */
   onTypeReceipt?: (() => void) | null;
+  /** The page asks when the invoice arrived: booking waits for the answer. */
+  arrivalAsked?: boolean;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  const [changing, setChanging] = useState(false);
+  // Change opens the plain form first when the booking reads plainly, else (or on request) the line editor.
+  const [changing, setChanging] = useState<'plain' | 'lines' | null>(null);
+  const numbers = useAccountNumbers();
   // The draft as it was when Choose VAT opened, and its line there: a newer draft makes the save stale.
   const [vatLine, setVatLine] = useState<{ proposal: FinanceProposal; index: number } | null>(null);
   const adminId = dossier.administrationId;
@@ -156,7 +166,9 @@ export function WhatGetsBooked({
     dossier.status === 'needs_review' &&
     dossier.questions.some((q) => q.status === 'open' && q.reason === 'credit_link');
   const party = partyOf(dossier) ?? t('fin.docs.unnamed');
-  const chips = checkChips(dossier.checks);
+  const chips = checkChips(dossier.checks, { arrivalAsked });
+  // The business comes first: until it is chosen nothing else on the page moves the document on.
+  const asksBusiness = !adminId || dossier.routing?.decision === 'ask';
 
   const proposeButton = canPropose ? (
     <button
@@ -266,14 +278,22 @@ export function WhatGetsBooked({
     <>
       {payment ? <PaymentRow burrow={burrow} dossier={dossier} payment={payment} fmt={fmt} /> : null}
       {chips.length ? (
-        <ul className={pg.chips} aria-label={t('fin.dos.checks')} data-finance-checks="">
-          {chips.map((c) => (
-            <li key={c.id} data-check={c.ok ? 'ok' : 'warn'} data-check-id={c.id}>
-              <Dot tone={c.ok ? 'ok' : 'warn'} />
-              {t(c.key)}
-            </li>
-          ))}
-        </ul>
+        <>
+          {/* Before a booking exists the checks are what was read from the document, not a booking's pass. */}
+          {proposal ? null : (
+            <p className={css.facts} data-finance-facts="">
+              {t(dossier.kind === 'receipt' ? 'fin.plain.readReceipt' : 'fin.plain.readInvoice')}
+            </p>
+          )}
+          <ul className={pg.chips} aria-label={t('fin.dos.checks')} data-finance-checks="">
+            {chips.map((c) => (
+              <li key={c.id} data-check={c.ok ? (proposal ? 'ok' : 'fact') : 'warn'} data-check-id={c.id}>
+                <Dot tone={c.ok ? (proposal ? 'ok' : 'off') : 'warn'} />
+                {t(c.key)}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
     </>
   );
@@ -289,7 +309,11 @@ export function WhatGetsBooked({
           <h3>{t('fin.dos.gets')}</h3>
           {proposeButton ? <div className={fin.chRight}>{proposeButton}</div> : null}
         </div>
-        {waits && onTypeReceipt && dossier.typeFirst && !typeReceipt ? (
+        {waits && asksBusiness ? (
+          <p className={cx(fin.txt, fin.pad, fin.muted)} data-waits-business="">
+            {t('fin.dos.noBooking')}
+          </p>
+        ) : waits && onTypeReceipt && dossier.typeFirst && !typeReceipt ? (
           <div className={pg.waits}>
             <p>{t('fin.rc.typeFirst')}</p>
             <button
@@ -374,6 +398,23 @@ export function WhatGetsBooked({
 
   const chart = accounts.data?.accounts ?? [];
   const lines = bookedLines(proposal.lines, chart);
+  const draftNoInputVat = admin
+    ? draftBooksNoInputVat({
+        creditedBooking: proposal.creditedBooking,
+        schemeOnDay: vatSchemeOn(admin.vatSchemes, proposal.entryDate, admin.vatFiling),
+      })
+    : false;
+  const suspense = chart.find((a) => a.role === 'suspense')?.code ?? null;
+  // The plain form takes a simple booking in the books' own currency, on a day with VAT returns. One whose VAT
+  // depends on how the business files VAT (KOR, exempt, a scheme that changed) is changed line by line: the plain
+  // choices could split off VAT this business can't claim back.
+  const vatSchemeQuestion = (proposal.lookReasons ?? []).some(
+    (r) => r.code.startsWith('vat_') || r.code.startsWith('kor_'),
+  );
+  const plain =
+    proposal.status === 'draft' && chart.length > 0 && !draftNoInputVat && !vatSchemeQuestion
+      ? readPlainDraft(proposal, chart, suspense)
+      : null;
   const month = monthOf(proposal.entryDate);
   const period = periods.data?.periods.find((p) => p.period === month);
   const totals = bookingTotals(proposal.lines);
@@ -401,7 +442,12 @@ export function WhatGetsBooked({
         </div>
         <div className={fin.chRight}>
           {draft ? (
-            <button type="button" className={cx(fin.btn, fin.small)} onClick={() => setChanging(true)}>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              data-change-booking={plain ? 'plain' : 'lines'}
+              onClick={() => setChanging(plain ? 'plain' : 'lines')}
+            >
               {t('fin.change')}
             </button>
           ) : null}
@@ -416,13 +462,15 @@ export function WhatGetsBooked({
             data-booked-line={l.code}
             data-item={l.item ?? undefined}
           >
-            <span className={pg.blCode}>{l.code}</span>
+            {numbers ? <span className={pg.blCode}>{l.code}</span> : null}
             <span className={pg.blName}>
               {l.item === 'pay'
                 ? t('fin.dos.gets.toPay', { party })
                 : l.item === 'receive'
                   ? t('fin.dos.gets.toReceive', { party })
-                  : l.name}
+                  : numbers
+                    ? l.name
+                    : plainAccountName(l, (k) => t(k as never))}
               {l.review && draft ? (
                 <button
                   type="button"
@@ -439,7 +487,7 @@ export function WhatGetsBooked({
         ))}
         {totals.balanced ? null : (
           <div className={cx(pg.bl, pg.blItem)} data-unbalanced="">
-            <span className={pg.blCode} />
+            {numbers ? <span className={pg.blCode} /> : null}
             <span className={cx(pg.blName, fin.warnText)}>
               <Dot tone="warn" />
               {t('fin.unbalanced')}
@@ -473,13 +521,24 @@ export function WhatGetsBooked({
       {rateField}
       {proposeButton ? <Refusal error={propose.error} /> : null}
       {tail}
-      {changing ? (
+      {changing === 'plain' && plain ? (
+        <PlainDraftForm
+          burrow={burrow}
+          proposal={proposal}
+          draft={plain}
+          accounts={chart}
+          country={evidencedCountry(dossier.fields.supplier, null)}
+          currency={currency}
+          onLines={() => setChanging('lines')}
+          onClose={() => setChanging(null)}
+        />
+      ) : changing ? (
         <EditDraft
           burrow={burrow}
           proposal={proposal}
           currency={currency}
           admin={admin}
-          onClose={() => setChanging(false)}
+          onClose={() => setChanging(null)}
         />
       ) : null}
       {vatLine !== null ? (

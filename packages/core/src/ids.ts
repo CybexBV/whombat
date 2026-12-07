@@ -186,6 +186,8 @@ export const ID_PREFIXES = {
   financeDeadline: 'fdl',
   /** One quiet AI reading pass over a Finance document. */
   financeAiRead: 'fai',
+  /** The owner's rule for a party's payments: what new ones from it are, booked by themselves. */
+  financeBankRule: 'frl',
   // Whombat House (its Beta trial): gone; the prefixes stay taken, since the signed log names its ids.
   house: 'hse',
   houseSource: 'hsr',

@@ -4,6 +4,7 @@
  * paid (`finance.itemAnswer`), and which payments *Book all* books right after the receipt they wait for. Pure, so it is
  * tested apart from the screens; the words come from the formatter it is given.
  */
+import { itemAnswerChoices } from '@whombat/client/finance/review';
 import type {
   FinanceBankLine,
   FinanceDossier,
@@ -333,22 +334,23 @@ export interface ItemAnswerAction {
   keepVat?: true;
 }
 
-/** The buttons an item's question offers: own money (twice for fuel), the cash box, not a receipt, later. */
-export function itemAnswerActions(ask: FinanceItemAsk, administrationId: string): ItemAnswerAction[] {
-  const one = (answer: ItemAnswer, keepVat?: true): ItemAnswerAction => ({
+/**
+ * The buttons an item's question offers, in the order web and phone share (`itemAnswerChoices`): on a receipt, with
+ * `card` (a box from session minor 108), the business card first; own money (twice for fuel), the cash box, not a
+ * receipt, later. What the owner said it was paid with comes first.
+ */
+export function itemAnswerActions(
+  ask: FinanceItemAsk,
+  administrationId: string,
+  card = false,
+): ItemAnswerAction[] {
+  return itemAnswerChoices(ask, card).map((c) => ({
     kind: 'item_answer',
     ask,
     administrationId,
-    answer,
-    ...(keepVat ? { keepVat } : {}),
-  });
-  return [
-    ...(ask.ownMoney ? [one('own_money')] : []),
-    ...(ask.ownMoney && ask.fuelVat ? [one('own_money', true)] : []),
-    one('cash'),
-    ...(ask.canNotReceipt ? [one('not_receipt')] : []),
-    one('later'),
-  ];
+    answer: c.answer,
+    ...(c.keepVat ? { keepVat: c.keepVat } : {}),
+  }));
 }
 
 /** The words key of what `readReceiptForm` couldn't send. */
@@ -365,6 +367,7 @@ export const RECEIPT_PROBLEM_KEY: Record<ReceiptFormProblem, string> = {
 export function itemAnswerLabel(a: ItemAnswerAction): string {
   if (a.answer === 'own_money') return a.keepVat ? 'fin.item.ownMoneyKeepVat' : 'fin.item.ownMoney';
   if (a.answer === 'cash') return 'fin.item.cash';
+  if (a.answer === 'card') return 'fin.item.card';
   if (a.answer === 'not_receipt') return 'fin.item.notReceipt';
   return a.ask.documentKind === 'receipt' ? 'fin.item.later' : 'fin.item.notPaidYet';
 }
@@ -390,6 +393,7 @@ export function itemAskLine(
     date: day ? ctx.dayShort(day) : '',
   });
   const notes = [
+    ...(ask.said ? [ctx.t(`fin.item.said.${ask.said}`)] : []),
     ...(ask.ownMoney && ask.fuelVat
       ? [ctx.t('fin.item.fuelVat', { vat: ctx.money(ask.fuelVat, ask.currency) })]
       : []),

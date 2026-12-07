@@ -5,24 +5,34 @@
  * is that supplier's account and VAT in that business at once, the same store a booking teaches, and every untouched
  * draft of its purchase invoices and credit notes there is made again from it: those with nothing left to settle are
  * ready for *Book all*. The card stays, showing the choice, until something is booked with it; until then it can be
- * changed. *Let my accountant decide* books on the suspense account on purpose, with the invoice's own VAT.
+ * changed. *Let my accountant decide* books on the suspense account on purpose, with the invoice's own VAT; *Private*
+ * takes the invoices out of the business. Each card carries Whombat's first guess (`suggestSupplierChoice`: the owner's
+ * choice in another business, the list of well-known suppliers, the words on the invoices), never applied by itself;
+ * the owner may use many at once (`finance_supplier_choices`), each checked as one card's choice is, never *Private*: it
+ * also leaves the supplier's later mail alone, which only its own card says before the press.
  */
 import {
   type DossierStatus,
+  FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX,
   FINANCE_SUPPLIER_CARDS_MAX,
   type FieldCheck,
   type FinanceProposal,
   type FinanceSupplierCard,
+  type FinanceSupplierChoiceRefusal,
+  type FinanceSupplierChoicesDone,
   type FinanceSupplierOption,
+  type FormKind,
   type InvoiceFields,
   type InvoiceParty,
+  type JsonObject,
   type ProposalLine,
   type QuestionReason,
+  SUPPLIER_CHOICE_KEYS_BEFORE_MORE,
   type SupplierChoiceKey,
   type SupplierChoiceRecord,
   type VatCode,
 } from '@whombat/core';
-import { FinanceSupplierChoiceBody } from '@whombat/core/contracts';
+import { FinanceSupplierChoiceBody, FinanceSupplierChoicesBody } from '@whombat/core/contracts';
 import {
   choiceOfAccount,
   commonDutchCode,
@@ -30,15 +40,22 @@ import {
   evidencedCountry,
   fitsSupplierAccount,
   isPlainSupplierChoice,
+  type PlainSupplierChoice,
   placeTodo,
+  recordedChoice,
   SUPPLIER_CHOICE_ACCOUNTS,
   SUPPLIER_CHOICE_ORDER,
+  storedSupplierChoice,
+  suggestSupplierChoice,
   supplierAccountOpen,
   supplierChoiceRule,
+  supplierChoiceTemplateAccount,
   supplierChoiceVat,
 } from '@whombat/core/finance';
+import { FINANCE_DOCUMENT_GUESSES_MINOR } from '@whombat/protocol/session';
 import { and, asc, eq, inArray, isNotNull, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
@@ -49,7 +66,8 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
-import { badRequest, notFound } from '../../lib/errors';
+import { ApiError, badRequest, notFound } from '../../lib/errors';
+import { lockDossier, markPrivate, putAsidePrivate } from '../documents/commands';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import { addTemplateAccount } from '../receipts/accounts';
 import type { AccountRow } from '../views';
@@ -67,11 +85,15 @@ const SCAN = 5_000;
 interface WaitingDraft {
   proposalId: string;
   dossierId: string;
+  /** Its document's version: one read again or changed since the card was shown has another. */
+  dossierVersion: number;
   adminId: string;
   counterpartyId: string;
   entryDate: string;
   lines: ProposalLine[];
   supplier: InvoiceFields['supplier'] | null;
+  /** The descriptions of its invoice's lines, as read: what the words on its invoices suggest. */
+  texts: string[] | null;
 }
 
 /**
@@ -89,11 +111,15 @@ async function waitingDrafts(
     .select({
       proposalId: financeProposals.id,
       dossierId: financeDossiers.id,
+      dossierVersion: financeDossiers.version,
       adminId: financeProposals.adminId,
       counterpartyId: financeDossiers.counterpartyId,
       entryDate: financeProposals.entryDate,
       lines: financeProposals.lines,
       supplier: sql<InvoiceFields['supplier'] | null>`${financeDossiers.fields}->'supplier'`,
+      texts: sql<
+        string[] | null
+      >`jsonb_path_query_array(coalesce(${financeDossiers.fields}->'lines', '[]'::jsonb), '$[0 to 19].description')`,
     })
     .from(financeProposals)
     .innerJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
@@ -126,7 +152,7 @@ type ChartAccount = Pick<AccountRow, 'code' | 'name' | 'type' | 'role' | 'active
  */
 function choiceAccount(
   chart: readonly ChartAccount[],
-  choice: Exclude<SupplierChoiceKey, 'other' | 'for_accountant'>,
+  choice: PlainSupplierChoice,
   days: readonly string[] = [],
 ): ChartAccount | null {
   const wanted = SUPPLIER_CHOICE_ACCOUNTS[choice];
@@ -134,6 +160,8 @@ function choiceAccount(
     (a) => fitsSupplierAccount(a) && a.type === wanted.type && supplierAccountOpen(a, days),
   );
   return (
+    // The bank's costs are wherever the chart keeps them: the account with that role, whatever its name.
+    (choice === 'bank_costs' ? fitting.find((a) => a.role === 'bank_costs') : undefined) ??
     fitting.find((a) => a.code === wanted.code && a.name === wanted.name) ??
     fitting.find((a) => a.name === wanted.name) ??
     null
@@ -158,6 +186,8 @@ function cardOptions(chart: readonly ChartAccount[], days: readonly string[]): F
     } else if (choice === 'for_accountant') {
       const suspense = chart.find((a) => a.role === 'suspense');
       if (suspense) out.push({ choice, accountCode: suspense.code, accountName: suspense.name });
+    } else if (choice === 'private') {
+      out.push({ choice, accountCode: null, accountName: '' });
     }
   }
   return out;
@@ -168,7 +198,7 @@ function cardOptions(chart: readonly ChartAccount[], days: readonly string[]): F
  * account picked with *Something else…* there is suggested only when this business has it open on every day the card's
  * drafts book on (`days`), as the picker lists it: else the card would preselect an account it can't show.
  */
-function suggestionFor(
+function elsewhereChoice(
   adminId: string,
   party: { defaultAccountCode: Record<string, string>; supplierChoice: Record<string, SupplierChoiceRecord> },
   charts: ReadonlyMap<string, readonly ChartAccount[]>,
@@ -193,7 +223,8 @@ function suggestionFor(
     .filter(([id]) => id !== adminId)
     .sort((a, b) => (a[1].at < b[1].at ? 1 : -1));
   for (const [elsewhere, record] of others) {
-    if (record.choice !== 'other') return { choice: record.choice, accountCode: null };
+    const choice = recordedChoice(record);
+    if (choice !== 'other') return { choice, accountCode: null };
     const same = sameHere(record.accountCode, elsewhere);
     if (same) return same;
   }
@@ -238,6 +269,7 @@ export async function loadSupplierCards(
     .select({
       id: financeCounterparties.id,
       name: financeCounterparties.name,
+      vatId: financeCounterparties.vatId,
       defaultAccountCode: financeCounterparties.defaultAccountCode,
       supplierChoice: financeCounterparties.supplierChoice,
     })
@@ -285,24 +317,40 @@ export async function loadSupplierCards(
           : chart.find((a) => a.code === record.accountCode)
         : undefined;
     const days = [...new Set(group.map((d) => d.entryDate))].sort();
-    const suggestion = changeable ? null : suggestionFor(adminId, party, charts, days);
+    // Whombat's first guess: the owner's choice in another business, else its list, else the invoices' words.
+    const suggestion = changeable
+      ? null
+      : suggestSupplierChoice({
+          elsewhere: elsewhereChoice(adminId, party, charts, days),
+          supplier: {
+            names: [party.name, ...group.map((d) => d.supplier?.name)],
+            vatIds: [party.vatId, ...group.map((d) => d.supplier?.vatId)],
+            emails: group.map((d) => d.supplier?.email),
+          },
+          lines: group.flatMap((d) => (Array.isArray(d.texts) ? d.texts : [])),
+        });
     cards.push({
       administrationId: adminId,
       counterpartyId,
       name: party.name.slice(0, 200),
       documents: group.length,
+      dossiers: [...new Map(group.map((d) => [d.dossierId, d.dossierVersion]))]
+        .slice(0, FINANCE_SUPPLIER_CARD_DOCUMENTS_MAX)
+        .map(([id, version]) => ({ id, version })),
       firstDay: days[0] as string,
       lastDay: days.at(-1) as string,
       chosen:
         record && changeable
           ? {
-              choice: record.choice,
+              choice: recordedChoice(record),
               accountCode: chosenAccount?.code ?? record.accountCode,
               accountName: chosenAccount?.name ?? null,
             }
           : null,
       suggested: suggestion?.choice ?? null,
       suggestedAccountCode: suggestion?.accountCode ?? null,
+      ...(suggestion ? { suggestedFrom: suggestion.from } : {}),
+      ...(suggestion?.word ? { suggestedWord: suggestion.word } : {}),
       options: cardOptions(chart, days),
     });
     if (!changeable) for (const d of waiting) covered.add(d.proposalId);
@@ -453,125 +501,340 @@ async function readyInTodo(
   return items.filter((i) => i.kind === 'draft' && i.group === 'ready').length;
 }
 
+/** What one choice did: drafts made again, those ready, invoices taken out as private, and the card now. */
+export interface SupplierChoiceDone {
+  redrafted: number;
+  ready: number;
+  /** With *Private*: the invoices taken out of the business. */
+  privateCount: number;
+  card: FinanceSupplierCard | null;
+}
+
+/**
+ * Whether the card as shown (`expected`, null while it waited) is the card now: the same choice on the same account. An
+ * app below session minor 108 was shown a newer choice as *Something else…* on its account, which is the same.
+ */
+function sameAsShown(
+  shown: FinanceSupplierCard['chosen'],
+  expected: FinanceSupplierChoiceBody['expected'],
+): boolean {
+  if (shown === null || expected === null) return shown === expected;
+  if (shown.accountCode !== expected.accountCode) return false;
+  return (
+    shown.choice === expected.choice ||
+    (expected.choice === 'other' && !SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(shown.choice))
+  );
+}
+
+/**
+ * The owner's choice on one supplier's card, as one card's command and each of *Use all suggestions* make it. Every check
+ * runs before anything is written, so a refusal leaves the books as they were and a batch goes on with the next card.
+ */
+export async function chooseForSupplier(
+  tx: Tx,
+  ctx: ApplyContext,
+  ownerId: string,
+  counterpartyId: string,
+  body: FinanceSupplierChoiceBody,
+): Promise<SupplierChoiceDone> {
+  const adminId = body.administrationId;
+  const [admin] = await tx
+    .select({ id: financeAdministrations.id })
+    .from(financeAdministrations)
+    .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, ctx.burrow.id)));
+  if (!admin) throw notFound('Business');
+  const [party] = await tx
+    .select()
+    .from(financeCounterparties)
+    .where(
+      and(eq(financeCounterparties.id, counterpartyId), eq(financeCounterparties.burrowId, ctx.burrow.id)),
+    )
+    .for('update');
+  if (!party) throw notFound('Supplier');
+  const before = await loadSupplierCards(tx, ctx.burrow.id, { adminId, counterpartyId });
+  const card = before.cards[0];
+  // The card as it was shown: still there, with the same choice made on the same account (or none).
+  if (!card || !sameAsShown(card.chosen, body.expected))
+    throw financeError('stale', 'What this card showed has changed since. Look again.');
+
+  const chart = await bookingChart(tx, ctx.burrow.id, adminId);
+  const drafts = await waitingDrafts(tx, ctx.burrow.id, { adminId, counterpartyId });
+  if (body.choice === 'private')
+    return choosePrivate(tx, ctx, ownerId, party, adminId, drafts, body.dossiers ?? []);
+  const days = [...new Set(drafts.map((d) => d.entryDate))];
+  let account: Pick<AccountRow, 'code' | 'name' | 'type' | 'role'> | null;
+  let added = false;
+  if (body.choice === 'for_accountant') {
+    account = chart.role('suspense');
+    if (!account) throw financeError('not_ready', 'This business has no suspense account to book on.');
+  } else if (body.choice === 'other') {
+    const picked = chart.byCode.get(body.accountCode as string);
+    if (!picked || !fitsSupplierAccount(picked) || !supplierAccountOpen(picked, days))
+      throw badRequest('That account can’t take this supplier’s invoices.');
+    account = picked;
+  } else {
+    account = choiceAccount(chart.accounts, body.choice, days);
+    if (!account) {
+      // The account the template of this business's legal form has for it, added the way the template adds accounts.
+      const wanted = supplierChoiceTemplateAccount(
+        body.choice,
+        (chart.administration.formKind as FormKind | null) ?? null,
+      );
+      account = await addTemplateAccount(
+        tx,
+        ctx,
+        chart,
+        {
+          code: wanted.code,
+          name: wanted.name,
+          type: wanted.type === 'asset' ? 'asset' : 'expense',
+          role: wanted.role === 'bank_costs' ? 'bank_costs' : null,
+        },
+        ownerId,
+      );
+      added = true;
+    }
+  }
+
+  const mainCodes = new Set(
+    chart.accounts.filter((a) => a.role === 'suspense' || fitsSupplierAccount(a)).map((a) => a.code),
+  );
+  const vat = supplierChoiceVat({
+    rule: supplierChoiceRule(body.choice, account),
+    country: supplierCountry(drafts, party),
+    statedCode: statedCode(drafts, mainCodes),
+  });
+  const prev = party.supplierChoice[adminId] ?? null;
+  const taught = forgetChoice(party, adminId, prev);
+  const { accounts, vats, rates } = taught;
+  if (body.choice !== 'for_accountant') {
+    // Suspense is never a learned account: *Let my accountant decide* keeps only what the earlier choice didn't teach.
+    accounts[adminId] = account.code;
+    if (vat.vatCode) vats[adminId] = vat.vatCode;
+    else delete vats[adminId];
+    if (vat.reverseChargeRate) rates[adminId] = vat.reverseChargeRate;
+    else delete rates[adminId];
+  }
+  const record: SupplierChoiceRecord = {
+    ...storedSupplierChoice(body.choice),
+    accountCode: body.choice === 'for_accountant' ? null : account.code,
+    vatCode: vat.vatCode,
+    reverseChargeRate: vat.reverseChargeRate,
+    at: ctx.now.toISOString(),
+  };
+  await tx
+    .update(financeCounterparties)
+    .set({
+      defaultAccountCode: accounts,
+      defaultVatCode: vats,
+      defaultVatRate: rates,
+      supplierChoice: { ...party.supplierChoice, [adminId]: record },
+      updatedAt: ctx.now,
+    })
+    .where(eq(financeCounterparties.id, party.id));
+
+  const { made } = await redraftForSupplierChoice(tx, ctx, ownerId, adminId, counterpartyId);
+  const ready = await readyInTodo(tx, ctx.burrow.id, await withProblems(tx, made));
+  await chosenEvent(ctx, adminId, counterpartyId, body.choice, made.length, ready, added);
+  publishFinanceChanged(ctx, ownerId, adminId, ['proposals', 'dossiers']);
+  publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  const after = await loadSupplierCards(tx, ctx.burrow.id, { adminId, counterpartyId });
+  return { redrafted: made.length, ready, privateCount: 0, card: after.cards[0] ?? null };
+}
+
+type PartyRow = typeof financeCounterparties.$inferSelect;
+
+/** The supplier's learned account, VAT and rate in a business without what an earlier choice on its card taught. */
+function forgetChoice(party: PartyRow, adminId: string, prev: SupplierChoiceRecord | null) {
+  const accounts = { ...party.defaultAccountCode };
+  const vats = { ...party.defaultVatCode };
+  const rates = { ...party.defaultVatRate };
+  if (prev?.accountCode && accounts[adminId] === prev.accountCode) delete accounts[adminId];
+  if (prev?.vatCode && vats[adminId] === prev.vatCode) delete vats[adminId];
+  if (prev?.reverseChargeRate && rates[adminId] === prev.reverseChargeRate) delete rates[adminId];
+  return { accounts, vats, rates };
+}
+
+/** The choice's signed event: ids, the choice and counts only; the supplier's name and the amounts stay off the trail. */
+async function chosenEvent(
+  ctx: ApplyContext,
+  adminId: string,
+  counterpartyId: string,
+  choice: SupplierChoiceKey,
+  redrafted: number,
+  ready: number,
+  added: boolean,
+  privateCount = 0,
+) {
+  await ctx.emit({
+    type: 'finance.supplier_chosen',
+    kind: 'System',
+    text: null,
+    where: null,
+    payload: {
+      administrationId: adminId,
+      counterpartyId,
+      choice,
+      redrafted,
+      ready,
+      ...(added ? { accountAdded: true } : {}),
+      ...(privateCount > 0 ? { private: privateCount } : {}),
+    },
+  });
+}
+
+/**
+ * *Private* for a supplier's card: the invoices the card listed (`listed`, each at the version it showed) aren't the
+ * business's. Each is taken out of it as *Private* on the document's page takes one (Whombat's own untouched draft goes
+ * with it), what an earlier choice on the card taught goes, and the supplier is marked as one whose next mail that names
+ * none of the businesses is left alone. Only the listed ones as shown: one that arrived after the card was shown stays in
+ * To do, on the card again. A listed one that no longer waits on the card, or was read again or changed since (another
+ * version, also when it stays on the card), refuses the whole choice, and every document is checked under its lock
+ * before any is changed.
+ */
+async function choosePrivate(
+  tx: Tx,
+  ctx: ApplyContext,
+  ownerId: string,
+  party: PartyRow,
+  adminId: string,
+  drafts: readonly WaitingDraft[],
+  listed: readonly { id: string; version: number }[],
+): Promise<SupplierChoiceDone> {
+  const waiting = new Map(drafts.map((d) => [d.dossierId, d.dossierVersion]));
+  if (listed.length === 0 || listed.some((d) => waiting.get(d.id) !== d.version))
+    throw financeError('stale', 'What this card showed has changed since. Look again.');
+  const shown = new Map(listed.map((d) => [d.id, d.version]));
+  const dossierIds = listed.map((d) => d.id);
+  const rows = [];
+  for (const id of dossierIds) rows.push(await lockDossier(tx, ctx, id));
+  // Only what a card covers: still proposed, in this business, with nothing but Whombat's own draft on it.
+  const others = dossierIds.length
+    ? await tx
+        .select({ dossierId: financeProposals.dossierId })
+        .from(financeProposals)
+        .where(
+          and(
+            inArray(financeProposals.dossierId, dossierIds),
+            inArray(financeProposals.status, ['draft', 'approved']),
+            sql`not (${financeProposals.status} = 'draft' and ${financeProposals.madeBy} = 'rule')`,
+          ),
+        )
+        .limit(1)
+    : [];
+  if (
+    rows.some((r) => r.adminId !== adminId || r.status !== 'proposed' || r.version !== shown.get(r.id)) ||
+    others.length > 0
+  )
+    throw financeError('stale', 'What this card showed has changed since. Look again.');
+  for (const row of rows) await putAsidePrivate(tx, ctx, row, ownerId, { markSupplier: false });
+  const prev = party.supplierChoice[adminId] ?? null;
+  const { accounts, vats, rates } = forgetChoice(party, adminId, prev);
+  const { [adminId]: _gone, ...choices } = party.supplierChoice;
+  await tx
+    .update(financeCounterparties)
+    .set({
+      defaultAccountCode: accounts,
+      defaultVatCode: vats,
+      defaultVatRate: rates,
+      supplierChoice: choices,
+      updatedAt: ctx.now,
+    })
+    .where(eq(financeCounterparties.id, party.id));
+  if (rows.length > 0) await markPrivate(tx, ctx, [party.id], true);
+  await chosenEvent(ctx, adminId, party.id, 'private', 0, 0, false, rows.length);
+  publishFinanceChanged(ctx, ownerId, adminId, ['proposals', 'dossiers']);
+  publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  // What came after the card was shown waits on it again, for a choice of its own.
+  const after = await loadSupplierCards(tx, ctx.burrow.id, { adminId, counterpartyId: party.id });
+  return { redrafted: 0, ready: 0, privateCount: rows.length, card: after.cards[0] ?? null };
+}
+
 export const financeSupplierChoice = financeCommand({
   name: 'finance_supplier_choice',
   schema: z.object({ counterpartyId: z.string().min(1).max(64), body: FinanceSupplierChoiceBody }),
   async apply(tx, ctx, { counterpartyId, body }, { ownerId }) {
-    const adminId = body.administrationId;
-    const [admin] = await tx
-      .select({ id: financeAdministrations.id })
-      .from(financeAdministrations)
-      .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, ctx.burrow.id)));
-    if (!admin) throw notFound('Business');
-    const [party] = await tx
-      .select()
-      .from(financeCounterparties)
-      .where(
-        and(eq(financeCounterparties.id, counterpartyId), eq(financeCounterparties.burrowId, ctx.burrow.id)),
-      )
-      .for('update');
-    if (!party) throw notFound('Supplier');
-    const before = await loadSupplierCards(tx, ctx.burrow.id, { adminId, counterpartyId });
-    const card = before.cards[0];
-    // The card as it was shown: still there, with the same choice made on the same account (or none).
-    const shown = card?.chosen ?? null;
-    const expected = body.expected;
-    const same =
-      shown === null || expected === null
-        ? shown === expected
-        : shown.choice === expected.choice && shown.accountCode === expected.accountCode;
-    if (!card || !same) throw financeError('stale', 'What this card showed has changed since. Look again.');
-
-    const chart = await bookingChart(tx, ctx.burrow.id, adminId);
-    const drafts = await waitingDrafts(tx, ctx.burrow.id, { adminId, counterpartyId });
-    const days = [...new Set(drafts.map((d) => d.entryDate))];
-    let account: Pick<AccountRow, 'code' | 'name' | 'type' | 'role'> | null;
-    let added = false;
-    if (body.choice === 'for_accountant') {
-      account = chart.role('suspense');
-      if (!account) throw financeError('not_ready', 'This business has no suspense account to book on.');
-    } else if (body.choice === 'other') {
-      const picked = chart.byCode.get(body.accountCode as string);
-      if (!picked || !fitsSupplierAccount(picked) || !supplierAccountOpen(picked, days))
-        throw badRequest('That account can’t take this supplier’s invoices.');
-      account = picked;
-    } else {
-      account = choiceAccount(chart.accounts, body.choice, days);
-      if (!account) {
-        const wanted = SUPPLIER_CHOICE_ACCOUNTS[body.choice];
-        account = await addTemplateAccount(
-          tx,
-          ctx,
-          chart,
-          { code: wanted.code, name: wanted.name, type: wanted.type, role: null },
-          ownerId,
-        );
-        added = true;
-      }
-    }
-
-    const mainCodes = new Set(
-      chart.accounts.filter((a) => a.role === 'suspense' || fitsSupplierAccount(a)).map((a) => a.code),
-    );
-    const vat = supplierChoiceVat({
-      rule: supplierChoiceRule(body.choice, account),
-      country: supplierCountry(drafts, party),
-      statedCode: statedCode(drafts, mainCodes),
-    });
-    const prev = party.supplierChoice[adminId] ?? null;
-    const accounts = { ...party.defaultAccountCode };
-    const vats = { ...party.defaultVatCode };
-    const rates = { ...party.defaultVatRate };
-    if (body.choice === 'for_accountant') {
-      // Suspense is never a learned account: what an earlier choice on the card taught goes, the rest stays.
-      if (prev?.accountCode && accounts[adminId] === prev.accountCode) delete accounts[adminId];
-      if (prev?.vatCode && vats[adminId] === prev.vatCode) delete vats[adminId];
-      if (prev?.reverseChargeRate && rates[adminId] === prev.reverseChargeRate) delete rates[adminId];
-    } else {
-      accounts[adminId] = account.code;
-      if (vat.vatCode) vats[adminId] = vat.vatCode;
-      else delete vats[adminId];
-      if (vat.reverseChargeRate) rates[adminId] = vat.reverseChargeRate;
-      else delete rates[adminId];
-    }
-    const record: SupplierChoiceRecord = {
-      choice: body.choice,
-      accountCode: body.choice === 'for_accountant' ? null : account.code,
-      vatCode: vat.vatCode,
-      reverseChargeRate: vat.reverseChargeRate,
-      at: ctx.now.toISOString(),
-    };
-    await tx
-      .update(financeCounterparties)
-      .set({
-        defaultAccountCode: accounts,
-        defaultVatCode: vats,
-        defaultVatRate: rates,
-        supplierChoice: { ...party.supplierChoice, [adminId]: record },
-        updatedAt: ctx.now,
-      })
-      .where(eq(financeCounterparties.id, party.id));
-
-    const { made } = await redraftForSupplierChoice(tx, ctx, ownerId, adminId, counterpartyId);
-    const ready = await readyInTodo(tx, ctx.burrow.id, await withProblems(tx, made));
-    // Ids, the choice and counts only: the supplier's name and the amounts stay off the signed trail.
-    await ctx.emit({
-      type: 'finance.supplier_chosen',
-      kind: 'System',
-      text: null,
-      where: null,
-      payload: {
-        administrationId: adminId,
-        counterpartyId,
-        choice: body.choice,
-        redrafted: made.length,
-        ready,
-        ...(added ? { accountAdded: true } : {}),
-      },
-    });
-    publishFinanceChanged(ctx, ownerId, adminId, ['proposals', 'dossiers']);
-    publishHomeChanged(ctx, [ownerId], ['needsYou']);
-    const after = await loadSupplierCards(tx, ctx.burrow.id, { adminId, counterpartyId });
-    return { redrafted: made.length, ready, card: after.cards[0] ?? null };
+    return chooseForSupplier(tx, ctx, ownerId, counterpartyId, body);
   },
 });
+
+/** A refusal as the batch names it: its code (or the reason it carries) and the card it belongs to. */
+function refusalOf(
+  card: { administrationId: string; counterpartyId: string },
+  error: ApiError,
+): FinanceSupplierChoiceRefusal {
+  const details = (error.extra.details ?? {}) as JsonObject;
+  const code = typeof details.code === 'string' ? details.code : error.code;
+  const reason = typeof details.reason === 'string' ? details.reason : null;
+  return {
+    administrationId: card.administrationId,
+    counterpartyId: card.counterpartyId,
+    code: code.slice(0, 60),
+    reason: reason?.slice(0, 80) ?? null,
+  };
+}
+
+/**
+ * *Use all suggestions*: the choices the owner left ticked, each made as its own card's command makes it, against the
+ * card as it was shown; a card that refuses is named with its refusal and left as it is, and the rest go on. Its body
+ * never carries *Private* (`FinanceSupplierChoicesBody`).
+ */
+export const financeSupplierChoices = financeCommand({
+  name: 'finance_supplier_choices',
+  schema: FinanceSupplierChoicesBody,
+  // Only the owner's own press: the assistant has no form of it.
+  async apply(tx, ctx, input, { ownerId }): Promise<FinanceSupplierChoicesDone> {
+    let done = 0;
+    let redrafted = 0;
+    let ready = 0;
+    let privateCount = 0;
+    const refused: FinanceSupplierChoiceRefusal[] = [];
+    for (const { counterpartyId, ...body } of input.choices) {
+      try {
+        const out = await chooseForSupplier(tx, ctx, ownerId, counterpartyId, body);
+        done++;
+        redrafted += out.redrafted;
+        ready += out.ready;
+        privateCount += out.privateCount;
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        refused.push(refusalOf({ administrationId: body.administrationId, counterpartyId }, error));
+      }
+    }
+    return { done, redrafted, ready, private: privateCount, refused };
+  },
+});
+
+/**
+ * A supplier card as a session at `minor` reads it. Below `FINANCE_DOCUMENT_GUESSES_MINOR` an app knows only the first
+ * choices: a newer choice made is sent as *Something else…* on its account, a newer option is left out, and so is a
+ * suggestion that isn't the owner's own choice elsewhere (its words say it is), or that it has no account for.
+ */
+export function supplierCardForMinor(
+  card: FinanceSupplierCard,
+  minor: number | undefined,
+): FinanceSupplierCard {
+  if (minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR) return card;
+  const { suggestedFrom, suggestedWord: _word, dossiers: _documents, ...rest } = card;
+  const known = (c: SupplierChoiceKey) => SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(c);
+  const chosen =
+    rest.chosen && !known(rest.chosen.choice)
+      ? rest.chosen.choice === 'private'
+        ? null
+        : { ...rest.chosen, choice: 'other' as const }
+      : rest.chosen;
+  let suggested = suggestedFrom === 'other_business' ? rest.suggested : null;
+  let suggestedAccountCode = suggested ? rest.suggestedAccountCode : null;
+  if (suggested && !known(suggested)) {
+    const option = rest.options.find((o) => o.choice === suggested);
+    suggestedAccountCode = option?.accountCode ?? null;
+    suggested = suggestedAccountCode ? 'other' : null;
+  }
+  return {
+    ...rest,
+    chosen,
+    suggested,
+    suggestedAccountCode,
+    options: rest.options.filter((o) => known(o.choice)),
+  };
+}

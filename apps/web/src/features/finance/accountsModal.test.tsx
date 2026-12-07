@@ -54,6 +54,7 @@ describe('the chart dialog', () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     renderApp('/settings?tab=finance', services);
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
     const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
       ?.parentElement as HTMLElement;
@@ -115,6 +116,7 @@ describe('the chart dialog', () => {
       return request(endpoint as never, call as never);
     }) as typeof services.client.request;
     renderApp('/settings?tab=finance', services);
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
     const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
       ?.parentElement as HTMLElement;

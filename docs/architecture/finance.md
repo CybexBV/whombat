@@ -12,8 +12,8 @@ Built: the switch and who may use it, settings, the archive, document uploads an
 with their routing, questions and Inbox items, imports (opening balances, audit files, bank statements, payroll runs,
 the accountant's VAT return), the bank link (the bank's lines through the owner's own Ponto integration), the ledger and the database's guards, booking proposals and bank matching, the
 journal's trail, the reports with the VAT return and the comparison with the accountant, the assistant's tools, the
-web screens, and the archive shown in Files on web and phone. The phone has no other Finance screens: its links open
-the web app.
+web screens, the archive shown in Files on web and phone, and Finance on the phone for its owner: the money, *Snap
+receipt* and To do's questions one at a time (The phone). Everything else on the phone opens the web app.
 
 ## Where it lives
 
@@ -31,7 +31,7 @@ the web app.
   current-account thresholds), the year-end checklist's rules `year-end.ts`, the ECB rates' pick, rounding and
   conversion `fx.ts`, Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod`
   as the single seam deciding whether a VAT period has returns), and AI report verification and totals rules
-  `ai-reading.ts`. The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts` and the single quiet
+  `ai-reading.ts`, and guided-start step and cutoff-date rules `start-guide.ts`. The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts` and the single quiet
   AI-reading report tool `finance_document_report` in `packages/core/src/contracts/mcp.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
@@ -41,7 +41,8 @@ the web app.
   - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
     accounts, months, the ledger, open items);
   - `roles.ts`: masking account roles a caller's session minor or this runtime doesn't know, and keeping them on saves;
-  - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
+  - `assistant/`: the assistant's tools (`tools.ts`), the words of the owner's cards (`cards.ts`) and its help with To
+    do (`money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
   - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `consent.ts`, `waiting.ts`, `scan-read.ts` and `scan-worker.ts`,
@@ -123,9 +124,9 @@ the web app.
   change, uploads, originals and the CSV export.
 - The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
   `financeFixtureAnswers.ts`, `financeFixtureBankLink.ts`, `financeFixtureDeadlines.ts`, `financeFixtureYearEnd.ts`,
-  `financeFixtureAiReading.ts`, `financeFixtureTodoTop.ts` and `financeFixtureWorld.ts`, and its words in
+  `financeFixtureAiReading.ts`, `financeFixtureTodoTop.ts`, `financeFixtureStart.ts` and `financeFixtureWorld.ts`, and its words in
   `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-deadlines.ts`, `en-finance-link.ts`,
-  `en-finance-year-end.ts`, `en-finance-ai-reading.ts`, `en-finance-setup.ts` and their `nl-` twins.
+  `en-finance-year-end.ts`, `en-finance-ai-reading.ts`, `en-finance-setup.ts`, `en-finance-start.ts` and their `nl-` twins.
 
 ## The switch and the owner
 
@@ -198,7 +199,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   Each administration also records `formKind` (`bv`, `eenmanszaak`, `other`, or `null` while unconfirmed), `vatFiling`
   (`returns`, `mixed`, `unity`, `kor`, `exempt`, or `null` while unconfirmed), `vatCashScheme` (whether the tax office
   allows kasstelsel), and `skippedRoles` (cleared whenever `formKind` changes), all sent from `FINANCE_FORMS_MINOR` (39)
-  upward and omitted below it. Dated VAT scheme periods (`finance_vat_schemes`: non-overlapping `(starts_on, ends_on,
+  upward and omitted below it. When `formKind` changes on an update and the release gate is open,
+  `financeUpdateAdministration` automatically fills missing standard roles from `planDefaultRoles` (matching existing
+  template accounts or adding free codes without touching bank-mapped or VAT-blocked accounts). Dated VAT scheme periods (`finance_vat_schemes`: non-overlapping `(starts_on, ends_on,
   scheme)` spans of `standard`, `kor` or `exempt`, sent as `vatSchemes` from `FINANCE_VAT_SCHEME_MINOR` (61) upward)
   are the source of truth; `vatFiling` mirrors the scheme of the later of today and the books' first day
   (`vatSchemeRefDay`, `vatFilingFromSchemes`), keeping `mixed` or `unity` while that day is `standard`, and every read and
@@ -446,7 +449,9 @@ contents (`@whombat/client/finance/photo`), the phone converts every photo to JP
 The apps share the rules in `@whombat/client/finance/files`: when the folder shows (`financeFilesShown`, and a business
 exists), its addresses on the web (`/files/finance/<business|staging>/<year>/<folder>`), the levels (`shelfYears`
 adds this year, `shelfFolders` the four folders a file can go into, empty or not) and what an upload at a place is for
-(`shelfUploadPurpose`, told whether the file is a photo and whether the box knows receipts).
+(`shelfUploadPurpose`, told whether the file is a photo and whether the box knows receipts). Finance's own *Add →
+Invoices or receipts* and Documents' drop zone take the rule for a file added at the top (`uploadPurpose.ts`): a photo
+goes as `receipt` once the box knows receipts, anything else as `dossier`.
 The web's screen is `apps/web/src/features/files/FinanceFilesScreen.tsx`; the phone's is
 `apps/mobile/src/screens/FinanceFilesScreen.tsx`, which adds a file, a photo from the library or one taken with the
 camera, and opens an original through the share sheet. It converts every photo to JPEG (scaled to 2048 pixels on its
@@ -840,7 +845,9 @@ minor 74 (`FINANCE_SAME_SUPPLIER_MINOR`): the offer, made by the box in the answ
 the pipeline), in its transaction under the write lock: whether the question was open is read before the answer and the
 offer after it, from the row it saved, and only while the answer is in effect on it. It names the supplier (its
 counterparty and name), the answer given (`{ to: 'business', administrationId }` or `{ to: 'private' }`), the other
-invoices it counted, oldest first and at most 200 (`FINANCE_SAME_SUPPLIER_MAX`), and how many wait in all. Counted are
+invoices it counted, oldest first and at most 200 (`FINANCE_SAME_SUPPLIER_MAX`), each one's version from minor 108
+(`versions`, in the order of the ids; left out below it, `sameSupplierFor`, which then sends no *Private* offer at
+all), and how many wait in all. Counted are
 the documents bought from that supplier that still wait for that question as nobody answered it: in no business with
 routing asking, not set aside, private, a duplicate or booked, no `choose_administration` answered before (an invoice
 brought back after *Private* is the owner's own choice), no field the assistant set, and nothing on them pointing
@@ -849,12 +856,14 @@ routing names none at all (`no_evidence` or `not_ours`, as for a private supplie
 none waiting, after any other change, on a read and for an older app there is no `sameSupplier`; nor when the answer
 made the answered receipt its waiting invoice's copy (the invoice took its place and business: such pairs settle as
 their mail arrives). The owner's yes is `dossiersSameSupplier` with the offer as shown (supplier, answer, the listed
-ids): one `finance_same_supplier` command, the owner's only. Under the box's write lock it first checks that the answer
+ids and, when the offer had them, their versions): one `finance_same_supplier` command, the owner's only. Under the box's write lock it first checks that the answer
 is still in effect on the answered dossier, for that supplier, and still bought: for a business, a live invoice (not set
 aside, not “not an invoice”, not a copy, not private) in that business with routing rule `person`; for *Private*, still
-put aside as private. Otherwise it refuses (`not_ready`, reason `same_supplier_changed`) without changing anything; then
+put aside as private. Otherwise it refuses (`not_ready`, reason `same_supplier_changed`) without changing anything, and
+a *Private* yes without versions (an offer an older app showed) is refused as `stale` (`same_supplier_unseen`); then
 it runs `finance_route_dossier`, or `finance_act_on_dossier`'s `private` putting aside (`putAsidePrivate`), on each
-listed one that still waits, oldest first, at its version. Each gets what its own answer gives: routing rule `person`,
+listed one that still waits, oldest first, at the version the offer read when the yes sends versions (one read again
+or edited since is left as it is, and the next offer lists it as it is now). Each gets what its own answer gives: routing rule `person`,
 its questions answered, ready and drafted by booking once it has everything. A yes to *Private* never marks the supplier
 private: only the owner's own answer to one invoice does, so an old offer never sets the mark again after the owner took
 it back. One placed, set aside or booked since the offer stays as it is, and one the offer didn't list (it arrived
@@ -876,15 +885,26 @@ more, a document is in one at most, and one with neither stays single. Each grou
 key (`addressee:<name>|<address>` or `supplier:<counterparty>`), the name most of its documents write
 (`groupName`), how many wait, and its documents (at most 200, oldest first) with id, version, supplier, number, day,
 total and the business whose account paid it when To do knows its one payment. From minor 99
-(`FINANCE_ONE_PAYMENT_ROW_MINOR`) a group's card stands for its questions: beside every business they leave To do's
-counts, which the app makes up by counting each card as one choice, and its list, unless the list is narrowed to that
-question (`reason`) or to a return's `period`, where they stay rows as no card shows for them there; an older app keeps
-them as rows in *Your choice*, counted. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
+(`FINANCE_ONE_PAYMENT_ROW_MINOR`) a group's card stands for all its questions, also those past the 200 documents it
+lists (they wait for its next answer), wherever the card shows: beside every business, everything or that question's
+own filter (`reason=choose_administration`), they leave To do's counts, which the app makes up by counting each card as
+one choice, and its list. Narrowed to another question (`reason`), to one kind of row (`only`) or to a return's
+`period`, no card shows, and they stay rows and are counted as rows; an older app keeps them as rows in *Your choice*,
+counted. The owner's answer is `dossiersAnswerGroup` (`{ by, key, answer, dossiers: [{ id, version }] }`): one
 `finance_answer_group` command, the owner's only. Under the box's write lock what waits is read again, and each listed
 document still at that version and still under that group's key (core's `waitingUnderKey`: also the last one left when
 the others were answered elsewhere, but not one a new bill put in a person's group since) is answered as alone: `finance_route_dossier`, or `putAsidePrivate` without marking its supplier. *Private* for
 a supplier's group then marks the supplier (`markPrivate`) when none of its documents waits for the question any more;
 a person's group never marks one. The answer says `{ done, changed, supplierPrivate }`.
+
+**Why Whombat leans to an answer** (from minor 108; core's `finance/which-business-reasons.ts`, the box's
+`groupReasons` and `dossierBusinessReasons`). Each group carries `why`, and a document's page carries
+`businessReasons` while it asks: reasons for a business, or for *Private*, each with how many documents it rests on.
+They are the business whose account paid them, the business whose own address they are sent to, where the supplier's
+earlier documents went (a business, or put aside as private) and, for *Private*, a person who is none of the businesses
+as the addressee. The likely answer is the business that paid most of them, else the one business they were sent to,
+else the one business (or *Private*) all earlier documents went to; none when the reasons point both ways. The apps
+show the reasons beside each choice and outline the likely one first; nothing is answered by them.
 
 **Who it is from** (`documents/supplier-hint.ts`, `documents/supplier-fill.ts`, core's `finance/supplier-hint.ts`). A
 purchase invoice, credit note or receipt whose text names no supplier (its name only in the logo) can't be ready.
@@ -965,7 +985,9 @@ Each item:
   `/finance/todo?admin=<administration id>&only=bank`, `/finance/todo?admin=<administration id>&only=overdue` or
   `/finance/todo?admin=<administration id>&only=deadlines` (`financeTodoHref`).
 
-The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). Question items
+The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). On the phone,
+*Open* on a To do link opens the phone's questions where the phone shows Finance, and the web elsewhere (The phone).
+Question items
 go when their questions are answered, waiting-line reminders go when no bank line crosses 14 days, overdue-sales items
 go when those invoices are paid or covered by a pending draft, deadline reminders go when marked done or cleared, and
 the server refuses *Ignore* on the `finance` ref kind (`registerAnswerOnly`, while still allowing *Snooze*). An hourly
@@ -1331,7 +1353,8 @@ runs:
 - an opening balance dated after the file's first day is refused (`opening_date`, `opening <day> after <first day>`),
   into the books and as the accountant's figures: it can't be the balance of the days before it. The parser says it
   (`formats/xaf.ts`), so the run, which reads the file again before its first chunk, refuses it too. An opening dated
-  on the first day or before it is the balance the year starts with.
+  on the first day or before it is the balance the year starts with, and `openingFromXaf` treats an `opBalDate` one day
+  before `header.startDate` (such as 31 December for a 1 January start) as `header.startDate`.
 
 A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the opening balance of the statement that starts
@@ -1753,7 +1776,7 @@ link brought, how many are booked, and how many paid an invoice whose journal en
 each link with Ponto's logo and the accounts it gives with where each stands, the disk warning unless the disk is known
 to be encrypted, and, in the pilot, the dialog that links a bank, leading with Ponto's own steps (with Ponto's link
 that opens the integration form with its name filled in) before the two fields. To do shows what a link needs first,
-in a section of its own; an account Ponto no longer gives offers *Remove from the bank link* there and in Settings. The
+in a section of its own, each row with the Bank tab's own chip (*Bank*); an account Ponto no longer gives offers *Remove from the bank link* there and in Settings. The
 Bank tab says on each account whether it comes in by itself and whether it is behind. The words are in
 `bankLinkModel.ts`.
 
@@ -1794,7 +1817,7 @@ listeners run as background work, one burrow at a time.
   the line when the party is placed in the Netherlands (a sale's buyer also when nothing places it), so the account is
   the only question; any other VAT there is `review`, chosen with the account. A difference between the totals too big
   for rounding goes to suspense marked the same way;
-- a supplier whose card in To do was answered *Let my accountant decide* (its `supplier_choice` record in that business,
+- a supplier whose card in To do was answered *To sort out with my accountant* (its `supplier_choice` record in that business,
   and no fitting account learned since) has its purchase invoices and credit notes drafted on the suspense account on
   purpose (`fallbackAccountCode`): no placeholder, with the invoice's own VAT or the reverse charge the choice took;
 - a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself;
@@ -1999,17 +2022,76 @@ presses it; it sends `finance.bankAnswer` with the body the reading fills in. **
 lines of the same business may take the same answer: the same party (the counterparty IBAN, normalised; only without
 one on either side the normalised name; never a payment a provider collected), the same direction and currency,
 waiting as `new` with no draft and taking quick answers, with no unbooked document and no open invoice that fits it
-(exact amount with a reference, IBAN or name), a salary only with salaries; a tax office line only for the same tax,
+(exact amount with a reference, IBAN or name) and no open receipt or invoice that may be paid by it (`claimedLines`, a
+*Business card* receipt waiting for its card payment), a salary only with salaries; a tax office line only for the same tax,
 each with the period its own reference or text gives (one that doesn't read is left out). The offer names the answer
 without its period, the lines oldest first up to 200 and how many wait; none for a pension payment or a cost answer
 without its account. **`finance.bankAnswerSame`** (owner only, no assistant form) is the yes: under the write lock it
 refuses with `same_way_changed` when the answered line's live draft no longer carries that answer, then answers each
-listed line that still fits as answering it alone does (its checks run before it writes), oldest first, and returns
+listed line that still fits (the same reading, under the lock) as answering it alone does (its checks run before it writes), oldest first, and returns
 `done`, each refusal by line (`code`, `reason`, the line stays as it was), `left` and a `next` offer for the rest
 without the refused ones.
+**Payment groups and rules** (`booking/payment-groups.ts`, `booking/payment-facts.ts`, `booking/payment-rules.ts`,
+core's `finance/payment-rules.ts`, from `FINANCE_PAYMENT_RULES_MINOR` 107; table `finance_bank_rules`, migration `0119`).
+The party of a payment is its counterparty IBAN, else its normalised name, and a card payment without either its shop
+(`readCardPayment`); a payment a provider collected has none. To do's first page of choices (without a reason, period,
+kind or staging filter) carries `paymentGroups`: two or more waiting payments (`new`, no draft, taking quick answers) of
+one party in one business, direction and currency, none the tax office's, none that a document or open invoice fits or
+an open receipt or invoice may be paid by (`claimedLines`, every payment it may be), none to a supplier that sends
+invoices, each group with its payments (oldest first), total, first and last day and its
+newest payment's hint. A group holds
+the party's newest 200 (`FINANCE_SAME_WAY_MAX`, what its one answer sends), and its count, total and days are theirs;
+older ones stay rows of their own. A group's payments leave To do's rows and the group counts as one choice. A payment to a supplier that sends invoices (a purchase
+invoice of theirs is in the business, booked or not) waits quietly for its invoice for `INVOICE_WAIT_DAYS` (14) after
+its booking day: it is never in a group, To do counts it in `invoiceWaits`, and from that day it asks in a row of its
+own, *Add the invoice* first. Each bank row of To do
+carries `paymentHint`, and the Bank tab's page the same as `hints`: the party's last answer in that business and
+direction (its account's name and day), an active rule's answer with why it waits (`document`, `amount`,
+`closed_period`, `before_start`, `answer`, `earlier`), and the invoice it probably pays with the day it asks.
+**`finance.bankAnswerGroup`** (owner only, no assistant form) answers the payment in its path as answering it alone
+does (refused whole as `stale`, reason `document_fits`, when something may be paired with it now: a document or open
+invoice that fits, or a receipt or invoice that may be paid by it, such as a *Business card* receipt waiting for its card
+payment under another name, the check the rules use, `pairedFirst`), then each other
+listed payment, re-read under the write lock, oldest first, and returns `done`, each refusal by
+payment (`group_changed`, `document_fits`, `cannot_answer`, `answer_unread`, `not_found`; the payment stays as it was)
+and, with `remember`, the rule it kept. **The owner's rules:** “Also for new payments from {party}” keeps the answer
+(`finance.bankRuleAdd` after answering one payment, or `remember` on a group's answer), never *Decide later*: one active
+rule per party, business, direction and currency (a newer one stops the older, and keeps the older's largest payment
+only when it is the same answer, category included), at most 500 active, each with the largest payment it answered. Matching (`finance_match_bank_lines`, after a statement import and the bank link, 100 at
+a time) hands the payments it left `new` to the rules in its own transaction (`bookByRules`), before it marks them
+looked at, so a stop in between never leaves one without its rule. A payment stored after its rule was made, that no
+document or open invoice fits, that no open receipt or invoice may be paid by (weighed as To do points to a payment,
+whether the item asks yet or not: `claimedLines` in `receipts/asks.ts`) and that no receipt holds, that isn't to a
+supplier that sends invoices within the two weeks To do waits for one (`invoiceSenderFor`, `waitsForInvoice`), on an
+open day from the books' first day, at most `RULE_AMOUNT_FACTOR` (2) times the largest payment the owner answered for
+the rule, whose own words give the answer (a tax's period) and that the owner never answered before, is answered
+as the owner's answer alone would be (`madeBy: rule`, `origin.rule`) and approved with *Book all*'s checks, each step
+in a savepoint (`ctx.attempt`). A refusal leaves it, or its draft, to the owner, and matching and the others go on. The rule counts its uses and its last use;
+its largest payment stays the one the owner answered, whatever it books. `finance.bankRules` lists the rules and `finance.bankRuleStop` stops one; nothing it booked changes.
+`finance.bankRuleBooked` lists what the rules booked, newest first, 200 a page (`cursor`, `nextCursor`, by booking
+moment and proposal id), since `since` when given and else every booking however long ago, each with whether it can
+still be undone, and To do's first page carries `ruleBooked` (how
+many in the last 30 days still stand, counted in the database whatever their number, from which day). **`finance.bankRuleUndo`** (owner
+only, idempotent) reverses the booking's entry on its own day while that month is open, and the payment is back in To
+do, where its rule leaves it to the owner (`earlier`). **`finance.missingInvoices`** (`reports/missing-invoices.ts`)
+lists, for a business and span, the payments to suppliers that send invoices that have none: past their two weeks,
+answered *There is no invoice* (a cost answer), or set aside on suspense with *To sort out with my accountant* (or *Decide later*
+where the owner keeps the books), both `for_accountant`. The accountant's period package writes it as `accountant/missing-invoices.csv` (`readPackageMissingInvoices`).
+**Money in** (`booking/answers-money-in.ts`, from minor 107): money in that isn't from an own account, another business
+on the box or the tax office, and that nobody paid for another, gets two answers first in the menu, offered only while
+the release the box would go back to recorded migration `0119` (`financeMoneyInReady`); before that the command refuses
+with a note that they come with the next update. *A customer paid (the invoice isn't in Whombat)* (`customer_paid`)
+asks the VAT on it: at 21 %, 9 % or 0 % it is split (`customerPaidSplit`) into turnover, on the account this customer's
+sales usually go to or else the turnover account of that rate, and the VAT due on the VAT payable account, so the
+return counts both; *I don't know* parks it on suspense for the accountant, as *To sort out with my accountant* does. *A refund from
+a supplier* (`supplier_refund`) books the payment back on the cost category the owner picks (this party's usual first),
+without VAT, its origin saying it was a refund: once posted, *For your accountant* lists it as a `cost_answer` with
+`answer: 'supplier_refund'` (only for an app from minor 107), so the accountant checks the VAT on its credit note. An
+app below 107 reads a payment parked with *I don't know* on that list without its answer (`answer: null`), as it reads
+the draft without its origin. Neither is ever a sure answer or a group's one-press answer.
 **The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
 `booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
-own account or another business on the box, right before *For my accountant* / *Decide later*, and only while the release gate allows them
+own account or another business on the box, right before *To sort out with my accountant* / *Decide later*, and only while the release gate allows them
 (`financeCostAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
 check's migration). Each lists every cost account open on the line's day (an expense account without a role or with
 `bank_costs`; never a balance account) and starts at the account the line's party usually books on (the one
@@ -2103,7 +2185,7 @@ normalises its words, end-to-end id and IBAN once, and one pass compares them wi
 20,000 waiting lines and 30 references). Under the lock the command runs the same search again, so a line restored or
 added in between still contests, and locks only the lines both searches found (`for update`). A line is drafted only
 when all of these hold: it is
-`new`, or its only draft is Finance's unedited *For my accountant* or *Decide later* answer; it is in the books'
+`new`, or its only draft is Finance's unedited *To sort out with my accountant* or *Decide later* answer; it is in the books'
 currency, not a batch (`transactionCount`), in an open month on or after the first day, not to an own account and
 without an open question; it is dated on or after the item's document; it takes no more than is open after pending
 drafts; the matcher's standout for it is that item, strong, by the invoice number or payment reference (A1's rules for
@@ -2387,7 +2469,8 @@ date, the currency the receipt is printed in (confirmed or picked; left out, the
 *No deductible VAT*), what was bought with the questions that choice asks (food and drink in horeca or elsewhere, a
 gift for a relation or staff, a hotel's food or that there is none (a hotel bill with neither is refused `food_needed`,
 and one with a second VAT rate `hotel_one_rate`: the room has one), and whose stay), whether the receipt shows the
-shop's address and whether the shop is abroad. It works on a receipt dossier (`expectedVersion`, refused with words for
+shop's address and whether the shop is abroad, and from minor 108 how it was paid (`paidWith`: `card`, `own_money` or
+`cash`, left out when the owner isn't sure; kept on the facts). It works on a receipt dossier (`expectedVersion`, refused with words for
 another kind) or on a document just uploaded, making its dossier when intake hasn't yet. A PDF is read before the
 command (`receipts/routes.ts`, `readIntoDossier`), so what it says of its shop decides its VAT; one still unread then
 is refused `still_reading`. The same file uploaded again
@@ -2427,7 +2510,8 @@ abroad starts with *abroad* ticked, and the outcome says why when the owner unti
 business's `vatSchemes` on the receipt's day as the box does (`receiptOutcomeKey`). Each VAT group reading found starts with its own rate and amount; with
 only a total, the rate waits for the owner. The address box starts unticked. In the field editor a typed receipt's
 amounts and currency are greyed out with a *Type receipt* button, and a receipt the box wants typed first (`typeFirst`)
-offers *Type receipt* where *Looks right* and *The fields are right* would be, on its page and in To do.
+offers *Type receipt* where *Looks right* and *The fields are right* would be, on its page and in To do. From minor 108
+the form typing a receipt dossier asks “How was it paid?” (*Not sure* first) and sends the answer as `paidWith`.
 
 **Paying from a bank line.** `finance.bankPayItems` with `receipts` lists only the business's open receipt items whose
 open amount after pending drafts is what the line pays. `finance.receiptType` with `bankLineId` keeps the line on the
@@ -2462,7 +2546,14 @@ lines add up to its closing balance from there, so a file without an opening bal
 new); an account
 closed since, with statements up to its last open day, covers every day after, and when every account did, coverage is
 unbounded while it keeps the last statement day as the real day *Later* reckons from. A business without statements
-never asks. To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
+never asks, except about what the owner said. What the owner said counts first (from minor 108): a receipt the
+business's card paid (answered *Business card*, or typed with `paidWith: card`) waits for the card payment until the day
+*Later* would put it off to, its row showing only once a line may be that payment (`pointOnly`) and then pointing to
+it; in the days only that wait adds to the receipt's own, a line counts only when it shows it is the card payment (a
+card's words, `readCardPayment`, the receipt's shop by name, or the receipt holding it), so a transfer of the same
+amount weeks later is never taken for it; afterwards it asks again. A receipt typed as paid with own money or cash asks once it is booked, also without
+statements and unless put off. Either way the question carries what the owner said (`said`), which the apps offer
+first; an app below 108 gets it without. To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
 pickers decide (`computeCanPaysItem`) and held by no other receipt, sits between the document's day and that ask day (for an invoice, from 14 days before its date for a purchase paid up
 front, `INVOICE_PAID_BEFORE_DAYS`, up to the last day statements cover, so a late payment counts; a card payment by the
 card's day, `bankLinePaidOn`), the row points to it (`paidBy`) instead of asking. A line is one item's at most (core's
@@ -2496,6 +2587,17 @@ answers (`finance.itemAnswer`, owner only, `receipts/items.ts`) read the questio
   date plus three days, an invoice until they cover 14 days after the day they cover now; always past what they cover
   now, so the question comes back with a later statement, or on that day once every account closed; then a day already
 past today counts from today (the end of the month after it plus three days, or 14 days), so the row goes. A wait is removed once its item is settled.
+- *Business card* (receipts only, from minor 108) puts it off as *Later* does with `paid_by = 'card'`: it waits for the
+  card payment as above and points to it once it comes in.
+
+**Many receipts at once** (from minor 108). To do's first page of everything or of the choices, without a `reason`,
+`only` or `period` filter, carries `receiptGroups`: per business with two or more, the receipts whose question asks how
+they were paid (not one a line may pay, not one waiting for its card payment), oldest first, at most 100
+(`receiptGroupsOf`); its `count` is the receipts it lists, and those past the 100 stay rows of their own, counted
+there. The card stands for their rows and their counts, and the app counts it as one choice; beside a filter no card
+shows, and they are rows and counted as rows. `finance.itemAnswers` (owner only, no assistant form) answers the receipts the owner left ticked
+with *Business card*, *My own money* or *Cash*, each against its item and open amount as `finance.itemAnswer` answers
+one (fuel with own money takes its VAT out); one that refuses is named in `refused` and keeps its row, the rest go on.
 
 A drafted answer is dated the document's day, moved to the books' start and then to the first open day after a closed
 month (`memorialDay`; the accounts are looked up on that day), has `origin: item_answer` with the answer, made by the
@@ -2682,7 +2784,8 @@ the question's place until it posts.
 A `new` dossier without a problem is still being read: it only counts as `reading`. Within a group items go by date,
 undated last, then by key. The counts are of the scope; the group, `reason` and `only` (`bank` from minor 40; `overdue`
 and `deadlines` from `FINANCE_DEADLINES_MINOR`) filters apply after counting, then a page
-by the cursor `group|date|key`. Only the page's items are filled in: the dossier's summary, the business routing leans to
+by the cursor `group|date|key`. Only the page's items are filled in: the dossier's summary (from session minor 108 with
+its `version`, which a row's *Private* sends back so a document changed since refuses it), the business routing leans to
 (`suggestedAdministrationId`: a routing that asks with one candidate it had evidence for), the dossier a possible
 duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts`) and (from session minor 37)
 `canPaysItem` (`booking/pays-item.ts`), (from session minor 36) each draft's main account (`draftAccount`: code and
@@ -2830,33 +2933,56 @@ business whose purchase invoices or credit notes wait in Whombat's own draft (`m
 after (`approvedAt` later than the choice). In a business that stopped, only drafts dated on or before its `endedOn`
 count (`beforeBusinessStop`): a later or undated one is routing's to move. Each names the supplier, how many such
 drafts the choice makes again, the first and last day they book on (`firstDay`, `lastDay`), the choice made (while it
-can still change), a suggestion from the same supplier's choice or learned account in another
-business (an account for *Something else…* only when this chart has it, without a role and open on every day the card's
-drafts book on, as the picker lists it), and its options: the plain choices, each on one account of the chart template found in this chart by code and
-name, else by name, open on every day the card's drafts book on, as the choice finds it (`accountCode: null` when the
-chart has none such: the choice adds one), then *Let my accountant decide* on the suspense account; *Something else…* is
-the chart's own picker. Most drafts first, at most 200 cards. While a card waits for its first choice the drafts it
-covers and their documents leave the list and the counts.
+can still change), a suggestion (`suggested`, core's `suggestSupplierChoice`) with where it comes from
+(`suggestedFrom`): the same supplier's choice or learned account in another business (an account for *Something else…*
+only when this chart has it, open on every day the card's drafts book on, as the picker lists it), else Whombat's list
+of well-known suppliers (core's `known-suppliers.ts`: by VAT id, then an email address's domain, then the name's first
+words, a short or common name only whole; a supermarket, streaming service or health insurer suggests *Private*), else
+the words on its drafts' invoice lines (core's `invoice-words.ts`: each word once per choice, the choice with the most
+words, none on a tie, never *Private*; the words AI reading put in count like any other, and nothing else goes to a
+model), with the word it rests on (`suggestedWord`). Then its options: the plain choices, the most common first (from
+software to bank costs), each on one account of the chart template found in this chart by code and name, else by name
+(bank costs on the chart's `bank_costs` account), open on every day the card's drafts book on, as the choice finds it
+(`accountCode: null` when the chart has none such: the choice adds one), then *Private*, then *Let my accountant
+decide* on the suspense account; *Something else…* is the chart's own picker. Most drafts first, at most 200 cards.
+While a card waits for its first choice the drafts it covers and their documents leave the list and the counts. Below
+`FINANCE_DOCUMENT_GUESSES_MINOR` (108) a card goes out as an older app knows it (`supplierCardForMinor`): a newer
+choice made as *Something else…* on its account (*Private* as none), the newer options left out, and only a suggestion
+from another business.
 
 `finance.supplierChoice` (`financeSupplierChoice`, owner only, no assistant form) locks the supplier, reads the card
 again and refuses as `stale` unless it shows the choice and account the app sent as `expected` (what the card showed as
 `chosen`; null while it waited). A plain choice books on its account, added to the chart when missing
-(`addTemplateAccount`, the next free code, no role); `other` on a chosen open cost or asset account without a role. The
-VAT follows where the supplier is (`supplierChoiceVat`): a Dutch one keeps the Dutch code most of its drafts show,
-Insurance `nl_exempt`, one in the EU reverse charge at 21% (`eu_services`, goods `eu_goods`), one outside it services
-only (`non_eu_services`), nothing for a supplier nothing places, for Insurance from abroad or for Travel from abroad (its
-rule is `local`: taxed where it happens, never reverse charged). An account picked with *Something else…* takes the
+(`addTemplateAccount`: the account the template of the business's legal form has, `supplierChoiceTemplateAccount`, at
+the next free code when another holds it); `other` on a chosen open cost or asset account without a role, or the
+`bank_costs` account (the one role a supplier may learn, `fitsSupplierAccount`). The VAT follows where the supplier is
+(`supplierChoiceVat`): a Dutch one keeps the Dutch code most of its drafts show, Insurance and Bank costs `nl_exempt`,
+one in the EU reverse charge at 21% (`eu_services`, goods `eu_goods`), one outside it services only
+(`non_eu_services`), nothing for a supplier nothing places, for Insurance or Bank costs from abroad, or for Travel, Car
+and fuel, Rent or Food and drinks from abroad (their rule is `local`: taxed where it happens, never reverse charged). An account picked with *Something else…* takes the
 rule of the plain choice it stands for (`choiceOfAccount`), else that of a service (goods for an asset). The account, the code and the rate go where a booking
 teaches them; a choice that teaches no code leaves each invoice's VAT question open rather than the account's default
-answering it; *Let my accountant decide* teaches no account and takes back what an earlier choice on the card taught,
+answering it; *To sort out with my accountant* teaches no account and takes back what an earlier choice on the card taught,
 and its drafts leave out an account learned from the party's sales and the VAT learned with it (`dossierDraft`), keeping
-the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when. Then
+the choice's own VAT. The card's record (`supplier_choice`) keeps the choice, account, VAT, rate and when; a choice newer than minor 108
+is kept as `other` on its account with `plain` naming it (`storedSupplierChoice`, read back by `recordedChoice`), so a
+box that goes back to the release before reads every card and books on the same account. Then
 `redraftForSupplierChoice` (`booking/vat-redraft.ts`) makes every untouched rule draft of that supplier's purchase
 invoices and credit notes in that business again (in a stopped business only those the card counts); a learned
 reverse-charge code fits only the invoices from where it says, so a Swiss invoice of a supplier that learned
 `eu_services` from its Belgian ones keeps its VAT on `review`; the answer counts them and those core's `placeTodo` puts in *Ready*
 (`ready`: no problem, no look reason, nothing approval refuses, no open question about the document), and the event
-`finance.supplier_chosen` carries ids, the choice and those counts.
+`finance.supplier_chosen` carries ids, the choice and those counts. *Private* (from minor 108) instead puts aside as
+private only the invoices the card listed (`dossiers` on the card, each id with the version shown, at most 500,
+required with *Private* and only there, on the card and the assistant's card): one of them changed, read again or gone
+since refuses as `stale` (each must still be Whombat's untouched draft at the version shown), and one that arrived after the card was shown stays in To do
+on the card that comes back. It forgets
+what an earlier choice taught in that business, marks the supplier as one that sent private invoices, and the card
+goes; the answer counts them (`private`). `finance.supplierChoices` (`financeSupplierChoices`, from minor 108, owner
+only, no assistant form, at most 200) makes the choices the owner left ticked under *Use all suggestions*, each as
+`finance.supplierChoice` makes it against its own `expected`, never *Private* (the body refuses it: its effect on the
+supplier's later mail is said only on its own card); a card that refuses is named in `refused` with its code
+and left as it is, and the rest go on.
 
 From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
 query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its
@@ -2892,13 +3018,27 @@ tax returns can still settle.
   and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
-  of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
-  the sum of the gaps between statements up to `endedOn` (none when there are no gaps) and (from minor 93) how many of
-  those accounts have no statement yet (`withoutStatements`). No bank accounts, no bank figure;
+  of a ledger account no statement covers (a ledger account two bank accounts share counts once, and one that also
+  holds an account with a statement adds nothing: that statement holds its money), the earliest statement day,
+  the sum of the gaps between statements up to `endedOn` (none when there are no gaps), (from minor 93) how many of
+  those accounts have no statement yet (`withoutStatements`), (from minor 109) `fromBooks`, the books' part of that sum
+  when there is one, and (from minor 109) `otherCurrencies` for any bank
+  accounts kept in another currency than the books' base currency (reporting `accounts: 0` with `otherCurrencies` when a
+  business has only foreign bank accounts rather than hiding them or showing €0.00). No bank accounts, no bank figure;
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
   parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
   `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
-  open date, or `null`);
+  open date, or `null`), and (from minor 109) `payableDueSoon` (open purchase invoices due within 30 days, overdue or
+  without a due date), `completeUpTo` (`vat-filing/readiness.ts`: the last day through which statements continuously
+  cover every account from `startDate`, every payment is explained, none waits on suspense for the accountant or for
+  later (`set_aside_payments`, `setAsidePaymentDays`), and no document waits, in the business or still asking “Which
+  business?” (`unrouted_documents`: any business's books may miss it until the owner answers), each document by its
+  invoice date when that is a real day, else the day it was stored; or the first blocker, statements that simply end
+  being `statements_end` on their last day rather than a gap), `periodReadiness` (short accountant checklist for an
+  open VAT period due within 30 days; statements and payments checked on the days *Mark as filed* checks
+  (`statementDays`: from the books' first day when the business starts within the period), `setAsidePayments` counted
+  apart from the unexplained ones, holding `ready` up only when they wait for the owner (no accountant files, so they
+  were set aside to decide later), and `unroutedDocuments` holding it up) and `hasEuB2bSales` (whether the business has EU B2B sales or ICP settings);
 - from minor 72, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
   it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
@@ -2918,7 +3058,10 @@ tax returns can still settle.
   income tax per calendar year with what it paid (`finance_tax_assessments`, `finance.taxAssessments`,
   `finance.taxAssessmentSet`, owner only). Only the business's current kind counts and is listed: one entered under
   the other legal form stays saved and stops counting. The editor lists every year with a saved assessment beside the
-  three around today.
+  three around today. From minor 109, when no provisional tax bill is entered for the current year on euro books with
+  positive profit, `setAside.estimate` adds a labelled rough tax estimate (`estimateTax` in
+  `@whombat/core/finance/money-picture.ts`: Dutch VPB 19 %/25.8 % less booked VPB payments for a BV while
+  `beforeCorporateTax` isn't false, or a rough 30 % IB estimate for an eenmanszaak).
 
 **A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
 proposed or booked line settles on the document's item (from its live draft or unreversed posting in this business, or
@@ -2980,7 +3123,9 @@ proposal; else none.
   there are in all (`toReviewCount`) and a cursor to the rest (`toReviewNext`, `date|number|line`); the figures are the
   same on every page. The return is `closed` when every month of the period is. From minor 40 it also carries
   `incomingWaiting` and `incomingOtherAnswers` (incoming bank lines waiting or answered outside sales invoices, excluding
-  own-IBAN transfers).
+  own-IBAN transfers), and from minor 108 `vatGuesses`: how many bookings dated in the period still wait on the suspense
+  account as of its last day with a VAT code on their suspense line (`vatGuessCount`), VAT taken from the document while
+  the account is the accountant's to choose (*To sort out with my accountant*, or Whombat's draft that didn't know it).
 - **For your accountant** (`finance.reportsAccountant`, `reports/accountant.ts` and `accountant-checks.ts`, gated on
   `FINANCE_ANSWERS_MINOR` 40): lists every item in the chosen date range that needs the accountant's attention, in one
   snapshot — uncleared `for_accountant` / `decide_later` suspense payments and unpaired clearing memorials (with
@@ -3010,7 +3155,12 @@ proposal; else none.
   posted one as its entry holds it while that stands, also after *Not filed after all*, gone once reversed; a draft's
   only while its filing and the draft are live), a filed return that changed since with its correction rule, and
   purchase documents that arrived after their period (with the period of their invoice date and their booking day).
-  Also available as CSV (`accountant`) and through the assistant's `finance_report` (`kind: 'accountant'`).
+  From minor 107 a supplier's refund booked back on a cost is listed as a `cost_answer` (`supplier_refund`): booked
+  without VAT, its credit note's VAT is the accountant's to check. From minor 108 an open suspense item whose suspense
+  line carries a VAT code is marked `vatGuess` and the report counts them (`vatGuesses`): its VAT is a guess for the
+  accountant to check. Also available as CSV (`accountant`: a note counting the guesses and “VAT is a guess” on each
+  such row) and through the assistant's `finance_report` (`kind: 'accountant'`). The VAT return's CSV, in Reports and
+  in the package, carries a `vat guesses` row with the same count when there are any.
 - **Year-end checklist** (`finance.yearEnd`, `finance.yearEndSave`, `reports/year-end.ts`, `commands/year-end.ts`, gated
   on `FINANCE_YEAR_END_MINOR` 48): the facts an accountant asks once a year, stored per business and fiscal year in
   `finance_year_ends` and shown above the list for your accountant. The questions follow the confirmed legal form (core's
@@ -3110,7 +3260,9 @@ transaction closes before the first byte goes out.
 Every file covers the package's dates (`packagePeriodBounds`). VAT runs by calendar, so a fiscal year that doesn't
 start in January gets the VAT returns and comparisons of its own quarters (its months when the business files monthly
 or the year doesn't start on a quarter), each named after its period (`reports/vat-2027-Q3.csv`); a quarter or a
-January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
+January year has one `vat.csv` and one `comparison.csv`. From minor 109 a year asked for with `vatYear` is the calendar
+year a yearly VAT return counts, January to December, with that return's `vat.csv` and its trial balance in two spans
+where the fiscal year starts inside it. The ZIP holds:
 
 - `reports/`: `profit-loss.csv`, `trial-balance.csv` (in two spans when a quarter crosses the fiscal year's start),
   `journal.csv` streamed in pages of 1,000 lines up to the snapshot's last entry number, `open-items.csv`, and for euro
@@ -3129,7 +3281,8 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   year's `reports/comparison.csv` agree with `differences.csv`. When an explanation is written, a trigger on
   `finance_differences` copies the row's figures into `explained_ours` and `explained_theirs` (whichever release writes
   it; Compare's refreshes leave them), so an explanation given before the figures moved reports the figures it was given
-  for;
+  for; and, when there are any, `missing-invoices.csv`: the period's payments to suppliers that send invoices with none
+  yet, said to have none or set aside on suspense, with their days waiting (`readPackageMissingInvoices`);
 - `originals/`: the business's originals for the period in Files' folders (`purchases`, `sales`, `receipts`, `other`,
   `imports`, placed by `shelf.ts`, without a duplicate's copy or mail put aside), every document the period's journal
   cites, and the statements and imports of the period, plus `originals/evidence.csv` linking each file to its dossiers,
@@ -3190,8 +3343,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   these books, and the accountant does it. A return already marked filed stays in view, with its payment and *Not
   filed after all*, whatever changed since, its scheme included; the view's `periods` (`vatPeriodsBack`) offer every
   period marked filed and every period the cadence of its days gives, which Reports' picker shows.
-- What waits (`blocks`): statements for every bank account and every day of the period, up to `endedOn` for a business
-  that stopped within it (`statementDays`; `coverage.ts`), documents not
+- What waits (`blocks`): statements for every bank account and every day of the period the business kept books on:
+  from its `startDate` when it started within the period, up to `endedOn` when it stopped within it (`statementDays`,
+  `coverage.ts`, the same days the period's checklist reads), documents not
   booked yet whose booking day falls in the period (`documents.ts`: their draft's day, or the rule's when they have
   none or the draft waits on the day they arrived: the invoice date, the day a late purchase arrived, the arrival of
   one without an invoice date; not booked, a duplicate, not an invoice, set aside or private; one whose arrival the
@@ -3446,11 +3600,93 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 | Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report`, `_mail_test` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
+| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document` | Two reads, one card that carries many of To do's answers, and a file from the owner's Chat put into Finance (below). |
 
 `finance_mail_test` runs a mailbox's test run (`assistant/mail-test.ts`, see Mail intake): the mailbox it names, else
 the one Finance reads, else the only one there is; the folders Finance reads of it with their businesses, or for one
 not added yet its suggested folder (all received mail on Gmail, else the inbox) for every business. One call waits up
 to 50 seconds; a run still reading answers how far it got, and a call with its `trialId` waits for the rest.
+
+**Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`; tools in
+`packages/core/src/contracts/mcp-finance-help.ts`). The tools' descriptions tell the assistant to talk like a colleague,
+in plain words without account numbers, ids or bookkeeping words, and to ask about one group at a time.
+
+- `finance_money_summary` reads, per business, the figures Finance's overview shows (`overview.ts`): the bank balance
+  with the day of its latest statement, this year's result, this period's VAT, what to keep aside, what is owed both
+  ways and how many customer invoices are late, on the box's today in the owner's time zone, as the Overview route reads
+  them. `yoursToSpend` is what the owner may spend, from `yoursToSpendOf`; while that answers null the assistant says the
+  balance and what to keep aside, never a sum of its own.
+- `finance_todo_digest` reads To do itself (`todo.ts`, as the newest app reads it, a page of 50 at a time) and gives
+  it by kind as counts with a few samples: ready to book, payments asking what they were for grouped by who was paid
+  (card payments by the shop their words name) with every payment's id, suppliers waiting for one choice with the
+  suggested one (`ownBooks` on a business whose owner keeps the books, where `for_accountant` is “decide later”),
+  “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns.
+- `finance_propose_answers` puts many answers on one card. It carries only these: a waiting payment's quick answer
+  (`finance.bankAnswer`'s answers, a cost with *receipt lost* or *no receipt for this* in its category included), a
+  supplier's choice (`finance.supplierChoice`), the business of one document waiting for “Which business?”
+  (`finance.dossiersRoute`), a “Which business?” group's business or *Private* (`finance.dossiersAnswerGroup`),
+  how a receipt or other item was paid (`finance.itemAnswer`: own money, the business's cash, *Later*) and *Later* on a
+  setup question (`finance.setupDismiss` with `later`). Up to 200, each item once. Before any card the box reads what
+  waits now (`readyAnswers`) and turns each proposal into the owner command's own input, with its draft, version or
+  open amount as To do shows it and what the box read about the item (party, day, amount). An answer To do doesn't
+  offer, an item that no longer waits, one proposed twice or a payment something may be paired with now (`pairedFirst`,
+  `document_fits`) refuses the whole call with `not_ready`, naming each one and why, and no card is made. So does a call
+  with more answers than one card shows in full (`answersShownInFull`): it says how many, from the first, fit
+  (`fits`), and the assistant puts those on this card and the rest on a next one after the owner's yes.
+- `finance_add_document` takes a file the owner sent in this turn's own Chat (the same check as reading it): a photo,
+  PDF or e-invoice. A photo goes as a receipt, a PDF as a document, unless the assistant says which. It is stored as
+  the owner's own upload (`financeAddDocument`: their upload row, the same archive, HEIF refused for a receipt), so
+  reading, routing and a receipt to type follow as for their upload. A document keeps the business the owner named as
+  the hint routing weighs, as a mail folder's; a receipt goes in the owner's only business, and with more than one it
+  waits for their choice (`waitsForBusiness`), since placing a receipt is the owner's own choice. Nothing is booked, so
+  it has no card.
+
+**The card of answers** (`financeAnswerBatch`, `askAnswers`). Its title (“Answer 14 questions in Finance”) and the
+assistant's line above it (`cardText`: “I put your 14 answers on one card. Check them and say yes. To change one, say no
+and tell me which.”) name no amounts or names, and its question names nothing (“Use these answers?”). Its target is the
+business when every answer is for one, else Finance. “What happens” has one line per group of the same answer (and,
+for payments and receipts, the same business, which the line names when the card covers more than one), with how
+many and their total when they share a currency (“5 payments to Example Hosting B.V. → to sort out with your
+accountant · €605,00: 4 November 2026 · €121,00; …”), grouped by core's `groupAnswerLines`, each item of a group of more
+than one once, in its group's line, saying only what the line doesn't (a payment's day and amount, another item's
+name). An answer alone in its group shows as its item; an answer for several documents names each of them in its line
+the same way (its day and amount, and its supplier where the line names someone else: a “Which business?” group's
+documents, a supplier's *Private*, from `documents`, which the box reads with the answer); *Private* on a supplier says
+how many invoices it takes out and from whom, then a line that Whombat leaves the supplier's next invoices alone (also after a “Which business?” group of
+one supplier's documents answered *Private*). The lines speak to the owner (“your own money”). Every answer the tool takes has words in both languages (typed maps
+in `assistant/answers.ts`, walked by `answer-words.test.ts`). Every line stays on the
+card: the yes does exactly what it lists. A card carries only as many answers as its lines name in full
+(`answersShownInFull`): every group's line names all of its items within the one line an approval keeps (280
+characters), since every app shows the lines and the phone's approval shows no Details. A run longer than that goes on
+several cards, and an answer whose documents one line can't name goes on none (the owner answers it in Finance). The
+explainer, under the card's Details, says that each answer is used as the owner's own tap would and one that changed
+since is left as it is. Cards can't take a row out, so the owner says yes to all, or no with a note
+saying which to change: the no wakes the assistant with the note as any declined card does.
+
+The card's facts are the answers as the box read them and the names of the businesses and categories its words use,
+so only a rename between the card and the yes makes the whole card `stale`. At the yes each answer runs its owner
+command's own work (`financeOwnWork` in `module.ts`: the command's apply, its input read by its own schema, past its
+actor check, which the card's own `financeActor` and `cardStillTrue` already passed), in a savepoint of its own
+(`ctx.attempt`). A payment something may be paired with now (`pairedFirst`, read in the transaction: an invoice that
+came in while the card waited) is refused as `stale`, `document_fits`, before its command. An answer its own command
+refuses (an item answered since, a draft changed, a group that no longer
+waits, *Later* on a setup question put off or left out since, or solved since: To do's setup list, read in the
+transaction, no longer asks it, named as already handled) is rolled back alone and named in the result with its
+code and reason; the others are used. A “Which business?” group whose documents partly changed is used for those still
+waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`: the card shows that it
+didn't work, and the approval keeps one plain line in the owner's language as its error (“Nothing was done: everything
+on this card was answered or changed since. Ask {assistant} to go through them again.”). Why each was left isn't kept,
+and the assistant isn't woken: the approval engine keeps only a failed command's message and wakes no one, so the owner
+asks the assistant again. After a commit that used something the assistant is woken in the card's
+thread (`answerAfterApproval`) with
+what was used and what was left and why; when it can't be woken the owner reads a line in their language instead.
+Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
+(`finance.bankAnswerSame`), a payment paired with an invoice (`finance.bankPayItem`) and booking stay the owner's own.
+
+**Ask {assistant} to help.** At the top of To do, while something waits and the box speaks session minor 111
+(`FINANCE_ASSISTANT_HELP_MINOR`), a card offers *Ask {assistant} to help* (`AskAssistantTodo.tsx`). It starts a thread
+in the owner's Chat with the first message in their own words (“Can you go through my To do in Finance with me? Ask me
+about a few things at a time.”) and opens it; the owner's message makes it their own Finance turn.
 
 `finance_set_fields` never changes a field the owner set themselves, and each value names one of the dossier's own
 documents and the words there, which must be on its page. A new currency converts the amounts it doesn't give again to
@@ -3586,7 +3822,7 @@ answers ok without a `changeId` and records nothing for Home's Done recently or 
 keeps the chat's title (`mcp/tools.ts`).
 
 **Finance turns.** A turn with what Finance gave back in view runs only Finance's short list (`FINANCE_TURN_TOOL_NAMES`
-in `packages/core/src/contracts/runner-finance.ts`): the 17 Finance tools, `post_message`, `reply_in_thread` and
+in `packages/core/src/contracts/runner-finance.ts`): the 22 Finance tools, `post_message`, `reply_in_thread` and
 `post_card` in its own conversation (the owner's private Chat), `read_conversation`, `search`, and `report_done`,
 `report_change` and `set_chat_title`, which record nothing there. The server checks it in `callTool` (`mcp/server.ts`,
 `mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call,
@@ -3698,7 +3934,8 @@ template on the card and taking `formKind`, `vatFiling`, `vatSchemes` and `vatCa
 after another draft appeared goes stale); adds or renames accounts (`askAccounts` checks `rolesFor`, type, form and
 release gate, and binds `freedAnswerDrafts` and `leftBehindBalances` in card facts); adds or changes a bank account;
 closes or reopens a month. Every one is a card. Turning Finance on or off, the chart template, addresses, trade and
-former names, account roles, quick answers (`finance.bankAnswer`), mail folders and imports stay the owner's own, in
+former names, account roles, quick answers (`finance.bankAnswer`, but for the card of answers above), mail folders
+and imports stay the owner's own, in
 Settings → Finance. The session's settings map keeps every Finance op at `NONE` for the assistant; its settings skill
 points to `finance_settings` instead. `finance_report` (`vat`) carries `vatFiling`, `vatScheme` (for the requested
 period) and `note` when a period or business uses `kor`, `exempt`, `unity`, `mixed` or `vatCashScheme`.
@@ -3728,9 +3965,15 @@ be long go through an export stream.
 ## The web app
 
 The owner of a box that speaks Finance (`financeAvailable`) has Settings → Finance, under This Whombat. It holds the
-switch, a note when the disk isn't encrypted, the businesses, their accounts and bank accounts, the mailboxes Finance
-reads (with the messages that left a folder before they could be read, until the owner marks them dealt with) and
-each business's months, closed and reopened with a reason, a fiscal year at a time. A business's accounts row names
+switch, a note when the disk isn't encrypted, a *Guided setup* link while setup steps are open, the businesses, their
+bank accounts (and bank link where piloted), where invoices arrive (the mailboxes Finance reads, defaulting `activeFrom`
+to the earliest business `startDate`, with the messages that left a folder before they could be read until marked dealt
+with), opt-in AI reading, and one closed *For your accountant* section folding accountant imports (`xaf`, `opening_csv`,
+`reference_vat_csv`, `payroll_csv`), *Accounts* (chart and account roles) and *Months* (closed and reopened with a
+reason, a fiscal year at a time), and from minor 107 *What Whombat does by itself* (`BankRulesSection.tsx`): each
+rule with its party, answer, business, direction, how many payments it booked and when last, and *Stop* (a stopped
+one says since when), with *See what your rules booked*, shown whenever the rules booked something (the first page of
+`finance.bankRuleBooked`, the list's own read), opening the list with *Undo*. A business's accounts row names
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`
@@ -3758,24 +4001,59 @@ address, and an older box always shows them.
 
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place
 (`FinanceScreen`, `FinanceHeader`) with a title, one business picker, *Add* and five tabs, each at `/finance/<tab>`
-(`FINANCE_TABS`): Overview, To do, Documents, Bank and Reports. The picker offers all businesses together except on
+(`FINANCE_TABS`): Overview, To do, Documents, Bank and Reports, plus `/finance/setup` (`GuidedStart.tsx`, shown
+automatically when Finance has no business yet and reachable via a quiet *Set up* tab while any setup step is open).
+Guided start walks the owner through four steps (*Your business*, *Where invoices arrive*, *Your bank*, *Your
+accountant*) with `done`/`now`/`later` states, asking up to which day the accountant finished everything (starting the
+books on the next day, defaulting to 1 January when unknown), folding extra tax fields under *More tax settings*,
+offering *I’ll ask my accountant* on VAT while the accountant keeps the books (which puts the VAT question in the
+accountant email; choosing *Me* takes it away and goes back to filing returns), the VAT choices pressed the way the
+form's other choices are, showing Dutch CAMT.053 bank download guides and a copyable accountant email for starting
+figures opening on the start date (and the VAT returns already filed since then, unless the business files none
+under the KOR or wholly exempt, `filesVatReturns`), with *Import* on the export (auditfile) when the books start on the fiscal year's
+first day and, when they start later in the year, the email asking only for the starting figures as a CSV and the
+button (*Import your starting figures*) on the starting figures CSV (`openingImportKind`; To do's opening-balance row
+does the same). A business whose official
+books the owner keeps (*Me*, `officialFiler: whombat`) gets *Your starting figures* as step 4, from the program the
+books were kept in so far, and no accountant email (in To do's setup rows neither); before the first business is saved,
+step 4's folded header follows step 1's choice. The steps read To do's setup facts
+of every business themselves (`useGuidedStart`, not the header's business), and show only once those are in. The end
+card says how many things already wait in To do, else how many documents Whombat is still reading (`counts.reading`
+only), else that it is ready for the first invoices. The picker offers all businesses together except on
 Reports and Import, which always show one business (the address's, else the list's first, which the box orders by short name, given to them as
-`admin`); “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
+`admin`), and is hidden on `/finance/setup`, which its tab and the phone's *More* menu open without the page's business
+(`keptSearch`); “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
 tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
-header sends the files and says how it went; either cleans every photo first, `financeFileSource`), a
-bank statement and something else to import, both on Import
-(`/finance/import`, a page without a tab). To do's tab shows the box's count of what waits for the business shown.
+header sends the files and says how it went; either cleans every photo first, `financeFileSource`) and a bank
+statement on Import (`/finance/import`, a page without a tab); accountant imports open from Settings → Finance → *For
+your accountant*, the guided start or To do's setup rows. To do's tab counts what the owner sees in To do for the business shown,
+each once (`todoCountsShown` in `@whombat/client/finance/review`): the box's rows, plus each card that stands for rows
+the box leaves out of its counts (a supplier's card still waiting for its first choice, a “Which business?” group from
+minor 99, a setup fact, a business's documents from before its books, a bank link that needs the owner, a year end);
+the Overview's bar shows the same number. The Finance Inbox items stay one per business and reason.
 The old tabs' addresses still open what took their place (`financeAlias`): `/finance/questions?…` is To do with the
 same search and `/finance/journal?…` is Reports' All bookings (`report=bookings`); `financeQuestionsHref` is
 `financeTodoHref`'s other name.
 
-- **Overview** (`Overview.tsx`): one bar of what waits in To do, by group, with *Start* (or a calm “Nothing waits for
-  you.”), and the documents still being read; then a card per business (only the one chosen in the header) with four
-  tiles from `finance.overview`: in the bank (the latest statements' balances, or the books' without one, and what a
-  missing statement leaves unexplained; from minor 93 how many accounts have no statement yet, and when none has one,
-  no amount but “No statements yet · Import”, leading to Import's bank statements for the business), the result this fiscal year beside last year's (with `beforeCorporateTax` and
-  `waitingPayments` notes from minor 40), this period's VAT to pay or
-  claim back with its due day, lines to decide, and incoming-payment notes (not for books outside euros; at minor 61+
+- **Overview** (`Overview.tsx`, `MoneyPicture.tsx`, `PeriodReadiness.tsx`): one bar of what waits in To do, by group,
+  with *Start*, which walks To do one card at a time (`/finance/todo/review`, below), or a calm “Nothing waits for you.”, and the documents still being read; then the three-part money
+  picture row (*Yours to spend*, *Keep aside*, *Coming in*, computed via `@whombat/core/finance/money-picture.ts` across
+  all businesses in the primary currency or the chosen business; *Yours to spend* counts only statements' balances, never
+  `fromBooks`, and adds up each business whose bank balance is known less its own *Keep aside* and bills due soon, naming
+  beside the figure the businesses left out (`notCounted`) and the accounts without statements (`accountsNotCounted`)
+  with *Add statements* where an account lacks statements (none for a business without a bank account or with only
+  foreign ones; none having an account in the currency, it says “No euro balance” with the foreign balances, as one
+  business does); *Why?* unfolds the arithmetic of what the figure counts and describes only the businesses in it
+  (`spendableFrom`: their VAT to claim back, bills due later and caveats), saying of each business left out only why;
+  an old balance, past 7 days, puts its day right beside the figure, rounded down to whole euros; rough tax estimate
+  labels and *Coming in* opening Open invoices); then a card per business (only the one
+  chosen in the header) headed by *Complete up to `{day}`* (or a one-line blocker) and four clean one-line tiles from
+  `finance.overview` (moving long small-print caveats behind card *Why?*, which repeats nothing a tile says and puts
+  each as a whole sentence naming its figure, without an accountant where the owner keeps the books): in the bank
+  (the latest statements' balances, naming the books' part (“€5,000 from the books”) when an account no statement
+  covers adds one, also under a difference nobody explained, or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
+  yet · Import” when none has one), the result this fiscal year beside last year's, this period's VAT to pay or
+  claim back with its due day and lines to decide (not for books outside euros; at minor 61+
   `kor` and `exempt` periods show the VAT tile with `scheme`, replacing the due date with a KOR/exempt or incidental
   return note and the €20,000 KOR turnover reminder (wherever the period holds a KOR day, `rangeIncludesKor`), while
   sessions below 61 omit the tile for `kor`/`exempt`; when such a period deducts input VAT (`vat.inputVat`, its 5b, sent only for such a period, not 0)
@@ -3787,31 +4065,50 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   reverses; a business set up ahead shows the period its books open with,
   and a range wholly before the books has no scheme and no due date; a period is `changed` when it holds standard days
   and KOR/exempt days, and has a due date only when it holds a standard day in the books; incidental VAT keeps its sign and the cash-scheme and incoming-VAT notes stay hidden in pure KOR/exempt
-  periods; `unity` shows without due date, and `vatCashScheme` or `mixed` add their labels),
-  and what is owed both ways (noting how many sales invoices are past due from `FINANCE_DEADLINES_MINOR`). Each tile
+  periods; `unity` shows without due date),
+  and what is owed both ways (noting how many sales invoices are past due inline). Each tile
   opens Bank or the report behind it. From minor 72, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
-  as money that isn't the owner's to spend, with *Assessments* to enter the provisional ones. From
+  as money that isn't the owner's to spend, with *Tax bills* to enter the provisional ones and showing any rough tax
+  estimate plainly. From minor 109, when an open VAT return is due within 30 days, a compact *Ready for your accountant*
+  checklist (*Ready to file* where the owner files from these books) with a visible *Download package* button sits under
+  *Keep aside* (a yearly return's package is its calendar year, `vatYear`; a monthly return's is its quarter, and the
+  button names those days); its title, and its VAT lines to decide and VAT guesses, open the period's VAT return. Its payments line
+  names the payments set aside on suspense (“wait for your accountant”, or, as a warning that holds *Ready* up, “wait
+  until you decide” where no accountant files) instead of “Every payment explained”, with *See them* opening the
+  period's accountant's list on the period's own days, and a line names the documents still asking “Which business?”
+  with *Open To do* on them, in place of “No documents waiting” when none of the business's own wait. Where the owner
+  files from these books, the checklist leaves out the comparison with an accountant's figures while none were imported
+  and none differ, and its VAT guesses are for the owner to check. The strip's blocker follows *Not complete yet* after a
+  “·”, and the VAT tile's lines to decide and the next date's day follow theirs: each on a line of its own, without the
+  dot, at phone width. From
   `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
   closed month and who files. Below the cards is
-  where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
-  these books sit next to the accountant's.
-- **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
+  *Where invoices arrive* (the mailboxes Finance reads), with any messages a mailbox lost before they were read, and last the quiet line that
+  these books sit next to the accountant's (that Whombat keeps them for the owner, where the owner files every business
+  shown from these books).
+- **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, answers in `todoAnswers.tsx`, live copy from
+  `lookWords.ts`): *One at a time* at its top opens the walk (below). Each row has one main button, its likeliest answer,
+  and ⋯ with the rest (`rowButtons` in `todoModel.ts`): a payment booked with its invoice, the answer
+  its own words make sure of, the suggested supplier or rate, *Book*; the business Whombat thinks likely, else one
+  *Choose…* listing every business; on a payment nothing fits “What was this for?” (the quick answer) before *Pays
+  invoice {number}*, but a payment waiting for its invoice keeps *Add the invoice*; *Open* before an answer that only
+  puts something aside. Each ⋯ is named after its row (“More answers for {row}”, `moreLabel`) and works as the app's
+  menus do: opening it moves focus to its first answer, the arrow keys, Home and End move between answers, and Escape
+  or Tab close it with focus back on ⋯; it also closes on a choice or a press outside it. At phone width the main
+  button fills the row beside a 44 px ⋯. The answers below are the
+  ones a row holds, main button and menu together. At minor 39+
   renders any business setup `strips` above the list (Step 1 confirms legal form, VAT filing and cadence with nothing
-  preselected; Step 2 sets or skips missing `stripRolesFor` accounts one save per role, prefilling exact template
-  matches once when each role first loads, removing an account picked in one row from the other rows' choices, reserving
-  generated `add_new` codes across rows while keeping a chosen `add_new` code across refreshes if it is still free
-  (otherwise clearing invalid selections to blank without auto-picking another account until the owner chooses again),
-  noting on an eenmanszaak when a private role is on the strip that private accounts run on until the
-  accountant closes them into equity and naming any `0700` balance, or noting roles come with the next update while
-  gated) and a held-drafts warning above *Book all*
+  preselected and notes that standard categories are set up automatically; Step 2 shows no account-role dropdowns for
+  the owner — when any standard roles are still missing it offers one *Use standard categories* button powered by
+  `planDefaultRoles` or notes roles come with the next update while gated, leaving role editing in Settings → Finance →
+  *For your accountant* → *Accounts*, and naming any non-zero `0700` balance on an eenmanszaak) and a held-drafts warning above *Book all*
   when `vat_unconfirmed` holds drafts; then everything that waits, one row per
   subject, in three sections each read from `finance.todo` with its group a page at a time (*Show {n} more*) and hidden
   when empty: *Ready to book* (each with *Book*, and *Book all*, which sends `bookAll: { pressId }` from session minor
   36 with one press id per press, passes over any draft refused with `needs_look` showing its reason on that row, and
   stops at any other refusal such as `look_timeout` or `draft_outdated`, saying how many were booked, which stopped and
-  why), *Questions for you* (the business as a button per business, the suggested one outlined, or a *Choose…* menu
-  past three, then *Private* on a box at session minor 34 and *Not an invoice* (`dossiersAct` `not_invoice`); a possible
+  why), *Questions for you* (the businesses, the suggested one as the main button or else in one *Choose…*, then *Private, not for a business* on a box at session minor 34, sent at the version the row showed when To do carries it (from minor 108), and *Not an invoice* (`dossiersAct` `not_invoice`); a possible
   copy, whose line says only what the two share (the same
   number and amount and day, or what differs when the amount or the day doesn't match; once their numbers or suppliers,
   compared by name, differ, or a numberless pair's amount or day, only that it may be a copy, `copyModel.ts`) and which
@@ -3819,12 +4116,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   one still waiting, while the other one is live: *Open*, to correct the number);
   fields to confirm; a payment not booked yet, whose line asks what it was for while no invoice fits it — offering *Pays
   an invoice* first from session minor 37 when `canPaysItem` is true, sending `expectedDraft: null` on *Make a booking*
-  from minor 36, or *Own transfer* via `finance.bankAnswer` from minor 39, ordered first on `own_account_transfer`,
+  from minor 36, or *Between my own accounts* via `finance.bankAnswer` from minor 39, ordered first on `own_account_transfer`,
   after *Not to book* on `transfer_already_booked`, and hidden on `other_business_account` or `missing_transit_role`,
   or *Not to book*, showing any `settled_reference`, `batch_line` or own-transfer note, plus *Quick answer…* (opening
-  `BankAnswerModal.tsx`) and direct *For my accountant* / *Decide later* from minor 40) and *Needs a look* (*Open*, plus
+  `BankAnswerModal.tsx`) and direct *To sort out with my accountant* / *Decide later* from minor 40) and *Needs a look* (*Open*, plus
   *Pays an invoice* first on a replaceable fallback draft from minor 37, *Book* for non-refusal `look` drafts, *Quick
-  answer…* / *Own transfer* on unedited `fallback` drafts, *For my accountant* / *Decide later* on `paid_by_other`
+  answer…* / *Between my own accounts* on unedited `fallback` drafts, *To sort out with my accountant* / *Decide later* on `paid_by_other`
   questions, *Not an invoice* before *Open* on a document's `check_fields` or `unreadable` question, a link to the strip or Settings on `vat_unconfirmed` rows,
   `overpayment_suspense` words on overpayment drafts, *Not to book* for `before_start` lines, unpaid sales invoices past
   their due date (`overdue_invoice`, linking to the document or Open invoices), and tax, KVK and handover reminders
@@ -3849,29 +4146,63 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `?admin=<id|staging>&reason=…` or `?admin=<id>&only=bank|overdue|deadlines`: only matching rows show, with *Show everything*.
   From minor 74, when a business or *Private* in a “Which business?” row comes back with `sameSupplier`, the row's place
   asks “Do the same for the other 11 invoices from {supplier}?” with *Yes, all 11* and *No* (`SameSupplierOffer.tsx`,
-  the count the box's): *Yes* sends the box's offer back once to `finance.dossiersSameSupplier` and says how many it
+  the count the box's; *Private* only when the offer carries the invoices' versions): *Yes* sends the box's offer back
+  once, with those versions, to `finance.dossiersSameSupplier` and says how many it
   did, or asks again with the box's `next` offer for what still waits, under “Done for 3 invoices.”, or, when none was
-  done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
+  done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”, or, when it
+  left them all because they changed since and the box offers them again, under “Nothing was done: they changed after
+  you looked. Asked again as they are now.” (the phone's next card says the same in its line, with no count); a refusal
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
-  From minor 100 a bank row's `sureAnswer` is its first button, named by its tax and short period (“VAT · Q2 2026”,
-  “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* beside it (a dividend tax answer for the
-  accountant takes the plain *For my accountant*'s place), and an answer from the row or from *Quick answer…* that comes
+  From minor 100 a bank row's `sureAnswer` is its main button, named by its tax and short period (“VAT · Q2 2026”,
+  “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* under ⋯ (a dividend tax answer for the
+  accountant takes the plain *To sort out with my accountant*'s place), and an answer from the row or from *Quick answer…* that comes
   back with `sameWay` asks in the row's place “Answer the other 4 from {party} the same way?” with *Yes, all 4* and *No*
   (`SameWayOffer.tsx`): *Yes* sends the offer back once to `finance.bankAnswerSame`, asks again with the box's `next`
   offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.
-  Without such a filter, the top of To do reads, in this order: a bank link that needs the owner (`BankLink.tsx`); from
-  minor 93 *Missing from the books* (`TodoTop.tsx`, To do's `setup`), one row per fact with, in this order, its import
-  as the one action (bank statements, the accountant's audit file for the year before the books, the earlier returns
-  as filed), from minor 97 *Later* (`later: true`; a toast names the day Whombat asks again) and, as the quiet button, a
+  From minor 107 (`PaymentGroups.tsx`, the words in `paymentRulesModel.ts`) each of To do's `paymentGroups` is a card,
+  in the folded section *Payments that belong together*,
+  titled “Voorbeeld Telecom B.V. · 11 payments · €840.00 · Jan–Nov” (a card payment's group by its shop and place),
+  with its business, its hint and its newest three payments (a card payment as “card · 10:42”); *Show all* lists them
+  all with a tick each, and the owner unticks the ones that differ (the card's line says “Untick the ones that are
+  different.” only while those ticks show). The party's last answer or rule is its one-press button when it needs
+  nothing more (`groupOneTap`, `oneTapBody`, shared with the phone in `@whombat/client/finance/payments` with the
+  menu's order and a group's party and months), and *Something else…* (*What were these for?* without one) opens
+  the answer dialog for the newest payment still ticked, its menu starting with that answer; either sends
+  `finance.bankAnswerGroup` with the ticked payments. The payments it couldn't answer stay named with why above the
+  groups until *Close*. “Also for new payments from {party}” (`RememberRule.tsx`), off at first, sits on each group of money
+  out and under the answer dialog's list (hidden while a money-in answer is open); ticked, the answer is kept as a rule and a
+  toast says so (*Decide later* can't be one: it is answered, and the toast says new payments still ask). Below the section two quiet lines: “Your rules booked 3 payments since 11 Nov · See them” (the last 30 days) opens everything the
+  rules booked, newest first a page at a time (the dialog says so), with *Undo* on each while its month is open
+  (`RuleBookedModal`, also Settings' *See what they booked*), and “1 payment waits for its invoice”. A waiting payment's row
+  adds what Whombat knows (`paymentRowWords`): the card's shop, place and moment, the last answer or why its rule
+  waits, and “Probably a {supplier} invoice”; from its two weeks “No invoice from {supplier} for this payment yet” with
+  *Add the invoice* as its main button and, under ⋯, *There is no invoice* (the answer dialog with the cost answer
+  first) and *To sort out with my accountant*. The group's hint, the booked list and the rules list name a category as every owner
+  screen does (`useAccountLabel`). The
+  Bank tab names a card payment by its shop with its moment below and shows the same hints. In the answer dialog *A
+  customer paid (the invoice isn't in Whombat)* opens a VAT pick, 21 %, 9 %, 0 % or *I don't know* (`MoneyInPick.tsx`),
+  and *A refund from a supplier* the cost category pick.
+  Without such a filter, To do reads in this order: what can't wait, open (a bank link that needs the owner,
+  `BankLink.tsx`; from minor 93 a business's next VAT return due within 14 days of today or overdue, `vatUrgent`); one
+  line of what comes up (“3 things to set up · Q4 return due 31 Jan, 9 things before it”), each part a button that
+  opens its rows; *Ready to book*; the grouped work, each section folded to its heading and a count in words (“3
+  suppliers · 27 invoices”) and opened with it, showing its first five cards and “Show all {n}” (`TodoFold`); which
+  sections and parts of the line are open is kept per box in this browser's storage
+  (`whombat:finance-todo-open:<box>`, quietly lost where storage is blocked), and the return's part stays open while
+  its period's filter is on; then the year end; then *Questions for you* and *Needs a look*. Behind the line's setup
+  part, from minor 93, *Missing from the books* (`TodoTop.tsx`, To do's `setup`) lists one row per fact with, in this order, its import
+  as the one action (bank statements, the accountant's export opening on the business's start date with a copyable
+  accountant email toggle, the earlier returns as filed also with the email toggle), from minor 97 *Later* (`later: true`; a toast names the day Whombat asks again) and, as the quiet button, a
   way to leave it out for good that says what it means (*Not needed*, *No, it started then* for the opening balance,
   *None were filed* for earlier returns), both sent as `finance.setupDismiss`; a `statements_stop` row whose period still
-  runs (`periodEnded: false`) asks for newer statements without naming the period's end; then each
-  business's next VAT return (`vatLines`: its period and due day, the business named when To do shows more than one,
+  runs (`periodEnded: false`) asks for newer statements without naming the period's end; behind its return part (or
+  on top when due soon) each business's next VAT return (`vatLines`: its period and due day, the business named when To do shows more than one,
   and how many documents, bank lines and other items come before it) with *Only what Q4 needs*, which sets
   `?admin=<business>&needs=<period>` and sends `period`, and *Show everything* to go back (choosing another business,
-  or all, in the picker goes back too); then the other parts' cards
-  (`TodoCards`, `TODO_CARDS` in `TodoTab.tsx`: suppliers' cards, then those of a group of businesses, each deciding
-  whether it shows beside a filter and rendering nothing when it has nothing to say); then from minor 44 a *Year end*
+  or all, in the picker goes back too); the grouped work is the other parts' sections
+  (`TodoCards`, `TODO_CARDS` in `TodoTab.tsx`: suppliers' cards, then those of a group of businesses, from minor 107 the
+  payment groups, then the receipts, then the documents from before the books, each folding itself with `TodoFold`,
+  deciding whether it shows beside a filter and rendering nothing when it has nothing to say); from minor 44 the *Year end*
   section (`YearEndTodo.tsx`) listing To do's `yearEnd` rows: the year, the business and how many questions are
   answered, with *Open* leading to Reports → For your accountant for that fiscal year. A row whose payments wait under
   it says so (“its payment is here too”); a booked invoice's or receipt's row names its one payment itself, and with a
@@ -3881,32 +4212,67 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   From minor 90, without an Inbox item's filter, the *Suppliers* card (`SupplierCards.tsx`) shows each of To do's
   `supplierCards` (beside *Only what Q4 needs*, those the box sends for that period): the
   supplier, how many invoices, “What is this for?”, the plain choices as toggle buttons, *Something else…* (an account
-  picker of the chart's cost and asset accounts without a role, open from the card's `firstDay` to its `lastDay`,
-  core's `supplierAccountOpen`) and *Let my accountant decide*, with the suggestion
-  selected and marked as chosen in another business; under them what the choice does (“24 invoices get 4220 Software en
-  abonnementen”) and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how
-  many invoices were drafted again and how many are ready, or “Choice saved.” when none were (another choice on the
-  same account). After it the card shows the choice with *Change* until something is booked with it. From minor 99 the
-  card's line says how many payments wait under it (“3 payments wait for these”). The tab and the overview's bar count
-  each card still waiting as one choice (`withSupplierCards`).
+  picker of the chart's cost and asset accounts without a role, by name, open from the card's `firstDay` to its
+  `lastDay`, core's `supplierAccountOpen`) and *To sort out with my accountant* (*Decide later* where no accountant
+  keeps the business's books, as its payments say, with the guessed VAT the owner's to check), with the suggestion selected and where it
+  comes from; under them what the choice does in categories (“24 invoices go under Software.”, never an account code)
+  and *Use this*, which sends the choice with the one the card showed as `expected`; the toast says how many are ready
+  to book and how many need a look, or “Choice saved.” when none were drafted again (another choice on the same
+  account). From minor 99 the card's line says how many payments wait under it (“3 payments wait for these”). From
+  minor 108 a card with a suggestion is one line (“Phone and internet?”, where it comes from, *Use* and *Something
+  else*, which opens the choices), a chosen card is one quiet line naming the choice with *Change* until something is
+  booked with it, the choices add *Private, not for a business* (its line says Whombat also leaves the supplier's next
+  invoices alone when they don't name one of the businesses, and a card that suggests it stays open, never folded; it
+  starts selected only when the owner chose it in another business, `supplierAdvice`, never on a guess from Whombat's
+  list, which starts nothing selected and shows no reason line), and the opened suppliers' section starts with “4 suggestions ready” and *Check and use all*: a list
+  of the suggested cards (not *Something else…* or *Private*), ticked, whose *Use 4 suggestions* sends them to
+  `finance.supplierChoices` and names any that refused. Before 108 the card shows the choice with *Change* the same way
+  but in full. The tab and the overview's bar count each card still waiting as one choice (`todoCountsShown`).
   From minor 91, with no filter or only “Which business?” (not beside *Only what Q4 needs*), a card per
   `businessGroups` group follows
   (`BusinessGroups.tsx`, `whichBusinessModel.ts`): “23 invoices are addressed to Sam de Vries, not to a business” with
   its suppliers, or “Example Webshop B.V. · 12 invoices”; three invoices that open to all with ticks (*Leave some out*),
   a line on what *Private* does there, and a button per business (the one whose account paid most first, highlighted,
-  with how many it paid) and *Private*. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
+  with how many it paid) and *Private*. From minor 108 the box's reasons (`why`) replace the paid count: a line per
+  reason under the business or *Private* it speaks for (“12 paid from Example Trading’s account”), and the likely
+  answer outlined and first. A tap sends the ticked ones at their versions to `finance.dossiersAnswerGroup`;
   a toast says how many it did and how many had changed, and a refusal shows in the card. From minor 99 the tab and the
-  overview's bar count each group as one choice (`withBusinessGroups`), as the box leaves its questions out of its
+  overview's bar count each group as one choice (`todoCountsShown`), as the box leaves its questions out of its
   counts and its list.
+  From minor 108, beside everything or the choices without a narrowing filter, a folded section *How were they paid?* follows the groups,
+  a card per `receiptGroups` group (`ReceiptGroups.tsx`): “4 receipts · How were they paid?” for its business, the first three receipts with shop, day
+  and amount (*Show all*, ticks to leave some out), a note on fuel receipts' VAT, and *Business card*, *My own money*
+  and *Cash*, which send the ticked receipts with their item and open amount to `finance.itemAnswers`; a toast says how
+  many were answered and how many changed. The tab and the overview's bar count each card as one choice
+  (`todoCountsShown`). A receipt's own row offers *Business card* first and, when the owner said how it was paid, that
+  answer first with a line saying so.
   From minor 94, without a filter, *Before your books start* (`BeforeStartTodo.tsx`) shows each of To do's
-  `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at
-  (`withBeforeStart`), as the box leaves its documents out of its counts.
+  `beforeStart` groups with *Set aside*; the tab and the overview's bar count each group as one thing to look at, as
+  the box leaves its documents out of its counts.
   From minor 95 (`FINANCE_AI_SHARED_MAIL_MINOR`), To do shows a calm dismissable hint once per business (and once for
   unrouted staging while any business the document can be for has AI reading off: one stopped before its known day
   doesn't count, while an undated document keeps the stopped ones, as consent does) under the first `unreadable`
   (`needs_review`) or
   `check_fields` row whose business has AI reading off, linking to Settings → Finance and keeping dismissals in
   `localStorage`.
+- **To do one card at a time** (`/finance/todo/review`, `TodoReview.tsx`; the order and the walk are the pure rules of
+  `@whombat/client/finance/review`): under To do's tab, with the business picker. It reads up to 200 rows of each
+  section and To do's first-page cards, and walks them in this order (`reviewOrder`): what is ready as one *Book all*
+  card when two or more are (each *Book all* a round of its own, so rows that become ready after it make a new card),
+  then the cards that clear the most rows (a supplier's card its documents and their payments, a group its
+  questions), then for each business's next return, due soonest first, its setup facts and the rows dated in its
+  period, then the rest, questions before what needs a look, oldest first, undated last. Rows only a later statement
+  or document settles (an unpaid sales invoice, one waiting to arrive) stay out. A card is drawn as To do draws it (a
+  supplier's card, a group's card, the documents before the books, a setup fact), a row as one card with its title,
+  amount and line, its main answer and at most two likely others as big buttons and the rest under *More answers*
+  (`reviewButtons`; the answers that only put something aside always go there); answers are the list's own (`todoAnswers.tsx`),
+  and an offer for the same supplier or party shows before the next card. On top, “{i} of about {n} · about {m}
+  minutes left” with a bar (`reviewProgress`: unread rows count in n, a payment group's card once and its payments not
+  again, fixed seconds per kind of card make m) and
+  *Back to the list*; below, *Back* (the last skipped card) and *Skip*. The lists are read again after each answer
+  (`reviewStep`): a card answered elsewhere leaves, a new one joins at the end. At the end “All done for now” lists what
+  is left for later (`reviewLater`: skipped cards with *Go through the skipped ones*, unpaid invoices, documents to
+  arrive, documents still being read).
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
@@ -3923,14 +4289,22 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   with *Private, not for a business* last, the `private` action; from minor 74 the same offer as To do's takes its place
   once the answer carries `sameSupplier`). From minor 91 the choice says the payment (`paidFrom`: “Paid from
   {business}’s account on {day}.”) with that business first among the choices, and for a conflict which business each
-  of the buyer's name, VAT id and KVK number points to (`buyerPointers`); *Private* is offered beside Whombat's own
+  of the buyer's name, VAT id and KVK number points to (`buyerPointers`). From minor 108 each choice has the box's
+  reasons under it (`businessReasons`, “Its 24 earlier invoices went to Example Trading”), the likely one outlined and
+  first, and the paid line goes when a reason says it; *Private* is offered beside Whombat's own
   draft too, and when choosing another business for an invoice in one (“It leaves {business} and stays out of the
-  books.”). Then *What gets booked*:
-  who made the draft and when, whether its month is open, each line by its account's name and the open item last as
-  “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or why there is no draft (a
-  document to check has *Looks right*). Under it a payment the box found for the document (`payment`): “Already paid
+  books.”); wherever it marks the supplier (`privateMarksSupplier`: a supplier the box read, on what the owner buys) it
+  also says that Whombat leaves the supplier's next invoices alone, as To do's ⋯ and the phone's card do, and so does
+  the page's notice once it is private (elsewhere the notice only says it is private). Then *How
+  Whombat books this*:
+  who made the suggestion and when, whether its month is open, each line by its category's plain name (Plain words,
+  below) and the open item last as “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or
+  why there is none. The page asks one thing at a time: while the business is still to choose, the card only says that
+  Whombat suggests how to book it once the business is chosen, with no *Looks right*; another document to check has
+  *Looks right*. Under it a payment the box found for the document (`payment`): “Already paid
   on …”, from or into which IBAN, matched when approved or booked after it. Then the checks as chips (totals, VAT per
-  rate, dates, nothing missing; another only when it fails), the fields with where each was read, and the business. A
+  rate, dates, nothing missing; another only when it fails); before there is a booking they stand under “Read from the
+  invoice” (or the receipt) with neutral dots, as facts read from the document rather than a booking's pass, the fields with where each was read, and the business. A
   copy shows no business and no business question: it says what the copy question says while that is open, else that it
   is kept as a copy, with a link to the other one, and its ⋯ offers *Not a duplicate* and *Reopen* only where the box
   takes them (`copyModel.ts`), and when the other one can't be loaded, leaving it to the box. It says why a file couldn't
@@ -3941,7 +4315,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   credit note that came in after its VAT period says when it arrived and the day it is booked on (its invoice date
   when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
   it asks the day first (`DossierArrival.tsx`, mounted afresh per document; empty, with a line saying so, when nothing
-  says the day), and To do's line for its draft says “Say when it arrived” and opens the page. From minor 96, while
+  says the day), and To do's line for its draft says “Say when it arrived” and opens the page. While it asks, that
+  question stands above *How Whombat books this*, a line says “Booking waits until you say when it arrived.”, there is
+  no *Approve and book*, and the check that nothing is missing reads “Say when it arrived” (`checkChips`). From minor 96, while
   Finance still looks up when a mail came in, the page says so and asks nothing, and To do's line says it. Either way
   the draft's *Approve and book* isn't offered while approval would refuse it (`refuses`). *Same as another…*, under ⋯, lists the business's
   documents (every business's while it waits in staging), searched on the box and read a page at a time. While its copy
@@ -3960,7 +4336,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   supplier's VAT line of that base stays or goes to `review`. Where the draft books no input VAT (`draftBooksNoInputVat`:
   a credit note as its credited invoice is booked, `creditedBooking` on the proposal from minor 61; any other draft by
   the scheme on its own day, as edited in the form), a non-deductible VAT cost line takes the input VAT's place, in
-  *Choose VAT* and the form alike. *Change* opens the draft's form (`EditDraft.tsx`): its day,
+  *Choose VAT* and the form alike. *Change* opens the plain form for a simple booking (Plain words, below);
+  *Edit the booking lines* there, and *Change* on any other booking, opens the draft's form (`EditDraft.tsx`): its day,
   words and lines, each line's account, debit or credit and VAT, lines added and taken out. Each receivables or payables
   line with an open item shows it read-only (“Pays invoice … of …” or “Its invoice isn’t in the books yet”), and moving
   the line to any other account hides the label and drops `itemRef` (`rowLine`). A line Whombat parked on
@@ -3979,22 +4356,45 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   the draft. The booking says whether its month
   is open or closed by the business's fiscal year. From minor 62 a receipt's page has *Type receipt* while it isn't
   booked and has no draft of the owner's or the assistant's.
+- **Plain words**: the owner's screens speak to someone who isn't a bookkeeper (the glossary in
+  `docs/design-handoff/finance/NOTES.md`): *suggestion* for a draft, *category* for a ledger account, *How VAT is
+  counted*, *To sort out with your accountant* for suspense, *Leave out of the books*, *VAT shifted to you*. Reports'
+  accountant views, the chart in Settings, the Journal and exports keep the bookkeeper's terms. An account shows by
+  name only (`accountNames.ts`): a standard template account, or one playing a role, by its plain name in the page's
+  language (`fin.cat.*`), a bank account, a current account with someone else and an account the owner or accountant
+  named by its own name. To do's rows, the document page, the booking's form, supplier cards, the bank answers,
+  payment groups, the rules list, Reports' *Profit and loss* (a *Category* column, no number column), the VAT return's
+  notes, Settings' bank accounts and the bank account dialog name accounts this way (`useAccountLabel`); that dialog
+  asks which category the account books to only with numbers on, or when the business has no bank category to take by
+  itself (then with none chosen until the owner picks one), and its *Save* waits until there is one to send. A difference with the accountant in To do names its category, or its line on the VAT return by that line's
+  name (“Sales at 21 % · Turnover”), with the account or box number only while *Show account numbers* is on
+  (`differenceWhat`). Settings → Finance's *Show account numbers* (off by default, kept in this
+  browser only, in `localStorage` behind try/catch) shows the code and the chart's own name everywhere instead; the
+  accountant's views always do. A simple purchase or sale (`readPlainDraft` in `plainDraft.ts`: one category line, its
+  VAT and its open item, in the books' own currency, not a payment, on a day with VAT returns and no question about
+  the VAT scheme) opens *Change* in a plain form (`PlainDraftForm.tsx`): the category by name, how VAT is counted
+  (21 %, 9 %, 0 %, no VAT, VAT shifted to you on a purchase), the date and the amount with VAT. Changing only the
+  category moves the line and keeps every amount; another VAT choice or amount books the lines again as Whombat drafts
+  an invoice (`plainDraftLines`: the VAT split off the amount with VAT, or under reverse charge the VAT due and to
+  claim back beside the cost, by the supplier's country), saved through `proposalsUpdate` against the version shown.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
   lines add up and nothing is missing before it; a gap says how much is missing, from which day. Each card shows the
   latest statement the box chose for its account (`latest`); when which statement of the last day ends last can't be
   told, the card says so instead of a balance, and when the statement before it can't be told, it says a missing
   statement isn't checked. The lines are those not booked yet, under *Payments not booked yet*, a page at a time with
   *Show more*; the counts (on each card, “{n} not booked yet”, and above the lines) are the box's, over every page, and each line's draft comes with its page. From session
-  minor 37, eligible lines (`canPaysItem`) show *Pays an invoice* first (opening `PaysItemModal.tsx`), beside *Book* or
-  *Choose…*; from minor 62 money going out also shows *Add receipt* (`ReceiptModal.tsx`): the open receipts of the
+  minor 37, eligible lines (`canPaysItem`) offer *Pays an invoice* (opening `PaysItemModal.tsx`). A line's buttons come
+  from To do's model for the same payment (`bankLineActions`, then `rowButtons`): one main button (*Book* on a ready
+  draft, else “What was this for?”, else the first answer) and ⋯ with the rest, To do's answers first and then the Bank
+  tab's own ways out in its own words; from minor 62 money going out also offers *Add receipt* (`ReceiptModal.tsx`): the open receipts of the
   line's amount, one tap paying one, then a new receipt, a JPEG, PNG or PDF (HEIC refused with words before anything
-  goes up) typed with its total and date starting from the line, sent with the line so its payment is drafted too. A line whose draft waits or is refused (`refuses`) has *Change the booking*, *Reject the booking* and *Not
-  something to book* under *Choose…*; a ready line has *Book* alone, and the same *Choose…* beside it when it carries
+  goes up) typed with its total and date starting from the line, sent with the line so its payment is drafted too. A line whose draft waits or is refused (`refuses`) has *Change the booking* first and *Reject the booking* and *Not
+  something to book* under ⋯; a ready line has *Book* alone, and ⋯ beside it with those when it carries
   non-refusal `look` notes (keeping *Book* usable) or once *Book* was refused. A draft's subtitle reads `origin` while
   unedited and “Changed by hand” once edited (below minor 36 it keeps the earlier subtitle), with any live `look`
   reasons, `readyNotes` (from minor 37) and bank-line `notes` (`before_start`, `closed_period`, `settled_reference`,
-  `batch_line`) underneath. Lines before the business's first day or in a closed month hide *Propose a booking* in
-  *Choose…*; *Propose a booking* sends `expectedDraft` from minor 36. In the form, a bank draft's line on the bank
+  `batch_line`) underneath. Lines before the business's first day or in a closed month offer only *Not something to
+  book*; *Propose a booking* sends `expectedDraft` from minor 36. In the form, a bank draft's line on the bank
   account (the one on a bank account that names the statement line, else the first on one of the business's bank
   accounts) is shown but can't be changed or taken out. *Propose a booking* on a line in another currency than the
   business's asks the exchange rate first and sends it (`fxRate`). A line's draft is named so it reads apart from the
@@ -4013,10 +4413,26 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   so a VAT settlement marks its VAT-account lines `none`; it refuses a negative amount as the draft's form does, and a
   line made before the chart came books the account its choice shows. Amounts are in the business's own currency. A
   draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
-- **Reports**: one business's (the header's, passed as `admin`), in seven segments (`report=`; six below minor 40):
-  Profit and loss (the default), VAT return, Open invoices, Balances, All bookings, With your accountant, and For your
-  accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint, and from minor 44
-  the year-end checklists above it, `YearEnd.tsx`: one card per fiscal year, which from minor 97 says while the year
+- **Reports**: one business's (the header's, passed as `admin`), in four top-level views (a select at phone width),
+  with the period picker, a visible *Download package* button (`usePackageDownload`; a year on the VAT return, Compare,
+  the Opgaaf ICP or the list a yearly return opened is packaged as that calendar year, `vatYear`, from minor 109) and
+  `⋯` (CSV) at its right, which wrap at phone width:
+  *Profit and loss* (the default, omitting zero-net lines), *VAT return* (with the *Ready for your accountant* checklist
+  from minor 109, the same as Overview's with the same due day, the deadlines' own for the period: also for a return
+  Whombat doesn't draft, under the cash scheme or a mixed or split scheme, while the period has one; it leaves the
+  package to the bar's button and says the VAT guesses in place of the return's own notice; the debit/credit
+  settlement preview folded behind *Accounting details*, and threshold cards shown only from 70 % of a limit, once
+  crossed, or while active/flagged, their rows putting figures and controls under the text at phone width), *Open
+  invoices* (*Money coming in* and *Bills to pay*),
+  and *For your accountant* (sub-views: *Accountant’s list* via `AccountantReport.tsx`, over a VAT period's own days
+  (`listRange`, also across a fiscal year's first day; a year is the fiscal year, except a yearly VAT return's, which a
+  checklist's *See them* marks with `vatYear` and the list reads January to December until another period or business is
+  chosen; a year across two names both), a payment waiting on suspense opening
+  its booking in *All bookings*, with its year-end checklists above it once To do asks for them and below it while
+  their year still runs, and, from minor 108, a notice counting the bookings whose VAT is a guess (for the accountant to
+  check, or the owner where they file; so says the VAT return's, and its filing panel's items to check) and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has
+  EU B2B sales or ICP settings; every legacy `?report=` address keeps working). Under *Accountant’s list*,
+  `YearEnd.tsx` renders one card per fiscal year, which from minor 97 says while the year
   runs that the owner can fill it in now and the day To do asks for it (`yearEndAsksOn`), with the form's questions as yes/no and
   choice buttons pressed again to clear, number, amount, day and text fields, a BV's current account (so far, until
   31 December has ended) with its notes, or the owner's own 31 December figure when the chart has no account for it or
@@ -4057,7 +4473,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   else the standard date of the cadence and filing in force for it, and who files it; core's `standardVatDueDate` on
   an older box; none in a period whose days are all KOR or exempt; in a `changed` period the regular return's amount
   from its standard days, `split`, with the VAT due on its KOR or exempt days beside it and the accountant warning when
-  those days booked input VAT), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
+  those days booked input VAT), the VAT on sales over what was sold and the VAT to claim back, from minor 108 a line
+  saying how many bookings' VAT is a guess for the accountant to check (`vatGuesses`); then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
   asset line whose VAT is missing or to review (`entriesSetVat`); from minor 72, under the answer, *Mark as filed*
   (`VatFiling.tsx`): what still waits, the settlement Whombat will draft and a dialog for the day, who filed, the 5g
@@ -4116,13 +4533,104 @@ Every read and change goes through `@whombat/client/finance`. A screen that offe
 (`useFinanceChart`, every page of `accountsList`, at most 50 pages of 200); past that, the forms where an account is
 chosen (a draft's, a new entry's, the chart editor and the bank-account form) say only the first ones can be chosen
 (`ChartCut`). A refusal is said by its `details.code`; a
-`stale` one shows the object as it is now. The phone has no Finance screens: a `/finance…` link, such as a Finance Inbox item,
-opens the web app in the browser.
+`stale` one shows the object as it is now. On the phone, a `/finance…` link opens the web app in the browser, except
+To do's links where the phone shows Finance (The phone).
 
 In fixture mode Finance answers from a world of its own when asked (`VITE_FIXTURE_FINANCE=seeded|new`, or
 `whombat:fixture-finance` in the browser's storage): two made-up businesses with documents, a journal, bank lines,
 imports and a mailbox, its dates following today. Its To do and figures come from `financeFixtureTodo.ts`, a small
 stand-in for the box's grouping.
+
+## The phone
+
+The phone shows Finance for the box's owner while Finance is on, on a box at session minor 100 or later
+(`financePhoneOn` in `apps/mobile/src/data/financePhone.ts`, read through `usePhoneFinance`): a place in the Places
+sheet after Automations and before Files, and among Search's places. Everywhere else the sheet is as before and
+Finance's links open the web app.
+
+The place (`screens/finance/FinanceScreen.tsx`) has *Snap receipt* and *From your photos* first, then To do's number
+from `finance.todo` with *Answer questions* (To do on the web when the phone can answer none of it), the money per
+business, and links to Files' Finance folder and to Finance on the web. Each business's money is a card made by
+`financeMoneyCards` from `finance.overview` through the Overview's own sums (`businessMoneyPicture` in
+`@whombat/core/finance`). *Yours to spend* goes across the top once the statements' balance is known, in whole euros
+rounded down as the web's (`financeWholeDown`), with an old balance's day (“Bank balance from 10 Nov”) and the accounts
+without statements it leaves out under it, and less than nothing in the warning colour. Under it, two to a row (a last
+one alone takes the row): in the bank and its day, an amount the statements leave unexplained in the warning colour in
+the web's words (“€45.00 unexplained: a statement may be missing”), the books' part named (“€500 from the books”), “No euro balance” with the other currencies' balances when every account
+is in another currency, and “No statements yet” when none has one; the result this year; the VAT of this period with to
+pay or to claim back and its due day; and what to keep aside, saying how much is a rough tax estimate. A stopped
+business keeps its bank and result and says when it stopped. Amounts and days are written by
+`data/financeFormat.ts`, in the web's form. To do's number is the
+web's: `todoCountsShown` from `@whombat/client/finance/review`, with each card switched on by the session minor the
+web's To do uses (`phoneTodoCountsOn`), so a supplier's card, a group or a business's receipts count once each like the
+rows (the box counts a party's payment group as one itself); under it, how many of them the phone answers in place.
+From `FINANCE_PAYMENT_RULES_MINOR` (`financePaymentRulesOn`) a quiet line under it says what the owner's rules booked in
+the last 30 days (`ruleBooked`, `ruleBookedWords`: “Your rules booked 3 payments since 11 Nov”) with *See them on the
+web*, To do on the web, where each has *Undo*; the payments that wait two weeks for their invoice get no line.
+
+*Snap receipt* (`screens/finance/snap.tsx`) takes a photo with the camera or up to ten from the library, makes each
+a clean JPEG (`prepareFinancePhotos`, as Files does), and asks which business only when more than one trades today
+(`snapChoice`), with *Not sure* sending it without one. Each goes up as `receipt` (`dossier` before
+`FINANCE_RECEIPTS_MINOR`) with `useFinanceUpload`, read from the file a chunk at a time, and a short notice says where
+it went (`snapDone`), or that it was already in Finance. The share screen offers the same as *Add to Finance* (`ShareToFinance.tsx`) for a share with
+photos or PDFs (`financeShareFiles`), and closes when they are in.
+
+*Answer questions* opens `screens/finance/FinanceQuestionsScreen.tsx`, To do one card at a time. `financeQuestionCards`
+(`data/financeQuestions.ts`) turns To do's rows, supplier cards, business groups, receipts' cards and a party's payment
+groups (as the web's To do shows them, `paymentGroupsShown`: beside everything or one business) into cards, each
+with its place in To do's walk (`review`, a `ReviewEntry` under the web's key), kind, title, amount, a few facts, its
+question and its answers as `PhoneAnswer`s. `orderFinanceQuestions` (`data/financeQuestionOrder.ts`) orders them with
+the web's `reviewOrder` (ready rows oldest first, the cards that clear the most, the rows the next VAT return needs,
+then questions before what needs a look, oldest first) and puts the cards the phone can't answer in place after the
+rest; rows only a later statement or document settles stay out, as in the web's walk. The phone answers ready rows
+(`finance.proposalsApprove`, `finance.bookPair`, *Book all* one at a time with one press key, passing over
+`needs_look` and `draft_outdated`), “Which business?” (`finance.dossiersRoute` and `finance.dossiersAct`'s
+`not_invoice` at the dossier's version read first; `private` at the version the card shows, from To do's row, offered
+only when the row carries it, with a note under the answers that Whombat leaves the supplier's next invoices alone when
+they don't name one of the businesses, none for a sale), a group (`finance.dossiersAnswerGroup`), a supplier's category
+(`finance.supplierChoice`, its hint saying where a suggestion comes from, `suggestedFrom`; the card starts at the
+suggestion `supplierAdvice` gives, which leaves out a *Private* only from Whombat's list; *Private* only on a card
+that suggests it or nothing, with that note, and so on a group of one supplier's documents), “How was it paid?”
+(`finance.itemAnswer`, with `itemAnswerChoices`' answers and order from `@whombat/client/finance/review`, the web's
+too: *Business card* first from minor 108, what the owner already said first of all), a business's receipts at once on
+a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash*, alike as on the web's card, through
+`finance.itemAnswers` for every receipt the card lists, with its item and open amount, `receiptGroupItems`; the first three by name and “and {n}
+more” opening the rest, so every receipt the answer sends can be seen first; *My own money* off while one can't
+take it; leaving some out opens To do on the web), a party's waiting payments at once on a box from minor 107
+(`paymentGroups`: the party, a card payment's by its shop and place, how many, the total, the days they span, the
+business when there are several, what Whombat knows of the party and the newest three, “and {n} more” opening the
+rest of those the answer sends; the party's last answer or its
+rule's in one press when it needs nothing more, sent for every payment the group lists through
+`finance.bankAnswerGroup` with `groupOneTap` from `@whombat/client/finance/payments`, the web's too; “Also for new
+payments from {party}” a switch beside it, off on each card and shown only beside an answer that can be a rule, adding
+`remember`; a short notice with how many were answered, or an alert naming each payment it couldn't answer with its day,
+amount and why, `paymentGroupRefusals`; a party without such an answer, and leaving some out, open the group on the
+web's To do; a row a group stands for is asked only in its group) and a payment's answers that need no form
+(`finance.bankAnswer`; the sure answer first, then the party's last answer from `paymentHint` in one press when it needs
+nothing more, then those `finance.bankAnswers` lists for the line, the last answer kept only while that list offers it
+and first of it when it needs a form; its facts the card's shop and moment, the last answer or why its rule left it, the
+invoice it probably pays, `paymentHintFacts`). A payment's first answer is drawn as the main button only when
+Whombat knows it: the sure answer, the invoice it pays, or the party's rule or last answer, but not when the rule held
+this payment back (anything but the payment coming before it), when the last answer was *Decide later*, or once the
+payment's invoice asks (`suggestionKnown`; the card keeps that answer first, `suggestedPlain`); otherwise every answer
+looks the same. A party's payments' card draws its one-press answer by the same rule, read from the group's hint. Any other card says what it needs and opens on the web. An answer's
+`sameWay` or `sameSupplier` offer becomes the next card, and *Yes* sends it back (`finance.bankAnswerSame`,
+`finance.dossiersSameSupplier`, with the invoices' versions; a *Private* offer without them is no card). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
+were answered or skipped, for *Previous* and the count.
+
+A Finance Inbox item's *Open* goes through `openHref`: while the owner's navigator bridge (`FinanceLinkBridge`) says
+the phone shows Finance, `phoneFinanceUrl` (`navigation/financeLinks.ts`) turns a To do link (`/finance/todo` or
+`/finance/questions`, with a well-formed `admin`, `reason` or `only=bank`) into `whombat://finance/questions?…`, the
+questions with the same filters. `only=overdue`, `only=deadlines`, any other Finance page and another Whombat's Finance
+in All Whombats open the web app (`financeWebUrl`).
+
+The demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`, or `finance: true` for
+`createFixtureServer`): `fixtures/finance.ts` holds two made-up businesses, their figures (one keeping a rough tax
+estimate aside), and a To do with each kind
+of card the phone answers (a business's four receipts, a party's four payments with a last answer and a shop's card
+payments without one, a payment whose last answer goes first, what the rules booked lately), counted as a box counts it
+(rows, and each payment group as one), its answers changing what it holds. It also answers `me.get` with Mara as the burrow's
+owner, which the rest of the demo world leaves unanswered and Finance needs to know.
 
 ## Tests
 

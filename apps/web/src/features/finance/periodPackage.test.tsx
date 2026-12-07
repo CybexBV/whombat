@@ -12,7 +12,11 @@ import { waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceAdministration } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_ANSWERS_MINOR, FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_MONEY_PICTURE_MINOR,
+  FINANCE_PERIOD_PACKAGE_MINOR,
+} from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
 import * as saveBlobMod from '../../lib/saveBlob';
@@ -200,30 +204,29 @@ describe('ReportsTab period package menu', () => {
 
     renderApp(`/finance/reports?admin=${HOLD}`, services);
 
-    // Wait for Profit and loss report to load and open the Reports `⋯` export menu.
+    // Wait for Profit and loss report to load: Period package is a visible toolbar button; CSV stays in `⋯`.
     const reportBody = await findReportBody();
     const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
     await user.click(moreBtn);
-
     expect(within(reportBody).getByRole('menuitem', { name: /export as csv/i })).toBeTruthy();
-    const pkgItem = within(reportBody).getByRole('menuitem', {
+    await user.click(moreBtn);
+
+    const pkgBtn = within(reportBody).getByRole('button', {
       name: /period package \(1 jan – 31 dec 2026\)/i,
     });
-    expect(pkgItem.getAttribute('data-export-package')).toBe('2026');
+    expect(pkgBtn.getAttribute('data-export-package')).toBe('2026');
 
-    // Close menu, switch Reports' period picker to Q1 2026, and reopen `⋯`.
-    await user.click(moreBtn);
+    // Switch Reports' period picker to Q1 2026: the visible button tracks it.
     const periodSelect = within(reportBody).getByRole('combobox', { name: /period/i });
     await user.selectOptions(periodSelect, '2026-Q1');
-    await user.click(moreBtn);
 
-    const q1Item = within(reportBody).getByRole('menuitem', {
+    const q1Btn = within(reportBody).getByRole('button', {
       name: /period package \(1 jan – 31 mar 2026\)/i,
     });
-    expect(q1Item.getAttribute('data-export-package')).toBe('2026-Q1');
+    expect(q1Btn.getAttribute('data-export-package')).toBe('2026-Q1');
 
     // Trigger streamed download and verify exact export stream request + saved ZIP blob.
-    await user.click(q1Item);
+    await user.click(q1Btn);
     await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
 
     expect(openSpy).toHaveBeenCalledWith(
@@ -255,7 +258,7 @@ describe('ReportsTab period package menu', () => {
     await user.click(moreBtn);
 
     expect(within(reportBody).getByRole('menuitem', { name: /export as csv/i })).toBeTruthy();
-    expect(within(reportBody).queryByRole('menuitem', { name: /period package/i })).toBeNull();
+    expect(within(reportBody).queryByRole('button', { name: /period package/i })).toBeNull();
   });
 
   it('shows busy status with Cancel while streaming, aborts cleanly, and shows error on failure', async () => {
@@ -293,9 +296,7 @@ describe('ReportsTab period package menu', () => {
 
     renderApp(`/finance/reports?admin=${HOLD}`, services);
     const reportBody = await findReportBody();
-    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
-    await user.click(moreBtn);
-    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    await user.click(await within(reportBody).findByRole('button', { name: /period package/i }));
 
     const status = await within(reportBody).findByRole('status');
     expect(status.hasAttribute('data-package-busy')).toBe(true);
@@ -307,8 +308,7 @@ describe('ReportsTab period package menu', () => {
 
     // 2. Failing stream shows error banner without leaving busy state stuck.
     openSpy.mockRejectedValueOnce(new Error('stream_reset'));
-    await user.click(moreBtn);
-    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    await user.click(within(reportBody).getByRole('button', { name: /period package/i }));
 
     await waitFor(() => expect(reportBody.querySelector('[data-package-error]')).not.toBeNull());
     expect(within(reportBody).queryByRole('status')).toBeNull();
@@ -322,11 +322,9 @@ describe('ReportsTab period package menu', () => {
     const openSpy = vi.spyOn(services.client.session, 'openResource');
     renderApp(`/finance/reports?admin=${HOLD}`, services);
     const reportBody = await findReportBody();
-    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
 
     openSpy.mockRejectedValueOnce(new Error('offline'));
-    await user.click(moreBtn);
-    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    await user.click(await within(reportBody).findByRole('button', { name: /period package/i }));
     await waitFor(() => expect(sink.abort).toHaveBeenCalledTimes(1));
     expect(sink.close).not.toHaveBeenCalled();
     await waitFor(() => expect(reportBody.querySelector('[data-package-error="failed"]')).not.toBeNull());
@@ -339,8 +337,7 @@ describe('ReportsTab period package menu', () => {
       summary: () => null,
       cancel: () => undefined,
     });
-    await user.click(moreBtn);
-    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    await user.click(within(reportBody).getByRole('button', { name: /period package/i }));
     await waitFor(() => expect(sink.abort).toHaveBeenCalledTimes(2));
     expect(sink.write).toHaveBeenCalledTimes(1);
     expect(sink.close).not.toHaveBeenCalled();
@@ -367,15 +364,13 @@ describe('ReportsTab period package menu', () => {
     }));
     renderApp(`/finance/reports?admin=${HOLD}`, services);
     const reportBody = await findReportBody();
-    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
     const periodSelect = within(reportBody).getByRole('combobox', { name: /period/i });
     await user.selectOptions(periodSelect, '2026-Q1');
 
     // The save dialog is still open: a second click starts nothing.
-    await user.click(moreBtn);
-    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
-    await user.click(moreBtn);
-    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    const pkgBtn = within(reportBody).getByRole('button', { name: /period package/i });
+    await user.click(pkgBtn);
+    await user.click(pkgBtn);
     expect(sinkSpy).toHaveBeenCalledTimes(1);
 
     openSink({ write: () => undefined, close: () => undefined, abort: () => undefined });
@@ -412,21 +407,63 @@ describe('ReportsTab period package menu', () => {
 
     renderApp(`/finance/reports?admin=${HOLD}`, services);
     const reportBody = await findReportBody();
-    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
-    await user.click(moreBtn);
     // In September 2026 this fiscal year is July 2026 to June 2027: the package says so, not “2026”.
-    const yearItem = within(reportBody).getByRole('menuitem', {
+    const yearBtn = await within(reportBody).findByRole('button', {
       name: /period package \(1 jul 2026 – 30 jun 2027\)/i,
     });
-    expect(yearItem.getAttribute('data-export-package')).toBe('2026');
+    expect(yearBtn.getAttribute('data-export-package')).toBe('2026');
 
-    await user.click(moreBtn);
     await user.selectOptions(within(reportBody).getByRole('combobox', { name: /period/i }), '2026-Q1');
-    await user.click(moreBtn);
-    const q1Item = within(reportBody).getByRole('menuitem', {
+    const q1Btn = within(reportBody).getByRole('button', {
       name: /period package \(1 jan – 31 mar 2026\)/i,
     });
-    expect(q1Item.getAttribute('data-export-package')).toBe('2026-Q1');
+    expect(q1Btn.getAttribute('data-export-package')).toBe('2026-Q1');
+  });
+
+  it('packages the list a yearly VAT return opened on its calendar year; a box from before reads the fiscal year', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(saveBlobMod, 'saveBlob').mockImplementation(() => undefined);
+    const yearlyFromMay = (minor: number) => {
+      const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), minor);
+      const origCall = services.client.session.call.bind(services.client.session);
+      vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+        const res = await origCall(ep, input, options);
+        if (ep.id !== api.finance.administrationsList.id || res.status !== 200) return res;
+        const body = res.body as { administrations: FinanceAdministration[] };
+        const administrations = body.administrations.map((a) =>
+          a.id === HOLD ? { ...a, vatPeriod: 'year' as const, fiscalYearStartMonth: 5 } : a,
+        );
+        return { ...res, body: { ...body, administrations } };
+      });
+      return services;
+    };
+    const url = `/finance/reports?admin=${HOLD}&report=accountant&period=%222026%22&vatYear=true`;
+
+    const services = yearlyFromMay(FINANCE_MONEY_PICTURE_MINOR);
+    const openSpy = vi.spyOn(services.client.session, 'openResource');
+    const view = renderApp(url, services);
+    const btn = await within(await findReportBody()).findByRole('button', {
+      name: /period package \(1 jan – 31 dec 2026\)/i,
+    });
+    await user.click(btn);
+    await waitFor(() =>
+      expect(openSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            query: { administrationId: HOLD, period: '2026', vatYear: true },
+          }),
+        }),
+        expect.anything(),
+      ),
+    );
+    view.unmount();
+
+    renderApp(url, yearlyFromMay(FINANCE_MONEY_PICTURE_MINOR - 1));
+    expect(
+      await within(await findReportBody()).findByRole('button', {
+        name: /period package \(1 may 2026 – 30 apr 2027\)/i,
+      }),
+    ).toBeTruthy();
   });
 
   it('aborts the sink and never starts the download if Reports unmounts while openPackageSink is pending', async () => {
@@ -440,9 +477,7 @@ describe('ReportsTab period package menu', () => {
     const view = renderApp(`/finance/reports?admin=${HOLD}`, services);
 
     const reportBody = await findReportBody();
-    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
-    await user.click(moreBtn);
-    await user.click(within(reportBody).getByRole('menuitem', { name: /period package/i }));
+    await user.click(await within(reportBody).findByRole('button', { name: /period package/i }));
 
     // Leave Reports before the async OPFS sink opens.
     view.unmount();

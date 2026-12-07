@@ -25,14 +25,15 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeEntries, financeProposals, financeReferenceVat } from '../../db/schema/index';
+import { loadBusinessDeadlines } from '../deadlines';
 import { inSnapshot } from '../ledger/snapshot';
 import { accountantReport } from '../reports/accountant';
 import { type VatReviewLine, vatReturnWhole } from '../reports/vat';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import type { AdministrationRow } from '../views';
+import { type AdministrationRow, readsFinanceMoneyPicture } from '../views';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
-import { statementGaps } from './coverage';
+import { statementDays, statementGaps } from './coverage';
 import {
   type DatingContext,
   filedRubricsNow,
@@ -60,6 +61,7 @@ import {
   vatPeriodsBack,
 } from './movement';
 import { filedSettlementPlan, settlementPlanOf } from './plan';
+import { periodReadinessOf } from './readiness';
 import { filingCorrection, previewLines, toLateDocument } from './status';
 
 type Reader = Db | Tx;
@@ -175,19 +177,6 @@ export async function filingFacts(
     settlementDay,
     figuresKey,
   };
-}
-
-/**
- * The days a return needs bank statements for: the period's, up to the stop day of a business that stopped within it.
- * Its books end then, so a statement from after that day says nothing the return needs.
- */
-export function statementDays(
-  admin: Pick<AdministrationRow, 'endedOn'>,
-  period: PeriodKey,
-): { from: FinanceDate; to: FinanceDate } {
-  const { from, to } = periodRange(period);
-  const ended = admin.endedOn;
-  return { from, to: ended && ended >= from && ended < to ? ended : to };
 }
 
 /**
@@ -340,6 +329,33 @@ export interface FilingViewContext {
   protocolMinor?: number | undefined;
 }
 
+/** Periods whose return Whombat doesn't draft while one is still due: the checklist for the accountant still applies. */
+const RETURN_ELSEWHERE: ReadonlySet<VatFilingUnavailable> = new Set([
+  'cash_scheme',
+  'no_regular_return',
+  'unity',
+]);
+
+/**
+ * The period's VAT return as Overview and the deadlines resolve it: due on the owner's own date (a postponement, a
+ * notice), else the standard one; none when the period has no return. Done when marked done or filed.
+ */
+async function vatReturnDue(
+  db: Reader,
+  ctx: FilingViewContext,
+  admin: AdministrationRow,
+  period: PeriodKey,
+): Promise<{ due: FinanceDate | null; done: boolean }> {
+  const loaded = await loadBusinessDeadlines(db, ctx.burrowId, ctx.today, admin.id, {
+    period,
+    allowMissing: true,
+  });
+  const row = loaded.byAdmin
+    .get(admin.id)
+    ?.deadlines.find((d) => d.kind === 'vat' && d.period === period && d.dateSource !== 'none');
+  return { due: row?.dueDate ?? null, done: row?.doneAt != null };
+}
+
 /** `finance.vatFiling`: one period's *Filed* panel, read in one snapshot. */
 export async function vatFilingView(
   db: Reader,
@@ -397,7 +413,18 @@ async function readFilingView(
   };
   // Nothing to read in a return Whombat can't give (another currency) unless a filing was kept from before.
   if (admin.baseCurrency !== 'EUR') return base;
-  if (unavailable !== null && unavailable !== 'not_ended' && !filing) return base;
+  const wantsReadiness = readsFinanceMoneyPicture(ctx.protocolMinor);
+  if (unavailable !== null && unavailable !== 'not_ended' && !filing) {
+    // A return the accountant files by other means (the cash scheme, a mixed or split scheme) keeps the checklist
+    // Overview shows for it, with the same due day.
+    if (!wantsReadiness || !RETURN_ELSEWHERE.has(unavailable)) return base;
+    const { due, done } = await vatReturnDue(db, ctx, admin, period);
+    if (due === null) return base;
+    return {
+      ...base,
+      readiness: await periodReadinessOf(db, ctx.timeZone, admin, period, { due, filed: done }),
+    };
+  }
   const facts = await filingFacts(db, admin, period, cadenceOn);
   const ownSettlement = new Set(
     facts.movement.settlements.filter((s) => s.own === period).map((s) => s.entryId),
@@ -442,11 +469,22 @@ async function readFilingView(
     settlementDay: facts.settlementDay,
     lateDocuments: late.map(toLateDocument),
   };
+  const due = wantsReadiness ? (await vatReturnDue(db, ctx, admin, period)).due : null;
   if (filing) {
-    const [paidBy, filed, now] = await Promise.all([
+    const [paidBy, filed, now, readiness] = await Promise.all([
       paidOnPeriod(db, admin.id, facts.chart, [period]),
       filedSettlementPlan(db, admin.id, filing, facts.chart, cadenceOn, facts.closed),
       filedRubricsNow(db, admin, dating, filing, facts.rubrics),
+      wantsReadiness
+        ? periodReadinessOf(db, ctx.timeZone, admin, period, {
+            due,
+            filed: true,
+            quietAccountIds: new Set(filing.quietAccounts.map((q) => q.bankAccountId)),
+            reviewLines: facts.review.length,
+            cadenceOn,
+            closed: facts.closed,
+          })
+        : Promise.resolve(undefined),
     ]);
     return {
       ...view,
@@ -459,12 +497,25 @@ async function readFilingView(
         filing.fiveG !== null && filed.plan.kind === 'nothing',
       ),
       correction: filingCorrection(filing, fiveGWholeOf(now), ctx.today),
+      ...(readiness ? { readiness } : {}),
     };
   }
   const plan = settlementPlanOf(facts, (facts.fiveGWhole ?? 0) * 100);
+  const [blocks, readiness] = await Promise.all([
+    filingBlocks(db, admin, period, facts, plan, ctx.timeZone),
+    wantsReadiness
+      ? periodReadinessOf(db, ctx.timeZone, admin, period, {
+          due,
+          filed: false,
+          reviewLines: facts.review.length,
+          cadenceOn,
+          closed: facts.closed,
+        })
+      : Promise.resolve(undefined),
+  ]);
   return {
     ...view,
-    blocks: await filingBlocks(db, admin, period, facts, plan, ctx.timeZone),
+    blocks,
     preview:
       plan.kind === 'lines'
         ? {
@@ -474,6 +525,7 @@ async function readFilingView(
             difference: plan.difference,
           }
         : plan,
+    ...(readiness ? { readiness } : {}),
   };
 }
 

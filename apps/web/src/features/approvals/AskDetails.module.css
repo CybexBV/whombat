@@ -27,3 +27,8 @@
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+
+/* The explainer keeps its own line breaks: a card's long list is a paragraph of its own. */
+.explainer {
+  white-space: pre-line;
+}

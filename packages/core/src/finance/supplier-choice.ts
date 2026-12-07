@@ -4,12 +4,17 @@
  * card; the owner's choice becomes that supplier's account and VAT in that business, as a booking would teach them.
  * Pure, so the server and the web's fixture world read the same choices.
  */
-import type { AccountRole, AccountType, VatCode } from '../domain/finance.js';
-import type { SupplierChoiceKey } from '../domain/finance-supplier-choice.js';
+import type { AccountRole, AccountType, FormKind, VatCode } from '../domain/finance.js';
+import {
+  SUPPLIER_CHOICE_KEYS_BEFORE_MORE,
+  type SupplierChoiceKey,
+  type SupplierChoiceRecord,
+} from '../domain/finance-supplier-choice.js';
+import { type ChartTemplateAccount, chartTemplate, templateForForm } from './chart-template.js';
 import { EU_COUNTRIES } from './vat-nl.js';
 
 /** The choices that book on one account of the chart template. */
-export type PlainSupplierChoice = Exclude<SupplierChoiceKey, 'other' | 'for_accountant'>;
+export type PlainSupplierChoice = Exclude<SupplierChoiceKey, 'other' | 'for_accountant' | 'private'>;
 
 /** The template account a plain choice books on, and the VAT that comes with it. */
 export interface SupplierChoiceAccount {
@@ -45,7 +50,11 @@ export interface SupplierChoiceVatRule {
   goods: boolean;
 }
 
-/** Each plain choice's account in the chart template (names as the template has them). */
+/**
+ * Each plain choice's account in the chart template (names as the template has them). Car and fuel, rent and food and
+ * drinks are taxed where they happen (fuel tanked abroad, a room or a meal abroad carries that country's VAT), so from
+ * abroad they learn no code and keep asking. Bank costs are VAT-free by law.
+ */
 export const SUPPLIER_CHOICE_ACCOUNTS: Readonly<Record<PlainSupplierChoice, SupplierChoiceAccount>> =
   Object.freeze({
     software: acc('4220', 'Software en abonnementen'),
@@ -57,36 +66,93 @@ export const SUPPLIER_CHOICE_ACCOUNTS: Readonly<Record<PlainSupplierChoice, Supp
     equipment: acc('0200', 'Computers en software', { type: 'asset', goods: true }),
     travel: acc('4400', 'Reis- en verblijfkosten', { vat: 'local' }),
     insurance: acc('4700', 'Verzekeringen', { vat: 'exempt' }),
+    car: acc('4300', 'Autokosten', { vat: 'local' }),
+    marketing: acc('4500', 'Reclame- en advertentiekosten'),
+    rent: acc('4100', 'Huur', { vat: 'local' }),
+    food: acc('4410', 'Representatiekosten', { vat: 'local' }),
+    training: acc('4040', 'Opleidingskosten'),
+    freelancers: acc('4050', 'Inhuur derden'),
+    bank_costs: acc('4900', 'Bankkosten', { vat: 'exempt' }),
   });
 
-/** The order the card shows the choices in: the plain ones, then *Something else…*, then *Let my accountant decide*. */
+/**
+ * The order the card shows the choices in: the plain ones, the most common first, then *Private*, *Something else…*
+ * and *Let my accountant decide*.
+ */
 export const SUPPLIER_CHOICE_ORDER: readonly SupplierChoiceKey[] = Object.freeze([
   'software',
   'hosting',
   'phone_internet',
-  'accountant',
   'energy',
   'office',
   'equipment',
+  'car',
   'travel',
+  'food',
+  'marketing',
+  'rent',
   'insurance',
+  'accountant',
+  'freelancers',
+  'training',
+  'bank_costs',
+  'private',
   'other',
   'for_accountant',
 ]);
 
 export function isPlainSupplierChoice(choice: SupplierChoiceKey): choice is PlainSupplierChoice {
-  return choice !== 'other' && choice !== 'for_accountant';
+  return choice !== 'other' && choice !== 'for_accountant' && choice !== 'private';
+}
+
+/**
+ * How a choice is stored in its record: as itself when the release before session minor 108 knows it, else as `other`
+ * on its account with `plain` naming it, so that release reads the card as *Something else…* on the same account.
+ */
+export function storedSupplierChoice(
+  choice: SupplierChoiceKey,
+): Pick<SupplierChoiceRecord, 'choice' | 'plain'> {
+  return SUPPLIER_CHOICE_KEYS_BEFORE_MORE.has(choice) ? { choice } : { choice: 'other', plain: choice };
+}
+
+/** The choice a stored record holds: its newer plain choice first, else the choice itself. */
+export function recordedChoice(record: Pick<SupplierChoiceRecord, 'choice' | 'plain'>): SupplierChoiceKey {
+  return record.plain ?? record.choice;
+}
+
+/**
+ * The template account a plain choice books on in a business of this legal form: the form's own template's account
+ * with the choice's code (both Dutch templates hold every cost account), else the choice's own. A chart without it gets
+ * it from here, as the template adds accounts.
+ */
+export function supplierChoiceTemplateAccount(
+  choice: PlainSupplierChoice,
+  formKind: FormKind | null | undefined,
+): Pick<ChartTemplateAccount, 'code' | 'name' | 'type' | 'role' | 'defaultVatCode'> {
+  const wanted = SUPPLIER_CHOICE_ACCOUNTS[choice];
+  const own = chartTemplate(templateForForm(formKind)).find((a) => a.code === wanted.code);
+  return own ?? { code: wanted.code, name: wanted.name, type: wanted.type, role: null, defaultVatCode: null };
+}
+
+/** Roles whose account is an ordinary cost a supplier's invoices may still book on: the bank's own costs. */
+const LEARNABLE_ROLES: ReadonlySet<string> = new Set<AccountRole>(['bank_costs']);
+
+/** Whether an account's role still lets a supplier's purchases learn it (none, or the bank-costs account). */
+export function learnableRole(role: AccountRole | (string & {}) | null): boolean {
+  return role === null || LEARNABLE_ROLES.has(role);
 }
 
 /**
  * What an account must be for a supplier's purchases to book on it, as a booking teaches it: a cost or an asset of its
- * own, without a role (an account Whombat books by role is never a learned one).
+ * own, without a role (an account Whombat books by role is never a learned one) other than the bank-costs account, an
+ * ordinary cost a payment provider's invoices belong on.
  */
 export function fitsSupplierAccount(account: {
   type: AccountType;
   role: AccountRole | (string & {}) | null;
 }): boolean {
-  return account.role === null && (account.type === 'expense' || account.type === 'asset');
+  if (account.role !== null) return LEARNABLE_ROLES.has(account.role) && account.type === 'expense';
+  return account.type === 'expense' || account.type === 'asset';
 }
 
 /**

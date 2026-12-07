@@ -16,11 +16,12 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { FINANCE_RATES_BEFORE_START_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOLD } from '../../app/financeFixtureWorld';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { openTodoFolds } from './todoTestKit';
 
 const f = api.finance;
 const burrow = 'burrow-hq';
@@ -118,6 +119,9 @@ async function readyUsdReceipt(services: AppServices): Promise<FinanceDossier> {
   })) as { dossier: FinanceDossier };
   return updated.dossier;
 }
+
+// The owner opened To do's folded sections once on this browser.
+beforeEach(() => openTodoFolds());
 
 describe('foreign receipt rate suggestions', () => {
   it('offers one-tap ECB and bank-line rate buttons in To do and sends fxRate on tap', async () => {
@@ -406,6 +410,8 @@ describe('invoices from before the books start', () => {
         items: [],
         counts: { ready: 0, choice: 0, look: 0, reading: 0 },
         supplierCards: [],
+        setup: [],
+        bankLinks: [],
         beforeStart: [beforeStartGroup],
       }),
     });

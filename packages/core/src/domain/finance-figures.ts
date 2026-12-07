@@ -5,6 +5,11 @@
 import { z } from 'zod';
 import { FinanceDeadlineSummary } from './finance-deadlines.js';
 import { OverviewThresholdNote } from './finance-icp-kor.js';
+import {
+  FinanceCompleteUpTo,
+  FinanceForeignBankBalance,
+  FinancePeriodReadiness,
+} from './finance-money-picture.js';
 import { FinanceSetAside } from './finance-set-aside.js';
 import {
   CurrencyCode,
@@ -34,7 +39,10 @@ export const FinanceBusinessFigures = z.object({
   /** Null: the business has no bank account yet. */
   bank: z
     .object({
-      /** Each bank account's latest closing balance added up, or the books' balance for one without a statement. */
+      /**
+       * Each bank account's latest closing balance added up, plus the books' balance of a ledger account no statement
+       * covers (bank accounts without a statement that share one with an account that has one aren't counted).
+       */
       amount: MinorAmount,
       /** The earliest of those statements' last days; null when no statement is in yet (the books' balance today). */
       at: FinanceDate.nullable(),
@@ -44,6 +52,13 @@ export const FinanceBusinessFigures = z.object({
       unexplained: MinorAmount.nullable(),
       /** Of `accounts`, those without any statement yet (from FINANCE_TODO_SETUP_MINOR). */
       withoutStatements: z.number().int().min(0).optional(),
+      /**
+       * The part of `amount` that is the books' balance, not a statement's (from FINANCE_MONEY_PICTURE_MINOR; omitted
+       * when every counted account has a statement). *Yours to spend* leaves it out.
+       */
+      fromBooks: MinorAmount.optional(),
+      /** Bank accounts in currencies other than the books' currency (omitted below FINANCE_MONEY_PICTURE_MINOR). */
+      otherCurrencies: z.array(FinanceForeignBankBalance).max(20).optional(),
     })
     .nullable(),
   /** Revenue minus expenses from the fiscal year's first day through today (or through the books' last entry). */
@@ -92,5 +107,13 @@ export const FinanceBusinessFigures = z.object({
   nextDeadline: FinanceDeadlineSummary.nullable().optional(),
   /** VAT owed and the owner's provisional assessments, less what was paid; null when there is nothing to count (omitted below FINANCE_VAT_FILED_MINOR). */
   setAside: FinanceSetAside.nullable().optional(),
+  /** Purchase invoices due within 30 days (including overdue and undated open bills, positive amounts only; omitted below FINANCE_MONEY_PICTURE_MINOR). */
+  payableDueSoon: FinanceOwed.optional(),
+  /** Last day up to which statements cover every account, every payment is explained, and no document waits (omitted below FINANCE_MONEY_PICTURE_MINOR). */
+  completeUpTo: FinanceCompleteUpTo.nullable().optional(),
+  /** Readiness checklist for the next VAT return when due within 30 days; null when none is due soon (omitted below FINANCE_MONEY_PICTURE_MINOR). */
+  periodReadiness: FinancePeriodReadiness.nullable().optional(),
+  /** True when the business sells to EU businesses (box 3b lines or ICP settings; omitted below FINANCE_MONEY_PICTURE_MINOR). */
+  hasEuB2bSales: z.boolean().optional(),
 });
 export type FinanceBusinessFigures = z.infer<typeof FinanceBusinessFigures>;

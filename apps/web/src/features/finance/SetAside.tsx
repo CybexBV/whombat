@@ -39,6 +39,9 @@ export function SetAside({
     ...aside.assessments
       .filter((a) => a.open > 0)
       .map((a) => t(`fin.aside.${a.kind}`, { year: formatFiscalYearLabel(a), amount: money(a.open) })),
+    aside.estimate && aside.estimate.amount > 0
+      ? t('fin.mp.setAsideEstimate', { amount: money(aside.estimate.amount) })
+      : null,
   ].filter((p): p is string => p !== null);
   return (
     <div className={css.aside} data-set-aside={aside.amount}>
@@ -46,7 +49,11 @@ export function SetAside({
         <span className={fin.label}>{t('fin.aside.label')}</span>
         <span className={fin.tileV}>{money(aside.amount)}</span>
         <span className={fin.tileS}>{aside.amount > 0 ? t('fin.aside.line') : t('fin.aside.none')}</span>
-        {parts.length > 0 ? <span className={fin.tileS}>{parts.join(' · ')}</span> : null}
+        {parts.length > 0 ? (
+          <span className={fin.tileS} data-set-aside-estimate={aside.estimate?.amount ?? undefined}>
+            {parts.join(' · ')}
+          </span>
+        ) : null}
         {aside.vatRefund > 0 ? (
           <span className={fin.tileS} data-set-aside-refund={aside.vatRefund}>
             {t('fin.aside.vatRefund', { amount: money(aside.vatRefund) })}
@@ -60,7 +67,7 @@ export function SetAside({
           data-set-aside-enter=""
           onClick={() => setOpen(true)}
         >
-          {t('fin.aside.enter')}
+          {t('fin.mp.taxBillsBtn')}
         </button>
       ) : null}
       {open ? (

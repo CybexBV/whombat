@@ -1,15 +1,16 @@
 /**
  * Places (docs/decisions/phone-shell-final.md, servers-connections-places.md): the one list of where the app goes —
- * Chat, Feedback, Inbox, Servers, Connections, Automations, Home, Files, Vault, Settings. Feedback shows once its room
- * exists (it was a button beside Chat's title); Home only while a Home box is paired (docs/decisions/home.md), a page
- * pushed over the tabs, never a tab of its own. Chat, the Inbox, Automations and Settings are the bar's tabs; Servers
- * and Connections are list screens (each a list beside the picked page from the two-page width) and where servers and
- * connections live; Files and Vault are pages pushed over the tabs. Search is the magnifier at the top of each tab and
- * Usage a page of Settings, so neither is listed. Servers shows once there is a server or the hosts service runs;
- * Connections always, so a new person adds their first connection there. Each carries the worst mark of what it holds.
- * The two lists' rows are the shared `serverPlaceRows` and `connectionPlaceRows` (`@whombat/client`) with the phone's
- * glyph and the address a thing without a page follows. Pure: the sheet is `ui/places.tsx`, the row above a tab's
- * screen `ui/topRow.tsx`, the lists `screens/PlaceScreen.tsx`.
+ * Chat, Feedback, Inbox, Servers, Connections, Automations, Home, Finance, Files, Vault, Settings. Feedback shows once
+ * its room exists (it was a button beside Chat's title); Home only while a Home box is paired (docs/decisions/home.md),
+ * a page pushed over the tabs, never a tab of its own; Finance for its owner while it is on (docs/decisions/finance.md).
+ * Chat, the Inbox, Automations and Settings are the bar's tabs; Servers and Connections are list screens (each a list
+ * beside the picked page from the two-page width) and where servers and connections live; Files and Vault are pages
+ * pushed over the tabs. Search is the magnifier at the top of each tab and Usage a page of Settings, so neither is
+ * listed. Servers shows once there is a server or the hosts service runs; Connections always, so a new person adds their
+ * first connection there. Each carries the worst mark of what it holds. The two lists' rows are the shared
+ * `serverPlaceRows` and `connectionPlaceRows` (`@whombat/client`) with the phone's glyph and the address a thing without
+ * a page follows. Pure: the sheet is `ui/places.tsx`, the row above a tab's screen `ui/topRow.tsx`, the lists
+ * `screens/PlaceScreen.tsx`.
  */
 import type { MarkLike } from '@whombat/brand';
 import {
@@ -38,6 +39,7 @@ export type PlaceId =
   | 'connections'
   | 'automations'
   | 'home'
+  | 'finance'
   | 'files'
   | 'vault'
   | 'settings';
@@ -51,6 +53,7 @@ export const PLACES: readonly PlaceId[] = [
   'connections',
   'automations',
   'home',
+  'finance',
   'files',
   'vault',
   'settings',
@@ -68,6 +71,7 @@ export function placeWords(locale?: string): Record<PlaceId, string> {
     automations: t('places.automations'),
     // Whombat Home's own word for its place (“Home”, “Thuis”), as the web's sidebar says it.
     home: homeBoxWords(locale).section.placeName,
+    finance: t('places.finance'),
     files: t('places.files'),
     vault: t('places.vault'),
     settings: t('places.settings'),
@@ -104,7 +108,7 @@ export type PlaceRoute =
   | { kind: 'tab'; tab: Tab }
   | {
       kind: 'page';
-      name: 'ServersPlace' | 'ConnectionsPlace' | 'Feedback' | 'Home' | 'Files' | 'Vault';
+      name: 'ServersPlace' | 'ConnectionsPlace' | 'Feedback' | 'Home' | 'Finance' | 'Files' | 'Vault';
       params: { back: string };
     };
 
@@ -128,6 +132,7 @@ const PLACE_PAGES = {
   connections: PLACE_SCREENS.connections,
   feedback: 'Feedback',
   home: 'Home',
+  finance: 'Finance',
   files: 'Files',
   vault: 'Vault',
 } as const satisfies Partial<Record<PlaceId, string>>;
@@ -162,6 +167,9 @@ export function placeOfScreen(name: string | undefined): PlaceId | null {
     case 'HomeBringIn':
     case 'HomeMapping':
       return 'home';
+    case 'Finance':
+    case 'FinanceQuestions':
+      return 'finance';
     case 'Files':
       return 'files';
     case 'Vault':
@@ -314,19 +322,18 @@ export function placeLists(input: {
 
 /**
  * The places the sheet lists: every place, Servers only when there is a server or the hosts service runs, Feedback once
- * its room exists, and Home only while a Home box is paired (docs/decisions/home.md).
+ * its room exists, Home only while a Home box is paired (docs/decisions/home.md), and Finance for its owner while it is
+ * on (on a Whombat that answers the phone's questions).
  */
 export function sheetPlaces(
-  shown: Record<ThingPlace, boolean> & { feedback?: boolean; home?: boolean },
+  shown: Record<ThingPlace, boolean> & { feedback?: boolean; home?: boolean; finance?: boolean },
 ): PlaceId[] {
   return PLACES.filter((p) =>
     p === 'servers' || p === 'connections'
       ? shown[p]
-      : p === 'feedback'
-        ? !!shown.feedback
-        : p === 'home'
-          ? !!shown.home
-          : true,
+      : p === 'feedback' || p === 'home' || p === 'finance'
+        ? !!shown[p]
+        : true,
   );
 }
 

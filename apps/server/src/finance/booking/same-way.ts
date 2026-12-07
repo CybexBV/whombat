@@ -3,11 +3,13 @@
  * answers one bank line, the answer's own command lists the other lines that may take the same answer
  * (`withSameWayOffer`), read in its transaction from the draft it just saved: the same business, the same party (its
  * account, else its name when the line has no account; never a payment provider's), the same direction, waiting as
- * `new` with no draft and taking quick answers, with no open invoice or unbooked document that fits it (those are the
- * pairing's), and each with the answer its own words allow: for the tax office only the same tax, each with the period
- * its own reference names (a line whose period doesn't read is left out), for a salary its own month. The owner's yes
- * (`finance_bank_answer_same`) answers each listed line that still fits as answering it alone does, oldest first, and
- * names each it couldn't with its refusal; nothing it didn't list, and nothing remembered as a rule.
+ * `new` with no draft and taking quick answers, with no open invoice or unbooked document that fits it and no receipt
+ * waiting for its card payment that it may pay (those are the pairing's), and each with the answer its own words allow:
+ * for the tax office only the same tax, each with the period its own reference names (a line whose period doesn't read
+ * is left out), for a salary its own month. The owner's yes (`finance_bank_answer_same`) answers each listed line that
+ * still fits as answering it alone does, oldest first, and names each it couldn't with its refusal; nothing it didn't
+ * list. A rule is only the owner's own “Also for new payments
+ * from {party}” (`payment-rules.ts`).
  */
 import {
   FINANCE_SAME_WAY_MAX,
@@ -39,7 +41,9 @@ import { financeBankLines, financeProposals } from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
 import { ownBankAccounts } from '../bank/own-accounts';
 import type { BankLineRow } from '../bank/views';
+import { dayIn } from '../dates';
 import { financeCommand, financeError } from '../module';
+import { claimedLines } from '../receipts/asks';
 import type { ProposalRow } from '../views';
 import { applyBankLineAnswer } from './answers-command';
 import { computeBankAnswerFlags, fitsAnyDocument, unbookedFitDocuments } from './answers-read';
@@ -50,7 +54,7 @@ import { type SureAnswerBusiness, sureAnswerBusiness, sureLine } from './sure-an
 type Reader = Db | Tx;
 
 /** The tax a tax office line names, or null for a line that isn't the tax office's. Undefined: it is, but unread. */
-function lineTax(row: BankLineRow, biz: SureAnswerBusiness): FinanceLineTax | null | undefined {
+export function lineTax(row: BankLineRow, biz: SureAnswerBusiness): FinanceLineTax | null | undefined {
   const reading = readBankLineTax(sureLine(row), biz.isVatPeriod);
   if (reading) return reading.tax;
   return isTaxOfficeLine(row) || /\bbelastingdienst\b/i.test(row.counterpartyName ?? '') ? undefined : null;
@@ -77,7 +81,7 @@ interface Candidate {
 
 /**
  * The lines that may take `answer` as `source` did, oldest first. `tax` is the source's tax (null when it isn't the tax
- * office's); a tax office line whose tax doesn't read takes no offer at all.
+ * office's); a tax office line whose tax doesn't read takes no offer at all. `today` is the box's day.
  */
 async function candidatesFor(
   db: Reader,
@@ -86,6 +90,7 @@ async function candidatesFor(
   answer: FinanceSameWayAnswer,
   biz: SureAnswerBusiness,
   tax: FinanceLineTax | null,
+  today: string,
   only?: readonly string[],
 ): Promise<Candidate[]> {
   if (!sameWayParty(source)) return [];
@@ -119,16 +124,43 @@ async function candidatesFor(
     return body ? [{ row, body }] : [];
   });
   if (party.length === 0) return [];
-  // Each must take quick answers now (no question, no draft, an open month, the books' currency), as alone.
+  const partyRows = party.map((c) => c.row);
+  // What a group's answer leaves to the pairing (`pairedFirst`): a fitting document or open invoice, and a receipt
+  // waiting for its card payment that one of them may be (a till under another name).
+  const [facts, claimed] = await Promise.all([
+    answerFacts(db, burrowId, source.adminId, partyRows),
+    claimedLines(db, burrowId, partyRows, today),
+  ]);
+  return party.filter(({ row }) => {
+    const f = facts.get(row.id);
+    return !!f && f.canAnswer && !f.drafted && !f.documentFits && !claimed.has(row.id);
+  });
+}
+
+/** What decides whether a waiting line may take an answer by itself, as answering it alone would. */
+export interface AnswerFacts {
+  /** It takes quick answers now: no question, an open month, the books' currency. */
+  canAnswer: boolean;
+  /** It has a live draft. */
+  drafted: boolean;
+  /** An open invoice or an unbooked document fits it: it is the pairing's, not an answer's. */
+  documentFits: boolean;
+}
+
+/** `AnswerFacts` for lines of one business, read together. */
+export async function answerFacts(
+  db: Reader,
+  burrowId: string,
+  adminId: string,
+  rows: readonly BankLineRow[],
+): Promise<Map<string, AnswerFacts>> {
+  const out = new Map<string, AnswerFacts>();
+  if (rows.length === 0) return out;
   const [flags, docs, items, own, drafts] = await Promise.all([
-    computeBankAnswerFlags(
-      db,
-      burrowId,
-      party.map((c) => c.row),
-    ),
-    unbookedFitDocuments(db, source.adminId),
-    openItems(db, [source.adminId]),
-    ownBankAccounts(db, [source.adminId]),
+    computeBankAnswerFlags(db, burrowId, [...rows]),
+    unbookedFitDocuments(db, adminId),
+    openItems(db, [adminId]),
+    ownBankAccounts(db, [adminId]),
     db
       .select({ bankLineId: financeProposals.bankLineId })
       .from(financeProposals)
@@ -136,32 +168,65 @@ async function candidatesFor(
         and(
           inArray(
             financeProposals.bankLineId,
-            party.map((c) => c.row.id),
+            rows.map((r) => r.id),
           ),
           inArray(financeProposals.status, [...PENDING_PROPOSAL_STATUSES]),
         ),
       ),
   ]);
   const drafted = new Set(drafts.map((d) => d.bankLineId));
-  const ownIbans = new Map((own.get(source.adminId) ?? []).map((a) => [a.id, a.iban]));
-  return party.filter(({ row }) => {
-    if (!flags.get(row.id)?.canAnswer || drafted.has(row.id)) return false;
-    // A payment an open invoice or an unbooked document fits is the pairing's, not an answer's.
-    if (fitsAnyDocument(row, docs, ownIbans)) return false;
+  const ownIbans = new Map((own.get(adminId) ?? []).map((a) => [a.id, a.iban]));
+  // A document or an open item fits a payment only at its exact amount in its currency, so each payment is scored
+  // against those of its amount alone: To do reads this for every waiting payment of a business at once.
+  const docsAt = byAmount(docs, (d) =>
+    d.currency && d.totalGross ? amountKey(d.currency, d.totalGross) : null,
+  );
+  const itemsAt = byAmount(items, (i) => amountKey(i.currency, i.open));
+  for (const row of rows) {
     const facts = lineFacts(row);
-    return !items.some((item) => {
-      const match = scoreBankMatch(facts, item);
-      if (!match.signals.includes('amount_exact')) return false;
-      const reference =
-        match.strength === 'strong' &&
-        (match.signals.includes('invoice_number') || match.signals.includes('payment_reference'));
-      return reference || match.signals.includes('iban') || match.signals.includes('name');
+    const at = amountKey(row.currency, row.amount);
+    const documentFits =
+      fitsAnyDocument(row, docsAt.get(at) ?? [], ownIbans) ||
+      (itemsAt.get(at) ?? []).some((item) => {
+        const match = scoreBankMatch(facts, item);
+        if (!match.signals.includes('amount_exact')) return false;
+        const reference =
+          match.strength === 'strong' &&
+          (match.signals.includes('invoice_number') || match.signals.includes('payment_reference'));
+        return reference || match.signals.includes('iban') || match.signals.includes('name');
+      });
+    out.set(row.id, {
+      canAnswer: !!flags.get(row.id)?.canAnswer,
+      drafted: drafted.has(row.id),
+      documentFits,
     });
-  });
+  }
+  return out;
+}
+
+/** The key a payment, a document and an open item share when their amounts are the same in one currency. */
+function amountKey(currency: string, amount: number): string {
+  return `${currency.toUpperCase()}|${Math.abs(amount)}`;
+}
+
+function byAmount<T>(list: readonly T[], key: (item: T) => string | null): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const item of list) {
+    const k = key(item);
+    if (k === null) continue;
+    const at = out.get(k);
+    if (at) at.push(item);
+    else out.set(k, [item]);
+  }
+  return out;
 }
 
 /** Whether the answer is still on the answered line: its live draft is that answer's. */
-async function inEffect(db: Reader, source: BankLineRow, answer: FinanceSameWayAnswer): Promise<boolean> {
+export async function inEffect(
+  db: Reader,
+  source: BankLineRow,
+  answer: FinanceSameWayAnswer,
+): Promise<boolean> {
   if (source.status !== 'proposed' || !source.proposalId) return false;
   const [draft] = await db
     .select({ status: financeProposals.status, origin: financeProposals.origin })
@@ -180,13 +245,14 @@ async function offerFor(
   source: BankLineRow,
   answer: FinanceSameWayAnswer,
   max: number,
+  today: string,
   leaveOut: ReadonlySet<string> = new Set(),
 ): Promise<FinanceSameWay | null> {
   const biz = await sureAnswerBusiness(db, source.adminId);
   if (!biz) return null;
   const tax = lineTax(source, biz);
   if (tax === undefined) return null;
-  const all = (await candidatesFor(db, burrowId, source, answer, biz, tax)).filter(
+  const all = (await candidatesFor(db, burrowId, source, answer, biz, tax, today)).filter(
     (c) => !leaveOut.has(c.row.id),
   );
   if (all.length === 0) return null;
@@ -200,12 +266,16 @@ async function offerFor(
   };
 }
 
-/** After the owner's answer to one line: the others that may take it, if any, while it is on that line. */
+/**
+ * After the owner's answer to one line: the others that may take it, if any, while it is on that line. `today` is the
+ * box's day.
+ */
 export async function sameWayOffer(
   db: Reader,
   burrowId: string,
   bankLineId: string,
   body: FinanceBankAnswerBody,
+  today: string,
   max = FINANCE_SAME_WAY_MAX,
 ): Promise<FinanceSameWay | null> {
   const answer = sameWayAnswerOf(body);
@@ -215,7 +285,7 @@ export async function sameWayOffer(
     .from(financeBankLines)
     .where(and(eq(financeBankLines.burrowId, burrowId), eq(financeBankLines.id, bankLineId)));
   if (!source || !(await inEffect(db, source, answer))) return null;
-  return offerFor(db, burrowId, source, answer, max);
+  return offerFor(db, burrowId, source, answer, max, today);
 }
 
 /** An answer to one line, and the offer for its party's others. */
@@ -239,14 +309,20 @@ export function withSameWayOffer<S extends z.ZodType<{ bankLineId: string; body:
     ...(command.requiredKey ? { requiredKey: command.requiredKey } : {}),
     async apply(tx, ctx, input) {
       const out = await command.apply(tx, ctx, input);
-      const sameWay = await sameWayOffer(tx, ctx.burrow.id, input.bankLineId, input.body);
+      const sameWay = await sameWayOffer(
+        tx,
+        ctx.burrow.id,
+        input.bankLineId,
+        input.body,
+        dayIn(ctx.now, ctx.burrow.timeZone),
+      );
       return { ...out, sameWay };
     },
   };
 }
 
 /** A refusal's code and reason, as the apps' words read them. */
-function refusalOf(bankLineId: string, error: unknown): FinanceSameWayRefusal {
+export function refusalOf(bankLineId: string, error: unknown): FinanceSameWayRefusal {
   if (error instanceof ApiError) {
     const details = (error.extra.details ?? {}) as JsonObject;
     const code = typeof details.code === 'string' ? details.code : error.code;
@@ -280,11 +356,12 @@ export const financeBankAnswerSame = financeCommand({
       });
     const biz = await sureAnswerBusiness(tx, source.adminId);
     const tax = biz ? lineTax(source, biz) : undefined;
-    // Chosen under the box's write lock among those the offer listed: one answered, set aside or booked since is not
-    // among them, and one that arrived since waits for its own yes.
+    const today = dayIn(ctx.now, ctx.burrow.timeZone);
+    // Chosen under the box's write lock among those the offer listed: one answered, set aside, booked or left to a
+    // document or receipt since is not among them, and one that arrived since waits for its own yes.
     const chosen =
       biz && tax !== undefined
-        ? await candidatesFor(tx, ctx.burrow.id, source, input.answer, biz, tax, input.bankLineIds)
+        ? await candidatesFor(tx, ctx.burrow.id, source, input.answer, biz, tax, today, input.bankLineIds)
         : [];
     let done = 0;
     const refused: FinanceSameWayRefusal[] = [];
@@ -305,6 +382,7 @@ export const financeBankAnswerSame = financeCommand({
       source,
       input.answer,
       input.max ?? FINANCE_SAME_WAY_MAX,
+      today,
       new Set(refused.map((r) => r.bankLineId)),
     );
     return next ? { done, refused, left: next.waiting, next } : { done, refused, left: 0 };

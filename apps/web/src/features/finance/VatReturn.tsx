@@ -11,6 +11,7 @@ import {
   useFinanceDeadlines,
   useFinanceEntry,
   useFinancePages,
+  useFinanceVatFiling,
   useSetEntryVat,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
@@ -39,6 +40,7 @@ import { Icon } from '../../components/Icon';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
 import { vatCoverage, vatLines } from './model';
+import { PeriodReadiness } from './PeriodReadiness';
 import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
 import { EmptyCard, fin, Notice, Refusal, TabLink, useRefusalWords } from './parts';
 import { VatFiling } from './VatFiling';
@@ -75,6 +77,10 @@ export function VatReturn({
   // for it), read apart from Settings' capped list.
   const deadlines = useFinanceDeadlines(
     deadlinesOn ? { params: { burrow }, query: { administrationId: admin.id, period } } : null,
+  );
+  // Shared with `VatFiling` (same query key): carries the period's readiness checklist at minor 109+.
+  const filingView = useFinanceVatFiling(
+    filing ? { params: { burrow }, query: { administrationId: admin.id, period } } : null,
   );
   // The return with its first page of lines to review, and the pages after it Show more read: one chain, read again
   // from the first page when the books change, so a line booked meanwhile never pushes one out between two pages.
@@ -222,6 +228,29 @@ export function VatReturn({
             {fmt.tp('fin.fig.vatIncomingOther', report.incomingOtherAnswers)}
           </span>
         </Notice>
+      ) : null}
+      {/* Bookings left for the accountant with the invoice's own VAT: their VAT is counted, but only as a guess. The
+          checklist below says so itself when it shows. */}
+      {report.vatGuesses && !filingView.data?.readiness ? (
+        <Notice>
+          <span data-vat-guesses={report.vatGuesses}>
+            {fmt.tp(
+              admin.officialFiler === 'whombat' ? 'fin.vatGuessesOwn' : 'fin.vatGuesses',
+              report.vatGuesses,
+            )}
+          </span>
+        </Notice>
+      ) : null}
+      {/* Ready for your accountant checklist for this period (minor 109+), including open periods; the page's bar
+          already has the period's Download package. */}
+      {filingView.data?.readiness ? (
+        <PeriodReadiness
+          burrow={burrow}
+          admin={admin}
+          readiness={filingView.data.readiness}
+          packageButton={false}
+          fmt={fmt}
+        />
       ) : null}
       {/* A return marked filed stays in view after its period went over to KOR or exemption; without one, the panel
           shows nothing for such a period. */}

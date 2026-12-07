@@ -14,6 +14,8 @@ import type {
   FinanceAdministration,
   FinanceAdministrationSummary,
   FinanceBusinessFigures,
+  FinanceCompleteBlocker,
+  FinanceCompleteUpTo,
   FinanceStatus,
   FinanceTodoCounts,
   OverviewThresholdNote,
@@ -29,7 +31,8 @@ import {
   vatSchemeRefDay,
 } from '@whombat/core/finance';
 import { FINANCE_DEADLINES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { Building2, Eye, Mail, SquareCheckBig } from 'lucide-react';
+import { Building2, ChevronDown, ChevronUp, Eye, Mail, SquareCheckBig } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -37,8 +40,12 @@ import { useNow } from '../messaging/useRoom';
 import deadlineCss from './BusinessDeadlines.module.css';
 import stripCss from './BusinessStrip.module.css';
 import { deadlinePeriodLabel, type FinanceFormat } from './format';
+import { MoneyPicture } from './MoneyPicture';
 import { waitingRows } from './model';
+import extraCss from './OverviewExtras.module.css';
+import { PeriodReadiness } from './PeriodReadiness';
 import { businessesWords, Chevron, Dot, fin, readingWords, TabLink, today } from './parts';
+import { ReviewLink } from './ReviewLink';
 import { SetAside } from './SetAside';
 import { type FinanceSearch, STAGING } from './search';
 
@@ -69,9 +76,13 @@ export function Overview({
   const byId = new Map(admins.map((a) => [a.id, a]));
   const summaries = status.administrations.filter((s) => !only || s.id === only);
   const figuresOf = new Map((overview.data?.businesses ?? []).map((b) => [b.administrationId, b]));
+  // Where the owner files every business shown from these books, there is no accountant's to keep them next to.
+  const ownBooks =
+    summaries.length > 0 && summaries.every((s) => byId.get(s.id)?.officialFiler === 'whombat');
   return (
     <div className={fin.body} data-finance-overview="">
       {figures && counts ? <WaitBar counts={counts} search={only ? { admin: only } : {}} fmt={fmt} /> : null}
+      {figures ? <MoneyPicture summaries={summaries} figuresOf={figuresOf} only={only} fmt={fmt} /> : null}
       <div className={fin.two}>
         {summaries.map((s) =>
           figures ? (
@@ -89,9 +100,9 @@ export function Overview({
         )}
       </div>
       <ComingIn burrow={burrow} admins={admins} fmt={fmt} />
-      <p className={fin.quiet}>
+      <p className={fin.quiet} data-overview-shadow={ownBooks ? 'own' : ''}>
         <Icon icon={Eye} size={16} />
-        <span>{t('fin.ov.shadow')}</span>
+        <span>{t(ownBooks ? 'fin.ov.shadowOwn' : 'fin.ov.shadow')}</span>
       </p>
     </div>
   );
@@ -143,9 +154,9 @@ function WaitBar({
         </div>
         {reading}
       </div>
-      <TabLink tab="todo" search={search} className={cx(fin.btn, fin.primary, fin.startBtn)}>
+      <ReviewLink search={search} className={cx(fin.btn, fin.primary, fin.startBtn)}>
         {t('fin.ov.start')}
-      </TabLink>
+      </ReviewLink>
     </section>
   );
 }
@@ -190,6 +201,18 @@ function BusinessHead({
   );
 }
 
+/**
+ * The dot between two parts of a line. A phone drops it and starts the next part on a line of its own, so a wrapped
+ * line never starts with a dot.
+ */
+function DotSep() {
+  return (
+    <span className={extraCss.dotSep} aria-hidden="true">
+      {' · '}
+    </span>
+  );
+}
+
 /** Whole euros (or whole units of the books' currency) from cents, as the tiles show them. */
 function whole(cents: number, currency: string, fmt: FinanceFormat): string {
   const units = Math.round(cents / 100);
@@ -211,6 +234,7 @@ function FiguresCard({
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
+  const [whyOpen, setWhyOpen] = useState(false);
   const navigateHref = useNavigateHref();
   const deadlinesOn = protocolAtLeast(useSessionProtocol(), FINANCE_DEADLINES_MINOR);
   const search = { admin: summary.id };
@@ -230,9 +254,118 @@ function FiguresCard({
     !!admin &&
     !!vatDays &&
     rangeIncludesKor(admin.vatSchemes, vatDays.from, vatDays.to, admin.vatFiling, admin.startDate);
+
+  // Small-print caveats moved off the tiles behind card-level *Why?* so every tile stays one scannable line. Away from
+  // its tile each is a whole sentence naming its figure, and an owner who keeps the books meets no accountant in them.
+  const cardWhyItems: { key: string; node: ReactNode; warn?: boolean }[] = [];
+  const ownBooks = (admin?.officialFiler ?? summary.officialFiler) === 'whombat';
+  if (figures) {
+    const bank = figures.bank;
+    // Beside a difference the tile says the books' part itself; without one, Why? names the accounts it leaves out.
+    if (
+      bank &&
+      bank.accounts > 0 &&
+      bank.unexplained &&
+      !bank.fromBooks &&
+      (bank.withoutStatements ?? 0) > 0
+    ) {
+      cardWhyItems.push({
+        key: 'bank-without',
+        node: fmt.tp('fin.mp.whyWithoutStatements', bank.withoutStatements ?? 0),
+      });
+    }
+    if (bank && bank.accounts > 0 && bank.otherCurrencies && bank.otherCurrencies.length > 0) {
+      const balances = bank.otherCurrencies
+        .map((c) =>
+          c.amount !== null && c.at
+            ? t('fin.mp.foreignOn', { amount: fmt.money(c.amount, c.currency), day: fmt.dayShort(c.at) })
+            : t('fin.mp.foreignNoStatements', { currency: c.currency }),
+        )
+        .join(', ');
+      cardWhyItems.push({
+        key: 'bank-foreign',
+        node: t('fin.mp.whyForeign', { currency: figures.currency, balances }),
+      });
+    }
+    if (figures.result.beforeCorporateTax) {
+      cardWhyItems.push({
+        key: 'before-vpb',
+        node: (
+          <span data-result-before-vpb="">
+            {t(ownBooks ? 'fin.mp.whyBeforeCorporateTaxOwn' : 'fin.mp.whyBeforeCorporateTax')}
+          </span>
+        ),
+      });
+    }
+    if (figures.result.waitingPayments && figures.result.waitingPayments > 0) {
+      cardWhyItems.push({
+        key: 'waiting-payments',
+        warn: true,
+        node: (
+          <span data-result-waiting={figures.result.waitingPayments}>
+            {fmt.tp(
+              ownBooks ? 'fin.mp.whyWaitingPaymentsOwn' : 'fin.fig.waitingPayments',
+              figures.result.waitingPayments,
+            )}
+          </span>
+        ),
+      });
+    }
+    if (figures.vat && admin) {
+      if (
+        deadlinesOn &&
+        !noReturns &&
+        admin.vatFiling !== 'unity' &&
+        figures.vat.due &&
+        isWeekendDate(figures.vat.due)
+      ) {
+        cardWhyItems.push({ key: 'vat-weekend', node: t('fin.mp.whyVatWeekend') });
+      }
+      if (admin.vatCashScheme && !noReturns) {
+        cardWhyItems.push({ key: 'vat-cash', node: t('fin.mp.whyVatCash') });
+      }
+      if (figures.vat.scheme === 'changed') {
+        cardWhyItems.push({
+          key: 'vat-changed',
+          node: <span data-overview-vat-scheme-changed="">{t('fin.fig.vatSchemeMixed')}</span>,
+        });
+      }
+      if (admin.vatFiling === 'mixed' && !noReturns) {
+        cardWhyItems.push({
+          key: 'vat-mixed',
+          node: <span data-vat-mixed="">{t('fin.biz.vatMixedNote')}</span>,
+        });
+      }
+      if (!noReturns && figures.vat.incomingWaiting && figures.vat.incomingWaiting > 0) {
+        cardWhyItems.push({
+          key: 'vat-incoming-waiting',
+          warn: true,
+          node: (
+            <span data-vat-incoming-waiting={figures.vat.incomingWaiting}>
+              {fmt.tp('fin.fig.vatIncomingWaiting', figures.vat.incomingWaiting)}
+            </span>
+          ),
+        });
+      }
+      if (!noReturns && figures.vat.incomingOtherAnswers && figures.vat.incomingOtherAnswers > 0) {
+        cardWhyItems.push({
+          key: 'vat-incoming-other',
+          node: (
+            <span data-vat-incoming-other={figures.vat.incomingOtherAnswers}>
+              {fmt.tp('fin.fig.vatIncomingOther', figures.vat.incomingOtherAnswers)}
+            </span>
+          ),
+        });
+      }
+    }
+  }
+
   return (
     <section className={fin.card} aria-label={summary.legalName} data-finance-business={summary.id}>
       <BusinessHead summary={summary} admin={admin} fmt={fmt} />
+      {figures?.completeUpTo ? (
+        <CompleteStrip complete={figures.completeUpTo} filer={summary.officialFiler} fmt={fmt} />
+      ) : null}
       {figures ? (
         <div className={fin.tiles}>
           <BankTile
@@ -260,19 +393,6 @@ function FiguresCard({
                 .filter(Boolean)
                 .join(' · ')}
             </span>
-            {figures.result.beforeCorporateTax ? (
-              <span className={fin.tileS} data-result-before-vpb="">
-                {t('fin.fig.beforeCorporateTax')}
-              </span>
-            ) : null}
-            {figures.result.waitingPayments && figures.result.waitingPayments > 0 ? (
-              <span
-                className={cx(fin.tileS, fin.tileWarn)}
-                data-result-waiting={figures.result.waitingPayments}
-              >
-                {fmt.tp('fin.fig.waitingPayments', figures.result.waitingPayments)}
-              </span>
-            ) : null}
           </TabLink>
           {figures.vat && admin ? (
             <TabLink
@@ -300,16 +420,16 @@ function FiguresCard({
                             day: fmt.dayShort(figures.vat.due),
                           })
                         : t(regular < 0 ? 'fin.fig.toClaimNoDue' : 'fin.fig.toPayNoDue')}
-                {deadlinesOn &&
-                !noReturns &&
-                admin.vatFiling !== 'unity' &&
-                figures.vat.due &&
-                isWeekendDate(figures.vat.due)
-                  ? ` · ${t('fin.fig.vatWeekend')}`
-                  : ''}
-                {admin.vatCashScheme && !noReturns ? ` · ${t('fin.fig.vatCashNote')}` : ''}
                 {figures.vat.toReview > 0 ? (
-                  <span className={fin.tileWarn}> · {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}</span>
+                  <>
+                    <DotSep />
+                    <span
+                      className={cx(fin.tileWarn, extraCss.dotPart)}
+                      data-overview-vat-decide={figures.vat.toReview}
+                    >
+                      {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}
+                    </span>
+                  </>
                 ) : null}
               </span>
               {deductsOnNoReturnsDays ? (
@@ -317,33 +437,9 @@ function FiguresCard({
                   {t('fin.fig.vatNoReturnsDeducts')}
                 </span>
               ) : null}
-              {figures.vat.scheme === 'changed' ? (
-                <span className={fin.tileS} data-overview-vat-scheme-changed="">
-                  {t('fin.fig.vatSchemeMixed')}
-                </span>
-              ) : null}
               {split && split.incidental !== 0 ? (
                 <span className={fin.tileS} data-overview-vat-incidental={split.incidental}>
                   {t('fin.fig.vatIncidentalPart', { amount: whole(split.incidental, figures.currency, fmt) })}
-                </span>
-              ) : null}
-              {admin.vatFiling === 'mixed' && !noReturns ? (
-                <span className={fin.tileS} data-vat-mixed="">
-                  {t('fin.biz.vatMixedNote')}
-                </span>
-              ) : null}
-              {/* Sales VAT still waiting on an answer belongs to a regular return, which a KOR or exempt period has not. */}
-              {!noReturns && figures.vat.incomingWaiting && figures.vat.incomingWaiting > 0 ? (
-                <span
-                  className={cx(fin.tileS, fin.tileWarn)}
-                  data-vat-incoming-waiting={figures.vat.incomingWaiting}
-                >
-                  {fmt.tp('fin.fig.vatIncomingWaiting', figures.vat.incomingWaiting)}
-                </span>
-              ) : null}
-              {!noReturns && figures.vat.incomingOtherAnswers && figures.vat.incomingOtherAnswers > 0 ? (
-                <span className={fin.tileS} data-vat-incoming-other={figures.vat.incomingOtherAnswers}>
-                  {fmt.tp('fin.fig.vatIncomingOther', figures.vat.incomingOtherAnswers)}
                 </span>
               ) : null}
             </TabLink>
@@ -359,23 +455,60 @@ function FiguresCard({
               {whole(figures.receivable.amount, figures.currency, fmt)} <small>·</small>{' '}
               {whole(figures.payable.amount, figures.currency, fmt)}
             </span>
-            <span className={fin.tileS}>{owedWho(figures, fmt)}</span>
-            {deadlinesOn && figures.overdueSalesCount && figures.overdueSalesCount > 0 ? (
-              <span className={cx(fin.tileS, fin.tileWarn)} data-owed-overdue={figures.overdueSalesCount}>
-                {fmt.tp('fin.fig.overdueSales', figures.overdueSalesCount)}
-              </span>
-            ) : null}
+            <span className={fin.tileS}>
+              {owedWho(figures, fmt)}
+              {deadlinesOn && figures.overdueSalesCount && figures.overdueSalesCount > 0 ? (
+                <>
+                  {' · '}
+                  <span className={fin.tileWarn} data-owed-overdue={figures.overdueSalesCount}>
+                    {fmt.tp('fin.fig.overdueSales', figures.overdueSalesCount)}
+                  </span>
+                </>
+              ) : null}
+            </span>
           </TabLink>
         </div>
       ) : (
         <div className={fin.tiles} aria-busy="true" />
       )}
+      {cardWhyItems.length > 0 ? (
+        <div className={extraCss.whyBar}>
+          <button
+            type="button"
+            className={extraCss.whyToggle}
+            aria-expanded={whyOpen}
+            data-business-why=""
+            onClick={() => setWhyOpen((v) => !v)}
+          >
+            <span>{t(whyOpen ? 'fin.mp.cardWhyHide' : 'fin.mp.cardWhy')}</span>
+            <Icon icon={whyOpen ? ChevronUp : ChevronDown} size={13} />
+          </button>
+          {whyOpen ? (
+            <ul className={extraCss.whyList} data-business-why-panel="">
+              {cardWhyItems.map((item) => (
+                <li key={item.key} className={item.warn ? extraCss.whyWarn : undefined}>
+                  {item.node}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       {figures?.setAside && admin ? (
         <SetAside
           burrow={burrow}
           admin={admin}
           aside={figures.setAside}
           currency={figures.currency}
+          fmt={fmt}
+        />
+      ) : null}
+      {figures?.periodReadiness && admin ? (
+        <PeriodReadiness
+          burrow={burrow}
+          admin={admin}
+          readiness={figures.periodReadiness}
+          compact
           fmt={fmt}
         />
       ) : null}
@@ -425,14 +558,18 @@ function FiguresCard({
                   admin?.fiscalYearStartMonth ?? 1,
                   fmt.period,
                 ),
-                day: fmt.dayShort(figures.nextDeadline.dueDate),
               })}
-              {figures.nextDeadline.weekend && figures.nextDeadline.kind === 'vat'
-                ? ` (${t('fin.dl.ovWeekend')})`
-                : ''}
-              {figures.nextDeadline.kind !== 'handover'
-                ? ` · ${t(`fin.filer.${figures.nextDeadline.filer}`)}`
-                : ''}
+              <DotSep />
+              <span className={extraCss.dotPart} data-overview-deadline-day={figures.nextDeadline.dueDate}>
+                {fmt.dayShort(figures.nextDeadline.dueDate)}
+                {figures.nextDeadline.weekend && figures.nextDeadline.kind === 'vat'
+                  ? ` (${t('fin.dl.ovWeekend')})`
+                  : ''}
+                {/* A no-break space keeps the dot at the end of a line, never at the start of the next. */}
+                {figures.nextDeadline.kind !== 'handover'
+                  ? `\u00a0· ${t(`fin.filer.${figures.nextDeadline.filer}`)}`
+                  : ''}
+              </span>
             </span>
           ) : (
             <span className={deadlineCss.ovText}>{t('fin.dl.ovNone')}</span>
@@ -458,6 +595,95 @@ function FiguresCard({
   );
 }
 
+function completeBlockerWords(
+  blocker: FinanceCompleteBlocker,
+  fmt: FinanceFormat,
+  filer: FinanceAdministrationSummary['officialFiler'],
+): string {
+  const { t } = fmt;
+  switch (blocker.kind) {
+    case 'before_start':
+      return t('fin.complete.block.before_start');
+    case 'no_bank_account':
+      return t('fin.complete.block.no_bank_account');
+    case 'no_statements':
+      return blocker.accountName
+        ? t('fin.complete.block.no_statementsAccount', { account: blocker.accountName })
+        : t('fin.complete.block.no_statements');
+    case 'statement_gap':
+      return blocker.accountName
+        ? t('fin.complete.block.statement_gapAccount', { account: blocker.accountName })
+        : t('fin.complete.block.statement_gap');
+    case 'statements_end':
+      return blocker.accountName
+        ? t('fin.complete.block.statements_endAccount', {
+            account: blocker.accountName,
+            day: fmt.dayShort(blocker.day),
+          })
+        : t('fin.complete.block.statements_end', { day: fmt.dayShort(blocker.day) });
+    case 'set_aside_payments':
+      return fmt.tp(
+        filer === 'accountant'
+          ? 'fin.complete.block.set_aside_payments'
+          : 'fin.complete.block.set_aside_paymentsLater',
+        blocker.count,
+        { day: fmt.dayShort(blocker.firstDay) },
+      );
+    case 'unrouted_documents':
+      return fmt.tp('fin.complete.block.unrouted_documents', blocker.count, {
+        day: fmt.dayShort(blocker.firstDay),
+      });
+    case 'unexplained_payments':
+      return fmt.tp('fin.complete.block.unexplained_payments', blocker.count, {
+        day: fmt.dayShort(blocker.firstDay),
+      });
+    case 'waiting_documents':
+      return fmt.tp('fin.complete.block.waiting_documents', blocker.count, {
+        day: fmt.dayShort(blocker.firstDay),
+      });
+  }
+}
+
+function CompleteStrip({
+  complete,
+  filer,
+  fmt,
+}: {
+  complete: FinanceCompleteUpTo;
+  filer: FinanceAdministrationSummary['officialFiler'];
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  if (complete.upTo) {
+    return (
+      <div className={extraCss.complete} data-complete-up-to={complete.upTo}>
+        <Dot tone="ok" />
+        <b>{t('fin.complete.upTo', { day: fmt.dayShort(complete.upTo) })}</b>
+      </div>
+    );
+  }
+  const tone = complete.blocker?.kind === 'before_start' ? 'off' : 'warn';
+  return (
+    <div
+      className={extraCss.complete}
+      data-complete-up-to="none"
+      data-complete-blocker={complete.blocker?.kind ?? ''}
+    >
+      <Dot tone={tone} />
+      <b>{t('fin.complete.none')}</b>
+      {complete.blocker ? (
+        <>
+          {/* On a phone the reason takes a line of its own, without a dot leading it. */}
+          <span className={extraCss.completeSep} aria-hidden="true">
+            ·
+          </span>
+          <span className={extraCss.completeBlock}>{completeBlockerWords(complete.blocker, fmt, filer)}</span>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function BankTile({
   figures,
   fmt,
@@ -479,6 +705,33 @@ function BankTile({
         </button>
       </div>
     );
+  // A business in EUR (or another base currency) whose only bank accounts are in foreign currencies: say so clearly.
+  if (bank.accounts === 0 && bank.otherCurrencies && bank.otherCurrencies.length > 0) {
+    const foreignLines = bank.otherCurrencies
+      .map((c) =>
+        c.amount !== null && c.at
+          ? t('fin.mp.foreignOn', { amount: fmt.money(c.amount, c.currency), day: fmt.dayShort(c.at) })
+          : t('fin.mp.foreignNoStatements', { currency: c.currency }),
+      )
+      .join(' · ');
+    return (
+      <TabLink
+        tab="bank"
+        search={{ admin: figures.administrationId }}
+        className={fin.tile}
+        data-finance-tile="bank"
+        data-bank-foreign-only=""
+      >
+        <span className={fin.label}>{t('fin.fig.bank')}</span>
+        <span className={extraCss.foreignVal}>
+          {figures.currency === 'EUR'
+            ? t('fin.mp.foreignOnly')
+            : t('fin.mp.foreignOnlyCur', { currency: figures.currency })}
+        </span>
+        <span className={fin.tileS}>{foreignLines}</span>
+      </TabLink>
+    );
+  }
   const without = bank.withoutStatements ?? 0;
   // No account has a statement yet: the books' balance isn't the bank's, so the tile asks for statements instead.
   if (without > 0 && without >= bank.accounts)
@@ -499,19 +752,23 @@ function BankTile({
         </span>
       </div>
     );
+  // Which part of the figure the books give, for accounts no statement covers: said beside a difference too.
+  const fromBooks = bank.fromBooks
+    ? t('fin.mp.fromBooksPart', { amount: fmt.money(bank.fromBooks, figures.currency) })
+    : null;
   const sub = bank.unexplained ? (
     <>
       <span className={cx(fin.tileS, fin.tileWarn)}>
         {t('fin.fig.unexplained', { amount: fmt.money(Math.abs(bank.unexplained), figures.currency) })}
       </span>
-      {without > 0 ? <span className={fin.tileS}>{fmt.tp('fin.fig.withoutStatements', without)}</span> : null}
+      {fromBooks ? <span className={fin.tileS}>{fromBooks}</span> : null}
     </>
   ) : (
     <span className={fin.tileS}>
       {[
         bank.at ? t('fin.fig.bankOn', { day: fmt.dayShort(bank.at) }) : t('fin.fig.fromBooks'),
         bank.accounts > 1 ? fmt.tp('fin.fig.accounts', bank.accounts) : null,
-        without > 0 ? fmt.tp('fin.fig.withoutStatements', without) : null,
+        fromBooks ?? (without > 0 ? fmt.tp('fin.fig.withoutStatements', without) : null),
       ]
         .filter(Boolean)
         .join(' · ')}

@@ -582,15 +582,11 @@ describe('2. vatFiling rules: unconfirmed strip, KOR/exempt/unity/cash-scheme, D
     const todoAfter = await apiCall('finance.todo', { query: { administrationId: adminId, limit: 20 } });
     expect(todoAfter.counts.ready).toBe(1);
     expect(todoAfter.counts.look).toBe(0);
-    // Step 1 is done; Step 2 now offers the form-specific roles this pre-confirmation chart still lacks.
-    expect(todoAfter.strips).toEqual([
-      expect.objectContaining({
-        administrationId: adminId,
-        needsForm: false,
-        vatHeldCount: 0,
-        missingRoles: ['vpb_payable', 'current_account'],
-      }),
-    ]);
+    // Confirming legal form assigns the template's standard accounts for BV roles automatically, so no roles strip waits.
+    expect(todoAfter.strips).toEqual([]);
+    const chartAfter = await accountsOf(adminId);
+    expect(chartAfter.find((a) => a.code === '1800')?.role).toBe('vpb_payable');
+    expect(chartAfter.find((a) => a.code === '0700')?.role).toBe('current_account');
   });
 
   it('applies KOR/exempt draft look rules for all 10 cases, Overview, VAT CSV, assistant report, DATED_FIELDS, and learnDefaults', async () => {

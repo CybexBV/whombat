@@ -54,6 +54,8 @@ import {
 } from './financeFixtureTodoTop';
 import {
   comparisonRows,
+  fixtureArrivalHold,
+  fixtureHeldDraft,
   openQuestions,
   summary,
   TRADE,
@@ -300,7 +302,9 @@ export function todoItems(
         problem: !!d.problem,
         setAside: d.setAside,
       })),
-    drafts: world.proposals.filter((p) => !p.dossierId || !excluded.has(p.dossierId)),
+    drafts: world.proposals
+      .filter((p) => !p.dossierId || !excluded.has(p.dossierId))
+      .map((p) => fixtureHeldDraft(world, p)),
     bankLines: openLines,
     differences,
     overdueInvoices: overdueInputs,
@@ -342,7 +346,10 @@ export function todoItems(
     const q = questions.find((x) => x.id === place.questionId) ?? null;
     const d = world.dossiers.find((x) => x.id === place.dossierId);
     const line = world.lines.find((l) => l.id === place.bankLineId) ?? null;
-    const p = world.proposals.find((x) => x.id === place.proposalId) ?? null;
+    const found = world.proposals.find((x) => x.id === place.proposalId) ?? null;
+    // A draft held for its invoice's arrival is refused, and To do says what it waits on.
+    const p = found ? fixtureHeldDraft(world, found) : null;
+    const waitsOn = found ? fixtureArrivalHold(world, found) : null;
     const relatedDossier = place.relatedDossierId
       ? world.dossiers.find((x) => x.id === place.relatedDossierId)
       : undefined;
@@ -418,6 +425,7 @@ export function todoItems(
         return who ? { whoFrom: who } : {};
       })(),
       ...(place.paymentsHere ? { paymentsHere: place.paymentsHere } : {}),
+      ...(waitsOn ? { waitsOn } : {}),
       ...(payerLine
         ? { paidFrom: { administrationId: payerLine.administrationId, bankLine: payerLine } }
         : {}),
@@ -470,12 +478,12 @@ export function todoAnswer(
   const scoped = itemsIn();
   // Beside the filter to a period, a payment waits under its invoice only when the period holds the invoice.
   const scopedIn = (p: string) => itemsIn(fixtureInPeriod(world, p));
-  // A “Which business?” group's card stands for its questions (`grouped`, beside every business): they leave the counts,
-  // and the list unless it is narrowed to that question or to a return's period.
+  // A “Which business?” group's card stands for its questions (`grouped`, beside every business) where it shows: beside
+  // everything or that question's own filter, not beside one kind of row or a return's period.
   const inGroup = (i: FinanceTodoItem) =>
     !only && i.question?.reason === 'choose_administration' && !!i.dossier && grouped.has(i.dossier.id);
-  const counted = scoped.filter((i) => !inGroup(i));
-  const standIn = !reasonFilter && !period;
+  const standIn = !onlyFilter && !period && (!reasonFilter || reasonFilter === 'choose_administration');
+  const counted = scoped.filter((i) => !(standIn && inGroup(i)));
   const counts: FinanceTodoCounts = {
     ready: counted.filter((i) => i.group === 'ready').length,
     choice: counted.filter((i) => i.group === 'choice').length,

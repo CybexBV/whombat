@@ -1,6 +1,7 @@
 /**
  * The routes of receipts with their payment and own money: typing a receipt (`finance.receiptType`) and answering how
- * an open receipt or invoice was paid (`finance.itemAnswer`). Both are the owner's, from session minor 62.
+ * an open receipt or invoice was paid (`finance.itemAnswer`), both the owner's from session minor 62; many receipts at
+ * once (`finance.itemAnswers`) from session minor 108.
  */
 import { api } from '@whombat/core';
 import { commitAs } from '../../routes/burrows';
@@ -10,7 +11,7 @@ import { readIntoDossier } from '../documents/process';
 import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
-import { financeItemAnswer } from './items';
+import { financeItemAnswer, financeItemAnswers } from './items';
 import { financeReceiptType, unreadPdf } from './type';
 
 const F = api.finance;
@@ -44,4 +45,6 @@ export const financeReceiptRoutes: RouteDef[] = [
         : null,
     };
   }),
+
+  financeRoute(F.itemAnswers, (ctx) => commitAs(ctx, financeItemAnswers, ctx.body)),
 ];

@@ -1,6 +1,6 @@
 /**
  * The period package for the accountant (`finance.exportsPackage`): one ZIP per quarter (`2027-Q1`) or fiscal year
- * (`2027`), streamed, with:
+ * (`2027`; with `vatYear` the calendar year of a yearly VAT return), streamed, with:
  * - `reports/`: profit & loss, trial balance, the journal (read in pages), open items, and for books in EUR the VAT
  *   return and the comparison with the accountant's figures;
  * - `accountant/`: the *For your accountant* list, and the differences with the accountant's figures with the owner's
@@ -59,6 +59,7 @@ import { tServer } from '../../i18n/catalog';
 import { ApiError, badRequest } from '../../lib/errors';
 import type { FinanceArchive } from '../archive';
 import { openItems } from '../booking/facts';
+import { vatGuessCount } from '../booking/suspense-clearing';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { accountantReport } from './accountant';
@@ -82,6 +83,11 @@ import {
   type VatCsvScheme,
 } from './csv';
 import { type ExifStripResult, preparePackageCopy } from './exif-strip';
+import {
+  formatMissingInvoicesCsv,
+  type MissingInvoicePackageRow,
+  type MissingInvoicesReader,
+} from './missing-invoices-package';
 import {
   formatEvidenceCsv,
   loadPackageOriginals,
@@ -139,6 +145,10 @@ export interface PeriodPackageOptions {
   journalPageRows?: number;
   /** Additional package sections to include (the download passes the filed VAT returns' `vat_filing` and the `icp`). */
   extraSections?: readonly PeriodPackageSection[];
+  /** The payments with no invoice (`readPackageMissingInvoices`): when it finds any, adds `accountant/missing-invoices.csv`. */
+  readMissingInvoices?: MissingInvoicesReader;
+  /** A year is the calendar year of a yearly VAT return, not the fiscal year (`packagePeriodBounds`). */
+  vatYear?: boolean;
 }
 
 /** One VAT return (and comparison) in the package, with its dates. */
@@ -167,21 +177,26 @@ export interface PackagePeriodBounds {
   subPeriods: string[];
 }
 
-/** Resolves a quarter (`2027-Q1`) or fiscal year (`2027`) into its dates, trial-balance spans and periods. */
+/**
+ * Resolves a quarter (`2027-Q1`) or fiscal year (`2027`) into its dates, trial-balance spans and periods; with
+ * `vatYear`, a year is the calendar year a yearly VAT return counts, which a fiscal year from May cuts in two.
+ */
 export function packagePeriodBounds(
   admin: Pick<AdministrationRow, 'fiscalYearStartMonth' | 'vatPeriod'>,
   period: PackagePeriodKey,
+  vatYear = false,
 ): PackagePeriodBounds {
   const kind = periodKind(period);
   if (kind !== 'quarter' && kind !== 'year') {
     throw badRequest('A period package covers one quarter (for example 2027-Q1) or one year (2027).');
   }
-  const range =
-    kind === 'quarter' ? periodRange(period) : fiscalYearRange(Number(period), admin.fiscalYearStartMonth);
-  const months =
-    kind === 'quarter'
-      ? monthsOfPeriod(period)
-      : monthsOfFiscalYear(Number(period), admin.fiscalYearStartMonth);
+  const byCalendar = kind === 'quarter' || vatYear;
+  const range = byCalendar
+    ? periodRange(period)
+    : fiscalYearRange(Number(period), admin.fiscalYearStartMonth);
+  const months = byCalendar
+    ? monthsOfPeriod(period)
+    : monthsOfFiscalYear(Number(period), admin.fiscalYearStartMonth);
 
   const inside = (key: string) => {
     const r = periodRange(key);
@@ -669,7 +684,7 @@ export async function* streamPeriodPackage(
   timeZone: string,
   options: PeriodPackageOptions = {},
 ): AsyncGenerator<Uint8Array> {
-  const bounds = packagePeriodBounds(admin, period);
+  const bounds = packagePeriodBounds(admin, period, options.vatYear);
   const exp = currencyExponent(admin.baseCurrency);
   const now = options.now ?? new Date();
   const locale = options.locale ?? 'en';
@@ -743,6 +758,7 @@ export async function* streamPeriodPackage(
       data: Awaited<ReturnType<typeof vatReturnWhole>>;
       comparison: FinanceComparison;
       scheme: VatCsvScheme;
+      vatGuesses: number;
     }[] = [];
     let differences: DifferenceExportRow[] = [];
     let waitingPeriods: string[] = [];
@@ -759,7 +775,9 @@ export async function* streamPeriodPackage(
           periodScheme: vatSchemeForRange(schemes, vat.from, vat.to, filing, admin.startDate),
           includesKor: rangeIncludesKor(schemes, vat.from, vat.to, filing, admin.startDate),
         };
-        vatReturns.push({ vat, data: await vatReturnWhole(tx, admin, vat.period), comparison, scheme });
+        const data = await vatReturnWhole(tx, admin, vat.period);
+        const vatGuesses = await vatGuessCount(tx, admin.id, data.report.from, data.report.to);
+        vatReturns.push({ vat, data, comparison, scheme, vatGuesses });
       }
       differences = differenceRows(live);
       waitingPeriods = differences.filter((d) => d.status === 'waiting').map((d) => d.period);
@@ -784,6 +802,12 @@ export async function* streamPeriodPackage(
       extraData.set(sec.id, await sec.readSnapshot(tx, sectionCtx));
     }
 
+    let missingInvoices: readonly MissingInvoicePackageRow[] = [];
+    if (options.readMissingInvoices) {
+      stop();
+      missingInvoices = await options.readMissingInvoices(tx, sectionCtx);
+    }
+
     return {
       chartMap,
       maxEntryNumber,
@@ -795,6 +819,7 @@ export async function* streamPeriodPackage(
       accountantData,
       originals,
       extraData,
+      missingInvoices,
     };
   });
 
@@ -888,10 +913,18 @@ export async function* streamPeriodPackage(
     } else {
       const filing = (admin.vatFiling as VatFiling | null) ?? null;
       const several = snapshot.vatReturns.length > 1;
-      for (const { vat, data, comparison, scheme } of snapshot.vatReturns) {
+      for (const { vat, data, comparison, scheme, vatGuesses } of snapshot.vatReturns) {
         const suffix = several ? `-${vat.period}` : '';
         const dates = { period: vat.period, from: vat.from, to: vat.to };
-        const vatCsv = formatVatCsv(data.report, data.review, filing, admin.vatCashScheme, exp, scheme);
+        const vatCsv = formatVatCsv(
+          data.report,
+          data.review,
+          filing,
+          admin.vatCashScheme,
+          exp,
+          scheme,
+          vatGuesses,
+        );
         yield csvEntry(`reports/vat${suffix}.csv`, 'reports', vatCsv, {
           kind: 'report',
           report: 'vat',
@@ -923,6 +956,14 @@ export async function* streamPeriodPackage(
         ...(snapshot.waitingPeriods.length > 0 ? { waitingPeriods: snapshot.waitingPeriods } : {}),
       },
     );
+    if (snapshot.missingInvoices.length > 0) {
+      yield csvEntry(
+        'accountant/missing-invoices.csv',
+        'accountant',
+        formatMissingInvoicesCsv(snapshot.missingInvoices, exp),
+        { kind: 'missing_invoices', from: bounds.from, to: bounds.to },
+      );
+    }
 
     // 6. The originals by folder, one at a time: each is opened (and a photo checked) before its entry starts, so a
     // file that can't be read or cleaned is listed as left out rather than written empty or with its metadata.

@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import { openMore } from './todoTestKit';
 
 const f = api.finance;
 const BURROW = 'burrow-hq';
@@ -150,7 +151,7 @@ describe('the draft and bank screens', () => {
     const id = row.dataset.bankLine as string;
     const line = () => document.querySelector(`[data-bank-line="${id}"]`) as HTMLElement;
     // As drawn: Book alone.
-    expect(within(line()).queryByRole('button', { name: 'Choose…' })).toBeNull();
+    expect(line().querySelector('[data-todo-more]')).toBeNull();
 
     // The month closes elsewhere, so Book is refused.
     const lines = await call(services, f.bankLines, { query: { limit: 200 } });
@@ -167,13 +168,12 @@ describe('the draft and bank screens', () => {
     await user.click(within(line()).getByRole('button', { name: 'Book' }));
     await waitFor(() => expect(within(line()).getByRole('alert')).toBeTruthy());
 
-    await user.click(within(line()).getByRole('button', { name: 'Choose…' }));
-    const menu = within(line()).getByRole('menu');
+    const menu = await openMore(user, line());
     for (const name of ['Change the booking', 'Reject the booking', 'Not something to book'])
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     await user.click(within(menu).getByRole('menuitem', { name: 'Reject the booking' }));
-    // Without its draft the line points at the invoice it pays, which isn't booked yet.
-    await waitFor(() => expect(within(line()).getByText(/Probably invoice 2026-0412/)).toBeTruthy());
+    // Without its draft the line has nothing to book: it waits for an answer again.
+    await waitFor(() => expect(line().querySelector('[data-book]')).toBeNull());
   });
 
   it('reads the booking’s month in its fiscal year', async () => {

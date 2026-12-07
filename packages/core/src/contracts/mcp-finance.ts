@@ -8,7 +8,8 @@
  * `finance_propose`) change only drafts and a dossier's fields, marked as the assistant's, with no card. Acts (posting,
  * rejecting, routing, a dossier's or a bank line's action, a reversal, explaining a difference and Finance's settings)
  * always put a card in front of the owner with exactly what would happen; only their yes runs it. Each runs the same
- * command the owner's own tap runs.
+ * command the owner's own tap runs. The assistant's help with To do (two short reads, many answers on one card, a file
+ * from the owner's Chat) is in `./mcp-finance-help`.
  */
 import { z } from 'zod';
 import { Cursor, IsoDate, JsonValue } from '../domain/common.js';
@@ -66,7 +67,6 @@ import { TrialBalance } from '../domain/finance-ledger.js';
 import { commitOutcome } from './errors.js';
 import {
   FinanceBankAccountUpsertBody,
-  FinanceBankLinesList,
   FinanceDocumentContent,
   FinanceDossierActBody,
   FinanceDossiersList,
@@ -75,8 +75,10 @@ import {
   FinanceOpenItemsList,
   MonthKey,
 } from './finance.js';
+import { FinanceBankLinesList } from './finance-bank-lines.js';
 import { FinanceMailTrial, FinanceMailTrialId } from './finance-mail.js';
 import type { McpTool } from './mcp.js';
+import { FINANCE_HELP_MCP_TOOLS } from './mcp-finance-help.js';
 
 /* Words every Finance tool shares ---------------------------------------------------------------------------------- */
 
@@ -646,6 +648,8 @@ export const FINANCE_MCP_TOOLS = {
     input: FinanceSettingsToolInput,
     output: commitOutcome({ administrationId: FinanceAdministrationId.nullable() }),
   }),
+  // The short reads, many answers on one card and a file from the owner's Chat (`./mcp-finance-help`).
+  ...FINANCE_HELP_MCP_TOOLS,
 } as const;
 
 export type FinanceToolName = keyof typeof FINANCE_MCP_TOOLS;

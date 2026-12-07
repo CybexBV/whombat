@@ -61,6 +61,7 @@ import { createCapabilityFixtures } from './capabilities';
 import { createChannelFixtures } from './channels';
 import { type CouncilSetupFixtureOptions, createCouncilSetupFixtures } from './councilSetups';
 import type { DelegationFixtureStage } from './delegation';
+import { createFinancePhoneFixtures, financeFromEnv } from './finance';
 import { createParityFixtures } from './parity';
 import { createPromptFixtures, type PromptFixtureOptions } from './prompts';
 import { withRichMessages } from './rich';
@@ -138,6 +139,8 @@ export interface FixtureServerOptions {
    * restore tests on with their results on the machines' pages; `calm` starts them off.
    */
   protected?: ProtectedFakeKind;
+  /** Finance's demo world (`finance.ts`): Mara's two made-up businesses. Default: `EXPO_PUBLIC_WHOMBAT_FINANCE=1`. */
+  finance?: boolean;
 }
 
 /** The prompts' world from `EXPO_PUBLIC_WHOMBAT_PROMPTS` (not_connected, unreachable, older). */
@@ -429,6 +432,8 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
 
   const capabilities = createCapabilityFixtures({ now });
 
+  const finance = (options.finance ?? financeFromEnv()) ? createFinancePhoneFixtures({ now }) : null;
+
   // What's protected and restore tests (backup-trust.md): the same world as the web's fixture mode.
   const protectedWorld = createFakeProtected({ kind: options.protected ?? 'tested', now: now().getTime() });
 
@@ -683,6 +688,9 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
 
     const capability = capabilities.handle(id, params, typeof init?.body === 'string' ? init.body : null);
     if (capability) return capability;
+
+    const financeAnswer = finance?.handle(id, params, init, url) ?? null;
+    if (financeAnswer) return financeAnswer;
 
     const protectedAnswer = id
       ? protectedWorld.call(id, { params, body: init?.body ? JSON.parse(String(init.body)) : undefined })

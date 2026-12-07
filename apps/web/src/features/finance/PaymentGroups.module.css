@@ -1,0 +1,231 @@
+/*
+ * Payment groups on To do, the quiet lines under them (what the rules booked, payments waiting for their invoice), the
+ * “Also for new payments from …” tick and Settings → Finance → What Whombat does by itself. Uses Finance's card, list and
+ * button tokens. Tokens only.
+ */
+
+.groups {
+  display: grid;
+  gap: 14px;
+}
+
+.hint {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.list {
+  margin: 0;
+  padding: 0 20px 12px;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.item:first-child {
+  border-top: 0;
+}
+
+.itemText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemText small {
+  margin-left: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.tick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.tick input,
+.remember input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.tick input:focus-visible,
+.remember input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.amt {
+  flex: none;
+  font: 400 13.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 0 20px 14px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.ticked {
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.notes {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 20px 14px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.notes p {
+  margin: 0;
+}
+
+.error {
+  margin: 0;
+  padding: 0 20px 14px;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+.refused {
+  margin: 0;
+  padding: 0 20px 14px;
+  color: var(--warn-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.refused ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* “Also for new payments from …”: a tick with a quiet line under it. */
+.remember {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.remember span {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.remember small {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.remember input {
+  margin-top: 2px;
+}
+
+/* In the answer menu the tick sits under the choices, without the card's sides. */
+.inModal {
+  margin-top: 12px;
+  padding: 12px 2px 0;
+}
+
+/* A quiet line under the groups: what the rules booked, what waits for an invoice. */
+.quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.waits {
+  display: grid;
+  gap: 2px;
+}
+
+.when {
+  color: var(--mut);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.stopped {
+  opacity: 0.7;
+}
+
+@media (max-width: 720px) {
+  .list,
+  .foot,
+  .notes,
+  .error,
+  .refused,
+  .remember {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .item,
+  .tick,
+  .remember,
+  .foot > button {
+    min-height: 44px;
+  }
+
+  /* On a phone the payment's words wrap rather than being cut. */
+  .itemText {
+    padding: 6px 0;
+    white-space: normal;
+  }
+
+  .tick input,
+  .remember input {
+    width: 20px;
+    height: 20px;
+  }
+
+  .ticked {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .quiet > button {
+    min-height: 44px;
+  }
+}

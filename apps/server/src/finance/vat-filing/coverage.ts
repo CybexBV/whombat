@@ -13,9 +13,10 @@
  * account had no movement (`confirmable`), which is kept with the filing. The bank link's days count as a statement's
  * do (`linkSpans`).
  */
-import type { FinanceDate } from '@whombat/core';
-import { addDays } from '@whombat/core/finance';
+import type { FinanceDate, PeriodKey } from '@whombat/core';
+import { addDays, periodRange } from '@whombat/core/finance';
 import { type Bounds, endsBefore, firstOf, lastOf } from '../bank/order';
+import type { AdministrationRow } from '../views';
 import { compare } from './cadence';
 
 export type StatementGap =
@@ -23,6 +24,24 @@ export type StatementGap =
   | { kind: 'before'; firstDay: FinanceDate; confirmable: boolean }
   | { kind: 'between'; after: FinanceDate; before: FinanceDate; confirmable: false }
   | { kind: 'after'; lastDay: FinanceDate; confirmable: true };
+
+/**
+ * The days of a VAT period the business kept books on, which a return needs bank statements and explained payments for:
+ * from the books' first day of a business that started within the period, up to the stop day of one that stopped
+ * within it. Before and after those days it had no books, so a statement from then says nothing the return needs. The
+ * checklist, the filing panel and *Mark as filed* all read these days.
+ */
+export function statementDays(
+  admin: Pick<AdministrationRow, 'startDate' | 'endedOn'>,
+  period: PeriodKey,
+): { from: FinanceDate; to: FinanceDate } {
+  const { from, to } = periodRange(period);
+  const ended = admin.endedOn;
+  return {
+    from: admin.startDate > from ? admin.startDate : from,
+    to: ended && ended >= from && ended < to ? ended : to,
+  };
+}
 
 /** Statements that share a day or follow on the next one, as one stretch of covered days. */
 interface Run<T> {
@@ -99,6 +118,58 @@ export function statementGaps<T extends Bounds>(
   if (lastRun.toDate < to && !closedBefore)
     gaps.push({ kind: 'after', lastDay: lastRun.toDate, confirmable: true });
   return gaps;
+}
+
+/**
+ * The last day in `[startDate, horizon]` that one bank account's statements cover continuously from `startDate`
+ * without an unexplained gap, using the same ordering and balance-join rules as `statementGaps`. Returns `null` when
+ * coverage does not even reach `startDate`.
+ */
+export function coveredThroughFromStart<T extends Bounds>(
+  statements: readonly T[],
+  startDate: FinanceDate,
+  horizon: FinanceDate,
+): {
+  through: FinanceDate | null;
+  blocker: 'no_statements' | 'before' | 'between' | 'after' | null;
+  gapDay: FinanceDate | null;
+} {
+  if (statements.length === 0) return { through: null, blocker: 'no_statements', gapDay: null };
+  const runs = runsOf(statements);
+  const firstRun = runs[0] as Run<T>;
+  const first = firstOf(firstRun.items.filter((i) => i.fromDate === firstRun.fromDate));
+  if (firstRun.fromDate > startDate && !(first.known && first.item?.opening === 0)) {
+    return { through: null, blocker: 'before', gapDay: firstRun.fromDate };
+  }
+  for (let i = 1; i < runs.length; i++) {
+    const prev = runs[i - 1] as Run<T>;
+    const next = runs[i] as Run<T>;
+    const sameDay = prev.toDate === next.fromDate;
+    if (sameDay) {
+      if (prev.toDate < startDate) continue;
+      if (prev.toDate > horizon) break;
+    } else {
+      if (next.fromDate <= startDate) continue;
+      if (prev.toDate >= horizon) break;
+    }
+    if (joins(prev, next)) continue;
+    const through = sameDay ? addDays(prev.toDate, -1) : prev.toDate;
+    return {
+      through: through >= startDate ? through : null,
+      blocker: 'between',
+      gapDay: prev.toDate,
+    };
+  }
+  const lastRun = runs[runs.length - 1] as Run<T>;
+  const last = lastOf(lastRun.items.filter((i) => i.toDate === lastRun.toDate));
+  const closedBefore = last.known && last.item?.closing === 0 && lastRun.toDate < startDate;
+  if (closedBefore || lastRun.toDate >= horizon) {
+    return { through: horizon, blocker: null, gapDay: null };
+  }
+  if (lastRun.toDate < startDate) {
+    return { through: null, blocker: 'after', gapDay: lastRun.toDate };
+  }
+  return { through: lastRun.toDate, blocker: 'after', gapDay: lastRun.toDate };
 }
 
 /**

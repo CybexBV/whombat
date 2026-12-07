@@ -99,9 +99,9 @@ export const NL_FINANCE_AI_READING = {
   // Documentpagina & bonnetjesformulier
   'fin.ai.reading': 'Dit document wordt gelezen met {model}…',
   'fin.ai.unconfirmed':
-    'Gelezen door AI ({model}). Controleer elk gemarkeerd veld en bevestig voordat Whombat een concept maakt.',
+    'Gelezen door AI ({model}). Controleer elk gemarkeerd veld en bevestig voordat Whombat een boeking voorstelt.',
   'fin.ai.unconfirmedReceipt':
-    'Gelezen door AI ({model}). Controleer het bij Bonnetje invullen voordat Whombat een boeking maakt.',
+    'Gelezen door AI ({model}). Controleer het bij Bonnetje invullen voordat Whombat een boeking voorstelt.',
   'fin.ai.totalsOff': 'De bedragen tellen niet op — controleer ze voordat je bevestigt.',
   'fin.ai.coverage': 'AI zag de eerste {pages} van {of} pagina’s: controleer de rest zelf.',
   'fin.ai.coverageUnknown': 'AI heeft misschien niet elke pagina gezien: controleer ze zelf.',
@@ -110,8 +110,8 @@ export const NL_FINANCE_AI_READING = {
   'fin.ai.confirmReceipt': 'Bevestigen en bonnetje opslaan',
   'fin.ai.readNow': 'Lezen met AI',
   'fin.ai.readAgain': 'Opnieuw lezen met AI',
-  'fin.ai.waitsConfirm': 'Bevestig eerst de door AI gelezen velden voordat Whombat een concept maakt.',
-  'fin.ai.waitsReceipt': 'Controleer wat AI las bij Bonnetje invullen voordat Whombat een concept maakt.',
+  'fin.ai.waitsConfirm': 'Bevestig eerst de door AI gelezen velden voordat Whombat een boeking voorstelt.',
+  'fin.ai.waitsReceipt': 'Controleer wat AI las bij Bonnetje invullen voordat Whombat een boeking voorstelt.',
   'fin.ai.receiptReading': 'Dit bonnetje wordt gelezen met {model}…',
   'fin.ai.receiptNotice':
     'Velden met AI zijn gelezen door {model}. Controleer ze allemaal voordat je opslaat.',

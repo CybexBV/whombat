@@ -142,3 +142,32 @@ describe('Finance fixture world', () => {
     ).toEqual([]);
   });
 });
+
+describe('a purchase invoice that waits for the day it arrived', () => {
+  it('holds its draft in To do as its page does, until the owner says the day', async () => {
+    const fx = createFinanceFixtures({ kind: 'seeded' });
+    const acme = async () => {
+      const page = f.todo.response.parse((await call(fx, f.todo, {}, { limit: '200' })).body);
+      return page.items.find((i) => i.kind === 'draft' && i.dossier?.id === 'fds_fxacme');
+    };
+    const asked = await acme();
+    expect(asked?.group).toBe('look');
+    expect(asked?.waitsOn).toBe('arrival');
+    const proposalId = asked?.proposal?.id as string;
+    const draft = await call(fx, f.proposalsGet, { proposalId });
+    expect((draft.body.proposal as { refuses?: boolean }).refuses).toBe(true);
+    expect((await call(fx, f.proposalsApprove, { proposalId }, {}, { expectedVersion: 1 })).status).toBe(409);
+
+    // Once the owner says the day, it is ready to book again.
+    const arrival = await call(fx, f.dossierArrival, {}, { dossierId: 'fds_fxacme' });
+    const day = (arrival.body as { suggested: string }).suggested;
+    await call(fx, f.dossierArrivalSet, {}, {}, { dossierId: 'fds_fxacme', arrivedOn: day });
+    const said = await acme();
+    expect(said?.group).toBe('ready');
+    expect(said?.waitsOn).toBeUndefined();
+    expect((await call(fx, f.proposalsGet, { proposalId })).body.proposal).not.toHaveProperty(
+      'refuses',
+      true,
+    );
+  });
+});

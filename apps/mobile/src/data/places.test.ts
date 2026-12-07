@@ -92,6 +92,19 @@ describe('Places (phone-shell-final.md)', () => {
     expect(placeLine('home', 'Neo')).toBeTruthy();
   });
 
+  it('opens Finance as a page from Places, only while the phone shows it, before Files', () => {
+    expect(placeRoute('finance', 'Inbox')).toEqual({
+      kind: 'page',
+      name: 'Finance',
+      params: { back: 'Inbox' },
+    });
+    expect(placeOfScreen('Finance')).toBe('finance');
+    expect(placeOfScreen('FinanceQuestions')).toBe('finance');
+    expect(sheetPlaces({ servers: false, connections: true })).not.toContain('finance');
+    const shown = sheetPlaces({ servers: false, connections: true, finance: true });
+    expect(shown.indexOf('finance')).toBe(shown.indexOf('files') - 1);
+  });
+
   it('shows Servers in the sheet only when it holds something', () => {
     expect(sheetPlaces({ servers: false, connections: true })).not.toContain('servers');
     const all = sheetPlaces({ servers: true, connections: true });

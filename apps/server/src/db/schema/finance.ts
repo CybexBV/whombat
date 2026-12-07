@@ -1281,6 +1281,11 @@ export const financeItemWaits = pgTable(
     itemRef: text('item_ref').notNull(),
     burrowId: burrowId(),
     until: day('until').notNull(),
+    /**
+     * `card`: the owner said the business's card paid it, so it waits for the card payment in the bank; the row points
+     * to that payment as soon as it fits. Null for *Later*.
+     */
+    paidBy: text('paid_by').$type<'card'>(),
     createdAt: ts('created_at').notNull(),
     createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
   },

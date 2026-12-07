@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { bankLineName, bankLinePaidOn, readCardPayment } from './card-payments.js';
+import {
+  bankLineName,
+  bankLinePaidOn,
+  plainCapitals,
+  readCardPayment,
+  readCardShop,
+} from './card-payments.js';
 
 // Made-up shops in the shapes the bank writes.
 const card = (descriptor: string, moment = '14-03-2027 10:42', tail = '') =>
@@ -77,5 +83,33 @@ describe('bankLinePaidOn', () => {
     expect(
       bankLinePaidOn({ bookingDate: '2027-03-10', description: card('VOORBEELD PRINT UTRECHT NLD') }),
     ).toBe('2027-03-10');
+  });
+});
+
+describe('readCardShop', () => {
+  it('names the shop, its place and the moment, in plain capitals', () => {
+    expect(readCardShop(card('VOORBEELD PRINT        UTRECHT      NLD', '04-11-2027 10:42'))).toEqual({
+      shop: 'Voorbeeld Print',
+      place: 'Utrecht',
+      day: '2027-11-04',
+      time: '10:42',
+    });
+  });
+
+  it('keeps the place in the name when the network wrote single spaces, and reads no other words', () => {
+    expect(readCardShop(card('VOORBEELD PRINT UTRECHT NLD'))).toMatchObject({
+      shop: 'Voorbeeld Print Utrecht',
+      place: null,
+      time: '10:42',
+    });
+    expect(readCardShop(card('PAYPAL *PAPERCLIPSHOP   LONDON GBR'))?.place).toBeNull();
+    expect(readCardShop('Factuur F-2027-0042 Voorbeeld Print')).toBeNull();
+  });
+});
+
+describe('plainCapitals', () => {
+  it('writes a name in capitals as a name, and leaves mixed case alone', () => {
+    expect(plainCapitals('VOORBEELD PRINT B.V.')).toBe('Voorbeeld Print B.V.');
+    expect(plainCapitals('Example Cloud')).toBe('Example Cloud');
   });
 });

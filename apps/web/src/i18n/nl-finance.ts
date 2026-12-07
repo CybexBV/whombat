@@ -3,18 +3,26 @@ import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_AI_READING } from './nl-finance-ai-reading';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
+import { NL_FINANCE_ASSISTANT } from './nl-finance-assistant';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
 import { NL_FINANCE_GROUPS } from './nl-finance-groups';
+import { NL_FINANCE_GUESSES } from './nl-finance-guesses';
 import { NL_FINANCE_ICP_KOR } from './nl-finance-icp-kor';
 import { NL_FINANCE_LINK } from './nl-finance-link';
+import { NL_FINANCE_MONEY_PICTURE } from './nl-finance-money-picture';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
+import { NL_FINANCE_PAYMENT_RULES } from './nl-finance-payment-rules';
+import { NL_FINANCE_PLAIN } from './nl-finance-plain';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
 import { NL_FINANCE_SAME_SUPPLIER } from './nl-finance-same-supplier';
 import { NL_FINANCE_SAME_WAY } from './nl-finance-same-way';
 import { NL_FINANCE_SETUP } from './nl-finance-setup';
+import { NL_FINANCE_START } from './nl-finance-start';
 import { NL_FINANCE_SUPPLIER_CHOICE } from './nl-finance-supplier-choice';
 import { NL_FINANCE_SUPPLIER_HINT } from './nl-finance-supplier-hint';
+import { NL_FINANCE_TODO_CALM } from './nl-finance-todo-calm';
+import { NL_FINANCE_TODO_FIXES } from './nl-finance-todo-fixes';
 import { NL_FINANCE_VAT_FILING } from './nl-finance-vat-filing';
 import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
 import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
@@ -76,13 +84,13 @@ export const NL_FINANCE = {
     'Dit is intussen ergens anders veranderd. Je ziet het nu zoals het is: kijk nog eens en probeer het opnieuw.',
   'fin.err.proposal_problems': 'Deze boeking kan nog niet worden goedgekeurd.',
   'fin.err.draft_outdated':
-    'Dit concept klopt niet meer: de factuur of wat nog openstaat is veranderd. Maak het concept opnieuw.',
-  'fin.err.needs_look': 'Kijk eerst even naar dit concept. Alles boeken ging verder met de volgende.',
-  'fin.err.look_timeout': 'Het controleren van dit concept duurde te lang. Probeer het opnieuw.',
+    'Dit voorstel klopt niet meer: de factuur of wat nog openstaat is veranderd. Maak het voorstel opnieuw.',
+  'fin.err.needs_look': 'Kijk eerst even naar dit voorstel. Alles boeken ging verder met de volgende.',
+  'fin.err.look_timeout': 'Het controleren van dit voorstel duurde te lang. Probeer het opnieuw.',
   'fin.err.before_start': 'Voor de eerste dag van dit bedrijf.',
   'fin.err.closed_month': 'Maand afgesloten.',
   'fin.err.bank_line_mismatch':
-    'Dit concept boekt de bankregel niet zoals het afschrift hem heeft. Zet de regel op de bankrekening terug, of maak het concept opnieuw.',
+    'Dit voorstel boekt de bankregel niet zoals het afschrift hem heeft. Zet de regel op de bankrekening terug, of maak het voorstel opnieuw.',
   'fin.err.closed_period': 'Die maand is afgesloten. Heropen hem eerst bij Instellingen → Financiën.',
   'fin.err.iban_taken': 'Een ander bedrijf heeft deze IBAN al.',
   'fin.err.name_taken': 'Een ander bedrijf heeft deze korte naam al.',
@@ -97,15 +105,15 @@ export const NL_FINANCE = {
   'fin.err.role_not_for_form': 'Deze rol hoort niet bij deze rechtsvorm.',
   'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
   'fin.err.own_account_line':
-    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken.',
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Wijs dit voorstel af, en kies daarna Tussen mijn eigen rekeningen of Niet in de boeken.',
   'fin.err.own_account_line_answer':
-    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Kies Eigen overboeking of Niet boeken.',
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Kies Tussen mijn eigen rekeningen of Niet in de boeken.',
   'fin.err.missing_transit_role':
     'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
   'fin.err.invoice_not_booked':
     'Boek eerst de factuur: een creditnota in een andere valuta krijgt de koers waartegen die factuur geboekt is.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
-  'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
+  'fin.err.has_draft': 'Er staat een voorstel voor deze factuur. Wijs het voorstel eerst af.',
   'fin.err.account_in_closed_month':
     'Op deze rekening staan boekingen in een afgesloten maand, dus het soort en de rol blijven zoals ze zijn. Heropen eerst die maand, of maak een nieuwe rekening.',
   'fin.err.no_retained_earnings':
@@ -138,15 +146,15 @@ export const NL_FINANCE = {
   'fin.err.import_problems':
     'Deze import kan niet draaien: het voorbeeld vond een probleem. Bekijk eerst de problemen.',
   'fin.err.import_unfinished':
-    'Een import van de beginbalans is nog niet klaar. Laat hem eerst tot het eind draaien, in Financiën → Importeren.',
+    'Een import van de beginstand is nog niet klaar. Laat hem eerst tot het eind draaien, in Financiën → Importeren.',
   'fin.err.fx_not_a_rate': 'De koers moet een getal boven nul zijn.',
-  'fin.err.fx_no_foreign_lines': 'Dit concept heeft geen bedragen in een andere valuta.',
+  'fin.err.fx_no_foreign_lines': 'Dit voorstel heeft geen bedragen in een andere valuta.',
   'fin.err.fx_currencies':
-    'Dit concept heeft bedragen in meer dan één andere valuta, dus één koers kan het niet omrekenen.',
+    'Dit voorstel heeft bedragen in meer dan één andere valuta, dus één koers kan het niet omrekenen.',
   'fin.err.fx_too_small': 'Bij deze koers wordt een regel nul. Controleer de koers.',
   'fin.err.fx_too_large': 'Bij deze koers worden de bedragen te groot. Controleer de koers.',
   'fin.err.fx_not_faithful':
-    'Whombat kan dit concept niet precies omrekenen: er zijn bedragen met de hand aangepast, of een regel zou bij deze koers anders geboekt worden. Wijs het concept af en stel de boeking opnieuw voor met je eigen koers.',
+    'Whombat kan dit voorstel niet precies omrekenen: er zijn bedragen met de hand aangepast, of een regel zou bij deze koers anders geboekt worden. Wijs het voorstel af en stel de boeking opnieuw voor met je eigen koers.',
   'fin.err.not_found': 'Dit is er niet meer.',
   'fin.err.invalid': 'Er klopt iets niet. Controleer de velden.',
   'fin.err.failed': 'Dat lukte niet. Probeer het opnieuw.',
@@ -168,7 +176,7 @@ export const NL_FINANCE = {
   'fin.ov.stagingCount': { one: '1 document', other: '{n} documenten' },
   'fin.ov.stagingLine':
     'Whombat kan niet zien voor welk bedrijf deze zijn. Kies er voor elk een, dan gaan ze verder.',
-  'fin.ov.coming': 'Binnenkomend',
+  'fin.ov.coming': 'Waar facturen binnenkomen',
   'fin.ov.comingLine': 'Alleen lezen: Whombat verstuurt, verplaatst of markeert nooit mail',
   'fin.ov.mailLabel': 'Label {label} · {businesses}',
   'fin.ov.checked': '{ago} bekeken',
@@ -248,9 +256,11 @@ export const NL_FINANCE = {
     'Whombat heeft dit apart gelegd: het kwam met je mail mee maar lijkt geen factuur. Is het er wel een, houd het dan.',
   'fin.dos.privateNotice':
     'Je zei dat deze factuur privé is. Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
+  'fin.dos.privateNoticeOnly': 'Je zei dat deze factuur privé is.',
   'fin.dos.forBusiness': 'Het is voor een bedrijf',
   'fin.dos.private': 'Privé, niet voor een bedrijf',
-  'fin.dos.privateLine': 'Whombat laat de volgende privéfacturen van deze leverancier ook met rust.',
+  'fin.dos.privateLine':
+    'Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
   'fin.dos.reject': 'Boeking afwijzen',
   'fin.dos.moreChoices': 'Meer keuzes',
   'fin.dos.page': '{file} · pagina {n} van {m}',
@@ -268,8 +278,8 @@ export const NL_FINANCE = {
   'fin.dos.problem.too_large': 'Het bestand is te groot om te lezen.',
   'fin.dos.problem.missing_file': 'Het bestand ontbreekt op deze Whombat.',
   'fin.dos.problemNext': 'Vul de velden zelf in, of vraag het {assistant}.',
-  'fin.dos.rejected': 'Je hebt het vorige concept afgewezen.',
-  'fin.dos.rejectedWhy': 'Je hebt het vorige concept afgewezen. Waarom: {reason}',
+  'fin.dos.rejected': 'Je hebt het vorige voorstel afgewezen.',
+  'fin.dos.rejectedWhy': 'Je hebt het vorige voorstel afgewezen. Waarom: {reason}',
   'fin.dos.chooseVat': 'Btw kiezen',
   'fin.dos.reverseRate': 'Tarief dat je zelf berekent',
   'fin.dos.reverseNoAccount':
@@ -349,9 +359,9 @@ export const NL_FINANCE = {
   'fin.dos.booking': 'Boeking',
   'fin.dos.bookingOpen': '{date} · {month} is open',
   'fin.dos.bookingClosed': '{date} · {month} is afgesloten',
-  'fin.dos.noBooking': 'Whombat stelt de boeking voor zodra je het bedrijf hebt gekozen.',
+  'fin.dos.noBooking': 'Zodra je het bedrijf hebt gekozen, stelt Whombat voor hoe het geboekt wordt.',
   'fin.dos.noProposal': 'Whombat stelt de boeking voor zodra de vragen beantwoord zijn.',
-  'fin.dos.noDraft': 'Er is nog geen concept voor deze factuur.',
+  'fin.dos.noDraft': 'Er is nog geen voorstel voor deze factuur.',
   'fin.dos.propose': 'Een boeking voorstellen',
   'fin.dos.fxNeeded': 'Deze factuur is in {currency}. Geef de wisselkoers om hem in {base} te boeken.',
   'fin.dos.fxRate': '{base} voor 1 {currency}',
@@ -402,7 +412,7 @@ export const NL_FINANCE = {
   'fin.vat.nl_other': 'Ander tarief',
   'fin.vat.nl_zero': '0 %',
   'fin.vat.nl_exempt': 'Vrijgesteld',
-  'fin.vat.nl_reverse_charge': 'Verlegd',
+  'fin.vat.nl_reverse_charge': 'Btw verlegd naar jou',
   'fin.vat.nl_private_use': 'Privégebruik',
   'fin.vat.eu_goods': 'Goederen uit de EU',
   'fin.vat.eu_services': 'Diensten uit de EU',
@@ -482,7 +492,7 @@ export const NL_FINANCE = {
   'fin.bank.propose': 'Een boeking voorstellen',
   'fin.bank.fxNeeded': 'Deze betaling is in {currency}. Geef de wisselkoers om die in {base} te boeken.',
   'fin.bank.ignore': 'Niet om te boeken',
-  'fin.bank.ignored': 'Niet te boeken',
+  'fin.bank.ignored': 'Niet in de boeken',
   'fin.bank.restore': 'Terugzetten',
   'fin.bank.unknownWho': 'Geen naam',
   'fin.bank.emptyTitle': 'Geen betalingen om te boeken',
@@ -657,10 +667,10 @@ export const NL_FINANCE = {
   'fin.cmp.explainField': 'Uitleg',
   // 8 · Importeren
   'fin.imp.what': 'Wat wil je importeren?',
-  'fin.imp.kind.xaf': 'Auditfile',
+  'fin.imp.kind.xaf': 'Export van je accountant (auditfile)',
   'fin.imp.kind.xaf.line':
-    'De boekhouding van je accountant: beginbalans, openstaande facturen en totalen per maand.',
-  'fin.imp.kind.opening_csv': 'Beginbalans',
+    'Wat je accountant bijhoudt: beginstand, openstaande facturen en totalen per maand.',
+  'fin.imp.kind.opening_csv': 'Beginstand',
   'fin.imp.kind.opening_csv.line': 'Het saldo van elke rekening op je startdatum.',
   'fin.imp.kind.camt053': 'Bankafschrift',
   'fin.imp.kind.camt053.line': 'Het afschriftbestand dat je bij je bank downloadt.',
@@ -670,7 +680,7 @@ export const NL_FINANCE = {
   'fin.imp.kind.reference_vat_csv.line': 'De aangifte zoals je accountant die deed, om te vergelijken.',
   'fin.imp.for': 'Voor',
   'fin.imp.target': 'Gebruik het voor',
-  'fin.imp.target.books': 'De beginbalans',
+  'fin.imp.target.books': 'De beginstand',
   'fin.imp.target.reference': 'De cijfers van je accountant, om te vergelijken',
   'fin.imp.vatPeriod': 'Over welke periode',
   'fin.imp.drop': 'Zet het bestand hier neer',
@@ -743,7 +753,7 @@ export const NL_FINANCE = {
   'fin.imp.earlier': 'Eerdere imports',
   'fin.imp.earlierLine': '{kind} · {business}',
   'fin.imp.state.done': '{date} · klaar',
-  'fin.imp.sum.opening': 'beginbalans',
+  'fin.imp.sum.opening': 'beginstand',
   'fin.imp.sum.openItems': { one: '1 openstaande factuur', other: '{n} openstaande facturen' },
   'fin.imp.sum.lines': { one: '1 regel', other: '{n} regels' },
   'fin.imp.sum.boxes': { one: '1 rubriek', other: '{n} rubrieken' },
@@ -938,7 +948,7 @@ export const NL_FINANCE = {
   'fin.bka.business': 'Bedrijf',
   'fin.bka.iban': 'IBAN',
   'fin.bka.name': 'Naam',
-  'fin.bka.namePlaceholder': 'Betaalrekening',
+  'fin.bka.namePlaceholder': 'Zakelijke rekening',
   'fin.bka.account': 'Boekt op rekening',
   'fin.bka.currency': 'Valuta',
   'fin.bka.badIban': 'Dat is geen IBAN.',
@@ -1110,7 +1120,7 @@ export const NL_FINANCE = {
   'fin.todo.madeBy.whombat': 'door Whombat gemaakt',
   'fin.todo.probably': 'Waarschijnlijk {business}.',
   'fin.todo.chooseMenu': 'Kiezen…',
-  'fin.todo.private': 'Privé',
+  'fin.todo.private': 'Privé, niet voor een bedrijf',
   'fin.todo.dupLine': 'Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie?',
   'fin.todo.dupLineMaybe': 'Misschien een kopie van die van {day}. Klopt dat?',
   'fin.todo.dupLineNoNumber': 'Zelfde leverancier, bedrag en datum als die van {day}. Een kopie?',
@@ -1127,7 +1137,7 @@ export const NL_FINANCE = {
   'fin.todo.looksRight': 'Klopt',
   'fin.todo.noMatch': '{day} · Waar was dit voor? Er past geen factuur bij.',
   'fin.todo.makeBooking': 'Boeking maken',
-  'fin.todo.notToBook': 'Niet boeken',
+  'fin.todo.notToBook': 'Niet in de boeken',
   'fin.todo.probablyInvoice': '{day} · waarschijnlijk factuur {number}, die op je wacht',
   'fin.todo.paymentWaits': 'de betaling van {day} wacht hierop',
   'fin.todo.bookPair': 'Factuur en betaling boeken',
@@ -1163,7 +1173,7 @@ export const NL_FINANCE = {
     'Te groot om te boeken tegen de wisselkoers. Open het om een koers in te vullen.',
   'fin.todo.noDraft.missingRole': 'Er is nog geen rekening voor “{role}” ingesteld voor dit bedrijf.',
   'fin.todo.noDraft.goSettings': 'Instellen bij Instellingen',
-  'fin.todo.noDraft.rejected': 'Je hebt het vorige concept afgewezen.',
+  'fin.todo.noDraft.rejected': 'Je hebt het vorige voorstel afgewezen.',
   'fin.todo.noDraft.reversed': 'De boeking is teruggedraaid.',
   'fin.todo.noDraft.creditLink':
     'De koppeling van deze creditnota klopt niet meer. Open het om de factuur te kiezen.',
@@ -1171,7 +1181,7 @@ export const NL_FINANCE = {
   'fin.todo.noDraft.amounts': 'De bedragen kunnen zo niet worden geboekt. Open het om ze na te kijken.',
   'fin.todo.noDraft.issueDate': 'Factuurdatum ontbreekt. Open het om die in te vullen.',
   'fin.todo.noDraft.aiUnconfirmed': 'Controleer en bevestig wat AI heeft gelezen voordat je boekt.',
-  'fin.todo.noDraft.drafting': 'Wacht op het boekingsconcept.',
+  'fin.todo.noDraft.drafting': 'Wacht op het voorstel voor de boeking.',
   'fin.todo.arrival': 'Zeg wanneer hij binnenkwam: de btw hoort in de aangifte van die dag.',
   'fin.todo.arrivalLookup': 'Financiën zoekt in je mailbox nog op wanneer hij binnenkwam.',
   'fin.todo.unread': 'Whombat kon het niet lezen. Open het om het in te vullen.',
@@ -1182,7 +1192,7 @@ export const NL_FINANCE = {
   'fin.todo.chip.invoice': 'Factuur',
   'fin.todo.chip.credit': 'Creditnota',
   'fin.todo.chip.receipt': 'Bonnetje',
-  'fin.todo.chip.bank': 'Bank',
+  'fin.todo.chip.bank': 'Betaling',
   'fin.todo.chip.booking': 'Boeking',
   'fin.todo.chip.accountant': 'Accountant',
   'fin.todo.chip.document': 'Document',
@@ -1191,7 +1201,7 @@ export const NL_FINANCE = {
   'fin.dos.stepOf': '{i} van {n}',
   'fin.dos.stepPrev': 'Vorige in Te doen',
   'fin.dos.stepNext': 'Volgende in Te doen',
-  'fin.dos.gets': 'Wat er geboekt wordt',
+  'fin.dos.gets': 'Zo boekt Whombat dit',
   'fin.dos.gets.rule': 'Zoals de eerdere facturen van {party}',
   'fin.dos.gets.assistant': 'Voorgesteld door {assistant}',
   'fin.dos.gets.person': 'Door jou gemaakt',
@@ -1247,18 +1257,18 @@ export const NL_FINANCE = {
   'fin.look.item_not_open':
     'De factuur is al betaald, gecrediteerd of staat niet meer in de boekhouding: kies opnieuw.',
   'fin.look.bank_line_mismatch':
-    'Dit concept boekt de bankregel niet zoals het afschrift hem heeft: kies opnieuw.',
-  'fin.look.draft_outdated': 'Dit concept klopt niet meer: kies opnieuw.',
+    'Dit voorstel boekt de bankregel niet zoals het afschrift hem heeft: kies opnieuw.',
+  'fin.look.draft_outdated': 'Dit voorstel klopt niet meer: kies opnieuw.',
   'fin.look.dossier_not_ready': 'Beantwoord eerst de vragen bij dit document.',
   'fin.look.business_stopped':
     'Dit bedrijf was op de datum van deze factuur al gestopt. Whombat zet hem bij het juiste bedrijf.',
   'fin.look.invoice_not_booked':
     'Boek eerst de factuur: deze creditnota krijgt de koers waartegen die factuur geboekt is.',
   'fin.look.own_account_line':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit voorstel af, en kies daarna Tussen mijn eigen rekeningen of Niet in de boeken.',
   'fin.look.own_account_line.fixIban':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken, of pas de IBAN aan bij Instellingen.',
-  'fin.look.another_draft_first': 'Een ander concept neemt dit bedrag eerst.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit voorstel af, en kies daarna Tussen mijn eigen rekeningen of Niet in de boeken, of pas de IBAN aan bij Instellingen.',
+  'fin.look.another_draft_first': 'Een ander voorstel neemt dit bedrag eerst.',
   'fin.look.two_documents': 'Twee documenten delen dit nummer: kijk welke deze betaalt.',
   'fin.look.many_documents': '{count} documenten delen dit nummer: kijk welke deze betaalt.',
   'fin.look.batch_line': 'Deze betaling bevat {count} betalingen: kijk wat hij betaalt.',
@@ -1270,7 +1280,7 @@ export const NL_FINANCE = {
   'fin.look.part_payment_unlinked':
     'Dit betaalt een deel van de factuur en noemt niets wat ze verbindt: kijk of het deze is.',
   'fin.look.overpayment_suspense':
-    'Deze betaling is hoger dan wat nog openstaat: de rest komt op Nog uit te zoeken.',
+    'Deze betaling is hoger dan wat nog openstaat: de rest blijft over om uit te zoeken met je accountant.',
   'fin.readyNote.unseen_supplier_to':
     'Betaald aan een rekening die deze leverancier nog niet eerder gebruikte',
   'fin.readyNote.unseen_supplier_from':
@@ -1286,7 +1296,7 @@ export const NL_FINANCE = {
   'fin.pays.noMatch': 'Geen openstaande factuur past bij die zoekopdracht.',
   'fin.pays.takenByDraft': 'Een concept van {date} betaalt deze',
   'fin.pays.partPayment': '{paid} van {open} · {stays} blijft open',
-  'fin.pays.overpayment': 'Betaalt {applied} · {rest} op Nog uit te zoeken',
+  'fin.pays.overpayment': 'Betaalt {applied} · {rest} om uit te zoeken met je accountant',
   'fin.pays.due': 'Vervalt {date}',
   'fin.pays.showing': 'Toont {shown} van {total}. Zoek om een andere te vinden.',
   'fin.pays.unbookedFirst':
@@ -1295,9 +1305,9 @@ export const NL_FINANCE = {
     '{day} · waarschijnlijk factuur {number}: boek dit document eerst, en betaal het daarna hier',
   'fin.bank.probablyPays':
     'Waarschijnlijk factuur {number}: boek dit document eerst, en betaal het daarna hier',
-  'fin.lineNote.before_start': 'Voor de eerste dag van dit bedrijf: Niet boeken.',
+  'fin.lineNote.before_start': 'Voor de eerste dag van dit bedrijf: Niet in de boeken.',
   'fin.lineNote.before_start.canChange':
-    'Voor de eerste dag van dit bedrijf: Niet boeken, of pas de eerste dag aan bij Instellingen.',
+    'Voor de eerste dag van dit bedrijf: Niet in de boeken, of pas de eerste dag aan bij Instellingen.',
   'fin.lineNote.closed_period': 'Maand afgesloten: heropen de maand om deze betaling af te handelen.',
   'fin.lineNote.settled_out': 'De factuur die deze betaling noemt is al betaald of wordt al betaald.',
   'fin.lineNote.settled_in': 'Dit noemt een factuur die al verrekend is: kijk wat dit is.',
@@ -1306,14 +1316,14 @@ export const NL_FINANCE = {
   'fin.bank.origin.match': 'Betaalt factuur {number}',
   'fin.bank.origin.matchNoNumber': 'Gekoppeld aan een openstaande factuur',
   'fin.bank.origin.bank_fee': 'Bankkosten',
-  'fin.bank.origin.own_transfer': 'Eigen overboeking',
+  'fin.bank.origin.own_transfer': 'Tussen mijn eigen rekeningen',
   'fin.bank.origin.fallback': 'Heeft een rekening nodig',
   'fin.bank.origin.answer': 'Door jou gekozen',
   'fin.bank.origin.manualPerson': 'Door jou gemaakt',
   'fin.bank.origin.manualAssistant': 'Door {assistant} gemaakt',
   'fin.todo.origin.edited': '{day} · met de hand aangepast',
   'fin.todo.origin.bank_fee': '{day} · bankkosten',
-  'fin.todo.origin.own_transfer': '{day} · eigen overboeking',
+  'fin.todo.origin.own_transfer': '{day} · tussen mijn eigen rekeningen',
   'fin.todo.origin.fallback': '{day} · heeft een rekening nodig',
   'fin.todo.origin.answer': '{day} · door jou gekozen',
   'fin.todo.origin.manualPerson': '{day} · door jou gemaakt',
@@ -1337,7 +1347,7 @@ export const NL_FINANCE = {
   'fin.biz.vatFiling.kor': 'nee, KOR',
   'fin.biz.vatFiling.exempt': 'nee, volledig vrijgesteld',
   'fin.biz.vatFilingHint':
-    'Een bedrijf met deels belaste verkopen, 0 %-export, EU-leveringen of alleen verlegde btw doet aangifte (ja). KOR betekent aangemeld voor de KOR.',
+    'Ja, als het btw rekent, met 0 % naar het buitenland verkoopt of verkoopt met de btw verlegd naar de klant. KOR is de kleineondernemersregeling: geen btw op de verkopen en geen aangiftes.',
   'fin.biz.vatNoDueDates': 'Whombat toont geen vervaldatums voor de btw-aangifte meer voor dit bedrijf.',
   'fin.biz.vatKorWarning':
     'Whombat kan deze boekhouding nog niet goed bijhouden: KOR en vrijstelling komen later. Je accountant corrigeert dit tot die tijd, dus boek een inkoop uit de KOR- of vrijgestelde maanden op het volledige bedrag: zet in Boeking wijzigen de btw op geen btw en tel de btw bij de kosten op, of laat het over aan het antwoord van je accountant. Verlaat dit bedrijf de KOR of vrijstelling, pas dat hier dan direct aan.',
@@ -1386,7 +1396,7 @@ export const NL_FINANCE = {
   },
   'fin.strip.goStrip': 'Bevestig hierboven',
   'fin.strip.goSettings': 'Bevestig bij Instellingen',
-  'fin.todo.ownTransfer': 'Eigen overboeking',
+  'fin.todo.ownTransfer': 'Tussen mijn eigen rekeningen',
   'fin.look.vat_unconfirmed':
     'Bevestig eerst hoe dit bedrijf btw-aangifte doet, of boek het zelf. Je assistent kan dit ook instellen.',
   'fin.look.vat_no_returns': 'Dit bedrijf doet geen btw-aangifte: controleer deze btw met je accountant.',
@@ -1397,7 +1407,7 @@ export const NL_FINANCE = {
     'Dit bedrijf gebruikt het kasstelsel: controleer deze btw-betaling met de aangifte van je accountant.',
   'fin.look.transfer_already_booked': 'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',
   'fin.look.transfer_other_leg_booked':
-    'De andere kant van deze overboeking is al geboekt: gebruik Eigen overboeking.',
+    'De andere kant van deze overboeking is al geboekt: kies Tussen mijn eigen rekeningen.',
   'fin.lineNote.own_account_transfer': 'Overboeking met je eigen rekening {account}.',
   'fin.lineNote.transfer_already_booked':
     'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',
@@ -1420,7 +1430,15 @@ export const NL_FINANCE = {
   ...NL_FINANCE_SAME_SUPPLIER,
   ...NL_FINANCE_SUPPLIER_HINT,
   ...NL_FINANCE_SAME_WAY,
+  ...NL_FINANCE_PAYMENT_RULES,
   ...NL_FINANCE_GROUPS,
   ...NL_FINANCE_SUPPLIER_CHOICE,
   ...NL_FINANCE_SETUP,
+  ...NL_FINANCE_PLAIN,
+  ...NL_FINANCE_TODO_CALM,
+  ...NL_FINANCE_MONEY_PICTURE,
+  ...NL_FINANCE_TODO_FIXES,
+  ...NL_FINANCE_START,
+  ...NL_FINANCE_ASSISTANT,
+  ...NL_FINANCE_GUESSES,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

@@ -1,16 +1,21 @@
 /**
- * *Receipt lost* and *No receipt for this kind* in the quick answer modal (session minor 68): the answer opens a panel
- * with the account the cost goes to, starting at where this party's bookings usually go, and books it without VAT.
- * The box offers these choices only from that minor, so the web sends them only there.
+ * *Receipt lost* and *No receipt for this kind* in the quick answer modal (session minor 68), and *A refund from a
+ * supplier* (from the payment rules minor): the answer opens a panel with the account the cost goes to (or comes back
+ * on), starting at where this party's bookings usually go, and books it without VAT. The box offers these choices only
+ * from those minors, so the web sends them only there.
  */
 import type { BankAnswerChoice } from '@whombat/core';
 import { useId, useState } from 'react';
 import { cx } from '../../components/cx';
+import { useAccountLabel } from './accountNames';
 import css from './BankAnswerModal.module.css';
 import type { FinanceFormat } from './format';
 import { fin, PlainSelect } from './parts';
 
-type CostChoice = Extract<BankAnswerChoice, { answer: 'receipt_lost' | 'no_receipt_kind' }>;
+type CostChoice = Extract<
+  BankAnswerChoice,
+  { answer: 'receipt_lost' | 'no_receipt_kind' | 'supplier_refund' }
+>;
 
 export function CostAnswerPick({
   choice,
@@ -29,12 +34,13 @@ export function CostAnswerPick({
 }) {
   const { t } = fmt;
   const selectId = useId();
+  const label = useAccountLabel();
   // The owner's own pick, once made; until then the box's preselection, which a refetch may change.
   const [picked, setPicked] = useState<string | null>(null);
   const value = picked ?? choice.accountCode ?? '';
   const options = [
     ...(choice.accountCode ? [] : [{ value: '', label: t('fin.ans.cost.pick') }]),
-    ...choice.accounts.map((a) => ({ value: a.code, label: `${a.code} ${a.name}` })),
+    ...choice.accounts.map((a) => ({ value: a.code, label: label(a) })),
   ];
   const known = choice.accounts.some((a) => a.code === value);
   return (
@@ -50,7 +56,7 @@ export function CostAnswerPick({
         <span className={css.itemHead}>
           <b>{t(`fin.ans.${choice.answer}`)}</b>
           {choice.accountCode && choice.accountName ? (
-            <span className={css.badge}>{`${choice.accountCode} ${choice.accountName}`}</span>
+            <span className={css.badge}>{label({ code: choice.accountCode, name: choice.accountName })}</span>
           ) : null}
         </span>
         <span className={choice.available ? css.sub : css.warn}>

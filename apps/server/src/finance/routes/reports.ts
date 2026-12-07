@@ -32,6 +32,7 @@ import {
 import { financeCsv } from '../reports/csv';
 import { icpReport } from '../reports/icp';
 import { icpPackageSection } from '../reports/icp-package';
+import { readPackageMissingInvoices } from '../reports/missing-invoices-package';
 import { packageFileName, packagePeriodBounds, streamPeriodPackage } from '../reports/package';
 import { vatThresholdsReport } from '../reports/thresholds';
 import { vatReport } from '../reports/vat';
@@ -155,7 +156,7 @@ export const financeReportRoutes: RouteDef[] = [
       });
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     // Validate the period up front so a bad period is refused before opening the export stream.
-    packagePeriodBounds(admin, query.period);
+    packagePeriodBounds(admin, query.period, query.vatYear);
     const burrowId = access.burrow.id;
     const today = dayIn(services.clock(), access.burrow.timeZone);
     const fileName = packageFileName(admin, query.period);
@@ -177,6 +178,8 @@ export const financeReportRoutes: RouteDef[] = [
             signal,
             locale,
             pieceBytes: STREAM_DATA_CHUNK_BYTES,
+            readMissingInvoices: readPackageMissingInvoices,
+            vatYear: query.vatYear,
             extraSections: [
               vatFilingPackageSection(locale),
               ...(readsFinanceIcp(protocolMinor) ? [icpPackageSection] : []),

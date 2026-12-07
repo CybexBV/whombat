@@ -237,6 +237,7 @@ export function DossierLink({
   className?: string;
   children: ReactNode;
   'aria-label'?: string;
+  role?: string;
 }) {
   return (
     <Link
@@ -421,16 +422,22 @@ export function ChoiceList({
 export function ChoiceOption({
   name,
   checked,
+  likely = false,
   onChoose,
   children,
 }: {
   name: string;
   checked: boolean;
+  /** Whombat's reasons point to it: it keeps an outline. */
+  likely?: boolean;
   onChoose: () => void;
   children: ReactNode;
 }) {
   return (
-    <label className={cx(styles.opt, checked && styles.optOn)}>
+    <label
+      className={cx(styles.opt, checked && styles.optOn, likely && place.suggested)}
+      data-likely={likely || undefined}
+    >
       <input type="radio" className={forms.srOnly} name={name} checked={checked} onChange={onChoose} />
       <span className={styles.rad} aria-hidden="true" />
       <span>{children}</span>

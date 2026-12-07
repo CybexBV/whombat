@@ -107,6 +107,13 @@ export const FINANCE_RECEIPTS_SCHEMA = '0097_finance_receipts';
 export const FINANCE_COST_CHECK_SCHEMA = '0099_finance_purchase_pairs';
 
 /**
+ * The first schema of a release with Finance's payment rules (`finance_bank_rules`): the money-in answers (*A customer
+ * paid*, *A refund from a supplier*) are offered only when the release the box would go back to recorded this migration
+ * or a later one, so a box that goes back never holds an answer its release can't read.
+ */
+export const FINANCE_BANK_RULES_SCHEMA = '0119_finance_bank_rules';
+
+/**
  * The first schema of a release that reads Finance documents with AI (`finance_read` turns, suggestions kept apart from
  * a dossier's fields): the release before it doesn't know such a turn, and would run one still waiting as an ordinary
  * turn of the assistant, with its memory and tools. Found by its name in this build's migrations; a build without it
@@ -296,6 +303,10 @@ export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
 export const schemaKnowsFinanceCostCheck = (schema: string | null): boolean =>
   schema !== null && schema >= FINANCE_COST_CHECK_SCHEMA;
 
+/** Whether a recorded schema is `FINANCE_BANK_RULES_SCHEMA` or later. */
+export const schemaKnowsFinanceBankRules = (schema: string | null): boolean =>
+  schema !== null && schema >= FINANCE_BANK_RULES_SCHEMA;
+
 /** Whether a recorded schema has the migration of Finance's AI reading or a later one. */
 export const schemaKnowsFinanceAiReading = (schema: string | null): boolean => {
   const first = financeAiReadingSchema();
@@ -330,6 +341,7 @@ export class NewerAutomationsGate {
   readonly #knowsFinanceReceipts = new Set<string>();
   /** Releases found there with a schema that holds Finance's double check on costs. */
   readonly #knowsFinanceCostCheck = new Set<string>();
+  readonly #knowsFinanceBankRules = new Set<string>();
   /** Releases found there with a schema that knows Finance's AI reads. */
   readonly #knowsFinanceAiReading = new Set<string>();
 
@@ -439,6 +451,14 @@ export class NewerAutomationsGate {
    */
   async financeCostAnswersReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsFinanceCostCheck, this.#knowsFinanceCostCheck);
+  }
+
+  /**
+   * Whether Finance may offer and take the money-in answers: only while the release the box would go back to recorded
+   * `FINANCE_BANK_RULES_SCHEMA` or later, which reads them.
+   */
+  async financeMoneyInReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsFinanceBankRules, this.#knowsFinanceBankRules);
   }
 
   /**

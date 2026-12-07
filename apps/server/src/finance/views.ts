@@ -34,16 +34,19 @@ import {
   FINANCE_BUSINESS_STOP_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
+  FINANCE_DOCUMENT_GUESSES_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_ICP_MINOR,
+  FINANCE_MONEY_PICTURE_MINOR,
   FINANCE_NAME_MATCH_MINOR,
   FINANCE_NO_DRAFT_REASON_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
+  FINANCE_PAYMENT_RULES_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -170,6 +173,16 @@ export const readsFinanceArrivalLookup = (minor: number | undefined): boolean =>
 export const readsFinanceOnePaymentRow = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ONE_PAYMENT_ROW_MINOR;
 
+/** The money-in answers, which an app below `FINANCE_PAYMENT_RULES_MINOR` doesn't know. */
+export const isMoneyInAnswer = (answer: string | null | undefined): boolean =>
+  answer === 'customer_paid' || answer === 'supplier_refund';
+
+/**
+ * Whether the caller reads payment groups, the owner's rules, a waiting payment's hint and the money-in answers.
+ */
+export const readsFinancePaymentRules = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_PAYMENT_RULES_MINOR;
+
 /**
  * Whether the caller reads a bank line's sure answer in To do (`sureAnswer`), the offer after an answer (`sameWay`) and
  * may send the yes (`finance.bankAnswerSame`).
@@ -190,6 +203,14 @@ export const readsFinanceSupplierChoice = (minor: number | undefined): boolean =
  */
 export const readsFinanceSupplierHint = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_SUPPLIER_HINT_MINOR;
+
+/**
+ * Whether the caller reads Finance's better first guesses and answers in bulk: the newer supplier choices and where a
+ * suggestion comes from, the receipts' group and *Business card*, how a receipt was paid, “Which business?” reasons and
+ * the count of VAT left as a guess.
+ */
+export const readsFinanceDocumentGuesses = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR;
 
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
@@ -212,6 +233,14 @@ export const readsFinanceSetupLater = (minor: number | undefined): boolean =>
 /** Whether the caller reads foreign-receipt rate suggestions (`suggestedRate`) and grouped pre-start documents (`beforeStart`). */
 export const readsFinanceRatesBeforeStart = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_RATES_BEFORE_START_MINOR;
+
+/**
+ * Whether the caller reads Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough
+ * tax estimate (`payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales`, `bank.otherCurrencies`,
+ * `setAside.estimate`, and `readiness` on `finance.vatFiling`).
+ */
+export const readsFinanceMoneyPicture = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_MONEY_PICTURE_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -363,6 +392,8 @@ export function filterLookReasonsForMinor(
  */
 export function originForMinor(origin: DraftOrigin | null, protocolMinor?: number): DraftOrigin | null {
   if (origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor)) return null;
+  if (origin?.kind === 'answer' && isMoneyInAnswer(origin.answer) && !readsFinancePaymentRules(protocolMinor))
+    return null;
   if (origin?.kind === 'answer' && isCostAnswer(origin.answer) && !readsFinanceRematch(protocolMinor))
     return null;
   return origin;

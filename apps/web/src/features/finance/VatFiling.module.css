@@ -92,3 +92,53 @@
 .notes > p {
   margin: 0;
 }
+
+.detailsWrap {
+  border-top: 1px solid var(--line);
+}
+
+.detailsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 20px;
+}
+
+.detailsNote {
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.detailsBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: 500 13px var(--font-sans);
+  cursor: pointer;
+}
+
+.detailsBtn:hover {
+  text-decoration: underline;
+}
+
+.detailsBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .detailsRow {
+    padding: 12px 16px;
+  }
+
+  .detailsBtn {
+    min-height: 44px;
+  }
+}

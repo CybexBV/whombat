@@ -20,7 +20,6 @@ import {
   AccountCode,
   AccountRole,
   AccountType,
-  BankLineStatus,
   CurrencyCode,
   DossierKind,
   DossierStatus,
@@ -60,7 +59,6 @@ import {
   FinanceProposalId,
   FinanceQuestion,
   FinanceSameWay,
-  FinanceStatementId,
   FinanceStatus,
   FinanceSuggestedRate,
   FinanceSupplierHint,
@@ -87,6 +85,7 @@ import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { financeAiReadingEndpoints } from './finance-ai-reading.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
+import { FinanceBankLinesList, FinanceBankLinesQuery } from './finance-bank-lines.js';
 import { financeBankLinkEndpoints } from './finance-bank-link.js';
 import { financeBeforeStartEndpoints } from './finance-before-start.js';
 import { financeBookPairEndpoints } from './finance-book-pair.js';
@@ -95,6 +94,7 @@ import { financeIcpEndpoints } from './finance-icp-kor.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePackageEndpoints } from './finance-package.js';
 import { financePairEndpoints } from './finance-pairs.js';
+import { financePaymentRuleEndpoints } from './finance-payment-rules.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { FinanceSameSupplier, financeSameSupplierEndpoints } from './finance-same-supplier.js';
@@ -103,7 +103,11 @@ import { financeSupplierChoiceEndpoints } from './finance-supplier-choice.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
 import { financeVatFilingEndpoints } from './finance-vat-filing.js';
-import { FinancePaidFrom, financeWhichBusinessEndpoints } from './finance-which-business.js';
+import {
+  FinanceBusinessReasons,
+  FinancePaidFrom,
+  financeWhichBusinessEndpoints,
+} from './finance-which-business.js';
 import { financeYearEndEndpoints } from './finance-year-end.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
@@ -527,6 +531,8 @@ export const FinanceDossierAnswer = z.object({
    * as To do pairs them. Evidence only, never an answer. Absent otherwise and below `FINANCE_BUSINESS_GROUPS_MINOR`.
    */
   paidFrom: FinancePaidFrom.optional(),
+  /** Why each “Which business?” choice, while it asks; absent otherwise and below `FINANCE_DOCUMENT_GUESSES_MINOR`. */
+  businessReasons: FinanceBusinessReasons.optional(),
   /**
    * AI-reading consent state from the document's source businesses while it still waits for a business: consented
    * across every business the source serves, off for named businesses, or differing in model or place (omitted once
@@ -766,27 +772,6 @@ export const FinanceStatementsQuery = z.object({
 export const FinanceStatementsList = z.object({
   statements: z.array(FinanceBankStatement).max(FINANCE_LIST_MAX),
   nextCursor: NextCursor,
-});
-
-export const FinanceBankLinesQuery = z.object({
-  administrationId: FinanceAdministrationId.optional(),
-  bankAccountId: FinanceBankAccountId.optional(),
-  statementId: FinanceStatementId.optional(),
-  status: BankLineStatus.optional(),
-  /** Only lines not booked yet (waiting, or set aside): the page is taken from those, with their counts and drafts. */
-  open: QueryBool.optional(),
-  ...Page,
-});
-export const FinanceBankLinesList = z.object({
-  lines: z.array(FinanceBankLine).max(FINANCE_LIST_MAX),
-  nextCursor: NextCursor,
-  /** With `open`: per bank account, the lines that wait to be booked (not booked, not set aside), over every page. */
-  waiting: z
-    .array(z.object({ bankAccountId: FinanceBankAccountId, count: Count }))
-    .max(FINANCE_LIST_MAX)
-    .optional(),
-  /** With `open`: the draft booking proposals of the page's lines. */
-  proposals: z.array(FinanceProposal).max(FINANCE_LIST_MAX).optional(),
 });
 
 export const FinanceBankActBody = z.discriminatedUnion('action', [
@@ -1483,6 +1468,7 @@ export const financeEndpoints = {
   // The same answer for a supplier's other invoices that wait for “Which business?” (session minor 74).
   ...financeSameSupplierEndpoints,
   ...financeSameWayEndpoints,
+  ...financePaymentRuleEndpoints,
   ...financeWhichBusinessEndpoints,
   // Setting aside documents dated before a business's first day in one tap (session minor 94).
   ...financeBeforeStartEndpoints,

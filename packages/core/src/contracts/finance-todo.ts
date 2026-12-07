@@ -18,6 +18,8 @@ import {
 import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
 import { FinanceTodoBeforeStart } from '../domain/finance-before-start.js';
 import { FinanceBusinessFigures } from '../domain/finance-figures.js';
+import { FinanceRuleBooked } from '../domain/finance-payment-rules.js';
+import { FinanceReceiptGroup } from '../domain/finance-receipt-types.js';
 import {
   FINANCE_SETUP_MAX,
   FinanceSetupDismissed,
@@ -29,6 +31,11 @@ import { FINANCE_SUPPLIER_CARDS_MAX, FinanceSupplierCard } from '../domain/finan
 import { PeriodKey } from '../domain/finance-types.js';
 import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import {
+  FINANCE_PAYMENT_GROUPS_MAX,
+  FinanceInvoiceWaits,
+  FinancePaymentGroup,
+} from './finance-payment-rules.js';
 import { FINANCE_BUSINESS_GROUPS_MAX, FinanceBusinessGroup } from './finance-which-business.js';
 
 // The same paging and path as the rest of Finance's contract.
@@ -82,12 +89,26 @@ export const FinanceTodoList = z.object({
    * (from session minor 90). Their drafts the card covers are left out of `items` and `counts` while it waits.
    */
   supplierCards: z.array(FinanceSupplierCard).max(FINANCE_SUPPLIER_CARDS_MAX).optional(),
+  /**
+   * Per business, its receipts that ask how they were paid, answered together (from session minor 108): on the first
+   * page of everything or of the `choice` group. Their rows are left out of `items` and `counts` while the group shows.
+   */
+  receiptGroups: z.array(FinanceReceiptGroup).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
   /** On the first page: what stands in the way of each business's next return, not left out (from session minor 93). */
   setup: z.array(FinanceSetupFact).max(FINANCE_SETUP_MAX).optional(),
   /** On the first page: each business's next VAT return and how much of To do books in it (from session minor 93). */
   vatLines: z.array(FinanceTodoVatLine).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
   /** Documents dated before each business's first day, grouped once per business with *Set aside* (from minor 94). */
   beforeStart: z.array(FinanceTodoBeforeStart).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
+  /**
+   * A party's waiting payments one answer can settle together, on the first page of everything or of the choices (from
+   * session minor 107); their rows leave the list and the counts while no filter narrows it.
+   */
+  paymentGroups: z.array(FinancePaymentGroup).max(FINANCE_PAYMENT_GROUPS_MAX).optional(),
+  /** Payments to a supplier that sends invoices, waiting two weeks for theirs before they ask (from minor 107). */
+  invoiceWaits: FinanceInvoiceWaits.optional(),
+  /** What the owner's rules booked by themselves in the last 30 days, when they booked any (from minor 107). */
+  ruleBooked: FinanceRuleBooked.optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

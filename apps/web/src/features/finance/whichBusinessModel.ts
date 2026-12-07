@@ -1,17 +1,61 @@
 /**
  * What the “Which business?” groups in To do and the document's business card show, worked out without React: the
- * businesses in the order to offer them (the one whose account paid the most first), the suppliers a group holds, and
- * which business each of an invoice's buyer details points to.
+ * businesses in the order to offer them (the likely one, or the one whose account paid the most, first), Whombat's
+ * reasons for each choice in words, the suppliers a group holds, and which business each of an invoice's buyer details
+ * points to.
  */
-import type { FinanceAdministration, FinanceBusinessGroup, InvoiceParty } from '@whombat/core';
+import type {
+  DossierKind,
+  FinanceAdministration,
+  FinanceBusinessGroup,
+  FinanceBusinessReasons,
+  InvoiceParty,
+} from '@whombat/core';
 import {
   administrationActiveOn,
   normalizeName,
   normalizeRegistrationId,
   normalizeVatId,
+  ourParty,
 } from '@whombat/core/finance';
 
 type Business = Pick<FinanceAdministration, 'id' | 'name'>;
+
+/**
+ * Whether *Private* on one document also marks its supplier, so the supplier's later mail is left alone, as the box
+ * does it: only a supplier Whombat could tell (`known`), on what the owner buys or a document whose kind it couldn't
+ * tell. A sale's *Private* marks nobody.
+ */
+export function privateMarksSupplier(kind: DossierKind, known: boolean): boolean {
+  return known && (kind === 'other' || ourParty(kind) === 'buyer');
+}
+
+/** The choice Whombat's reasons point to: a business's id, `private`, or null when they point nowhere. */
+export function likelyChoice(why: FinanceBusinessReasons | null | undefined): string | null {
+  const likely = why?.likely;
+  return likely ? (likely.to === 'business' ? likely.administrationId : 'private') : null;
+}
+
+/**
+ * Whombat's reasons in a few words, the strongest first: for one choice (a business's id, or `private`), or for all of
+ * them when `choice` is undefined. A reason for a business not among `admins` is left out.
+ */
+export function reasonLines(
+  why: FinanceBusinessReasons | null | undefined,
+  admins: readonly Business[],
+  tp: (key: string, count: number, values?: Record<string, string | number>) => string,
+  choice?: string,
+): { key: string; for: string; words: string }[] {
+  return (why?.reasons ?? []).flatMap((r) => {
+    const forChoice = r.administrationId ?? 'private';
+    if (choice !== undefined && forChoice !== choice) return [];
+    const business = r.administrationId ? admins.find((a) => a.id === r.administrationId)?.name : '';
+    if (business === undefined) return [];
+    return [
+      { key: `${forChoice}|${r.why}`, for: forChoice, words: tp(`fin.why.${r.why}`, r.count, { business }) },
+    ];
+  });
+}
 
 /** How many of a group's invoices each business's account paid, most first. */
 export function paidByBusiness(group: Pick<FinanceBusinessGroup, 'dossiers'>): [string, number][] {

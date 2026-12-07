@@ -16,6 +16,7 @@ export const EN_FINANCE_GROUPS = {
   'fin.group.supplierNoName': { one: 'One supplier · 1 invoice', other: 'One supplier · {n} invoices' },
   'fin.group.supplierLine': 'Which business are they for? One answer does them all.',
   'fin.group.from': 'From {suppliers}.',
+  'fin.group.fromEndsInStop': 'From {suppliers}',
   'fin.group.more': { one: '1 more', other: '{n} more' },
   'fin.group.unknownSupplier': 'an unknown supplier',
   'fin.group.paid': {
@@ -23,11 +24,11 @@ export const EN_FINANCE_GROUPS = {
     other: '{n} were paid from {business}’s account.',
   },
   'fin.group.privateAddressee':
-    'Private keeps them out of the books. Whombat doesn’t mark these suppliers private: they may bill a business too.',
+    'Private, not for a business: they stay out of the books. Their suppliers’ next invoices still come in, because they may bill a business too.',
   'fin.group.privateSupplier':
-    'Private for all of them: Whombat leaves {name}’s next private invoices alone too.',
+    'Private, not for a business: Whombat also leaves {name}’s next invoices alone when they don’t name one of your businesses.',
   'fin.group.privateSupplierNoName':
-    'Private for all of them: Whombat leaves this supplier’s next private invoices alone too.',
+    'Private, not for a business: Whombat also leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
   'fin.group.showAll': { one: 'Show it', other: 'Show all {n}' },
   'fin.group.pick': 'Leave some out',
   'fin.group.close': 'Close the list',
@@ -45,7 +46,8 @@ export const EN_FINANCE_GROUPS = {
     other: '{n} had changed meanwhile and were left as they are.',
   },
   'fin.group.none': 'Nothing was done: they had changed meanwhile. To do shows them as they are now.',
-  'fin.group.supplierMarked': 'Whombat leaves {name}’s next private invoices alone too.',
+  'fin.group.supplierMarked':
+    'Whombat leaves {name}’s next invoices alone when they don’t name one of your businesses.',
   'fin.dos.billedTo': 'Billed to',
   'fin.dos.buyer.name': 'Name “{value}”: {business}',
   'fin.dos.buyer.vatId': 'VAT id {value}: {business}',

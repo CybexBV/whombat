@@ -7,13 +7,14 @@
  * bank gave it: that is what happened, the rest is how to book it.
  */
 import { useFinanceBankAccounts, useFinanceChange, useFinanceChart } from '@whombat/client/finance/react';
-import type { FinanceAdministration, FinanceProposal, VatCode } from '@whombat/core';
+import type { FinanceAccount, FinanceAdministration, FinanceProposal, VatCode } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { currencyExponent, draftBooksNoInputVat, vatSchemeOn } from '@whombat/core/finance';
 import { X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useAccountLabel } from './accountNames';
 import { useFinanceFormat } from './format';
 import { proposalItemLabel } from './lookWords';
 import {
@@ -50,6 +51,7 @@ export function EditDraft({
 }) {
   const fmt = useFinanceFormat();
   const { t, locale } = fmt;
+  const label = useAccountLabel();
   // Amounts are typed with the books' own decimals (none in yen, three in dinars).
   const exponent = currencyExponent(currency);
   // The draft as the form opened it: a newer one read meanwhile must make the save stale, not take these rows.
@@ -191,7 +193,7 @@ export function EditDraft({
                         {unchosen ? <option value="">{t('fin.jr.chooseAccount')}</option> : null}
                         {accounts.map((a) => (
                           <option key={a.code} value={a.code}>
-                            {a.code} · {a.name}
+                            {label(a)}
                           </option>
                         ))}
                         {r.account && !accounts.some((a) => a.code === r.account) ? (
@@ -324,22 +326,15 @@ function savedRow(row: DraftRow, locale: string, exponent: number): DraftRow {
 }
 
 /** The line on the bank account of a bank line's draft: shown in the form's own fields, none of them to change. */
-function BankRow({
-  n,
-  row,
-  accounts,
-}: {
-  n: number;
-  row: DraftRow;
-  accounts: readonly { code: string; name: string }[];
-}) {
+function BankRow({ n, row, accounts }: { n: number; row: DraftRow; accounts: readonly FinanceAccount[] }) {
   const { t } = useFinanceFormat();
-  const name = accounts.find((a) => a.code === row.account)?.name;
+  const label = useAccountLabel();
+  const account = accounts.find((a) => a.code === row.account);
   return (
     <tr data-draft-row={n} data-bank-account-line="">
       <td>
         <select className={fin.inp} aria-label={t('fin.jr.lineAccount')} value={row.account} disabled>
-          <option value={row.account}>{name ? `${row.account} · ${name}` : row.account}</option>
+          <option value={row.account}>{account ? label(account) : row.account}</option>
         </select>
       </td>
       <td>

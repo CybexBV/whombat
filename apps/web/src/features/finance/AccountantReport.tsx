@@ -54,6 +54,8 @@ export function AccountantReport({
     amount: { cents: number; currency: string } | null;
     dossierId?: string | null;
     bankTab?: boolean;
+    /** The month of its booking in All bookings, where it can be undone and answered again. */
+    bookingsMonth?: string;
     /** A pair the double check holds in To do until the owner answers. */
     held?: boolean;
     /** A cost without a receipt the owner changed by hand before it was posted. */
@@ -73,7 +75,10 @@ export function AccountantReport({
           ]
             .filter(Boolean)
             .join(' · '),
+          // Left for the accountant with the invoice's own VAT: that VAT is a guess for them to check.
+          ...(item.vatGuess ? { warn: t('fin.acct.vatGuess') } : {}),
           amount: { cents: item.debit - item.credit, currency },
+          bookingsMonth: item.entryDate.slice(0, 7),
         };
       case 'suspense_unpaired_memorial':
         return {
@@ -378,7 +383,10 @@ export function AccountantReport({
 
   return (
     <div data-finance-accountant="">
-      {report.suspenseZeroHint || report.suspensePairedByAmount || report.korTurnoverNote ? (
+      {report.suspenseZeroHint ||
+      report.suspensePairedByAmount ||
+      report.korTurnoverNote ||
+      report.vatGuesses ? (
         <div className={css.acctNotes}>
           {report.suspenseZeroHint ? (
             <Notice warn>
@@ -393,6 +401,16 @@ export function AccountantReport({
           {report.korTurnoverNote ? (
             <Notice warn>
               <span data-acct-kor-note="">{t('fin.fig.vatKorLimit')}</span>
+            </Notice>
+          ) : null}
+          {report.vatGuesses ? (
+            <Notice>
+              <span data-acct-vat-guesses={report.vatGuesses}>
+                {fmt.tp(
+                  admin.officialFiler === 'whombat' ? 'fin.vatGuessesOwn' : 'fin.vatGuesses',
+                  report.vatGuesses,
+                )}
+              </span>
             </Notice>
           ) : null}
         </div>
@@ -435,6 +453,14 @@ export function AccountantReport({
                           </DossierLink>
                         ) : row.bankTab ? (
                           <TabLink tab="bank" search={{ admin: admin.id }} className={fin.linkish}>
+                            {t('fin.open')}
+                          </TabLink>
+                        ) : row.bookingsMonth ? (
+                          <TabLink
+                            tab="reports"
+                            search={{ admin: admin.id, report: 'bookings', period: row.bookingsMonth }}
+                            className={fin.linkish}
+                          >
                             {t('fin.open')}
                           </TabLink>
                         ) : null}

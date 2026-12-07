@@ -2,8 +2,10 @@
  * The offer after one “Which business?” answer (Whombat finance.md): To do shows it where the answered row was and the
  * document's page where its question was, only when the box says others wait and knows the op, with the box's count;
  * *Yes* sends the box's offer back once (supplier, answer, the invoices it listed), asks again with the box's next
- * offer for what is left (saying the listed ones were answered when none was done), keeps the offer with the box's
- * reason when refused or with the plain failure line when it wasn't done, and *No* only closes it. Facts (which call,
+ * offer for what is left (saying the listed ones were answered when none was done, or that they changed since when it
+ * offers them again), keeps the offer with the box's
+ * reason when refused or with the plain failure line when it wasn't done, and *No* only closes it. *Private* for the
+ * others is offered only with the versions the box showed, which its yes sends back. Facts (which call,
  * which count, which answer, which catalog line), not sentences.
  */
 import { screen, waitFor, within } from '@testing-library/react';
@@ -31,7 +33,9 @@ const OFFER = {
   dossierIds: ids(11),
   waiting: 11,
 };
-type Offer = typeof OFFER;
+/** The version of each offered invoice, which a box from minor 108 says and *Private*'s yes needs. */
+const VERSIONS = OFFER.dossierIds.map((_, i) => 1 + (i % 3));
+type Offer = typeof OFFER & { versions?: number[] };
 type Done = { done: number; left: number; next?: Offer };
 type Refused = { refused: string };
 type Approval = { approval: true };
@@ -231,6 +235,27 @@ describe('To do’s offer after a “Which business?” answer', () => {
     ]);
   });
 
+  it('says the listed ones changed since when the yes left them all and they are offered again', async () => {
+    const changed = { ...OFFER, dossierIds: OFFER.dossierIds.slice(0, 2), waiting: 2 };
+    open('/finance/todo', { done: [{ done: 0, left: 2, next: changed }] });
+    const { user } = await answerRow();
+    const first = await waitFor(() => {
+      const el = offerEl();
+      if (!el) throw new Error('no offer yet');
+      return el;
+    });
+    await user.click(within(first).getByRole('button', { name: /11/ }));
+    const line = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-same-done="0"]');
+      if (!el) throw new Error('not asked again yet');
+      return el;
+    });
+    expect(line.textContent).toBe(EN_FINANCE_SAME_SUPPLIER['fin.same.changed'].other);
+    expect(
+      (offerEl() as HTMLElement).querySelector<HTMLButtonElement>('[data-same-yes]')?.dataset.sameYes,
+    ).toBe('2');
+  });
+
   it('keeps the offer with the plain failure line when the yes wasn’t done', async () => {
     open('/finance/todo', { done: [{ approval: true }] });
     const { user } = await answerRow();
@@ -267,7 +292,7 @@ describe('To do’s offer after a “Which business?” answer', () => {
 describe('the document page’s offer', () => {
   it('asks where the question was after Private, and Yes calls the others private too', async () => {
     const user = userEvent.setup();
-    const { yeses } = open('/finance/documents/fds_fxprint');
+    const { yeses } = open('/finance/documents/fds_fxprint', { offer: { ...OFFER, versions: VERSIONS } });
     const ask = await waitFor(() => {
       const card = document.querySelector<HTMLElement>('[data-finance-ask]');
       if (!card) throw new Error('no question yet');
@@ -282,13 +307,31 @@ describe('the document page’s offer', () => {
     });
     await user.click(within(offer).getByRole('button', { name: /11/ }));
     await waitFor(() => expect(offerEl()).toBeNull());
+    // At the versions the offer showed: one read again since stays as it is.
     expect(yeses().map((c) => c.body)).toEqual([
       {
         counterpartyId: OFFER.counterpartyId,
         answer: { to: 'private' },
         dossierIds: OFFER.dossierIds,
+        versions: VERSIONS,
       },
     ]);
+  });
+
+  it('offers no Private for the others when the box doesn’t say which versions it showed', async () => {
+    const user = userEvent.setup();
+    const { calls, yeses } = open('/finance/documents/fds_fxprint');
+    const ask = await waitFor(() => {
+      const card = document.querySelector<HTMLElement>('[data-finance-ask]');
+      if (!card) throw new Error('no question yet');
+      return card;
+    });
+    await user.click(within(ask).getByRole('radio', { name: /Private, not for a business/ }));
+    await user.click(within(ask).getByRole('button', { name: 'Choose' }));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/act'))).toBe(true));
+    await waitFor(() => expect(document.querySelector('[data-finance-ask]')).toBeNull());
+    expect(offerEl()).toBeNull();
+    expect(yeses()).toHaveLength(0);
   });
 });
 

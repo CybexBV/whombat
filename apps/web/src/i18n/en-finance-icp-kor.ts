@@ -230,7 +230,7 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.look.kor_threshold_crossed.taxed':
     'This sale takes {year} KOR turnover past {limit} ({before} + {sale}). End KOR from {date} first, then book it.',
   'fin.look.kor_threshold_crossed.untaxed':
-    'This sale takes {year} KOR turnover past {limit} ({before} + {sale}), so normal VAT rules apply. Set the VAT on each line first: a rate, reverse charge, 0% or exempt.',
+    'This sale takes {year} KOR turnover past {limit} ({before} + {sale}), so normal VAT rules apply. Set the VAT on each line first: a rate, VAT shifted to the customer, 0% or exempt.',
   'fin.look.kor_threshold_crossed.after_taxed':
     'KOR turnover passed {limit} on {date}. End KOR from that day first, then book this sale.',
   'fin.look.kor_threshold_crossed.after_untaxed':

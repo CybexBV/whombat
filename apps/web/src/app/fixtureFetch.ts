@@ -51,6 +51,7 @@ import { createEssentialsSettingsFixtures } from './essentialsSettingsFixtures';
 import { createExposureFixtures } from './exposureFixtures';
 import { createFeedbackChatFixtures } from './feedbackChatFixtures';
 import { createFilesWorld, type FilesWorld, handleFilesRequest, markMessageFiles } from './filesFixtures';
+import { financeAssistantSeeded } from './financeFixtureAssistant';
 import { createFinanceFixtures, type FinanceFixtureKind } from './financeFixtures';
 import { type FirstDayFixture, firstDayFixtureOf } from './firstDayFixtures';
 import { createGatewayFixtures, type GatewayFixtureKind } from './gatewayFixtures';
@@ -381,6 +382,8 @@ export interface WebFixtureOptions {
    * `whombat:fixture-finance-supplier-hint`, else off.
    */
   financeSupplierHint?: boolean;
+  /** Payment groups, the owner's rules and the invoice waits (`whombat:fixture-finance-payment-rules`). */
+  financePaymentRules?: boolean;
   /**
    * Finance's “Which business?” groups (`financeFixtureWhichBusiness.ts`): household bills addressed to one person and a
    * webshop's invoices waiting beside the mock's documents. Default: `VITE_FIXTURE_FINANCE_GROUPS`, else the switch
@@ -392,6 +395,12 @@ export interface WebFixtureOptions {
    * `whombat:fixture-finance-item-payment`, else off.
    */
   financeItemPayment?: boolean;
+  /**
+   * Finance's first guesses (`financeFixtureGuesses.ts`): suggested supplier cards, a receipts' group, reasons for
+   * “Which business?” and VAT guesses. Default: `VITE_FIXTURE_FINANCE_GUESSES`, else the switch
+   * `whombat:fixture-finance-guesses`, else off.
+   */
+  financeGuesses?: boolean;
   /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
@@ -850,6 +859,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       council: councilSeeded(options.council),
       delegation: delegationSeeded(options.delegation),
       code: codeSeeded(options.code),
+      financeAssistant: financeAssistantSeeded(),
       ...(firstDay ? { firstDay } : {}),
     });
     const discussPath = `/burrows/${burrow.slug}/needs-you/discuss`;
@@ -1083,6 +1093,8 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       ...(options.financeAiShared === undefined ? {} : { aiShared: options.financeAiShared }),
       ...(options.financeItemPayment === undefined ? {} : { itemPayment: options.financeItemPayment }),
       ...(options.financeSupplierHint === undefined ? {} : { supplierHint: options.financeSupplierHint }),
+      ...(options.financeGuesses === undefined ? {} : { guesses: options.financeGuesses }),
+      ...(options.financePaymentRules === undefined ? {} : { paymentRules: options.financePaymentRules }),
     });
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);

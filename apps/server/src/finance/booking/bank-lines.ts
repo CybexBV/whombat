@@ -15,6 +15,8 @@
  * `updated_at` moves past `created_at`), so a line a restart or a failed hand-off left unmatched is found again
  * (`matchStrandedBankLines`, at the server's start and every hour).
  *
+ * Then the owner's rules answer and book what still waits of their parties (`payment-rules.ts`).
+ *
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
  */
@@ -73,6 +75,7 @@ import {
   postingBounds,
 } from './facts';
 import { bankCostsLines, decideBankLine } from './match';
+import { bookByRules } from './payment-rules';
 import { applyReservations, clampTowardZero, loadItemReservations } from './reservations';
 import { fullyReservedSettledItems, type SettledItemFacts, settledItems, twoYearsBefore } from './settled';
 
@@ -574,6 +577,14 @@ export const financeMatchBankLines = financeCommand({
         }
       }
     }
+    // The owner's rules book what matching left, in this same step: a stop in between can't leave a payment looked at
+    // without its rule.
+    const ruleBooked = await bookByRules(
+      tx,
+      ctx,
+      todo.map((l) => l.id),
+      ownerId,
+    );
     // Every line looked at is matched, with or without an outcome: the catch-up leaves it alone from now on.
     if (lines.length > 0)
       await tx
@@ -612,11 +623,14 @@ export const financeMatchBankLines = financeCommand({
       for (const admin of asked) publishFinanceChanged(ctx, ownerId, admin, ['questions']);
       if (asked.size > 0 || touched.size > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
-    return { proposalIds, questionIds, skipped };
+    return { proposalIds, questionIds, skipped, ruleBooked };
   },
 });
 
-/** The `bankLinesStored` listener: matches in chunks, signed by Finance's signer. */
+/**
+ * The `bankLinesStored` listener: matches in chunks, signed by Finance's signer; each chunk's matching lets the owner's
+ * rules book what it left (`payment-rules.ts`).
+ */
 export async function matchStoredBankLines(
   services: Services,
   event: { burrowId: string; bankLineIds: string[] },

@@ -4,7 +4,7 @@
  * the period its booking day falls in, the same rule its draft follows, so the panel's note is true. Reads only.
  */
 import type { PeriodKey } from '@whombat/core';
-import { periodRange } from '@whombat/core/finance';
+import { isCalendarDate, periodRange } from '@whombat/core/finance';
 import { and, between, eq, gt, inArray, isNull, not, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -110,7 +110,9 @@ export async function unbookedDocumentCount(
     ),
   ]);
   return rows.filter((r) => {
-    const day = bookingDayOf({ kind: r.kind, issueDate: r.issueDate }, facts.get(r.id), dating.rules);
+    // A date that isn't one (an empty field) is no date: the document is dated by its arrival, as one without.
+    const issueDate = isCalendarDate(r.issueDate) ? r.issueDate : null;
+    const day = bookingDayOf({ kind: r.kind, issueDate }, facts.get(r.id), dating.rules);
     return booksIn(bookedOn(drafts.get(r.id), day), from, to);
   }).length;
 }

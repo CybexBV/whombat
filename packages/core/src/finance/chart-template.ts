@@ -70,6 +70,8 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('4010', 'Sociale lasten', 'expense', 'employer_charges'),
   a('4020', 'Pensioenlasten', 'expense', 'pension_costs'),
   a('4030', 'Overige personeelskosten', 'expense'),
+  a('4040', 'Opleidingskosten', 'expense', null, 'nl_high'),
+  a('4050', 'Inhuur derden', 'expense', null, 'nl_high'),
   a('4100', 'Huur', 'expense'),
   a('4110', 'Gas, water en elektra', 'expense', null, 'nl_high'),
   a('4200', 'Kantoorbenodigdheden', 'expense', null, 'nl_high'),
@@ -276,4 +278,112 @@ export function missingRoles(
   const have = new Set(accounts.flatMap((x) => (x.role ? [x.role] : [])));
   const roles = Array.isArray(expected) ? expected : rolesFor(expected as FormKind | null);
   return roles.filter((role) => !have.has(role) && !ROLES_ON_FIRST_USE.has(role));
+}
+
+/** Asset roles that cannot sit on an asset account carrying posted VAT-coded lines. */
+const VAT_GUARDED_ASSET_ROLES: ReadonlySet<AccountRole> = new Set([
+  'transit',
+  'vat_settlement',
+  'current_account',
+]);
+
+/** One standard account change needed to supply a missing template role without asking the owner to pick roles. */
+export interface DefaultRolePlan {
+  /** `assign` gives the role to an exact unroled template match; `add` inserts a new template account. */
+  kind: 'assign' | 'add';
+  code: string;
+  name: string;
+  type: AccountType;
+  role: AccountRole;
+  defaultVatCode: VatCode | null;
+}
+
+/**
+ * Plans the chart template's standard accounts for every missing role in `roles`:
+ * - an existing unroled account that matches the template's code, type and name (and is not bank-mapped or
+ *   VAT-blocked for VAT-guarded asset roles) takes the role;
+ * - otherwise, when the template's code is free, the template account is added under its standard code;
+ * - otherwise, a new account is added under `nextFreeCodeAfter`, keeping every existing custom account untouched.
+ */
+export function planDefaultRoles(input: {
+  formKind: FormKind | null | undefined;
+  roles: readonly AccountRole[];
+  accounts: readonly Pick<FinanceAccount, 'code' | 'name' | 'type' | 'role'>[];
+  bankMappedCodes?: ReadonlySet<string>;
+  vatBlockedCodes?: ReadonlySet<string>;
+}): DefaultRolePlan[] {
+  const assignedRoles = new Set(input.accounts.flatMap((a) => (a.role ? [a.role] : [])));
+  const existingCodes = new Set(input.accounts.map((a) => a.code));
+  const reservedCodes = new Set(existingCodes);
+  const bankMapped = input.bankMappedCodes ?? new Set<string>();
+  const vatBlocked = input.vatBlockedCodes ?? new Set<string>();
+
+  const templateOf = (role: AccountRole): ChartTemplateAccount | null =>
+    chartTemplate(templateForForm(input.formKind)).find((a) => a.role === role) ??
+    chartTemplate('nl_small_business').find((a) => a.role === role) ??
+    chartTemplate('nl_eenmanszaak').find((a) => a.role === role) ??
+    null;
+
+  // Reserve free template codes first so an earlier `nextFreeCodeAfter` never steals another missing role's code.
+  for (const role of input.roles) {
+    if (assignedRoles.has(role)) continue;
+    const tpl = templateOf(role);
+    if (tpl && !existingCodes.has(tpl.code)) reservedCodes.add(tpl.code);
+  }
+
+  const claimedCodes = new Set<string>();
+  const out: DefaultRolePlan[] = [];
+  for (const role of input.roles) {
+    if (assignedRoles.has(role)) continue;
+    const tpl = templateOf(role);
+    if (!tpl) continue;
+    const exact = input.accounts.find(
+      (a) =>
+        a.code === tpl.code &&
+        a.type === tpl.type &&
+        a.name === tpl.name &&
+        a.role === null &&
+        !claimedCodes.has(a.code) &&
+        !bankMapped.has(a.code) &&
+        !(VAT_GUARDED_ASSET_ROLES.has(role) && a.type === 'asset' && vatBlocked.has(a.code)),
+    );
+    if (exact) {
+      claimedCodes.add(exact.code);
+      assignedRoles.add(role);
+      out.push({
+        kind: 'assign',
+        code: exact.code,
+        name: exact.name,
+        type: exact.type,
+        role,
+        defaultVatCode: tpl.defaultVatCode,
+      });
+    } else if (!existingCodes.has(tpl.code)) {
+      existingCodes.add(tpl.code);
+      reservedCodes.add(tpl.code);
+      assignedRoles.add(role);
+      out.push({
+        kind: 'add',
+        code: tpl.code,
+        name: tpl.name,
+        type: tpl.type,
+        role,
+        defaultVatCode: tpl.defaultVatCode,
+      });
+    } else {
+      const code = nextFreeCodeAfter(tpl.code, reservedCodes);
+      existingCodes.add(code);
+      reservedCodes.add(code);
+      assignedRoles.add(role);
+      out.push({
+        kind: 'add',
+        code,
+        name: tpl.name,
+        type: tpl.type,
+        role,
+        defaultVatCode: tpl.defaultVatCode,
+      });
+    }
+  }
+  return out;
 }

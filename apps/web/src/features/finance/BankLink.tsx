@@ -282,6 +282,21 @@ function ForgetAccount({
 
 /* Linking --------------------------------------------------------------------------------------------------------- */
 
+/** Opens the Ponto bank-link setup dialog from outside Settings (e.g. Guided Start). */
+export function BankLinkSetupModal({
+  burrow,
+  links,
+  fmt,
+  onClose,
+}: {
+  burrow: string;
+  links: FinanceBankLinks | undefined;
+  fmt: FinanceFormat;
+  onClose: () => void;
+}) {
+  return <LinkSetup burrow={burrow} links={links} linkId={null} fmt={fmt} onClose={onClose} />;
+}
+
 /** Link a bank, or give a link a new secret: Ponto's own steps first, the client ID and secret after them. */
 function LinkSetup({
   burrow,
@@ -519,7 +534,8 @@ export function BankLinkTodo({
       <div className={cx(fin.card, fin.todoCard)}>
         {rows.map(({ row, admin }) => (
           <div key={row.key} className={fin.todoRow} data-todo-row={row.key} data-bank-link-todo={row.action}>
-            <span className={fin.kindChip}>{t('fin.todo.chip.bank')}</span>
+            {/* The bank's own chip: these rows are about the link, not a payment. */}
+            <span className={fin.kindChip}>{t('fin.tab.bank')}</span>
             <div className={fin.todoMain}>
               <b className={fin.todoTitle}>{row.title}</b>
               <small className={fin.todoLine}>{row.line}</small>

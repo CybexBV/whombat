@@ -199,6 +199,27 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * rows, which leave the list and the counts.
  * Minor 100 (`FINANCE_SAME_WAY_MINOR`) is the obvious bank answer first and the same answer for the rest: To do's
  * `sureAnswer` on a bank line, `sameWay` on `finance.bankAnswer`'s reply and `finance.bankAnswerSame`.
+ * Minor 107 (`FINANCE_PAYMENT_RULES_MINOR`) is payments grouped by party, answers remembered as the owner's rules and
+ * money in answered: To do's `paymentGroups`, `invoiceWaits`, `ruleBooked` and a bank line's `paymentHint`, the Bank
+ * tab's `hints`, `finance.bankAnswerGroup`, the rule endpoints (`finance.bankRules`, `finance.bankRuleAdd`,
+ * `finance.bankRuleStop`, `finance.bankRuleBooked`, `finance.bankRuleUndo`), `finance.missingInvoices`, and the answers
+ * `customer_paid` and `supplier_refund`.
+ *
+ * Minor 108 (`FINANCE_DOCUMENT_GUESSES_MINOR`) is documents with good first guesses: more supplier choices (car and
+ * fuel, marketing, rent, food and drinks, training, freelancers, bank costs, *Private*) and where a card's suggestion
+ * comes from, `finance.supplierChoices` (use many suggestions at once), the receipts asking how they were paid as one
+ * group (`receiptGroup`, `finance.itemAnswers`, the *Business card* answer and a typed receipt's `paidWith`), the
+ * reasons beside “Which business?”, the count of bookings whose VAT is a guess for the accountant, and the version of a
+ * To do row's document, which its *Private* sends back, and of each invoice the same-supplier offer lists.
+ *
+ * Minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) is Finance's money picture, complete-up-to and period readiness:
+ * `payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales` and `bank.otherCurrencies` on Overview, the
+ * rough tax `estimate` on *Keep aside*, `readiness` on `finance.vatFiling`, and `vatYear` on `finance.exportsPackage`
+ * (a yearly VAT return's package, January to December).
+ *
+ * Minor 111 (`FINANCE_ASSISTANT_HELP_MINOR`) is the assistant's help with To do: its short reads of the money and of To
+ * do, many of To do's answers on one card and a file from the owner's Chat into Finance; the web offers *Ask
+ * {assistant} to help* on To do only from it.
  *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
@@ -227,8 +248,21 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 104 adds Whombat Home pairing and relay over `homeBox.call`, `homeBox.message`, and the `homebox:<burrowId>` topic.
 // Minor 105 adds a Home box's widgets on screens: `homebox:` widget refs and the `homebox` widget view.
 // Minor 106 adds the `home-import` upload: a zip of Home Assistant's configuration for Whombat Home's Bring in.
+// Minor 107 adds Finance's payment groups, the owner's payment rules and the money-in answers.
+// Minor 108 adds Finance's documents with good first guesses (`FINANCE_DOCUMENT_GUESSES_MINOR`).
+// Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
+// Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 106 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 111 };
+
+/**
+ * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's
+ * `payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales` and `bank.otherCurrencies`, *Keep aside*'s rough
+ * tax `estimate` (included in `setAside.amount` here and omitted below), and `readiness` on `finance.vatFiling`. Below
+ * it every new field is omitted. From it `finance.exportsPackage` takes `vatYear` (an older box reads the fiscal year,
+ * so the web sends it only from here).
+ */
+export const FINANCE_MONEY_PICTURE_MINOR = 109;
 
 /**
  * Session protocol minor (major 5) for Whombat Home (docs/decisions/home.md): the `homeBox.call` session request,
@@ -590,6 +624,36 @@ export const FINANCE_ONE_PAYMENT_ROW_MINOR = 99;
  * the fields are left out and the web offers neither.
  */
 export const FINANCE_SAME_WAY_MINOR = 100;
+
+/**
+ * Session protocol minor (major 5) whose assistant helps with To do (Whombat finance.md, “The assistant”): it reads where
+ * the money stands and what waits in To do in short, proposes many of To do's answers on one card the owner approves,
+ * and puts a file from the owner's Chat into Finance. The web offers *Ask {assistant} to help* at the top of To do only
+ * from this minor: an older box's assistant can't answer To do's questions.
+ */
+export const FINANCE_ASSISTANT_HELP_MINOR = 111;
+
+/**
+ * Session protocol minor (major 5) for documents with good first guesses: the supplier choices from car and fuel to
+ * *Private* (`SUPPLIER_CHOICE_KEYS_BEFORE_MORE` are the older ones) with `suggestedFrom` and `suggestedWord` on a card and
+ * `finance.supplierChoices`; To do's `receiptGroup`, `finance.itemAnswers` and the `card` answer, and `paidWith` on a
+ * typed receipt; `reasons` on a “Which business?” group and a document's page; `vatGuesses` on the VAT return and the
+ * accountant's `vat_guess` items; the `version` of a To do row's document and the `versions` of a same-supplier offer. Below it a card's newer choice is sent as the account it books on, the new fields and
+ * items are left out, and every receipt keeps its own row.
+ */
+export const FINANCE_DOCUMENT_GUESSES_MINOR = 108;
+
+/**
+ * Session protocol minor (major 5) for payments grouped by party and the owner's rules: To do groups a party's waiting
+ * payments (`paymentGroups`, answered together with `finance.bankAnswerGroup`), keeps payments to a supplier that sends
+ * invoices out of the questions for two weeks (`invoiceWaits`), says what the owner's rules booked (`ruleBooked`) and
+ * what Whombat knows of each waiting payment (`paymentHint`, the Bank tab's `hints`); the rules themselves
+ * (`finance.bankRules`, `finance.bankRuleAdd`, `finance.bankRuleStop`, `finance.bankRuleBooked`,
+ * `finance.bankRuleUndo`), the missing invoices' list (`finance.missingInvoices`) and the money-in answers
+ * (`customer_paid`, `supplier_refund`). Below it the fields are left out, every payment keeps its own row and an
+ * answer named by a newer one reads as none.
+ */
+export const FINANCE_PAYMENT_RULES_MINOR = 107;
 
 /**
  * Session protocol minor (major 5) whose agent has a look (Whombat agent-looks.md): `Agent.look` and the onboarding

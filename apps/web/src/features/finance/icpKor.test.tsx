@@ -226,6 +226,11 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
               enabled: true,
               quarterReport: { ...data.euKor.quarterReport, required: true },
             },
+            distanceSales: {
+              ...data.distanceSales,
+              thisYear: 750_000,
+              status: 'near',
+            },
           });
         }
         return res;
@@ -358,10 +363,9 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
     });
     await waitFor(() => expect(document.querySelector('[data-kor-exempt-to-check="1"]')).toBeTruthy());
     expect(document.querySelector('[data-distance-to-check="1"]')).toBeTruthy();
-    // A list about an account names it and says where to tell what it holds.
-    expect(document.querySelector('[data-kor-income-to-check="1"]')?.textContent).toContain(
-      '8900 Other income',
-    );
+    // A list about an account names it (by name: Show account numbers is off) and says where to tell what it holds.
+    expect(document.querySelector('[data-kor-income-to-check="1"]')?.textContent).toContain('Other income');
+    expect(document.querySelector('[data-kor-income-to-check="1"]')?.textContent).not.toContain('8900');
     expect(document.querySelector('[data-kor-income-to-check="1"]')?.textContent).toContain(
       'Settings → Finance → Accounts',
     );
@@ -478,6 +482,7 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
 describe('Settings → Accounts: what a revenue account holds', () => {
   const editAccount = async (code: string) => {
     const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /For your accountant/ }));
     const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
     const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
       ?.parentElement as HTMLElement;

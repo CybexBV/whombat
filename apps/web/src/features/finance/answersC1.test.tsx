@@ -23,9 +23,11 @@ import { FINANCE_ANSWERS_MINOR, FINANCE_FORMS_MINOR } from '@whombat/protocol/se
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE } from '../../i18n/en-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { openMore } from './todoTestKit';
 
 pinMockDate();
 
@@ -260,9 +262,13 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     const row = await screen.findByText(/Belastingdienst/);
     const rowEl = row.closest('[data-todo-row]') as HTMLElement;
     expect(within(rowEl).queryByRole('button', { name: 'Make a booking' })).toBeNull();
-    expect(within(rowEl).getByRole('button', { name: 'For my accountant' })).toBeTruthy();
+    // The quick answer is the row's main button; For my accountant waits under ⋯.
+    const more = await openMore(user, rowEl);
+    expect(within(more).getByRole('menuitem', { name: EN_FINANCE['fin.ans.for_accountant'] })).toBeTruthy();
+    expect(within(more).queryByRole('menuitem', { name: 'Make a booking' })).toBeNull();
+    await user.keyboard('{Escape}');
 
-    await user.click(within(rowEl).getByRole('button', { name: 'Quick answer…' }));
+    await user.click(within(rowEl).getByRole('button', { name: 'What was this for?' }));
 
     // Payment reference shown in modal.
     const refEl = await screen.findByText(/1234 5678 9012 3456/);
@@ -274,7 +280,7 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     expect(screen.getAllByText(/more than the payroll still owes/i).length).toBeGreaterThan(0);
 
     // Expand Current account to verify balance preview, limit warning & statutory confirmation.
-    await user.click(screen.getByRole('button', { name: /Current account with you/i }));
+    await user.click(document.querySelector('[data-answer-pick="current_account"]') as HTMLElement);
     expect(document.querySelector('[data-current-account-preview]')).not.toBeNull();
     expect(document.querySelector('[data-current-account-limit]')).not.toBeNull();
     expect(document.querySelector('[data-current-account-confirm]')?.textContent).toContain(
@@ -364,7 +370,9 @@ describe('Quick answers on To do and BankAnswerModal', () => {
     });
 
     expect(
-      await screen.findByRole('button', { name: /For my accountant \(Voorbeeld Holding\)/ }),
+      await screen.findByRole('button', {
+        name: EN_FINANCE['fin.ans.for_accountant.inBiz'].replace('{business}', 'Voorbeeld Holding'),
+      }),
     ).toBeTruthy();
   });
 });
@@ -391,6 +399,12 @@ describe('Overview, VAT return, and Reports → For your accountant', () => {
       },
     });
 
+    const whyBtn = await waitFor(() => {
+      const btn = document.querySelector<HTMLButtonElement>('[data-business-why]');
+      if (!btn) throw new Error('missing card why button');
+      return btn;
+    });
+    await userEvent.setup().click(whyBtn);
     await waitFor(() => {
       expect(document.querySelector('[data-result-before-vpb]')).not.toBeNull();
       expect(document.querySelector('[data-result-waiting="3"]')?.textContent).toContain('3');

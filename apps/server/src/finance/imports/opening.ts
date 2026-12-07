@@ -14,7 +14,7 @@
  *   the account's balance with its items, in either order.
  */
 import type { AccountType, FinanceDate, ImportProblem, ProposalLine } from '@whombat/core';
-import { itemRefFor, proposalLine, sumMinor } from '@whombat/core/finance';
+import { addDays, itemRefFor, proposalLine, sumMinor } from '@whombat/core/finance';
 import type { CounterpartyFacts } from '../counterparties';
 import type { CsvCompany } from '../formats/csv-common';
 import { parseOpenItemsCsv, parseOpeningBalanceCsv } from '../formats/opening-csv';
@@ -198,10 +198,16 @@ export function openingFromXaf(file: XafFile): OpeningFile {
     rgsCode: a.leadCode && RGS.test(a.leadCode) ? a.leadCode : null,
   }));
   const lines = file.opening?.lines ?? [];
+  // Some Dutch packages date a year's opening balance on the last day before the year (e.g. 2025-12-31 in a 2026
+  // auditfile whose header starts 2026-01-01): that opening balance is still the balance the file's first day opens with.
+  const date =
+    file.opening?.date && file.header.startDate && addDays(file.opening.date, 1) === file.header.startDate
+      ? file.header.startDate
+      : (file.opening?.date ?? file.header.startDate);
   return {
     balances,
     items,
-    date: file.opening?.date ?? file.header.startDate,
+    date,
     company: null,
     chart,
     totals: { debit: sumMinor(lines.map((l) => l.debit)), credit: sumMinor(lines.map((l) => l.credit)) },

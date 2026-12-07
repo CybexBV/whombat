@@ -26,6 +26,7 @@ import {
   sheetPlaces,
 } from '../data/places';
 import { type Tab, tabWords } from '../data/shell';
+import { usePhoneFinance } from '../data/usePhoneFinance';
 import { usePlaceLists } from '../data/usePlaceLists';
 import { useI18n } from '../i18n';
 import { useHomeHere } from '../managed/useHomeBox';
@@ -45,6 +46,7 @@ import {
   MessageCircle,
   MessageSquare,
   Plug,
+  ReceiptEuro,
   Server,
   Settings as SettingsIcon,
   X,
@@ -67,6 +69,7 @@ export const PLACE_ICONS: Record<PlaceId, LucideIcon> = {
   connections: Plug,
   automations: Zap,
   home: House,
+  finance: ReceiptEuro,
   files: Folder,
   vault: Lock,
   settings: SettingsIcon,
@@ -289,9 +292,10 @@ function SheetRows({
   const lists = usePlaceLists();
   // Home while a Home box is paired; unpairing, here or elsewhere, takes it away at once.
   const home = useHomeHere().shown;
+  const finance = usePhoneFinance();
   return (
     <>
-      {sheetPlaces({ ...lists.shown, feedback, home }).map((place) => {
+      {sheetPlaces({ ...lists.shown, feedback, home, finance }).map((place) => {
         const badge = counts[place];
         const count = badge?.count ?? 0;
         const Icon = PLACE_ICONS[place];

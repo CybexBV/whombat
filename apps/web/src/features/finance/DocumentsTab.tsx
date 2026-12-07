@@ -10,8 +10,10 @@
 import { useNavigate } from '@tanstack/react-router';
 import { financeFileSource } from '@whombat/client/finance/photo';
 import { useFinancePages, useFinanceUpload } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_DOCUMENT_MAX_BYTES, type FinanceAdministration } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Plus, Search, Upload } from 'lucide-react';
 import { type DragEvent, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -21,6 +23,7 @@ import { documentQuery, dossierChip } from './model';
 import { DossierLink, EmptyCard, fin, StatusChip, useRefusalWords } from './parts';
 import { type DocumentFilter, type FinanceSearch, STAGING } from './search';
 import { useSettled } from './settled';
+import { addedFilePurpose } from './uploadPurpose';
 
 /** Documents a page holds; Show more reads the next page. */
 const PAGE = 50;
@@ -183,6 +186,8 @@ function DropZone({ burrow, administrationId }: { burrow: string; administration
   const { t } = fmt;
   const { upload } = useFinanceUpload(burrow);
   const refusal = useRefusalWords();
+  // A photo goes as a receipt once the box knows receipts, as from Files.
+  const receiptsOn = protocolAtLeast(useSessionProtocol(), FINANCE_RECEIPTS_MINOR);
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [uploads, setUploads] = useState<UploadState[]>([]);
@@ -203,7 +208,7 @@ function DropZone({ burrow, administrationId }: { burrow: string; administration
       financeFileSource(file)
         .then((source) =>
           upload(source, {
-            purpose: 'dossier',
+            purpose: addedFilePurpose(file, receiptsOn),
             administrationId,
             onProgress: (p) => set(key, { pct: p.total ? Math.round((p.sent / p.total) * 100) : 0 }),
           }),
