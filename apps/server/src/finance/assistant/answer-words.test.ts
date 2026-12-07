@@ -3,12 +3,13 @@
  * receipt was paid and each payment answer the tool takes goes through the card's lines without failing and without a
  * message key showing. A group lists each of its items once, in its own line, in the owner's second person; *Private*
  * for a supplier says what it does to the supplier's later invoices too. A group too long for its line names its first
- * few and how many more, never cut mid-item, with all of them in the card's Details; two businesses' payments never
- * share a line, and each line names its business.
+ * few and how many more, never cut mid-item, with all of them in the card's Details in a paragraph of their own, and a card
+ * carries only as many as it shows in full; two businesses' payments never share a line, and each line names its
+ * business.
  */
 import { FinanceProposedPaymentAnswer, ItemAnswer, PayrollPart, SupplierChoiceKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { answerCardDetails, answerCardLines, type FinanceAnswerBatch } from './answers';
+import { answerCardDetails, answerCardLines, answersShownInFull, type FinanceAnswerBatch } from './answers';
 
 type Answer = FinanceAnswerBatch['answers'][number];
 type Of<K extends Answer['kind']> = Extract<Answer, { kind: K }>;
@@ -158,21 +159,30 @@ describe('the answers card’s words', () => {
       expect(line).toMatch(/\b8\b/);
       expect(line.split('76,36')).toHaveLength(3 + 1);
       const details = answerCardDetails('Base.', answers, NAMES, locale);
-      expect(details.startsWith('Base. ')).toBe(true);
+      // The list is a paragraph of its own, after what every card says.
+      expect(details.startsWith('Base.\n\n')).toBe(true);
       expect(details.length).toBeLessThanOrEqual(600);
       // Every payment is in the Details: its day, once.
       expect(details.split('76,36')).toHaveLength(11 + 1);
     }
     // A short group says everything on the card, and its Details add nothing.
     expect(answerCardDetails('Base.', answers.slice(0, 2), NAMES, 'en-GB')).toBe('Base.');
-    // Past what the Details hold, as many as fit, the rest counted.
+    // Past what the Details hold, a card carries only as many as it shows in full: every one of them in its Details.
     const many = Array.from({ length: 40 }, (_, i) => ({
       ...(answers[0] as Answer),
       bankLineId: `bl_m${i}`,
     }));
-    const held = answerCardDetails('Base.', many, NAMES, 'en-GB');
-    expect(held.length).toBeLessThanOrEqual(600);
-    expect(held.split('76,36').length - 1).toBeLessThan(40);
+    for (const locale of ['en-GB', 'nl-NL']) {
+      const fits = answersShownInFull(many, NAMES, locale, 'Base.');
+      expect(fits).toBeGreaterThanOrEqual(11);
+      expect(fits).toBeLessThan(40);
+      const held = answerCardDetails('Base.', many.slice(0, fits), NAMES, locale);
+      expect(held.length).toBeLessThanOrEqual(600);
+      expect(held.split('76,36').length - 1).toBe(fits);
+      expect(answersShownInFull(many.slice(0, fits), NAMES, locale, 'Base.')).toBe(fits);
+    }
+    // What fits on its lines needs no Details and is carried whole.
+    expect(answersShownInFull(answers.slice(0, 2), NAMES, 'en-GB', 'Base.')).toBe(2);
   });
 
   it('keeps two businesses’ payments apart, each line naming its business', () => {

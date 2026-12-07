@@ -27,9 +27,13 @@ export interface SameSupplierAsk {
   offer: FinanceSameSupplier;
 }
 
+/** Whether an offer can be said yes to as shown: *Private* only with the invoices' versions, which hold it to them. */
+export const sameSupplierAsks = (offer: FinanceSameSupplier): boolean =>
+  offer.dossierIds.length > 0 && (offer.answer.to !== 'private' || offer.versions !== undefined);
+
 /**
- * The offer a single answer's reply carries, on a box that has it: null when nothing else waits, on an older box, or
- * when the reply isn't an answer to “Which business?”.
+ * The offer a single answer's reply carries, on a box that has it: null when nothing else waits, on an older box, when
+ * the reply isn't an answer to “Which business?”, or for *Private* from a box that doesn't say the invoices' versions.
  */
 export function sameSupplierAsk(
   reply: Pick<FinanceDossierAnswer, 'sameSupplier'> | undefined,
@@ -37,13 +41,13 @@ export function sameSupplierAsk(
   knows: boolean,
 ): SameSupplierAsk | null {
   const offer = reply?.sameSupplier;
-  return knows && offer && offer.dossierIds.length > 0 ? { dossierId, offer } : null;
+  return knows && offer && sameSupplierAsks(offer) ? { dossierId, offer } : null;
 }
 
-/** The yes to an offer: everything it named, so the box answers exactly what it showed. */
+/** The yes to an offer: everything it named, so the box answers exactly what it showed, at the versions it showed. */
 export function sameSupplierYes(offer: FinanceSameSupplier) {
-  const { counterpartyId, answer, dossierIds } = offer;
-  return { counterpartyId, answer, dossierIds };
+  const { counterpartyId, answer, dossierIds, versions } = offer;
+  return { counterpartyId, answer, dossierIds, ...(versions ? { versions } : {}) };
 }
 
 /** A list with the offer at `index`, where the answered row was (at the end once the list is shorter). */
@@ -99,8 +103,9 @@ export function SameSupplierOffer({
       if (result.status !== 'ok') throw new Error(result.status);
       const { done: now, next } = result.data;
       const total = (done ?? 0) + now;
-      if (next) {
-        // Some still wait (past the bound, or arrived since): say how far it got and ask again with the box's new offer.
+      if (next && sameSupplierAsks(next)) {
+        // Some still wait (past the bound, arrived or changed since): say how far it got and ask again with the box's
+        // new offer.
         setDone(total);
         setOffer(next);
       } else {

@@ -2,7 +2,7 @@
  * The owner's rule books payments as they arrive, both ways they come in: a statement the owner imports, and the bank
  * link's settled day (which goes through the same import path), against Ponto's recorded answers
  * (`test/fake-ponto.ts`, no network). A payment from before the rule stays the owner's, and so does one a receipt
- * waiting for its card payment may be: the receipt is paired first.
+ * waiting for its card payment may be: the receipt is paired first, and a group's answer leaves it to the receipt too.
  * Needs Postgres: the import and the link store statements and lines through the commit pipeline, and their hook runs
  * matching and the rules against those rows.
  */
@@ -185,6 +185,44 @@ describe('the owner’s rule on payments as they arrive', () => {
     await t.services.background.settle();
     const [card] = await linesOn(s.bankAccountId, '2026-11-22');
     expect(card?.status).toBe('new');
+    expect((await receipts.askOf(receipt))?.paidBy).toMatchObject({ id: card?.id });
+  });
+
+  it('leaves a card payment a receipt waits for out of a group’s answer', async () => {
+    const s = await w.setup('Group receipt');
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Pump-G',
+        ['2026-11-21', '2026-11-22'],
+        ['1000.00', '913.00'],
+        paid('42.00', '2026-11-21', 'G-1', PUMP) + paid('45.00', '2026-11-22', 'G-2', PUMP),
+      ),
+    );
+    await t.services.background.settle();
+    const [first] = await linesOn(s.bankAccountId, '2026-11-21');
+    const [card] = await linesOn(s.bankAccountId, '2026-11-22');
+    // While the group is open, the owner types the pump's receipt and says the business card paid it.
+    const receipt = await cardReceipt(s.adminId, '2026-11-22', 4500);
+    expect((await receipts.askOf(receipt))?.paidBy).toMatchObject({ id: card?.id });
+
+    const body = { answer: 'receipt_lost', accountCode: '4210', expectedDraft: null };
+    const bankLineIds = [first?.id, card?.id];
+    // Opened on the receipt's payment: nothing is answered.
+    const refused = await w.call('POST', `/bank/lines/${card?.id}/group-answer`, { body, bankLineIds });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toMatchObject({ code: 'stale', reason: 'document_fits' });
+    expect((await linesOn(s.bankAccountId, '2026-11-21'))[0]?.proposalId).toBeNull();
+    // Opened on the other: that one is answered, the receipt's payment is named and left to the receipt.
+    const answered = await w.call('POST', `/bank/lines/${first?.id}/group-answer`, { body, bankLineIds });
+    expect(answered.statusCode, answered.body).toBe(200);
+    expect(answered.json()).toMatchObject({
+      done: 1,
+      refused: [{ bankLineId: card?.id, code: 'not_ready', reason: 'document_fits' }],
+    });
+    const [left] = await linesOn(s.bankAccountId, '2026-11-22');
+    expect(left).toMatchObject({ status: 'new', proposalId: null });
     expect((await receipts.askOf(receipt))?.paidBy).toMatchObject({ id: card?.id });
   });
 

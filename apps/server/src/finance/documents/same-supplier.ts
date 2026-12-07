@@ -4,9 +4,10 @@
  * supplier that still wait for the same question and may take that answer (`withSameSupplierOffer`), read from the row
  * it just saved. Only for what the owner bought from that supplier: a sale's answer offers nothing. The owner's yes sends
  * that offer back (`finance_same_supplier`): while the answer still holds on the answered invoice, for the supplier
- * offered, each listed one that still waits gets what answering it alone does, oldest first, except that *Private* never
- * marks the supplier: that stays the owner's own answer to one invoice. Nothing the offer didn't list, and nothing
- * remembered as a rule: without the owner's yes nothing happens.
+ * offered, each listed one that still waits, at the version the offer read when it carried versions, gets what
+ * answering it alone does, oldest first, except that *Private* never marks the supplier: that stays the owner's own
+ * answer to one invoice. One read again or edited since is left as it is and offered again as it is now. Nothing the
+ * offer didn't list, and nothing remembered as a rule: without the owner's yes nothing happens.
  */
 import {
   FINANCE_SAME_SUPPLIER_MAX,
@@ -18,12 +19,13 @@ import {
   FinanceSameSupplierAnswer,
   type FinanceSameSupplierDone,
 } from '@whombat/core';
-import { FINANCE_SAME_SUPPLIER_MINOR } from '@whombat/protocol/session';
+import { FINANCE_DOCUMENT_GUESSES_MINOR, FINANCE_SAME_SUPPLIER_MINOR } from '@whombat/protocol/session';
 import { and, asc, eq, inArray, isNull, ne, not, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { CommandDef } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeCounterparties, financeDossiers, financeQuestions } from '../../db/schema/index';
+import { badRequest } from '../../lib/errors';
 import { financeCommand, financeError } from '../module';
 import { financeActOnDossier, financeRouteDossier, lockDossier, putAsidePrivate } from './commands';
 import { type DossierRow, isSetAside } from './views';
@@ -55,6 +57,18 @@ interface Offered {
 /** Whether a session at `minor` hears of the other invoices and may answer them alike. */
 export const readsSameSupplier = (minor: number | undefined) =>
   minor === undefined || minor >= FINANCE_SAME_SUPPLIER_MINOR;
+
+/** An offer as a session at `minor` reads it: without the invoices' versions before they came. */
+export function sameSupplierFor(offer: FinanceSameSupplier, minor: number | undefined): FinanceSameSupplier {
+  if (minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR) return offer;
+  const { versions: _versions, ...older } = offer;
+  return older;
+}
+
+/** What a yes did, as a session at `minor` reads it. */
+export function sameSupplierDoneFor(done: FinanceSameSupplierDone, minor: number | undefined) {
+  return done.next ? { ...done, next: sameSupplierFor(done.next, minor) } : done;
+}
 
 /** A dossier whose “Which business?” question is open, or answered: someone already chose for it. */
 export const businessQuestion = (status: 'open' | 'answered') =>
@@ -150,7 +164,7 @@ async function offerFor(db: Reader, o: Offered, max: number): Promise<FinanceSam
     .where(waitingLike(o));
   if (!count?.n) return null;
   const rows = await db
-    .select({ id: financeDossiers.id })
+    .select({ id: financeDossiers.id, version: financeDossiers.version })
     .from(financeDossiers)
     .where(waitingLike(o))
     .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
@@ -165,6 +179,7 @@ async function offerFor(db: Reader, o: Offered, max: number): Promise<FinanceSam
     name: party?.name || null,
     answer: o.answer,
     dossierIds: rows.map((r) => r.id),
+    versions: rows.map((r) => r.version),
     waiting: Math.max(count.n, rows.length),
   };
 }
@@ -254,6 +269,8 @@ export const financeSameSupplier = financeCommand({
     counterpartyId: FinanceCounterpartyId,
     answer: FinanceSameSupplierAnswer,
     dossierIds: z.array(FinanceDossierId).min(1).max(FINANCE_SAME_SUPPLIER_MAX),
+    /** The version of each of `dossierIds` as the offer read them; an older app sends none. */
+    versions: z.array(z.number().int().min(1)).min(1).max(FINANCE_SAME_SUPPLIER_MAX).optional(),
     /** A smaller bound for the next offer, for tests. */
     max: z.number().int().min(1).max(FINANCE_SAME_SUPPLIER_MAX).optional(),
   }),
@@ -279,11 +296,16 @@ export const financeSameSupplier = financeCommand({
       .from(financeDossiers)
       .where(and(inArray(financeDossiers.id, input.dossierIds), waitingLike(offered)))
       .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id));
+    // The version each was offered at: one read again or edited since stays as it is, and the next offer shows it as
+    // it is now, so nothing is answered that the owner didn't see.
+    const shown = input.versions ? new Map(input.dossierIds.map((id, i) => [id, input.versions?.[i]])) : null;
+    if (shown && input.versions?.length !== input.dossierIds.length)
+      throw badRequest('One version for each invoice.');
     let done = 0;
     for (const { id } of rows) {
       const row = await lockDossier(tx, ctx, id);
       // Answering one may change another (a credit note linked to its invoice): only one still waiting is answered.
-      if (!stillWaits(row, offered)) continue;
+      if (!stillWaits(row, offered) || (shown && row.version !== shown.get(id))) continue;
       // Each as the owner's own answer to it alone, with what it settles and starts. *Private* puts it aside and never
       // marks the supplier: the owner may have taken that back since the offer, and only their own answer to one
       // invoice says it.

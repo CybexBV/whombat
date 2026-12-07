@@ -3,10 +3,11 @@
  * assistant puts answers the owner gave it in Chat on one card. The box checks each against what waits now and turns it
  * into what the owner's own tap sends (the draft it replaces, the version it saw, the open amount); the card lists them
  * grouped by answer and business with counts and amounts, naming the business when it covers several, each item once:
- * in its group's line, or its first few there and all of them in the card's Details. Only the owner's yes uses them: each
- * then runs the command the owner's own tap runs, with its own checks under the write lock, in a savepoint of its own,
- * so one that changed since is left as it is and named, and the rest go on. Remembering an answer for new payments and
- * booking stay the owner's own in Finance.
+ * in its group's line, or its first few there and all of them in the card's Details, each group's list a paragraph of
+ * its own. A card carries only what it shows in full: past that the assistant is told how many fit, and puts the rest on a
+ * next card. Only the owner's yes uses them: each then runs the command the owner's own tap runs, with its own checks
+ * under the write lock, in a savepoint of its own, so one that changed since is left as it is and named, and the rest
+ * go on. Remembering an answer for new payments and booking stay the owner's own in Finance.
  */
 import {
   FinanceAdministrationId,
@@ -55,6 +56,7 @@ import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { readBankLineAnswers } from '../booking/answers-read';
+import { pairedFirst, pairFirstError } from '../booking/payment-groups';
 import { financeSupplierChoice, loadSupplierCards } from '../booking/supplier-choice';
 import { financeBankAnswer } from '../commands/booking';
 import { financeSetupDismiss } from '../commands/setup';
@@ -154,6 +156,8 @@ const PROBLEM = {
   category_only_with_other: 'A category goes only with the choice other.',
   no_business: 'That business isn’t in Finance.',
   paid_by_line: 'A bank payment may be this one: the owner pairs it in Finance.',
+  document_fits:
+    'A document, an open invoice or a receipt may be paired with this payment: the owner pairs it in Finance.',
   own_money_blocked: 'Paid with own money can’t be used for this business yet.',
 } as const;
 
@@ -170,8 +174,58 @@ function problemOf(at: number, error: unknown): AnswerProblem {
   return { at, code: code.slice(0, 60), reason: error.message.slice(0, 200) };
 }
 
+/**
+ * The payments among `bankLineIds` that something may be paired with now (`pairedFirst`), read once per business for
+ * the whole card: before any card, and again at the yes under the write lock.
+ */
+async function pairedPayments(
+  db: Db | Tx,
+  burrowId: string,
+  today: string,
+  bankLineIds: readonly string[],
+): Promise<Set<string>> {
+  if (bankLineIds.length === 0) return new Set();
+  const rows = await db
+    .select()
+    .from(financeBankLines)
+    .where(and(eq(financeBankLines.burrowId, burrowId), inArray(financeBankLines.id, [...bankLineIds])));
+  const out = new Set<string>();
+  for (const adminId of new Set(rows.map((r) => r.adminId))) {
+    const of = rows.filter((r) => r.adminId === adminId);
+    for (const id of await pairedFirst(db, burrowId, adminId, of, today)) out.add(id);
+  }
+  return out;
+}
+
+const paymentIds = (answers: readonly { kind: string; bankLineId?: string }[]) =>
+  answers.flatMap((a) => (a.kind === 'payment' && a.bankLineId ? [a.bankLineId] : []));
+
+/**
+ * At the yes, under the write lock: the card's payments something may be paired with now. Read once, and again after
+ * one of the card's other answers was used, as a receipt or document answered on the same card may be what a payment
+ * of it waits for.
+ */
+class PairedAtYes {
+  private ids?: Set<string>;
+  constructor(
+    private readonly tx: Tx,
+    private readonly burrowId: string,
+    private readonly today: string,
+    private readonly bankLineIds: readonly string[],
+  ) {}
+  async has(bankLineId: string): Promise<boolean> {
+    this.ids ??= await pairedPayments(this.tx, this.burrowId, this.today, this.bankLineIds);
+    return this.ids.has(bankLineId);
+  }
+  changed(): void {
+    this.ids = undefined;
+  }
+}
+
 /** What To do knows now, read once per check and only the parts the answers need. */
 class Waiting {
+  /** The proposed payments something may be paired with now (`pairedPayments`). */
+  paired = new Set<string>();
   private groups?: Promise<ReturnType<typeof toBusinessGroups>>;
   private asks?: ReturnType<typeof loadItemAsks>;
   private readonly setup = new Map<string, ReturnType<typeof financeTodo>>();
@@ -265,6 +319,8 @@ async function checkPayment(
     .from(financeBankLines)
     .where(and(eq(financeBankLines.id, p.bankLineId), eq(financeBankLines.burrowId, w.burrowId)));
   if (!line) return { problem: problem(at, 'gone') };
+  // Something that may be paired with it is its answer: the card never answers it, as the yes wouldn't.
+  if (w.paired.has(p.bankLineId)) return { problem: problem(at, 'document_fits') };
   const offer = await readBankLineAnswers(
     w.db,
     w.burrowId,
@@ -500,6 +556,7 @@ export async function readyAnswers(
   input: FinanceProposeAnswersInput,
 ): Promise<{ answers: ReadyAnswer[]; problems: AnswerProblem[] }> {
   const w = new Waiting(services, burrowId, day.today, day.now);
+  w.paired = await pairedPayments(w.db, burrowId, day.today, paymentIds(input.answers));
   const twice = new Set(repeatedSubjects(input.answers));
   const results: Checked[] = [];
   for (let from = 0; from < input.answers.length; from += AT_ONCE) {
@@ -976,9 +1033,15 @@ export function answerCardLines(
   return answerCard(answers, names, locale).lines;
 }
 
+/** A long group's line with every one of its items, as the card's Details say it. */
+function wholeGroup(g: LongGroup, t: Words): string {
+  return t('finance.card.answers.withItems', { line: g.head, items: g.items.join('; ') });
+}
+
 /**
- * The card's Details: `base`, then every item of each group too long for its line, as far as an approval's explainer
- * holds; past that, a group names as many as fit and how many more (its line on the card has its count and total).
+ * The card's Details: `base`, then every item of each group too long for its line, each group's list a paragraph of its
+ * own, as far as an approval's explainer holds; past that, a group names as many as fit and how many more (its line on
+ * the card has its count and total). A card carries no more than its Details show in full (`answersShownInFull`).
  */
 export function answerCardDetails(
   base: string,
@@ -990,17 +1053,37 @@ export function answerCardDetails(
   const t: Words = (key, vars) => tServer(locale, key, vars);
   let out = base;
   for (const g of answerCard(answers, names, locale).long) {
-    const room = max - out.length - 2;
-    const whole = t('finance.card.answers.withItems', { line: g.head, items: g.items.join('; ') });
+    const room = max - out.length - 3;
+    const whole = wholeGroup(g, t);
     let said = whole.length <= room ? whole : null;
     for (let shown = g.items.length - 1; said === null && shown >= 1; shown--) {
       const some = withSome(g.head, g.items, shown, t);
       if (some.length <= room) said = some;
     }
     if (said === null) break;
-    out = `${out} ${said}.`;
+    out = `${out}\n\n${said}.`;
   }
   return out;
+}
+
+/**
+ * How many of `answers`, from the first, one card shows in full: each item in its group's line, or with all of its
+ * group's items in the card's Details after `base`. A card carries no more, so the owner sees every item its yes uses.
+ */
+export function answersShownInFull(
+  answers: readonly ReadyAnswer[],
+  names: Names,
+  locale: string | null,
+  base: string,
+): number {
+  const t: Words = (key, vars) => tServer(locale, key, vars);
+  const all = (list: readonly ReadyAnswer[]) => {
+    const details = answerCardDetails(base, list, names, locale);
+    return answerCard(list, names, locale).long.every((g) => details.includes(wholeGroup(g, t)));
+  };
+  let fits = answers.length;
+  while (fits > 1 && !all(answers.slice(0, fits))) fits--;
+  return fits;
 }
 
 /** The one card for many answers: every item and its answer, in the owner's words. */
@@ -1010,6 +1093,15 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
   const count = input.answers.length;
   const only = [...new Set(input.answers.map(businessOfAnswer))];
   const business = only.length === 1 && only[0] ? (names.businesses[only[0]] ?? null) : null;
+  const base = `${t('finance.card.explainer', { agent: ask.agent })} ${t('finance.card.answers.after')}`;
+  // Every item the yes uses is on the card: past what it shows in full, the assistant puts the rest on a next card.
+  const fits = answersShownInFull(input.answers, names, ask.locale, base);
+  if (fits < count)
+    throw financeError(
+      'not_ready',
+      `One card shows only the first ${fits} of these ${count} answers in full, and the owner must see each one the yes uses. Put answers 1 to ${fits} on this card; after the owner's yes, put the rest on a next card.`,
+      { fits },
+    );
   const card: FinanceCard = {
     attempt: 'answer questions in Finance',
     act: 'answers',
@@ -1017,12 +1109,7 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
     question: t('finance.card.answers.question'),
     target: business ?? t('finance.card.finance'),
     whatHappens: answerCardLines(input.answers, names, ask.locale),
-    explainer: answerCardDetails(
-      `${t('finance.card.explainer', { agent: ask.agent })} ${t('finance.card.answers.after')}`,
-      input.answers,
-      names,
-      ask.locale,
-    ),
+    explainer: answerCardDetails(base, input.answers, names, ask.locale),
     cardText: tpServer(ask.locale, 'finance.card.answers.ask', count, { count }),
     // What the yes does is the answers as the box read them when they were proposed; the names are what the card
     // wrote them with, so a business or a category renamed since asks again.
@@ -1037,10 +1124,19 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
  * One answer, as the owner's own tap gives it: its own command's work, with its own checks. Returns how many of what it
  * covered were left as they were (a group's documents that changed since).
  */
-async function useAnswer(tx: Tx, ctx: ApplyContext, a: ReadyAnswer, ownerId: string): Promise<number> {
+async function useAnswer(
+  tx: Tx,
+  ctx: ApplyContext,
+  a: ReadyAnswer,
+  ownerId: string,
+  paired: PairedAtYes,
+): Promise<number> {
   const finance = { ownerId };
   switch (a.kind) {
     case 'payment':
+      // An invoice, document or receipt that came in for the payment since the card was made is its answer, as for a
+      // group's: read again under the write lock (`paired`), before the owner's own command.
+      if (await paired.has(a.bankLineId)) throw pairFirstError(a.bankLineId);
       await financeOwnWork(financeBankAnswer, tx, ctx, { bankLineId: a.bankLineId, body: a.body }, finance);
       return 0;
     case 'supplier':
@@ -1171,9 +1267,16 @@ export const financeAnswerBatch = financeCommand({
     let done = 0;
     const refused: FinanceAnswersDone['refused'] = [];
     const partly: NonNullable<FinanceAnswersDone['partly']> = [];
+    const paired = new PairedAtYes(
+      tx,
+      ctx.burrow.id,
+      dayIn(ctx.now, ctx.burrow.timeZone),
+      paymentIds(input.answers),
+    );
     for (const [at, answer] of input.answers.entries()) {
       try {
-        const left = await ctx.attempt(() => useAnswer(tx, ctx, answer, ownerId));
+        const left = await ctx.attempt(() => useAnswer(tx, ctx, answer, ownerId, paired));
+        if (answer.kind !== 'payment') paired.changed();
         done++;
         if (left > 0) partly.push({ at, left });
       } catch (error) {
@@ -1181,13 +1284,15 @@ export const financeAnswerBatch = financeCommand({
         refused.push(refusalOf(at, error));
       }
     }
-    // Nothing the card showed was left to use: the card says it didn't happen, and why, as a card whose facts changed
-    // since does; the owner reads it there.
+    // Nothing the card showed was left to use: the card says it didn't happen, as a card whose facts changed since
+    // does, in one plain line in the owner's language. Why each was left is the assistant's, with the refusal.
     if (done === 0)
       throw financeError(
         'stale',
-        [...new Set(refused.map((r) => r.reason ?? r.code))].join(' ').slice(0, 300) ||
-          'Nothing on this card waits any more.',
+        tServer(await financeOwnerLocale(ctx.services.db, ctx.burrow.id), 'finance.answers.nothing', {
+          agent: ctx.actor.shortName,
+        }),
+        { refused: refused as unknown as JsonValue },
       );
     const outcome: FinanceAnswersDone = { done, refused, ...(partly.length ? { partly } : {}) };
     const approvalId = ctx.approvalId;

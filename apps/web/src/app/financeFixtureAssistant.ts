@@ -3,7 +3,8 @@
  * `localStorage['whombat:fixture-finance-assistant'] = '1'`: a thread in her Chat
  * that starts with the words *Ask {assistant} to help* sends, Neo's question, her answers, and the one card that carries
  * fourteen of them, with its lines as the box writes them (grouped by answer with counts and totals, each item of a
- * group once, in its group's line). Yes and No change the card as the box does. Made-up names and amounts.
+ * group once, in its group's line; the card covers two businesses, so each payment's and receipt's line names whose
+ * books it changes). Yes and No change the card as the box does. Made-up names and amounts.
  *
  * i18n-ignore-file: the box's own words for the card, as the server writes them in English.
  */
@@ -67,12 +68,20 @@ export function financeAssistantWorld({
   const accountant = 'to sort out with your accountant';
   const mine = 'money between you and Example Trading';
   const own = 'paid with your own money';
+  // Two businesses on one card: a payment's and a receipt's line says whose books it changes.
+  const trading = (line: string) => `Example Trading: ${line}`;
   const whatHappens = [
-    `5 payments to Example Hosting B.V. → ${accountant} · ${formatEuro(5 * 12_100)}: ${parts([153, 123, 92, 62, 31], 12_100)}`,
-    `3 payments from M. Okafor → ${mine} · ${formatEuro(3 * 150_000)}: ${parts([96, 65, 35], 150_000)}`,
+    trading(
+      `5 payments to Example Hosting B.V. → ${accountant} · ${formatEuro(5 * 12_100)}: ${parts([153, 123, 92, 62, 31], 12_100)}`,
+    ),
+    trading(
+      `3 payments from M. Okafor → ${mine} · ${formatEuro(3 * 150_000)}: ${parts([96, 65, 35], 150_000)}`,
+    ),
     'Invoices from Voorbeeld Telecom B.V. in Example Trading → Phone and internet',
     '4 documents addressed to Voorbeeld Holding B.V. → Voorbeeld Holding',
-    `2 receipts → ${own} · ${formatEuro(1_240 + 3_540)}: Bakkerij Voorbeeld · ${day(8)} · ${formatEuro(1_240)}; Voorbeeld Bouwmarkt · ${day(4)} · ${formatEuro(3_540)}`,
+    trading(
+      `2 receipts → ${own} · ${formatEuro(1_240 + 3_540)}: Bakkerij Voorbeeld · ${day(8)} · ${formatEuro(1_240)}; Voorbeeld Bouwmarkt · ${day(4)} · ${formatEuro(3_540)}`,
+    ),
     'Example Trading: bank statements of Savings account → ask again in four weeks',
     item('Drukkerij Voorbeeld', 22, 8_950, 'Example Trading'),
   ];

@@ -50,7 +50,7 @@ export function AskDetails({
           </section>
         )
       ) : null}
-      {approval.explainer ? <p>{approval.explainer}</p> : null}
+      {approval.explainer ? <p className={styles.explainer}>{approval.explainer}</p> : null}
       {lasting ? <LastingYes words={lasting} busy={busy} onConfirm={() => onLasting?.()} /> : null}
     </>
   );

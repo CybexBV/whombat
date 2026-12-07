@@ -585,14 +585,23 @@ describe('the phone’s Finance questions', () => {
     });
     expect(way?.title).toContain('Example Trading B.V.');
     expect(kinds(way ?? undefined)).toEqual(['same_way', 'no']);
-    const supplier = sameSupplierCard('fds_x', {
+    const offer = {
       counterpartyId: 'fcp_x',
       name: null,
-      answer: { to: 'private' },
+      answer: { to: 'private' as const },
       dossierIds: ['fds_y'],
+      versions: [3],
       waiting: 1,
-    });
+    };
+    const supplier = sameSupplierCard('fds_x', offer);
     expect(kinds(supplier ?? undefined)).toEqual(['same_supplier', 'no']);
+    // The yes sends back the version the box listed, so a document read again since is left as it is.
+    expect(supplier?.answers[0]?.answer).toMatchObject({ body: { dossierIds: ['fds_y'], versions: [3] } });
+    // A box that doesn't say the versions gets no Private for the others; a business still goes.
+    const { versions: _versions, ...unversioned } = offer;
+    expect(sameSupplierCard('fds_x', unversioned)).toBeNull();
+    const business = { ...unversioned, answer: { to: 'business' as const, administrationId: 'fad_x' } };
+    expect(kinds(sameSupplierCard('fds_x', business) ?? undefined)).toEqual(['same_supplier', 'no']);
     expect(
       sameWayCard({
         bankLineId: 'fbn_x',

@@ -2,17 +2,18 @@
  * The assistant takes To do's questions off the owner's hands (docs/architecture/finance.md, “The assistant”): it reads
  * what waits in To do, payments grouped by who was paid, and where the money stands; many answers go on one card that
  * groups them by answer and lists every item once, and nothing changes before the owner's yes; on the yes each is used
- * through the owner's own command, one that changed since is left as it was and named to the assistant, and the rest
- * go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
+ * through the owner's own command, one that changed since (a payment whose invoice came in meanwhile among them) is left
+ * as it was and named to the assistant, and the rest go on; a no changes nothing; a call naming an item twice or one that doesn't wait is refused naming each; only the
  * owner's own turn may ask; *Private* for a supplier takes out only the invoices the card counted; a group answered in
  * part says how many of its documents were left, and a setup question the owner put off since stays as they left it,
- * and one solved since is left as already handled (a card that used nothing says it didn't happen, and why); and a
+ * and one solved since is left as already handled (a card that used nothing says it didn't happen in one plain line);
+ * a card carries only as many answers as it shows in full, and the assistant hears how many fit; and a
  * file the owner sent in Chat goes into Finance as their own
  * upload.
  * Needs Postgres: bank lines, drafts, approvals, uploads and the savepoint each answer runs in are real rows.
  */
 import { newId } from '@whombat/core';
-import { emptyInvoiceFields } from '@whombat/core/finance';
+import { addDays, emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_ASSISTANT_HELP_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -194,6 +195,70 @@ describe('one card for many answers', () => {
     const result = await grantedResultOf(db(), t.services.custody, card.id);
     expect(result?.text).toContain(TELECOM);
     expect(result?.text).toContain('70,00');
+  });
+
+  it('leaves a payment whose invoice came in while the card waited to be paired, and uses the rest', async () => {
+    const billed = await paid(TELECOM, 2_420);
+    const other = await paid(OFFICE, 1_600);
+    const cost = (bankLineId: string) => ({
+      kind: 'payment',
+      bankLineId,
+      answer: { answer: 'receipt_lost', accountCode: '4210' },
+    });
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', {
+        answers: [cost(billed), payment(other, 'for_accountant')],
+      }),
+    );
+    // While the card waits, the payment's invoice comes in: the payment is the invoice's now, not a cost of its own.
+    await kit.seedDossier({
+      adminId: biz,
+      issueDate: '2026-02-20',
+      invoiceNumber: 'INV-TEL-ANS',
+      net: 2_000,
+      vat: 420,
+      vatRate: '21',
+      supplierName: TELECOM,
+    });
+    expect((await decide(card, 'approve'))?.state).toBe('succeeded');
+    expect(await answerOf(billed)).toBeNull();
+    expect(await answerOf(other)).toBe('for_accountant');
+    const result = await grantedResultOf(db(), t.services.custody, card.id);
+    expect(result?.text).toContain('24,20');
+    // Asked again, the box puts it on no card: the owner pairs it in Finance.
+    const again = await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: [cost(billed)] });
+    expect(again.isError).toBe(true);
+    expect(again.body.error.details.problems).toMatchObject([{ at: 0, code: 'document_fits' }]);
+  });
+
+  it('carries only what it shows in full, and tells the assistant how many fit', async () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 40; i++)
+      lines.push(
+        await kit.seedBankLine({
+          adminId: biz,
+          bankAccountId: bank,
+          amount: -7_636,
+          bookingDate: addDays('2026-06-01', i),
+          counterpartyName: 'Voorbeeld Hosting B.V.',
+          description: 'Hosting',
+        }),
+      );
+    const before = await db().select({ id: approvals.id }).from(approvals);
+    const all = lines.map((id) => payment(id, 'for_accountant'));
+    const refused = await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: all });
+    expect(refused.isError).toBe(true);
+    const fits = refused.body.error.details.fits as number;
+    expect(fits).toBeGreaterThan(1);
+    expect(fits).toBeLessThan(40);
+    expect(refused.text).toContain(`1 to ${fits}`);
+    expect(await db().select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
+    // That many go on one card, each of them on it: every day in its Details, in a paragraph of their own.
+    const card = await cardOf(
+      await call(await kit.ownerTurn(), 'finance_propose_answers', { answers: all.slice(0, fits) }),
+    );
+    expect(card.explainer.split('76,36').length - 1).toBe(fits);
+    expect(card.explainer).toContain('\n');
   });
 
   it('changes nothing on a no', async () => {
@@ -524,9 +589,11 @@ describe('other answers on the card', () => {
       .from(financeSetupDismissals)
       .where(and(eq(financeSetupDismissals.adminId, admin), eq(financeSetupDismissals.key, fact.key)));
     expect(rows).toHaveLength(0);
-    // The card used nothing: it says it didn't happen, and why, as a card whose facts changed does.
+    // The card used nothing: it says it didn't happen in one plain line that names who to ask, never the commands'
+    // own sentences, which stay the assistant's.
     expect(run?.state).toBe('failed');
-    expect(run?.error).toMatch(/already handled/);
+    expect(run?.error).toContain('Dusty');
+    expect(run?.error).not.toMatch(/already handled/);
   });
 
   it('asks again when a business the card names was renamed before the yes', async () => {
