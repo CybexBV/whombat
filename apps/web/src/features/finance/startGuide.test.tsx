@@ -5,7 +5,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceImport, FinanceTodoList, FinanceTodoStrip } from '@whombat/core';
+import type { FinanceAdministration, FinanceImport, FinanceTodoList, FinanceTodoStrip } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -316,6 +316,10 @@ describe('Setup opening-balance wording, copyable email and Import date refusal'
   });
 
   it('tells the owner which file and date to ask for when an XAF import fails with opening_date', async () => {
+    for (const filer of ['accountant', 'whombat'] as const) await openingDateRefused(filer);
+  });
+
+  async function openingDateRefused(filer: 'accountant' | 'whombat') {
     const user = userEvent.setup();
     const blockedPreview = (documentId: string): FinanceImport => ({
       id: 'fim_fxdate01',
@@ -359,9 +363,15 @@ describe('Setup opening-balance wording, copyable email and Import date refusal'
       if (ep.id === api.finance.importsGet.id && previewed && input.params?.importId === previewed.id) {
         return { status: 200, body: { import: previewed }, requestId: 'req_get' };
       }
-      return sessionCall(ep, input, options);
+      const res = await sessionCall(ep, input, options);
+      if (ep.id !== api.finance.administrationsList.id || res.status !== 200) return res;
+      const body = res.body as { administrations: FinanceAdministration[] };
+      const administrations = body.administrations.map((a) =>
+        a.id === HOLD ? { ...a, officialFiler: filer } : a,
+      );
+      return { ...res, body: { ...body, administrations } };
     });
-    renderApp(`/finance/import?admin=${HOLD}&kind=xaf`, services);
+    const view = renderApp(`/finance/import?admin=${HOLD}&kind=xaf`, services);
 
     const fileInput = await waitFor(() =>
       must(document.querySelector<HTMLInputElement>('input[type="file"]')),
@@ -374,8 +384,11 @@ describe('Setup opening-balance wording, copyable email and Import date refusal'
     );
     expect(problem.textContent).toContain('1 Jan 2025');
     expect(problem.textContent).toContain('1 Jan 2026');
+    // An owner who keeps the books takes it from their previous program; nobody sends them to an accountant.
+    expect(/accountant/i.test(problem.textContent ?? '')).toBe(filer === 'accountant');
     expect(document.querySelector<HTMLButtonElement>('[data-run-import]')?.disabled).toBe(true);
-  });
+    view.unmount();
+  }
 });
 
 describe('No account roles for the owner, calm Settings → Finance and simplified Add menu', () => {
@@ -429,6 +442,46 @@ describe('No account roles for the owner, calm Settings → Finance and simplifi
       const body = upserts[0]?.body as { accounts: { code: string; role: string }[] };
       expect(body.accounts.map((a) => a.role)).toEqual(['transit', 'vat_settlement', 'vpb_payable']);
     });
+  });
+
+  it('tells an owner who keeps the books they can change the standard categories, not their accountant', async () => {
+    const strip = (administrationId: string, needsForm: boolean): FinanceTodoStrip => ({
+      administrationId,
+      name: administrationId,
+      needsForm,
+      vatHeldCount: 0,
+      missingRoles: ['transit'],
+      rolesReady: true,
+      bankMappedCodes: [],
+      vatBlockedCodes: [],
+      balance0700: null,
+    });
+    for (const filer of ['accountant', 'whombat'] as const) {
+      const { fetch } = recordingWorld({ finance: 'seeded' }, async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/todo')) {
+          const data = (await res.clone().json()) as FinanceTodoList;
+          return jsonAnswer({ ...data, strips: [strip(HOLD, false), strip('fad_fxtrading', true)] });
+        }
+        if (call.method === 'GET' && call.path.endsWith('/finance/administrations')) {
+          const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+          return jsonAnswer({
+            ...data,
+            administrations: data.administrations.map((a) => ({ ...a, officialFiler: filer })),
+          });
+        }
+        return res;
+      });
+      const view = renderApp('/finance/todo', mockedServices(fetch));
+      // The roles step and the form step each say who changes the categories.
+      const hints = await waitFor(() => {
+        const found = [...document.querySelectorAll<HTMLElement>('[data-strip-roles-auto]')];
+        if (found.length < 2) throw new Error('both strips not shown yet');
+        return found;
+      });
+      for (const hint of hints)
+        expect(/accountant/i.test(hint.textContent ?? '')).toBe(filer === 'accountant');
+      view.unmount();
+    }
   });
 
   it('folds Accounts, Months and accountant imports into a closed For your accountant section in Settings → Finance', async () => {

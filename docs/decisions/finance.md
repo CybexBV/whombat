@@ -1768,7 +1768,7 @@ Amends FIN-2682 and FIN-2690 in place.
 
 | ID | Decision | Why |
 |---|---|---|
-| FIN-2710 | **An owner who keeps the books (`officialFiler` `whombat`) meets no accountant where Finance speaks for them:** the Overview's footer says Whombat keeps the books for them when every business shown is theirs; a supplier card names its choice left to sort out as a payment of that business does (*Decide later*, `suspenseAnswerFor`, web, phone and the assistant's card) and says the guessed VAT is theirs to check; the accountant's list, the VAT return and the filing panel say the same of VAT guesses and items to check. Tab names and the year-end card keep their words. | The owner who chose **Me** was still told about an accountant, which made the choice seem not to count. |
+| FIN-2710 | **An owner who keeps the books (`officialFiler` `whombat`) meets no accountant where Finance speaks for them:** the Overview's footer says Whombat keeps the books for them when every business shown is theirs; a supplier card names its choice left to sort out as a payment of that business does (*Decide later*, `suspenseAnswerFor`, web, phone and the assistant's card) and says the guessed VAT is theirs to check; the accountant's list, the VAT return and the filing panel say the same of VAT guesses and items to check; the Overview card's *Why?* names no accountant; a starting-figures file with the wrong first day is to come from their previous program, and the standard categories are theirs to change in Settings. Tab names and the year-end card keep their words. | The owner who chose **Me** was still told about an accountant, which made the choice seem not to count. |
 
 ## The package, Reports and the words fit the owner and the days they're shown
 

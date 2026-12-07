@@ -270,7 +270,7 @@ function FormStep({
       ) : null}
 
       <p className={s.hint} data-strip-roles-auto="">
-        {t('fin.strip.rolesAutoNote')}
+        {t(admin?.officialFiler === 'whombat' ? 'fin.strip.rolesAutoNoteOwn' : 'fin.strip.rolesAutoNote')}
       </p>
       <Refusal error={error} />
       <div className={s.foot}>
@@ -417,7 +417,9 @@ function RolesStep({
         <h2>{t('fin.strip.rolesTitle', { business: strip.name })}</h2>
       </div>
       <p className={s.hint} data-strip-roles-auto="">
-        {t('fin.strip.rolesAutoLine', { business: strip.name })}
+        {t(admin?.officialFiler === 'whombat' ? 'fin.strip.rolesAutoLineOwn' : 'fin.strip.rolesAutoLine', {
+          business: strip.name,
+        })}
       </p>
       {showPrivateNote ? (
         <p className={s.hint} data-strip-private-note="">

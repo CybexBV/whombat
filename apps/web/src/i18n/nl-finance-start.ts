@@ -155,11 +155,21 @@ export const NL_FINANCE_START = {
     'Dit bestand staat op {fileDate}, terwijl de boekhouding van {business} begint op {startDate}. Vraag je accountant om de beginstand op {startDate}.',
   'fin.imp.openingDate.noFileDate':
     'Dit bestand opent niet op {startDate}. Vraag je accountant om de export (auditfile) die opent op {startDate}.',
+  'fin.imp.openingDate.xafOwn':
+    'Dit bestand opent op {fileDate}, terwijl de boekhouding van {business} begint op {startDate}. Haal uit je vorige boekhoudprogramma de export (auditfile) die opent op {startDate}, of gebruik een beginbalans-CSV op {startDate}.',
+  'fin.imp.openingDate.csvOwn':
+    'Dit bestand staat op {fileDate}, terwijl de boekhouding van {business} begint op {startDate}. Gebruik de beginstand op {startDate}.',
+  'fin.imp.openingDate.noFileDateOwn':
+    'Dit bestand opent niet op {startDate}. Haal uit je vorige boekhoudprogramma de export (auditfile) die opent op {startDate}.',
   // Bedrijfsstrook standaardcategorieën (geen rollen kiezen voor de ondernemer)
   'fin.strip.rolesAutoNote':
     'Whombat gebruikt de standaardcategorieën voor je rechtsvorm. Je accountant kan ze aanpassen bij Instellingen → Financiën → Voor je accountant.',
   'fin.strip.rolesAutoLine':
     'Whombat kan de standaardcategorieën voor {business} vanzelf instellen. Je accountant kan ze later aanpassen bij Instellingen.',
+  'fin.strip.rolesAutoNoteOwn':
+    'Whombat gebruikt de standaardcategorieën voor je rechtsvorm. Je kunt ze later aanpassen bij Instellingen → Financiën.',
+  'fin.strip.rolesAutoLineOwn':
+    'Whombat kan de standaardcategorieën voor {business} vanzelf instellen. Je kunt ze later aanpassen bij Instellingen.',
   'fin.strip.rolesAutoAction': 'Standaardcategorieën gebruiken',
   // Instellingen → Financiën, rustiger
   'fin.set.guideRow': 'Begeleid instellen',
