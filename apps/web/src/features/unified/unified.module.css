@@ -504,6 +504,12 @@
   color: var(--ink2);
 }
 
+/* A Home box: the house on Home's wood tone, as a Whombat's letter sits on its colour. */
+.markHome {
+  background: color-mix(in srgb, var(--room-wall) 16%, var(--sf));
+  color: color-mix(in srgb, var(--room-wall) 72%, var(--ink));
+}
+
 .markState {
   position: absolute;
   right: -1px;
@@ -534,7 +540,7 @@
   overflow: hidden;
   border-radius: 50%;
   background-color: var(--mark-ring, var(--sf));
-  box-shadow: 0 0 0 2px var(--mark-ring, var(--sf));
+  box-shadow: 0 0 0 2px var(--sf);
 }
 
 .markOn {

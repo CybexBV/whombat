@@ -91,6 +91,8 @@ function HomeBoxesMenu({
   const navigate = useNavigate();
   const w = homeBoxAppWords(locale).menu;
   const whombat = managed?.applianceName ?? hub.whombats()[0]?.name ?? burrowName;
+  // In a Home box the Whombat that carries it isn't the open page: it says its state instead of “This Whombat”.
+  const inHome = homeBox !== null;
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const menuId = useId();
@@ -145,10 +147,10 @@ function HomeBoxesMenu({
                   if (homeBox !== null) void navigate({ to: '/' });
                 })}
               >
-                <StatusDot tone="ok" size={8} label={null} />
+                <WhombatMark name={whombat} online />
                 <span className={styles.whombatText}>
                   <b>{whombat}</b>
-                  <small>{BOX_MENU_TEXT.here}</small>
+                  <small>{inHome ? unifiedWords(locale).switcher.online : BOX_MENU_TEXT.here}</small>
                 </span>
                 {homeBox === null ? <Icon icon={Check} size={15} className={styles.whombatTick} /> : null}
               </button>
@@ -209,6 +211,11 @@ export function UnifiedSwitcher({
   const inHome = homeBox !== null;
   const boxes = useSyncExternalStore(unified.subscribe, unified.snapshots, unified.snapshots);
   const menu = useMemo(() => unifiedSwitchMenu(boxes, current, locale), [boxes, current, locale]);
+  // In a Home box the Whombat that carries it says its state (“Online”), as any other Whombat row does.
+  const lines = useMemo(
+    () => (inHome ? new Map(unifiedSwitchMenu(boxes, null, locale).rows.map((r) => [r.device, r])) : null),
+    [inHome, boxes, locale],
+  );
   const w = unifiedWords(locale).switcher;
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -294,13 +301,14 @@ export function UnifiedSwitcher({
               const agent = markAgentOf(boxes.find((b) => b.device === r.device));
               // In a Home box no Whombat is the open page, though one of them carries it.
               const here = r.here && !inHome;
+              const line = lines?.get(r.device) ?? r;
               return (
                 <li key={r.device}>
                   <button
                     type="button"
                     className={cx(styles.whombat, here && styles.whombatHere)}
                     aria-current={here ? 'true' : undefined}
-                    aria-label={labelWithAgent(r.label, r.name, agent)}
+                    aria-label={labelWithAgent(line.label, r.name, agent)}
                     data-whombat={r.device}
                     onClick={choose(() => {
                       if (here) return;
@@ -318,7 +326,7 @@ export function UnifiedSwitcher({
                     />
                     <span className={styles.whombatText}>
                       <b>{r.name}</b>
-                      <small>{r.line}</small>
+                      <small>{line.line}</small>
                     </span>
                     {here ? tick : count(r.waiting)}
                   </button>

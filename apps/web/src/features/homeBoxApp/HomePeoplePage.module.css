@@ -1,7 +1,8 @@
 /*
- * A shared Home box's People and Settings pages (docs/decisions/home.md): Home's own column with its 36/700 title, then
- * Settings' cards of rows. Each way in sits under its person, a Whombat's jobs as switches under the way. Below 720px
- * rows wrap, buttons go under the words and every button is a 44px target.
+ * A shared Home box's People page (docs/design-handoff/home-box): Home's own column with its 36/700 title, then
+ * sections of cards. Each row has a 36px face or a 32px tile, its words, and its buttons at the right; a person's ways
+ * in sit under them, a Whombat's jobs unfold under its way. Settings shares the column. Below 720px rows wrap, buttons
+ * go under the words and every button is a 44px target.
  */
 
 .scroll {
@@ -32,6 +33,7 @@
 .lead {
   margin: 6px 0 0;
   font-size: 15px;
+  line-height: normal;
   color: var(--mut);
 }
 
@@ -46,6 +48,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-height: 20px;
+}
+
+.label {
+  margin: 0;
+  color: var(--mut);
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .hint {
@@ -86,43 +97,93 @@
 }
 
 .rowTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   font-size: 15px;
   font-weight: 600;
+  line-height: normal;
   overflow-wrap: anywhere;
 }
 
 .rowMeta {
   font-size: 13.5px;
+  line-height: normal;
   color: var(--mut);
+}
+
+.rowDoes {
+  font-size: 13.5px;
+  line-height: normal;
+  color: var(--ink2);
+}
+
+/* The one filled button in a row keeps the outlined ones' size: a clear border where they have a line. */
+.filled {
+  border: 1px solid transparent;
+}
+
+/* A button with an icon, as the mock spaces it. */
+.iconButton {
+  gap: 7px;
 }
 
 .rowButtons {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
-.code {
-  font: 500 13px var(--font-mono);
-  letter-spacing: 0.06em;
-  color: var(--ink2);
+/* “This one”: the way this browser came in by. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok-text);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
-/* Beside SectionLabel's own reset, so its padding holds whichever sheet loads last. */
-.card .subhead {
-  padding: 12px 18px 0;
+/* The code a joiner's screen shows, for the owner to check. */
+.code {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  color: var(--ink);
+  font: 500 14px var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+.code span {
+  color: var(--mut);
+  font: 400 12px var(--font-sans);
+  letter-spacing: 0;
+}
+
+.cardSub {
+  padding: 14px 18px 2px;
   border-top: 1px solid var(--line);
 }
 
-/* A person's ways in: a tile with the kind's icon, its name or kind and dates, and Remove. */
+/* A person's ways in: a tile with the Whombat logo or the kind's icon, its words, and its buttons. */
 .ways {
   margin: 0;
-  padding: 2px 18px 8px;
+  padding: 2px 18px 6px;
   list-style: none;
 }
 
 .waysUnder {
-  padding-left: 30px;
+  padding: 0 18px 8px 68px;
 }
 
 .way {
@@ -133,98 +194,183 @@
   padding: 10px 0;
 }
 
-.way + .way {
+.way + .way,
+.jobs + .way {
   border-top: 1px solid var(--line);
 }
 
-.wayTile {
+.tile {
   display: grid;
+  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-button-small);
+  border-radius: var(--radius-small);
   background: var(--sf2);
   color: var(--ink2);
 }
 
-.wayAction {
-  display: flex;
-}
-
-.wayName {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 14.5px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-/* A Whombat's jobs, each a switch with its line. */
+/* What a Whombat may do: four switches, two by two, on the second surface, under its way. */
 .jobs {
-  grid-column: 2 / -1;
-  display: flex;
-  flex-direction: column;
+  margin: 2px 0 10px 44px;
+  padding: 6px 16px;
+  border-radius: var(--radius-button-large);
+  background: var(--sf2);
+}
+
+.jobsSet {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 24px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.jobsLabel {
-  padding: 4px 0 2px;
+.jobsSet .label {
+  grid-column: 1 / -1;
+  padding: 8px 0 2px;
+}
+
+.job {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.job:nth-child(2),
+.job:nth-child(3) {
+  border-top: 0;
+}
+
+.jobText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.jobText b {
+  font: 600 14px var(--font-sans);
+}
+
+.jobText small {
+  color: var(--mut);
+  font: 400 13px var(--font-sans);
 }
 
 .danger {
   color: var(--bad);
 }
 
-.actionBar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--line);
-}
-
 .empty {
   margin: 0;
-  padding: 18px;
+  padding: 16px 18px;
   font-size: 14px;
+  line-height: normal;
   color: var(--mut);
 }
 
-/* The dialogs, as Settings → People draws them. */
-.dialog {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+/* A native select drawn as the mock's: its value, then a muted chevron. */
+.select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
-.dialogHead {
-  display: flex;
-  flex-direction: column;
+.select select {
+  width: 100%;
+  height: 38px;
+  padding: 0 34px 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink);
+  font: 500 14px var(--font-sans);
+  appearance: none;
+  cursor: pointer;
+}
+
+.select svg {
+  position: absolute;
+  right: 10px;
+  color: var(--mut);
+  pointer-events: none;
+}
+
+.selectSmall select {
+  height: 34px;
+  padding-right: 30px;
+  background: var(--sf);
+  font-size: 13.5px;
+}
+
+.select select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+/* What the invite adds: two halves across the dialog. */
+.seg {
+  width: 100%;
   gap: 4px;
+  background: var(--bg);
+}
+
+.seg > label {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.seg > label:not(:has(:checked)) {
+  color: var(--ink2);
+}
+
+.seg > label:has(:checked) {
+  font-weight: 600;
+}
+
+.selectDays {
+  width: 160px;
+}
+
+/* The dialogs: 480px on the surface, the mock's title, line, fields and buttons. */
+.dialog {
+  width: min(100%, 480px);
+  padding: 22px 24px 20px;
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
 }
 
 .dialogTitle {
-  margin: 0;
-  font: var(--type-heading-23);
-  letter-spacing: var(--type-heading-23-tracking);
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .dialogLine {
-  margin: 4px 0 0;
+  margin: 0 0 14px;
   color: var(--ink2);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.55;
 }
 
 .dialogActions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.dialogButton {
+  font-size: 14.5px;
 }
 
 .dangerFill {
@@ -241,38 +387,25 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
+  margin-bottom: 16px;
 }
 
 .fieldLabel {
   padding: 0;
-  color: var(--ink2);
-  font: 500 12px var(--font-mono);
-}
-
-.select {
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-button);
-  background: var(--sf);
-  color: var(--ink);
-  font: 500 14px var(--font-sans);
-  cursor: pointer;
-}
-
-.select:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 1px;
+  font: 600 13.5px var(--font-sans);
 }
 
 .link {
+  display: block;
   padding: 10px 12px;
-  border-radius: var(--radius-small);
-  background: var(--sf2);
-  font: 500 12.5px / 1.5 var(--font-mono);
-  overflow-wrap: anywhere;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink2);
+  font: 400 13px / 1.5 var(--font-mono);
+  word-break: break-all;
 }
 
 @media (max-width: 720px) {
@@ -288,42 +421,47 @@
   .row {
     flex-wrap: wrap;
     row-gap: 10px;
-    padding: 13px 16px;
+    padding: 14px 16px;
   }
 
   .rowMain {
-    min-width: min(240px, 100%);
+    min-width: min(240px, calc(100% - 50px));
   }
 
   .ways {
-    padding: 2px 16px 8px;
+    padding: 2px 16px 6px;
   }
 
   .waysUnder {
-    padding-left: 16px;
+    padding: 0 16px 8px;
   }
 
   .way {
     grid-template-columns: 32px minmax(0, 1fr);
   }
 
-  .wayAction {
+  .way .rowButtons {
     grid-column: 2 / -1;
-    justify-self: start;
   }
 
-  .wayAction:empty {
+  .way .rowButtons:empty {
     display: none;
   }
 
-  .card .subhead {
-    padding: 12px 16px 0;
+  .jobs {
+    margin-left: 0;
   }
 
-  .actionBar {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 12px 16px;
+  .jobsSet {
+    grid-template-columns: 1fr;
+  }
+
+  .job:nth-child(3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .cardSub {
+    padding: 14px 16px 2px;
   }
 
   .dialogActions {
@@ -333,12 +471,9 @@
 }
 
 @media (max-width: 720px), (pointer: coarse) {
-  .card :is(button, a[href]):not([role="switch"]),
-  .dialog :is(button, a[href]):not([role="switch"]) {
+  .page :is(button, a[href]):not([role="switch"]),
+  .dialog :is(button, a[href]):not([role="switch"]),
+  .select select {
     min-height: 44px;
-  }
-
-  .select {
-    height: 44px;
   }
 }
