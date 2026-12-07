@@ -298,6 +298,8 @@ decision gets a row in the section it belongs to.
 | FIN-2930, FIN-2931 | Chat's Finance question card draws To do's own card and answers live by its key; once To do no longer holds it, a locked Answered frame. (`finance.md`) |
 | FIN-2932, FIN-2933 | The card lists the question's documents once, five then Show all; each opens over Chat, To do's own links there too. (`finance.md`) |
 | FIN-2934, FIN-2935 | Only the owner with Finance shown sees the card, loaded with the first one; the fixture's To do thread shows one. (`finance.md`) |
+| FIN-2950…FIN-2953 | Money out to a company asks the cost first, at the party's usual account else Whombat's guess, named before it opens; a guess books only when pressed. (`finance.md`) |
+| FIN-2954…FIN-2958 | The supplier list reads card shops past the 3DS marker, holds domain registrars as Hosting and domains; the digest and the phone carry the guess. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | FIN-2940…FIN-2943 | The phone draws the assistant's Finance question in Chat live from To do, with To do's buttons and its documents, each opening; gone from To do, “Answered”. (`finance.md`) |

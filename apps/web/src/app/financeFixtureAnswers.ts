@@ -22,6 +22,7 @@ import {
   applyVatSchemeChange,
   type ChartTemplateId,
   chartTemplate,
+  choiceAccountIn,
   costAnswerAccounts,
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
@@ -29,9 +30,11 @@ import {
   extractTaxPaymentReference,
   formatFiscalYearLabel,
   isTaxOfficeIban,
+  likelyCostOf,
   monthOf,
   normalizeIban,
   orderBankAnswers,
+  paymentPartyKind,
   payrollMonthChoices,
   rangeIncludesKor,
   rolesFor,
@@ -104,11 +107,15 @@ export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBan
         vat5gMatched: false,
         payrollRoomMatched: false,
         costAnswers: true,
+        // The fixtures keep no party's usual account: the list and the name tell.
+        party: paymentPartyKind(l, false),
       });
   const costAccounts = costAnswerAccounts(
     world.accounts.filter((a) => a.administrationId === admin.id),
     l.bookingDate,
   );
+  const likely = likelyCostOf(l);
+  const costGuess = likely ? choiceAccountIn(costAccounts, likely) : null;
 
   const choices: BankAnswerChoice[] = ordered.flatMap((ans): BankAnswerChoice[] => {
     switch (ans) {
@@ -254,8 +261,8 @@ export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBan
       }
       case 'receipt_lost':
       case 'no_receipt_kind': {
-        // The fixtures' lean: office costs for what has no usual account.
-        const usual = costAccounts.find((a) => a.code === '4200') ?? null;
+        // Whombat's guess from its list of suppliers, else the fixtures' lean: office costs.
+        const usual = costGuess ?? costAccounts.find((a) => a.code === '4200') ?? null;
         return [
           {
             answer: ans,

@@ -34,6 +34,7 @@ import {
 import {
   groupEntryKey,
   invoiceGroupEntryKey,
+  likelyCostOf,
   paymentGroupEntryKey,
   readCardPayment,
   receiptGroupEntryKey,
@@ -170,6 +171,7 @@ export function paymentGroups(items: readonly FinanceTodoItem[]): FinanceDigestP
     const { groupKey, sure, ...payment } = p;
     const found = groups.get(groupKey);
     if (!found) {
+      const likely = line.amount < 0 ? likelyCostOf(line) : null;
       groups.set(groupKey, {
         administrationId: line.administrationId,
         party: payment.party,
@@ -181,6 +183,7 @@ export function paymentGroups(items: readonly FinanceTodoItem[]): FinanceDigestP
         last: line.bookingDate,
         cardPayment: payment.cardPayment,
         sure,
+        ...(likely ? { likely } : {}),
         bankLineIds: [line.id],
         samples: [payment],
         // One payment on its own is To do's row, which a card can show.
@@ -211,6 +214,7 @@ export function paymentGroups(items: readonly FinanceTodoItem[]): FinanceDigestP
 export function fromPaymentGroup(g: FinancePaymentGroup): FinanceDigestPaymentGroup {
   const cardPayment = readCardPayment(g.line.description) !== null;
   const party = g.name?.slice(0, 200) ?? null;
+  const likely = g.direction === 'out' ? likelyCostOf(g.line) : null;
   return {
     administrationId: g.administrationId,
     party,
@@ -222,6 +226,7 @@ export function fromPaymentGroup(g: FinancePaymentGroup): FinanceDigestPaymentGr
     last: g.to,
     cardPayment,
     sure: null,
+    ...(likely ? { likely } : {}),
     bankLineIds: g.lines.slice(0, FINANCE_DIGEST_GROUP_LINES_MAX).map((l) => l.id),
     samples: g.lines.slice(-3).map((l) => ({
       bankLineId: l.id,

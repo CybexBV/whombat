@@ -1997,7 +1997,12 @@ on the cash scheme, or a payroll liability room matches — VAT 5g match within 
 only the accountant's 5g, payroll-liability balance match, BV vs eenmanszaak vs other), returning period choices, current-account
 balance preview, payroll room (offered only when a posted non-reversed, non-opening entry credited a payroll liability
 in the last 13 months), and role/missing-role status; a party that reads as the business's own account outside Finance
-(the sure answer's reading, below) puts `own_transfer` first. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
+(the sure answer's reading, below) puts `own_transfer` first. Money out to a company (core's `paymentPartyKind`: its
+bookings here usually go to a cost account, it is on Whombat's list of suppliers, a card paid it as a shop, or its name
+carries a legal form) puts the cost answers first, after only an exact 5g or payroll-room match; money out to what the
+list says is usually private (a supermarket, streaming) puts `money_to_you` (eenmanszaak) or `current_account` (BV) first
+the same way; anyone else (a person, who may be the owner), the tax office, an own account and another business on the
+box keep the order above. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
 `own_transfer`, `FINANCE_ANSWERS_MINOR` 40 for BV/shared answers, and `FINANCE_EENMANSZAAK_MINOR` 43 for
 `money_to_you` / `money_from_you`) builds a VAT-`none` draft on a `new` line in the books' currency, in an open month,
 on or after the first day: `own_transfer` (bank ↔ `transit`, never on `other_business_account`), `vat` (bank ↔
@@ -2115,12 +2120,19 @@ app below 107 reads a payment parked with *I don't know* on that list without it
 the draft without its origin. Neither is ever a sure answer or a group's one-press answer.
 **The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
 `booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
-own account or another business on the box, right before *To sort out with my accountant* / *Decide later*, and only while the release gate allows them
+own account or another business on the box, right before *To sort out with my accountant* / *Decide later* (first of all
+for a company, as above), and only while the release gate allows them
 (`financeCostAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
 check's migration). Each lists every cost account open on the line's day (an expense account without a role or with
 `bank_costs`; never a balance account) and starts at the account the line's party usually books on (the one
-counterparty holding its IBAN, else, when nobody holds it or the line has none, the one with its name), always among
-them. The draft is
+counterparty holding its IBAN, else, when nobody holds it or the line has none, the one with its name), else at the
+account of the category Whombat's list of suppliers gives the party (core's `likelyCostOf`: the bank's name, the shop
+before “via” when a payment provider collected it, never the provider's own, or a card payment's shop; found in the
+chart as a supplier card finds it, `choiceAccountIn`), always among them, else at none. The answer's menu names that
+account on the choice before it opens. A body without `accountCode` books only on the usual account, never on the
+guess: the owner's press names it. The phone offers the first cost answer the box starts at an account as one button
+named by that account, as it names a party's last cost answer; without one the account is chosen on the web. The
+draft is
 bank ↔ that account with VAT `none` (no receipt, no VAT to deduct), `origin` carrying the answer. While unedited it
 follows the chart as every answer does (`isChartBoundAnswerDraft`): look, approval and a chart or form change check that
 the account is still a cost account open on its day, else it is out of date (`draft_outdated`) and a change in
@@ -3021,7 +3033,9 @@ can still change), a suggestion (`suggested`, core's `suggestSupplierChoice`) wi
 (`suggestedFrom`): the same supplier's choice or learned account in another business (an account for *Something else…*
 only when this chart has it, open on every day the card's drafts book on, as the picker lists it), else Whombat's list
 of well-known suppliers (core's `known-suppliers.ts`: by VAT id, then an email address's domain, then the name's first
-words, a short or common name only whole; a supermarket, streaming service or health insurer suggests *Private*), else
+words, a short or common name only whole, a card payment's 3-D Secure marker glued to the shop's name or standing on
+its own left out (`OpenProvider3DS ROTTERDAM` is Openprovider); a supermarket, streaming service or health insurer
+suggests *Private*), else
 the words on its drafts' invoice lines (core's `invoice-words.ts`: each word once per choice, the choice with the most
 words, none on a tie, never *Private*; the words AI reading put in count like any other, and nothing else goes to a
 model), with the word it rests on (`suggestedWord`). Then its options: the plain choices, the most common first (from
@@ -3718,7 +3732,9 @@ buttons it offers (`REPLIES:`) each answer the one question asked, never several
   (card payments by the shop their words name) with every payment's id, suppliers waiting for one choice with the
   suggested one (`ownBooks` on a business whose owner keeps the books, where `for_accountant` is “decide later”),
   each payment group with the answer its words make sure of (`sure`: the answer, and what it is for a payroll part,
-  the accountant or an own transfer, `for_accountant: net salary`, `own_transfer: own account`),
+  the accountant or an own transfer, `for_accountant: net salary`, `own_transfer: own account`) and, for money out to
+  a supplier on Whombat's list, the cost category it usually is (`likely`, core's `likelyCostOf`: `hosting` for a
+  domain registrar), a guess for the assistant to ask about, never to save,
   “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns. A question
   about documents comes with the documents: each “Which business?” group with its first 8 documents (oldest first:
   supplier, date, total, invoice number, the business whose account paid it, `about`), who they are from with how

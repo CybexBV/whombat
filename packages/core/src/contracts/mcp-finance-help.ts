@@ -134,6 +134,11 @@ export const FinanceDigestPaymentGroup = z.object({
    * `own_transfer: own account`).
    */
   sure: z.string().max(40).nullable(),
+  /**
+   * Money out to a supplier on Whombat's own list: the cost category it usually is (`hosting` for a domain registrar),
+   * Whombat's guess to ask about, never an answer. Left out when there is none.
+   */
+  likely: SupplierChoiceKey.optional(),
   /** Every payment of the group by id (at most 60): what an answer for the group names. */
   bankLineIds: z.array(FinanceBankLineId).max(FINANCE_DIGEST_GROUP_LINES_MAX),
   samples: z.array(FinanceDigestPayment).max(3),
@@ -471,7 +476,7 @@ export const FINANCE_HELP_MCP_TOOLS = {
   finance_todo_digest: read({
     name: 'finance_todo_digest',
     title: 'What waits in To do',
-    description: `What waits for the owner in To do, by kind, with counts and examples: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id), suppliers whose invoices need one choice (with a few invoices and what they are for), documents asking which business (each group with its first documents, who they are from and Whombat's reasons), receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ${ONE_QUESTION} Save what they answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
+    description: `What waits for the owner in To do, by kind, with counts and examples: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id and Whombat's guess of the cost category when it has one), suppliers whose invoices need one choice (with a few invoices and what they are for), documents asking which business (each group with its first documents, who they are from and Whombat's reasons), receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ${ONE_QUESTION} Save what they answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
     input: FinanceTodoDigestInput,
     output: FinanceTodoDigestOutput,
   }),
