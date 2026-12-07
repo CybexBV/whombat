@@ -212,6 +212,7 @@ export const HOME_SETUP_WORDS = treeCatalogs(
         passed: 'Passed',
         running: 'Running',
         not_started: 'Not started',
+        superseded: 'Not needed now',
       },
       passedLine: 'Seven clean days in a row, {from} to {to}.',
       runningLine: {
@@ -219,6 +220,8 @@ export const HOME_SETUP_WORDS = treeCatalogs(
         other: '{count} clean days in a row, of {days}.',
       },
       notStartedLine: 'It starts by itself once everything Compare needs is in place.',
+      supersededLine:
+        'Home switches the house already, so this week no longer has to pass. Compare keeps running.',
       needsMakers: 'It needs readings from {list}.',
       dayStates: {
         clean: 'Clean',
@@ -463,6 +466,7 @@ export const HOME_SETUP_WORDS = treeCatalogs(
         passed: 'Geslaagd',
         running: 'Loopt',
         not_started: 'Niet begonnen',
+        superseded: 'Niet meer nodig',
       },
       passedLine: 'Zeven schone dagen op rij, {from} tot en met {to}.',
       runningLine: {
@@ -470,6 +474,8 @@ export const HOME_SETUP_WORDS = treeCatalogs(
         other: '{count} schone dagen op rij, van de {days}.',
       },
       notStartedLine: 'Hij begint vanzelf zodra alles klaarstaat wat Vergelijken nodig heeft.',
+      supersededLine:
+        'Home schakelt het huis al, dus deze week hoeft niet meer te slagen. Vergelijken loopt door.',
       needsMakers: 'Hij heeft metingen nodig van {list}.',
       dayStates: {
         clean: 'Schoon',
