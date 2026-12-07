@@ -709,8 +709,8 @@ export type PayrollPeriod = z.infer<typeof PayrollPeriod>;
  * `match`: matched to an open item (the import, the catch-up or *Make a booking*); `pays_item`: the owner's *Pays an
  * invoice* or a pair booked in one press (or by Whombat itself, `pairedBy`); `bank_fee`: a bank's own fee;
  * `own_transfer`: paired with the other leg of a transfer between the business's own accounts; `answer`: a quick
- * answer, with the period the owner picked; `fallback`: a suspense placeholder because nothing matched; `manual`: a
- * draft made by hand.
+ * answer, with the period the owner picked (or a rule's, `rule`, or the sure answer Whombat booked by itself,
+ * `bookedBy`); `fallback`: a suspense placeholder because nothing matched; `manual`: a draft made by hand.
  */
 export const DraftOrigin = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('match') }),
@@ -749,6 +749,11 @@ export const DraftOrigin = z.discriminatedUnion('kind', [
     vatRate: z.enum(['21', '9', '0', 'unknown']).optional(),
     /** The owner's rule that answered and booked it by itself (from FINANCE_PAYMENT_RULES_MINOR). */
     rule: FinanceBankRuleId.optional(),
+    /**
+     * Answered and booked by Whombat by itself (from FINANCE_SURE_TAXES_MINOR): a tax payment whose own words made the
+     * answer sure (the tax office's reference, a refund's text, a dividend tax return's number), booked without a press.
+     */
+    bookedBy: z.literal('whombat').optional(),
   }),
 ]);
 export type DraftOrigin = z.infer<typeof DraftOrigin>;

@@ -71,14 +71,15 @@ const PAYROLL_PART_LABEL: Record<PayrollPart, string> = {
 
 /**
  * Executes `finance.bankAnswer` inside the command transaction. Owner only. With `ruleId` the owner's rule gives the
- * answer: the draft is the rule's, and its origin names the rule.
+ * answer: the draft is the rule's, and its origin names the rule. With `bookedBy` Whombat gives a tax payment the answer
+ * its own words make sure of (`sure-taxes.ts`): the draft is Whombat's, and its origin says so.
  */
 export async function applyBankLineAnswer(
   tx: Tx,
   ctx: ApplyContext,
   input: { bankLineId: string; body: FinanceBankAnswerBody },
   ownerId: string,
-  opts: { ruleId?: string } = {},
+  opts: { ruleId?: string; bookedBy?: 'whombat' } = {},
 ): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
   const [line] = await tx
     .select()
@@ -463,8 +464,8 @@ export async function applyBankLineAnswer(
       entryDate: line.bookingDate,
       description,
       lines,
-      madeBy: opts.ruleId ? 'rule' : 'person',
-      origin: opts.ruleId && origin.kind === 'answer' ? { ...origin, rule: opts.ruleId } : origin,
+      madeBy: opts.ruleId || opts.bookedBy ? 'rule' : 'person',
+      origin: originBy(origin, opts),
       linesBy: 'rule',
       bankLineId: line.id,
     },
@@ -500,6 +501,14 @@ export async function applyBankLineAnswer(
   }
   publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return { line: updatedLine, proposal };
+}
+
+/** The answer's origin, naming the rule that gave it or Whombat when it booked the sure answer by itself. */
+function originBy(origin: DraftOrigin, opts: { ruleId?: string; bookedBy?: 'whombat' }): DraftOrigin {
+  if (origin.kind !== 'answer') return origin;
+  if (opts.ruleId) return { ...origin, rule: opts.ruleId };
+  if (opts.bookedBy) return { ...origin, bookedBy: opts.bookedBy };
+  return origin;
 }
 
 /** Whether the line's IBAN is a bank account of another business on this Whombat. */

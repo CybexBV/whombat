@@ -3,8 +3,10 @@
  * `FINANCE_SAME_WAY_MINOR`; Whombat finance.md, “Quick answers”). Kept in its own file so `domain/finance.ts` stays
  * compact. Pure.
  * - `FinanceSureAnswer`: what a payment's own words say beyond doubt (the tax office's reference, a refund's text, a
- *   salary month), filled in, for To do's first button. The owner presses it; nothing drafts by itself. A tax the
- *   accountant books (dividend tax, payroll tax without a payroll run) is the suspense answer with its tax and period.
+ *   salary month), filled in, for To do's first button. A tax's answer Whombat books by itself (from
+ *   `FINANCE_SURE_TAXES_MINOR`); *Decide later*, a net salary and a payment Whombat left wait for the owner's press. A
+ *   tax the accountant books (dividend tax, payroll tax without a payroll run) is the suspense answer with its tax and
+ *   period.
  * - `FinanceSameWay`: after the owner answered one line, the other lines of that party that wait and may take the same
  *   answer, each with what its own words say (a tax's period).
  */

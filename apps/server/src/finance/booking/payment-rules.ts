@@ -17,10 +17,12 @@
  * - **Undo** of one booking (`finance_bank_rule_undo`): its entry reversed on its own day while that month is open, the
  *   payment back in To do, where the rule leaves it to the owner.
  *
- * What Whombat paired with its invoice by itself (`sure-pairs.ts`) is listed, counted and taken back here too, for an
- * app that knows it (`readsFinanceSurePairs`): the owner sees everything Whombat booked by itself in one place.
+ * What Whombat paired with its invoice by itself (`sure-pairs.ts`) and the tax payments it booked on their sure answer
+ * (`sure-taxes.ts`) are listed, counted and taken back here too, for an app that knows them (`readsFinanceSurePairs`,
+ * `readsFinanceSureTaxes`): the owner sees everything Whombat booked by itself in one place.
  */
 import {
+  type DraftOrigin,
   FINANCE_BANK_RULES_MAX,
   FINANCE_RULE_BOOKED_MAX,
   FinanceBankLineId,
@@ -43,6 +45,7 @@ import {
   ruleAnswerAllowed,
   ruleFor,
   sameAnswer,
+  sureAnswerOfBooking,
   waitsForInvoice,
 } from '@whombat/core/finance';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, not, or, type SQL, sql } from 'drizzle-orm';
@@ -64,7 +67,7 @@ import { reverseEntry } from '../ledger/approve';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import { cursorOf, pageAfter } from '../reads';
 import { claimedLines } from '../receipts/asks';
-import { readsFinanceSurePairs } from '../views';
+import { readsFinanceSurePairs, readsFinanceSureTaxes } from '../views';
 import { applyBankLineAnswer } from './answers-command';
 import { approveDraft } from './approve-draft';
 import { dayBlockedReason, postingBounds } from './facts';
@@ -81,6 +84,7 @@ import {
 } from './payment-facts';
 import { afterReversal } from './proposals';
 import { answerFacts } from './same-way';
+import { sureLine } from './sure-answers';
 
 type Reader = Db | Tx;
 
@@ -354,26 +358,34 @@ export async function bookByRules(
 
 /** Whether a proposal is a payment Whombat paired with its invoice by itself (`sure-pairs.ts`). */
 const pairedByWhombat = sql<boolean>`${financeProposals.origin}->>'pairedBy' = 'whombat'`;
+/** Whether a proposal is a tax payment Whombat booked on its sure answer by itself (`sure-taxes.ts`). */
+const sureByWhombat = sql<boolean>`${financeProposals.origin}->>'bookedBy' = 'whombat'`;
+
+/** Which of Whombat's own bookings an app reads besides the rules': its pairs, its sure tax answers. */
+interface BookedByItself {
+  paired?: boolean;
+  sure?: boolean;
+}
 
 /**
  * Which proposals Whombat booked by itself a read takes: booked by a rule, or (with `paired`) paired with its invoice,
- * posted, in a business, since a day.
+ * or (with `sure`) a tax payment booked on its sure answer, posted, in a business, since a day.
  */
 function ruleBookingFilter(
   burrowId: string,
-  opts: {
+  opts: BookedByItself & {
     administrationId?: string | undefined;
     since?: FinanceDate;
     timeZone?: string;
     proposalId?: string;
-    paired?: boolean;
   },
 ): SQL[] {
   const byRule = isNotNull(sql`${financeProposals.origin}->>'rule'`);
+  const kinds = [byRule, ...(opts.paired ? [pairedByWhombat] : []), ...(opts.sure ? [sureByWhombat] : [])];
   return [
     eq(financeProposals.burrowId, burrowId),
     eq(financeProposals.status, 'posted'),
-    opts.paired ? (or(byRule, pairedByWhombat) as SQL) : byRule,
+    kinds.length === 1 ? byRule : (or(...kinds) as SQL),
     isNull(financeEntries.reversesEntryId),
     ...(opts.administrationId ? [eq(financeProposals.adminId, opts.administrationId)] : []),
     // The day it was booked in the box's calendar.
@@ -454,8 +466,9 @@ export async function ruleBookings(
     timeZone: box.timeZone,
     after: pageAfter(query.cursor),
     limit: pageSize + 1,
-    // An app that doesn't know Whombat's own pairs reads only what the rules booked.
+    // An app that doesn't know Whombat's own pairs, or its sure tax answers, reads only what it knows.
     paired: readsFinanceSurePairs(protocolMinor),
+    sure: readsFinanceSureTaxes(protocolMinor),
   });
   const page = rows.slice(0, pageSize);
   const last = page[page.length - 1];
@@ -481,6 +494,19 @@ export async function ruleBookings(
       return [{ ...common, paired: { invoiceNumber }, accountName: null }];
     }
     const answer = draftSameWayAnswer(r.origin, r.lines);
+    if (r.origin?.kind === 'answer' && r.origin.bookedBy) {
+      // A tax payment booked on its sure answer: what it was booked as, with its period, as its own words name it.
+      const sure = sureAnswerOfBooking(r.origin, sureLine(r.line));
+      if (!answer) return [];
+      return [
+        {
+          ...common,
+          answer,
+          ...(sure ? { sure } : {}),
+          accountName: answerAccountName(answer, r.adminId, names),
+        },
+      ];
+    }
     const ruleId = r.origin?.kind === 'answer' ? r.origin.rule : undefined;
     if (!answer || !ruleId) return [];
     return [{ ...common, ruleId, answer, accountName: answerAccountName(answer, r.adminId, names) }];
@@ -491,19 +517,21 @@ export async function ruleBookings(
 /**
  * To do's quiet line: how many payments Whombat booked by itself in the last 30 days and still stand, all of them
  * however many, and the day of the first; null when none. With `paired` (an app that knows them) the payments it paired
- * with their invoice count too, and how many they are; else only what the rules booked.
+ * with their invoice count too, and how many they are, and with `sure` the tax payments it booked on their sure answer;
+ * else only what the rules booked.
  */
 export async function ruleBookedSummary(
   db: Reader,
   burrowId: string,
   administrationId: string | undefined,
   box: { today: FinanceDate; timeZone: string },
-  paired = false,
+  reads: BookedByItself = {},
 ): Promise<FinanceRuleBooked | null> {
   const [row] = await db
     .select({
       n: count(),
       paired: sql<number>`count(*) filter (where ${pairedByWhombat})`.mapWith(Number),
+      sure: sql<number>`count(*) filter (where ${sureByWhombat})`.mapWith(Number),
       first: sql<Date | string | null>`min(${financeProposals.updatedAt})`,
     })
     .from(financeProposals)
@@ -516,7 +544,7 @@ export async function ruleBookedSummary(
           administrationId,
           since: addDays(box.today, -RULE_BOOKED_DAYS),
           timeZone: box.timeZone,
-          paired,
+          ...reads,
         }),
         not(reversedEntry),
       ),
@@ -525,8 +553,16 @@ export async function ruleBookedSummary(
   return {
     count: row.n,
     since: dayIn(new Date(row.first), box.timeZone),
-    ...(paired ? { paired: row.paired } : {}),
+    ...(reads.paired ? { paired: row.paired } : {}),
+    ...(reads.sure ? { sure: row.sure } : {}),
   };
+}
+
+/** Why a booking Whombat made by itself was reversed, as the reversal's description says. */
+function undoReason(origin: DraftOrigin | null): string {
+  if (origin?.kind === 'pays_item') return 'Taken back: paired by Whombat';
+  if (origin?.kind === 'answer' && origin.bookedBy) return 'Taken back: booked by Whombat';
+  return 'Taken back: booked by your rule';
 }
 
 /** The rules of a box, newest first, active ones before stopped ones. */
@@ -550,8 +586,9 @@ export async function listRules(db: Reader, burrowId: string, administrationId?:
 }
 
 /**
- * *Undo* on a payment a rule booked, or that Whombat paired with its invoice by itself: its entry reversed on its own
- * day, the payment back in To do, where neither books it by itself again (`answeredBefore`). Owner only.
+ * *Undo* on a payment a rule booked, or that Whombat paired with its invoice or booked on its sure answer by itself: its
+ * entry reversed on its own day, the payment back in To do, where none of them books it by itself again
+ * (`answeredBefore`). Owner only.
  */
 export const financeBankRuleUndo = financeCommand({
   name: 'finance_bank_rule_undo',
@@ -561,6 +598,7 @@ export const financeBankRuleUndo = financeCommand({
       proposalId: input.proposalId,
       limit: 1,
       paired: true,
+      sure: true,
     });
     if (!row) throw notFound('Booking');
     if (row.reversed) {
@@ -576,10 +614,7 @@ export const financeBankRuleUndo = financeCommand({
         administrationId: row.adminId,
         entryId: row.entryId,
         entryDate: row.entryDate,
-        reason:
-          row.origin?.kind === 'pays_item'
-            ? 'Taken back: paired by Whombat'
-            : 'Taken back: booked by your rule',
+        reason: undoReason(row.origin),
         idempotencyKey: input.idempotencyKey,
       },
       ownerId,

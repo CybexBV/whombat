@@ -81,8 +81,9 @@ export function financePaymentRulesOn(protocol: ProtocolVersion | null | undefin
 /**
  * The quiet line under To do's count: what the owner's rules booked by themselves lately (“Your rules booked 3 payments
  * since 11 Nov”) and its link to the web (“See them on the web”, “See it” for one), from a box that keeps rules; null
- * when they booked nothing. When some are payments Whombat paired with their invoice (`paired`), it says Whombat booked
- * them by itself. The payments that wait two weeks for their invoice get no line here: they aren't questions yet.
+ * when they booked nothing. When some are payments Whombat paired with their invoice (`paired`) or tax payments it
+ * booked on their sure answer (`sure`), it says Whombat booked them by itself. The payments that wait two weeks for
+ * their invoice get no line here: they aren't questions yet.
  */
 export function ruleBookedWords(
   booked: FinanceRuleBooked | null | undefined,
@@ -92,7 +93,7 @@ export function ruleBookedWords(
   if (!on || !booked || booked.count === 0) return null;
   const { tp } = mobileTranslator(locale);
   return {
-    line: tp(booked.paired ? 'finance.pg.selfBooked' : 'finance.pg.ruleBooked', booked.count, {
+    line: tp(booked.paired || booked.sure ? 'finance.pg.selfBooked' : 'finance.pg.ruleBooked', booked.count, {
       day: financeDay(booked.since, locale),
     }),
     link: tp('finance.pg.seeOnWeb', booked.count),

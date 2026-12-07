@@ -6,6 +6,7 @@
 - An invoice’s page now says first, in one plain sentence, where it stands and the one thing left, such as how it was
   paid when the payment isn’t in your bank statements, with the answers right there. The phone’s question says the
   same.
-- Payroll tax payments to the tax office now get their answer in one press in To do, also when you pay with the
-  salaries before the month ends: “Payroll tax for June 2026 · for my accountant to book” when Whombat doesn’t run
-  your payroll.
+- Payments to and from the tax office whose reference says what they are (VAT, corporate tax, payroll tax, dividend
+  tax) now book themselves, also payroll tax you pay with the salaries before the month ends. Payroll tax and dividend
+  tax go to your accountant; when you keep the books yourself they wait in To do with their answer ready for one press.
+  You find what booked itself under “What Whombat booked by itself”, each with Undo.

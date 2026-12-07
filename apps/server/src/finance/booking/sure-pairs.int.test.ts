@@ -22,7 +22,7 @@ import { financeApproveProposal } from '../commands/booking';
 import { receiptsWorld } from '../receipts/receipts-world';
 import { matchStoredBankLines } from './bank-lines';
 import { listenForBookedItems } from './items-booked';
-import { pairSureEverywhere } from './sure-pairs';
+import { bookSureEverywhere } from './sure-pairs';
 
 const t = useTestServer({ seed: true, app: true });
 const kit = financeVatKit(t);
@@ -216,7 +216,7 @@ describe('what Whombat pairs by itself', () => {
       '29-03-2026 12:00',
     );
     expect((await lineNow(lineId)).line.status).toBe('new');
-    expect(await pairSureEverywhere(t.services, TEST_BURROW_ID)).toBe(0);
+    expect(await bookSureEverywhere(t.services, TEST_BURROW_ID)).toBe(0);
     expect((await lineNow(lineId)).line.status).toBe('new');
   });
 
@@ -241,7 +241,7 @@ describe('what Whombat pairs by itself', () => {
     expect((await booked()).find((b) => b.proposalId === proposal?.id)).toMatchObject({ undone: true });
 
     // The hourly catch-up and a new booking of the invoice's business leave it where the owner put it.
-    await pairSureEverywhere(t.services, TEST_BURROW_ID);
+    await bookSureEverywhere(t.services, TEST_BURROW_ID);
     expect((await lineNow(lineId)).line.status).toBe('new');
     // To do still offers it in one press.
     const todo = await apiCall('finance.todo', { query: { administrationId: adminId, limit: 100 } }, MINOR);

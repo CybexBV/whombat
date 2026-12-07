@@ -20,11 +20,13 @@ books and never pays, files or writes anywhere else.
 - Bank lines come from imported bank statements, or by themselves through a bank link (Ponto, read only). Whombat
   proposes what each payment was for and matches it to open invoices.
 - Nothing is in the books until the owner presses Book (or says yes on your card), except what Whombat books by
-  itself: a payment the owner’s own rule answers, and a payment that surely pays an invoice already booked (the exact
-  amount, from that supplier, and nothing else fits; also a receipt the owner said the business card paid). Those are
-  listed in To do and Settings → Finance under “See what Whombat booked by itself”, each with Undo while its month is
-  open; a payment taken back is never paired by itself again. A booked entry is only undone by a reversal. A closed
-  month can’t change until it is reopened with a reason.
+  itself: a payment the owner’s own rule answers, a payment that surely pays an invoice already booked (the exact
+  amount, from that supplier, and nothing else fits; also a receipt the owner said the business card paid), and a
+  payment to or from the tax office whose reference says what it is (VAT of a quarter paid or refunded, corporate tax
+  of a year, payroll tax, dividend tax; payroll tax and dividend tax go to the accountant). Those are listed in To do
+  and Settings → Finance under “See what Whombat booked by itself”, each with Undo while its month is open; a payment
+  taken back is never booked by itself again. “Decide later” and a salary still wait for the owner. A booked entry is
+  only undone by a reversal. A closed month can’t change until it is reopened with a reason.
 - A document’s page says first, in one plain sentence, where it stands: booked or not, in which business, and the one
   thing left. For a booked invoice whose payment wasn’t found it names the amount, the supplier and the last day of
   the statements, with the answers right under it (own money, cash, Later, or “Yes, that’s it” for a payment that looks

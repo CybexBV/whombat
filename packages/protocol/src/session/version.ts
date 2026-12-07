@@ -235,6 +235,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 115 (`FINANCE_PAYROLL_TAX_SURE_MINOR`) is payroll tax for the accountant as a sure answer: To do's `sureAnswer`
  * `for_accountant` / `decide_later` with `tax: 'payroll_tax'` and its period, for payroll tax no payroll run covers.
  *
+ * Minor 116 (`FINANCE_SURE_TAXES_MINOR`) is a tax payment Whombat booked by itself on the answer its own words make sure
+ * of: what it booked that way is in `finance.bankRuleBooked` (`sure`, with *Undo*) and counted in To do's `ruleBooked`
+ * (`sure`), and a draft's `answer` origin says so (`bookedBy`). Below it those bookings are left out of the list and the
+ * count.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -270,8 +275,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 113 adds a supplier's unpaid-looking invoices as one question (`FINANCE_INVOICE_GROUPS_MINOR`).
 // Minor 114 adds where a Finance document stands, in one plain sentence (`FINANCE_DOCUMENT_STANDING_MINOR`).
 // Minor 115 adds payroll tax for the accountant as a sure answer (`FINANCE_PAYROLL_TAX_SURE_MINOR`).
+// Minor 116 adds the tax payments Finance books by itself on their sure answer (`FINANCE_SURE_TAXES_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 115 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 116 };
 
 /**
  * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
@@ -288,6 +294,16 @@ export const FINANCE_SURE_PAIRS_MINOR = 112;
  * pay) and `finance.itemAnswers` for those invoices, with *Later* (`later`). Below it every invoice keeps its own row.
  */
 export const FINANCE_INVOICE_GROUPS_MINOR = 113;
+
+/**
+ * Session protocol minor (major 5) for the tax payments Finance books by itself: a waiting payment to or from the tax
+ * office whose own words make its answer sure (VAT of a period paid or refunded, corporate tax of a year, payroll tax a
+ * payroll run covers, and dividend tax or payroll tax for the accountant) is booked without a press.
+ * `finance.bankRuleBooked` lists those bookings beside the rules' and the pairs (`sure`, the answer it was booked as,
+ * with *Undo*), To do's `ruleBooked` counts them (`sure`), and a draft's `answer` origin says so (`bookedBy`). Below it
+ * they are left out of the list and the count, and the origin reads as the owner's own answer.
+ */
+export const FINANCE_SURE_TAXES_MINOR = 116;
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's

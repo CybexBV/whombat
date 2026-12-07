@@ -30,7 +30,7 @@ import {
   FinancePaymentHint,
   PaymentDirection,
 } from '../domain/finance-payment-rules.js';
-import { FINANCE_SAME_WAY_MAX, FinanceSameWayAnswer } from '../domain/finance-same-way.js';
+import { FINANCE_SAME_WAY_MAX, FinanceSameWayAnswer, FinanceSureAnswer } from '../domain/finance-same-way.js';
 import { FinanceBankRuleId } from '../domain/finance-types.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 import { FinanceBankAnswerBody } from './finance-answers.js';
@@ -133,7 +133,9 @@ export type FinanceBankRules = z.infer<typeof FinanceBankRules>;
 
 /**
  * One payment Whombat booked by itself: by the owner's rule (`ruleId`, `answer`), or (from FINANCE_SURE_PAIRS_MINOR,
- * only then) paired with its invoice because it surely pays it (`paired`, with neither of those).
+ * only then) paired with its invoice because it surely pays it (`paired`, with neither of those), or (from
+ * FINANCE_SURE_TAXES_MINOR, only then) a tax payment answered as its own words make sure of (`sure`, with `answer` and
+ * no `ruleId`).
  */
 export const FinanceRuleBooking = z.object({
   proposalId: FinanceProposalId,
@@ -143,6 +145,8 @@ export const FinanceRuleBooking = z.object({
   answer: FinanceSameWayAnswer.optional(),
   /** Paired with its invoice: the invoice's number when it has one. */
   paired: z.object({ invoiceNumber: z.string().max(140).nullable() }).optional(),
+  /** A tax payment Whombat answered by itself: the sure answer it was booked as, with its period. */
+  sure: FinanceSureAnswer.optional(),
   accountName: z.string().max(200).nullable(),
   bookedAt: Timestamp,
   /** Taken back since (a reversal), and whether *Undo* can still (its month open). */
@@ -224,7 +228,7 @@ export const financePaymentRuleEndpoints = {
     method: 'GET',
     path: `${P}/bank/rules/booked`,
     summary:
-      'The payments the owner’s rules booked by themselves since a day, newest first, a page at a time (session minor 107), and from session minor 112 the payments Whombat paired with their invoice by itself.',
+      'The payments the owner’s rules booked by themselves since a day, newest first, a page at a time (session minor 107), from session minor 112 the payments Whombat paired with their invoice by itself, and from 116 the tax payments it booked on their sure answer.',
     params: B,
     query: FinanceRuleBookedQuery,
     response: FinanceRuleBookedList,
@@ -234,7 +238,7 @@ export const financePaymentRuleEndpoints = {
     method: 'POST',
     path: `${P}/bank/rules/booked/:proposalId/undo`,
     summary:
-      'Take back a payment a rule booked, or one Whombat paired with its invoice by itself: its booking reversed while its month is open, the payment back in To do, never booked by itself again (owner only, session minor 107).',
+      'Take back a payment a rule booked, or one Whombat paired with its invoice or booked on its sure answer by itself: its booking reversed while its month is open, the payment back in To do, never booked by itself again (owner only, session minor 107).',
     params: B.extend({ proposalId: FinanceProposalId }),
     body: FinanceBankRuleUndoBody,
     response: z.object({ bankLine: FinanceBankLine }),

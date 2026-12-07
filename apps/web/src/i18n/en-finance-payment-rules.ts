@@ -70,10 +70,16 @@ export const EN_FINANCE_PAYMENT_RULES = {
   // What the rules booked
   'fin.pr.bookedTitle': 'What Whombat booked by itself',
   'fin.pr.bookedLine':
-    'Everything Whombat booked by itself, newest first: what your rules answered, and payments it paired with their invoice. Undo puts a payment back in To do. Your rules stay.',
+    'Everything Whombat booked by itself, newest first: what your rules answered, payments it paired with their invoice, and tax payments whose reference says what they are. Undo puts a payment back in To do. Your rules stay.',
   'fin.pr.bookedEmpty': 'Whombat hasn’t booked anything by itself yet.',
   'fin.pr.paired': 'Paired with invoice {number}',
   'fin.pr.pairedNoNumber': 'Paired with its invoice',
+  'fin.pr.sure.vat': 'VAT for {period}',
+  'fin.pr.sure.vatRefund': 'VAT refund for {period}',
+  'fin.pr.sure.vpb': 'Corporate tax {period}',
+  'fin.pr.sure.payrollTax': 'Payroll tax for {period}',
+  'fin.pr.sure.payrollTaxAccountant': 'Payroll tax for {period} · for your accountant',
+  'fin.pr.sure.dividendAccountant': 'Dividend tax for {period} · for your accountant',
   'fin.pr.undo': 'Undo',
   'fin.pr.undone': 'Taken back',
   'fin.pr.closedMonth': 'Its month is closed',
@@ -82,7 +88,7 @@ export const EN_FINANCE_PAYMENT_RULES = {
   // Settings → Finance → What Whombat does by itself
   'fin.pr.setTitle': 'What Whombat does by itself',
   'fin.pr.setLine':
-    'Payments Whombat books by itself: the ones your rules answer, and a payment that surely pays a booked invoice (the exact amount, from that supplier, and nothing else fits). Stopping a rule keeps what it booked.',
+    'Payments Whombat books by itself: the ones your rules answer, a payment that surely pays a booked invoice (the exact amount, from that supplier, and nothing else fits), and a payment to or from the tax office whose reference says what it is. Stopping a rule keeps what it booked.',
   'fin.pr.setEmpty':
     'Nothing yet. When you answer a payment, tick “Also for new payments from …” and Whombat books that party’s new payments for you.',
   'fin.pr.out': 'Money out',

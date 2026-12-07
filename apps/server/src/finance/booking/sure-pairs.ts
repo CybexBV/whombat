@@ -8,8 +8,10 @@
  *
  * It runs where the owner's rules run, before them (`finance_match_bank_lines`, after a statement import or the bank
  * link stored payments), after a document is booked (the `itemsBooked` listener, for that document's items), and in
- * matching's hourly catch-up, which also runs at the server's start (`pairSureEverywhere`), so the payments and
- * invoices that waited on a box before this release pair too, and so does a pair that became sure later.
+ * matching's hourly catch-up, which also runs at the server's start (`bookSureEverywhere`), so the payments and
+ * invoices that waited on a box before this release pair too, and so does a pair that became sure later. Wherever it
+ * runs over waiting payments, the tax payments whose answer is certain are booked right after it (`sure-taxes.ts`), in
+ * the same step: pairs first, then tax answers, then the owner's rules.
  *
  * A payment that had a booking before (one the owner took back with *Undo*, a draft they rejected) is the owner's: it
  * never pairs by itself again, and To do still offers it in one press. Each pair is booked in a savepoint, so one a
@@ -28,6 +30,7 @@ import { financeSigner } from '../principal';
 import { readTodoPairs } from '../todo-pairs';
 import { bookItemPayment } from './book-pair';
 import { answeredBefore } from './payment-facts';
+import { bookSureTaxes } from './sure-taxes';
 
 /** Which pairs to book: the payments matching just looked at, or the items a document just booked; else every one. */
 export interface SurePairScope {
@@ -91,20 +94,32 @@ export async function bookSurePairs(
   return booked;
 }
 
-/** Books the sure pairs of a box: of the items a document booked, or every one. Signed by Finance's signer. */
+/** Books the sure pairs of the items a document booked. Signed by Finance's signer. */
 export const financePairSure = financeCommand({
   name: 'finance_pair_sure',
   schema: z.object({
-    items: z
-      .object({
-        adminId: z.string().min(1).max(64),
-        itemRefs: z.array(z.string().min(1).max(140)).min(1).max(50),
-      })
-      .optional(),
+    items: z.object({
+      adminId: z.string().min(1).max(64),
+      itemRefs: z.array(z.string().min(1).max(140)).min(1).max(50),
+    }),
   }),
   async apply(tx, ctx, input, { ownerId }) {
-    const booked = await bookSurePairs(tx, ctx, input.items ? { items: input.items } : {}, ownerId);
+    const booked = await bookSurePairs(tx, ctx, { items: input.items }, ownerId);
     return { booked };
+  },
+});
+
+/**
+ * Books everything a box's waiting payments are sure of, in one step: the sure pairs, then the tax payments whose answer
+ * is certain (`sure-taxes.ts`). Signed by Finance's signer.
+ */
+export const financeBookSure = financeCommand({
+  name: 'finance_book_sure',
+  schema: z.object({}),
+  async apply(tx, ctx, _input, { ownerId }) {
+    const paired = await bookSurePairs(tx, ctx, {}, ownerId);
+    const taxes = await bookSureTaxes(tx, ctx, {}, ownerId);
+    return { booked: [...paired, ...taxes] };
   },
 });
 
@@ -126,9 +141,10 @@ export async function pairBookedItems(
 
 /**
  * Matching's hourly catch-up (and the server's start): every box with Finance on and a payment waiting books its sure
- * pairs, so what waited before this release, or became sure since, pairs without anyone pressing anything.
+ * pairs and its certain tax payments, so what waited before this release, or became sure since, books without anyone
+ * pressing anything.
  */
-export async function pairSureEverywhere(services: Services, burrowId?: string): Promise<number> {
+export async function bookSureEverywhere(services: Services, burrowId?: string): Promise<number> {
   const l = financeBankLines;
   const boxes = await services.db
     .select({ burrowId: financeModule.burrowId })
@@ -149,7 +165,7 @@ export async function pairSureEverywhere(services: Services, burrowId?: string):
   for (const box of boxes) {
     const signer = await financeSigner(services, box.burrowId);
     const out = await services.pipeline.commit(
-      financePairSure,
+      financeBookSure,
       {},
       { burrowId: box.burrowId, actorId: signer },
     );

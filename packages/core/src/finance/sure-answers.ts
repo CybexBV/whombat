@@ -6,7 +6,8 @@
  *   (“…DIB26011001”) and a salary's month (“Salaris mei 2026”). Never the amount, and never a guess from a name.
  * - `sureAnswerReading` turns that into the answer it is (VAT of a quarter, payroll tax of a month, …) for To do's
  *   first button; the server fills it in only when the business can draft it now, and gives dividend tax, and payroll
- *   tax no payroll run covers, to the accountant. The owner presses it.
+ *   tax no payroll run covers, to the accountant. A tax's sure answer is booked by Whombat itself (`booksByItself`);
+ *   *Decide later* and a salary wait for the owner's press.
  * - The rules of “Answer the other {n} the same way?”: the party a line is from (its account, else its name, never a
  *   payment provider's), and each other line's own answer with its own period.
  *
@@ -21,7 +22,7 @@
  *   fine or dividend tax: For my accountant”).
  */
 import type { FinanceBankAnswerBody } from '../contracts/finance-answers.js';
-import type { FinanceDate, FormKind, OfficialFiler, PeriodKey } from '../domain/finance.js';
+import type { DraftOrigin, FinanceDate, FormKind, OfficialFiler, PeriodKey } from '../domain/finance.js';
 import type { FinanceLineTax, FinanceSameWayAnswer, FinanceSureAnswer } from '../domain/finance-same-way.js';
 import { isTaxOfficeIban, suspenseAnswerFor } from './answers.js';
 import { normalizeIban, normalizeName } from './fields.js';
@@ -325,20 +326,79 @@ export function sureAnswerFor(reading: SureReading | null, can: SureAnswerCan): 
   }
 }
 
+/** The tax a payment for the accountant is, and its period, as its own words name them: dividend or payroll tax. */
+export function suspenseTaxReading(
+  line: SureAnswerLine,
+): { tax: 'dividend_tax' | 'payroll_tax'; period: string } | null {
+  const dividend = readDividendTaxMonth(
+    [line.description, line.endToEndId ?? ''].join(' '),
+    line.bookingDate,
+  );
+  if (dividend) return { tax: 'dividend_tax', period: dividend };
+  // Only the payroll tax reading is used: VAT's period needs the business's own periods, which this doesn't know.
+  const tax = readBankLineTax(line, () => false);
+  return tax?.tax === 'payroll_tax' && tax.period ? { tax: 'payroll_tax', period: tax.period } : null;
+}
+
 /**
  * What a payment answered for the accountant is drafted as when its own words name dividend tax or payroll tax with
  * its period (“Dividend tax · 2026-05”, “Payroll tax · 2026-06”): never its payment reference, which holds the RSIN.
  * Null when they don't.
  */
 export function suspenseTaxDescription(line: SureAnswerLine): string | null {
-  const dividend = readDividendTaxMonth(
-    [line.description, line.endToEndId ?? ''].join(' '),
-    line.bookingDate,
-  );
-  if (dividend) return `Dividend tax · ${dividend}`;
-  // Only the payroll tax reading is used: VAT's period needs the business's own periods, which this doesn't know.
-  const tax = readBankLineTax(line, () => false);
-  return tax?.tax === 'payroll_tax' && tax.period ? `Payroll tax · ${tax.period}` : null;
+  const reading = suspenseTaxReading(line);
+  if (!reading) return null;
+  return `${reading.tax === 'dividend_tax' ? 'Dividend tax' : 'Payroll tax'} · ${reading.period}`;
+}
+
+/**
+ * Whether Whombat books a sure answer by itself, without the owner's press: a tax paid or refunded whose own words say
+ * which and for when (VAT of its period, corporate tax of its year, payroll tax a payroll run covers) and a tax the
+ * accountant books (dividend tax, payroll tax no run covers). *Decide later* puts a payment off rather than answering
+ * it, and a net salary is no tax payment: both wait for the press.
+ */
+export function booksByItself(sure: FinanceSureAnswer): boolean {
+  switch (sure.answer) {
+    case 'vat':
+    case 'vpb':
+    case 'for_accountant':
+      return true;
+    case 'payroll':
+      return sure.part === 'payroll_tax';
+    case 'decide_later':
+      return false;
+  }
+}
+
+/**
+ * The sure answer a payment Whombat answered by itself was booked as, read back from its draft's origin and the
+ * payment's own words (a VAT refund is money in; a tax for the accountant names its tax and period only in its words);
+ * null when they don't say.
+ */
+export function sureAnswerOfBooking(
+  origin: DraftOrigin | null | undefined,
+  line: SureAnswerLine,
+): FinanceSureAnswer | null {
+  if (origin?.kind !== 'answer') return null;
+  switch (origin.answer) {
+    case 'vat':
+      return origin.vatPeriod
+        ? { answer: 'vat', vatPeriod: origin.vatPeriod, refund: line.amount > 0 }
+        : null;
+    case 'vpb':
+      return origin.fiscalYear ? { answer: 'vpb', fiscalYear: origin.fiscalYear } : null;
+    case 'payroll':
+      return origin.payroll && origin.payroll.part !== 'pension'
+        ? { answer: 'payroll', part: origin.payroll.part, period: origin.payroll.period }
+        : null;
+    case 'for_accountant':
+    case 'decide_later': {
+      const reading = suspenseTaxReading(line);
+      return reading ? { answer: origin.answer, ...reading } : null;
+    }
+    default:
+      return null;
+  }
 }
 
 /** The body `finance.bankAnswer` takes for a sure answer, on a line with no draft. */

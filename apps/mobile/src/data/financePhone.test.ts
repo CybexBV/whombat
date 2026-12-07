@@ -400,4 +400,12 @@ describe('what the owner’s rules booked, on the phone', () => {
       tp('finance.pg.ruleBooked', 4, { day }),
     );
   });
+
+  it('says Whombat booked them by itself when it booked a tax payment on its sure answer', () => {
+    const { tp } = mobileTranslator('en');
+    const day = financeDay('2026-11-11', 'en');
+    expect(ruleBookedWords({ count: 2, since: '2026-11-11', paired: 0, sure: 1 }, true, 'en')?.line).toBe(
+      tp('finance.pg.selfBooked', 2, { day }),
+    );
+  });
 });
