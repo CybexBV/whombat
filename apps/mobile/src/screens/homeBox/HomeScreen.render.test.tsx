@@ -3,7 +3,7 @@
  * Rooms shows its rooms and the quiet line that Home only watches, a live value changes what is shown at once, and
  * unpairing takes the place and everything the page showed of the home away.
  */
-import { homeBoxWords } from '@whombat/client/home-box';
+import { homeBoxWords, homeSetupWords } from '@whombat/client/home-box';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -51,6 +51,7 @@ vi.mock('./HomeChart', () => ({
 }));
 
 const W = homeBoxWords('en');
+const S = homeSetupWords('en');
 
 /** What the Places sheet lists, from the same answer the sheet reads. */
 function Places() {
@@ -141,6 +142,33 @@ describe('Home on the phone', () => {
       'HomeDevice',
       expect.objectContaining({ back: W.section.backToDevices }),
     );
+    await screen.unmount();
+  });
+
+  it('opens a day gone by for its report and comes back to today; an owner sees the shadow week and Set up Compare', async () => {
+    demoHomeBox({ owner: 'Mara' }).reset('paired');
+    const { screen, navigation } = await draw('compare');
+    const texts = () => screen.texts();
+    expect(texts()).toContain(S.shadow.title);
+    expect(texts()).toContain(S.shadow.checkTitle);
+    const day = screen
+      .buttons()
+      .find((b) => b.label.includes('Read the report for') && !b.label.includes(', Today'));
+    expect(day).toBeDefined();
+    await day?.press();
+    await screen.settle();
+    expect(texts().some((t) => t.startsWith('Report for '))).toBe(true);
+    await screen
+      .buttons()
+      .find((b) => b.label === S.compare.backToToday)
+      ?.press();
+    await screen.settle();
+    expect(texts().some((t) => t.startsWith('Report for '))).toBe(false);
+    await screen
+      .buttons()
+      .find((b) => b.label.startsWith(S.compare.setUp))
+      ?.press();
+    expect(navigation.push).toHaveBeenCalledWith('HomeMapping', expect.anything());
     await screen.unmount();
   });
 });

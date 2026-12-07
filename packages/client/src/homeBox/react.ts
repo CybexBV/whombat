@@ -1,10 +1,18 @@
 /**
  * Whombat Home in React (docs/decisions/home.md): query keys, live topic subscription, status, pairing/unpairing
- * (which clears every cached Home read on unpair), and read hooks for every Home section view (`overview`, `room`,
- * `devices`, `device`, `history`, `energy`, `compare`, `settings`). Works in React DOM and React Native; the platform
- * brings its `HomeBoxApi` (`homeBoxApi(session, …)`).
+ * (which clears every cached Home read on unpair), read hooks for every Home section view (`overview`, `room`,
+ * `devices`, `device`, `history`, `energy`, `compare`, `settings`), and from Home API 1.1 setting the Home box up: what
+ * it reads, Compare's mapping, the shadow week, Bring in, and the backups Whombat keeps with the recovery code. Works in
+ * React DOM and React Native; the platform brings its `HomeBoxApi` (`homeBoxApi(session, …)`).
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { topics } from '@whombat/core/contracts';
 import type {
   BoxHandle,
@@ -12,14 +20,21 @@ import type {
   Compare,
   DeviceId,
   DifferenceId,
+  HomeBackups,
+  HomeBoxSettings,
   HomeCallInput,
   HomeCallName,
+  ImportFrom,
+  Mapping,
   Overview,
+  PreviewId,
   RoomId,
+  SourceSettings,
 } from '@whombat/home-api';
 import { clearHomeBoxCache } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
 import { useSubscription } from '../react/realtime';
+import type { ChunkSource, UploadStreamOptions } from '../session/types';
 import { type HomeBoxApi, HomeBoxError, homeBoxErrorCode } from './index';
 
 /** Endpoint-shaped cache key for any Home call (`['whombat', 'homeBox', { call }, input]`). */
@@ -169,9 +184,14 @@ export function useHomeEnergy(api: HomeBoxApi | null, enabled = true) {
   });
 }
 
-/** Home → Compare (`compare`). Kept current by live `compare` messages. */
+/**
+ * Home → Compare (`compare`): today, or an earlier day of the week's report with `day`. Kept current by live `compare`
+ * messages.
+ */
 export function useHomeCompare(api: HomeBoxApi | null, input: HomeCallInput<'compare'> = {}, enabled = true) {
-  const normalized = input.after !== undefined ? { after: input.after } : {};
+  const normalized: { after?: string; day?: string } = {};
+  if (input.after !== undefined) normalized.after = input.after;
+  if (input.day !== undefined) normalized.day = input.day;
   return useQuery({
     queryKey: homeBoxQueryKey('compare', normalized),
     queryFn: () => (api as HomeBoxApi).call('compare', normalized),
@@ -209,6 +229,175 @@ export function useHomeBoxSettings(api: HomeBoxApi | null, enabled = true) {
   return useQuery({
     queryKey: homeBoxQueryKey('settings'),
     queryFn: () => (api as HomeBoxApi).call('settings', {}),
+    enabled: api !== null && enabled,
+    retry: retryReadOnce,
+    staleTime: 60_000,
+  });
+}
+
+/* From Home API 1.1: setting the Home box up from Whombat --------------------------------------------------------- */
+
+const readAll = (qc: QueryClient, ...calls: HomeCallName[]) => {
+  for (const call of calls) void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
+};
+
+/** Owners only: what the Home box reads (`sources`), with each source's state. */
+export function useHomeSources(api: HomeBoxApi | null, enabled = true) {
+  return useQuery({
+    queryKey: homeBoxQueryKey('sources'),
+    queryFn: () => (api as HomeBoxApi).call('sources', {}),
+    enabled: api !== null && enabled,
+    retry: retryReadOnce,
+    staleTime: 30_000,
+  });
+}
+
+/** Owners only: sets what the Home box reads (`sources.set`); what reads it (settings, Energy, the check) reads again. */
+export function useHomeSourcesSave(api: HomeBoxApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (settings: SourceSettings) => (api as HomeBoxApi).call('sources.set', settings),
+    onSuccess: (sources) => {
+      qc.setQueryData(homeBoxQueryKey('sources'), sources);
+      readAll(qc, 'settings', 'energy', 'shadow.check');
+    },
+  });
+}
+
+/**
+ * Owners only: the Home box's backups this Whombat keeps (`backups`), answered by Whombat whether a Home box is paired
+ * or not. A Whombat before Home API 1.1 doesn't have the call: `unknown_call`, which the pages take as nothing to show.
+ */
+export function useHomeBackups(api: HomeBoxApi | null, enabled = true) {
+  return useQuery({
+    queryKey: homeBoxQueryKey('backups'),
+    queryFn: () => (api as HomeBoxApi).call('backups', {}),
+    enabled: api !== null && enabled,
+    retry: retryReadOnce,
+    staleTime: 60_000,
+  });
+}
+
+/** Owners only: deletes one of the kept backups (`backups.delete`), taking it off the list at once. */
+export function useHomeBackupDelete(api: HomeBoxApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => (api as HomeBoxApi).call('backups.delete', { name }),
+    onSuccess: (_done, name) => {
+      qc.setQueryData<HomeBackups>(homeBoxQueryKey('backups'), (prev) =>
+        prev ? { ...prev, backups: prev.backups.filter((b) => b.name !== name) } : prev,
+      );
+      readAll(qc, 'backups');
+    },
+    onError: (error) => {
+      if (homeBoxErrorCode(error) === 'not_found') readAll(qc, 'backups');
+    },
+  });
+}
+
+/** Owners only: the recovery code is written down (`recovery.written`); the Home box stops showing it. */
+export function useHomeRecoveryWritten(api: HomeBoxApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => (api as HomeBoxApi).call('recovery.written', {}),
+    onSuccess: (done) => {
+      qc.setQueryData<HomeBoxSettings>(homeBoxQueryKey('settings'), (prev) =>
+        prev ? { ...prev, backups: { ...prev.backups, recovery: done.recovery } } : prev,
+      );
+    },
+  });
+}
+
+/** Owners only: puts a backup back on the Home box with the recovery code (`backup.restore`); everything reads again. */
+export function useHomeBackupRestore(api: HomeBoxApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { name: string; recoveryCode: string }) =>
+      (api as HomeBoxApi).call('backup.restore', input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] }),
+  });
+}
+
+/**
+ * Owners only, Bring in: the zip of Home Assistant's configuration to this Whombat (`HomeBoxApi.uploadImport`), the
+ * preview read from where the owner chose (`import.preview`), and bringing it in (`import.commit`), after which every
+ * page of Home reads again.
+ */
+export function useHomeBringIn(api: HomeBoxApi | null) {
+  const qc = useQueryClient();
+  const upload = useMutation({
+    mutationFn: ({ source, options }: { source: ChunkSource; options?: UploadStreamOptions }) => {
+      if (!api?.uploadImport) throw new HomeBoxError({ code: 'unknown_call', call: 'import.upload' });
+      return api.uploadImport(source, options);
+    },
+  });
+  const preview = useMutation({
+    mutationFn: (from: ImportFrom) => (api as HomeBoxApi).call('import.preview', { from }),
+  });
+  const commit = useMutation({
+    mutationFn: (preview: PreviewId) => (api as HomeBoxApi).call('import.commit', { preview }),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'compare.mapping' }] });
+      void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
+    },
+  });
+  return { upload, preview, commit };
+}
+
+/**
+ * Owners only, Set up Compare: the values and the Home Assistant entity each is checked against (`compare.mapping`),
+ * filtered by maker or to the values without one, page after page (`next`).
+ */
+export function useHomeMapping(
+  api: HomeBoxApi | null,
+  input: { maker?: HomeCallInput<'compare.mapping'>['maker']; unmapped?: boolean } = {},
+  enabled = true,
+) {
+  const filters: Record<string, unknown> = {};
+  if (input.maker !== undefined) filters.maker = input.maker;
+  if (input.unmapped) filters.unmapped = true;
+  return useInfiniteQuery({
+    queryKey: homeBoxQueryKey('compare.mapping', filters),
+    queryFn: ({ pageParam }) =>
+      (api as HomeBoxApi).call('compare.mapping', {
+        ...(filters as HomeCallInput<'compare.mapping'>),
+        ...(pageParam ? { after: pageParam } : {}),
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: Mapping) => last.next,
+    enabled: api !== null && enabled,
+    placeholderData: keepPreviousData,
+    retry: retryReadOnce,
+    staleTime: 30_000,
+  });
+}
+
+/** Owners only: saves the entities (`compare.map`, at most 200 at a time); Compare and the check read again. */
+export function useHomeCompareMap(api: HomeBoxApi | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (map: HomeCallInput<'compare.map'>['map']) =>
+      (api as HomeBoxApi).call('compare.map', { map }),
+    onSuccess: () => readAll(qc, 'compare.mapping', 'compare', 'shadow.check', 'device'),
+  });
+}
+
+/** Owners only: the check before the shadow week starts (`shadow.check`); Check again asks it once more. */
+export function useHomeShadowCheck(api: HomeBoxApi | null, enabled = true) {
+  return useQuery({
+    queryKey: homeBoxQueryKey('shadow.check'),
+    queryFn: () => (api as HomeBoxApi).call('shadow.check', {}),
+    enabled: api !== null && enabled,
+    retry: retryReadOnce,
+    staleTime: 15_000,
+  });
+}
+
+/** The shadow week as the final check sees it (`shadow.week`); live `compare` messages make it read again. */
+export function useHomeShadowWeek(api: HomeBoxApi | null, enabled = true) {
+  return useQuery({
+    queryKey: homeBoxQueryKey('shadow.week'),
+    queryFn: () => (api as HomeBoxApi).call('shadow.week', {}),
     enabled: api !== null && enabled,
     retry: retryReadOnce,
     staleTime: 60_000,

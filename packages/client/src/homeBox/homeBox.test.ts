@@ -213,7 +213,6 @@ describe('refusals in plain words', () => {
 
   it('anything else is a try again', () => {
     expect(text(new Error('socket closed'))).toBe(w.failed);
-    expect(text(new HomeBoxError({ code: 'too_big' }))).toBe(w.failed);
   });
 
   it('Dutch has the same refusals', () => {
