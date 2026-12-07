@@ -574,7 +574,7 @@ beforeAll(async () => {
 });
 
 describe('re-matching after bookings', () => {
-  it('drafts the payment that names an invoice booked after it, superseding an unedited parked answer', async () => {
+  it('books the payment that surely pays an invoice booked after it, and drafts one over an unedited parked answer', async () => {
     const cp = await counterparty('Lantern Tools', [OTHER_IBAN]);
     const lineA = await bankLine({
       amount: -12100,
@@ -629,17 +629,19 @@ describe('re-matching after bookings', () => {
     } finally {
       stop();
     }
-    for (const [line, ref] of [
-      [lineA, refA],
-      [lineB, refB],
-    ] as const) {
-      const row = await lineRow(line);
-      expect(row.status).toBe('proposed');
-      const p = await view(row.proposalId as string);
-      expect(p.origin).toEqual({ kind: 'match' });
-      expect(p.madeBy).toBe('rule');
-      expect(p.lines.some((l) => l.itemRef === ref)).toBe(true);
-    }
+    // Line A waited with nothing on it and surely pays invoice A: Whombat booked the two as To do's one press would.
+    const paidA = await lineRow(lineA);
+    expect(paidA.status).toBe('booked');
+    const pA = await view(paidA.proposalId as string);
+    expect(pA.origin).toEqual({ kind: 'pays_item', pairedBy: 'whombat' });
+    expect(pA.lines.some((l) => l.itemRef === refA)).toBe(true);
+    // Line B's parked answer is re-matching's to supersede: drafted, for the owner's yes.
+    const rowB = await lineRow(lineB);
+    expect(rowB.status).toBe('proposed');
+    const pB = await view(rowB.proposalId as string);
+    expect(pB.origin).toEqual({ kind: 'match' });
+    expect(pB.madeBy).toBe('rule');
+    expect(pB.lines.some((l) => l.itemRef === refB)).toBe(true);
     const [old] = await db()
       .select()
       .from(financeProposals)

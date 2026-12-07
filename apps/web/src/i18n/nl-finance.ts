@@ -1315,6 +1315,8 @@ export const NL_FINANCE = {
   'fin.bank.origin.edited': 'Met de hand aangepast',
   'fin.bank.origin.match': 'Betaalt factuur {number}',
   'fin.bank.origin.matchNoNumber': 'Gekoppeld aan een openstaande factuur',
+  'fin.bank.origin.paired': 'Door Whombat gekoppeld aan factuur {number}',
+  'fin.bank.origin.pairedNoNumber': 'Door Whombat gekoppeld aan de factuur',
   'fin.bank.origin.bank_fee': 'Bankkosten',
   'fin.bank.origin.own_transfer': 'Tussen mijn eigen rekeningen',
   'fin.bank.origin.fallback': 'Heeft een rekening nodig',

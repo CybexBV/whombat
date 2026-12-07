@@ -19,8 +19,12 @@ books and never pays, files or writes anywhere else.
   A document that passes gets a draft booking by itself.
 - Bank lines come from imported bank statements, or by themselves through a bank link (Ponto, read only). Whombat
   proposes what each payment was for and matches it to open invoices.
-- Nothing is in the books until the owner presses Book (or says yes on your card). A booked entry is only undone by
-  a reversal. A closed month can’t change until it is reopened with a reason.
+- Nothing is in the books until the owner presses Book (or says yes on your card), except what Whombat books by
+  itself: a payment the owner’s own rule answers, and a payment that surely pays an invoice already booked (the exact
+  amount, from that supplier, and nothing else fits; also a receipt the owner said the business card paid). Those are
+  listed in To do and Settings → Finance under “See what Whombat booked by itself”, each with Undo while its month is
+  open; a payment taken back is never paired by itself again. A booked entry is only undone by a reversal. A closed
+  month can’t change until it is reopened with a reason.
 - Reports give profit and loss, the VAT return, open invoices, balances, all bookings, a comparison with the
   accountant’s figures and a year-end checklist with a period package for the accountant. Whombat files nothing: the
   owner or the accountant files, and the owner marks the return as filed.

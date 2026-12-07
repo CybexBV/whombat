@@ -15,8 +15,9 @@
  * - the bank link's reader, which reads the owner's bank link after each of the provider's fetches from the bank;
  * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts,
  *   drafts the ready dossiers a restart left without one, matches the bank lines a restart or a failed hand-off
- *   left unmatched (at the start and every hour), drafts the payments that arrived before the invoice they name, and
- *   once makes again the purchase drafts an older release made before dated VAT schemes;
+ *   left unmatched and then books the payments that surely pay a booked invoice (at the start and every hour), drafts
+ *   the payments that arrived before the invoice they name, and once makes again the purchase drafts an older release
+ *   made before dated VAT schemes;
  * - the ECB's reference rates for invoices in another currency, every hour when one is due and soon after booking
  *   found a document waiting for one;
  * - imports that were running when the server stopped, which go on from their next chunk.
@@ -32,6 +33,7 @@ import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
 import { listenForBookedItems } from './booking/items-booked';
 import { redraftForLearnedDefaultsOnce } from './booking/learned-update-redraft';
+import { pairSureEverywhere } from './booking/sure-pairs';
 import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
 import { nameCounterpartiesAgain } from './counterparty-names';
 import { putAsideAfterUpdate } from './documents/aside-after-update';
@@ -103,9 +105,11 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     services.housekeeping.add('finance leftover uploads', FINANCE_ROUND_MS, () =>
       sweepFinanceUploads(services),
     ),
-    services.housekeeping.add('finance bank lines to match', FINANCE_ROUND_MS, () =>
-      matchStrandedBankLines(services),
-    ),
+    // Matching's catch-up, then the payments that surely pay a booked invoice, waiting since before this release too.
+    services.housekeeping.add('finance bank lines to match', FINANCE_ROUND_MS, async () => {
+      await matchStrandedBankLines(services);
+      await pairSureEverywhere(services);
+    }),
     services.housekeeping.add('finance waiting payments reminder', FINANCE_ROUND_MS, () =>
       refreshWaiting(services),
     ),
@@ -126,7 +130,10 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance stranded dossiers not drafted'));
   void matchStrandedBankLines(services)
     .then((n) => n && services.log.info({ bankLines: n }, 'finance matches bank lines a restart left'))
-    .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance stranded bank lines not matched'));
+    .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance stranded bank lines not matched'))
+    .then(() => pairSureEverywhere(services))
+    .then((n) => n && services.log.info({ payments: n }, 'finance pairs payments with their invoices'))
+    .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance payments not paired'));
   void closeOwnAccountQuestions(services)
     .then((n) => n && services.log.info({ boxes: n }, 'finance closes own-account paid_by_other questions'))
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance own-account questions not closed'));

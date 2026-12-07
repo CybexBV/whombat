@@ -221,6 +221,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * do, many of To do's answers on one card and a file from the owner's Chat into Finance; the web offers *Ask
  * {assistant} to help* on To do only from it.
  *
+ * Minor 112 (`FINANCE_SURE_PAIRS_MINOR`) is a payment Whombat paired with its invoice by itself: what it booked that
+ * way is in `finance.bankRuleBooked` (`paired`, with *Undo*) and counted in To do's `ruleBooked` (`paired`), and a
+ * draft's `pays_item` origin says so (`pairedBy`). Below it those bookings are left out of the list and the count.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -252,8 +256,18 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 108 adds Finance's documents with good first guesses (`FINANCE_DOCUMENT_GUESSES_MINOR`).
 // Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
 // Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
+// Minor 112 adds the payments Finance pairs with their invoice by itself (`FINANCE_SURE_PAIRS_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 111 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 112 };
+
+/**
+ * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
+ * surely pays a booked invoice's open amount (or a receipt's the owner said the business card paid) is booked without a
+ * press. `finance.bankRuleBooked` lists those bookings beside the rules' (`paired`, with *Undo*), To do's `ruleBooked`
+ * counts them (`paired`), and a draft's `pays_item` origin says so (`pairedBy`). Below it they are left out of the list
+ * and the count, and the origin reads as the owner's *Pays an invoice*.
+ */
+export const FINANCE_SURE_PAIRS_MINOR = 112;
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's

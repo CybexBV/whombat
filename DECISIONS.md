@@ -269,6 +269,10 @@ decision gets a row in the section it belongs to.
 | FIN-2710 | An owner who keeps their own books meets no accountant on the Overview, a supplier card's choice left to sort out, the VAT notes, the starting figures or the categories. (`finance.md`) |
 | FIN-2720 | “The others the same way” and To do's groups leave out a payment a receipt waiting for its card payment may be, offer and yes alike. (`finance.md`) |
 | FIN-2730 | A yearly VAT return's period package is its calendar year (`vatYear`), as its checklist counts it; a monthly return's checklist names its quarter's days. (`finance.md`) |
+| FIN-2740, FIN-2741 | A payment that surely pays a booked invoice is booked by itself as To do's one press books it: on import, after the invoice is booked and hourly. (`finance.md`) |
+| FIN-2742 | A booked receipt the owner said the business card paid pairs with its card payment as a booked invoice does. (`finance.md`) |
+| FIN-2743 | A pair is undone as a rule's booking, and a payment taken back or rejected is never paired by itself again. (`finance.md`) |
+| FIN-2744, FIN-2745 | What Whombat paired shows with what the rules booked, “Paired with invoice …”; only certain pairs with booked invoices book. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
