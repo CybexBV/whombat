@@ -227,8 +227,8 @@ settling on a merge show only where GitHub or website feedback is connected
 A shared Home box (Home API 2, [home.md](../decisions/home.md) HOM-73…HOM-79) is a box of its own in the apps
 (`@whombat/client` `homeBoxApp/`, kind `homebox`). The person's Home boxes come from the `boxes` of each Whombat of
 theirs in the pool (`WhombatPoolSnapshot.homeBoxes`) and the device's own list, merged once per key
-(`homeBox/v2/boxes.ts`); the name menu and All Whombats list them after the Whombats under their own label, Your
-homes, each a house on Home's wood tone (`homeBoxApp/menu.ts`; web `features/homeBoxApp/HomeBoxMenuRows.tsx`). While a
+(`homeBox/v2/boxes.ts`); the name menu (an organization's too) and All Whombats list them after the Whombats under
+their own label, Your homes, each a house on Home's wood tone (`homeBoxApp/menu.ts`; web `features/homeBoxApp/HomeBoxMenuRows.tsx`). While a
 Home box is open, the Whombat that carries it says its own state, not “This Whombat”. Each device has its own key for Home, apart from
 its Whombat keys (web `features/homeBoxApp/stores.ts`: WebCrypto in IndexedDB, its own list in the page's storage), and
 opens its own sealed session with each Home box (`homeBoxApp/connection.ts`): over the home network on the phone, else

@@ -19,7 +19,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useHomeHub, useOpenHomeBox } from '../../features/homeBoxApp/context';
-import { HomeBoxMenuRows } from '../../features/homeBoxApp/HomeBoxMenuRows';
+import { HomeBoxMenuRows, useHomeRows } from '../../features/homeBoxApp/HomeBoxMenuRows';
 import type { HomeBoxHub } from '../../features/homeBoxApp/hub';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { labelWithAgent, markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
@@ -142,7 +142,7 @@ function HomeBoxesMenu({
                 type="button"
                 className={cx(styles.whombat, homeBox === null && styles.whombatHere)}
                 aria-current={homeBox === null ? 'true' : undefined}
-                data-whombat="this"
+                data-whombat={managed?.applianceId ?? 'this'}
                 onClick={choose(() => {
                   if (homeBox !== null) void navigate({ to: '/' });
                 })}
@@ -389,7 +389,13 @@ export function UnifiedSwitcher({
 function OrgSwitcher({ burrowName }: { burrowName: string }) {
   const managed = useManaged();
   const whombats = managed?.whombats ?? null;
+  const { tag: locale } = useWebI18n();
+  // The person's homes show here too, after the organization's Whombats, and Add a box adds either kind.
+  const hub = useHomeHub();
+  const homes = useHomeRows(null, managed?.applianceId ?? null);
+  const openHomeBox = useOpenHomeBox();
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const menuId = useId();
   const directory = useQuery({
     queryKey: ['managed', 'whombats', managed?.orgId ?? null],
@@ -408,7 +414,8 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
       <span className={styles.burrow}>{burrowName}</span>
     </>
   );
-  if (!whombats || !managed || !showsSwitcher(rows)) return <div className={styles.brand}>{brand}</div>;
+  if (!whombats || !managed || (!showsSwitcher(rows) && homes.length === 0))
+    return <div className={styles.brand}>{brand}</div>;
 
   const toggle = () => {
     if (!open) void directory.refetch();
@@ -472,6 +479,16 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
               </li>
             ))}
           </ul>
+          {hub ? (
+            <HomeBoxMenuRows
+              current={null}
+              prefer={managed.applianceId}
+              onChoose={(box) => {
+                setOpen(false);
+                openHomeBox(box);
+              }}
+            />
+          ) : null}
           <hr className={styles.menuDivider} />
           <button
             type="button"
@@ -489,14 +506,20 @@ function OrgSwitcher({ burrowName }: { burrowName: string }) {
             className={styles.whombatAction}
             onClick={() => {
               setOpen(false);
-              whombats.claim();
+              if (hub) setAdding(true);
+              else whombats.claim();
             }}
           >
             <Icon icon={Plus} size={15} />
-            {SWITCHER_COPY.claim}
+            {hub ? homeBoxAppWords(locale).menu.add : SWITCHER_COPY.claim}
           </button>
         </div>
       )}
+      {adding ? (
+        <Suspense fallback={null}>
+          <AddBoxDialog open onClose={() => setAdding(false)} onAddWhombat={() => whombats.claim()} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
