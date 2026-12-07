@@ -31,6 +31,10 @@ export const FINANCE_HELP = splitPairs({
   ],
   // A group's line with each of its items once: what the line doesn't say already (a payment's day and amount).
   'finance.card.answers.withItems': ['{line}: {items}', '{line}: {items}'],
+  // A group too long for its line: its first few items, the rest counted (all of them are in the card's Details).
+  'finance.card.answers.more': ['{items} and {count} more', '{items} en nog {count}'],
+  // A payment's or receipt's line when the card covers more than one business: whose books it changes.
+  'finance.card.answers.inBusiness': ['{business}: {line}', '{business}: {line}'],
 
   // Group lines: how many items take one answer, with their total when they share a currency.
   'finance.card.answers.paymentsOut': [

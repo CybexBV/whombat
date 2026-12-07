@@ -2,7 +2,8 @@
  * One card for many of To do's answers (`finance_propose_answers`, docs/architecture/finance.md, “The assistant”): the
  * assistant puts answers the owner gave it in Chat on one card. The box checks each against what waits now and turns it
  * into what the owner's own tap sends (the draft it replaces, the version it saw, the open amount); the card lists them
- * grouped by answer with counts and amounts, each item once, in its group's line. Only the owner's yes uses them: each
+ * grouped by answer and business with counts and amounts, naming the business when it covers several, each item once:
+ * in its group's line, or its first few there and all of them in the card's Details. Only the owner's yes uses them: each
  * then runs the command the owner's own tap runs, with its own checks under the write lock, in a savepoint of its own,
  * so one that changed since is left as it is and named, and the rest go on. Remembering an answer for new payments and
  * booking stay the owner's own in Finance.
@@ -63,6 +64,7 @@ import { financeRouteDossier } from '../documents/commands';
 import { toFinanceDossierSummary } from '../documents/views';
 import { businessGroupsOf, financeAnswerGroup, toBusinessGroups } from '../documents/which-business';
 import {
+  cardLines,
   type FinanceAsk,
   type FinanceAskContext,
   type FinanceCard,
@@ -787,6 +789,7 @@ function place(
   t: Words,
   tp: Counted,
   locale: string | null,
+  several: boolean,
 ): Placed {
   const answer = answerWords(a, names, t, locale);
   const what = itemWords(a.shown, t, locale);
@@ -795,21 +798,27 @@ function place(
     amount: shown.amount === null ? null : Math.abs(shown.amount),
     currency: shown.currency,
   });
+  // A payment's or a receipt's line names its business when the card covers more than one: whose books it changes.
+  const inBusiness = (id: string) => (line: string) =>
+    several ? t('finance.card.answers.inBusiness', { business: names.businesses[id] ?? '', line }) : line;
   switch (a.kind) {
     case 'payment': {
       const party = a.shown.party ? shortName(a.shown.party, 40) : t('finance.card.answers.someone');
+      const named = inBusiness(a.administrationId);
       return {
-        group: `p|${a.direction}|${(a.shown.party ?? '').toLowerCase()}|${answer}`,
+        group: `p|${a.administrationId}|${a.direction}|${(a.shown.party ?? '').toLowerCase()}|${answer}`,
         ...money(a.shown),
-        item,
+        item: named(item),
         // The group's line names the party: each payment in it is its day and amount.
         part: itemWords({ ...a.shown, party: null }, t, locale),
         single: true,
         line: (count) =>
-          tp(
-            a.direction === 'out' ? 'finance.card.answers.paymentsOut' : 'finance.card.answers.paymentsIn',
-            count,
-            { party, answer },
+          named(
+            tp(
+              a.direction === 'out' ? 'finance.card.answers.paymentsOut' : 'finance.card.answers.paymentsIn',
+              count,
+              { party, answer },
+            ),
           ),
       };
     }
@@ -822,15 +831,17 @@ function place(
         single: true,
         line: (count) => tp('finance.card.answers.documents', count, { answer }),
       };
-    case 'receipt':
+    case 'receipt': {
+      const named = inBusiness(a.body.administrationId);
       return {
-        group: `r|${a.body.answer}`,
+        group: `r|${a.body.administrationId}|${a.body.answer}`,
         ...money(a.shown),
-        item,
+        item: named(item),
         part: what,
         single: true,
-        line: (count) => tp('finance.card.answers.receipts', count, { answer }),
+        line: (count) => named(tp('finance.card.answers.receipts', count, { answer })),
       };
+    }
     case 'supplier': {
       const words = {
         party: shortName(a.shown.party ?? ''),
@@ -890,20 +901,36 @@ function place(
   }
 }
 
+/** The items a group's line names before “and {n} more”, when all of them don't fit the one line an approval keeps. */
+const ITEMS_SHOWN = 3;
+
+/** The longest explainer an approval keeps: the card's Details. */
+const EXPLAINER_MAX = 600;
+
+/** A group too long for its line: its line's words and every item, for the card's Details. */
+interface LongGroup {
+  head: string;
+  items: string[];
+}
+
 /**
  * The card's lines: one per group with its count and total, and each item of a group that holds more than one in that
  * line, once (what the line says already, its party and answer, isn't said again); an answer alone shows as its item.
+ * A group whose items don't fit its one line names its first few and how many more, never cut mid-item; all of them are
+ * in the card's Details (`long`).
  */
-export function answerCardLines(
+function answerCard(
   answers: readonly ReadyAnswer[],
   names: Names,
   locale: string | null,
-): string[] {
+): { lines: string[]; long: LongGroup[] } {
   const t: Words = (key, vars) => tServer(locale, key, vars);
   const tp: Counted = (key, count, vars) => tpServer(locale, key, count, { ...vars, count });
-  const placed = answers.map((a, at) => place(a, at, names, t, tp, locale));
+  const several = new Set(answers.map(businessOfAnswer).filter((b) => b !== null)).size > 1;
+  const placed = answers.map((a, at) => place(a, at, names, t, tp, locale, several));
   const groups = groupAnswerLines(placed);
   const lines: string[] = [];
+  const long: LongGroup[] = [];
   for (const g of groups) {
     const first = placed[g.lines[0] as number] as Placed;
     if (g.lines.length === 1 && first.single) {
@@ -912,19 +939,68 @@ export function answerCardLines(
       lines.push(first.line(g.count));
     } else {
       const line = first.line(g.count);
-      lines.push(
-        t('finance.card.answers.withItems', {
-          line:
-            g.total !== null
-              ? t('finance.card.answers.total', { line, total: cardMoney(g.total, g.currency ?? 'EUR') })
-              : line,
-          items: g.lines.map((at) => (placed[at] as Placed).part).join('; '),
-        }),
-      );
+      const head =
+        g.total !== null
+          ? t('finance.card.answers.total', { line, total: cardMoney(g.total, g.currency ?? 'EUR') })
+          : line;
+      const items = g.lines.map((at) => (placed[at] as Placed).part);
+      const whole = t('finance.card.answers.withItems', { line: head, items: items.join('; ') });
+      if (cardLines(whole).length === 1) lines.push(whole);
+      else {
+        lines.push(withSome(head, items, ITEMS_SHOWN, t));
+        long.push({ head, items });
+      }
     }
     if (first.after) lines.push(first.after);
   }
-  return lines;
+  return { lines, long };
+}
+
+/** A group's line with its first `shown` items and how many more. */
+function withSome(head: string, items: readonly string[], shown: number, t: Words): string {
+  return t('finance.card.answers.withItems', {
+    line: head,
+    items: t('finance.card.answers.more', {
+      items: items.slice(0, shown).join('; '),
+      count: items.length - shown,
+    }),
+  });
+}
+
+/** The card's lines (`answerCard`). */
+export function answerCardLines(
+  answers: readonly ReadyAnswer[],
+  names: Names,
+  locale: string | null,
+): string[] {
+  return answerCard(answers, names, locale).lines;
+}
+
+/**
+ * The card's Details: `base`, then every item of each group too long for its line, as far as an approval's explainer
+ * holds; past that, a group names as many as fit and how many more (its line on the card has its count and total).
+ */
+export function answerCardDetails(
+  base: string,
+  answers: readonly ReadyAnswer[],
+  names: Names,
+  locale: string | null,
+  max = EXPLAINER_MAX,
+): string {
+  const t: Words = (key, vars) => tServer(locale, key, vars);
+  let out = base;
+  for (const g of answerCard(answers, names, locale).long) {
+    const room = max - out.length - 2;
+    const whole = t('finance.card.answers.withItems', { line: g.head, items: g.items.join('; ') });
+    let said = whole.length <= room ? whole : null;
+    for (let shown = g.items.length - 1; said === null && shown >= 1; shown--) {
+      const some = withSome(g.head, g.items, shown, t);
+      if (some.length <= room) said = some;
+    }
+    if (said === null) break;
+    out = `${out} ${said}.`;
+  }
+  return out;
 }
 
 /** The one card for many answers: every item and its answer, in the owner's words. */
@@ -941,7 +1017,12 @@ export const askAnswers: FinanceAsk<FinanceAnswerBatch> = async (input, ask: Fin
     question: t('finance.card.answers.question'),
     target: business ?? t('finance.card.finance'),
     whatHappens: answerCardLines(input.answers, names, ask.locale),
-    explainer: `${t('finance.card.explainer', { agent: ask.agent })} ${t('finance.card.answers.after')}`,
+    explainer: answerCardDetails(
+      `${t('finance.card.explainer', { agent: ask.agent })} ${t('finance.card.answers.after')}`,
+      input.answers,
+      names,
+      ask.locale,
+    ),
     cardText: tpServer(ask.locale, 'finance.card.answers.ask', count, { count }),
     // What the yes does is the answers as the box read them when they were proposed; the names are what the card
     // wrote them with, so a business or a category renamed since asks again.
@@ -1079,7 +1160,8 @@ function resultText(
 /**
  * Many of To do's answers at once, on the owner's yes to the one card: each through the owner's own command, in a
  * savepoint of its own, so one refused leaves nothing behind and the rest go on. The assistant is then woken with what
- * was used and what was left, so it carries on with the owner where they were.
+ * was used and what was left, so it carries on with the owner where they were. A card of which nothing could be used
+ * is refused as stale, with why, so it doesn't say it happened.
  */
 export const financeAnswerBatch = financeCommand({
   name: 'finance_answer_batch',
@@ -1099,6 +1181,14 @@ export const financeAnswerBatch = financeCommand({
         refused.push(refusalOf(at, error));
       }
     }
+    // Nothing the card showed was left to use: the card says it didn't happen, and why, as a card whose facts changed
+    // since does; the owner reads it there.
+    if (done === 0)
+      throw financeError(
+        'stale',
+        [...new Set(refused.map((r) => r.reason ?? r.code))].join(' ').slice(0, 300) ||
+          'Nothing on this card waits any more.',
+      );
     const outcome: FinanceAnswersDone = { done, refused, ...(partly.length ? { partly } : {}) };
     const approvalId = ctx.approvalId;
     if (approvalId && ctx.actor.kind === 'agent') {

@@ -2,11 +2,13 @@
  * Every answer the assistant may put on its answers card has words in both languages: each supplier choice, each way a
  * receipt was paid and each payment answer the tool takes goes through the card's lines without failing and without a
  * message key showing. A group lists each of its items once, in its own line, in the owner's second person; *Private*
- * for a supplier says what it does to the supplier's later invoices too.
+ * for a supplier says what it does to the supplier's later invoices too. A group too long for its line names its first
+ * few and how many more, never cut mid-item, with all of them in the card's Details; two businesses' payments never
+ * share a line, and each line names its business.
  */
 import { FinanceProposedPaymentAnswer, ItemAnswer, PayrollPart, SupplierChoiceKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { answerCardLines, type FinanceAnswerBatch } from './answers';
+import { answerCardDetails, answerCardLines, type FinanceAnswerBatch } from './answers';
 
 type Answer = FinanceAnswerBatch['answers'][number];
 type Of<K extends Answer['kind']> = Extract<Answer, { kind: K }>;
@@ -137,5 +139,54 @@ describe('the answers card’s words', () => {
     expect(receipts).toContain('your own money');
     expect(lines.join(' ')).not.toMatch(/\bmy\b/i);
     expect(answerCardLines(answers, NAMES, 'nl-NL')[1]).toContain('je eigen geld');
+  });
+
+  it('names a long group’s first few and how many more, with all of them in the card’s Details', () => {
+    const days = Array.from({ length: 11 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}-04`);
+    const answers: Answer[] = days.map((date, i) => ({
+      ...payment({ answer: 'for_accountant' }),
+      bankLineId: `bl_${i}`,
+      shown: { ...SHOWN, date, amount: -7_636 },
+    }));
+    for (const locale of ['en-GB', 'nl-NL']) {
+      const lines = answerCardLines(answers, NAMES, locale);
+      // One line for the group, within what an approval keeps: never a second line starting mid-item.
+      expect(lines).toHaveLength(1);
+      const [line] = lines as [string];
+      expect(line.length).toBeLessThanOrEqual(280);
+      expect(line).toMatch(/^11 /);
+      expect(line).toMatch(/\b8\b/);
+      expect(line.split('76,36')).toHaveLength(3 + 1);
+      const details = answerCardDetails('Base.', answers, NAMES, locale);
+      expect(details.startsWith('Base. ')).toBe(true);
+      expect(details.length).toBeLessThanOrEqual(600);
+      // Every payment is in the Details: its day, once.
+      expect(details.split('76,36')).toHaveLength(11 + 1);
+    }
+    // A short group says everything on the card, and its Details add nothing.
+    expect(answerCardDetails('Base.', answers.slice(0, 2), NAMES, 'en-GB')).toBe('Base.');
+    // Past what the Details hold, as many as fit, the rest counted.
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...(answers[0] as Answer), bankLineId: `bl_m${i}` }));
+    const held = answerCardDetails('Base.', many, NAMES, 'en-GB');
+    expect(held.length).toBeLessThanOrEqual(600);
+    expect(held.split('76,36').length - 1).toBeLessThan(40);
+  });
+
+  it('keeps two businesses’ payments apart, each line naming its business', () => {
+    const other = 'adm_2';
+    const names = { ...NAMES, businesses: { ...NAMES.businesses, [other]: 'Voorbeeld Holding' } };
+    const answers: Answer[] = [
+      payment({ answer: 'for_accountant' }),
+      { ...payment({ answer: 'for_accountant' }), bankLineId: 'bl_2', administrationId: other },
+    ];
+    for (const locale of ['en-GB', 'nl-NL']) {
+      const lines = answerCardLines(answers, names, locale);
+      expect(lines).toHaveLength(2);
+      expect(lines.filter((l) => l.includes('Voorbeeld Studio'))).toHaveLength(1);
+      expect(lines.filter((l) => l.includes('Voorbeeld Holding'))).toHaveLength(1);
+    }
+    // One business on the card: its name is the card's, not each line's.
+    const one = answerCardLines([answers[0] as Answer], names, 'en-GB');
+    expect(one.join(' ')).not.toContain('Voorbeeld Studio');
   });
 });
