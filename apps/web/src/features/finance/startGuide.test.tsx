@@ -245,6 +245,38 @@ describe('The guided start asks only what fits who keeps the books and when they
   });
 });
 
+describe('Set up counts every business', () => {
+  it('opens Set up from the phone’s More menu without the business the page was filtered to', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    // A business still without its starting figures keeps Set up open.
+    const { fetch } = recordingWorld({ finance: 'seeded' }, async (call, res) => {
+      if (call.method === 'GET' && call.path.endsWith('/todo')) {
+        const data = (await res.clone().json()) as FinanceTodoList;
+        return jsonAnswer({
+          ...data,
+          setup: [
+            {
+              kind: 'opening_balance',
+              administrationId: HOLD,
+              key: 'opening_balance',
+              startDate: '2026-01-01',
+            },
+          ],
+        });
+      }
+      return res;
+    });
+    renderApp(`/finance/todo?admin=${HOLD}`, mockedServices(fetch));
+    await waitFor(() => expect(document.querySelector('[data-finance-tab="setup"]')).toBeTruthy());
+    await user.click(await screen.findByRole('button', { name: /^More/ }));
+    const setUp = await screen.findByRole('menuitem', { name: 'Set up' });
+    expect(setUp.getAttribute('href')).not.toContain('admin=');
+    // The other pages keep it.
+    expect(screen.getByRole('menuitem', { name: 'Reports' }).getAttribute('href')).toContain(`admin=${HOLD}`);
+  });
+});
+
 describe('Setup opening-balance wording, copyable email and Import date refusal', () => {
   it('asks for the export opening on startDate (not startYear - 1) and toggles the ready accountant email', async () => {
     const user = userEvent.setup();
