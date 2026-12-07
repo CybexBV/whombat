@@ -17,7 +17,7 @@
 - Tick “Also for new payments from …” and Finance books that supplier's new payments by itself, up to twice the
   largest one you answered, and never while one may still get its invoice. You see them in To do, can undo each one
   while its month is open, and can stop the rule in Settings → Finance.
-- A payment to a supplier that sends invoices waits two weeks for its invoice before Finance asks about it, and money a
+- A payment to a supplier that sends invoices waits two weeks for its invoice, then asks for it on its own, and money a
   customer paid or a refund from a supplier have answers of their own.
 - Card payments show the shop, place and time instead of the bank's terminal codes.
 - “Which business?” says why it thinks a business fits and outlines the likely one.
