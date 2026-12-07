@@ -46,7 +46,17 @@ describe('Bank tab guards', () => {
           waiting?: unknown;
           nextCursor: string | null;
         };
-        const proposals = data.proposals ?? [];
+        // The seeded world has one bank draft: the second, for the non-refusal note, goes on a payment without one.
+        const noDraftLines = data.lines.filter((l) => !l.proposalId && l.status === 'new');
+        const first = data.proposals?.[0];
+        const spare = first && !data.proposals?.[1] ? noDraftLines.pop() : undefined;
+        const proposals = [
+          ...(data.proposals ?? []),
+          ...(first && spare ? [{ ...first, id: 'fpp_fxsecond', bankLineId: spare.id }] : []),
+        ];
+        const lines = data.lines.map((l) =>
+          spare && l.id === spare.id ? { ...l, status: 'proposed' as const, proposalId: 'fpp_fxsecond' } : l,
+        );
         const p0 = proposals[0];
         const p1 = proposals[1];
         const updatedProposals = proposals.map((p) => {
@@ -84,10 +94,9 @@ describe('Bank tab guards', () => {
           }
           return p;
         });
-        const noDraftLines = data.lines.filter((l) => !l.proposalId && l.status === 'new');
         const lBefore = noDraftLines[0];
         const lBatch = noDraftLines[1];
-        const updatedLines = data.lines.map((l) => {
+        const updatedLines = lines.map((l) => {
           if (lBefore && l.id === lBefore.id) {
             return { ...l, notes: [{ code: 'before_start' as const, canChangeStartDate: false }] };
           }
