@@ -4414,7 +4414,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   invoices* (*Money coming in* and *Bills to pay*),
   and *For your accountant* (sub-views: *Accountant’s list* via `AccountantReport.tsx`, over a VAT period's own days
   (`listRange`, also across a fiscal year's first day; a year is the fiscal year, except a yearly VAT return's, which a
-  checklist's *See them* marks with `vatYear` and the list reads January to December), a payment waiting on suspense opening
+  checklist's *See them* marks with `vatYear` and the list reads January to December until another period or business is
+  chosen; a year across two names both), a payment waiting on suspense opening
   its booking in *All bookings*, with its year-end checklists above it once To do asks for them and below it while
   their year still runs, and, from minor 108, a notice counting the bookings whose VAT is a guess (for the accountant to
   check, or the owner where they file; so says the VAT return's, and its filing panel's items to check) and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has

@@ -390,6 +390,29 @@ describe('See them shows the payments it counts', () => {
     expect((await found('[data-readiness-package]')).textContent).toContain('30 Sep');
   });
 
+  it('names both years of a fiscal year across two, and forgets a yearly return’s year on another business', async () => {
+    const user = userEvent.setup();
+    const { app } = open(
+      `/finance/reports?admin=${HOLD}&report=accountant&period=%222026%22&vatYear=true`,
+      async (call, res) =>
+        isGet(call, `${FIN}/administrations`) ? admins(res, (a) => ({ ...a, fiscalYearStartMonth: 5 })) : res,
+    );
+    await found('[data-finance-accountant]');
+    const picker = within(await found('[data-finance-report]')).getByRole('combobox', { name: /period/i });
+    const year2025 = must(
+      [...(picker as HTMLSelectElement).options].find((o) => o.value === '2025'),
+      'fiscal year 2025',
+    );
+    expect(year2025.textContent).toMatch(/2025.*2026/);
+
+    await user.selectOptions(
+      must(document.querySelector<HTMLSelectElement>('[data-business-select]')),
+      TRADE,
+    );
+    await waitFor(() => expect(app.location()).toContain(TRADE));
+    expect(app.location()).not.toContain('vatYear');
+  });
+
   it('gives a payment waiting on suspense a way to its booking', async () => {
     open(`/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q3`, async (call, res) => {
       if (!isGet(call, '/reports/accountant')) return res;

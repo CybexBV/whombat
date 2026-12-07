@@ -291,7 +291,8 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const periodLabel = (p: string) => {
     if (!byDays) return fmt.period(p);
     const r = daysOf(p);
-    return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
+    const from = r.from.slice(0, 4) === r.to.slice(0, 4) ? fmt.dayShort(r.from) : fmt.day(r.from);
+    return `${from} – ${fmt.day(r.to)}`;
   };
   // A year VAT period and a fiscal year can be the same key: each is offered once. Annual filers also get quarters
   // on day-range tabs so every filing cadence can open and package any quarter or year.
