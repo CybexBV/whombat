@@ -21,7 +21,8 @@ books and never pays, files or writes anywhere else.
   proposes what each payment was for and matches it to open invoices.
 - Nothing is in the books until the owner presses Book (or says yes on your card), except what Whombat books by
   itself: a payment the owner’s own rule answers, a payment that surely pays an invoice already booked (the exact
-  amount, from that supplier, and nothing else fits; also a receipt the owner said the business card paid), and a
+  amount, from that supplier, and nothing else fits; a subscription’s card payment pairs with the bill of the card’s
+  day; also a receipt the owner said the business card paid), and a
   payment to or from the tax office whose reference says what it is (VAT of a quarter paid or refunded, corporate tax
   of a year, payroll tax, dividend tax; payroll tax and dividend tax go to the accountant). Those are listed in To do
   and Settings → Finance under “See what Whombat booked by itself”, each with Undo while its month is open; a payment

@@ -2897,8 +2897,11 @@ the double check on costs calls the two the same party (`pairParties`: the line'
 invoice's number or payment reference in full, else the names match, a nameless card payment's shop counting only
 toward the same party, never another; an account another party is known by is another party; a line whose name is exactly another
 known party's, or else is another's as bank lines compare names (`counterpartyNamesMatch`, also when it is the invoice
-party's as well), or is the name of several, fits only by the invoice party's own account; an account several parties
-hold fits only with the name or a reference as well; on a line a provider collected (“… via Stichting Mollie
+party's as well), or is the name of several, fits only by the invoice party's own account, except that a name several
+parties match and nobody holds exactly fits an invoice of one of them when the exact amount sets that party apart: none
+of the others has a bill of that amount (open or paid, as billed too) in the line's business or in none that the line
+could pay by its date (`amountSetsApart`: a card's “VOORBEELD AI” for “Voorbeeld AI, PBC” and “Voorbeeld AI Ireland,
+Limited”); an account several parties hold fits only with the name or a reference as well; on a line a provider collected (“… via Stichting Mollie
 Payments”) only the name before “via” counts, and its account, the provider's, says nothing). A credit note read
 below zero fits nothing. A line held by a receipt, one whose reference hits only a bill paid already (its `settled_reference` note,
 read on both sides, so a second refund of a credit note counts), or one a line of the opposite amount from the same
@@ -2915,8 +2918,13 @@ one invoice it names apart,
 an invoice several lines fit takes the one line that names it, and a line that names two of the invoices it fits pairs
 with nothing. A bill whose party has another bill of the same amount in the line's business (as billed, before part
 payments; a bill of nothing or of an unknown total has no amount), open or paid, at any date (a monthly fee), pairs
-only with a line that names it apart from those; a bill in the same business whose
-party isn't known counts for every party. A line that names another of its party's invoices pairs with nothing. A pair
+only with a line that names it apart from those, or with a card payment whose card's own day sets it apart
+(`dayApart`): the bill is dated within a day of the card's day, no other of those bills is within a day of the card's
+day or of the bill's (one without a date could be any day's), and no other line that fits the bill was made within a
+day of it (a card payment by its card's day, any other by its booking day). When no line names it, the same day narrows
+a card payment's fitting bills to that bill and the bill's fitting lines to that payment, so a subscription's payment
+pairs with the bill of its card's day and a month whose bill isn't in pairs with nothing. A bill in the same business
+whose party isn't known counts for every party. A line that names another of its party's invoices pairs with nothing. A pair
 stands only when the payment's own check would book it as the tap does (`evaluatePaysItemChoice` in
 `booking/match.ts`): a line whose name is another party's as rows compare names, without a reference of seven
 characters or more, is no pair.

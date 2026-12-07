@@ -2,6 +2,8 @@
  * What Whombat pairs by itself (`sure-pairs.ts`): a waiting payment that surely pays a booked invoice's open amount is
  * booked without the owner's press, as To do's one press books it, and its booking says Whombat paired it:
  * - on import (matching, before the owner's rules), for a card payment that names only the shop;
+ * - a subscription's card payment by the card's own day, its shop's name fitting two companies of one brand, on import
+ *   and in the hourly catch-up, and never a month whose bill isn't in;
  * - when the invoice is booked after its payment came (the `itemsBooked` listener);
  * - for a booked receipt the owner said the business's card paid;
  * - never for two payments that could be the one, nor in a closed month;
@@ -218,6 +220,60 @@ describe('what Whombat pairs by itself', () => {
     expect((await lineNow(lineId)).line.status).toBe('new');
     expect(await bookSureEverywhere(t.services, TEST_BURROW_ID)).toBe(0);
     expect((await lineNow(lineId)).line.status).toBe('new');
+  });
+
+  it('pairs a subscription’s card payments by the card’s day, its shop fitting two companies of the brand', async () => {
+    // The card's shop, “VOORBEELD AI”, matches both parties' names and is neither's exactly; only the Irish one bills
+    // €181.50 (the other's bill is of another amount).
+    const pbc = await seedParty(adminId, 'Voorbeeld AI, PBC');
+    await seedDossier({
+      adminId,
+      counterpartyId: pbc,
+      issueDate: '2026-06-20',
+      invoiceNumber: 'VAP-2026-0001',
+      net: 2_000,
+      vat: 420,
+      vatRate: '21',
+      supplierName: 'Voorbeeld AI, PBC',
+    });
+    const ireland = await seedParty(adminId, 'Voorbeeld AI Ireland, Limited', {
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+    const bill = async (issueDate: string, invoiceNumber: string) => {
+      const dossierId = await seedDossier({
+        adminId,
+        counterpartyId: ireland,
+        issueDate,
+        invoiceNumber,
+        net: 15_000,
+        vat: 3_150,
+        vatRate: '21',
+        supplierName: 'Voorbeeld AI Ireland, Limited',
+      });
+      await approve(await draftForDossier(dossierId));
+    };
+    await bill('2026-06-25', 'VAI-2026-0006');
+    await bill('2026-07-25', 'VAI-2026-0007');
+    const sub = (bookingDate: string, moment: string) =>
+      storeCard(-18_150, bookingDate, 'VOORBEELD AI* CLAUDE SUB', moment);
+
+    // On import: June's payment, booked by the bank a day after the card's day.
+    const june = await sub('2026-06-26', '25-06-2026 08:25');
+    await match(june);
+    expect((await lineNow(june)).proposal?.origin).toEqual({ kind: 'pays_item', pairedBy: 'whombat' });
+
+    // Stored without matching: the hourly catch-up books July's; August's bill isn't in, so its payment waits.
+    const july = await sub('2026-07-27', '25-07-2026 08:25');
+    const august = await sub('2026-08-26', '25-08-2026 08:25');
+    expect(await bookSureEverywhere(t.services, TEST_BURROW_ID)).toBe(1);
+    const { line, proposal } = await lineNow(july);
+    expect(line.status).toBe('booked');
+    expect(proposal).toMatchObject({ status: 'posted', origin: { kind: 'pays_item', pairedBy: 'whombat' } });
+    expect((await booked()).find((b) => b.proposalId === proposal?.id)).toMatchObject({
+      paired: { invoiceNumber: 'VAI-2026-0007' },
+    });
+    expect((await lineNow(august)).line.status).toBe('new');
   });
 
   it('takes a pairing back with Undo, and leaves that payment to the owner from then on', async () => {
