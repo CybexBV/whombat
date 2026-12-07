@@ -166,6 +166,12 @@ const PROBLEM = {
   gone: 'This doesn’t wait in To do any more.',
   not_offered: 'To do doesn’t offer this answer for it.',
   not_available: 'This answer can’t be used for it now: the owner can see why in Finance.',
+  payroll_no_run:
+    'No payroll runs in Whombat for this business, so its accountant books salaries and payroll tax: answer for_accountant (decide_later when the owner keeps the books).',
+  payroll_run_first:
+    'No payroll run in Finance covers this payment yet: the owner books that month’s payroll run in Finance first.',
+  payroll_more_than_run:
+    'This payment is more than that month’s payroll run left to pay: the owner books that month’s payroll run in Finance first.',
   period_not_offered: 'To do doesn’t offer that period for it.',
   category_needed: 'Name the category: there is no usual one for this.',
   category_not_offered: 'That category can’t take this.',
@@ -347,6 +353,20 @@ async function checkPayment(
   );
   const given = p.answer;
   const choice = offer.choices.find((c) => c.answer === given.answer);
+  // The payroll answer pays off what a payroll run booked in Finance left: say why it can't, and what to do instead.
+  if (given.answer === 'payroll' && line.amount < 0) {
+    if (!choice) return { problem: problem(at, 'payroll_no_run') };
+    if (choice.answer === 'payroll') {
+      const part = choice.parts.find((x) => x.part === given.part);
+      if (part && !part.canTap && part.disabledReason !== 'no_account')
+        return {
+          problem: problem(
+            at,
+            part.disabledReason === 'exceeds_room' ? 'payroll_more_than_run' : 'payroll_run_first',
+          ),
+        };
+    }
+  }
   if (!choice) return { problem: problem(at, 'not_offered') };
   if (!choice.available) return { problem: problem(at, 'not_available') };
   let answer: FinanceProposedPaymentAnswer = given;

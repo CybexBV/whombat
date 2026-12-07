@@ -271,12 +271,20 @@ export function sureAnswerLabel(sure: FinanceSureAnswer, locale?: string | null)
       return t('finance.sure.vpb', { period: sure.fiscalYear.from.slice(0, 4) });
     case 'for_accountant':
     case 'decide_later':
-      // A tax the accountant books: dividend tax, or payroll tax no payroll run covers.
-      return t(`finance.sure.${sure.tax === 'payroll_tax' ? 'payrollTax' : 'dividend'}.${sure.answer}`, {
-        period: period(sure.period),
-      });
+      // What the accountant books: dividend tax, or payroll tax or a salary no payroll run in Whombat covers.
+      return t(`finance.sure.${SUSPENSE_SURE_KEY[sure.tax]}.${sure.answer}`, { period: period(sure.period) });
+    case 'own_transfer':
+      // The menu's own words for it.
+      return t('finance.ans.own_transfer');
   }
 }
+
+/** The catalog's name for what the accountant books on a sure answer: dividend tax, payroll tax or a net salary. */
+const SUSPENSE_SURE_KEY = {
+  dividend_tax: 'dividend',
+  payroll_tax: 'payrollTax',
+  net_salary: 'netSalary',
+} as const;
 
 /** The answers that need nothing more than a press, of those `finance.bankAnswers` lists. */
 const PLAIN_BANK_ANSWERS = new Set([

@@ -10,6 +10,7 @@ import type {
   FinanceDigestPaymentGroup,
   FinanceDossierSummary,
   FinancePaymentGroup,
+  FinanceSureAnswer,
   FinanceTodoDigestInput,
   FinanceTodoDigestOutput,
   FinanceTodoItem,
@@ -83,6 +84,26 @@ function documentOf(d: FinanceDossierSummary): FinanceDigestDocument {
   };
 }
 
+/**
+ * The answer a payment's own words make sure of, as the assistant reads it in a group: the answer, and for one the
+ * accountant books what it is (`for_accountant: net salary`). Periods are left out, so a party's payments of other
+ * months share it.
+ */
+export function sureWords(sure: FinanceSureAnswer | undefined): string | null {
+  if (!sure) return null;
+  switch (sure.answer) {
+    case 'payroll':
+      return `payroll: ${sure.part.replace('_', ' ')}`;
+    case 'for_accountant':
+    case 'decide_later':
+      return `${sure.answer}: ${sure.tax.replace('_', ' ')}`;
+    case 'own_transfer':
+      return 'own_transfer: own account';
+    default:
+      return sure.answer;
+  }
+}
+
 /** The first words of a bank line that say more than its party: at most 120 characters. */
 function wordsOf(description: string, party: string | null): string | null {
   const words = description.replace(/\s+/g, ' ').trim();
@@ -112,7 +133,7 @@ function paymentOf(item: FinanceTodoItem): FinanceDigestPayment & { groupKey: st
     card: card !== null,
     words: card ? null : wordsOf(line.description, party),
     groupKey: `${line.administrationId}|${direction}|${line.currency}|${who}`,
-    sure: item.sureAnswer?.answer ?? null,
+    sure: sureWords(item.sureAnswer),
   };
 }
 

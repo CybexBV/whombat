@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- When your accountant does the payroll, Finance books salaries for your accountant by itself, and money between your
+  business and its own savings or investment account books itself too.
 - A subscription paid by card now pairs with its invoice by itself, also when the card's shop name fits two companies
   of the same brand.
 - Connect your Picnic supermarket account (Beta, in the Netherlands, Germany and France): sign in with your email,

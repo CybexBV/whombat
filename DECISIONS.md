@@ -284,9 +284,13 @@ decision gets a row in the section it belongs to.
 | FIN-2764 | The phone's card asking how a document was paid says the same sentence as its page on the web. (`finance.md`) |
 | FIN-2770, FIN-2771, FIN-2772 | A payroll tax payment's month counts once started; payroll tax no payroll run covers goes to the accountant as its sure answer (from minor 115). (`finance.md`) |
 | FIN-2780, FIN-2781 | A tax payment whose reference makes its answer certain books itself as the press would: on import after the pairs, and hourly. (`finance.md`) |
-| FIN-2782 | Not by itself: Decide later, a salary, payroll tax where payroll runs in Whombat, a payment taken back, a closed month, or what Book all holds. (`finance.md`) |
+| FIN-2782 | Not by itself: Decide later, payroll tax or a salary where payroll runs in Whombat, a payment taken back, a closed month, or what Book all holds. (`finance.md`) |
 | FIN-2783, FIN-2784 | Tax payments Whombat booked show in “What Whombat booked by itself” with their tax and period (minor 116), each with Undo. (`finance.md`) |
 | FIN-2790…FIN-2792 | A card payment pairs with a subscription's bill of its card's day, and a shop name two parts of a brand share fits the one that bills that exact amount. (`finance.md`) |
+| FIN-2800 | A salary where no payroll runs in Whombat goes to the accountant as its sure answer; a party's own name (“Van Loon”) makes nothing a salary. (`finance.md`) |
+| FIN-2801 | The business's own name with its legal form, or a bank's savings product without an account, is an own transfer, never for an eenmanszaak. (`finance.md`) |
+| FIN-2802, FIN-2803 | Both book themselves like the tax payments, a salary never to a party that sends invoices; the pass reads them through a cheap database filter. (`finance.md`) |
+| FIN-2804, FIN-2805 | Below minor 118 apps read none of it; the assistant's card says why the payroll answer can't be used and what to give instead. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |

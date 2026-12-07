@@ -7,13 +7,14 @@
  * owner's own turn may ask; *Private* for a supplier takes out only the invoices the card counted; a group answered in
  * part says how many of its documents were left, and a setup question the owner put off since stays as they left it,
  * and one solved since is left as already handled (a card that used nothing says it didn't happen in one plain line);
- * a card carries only as many answers as it shows in full, and the assistant hears how many fit; and a
- * file the owner sent in Chat goes into Finance as their own
+ * a card carries only as many answers as it shows in full, and the assistant hears how many fit; the payroll answer
+ * that can't be used says why and what to give instead (no payroll in Whombat: the accountant's; else that month's run
+ * first); and a file the owner sent in Chat goes into Finance as their own
  * upload.
  * Needs Postgres: bank lines, drafts, approvals, uploads and the savepoint each answer runs in are real rows.
  */
 import { newId } from '@whombat/core';
-import { addDays, emptyInvoiceFields } from '@whombat/core/finance';
+import { addDays, emptyInvoiceFields, proposalLine } from '@whombat/core/finance';
 import { FINANCE_ASSISTANT_HELP_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -39,6 +40,7 @@ import { makePng, upload } from '../../test/files';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor, sessionFor } from '../../test/tokens';
+import { financeApproveProposal, financeCreateProposal } from '../commands/booking';
 
 const t = useTestServer({ seed: true, app: true });
 const kit = financeVatKit(t);
@@ -291,6 +293,82 @@ describe('one card for many answers', () => {
     ]);
     expect(refused.text).toContain('answer 2');
     expect(await db().select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
+  });
+
+  it('says why the payroll answer can’t be used, and what to give instead', async () => {
+    // No payroll runs in Whombat for this business: its accountant books the salaries.
+    day += 1;
+    const salary = await kit.seedBankLine({
+      adminId: biz,
+      bankAccountId: bank,
+      amount: -320_000,
+      bookingDate: `2026-03-${String(day).padStart(2, '0')}`,
+      counterpartyName: 'Sam Jansen',
+      counterpartyIban: 'NL20INGB0001234567',
+      description: 'Salaris Februari 2026',
+    });
+    const payroll = (bankLineId: string, part: string, period: string) => ({
+      kind: 'payment',
+      bankLineId,
+      answer: { answer: 'payroll', part, period },
+    });
+    const noRun = await call(await kit.ownerTurn(), 'finance_propose_answers', {
+      answers: [payroll(salary, 'net_salary', '2026-02')],
+    });
+    expect(noRun.isError).toBe(true);
+    const [why] = noRun.body.error.details.problems as { code: string; reason: string }[];
+    expect(why?.code).toBe('payroll_no_run');
+    expect(why?.reason).toContain('for_accountant');
+
+    // A business that runs its payroll here: May's run booked a little payroll tax and no salaries.
+    const created = await kit.apiCall(
+      'finance.administrationsCreate',
+      { body: kit.adminBody('Runs Payroll Biz') },
+      MINOR,
+    );
+    const runs = created.administration.id as string;
+    const account = await kit.apiCall(
+      'finance.bankAccountsUpsert',
+      {
+        params: { administrationId: runs },
+        body: { iban: 'NL49INGB0007770002', name: 'Checking', currency: 'EUR', accountCode: '1100' },
+      },
+      MINOR,
+    );
+    const run = await t.commit(IDS.mara, financeCreateProposal, {
+      administrationId: runs,
+      kind: 'payroll',
+      entryDate: '2026-05-31',
+      description: 'Payroll run 2026-05',
+      lines: [
+        proposalLine('4000', 10_000, { description: 'Wages', vatCode: 'none' }),
+        proposalLine('1760', -10_000, { description: 'Payroll tax', vatCode: 'none' }),
+      ],
+    });
+    if (run.status !== 'ok') throw new Error(run.status);
+    const booked = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: run.result.id,
+      expectedVersion: run.result.version,
+      idempotencyKey: kit.key(),
+    });
+    expect(booked.status).toBe('ok');
+    const line = (amount: number, bookingDate: string, description: string, party: string) =>
+      kit.seedBankLine({
+        adminId: runs,
+        bankAccountId: account.bankAccount.id as string,
+        amount,
+        bookingDate,
+        counterpartyName: party,
+        description,
+      });
+    const june = await line(-320_000, '2026-06-25', 'Salaris Juni 2026', 'Sam Jansen');
+    const more = await line(-186_420, '2026-06-09', 'Loonheffing mei', 'Voorbeeld Salarisdienst');
+    const refused = await call(await kit.ownerTurn(), 'finance_propose_answers', {
+      answers: [payroll(june, 'net_salary', '2026-06'), payroll(more, 'payroll_tax', '2026-05')],
+    });
+    expect(refused.isError).toBe(true);
+    const codes = (refused.body.error.details.problems as { code: string }[]).map((p) => p.code);
+    expect(codes).toEqual(['payroll_run_first', 'payroll_more_than_run']);
   });
 
   it('is only for the owner’s own turn', async () => {

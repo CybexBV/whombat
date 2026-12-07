@@ -240,6 +240,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`sure`), and a draft's `answer` origin says so (`bookedBy`). Below it those bookings are left out of the list and the
  * count.
  *
+ * Minor 118 (`FINANCE_SALARY_TRANSFER_SURE_MINOR`) is a net salary for the accountant and an own transfer with an account
+ * outside Finance as sure answers: To do's `sureAnswer` `for_accountant` / `decide_later` with `tax: 'net_salary'` and
+ * its month, and `own_transfer`; the same as `sure` on what Whombat booked by itself. Below it To do leaves them out and
+ * a booking lists without `sure`.
+ *
  * Retired: minors 42, 46 to 51, 53, 55 to 60, 63, 64, 69 and 76 to 85 were Whombat House's, whose Beta trial ended. Its
  * ops, events and fields are gone and an app that asks for one gets `unknown_op`; the numbers stay used, so the major
  * stays 5 and no new feature takes them. Only Beta boxes and the apps talking to them ever spoke them.
@@ -277,8 +282,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 115 adds payroll tax for the accountant as a sure answer (`FINANCE_PAYROLL_TAX_SURE_MINOR`).
 // Minor 116 adds the tax payments Finance books by itself on their sure answer (`FINANCE_SURE_TAXES_MINOR`).
 // Minor 117 adds Picnic (Beta) and account+2FA Sign in again on `connections.setSecret` (`PICNIC_MINOR`).
+// Minor 118 adds net salaries for the accountant and own transfers as sure answers (`FINANCE_SALARY_TRANSFER_SURE_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 117 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 118 };
 
 /**
  * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
@@ -311,6 +317,15 @@ export const FINANCE_SURE_TAXES_MINOR = 116;
  * password+2FA connections like Picnic can sign in again in place.
  */
 export const PICNIC_MINOR = 117;
+
+/**
+ * Session protocol minor (major 5) whose apps read two more sure answers, which Whombat also books by itself: a net
+ * salary where no payroll runs in Whombat, for the accountant (`sureAnswer` `for_accountant` / `decide_later` with
+ * `tax: 'net_salary'` and its month), and money between the business and an account of its own outside Finance
+ * (`own_transfer`). To do carries them, and `finance.bankRuleBooked` names them in `sure`. Below it To do leaves such a
+ * line's sure answer out, and a booking of one lists without `sure` (its `answer` still names it).
+ */
+export const FINANCE_SALARY_TRANSFER_SURE_MINOR = 118;
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's

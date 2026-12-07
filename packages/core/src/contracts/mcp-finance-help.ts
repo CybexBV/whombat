@@ -110,7 +110,11 @@ export const FinanceDigestPaymentGroup = z.object({
   last: FinanceDate,
   /** Card payments at shops (grouped by the shop). */
   card: z.boolean(),
-  /** The answer the bank's own words make sure of, when there is one (as To do offers it first). */
+  /**
+   * The answer the bank's own words make sure of, when there is one (as To do offers it first): the answer, and after a
+   * colon what it is for a payroll part, the accountant or an own transfer (`for_accountant: net salary`,
+   * `own_transfer: own account`).
+   */
   sure: z.string().max(40).nullable(),
   /** Every payment of the group by id (at most 60): what an answer for the group names. */
   bankLineIds: z.array(FinanceBankLineId).max(FINANCE_DIGEST_GROUP_LINES_MAX),

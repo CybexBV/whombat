@@ -23,6 +23,13 @@ import type { FinanceFormat } from './format';
 
 type Words = (key: string, values?: Record<string, string | number>) => string;
 
+/** The catalog's name for what the accountant books on a sure answer: dividend tax, payroll tax or a net salary. */
+export const SUSPENSE_SURE_KEY = {
+  dividend_tax: 'dividend',
+  payroll_tax: 'payrollTax',
+  net_salary: 'netSalary',
+} as const;
+
 /** An account as the owner's screens name it (`useAccountLabel`). */
 type AccountLabel = (account: NamedAccount) => string;
 
@@ -188,8 +195,9 @@ export function partyName(name: string | null | undefined, t: Words): string {
 }
 
 /**
- * What Whombat booked a tax payment as, in the list of what it booked by itself, in words: “VAT refund for Q3 2026”,
- * “Corporate tax 2026”, “Payroll tax for June 2026 · for your accountant”.
+ * What Whombat booked a payment as, in the list of what it booked by itself, in words: “VAT refund for Q3 2026”,
+ * “Corporate tax 2026”, “Payroll tax for June 2026 · for your accountant”, “Net salary for June 2026 · for your
+ * accountant”, “Between your own accounts”.
  */
 export function sureBookedWords(sure: FinanceSureAnswer, w: Pick<PaymentWords, 't' | 'period'>): string {
   const period = (key: string) => {
@@ -210,16 +218,11 @@ export function sureBookedWords(sure: FinanceSureAnswer, w: Pick<PaymentWords, '
         period: period(sure.period),
       });
     case 'for_accountant':
-      return w.t(
-        sure.tax === 'payroll_tax' ? 'fin.pr.sure.payrollTaxAccountant' : 'fin.pr.sure.dividendAccountant',
-        {
-          period: period(sure.period),
-        },
-      );
+      return w.t(`fin.pr.sure.${SUSPENSE_SURE_KEY[sure.tax]}Accountant`, { period: period(sure.period) });
     case 'decide_later':
       // Never booked by itself (it waits for the owner); its button's words if one ever is listed.
-      return w.t(`fin.sure.${sure.tax === 'payroll_tax' ? 'payrollTax' : 'dividend'}.decide_later`, {
-        period: period(sure.period),
-      });
+      return w.t(`fin.sure.${SUSPENSE_SURE_KEY[sure.tax]}.decide_later`, { period: period(sure.period) });
+    case 'own_transfer':
+      return w.t('fin.pr.sure.ownTransfer');
   }
 }

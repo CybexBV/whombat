@@ -710,6 +710,20 @@ describe('the phone’s Finance questions', () => {
     expect(sureAnswerBody(payroll)).toEqual({ answer: 'for_accountant', expectedDraft: null });
   });
 
+  it('names a salary for the accountant by its month, and an own transfer by the menu’s words', () => {
+    const salary = { answer: 'for_accountant', tax: 'net_salary', period: '2026-06' } as const;
+    const en = sureAnswerLabel(salary, 'en');
+    expect(en).toContain('Net salary');
+    expect(en).toContain('2026');
+    expect(en).not.toBe(sureAnswerLabel({ ...salary, answer: 'decide_later' }, 'en'));
+    expect(sureAnswerLabel(salary, 'nl')).toContain('Nettoloon');
+    expect(sureAnswerLabel({ answer: 'own_transfer' }, 'en')).toBe('Between my own accounts');
+    expect(sureAnswerBody({ answer: 'own_transfer' })).toEqual({
+      answer: 'own_transfer',
+      expectedDraft: null,
+    });
+  });
+
   it('offers the same answer for the rest, with No sending nothing', () => {
     const way = sameWayCard({
       bankLineId: 'fbn_x',

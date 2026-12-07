@@ -94,6 +94,13 @@ describe('the sure answer on To do’s bank row', () => {
     const payroll = kinds({ answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' });
     expect(payroll[0]).toBe('sure_answer');
     expect(payroll).not.toContain('suspense_answer');
+    // And a salary where no payroll runs in Whombat; an own transfer keeps it beside.
+    expect(kinds({ answer: 'for_accountant', tax: 'net_salary', period: '2026-06' })).not.toContain(
+      'suspense_answer',
+    );
+    const own = kinds({ answer: 'own_transfer' });
+    expect(own[0]).toBe('sure_answer');
+    expect(own).toContain('suspense_answer');
   });
 
   it('names the tax and its own period in short', () => {
@@ -121,6 +128,13 @@ describe('the sure answer on To do’s bank row', () => {
     expect(sureAnswerLabel({ answer: 'decide_later', tax: 'payroll_tax', period: '2026-P03' }, words)).toBe(
       'fin.sure.payrollTax.decide_later|fin.sure.fourWeeks|3',
     );
+    expect(sureAnswerLabel({ answer: 'for_accountant', tax: 'net_salary', period: '2026-06' }, words)).toBe(
+      'fin.sure.netSalary.for_accountant|m06 2026',
+    );
+    expect(sureAnswerLabel({ answer: 'decide_later', tax: 'net_salary', period: '2026-06' }, words)).toBe(
+      'fin.sure.netSalary.decide_later|m06 2026',
+    );
+    expect(sureAnswerLabel({ answer: 'own_transfer' }, words)).toBe('fin.ans.own_transfer|');
   });
 });
 

@@ -1996,7 +1996,8 @@ last ended period's VAT 5g, taken from `finance_reference_vat` when present else
 on the cash scheme, or a payroll liability room matches — VAT 5g match within €1, where cash-scheme businesses match
 only the accountant's 5g, payroll-liability balance match, BV vs eenmanszaak vs other), returning period choices, current-account
 balance preview, payroll room (offered only when a posted non-reversed, non-opening entry credited a payroll liability
-in the last 13 months), and role/missing-role status. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
+in the last 13 months), and role/missing-role status; a party that reads as the business's own account outside Finance
+(the sure answer's reading, below) puts `own_transfer` first. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
 `own_transfer`, `FINANCE_ANSWERS_MINOR` 40 for BV/shared answers, and `FINANCE_EENMANSZAAK_MINOR` 43 for
 `money_to_you` / `money_from_you`) builds a VAT-`none` draft on a `new` line in the books' currency, in an open month,
 on or after the first day: `own_transfer` (bank ↔ `transit`, never on `other_business_account`), `vat` (bank ↔
@@ -2016,14 +2017,23 @@ make the answer sure and its business can draft it now: `vat` from the tax offic
 business's own that ended before the payment) or, on money in, a refund's text (“TERUGGAAF … OB.2EKWART26”, one
 quarter), each with `refund`; `payroll` with `payroll_tax` from its reference (its month counts once it has started by
 the payment day, as a small business pays the month's payroll tax with its salaries) or `net_salary` from a salary word
-and one month in the text (money out, not a provider's payment), only after a payroll run and while that part can be
-tapped; `vpb` for a BV with a calendar year; and, for a BV, dividend tax from its return number (RSIN, `DIB`, the year
+that isn't a word of the party's own name (“Van Loon”) and one month in the text (money out, not a provider's payment),
+only where a payroll run in Whombat in the 13 months before and while that part can be tapped; `vpb` for a BV with a calendar year; and, for a BV, dividend tax from its return number (RSIN, `DIB`, the year
 and month; on either dividend tax account or in the tax office's name) as `for_accountant` or `decide_later` with the
 tax and month, drafted as “Dividend tax · 2026-05”. Payroll tax the payroll answer can't take (no run in Whombat covers
 it) is, from `FINANCE_PAYROLL_TAX_SURE_MINOR` 115, the same suspense answer with `tax: 'payroll_tax'` and its period,
 drafted as “Payroll tax · 2026-06” (core's `suspenseTaxDescription`, never the reference); below that minor such a line
-gets no sure answer. Income tax and Zvw are only pre-picked. A tax's sure answer (all but `decide_later` and a net
-salary) Whombat books by itself (“What Whombat books by itself among tax payments”, below); the rest, and one Whombat
+gets no sure answer. A salary where no payroll runs in Whombat (no run in the 13 months before, `hasRecentPayroll`:
+the accountant runs the payroll) is, from `FINANCE_SALARY_TRANSFER_SURE_MINOR` 118, the same suspense answer with
+`tax: 'net_salary'` and its month, drafted as “Net salary · 2026-06”. Money between the business and an account of its
+own outside Finance (an investment or savings account the books don't hold) is, from 118 too, `own_transfer` while an
+open `transit` account is set (core's `readOwnAccountOutside`): the party's name is the business's own (its name or
+legal name, `normalizeName`) with a legal form, the same as its legal name's, or, without an account number, a bank's
+savings or investment product (“Zakelijke Oranje Spaarrekening”, `isSavingsProductName`); never for an eenmanszaak
+(its owner's private savings read the same), nor on another business's account on the box, the tax office's or a
+provider's, and an account of the business's own in Finance stays the own-account rule's. Below 118 such lines get no
+sure answer. Income tax and Zvw are only pre-picked. A sure answer other than `decide_later` and a salary a payroll run
+pays Whombat books by itself (“What Whombat books by itself on a sure answer”, below); the rest, and one Whombat
 left, wait for the owner's press, which sends `finance.bankAnswer` with the body the reading fills in. **The same way
 for the rest:**
 `finance.bankAnswer`'s own command (`booking/same-way.ts`, `withSameWayOffer`) adds `sameWay` to its reply when other
@@ -2078,8 +2088,9 @@ as the owner's answer alone would be (`madeBy: rule`, `origin.rule`) and approve
 in a savepoint (`ctx.attempt`). A refusal leaves it, or its draft, to the owner, and matching and the others go on. The rule counts its uses and its last use;
 its largest payment stays the one the owner answered, whatever it books. `finance.bankRules` lists the rules and `finance.bankRuleStop` stops one; nothing it booked changes.
 `finance.bankRuleBooked` lists what the rules booked, from minor 112 the payments Whombat paired by itself (each
-with `paired` and its invoice's number instead of a rule and answer), and from minor 116 the tax payments it booked on
-their sure answer (each with `sure` and `answer`, no rule), newest first, 200 a page (`cursor`, `nextCursor`,
+with `paired` and its invoice's number instead of a rule and answer), and from minor 116 the payments it booked on
+their sure answer (each with `sure` and `answer`, no rule; a salary's or an own transfer's `sure` from minor 118, its
+`answer` before), newest first, 200 a page (`cursor`, `nextCursor`,
 by booking moment and proposal id), since `since` when given and else every booking however long ago, each with whether
 it can still be undone, and To do's first page carries `ruleBooked` (how
 many in the last 30 days still stand, counted in the database whatever their number, from which day, and from minor
@@ -2972,23 +2983,27 @@ draft the owner took back or rejected (`answeredBefore`) is never paired by itse
 press. What it booked shows with what the rules booked (`finance.bankRuleBooked`, `ruleBooked.paired`) and is undone
 the same way (`finance.bankRuleUndo`). An app below 112 reads none of it there, and reads the origin as `pays_item`.
 
-**What Whombat books by itself among tax payments** (`booking/sure-taxes.ts`, core's `booksByItself`, from
-`FINANCE_SURE_TAXES_MINOR`, 116, on the apps' side). A waiting payment to or from the tax office (its accounts or its
-name) whose sure answer (`sureAnswerOf`, “Quick answers”) is a tax's is answered and booked without the press, exactly as
-the press and *Book* would: `applyBankLineAnswer` with `sureAnswerBody`, then `approveDraft` with *Book all*'s checks, in
+**What Whombat books by itself on a sure answer** (`booking/sure-taxes.ts`, core's `booksByItself`, from
+`FINANCE_SURE_TAXES_MINOR`, 116, on the apps' side; salaries and own transfers from
+`FINANCE_SALARY_TRANSFER_SURE_MINOR`, 118). A waiting payment whose sure answer (`sureAnswerOf`, “Quick answers”)
+Whombat may give alone is answered and booked without the press, exactly as the press and *Book* would: `applyBankLineAnswer` with `sureAnswerBody`, then `approveDraft` with *Book all*'s checks, in
 one savepoint, so a check that refuses (a VAT payment that differs from its return, `vat_amount_differs`) leaves the
-payment in To do with its one press. Booked: `vat` paid or refunded, `vpb`, `payroll` with `payroll_tax`, and
-`for_accountant` with dividend or payroll tax; the draft's words are the press's (“VAT · 2026-Q3”, “Payroll tax ·
-2026-06”, never the reference), made by `rule` with origin `{ kind: 'answer', …, bookedBy: 'whombat' }`. Not booked:
-`decide_later`, a net salary, payroll tax for the accountant in a business with a payroll run in Whombat in the 13
-months before (`hasRecentPayroll`: this month's run may still come), a payment answered before (`answeredBefore`), one a
-document or open invoice fits or a receipt or invoice may be paid by (`answerFacts`, `claimedLines`), a closed month or
-a day before the books. It runs after the sure pairs and before the owner's rules in `finance_match_bank_lines`
+payment in To do with its one press. Booked: `vat` paid or refunded, `vpb`, `payroll` with `payroll_tax`,
+`for_accountant` with dividend tax, payroll tax or a net salary, and `own_transfer` (bank ↔ `transit`); the draft's
+words are the press's (“VAT · 2026-Q3”, “Payroll tax · 2026-06”, “Net salary · 2026-06”, never the reference), made by
+`rule` with origin `{ kind: 'answer', …, bookedBy: 'whombat' }`. Not booked: `decide_later`, a salary a payroll run
+pays (`payroll` with `net_salary`), payroll tax or a net salary for the accountant in a business with a payroll run in
+Whombat in the 13 months before (`hasRecentPayroll`: this month's run may still come), a net salary to a party that
+sends the business purchase invoices (`invoiceSendersOf`: its words may be its name's), a payment answered before
+(`answeredBefore`), one a document or open invoice fits or a receipt or invoice may be paid by (`answerFacts`,
+`claimedLines`), a closed month or a day before the books. The database hands it only the lines that may be sure (the
+tax office's accounts or name, money out with a salary word, a party whose name holds the business's name or legal
+name, a savings product without an account; `maySureSql`), and core's reading decides. It runs after the sure pairs and before the owner's rules in `finance_match_bank_lines`
 (`bookSureTaxes`), and with the pairs in `finance_book_sure` in the hourly catch-up and at the server's start. What it
 booked shows with the rest in `finance.bankRuleBooked` (`sure`: the answer with its period, read back by core's
 `sureAnswerOfBooking` from the origin and the payment's words; `answer`), counted in `ruleBooked.sure`, and is undone by
 `finance.bankRuleUndo` (“Taken back: booked by Whombat”). An app below 116 reads none of it there, and reads the origin
-without `bookedBy`.
+without `bookedBy`; one below 118 reads a salary's or an own transfer's booking without `sure`.
 
 From `FINANCE_BUSINESS_GROUPS_MINOR` (91), the first page of everything (no business, or only what waits for one) or
 of only “Which business?” questions also carries `businessGroups`, the questions one answer can settle (Dossiers,
@@ -3698,6 +3713,8 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
   it by kind as counts with a few samples: ready to book, payments asking what they were for grouped by who was paid
   (card payments by the shop their words name) with every payment's id, suppliers waiting for one choice with the
   suggested one (`ownBooks` on a business whose owner keeps the books, where `for_accountant` is “decide later”),
+  each payment group with the answer its words make sure of (`sure`: the answer, and what it is for a payroll part,
+  the accountant or an own transfer, `for_accountant: net salary`, `own_transfer: own account`),
   “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns.
 - `finance_propose_answers` puts many answers on one card. It carries only these: a waiting payment's quick answer
   (`finance.bankAnswer`'s answers, a cost with *receipt lost* or *no receipt for this* in its category included), a
@@ -3708,7 +3725,10 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
   waits now (`readyAnswers`) and turns each proposal into the owner command's own input, with its draft, version or
   open amount as To do shows it and what the box read about the item (party, day, amount). An answer To do doesn't
   offer, an item that no longer waits, one proposed twice or a payment something may be paired with now (`pairedFirst`,
-  `document_fits`) refuses the whole call with `not_ready`, naming each one and why, and no card is made. So does a call
+  `document_fits`) refuses the whole call with `not_ready`, naming each one and why, and no card is made. The payroll
+  answer says why it can't be used and what to give instead: no payroll runs in Whombat (`payroll_no_run`, the
+  accountant's: `for_accountant`), or no run covers it yet or it is more than the run left (`payroll_run_first`,
+  `payroll_more_than_run`: the owner books that month's run first). So does a call
   with more answers than one card shows in full (`answersShownInFull`): it says how many, from the first, fit
   (`fits`), and the assistant puts those on this card and the rest on a next one after the owner's yes.
 - `finance_add_document` takes a file the owner sent in this turn's own Chat (the same check as reading it): a photo,
@@ -4054,7 +4074,8 @@ one says since when), with *See what Whombat booked by itself*, shown whenever t
 paired or booked a payment by itself (the first page of `finance.bankRuleBooked`, the list's own read), opening the list
 with *Undo*: a pair's row says “Paired with invoice {number}”, a tax payment's what it was booked as
 (`sureBookedWords`: “VAT refund for Q3 2026”, “Corporate tax 2026”, “Payroll tax for June 2026 · for your
-accountant”, “Dividend tax for May 2026 · for your accountant”), and To do's quiet line says “Whombat booked {n}
+accountant”, “Dividend tax for May 2026 · for your accountant”, from minor 118 “Net salary for June 2026 · for your
+accountant” and “Between your own accounts”), and To do's quiet line says “Whombat booked {n}
 payments by itself” when any is a pair or a tax payment. A business's accounts row names
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
@@ -4237,9 +4258,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
   From minor 100 a bank row's `sureAnswer` is its main button, named by its tax and short period (“VAT · Q2 2026”,
   “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* under ⋯ (a dividend tax answer for the
-  accountant, and from minor 115 payroll tax no payroll run covers, “Payroll tax for Jun 2026 · for my accountant to
-  book” or “… · decide later”, takes the plain *To sort out with my accountant*'s place and wraps its words inside the
-  action column with ⋯ beside it; the phone's card names it the same), and an answer from the row or from *Quick answer…* that comes
+  accountant, from minor 115 payroll tax no payroll run covers, “Payroll tax for Jun 2026 · for my accountant to
+  book” or “… · decide later”, and from minor 118 a salary where no payroll runs in Whombat, “Net salary for Jun 2026 ·
+  for my accountant to book” or “… · decide later”, takes the plain *To sort out with my accountant*'s place and wraps its words inside the
+  action column with ⋯ beside it; the phone's card names it the same; an own transfer's is *Between my own
+  accounts*), and an answer from the row or from *Quick answer…* that comes
   back with `sameWay` asks in the row's place “Answer the other 4 from {party} the same way?” with *Yes, all 4* and *No*
   (`SameWayOffer.tsx`): *Yes* sends the offer back once to `finance.bankAnswerSame`, asks again with the box's `next`
   offer, and when some couldn't be answered says how many and why (the first refusal's words) until *Close*.
