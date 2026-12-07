@@ -238,6 +238,35 @@ describe('orderBankAnswers', () => {
       }
     }
   });
+
+  it('asks money out to a company as a cost first, the rest in their order after', () => {
+    const today = orderBankAnswers({ ...base, costAnswers: true });
+    const company = orderBankAnswers({ ...base, costAnswers: true, party: 'company' });
+    expect(company.slice(0, 2)).toEqual(['receipt_lost', 'no_receipt_kind']);
+    expect(company.slice(2)).toEqual(today.filter((a) => a !== 'receipt_lost' && a !== 'no_receipt_kind'));
+    // An exact match on this very payment still comes first; the tax office and money in keep their order.
+    expect(orderBankAnswers({ ...base, costAnswers: true, party: 'company', vat5gMatched: true })[0]).toBe(
+      'vat',
+    );
+    expect(orderBankAnswers({ ...base, costAnswers: true, party: 'company', isTaxOffice: true })).toEqual(
+      orderBankAnswers({ ...base, costAnswers: true, isTaxOffice: true }),
+    );
+    expect(orderBankAnswers({ ...base, costAnswers: true, party: 'company', amount: 50_000 })).toEqual(
+      orderBankAnswers({ ...base, costAnswers: true, amount: 50_000 }),
+    );
+    // Without the cost answers nothing moves.
+    expect(orderBankAnswers({ ...base, party: 'company' })).toEqual(orderBankAnswers(base));
+  });
+
+  it('asks money out to what is usually private as the owner’s own money first', () => {
+    expect(orderBankAnswers({ ...base, costAnswers: true, party: 'private' })[0]).toBe('current_account');
+    expect(
+      orderBankAnswers({ ...base, formKind: 'eenmanszaak', costAnswers: true, party: 'private' })[0],
+    ).toBe('money_to_you');
+    expect(orderBankAnswers({ ...base, costAnswers: true, party: null })).toEqual(
+      orderBankAnswers({ ...base, costAnswers: true }),
+    );
+  });
 });
 
 describe('period pickers', () => {

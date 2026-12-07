@@ -27,6 +27,7 @@ export * from './money-picture.js';
 export * from './overview.js';
 export * from './pairs.js';
 export * from './payment-pairs.js';
+export * from './payment-party.js';
 export * from './payment-rules.js';
 export * from './periods.js';
 export * from './question-entries.js';
