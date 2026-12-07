@@ -106,6 +106,7 @@ export const EN_FINANCE_START = {
   // Step 4 for an owner who keeps the official books: their own starting figures, no accountant to write to
   'fin.start.s4.titleOwn': 'Your starting figures',
   'fin.start.s4.lineOwn': 'Import your starting figures as of {day} so Whombat counts on from there.',
+  'fin.start.s4.lineOwnGeneric': 'Import your starting figures so Whombat counts on from there.',
   'fin.start.s4.laterLineOwn': 'Left open for later — you can import them any time.',
   'fin.start.s4.ownYearStart':
     'Take them from the program you kept your books in so far: its export (auditfile) for {year} that opens on {day}.',

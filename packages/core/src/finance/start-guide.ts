@@ -8,6 +8,7 @@
  */
 import type { FinanceDate, PeriodKey, VatFiling } from '../domain/finance.js';
 import { addDays, isCalendarDate, periodRange } from './periods.js';
+import { isNoVatReturns } from './vat-nl.js';
 
 /** The four steps of Finance's guided start, in order. */
 export const GUIDED_START_STEPS = ['business', 'mail', 'bank', 'accountant'] as const;
@@ -140,6 +141,8 @@ export interface AccountantEmailSpec {
   earlierPeriods: { first: PeriodKey; last: PeriodKey; count: number } | null;
   /** True when the owner left VAT filing to ask the accountant. */
   askVatFiling: boolean;
+  /** False under KOR or wholly exempt: there are no VAT returns to ask for. */
+  filesVatReturns: boolean;
 }
 
 /** Builds the structured facts for the ready-to-copy email to the accountant. */
@@ -161,5 +164,6 @@ export function accountantEmailSpec(input: {
     isYearStart: isFiscalYearStart(input.startDate, input.fiscalYearStartMonth ?? 1),
     earlierPeriods: first && last ? { first, last, count: uniquePeriods.length } : null,
     askVatFiling: input.vatFiling === null,
+    filesVatReturns: !isNoVatReturns(input.vatFiling),
   };
 }

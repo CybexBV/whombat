@@ -112,6 +112,7 @@ export const NL_FINANCE_START = {
   // Stap 4 als je de officiële boeken zelf bijhoudt: je eigen beginstand, geen accountant om te mailen
   'fin.start.s4.titleOwn': 'Je beginstand',
   'fin.start.s4.lineOwn': 'Importeer je beginstand per {day}, zodat Whombat vanaf daar verder telt.',
+  'fin.start.s4.lineOwnGeneric': 'Importeer je beginstand, zodat Whombat vanaf daar verder telt.',
   'fin.start.s4.laterLineOwn': 'Opengelaten voor later — je kunt hem altijd nog importeren.',
   'fin.start.s4.ownYearStart':
     'Haal hem uit het programma waarin je je boeken tot nu toe bijhield: de export (auditfile) over {year} die opent op {day}.',

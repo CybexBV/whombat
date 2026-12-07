@@ -261,10 +261,11 @@ export function createFinanceFixtures(
     kind === 'seeded' && (options.paymentRules ?? financePaymentRulesSeeded()),
     startedAt,
   );
+  // Who files before the dates: a business that files itself has no handover date unless someone enters one.
+  applyReadyCountsFiler(world);
   const deadlines = createFixtureDeadlines(world, startedAt);
   const links = seedBankLinks(world, startedAt, kind === 'seeded');
   applyFixtureStartMode(world, links);
-  applyReadyCountsFiler(world);
   const suppliers = seedSupplierCards(world.accounts, kind === 'seeded');
   // First guesses and answers for many at once, behind their own switch.
   const guesses =

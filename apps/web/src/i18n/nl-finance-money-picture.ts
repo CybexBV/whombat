@@ -166,6 +166,10 @@ export const NL_FINANCE_MONEY_PICTURE = {
     one: 'Btw van {n} boeking is een inschatting voor je accountant om te controleren',
     other: 'Btw van {n} boekingen is een inschatting voor je accountant om te controleren',
   },
+  'fin.ready.vatGuessesOwn': {
+    one: 'Btw van {n} boeking is een inschatting die je zelf controleert',
+    other: 'Btw van {n} boekingen is een inschatting die je zelf controleert',
+  },
   'fin.ready.downloadPackage': 'Pakket downloaden',
   'fin.ready.downloadPackagePeriod': 'Pakket ({period})',
   'fin.ready.openTodo': 'Open Te doen',

@@ -87,6 +87,14 @@
     flex-basis: 100%;
   }
 
+  .dotSep {
+    display: none;
+  }
+
+  .dotPart {
+    display: block;
+  }
+
   .whyToggle {
     min-height: 44px;
   }

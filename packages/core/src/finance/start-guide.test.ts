@@ -152,6 +152,7 @@ describe('accountant email spec', () => {
       isYearStart: true,
       earlierPeriods: { first: '2026-Q1', last: '2026-Q3', count: 3 },
       askVatFiling: false,
+      filesVatReturns: true,
     });
 
     expect(
@@ -167,6 +168,20 @@ describe('accountant email spec', () => {
       isYearStart: false,
       earlierPeriods: null,
       askVatFiling: true,
+      filesVatReturns: true,
     });
+  });
+
+  it('knows a business under KOR or wholly exempt files no VAT returns to ask about', () => {
+    for (const vatFiling of ['kor', 'exempt'] as const) {
+      expect(
+        accountantEmailSpec({ businessName: 'Studio Bakker', startDate: '2026-01-01', vatFiling })
+          .filesVatReturns,
+      ).toBe(false);
+    }
+    // An older box that doesn't say: asked, as before.
+    expect(
+      accountantEmailSpec({ businessName: 'Studio Bakker', startDate: '2026-01-01' }).filesVatReturns,
+    ).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Fixture mode's partial bank coverage for the money picture, behind the switch `whombat:fixture-finance-money-coverage`:
  * `business` takes Example Trading's statements away (several businesses, statements for only one of them), `accounts`
- * gives it a second account without statements whose balance comes from the books.
+ * gives it a second account without statements whose balance comes from the books, `none` takes its bank accounts away.
  */
 import type { FinanceBusinessFigures } from '@whombat/core';
 import { TRADE } from './financeFixtureWorld';
@@ -23,6 +23,7 @@ export function coverageBank(
 ): FinanceBusinessFigures['bank'] {
   if (administrationId !== TRADE || !bank) return bank;
   const mode = coverage();
+  if (mode === 'none') return null;
   if (mode === 'business') {
     return {
       amount: 0,

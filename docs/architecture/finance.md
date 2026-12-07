@@ -3988,12 +3988,14 @@ books on the next day, defaulting to 1 January when unknown), folding extra tax 
 offering *I’ll ask my accountant* on VAT while the accountant keeps the books (which puts the VAT question in the
 accountant email; choosing *Me* takes it away and goes back to filing returns), the VAT choices pressed the way the
 form's other choices are, showing Dutch CAMT.053 bank download guides and a copyable accountant email for starting
-figures opening on the start date, with *Import* on the export (auditfile) when the books start on the fiscal year's
+figures opening on the start date (and the VAT returns already filed since then, unless the business files none
+under the KOR or wholly exempt, `filesVatReturns`), with *Import* on the export (auditfile) when the books start on the fiscal year's
 first day and, when they start later in the year, the email asking only for the starting figures as a CSV and the
 button (*Import your starting figures*) on the starting figures CSV (`openingImportKind`; To do's opening-balance row
 does the same). A business whose official
 books the owner keeps (*Me*, `officialFiler: whombat`) gets *Your starting figures* as step 4, from the program the
-books were kept in so far, and no accountant email (in To do's setup rows neither). The steps read To do's setup facts
+books were kept in so far, and no accountant email (in To do's setup rows neither); before the first business is saved,
+step 4's folded header follows step 1's choice. The steps read To do's setup facts
 of every business themselves (`useGuidedStart`, not the header's business), and show only once those are in. The end
 card says how many things already wait in To do, else how many documents Whombat is still reading (`counts.reading`
 only), else that it is ready for the first invoices. The picker offers all businesses together except on
@@ -4018,13 +4020,16 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   all businesses in the primary currency or the chosen business; *Yours to spend* counts only statements' balances, never
   `fromBooks`, and adds up each business whose bank balance is known less its own *Keep aside* and bills due soon, naming
   beside the figure the businesses left out (`notCounted`) and the accounts without statements (`accountsNotCounted`)
-  with *Add statements*; *Why?* unfolds the arithmetic of what the figure counts and says why each business is left out;
+  with *Add statements* where an account lacks statements (none for a business without a bank account or with only
+  foreign ones; none having an account in the currency, it says “No euro balance” with the foreign balances, as one
+  business does); *Why?* unfolds the arithmetic of what the figure counts and describes only the businesses in it
+  (`spendableFrom`: their VAT to claim back, bills due later and caveats), saying of each business left out only why;
   an old balance, past 7 days, puts its day right beside the figure, rounded down to whole euros; rough tax estimate
   labels and *Coming in* opening Open invoices); then a card per business (only the one
   chosen in the header) headed by *Complete up to `{day}`* (or a one-line blocker) and four clean one-line tiles from
-  `finance.overview` (moving long small-print caveats behind card *Why?*): in the bank (the latest statements' balances,
-  naming the books' part (“€5,000 from the books”) when an account no statement covers adds one, also under a
-  difference nobody explained, or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
+  `finance.overview` (moving long small-print caveats behind card *Why?*, which repeats nothing a tile says): in the bank
+  (the latest statements' balances, naming the books' part (“€5,000 from the books”) when an account no statement
+  covers adds one, also under a difference nobody explained, or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
   yet · Import” when none has one), the result this fiscal year beside last year's, this period's VAT to pay or
   claim back with its due day and lines to decide (not for books outside euros; at minor 61+
   `kor` and `exempt` periods show the VAT tile with `scheme`, replacing the due date with a KOR/exempt or incidental
@@ -4047,9 +4052,12 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   *Keep aside*; its title, and its VAT lines to decide and VAT guesses, open the period's VAT return. Its payments line
   names the payments set aside on suspense (“wait for your accountant”, or, as a warning that holds *Ready* up, “wait
   until you decide” where no accountant files) instead of “Every payment explained”, with *See them* opening the
-  period's accountant's list, and a line names the documents still asking “Which business?” with *Open To do* on them,
-  in place of “No documents waiting” when none of the business's own wait. The strip's blocker follows *Not complete
-  yet* after a “·”, on a line of its own at phone width. From
+  period's accountant's list on the period's own days, and a line names the documents still asking “Which business?”
+  with *Open To do* on them, in place of “No documents waiting” when none of the business's own wait. Where the owner
+  files from these books, the checklist leaves out the comparison with an accountant's figures while none were imported
+  and none differ, and its VAT guesses are for the owner to check. The strip's blocker follows *Not complete yet* after a
+  “·”, and the VAT tile's lines to decide and the next date's day follow theirs: each on a line of its own, without the
+  dot, at phone width. From
   `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
   closed month and who files. Below the cards is
@@ -4384,8 +4392,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   settlement preview folded behind *Accounting details*, and threshold cards shown only from 70 % of a limit, once
   crossed, or while active/flagged, their rows putting figures and controls under the text at phone width), *Open
   invoices* (*Money coming in* and *Bills to pay*),
-  and *For your accountant* (sub-views: *Accountant’s list* via `AccountantReport.tsx` with its year-end checklists
-  above it and, from minor 108, a notice counting the bookings whose VAT is a guess and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has
+  and *For your accountant* (sub-views: *Accountant’s list* via `AccountantReport.tsx`, over a VAT period's own days
+  (`listRange`, also across a fiscal year's first day; a year is the fiscal year), a payment waiting on suspense opening
+  its booking in *All bookings*, with its year-end checklists above it once To do asks for them and below it while
+  their year still runs, and, from minor 108, a notice counting the bookings whose VAT is a guess and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has
   EU B2B sales or ICP settings; every legacy `?report=` address keeps working). Under *Accountant’s list*,
   `YearEnd.tsx` renders one card per fiscal year, which from minor 97 says while the year
   runs that the owner can fill it in now and the day To do asks for it (`yearEndAsksOn`), with the form's questions as yes/no and

@@ -237,6 +237,11 @@ export interface MoneySpendableFrom {
   taxEstimateTotal: number;
   billsDueSoon: number;
   billsDueSoonExact: boolean;
+  /** Those businesses' VAT to claim back and bills due later, never part of the sum but said beside it. */
+  vatRefund: number;
+  billsLater: number;
+  /** Those businesses' caveats, and why each business left out isn't in the sum. */
+  caveats: MoneyCaveat[];
 }
 
 export interface CombinedMoneyPicture {
@@ -255,7 +260,10 @@ export interface CombinedMoneyPicture {
   notCounted: BusinessMoneyPicture[];
   /** Bank accounts without statements in the businesses that are counted: their money isn't in `bankAmount`. */
   accountsNotCounted: number;
-  /** True when every business in the primary currency lacks base-currency statements because it holds only foreign accounts. */
+  /**
+   * True when no business in the primary currency has a bank account in it and at least one holds only foreign ones (the
+   * others none): there is no balance in it, and no statements to ask for.
+   */
   foreignOnly: boolean;
   /** True when no business in the primary currency has a bank account at all. */
   noBankAccounts: boolean;
@@ -428,6 +436,13 @@ function mergeForeignBalances(list: readonly FinanceForeignBankBalance[]): Finan
   return [...byCur.values()].sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
+/** The caveats that say why a business's bank balance isn't known, and so why it is left out of *Yours to spend*. */
+const LEFT_OUT_CAVEATS: ReadonlySet<MoneyCaveat['kind']> = new Set([
+  'no_statements',
+  'no_bank',
+  'foreign_only',
+]);
+
 /**
  * Combines one or more businesses into the single money row shown above Overview's cards. Different base currencies
  * are never summed together: the primary currency (EUR when present, else the first) is summed and businesses in
@@ -454,7 +469,10 @@ export function combinedMoneyPicture(pictures: readonly BusinessMoneyPicture[]):
     null,
   );
   const bankStale = businesses.some((b) => b.bankStale);
-  const foreignOnly = businesses.length > 0 && businesses.every((b) => b.bankStatus === 'foreign_only');
+  // No business has an account in the currency, and some hold foreign ones: there's no balance to add statements for.
+  const foreignOnly =
+    businesses.some((b) => b.bankStatus === 'foreign_only') &&
+    businesses.every((b) => b.bankStatus === 'foreign_only' || b.bankStatus === 'no_bank');
   const noBankAccounts = businesses.length > 0 && businesses.every((b) => b.bankStatus === 'no_bank');
   const otherCurrencies = mergeForeignBalances(businesses.flatMap((b) => b.otherCurrencies));
 
@@ -477,6 +495,12 @@ export function combinedMoneyPicture(pictures: readonly BusinessMoneyPicture[]):
     taxEstimateTotal: knownBank.reduce((sum, b) => sum + (b.taxEstimate?.amount ?? 0), 0),
     billsDueSoon: knownBank.reduce((sum, b) => sum + b.billsDueSoon, 0),
     billsDueSoonExact: knownBank.every((b) => b.billsDueSoonExact),
+    vatRefund: knownBank.reduce((sum, b) => sum + b.vatRefund, 0),
+    billsLater: knownBank.reduce((sum, b) => sum + b.billsLater, 0),
+    // A business left out is described only by why it is left out: its refund, bills and waits aren't in the sum.
+    caveats: businesses.flatMap((b) =>
+      b.bankAmount !== null ? b.caveats : b.caveats.filter((c) => LEFT_OUT_CAVEATS.has(c.kind)),
+    ),
   };
   const spendable =
     bankAmount === null

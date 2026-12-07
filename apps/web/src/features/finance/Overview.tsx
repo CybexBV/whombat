@@ -198,6 +198,18 @@ function BusinessHead({
   );
 }
 
+/**
+ * The dot between two parts of a line. A phone drops it and starts the next part on a line of its own, so a wrapped
+ * line never starts with a dot.
+ */
+function DotSep() {
+  return (
+    <span className={extraCss.dotSep} aria-hidden="true">
+      {' · '}
+    </span>
+  );
+}
+
 /** Whole euros (or whole units of the books' currency) from cents, as the tiles show them. */
 function whole(cents: number, currency: string, fmt: FinanceFormat): string {
   const units = Math.round(cents / 100);
@@ -244,12 +256,17 @@ function FiguresCard({
   const cardWhyItems: { key: string; node: ReactNode; warn?: boolean }[] = [];
   if (figures) {
     const bank = figures.bank;
-    if (bank && bank.accounts > 0 && bank.unexplained && (bank.withoutStatements ?? 0) > 0) {
+    // Beside a difference the tile says the books' part itself; without one, Why? names the accounts it leaves out.
+    if (
+      bank &&
+      bank.accounts > 0 &&
+      bank.unexplained &&
+      !bank.fromBooks &&
+      (bank.withoutStatements ?? 0) > 0
+    ) {
       cardWhyItems.push({
         key: 'bank-without',
-        node: bank.fromBooks
-          ? t('fin.mp.fromBooksPart', { amount: fmt.money(bank.fromBooks, figures.currency) })
-          : fmt.tp('fin.fig.withoutStatements', bank.withoutStatements ?? 0),
+        node: fmt.tp('fin.fig.withoutStatements', bank.withoutStatements ?? 0),
       });
     }
     if (bank && bank.accounts > 0 && bank.otherCurrencies && bank.otherCurrencies.length > 0) {
@@ -392,7 +409,15 @@ function FiguresCard({
                           })
                         : t(regular < 0 ? 'fin.fig.toClaimNoDue' : 'fin.fig.toPayNoDue')}
                 {figures.vat.toReview > 0 ? (
-                  <span className={fin.tileWarn}> · {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}</span>
+                  <>
+                    <DotSep />
+                    <span
+                      className={cx(fin.tileWarn, extraCss.dotPart)}
+                      data-overview-vat-decide={figures.vat.toReview}
+                    >
+                      {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}
+                    </span>
+                  </>
                 ) : null}
               </span>
               {deductsOnNoReturnsDays ? (
@@ -521,14 +546,18 @@ function FiguresCard({
                   admin?.fiscalYearStartMonth ?? 1,
                   fmt.period,
                 ),
-                day: fmt.dayShort(figures.nextDeadline.dueDate),
               })}
-              {figures.nextDeadline.weekend && figures.nextDeadline.kind === 'vat'
-                ? ` (${t('fin.dl.ovWeekend')})`
-                : ''}
-              {figures.nextDeadline.kind !== 'handover'
-                ? ` · ${t(`fin.filer.${figures.nextDeadline.filer}`)}`
-                : ''}
+              <DotSep />
+              <span className={extraCss.dotPart} data-overview-deadline-day={figures.nextDeadline.dueDate}>
+                {fmt.dayShort(figures.nextDeadline.dueDate)}
+                {figures.nextDeadline.weekend && figures.nextDeadline.kind === 'vat'
+                  ? ` (${t('fin.dl.ovWeekend')})`
+                  : ''}
+                {/* A no-break space keeps the dot at the end of a line, never at the start of the next. */}
+                {figures.nextDeadline.kind !== 'handover'
+                  ? `\u00a0· ${t(`fin.filer.${figures.nextDeadline.filer}`)}`
+                  : ''}
+              </span>
             </span>
           ) : (
             <span className={deadlineCss.ovText}>{t('fin.dl.ovNone')}</span>
