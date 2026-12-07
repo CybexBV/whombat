@@ -45,8 +45,8 @@ the short list of what only they can move forward.
 - “Send me a file of that” → `upload_file`, then attach it with `post_message` or `reply_in_thread`. What is in this
   chat's Files: `list_files`, read one with `read_attachment`.
 - “Share this thread with my brother” → `share_link`. It always asks on a card first; give the link as it comes.
-  “Which links are out?” → `settings_read` `shares.list`; stop one with `shares.stop`, all with `shares.stopAll`
-  (asks).
+  “Which links are out?” → `settings_read` `shares.list` (each link's title, state and views; never its address,
+  which opens it); stop one with `shares.stop`, all with `shares.stopAll` (both ask).
 - “Keep this as a prompt” → `settings_change` `prompts.create`; change one with `prompts.save`; list them with
   `settings_read` `prompts.list`. Removing (`prompts.remove`) and bringing back the shipped ones
   (`prompts.restore`) ask first.

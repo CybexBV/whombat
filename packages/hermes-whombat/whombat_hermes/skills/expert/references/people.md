@@ -44,16 +44,14 @@ device is lost, and the person's own profile.
 
 ## What you can do for the person
 
-- “Who is on here?” → `settings_read` `members.list`.
-- “Make Sanne an admin”, “let Joost only ask”, “give Noor #family”, “remove Piet” → `settings_change`
-  `members.setRole`, `members.setAccess`, `members.setChannels`, `members.remove`. Each asks the owner on a card.
-- “Withdraw Piet's invitation” → `members.withdrawInvite`.
-- “Invite my sister” → only on the page, because the link is shown once: `settings_open` `you.people`.
+- People, invitations, roles, access and channels are changed by the owner on their own device: “who is on here?”,
+  “make Sanne an admin”, “let Joost only ask”, “give Noor #family”, “remove Piet”, “invite my sister” → say what to
+  press and `settings_open` `you.people`.
 - “Make a channel for the family” → `channels.create`. Rename it, set its topic or whether you answer everything
   with `channels.update`; who sees it and archiving ask first.
-- “Which devices are signed in?” → `endpoints.list`. Rename one: `endpoints.rename`. Sign one out:
-  `endpoints.revoke` (asks). Stop pushes only: `devices.remove` (asks).
-- “Do I have a passkey?” → `passkeys.list`. Adding or removing one is their own touch: `settings_open` `you.devices`.
+- Signed-in devices and passkeys are the person's, on their own device: “which devices are signed in?”, “sign my old
+  phone out”, “do I have a passkey?” → `settings_open` `you.devices`. Stop pushes to a device only: `devices.remove`
+  (asks).
 - Recovery kit: always theirs, on Sign-in and security: `settings_open` `you.devices`.
 - “Call me Jan”, “change my title”, “use my photo” → `me.updateProfile`, `me.setAvatar`.
 - “Dark mode”, “speak Dutch”, “my time zone is New York” → `me.getPreferences`, then `me.updatePreferences` with
@@ -78,13 +76,13 @@ device is lost, and the person's own profile.
 
 ## When something seems wrong
 
-- “Joost can't see #work” → `members.list`: is #work open to everyone, or picked, and is he switched on for it?
-  Offer `members.setChannels`.
-- “You didn't answer Joost” → his access is Talk only, or he didn't mention you. Offer `members.setAccess`.
+- “Joost can't see #work” → #work is picked and he isn't on it, or he was removed. The owner changes it in Settings →
+  People (`settings_open` `you.people`).
+- “You didn't answer Joost” → his access is Talk only, or he didn't mention you. The owner changes his access there.
 - “Why does Joost's request wait for me?” → he has Ask: every change waits for the owner's yes.
 - “The invitation doesn't work” → used, withdrawn or more than a week old. The owner makes a new one.
 - “I can't invite anyone” → 20 people already, or this Whombat needs an update first.
-- “I lost my phone” → `endpoints.list`, then offer `endpoints.revoke` for it. Lost every device → their recovery kit,
-  or the box's screen.
+- “I lost my phone” → they sign it out in Settings → Sign-in and security from another device (`settings_open`
+  `you.devices`). Lost every device → their recovery kit, or the box's screen.
 - “My passkey doesn't open this Whombat” → it isn't set up here yet: on this Whombat's own address, “Use my passkey”.
 - “The times are wrong” → `me.getPreferences`: their time zone, else this Whombat's.

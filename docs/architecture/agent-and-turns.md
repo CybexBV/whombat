@@ -117,11 +117,14 @@ Automations. Code finds it by kind
   (`check`, `looksAgain`: whether Claude and ChatGPT are ready, a connection, a plan's usage, the web search key) is a
   read: it runs at once with no card, whatever the key says. A change to what the agent may do (its keys, a
   connection tool's choice) always asks, and its card says each key's old and new choice in the person's words; the
-  keys it names are merged onto the ones it holds. A setting with a secret (`typed`: a Wi-Fi password, an API key, a
-  screen's code) posts a card instead (`settings/typed.ts`, `ask_typed_setting`): a form of just those parts, whose
-  press `guides.act` turns into the op, run once as the person with what they typed (`typedByPerson`); the values go
-  nowhere else, and the agent is woken with how it ended. An entry done by another tool (`via`: `connection_add`,
-  `vault_ask`, `start_guide`) sends the agent there. [assistant-settings.md](../decisions/assistant-settings.md)
+  keys it names are put onto the ones it holds when it runs (`settings/permission.ts`). A setting with a secret
+  (`typed`: a Wi-Fi password, an API key, a screen's code) posts a card instead (`settings/typed.ts`,
+  `ask_typed_setting`): a form of just those parts, whose press `guides.act` turns into the op, run once as the person
+  with what they typed (`typedByPerson`); the values go nowhere else, and the agent is woken with how it ended. An
+  entry done by another tool (`via`: `connection_add`, `vault_ask`, `start_guide`) sends the agent there. Ops that
+  need the person's own device (`DEVICE_ONLY_OPS`) stay theirs, a turn a member asked for gets none of these tools,
+  and a shared link's address is taken out of every answer the agent reads (`settings/redact.ts`).
+  [assistant-settings.md](../decisions/assistant-settings.md)
 - **Whombat about itself**: the `whombat:expert` skill explains how each part works and where to look when something
   didn't happen; `whombat_whats_new` reads the What's new list built into the running release
   (`update-notes/whats-new.ts`) and `notifications_status` the person's devices, what holds pushes back now and their

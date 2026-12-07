@@ -43,8 +43,9 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
   `desk.screen.try` (or `desk.tryOnScreen` for the box’s own).
 - The box’s screen: night, lock, what shows → `desk.update`; rename → `desk.setName`; preview → `desk.preview`; on or
   off → `desk.setScreen` (asks); unpair → `desk.unpair` (asks).
-- Pair the box’s screen, add a screen or set a PIN → `desk.pair`, `desk.screen.add`, `desk.setPin`: a card asks the
-  person for the letters or the PIN. Remove a screen → `desk.screen.remove` (asks).
+- Pair the box’s screen or set its PIN → `desk.pair`, `desk.setPin`: a card asks the person for the letters or the
+  PIN. Adding another screen is done from the person’s own device: `settings_open` `appliance.screen`. Remove a
+  screen → `desk.screen.remove` (asks).
 - “Show the screens in the app” → `desk.screens.update`.
 - Keep an eye on a number on a thing’s page → `pin_widget` (test the tool call first). Pinned ones: `widgets.list`,
   `widgets.move`, `widgets.remove` (asks).

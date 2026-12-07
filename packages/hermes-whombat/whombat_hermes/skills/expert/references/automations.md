@@ -53,8 +53,8 @@ talking to you; there is no editor.
 
 ## What it can’t do
 
-- Nothing from outside the box can start one: an automation’s web address doesn’t work on a Whombat
-  (`automations.webhook` is refused). Use a schedule, a mail, an event or Run now.
+- Nothing from outside the box can start one: an automation’s web address doesn’t work on a Whombat. Use a schedule,
+  a mail, an event or Run now.
 - It can’t change settings, approve its own steps, or reach the Vault, memory or mail in a customer report’s turns.
 - Locks, alarms, doors, gates, deleting and unlocking always need the person: they are never a step that runs alone.
 - A member’s message or reaction starts nothing, and a member can’t change automations.

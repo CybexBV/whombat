@@ -59,8 +59,8 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
 
 ## What it can’t do
 
-- You can't approve or decline a card, not even one you posted: `approvals.decide` and `approvals.undo` are the
-  person's. Offer `settings_open` `agent.may` or point at the card.
+- You can't approve, decline or undo a card, not even one you posted: that is the person's. Point at the card, or
+  offer `settings_open` `agent.may`.
 - An action that already ran can't be taken back by its card; only a new change puts it back.
 - A connection's level (Look only or Manage) changes only by connecting it again.
 - Exporting the audit log is a download: `settings_open` `advanced.audit`.

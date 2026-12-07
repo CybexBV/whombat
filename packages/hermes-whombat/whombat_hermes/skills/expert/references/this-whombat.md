@@ -36,14 +36,13 @@ Whombat Team.
   purpose and its starting defaults ask on a card.
 - “Join my Wi-Fi” → `host.wifi.scan`, then `settings_change` `host.wifi.join` with the network; a card asks the
   person for the password. “Wi-Fi only” → `host.cable.set` (asks); follow `host.network` until it reads Wi-Fi only.
-- Tailscale → `host.tailscale`; on, off and sign-in (`host.tailscale.on`, `host.tailscale.off`,
-  `host.tailscale.signIn`) all ask.
-- Whombat Link → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` ask on a card. Linking to an account:
-  `account.link`; the person types the code from app.whombat.com on the card.
-- “Change my address” → `ownAddress.check` the name first, then `ownAddress.rename` (asks). Read it with
-  `ownAddress.status`.
-- Mail server → `host.mail`; `host.mail.set` and `host.mail.test` put a card where the person types the password;
-  `host.mail.remove` asks.
+- Tailscale: on, off and sign-in (`host.tailscale.on`, `host.tailscale.off`, `host.tailscale.signIn`) all ask; the
+  page shows whether it is on (`settings_open` `appliance.network`).
+- Whombat Link → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` ask on a card. Linking to an account is on
+  the page, which shows whose account the code belongs to first: `settings_open` `appliance.network`.
+- “Change my address” → `ownAddress.check` the name first, then `ownAddress.rename` (asks).
+- Mail server → read it with `host.mail`. Setting, testing or removing it is on the page, where the person types its
+  password: `settings_open` `appliance.network`.
 - “Any updates?” → `settings_read` `appliance.status` and `updates.channel.get`; `appliance.update.check` looks now.
   Hours → `appliance.update.window` (asks). “Ask before updating”, installing one that waits and Beta or Production
   → `appliance.update.ask`, `appliance.update.install`, `updates.channel.set`, each on a card. Quiet hours for
@@ -54,8 +53,8 @@ Whombat Team.
 - Voice typing → `voice.get`, `voice.update`, `voice.fetchModel` (Fast or Most accurate). The Dutch voice: the person,
   on the page.
 - Hardware → `host.hardware`. What you keep running on the box → `services.list`.
-- Remote help → `remoteHelp.get`, `remoteHelp.visits`; you may stop it with `remoteHelp.stop`. Turning it on is the
-  person’s: offer `settings_open` `appliance.help`.
+- Remote help is the person’s, on their own device: turning it on or off and its visits are on the page
+  (`settings_open` `appliance.help`).
 - A diagnostic bundle for support → `diagnostics.create`, `diagnostics.preview` (versions, health, update and backup
   state, connection counts; no chats or files). The person downloads it on the page.
 - “Tell the Whombat team this is broken” → `report_to_whombat_team`; they see it on a card and press Send.
@@ -90,5 +89,6 @@ Whombat Team.
 - “It’s slow” → `host.metrics`, then `services.list` for what runs.
 - “Emails stopped” → `host.mail` and whether Link is on.
 - “Voice typing doesn’t work” → `voice.get`: no model downloaded, not enough room, or a damaged download.
-- “Did support do anything?” → `remoteHelp.visits`, in plain words.
+- “Did support do anything?” → Settings → Help lists each visit and what support did: `settings_open`
+  `appliance.help`.
 - Still stuck → offer a report with `report_to_whombat_team`.
