@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- Set a Home box up from Whombat, with no screen or keyboard on the box: bring your home in from the Home Assistant
+  Whombat already reaches (or from a GitHub repository or a zip), say where each device is, match its values to Home
+  Assistant and follow the shadow week day by day.
+- Whombat keeps your Home box's backups in your backup place and brings it its updates; the box shows a recovery code
+  once, which opens its backups on another Home box.
 - With Digger, the assistant can use Whombat's own skills again, such as starting a council, and saves what it
   learns from longer chats.
 - On the Software page, each line between a thread and its change has one colour for how the change is doing, and
