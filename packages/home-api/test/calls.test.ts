@@ -331,6 +331,33 @@ describe('control (1.2)', () => {
     expect(snapToRange(setTo, 21.3)).toBe(21.5);
     expect(snapToRange(setTo, 99)).toBe(30);
     expect(snapToRange(setTo, -3)).toBe(5);
+    // A max off the steps: the last step below it, never max itself.
+    for (const [min, max, step, value, want] of [
+      [0, 11, 3, 10.9, 9],
+      [0, 100, 15, 99, 90],
+      [5.5, 30.5, 1, 21.4, 21.5],
+      [5.5, 30.5, 1, 30.5, 30.5],
+      [0.25, 2, 0.5, 2, 1.75],
+    ] as const) {
+      const range = NumberRange.parse({ kind: 'number', min, max, step, unit: '°C' });
+      const snapped = snapToRange(range, value);
+      expect(snapped, `${min}..${max} by ${step}: ${value}`).toBe(want);
+      expect(controlValueFits(range, snapped)).toBe(true);
+    }
+    // Whatever a slider gives, what it sends fits.
+    for (const [min, max, step] of [
+      [5, 30, 0.5],
+      [0, 11, 3],
+      [5.5, 30.5, 1],
+      [-20, 50, 0.1],
+      [6, 32, 1],
+      [0.25, 2, 0.5],
+    ] as const) {
+      const range = NumberRange.parse({ kind: 'number', min, max, step, unit: '°C' });
+      for (let x = min - 3; x <= max + 3; x += 0.07) {
+        expect(controlValueFits(range, snapToRange(range, x)), `${min}..${max} by ${step}: ${x}`).toBe(true);
+      }
+    }
     const on = ValueRange.parse({ kind: 'on' });
     expect(controlValueFits(on, true)).toBe(true);
     expect(controlValueFits(on, 1)).toBe(false);

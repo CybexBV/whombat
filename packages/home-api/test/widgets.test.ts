@@ -132,6 +132,19 @@ describe('Home’s widgets', () => {
       expect(screenMayControl(['not a ref'], at('light', 'kitchen', 'ground-floor'), false)).toBe('no');
     });
 
+    it('takes a Room or Climate widget for its room only, never a whole floor', () => {
+      const onFloor = at('light', 'living-room', 'ground-floor');
+      expect(screenMayControl(['homebox:room:ground-floor'], onFloor, false)).toBe('no');
+      expect(
+        screenMayControl(['homebox:climate:ground-floor'], at('valve', 'kitchen', 'ground-floor'), false),
+      ).toBe('no');
+      expect(screenMayControl(['homebox:lights:ground-floor'], onFloor, false)).toBe('yes');
+      expect(screenMayControl(['homebox:lights:living-room'], onFloor, false)).toBe('yes');
+      expect(screenMayControl(['homebox:room:living-room'], onFloor, false)).toBe('yes');
+      // A device in no room is never taken in by a room's widget.
+      expect(screenMayControl(['homebox:room:kitchen'], at('light', null, null), false)).toBe('no');
+    });
+
     it('opens a door or gate only once the screen is unlocked', () => {
       const gate = at('contact', 'garden', 'outside', 'garden-gate');
       expect(screenMayControl(shows, gate, true)).toBe('unlock_first');

@@ -102,14 +102,23 @@ export function controlValueFits(range: ValueRange, value: ControlValue): boolea
   }
 }
 
-/** A number put on the range's nearest step, between min and max: what a slider or a plus sends. */
+/** How many decimals a number is written with. */
+function decimalsOf(n: number): number {
+  return (String(n).split('.')[1] ?? '').length;
+}
+
+/**
+ * A number put on the range's nearest step, between min and max: what a slider or a plus sends. It never leaves the
+ * steps, even where max isn't on one (0 to 11 in threes tops out at 9), so `controlValueFits` always takes it.
+ */
 export function snapToRange(range: NumberRange, value: number): number {
   const clamped = Math.min(range.max, Math.max(range.min, value));
-  const steps = Math.round((clamped - range.min) / range.step);
+  const lastStep = Math.floor((range.max - range.min) / range.step + STEP_SLACK);
+  const steps = Math.min(lastStep, Math.round((clamped - range.min) / range.step));
   const snapped = range.min + steps * range.step;
-  // Round off what decimal steps leave behind (0.1 + 0.2), to the step's own decimals.
-  const decimals = Math.min(6, (String(range.step).split('.')[1] ?? '').length);
-  return Math.min(range.max, Number(snapped.toFixed(decimals)));
+  // Round off what decimal steps leave behind (0.1 + 0.2), to the decimals of the step and of min.
+  const decimals = Math.min(10, Math.max(decimalsOf(range.step), decimalsOf(range.min)));
+  return Number(snapped.toFixed(decimals));
 }
 
 /** The reading a control asks for, as the value will read once the device has it. */

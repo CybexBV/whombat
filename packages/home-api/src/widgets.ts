@@ -257,6 +257,32 @@ export interface ControlTarget {
 }
 
 /**
+ * Whether a widget's ref takes in a device, by what its view names (`HOME_WIDGET_SCOPE`): a Room or Climate widget its
+ * room only, a Lights or Blinds widget its room, its floor or the whole home, a view of the whole home everything, a Door
+ * widget its own door.
+ */
+function widgetTakesIn(
+  scope: (typeof HOME_WIDGET_SCOPE)[HomeWidgetViewName],
+  id: string | null,
+  target: ControlTarget,
+): boolean {
+  switch (scope) {
+    case 'room':
+      return id !== null && id === target.room;
+    case 'place':
+      return (
+        id === null ||
+        (id === target.room && target.room !== null) ||
+        (id === target.floor && target.floor !== null)
+      );
+    case 'none':
+      return id === null;
+    case 'device':
+      return id !== null && id === target.device;
+  }
+}
+
+/**
  * Whether a screen showing these Home widgets may control a device: `yes`; `unlock_first` for a door or gate on a locked
  * screen; `no` when none of its widgets shows that kind in the device's room, its floor or the whole home. A screen
  * controls what it shows, in any room it shows, not only its own.
@@ -271,13 +297,7 @@ export function screenMayControl(
     const shown = parseHomeWidgetRef(ref);
     if (!shown || !SCREEN_CONTROLS[shown.view].includes(target.kind)) continue;
     const { view, id } = shown;
-    const here =
-      view === 'door'
-        ? id === target.device
-        : id === null ||
-          (id === target.room && target.room !== null) ||
-          (id === target.floor && target.floor !== null);
-    if (!here) continue;
+    if (!widgetTakesIn(HOME_WIDGET_SCOPE[view], id, target)) continue;
     if (view !== 'door' || !locked) return 'yes';
     answer = 'unlock_first';
   }

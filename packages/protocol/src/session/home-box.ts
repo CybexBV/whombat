@@ -22,13 +22,16 @@ const HomeRequestId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const HomeValueRange = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('on') }),
   z.object({ kind: z.literal('open') }),
-  z.object({
-    kind: z.literal('number'),
-    min: z.number(),
-    max: z.number(),
-    step: z.number().positive(),
-    unit: z.enum(['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h']),
-  }),
+  z
+    .object({
+      kind: z.literal('number'),
+      min: z.number(),
+      max: z.number(),
+      step: z.number().positive(),
+      unit: z.enum(['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h']),
+    })
+    .refine((r) => r.min < r.max, 'min below max')
+    .refine((r) => r.step <= r.max - r.min, 'a step fits the range'),
   z.object({
     kind: z.literal('state'),
     states: z
