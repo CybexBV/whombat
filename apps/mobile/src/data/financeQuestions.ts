@@ -47,6 +47,7 @@ import type {
   FinancePaymentHint,
   FinanceReceiptGroup,
   FinanceSameSupplier,
+  FinanceSameSupplierDone,
   FinanceSameWay,
   FinanceSameWayAnswer,
   FinanceSupplierCard,
@@ -1395,14 +1396,24 @@ export function sameWayCard(offer: FinanceSameWay, locale?: string | null): Ques
 }
 
 /**
+ * Whether a yes to the offer for a supplier's others left every document it sent because they changed since, and the
+ * box offers them again as they are now.
+ */
+export function sameSupplierChanged(sent: readonly string[], reply: FinanceSameSupplierDone): boolean {
+  return reply.done === 0 && !!reply.next?.dossierIds.some((id) => sent.includes(id));
+}
+
+/**
  * The offer after “Which business?” for something bought: the supplier's other documents that still wait for it. Its yes
  * sends back the version of each document the box listed; *Private* only with them (a box from minor 108), so a
- * document read again since the offer is never set aside unseen.
+ * document read again since the offer is never set aside unseen. `changed`: offered again after a yes that left them
+ * because they changed since, which its line says.
  */
 export function sameSupplierCard(
   dossierId: string,
   offer: FinanceSameSupplier,
   locale?: string | null,
+  changed = false,
 ): QuestionCard | null {
   if (!offer.dossierIds.length) return null;
   if (offer.answer.to === 'private' && !offer.versions) return null;
@@ -1418,7 +1429,7 @@ export function sameSupplierCard(
       : tp('finance.same.supplierAskNoName', n, { n }),
     amount: null,
     facts: [],
-    question: t('finance.same.supplierLine'),
+    question: t(changed ? 'finance.same.supplierChanged' : 'finance.same.supplierLine'),
     answers: [
       {
         id: 'yes',

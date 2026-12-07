@@ -36,6 +36,7 @@ import {
   questionCounts,
   runBookAll,
   sameSupplierCard,
+  sameSupplierChanged,
   sameWayCard,
   withQuickAnswers,
 } from '../../data/financeQuestions';
@@ -282,8 +283,10 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
           params: { dossierId: answer.dossierId },
           body: answer.body,
         });
-        showNotice(tp('finance.q.answered', reply.done));
-        return reply.next ? sameSupplierCard(answer.dossierId, reply.next, rawLocale) : null;
+        // A yes that left them all because they changed since says so on the card that asks again, not “0 answered”.
+        const changed = sameSupplierChanged(answer.body.dossierIds, reply);
+        if (!changed) showNotice(tp('finance.q.answered', reply.done));
+        return reply.next ? sameSupplierCard(answer.dossierId, reply.next, rawLocale, changed) : null;
       }
       case 'no':
         return null;

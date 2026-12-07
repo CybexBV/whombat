@@ -4145,7 +4145,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   the count the box's; *Private* only when the offer carries the invoices' versions): *Yes* sends the box's offer back
   once, with those versions, to `finance.dossiersSameSupplier` and says how many it
   did, or asks again with the box's `next` offer for what still waits, under “Done for 3 invoices.”, or, when none was
-  done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
+  done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”, or, when it
+  left them all because they changed since and the box offers them again, under “Nothing was done: they changed after
+  you looked. Asked again as they are now.” (the phone's next card says the same in its line, with no count); a refusal
   (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
   From minor 100 a bank row's `sureAnswer` is its main button, named by its tax and short period (“VAT · Q2 2026”,
   “Payroll tax · Oct 2026”, “VAT refund · Q1 2026”), with *Quick answer…* under ⋯ (a dividend tax answer for the

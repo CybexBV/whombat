@@ -226,6 +226,8 @@ export const FINANCE_EN = {
     other: 'Do the same for the other {n} invoices from this supplier?',
   },
   'finance.same.supplierLine': 'They wait for the same question.',
+  'finance.same.supplierChanged':
+    'Nothing was done: they changed after you looked. Asked again as they are now.',
   'finance.same.yes': { one: 'Yes', other: 'Yes, all {n}' },
   'finance.same.no': 'No',
 
@@ -464,6 +466,8 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
     other: 'Hetzelfde doen voor de andere {n} facturen van deze leverancier?',
   },
   'finance.same.supplierLine': 'Ze wachten op dezelfde vraag.',
+  'finance.same.supplierChanged':
+    'Er is niets gedaan: ze zijn veranderd nadat je keek. Opnieuw gevraagd zoals ze nu zijn.',
   'finance.same.yes': { one: 'Ja', other: 'Ja, alle {n}' },
   'finance.same.no': 'Nee',
 
