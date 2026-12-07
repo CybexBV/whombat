@@ -749,6 +749,11 @@ export const NL = {
   'copy.copy.connection.unsupported': 'Deze telefoon kan geen apparaatsleutel veilig bewaren.',
   'copy.copy.connection.belowFloor':
     'Voor jouw veiligheid geeft je Whombat deze versie van de app geen toegang meer. Werk de app bij en open hem opnieuw.',
+  'copy.copy.connection.checkAddressPrompt':
+    'Kan deze Whombat niet bereiken. Als het adres is gewijzigd, controleer het met je passkey.',
+  'copy.copy.connection.checkAddress': 'Controleer adres',
+  'copy.copy.connection.checkAddressUnchanged': 'Zelfde adres — we blijven opnieuw verbinden.',
+  'copy.copy.connection.checkAddressFailed': 'Kon het adres niet controleren. Probeer het opnieuw.',
   'copy.copy.update.label': 'App bijwerken',
   'copy.copy.update.phoneTooOld': 'Werk de app bij naar de nieuwste versie.',
   'copy.copy.update.soon': 'De update is hier binnenkort beschikbaar.',

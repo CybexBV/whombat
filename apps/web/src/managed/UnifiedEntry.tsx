@@ -11,7 +11,7 @@ import {
   moveHeldBackupKey,
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountMobilePage } from '../features/mobile';
 import { isAllPath } from '../features/unified/allContext';
 import { UnifiedApp } from '../features/unified/UnifiedApp';
@@ -30,6 +30,7 @@ import { forgetHeld } from './held';
 import type { EndpointKey } from './keys';
 import { LinkCodeFlow } from './LinkAccount';
 import { PERSONAL_LIST } from './personalPasskey';
+import { reconcileLinkBoxes } from './reconcileLinkBoxes';
 import { DeleteAccountScreen } from './screens';
 import { clearPushWhombatNames } from './webPush';
 
@@ -99,21 +100,6 @@ export function mergeDirectIntoAccountRegistry(accountId: string): boolean {
     }
   }
   return changed;
-}
-
-function normalizedHostOf(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return (
-      url
-        .trim()
-        .replace(/^https?:\/\//i, '')
-        .replace(/\/.*$/, '')
-        .toLowerCase() || null
-    );
-  }
 }
 
 /**
@@ -297,42 +283,27 @@ export function LinkUnifiedEntry({
   const intent = useMemo(() => parseHostedOpenIntent(path, search, hash), [path, search, hash]);
 
   // Reconcile local direct-enrolled device keys (where device === peerId) to Control's real device ID
-  // so Control Web Push `from` codes match for SW box-name prefixing and notification click routing.
+  // and refresh saved own addresses when a box was renamed while this browser was away.
+  const enrolledSyncKey = enrolled.map((a) => `${a.device}:${a.ownAddress ?? ''}`).join('|');
+  const lastReconciledKey = useRef<string | null>(null);
   useEffect(() => {
     const loadLink = env.control.linkAccount;
-    if (!loadLink) return;
-    const needsId = enrolled.filter((a) => a.device === a.peerId && a.ownAddress);
-    if (needsId.length === 0) return;
+    if (!loadLink || enrolled.length === 0) return;
+    if (lastReconciledKey.current === enrolledSyncKey) return;
+    lastReconciledKey.current = enrolledSyncKey;
     let live = true;
     void loadLink()
       .then((account) => {
         if (!live) return;
-        let migrated = false;
-        const lastUsed = registry.lastUsed();
-        for (const box of needsId) {
-          const boxHost = normalizedHostOf(box.ownAddress);
-          if (!boxHost) continue;
-          const hit = account.boxes.find((b) => normalizedHostOf(b.host) === boxHost);
-          if (!hit?.device || hit.device === box.device) continue;
-          const existing = registry.get(hit.device);
-          if (existing && existing.peerId !== box.peerId) continue;
-          try {
-            registry.put({ ...box, device: hit.device });
-            registry.remove(box.device);
-            moveHeldBackupKey(box.device, hit.device);
-            if (lastUsed === box.device) registry.setLastUsed(hit.device);
-            migrated = true;
-          } catch {
-            // Pin conflict: keep existing key untouched.
-          }
+        if (reconcileLinkBoxes(registry, enrolled, account.boxes, moveHeldBackupKey)) {
+          notifyChanged();
         }
-        if (migrated) notifyChanged();
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [env.control, enrolled, registry, notifyChanged]);
+  }, [env.control, enrolled, enrolledSyncKey, registry, notifyChanged]);
 
   if (intent) {
     const matched = findEnrolledForIntent(enrolled, intent);

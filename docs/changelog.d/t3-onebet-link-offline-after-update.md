@@ -1,0 +1,1 @@
+- Renaming your Whombat after its address moved keeps the previous address working for 30 days, and if the phone app can’t reach a renamed Whombat it offers Check address to reconnect with your passkey.
