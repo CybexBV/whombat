@@ -86,6 +86,15 @@ describe('a waiting payment’s hints', () => {
     expect(paymentHintWords(hint({ last: both.last }), '2026-12-06', w)[0]).toMatch(/^fin\.pr\.last /);
   });
 
+  it('names money between the owner and the business by the business, as the phone does', () => {
+    const current = { answer: 'current_account' as const };
+    expect(answerName(current, null, w.t, undefined, 'Voorbeeld Holding')).toContain('Voorbeeld Holding');
+    // A screen that doesn't know which business says “my business”.
+    expect(answerName(current, null, w.t)).toContain('fin.ans.myBusiness');
+    const last = hint({ last: { answer: current, accountName: null, on: '2026-10-14' } });
+    expect(paymentHintWords(last, '2026-12-06', w, 'Voorbeeld Holding')[0]).toContain('Voorbeeld Holding');
+  });
+
   it('names a category as every owner screen does: its plain name, or as the numbers switch says', () => {
     // The standard chart's own Dutch name gets the category's plain name, as To do's other rows say it.
     const phone = { answer: 'no_receipt_kind' as const, accountCode: '4210' };

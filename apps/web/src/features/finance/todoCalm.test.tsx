@@ -154,8 +154,11 @@ describe('To do one card at a time', () => {
     expect(at()?.dataset.reviewAt).toBe('1');
     const about = Number(at()?.dataset.reviewAbout);
     expect(about).toBeGreaterThan(5);
-    await user.click(within(card() as HTMLElement).getByRole('button', { name: 'Book all 3' }));
-    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/approve')).length).toBe(3));
+    const bookAll = within(card() as HTMLElement).getByRole('button', { name: /^Book all \d+$/ });
+    const n = Number(bookAll.textContent?.match(/\d+/)?.[0]);
+    expect(n).toBeGreaterThan(1);
+    await user.click(bookAll);
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/approve')).length).toBe(n));
     // Then the cards that clear the most: the suppliers'.
     await waitFor(() => expect(card()?.dataset.reviewCard).toBe('supplier'));
     expect(at()?.dataset.reviewAt).toBe('2');

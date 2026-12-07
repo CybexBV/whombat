@@ -36,6 +36,7 @@ import {
   waitsForInvoice,
 } from '@whombat/core/finance';
 import { fixtureApplyBankAnswer, fixtureCanAnswer } from './financeFixtureAnswers';
+import { fixtureItemAsks } from './financeFixtureItemPayment';
 import { addDocument, addEntry, addProposal, line, STAMP, TRADE, type World } from './financeFixtureWorld';
 
 /** The switch: `localStorage['whombat:fixture-finance-payment-rules']`. */
@@ -294,15 +295,19 @@ export function createPaymentRulesFixture(world: World, seeded: boolean, now: nu
     };
   }
 
-  const waitingLines = (adminId: string | null) =>
-    world.lines.filter(
+  const waitingLines = (adminId: string | null) => {
+    // A payment a booked invoice or receipt points to waits under that item's row, as on the box: in no group.
+    const claimed = new Set(fixtureItemAsks(world).flatMap((a) => (a.ask.paidBy ? [a.ask.paidBy.id] : [])));
+    return world.lines.filter(
       (l) =>
         l.status === 'new' &&
         !l.proposalId &&
         (!adminId || l.administrationId === adminId) &&
         !isTaxOfficeLine(l) &&
+        !claimed.has(l.id) &&
         fixtureCanAnswer(world, l),
     );
+  };
 
   /** To do's groups and invoice waits, and the payments they stand for. */
   function payments(adminId: string | null, today: string) {

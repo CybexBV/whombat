@@ -21,7 +21,10 @@ const FIN = `/burrows/${burrow.slug}/finance`;
 const HOLD = 'fad_fxholding';
 const TRADE = 'fad_fxtrading';
 
-/** The seeded world after the owner said when Acme's invoice arrived: its draft is one of the three ready to book. */
+/**
+ * The seeded world after the owner said when Acme's invoice arrived: its draft and the bank costs are ready to book,
+ * while Acme's payment waits under the invoice.
+ */
 function open(
   url: string,
   options: {
@@ -84,7 +87,7 @@ describe('To do', () => {
   it('shows what waits in three sections by effort, with the box’s count on its tab', async () => {
     open('/finance/todo');
     const ready = await section('Ready to book');
-    await waitFor(() => expect(rowsOf(ready).length).toBe(3));
+    await waitFor(() => expect(rowsOf(ready).length).toBe(2));
     const choice = await section('Questions for you');
     const look = await section('Needs a look');
     expect(rowsOf(choice).length).toBe(5);
@@ -100,15 +103,17 @@ describe('To do', () => {
       'closed',
     );
     const tab = document.querySelector('[data-finance-tab="todo"]') as HTMLElement;
-    // What the owner sees, each once: the box's 14 rows, three supplier cards, two setup facts and the bank link.
-    await waitFor(() => expect(tab.textContent).toContain('20'));
-    // Each ready row has Book; a look row leads to its page, and a document that may be no invoice has Not an invoice
-    // under ⋯.
-    for (const row of rowsOf(ready)) expect(within(row).getByRole('button', { name: 'Book' })).toBeTruthy();
+    // What the owner sees, each once: the box's 13 rows, three supplier cards, two setup facts and the bank link.
+    await waitFor(() => expect(tab.textContent).toContain('19'));
+    // Each ready row has Book (Acme's invoice books with its payment, which waits under it); a look row leads to its
+    // page, and a document that may be no invoice has Not an invoice under ⋯.
+    for (const row of rowsOf(ready)) {
+      expect(within(row).getByRole('button', { name: /^Book( invoice and payment)?$/ })).toBeTruthy();
+    }
     const lookButtons = rowsOf(look).flatMap((row) => within(row).queryAllByRole('button'));
     expect(lookButtons.length).toBeGreaterThan(0);
     for (const b of lookButtons) expect(b.hasAttribute('data-todo-more')).toBe(true);
-    expect(within(ready).getByRole('button', { name: 'Book all 3' })).toBeTruthy();
+    expect(within(ready).getByRole('button', { name: 'Book all 2' })).toBeTruthy();
   });
 
   it('sends one pressId per Book all press, skips needs_look showing its reason on that row, and stops on look_timeout', async () => {
@@ -144,7 +149,7 @@ describe('To do', () => {
             409,
           );
         }
-        if (approvals === 3) {
+        if (approvals === 2) {
           return jsonAnswer(
             { error: { code: 'unavailable', message: 'timeout', details: { code: 'look_timeout' } } },
             503,
@@ -154,20 +159,20 @@ describe('To do', () => {
       },
     });
     const ready = await section('Ready to book');
-    await waitFor(() => expect(rowsOf(ready).length).toBe(3));
+    await waitFor(() => expect(rowsOf(ready).length).toBe(2));
     const firstKey = rowsOf(ready)[0]?.dataset.todoRow;
-    const third = within(rowsOf(ready)[2] as HTMLElement).getByRole('link').textContent ?? '';
-    await user.click(within(ready).getByRole('button', { name: 'Book all 3' }));
+    const second = within(rowsOf(ready)[1] as HTMLElement).getByRole('link').textContent ?? '';
+    await user.click(within(ready).getByRole('button', { name: 'Book all 2' }));
 
-    // Stopped at #3 (look_timeout), naming it, while #1 (needs_look) was skipped and #2 succeeded.
+    // Stopped at #2 (look_timeout), naming it, while #1 (needs_look) was skipped.
     const stopped = await screen.findByRole('alert');
     expect(stopped.hasAttribute('data-book-all-stopped')).toBe(true);
-    expect(stopped.textContent).toContain(third);
+    expect(stopped.textContent).toContain(second);
     const firstRow = document.querySelector(`[data-todo-row="${firstKey}"]`) as HTMLElement;
     expect(firstRow.querySelector('[data-todo-skipped]')?.textContent).toContain('Other BV');
 
     const sent = calls.filter((c) => c.path.endsWith('/approve'));
-    expect(sent.length).toBe(3);
+    expect(sent.length).toBe(2);
     const pressIds = sent.map((c) => (c.body as { bookAll?: { pressId?: string } })?.bookAll?.pressId);
     expect(pressIds[0]).toBeTruthy();
     expect(new Set(pressIds).size).toBe(1);
@@ -196,10 +201,10 @@ describe('To do', () => {
       },
     });
     const ready = await section('Ready to book');
-    await waitFor(() => expect(rowsOf(ready).length).toBe(3));
+    await waitFor(() => expect(rowsOf(ready).length).toBe(2));
     const secondKey = rowsOf(ready)[1]?.dataset.todoRow;
-    await user.click(within(ready).getByRole('button', { name: 'Book all 3' }));
-    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/approve')).length).toBe(3));
+    await user.click(within(ready).getByRole('button', { name: 'Book all 2' }));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/approve')).length).toBe(2));
     const second = document.querySelector(`[data-todo-row="${secondKey}"]`) as HTMLElement;
     await waitFor(() => expect(second.querySelector('[data-todo-skipped]')).toBeTruthy());
     expect(document.querySelector('[data-book-all-stopped]')).toBeNull();
@@ -209,9 +214,9 @@ describe('To do', () => {
     const user = userEvent.setup({ delay: null });
     const older = open('/finance/todo', { protocolMinor: FINANCE_GUARDS_MINOR - 1 });
     const readyOld = await section('Ready to book');
-    await waitFor(() => expect(rowsOf(readyOld).length).toBe(3));
-    await user.click(within(readyOld).getByRole('button', { name: 'Book all 3' }));
-    await waitFor(() => expect(older.calls.filter((c) => c.path.endsWith('/approve')).length).toBe(3));
+    await waitFor(() => expect(rowsOf(readyOld).length).toBe(2));
+    await user.click(within(readyOld).getByRole('button', { name: 'Book all 2' }));
+    await waitFor(() => expect(older.calls.filter((c) => c.path.endsWith('/approve')).length).toBe(2));
     for (const c of older.calls.filter((x) => x.path.endsWith('/approve'))) {
       expect((c.body as Record<string, unknown>).bookAll).toBeUndefined();
     }
@@ -370,8 +375,8 @@ describe('the overview', () => {
       if (!el || el.dataset.financeWait === '0') throw new Error('not yet');
       return el;
     });
-    // The same number as To do's tab: the box's 14 rows, three supplier cards, two setup facts and the bank link.
-    expect(bar.dataset.financeWait).toBe('20');
+    // The same number as To do's tab: the box's 13 rows, three supplier cards, two setup facts and the bank link.
+    expect(bar.dataset.financeWait).toBe('19');
     // Start walks To do one card at a time.
     expect(within(bar).getByRole('link', { name: 'Start' }).getAttribute('href')).toBe(
       '/finance/todo/review',

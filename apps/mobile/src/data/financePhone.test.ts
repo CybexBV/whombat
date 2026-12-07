@@ -134,6 +134,38 @@ describe('the money at a glance', () => {
     expect(texts(card?.tiles[0])).toContain(t('finance.money.fromBooksPart', { amount: '€500' }));
   });
 
+  it('rounds what is yours to spend down to the euro, as the web does, never up', () => {
+    const [card] = financeMoneyCards({
+      figures: [
+        figures('fad_h', {
+          bank: { amount: 818580, at: '2026-11-10', accounts: 1, unexplained: null, withoutStatements: 0 },
+        }),
+      ],
+      businesses: [holding],
+      today: '2026-12-06',
+      locale: 'en',
+    });
+    // €8,185.80 in the bank less €231 VAT is €7,954.80: the phone says €7,954, not €7,955.
+    expect(card?.spend?.value).toBe('€7,954');
+  });
+
+  it('says why the bank’s day would be a warning: an amount nothing explains, in the web’s words', () => {
+    const [card] = financeMoneyCards({
+      figures: [
+        figures('fad_h', {
+          bank: { amount: 818540, at: '2026-11-30', accounts: 1, unexplained: -4500, withoutStatements: 0 },
+        }),
+      ],
+      businesses: [holding],
+      today: '2026-12-06',
+      locale: 'en',
+    });
+    const bank = card?.tiles.find((t) => t.key === 'bank');
+    expect(texts(bank)).toEqual(['On 30 Nov', t('finance.money.unexplained', { amount: '€45.00' })]);
+    // The day itself stays grey; only the reason is in the warning colour.
+    expect(warned(bank)).toEqual([t('finance.money.unexplained', { amount: '€45.00' })]);
+  });
+
   it('shows less than nothing to spend in the warning colour', () => {
     const [card] = financeMoneyCards({
       figures: [

@@ -84,6 +84,7 @@ export function PaymentGroupList({
           burrow={burrow}
           group={g}
           business={showBusiness ? businessName(admins, g.administrationId) : null}
+          forBusiness={businessName(admins, g.administrationId)}
           fmt={fmt}
           onTold={(one) => setTold((was) => [...was, one])}
         />
@@ -130,6 +131,7 @@ function PaymentGroupCard({
   burrow,
   group,
   business,
+  forBusiness,
   fmt,
   onTold,
 }: {
@@ -137,6 +139,8 @@ function PaymentGroupCard({
   group: FinancePaymentGroup;
   /** The business, when To do shows more than one. */
   business: string | null;
+  /** The business by name, for an answer that names it (“Money between me and {business}”). */
+  forBusiness: string | null;
   fmt: FinanceFormat;
   onTold: (told: Told) => void;
 }) {
@@ -150,7 +154,7 @@ function PaymentGroupCard({
   const [menu, setMenu] = useState(false);
   const { lines } = group;
   const title = groupTitle(group, w);
-  const hints = paymentHintWords(group.hint, today(), w);
+  const hints = paymentHintWords(group.hint, today(), w, forBusiness);
   const suggestion = groupSuggestion(group.hint);
   // The party's answer in one press, for the payments still ticked; the phone's group card sends the same.
   const oneTap = groupOneTap(group, leftOut, remember);
@@ -288,7 +292,13 @@ function PaymentGroupCard({
             data-group-answer={oneTap.suggestion.answer.answer}
             onClick={answerNow}
           >
-            {answerName(oneTap.suggestion.answer, oneTap.suggestion.accountName, w.t, w.accountName)}
+            {answerName(
+              oneTap.suggestion.answer,
+              oneTap.suggestion.accountName,
+              w.t,
+              w.accountName,
+              forBusiness,
+            )}
           </button>
         ) : null}
         <button

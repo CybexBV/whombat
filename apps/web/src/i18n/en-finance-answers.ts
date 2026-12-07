@@ -45,25 +45,26 @@ export const EN_FINANCE_ANSWERS = {
   'fin.ans.title': 'What was this for?',
   'fin.ans.loading': 'Loading answers…',
   'fin.ans.empty': 'No quick answers are available for this payment.',
-  'fin.ans.for_accountant': 'For my accountant',
+  'fin.ans.for_accountant': 'To sort out with my accountant',
   'fin.ans.decide_later': 'Decide later',
-  'fin.ans.for_accountant.inBiz': 'For my accountant ({business})',
+  'fin.ans.for_accountant.inBiz': 'To sort out with my accountant ({business})',
   'fin.ans.decide_later.inBiz': 'Decide later ({business})',
-  'fin.ans.own_transfer': 'Own transfer',
+  'fin.ans.own_transfer': 'Between my own accounts',
   'fin.ans.vat': 'VAT',
   'fin.ans.vpb': 'Corporate tax (VPB)',
   'fin.ans.payroll': 'Payroll',
-  'fin.ans.money_to_you': 'Money to you',
-  'fin.ans.money_from_you': 'Money from you',
+  'fin.ans.money_to_you': 'Money I took for myself',
+  'fin.ans.money_from_you': 'Money I put in',
   'fin.ans.money_to_you.hint': 'Private withdrawal (your income tax and Zvw too).',
   'fin.ans.money_from_you.hint': 'Private deposit (your income tax and Zvw refunds too).',
-  'fin.ans.current_account': 'Money between you and your business',
+  'fin.ans.current_account': 'Money between me and {business}',
+  'fin.ans.myBusiness': 'my business',
   'fin.ans.current_account.taxHint': 'Your own income tax, paid by the BV',
   'fin.ans.for_accountant.hint': 'Your accountant decides where this goes.',
   'fin.ans.decide_later.hint': 'It waits in To do until you decide.',
   'fin.ans.own_transfer.hint': 'Money moving between accounts of this business.',
   'fin.ans.otherBusinessNote':
-    'Money between your own businesses goes to For my accountant, unless it pays an invoice between them (Pays an invoice).',
+    'Money between your own businesses: choose To sort out with my accountant, unless it pays an invoice between them (Pays an invoice).',
   'fin.ans.otherBusinessNoteDecide':
     'Money between your own businesses goes to Decide later, unless it pays an invoice between them (Pays an invoice).',
   'fin.ans.unconfirmedFormNote':
@@ -73,7 +74,8 @@ export const EN_FINANCE_ANSWERS = {
   'fin.ans.missingRole': 'Set the “{role}” role on one open account in Settings → Finance → Accounts first.',
   'fin.ans.skippedRole':
     'You skipped “{role}”: unskip it in Settings → Finance → Accounts to use this answer.',
-  'fin.ans.taxWarning': 'Only the tax itself. Interest, a fine or dividend tax: For my accountant.',
+  'fin.ans.taxWarning':
+    'Only the tax itself. Interest, a fine or dividend tax: To sort out with my accountant.',
   'fin.ans.vpbWarning':
     'Only this BV’s own corporate tax, paid to the tax office (in a fiscal unity for corporate tax the parent pays it).',
   'fin.ans.taxOfficeAssessmentHint':
@@ -93,11 +95,11 @@ export const EN_FINANCE_ANSWERS = {
   'fin.ans.payroll.bookRunFirstPeriod': 'Book the payroll run first ({period} is still a draft)',
   'fin.ans.payroll.exceedsRoom': 'This is more than the payroll still owes ({room})',
   'fin.ans.payroll.exceedsRoomOpening': 'This is more than the payroll still owes',
-  'fin.ans.payroll.useAccountant': 'Use For my accountant instead.',
+  'fin.ans.payroll.useAccountant': 'Choose To sort out with my accountant instead.',
   'fin.ans.payroll.useDecideLater': 'Use Decide later instead.',
   'fin.ans.payroll.noAccount': 'No open payroll liability account in your chart.',
   'fin.ans.payroll.matchesRoom': 'Matches what is owed',
-  'fin.ans.payroll.eenmanszaakNote': 'For employees only. Money for yourself is Money to you.',
+  'fin.ans.payroll.eenmanszaakNote': 'For employees only. Money for yourself is Money I took for myself.',
   'fin.ans.current_account.confirm':
     'Only money between you and the BV on your current account. Taking money this way instead of a salary doesn’t avoid the customary salary (gebruikelijk loon) the tax office expects of you. Not a salary, which belongs in a payroll run, and not a dividend. If this is a dividend, it needs a shareholders’ resolution and the board’s payout test, and the dividend tax is filed and paid within a month of making it available: tell your accountant.',
   'fin.ans.current_account.balanceLabel': 'Balance after this payment',

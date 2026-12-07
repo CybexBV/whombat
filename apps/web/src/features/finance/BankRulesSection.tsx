@@ -81,7 +81,13 @@ function Rules({
               data-rule-state={r.stoppedAt ? 'stopped' : 'on'}
             >
               <span className={fin.tx}>
-                <b>{`${partyName(r.name, w.t)} · ${answerName(r.answer, r.accountName, w.t, w.accountName)}`}</b>
+                <b>{`${partyName(r.name, w.t)} · ${answerName(
+                  r.answer,
+                  r.accountName,
+                  w.t,
+                  w.accountName,
+                  admins.find((a) => a.id === r.administrationId)?.name,
+                )}`}</b>
                 <small>
                   {[
                     business(r),

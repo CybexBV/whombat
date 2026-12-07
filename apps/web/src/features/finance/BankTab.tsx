@@ -557,6 +557,7 @@ function BankRow({
           assistant,
           paymentReference: paymentRef,
           period: fmt.period,
+          business,
           t: tr,
         })
       : null;
@@ -575,7 +576,7 @@ function BankRow({
   const shop = hint ? cardShopName(line) : null;
   const card = hint ? cardMomentWords(line.description, line.bookingDate, pw) : null;
   const hintsView = !proposal
-    ? paymentHintWords(hint, localDay(), pw).map((h) => (
+    ? paymentHintWords(hint, localDay(), pw, business).map((h) => (
         <small key={h} data-payment-hint="">
           {h}
         </small>

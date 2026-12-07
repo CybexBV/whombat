@@ -97,8 +97,8 @@ export const FINANCE_HELP = splitPairs({
   'finance.card.answers.a.payroll.net_salary': ['salary for {period}', 'salaris over {period}'],
   'finance.card.answers.a.payroll.payroll_tax': ['payroll tax for {period}', 'loonheffing over {period}'],
   'finance.card.answers.a.payroll.pension': ['pension for {period}', 'pensioen over {period}'],
-  'finance.card.answers.a.money_to_you': ['money to you', 'geld naar jou'],
-  'finance.card.answers.a.money_from_you': ['money from you', 'geld van jou'],
+  'finance.card.answers.a.money_to_you': ['money you took for yourself', 'geld dat je voor jezelf nam'],
+  'finance.card.answers.a.money_from_you': ['money you put in', 'geld dat je erin stopte'],
   'finance.card.answers.a.current_account': [
     'money between you and {business}',
     'geld tussen jou en {business}',

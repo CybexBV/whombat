@@ -46,6 +46,7 @@ export const FINANCE_EN = {
   'finance.money.foreignOn': '{amount} · on {day}',
   'finance.money.foreignNoStatements': '{currency} · no statements yet',
   'finance.money.fromBooksPart': '{amount} from the books',
+  'finance.money.unexplained': '{amount} unexplained: a statement may be missing',
   'finance.money.asideEstimate': 'Includes about {amount}, a rough estimate until your tax bill arrives',
   'finance.money.asideEstimateOnly': 'About {amount}, a rough estimate until your tax bill arrives',
 
@@ -172,7 +173,7 @@ export const FINANCE_EN = {
   'finance.supplier.c.bank_costs': 'Bank costs',
   'finance.supplier.c.private': 'Private',
   'finance.supplier.c.other': 'Something else…',
-  'finance.supplier.c.for_accountant': 'Let my accountant decide',
+  'finance.supplier.c.for_accountant': 'To sort out with my accountant',
 
   'finance.paid.askReceipt': 'How was it paid?',
   'finance.paid.askInvoice': 'How was this invoice paid?',
@@ -286,6 +287,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.money.foreignOn': '{amount} · op {day}',
   'finance.money.foreignNoStatements': '{currency} · nog geen afschriften',
   'finance.money.fromBooksPart': '{amount} uit de boekhouding',
+  'finance.money.unexplained': '{amount} onverklaard: misschien mist er een afschrift',
   'finance.money.asideEstimate': 'Inclusief ongeveer {amount}, een grove schatting tot je aanslag komt',
   'finance.money.asideEstimateOnly': 'Ongeveer {amount}, een grove schatting tot je aanslag komt',
 
@@ -409,7 +411,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.supplier.c.bank_costs': 'Bankkosten',
   'finance.supplier.c.private': 'Privé',
   'finance.supplier.c.other': 'Iets anders…',
-  'finance.supplier.c.for_accountant': 'Laat mijn accountant beslissen',
+  'finance.supplier.c.for_accountant': 'Uitzoeken met mijn accountant',
 
   'finance.paid.askReceipt': 'Hoe is het betaald?',
   'finance.paid.askInvoice': 'Hoe is deze factuur betaald?',

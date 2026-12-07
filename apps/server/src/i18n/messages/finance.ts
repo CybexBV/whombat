@@ -254,8 +254,8 @@ export const FINANCE = splitPairs({
     'Deze overboeking lijkt al geboekt vanaf {account} (boeking {entry}).',
   ],
   'finance.card.look.transfer_other_leg_booked': [
-    'The other side of this transfer is booked already: use Own transfer.',
-    'De andere kant van deze overboeking is al geboekt: gebruik Eigen overboeking.',
+    'The other side of this transfer is booked already: answer it as between your own accounts.',
+    'De andere kant van deze overboeking is al geboekt: beantwoord hem als tussen je eigen rekeningen.',
   ],
   'finance.card.look.document_unbooked': [
     'A document that fits this payment isn’t booked yet: book it first, then pay it here.',

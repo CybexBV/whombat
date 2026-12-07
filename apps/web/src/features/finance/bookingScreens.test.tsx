@@ -172,8 +172,8 @@ describe('the draft and bank screens', () => {
     for (const name of ['Change the booking', 'Reject the booking', 'Not something to book'])
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     await user.click(within(menu).getByRole('menuitem', { name: 'Reject the booking' }));
-    // Without its draft the line points at the invoice it pays, which isn't booked yet.
-    await waitFor(() => expect(within(line()).getByText(/Probably invoice 2026-0412/)).toBeTruthy());
+    // Without its draft the line has nothing to book: it waits for an answer again.
+    await waitFor(() => expect(line().querySelector('[data-book]')).toBeNull());
   });
 
   it('reads the booking’s month in its fiscal year', async () => {
