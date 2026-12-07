@@ -62,6 +62,7 @@ import { uniqueOpenRoleAccount } from '../booking/answers';
 import { type OpenItemRow, openItems, type PostingBounds, postingBounds } from '../booking/facts';
 import { computeCanPaysItem } from '../booking/pays-item';
 import { itemReservationKey, loadItemReservations } from '../booking/reservations';
+import { readsFinanceDocumentGuesses, readsFinanceDocumentStanding } from '../views';
 import { ownMoneyAccount } from './accounts';
 import { lineHolders } from './holds';
 
@@ -456,6 +457,8 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
     /** Waiting for the card payment until this day: a line up to it may be the payment. */
     cardUntil: string | null;
     pointOnly: boolean;
+    /** The last day the business's statements cover from the document's day; null without statements. */
+    through: string | null;
   }[] = [];
   for (const item of items) {
     const admin = adminOf.get(item.administrationId);
@@ -494,6 +497,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
       said,
       cardUntil,
       pointOnly: !asks,
+      through: coverage?.through ?? null,
     });
   }
   if (asking.length === 0) return [];
@@ -599,7 +603,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
   const lineOf = new Map(lines.map((l) => [l.id, l]));
 
   const found = asking.flatMap(
-    ({ item, open, documentDate, covered, unbounded, until, said, pointOnly }, i) => {
+    ({ item, open, documentDate, covered, unbounded, until, said, pointOnly, through }, i) => {
       const admin = adminOf.get(item.administrationId) as (typeof admins)[number];
       const entryDate = memorialDay(documentDate, bounds.get(item.administrationId));
       const chart = accounts.filter((a) => a.adminId === item.administrationId);
@@ -632,6 +636,7 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
         putOff: until !== null && !pointOnly,
         paidBy,
         ...(said ? { said } : {}),
+        ...(through ? { statementsThrough: through } : {}),
       };
       const one: ItemAskFound = {
         place: {
@@ -687,10 +692,17 @@ export async function claimedLines(
   return found;
 }
 
-/** An item's question as an app from before *Business card* reads it: without what the owner said. */
-export function withoutSaid(ask: FinanceItemAsk): FinanceItemAsk {
-  const { said: _, ...rest } = ask;
-  return rest;
+/**
+ * An item's question as an app reads it: from before *Business card* without what the owner said, and from before the
+ * page's plain sentence without the statements' last day.
+ */
+export function askForMinor(ask: FinanceItemAsk, minor: number | undefined): FinanceItemAsk {
+  const { said, statementsThrough, ...rest } = ask;
+  return {
+    ...rest,
+    ...(said && readsFinanceDocumentGuesses(minor) ? { said } : {}),
+    ...(statementsThrough && readsFinanceDocumentStanding(minor) ? { statementsThrough } : {}),
+  };
 }
 
 /**

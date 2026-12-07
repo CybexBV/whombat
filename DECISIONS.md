@@ -277,6 +277,11 @@ decision gets a row in the section it belongs to.
 | FIN-2751, FIN-2752 | The card names supplier, count, total and months, and offers an invoice's own answers by name; cash only where a cash box exists. (`finance.md`) |
 | FIN-2753 | `finance.itemAnswers` answers invoices, with Not paid yet too; one changed meanwhile is named and keeps its row, the rest go on. (`finance.md`) |
 | FIN-2754, FIN-2755 | Minor 113 gates the card and its Not paid yet; the phone asks it in place and the assistant counts its invoices. (`finance.md`) |
+| FIN-2760 | Where a Finance document stands is said in fixed sentences filled in with the box's exact facts, never written by an AI model. (`finance.md`) |
+| FIN-2761 | A document's page says first, in one plain sentence, where it stands and the one thing left, with To do's answers right there for how it was paid. (`finance.md`) |
+| FIN-2762 | The page reads a booked document's money and To do's question for it from the box (`item`); the question names the statements' last day. (`finance.md`) |
+| FIN-2763 | A document paid by bank says the day it was paid (a card's own day); paid with own money or cash says how, not when. (`finance.md`) |
+| FIN-2764 | The phone's card asking how a document was paid says the same sentence as its page on the web. (`finance.md`) |
 | FIN-2770, FIN-2771, FIN-2772 | A payroll tax payment's month counts once started; payroll tax no payroll run covers goes to the accountant as its sure answer (from minor 115). (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |

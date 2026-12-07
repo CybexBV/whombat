@@ -228,6 +228,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * Minor 113 (`FINANCE_INVOICE_GROUPS_MINOR`) is a supplier's invoices the bank's statements show no payment of as one
  * question: To do's `invoiceGroups`, and `finance.itemAnswers` for invoices with *Later*.
  *
+ * Minor 114 (`FINANCE_DOCUMENT_STANDING_MINOR`) is an invoice's page saying where it stands in one plain sentence:
+ * `item` on `finance.dossiersGet` (a booked document's open amount, how it was paid, its question and the payment one
+ * press books) and `statementsThrough` on an item's question (the last day the business's bank statements cover).
+ *
  * Minor 115 (`FINANCE_PAYROLL_TAX_SURE_MINOR`) is payroll tax for the accountant as a sure answer: To do's `sureAnswer`
  * `for_accountant` / `decide_later` with `tax: 'payroll_tax'` and its period, for payroll tax no payroll run covers.
  *
@@ -264,6 +268,7 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
 // Minor 112 adds the payments Finance pairs with their invoice by itself (`FINANCE_SURE_PAIRS_MINOR`).
 // Minor 113 adds a supplier's unpaid-looking invoices as one question (`FINANCE_INVOICE_GROUPS_MINOR`).
+// Minor 114 adds where a Finance document stands, in one plain sentence (`FINANCE_DOCUMENT_STANDING_MINOR`).
 // Minor 115 adds payroll tax for the accountant as a sure answer (`FINANCE_PAYROLL_TAX_SURE_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 115 };
@@ -661,6 +666,15 @@ export const FINANCE_SAME_WAY_MINOR = 100;
  * from this minor: an older box's assistant can't answer To do's questions.
  */
 export const FINANCE_ASSISTANT_HELP_MINOR = 111;
+
+/**
+ * Session protocol minor (major 5) whose box says where an invoice or receipt stands (Whombat finance.md, the document
+ * page): `finance.dossiersGet` sends a booked document's `item` (what is open on it, how and when it was paid, the
+ * question how it was paid and the payment one press books), and an item's question in To do carries
+ * `statementsThrough`, the last day its business's bank statements cover. Below it both are left out and the page says
+ * only what the document itself shows.
+ */
+export const FINANCE_DOCUMENT_STANDING_MINOR = 114;
 
 /**
  * Session protocol minor (major 5) whose apps read payroll tax for the accountant as a sure answer: To do's `sureAnswer`

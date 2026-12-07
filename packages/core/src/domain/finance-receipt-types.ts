@@ -197,6 +197,11 @@ export const FinanceItemAsk = z.object({
    * didn't come by the day it waited for. The row offers that answer first.
    */
   said: ItemPaidWith.optional(),
+  /**
+   * The last day the business's bank statements cover from the document's day, when it has statements (from session
+   * minor 114): the page and the phone say Whombat looked for the payment up to that day.
+   */
+  statementsThrough: FinanceDate.optional(),
 });
 export type FinanceItemAsk = z.infer<typeof FinanceItemAsk>;
 

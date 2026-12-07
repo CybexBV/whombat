@@ -25,6 +25,10 @@ books and never pays, files or writes anywhere else.
   listed in To do and Settings → Finance under “See what Whombat booked by itself”, each with Undo while its month is
   open; a payment taken back is never paired by itself again. A booked entry is only undone by a reversal. A closed
   month can’t change until it is reopened with a reason.
+- A document’s page says first, in one plain sentence, where it stands: booked or not, in which business, and the one
+  thing left. For a booked invoice whose payment wasn’t found it names the amount, the supplier and the last day of
+  the statements, with the answers right under it (own money, cash, Later, or “Yes, that’s it” for a payment that looks
+  like it). The phone’s card for that question says the same sentence.
 - Reports give profit and loss, the VAT return, open invoices, balances, all bookings, a comparison with the
   accountant’s figures and a year-end checklist with a period package for the accountant. Whombat files nothing: the
   owner or the accountant files, and the owner marks the return as filed.

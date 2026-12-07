@@ -35,6 +35,7 @@ import {
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_DOCUMENT_GUESSES_MINOR,
+  FINANCE_DOCUMENT_STANDING_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
@@ -235,6 +236,13 @@ export const readsFinanceDocumentGuesses = (minor: number | undefined): boolean 
  */
 export const readsFinanceInvoiceGroups = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_INVOICE_GROUPS_MINOR;
+
+/**
+ * Whether the caller reads where a document stands: a booked document's `item` on its page and the statements' last day
+ * on an item's question (`statementsThrough`).
+ */
+export const readsFinanceDocumentStanding = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_DOCUMENT_STANDING_MINOR;
 
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>

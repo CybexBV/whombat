@@ -13,6 +13,7 @@ import { CONNECTIONS_HOSTS_AREAS } from './connectionsHosts';
 import { DESK_WORDS } from './desk';
 import { DESK_SCREENS_WORDS } from './deskScreens';
 import { EXPOSURE_PAGE_WORDS } from './exposure';
+import { FINANCE_STANDING_WORDS } from './financeStanding';
 import { GITHUB_SIGNIN_WORDS } from './github';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_SETUP_WORDS } from './homeSetup';
@@ -57,6 +58,7 @@ const AREAS = [
   UNIFIED_WORDS,
   HOME_BOX_WORDS,
   HOME_SETUP_WORDS,
+  FINANCE_STANDING_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

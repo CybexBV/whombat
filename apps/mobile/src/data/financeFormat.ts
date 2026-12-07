@@ -86,6 +86,11 @@ export function financeDay(date: string, locale?: string | null): string {
   return dateWords(date, locale, { day: 'numeric', month: 'short' });
 }
 
+/** A calendar day with its month in full, as the sentence of where a document stands says it: `26 July` (`26 juli`). */
+export function financeDayMonth(date: string, locale?: string | null): string {
+  return dateWords(date, locale, { day: 'numeric', month: 'long' });
+}
+
 /** A calendar day with its year: `9 Apr 2027`. */
 export function financeDate(date: string, locale?: string | null): string {
   return dateWords(date, locale, { day: 'numeric', month: 'short', year: 'numeric' });

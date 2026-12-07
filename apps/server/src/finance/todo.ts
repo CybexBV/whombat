@@ -110,7 +110,7 @@ import {
 } from './documents/which-business';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
-import { invoiceGroupsOf, loadItemAsks, receiptGroupsOf, withoutSaid } from './receipts/asks';
+import { askForMinor, invoiceGroupsOf, loadItemAsks, receiptGroupsOf } from './receipts/asks';
 import { toFinanceDifference } from './reports/comparison';
 import { yearEndTodo } from './reports/year-end';
 import { type PairPlan, planPair } from './todo-pair-plan';
@@ -722,7 +722,7 @@ export async function financeTodo(
         : [];
     // An app from before *Business card* doesn't read what the owner said of how a receipt was paid.
     const guessesOn = readsFinanceDocumentGuesses(protocolMinor);
-    const itemAsks = new Map(asks.map((a) => [a.place.key, guessesOn ? a.ask : withoutSaid(a.ask)]));
+    const itemAsks = new Map(asks.map((a) => [a.place.key, askForMinor(a.ask, protocolMinor)]));
     const askFacts = asks.map(
       (a): TodoItemAskFacts => ({
         key: a.place.key,
