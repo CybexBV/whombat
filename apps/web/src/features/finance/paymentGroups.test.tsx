@@ -63,7 +63,7 @@ describe('a party’s waiting payments as one group on To do', () => {
     const user = userEvent.setup();
     const { sent } = open('/finance/todo');
     const group = await card('iban:NL02ABNA0123456789');
-    expect(group.querySelector('[data-payment-hint]')?.textContent).toContain('Telephone and internet');
+    expect(group.querySelector('[data-payment-hint]')?.textContent).toContain('Phone and internet');
     expect(group.querySelector('[data-remember-rule]')?.getAttribute('data-remember-rule')).toBe('off');
 
     // “Untick” only where the ticks show.
@@ -78,7 +78,7 @@ describe('a party’s waiting payments as one group on To do', () => {
       (l) => l.dataset.groupLine,
     );
     await user.click(ticks[0] as HTMLElement);
-    await user.click(within(group).getByRole('button', { name: 'Telephone and internet' }));
+    await user.click(within(group).getByRole('button', { name: 'Phone and internet' }));
 
     await waitFor(() => expect(sent('/group-answer')).toHaveLength(1));
     const call = sent('/group-answer')[0];
@@ -111,7 +111,7 @@ describe('a party’s waiting payments as one group on To do', () => {
     await user.click(
       within(group).getByRole('checkbox', { name: /Also for new payments from Voorbeeld Telecom/ }),
     );
-    await user.click(within(group).getByRole('button', { name: 'Telephone and internet' }));
+    await user.click(within(group).getByRole('button', { name: 'Phone and internet' }));
     await waitFor(() => expect(sent('/group-answer')).toHaveLength(1));
     expect(sent('/group-answer')[0]?.body).toMatchObject({ remember: true });
     const refused = await waitFor(() => {

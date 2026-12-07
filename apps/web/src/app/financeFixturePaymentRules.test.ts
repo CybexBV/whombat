@@ -94,6 +94,20 @@ describe('payment groups in the fixture world', () => {
     expect(again.find((b) => b.proposalId === first.proposalId)?.undone).toBe(true);
   });
 
+  it('keeps a card payment a booked invoice points to under that invoice, in no group', async () => {
+    const fx = createFinanceFixtures({ kind: 'seeded', paymentRules: true, itemPayment: true });
+    const todo = f.todo.response.parse((await call(fx, f.todo, {}, { group: 'choice', limit: '50' })).body);
+    const asked = todo.items.find((i) => i.itemAsk?.paidBy);
+    const paidBy = asked?.itemAsk?.paidBy?.id;
+    expect(paidBy).toBeTruthy();
+    const inGroups = new Set((todo.paymentGroups ?? []).flatMap((g) => g.lines.map((l) => l.id)));
+    expect(inGroups.has(paidBy as string)).toBe(false);
+    // The printer's own card payments still wait together.
+    expect(
+      (todo.paymentGroups ?? []).some((g) => g.lines.some((l) => l.id.startsWith('fbn_fxprprint'))),
+    ).toBe(true);
+  });
+
   it('keeps nothing without the switch', async () => {
     const fx = createFinanceFixtures({ kind: 'seeded', paymentRules: false });
     const todo = f.todo.response.parse((await call(fx, f.todo, {}, { group: 'choice', limit: '50' })).body);

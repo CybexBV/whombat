@@ -125,7 +125,7 @@ export const CHART: readonly AccountSeed[] = [
   ['1990', 'To sort out', 'asset', 'suspense'],
   ['4120', 'Office costs', 'expense', undefined, 'nl_high'],
   ['4300', 'Energy', 'expense', undefined, 'nl_high'],
-  ['4400', 'Telephone and internet', 'expense', undefined, 'nl_high'],
+  ['4400', 'Phone and internet', 'expense', undefined, 'nl_high'],
   ['4500', 'Printing and paper', 'expense', undefined, 'nl_high'],
   ['4600', 'Car lease', 'expense', undefined, 'nl_high'],
   ['4610', 'Bank costs', 'expense', undefined, 'none'],
@@ -578,13 +578,8 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     });
   };
   statement(HOLD, 'fbk_fxholding', 931240, [
-    {
-      day: 10,
-      who: 'Acme Supplies B.V.',
-      ref: acme?.fields.invoiceNumber ?? '',
-      amount: -139150,
-      book: [line('1600', 139150), line('1100', -139150)],
-    },
+    // Acme's payment waits under its invoice, as on a box: it is paired once the invoice is booked.
+    { day: 10, who: 'Acme Supplies B.V.', ref: acme?.fields.invoiceNumber ?? '', amount: -139150 },
     { day: 7, who: 'Example Trading B.V.', ref: 'Transfer', amount: -250000, iban: 'NL02RABO0123456789' },
     { day: 4, who: 'Voorbeeld Energie B.V.', ref: '88123', amount: -24810 },
     // Example Trading's lease, paid from Holding's account: Finance asks Trading about it.
