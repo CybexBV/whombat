@@ -1,0 +1,403 @@
+/**
+ * Finance fits the owner it is for: *Yours to spend*'s *Why?* describes only the businesses in its sum and asks for
+ * statements only where an account lacks them; an owner who keeps the books meets no accountant-only lines in *Ready to
+ * file*; *See them* shows the payments it counts, each with a way to its booking, above a year-end form not due yet;
+ * Settings and the guided start offer “I'll ask my accountant” only while an accountant keeps the books, and step 4
+ * follows step 1's choice at once; the accountant email asks for VAT returns only from a business that files them; and
+ * the Overview's card says each thing once, with no line led by a dot. Checks facts (ids, links, attributes, short key
+ * words), never long sentences.
+ */
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type {
+  FinanceAdministration,
+  FinanceBusinessFigures,
+  FinancePeriodReadiness,
+  FinanceSetupFact,
+  FinanceTodoList,
+} from '@whombat/core';
+import { burrow } from '@whombat/fixtures';
+import { describe, expect, it, vi } from 'vitest';
+import { pinMockDate } from '../../test/clock';
+import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
+import { mockedServices, renderApp } from '../../test/renderApp';
+import { openTodoFolds } from './todoTestKit';
+
+// In the last quarter of the fixture world's first fiscal year, so its year-end checklist is open, and early.
+pinMockDate(new Date('2026-11-16T09:22:00.000Z'));
+
+const FIN = `/burrows/${burrow.slug}/finance`;
+const HOLD = 'fad_fxholding';
+const TRADE = 'fad_fxtrading';
+
+function must<T>(value: T | null | undefined, label = 'element'): T {
+  if (value == null) throw new Error(`missing ${label}`);
+  return value;
+}
+
+type Answer = (call: RecordedCall, res: Response, url: URL) => Response | Promise<Response>;
+
+/** The seeded world, its answers changed by `answer`; `urls` keeps every address the app read, with its query. */
+function open(path: string, answer?: Answer) {
+  const base = recordingWorld({ finance: 'seeded' });
+  const urls: URL[] = [];
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
+    urls.push(url);
+    const res = await base.fetch(input, init);
+    if (!answer) return res;
+    const method = input instanceof Request ? input.method : (init?.method ?? 'GET');
+    return answer({ method, path: url.pathname.replace('/api/v1', ''), body: undefined }, res, url);
+  });
+  const app = renderApp(path, mockedServices(fetch));
+  return { app, calls: base.calls, urls };
+}
+
+const isGet = (call: RecordedCall, end: string) => call.method === 'GET' && call.path.endsWith(end);
+
+/** Changes the businesses as the box lists them. */
+async function admins(res: Response, change: (a: FinanceAdministration) => FinanceAdministration) {
+  const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+  return jsonAnswer({ ...data, administrations: data.administrations.map(change) });
+}
+
+/** Changes each business's Overview figures. */
+async function figures(
+  res: Response,
+  change: (b: FinanceBusinessFigures) => FinanceBusinessFigures,
+): Promise<Response> {
+  const body = (await res.clone().json()) as { businesses: FinanceBusinessFigures[] };
+  return jsonAnswer({ ...body, businesses: body.businesses.map(change) });
+}
+
+const readiness = (over: Partial<FinancePeriodReadiness>): FinancePeriodReadiness => ({
+  period: '2026-Q3',
+  from: '2026-07-01',
+  to: '2026-09-30',
+  due: '2026-10-31',
+  packagePeriod: '2026-Q3',
+  filed: false,
+  statementsCovered: true,
+  statementGapsCount: 0,
+  noBankAccounts: false,
+  unexplainedPayments: 0,
+  setAsidePayments: 0,
+  waitingDocuments: 0,
+  unroutedDocuments: 0,
+  reviewLines: 0,
+  hasAccountantFigures: false,
+  differencesOpen: 0,
+  vatGuesses: 2,
+  ready: true,
+  ...over,
+});
+
+async function found(selector: string): Promise<HTMLElement> {
+  return waitFor(() => must(document.querySelector<HTMLElement>(selector), selector));
+}
+
+describe('Yours to spend describes only the businesses in it', () => {
+  it('leaves a business without statements out of Why?, with its VAT refund and later bills', async () => {
+    const user = userEvent.setup();
+    open('/finance', async (call, res) => {
+      if (!isGet(call, `${FIN}/overview`)) return res;
+      return figures(res, (b) => {
+        const aside = b.setAside ?? { amount: 0, vat: 0, vatRefund: 0, assessments: [] };
+        return b.administrationId === TRADE
+          ? {
+              ...b,
+              bank: { amount: 0, at: null, accounts: 1, unexplained: null, withoutStatements: 1 },
+              setAside: { ...aside, vatRefund: 21_400 },
+              payable: { amount: 400_000, invoices: 3, counterparties: 1 },
+              payableDueSoon: { amount: 100_000, invoices: 1, counterparties: 1 },
+            }
+          : {
+              ...b,
+              setAside: { ...aside, vatRefund: 0 },
+              payable: b.payableDueSoon ?? b.payable,
+            };
+      });
+    });
+    const row = (await found('[data-money-not-counted]')).closest('[data-money-picture]') as HTMLElement;
+    await user.click(must(row.querySelector<HTMLButtonElement>('[data-money-why]')));
+    const panel = must(row.querySelector<HTMLElement>('[data-money-why-panel]'));
+    expect(panel.querySelector('[data-money-why-note="no_statements"]')?.textContent).toContain(
+      'Example Trading',
+    );
+    // Trading's refund and later bills aren't the sum's.
+    expect(panel.querySelector('[data-money-why-note="vat-refund"]')).toBeNull();
+    expect(panel.querySelector('[data-money-why-note="bills-later"]')).toBeNull();
+    expect(panel.textContent).not.toContain('214');
+  });
+
+  it('asks for statements only where an account lacks them', async () => {
+    const usd = {
+      amount: 0,
+      at: null,
+      accounts: 0,
+      unexplained: null,
+      withoutStatements: 0,
+      otherCurrencies: [
+        { currency: 'USD' as const, amount: 125_000, at: '2026-11-10', accounts: 1, withoutStatements: 0 },
+      ],
+    };
+    // One business without a bank account, the other with only a dollar one: no balance in euros, nothing to add.
+    const first = open('/finance', async (call, res) => {
+      if (!isGet(call, `${FIN}/overview`)) return res;
+      return figures(res, (b) => ({ ...b, bank: b.administrationId === HOLD ? null : usd }));
+    });
+    const cell = (await found('[data-money-foreign-only]')).closest('[data-money-cell]') as HTMLElement;
+    expect(cell.querySelector('[data-money-no-statements]')).toBeNull();
+    expect(cell.querySelector('a[href*="/finance/import"]')).toBeNull();
+    first.app.unmount();
+
+    // One counted, the other without a bank account: named as left out, without a way to statements it can't have.
+    open('/finance', async (call, res) => {
+      if (!isGet(call, `${FIN}/overview`)) return res;
+      return figures(res, (b) => (b.administrationId === TRADE ? { ...b, bank: null } : b));
+    });
+    const left = await found('[data-money-not-counted]');
+    expect(left.getAttribute('data-money-not-counted')).toBe(TRADE);
+    expect(left.querySelector('a[href*="/finance/import"]')).toBeNull();
+  });
+});
+
+describe('An owner who keeps the books', () => {
+  const ownBooks =
+    (filer: 'whombat' | 'accountant', over: Partial<FinancePeriodReadiness>): Answer =>
+    async (call, res) => {
+      if (isGet(call, `${FIN}/administrations`))
+        return admins(res, (a) => (a.id === HOLD ? { ...a, officialFiler: filer } : a));
+      if (isGet(call, `${FIN}/overview`))
+        return figures(res, (b) =>
+          b.administrationId === HOLD ? { ...b, periodReadiness: readiness(over) } : b,
+        );
+      return res;
+    };
+
+  it('meets no accountant-only lines in Ready to file', async () => {
+    const first = open(`/finance?admin=${HOLD}`, ownBooks('whombat', {}));
+    const list = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-period-readiness="2026-Q3"]');
+      if (!el?.querySelector('[data-readiness-heading="own"]')) throw new Error('no own-books heading');
+      return el;
+    });
+    // No accountant's figures and nothing different: no row about them.
+    expect(list.querySelector('[data-readiness-item="differences"]')).toBeNull();
+    const guesses = must(list.querySelector<HTMLElement>('[data-readiness-item="vat-guesses"]'));
+    expect(guesses.textContent).toMatch(/\b2\b/);
+    expect(guesses.textContent).not.toMatch(/accountant/i);
+    first.app.unmount();
+
+    // Differences found still show, and an accountant's business keeps its row and words.
+    const second = open(`/finance?admin=${HOLD}`, ownBooks('whombat', { differencesOpen: 1, ready: false }));
+    expect((await found('[data-readiness-item="differences"]')).dataset.readinessOk).toBe('0');
+    second.app.unmount();
+    open(`/finance?admin=${HOLD}`, ownBooks('accountant', {}));
+    expect((await found('[data-readiness-item="differences"]')).textContent).toMatch(/accountant/i);
+    expect(document.querySelector('[data-readiness-item="vat-guesses"]')?.textContent).toMatch(/accountant/i);
+  });
+
+  it('offers “I’ll ask my accountant” for VAT in Settings only while an accountant keeps the books', async () => {
+    const user = userEvent.setup();
+    const { calls } = open('/settings?tab=finance&admin=new');
+    await user.type(await screen.findByLabelText(/Legal name/i), 'Studio Voorbeeld B.V.');
+    await user.click(await found('[data-vat-filing="ask"]'));
+    const filers = document.querySelectorAll<HTMLInputElement>('input[name="official-filer"]');
+    await user.click(must(filers[1], 'You'));
+    // Nobody to ask once the owner files: the choice goes, and the plain default is chosen again.
+    expect(document.querySelector('[data-vat-filing="ask"]')).toBeNull();
+    expect(document.querySelector('[data-vat-filing="returns"]')?.getAttribute('aria-pressed')).toBe('true');
+    await user.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.path === `${FIN}/administrations`)).toBe(true),
+    );
+    const created = calls.find((c) => c.method === 'POST' && c.path === `${FIN}/administrations`);
+    expect(created?.body).toMatchObject({ officialFiler: 'whombat', vatFiling: 'returns' });
+  });
+
+  it('sees step 4 about their own starting figures as soon as they pick Me, before the business is saved', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    const { fetch } = recordingWorld({ finance: 'new' });
+    await fetch(`http://whombat.test/api/v1${FIN}/enabled`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: true }),
+    });
+    renderApp('/finance', mockedServices(fetch));
+    const step4 = await found('[data-start-step="accountant"]');
+    expect(step4.textContent).toMatch(/accountant/i);
+    const filers = document.querySelectorAll<HTMLInputElement>('input[name="start-official-filer"]');
+    await user.click(must(filers[1], 'Me'));
+    const after = must(document.querySelector<HTMLElement>('[data-start-step="accountant"]'));
+    expect(after.textContent).toMatch(/starting figures/i);
+    expect(after.textContent).not.toMatch(/accountant/i);
+  });
+});
+
+describe('See them shows the payments it counts', () => {
+  it('opens the accountant’s list on the VAT period’s own days, across the fiscal year’s first day', async () => {
+    // A fiscal year from May: the second quarter's April belongs to the year before.
+    const { urls } = open(
+      `/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q2`,
+      async (call, res) =>
+        isGet(call, `${FIN}/administrations`)
+          ? admins(res, (a) => (a.id === HOLD ? { ...a, fiscalYearStartMonth: 5 } : a))
+          : res,
+    );
+    await found('[data-finance-accountant]');
+    const read = must(urls.findLast((u) => u.pathname.endsWith('/reports/accountant')));
+    expect(read.searchParams.get('from')).toBe('2026-04-01');
+    expect(read.searchParams.get('to')).toBe('2026-06-30');
+  });
+
+  it('gives a payment waiting on suspense a way to its booking', async () => {
+    open(`/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q3`, async (call, res) => {
+      if (!isGet(call, '/reports/accountant')) return res;
+      const report = (await res.clone().json()) as { items: unknown[] };
+      return jsonAnswer({
+        ...report,
+        items: [
+          {
+            kind: 'suspense_open',
+            entryId: 'fen_fxwaits',
+            entryNumber: 41,
+            entryDate: '2026-08-04',
+            bankLineId: 'fbn_fxwaits',
+            accountCode: '1990',
+            accountName: 'To sort out',
+            debit: 12_100,
+            credit: 0,
+            counterpartyName: 'Example Cloud Ltd',
+            description: 'Example Cloud Ltd',
+            answer: 'decide_later',
+            isFallback: false,
+          },
+        ],
+      });
+    });
+    const row = await found('[data-acct-kind="suspense_open"]');
+    const link = must(row.querySelector<HTMLAnchorElement>('a'), 'link');
+    expect(link.getAttribute('href')).toContain('report=bookings');
+    expect(link.getAttribute('href')).toContain('2026-08');
+  });
+
+  it('puts a year-end form that isn’t due yet below the list', async () => {
+    open(`/finance/reports?report=accountant&admin=${HOLD}&period=%222026%22`);
+    const card = await found('[data-year-end="2026"]');
+    expect(card.querySelector('[data-year-end-early]')).not.toBeNull();
+    const list = await found('[data-finance-accountant]');
+    expect(list.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('The accountant email', () => {
+  const opening: FinanceSetupFact = {
+    kind: 'opening_balance',
+    administrationId: HOLD,
+    key: 'opening_balance',
+    startDate: '2026-01-01',
+  };
+  const withVat =
+    (vatFiling: FinanceAdministration['vatFiling']): Answer =>
+    async (call, res, url) => {
+      if (isGet(call, `${FIN}/administrations`))
+        return admins(res, (a) => (a.id === HOLD ? { ...a, vatFiling } : a));
+      if (isGet(call, `${FIN}/todo`)) {
+        const data = (await res.clone().json()) as FinanceTodoList;
+        const only = url.searchParams.get('administrationId');
+        return jsonAnswer({ ...data, setup: !only || only === HOLD ? [opening] : [] });
+      }
+      return res;
+    };
+
+  it('asks for VAT returns already filed only from a business that files them', async () => {
+    const first = open('/finance/setup', withVat('returns'));
+    expect((await found('[data-accountant-email]')).textContent).toMatch(/already filed/);
+    first.app.unmount();
+
+    const second = open('/finance/setup', withVat('kor'));
+    expect((await found('[data-accountant-email]')).textContent).not.toMatch(/already filed/);
+    second.app.unmount();
+
+    // To do's setup row writes the same email.
+    const user = userEvent.setup();
+    openTodoFolds();
+    open('/finance/todo', withVat('exempt'));
+    const row = await found('[data-setup="opening_balance"]');
+    await user.click(must(row.querySelector<HTMLButtonElement>('[data-setup-email]')));
+    expect(must(row.querySelector<HTMLElement>('[data-accountant-email]')).textContent).not.toMatch(
+      /already filed/,
+    );
+  });
+});
+
+describe('The Overview card says each thing once, with no line led by a dot', () => {
+  it('keeps the books’ part on the bank tile, not again under Why?', async () => {
+    const user = userEvent.setup();
+    open(`/finance?admin=${TRADE}`, async (call, res) =>
+      isGet(call, `${FIN}/overview`)
+        ? figures(res, (b) =>
+            b.administrationId === TRADE
+              ? {
+                  ...b,
+                  bank: {
+                    amount: 677_400,
+                    at: '2026-11-10',
+                    accounts: 2,
+                    unexplained: 4_500,
+                    withoutStatements: 1,
+                    fromBooks: 500_000,
+                  },
+                  result: { ...b.result, waitingPayments: 1 },
+                }
+              : b,
+          )
+        : res,
+    );
+    const card = (await found(`[data-finance-business="${TRADE}"] [data-finance-tile="bank"]`)).closest(
+      `[data-finance-business="${TRADE}"]`,
+    ) as HTMLElement;
+    expect(card.querySelector('[data-finance-tile="bank"]')?.textContent).toContain('from the books');
+    await user.click(must(card.querySelector<HTMLButtonElement>('[data-business-why]')));
+    const panel = must(card.querySelector<HTMLElement>('[data-business-why-panel]'));
+    expect(panel.textContent).not.toContain('from the books');
+  });
+
+  it('puts what follows a dot on a part of its own, so a wrapped line never starts with one', async () => {
+    open(`/finance?admin=${HOLD}`, async (call, res) =>
+      isGet(call, `${FIN}/overview`)
+        ? figures(res, (b) =>
+            b.administrationId === HOLD && b.vat
+              ? {
+                  ...b,
+                  vat: { ...b.vat, toReview: 2 },
+                  nextDeadline: {
+                    kind: 'handover',
+                    period: '2026-Q4',
+                    dueDate: '2027-01-01',
+                    dateSource: 'notice',
+                    filer: 'accountant',
+                    weekend: false,
+                    payByDate: '2027-01-01',
+                    overdue: false,
+                    daysUntil: 46,
+                  },
+                }
+              : b,
+          )
+        : res,
+    );
+    const decide = await found(`[data-finance-business="${HOLD}"] [data-overview-vat-decide]`);
+    expect(decide.textContent?.trim()).toMatch(/^2\b/);
+    const day = await found(`[data-finance-business="${HOLD}"] [data-overview-deadline-day]`);
+    expect(day.textContent?.trim()).toMatch(/^1 Jan/);
+    // The dots between them are their own, hidden from screen readers, so a phone can drop them.
+    const row = must(day.closest<HTMLElement>('[data-overview-deadline]'));
+    for (const el of [decide.parentElement, row]) {
+      for (const sep of within(must(el)).queryAllByText('·'))
+        expect(sep.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+});
