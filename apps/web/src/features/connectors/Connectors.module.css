@@ -501,6 +501,13 @@
   gap: 16px;
 }
 
+.providerTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .providerTitle {
   margin: 0;
   /* A long address (“homeassistant.local:8123”) breaks instead of running under Rename at phone widths (AP-1754). */

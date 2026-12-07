@@ -67,7 +67,17 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   computers (register as a link, approve with the code, exchange it for a token). A link's sign-in moves 30 days out
   each time it is used; the pool keeps the end T3 Code answers (`T3-Link-Expires-At`) as the connection's
   `access_expires_at`. Where T3 Code makes no link the sign-in ends after 30 days. Signing in again with a new code
-  goes through `connections.setSecret` ([t3code.md](../decisions/t3code.md)). A T3 Code thread the
+  goes through `connections.setSecret` ([t3code.md](../decisions/t3code.md)). Picnic (marked `beta: true` in the
+  catalog, [picnic.md](../decisions/picnic.md)) also signs in once and stores a `storedOnly` token (`x-picnic-auth`):
+  its provisioner (`connections/provision/picnic.ts`) sends the MD5-hashed password with a deterministic per-burrow
+  `x-picnic-did`, triggers Picnic’s SMS two-step code automatically when required, preserves the sealed challenge
+  across typos, and discards the password. Signing in again on the connection page runs the same email, password and
+  SMS flow in place via `connections.setSecret` (`account`, `code`, `challenge`, session minor 117). All 13 typed
+  Picnic tools (`apps/server/src/picnic/`) wrap `picnic-api` by overriding `sendRequestWithHeaders` so authenticated
+  storefront requests go through `signedConnectionFetch` (enforcing storefront-origin binding) and unauthenticated
+  public CDN RSC bundles go through `connectionFetch` with in-memory caching; checkout and payment endpoints are never
+  exposed. Its connection page (`things/kinds/home/picnic.ts`) shows the cart, selected slot and next delivery in slots
+  with long caches (5 min page, 30 min background glance) and no default alerts. A T3 Code thread the
   agent starts, messages or answers is watched (`apps/server/src/t3code/`, `t3_watches`): between passes the running
   server keeps a `t3_thread_wait` open at T3 Code for up to six threads at work that wake the agent, and reads such a
   thread at once when the wait comes back with its end (`#holdEnds`); every 15

@@ -707,5 +707,11 @@ describe('more connections on the phone (connections-more-android.md AP-2810…A
     expect(ids('fastmail')).toEqual(['imap']);
     expect(ids('dns')).toEqual(expect.arrayContaining(['adguard', 'pihole']));
     expect(ids('usenet')).toEqual(['nzbhydra']);
+    expect(ids('picnic')).toEqual(['picnic']);
+    const picnic = rows.find((r) => r.id === 'picnic');
+    expect(picnic?.beta).toBe(true);
+    expect(picnic?.accessibilityLabel).toContain('Beta');
+    const pihole = rows.find((r) => r.id === 'pihole');
+    expect(pihole?.beta).toBe(false);
   });
 });

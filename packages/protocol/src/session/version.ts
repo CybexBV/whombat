@@ -276,8 +276,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 114 adds where a Finance document stands, in one plain sentence (`FINANCE_DOCUMENT_STANDING_MINOR`).
 // Minor 115 adds payroll tax for the accountant as a sure answer (`FINANCE_PAYROLL_TAX_SURE_MINOR`).
 // Minor 116 adds the tax payments Finance books by itself on their sure answer (`FINANCE_SURE_TAXES_MINOR`).
+// Minor 117 adds Picnic (Beta) and account+2FA Sign in again on `connections.setSecret` (`PICNIC_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 116 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 117 };
 
 /**
  * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
@@ -304,6 +305,12 @@ export const FINANCE_INVOICE_GROUPS_MINOR = 113;
  * they are left out of the list and the count, and the origin reads as the owner's own answer.
  */
 export const FINANCE_SURE_TAXES_MINOR = 116;
+
+/**
+ * Session protocol minor (major 5) that carries `account` and `challenge` on `connections.setSecret` so stored-only
+ * password+2FA connections like Picnic can sign in again in place.
+ */
+export const PICNIC_MINOR = 117;
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's

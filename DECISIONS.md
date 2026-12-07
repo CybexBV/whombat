@@ -447,6 +447,7 @@ decision gets a row in the section it belongs to.
 | FW-01…FW-15, FW-22 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |
 | VIC-01…VIC-09, VIC-13…VIC-19 | Victron is two connections over local Modbus TCP: a GX with its devices, and an EV Charging Station alone; Victron's own register list, calm checks. (`victron.md`) |
 | VIC-10…VIC-12 | Victron writes are read back, ask first, and undo only on the same GX; never external control; relay 1 is left to the GX. (`victron.md`) |
+| PIC-01…PIC-08 | Picnic is a Beta catalog connection with email + SMS 2FA sign-in, 13 typed cart/slot/search tools through Whombat outbound, no checkout, and calm caches. (`picnic.md`) |
 
 ## Automations and Feedback
 

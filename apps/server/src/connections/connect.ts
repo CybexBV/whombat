@@ -121,6 +121,13 @@ import {
   TWO_STEP_CODE_TEXT,
   WRONG_TWO_STEP_CODE_TEXT,
 } from './session';
+import {
+  resolveSignInAgainInputs,
+  type StoredSignInAgain,
+  signInAgainOf,
+  type TokenSignIn,
+  wayOutOf,
+} from './sign-in-again';
 import { type ConnectionViewer, connectionRow, requireRoom, visibleConnection } from './store';
 import { syncTools } from './sync';
 import { revokeT3CodeSignIn } from './t3code-revoke';
@@ -1008,16 +1015,6 @@ function madeKeyRefusal(
 }
 
 /**
- * What to do when sign in once didn't work out: make a token by hand, or, where the token is only ever a sign-in's
- * result (T3 Code), try again with a new secret of that sign-in.
- */
-function wayOutOf(tokenMethod: TokenSignIn, secretLabel: string | undefined): string {
-  return tokenMethod.storedOnly
-    ? `Try again with a new ${(secretLabel ?? 'password').toLowerCase()}.`
-    : 'Try again, or make a token instead.';
-}
-
-/**
  * The provisioner's note on the check (CS-08): the credential line becomes a warning with it (the check passed; the
  * person should read this). The next “Check again” records the check as it is then (CS-D13).
  */
@@ -1032,8 +1029,6 @@ export function withProvisionNote(
     ? checks.map((c) => (c.id === 'credential' && c.state === 'ok' ? line : c))
     : [line, ...checks];
 }
-
-type TokenSignIn = Extract<CatalogEntry['signIn'][number], { kind: 'token' }>;
 
 /**
  * Sign in once's provisioner run (45 s, `provision/run.ts`) and its key checked as the entry's token sign-in
@@ -1507,40 +1502,20 @@ function endReplacedSession(services: Services, before: CatalogConnectionRow | n
 }
 
 /**
- * How a connection kept as a token signs in again when that token was only ever a sign-in's result (T3 Code's pairing
- * code, docs/decisions/t3code.md T3-05): the entry's sign in once without an account, whose token sign-in is kept only
- * (`storedOnly`), and its provisioner. Null for every other entry: its token is replaced as pasted.
- */
-function signInAgainOf(
-  entry: CatalogEntry,
-): { secretLabel: string | undefined; tokenMethod: TokenSignIn; provisioner: Provisioner } | null {
-  const method = entry.signIn.find((m) => m.kind === 'password');
-  if (method?.kind !== 'password' || method.account !== null) return null;
-  const tokenMethod = entry.signIn.filter((m) => m.kind === 'token')[method.tokenMethod];
-  if (tokenMethod?.kind !== 'token' || !tokenMethod.storedOnly) return null;
-  const provisioner = provisionerFor(entry.id);
-  if (!provisioner) return null;
-  return { secretLabel: method.secret?.label, tokenMethod, provisioner };
-}
-
-/**
- * Sign in again with a new secret for the sign-in that made the connection (T3 Code's new pairing code, T3-05): the
+ * Sign in again for a stored-only token connection (T3 Code's pairing code, Picnic's email + password + 2FA): the
  * provisioner runs at the connection's own level, address and fields, the new token is checked, then it replaces the
- * old one with its end and the name the service gave; the connection, its tools' tiers and its page stay. The old
- * sign-in is then ended in T3 Code with its own token (`/oauth/mcp/revoke`), best effort.
+ * old one with its end and the name the service gave; the connection, its tools' tiers and its page stay.
  */
 async function signInAgain(
   services: Services,
   viewer: ConnectionViewer,
   row: CatalogConnectionRow,
   entry: CatalogEntry,
-  how: NonNullable<ReturnType<typeof signInAgainOf>>,
+  how: StoredSignInAgain,
   secret: string,
+  extra: { account?: string | undefined; code?: string | undefined; challenge?: string | undefined } = {},
 ): Promise<{ row: CatalogConnectionRow; eventId: string | null }> {
-  if (!secret.trim()) {
-    const problem = `Enter the ${(how.secretLabel ?? 'password').toLowerCase()}.`;
-    throw connectionFieldError({ secret: problem }, problem);
-  }
+  const { account } = resolveSignInAgainInputs(how, row, secret, extra.account);
   const fields = entryFields(row);
   const mcpUrl = resolveMcpUrl(entry, fields, 'token');
   await requireDestination(services, [row.baseUrl, mcpUrl]);
@@ -1552,10 +1527,10 @@ async function signInAgain(
     baseUrl: row.baseUrl,
     mcpUrl,
     fields,
-    account: '',
+    account,
     password: secret,
-    code: null,
-    challenge: null,
+    code: extra.code?.trim() || null,
+    challenge: extra.challenge ?? null,
     access: row.access,
     burrowId: row.burrowId,
     secretLabel: how.secretLabel,
@@ -1589,8 +1564,9 @@ async function signInAgain(
 }
 
 /**
- * `connections.setSecret` (“Replace token”): checked first, then sealed; a connection that needed it is active again. A
- * session's new password may come with a two-step code (`code`, SG-09): its old trusted-device token isn't sent and goes.
+ * `connections.setSecret` (“Replace token” or “Sign in again”): checked first, then sealed; a connection that needed
+ * it is active again. A session's new password may come with a two-step code (`code`), and a stored-only password+2FA
+ * connection (Picnic) may also pass `account` and `challenge` to re-run its provisioner in place.
  */
 export async function replaceConnectionSecret(
   services: Services,
@@ -1598,6 +1574,7 @@ export async function replaceConnectionSecret(
   id: string,
   secret: string,
   code?: string,
+  extra?: { account?: string | undefined; challenge?: string | undefined },
 ): Promise<{ row: CatalogConnectionRow; eventId: string | null }> {
   const row = await visibleConnection(services.db, viewer, id);
   requireBoundTo(row);
@@ -1623,9 +1600,9 @@ export async function replaceConnectionSecret(
     await emitConnectionLifecycle(services, { type: 'credential', connectionId: row.id });
     return { row: await syncAndRecord(services, res.row, exchanged.checks), eventId: res.eventId };
   }
-  // A new pairing code for T3 Code: the sign-in runs again (T3-05).
+  // A stored-only token created by sign in once (T3 Code's pairing code, Picnic's email + password + 2FA): run again.
   const again = row.signIn === 'token' ? signInAgainOf(entry) : null;
-  if (again) return signInAgain(services, viewer, row, entry, again, secret);
+  if (again) return signInAgain(services, viewer, row, entry, again, secret, { ...extra, code });
   if ((row.signIn !== 'token' && row.signIn !== 'nextcloud_login') || !row.auth)
     throw connectionError(
       'not_supported',

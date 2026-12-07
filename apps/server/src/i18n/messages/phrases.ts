@@ -677,4 +677,26 @@ export const PHRASES = splitPairs({
     'Temperatuur en luchtvochtigheid per kamer',
   ],
   'phrase.camerasLatestLine': ['Every camera’s latest picture', 'Het laatste beeld van elke camera'],
+
+  // Picnic connection page (Beta).
+  'phrase.picnicCart': ['Shopping cart', 'Winkelmandje'],
+  'phrase.picnicSummary': ['Cart and delivery', 'Mandje en bezorging'],
+  'phrase.picnicSlot': ['Delivery slot', 'Bezorgmoment'],
+  'phrase.picnicNextDelivery': ['Next delivery', 'Volgende bezorging'],
+  'phrase.picnicCartEmptyPage': ['Your Picnic cart is empty.', 'Je Picnic-mandje is leeg.'],
+  'phrase.picnicCartIsEmpty': ['Cart is empty', 'Mandje is leeg'],
+  'phrase.picnicCartEmpty': ['Cart empty', 'Mandje leeg'],
+  'phrase.picnicNotPicked': ['Not picked yet', 'Nog niet gekozen'],
+  'phrase.picnicPicked': ['Picked', 'Gekozen'],
+  'phrase.picnicSuggested': ['Suggested', 'Voorgesteld'],
+  'phrase.picnicPickWhenReady': ['Pick a slot when ready', 'Kies een moment wanneer je klaar bent'],
+  'phrase.picnicNoUpcoming': ['No upcoming delivery', 'Geen aankomende bezorging'],
+  'phrase.picnicOpen': ['Open Picnic', 'Open Picnic'],
+  'phrase.picnicBetaFact': [
+    'Beta · confirm and pay in the Picnic app',
+    'Bèta · bevestig en betaal in de Picnic-app',
+  ],
+  'phrase.picnicAskCart': ['What’s in my cart?', 'Wat zit er in mijn mandje?'],
+  'phrase.picnicAskOffers': ['Show this week’s offers', 'Laat de aanbiedingen van deze week zien'],
+  'phrase.picnicAskSlot': ['Pick a delivery slot', 'Kies een bezorgmoment'],
 });

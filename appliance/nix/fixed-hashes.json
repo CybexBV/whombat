@@ -1,7 +1,7 @@
 {
   "runtimePnpm": {
-    "hash": "sha256-iO4YsmhoZNBSCL2+70HIJjm/ahrA0SRA5ynpWB46JSg=",
-    "digest": "5135f8203de96cf3b3ca6ca706b516afd07b7fb06054db2c0cd21bf5f7836764",
+    "hash": "sha256-MMjEaOsiIRGtmGChrq48tY2gG2IEtsSQjylOwoob71E=",
+    "digest": "4732cec1688f98c0a801c5437f2fa2f688bd64b05edad2766c88e423ed48a81f",
     "fetcherVersion": 4,
     "pnpmWorkspaces": [
       "@whombat/package...",
