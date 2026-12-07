@@ -15,7 +15,7 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import { membersWords } from '@whombat/client';
-import { homeBoxAppWords, homeSwitchRows } from '@whombat/client/home-box-app';
+import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import { useBootstrap, useChannels, useTheAgent } from '@whombat/client/react';
 import {
   replyOnPlaceholder,
@@ -25,7 +25,7 @@ import {
   waitingTotal,
 } from '@whombat/client/unified';
 import { agentLookOf } from '@whombat/core';
-import { House, Inbox, Lock, MessageCircle, Search, Zap } from 'lucide-react';
+import { Inbox, Lock, MessageCircle, Search, Zap } from 'lucide-react';
 import {
   type MouseEvent,
   Suspense,
@@ -56,7 +56,8 @@ import { appPlaceWords, CHAT_WORDS, PLACES_WORDS, SEARCH_WORDS } from '../../i18
 import { useInboxSplit } from '../chats/inboxNav';
 import { SubjectChip } from '../chats/SubjectChip';
 import { AppLink } from '../files/AppLink';
-import { useHomeBoxEntries, useHomeHub } from '../homeBoxApp/context';
+import { useHomeHub } from '../homeBoxApp/context';
+import { HomeRowMark, useHomeRows } from '../homeBoxApp/HomeBoxMenuRows';
 import { ThreadPane } from '../messaging/ThreadPane';
 import { useNow } from '../messaging/useRoom';
 import { AllAutomationsScreen } from './AllAutomations';
@@ -427,30 +428,49 @@ function searchShortcut(): string {
   return isApplePlatform() ? '⌘ K' : 'Ctrl K';
 }
 
-/** The person's shared Home boxes, each once, under the places (docs/decisions/home.md). */
+/**
+ * The person's shared Home boxes under their own label after Your Whombats, each once however many Whombats reach it,
+ * drawn as a Whombat's row with the house on wood (docs/decisions/home.md HOM-81). A join that waits doesn't open.
+ */
 function AllHomeBoxes() {
   const hub = useHomeHub();
-  const entries = useHomeBoxEntries(hub);
   const { tag } = useWebI18n();
-  const rows = useMemo(() => homeSwitchRows(entries, null, tag), [entries, tag]);
+  const rows = useHomeRows(null, null);
   if (!hub || !rows.length) return null;
   const w = homeBoxAppWords(tag).menu;
   return (
-    <nav className={sidebarStyles.nav} aria-label={w.homes} data-all-homeboxes="">
-      {rows.map((r) => (
-        <button
-          key={r.box}
-          type="button"
-          className={sidebarStyles.navRow}
-          aria-label={r.label}
-          data-homebox={r.box}
-          onClick={() => hub.open(r.box)}
-        >
-          <Icon icon={House} size={20} />
-          <span className={sidebarStyles.navLabel}>{r.name}</span>
-        </button>
-      ))}
-    </nav>
+    <section aria-labelledby="all-whombats-homes" data-all-homeboxes="">
+      <div className={sidebarStyles.label}>
+        <h2 id="all-whombats-homes" className={sidebarStyles.labelText}>
+          {w.homes}
+        </h2>
+      </div>
+      {rows.map((r) => {
+        const hooks = { 'data-homebox': r.box, 'data-reach': r.reach, 'data-dot': r.dot ?? 'none' };
+        const body = (
+          <>
+            <HomeRowMark row={r} small />
+            <span className={sidebarStyles.navLabel}>{r.name}</span>
+          </>
+        );
+        return r.opens ? (
+          <button
+            key={r.box}
+            type="button"
+            className={sidebarStyles.navRow}
+            aria-label={r.label}
+            onClick={() => hub.open(r.box)}
+            {...hooks}
+          >
+            {body}
+          </button>
+        ) : (
+          <div key={r.box} className={sidebarStyles.navRow} role="note" aria-label={r.label} {...hooks}>
+            {body}
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -549,7 +569,6 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
             <Kbd aria-hidden="true">{searchShortcut()}</Kbd>
           </AppLink>
         </nav>
-        <AllHomeBoxes />
         <section aria-labelledby="all-whombats-yours">
           <div className={sidebarStyles.label}>
             <h2 id="all-whombats-yours" className={sidebarStyles.labelText}>
@@ -585,6 +604,7 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
             );
           })}
         </section>
+        <AllHomeBoxes />
       </div>
       <AllMe onSignOut={onSignOut} />
     </aside>

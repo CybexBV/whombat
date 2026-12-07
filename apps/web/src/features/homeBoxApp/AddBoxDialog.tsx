@@ -6,12 +6,14 @@
  * owner's invite link instead. Closing stops waiting here; the join keeps waiting on the Home box.
  */
 
+import { WhombatLogo } from '@whombat/brand/logo';
 import { homeLettersInput, homeLettersReady, homeSince, PAIR_LETTERS_LENGTH } from '@whombat/client/home-box';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type BoxHandle,
   fillWords,
   type HomeInvite,
+  type HomeRole,
   homeAppErrorText,
   homeBoxAppWords,
   type OwnHomeBox,
@@ -19,7 +21,7 @@ import {
   readHomeInviteLink,
 } from '@whombat/client/home-box-app';
 import { fingerprint } from '@whombat/secure-channel';
-import { Box, House } from 'lucide-react';
+import { Check, ChevronRight, House } from 'lucide-react';
 import { type FormEvent, type Ref, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
@@ -29,6 +31,7 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
+import { WhombatMark } from '../unified/WhombatMark';
 import a from './AddBoxDialog.module.css';
 import { useHomeBoxEntries, useHomeHub, useOpenHomeBox } from './context';
 import type { FoundHomeBox, HomeBoxHub, HomeBoxWhombat } from './hub';
@@ -158,22 +161,24 @@ function Choose({
         {onWhombat ? (
           <button type="button" className={a.choice} onClick={onWhombat} data-add-box-choice="whombat">
             <span className={a.choiceIcon} aria-hidden="true">
-              <Icon icon={Box} size={20} />
+              <WhombatLogo height={21} />
             </span>
             <span className={a.choiceText}>
               <span className={a.choiceTitle}>{w.addBox.whombat}</span>
               <span className={a.choiceLine}>{w.addBox.whombatLine}</span>
             </span>
+            <Icon icon={ChevronRight} size={18} className={a.choiceGo} />
           </button>
         ) : null}
         <button type="button" className={a.choice} onClick={onHome} data-add-box-choice="home">
-          <span className={a.choiceIcon} aria-hidden="true">
+          <span className={cx(a.choiceIcon, a.choiceHome)} aria-hidden="true">
             <Icon icon={House} size={20} />
           </span>
           <span className={a.choiceText}>
             <span className={a.choiceTitle}>{w.addBox.home}</span>
             <span className={a.choiceLine}>{w.addBox.homeLine}</span>
           </span>
+          <Icon icon={ChevronRight} size={18} className={a.choiceGo} />
         </button>
       </div>
       <div className={hb.dialogButtons}>
@@ -231,6 +236,7 @@ function Join({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ letters: boolean; text: string } | null>(null);
   const [waiting, setWaiting] = useState<{ until: string; code: string; home: string } | null>(null);
+  const [joined, setJoined] = useState<{ box: string; home: string; role: HomeRole } | null>(null);
   const lettersInput = useRef<HTMLInputElement>(null);
 
   // Look for Home boxes showing letters on the chosen Whombat's network, at once and on Look again.
@@ -293,6 +299,39 @@ function Join({
     hub.remember(entry);
   };
 
+  if (joined) {
+    return (
+      <div data-add-box="done">
+        <span className={a.done} aria-hidden="true">
+          <Icon icon={Check} size={22} />
+        </span>
+        <ModalTitle className={hb.dialogTitle}>
+          {joined.role === 'owner'
+            ? fillWords(j.claimed, { home: joined.home })
+            : fillWords(j.joined, { home: joined.home, role: w.roles.asWord[joined.role] })}
+        </ModalTitle>
+        <p className={hb.dialogText}>{j.findIt}</p>
+        <div className={hb.dialogButtons}>
+          <Button size="lg" className={a.button} onClick={onDone}>
+            {j.close}
+          </Button>
+          <Button
+            size="lg"
+            variant="primary"
+            className={a.button}
+            onClick={() => {
+              openHomeBox(joined.box);
+              onDone();
+            }}
+            data-add-box-open=""
+          >
+            {fillWords(j.open, { home: joined.home })}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   if (waiting) {
     return (
       <div data-add-box="waiting">
@@ -301,8 +340,9 @@ function Join({
         <p className={a.waitCode} data-add-box-code="">
           {waiting.code}
         </p>
-        <p className={hb.dialogText}>{fillWords(j.waitingUntil, { time: homeSince(waiting.until, o) })}</p>
-        <p className={hb.dialogNote}>{j.waitingLeave}</p>
+        <p className={cx(hb.dialogText, a.waitUntil)}>
+          {fillWords(j.waitingUntil, { time: homeSince(waiting.until, o) })} {j.waitingLeave}
+        </p>
         {problem ? (
           <p className={hb.problem} role="alert">
             {problem.text}
@@ -320,7 +360,7 @@ function Join({
   const whombatPicker =
     whombats.length > 1 ? (
       <div className={cx(hb.field, a.block)}>
-        <label className={hb.fieldLabel} htmlFor={`${id}-via`}>
+        <label className={a.label} htmlFor={`${id}-via`}>
           {j.through}
         </label>
         <select
@@ -450,13 +490,7 @@ function Join({
       remember(out.box, out.home, handle);
       hub.refresh();
       if (gone) return;
-      toast.show(
-        out.role === 'owner'
-          ? fillWords(j.claimed, { home: out.home })
-          : fillWords(j.joined, { home: out.home, role: w.roles.asWord[out.role] }),
-      );
-      openHomeBox(out.box);
-      onDone();
+      setJoined({ box: out.box, home: out.home, role: out.role });
       return;
     }
     if (out.ok === 'waiting') {
@@ -516,24 +550,32 @@ function Join({
           ))}
         </fieldset>
       ) : boxes[0] ? (
-        <p className={hb.dialogStatus} data-add-box-found="">
-          {fillWords(j.boxAt, { address: boxes[0].address })} · {boxes[0].claimed ? j.hasOwner : j.isNew}
-        </p>
+        <div className={a.found} data-add-box-found="">
+          <WhombatMark name={j.title} home />
+          <span className={a.foundText}>
+            <b>{fillWords(j.boxAt, { address: boxes[0].address })}</b>
+            <small>{boxes[0].claimed ? j.hasOwner : j.isNew}</small>
+          </span>
+        </div>
       ) : null}
-      <HomeLetters
-        id={`${id}-letters`}
-        inputRef={lettersInput}
-        value={letters}
-        label={j.letters}
-        onChange={(v) => {
-          setLetters(v);
-          if (problem?.letters) setProblem(null);
-        }}
-        invalid={problem?.letters === true}
-        describedBy={problem ? `${id}-problem` : undefined}
-      />
       <div className={cx(hb.field, a.block)}>
-        <label className={hb.fieldLabel} htmlFor={`${id}-name`}>
+        <label className={a.label} htmlFor={`${id}-letters`}>
+          {j.letters}
+        </label>
+        <HomeLetters
+          id={`${id}-letters`}
+          inputRef={lettersInput}
+          value={letters}
+          onChange={(v) => {
+            setLetters(v);
+            if (problem?.letters) setProblem(null);
+          }}
+          invalid={problem?.letters === true}
+          describedBy={problem ? `${id}-problem` : undefined}
+        />
+      </div>
+      <div className={cx(hb.field, a.block)}>
+        <label className={a.label} htmlFor={`${id}-name`}>
           {j.yourName}
         </label>
         <Input
@@ -554,15 +596,21 @@ function Join({
           {problem.text}
         </p>
       ) : null}
-      <p className={hb.dialogNote}>{fillWords(j.note, { whombat: via.name })}</p>
-      <button type="button" className={a.textButton} onClick={onInvite} data-add-box-invite="">
-        {j.invite}
-      </button>
+      <p className={cx(a.notice, a.note)}>{fillWords(j.note, { whombat: via.name })}</p>
       <div className={hb.dialogButtons}>
-        <Button size="lg" onClick={onClose}>
+        <button type="button" className={a.textButton} onClick={onInvite} data-add-box-invite="">
+          {j.invite}
+        </button>
+        <Button size="lg" className={a.button} onClick={onClose}>
           {j.cancel}
         </Button>
-        <Button size="lg" variant="primary" type="submit" disabled={!ready || !handle || !named || busy}>
+        <Button
+          size="lg"
+          variant="primary"
+          className={a.button}
+          type="submit"
+          disabled={!ready || !handle || !named || busy}
+        >
           {busy ? j.busy : j.submit}
         </Button>
       </div>
@@ -590,7 +638,6 @@ async function findInvited(
 function HomeLetters({
   id,
   value,
-  label,
   onChange,
   invalid,
   describedBy,
@@ -598,7 +645,6 @@ function HomeLetters({
 }: {
   id: string;
   value: string;
-  label: string;
   inputRef?: Ref<HTMLInputElement>;
   onChange: (value: string) => void;
   invalid?: boolean;
@@ -612,7 +658,7 @@ function HomeLetters({
         <span
           // biome-ignore lint/suspicious/noArrayIndexKey: the six boxes are places, not items
           key={i}
-          className={cx(hb.letter, i === 3 && hb.letterGap, focused && i === cur && hb.letterCur)}
+          className={cx(hb.letter, i === 3 && a.letterGap, focused && i === cur && hb.letterCur)}
           aria-hidden="true"
         >
           {value[i] ?? ''}
@@ -626,7 +672,6 @@ function HomeLetters({
         onChange={(e) => onChange(homeLettersInput(e.target.value))}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        aria-label={label}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         autoComplete="off"

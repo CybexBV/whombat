@@ -36,6 +36,17 @@ export function homeBoxName(entry: Pick<HomeBoxEntry, 'name' | 'fingerprint'>): 
   }
 }
 
+/**
+ * Which of a row's lines it shows (the Home box mock's decision 3), so the web and the phone draw the same row:
+ * `here` the Home box open now (ticked); `whombat` it opens through one of the person's Whombats; `home_network` the
+ * phone reaches it straight; `own_link` through the Home box's own Link; `waiting` the person's join waits for the
+ * owner's yes (no dot, not a button); `unreachable` nothing reaches it now.
+ */
+export type HomeRowReach = 'here' | 'whombat' | 'home_network' | 'own_link' | 'waiting' | 'unreachable';
+
+/** The state dot on a home's mark: green while a way reaches it, grey when none does, none while a join waits. */
+export type HomeRowDot = 'on' | 'off' | null;
+
 export interface HomeSwitchRow {
   box: string;
   name: string;
@@ -45,7 +56,12 @@ export interface HomeSwitchRow {
   reachable: boolean;
   /** The Home box the app has open. */
   here: boolean;
-  /** The line under the name: “This home”, “Through Home Whombat”, “Waiting for the owner’s yes”. */
+  /** Which line the row shows. */
+  reach: HomeRowReach;
+  dot: HomeRowDot;
+  /** A row the person can open: not while their join waits. */
+  opens: boolean;
+  /** The line under the name: “This home”, “Through Home Whombat”, “On your home network”, “Waiting for the owner’s yes”. */
   line: string;
   /** The whole row for a screen reader. */
   label: string;
@@ -70,31 +86,59 @@ export function homeSwitchRows(
   locale?: string | null,
   prefer?: string | null,
 ): HomeSwitchRow[] {
-  const w = homeBoxAppWords(locale).menu;
+  const words = homeBoxAppWords(locale);
+  const w = words.menu;
   return entries.map((entry) => {
     const name = homeBoxName(entry);
     const here = entry.box === current;
     const via = entry.state === 'ready' ? homeBoxVia(entry, prefer) : null;
     const reachable = entry.state === 'ready' && entry.reach.length > 0;
     const viaName = via ? (entry.via.find((v) => v.device === via)?.name ?? null) : null;
-    const line = here
-      ? w.here
-      : entry.state === 'waiting'
-        ? w.waiting
-        : !reachable
-          ? w.unreachable
-          : viaName
-            ? fillWords(w.through, { whombat: viaName })
-            : w.kind;
+    const reach = homeRowReach(entry, here, via);
+    const line =
+      reach === 'here'
+        ? w.here
+        : reach === 'waiting'
+          ? w.waiting
+          : reach === 'unreachable'
+            ? w.unreachable
+            : reach === 'home_network'
+              ? words.session.homeNetwork
+              : reach === 'own_link'
+                ? words.session.ownLink
+                : viaName
+                  ? fillWords(w.through, { whombat: viaName })
+                  : w.kind;
     return {
       box: entry.box,
       name,
       state: entry.state,
       reachable,
       here,
+      reach,
+      dot: entry.state === 'waiting' ? null : reachable ? 'on' : 'off',
+      opens: entry.state === 'ready',
       line,
       label: fillWords(w.spoken, { name, line }),
       via,
     };
   });
+}
+
+/**
+ * The row's line: the open Home box first, then a join that waits, then the first way the app tries (the home network
+ * on the phone, then the person's Whombats, then the Home box's own Link), else out of reach.
+ */
+export function homeRowReach(
+  entry: Pick<HomeBoxEntry, 'state' | 'reach'>,
+  here: boolean,
+  via: string | null,
+): HomeRowReach {
+  if (entry.state === 'waiting') return 'waiting';
+  if (here) return 'here';
+  const first = entry.reach[0];
+  if (!first) return 'unreachable';
+  if (first.route === 'home_network') return 'home_network';
+  if (first.route === 'whombat' || via) return 'whombat';
+  return 'own_link';
 }

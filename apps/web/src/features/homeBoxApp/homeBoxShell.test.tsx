@@ -29,6 +29,17 @@ describe('a shared Home box', () => {
     const places = screen.getByRole('navigation', { name: W.nav.label });
     expect(within(places).getByRole('link', { name: W.nav.home }).getAttribute('aria-current')).toBe('page');
     expect(within(places).getByRole('link', { name: W.nav.people })).toBeTruthy();
+    // The frame ends with the person as this Home box knows them; no count of joins for a member.
+    expect((await waitForEl('[data-homebox-me]')).getAttribute('data-role')).toBe('member');
+    expect(document.querySelector('[data-home-join-count]')).toBeNull();
+  });
+
+  it('shows the owner who waits to join on People, and who they are at its foot', async () => {
+    renderApp(BASE, fixtureServices({ homeBoxes: 'owner' }));
+    expect((await waitForEl('[data-home-join-count]')).getAttribute('data-home-join-count')).toBe('1');
+    const me = await waitForEl('[data-homebox-me]');
+    expect(me.getAttribute('data-role')).toBe('owner');
+    expect(me.getAttribute('href')).toBe(`${BASE}/people`);
   });
 
   it('is listed once in the name’s menu, beside the Whombat, and ticked while open', async () => {

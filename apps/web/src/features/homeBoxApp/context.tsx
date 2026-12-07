@@ -4,7 +4,7 @@
  * read the open Home box through `useHomeApi`, and the Whombat's own Home where none is open, so one set of screens
  * serves both. The Home box's reads live in a query cache of its own, dropped when the person leaves it.
  */
-import { QueryClientProvider } from '@tanstack/react-query';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useMatch, useNavigate } from '@tanstack/react-router';
 import type { HomeBoxApi } from '@whombat/client/home-box';
 import { HOME_BOX_STATUS_KEY } from '@whombat/client/home-box/react';
@@ -20,11 +20,7 @@ import {
   homeBoxVia,
   homeSessionApi,
 } from '@whombat/client/home-box-app';
-import {
-  useHomeBoxQueryClient,
-  useHomeConnectionState,
-  useHomeLive,
-} from '@whombat/client/home-box-app/react';
+import { useHomeConnectionState, useHomeLive } from '@whombat/client/home-box-app/react';
 import {
   createContext,
   type ReactNode,
@@ -120,22 +116,24 @@ export function useHomeBoxEntries(hub: HomeBoxHub | null): readonly HomeBoxEntry
 }
 
 /**
- * Opens a Home box for the pages inside: its session, its own query cache with the session's messages in it, and
- * what the Home screens read as `box.status` kept with the session.
+ * Opens a Home box for the pages inside: its session, its own query cache (`client`, from `useHomeBoxQueryClient`;
+ * the frame holds it so its foot reads the same answers as the pages) with the session's messages in it, and what the
+ * Home screens read as `box.status` kept with the session.
  */
 export function HomeBoxProvider({
   hub,
   entry,
   connection,
+  client: qc,
   children,
 }: {
   hub: HomeBoxHub;
   entry: HomeBoxEntry;
   connection: HomeConnection;
+  client: QueryClient;
   children: ReactNode;
 }) {
   const box = entry.box;
-  const qc = useHomeBoxQueryClient(box);
   const state = useHomeConnectionState(connection);
   useHomeLive(connection, qc);
   const openedAt = useRef<string | null>(null);
@@ -143,7 +141,7 @@ export function HomeBoxProvider({
   const entryRef = useRef(entry);
   entryRef.current = entry;
 
-  const app = useMemo(() => homeAppApi(() => connection.session()), [connection]);
+  const app = useHomeAppApi(connection);
   const api = useMemo(
     () =>
       homeSessionApi({
@@ -174,4 +172,9 @@ export function HomeBoxProvider({
       <QueryClientProvider client={qc}>{children}</QueryClientProvider>
     </HomeBoxContext.Provider>
   );
+}
+
+/** Home API 2's calls in this connection's session. */
+export function useHomeAppApi(connection: HomeConnection): HomeAppApi {
+  return useMemo(() => homeAppApi(() => connection.session()), [connection]);
 }

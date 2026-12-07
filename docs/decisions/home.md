@@ -161,6 +161,18 @@ They land on John's yes.
 | HOM-78 | **Bring in on a shared Home box offers only Home Assistant.** The Home box reads Home Assistant itself (HOM-67); a zip or a repository would have to come through a Whombat, so they stay with a Whombat's 1.x Home for now. | The sealed session carries calls, not a Whombat's file uploads. |
 | HOM-79 | **Until the Home box's own Link is on, a browser reaches a Home box only through the person's Whombats.** The phone also goes straight over the home network. A browser with no Whombat that reaches the Home box says so, and offers Try again. | The Link's route is a later step (HOM-61); a browser can't use the home network. |
 
+## The Home box's screens (step 5)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-80 | **The Home box's screens follow the mockups in `docs/design-handoff/home-box/`.** Its row in the name menu and All Whombats, its frame, People and Add a box, on the web and the phone, in light and dark; the mock wins on looks and words (its `NOTES.md` lists what it decided). | The screens were built before they were drawn; one reference keeps web and phone the same. |
+| HOM-81 | **Homes have their own section after the Whombats wherever boxes are listed.** YOUR HOMES in the name menu and the phone's sheet, a Your homes label in All Whombats' sidebar; a home's mark is a house on Home's wood tone with the state dot. While a Home box is open, the Whombat that carries it says its state, not “This Whombat”. | A Home box is a box of another kind (HOM-63); a label and its own tint tell it from a Whombat and from All Whombats at a glance. |
+| HOM-82 | **A Home box's frame ends with the person as that Home box knows them, with their role there.** It opens People and carries no account menu; People shows the owner a count of joins waiting. | Roles differ per box (HOM-74): the frame says which one applies here. |
+| HOM-83 | **People puts a waiting join first and keeps each way in under its person.** A Whombat way says what it does in one line; the owner unfolds its four jobs under it. Others' ways show by kind and date only. | The join waits ten minutes for the owner (HOM-55); jobs change rarely, and nobody sees another person's Whombats (HOM-53). |
+| HOM-84 | **A home's row in a list says one of six things, the same on web and phone.** The open Home box (“This home”), the Whombat it goes through, the home network (the phone), its own Link, a join waiting for the owner's yes (no dot, doesn't open) or out of reach (grey dot); a green dot whenever a way reaches it (`homeRowReach`). | The mock draws five lines and a dot; one typed state keeps the two apps from drifting. |
+| HOM-85 | **The managed fake world has a Home box that speaks Home API 2 itself, in the page.** Off unless a journey picks a scenario (`fresh`: unclaimed; `shared`: Ines owns it from her phone, Teo is a member through two Whombats). The fake world's Whombats answer their own Home calls from its record, and its people, ways, joins and invites read out in Home API 2's own shapes by the same rules (`@whombat/client/home-box-app/fake-world`); journeys drive it through `__WHOMBAT_FAKE__.homeBox`. | The browser journeys must run the apps' own code (tunnels, the letters' proof, the sealed session), and the fake must never show more than a real Home box would. |
+| HOM-86 | **An organization's name menu lists the person's homes too, and its Add a box adds either kind.** The organization's own menu stays (its Whombats first), with Your homes after them and Add a box in place of Claim a Whombat. | A person who works on an organization's Whombat still owns or shares a home; Home must show once wherever their boxes are listed. |
+
 ## The House removal
 
 | # | Decision | Why |

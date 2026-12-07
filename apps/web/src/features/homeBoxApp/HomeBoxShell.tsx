@@ -1,19 +1,30 @@
 /**
  * A shared Home box's frame in the web app (docs/decisions/home.md): the sidebar with the name's menu (the Home box
- * ticked) and its places, Home, People and Settings, and the page. The page reads the Home box over this browser's own
+ * ticked), its places, Home, People and Settings, and at its foot the person as this Home box knows them, and the
+ * page. The page reads the Home box over this browser's own
  * sealed session, which goes through one of the person's Whombats; while it isn't open the page says why in one line,
  * and the last values stay where the session was open before.
  */
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router';
+import { initialsFor, toneFor } from '@whombat/avatars';
+import { HumanAvatar } from '@whombat/avatars/react';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
+  fillWords,
   type HomeBoxAppWords,
+  type HomeConnection,
   homeBoxAppWords,
   homeBoxName,
   homeBoxPath,
   homeConnectionView,
 } from '@whombat/client/home-box-app';
-import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
+import {
+  useHomeBoxQueryClient,
+  useHomeConnectionState,
+  useHomeJoins,
+  useHomeMe,
+} from '@whombat/client/home-box-app/react';
 import { House, RotateCw, Settings, Users } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { useAppServices } from '../../app/providers';
@@ -24,7 +35,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
 import { useWebI18n } from '../../i18n/provider';
-import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
+import { HomeBoxProvider, useHomeAppApi, useHomeBoxEntries, useHomeHub } from './context';
 import styles from './HomeBoxShell.module.css';
 import type { HomeBoxHub } from './hub';
 
@@ -46,14 +57,23 @@ export function HomeBoxShell() {
 
   const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
+  // The Home box's own answers, shared by the page and the frame's foot (the person's name there, joins waiting).
+  const client = useHomeBoxQueryClient(box);
 
   return (
     <ShellLayout
-      sidebar={<HomeBoxSidebar box={box} name={name} w={w} />}
+      sidebar={
+        <HomeBoxSidebar
+          box={box}
+          name={name}
+          w={w}
+          here={entry && connection ? { entry, connection, client } : null}
+        />
+      }
       navKey={useRouterState({ select: (s) => s.location.pathname })}
     >
       {hub && entry && connection ? (
-        <HomeBoxProvider hub={hub} entry={entry} connection={connection}>
+        <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
           <HomeBoxPage entry={entry} hub={hub} w={w} />
         </HomeBoxProvider>
       ) : (
@@ -63,7 +83,17 @@ export function HomeBoxShell() {
   );
 }
 
-function HomeBoxSidebar({ box, name, w }: { box: string; name: string; w: HomeBoxAppWords }) {
+function HomeBoxSidebar({
+  box,
+  name,
+  w,
+  here,
+}: {
+  box: string;
+  name: string;
+  w: HomeBoxAppWords;
+  here: FootProps['here'] | null;
+}) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const base = homeBoxPath(box);
   const places = [
@@ -90,12 +120,83 @@ function HomeBoxSidebar({ box, name, w }: { box: string; name: string; w: HomeBo
               >
                 <Icon icon={row.icon} size={20} />
                 <span className={side.navLabel}>{row.label}</span>
+                {row.id === 'people' && here ? <JoinCount here={here} w={w} /> : null}
               </Link>
             );
           })}
         </nav>
       </div>
+      {here ? <HomeBoxMe here={here} home={name} base={base} w={w} /> : null}
     </aside>
+  );
+}
+
+interface FootProps {
+  here: { entry: HomeBoxEntry; connection: HomeConnection; client: QueryClient };
+  w: HomeBoxAppWords;
+}
+
+/** Who the person is here: their name and role as the Home box knows them, the session's when it's open. */
+function useYouHere({ entry, connection }: FootProps['here']) {
+  const app = useHomeAppApi(connection);
+  const state = useHomeConnectionState(connection);
+  const open = state.phase === 'open';
+  const me = useHomeMe(app, open);
+  const you = me.data ?? (open ? state.you : entry.you);
+  return { app, open, you };
+}
+
+/** People's red count of joins waiting, for the owner only: no one else decides on them. */
+function JoinCount({ here, w }: FootProps) {
+  return (
+    <QueryClientProvider client={here.client}>
+      <JoinCountIn here={here} w={w} />
+    </QueryClientProvider>
+  );
+}
+
+function JoinCountIn({ here, w }: FootProps) {
+  const { app, open, you } = useYouHere(here);
+  const joins = useHomeJoins(app, open && you?.role === 'owner');
+  const count = you?.role === 'owner' ? (joins.data?.joins.length ?? 0) : 0;
+  if (count === 0) return null;
+  return (
+    <span className={cx(side.count, side.badge)} data-home-join-count={count}>
+      <span aria-hidden="true">{count}</span>
+      <span className={styles.srOnly}>{w.nav.waiting(count)}</span>
+    </span>
+  );
+}
+
+/** The frame's foot: the person's face, the name they have on this Home box and their role there; opens People. */
+function HomeBoxMe({ here, home, base, w }: FootProps & { home: string; base: string }) {
+  return (
+    <QueryClientProvider client={here.client}>
+      <HomeBoxMeIn here={here} home={home} base={base} w={w} />
+    </QueryClientProvider>
+  );
+}
+
+function HomeBoxMeIn({ here, home, base, w }: FootProps & { home: string; base: string }) {
+  const { you } = useYouHere(here);
+  if (!you) return null;
+  const role = w.roles[you.role];
+  return (
+    <div className={side.me}>
+      <Link
+        to={`${base}/people` as never}
+        className={cx(side.user, styles.meLink)}
+        aria-label={fillWords(w.nav.you, { name: you.name, role, home })}
+        data-homebox-me=""
+        data-role={you.role}
+      >
+        <HumanAvatar initials={initialsFor(you.name)} tone={toneFor(you.person)} size={32} />
+        <span className={side.userText}>
+          <b>{you.name}</b>
+          <small>{role}</small>
+        </span>
+      </Link>
+    </div>
   );
 }
 

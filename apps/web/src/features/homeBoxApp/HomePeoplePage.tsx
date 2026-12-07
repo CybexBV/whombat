@@ -8,6 +8,9 @@
  */
 
 import { useNavigate } from '@tanstack/react-router';
+import { initialsFor, toneFor } from '@whombat/avatars';
+import { HumanAvatar } from '@whombat/avatars/react';
+import { WhombatLogo } from '@whombat/brand/logo';
 import { homeSince } from '@whombat/client/home-box';
 import {
   fillWords,
@@ -35,7 +38,17 @@ import {
   useHomePeople,
   useHomePeopleChanges,
 } from '@whombat/client/home-box-app/react';
-import { Box, Globe, KeyRound, type LucideIcon, Smartphone } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Globe,
+  KeyRound,
+  Link2,
+  type LucideIcon,
+  Plus,
+  Smartphone,
+} from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
 import { Button } from '../../components/Button';
 import { copyText } from '../../components/CopyButton';
@@ -44,19 +57,16 @@ import { Icon } from '../../components/Icon';
 import { InlineRename } from '../../components/InlineRename';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
-import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
-import { ToggleRow } from '../../components/Toggle';
+import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import s from './HomePeoplePage.module.css';
 
 type Words = ReturnType<typeof homeBoxAppWords>;
 
-const KIND_ICONS: Record<WayInKind, LucideIcon> = {
-  whombat: Box,
+const KIND_ICONS: Record<Exclude<WayInKind, 'whombat'>, LucideIcon> = {
   phone: Smartphone,
   browser: Globe,
   passkey: KeyRound,
@@ -108,6 +118,7 @@ function People({ here }: { here: HomeBoxHere }) {
   const [removingWay, setRemovingWay] = useState<RemovingWay | null>(null);
   const [removingPerson, setRemovingPerson] = useState<PersonView | null>(null);
   const [making, setMaking] = useState(false);
+  const ids = useId();
 
   const failed = (error: unknown) => toast.show(homeAppErrorText(error, o));
 
@@ -144,10 +155,30 @@ function People({ here }: { here: HomeBoxHere }) {
 
   return (
     <Page title={w.title} lead={fillWords(w.lead, { home })}>
-      <section className={s.section} data-home-you="">
-        <SectionLabel as="h2">{w.you}</SectionLabel>
+      {powers.decide && waiting.length > 0 ? (
+        <section className={s.section} aria-labelledby={`${ids}-joins`} data-home-joins="">
+          <SectionHead id={`${ids}-joins`}>{w.waiting}</SectionHead>
+          <p className={s.hint}>{w.checkCode}</p>
+          <div className={s.card}>
+            {waiting.map((j) => (
+              <JoinRow
+                key={j.join}
+                join={j}
+                w={words}
+                busy={asked.approve.isPending || asked.refuse.isPending}
+                onApprove={(as) => asked.approve.mutate({ join: j.join, role: as }, { onError: failed })}
+                onRefuse={() => asked.refuse.mutate({ join: j.join }, { onError: failed })}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <section className={s.section} aria-labelledby={`${ids}-you`} data-home-you="">
+        <SectionHead id={`${ids}-you`}>{w.you}</SectionHead>
         <div className={s.card}>
           <div className={s.row}>
+            <Face person={you.person} name={you.name} />
             <span className={s.rowMain}>
               {renaming ? (
                 <InlineRename
@@ -177,15 +208,19 @@ function People({ here }: { here: HomeBoxHere }) {
               </span>
             </span>
             {renaming ? null : (
-              <Button size="sm" onClick={() => setRenaming(true)} data-home-rename="">
-                {w.rename}
-              </Button>
+              <span className={s.rowButtons}>
+                <Button size="sm" onClick={() => setRenaming(true)} data-home-rename="">
+                  {w.rename}
+                </Button>
+              </span>
             )}
           </div>
-          <SectionLabel as="h3" className={s.subhead}>
-            {w.yourWays}
-          </SectionLabel>
-          <ul className={s.ways} aria-label={w.yourWays}>
+          <div className={s.cardSub}>
+            <h3 className={s.label} id={`${ids}-ways`}>
+              {w.yourWays}
+            </h3>
+          </div>
+          <ul className={s.ways} aria-labelledby={`${ids}-ways`}>
             {you.ways.map((way) => (
               <WayRow
                 key={way.way}
@@ -198,18 +233,11 @@ function People({ here }: { here: HomeBoxHere }) {
               />
             ))}
           </ul>
-          {you.canLeave ? (
-            <div className={s.actionBar}>
-              <Button className={s.danger} onClick={() => setLeaving(true)} data-home-leave="">
-                {w.leave}
-              </Button>
-            </div>
-          ) : null}
         </div>
       </section>
 
-      <section className={s.section} data-home-everyone="">
-        <SectionLabel as="h2">{fillWords(w.everyone, { home })}</SectionLabel>
+      <section className={s.section} aria-labelledby={`${ids}-everyone`} data-home-everyone="">
+        <SectionHead id={`${ids}-everyone`}>{fillWords(w.everyone, { home })}</SectionHead>
         {powers.decide ? null : <p className={s.hint}>{w.othersHidden}</p>}
         <div className={s.card}>
           {everyone.map((p) => (
@@ -229,48 +257,46 @@ function People({ here }: { here: HomeBoxHere }) {
         </div>
       </section>
 
-      {powers.decide && waiting.length > 0 ? (
-        <section className={s.section} data-home-joins="">
-          <SectionLabel as="h2">{w.waiting}</SectionLabel>
-          <p className={s.hint}>{w.checkCode}</p>
-          <div className={s.card}>
-            {waiting.map((j) => (
-              <JoinRow
-                key={j.join}
-                join={j}
-                w={words}
-                busy={asked.approve.isPending || asked.refuse.isPending}
-                onApprove={(as) => asked.approve.mutate({ join: j.join, role: as }, { onError: failed })}
-                onRefuse={() => asked.refuse.mutate({ join: j.join }, { onError: failed })}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
       {powers.decide ? (
-        <section className={s.section} data-home-invites="">
-          <div className={s.sectionHead}>
-            <SectionLabel as="h2">{w.invites}</SectionLabel>
-            <Button size="sm" onClick={() => setMaking(true)} data-home-invite-make="">
-              {w.make}
-            </Button>
-          </div>
+        <section className={s.section} aria-labelledby={`${ids}-invites`} data-home-invites="">
+          <SectionHead
+            id={`${ids}-invites`}
+            action={
+              <Button
+                size="sm"
+                className={s.iconButton}
+                iconStart={<Icon icon={Plus} size={14} />}
+                onClick={() => setMaking(true)}
+                data-home-invite-make=""
+              >
+                {w.make}
+              </Button>
+            }
+          >
+            {w.invites}
+          </SectionHead>
           <p className={s.hint}>{fillWords(w.invitesLead, { home })}</p>
           <div className={s.card}>
             {openInvites.length > 0 ? (
               openInvites.map((i) => (
                 <div key={i.invite} className={s.row} data-home-invite={i.invite}>
-                  <span className={s.rowMain}>
-                    <span className={s.rowMeta}>{i.line}</span>
+                  <span className={s.tile} aria-hidden="true">
+                    <Icon icon={Link2} size={16} />
                   </span>
-                  <Button
-                    size="sm"
-                    disabled={asked.cancel.isPending}
-                    onClick={() => asked.cancel.mutate({ invite: i.invite }, { onError: failed })}
-                  >
-                    {w.cancelInvite}
-                  </Button>
+                  <span className={s.rowMain}>
+                    <span className={s.rowTitle}>{i.title}</span>
+                    <span className={s.rowMeta}>{i.meta}</span>
+                  </span>
+                  <span className={s.rowButtons}>
+                    <Button
+                      size="sm"
+                      aria-label={`${w.cancelInvite}: ${i.line}`}
+                      disabled={asked.cancel.isPending}
+                      onClick={() => asked.cancel.mutate({ invite: i.invite }, { onError: failed })}
+                    >
+                      {w.cancelInvite}
+                    </Button>
+                  </span>
                 </div>
               ))
             ) : (
@@ -278,6 +304,14 @@ function People({ here }: { here: HomeBoxHere }) {
             )}
           </div>
         </section>
+      ) : null}
+
+      {you.canLeave ? (
+        <div>
+          <Button size="sm" className={s.danger} onClick={() => setLeaving(true)} data-home-leave="">
+            {w.leave}
+          </Button>
+        </div>
       ) : null}
 
       <Confirm
@@ -344,7 +378,13 @@ function People({ here }: { here: HomeBoxHere }) {
         }
       />
       {making ? (
-        <MakeInvite here={here} w={words} people={people.data.people} onClose={() => setMaking(false)} />
+        <MakeInvite
+          here={here}
+          w={words}
+          people={people.data.people}
+          you={you.person}
+          onClose={() => setMaking(false)}
+        />
       ) : null}
     </Page>
   );
@@ -364,7 +404,36 @@ function Page({ title, lead, children }: { title: string; lead: string; children
   );
 }
 
-/** A way in: its kind, its name where the person may see it, its dates, a Whombat's jobs, and Remove. */
+/** A section's small mono heading, with a button at its right where it has one. */
+function SectionHead({ id, action, children }: { id: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={s.sectionHead}>
+      <h2 className={s.label} id={id}>
+        {children}
+      </h2>
+      {action}
+    </div>
+  );
+}
+
+/** A person's face: their initials on a tone that stays theirs (from their id, so a new name keeps it). */
+function Face({ person, name }: { person: string; name: string }) {
+  return <HumanAvatar initials={initialsFor(name)} tone={toneFor(person)} size={36} />;
+}
+
+/** A way in's tile: the Whombat logo for a Whombat, else its kind's icon. */
+function WayTile({ kind }: { kind: WayInKind }) {
+  return (
+    <span className={s.tile} aria-hidden="true">
+      {kind === 'whombat' ? <WhombatLogo height={16} /> : <Icon icon={KIND_ICONS[kind]} size={16} />}
+    </span>
+  );
+}
+
+/**
+ * A way in: its kind, its name where the person may see it, its dates, what a Whombat does, and Remove. The owner
+ * unfolds a Whombat's jobs under it, each a switch that saves at once.
+ */
 function WayRow({
   way,
   w,
@@ -374,58 +443,79 @@ function WayRow({
   way: WayRowView;
   w: Words;
   onRemove: () => void;
-  /** Switches its jobs (the owner's); null shows them as a line. */
+  /** Switches its jobs (the owner's); null shows them only as a line. */
   onJobs: ((job: LinkJob, on: boolean) => void) | null;
 }) {
-  const nameId = useId();
-  const label = way.name ?? way.kindLabel;
+  const ids = useId();
+  const [open, setOpen] = useState(false);
+  const jobs = onJobs ? way.jobs : null;
   return (
-    <li className={s.way} data-home-way={way.way} data-home-way-kind={way.kind}>
-      <span className={s.wayTile} aria-hidden="true">
-        <Icon icon={KIND_ICONS[way.kind]} size={16} />
-      </span>
-      <span className={s.rowMain}>
-        <span className={s.wayName} id={nameId}>
-          {label}
-          {way.thisOne ? (
-            <Tag tone="ok" data-home-this-one="">
-              {w.people.thisOne}
-            </Tag>
+    <>
+      <li className={s.way} data-home-way={way.way} data-home-way-kind={way.kind}>
+        <WayTile kind={way.kind} />
+        <span className={s.rowMain}>
+          <span className={s.rowTitle} id={`${ids}-name`}>
+            {way.title}
+            {way.thisOne ? (
+              <span className={s.chip} data-home-this-one="">
+                {w.people.thisOne}
+              </span>
+            ) : null}
+          </span>
+          <span className={s.rowMeta}>{way.meta}</span>
+          {way.jobsLine ? <span className={s.rowDoes}>{way.jobsLine}</span> : null}
+        </span>
+        <span className={s.rowButtons}>
+          {jobs ? (
+            <Button
+              size="sm"
+              className={s.iconButton}
+              aria-expanded={open}
+              aria-controls={open ? `${ids}-jobs` : undefined}
+              aria-describedby={`${ids}-name`}
+              iconEnd={<Icon icon={open ? ChevronUp : ChevronDown} size={14} />}
+              onClick={() => setOpen((v) => !v)}
+              data-home-jobs-toggle=""
+            >
+              {w.people.jobs}
+            </Button>
+          ) : null}
+          {way.removable ? (
+            <Button size="sm" aria-describedby={`${ids}-name`} onClick={onRemove} data-home-way-remove="">
+              {w.people.remove}
+            </Button>
           ) : null}
         </span>
-        <span className={s.rowMeta}>
-          {[way.name ? way.kindLabel : null, way.line].filter(Boolean).join(' · ')}
-        </span>
-        {way.jobsLine && !onJobs ? <span className={s.rowMeta}>{way.jobsLine}</span> : null}
-      </span>
-      <span className={s.wayAction}>
-        {way.removable ? (
-          <Button size="sm" aria-describedby={nameId} onClick={onRemove} data-home-way-remove="">
-            {w.people.remove}
-          </Button>
-        ) : null}
-      </span>
-      {onJobs && way.jobs ? (
-        <fieldset className={s.jobs}>
-          <legend className={s.jobsLabel}>
-            <SectionLabel>{w.people.jobs}</SectionLabel>
-          </legend>
-          {way.jobs.map((job) => (
-            <ToggleRow
-              key={job.job}
-              label={job.label}
-              hint={job.line}
-              checked={job.on}
-              onCheckedChange={(on) => onJobs(job.job, on)}
-            />
-          ))}
-        </fieldset>
+      </li>
+      {jobs && onJobs && open ? (
+        <li className={s.jobs} id={`${ids}-jobs`} data-home-jobs="">
+          <fieldset className={s.jobsSet} aria-labelledby={`${ids}-jobs-label`}>
+            <span className={s.label} id={`${ids}-jobs-label`}>
+              {w.people.jobs}
+            </span>
+            {jobs.map((job) => (
+              <div key={job.job} className={s.job}>
+                <span className={s.jobText}>
+                  <b id={`${ids}-${job.job}`}>{job.label}</b>
+                  <small id={`${ids}-${job.job}-line`}>{job.line}</small>
+                </span>
+                <Toggle
+                  checked={job.on}
+                  onCheckedChange={(on) => onJobs(job.job, on)}
+                  aria-labelledby={`${ids}-${job.job}`}
+                  aria-describedby={`${ids}-${job.job}-line`}
+                  data-home-job={job.job}
+                />
+              </div>
+            ))}
+          </fieldset>
+        </li>
       ) : null}
-    </li>
+    </>
   );
 }
 
-/** Someone on the Home box: name and role; for the owner their ways in, admin or member, and Remove. */
+/** Someone on the Home box: face, name and role; for the owner their ways in, their role to change, and Remove. */
 function PersonRow({
   person: p,
   w,
@@ -449,30 +539,37 @@ function PersonRow({
   return (
     <div className={s.person} data-home-person={p.person} data-home-role={p.role}>
       <div className={s.row}>
+        <Face person={p.person} name={p.name} />
         <span className={s.rowMain}>
           <span className={s.rowTitle} id={nameId}>
             {p.name}
           </span>
-          <span className={s.rowMeta}>
-            {[p.isYou ? w.people.you : null, p.roleLabel].filter(Boolean).join(' · ')}
-          </span>
+          <span className={s.rowMeta}>{p.line}</span>
         </span>
         {p.canChangeRole || p.canRemove ? (
           <span className={s.rowButtons}>
-            {p.canChangeRole && p.otherRole ? (
-              <Button
-                size="sm"
+            {p.canChangeRole ? (
+              <Select
+                label={`${w.people.role}, ${p.name}`}
+                value={p.role}
                 disabled={busy}
-                aria-describedby={nameId}
-                onClick={() => p.otherRole && onRole(p.otherRole)}
-                data-home-role-change={p.otherRole}
-              >
-                {p.otherRole === 'admin' ? w.people.makeAdmin : w.people.makeMember}
-              </Button>
+                onChange={(role) => role !== p.role && onRole(role as 'admin' | 'member')}
+                options={[
+                  { value: 'admin', label: w.roles.admin },
+                  { value: 'member', label: w.roles.member },
+                ]}
+                small
+                data-home-role-select=""
+              />
             ) : null}
             {p.canRemove ? (
-              <Button size="sm" className={s.danger} onClick={onRemove} data-home-person-remove="">
-                {fillWords(w.people.removePerson, { name: p.name })}
+              <Button
+                size="sm"
+                aria-label={fillWords(w.people.removePerson, { name: p.name })}
+                onClick={onRemove}
+                data-home-person-remove=""
+              >
+                {w.people.remove}
               </Button>
             ) : null}
           </span>
@@ -495,7 +592,50 @@ function PersonRow({
   );
 }
 
-/** Someone waiting to join: their name, what they joined with, the code to check, and yes (as member or admin) or no. */
+/** A native select drawn as the mock's: the value and a chevron, the browser's own list. */
+function Select({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+  small = false,
+  id,
+  className,
+  ...data
+}: {
+  label?: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  small?: boolean;
+  id?: string;
+  className?: string;
+  [data: `data-${string}`]: string;
+}) {
+  return (
+    <span className={cx(s.select, small && s.selectSmall, className)}>
+      <select
+        id={id}
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        {...data}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <Icon icon={ChevronDown} size={small ? 14 : 16} />
+    </span>
+  );
+}
+
+/** Someone waiting to join: their name, what they joined with, the code to check, and no or yes (as admin or member). */
 function JoinRow({
   join: j,
   w,
@@ -512,25 +652,28 @@ function JoinRow({
   const nameId = useId();
   return (
     <div className={s.row} data-home-join={j.join}>
+      <Face person={j.join} name={j.name} />
       <span className={s.rowMain}>
         <span className={s.rowTitle} id={nameId}>
           {j.name}
         </span>
-        <span className={s.rowMeta}>{[j.line, j.brings].filter(Boolean).join(' · ')}</span>
-        <span className={s.code} data-home-join-code="">
-          {j.code}
+        <span className={s.rowMeta}>{j.line}</span>
+        <span>
+          <span className={s.code} data-home-join-code="">
+            <span>{j.codeLabel}</span>
+            {j.fingerprint}
+          </span>
         </span>
       </span>
       <span className={s.rowButtons}>
         <Button
           size="sm"
-          variant="primary"
           disabled={busy}
           aria-describedby={nameId}
-          onClick={() => onApprove('member')}
-          data-home-join-approve="member"
+          onClick={onRefuse}
+          data-home-join-refuse=""
         >
-          {w.people.approveMember}
+          {w.people.refuse}
         </Button>
         <Button
           size="sm"
@@ -543,12 +686,14 @@ function JoinRow({
         </Button>
         <Button
           size="sm"
+          variant="primary"
+          className={s.filled}
           disabled={busy}
           aria-describedby={nameId}
-          onClick={onRefuse}
-          data-home-join-refuse=""
+          onClick={() => onApprove('member')}
+          data-home-join-approve="member"
         >
-          {w.people.refuse}
+          {w.people.approveMember}
         </Button>
       </span>
     </div>
@@ -560,20 +705,22 @@ function MakeInvite({
   here,
   w,
   people,
+  you,
   onClose,
 }: {
   here: HomeBoxHere;
   w: Words;
   people: Parameters<typeof inviteChoices>[0];
+  you: string;
   onClose: () => void;
 }) {
   const { tag, t } = useWebI18n();
   const o = { locale: tag };
   const toast = useToast();
   const { make } = useHomeInviteChanges(here.app);
-  const choices = inviteChoices(people, o);
+  const choices = inviteChoices(people, { ...o, you });
   const ids = useId();
-  const [person, setPerson] = useState(choices.people[0]?.person ?? '');
+  const [person, setPerson] = useState(choices.defaultPerson ?? '');
   const [kind, setKind] = useState<'whombat' | 'app'>('app');
   const [days, setDays] = useState(String(choices.defaultDays));
   const [made, setMade] = useState<{ link: string; name: string; until: string } | null>(null);
@@ -592,22 +739,32 @@ function MakeInvite({
   };
 
   return (
-    <Modal open onOpenChange={(next) => !next && !make.isPending && onClose()} width="md">
+    <Modal
+      open
+      onOpenChange={(next) => !next && !make.isPending && onClose()}
+      padded={false}
+      className={s.dialog}
+    >
       {made ? (
-        <div className={s.dialog} data-home-invite-made="">
-          <div className={s.dialogHead}>
-            <ModalTitle className={s.dialogTitle}>{fillWords(p.madeTitle, { name: made.name })}</ModalTitle>
-            <ModalDescription className={s.dialogLine}>
-              {fillWords(p.madeLine, { name: made.name, date: homeSince(made.until, o) })}
-            </ModalDescription>
-          </div>
+        <div data-home-invite-made="">
+          <ModalTitle className={s.dialogTitle}>{fillWords(p.madeTitle, { name: made.name })}</ModalTitle>
+          <ModalDescription className={s.dialogLine}>
+            {fillWords(p.madeLine, { name: made.name, date: homeSince(made.until, o) })}
+          </ModalDescription>
           <code className={s.link} data-home-invite-link="">
             {made.link}
           </code>
           <div className={s.dialogActions}>
+            <ModalClose asChild>
+              <Button size="lg" className={s.dialogButton}>
+                {p.done}
+              </Button>
+            </ModalClose>
             <Button
               variant="primary"
-              size="xl"
+              size="lg"
+              className={s.dialogButton}
+              iconStart={<Icon icon={Copy} size={15} />}
               onClick={() =>
                 void copyText(made.link).then((ok) => toast.show(ok ? p.copied : t('common.copyDenied')))
               }
@@ -615,54 +772,50 @@ function MakeInvite({
             >
               {p.copy}
             </Button>
-            <ModalClose asChild>
-              <Button size="xl">{p.done}</Button>
-            </ModalClose>
           </div>
         </div>
       ) : (
-        <form className={s.dialog} onSubmit={submit} noValidate data-home-invite-form="">
-          <div className={s.dialogHead}>
-            <ModalTitle className={s.dialogTitle}>{p.makeTitle}</ModalTitle>
-            <ModalDescription className={s.dialogLine}>
-              {fillWords(p.invitesLead, { home: homeBoxName(here.entry) })}
-            </ModalDescription>
-          </div>
+        <form onSubmit={submit} noValidate data-home-invite-form="">
+          <ModalTitle className={s.dialogTitle}>{p.makeTitle}</ModalTitle>
+          <ModalDescription className={s.dialogLine}>
+            {fillWords(p.makeLead, { home: homeBoxName(here.entry) })}
+          </ModalDescription>
           <div className={s.field}>
             <label className={s.fieldLabel} htmlFor={`${ids}-for`}>
               {p.makeFor}
             </label>
-            <select
+            <Select
               id={`${ids}-for`}
-              className={s.select}
               value={person}
-              onChange={(e) => setPerson(e.target.value)}
-            >
-              {choices.people.map((c) => (
-                <option key={c.person} value={c.person}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={setPerson}
+              options={choices.people.map((c) => ({ value: c.person, label: c.name }))}
+              data-home-invite-for=""
+            />
           </div>
           <div className={s.field}>
-            <span className={s.fieldLabel}>{p.makeKind}</span>
+            <span className={s.fieldLabel} id={`${ids}-kind`}>
+              {p.makeKind}
+            </span>
             <SegmentedControl
               label={p.makeKind}
               role="radiogroup"
+              className={s.seg}
               value={kind}
               onChange={setKind}
               options={choices.kinds.map((k) => ({ value: k.kind, label: k.label }))}
             />
           </div>
           <div className={s.field}>
-            <span className={s.fieldLabel}>{p.makeDays}</span>
-            <SegmentedControl
-              label={p.makeDays}
-              role="radiogroup"
+            <label className={s.fieldLabel} htmlFor={`${ids}-days`}>
+              {p.makeDays}
+            </label>
+            <Select
+              id={`${ids}-days`}
               value={days}
               onChange={setDays}
               options={choices.days.map((d) => ({ value: String(d.days), label: d.label }))}
+              className={s.selectDays}
+              data-home-invite-days=""
             />
           </div>
           {make.isError ? (
@@ -672,11 +825,17 @@ function MakeInvite({
           ) : null}
           <div className={s.dialogActions}>
             <ModalClose asChild>
-              <Button size="xl" disabled={make.isPending}>
+              <Button size="lg" className={s.dialogButton} disabled={make.isPending}>
                 {p.cancel}
               </Button>
             </ModalClose>
-            <Button type="submit" variant="primary" size="xl" disabled={!person || make.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              className={s.dialogButton}
+              disabled={!person || make.isPending}
+            >
               {p.makeSubmit}
             </Button>
           </div>
@@ -709,13 +868,16 @@ function Confirm({
   onClose: () => void;
 }) {
   return (
-    <Modal open={open} onOpenChange={(next) => !next && !busy && onClose()} width="md">
+    <Modal
+      open={open}
+      onOpenChange={(next) => !next && !busy && onClose()}
+      padded={false}
+      className={s.dialog}
+    >
       {open ? (
-        <div className={s.dialog} data-home-confirm="">
-          <div className={s.dialogHead}>
-            <ModalTitle className={s.dialogTitle}>{title}</ModalTitle>
-            <ModalDescription className={s.dialogLine}>{line}</ModalDescription>
-          </div>
+        <div data-home-confirm="">
+          <ModalTitle className={s.dialogTitle}>{title}</ModalTitle>
+          <ModalDescription className={s.dialogLine}>{line}</ModalDescription>
           {error ? (
             <p className={s.error} role="alert">
               {error}
@@ -723,15 +885,14 @@ function Confirm({
           ) : null}
           <div className={s.dialogActions}>
             <ModalClose asChild>
-              <Button size="xl" disabled={busy}>
+              <Button size="lg" className={s.dialogButton} disabled={busy}>
                 {cancel}
               </Button>
             </ModalClose>
             <Button
               variant="primary"
-              size="xl"
-              padX={20}
-              className={s.dangerFill}
+              size="lg"
+              className={cx(s.dialogButton, s.dangerFill)}
               disabled={busy}
               onClick={onConfirm}
               data-home-confirm-go=""

@@ -1,7 +1,7 @@
 /**
- * Add a Whombat Home, on the phone (docs/decisions/home.md): pick one of your own Whombats on the home's network (when
- * you have more than one), and it looks for the Home box showing letters there; type the six letters on its screen and
- * your name, and join. The first to join claims it as owner; anyone after waits up to ten minutes for the owner's yes,
+ * Add a Whombat Home, on the phone (docs/decisions/home.md, the Home box mock's phone screens): pick one of your own
+ * Whombats on the home's network (when you have more than one), and the Home boxes showing letters there are listed
+ * under ON YOUR HOME NETWORK; type the six letters on its screen (six boxes, three and three) and your name, and join. The first to join claims it as owner; anyone after waits up to ten minutes for the owner's yes,
  * and reads the owner the code on this screen so they know it's them. Once in, the Home box goes in the phone's own
  * list and opens. Someone already on it adds this phone with the owner's invite link instead.
  */
@@ -18,17 +18,21 @@ import {
 import { FAKE_HOME_LETTERS } from '@whombat/client/home-box-app/fake';
 import { fingerprint as fingerprintOf } from '@whombat/secure-channel';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
-import { Card, ErrorLine, Field, Note } from '../managed/ui';
+import { ErrorLine, Field } from '../managed/ui';
 import { SettingsPage } from '../settings/SettingsPages';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { textMetrics } from '../theme/type';
+import { Check } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
+import { Touchable } from '../ui/Touchable';
 import { useHomeDevice } from './device';
 import { type HomeWhombat, useHomeBoxes } from './entries';
 import { demoJoinDeps, type FoundHomeBox, type HomeJoinDeps, phoneJoinDeps } from './joinDeps';
+import { FieldLabel, Hint, HomeMark, Label, mixColor, NoteBox, PlainButton } from './parts';
 
 type Stage =
   | { stage: 'form' }
@@ -212,8 +216,8 @@ export function HomeBoxAddPage({
     setError(w.inviteNoRoute);
   };
 
-  const frame = (children: React.ReactNode) => (
-    <SettingsPage title={byInvite ? w.inviteTitle : w.title} back={back}>
+  const frame = (children: React.ReactNode, title = byInvite ? w.inviteTitle : w.title) => (
+    <SettingsPage title={title} titleSize={28} back={back ?? w.cancel}>
       {children}
     </SettingsPage>
   );
@@ -221,65 +225,76 @@ export function HomeBoxAddPage({
   if (!deps) return frame(null);
   if (candidates.length === 0)
     return frame(
-      <Card>
-        <View style={{ padding: 16 }}>
-          <Text size={14.5} lh={1.5}>
-            {old ? fillWords(w.oldWhombat, { whombat: old.name }) : w.needsWhombat}
-          </Text>
-        </View>
-      </Card>,
+      <Text size={15} lh={1.5} color={theme.colors.ink2}>
+        {old ? fillWords(w.oldWhombat, { whombat: old.name }) : w.needsWhombat}
+      </Text>,
     );
 
   if (stage.stage === 'waiting')
     return frame(
-      <Card>
-        <View style={{ padding: 16, gap: 12 }} accessibilityLiveRegion="polite">
-          <Text size={17} weight={600} accessibilityRole="header">
-            {w.waitingTitle}
-          </Text>
-          <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
-            {w.waitingLine}
-          </Text>
-          {stage.code ? (
-            <Text size={22} weight={700} mono tracking={0.04} selectable>
+      <View style={{ gap: 16 }} accessibilityLiveRegion="polite">
+        <Text size={15.5} lh={1.45} color={theme.colors.ink2}>
+          {w.waitingLine}
+        </Text>
+        {stage.code ? (
+          <View style={{ padding: 16, borderRadius: theme.radii.panel, backgroundColor: theme.colors.sf2 }}>
+            <Text size={22} weight={500} mono tracking={0.08} selectable style={{ textAlign: 'center' }}>
               {stage.code}
             </Text>
-          ) : null}
-          <Text size={14} lh={1.45} color={theme.colors.mut}>
-            {fillWords(w.waitingUntil, { time: homeSince(stage.until, { locale: rawLocale }) })}
-          </Text>
-          <Note text={w.waitingLeave} />
-          <Button
-            label={w.close}
-            variant="secondary"
-            onPress={() => {
-              stop.current?.abort();
-              setStage({ stage: 'form' });
-            }}
-          />
-        </View>
-      </Card>,
+          </View>
+        ) : null}
+        <Text size={15.5} lh={1.45} color={theme.colors.ink2}>
+          {`${fillWords(w.waitingUntil, { time: homeSince(stage.until, { locale: rawLocale }) })} ${w.waitingLeave}`}
+        </Text>
+        <Button
+          label={w.close}
+          variant="secondary"
+          size="lg"
+          style={{ marginTop: 8 }}
+          onPress={() => {
+            stop.current?.abort();
+            setStage({ stage: 'form' });
+          }}
+        />
+      </View>,
+      w.waitingTitle,
     );
 
   if (stage.stage === 'done')
     return frame(
-      <Card>
-        <View style={{ padding: 16, gap: 14 }} accessibilityLiveRegion="polite">
-          <Text size={16} weight={600} lh={1.4}>
-            {stage.text}
-          </Text>
-          <Button
-            label={fillWords(w.open, { home: stage.home })}
-            size="lg"
-            onPress={() => onOpen(stage.box)}
-          />
+      <View style={{ gap: 12 }} accessibilityLiveRegion="polite">
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: mixColor(theme.colors.ok, theme.colors.bg, 0.18),
+          }}
+        >
+          <Check size={22} color={theme.colors.okText} strokeWidth={2.25} />
         </View>
-      </Card>,
+        <Text size={21} weight={700} lh={1.3} accessibilityRole="header">
+          {stage.text}
+        </Text>
+        <Text size={15.5} lh={1.45} color={theme.colors.ink2}>
+          {w.findIt}
+        </Text>
+        <Button
+          label={fillWords(w.open, { home: stage.home })}
+          size="lg"
+          style={{ marginTop: 8 }}
+          onPress={() => onOpen(stage.box)}
+        />
+      </View>,
     );
 
   const busy = stage.stage === 'joining';
   return frame(
-    <>
+    <View style={{ gap: 22 }}>
       {candidates.length > 1 ? (
         <RadioCards
           label={w.through}
@@ -288,40 +303,45 @@ export function HomeBoxAddPage({
           onChange={setPicked}
         />
       ) : null}
-      {whombat ? <Note text={fillWords(w.throughLine, { whombat: whombat.name })} /> : null}
 
-      {looking || found === null ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <ActivityIndicator color={theme.colors.mut} />
-          <Text size={14} color={theme.colors.mut}>
-            {w.looking}
-          </Text>
-        </View>
-      ) : found.length === 0 ? (
-        <Card>
-          <View style={{ padding: 16, gap: 12 }}>
-            <Text size={14.5} lh={1.5}>
+      <View style={{ gap: 10 }}>
+        <Label>{w.onNetwork}</Label>
+        {looking || found === null ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
+            <ActivityIndicator color={theme.colors.mut} />
+            <Text size={14} color={theme.colors.mut}>
+              {w.looking}
+            </Text>
+          </View>
+        ) : found.length === 0 ? (
+          <View style={{ gap: 12 }}>
+            <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
               {fillWords(w.none, { whombat: whombat?.name ?? '' })}
             </Text>
-            <Button label={w.lookAgain} variant="secondary" onPress={() => void look(whombat)} />
+            <View style={{ flexDirection: 'row' }}>
+              <PlainButton label={w.lookAgain} onPress={() => void look(whombat)} />
+            </View>
           </View>
-        </Card>
-      ) : found.length > 1 && !byInvite ? (
-        <RadioCards
-          label={w.which}
-          options={found.map((f) => ({
-            value: f.box,
-            title: fillWords(w.boxAt, { address: f.address }),
-            line: f.claimed ? w.hasOwner : w.isNew,
-          }))}
-          value={handle ?? ''}
-          onChange={setHandle}
-        />
-      ) : null}
+        ) : (
+          <View style={{ gap: 8 }} accessibilityRole={found.length > 1 ? 'radiogroup' : undefined}>
+            {found.length > 1 ? <Hint>{w.which}</Hint> : null}
+            {found.map((f) => (
+              <FoundRow
+                key={f.box}
+                title={fillWords(w.boxAt, { address: f.address })}
+                line={f.claimed ? w.hasOwner : w.isNew}
+                chosen={f.box === handle}
+                choosable={found.length > 1 && !byInvite}
+                onPress={() => setHandle(f.box)}
+              />
+            ))}
+          </View>
+        )}
+      </View>
 
       {byInvite ? (
-        <View style={{ gap: 12 }}>
-          <Note text={w.inviteLead} />
+        <View style={{ gap: 14 }}>
+          <NoteBox>{w.inviteLead}</NoteBox>
           <Field
             label={w.inviteLink}
             value={inviteText}
@@ -338,9 +358,8 @@ export function HomeBoxAddPage({
             disabled={inviteText.trim().length === 0}
             onPress={() => void takeInvite()}
           />
-          <Button
+          <TextButton
             label={w.title}
-            variant="quiet"
             onPress={() => {
               setByInvite(false);
               setError(null);
@@ -348,44 +367,228 @@ export function HomeBoxAddPage({
           />
         </View>
       ) : (
-        <View style={{ gap: 12 }}>
-          <Field
-            label={w.letters}
-            value={letters}
-            onChangeText={(v) => setLetters(homeLettersInput(v))}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            maxLength={PAIR_LETTERS_LENGTH + 2}
-            mono
-            {...(device?.demo ? { hint: fillWords(w.demoLetters, { letters: FAKE_HOME_LETTERS }) } : {})}
-          />
-          <Field
-            label={w.yourName}
-            value={name}
-            onChangeText={setName}
-            maxLength={80}
-            autoCapitalize="words"
-            hint={w.yourNameHint}
-          />
-          {whombat ? <Note text={fillWords(w.note, { whombat: whombat.name })} /> : null}
-          <ErrorLine text={error} />
-          <Button
-            label={busy ? w.busy : w.submit}
-            size="lg"
-            busy={busy}
-            disabled={!target || !ready || !typedName}
-            onPress={() => void join()}
-          />
-          <Button
-            label={w.invite}
-            variant="quiet"
-            onPress={() => {
-              setByInvite(true);
-              setError(null);
-            }}
-          />
-        </View>
+        <>
+          <View style={{ gap: 8 }}>
+            <FieldLabel>{w.letters}</FieldLabel>
+            <LetterBoxes
+              label={w.letters}
+              value={letters}
+              onChange={(v) => setLetters(homeLettersInput(v))}
+            />
+            {device?.demo ? (
+              <Text size={13} color={theme.colors.mut}>
+                {fillWords(w.demoLetters, { letters: FAKE_HOME_LETTERS })}
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ gap: 6, marginTop: -8 }}>
+            <FieldLabel>{w.yourName}</FieldLabel>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              maxLength={80}
+              autoCapitalize="words"
+              accessibilityLabel={w.yourName}
+              accessibilityHint={w.yourNameHint}
+              placeholderTextColor={theme.colors.placeholder}
+              selectionColor={theme.colors.brand}
+              style={{
+                height: 48,
+                paddingHorizontal: 12,
+                borderWidth: 1,
+                borderColor: theme.colors.line2,
+                borderRadius: theme.radii.button,
+                backgroundColor: theme.colors.bg,
+                color: theme.colors.ink,
+                fontFamily: nameFont.fontFamily,
+                fontSize: nameFont.fontSize,
+                includeFontPadding: false,
+              }}
+            />
+            <Text size={13} color={theme.colors.mut}>
+              {w.yourNameHint}
+            </Text>
+          </View>
+          <View style={{ gap: 18, marginTop: -4 }}>
+            {whombat ? <NoteBox>{fillWords(w.note, { whombat: whombat.name })}</NoteBox> : null}
+            <ErrorLine text={error} />
+            <View style={{ gap: 6 }}>
+              <Button
+                label={busy ? w.busy : w.submit}
+                size="lg"
+                busy={busy}
+                disabled={!target || !ready || !typedName}
+                onPress={() => void join()}
+              />
+              <TextButton
+                label={w.invite}
+                onPress={() => {
+                  setByInvite(true);
+                  setError(null);
+                }}
+              />
+            </View>
+          </View>
+        </>
       )}
-    </>,
+    </View>,
+  );
+}
+
+const nameFont = textMetrics({ size: 15, family: 'sans' });
+
+/** A Home box found on the home network: the house, “Home box at …” and whether it has an owner. */
+function FoundRow({
+  title,
+  line,
+  chosen,
+  choosable,
+  onPress,
+}: {
+  title: string;
+  line: string;
+  chosen: boolean;
+  choosable: boolean;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  const body = (
+    <>
+      <HomeMark size={30} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text size={14.5} weight={600}>
+          {title}
+        </Text>
+        <Text size={13} lh={1.4} color={theme.colors.mut}>
+          {line}
+        </Text>
+      </View>
+      {choosable && chosen ? <Check size={18} color={theme.colors.ink} strokeWidth={2.25} /> : null}
+    </>
+  );
+  const style = {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: choosable && chosen ? theme.colors.ink2 : theme.colors.line,
+    borderRadius: theme.radii.panel,
+    backgroundColor: theme.colors.sf,
+  } as const;
+  if (!choosable)
+    return (
+      <View accessible accessibilityLabel={`${title}. ${line}`} style={style}>
+        {body}
+      </View>
+    );
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="wash"
+      accessibilityRole="radio"
+      accessibilityState={{ selected: chosen }}
+      accessibilityLabel={`${title}. ${line}`}
+      style={style}
+    >
+      {body}
+    </Touchable>
+  );
+}
+
+/**
+ * The six letters on the Home box's screen as six boxes, three and three: one field under them takes the typing (and
+ * a paste), the boxes show it, the next box to fill marked while it has the focus.
+ */
+function LetterBoxes({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const theme = useTheme();
+  const [focused, setFocused] = useState(false);
+  const input = useRef<TextInput>(null);
+  const chars = [...value];
+  return (
+    <View>
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+      >
+        {Array.from({ length: PAIR_LETTERS_LENGTH }, (_, i) => {
+          const current = focused && i === Math.min(chars.length, PAIR_LETTERS_LENGTH - 1);
+          return (
+            <View
+              // biome-ignore lint/suspicious/noArrayIndexKey: the boxes are the six places, in order
+              key={i}
+              style={{
+                width: 48,
+                height: 58,
+                marginLeft: i === PAIR_LETTERS_LENGTH / 2 ? 10 : 0,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderWidth: current ? 2 : 1,
+                borderColor: current ? theme.colors.ink : theme.colors.line2,
+                borderRadius: theme.radii.buttonLarge,
+                backgroundColor: theme.colors.bg,
+              }}
+            >
+              <Text size={26} weight={500} mono maxFontSizeMultiplier={1.2}>
+                {chars[i] ?? ''}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+      <TextInput
+        ref={input}
+        value={value}
+        onChangeText={onChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        accessibilityLabel={label}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        autoComplete="off"
+        spellCheck={false}
+        caretHidden
+        maxLength={PAIR_LETTERS_LENGTH + 2}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          color: 'transparent',
+          backgroundColor: 'transparent',
+          fontSize: 1,
+        }}
+      />
+    </View>
+  );
+}
+
+/** “I have an invite link”: words in the brand colour, centred, 44 high. */
+function TextButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="fade"
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
+    >
+      <Text size={14.5} weight={600} color={theme.colors.brand}>
+        {label}
+      </Text>
+    </Touchable>
   );
 }

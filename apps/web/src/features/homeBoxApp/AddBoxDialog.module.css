@@ -48,6 +48,19 @@
   color: var(--ink2);
 }
 
+/* A Whombat Home's choice on Home's wood tone, as its mark is. */
+.choiceHome {
+  background: color-mix(in srgb, var(--room-wall) 16%, var(--sf));
+  color: color-mix(in srgb, var(--room-wall) 72%, var(--ink));
+}
+
+.choiceGo {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  color: var(--mut);
+}
+
 .choiceText {
   display: flex;
   flex-direction: column;
@@ -72,7 +85,68 @@
 }
 
 .block {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
+}
+
+/* The Home box this Whombat sees showing letters: its mark, where it is, and whether it has an owner. */
+.found {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--bg);
+}
+
+.foundText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.foundText b {
+  font: 600 14.5px var(--font-sans);
+}
+
+.foundText small {
+  color: var(--mut);
+  font: 400 13px var(--font-sans);
+}
+
+/* The six letters three and three, as the Home box shows them. */
+.letterGap {
+  margin-left: 10px;
+}
+
+.button {
+  font-size: 14.5px;
+}
+
+.label {
+  padding: 0;
+  font: 600 13.5px var(--font-sans);
+}
+
+/* What the Whombat does with the letters, in the dialog's own words' size. */
+.notice.note {
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+/* Joined: a green tick over the words. */
+.done {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ok) 18%, var(--sf));
+  color: var(--ok-text);
 }
 
 .select {
@@ -93,19 +167,24 @@
 
 /* The join's code, large and in mono, for the owner to compare with what People shows them. */
 .waitCode {
-  margin: 4px 0 14px;
-  padding: 14px 16px;
+  margin: 0;
+  padding: 16px;
   border-radius: var(--radius-panel);
   background: var(--sf2);
-  font: 500 22px var(--font-mono);
+  font: 500 24px var(--font-mono);
   letter-spacing: 0.08em;
   text-align: center;
 }
 
+.waitUntil {
+  margin: 14px 0 0;
+}
+
+/* “I have an invite link”, at the left of the dialog's buttons. */
 .textButton {
-  align-self: flex-start;
+  align-self: center;
   min-height: 32px;
-  margin: 4px 0 0;
+  margin: 0 auto 0 0;
   padding: 0;
   border: 0;
   background: none;
@@ -115,7 +194,7 @@
 }
 
 .notice {
-  margin: 0 0 12px;
+  margin: 0;
   padding: 10px 12px;
   border-radius: var(--radius-panel);
   background: var(--sf2);
