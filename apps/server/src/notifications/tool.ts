@@ -131,10 +131,12 @@ async function onScreen(ctx: ToolContext, personId: string) {
 export async function notificationsStatusTool(ctx: ToolContext): Promise<NotificationsStatusOutput> {
   const { services } = ctx;
   const db = services.db;
-  // Only the owner's own turn: a member's turn runs as the owner, and this names the owner's chats and channels.
+  // Only the owner's own turn, outside a channel: a member's turn runs as the owner, and this names the owner's chats
+  // and channels, which nobody else in a channel should read.
   const turn = (await askedByMember(db, ctx.dispatch)) ? null : await ownTurn(db, ctx);
   const accountId = turn?.person.accountId;
-  if (!turn || !accountId) return { status: 'not_here', message: NOTIFICATIONS_STATUS_TEXT.notHere };
+  if (!turn || !accountId || turn.conversation.kind === 'channel')
+    return { status: 'not_here', message: NOTIFICATIONS_STATUS_TEXT.notHere };
   const personId = turn.person.id;
   const [[account], [burrow], owner, endpoints, ownDevices, screens] = await Promise.all([
     db.select({ preferences: accounts.preferences }).from(accounts).where(eq(accounts.id, accountId)),

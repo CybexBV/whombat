@@ -8,8 +8,9 @@
 import { KEY_IDS, keyLabel } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createAutomation, setAutomationKeys } from '../automations/commands';
 import { decideApproval } from '../commands/approvals';
-import { accounts, approvals, burrows, events, grants, messages } from '../db/schema/index';
+import { accounts, approvals, automations, burrows, events, grants, messages } from '../db/schema/index';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import { useUpdateChannel } from '../managed/update-channel';
 import type { DispatchRow } from '../runtime/context';
@@ -314,6 +315,73 @@ describe('the assistant’s settings tools', () => {
       input: { body: { grants: [seven[0], { ...seven[0], tier: 'cannot' }] } },
     });
     expect(twice).toMatchObject({ status: 'failed', reason: 'invalid' });
+  });
+
+  it('asks to change what an automation may do, and keeps a key the person changed while the card waited', async () => {
+    const as = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
+    const made = await m.t.services.pipeline.commit(
+      createAutomation,
+      {
+        source: {
+          kind: 'recipe',
+          recipe: {
+            when: { kind: 'manual' },
+            job: 'custom',
+            instructions: 'Say hello.',
+            conversationId: IDS.incidents,
+          },
+        },
+        publish: false,
+      },
+      as,
+    );
+    const automationId = made.status === 'ok' ? made.result.automationId : '';
+    const [row] = await m.t.services.db.select().from(automations).where(eq(automations.id, automationId));
+    const keysOf = async () =>
+      new Map(
+        (
+          await m.t.services.db
+            .select({ keyId: grants.keyId, tier: grants.tier })
+            .from(grants)
+            .where(eq(grants.agentId, row?.principalId ?? ''))
+        ).map((g) => [g.keyId, g.tier] as const),
+      );
+    const setKeys = (list: { keyId: 'pr.open' | 'pr.comment'; tier: 'can' | 'ask' }[]) =>
+      m.t.services.pipeline.commit(setAutomationKeys, { automationId, grants: list }, as);
+    await setKeys([
+      { keyId: 'pr.open', tier: 'ask' },
+      { keyId: 'pr.comment', tier: 'can' },
+    ]);
+    const out = await settingsChangeTool(ctx(), {
+      op: 'automations.setKeys',
+      input: {
+        params: { id: automationId },
+        body: {
+          grants: [
+            { keyId: 'pr.open', tier: 'can' },
+            { keyId: 'pr.comment', tier: 'can' },
+          ],
+        },
+      },
+    });
+    expect(out.status).toBe('pending_approval');
+    const [approval] = await m.t.services.db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.id, out.status === 'pending_approval' ? out.approvalId : ''));
+    // Where, the automation, and the one key that moves.
+    expect(approval?.whatHappens).toHaveLength(3);
+    expect(approval?.whatHappens[2]).toContain(keyLabel('pr.open'));
+    // The person takes a key away on the page while the card waits: the yes doesn't give it back.
+    await setKeys([{ keyId: 'pr.open', tier: 'ask' }]);
+    const res = await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: approval?.number as number, decision: 'approve' },
+      as,
+    );
+    expect(res.status).toBe('ok');
+    await waitFor(async () => ((await keysOf()).get('pr.open') === 'can' ? true : null), 15_000, 'the key');
+    expect((await keysOf()).has('pr.comment')).toBe(false);
   });
 
   it('lets the person type a key on its card: the assistant never holds it, and their press runs it once', async () => {

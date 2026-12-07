@@ -167,6 +167,9 @@ describe('what a model said when it refused', () => {
     const said = (body: unknown) => answerDetail(401, Buffer.from(JSON.stringify(body)), 'sk-example-1234');
     expect(said({ error: { message: 'Bad key sk-example-1234 given' } })).toBe('HTTP 401: Bad key … given');
     expect(said({ detail: 'nope' })).toBe('HTTP 401: nope');
+    // A body that isn't JSON is cut only once the key is out of it.
+    const plain = answerDetail(401, Buffer.from(`${'x'.repeat(195)}sk-example-1234 tail`), 'sk-example-1234');
+    expect(plain).not.toContain('sk-ex');
   });
 
   it('takes the key out of the whole check, a short one with the sentence it is in', () => {

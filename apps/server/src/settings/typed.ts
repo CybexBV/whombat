@@ -30,7 +30,7 @@ import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants } from '../read/principals';
 import type { Services } from '../services';
-import { PREVIEW_LINES, previewLines, SETTINGS_KEY } from './command';
+import { PREVIEW_LINES, preview, SETTINGS_KEY } from './command';
 
 /** The card's form and its decline, by id. */
 export const TYPED_FORM = 'setting';
@@ -156,7 +156,7 @@ export function typedCard(args: {
     fields,
     ...(args.bound && Object.keys(args.bound).length ? { bound: { ...args.bound } } : {}),
   };
-  const lines = args.lines ?? previewLines(args.input).slice(0, PREVIEW_LINES);
+  const lines = args.lines ?? preview(args.input, true).lines.slice(0, PREVIEW_LINES);
   const body = [
     tServer(args.locale, 'settings.typed.body', { name: args.agent }),
     [where, ...lines].join('\n'),

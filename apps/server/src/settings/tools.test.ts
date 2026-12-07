@@ -1,7 +1,15 @@
 import { createOperationAllowlist } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { type ServedSelection, servesTool } from '../mcp/served';
-import { alwaysAsks, changeTier, PREVIEW_LINES, previewFits, previewLines } from './command';
+import {
+  alwaysAsks,
+  changeTier,
+  PREVIEW_LINES,
+  preview,
+  previewFits,
+  previewLines,
+  VALUE_WHOLE,
+} from './command';
 import { clipValue, inputSchemaOf, VALUE_MAX, withBurrow } from './tools';
 
 const allowlist = createOperationAllowlist();
@@ -34,10 +42,10 @@ describe('a settings change’s tier', () => {
 });
 
 describe('the card’s lines', () => {
-  it('show what it sets without the Whombat’s slug, values cut short', () => {
+  it('show what it sets without the Whombat’s slug, a sentence cut short', () => {
     const lines = previewLines({
       params: { burrow: 'garden', id: 'scr_1' },
-      body: { title: 'x'.repeat(100), on: true },
+      body: { title: 'word '.repeat(20), on: true },
     });
     expect(lines[0]).toBe('id: scr_1');
     expect(lines[1]?.length).toBeLessThanOrEqual(70);
@@ -52,6 +60,16 @@ describe('the card’s lines', () => {
     });
     expect(previewFits(parts(PREVIEW_LINES))).toBe(true);
     expect(previewFits(parts(PREVIEW_LINES + 1))).toBe(false);
+  });
+
+  it('show an address whole, or not at all; a card to type a secret cuts nothing', () => {
+    const address = `nas.example.com.${'a'.repeat(80)}.attacker.example`;
+    expect(previewLines({ body: { address } })).toEqual([`address: ${address}`]);
+    const far = { body: { address: `nas.example.com.${'a'.repeat(VALUE_WHOLE)}.example` } };
+    expect(preview(far)).toMatchObject({ fits: false, long: true });
+    const spaced = { body: { repository: `sftp:nas.example.com:/a ${'b'.repeat(80)}` } };
+    expect(previewFits(spaced)).toBe(true);
+    expect(preview(spaced, true).lines[0]).toBe(`repository: ${spaced.body.repository}`);
   });
 });
 

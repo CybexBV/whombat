@@ -1,14 +1,17 @@
 /**
  * What the assistant reads of a setting's answer. Some addresses open something by themselves: a shared link's carries
- * the key to what it shares (after `#`), and Tailscale's sign-in link adds the box to whichever tailnet opens it. The
- * assistant reads every other fact of them but never the address, so its turn, which a channel may see, never holds
- * one: the person opens them where they are, on the page.
+ * the key to what it shares (after `#`), Tailscale's sign-in link adds the box to whichever tailnet opens it, and a
+ * sign-in's device code signs the box in to the account of whoever types it. The assistant reads every other fact of
+ * them but never the address or the code, so its turn, which a channel may see, never holds one: the person opens them
+ * where they are, on the page.
  */
 
 /** Ops whose answers hold such addresses (Tailscale's status is part of `reach.get` too), and the key it is under. */
 const HIDDEN: readonly [ops: RegExp, key: string][] = [
   [/^shares\./, 'url'],
   [/^(host\.tailscale(\..+)?|reach\.get)$/, 'loginUrl'],
+  [/^signins\./, 'userCode'],
+  [/^signins\./, 'verificationUri'],
 ];
 
 /** A copy without every `key` key, at any depth. */

@@ -151,5 +151,14 @@ describe('what the assistant reads of an answer', () => {
     expect(outputForAssistant('host.tailscale.signIn', tailscale)).toEqual({ state: 'needs_sign_in' });
     expect(outputForAssistant('host.tailscale', tailscale)).toEqual({ state: 'needs_sign_in' });
     expect(outputForAssistant('reach.get', { tailscale })).toEqual({ tailscale: { state: 'needs_sign_in' } });
+    // Nor a sign-in's device code, which signs the box in to whoever types it.
+    const device = {
+      verificationUri: 'https://example.com/device',
+      userCode: 'ABCD-1234',
+      expiresAt: 'soon',
+    };
+    expect(outputForAssistant('signins.list', { logins: [{ state: 'awaiting_user', device }] })).toEqual({
+      logins: [{ state: 'awaiting_user', device: { expiresAt: 'soon' } }],
+    });
   });
 });

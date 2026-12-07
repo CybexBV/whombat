@@ -64,6 +64,8 @@ export const PEOPLE_ONLY_OPS: readonly (string | RegExp)[] = [
   /^boxPasskey\./,
   /^recovery\./,
   /^push\./,
+  // Which devices get the person's pushes is theirs: a device they stop is one they hold.
+  'devices.remove',
   'members.invite',
   'remoteHelp.start',
   'remoteHelp.confirmBegin',

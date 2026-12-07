@@ -175,6 +175,7 @@ function policyOf(net: LocalModelNet, baseUrl: string, deadlineMs: number): Outb
 export function answerDetail(status: number, body: Buffer, key: string | null): string {
   const text = body.toString('utf8');
   let said: string | null = null;
+  let most = Number.POSITIVE_INFINITY;
   try {
     const json = JSON.parse(text) as { error?: unknown; message?: unknown; detail?: unknown };
     const error = json.error as { message?: unknown } | string | undefined;
@@ -189,11 +190,14 @@ export function answerDetail(status: number, body: Buffer, key: string | null): 
               ? json.detail
               : null;
   } catch {
-    said = text.slice(0, 200);
+    // Not JSON: the start of the body.
+    said = text;
+    most = 200;
   }
-  // A model's error may say back the key it was sent: it is kept and shown, so the key never is.
+  // A model's error may say back the key it was sent: it is kept and shown, so the key never is (taken out before the
+  // text is cut, so no part of it is left at the cut).
   if (said && key && key.length >= 4) said = said.split(key).join('…');
-  return said ? `HTTP ${status}: ${said}` : `HTTP ${status}`;
+  return said ? `HTTP ${status}: ${said.slice(0, most)}` : `HTTP ${status}`;
 }
 
 /** Tests a model: its list, then one short completion, within `LOCAL_MODEL_TEST_MS` (`testMs` in tests). */

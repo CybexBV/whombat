@@ -41,7 +41,13 @@ export const SETTINGS_KEY = 'settings.change' as const;
 
 /** Most lines a card shows of a change's input: a change with more is refused before any card, so none is cut. */
 export const PREVIEW_LINES = 10;
+/** Where a sentence (a memory, a prompt) is cut on a card. */
 const PREVIEW_VALUE = 60;
+/** The longest value a card shows whole, and the longest line an approval holds. */
+export const VALUE_WHOLE = 200;
+export const LINE_MAX = 280;
+/** What a card to type a secret holds of the change's lines, its own words and the page's name aside. */
+const TYPED_TEXT_MAX = 900;
 
 let allowlist: ReturnType<typeof createOperationAllowlist> | null = null;
 const specOf = (op: string) => {
@@ -64,13 +70,23 @@ export function changeTier(held: Tier | null, op: string, input?: unknown): Tier
   return held;
 }
 
+/** A card's lines for an input, and whether they show it: `long` when a value can't be shown whole. */
+export interface Preview {
+  lines: string[];
+  fits: boolean;
+  long: boolean;
+}
+
 /**
- * The change's input as the card shows it: `key: value` lines of what it sets, leaving out the Whombat's own slug,
- * values cut short. Nothing secret reaches here (secret ops are never the assistant's). One line more than a card shows
- * at most, to tell that it wouldn't fit (`previewFits`).
+ * The change's input as the card shows it: `key: value` lines of what it sets, leaving out the Whombat's own slug. One
+ * line more than a card shows at most, to tell that it wouldn't fit. A sentence (a memory, a prompt) is cut short, as
+ * the chat holds it whole; an address, a name or an id (no spaces) is shown whole or doesn't fit, as its end may be where
+ * the change goes. On a card to type a secret (`whole`) nothing is cut: it is where the secret goes. Nothing secret
+ * reaches here (secret ops are never the assistant's).
  */
-export function previewLines(input: Record<string, unknown>): string[] {
+export function preview(input: Record<string, unknown>, whole = false): Preview {
   const out: string[] = [];
+  let long = false;
   const walk = (value: unknown, path: string) => {
     if (out.length > PREVIEW_LINES) return;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -81,16 +97,25 @@ export function previewLines(input: Record<string, unknown>): string[] {
       return;
     }
     const text = typeof value === 'string' ? value : JSON.stringify(value);
-    out.push(`${path}: ${text.length > PREVIEW_VALUE ? `${text.slice(0, PREVIEW_VALUE - 1)}…` : text}`);
+    const cut = text.length > PREVIEW_VALUE && !whole && /\s/.test(text);
+    if (!cut && text.length > VALUE_WHOLE) long = true;
+    const line = `${path}: ${cut || text.length > VALUE_WHOLE ? `${text.slice(0, PREVIEW_VALUE - 1)}…` : text}`;
+    if (line.length > LINE_MAX) long = true;
+    out.push(line);
   };
   for (const part of ['params', 'query', 'body'] as const) if (part in input) walk(input[part], part);
   if (!('params' in input) && !('body' in input) && !('query' in input)) walk(input, '');
-  return out;
+  if (whole && out.join('\n').length > TYPED_TEXT_MAX) long = true;
+  return { lines: out, fits: out.length <= PREVIEW_LINES && !long, long };
 }
 
-/** Whether a card shows every part of the input: one that can't is asked for in parts, never cut. */
-export function previewFits(input: Record<string, unknown>): boolean {
-  return previewLines(input).length <= PREVIEW_LINES;
+export function previewLines(input: Record<string, unknown>): string[] {
+  return preview(input).lines;
+}
+
+/** Whether a card shows every part of the input as it runs: one that can't is asked for in parts, never cut. */
+export function previewFits(input: Record<string, unknown>, whole = false): boolean {
+  return preview(input, whole).fits;
 }
 
 const Input = z.object({

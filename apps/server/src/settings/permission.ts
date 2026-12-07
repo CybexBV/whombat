@@ -15,12 +15,12 @@ import {
   type Tier,
   tierLabel,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { automations, catalogConnections, vaultEntries } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
 import { loadGrants } from '../read/principals';
-import { previewLines } from './command';
+import { LINE_MAX, preview } from './command';
 
 /** Most lines a card shows: a change it couldn't show whole is asked for in parts. */
 const LINES_MAX = 6;
@@ -34,6 +34,17 @@ const TOOL_TIER: Record<string, string> = {
 
 type GrantIn = { keyId: string; tier: Tier; scope?: KeyScope | undefined };
 type Held = { tier: Tier; scope?: KeyScope | undefined };
+/** An automation's key as its op takes it: where it holds as `repos` and `connections`. */
+type AutomationGrantIn = { keyId: string; tier: Tier; repos?: string[]; connections?: string[] };
+
+function automationGrantOf(g: Grant): AutomationGrantIn {
+  return {
+    keyId: g.keyId,
+    tier: g.tier,
+    ...(g.scope?.repos?.length ? { repos: [...g.scope.repos] } : {}),
+    ...(g.scope?.connections?.length ? { connections: [...g.scope.connections] } : {}),
+  };
+}
 
 function grantsOf(input: Record<string, unknown>): GrantIn[] | null {
   const body = input.body as { grants?: unknown } | undefined;
@@ -51,26 +62,46 @@ function scopeKey(scope: KeyScope | undefined): string {
   return parts.length ? JSON.stringify(parts) : '';
 }
 
-/** “ (only web, docs)”: where a key holds, in the line's words; nothing when it holds everywhere. */
-function scopeWords(scope: KeyScope | undefined, locale?: string | null): string {
+/**
+ * “ (only web, docs, Gmail)”: where a key holds, every repository and connection by its name, in the line's words;
+ * nothing when it holds everywhere.
+ */
+function scopeWords(
+  scope: KeyScope | undefined,
+  labels: ReadonlyMap<string, string>,
+  locale?: string | null,
+): string {
   if (!scope) return '';
-  const named = [...(scope.repos ?? []), ...(scope.branches ?? []), ...(scope.environments ?? [])];
-  const links = scope.connections?.length ?? 0;
-  const parts = [...named.slice(0, 3), ...(named.length > 3 ? ['…'] : [])];
-  if (links)
-    parts.push(
-      tServer(locale, links === 1 ? 'settings.permission.connection' : 'settings.permission.connections', {
-        n: links,
-      }),
-    );
+  const parts = [
+    ...(scope.repos ?? []),
+    ...(scope.branches ?? []),
+    ...(scope.environments ?? []),
+    ...(scope.connections ?? []).map((id) => labels.get(id) ?? id),
+  ];
   if (!parts.length) return '';
   return ` ${tServer(locale, 'settings.permission.only', { list: parts.join(', ') })}`;
+}
+
+/** The names of the connections these keys hold on, by id. */
+async function connectionLabels(
+  db: Db,
+  burrowId: string,
+  keys: readonly ReadonlyMap<string, Held>[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(keys.flatMap((m) => [...m.values()].flatMap((h) => h.scope?.connections ?? [])))];
+  if (!ids.length) return new Map();
+  const rows = await db
+    .select({ id: catalogConnections.id, label: catalogConnections.label })
+    .from(catalogConnections)
+    .where(and(inArray(catalogConnections.id, ids), eq(catalogConnections.burrowId, burrowId)));
+  return new Map(rows.map((r) => [r.id, r.label]));
 }
 
 /** Lines for the keys whose tier or scope differs, every one of them. */
 function diffLines(
   before: ReadonlyMap<string, Held>,
   after: ReadonlyMap<string, Held>,
+  labels: ReadonlyMap<string, string>,
   locale?: string | null,
 ): string[] {
   const lines: string[] = [];
@@ -79,7 +110,7 @@ function diffLines(
     const now = after.get(keyId) ?? { tier: 'cannot' as const };
     if ((was.tier === now.tier && scopeKey(was.scope) === scopeKey(now.scope)) || !isKeyId(keyId)) continue;
     lines.push(
-      `${keyLabel(keyId, locale)}: ${tierLabel(was.tier, locale)}${scopeWords(was.scope, locale)} → ${tierLabel(now.tier, locale)}${scopeWords(now.scope, locale)}`,
+      `${keyLabel(keyId, locale)}: ${tierLabel(was.tier, locale)}${scopeWords(was.scope, labels, locale)} → ${tierLabel(now.tier, locale)}${scopeWords(now.scope, labels, locale)}`,
     );
   }
   return lines;
@@ -105,16 +136,32 @@ async function mergedOntoHeld(
 }
 
 /**
- * `agent.setKeys` as it runs for the assistant: the keys its card named, put onto the keys the assistant holds at that
- * moment, so every other key stays as it is now. Any other op is returned as it is.
+ * `agent.setKeys` and `automations.setKeys` as they run for the assistant: the keys the card named, put onto the keys
+ * the assistant or the automation holds at that moment, so every other key stays as it is now (an automation's key at
+ * Just watch is left out of its list). Any other op is returned as it is.
  */
 export async function inputWhenRun(db: Db, agentId: string, op: string, input: unknown): Promise<unknown> {
-  if (op !== 'agent.setKeys' || !input || typeof input !== 'object') return input;
+  if (!input || typeof input !== 'object') return input;
   const given = grantsOf(input as Record<string, unknown>);
   if (!given) return input;
-  const { merged } = await mergedOntoHeld(db, agentId, given, false);
-  const body = { ...((input as { body?: Record<string, unknown> }).body ?? {}), grants: merged };
-  return { ...(input as Record<string, unknown>), body };
+  const withGrants = (grants: unknown[]) => ({
+    ...(input as Record<string, unknown>),
+    body: { ...((input as { body?: Record<string, unknown> }).body ?? {}), grants },
+  });
+  if (op === 'agent.setKeys') return withGrants((await mergedOntoHeld(db, agentId, given, false)).merged);
+  if (op !== 'automations.setKeys') return input;
+  const id = (input as { params?: { id?: unknown } }).params?.id;
+  if (typeof id !== 'string') return input;
+  const [row] = await db
+    .select({ principalId: automations.principalId })
+    .from(automations)
+    .where(eq(automations.id, id));
+  if (!row) return input;
+  const merged = new Map<string, AutomationGrantIn>(
+    (await loadGrants(db, row.principalId, { asStored: true })).map((g) => [g.keyId, automationGrantOf(g)]),
+  );
+  for (const g of given as unknown as AutomationGrantIn[]) merged.set(g.keyId, g);
+  return withGrants([...merged.values()].filter((g) => g.tier !== 'cannot'));
 }
 
 /** Why the tool asks the assistant again instead of posting a card the person couldn't read whole. */
@@ -124,6 +171,8 @@ export const PERMISSION_TEXT = {
     `That changes more than ${most} keys at once, more than one card shows. Ask for at most ${most} at a time.`,
   noAutomation: 'There is no such automation here. Read automations.list for its id.',
   twice: 'Name each key once. No card was posted.',
+  tooLong:
+    'A part of that change is longer than a card shows whole (a key held on many repositories or connections). No card was posted: ask for it in parts, or offer the page.',
 } as const;
 
 /** Whether a key is named twice: the card would show one and the op could keep the other. */
@@ -166,8 +215,15 @@ export async function permissionChange(
     const after = new Map<string, Held>(
       clampGrants(merged as (GrantIn & { keyId: KeyId })[]).grants.map((g) => [g.keyId, g]),
     );
-    const lines = diffLines(before, after, locale);
+    const lines = diffLines(
+      before,
+      after,
+      await connectionLabels(db, args.burrowId, [before, after]),
+      locale,
+    );
     if (!lines.length) return { refused: PERMISSION_TEXT.nothing };
+    // Every repository and connection is named: a line longer than a card holds is asked for in parts.
+    if (lines.some((l) => l.length > LINE_MAX)) return { refused: PERMISSION_TEXT.tooLong };
     if (lines.length > LINES_MAX) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX) };
     // Only the keys the card shows are kept, each exactly as it shows it (its tier and where it holds): one named as it
     // is now would be put back on the yes though the person changed it while the card waited, and one named by its tier
@@ -185,11 +241,12 @@ export async function permissionChange(
     return { input: { ...input, body }, lines };
   }
   if (op === 'automations.setKeys') {
-    // An automation's few keys are its whole list: the card names it and says each key that moves, a key left out
-    // going to Just watch. Its keys hold where `repos` and `connections` say, as the op reads them.
-    const given = (input.body as { grants?: unknown } | undefined)?.grants;
+    // An automation's few keys are its whole list as the assistant names them: the card names the automation and says
+    // each key that moves, a key left out going to Just watch. Its keys hold where `repos` and `connections` say, as
+    // the op reads them.
+    const given = (input.body as { grants?: unknown } | undefined)?.grants as AutomationGrantIn[] | undefined;
     if (!Array.isArray(given) || !params.id) return null;
-    if (named(given as { keyId: string }[])) return { refused: PERMISSION_TEXT.twice };
+    if (named(given)) return { refused: PERMISSION_TEXT.twice };
     const [row] = await db
       .select({ name: automations.name, principalId: automations.principalId })
       .from(automations)
@@ -198,16 +255,35 @@ export async function permissionChange(
     const held: Grant[] = await loadGrants(db, row.principalId, { asStored: true });
     const before = new Map<string, Held>(held.map((g) => [g.keyId, g]));
     const after = new Map<string, Held>(
-      (given as { keyId: string; tier: Tier; repos?: string[]; connections?: string[] }[]).map((g) => [
+      given.map((g) => [
         g.keyId,
         { tier: g.tier, scope: { repos: g.repos, connections: g.connections } as KeyScope },
       ]),
     );
-    const lines = diffLines(before, after, locale);
+    const lines = diffLines(
+      before,
+      after,
+      await connectionLabels(db, args.burrowId, [before, after]),
+      locale,
+    );
     if (!lines.length) return { refused: PERMISSION_TEXT.nothing };
+    // Every repository and connection is named: a line longer than a card holds is asked for in parts.
+    if (lines.some((l) => l.length > LINE_MAX)) return { refused: PERMISSION_TEXT.tooLong };
     if (lines.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
+    // As for the assistant's own keys, only the keys the card shows are kept, each as it shows it (a key left out
+    // named at Just watch), and they are put onto the automation's keys when the yes runs: a key the person changed
+    // while the card waited stays as they set it.
+    const unset: Held = { tier: 'cannot' };
+    const byKey = new Map(given.map((g) => [g.keyId, g]));
+    const moved: AutomationGrantIn[] = [];
+    for (const keyId of new Set([...before.keys(), ...after.keys()])) {
+      const was = before.get(keyId) ?? unset;
+      const now = after.get(keyId) ?? unset;
+      if (!isKeyId(keyId) || (was.tier === now.tier && scopeKey(was.scope) === scopeKey(now.scope))) continue;
+      moved.push(byKey.get(keyId) ?? { keyId, tier: 'cannot' });
+    }
     return {
-      input,
+      input: { ...input, body: { ...(input.body as Record<string, unknown>), grants: moved } },
       lines: [tServer(locale, 'settings.permission.automation', { name: row.name }), ...lines],
     };
   }
@@ -242,7 +318,8 @@ export async function permissionChange(
 
 /** A first line naming what changes, then the rest of the input's lines, the ids it named left out. */
 function withRest(input: Record<string, unknown>, first: string): Change {
-  const rest = previewLines({ ...input, params: {} });
-  if (rest.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
-  return { input, lines: [first, ...rest] };
+  const rest = preview({ ...input, params: {} });
+  if (rest.long) return { refused: PERMISSION_TEXT.tooLong };
+  if (rest.lines.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
+  return { input, lines: [first, ...rest.lines] };
 }
