@@ -161,6 +161,15 @@ They land on John's yes.
 | HOM-78 | **Bring in on a shared Home box offers only Home Assistant.** The Home box reads Home Assistant itself (HOM-67); a zip or a repository would have to come through a Whombat, so they stay with a Whombat's 1.x Home for now. | The sealed session carries calls, not a Whombat's file uploads. |
 | HOM-79 | **Until the Home box's own Link is on, a browser reaches a Home box only through the person's Whombats.** The phone also goes straight over the home network. A browser with no Whombat that reaches the Home box says so, and offers Try again. | The Link's route is a later step (HOM-61); a browser can't use the home network. |
 
+## The Home box's screens (step 5)
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-80 | **The Home box's screens follow the mockups in `docs/design-handoff/home-box/`.** Its row in the name menu and All Whombats, its frame, People and Add a box, on the web and the phone, in light and dark; the mock wins on looks and words (its `NOTES.md` lists what it decided). | The screens were built before they were drawn; one reference keeps web and phone the same. |
+| HOM-81 | **Homes have their own section after the Whombats wherever boxes are listed.** YOUR HOMES in the name menu and the phone's sheet, a Your homes label in All Whombats' sidebar; a home's mark is a house on Home's wood tone with the state dot. While a Home box is open, the Whombat that carries it says its state, not “This Whombat”. | A Home box is a box of another kind (HOM-63); a label and its own tint tell it from a Whombat and from All Whombats at a glance. |
+| HOM-82 | **A Home box's frame ends with the person as that Home box knows them, with their role there.** It opens People and carries no account menu; People shows the owner a count of joins waiting. | Roles differ per box (HOM-74): the frame says which one applies here. |
+| HOM-83 | **People puts a waiting join first and keeps each way in under its person.** A Whombat way says what it does in one line; the owner unfolds its four jobs under it. Others' ways show by kind and date only. | The join waits ten minutes for the owner (HOM-55); jobs change rarely, and nobody sees another person's Whombats (HOM-53). |
+
 ## The House removal
 
 | # | Decision | Why |

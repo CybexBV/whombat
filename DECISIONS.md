@@ -338,6 +338,7 @@ decision gets a row in the section it belongs to.
 | HOM-67 | The Home box reads Home Assistant itself with a token an admin gives it, for Bring in (its connection or a zip from the app) and Compare. (`home.md`) |
 | HOM-68…HOM-72 | Whombat speaks Home 2 from session minor 120: a file per link under its own key, tunnels tied to their session, one `homebox` entry per Home box. (`home.md`) |
 | HOM-73…HOM-79 | The apps open a Home box at its own address over the person’s sealed session, with People, Add a box and the Whombat’s linked Home boxes. (`home.md`) |
+| HOM-80…HOM-83 | The Home box’s screens follow `design-handoff/home-box`: homes in a section of their own, your role at the frame’s foot, waiting joins first. (`home.md`) |
 
 ## Conversations and behaviour
 
