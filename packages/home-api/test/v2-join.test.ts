@@ -179,6 +179,11 @@ describe('joining', () => {
       },
     };
     expect(walk([JOIN_RUN.frames[0], invite, done] as never).state?.at).toBe('done');
+    // The owner adds her own office Whombat the same way, and stays the owner.
+    const ownersDone = { from: 'home_box', frame: CLAIM_RUN.frames[5]?.frame };
+    expect(walk([JOIN_RUN.frames[0], invite, ownersDone] as never).state?.at).toBe('done');
+    // A new person who proved the letters never comes out the owner.
+    expect(walk([...JOIN_RUN.frames.slice(0, 6), ownersDone]).seen.at(-1)).toBe('out_of_order');
     expect(walk([CLAIM_RUN.frames[0], invite] as never).seen.at(-1)).toBe('out_of_order');
   });
 

@@ -216,6 +216,9 @@ describe('Home Assistant', () => {
 
 describe('invites, passkeys and tunnels', () => {
   it('writes an invite as a link whose secret stays after the #', () => {
+    // The owner may invite themselves: it is how she adds her office Whombat from away.
+    const forOwner = { ...CALL_EXAMPLES['invites.make'].input, person: PEOPLE.mara.person };
+    expect(HOME_CALLS['invites.make'].input.safeParse(forOwner).success).toBe(true);
     const invite = CALL_EXAMPLES['invites.make'].output.link;
     const link = homeInviteLink(invite);
     expect(link.split('#')[0]).toBe('https://app.whombat.com/home/join');

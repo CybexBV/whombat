@@ -210,6 +210,7 @@ export const PasskeyBegin = z.object({
 });
 
 export const InviteMakeInput = z.object({
+  /** Anyone on the Home box, the owner too: an invite is how the owner adds a Whombat or an app from away. */
   person: PersonId,
   kind: z.enum(['whombat', 'app']),
   days: z.number().int().min(1).max(INVITE_DAYS_MAX).default(INVITE_DAYS_DEFAULT),

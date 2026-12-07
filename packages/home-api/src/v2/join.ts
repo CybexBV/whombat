@@ -259,6 +259,7 @@ const isRefusal = (t: JoinFrame['t']) => t === 'join_refused' || t === 'pair_ref
  * The state after `frame` from `from`, or null when the frame is out of order: either side then closes. Both sides run
  * it on every frame they send and read. The first person may not wait (the Home box has no owner to ask) and may not
  * recover; nobody gets `join_done` straight after `join_proved` once the Home box has an owner, except by recovering.
+ * A new person never joins as owner; an invite keeps its person's role, whatever it is, the owner's too.
  */
 export function joinStep(state: JoinState, from: JoinSide, frame: JoinFrame): JoinState | null {
   const go = (at: JoinAt, extra: Partial<JoinState> = {}): JoinState => ({ ...state, ...extra, at });
@@ -282,7 +283,8 @@ export function joinStep(state: JoinState, from: JoinSide, frame: JoinFrame): Jo
       case 'waiting':
         return t === 'join_done' && frame.role !== 'owner' ? go('done') : null;
       case 'invited':
-        return t === 'join_done' && frame.role !== 'owner' ? go('done') : null;
+        // The invite is for someone already here, the owner included (their office Whombat, a new phone).
+        return t === 'join_done' ? go('done') : null;
       default:
         return null;
     }
