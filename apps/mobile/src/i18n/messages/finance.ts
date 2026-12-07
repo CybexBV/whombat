@@ -177,7 +177,6 @@ export const FINANCE_EN = {
 
   'finance.paid.askReceipt': 'How was it paid?',
   'finance.paid.askInvoice': 'How was this invoice paid?',
-  'finance.paid.paidBy': 'The bank shows a payment of it on {day}.',
   'finance.paid.yesBook': 'That’s it, book both',
   'finance.paid.ownMoney': 'Paid with my own money',
   'finance.paid.ownMoneyKeepVat': 'Paid with my own money, keep VAT',
@@ -419,7 +418,6 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
 
   'finance.paid.askReceipt': 'Hoe is het betaald?',
   'finance.paid.askInvoice': 'Hoe is deze factuur betaald?',
-  'finance.paid.paidBy': 'De bank toont een betaling ervan op {day}.',
   'finance.paid.yesBook': 'Dat is hem, boek ze allebei',
   'finance.paid.ownMoney': 'Betaald met mijn eigen geld',
   'finance.paid.ownMoneyKeepVat': 'Betaald met mijn eigen geld, btw houden',

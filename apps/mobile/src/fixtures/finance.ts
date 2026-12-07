@@ -480,6 +480,8 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
         fuelVat: null,
         putOff: false,
         paidBy: null,
+        // The last day the business's statements cover, which the card's sentence names.
+        statementsThrough: shift(today, -2),
       },
     }),
     item({

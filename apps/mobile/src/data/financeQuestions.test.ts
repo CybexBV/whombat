@@ -23,6 +23,7 @@ import { DEMO_HOLDING, DEMO_TRADING } from '../fixtures/finance';
 import { createFixtureServer } from '../fixtures/fixture-server';
 import { mobileTranslator } from '../i18n/translate';
 import { createClock } from '../lib/time';
+import { financeDayMonth, financeMoney } from './financeFormat';
 import { orderFinanceQuestions } from './financeQuestionOrder';
 import {
   bookAllCount,
@@ -344,7 +345,45 @@ describe('the phone’s Finance questions', () => {
       'item:not_receipt',
       'item:later',
     ]);
-    expect(paid?.facts).toContain(t('finance.paid.said.cash'));
+    // The sentence says what the owner said, rather than the statements' last day.
+    const [unsaid] = byKind(financeQuestionCards(input), 'how_paid');
+    expect(paid?.question).not.toBe(unsaid?.question);
+    expect(paid?.question).not.toContain(financeDayMonth(asked.itemAsk?.statementsThrough as string, 'en'));
+  });
+
+  it('asks how it was paid in the sentence its page says: the business, amount, shop and statements’ last day', () => {
+    const asked = input.items.find((i) => i.itemAsk) as FinanceTodoItem;
+    const ask = asked.itemAsk as FinanceItemAsk;
+    const business = input.businesses.find((b) => b.id === asked.administrationId)?.name as string;
+    const [paid] = byKind(financeQuestionCards(input), 'how_paid');
+    const facts = [
+      business,
+      financeMoney(ask.open, ask.currency, 'en'),
+      ask.counterpartyName as string,
+      financeDayMonth(ask.statementsThrough as string, 'en'),
+    ];
+    for (const fact of facts) expect(paid?.question).toContain(fact);
+    // A card payment that looks like it: its amount and the card's own day, booked with one press.
+    const paidBy = {
+      id: 'fbl_x',
+      administrationId: asked.administrationId as string,
+      bookingDate: '2026-07-28',
+      amount: -ask.open,
+      currency: ask.currency,
+      counterpartyName: null,
+      description:
+        'EXAMPLE PARKING UTRECHT NLD 26-07-2026 10:42 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001',
+    };
+    const pair = {
+      bankLine: paidBy,
+      proposal: null,
+      item: { itemRef: ask.itemRef, side: 'payable', open: ask.open },
+    };
+    const looks = { ...asked, itemAsk: { ...ask, paidBy }, pair } as unknown as FinanceTodoItem;
+    const [card] = byKind(financeQuestionCards({ ...input, items: [looks] }), 'how_paid');
+    expect(card?.question).toContain(financeMoney(ask.open, ask.currency, 'en'));
+    expect(card?.question).toContain(financeDayMonth('2026-07-26', 'en'));
+    expect(card?.answers.map((a) => a.id)).toEqual(['pair']);
   });
 
   it('answers a business’s receipts all at once with Business card, My own money or Cash', () => {

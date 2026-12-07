@@ -74,6 +74,7 @@ import { financeDate, financeDay, financeMoney, financeMonth, financePeriod } fr
 import type { PhoneBusiness } from './financePhone';
 import { tradesOn } from './financePhone';
 import { orderFinanceQuestions } from './financeQuestionOrder';
+import { askSentence } from './financeStanding';
 
 /** One answer: the command it sends, or the web page that asks the rest. */
 export type PhoneAnswer =
@@ -1190,11 +1191,12 @@ export function itemCard(
     };
   }
 
-  // A receipt or invoice the bank shows no payment of: how was it paid?
+  // A receipt or invoice the bank shows no payment of: how was it paid? Asked in the sentence its web page says first.
   if (item.kind === 'item' && item.itemAsk && item.administrationId) {
     const ask = item.itemAsk;
     const receipt = ask.documentKind === 'receipt';
     const question = t(receipt ? 'finance.paid.askReceipt' : 'finance.paid.askInvoice');
+    const sentence = askSentence(ask, business?.name ?? '', input.locale);
     if (ask.paidBy) {
       // The payment that waits under it certainly pays it: one press books it.
       if (!pairAnswer || !pair?.item) return web(question);
@@ -1202,7 +1204,7 @@ export function itemCard(
         ...base,
         kind: 'how_paid',
         facts: facts(),
-        question: t('finance.paid.paidBy', { day: financeDate(ask.paidBy.bookingDate, input.locale) }),
+        question: sentence,
         answers: [{ id: 'pair', label: t('finance.paid.yesBook'), answer: pairAnswer, main: true }],
         native: true,
       };
@@ -1238,13 +1240,12 @@ export function itemCard(
       ...base,
       kind: 'how_paid',
       facts: facts(
-        ask.said ? t(`finance.paid.said.${ask.said}`) : null,
         ask.ownMoney && ask.fuelVat
           ? t('finance.paid.fuelVat', { vat: financeMoney(ask.fuelVat, ask.currency, input.locale) })
           : null,
         ask.ownMoneyBlocked ? t(`finance.paid.blocked.${ask.ownMoneyBlocked}`) : null,
       ),
-      question,
+      question: sentence,
       answers: answers.map((a, i) => ({ ...a, main: i === 0 })),
       native: true,
     };
