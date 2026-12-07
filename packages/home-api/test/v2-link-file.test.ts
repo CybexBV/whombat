@@ -21,6 +21,14 @@ describe('a Whombat’s link file', () => {
     }
   });
 
+  it('names the home only once linked: a waiting join has heard no name', () => {
+    expect(HomeLinkFile.safeParse({ ...LINK_FILE_EXAMPLES.waiting, name: 'Linden Lane' }).success).toBe(
+      false,
+    );
+    const { name: _, ...unnamed } = LINK_FILE_EXAMPLES.teoHome.link;
+    expect(HomeLinkFile.safeParse({ ...LINK_FILE_EXAMPLES.teoHome, link: unnamed }).success).toBe(false);
+  });
+
   it('is named by the Home box’s key, in a folder of its own', () => {
     expect(`${HOME_LINKS_DIR}/${homeLinkFileName(HOME_BOX.key)}`).toBe(`home-links/${HOME_BOX.key}.json`);
     expect(() => homeLinkFileName('../secrets')).toThrow();

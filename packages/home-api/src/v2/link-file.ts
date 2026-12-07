@@ -51,8 +51,6 @@ export const HomeLinkFile = z.strictObject({
   box: PeerIdString,
   /** Checked against `box` when the file is read: a file whose fingerprint doesn't match is not used. */
   fingerprint: Fingerprint,
-  /** The home's name as the Home box last gave it. */
-  name: Name,
   reach: HomeLinkReach,
   /** This Whombat's key when it linked; a Whombat whose key changed since can't use the link and says so. */
   whombat: PeerIdString,
@@ -61,6 +59,8 @@ export const HomeLinkFile = z.strictObject({
   link: z.discriminatedUnion('state', [
     z.object({
       state: z.literal('linked'),
+      /** The home's name as the Home box last gave it (`welcome`). A join that waits has none yet. */
+      name: Name,
       /** Who the link is for on the Home box, from its last `welcome`. */
       you: z.object({ person: PersonId, name: Name, role: HomeRole }),
       /** The jobs from the last `welcome` or `jobs`. */
@@ -100,7 +100,7 @@ export function linkedBoxOf(file: HomeLinkFile, state: HomeLinkState): LinkedBox
     state: 'linked',
     box: file.box,
     fingerprint: file.fingerprint,
-    name: file.name,
+    name: file.link.name,
     version: file.version,
     api: file.api,
     link: state ?? { state: 'unreachable', since: file.seen ?? file.since },

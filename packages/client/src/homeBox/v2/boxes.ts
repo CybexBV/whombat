@@ -137,7 +137,11 @@ export function homeBoxEntries(input: {
     for (const linked of whombat.boxes ?? []) {
       if (linked.state === 'waiting_approval') {
         const entry = entryFor(linked.box, linked.fingerprint, null);
-        if (entry.state === 'waiting' && (entry.until === null || linked.until > entry.until))
+        // Timestamps carry their own offsets, so they compare as times, not as text.
+        if (
+          entry.state === 'waiting' &&
+          (entry.until === null || Date.parse(linked.until) > Date.parse(entry.until))
+        )
           entry.until = linked.until;
         continue;
       }

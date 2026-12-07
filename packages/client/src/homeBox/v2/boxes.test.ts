@@ -112,6 +112,23 @@ describe('homeBoxEntries', () => {
       app: 'web',
     });
     expect(joined).toMatchObject({ state: 'ready', name: HOME_BOX.name, until: null });
+
+    // The latest of two waits, by time: 19:30 UTC is later than 20:00 at +01:00, though it sorts first as text.
+    const at = (until: string): LinkedBox => ({ ...waiting, until }) as LinkedBox;
+    const [both] = homeBoxEntries({
+      whombats: [
+        {
+          device: 'dev_teo_home',
+          name: 'Teo at home',
+          online: true,
+          boxes: [at('2026-12-10T20:00:00+01:00')],
+        },
+        { device: 'dev_teo_office', name: 'Office', online: true, boxes: [at('2026-12-10T19:30:00Z')] },
+      ],
+      own: [],
+      app: 'web',
+    });
+    expect(both?.until).toBe('2026-12-10T19:30:00Z');
   });
 
   it('reads nothing from a Whombat whose Home boxes aren’t known', () => {

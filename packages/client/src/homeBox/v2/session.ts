@@ -50,6 +50,12 @@ export type HomeSessionState =
   /** No way of reaching it opened, or the session ended: `bye`'s reason or the route's. */
   | { state: 'closed'; why: TunnelClosedWhy | 'removed' | 'role_changed' | 'restarting' | 'unreachable' };
 
+/** One thing the session's live listeners hear. */
+export type HomeLiveEvent =
+  | { type: 'message'; seq: number; message: HomeLiveMessage }
+  /** Read again what the screens show: `gap` when a `seq` was skipped, `reopened` when a new session began. */
+  | { type: 'read_again'; why: 'gap' | 'reopened' };
+
 /** A person's session with one Home box: what Home's screens and People page call. */
 export interface HomeAppSession {
   readonly box: string;
@@ -57,7 +63,11 @@ export interface HomeAppSession {
   onState(listener: (state: HomeSessionState) => void): () => void;
   /** A call the Home box answers in this session; its refusals reject with the Home box's `HomeError`. */
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
-  /** The Home box's live messages, in order; after a gap the app reads again. */
-  onLive(listener: (message: HomeLiveMessage) => void): () => void;
+  /**
+   * What the Home box sends on its own, in order: each message it numbered (`live`'s `seq`, from 0 in each session),
+   * or that the screens must read again because messages went missing (a `seq` skipped) or the session opened anew
+   * (a new route or a reconnect, whose `seq` starts at 0). A kind the app doesn't know still counts and is skipped.
+   */
+  onLive(listener: (live: HomeLiveEvent) => void): () => void;
   close(): Promise<void>;
 }
