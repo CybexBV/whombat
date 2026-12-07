@@ -31,7 +31,17 @@ import {
   FINANCE_DIGEST_GROUP_SUPPLIERS_MAX,
   FINANCE_DIGEST_GROUPS_MAX,
 } from '@whombat/core';
-import { readCardPayment, sameWayParty, suspenseAnswerFor } from '@whombat/core/finance';
+import {
+  groupEntryKey,
+  invoiceGroupEntryKey,
+  paymentGroupEntryKey,
+  readCardPayment,
+  receiptGroupEntryKey,
+  sameWayParty,
+  setupEntryKey,
+  supplierEntryKey,
+  suspenseAnswerFor,
+} from '@whombat/core/finance';
 import { SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
@@ -144,7 +154,7 @@ function paymentOf(item: FinanceTodoItem): FinanceDigestPayment & { groupKey: st
     amount: line.amount,
     currency: line.currency,
     party,
-    card: card !== null,
+    cardPayment: card !== null,
     words: card ? null : wordsOf(line.description, party),
     groupKey: `${line.administrationId}|${direction}|${line.currency}|${who}`,
     sure: sureWords(item.sureAnswer),
@@ -169,14 +179,18 @@ export function paymentGroups(items: readonly FinanceTodoItem[]): FinanceDigestP
         currency: line.currency,
         first: line.bookingDate,
         last: line.bookingDate,
-        card: payment.card,
+        cardPayment: payment.cardPayment,
         sure,
         bankLineIds: [line.id],
         samples: [payment],
+        // One payment on its own is To do's row, which a card can show.
+        card: item.key,
       });
       continue;
     }
     found.count += 1;
+    // To do asks these one by one: no single card shows them all.
+    found.card = null;
     found.total += line.amount;
     if (line.bookingDate < found.first) found.first = line.bookingDate;
     if (line.bookingDate > found.last) found.last = line.bookingDate;
@@ -195,7 +209,7 @@ export function paymentGroups(items: readonly FinanceTodoItem[]): FinanceDigestP
  * takes the group as To do made it.
  */
 export function fromPaymentGroup(g: FinancePaymentGroup): FinanceDigestPaymentGroup {
-  const card = readCardPayment(g.line.description) !== null;
+  const cardPayment = readCardPayment(g.line.description) !== null;
   const party = g.name?.slice(0, 200) ?? null;
   return {
     administrationId: g.administrationId,
@@ -206,7 +220,7 @@ export function fromPaymentGroup(g: FinancePaymentGroup): FinanceDigestPaymentGr
     currency: g.currency,
     first: g.from,
     last: g.to,
-    card,
+    cardPayment,
     sure: null,
     bankLineIds: g.lines.slice(0, FINANCE_DIGEST_GROUP_LINES_MAX).map((l) => l.id),
     samples: g.lines.slice(-3).map((l) => ({
@@ -215,9 +229,10 @@ export function fromPaymentGroup(g: FinancePaymentGroup): FinanceDigestPaymentGr
       amount: l.amount,
       currency: g.currency,
       party,
-      card,
-      words: card ? null : wordsOf(l.description, party),
+      cardPayment,
+      words: cardPayment ? null : wordsOf(l.description, party),
     })),
+    card: paymentGroupEntryKey(g),
   };
 }
 
@@ -338,6 +353,7 @@ export function digestGroup(
     documents,
     suppliers: suppliersOf(g),
     ...(g.why ? { why: g.why } : {}),
+    card: groupEntryKey(g),
   };
 }
 
@@ -386,8 +402,16 @@ export async function todoDigest(
   // Payments, receipts and a supplier's invoices To do shows as one card each leave its rows: they wait all the same.
   const grouped = (first.paymentGroups ?? []).map(fromPaymentGroup);
   const itemGroups = [
-    ...(first.receiptGroups ?? []).map((g) => ({ administrationId: g.administrationId, asks: g.receipts })),
-    ...(first.invoiceGroups ?? []).map((g) => ({ administrationId: g.administrationId, asks: g.invoices })),
+    ...(first.receiptGroups ?? []).map((g) => ({
+      administrationId: g.administrationId,
+      asks: g.receipts,
+      card: receiptGroupEntryKey(g),
+    })),
+    ...(first.invoiceGroups ?? []).map((g) => ({
+      administrationId: g.administrationId,
+      asks: g.invoices,
+      card: invoiceGroupEntryKey(g),
+    })),
   ];
   const which = items.filter(whichBusinessItem);
   const allGroups = first.businessGroups ?? [];
@@ -430,6 +454,7 @@ export async function todoDigest(
         choices: [...c.options.map((o) => o.choice), 'other' as const],
         ...(ownBooks.has(c.administrationId) ? { ownBooks: true as const } : {}),
         ...cardDocuments(c, reads),
+        card: c.chosen === null ? supplierEntryKey(c) : null,
       })),
     },
     whichBusiness: {
@@ -442,32 +467,38 @@ export async function todoDigest(
           leansTo: item.suggestedAdministrationId,
           invoiceNumber: d.invoiceNumber,
           about: aboutOf(reads.get(d.id)?.lines ?? []),
+          card: item.key,
         };
       }),
     },
     receipts: {
       waiting: receipts.length + itemGroups.reduce((n, g) => n + g.asks.length, 0),
       samples: [
-        ...itemGroups.flatMap((g) => g.asks.map((ask) => ({ ask, administrationId: g.administrationId }))),
+        ...itemGroups.flatMap((g) =>
+          g.asks.map((ask) => ({ ask, administrationId: g.administrationId, card: g.card })),
+        ),
         ...receipts.map((item) => ({
           ask: item.itemAsk as NonNullable<FinanceTodoItem['itemAsk']>,
           administrationId: item.administrationId,
+          card: item.key,
         })),
       ]
         .slice(0, FINANCE_DIGEST_GROUPS_MAX)
-        .map(({ ask, administrationId }) => ({
+        .map(({ ask, administrationId, card }) => ({
           dossierId: ask.dossierId,
           administrationId,
           party: ask.counterpartyName,
           date: ask.documentDate,
           total: ask.open,
           currency: ask.currency,
+          card,
         })),
     },
     setup: (first.setup ?? []).slice(0, FINANCE_DIGEST_GROUPS_MAX).map((s) => ({
       administrationId: s.administrationId,
       key: s.key,
       kind: s.kind,
+      card: setupEntryKey(s),
     })),
     vatReturns: (first.vatLines ?? []).map((v) => ({
       administrationId: v.administrationId,

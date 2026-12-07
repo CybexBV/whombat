@@ -82,6 +82,7 @@ import { financeAnswerBatch, readyAnswers } from './answers';
 import { todoDigest } from './digest';
 import { testMailbox } from './mail-test';
 import { moneySummary } from './money';
+import { showQuestion } from './show-question';
 
 type In<N extends FinanceToolName> = z.output<(typeof MCP_TOOLS)[N]['input']>;
 type Out<N extends FinanceToolName> = McpToolOutput<N>;
@@ -793,6 +794,23 @@ async function addFile(
   }));
 }
 
+/** One of To do's questions shown in the owner's Chat as a card, with the documents it is about. */
+async function showQuestionCard(
+  ctx: ToolContext,
+  input: In<'finance_show_question'>,
+): Promise<Out<'finance_show_question'>> {
+  await ownTurn(ctx);
+  const now = ctx.services.clock();
+  const day = dayIn(now, await burrowTimeZone(ctx));
+  const res = await showQuestion(ctx, input, {
+    services: ctx.services,
+    burrowId: ctx.burrowId,
+    today: day,
+    now,
+  });
+  return outcome(res, (r) => ({ messageId: r.messageId }));
+}
+
 export const FINANCE_TOOL_HANDLERS = {
   finance_overview: read(overview),
   finance_mail_test: read(mailTest),
@@ -816,4 +834,5 @@ export const FINANCE_TOOL_HANDLERS = {
   finance_todo_digest: read(todoNow),
   finance_propose_answers: proposeAnswers,
   finance_add_document: addFile,
+  finance_show_question: showQuestionCard,
 } as const satisfies { [N in FinanceToolName]: (ctx: ToolContext, input: In<N>) => Promise<Out<N>> };

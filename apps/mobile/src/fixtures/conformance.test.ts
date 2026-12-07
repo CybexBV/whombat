@@ -91,6 +91,7 @@ const WORLDS: { name: string; options: Partial<FixtureServerOptions>; reads: Rea
       localModel: true,
       webSearch: true,
       looks: true,
+      finance: true,
     },
     reads: [
       ...COMMON,

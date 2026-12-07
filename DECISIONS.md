@@ -292,8 +292,15 @@ decision gets a row in the section it belongs to.
 | FIN-2802, FIN-2803 | Both book themselves like the tax payments, a salary never to a party that sends invoices; the pass reads them through a cheap database filter. (`finance.md`) |
 | FIN-2804, FIN-2805 | Below minor 118 apps read none of it; the assistant's card says why the payroll answer can't be used and what to give instead. (`finance.md`) |
 | FIN-2900…FIN-2903 | To do's digest names the documents a question is about and why; the assistant says that in each question, one at a time, one per reply button. (`finance.md`) |
+| FIN-2910…FIN-2913 | The assistant shows a waiting To do question in the owner's Chat as a card: To do's key and its documents; the apps read it live. (`finance.md`) |
+| FIN-2914, FIN-2915 | At most three a turn; the message is a Finance answer by itself, so everywhere but the owner's Chat it is the fixed line, without the card. (`finance.md`) |
+| FIN-2916, FIN-2917 | The digest names each question's card; the assistant asks about documents and payments on cards, one per question, never confirmed again. (`finance.md`) |
+| FIN-2930, FIN-2931 | Chat's Finance question card draws To do's own card and answers live by its key; once To do no longer holds it, a locked Answered frame. (`finance.md`) |
+| FIN-2932, FIN-2933 | The card lists the question's documents once, five then Show all; each opens over Chat, To do's own links there too. (`finance.md`) |
+| FIN-2934, FIN-2935 | Only the owner with Finance shown sees the card, loaded with the first one; the fixture's To do thread shows one. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
+| FIN-2940…FIN-2943 | The phone draws the assistant's Finance question in Chat live from To do, with To do's buttons and its documents, each opening; gone from To do, “Answered”. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |
 | HRM-10, HRM-11 | House's migrations stay for good and its tables one more release, unused and named by no code outside the schema. (`house-removed.md`) |

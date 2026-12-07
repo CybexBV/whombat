@@ -3693,14 +3693,14 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 | Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report`, `_mail_test` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
-| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document` | Two reads, saving many of To do's answers the owner gave in their own message, and a file from the owner's Chat put into Finance (below). |
+| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document`, `finance_show_question` | Two reads, saving many of To do's answers the owner gave in their own message, a file from the owner's Chat put into Finance, and one of To do's questions shown in the owner's Chat as a card (below). |
 
 `finance_mail_test` runs a mailbox's test run (`assistant/mail-test.ts`, see Mail intake): the mailbox it names, else
 the one Finance reads, else the only one there is; the folders Finance reads of it with their businesses, or for one
 not added yet its suggested folder (all received mail on Gmail, else the inbox) for every business. One call waits up
 to 50 seconds; a run still reading answers how far it got, and a call with its `trialId` waits for the rest.
 
-**Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`; tools in
+**Help with To do** (`assistant/money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`, `show-question.ts`; tools in
 `packages/core/src/contracts/mcp-finance-help.ts`). The tools' descriptions tell the assistant to talk like a colleague,
 in plain words without account numbers, ids or bookkeeping words, and to ask one question at a time. The owner sees no
 document in Chat, so each question says what it is about: who the documents are from, what for, how many, their dates
@@ -3767,10 +3767,39 @@ assistant. A card an earlier release asked runs on its yes the same way, without
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
 (`finance.bankAnswerSame`), a payment paired with an invoice (`finance.bankPayItem`) and booking stay the owner's own.
 
+**To do's questions in Chat** (`finance_show_question`, `assistant/show-question.ts`). The digest names the card that
+asks each question (`card`: To do's own key, `questionEntryKind` in `@whombat/core/finance`): a payment group's (a
+payment on its own by its row; none for payments To do asks one by one), a supplier card's while it waits for its first
+choice, a “Which business?” group's or document's, a receipt's (its business's receipts card, its supplier's invoices
+card or its own row) and a setup question's. The tool takes that key and the question in one plain sentence (at most
+300 characters). It finds the question as the owner's newest app reads To do now, for every business: a card on the
+first page of its section (the choices; *before the books* with what needs a look), a row in its section page by page
+(the choices, then what needs a look, then what is ready; five pages of 200 at most each). A supplier's card that has
+its choice, a row nothing settles now (a late customer invoice, a mail still looked up) and *Book all* are no question;
+one not found is refused (`details.code` `not_waiting`: it was answered or changed, read the digest again). Then a
+`direct` Finance command (`financeShowQuestion`, which checks the turn a third time and that the conversation is the
+owner's private Chat with this assistant) posts, as the assistant, a message in the turn's own conversation and thread,
+where its reply goes, with the question as its words and a `FinanceQuestionCard`: the key, and the documents the
+question was about when asked (a group's, a supplier card's, the receipts' or invoices', the documents from before the
+books, a row's own, the one it asks how was paid, the invoice a payment pays; at most 50). At most three such cards a
+turn, counted in the commit; a fourth is refused (`cards_per_turn`). The message queues no turn and tells nobody by
+itself: the turn's reply after it does.
+
+The apps read the question itself live from To do by its key and show it with To do's own card and answers, so a tap
+runs the owner's own command as in To do; each document opens from the card. Once To do no longer holds the key, the
+card shows as answered, its documents still listed. The message is a Finance answer whatever the turn's mark
+(`finance: true`), and a `finance_question` card counts as a Finance card by itself (`financeCard` in
+`runtime/finance-mark.ts`): only the owner's private Chat shows the card. Search leaves it out, and another thread, a
+channel, a member's or an outsiders' turn, a shared link, the desk and a push read only the fixed line, without the
+card. The tool's description tells the assistant to show each question about documents or payments this way, one call
+per question, never to repeat the question in its reply, never to ask the owner to confirm a tap or save it again with
+`finance_propose_answers`, and to end the turn with one short line and the replies *Next questions* and *Enough for
+now*.
+
 **Ask {assistant} to help.** At the top of To do, while something waits and the box speaks session minor 111
 (`FINANCE_ASSISTANT_HELP_MINOR`), a card offers *Ask {assistant} to help* (`AskAssistantTodo.tsx`). It starts a thread
-in the owner's Chat with the first message in their own words (“Can you go through my To do in Finance with me? Ask me
-about a few things at a time.”) and opens it; the owner's message makes it their own Finance turn.
+in the owner's Chat with the first message in their own words (“Can you go through my To do in Finance with me? Show me
+what each question is about.”) and opens it; the owner's message makes it their own Finance turn.
 
 `finance_set_fields` never changes a field the owner set themselves, and each value names one of the dossier's own
 documents and the words there, which must be on its page. A new currency converts the amounts it doesn't give again to
@@ -3906,7 +3935,7 @@ answers ok without a `changeId` and records nothing for Home's Done recently or 
 keeps the chat's title (`mcp/tools.ts`).
 
 **Finance turns.** A turn with what Finance gave back in view runs only Finance's short list (`FINANCE_TURN_TOOL_NAMES`
-in `packages/core/src/contracts/runner-finance.ts`): the 22 Finance tools, `post_message`, `reply_in_thread` and
+in `packages/core/src/contracts/runner-finance.ts`): the 23 Finance tools, `post_message`, `reply_in_thread` and
 `post_card` in its own conversation (the owner's private Chat), `read_conversation`, `search`, and `report_done`,
 `report_change` and `set_chat_title`, which record nothing there. The server checks it in `callTool` (`mcp/server.ts`,
 `mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call,
@@ -4373,7 +4402,24 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   *Back to the list*; below, *Back* (the last skipped card) and *Skip*. The lists are read again after each answer
   (`reviewStep`): a card answered elsewhere leaves, a new one joins at the end. At the end “All done for now” lists what
   is left for later (`reviewLater`: skipped cards with *Go through the skipped ones*, unpaid invoices, documents to
-  arrive, documents still being read).
+  arrive, documents still being read). The walk and the Chat card below read To do through one hook (`reviewLists.ts`,
+  `questionTarget` finds a question by its key) and draw a question through one piece (`ReviewQuestion.tsx`).
+- **A question in Chat** (`finance_question` cards, `features/cards/FinanceQuestionSlot.tsx` and
+  `features/finance/ChatQuestionCard.tsx`): under the assistant's words that ask it, for the owner while Finance is on
+  (`useFinanceStatus`; anyone else, or Finance off, sees the words alone). The card, To do's pieces and Finance's words
+  load with the first one a chat shows. It reads To do as the walk does, over every business, and finds the question by
+  the card's `entry`: while To do holds it, “Finance · To do” and *Open To do* over To do's own card and answers (a
+  supplier's card, a group's card, a payment group, receipts or a supplier's invoices asking how they were paid, the
+  documents before the books, a setup fact, or a row as the walk's card), so a press saves the owner's answer as it
+  would in To do, and a row's offer for the others shows in the card. A row not on the rows read so far is read on for
+  page by page until To do ends. Under it, the documents (`card.dossierIds`, each read with `finance.dossiersGet`):
+  who from (to, for a sale), invoice number, day and amount, the first five and *Show all {n}*; a card that lists its
+  own documents (a group, receipts, a supplier's invoices, the documents before the books) shows only its own list. A
+  document opens over Chat (`Original.tsx`) with *Open in Finance* and *Close*; the To do card's own document links do
+  the same in Chat (`DossierOpenContext`), and a modified click still opens the page. Once To do no longer holds the
+  question (after it was read, not while reading), the card is a locked frame: a tick, *Answered*, and the documents,
+  still opening. While reading, a quiet line; a read that failed, one line with *Try again*; a card shown as it was
+  earlier, its documents only.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
@@ -4736,6 +4782,27 @@ looks the same. A party's payments' card draws its one-press answer by the same 
 `finance.dossiersSameSupplier`, with the invoices' versions; a *Private* offer without them is no card). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
 were answered or skipped, for *Previous* and the count.
 
+The questions screen reads and answers through pieces it shares with Chat (`screens/finance/useFinanceAnswer.ts`):
+`useFinanceQuestionCards` reads To do and the businesses and makes the cards, `useQuickAnswers` adds a payment's quick
+answers once read, and `useFinanceAnswer` sends a button's answer and hands on the offer it brings back; the card itself
+is `QuestionView` (`screens/finance/QuestionView.tsx`).
+
+A Finance question the assistant shows in the owner's Chat (a `finance_question` card, “The assistant”) is drawn under
+its message by `screens/finance/FinanceQuestionChatCard.tsx`, from `ChatItem.financeQuestion` (`data/messages.ts`),
+while the phone shows Finance; elsewhere its words show alone. It reads To do as the questions screen does, unfiltered,
+and `chatQuestionState` (`data/financeChatQuestion.ts`) finds the card whose key is the message's `entry`: drawn with
+`QuestionView` and answered through `useFinanceAnswer`, so a press is the questions screen's own command, with *Open on
+the web* under a card the phone answers in place. An offer to answer the rest the same way takes the question's place in
+the card until it is answered. Under the facts it lists the documents the question is about (`dossierIds`), each read
+with `finance.dossiersGet` and written by `questionDocumentRow` (who it is from, the customer for a sale, its day and
+number, its amount), the first five and “Show all {n}”, each opening its original through the share sheet as Files'
+Finance folder does (`useOpenFinanceDocument`); a card's own list of receipts or invoices that names only those
+documents is left out (`listShownBelow`). A question To do still holds that the phone has no card for (a setup fact,
+documents from before the books start), or a row that may be past To do's first page, says it is answered on the web,
+with *Open on the web*. Once To do no longer holds it, the card is a check and “Answered” with the documents still listed
+and openable; after a press in the card its buttons wait while To do is read again. Loading is one quiet line, a failed
+read one line with *Try again*.
+
 A Finance Inbox item's *Open* goes through `openHref`: while the owner's navigator bridge (`FinanceLinkBridge`) says
 the phone shows Finance, `phoneFinanceUrl` (`navigation/financeLinks.ts`) turns a To do link (`/finance/todo` or
 `/finance/questions`, with a well-formed `admin`, `reason` or `only=bank`) into `whombat://finance/questions?…`, the
@@ -4748,7 +4815,9 @@ estimate aside), and a To do with each kind
 of card the phone answers (a business's four receipts, a party's four payments with a last answer and a shop's card
 payments without one, a payment whose last answer goes first, what the rules booked lately), counted as a box counts it
 (rows, and each payment group as one), its answers changing what it holds. It also answers `me.get` with Mara as the burrow's
-owner, which the rest of the demo world leaves unanswered and Finance needs to know.
+owner, which the rest of the demo world leaves unanswered and Finance needs to know. With it, Mara's Chat has a thread
+where Neo asks which business the documents addressed to her are for, as To do's group card (`fixtures/chatChannel.ts`),
+and each document's read has an original.
 
 ## Tests
 

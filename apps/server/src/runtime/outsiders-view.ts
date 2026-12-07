@@ -57,6 +57,7 @@ const CARD_WORDS: Readonly<Record<Exclude<MessageCard['kind'], 'approval' | 'rep
   delegation: 'work handed to T3 Code',
   thing_watch: 'a watch for something to go down or come back',
   findmy_watch: 'a watch for someone to leave or arrive',
+  finance_question: 'a question about the owner’s books',
 };
 
 /** What an outsiders' turn reads of a message with a card (or a job's result) of `kind`. */
