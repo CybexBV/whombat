@@ -226,6 +226,57 @@ describe('the owner’s rule on payments as they arrive', () => {
     expect((await receipts.askOf(receipt))?.paidBy).toMatchObject({ id: card?.id });
   });
 
+  it('leaves the card payments a receipt waits for out of “the others the same way” and To do’s group', async () => {
+    const s = await w.setup('Same receipt');
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Pump-S',
+        ['2026-11-21', '2026-11-24'],
+        ['1000.00', '818.00'],
+        paid('42.00', '2026-11-21', 'S-1', PUMP) +
+          paid('45.00', '2026-11-22', 'S-2', PUMP) +
+          paid('45.00', '2026-11-23', 'S-3', PUMP) +
+          paid('50.00', '2026-11-24', 'S-4', PUMP),
+      ),
+    );
+    await t.services.background.settle();
+    const [first] = await linesOn(s.bankAccountId, '2026-11-21');
+    const [card] = await linesOn(s.bankAccountId, '2026-11-22');
+    const [twin] = await linesOn(s.bankAccountId, '2026-11-23');
+    const [other] = await linesOn(s.bankAccountId, '2026-11-24');
+    const answered = await w.call('POST', `/bank/lines/${first?.id}/answer`, {
+      answer: 'receipt_lost',
+      accountCode: '4210',
+      expectedDraft: null,
+    });
+    expect(answered.statusCode, answered.body).toBe(200);
+    const offer = answered.json().sameWay;
+    expect(offer?.bankLineIds).toEqual([card?.id, twin?.id, other?.id]);
+    const groupOf = async () =>
+      ((await w.call('GET', `/todo?administrationId=${s.adminId}`)).json().paymentGroups ?? []).flatMap(
+        (g: { lines: { id: string }[] }) => g.lines.map((l) => l.id),
+      );
+    expect(await groupOf()).toEqual([card?.id, twin?.id, other?.id]);
+
+    // While the offer is open, the owner types the pump's receipt and says the business card paid it: either payment
+    // of its amount may be the card's, so both are left to the receipt.
+    const receipt = await cardReceipt(s.adminId, '2026-11-22', 4500);
+    expect((await receipts.askOf(receipt))?.paidBy).toBeTruthy();
+    expect(await groupOf()).toEqual([]);
+
+    // The yes leaves them to the receipt, and offers only the other one next.
+    const yes = await w.call('POST', `/bank/lines/${first?.id}/same-way`, {
+      answer: offer.answer,
+      bankLineIds: [card?.id, twin?.id],
+    });
+    expect(yes.statusCode, yes.body).toBe(200);
+    expect(yes.json()).toMatchObject({ done: 0, refused: [], left: 1, next: { bankLineIds: [other?.id] } });
+    for (const day of ['2026-11-22', '2026-11-23'])
+      expect((await linesOn(s.bankAccountId, day))[0]).toMatchObject({ status: 'new', proposalId: null });
+  });
+
   it('leaves a bank link’s card payment a receipt waits for to that receipt', async () => {
     const s = await w.setup('Rule receipt link');
     const party = { counterpartName: PUMP.name, counterpartReference: PUMP.iban };

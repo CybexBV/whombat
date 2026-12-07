@@ -2020,12 +2020,13 @@ presses it; it sends `finance.bankAnswer` with the body the reading fills in. **
 lines of the same business may take the same answer: the same party (the counterparty IBAN, normalised; only without
 one on either side the normalised name; never a payment a provider collected), the same direction and currency,
 waiting as `new` with no draft and taking quick answers, with no unbooked document and no open invoice that fits it
-(exact amount with a reference, IBAN or name), a salary only with salaries; a tax office line only for the same tax,
+(exact amount with a reference, IBAN or name) and no open receipt or invoice that may be paid by it (`claimedLines`, a
+*Business card* receipt waiting for its card payment), a salary only with salaries; a tax office line only for the same tax,
 each with the period its own reference or text gives (one that doesn't read is left out). The offer names the answer
 without its period, the lines oldest first up to 200 and how many wait; none for a pension payment or a cost answer
 without its account. **`finance.bankAnswerSame`** (owner only, no assistant form) is the yes: under the write lock it
 refuses with `same_way_changed` when the answered line's live draft no longer carries that answer, then answers each
-listed line that still fits as answering it alone does (its checks run before it writes), oldest first, and returns
+listed line that still fits (the same reading, under the lock) as answering it alone does (its checks run before it writes), oldest first, and returns
 `done`, each refusal by line (`code`, `reason`, the line stays as it was), `left` and a `next` offer for the rest
 without the refused ones.
 **Payment groups and rules** (`booking/payment-groups.ts`, `booking/payment-facts.ts`, `booking/payment-rules.ts`,
@@ -2033,8 +2034,9 @@ core's `finance/payment-rules.ts`, from `FINANCE_PAYMENT_RULES_MINOR` 107; table
 The party of a payment is its counterparty IBAN, else its normalised name, and a card payment without either its shop
 (`readCardPayment`); a payment a provider collected has none. To do's first page of choices (without a reason, period,
 kind or staging filter) carries `paymentGroups`: two or more waiting payments (`new`, no draft, taking quick answers) of
-one party in one business, direction and currency, none the tax office's, none that a document or open invoice fits,
-none to a supplier that sends invoices, each group with its payments (oldest first), total, first and last day and its
+one party in one business, direction and currency, none the tax office's, none that a document or open invoice fits or
+an open receipt or invoice may be paid by (`claimedLines`, every payment it may be), none to a supplier that sends
+invoices, each group with its payments (oldest first), total, first and last day and its
 newest payment's hint. A group holds
 the party's newest 200 (`FINANCE_SAME_WAY_MAX`, what its one answer sends), and its count, total and days are theirs;
 older ones stay rows of their own. A group's payments leave To do's rows and the group counts as one choice. A payment to a supplier that sends invoices (a purchase
