@@ -241,7 +241,10 @@ describe('An owner who keeps the books', () => {
       const later = must(card.querySelector<HTMLElement>('[data-supplier-choice="for_accountant"]'));
       expect(later.textContent).toMatch(words);
       await user.click(later);
-      expect(must(card.querySelector('[data-supplier-effect]')).textContent).toMatch(words);
+      const effect = must(card.querySelector('[data-supplier-effect]')).textContent ?? '';
+      expect(effect).toMatch(words);
+      // Nothing asks about a supplier's invoices again, so its effect promises no later decision.
+      expect(effect).not.toMatch(/until you decide/);
       app.unmount();
       // The accountant's list and the VAT return say who checks the guessed VAT; the return's items too.
       app = open(`/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q3`, own).app;
