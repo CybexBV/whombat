@@ -9,8 +9,11 @@ import {
   HANDOFF_ANSWER_MAX,
   type Handoff,
   type HandoffCheckState,
+  type HandoffFinishLine,
+  type HandoffHelperState,
   type HandoffPlanStep,
   type HandoffPullRequest,
+  type HandoffQueuedMessage,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { handoffMinutes, pullRequestLabel, T3_CODE_NAME } from './handoff';
@@ -71,20 +74,102 @@ export function jobWords(locale?: string | null) {
     question: {
       title: interpolate(w.question.title, { t3 }),
       answered: (label: string) => interpolate(w.question.answered, { label }),
+      answeredMany: interpolate(w.question.answeredMany, { t3 }),
       failed: w.question.failed,
+      placeholder: w.question.placeholder,
+      submit: w.question.submit,
+      pickMany: w.question.pickMany,
     },
     message: {
       open: interpolate(w.message.open, { t3 }),
+      short: w.message.short,
       placeholder: interpolate(w.message.placeholder, { t3 }),
       now: w.message.now,
       next: w.message.next,
+      restart: w.message.restart,
       nowHint: w.message.nowHint,
       nextHint: w.message.nextHint,
+      restartHint: w.message.restartHint,
       sentNow: interpolate(w.message.sentNow, { t3 }),
       sentNext: interpolate(w.message.sentNext, { t3 }),
+      sentRestart: interpolate(w.message.sentRestart, { t3 }),
       failed: w.message.failed,
       close: w.message.close,
+      attach: w.message.attach,
     },
+    helpers: {
+      title: w.helpers.title,
+      working: (count: number) => w.helpers.working(count),
+      done: (count: number) => w.helpers.done(count),
+      failed: (count: number) => w.helpers.failed(count),
+      state: {
+        working: w.helpers.state.working,
+        done: w.helpers.state.done,
+        failed: w.helpers.state.failed,
+        stopped: w.helpers.state.stopped,
+      } satisfies Record<HandoffHelperState, string>,
+      open: interpolate(w.helpers.open, { t3 }),
+    },
+    touched: {
+      title: w.touched.title,
+      subtitle: w.touched.subtitle,
+      count: (count: number) => w.touched.count(count),
+      more: (count: number) => w.touched.more(count),
+    },
+    queue: {
+      title: w.queue.title,
+      badge: w.queue.badge,
+      sendNow: w.queue.sendNow,
+      edit: w.queue.edit,
+      save: w.queue.save,
+      cancel: w.queue.cancel,
+      promoted: interpolate(w.queue.promoted, { t3 }),
+      edited: w.queue.edited,
+      cancelled: w.queue.cancelled,
+      failed: w.queue.failed,
+    },
+    activity: {
+      title: w.activity.title,
+      show: w.activity.show,
+      showCount: (count: number) => interpolate(w.activity.showCount, { count }),
+      hide: w.activity.hide,
+      loading: w.activity.loading,
+      empty: w.activity.empty,
+      failed: w.activity.failed,
+      refresh: w.activity.refresh,
+    },
+    stop: {
+      button: w.stop.button,
+      title: w.stop.title,
+      body: interpolate(w.stop.body, { t3 }),
+      confirm: w.stop.confirm,
+      keep: w.stop.keep,
+      done: interpolate(w.stop.done, { t3 }),
+      failed: interpolate(w.stop.failed, { t3 }),
+    },
+    model: {
+      switch: w.model.switch,
+      title: w.model.title,
+      current: w.model.current,
+      switched: (model: string) => interpolate(w.model.switched, { model }),
+      failed: w.model.failed,
+      unavailable: interpolate(w.model.unavailable, { t3 }),
+    },
+    planWait: {
+      title: w.planWait.title,
+      approve: w.planWait.approve,
+      change: w.planWait.change,
+      approved: interpolate(w.planWait.approved, { t3 }),
+      approveText: w.planWait.approveText,
+    },
+    finishLine: {
+      pr: w.finishLine.pr,
+      landed: w.finishLine.landed,
+      beta: w.finishLine.beta,
+    } satisfies Record<HandoffFinishLine, string>,
+    more: (title: string) => interpolate(w.more, { title }),
+    openShort: w.openShort,
+    restartTurn: w.restartTurn,
     receipt: {
       title: {
         completed: w.receipt.title.completed,
@@ -297,7 +382,7 @@ export interface JobQuestion {
 
 /** The question the job waits on, while it does. */
 export function jobQuestion(h: Handoff): JobQuestion | null {
-  const q = h.question ?? null;
+  const q = h.questions?.[0] ?? h.question ?? null;
   if (!q || h.state !== 'asked') return null;
   return {
     handoffId: h.id,
@@ -308,8 +393,200 @@ export function jobQuestion(h: Handoff): JobQuestion | null {
   };
 }
 
+/** Every question in the pending request (single, multi-select, multi-question, or free-text). */
+export interface JobQuestionItem {
+  requestId: string;
+  questionId: string;
+  text: string;
+  options: { label: string; description: string | null }[];
+  multiSelect: boolean;
+}
+
+export function jobQuestions(
+  h: Handoff,
+): { handoffId: string; requestId: string; items: JobQuestionItem[] } | null {
+  if (h.state !== 'asked') return null;
+  const list = h.questions?.length ? h.questions : h.question ? [h.question] : [];
+  if (!list.length) return null;
+  return {
+    handoffId: h.id,
+    requestId: (list[0] as JobQuestionItem).requestId,
+    items: list.map((q) => ({
+      requestId: q.requestId,
+      questionId: q.questionId,
+      text: q.text,
+      options: q.options,
+      multiSelect: q.multiSelect,
+    })),
+  };
+}
+
 /** Whether the steer box shows: the box knows the job's actions (it gave a stage) and the job isn't over. */
-export const jobCanMessage = (h: Handoff): boolean => h.stage !== undefined && h.state !== 'ended';
+export const jobCanMessage = (h: Handoff): boolean =>
+  (h.stage !== undefined || h.planWaiting === true) && h.state !== 'ended';
+
+/** Whether the job can be interrupted right now (`t3_thread_interrupt`). */
+export const jobCanStop = (h: Handoff): boolean => live(h);
+
+/** Whether a big job stopped with its plan waiting for the person's go-ahead. */
+export const jobPlanWait = (h: Handoff): boolean => h.planWaiting === true && !jobInMessage(h);
+
+/* Helpers (subagents and background commands) ------------------------------------------------------------------------ */
+
+export type JobMaker = 'claude' | 'openai' | 'gemini' | null;
+
+/** Which AI maker runs a thread or helper, from T3 Code's provider id or model name. */
+export function jobMaker(provider: string | null | undefined, model?: string | null): JobMaker {
+  const s = `${provider ?? ''} ${model ?? ''}`.toLowerCase();
+  if (/claude|anthropic|opus|sonnet|haiku/.test(s)) return 'claude';
+  if (/codex|openai|gpt|o1|o3|o4/.test(s)) return 'openai';
+  if (/gemini|google|antigravity/.test(s)) return 'gemini';
+  return null;
+}
+
+/** Short human-readable model tag (“Opus 5.5”, “GPT 6.1”, “Gemini 4”) from a raw model id or program string. */
+export function shortModelLabel(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const part = raw.includes('·') ? raw.split('·').slice(1).join('·').trim() : raw.trim();
+  if (!part) return null;
+  const claude = /^claude-([a-z]+)-(\d+)(?:[-.](\d+))?/i.exec(part);
+  if (claude) {
+    const family = (claude[1] ?? '').charAt(0).toUpperCase() + (claude[1] ?? '').slice(1).toLowerCase();
+    return claude[3] ? `${family} ${claude[2]}.${claude[3]}` : `${family} ${claude[2]}`;
+  }
+  const gpt = /^gpt-([\d.]+)(?:-([a-z]+))?/i.exec(part);
+  if (gpt) {
+    const tag = gpt[2] ? ` ${gpt[2].charAt(0).toUpperCase()}${gpt[2].slice(1)}` : '';
+    return `GPT ${gpt[1]}${tag}`;
+  }
+  const gemini = /^gemini-([\d.]+)(?:-([a-z]+))?/i.exec(part);
+  if (gemini) {
+    const tag = gemini[2] ? ` ${gemini[2].charAt(0).toUpperCase()}${gemini[2].slice(1)}` : '';
+    return `Gemini ${gemini[1]}${tag}`;
+  }
+  return part.length > 22 ? `${part.slice(0, 21)}…` : part;
+}
+
+export const jobModelShort = (h: Pick<Handoff, 'program'>): string | null => shortModelLabel(h.program);
+
+export function jobFinishLabel(h: Pick<Handoff, 'finishLine'>, locale?: string | null): string | null {
+  if (!h.finishLine) return null;
+  return wordsIn(locale).finishLine[h.finishLine];
+}
+
+export interface JobHelperRow {
+  id: string;
+  title: string;
+  kind: 'subagent' | 'shell';
+  maker: JobMaker;
+  modelLabel: string | null;
+  state: HandoffHelperState;
+  stateWord: string;
+  step: string | null;
+  time: string | null;
+  url: string | null;
+}
+
+export interface JobHelpersView {
+  summary: string;
+  workingCount: number;
+  doneCount: number;
+  failedCount: number;
+  rows: JobHelperRow[];
+}
+
+export function jobHelpers(h: Handoff, nowMs: number, locale?: string | null): JobHelpersView | null {
+  const list = h.helpers ?? [];
+  if (!list.length || jobInMessage(h)) return null;
+  const w = wordsIn(locale).helpers;
+  const workingCount = list.filter((x) => x.state === 'working').length;
+  const doneCount = list.filter((x) => x.state === 'done').length;
+  const failedCount = list.filter((x) => x.state === 'failed').length;
+  const parts: string[] = [];
+  if (workingCount) parts.push(w.working(workingCount));
+  if (doneCount) parts.push(w.done(doneCount));
+  if (failedCount) parts.push(w.failed(failedCount));
+  const rows: JobHelperRow[] = list.map((x) => {
+    const start = x.since ? Date.parse(x.since) : Number.NaN;
+    const end = x.endedAt ? Date.parse(x.endedAt) : nowMs;
+    const dur =
+      Number.isFinite(start) && Number.isFinite(end) && end >= start ? stageTime(end - start) : null;
+    return {
+      id: x.id,
+      title: x.title,
+      kind: x.kind,
+      maker: x.kind === 'subagent' ? jobMaker(x.provider, x.model) : null,
+      modelLabel: shortModelLabel(x.model ?? x.provider),
+      state: x.state,
+      stateWord: w.state[x.state],
+      step: x.step,
+      time: dur,
+      url: x.url,
+    };
+  });
+  return {
+    summary: parts.join(' · ') || w.done(list.length),
+    workingCount,
+    doneCount,
+    failedCount,
+    rows,
+  };
+}
+
+/* Live touched files before PR --------------------------------------------------------------------------------------- */
+
+export interface JobTouchedFilesView {
+  summary: string;
+  additions: number | null;
+  deletions: number | null;
+  files: {
+    path: string;
+    name: string;
+    dir: string;
+    edits: number;
+    plus: string | null;
+    minus: string | null;
+  }[];
+  more: string | null;
+}
+
+/** Files edited in the workspace before a pull request exists; hidden once GitHub's `changes` exist. */
+export function jobTouchedFiles(h: Handoff, shown = 8, locale?: string | null): JobTouchedFilesView | null {
+  if (jobInMessage(h) || h.changes) return null;
+  const list = h.touchedFiles ?? [];
+  if (!list.length) return null;
+  const w = wordsIn(locale).touched;
+  const files = list.slice(0, shown).map((f) => {
+    const parts = f.path.split('/');
+    const name = parts.pop() ?? f.path;
+    return {
+      path: f.path,
+      name,
+      dir: parts.length ? `${parts.join('/')}/` : '',
+      edits: f.edits,
+      plus: f.additions !== null ? `+${f.additions}` : null,
+      minus: f.deletions !== null ? `−${f.deletions}` : null,
+    };
+  });
+  const hasDiff = list.some((f) => f.additions !== null || f.deletions !== null);
+  const additions = hasDiff ? list.reduce((n, f) => n + (f.additions ?? 0), 0) : null;
+  const deletions = hasDiff ? list.reduce((n, f) => n + (f.deletions ?? 0), 0) : null;
+  const rest = list.length - files.length;
+  return {
+    summary: w.count(list.length),
+    additions,
+    deletions,
+    files,
+    more: rest > 0 ? w.more(rest) : null,
+  };
+}
+
+/* Queued messages ---------------------------------------------------------------------------------------------------- */
+
+export function jobQueue(h: Handoff): readonly HandoffQueuedMessage[] | null {
+  if (h.state === 'ended' || jobInMessage(h)) return null;
+  return h.queued?.length ? h.queued : null;
+}
 
 /* Where the parts go ---------------------------------------------------------------------------------------------- */
 

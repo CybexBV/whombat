@@ -5,13 +5,20 @@ import { Burrow } from '../domain/burrow.js';
 import { ChatRuntime } from '../domain/chat-runtime.js';
 import { Count, Cursor, RepoFullName, Timestamp, Tone } from '../domain/common.js';
 import { Conversation, ConversationKind, ConversationSummary, NotifyLevel } from '../domain/conversation.js';
-import { HANDOFFS_MAX, Handoff } from '../domain/handoff.js';
+import {
+  HANDOFF_QUEUE_MAX,
+  HANDOFFS_MAX,
+  Handoff,
+  HandoffActivityItem,
+  HandoffQueuedMessage,
+} from '../domain/handoff.js';
 import { JobAnswersBody } from '../domain/job-result.js';
 import { Message, MessageTextInput, PINS_MAX, Reaction, ReactionValue } from '../domain/message.js';
 import { Person, Principal } from '../domain/principal.js';
 import { PrStatus, PullRequest } from '../domain/repo.js';
 import { AttachmentId, ConversationId, DispatchId, MessageId } from '../ids.js';
 import { MAX_ATTACHMENTS_PER_MESSAGE, UploadReservation, UploadReserveBody } from './attachments.js';
+import { DelegationAiChoice } from './delegations.js';
 import { BurrowParam, endpoint, limitQuery } from './endpoint.js';
 import { OkResponse } from './errors.js';
 
@@ -41,15 +48,60 @@ export type HandoffAnswerBody = z.infer<typeof HandoffAnswerBody>;
 
 /**
  * `conversations.handoffSend` (t3code.md T3-39): the person's message to a job. `steer` reaches the turn at work now (or
- * starts one), `queue` waits for its next turn.
+ * starts one), `queue` waits for its next turn, `restart` interrupts and restarts the turn. Optional `attachmentIds`
+ * upload ready Whombat attachments into T3 Code with the message.
  */
-export const HANDOFF_SEND_MODES = ['steer', 'queue'] as const;
-export const HandoffSendBody = z.object({
-  handoffId: z.string().min(1).max(300),
-  text: z.string().trim().min(1).max(4000),
-  mode: z.enum(HANDOFF_SEND_MODES),
-});
+export const HANDOFF_SEND_MODES = ['steer', 'queue', 'restart'] as const;
+export const HandoffSendBody = z
+  .object({
+    handoffId: z.string().min(1).max(300),
+    text: z.string().trim().max(4000),
+    mode: z.enum(HANDOFF_SEND_MODES),
+    attachmentIds: z.array(AttachmentId).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
+  })
+  .refine((b) => b.text.length > 0 || (b.attachmentIds?.length ?? 0) > 0, {
+    path: ['text'],
+    message: 'Write something to send.',
+  });
 export type HandoffSendBody = z.infer<typeof HandoffSendBody>;
+
+/** `conversations.handoffStop`: stop a running T3 Code job (`t3_thread_interrupt`). */
+export const HandoffStopBody = z.object({
+  handoffId: z.string().min(1).max(300),
+  reason: z.string().trim().max(400).optional(),
+});
+export type HandoffStopBody = z.infer<typeof HandoffStopBody>;
+
+/** `conversations.handoffQueue`: promote, edit or cancel one queued message in T3 Code (`t3_queue`). */
+export const HandoffQueueBody = z
+  .object({
+    handoffId: z.string().min(1).max(300),
+    action: z.enum(['promote', 'edit', 'cancel']),
+    queuedRunId: z.string().min(1).max(300),
+    text: z.string().trim().max(4000).optional(),
+  })
+  .refine((b) => b.action !== 'edit' || (b.text?.length ?? 0) > 0, {
+    path: ['text'],
+    message: 'Write something to save.',
+  });
+export type HandoffQueueBody = z.infer<typeof HandoffQueueBody>;
+
+/** `conversations.handoffConfigure`: change the AI model and options on a T3 Code job (`t3_thread_configure`). */
+export const HandoffConfigureBody = z.object({
+  handoffId: z.string().min(1).max(300),
+  ai: DelegationAiChoice,
+});
+export type HandoffConfigureBody = z.infer<typeof HandoffConfigureBody>;
+
+/** `conversations.handoffActivity`: live activity entries and queue read directly through the Whombat box. */
+export const HandoffActivityResponse = z.object({
+  handoffId: z.string().min(1).max(300),
+  title: z.string().max(160),
+  items: z.array(HandoffActivityItem).max(60),
+  queued: z.array(HandoffQueuedMessage).max(HANDOFF_QUEUE_MAX),
+  total: Count,
+});
+export type HandoffActivityResponse = z.infer<typeof HandoffActivityResponse>;
 const BM = B.extend({ messageId: MessageId });
 
 /* Bootstrap -------------------------------------------------------------------------------------- */
@@ -316,10 +368,49 @@ export const conversationEndpoints = {
     method: 'POST',
     path: '/burrows/:burrow/conversations/:conversationId/handoffs/send',
     summary:
-      'Send a job handed to T3 Code a message: steer the turn at work now, or queue it for its next turn. Answers with the conversation’s hand-overs.',
+      'Send a job handed to T3 Code a message: steer the turn at work now, queue it for its next turn, or restart it. Answers with the conversation’s hand-overs.',
     params: BC,
     body: HandoffSendBody,
     response: ConversationHandoffs,
+  }),
+  handoffStop: endpoint({
+    id: 'conversations.handoffStop',
+    method: 'POST',
+    path: '/burrows/:burrow/conversations/:conversationId/handoffs/stop',
+    summary:
+      'Stop a running job handed to T3 Code (`t3_thread_interrupt`). Answers with the conversation’s hand-overs.',
+    params: BC,
+    body: HandoffStopBody,
+    response: ConversationHandoffs,
+  }),
+  handoffQueue: endpoint({
+    id: 'conversations.handoffQueue',
+    method: 'POST',
+    path: '/burrows/:burrow/conversations/:conversationId/handoffs/queue',
+    summary:
+      'Promote, edit or cancel a message queued on a T3 Code job (`t3_queue`). Answers with the conversation’s hand-overs.',
+    params: BC,
+    body: HandoffQueueBody,
+    response: ConversationHandoffs,
+  }),
+  handoffConfigure: endpoint({
+    id: 'conversations.handoffConfigure',
+    method: 'POST',
+    path: '/burrows/:burrow/conversations/:conversationId/handoffs/configure',
+    summary:
+      'Switch the AI model or options of a T3 Code job (`t3_thread_configure`). Answers with the conversation’s hand-overs.',
+    params: BC,
+    body: HandoffConfigureBody,
+    response: ConversationHandoffs,
+  }),
+  handoffActivity: endpoint({
+    id: 'conversations.handoffActivity',
+    method: 'GET',
+    path: '/burrows/:burrow/conversations/:conversationId/handoffs/:handoffId/activity',
+    summary:
+      'Read recent live activity items and queued messages of a T3 Code job through the box (usable away from LAN).',
+    params: BC.extend({ handoffId: z.string().min(1).max(300) }),
+    response: HandoffActivityResponse,
   }),
 };
 

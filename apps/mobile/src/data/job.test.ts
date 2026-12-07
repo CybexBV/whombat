@@ -30,12 +30,25 @@ describe('the job of a thread', () => {
 
   it('draws only the parts the box gave', () => {
     expect(jobParts(job('reading'))).toEqual(['message']);
+    expect(jobParts(job('plan'))).toEqual(['planWait', 'plan', 'message']);
+    expect(jobParts(job('editing'))).toEqual(['helpers', 'plan', 'touched', 'queue', 'message']);
     expect(jobParts(job('question'))).toEqual(['question', 'plan', 'message']);
     expect(jobParts(job('needs_ok'))).toEqual(['plan', 'message']);
     expect(jobParts(job('fixing'))).toEqual(['plan', 'pullRequest', 'changes', 'checks', 'message']);
     expect(jobParts(job('merged'))).toEqual(['receipt', 'plan', 'changes', 'checks']);
     // A box from before the job view: nothing.
-    expect(jobParts(job('tests', { stage: undefined, plan: undefined }))).toEqual([]);
+    expect(
+      jobParts(
+        job('tests', {
+          stage: undefined,
+          plan: undefined,
+          helpers: undefined,
+          touchedFiles: undefined,
+          queued: undefined,
+          planWaiting: undefined,
+        }),
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -396,6 +396,10 @@ Setup and operation: `docs/github.md`.
   delegation or other hand-over works, `ChatThread.handedOver` hides Settle; `ChatThread.work`, conversation `Handoff`s
   and `@whombat/client`'s `threadWorkLine` show who works and how far along it is.
 - **One Chat** ([one-chat.md](../decisions/one-chat.md)): every thread of the person's Chat is listed in Chat,
-  software work too; a thread with work handed to T3 Code shows the job's parts in the thread. For apps
-  from before, `chats.threads` and `chats.unread` with `place: code` answer nothing and `chats.place` answers the thread
-  as it is.
+  software work too; a thread with work handed to T3 Code shows one unified live card (`JobCard` on web, `JobPanel` on
+  mobile; `t3code/live.ts`, `t3code/job.ts`) refreshed every 2.5 s while the thread is open. The card shows live
+  commentary, active helpers, pre-PR edited files, plan approval, single/multi/free-text questions, pull request changes
+  and checks, queued follow-ups (Send now, Edit, Cancel), a remote live Activity drawer, an inline composer (steer,
+  queue, restart, attachments on web), quiet Stop with confirmation and live model switching (`t3_thread_configure`);
+  permission requests remain in T3 Code only. For apps from before, `chats.threads` and `chats.unread` with `place:
+  code` answer nothing and `chats.place` answers the thread as it is.

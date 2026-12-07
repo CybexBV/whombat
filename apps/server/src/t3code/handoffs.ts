@@ -63,6 +63,12 @@ function listed(h: Handoff): Handoff {
     checks: null,
     pullRequest: null,
     receipt: null,
+    said: null,
+    helpers: [],
+    touchedFiles: [],
+    queued: [],
+    questions: [],
+    previews: [],
   };
 }
 

@@ -3,7 +3,14 @@
  * as a `Handoff` for the Whombat thread it was handed over from, and T3 Code's latest items as steps in plain words.
  * Pure: T3 Code's answers and the watch's row in, words out.
  */
-import { HANDOFF_COUNCIL_STEP, HANDOFF_STEPS_MAX, type Handoff, type HandoffStep } from '@whombat/core';
+import {
+  HANDOFF_COUNCIL_STEP,
+  HANDOFF_STEPS_MAX,
+  type Handoff,
+  type HandoffActivityItem,
+  type HandoffFinishLine,
+  type HandoffStep,
+} from '@whombat/core';
 import { list, rec, str } from '../things/words';
 import { commandOf, progressOf, progressParts, shellWriteOf } from './progress';
 import { AT_WORK, FINISHED, outcomeOf, type T3Status } from './status';
@@ -230,6 +237,114 @@ export interface HandoffRow {
   progress?: unknown;
   /** The job's result message in the thread, once Whombat posted one. */
   resultMessageId?: string | null;
+  /** Timeline item count kept on the watch. */
+  items?: number;
+  /** How far the job goes (`pr`, `landed`, `beta`). */
+  finishLine?: HandoffFinishLine | null;
+  /** When the job stopped with a plan waiting for the person's go-ahead. */
+  goAheadSince?: Date | null;
+  /** Repository (`owner/name`) when known. */
+  repo?: string | null;
+}
+
+/**
+ * Turns a `t3_thread_read` (`view: 'activity'`) response into structured live activity entries for
+ * `conversations.handoffActivity` (readable from web and mobile away from LAN).
+ */
+export function activityItemsOf(body: unknown, memberOnly = false): HandoffActivityItem[] {
+  const out: HandoffActivityItem[] = [];
+  for (const item of list(rec(body).items).map(rec)) {
+    const type = str(item.type);
+    const id = str(item.itemId) ?? (typeof item.position === 'number' ? `#${item.position}` : null);
+    if (!type || !id) continue;
+    const position =
+      typeof item.position === 'number' && Number.isInteger(item.position) && item.position >= 0
+        ? item.position
+        : out.length;
+    const rawStatus = str(item.status);
+    const status: HandoffActivityItem['status'] =
+      rawStatus === 'running'
+        ? 'running'
+        : rawStatus === 'waiting'
+          ? 'waiting'
+          : rawStatus === 'failed' || rawStatus === 'error' || rawStatus === 'declined'
+            ? 'failed'
+            : 'done';
+    const rawAt = str(item.updatedAt);
+    const at = rawAt && Number.isFinite(Date.parse(rawAt)) ? new Date(Date.parse(rawAt)).toISOString() : null;
+    const rawBy = str(item.createdBy);
+    const by: HandoffActivityItem['by'] =
+      rawBy === 'user' ? 'user' : rawBy === 'agent' ? 'agent' : rawBy ? 'system' : null;
+    const text = str(item.text)?.trim() ?? '';
+    const title = str(item.title)?.trim() || null;
+    if (type === 'user_message' || type === 'assistant_message') {
+      if (!text) continue;
+      out.push({
+        id: id.slice(0, 300),
+        position,
+        kind: 'message',
+        text: cut(memberOnly ? (type === 'user_message' ? 'Sent a message' : 'Wrote an update') : text, 2000),
+        detail: null,
+        status,
+        at,
+        by: by ?? (type === 'user_message' ? 'user' : 'agent'),
+      });
+      continue;
+    }
+    if (type === 'user_input_request') {
+      out.push({
+        id: id.slice(0, 300),
+        position,
+        kind: 'question',
+        text: cut(title ?? WORDS.ask, 2000),
+        detail: memberOnly ? null : text ? cut(text, 1000) : null,
+        status,
+        at,
+        by: 'agent',
+      });
+      continue;
+    }
+    if (type === 'approval_request') {
+      out.push({
+        id: id.slice(0, 300),
+        position,
+        kind: 'approval',
+        text: 'Needs approval in T3 Code',
+        detail: memberOnly ? null : text ? cut(text, 1000) : null,
+        status,
+        at,
+        by: 'system',
+      });
+      continue;
+    }
+    const step = stepOf(item);
+    if (!step) continue;
+    const kind: HandoffActivityItem['kind'] =
+      type === 'command_execution'
+        ? 'command'
+        : type === 'file_change'
+          ? 'file'
+          : type === 'subagent'
+            ? 'helper'
+            : type === 'plan' || type === 'todo_list' || type === 'proposed_plan'
+              ? 'plan'
+              : type === 'reasoning'
+                ? 'thinking'
+                : type === 'dynamic_tool' || type === 'mcp_tool_call'
+                  ? 'tool'
+                  : 'other';
+    out.push({
+      id: id.slice(0, 300),
+      position,
+      kind,
+      text: cut(memberOnly ? memberStepWords(step.text) : step.text, 2000),
+      detail: memberOnly ? null : step.detail ? cut(step.detail, 1000) : null,
+      status,
+      at,
+      by,
+    });
+  }
+  return out.slice(-60);
 }
 
 const strings = (v: unknown): string[] =>
@@ -246,6 +361,9 @@ export function handoffOf(row: HandoffRow, now: Date): Handoff | null {
   const finished = !!status && (FINISHED.includes(status) || status === 'idle');
   const prs = strings(row.prs).slice(0, 5);
   const progress = progressOf(row.progress);
+  const parts = progressParts(progress, null);
+  const project = parts.project ?? (row.repo ? (row.repo.split('/').at(-1)?.slice(0, 80) ?? null) : null);
+  const planWaiting = row.goAheadSince != null;
   const base = {
     id: row.threadId,
     to: 't3code' as const,
@@ -261,9 +379,14 @@ export function handoffOf(row: HandoffRow, now: Date): Handoff | null {
     pullRequests: [] as string[],
     program: row.program,
     url: row.url,
-    ...progressParts(progress, null),
+    ...parts,
+    project,
+    finishLine: row.finishLine ?? null,
+    planWaiting,
+    ...(typeof row.items === 'number' && row.items >= 0 ? { itemCount: row.items } : {}),
     // The question shows only while T3 Code waits on it.
     question: row.pending === 'question' ? progress.question : null,
+    questions: row.pending === 'question' ? parts.questions : [],
     resultMessageId: row.resultMessageId ?? null,
   };
   const ended = (): Handoff | null =>
@@ -271,7 +394,11 @@ export function handoffOf(row: HandoffRow, now: Date): Handoff | null {
       ? {
           ...base,
           ...progressParts(progress, outcomeOf(status)),
+          project,
+          finishLine: row.finishLine ?? null,
+          planWaiting,
           question: null,
+          questions: [],
           state: 'ended',
           endedAt: (row.runEndedAt ?? now).toISOString(),
           outcome: outcomeOf(status),

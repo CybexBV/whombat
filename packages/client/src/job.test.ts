@@ -6,15 +6,24 @@ import {
   JOB_WORDS,
   jobAnswer,
   jobCanMessage,
+  jobCanStop,
   jobChanges,
   jobChecks,
+  jobFinishLabel,
+  jobHelpers,
+  jobMaker,
   jobNotice,
   jobPartsAfter,
   jobPlan,
+  jobPlanWait,
   jobPullRequest,
   jobQuestion,
+  jobQuestions,
+  jobQueue,
   jobReceipt,
   jobTitle,
+  jobTouchedFiles,
+  shortModelLabel,
   stageTime,
 } from './job';
 import { threadWorkLine } from './workLine';
@@ -238,5 +247,45 @@ describe('the work line says the step T3 Code is on', () => {
     const ended = job('merged', { endedAt: new Date(NOW - 40 * 60_000).toISOString() });
     expect(threadHandoffs([ended], 'msg_root', null)).toHaveLength(1);
     expect(threadHandoffs([ended], 'msg_root', null, NOW)).toHaveLength(0);
+  });
+});
+
+describe('live card helpers, touched files, queue and controls', () => {
+  it('formats helpers with maker, short model label and duration', () => {
+    const view = jobHelpers(job('editing'), NOW);
+    expect(view?.summary).toBe('2 working · 1 done');
+    expect(view?.rows.map((r) => [r.maker, r.modelLabel, r.state, r.time])).toEqual([
+      ['claude', 'Sonnet 5.5', 'working', '42s'],
+      ['openai', 'GPT 6.1 Sol', 'working', '38s'],
+      ['gemini', 'Gemini 4 Neon', 'done', '19s'],
+    ]);
+    expect(jobHelpers(job('reading'), NOW)).toBeNull();
+  });
+
+  it('shows touched files before a PR exists and yields to GitHub changes once a PR opens', () => {
+    const pre = jobTouchedFiles(job('editing'), 5);
+    expect(pre?.summary).toBe('2 files edited');
+    expect(pre?.additions).toBe(68);
+    expect(pre?.deletions).toBe(12);
+    expect(pre?.files[0]).toMatchObject({ name: 'list.ts', plus: '+42', minus: '−8' });
+    // Once a PR exists with GitHub changes, touchedFiles yields to it.
+    expect(jobTouchedFiles(job('fixing'), 5)).toBeNull();
+  });
+
+  it('exposes queue, plan-wait, stop, model label and finish line', () => {
+    expect(jobQueue(job('editing'))).toHaveLength(1);
+    expect(jobQueue(job('merged'))).toBeNull();
+    expect(jobPlanWait(job('plan'))).toBe(true);
+    expect(jobPlanWait(job('editing'))).toBe(false);
+    expect(jobCanStop(job('editing'))).toBe(true);
+    expect(jobCanStop(job('checks'))).toBe(false);
+    expect(jobCanStop(job('merged'))).toBe(false);
+    expect(jobQuestions(job('question'))?.items).toHaveLength(1);
+    expect(shortModelLabel('Claude · claude-opus-5-5')).toBe('Opus 5.5');
+    expect(shortModelLabel('Codex · gpt-6.1-sol')).toBe('GPT 6.1 Sol');
+    expect(jobFinishLabel(job('editing'))).toBe('→ Beta');
+    expect(jobMaker('claudeAgent', 'claude-opus-5-5')).toBe('claude');
+    expect(jobMaker('codex', 'gpt-6.1-sol')).toBe('openai');
+    expect(jobMaker('antigravity', 'gemini-4-neon')).toBe('gemini');
   });
 });

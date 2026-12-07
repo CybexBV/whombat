@@ -1247,15 +1247,117 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
           if (params.conversationId !== chatId) return null;
           return json({ conversationId: chatId, handoffs });
         }
-        // A job's question answered or a message sent from the job (job-view.md): the job goes back to work.
-        case 'conversations.handoffAnswer':
-        case 'conversations.handoffSend': {
+        case 'conversations.handoffActivity': {
           if (params.conversationId !== chatId) return null;
-          const body = await bodyOf<{ handoffId: string }>(init);
-          const at = handoffs.findIndex((h) => h.id === body.handoffId);
+          const id = params.handoffId ?? '';
+          const h = handoffs.find((x) => x.id === id);
+          if (!h) return notFound('No such job');
+          const items = [
+            ...(h.said
+              ? [
+                  {
+                    id: `${h.id}:said`,
+                    position: 0,
+                    kind: 'message' as const,
+                    text: h.said,
+                    detail: null,
+                    status: 'done' as const,
+                    at: h.since,
+                    by: 'agent' as const,
+                  },
+                ]
+              : []),
+            ...h.steps.map((s, i) => ({
+              id: `${h.id}:step:${i}`,
+              position: i + 1,
+              kind: 'other' as const,
+              text: s.text,
+              detail: s.detail,
+              status: s.done ? ('done' as const) : ('running' as const),
+              at: h.since,
+              by: 'agent' as const,
+            })),
+          ];
+          return json({
+            handoffId: h.id,
+            title: h.title,
+            items,
+            queued: h.queued ?? [],
+            total: h.itemCount ?? items.length,
+          });
+        }
+        // A job's question answered, message sent, stopped, queue updated or model switched.
+        case 'conversations.handoffAnswer':
+        case 'conversations.handoffSend':
+        case 'conversations.handoffStop':
+        case 'conversations.handoffQueue':
+        case 'conversations.handoffConfigure': {
+          if (params.conversationId !== chatId) return null;
+          const body = await bodyOf<Record<string, unknown>>(init);
+          const handoffId = String(body.handoffId ?? '');
+          const at = handoffs.findIndex((h) => h.id === handoffId);
           const was = handoffs[at];
           if (!was) return notFound('No such job');
-          if (was.state === 'asked') handoffs[at] = { ...was, state: 'working', asks: null, question: null };
+          if (id === 'conversations.handoffAnswer') {
+            handoffs[at] = { ...was, state: 'working', asks: null, question: null, questions: [] };
+          } else if (id === 'conversations.handoffSend') {
+            const mode = String(body.mode ?? 'steer');
+            const text = String(body.text ?? '').trim();
+            if (mode === 'queue') {
+              handoffs[at] = {
+                ...was,
+                planWaiting: false,
+                queued: [
+                  ...(was.queued ?? []),
+                  { id: `q_${now().getTime()}`, text, at: now().toISOString() },
+                ],
+              };
+            } else {
+              handoffs[at] = {
+                ...was,
+                state: 'working',
+                asks: null,
+                question: null,
+                questions: [],
+                planWaiting: false,
+              };
+            }
+          } else if (id === 'conversations.handoffStop') {
+            handoffs[at] = {
+              ...was,
+              state: 'ended',
+              outcome: 'stopped',
+              endedAt: now().toISOString(),
+              asks: null,
+              question: null,
+              questions: [],
+              queued: [],
+              planWaiting: false,
+            };
+          } else if (id === 'conversations.handoffQueue') {
+            const action = String(body.action ?? '');
+            const queuedRunId = String(body.queuedRunId ?? '');
+            const list = was.queued ?? [];
+            handoffs[at] = {
+              ...was,
+              queued:
+                action === 'edit'
+                  ? list.map((q) => (q.id === queuedRunId ? { ...q, text: String(body.text ?? q.text) } : q))
+                  : list.filter((q) => q.id !== queuedRunId),
+            };
+          } else if (id === 'conversations.handoffConfigure') {
+            const ai = (body.ai ?? {}) as { provider?: string; model?: string };
+            const names: Record<string, string> = {
+              claudeAgent: 'Claude',
+              codex: 'Codex',
+              antigravity: 'Antigravity',
+              muse: 'Muse',
+            };
+            const program = [ai.provider ? (names[ai.provider] ?? ai.provider) : null, ai.model]
+              .filter(Boolean)
+              .join(' · ');
+            handoffs[at] = { ...was, program: program || was.program };
+          }
           emit(`conv:${chatId}`, { type: 'conversation.handoffs', conversationId: chatId, handoffs });
           return json({ conversationId: chatId, handoffs });
         }
