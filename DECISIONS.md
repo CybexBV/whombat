@@ -248,6 +248,9 @@ decision gets a row in the section it belongs to.
 | FIN-2565, FIN-2566 | The phone answers a party's payments as one card, its last answer in one press; “Also for new payments” is a switch beside it, off at first. (`finance.md`) |
 | FIN-2567, FIN-2568 | The phone walks payment groups with the other cards by what they settle, and puts a payment's last answer first. (`finance.md`) |
 | FIN-2569 | The phone's Finance place says what the owner's rules booked lately, with a link to the web where each can be undone. (`finance.md`) |
+| FIN-2620 | The phone draws a payment's answer as the main button only when Whombat knows it: the sure answer, the invoice it pays, the party's rule or last. (`finance.md`) |
+| FIN-2621 | The phone's money reads the Overview's sums: Yours to spend across the card with its balance's age and gaps, rough tax estimate named. (`finance.md`) |
+| FIN-2622 | A phone card answering many receipts or payments at once lets the owner open every one first; its count is what the answer sends. (`finance.md`) |
 | FIN-2600 | Finance's Dutch calls the owner's accountant *accountant*, never *boekhouder*, on the web, the phone and the box. (`finance.md`) |
 | FIN-2601 | A new business in Settings → Finance starts as B.V. filing VAT returns, as the guided start does, so Save takes what it shows. (`finance.md`) |
 | FIN-2610 | A “Which business?” card stands for all its questions, past the 200 it lists; beside a filter they are rows, counted as rows. (`finance.md`) |
