@@ -1,5 +1,6 @@
 /**
- * One document (`/finance/documents/<id>`; Whombat finance.md): the original on the left, and on the right what gets
+ * One document (`/finance/documents/<id>`; Whombat finance.md): first, where it stands in one plain sentence with its one
+ * question's answers (`DossierStanding`); below, the original on the left, and on the right what gets
  * booked (the lines in plain words, the payment it is matched with, the checks as chips), what was read with where each
  * field came from, and its business (with why, in one sentence) or the question which one, which then comes first, with
  * Private as an answer on a box that takes it.
@@ -59,6 +60,7 @@ import { useBusinessGroupsOn } from './BusinessGroups';
 import groups from './BusinessGroups.module.css';
 import { copyFactsOf, copyQuestion, offersKeepBoth } from './copyModel';
 import { arrivalCard, DossierArrival } from './DossierArrival';
+import { DossierStanding } from './DossierStanding';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import { EndKorDialog } from './EndKor';
 import pg from './FinancePages.module.css';
@@ -90,6 +92,7 @@ import {
   today,
 } from './parts';
 import { ReceiptModal } from './ReceiptModal';
+import { RejectProposal } from './RejectProposal';
 import {
   type SameSupplierAsk,
   SameSupplierOffer,
@@ -405,6 +408,16 @@ export function DossierScreen({
             {subLine(dossier, admin, fmt)}
           </p>
         </div>
+        {/* Where it stands, in one plain sentence, before anything else; its one question's answers with it. */}
+        <DossierStanding
+          burrow={burrow}
+          dossier={dossier}
+          proposal={proposal}
+          item={query.data?.item}
+          admins={admins}
+          facts={{ asksBusiness: asking, arrivalAsked, checksOk, canApprove }}
+          fmt={fmt}
+        />
         {stale ? (
           <Notice warn>
             <span data-stale="">{t('fin.err.stale')}</span>
@@ -1076,62 +1089,6 @@ function BusinessCard({
         ) : null}
       </div>
     </section>
-  );
-}
-
-function RejectProposal({
-  burrow,
-  proposal: given,
-  onClose,
-}: {
-  burrow: string;
-  proposal: FinanceProposal;
-  onClose: () => void;
-}) {
-  const { t } = useFinanceFormat();
-  // The draft as the form opened it: a newer one read meanwhile makes the rejection stale, never rejects it unseen.
-  const [proposal] = useState(given);
-  const reject = useFinanceChange(burrow, f.proposalsReject);
-  const [reason, setReason] = useState('');
-  return (
-    <FinanceModal onClose={onClose} title={t('fin.dos.rejectTitle')}>
-      <form
-        className={fin.modalBody}
-        onSubmit={(e) => {
-          e.preventDefault();
-          reject.mutate(
-            {
-              params: { proposalId: proposal.id },
-              body: {
-                expectedVersion: proposal.version,
-                ...(reason.trim() ? { reason: reason.trim() } : {}),
-              },
-            },
-            { onSuccess: onClose },
-          );
-        }}
-      >
-        <div className={fin.fld}>
-          <label htmlFor="fin-reject-why">{t('fin.dos.rejectReason')}</label>
-          <textarea
-            id="fin-reject-why"
-            className={fin.inp}
-            value={reason}
-            maxLength={300}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </div>
-        <Refusal error={reject.error} />
-        <div className={fin.modalActions}>
-          <button type="button" className={fin.btn} onClick={onClose}>
-            {t('fin.cancel')}
-          </button>
-          <button type="submit" className={cx(fin.btn, fin.primary)} disabled={reject.isPending}>
-            {t('fin.dos.reject')}
-          </button>
-        </div>
-      </form>
-    </FinanceModal>
   );
 }
 

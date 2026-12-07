@@ -97,6 +97,7 @@ import {
   fixtureSameWayOffer,
   seedSameWay,
 } from './financeFixtureSameWay';
+import { fixtureDossierItem, seedUnpaidItem } from './financeFixtureStanding';
 import { applyFixtureStartMode } from './financeFixtureStart';
 import {
   fixtureSupplierChoice,
@@ -252,7 +253,10 @@ export function createFinanceFixtures(
   const world = seedWorld(startedAt, kind);
   if (kind === 'seeded' && (options.groups ?? financeGroupsSeeded())) seedWhichBusiness(world, startedAt);
   if (kind === 'seeded' && financeAiSharedOn(options.aiShared)) seedAiSharedExtras(world, startedAt);
-  if (kind === 'seeded' && financeItemPaymentOn(options.itemPayment)) seedItemPayment(world, startedAt);
+  if (kind === 'seeded' && financeItemPaymentOn(options.itemPayment)) {
+    seedItemPayment(world, startedAt);
+    seedUnpaidItem(world, startedAt);
+  }
   if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
     seedSupplierHintExtras(world, startedAt);
   if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
@@ -688,6 +692,7 @@ export function createFinanceFixtures(
         const aiConsent = fixtureDossierAiConsent(d, world.admins, world.mail);
         const admin = adminOf(d.administrationId ?? undefined);
         const supplierHint = fixtureSupplierHint(world, d);
+        const item = fixtureDossierItem(world, d, paymentOf(d));
         const businessReasons =
           guesses && asks ? fixtureBusinessReasons(d, paidFrom?.administrationId ?? null) : null;
         return json({
@@ -699,6 +704,7 @@ export function createFinanceFixtures(
           ...(aiConsent ? { aiConsent } : {}),
           ...(supplierHint ? { supplierHint } : {}),
           ...(businessReasons ? { businessReasons } : {}),
+          ...(item ? { item } : {}),
         });
       }
       case f.dossiersUpdateFields.id: {

@@ -42,8 +42,8 @@ import { fixtureCanAnswer } from './financeFixtureAnswers';
 import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLink';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
 import { fixtureSuggestedRate } from './financeFixtureFx';
-import { fixtureItemAsks } from './financeFixtureItemPayment';
 import { fixtureSureAnswer } from './financeFixtureSameWay';
+import { fixtureStandingAsks } from './financeFixtureStanding';
 import { type FixtureSupplierCards, fixtureSupplierCardsAnswer } from './financeFixtureSupplierChoice';
 import { fixtureWhoFrom } from './financeFixtureSupplierHint';
 import {
@@ -286,7 +286,7 @@ export function todoItems(
     return !end || l.bookingDate <= end;
   });
   // A booked invoice asking how it was paid, its one payment waiting under its row.
-  const asks = fixtureItemAsks(world).filter((a) => !excluded.has(a.facts.dossierId));
+  const asks = fixtureStandingAsks(world).filter((a) => !excluded.has(a.facts.dossierId));
   const askOf = new Map(asks.map((a) => [a.facts.key, a]));
   const placed = placeTodo({
     questions,

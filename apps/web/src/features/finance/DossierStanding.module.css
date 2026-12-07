@@ -1,0 +1,66 @@
+/* Where a document stands: one plain sentence first on its page, and the answers to its one question. */
+.standing {
+  display: grid;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.lead {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The status mark, as To do's: green once nothing is left, amber while the owner has one thing to do. */
+.mark {
+  flex: none;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border: 1.5px solid var(--mut);
+  border-radius: 50%;
+}
+
+.ok {
+  border: 0;
+  background: var(--ok);
+}
+
+.ask {
+  border: 0;
+  background: var(--warn);
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-left: 18px;
+}
+
+@media (max-width: 720px) {
+  .standing {
+    padding: 14px 16px;
+  }
+
+  .answers {
+    padding-left: 0;
+  }
+
+  .answers > button {
+    min-height: 44px;
+  }
+}
