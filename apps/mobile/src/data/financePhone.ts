@@ -73,18 +73,21 @@ export function financePaymentRulesOn(protocol: ProtocolVersion | null | undefin
 
 /**
  * The quiet line under To do's count: what the owner's rules booked by themselves lately (“Your rules booked 3 payments
- * since 11 Nov”), from a box that keeps rules; null when they booked nothing. The payments that wait two weeks for
- * their invoice get no line here: they aren't questions yet.
+ * since 11 Nov”) and its link to the web (“See them on the web”, “See it” for one), from a box that keeps rules; null
+ * when they booked nothing. The payments that wait two weeks for their invoice get no line here: they aren't questions
+ * yet.
  */
 export function ruleBookedWords(
   booked: FinanceRuleBooked | null | undefined,
   on: boolean,
   locale?: string | null,
-): string | null {
+): { line: string; link: string } | null {
   if (!on || !booked || booked.count === 0) return null;
-  return mobileTranslator(locale).tp('finance.pg.ruleBooked', booked.count, {
-    day: financeDay(booked.since, locale),
-  });
+  const { tp } = mobileTranslator(locale);
+  return {
+    line: tp('finance.pg.ruleBooked', booked.count, { day: financeDay(booked.since, locale) }),
+    link: tp('finance.pg.seeOnWeb', booked.count),
+  };
 }
 
 /** The businesses as the phone needs them: their short name and when they stopped. */

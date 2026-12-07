@@ -21,6 +21,7 @@ import {
   reviewProgress,
   reviewStart,
   reviewStep,
+  supplierAdvice,
   supplierEntryKey,
   todoCountsShown,
   todoTotal,
@@ -307,5 +308,19 @@ describe('a receipts’ card', () => {
       { administrationId: HOLD, dossierId: 'fds_b', itemRef: 'fcp_x:fds_b', open: 450 },
     ]);
     expect(receiptGroupItems(group as never, new Set(['fds_a'])).map((i) => i.dossierId)).toEqual(['fds_b']);
+  });
+});
+
+describe('supplierAdvice', () => {
+  it('starts a card at Private only when the owner chose it for the supplier elsewhere', () => {
+    expect(supplierAdvice({ suggested: 'private', suggestedFrom: 'other_business' })).toBe('private');
+    // An older box suggests only the owner's own choice.
+    expect(supplierAdvice({ suggested: 'private' })).toBe('private');
+    expect(supplierAdvice({ suggested: 'private', suggestedFrom: 'known_supplier' })).toBeNull();
+    // Any other guess stays a suggestion.
+    expect(supplierAdvice({ suggested: 'phone_internet', suggestedFrom: 'known_supplier' })).toBe(
+      'phone_internet',
+    );
+    expect(supplierAdvice({ suggested: null })).toBeNull();
   });
 });

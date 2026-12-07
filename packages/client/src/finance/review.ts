@@ -12,6 +12,7 @@
  * - `reviewLater`: what is left that only a later statement or document can settle.
  * - `itemAnswerChoices`: the answers a receipt's or invoice's “How was it paid?” offers, in their order.
  * - `receiptGroupItems`: what a receipts' card's answer sends for the receipts it lists.
+ * - `supplierAdvice`: the suggestion a supplier's card starts at, which is never a guessed *Private*.
  */
 import type {
   FinanceBusinessGroup,
@@ -154,6 +155,20 @@ const SECONDS: Record<string, number> = {
 export function reviewSeconds(entry: Pick<ReviewEntry, 'kind' | 'group'>): number {
   if (entry.kind === 'row') return SECONDS[entry.group ?? 'choice'] ?? 20;
   return SECONDS[entry.kind] ?? SECONDS.card ?? 40;
+}
+
+/**
+ * The suggestion a supplier's card starts at and draws as its main answer, or null for none. *Private* only when the owner
+ * chose it for this supplier in another business (an older box suggests nothing else): one press takes the invoices out
+ * of the books and leaves the supplier's later mail alone, which a guess from Whombat's own list of suppliers mustn't
+ * make one press away. Such a guess is left out, and the card shows every choice alike.
+ */
+export function supplierAdvice(
+  card: Pick<FinanceSupplierCard, 'suggested' | 'suggestedFrom'>,
+): FinanceSupplierCard['suggested'] {
+  if (card.suggested === 'private' && card.suggestedFrom && card.suggestedFrom !== 'other_business')
+    return null;
+  return card.suggested;
 }
 
 /** A row's key in the walk (its own) and a card's (`<kind>:<key>`). */

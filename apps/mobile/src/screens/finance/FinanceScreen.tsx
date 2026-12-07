@@ -180,8 +180,8 @@ export function FinanceScreen({ navigation, route }: Props) {
 
             {ruleBooked ? (
               <QuietLink
-                line={ruleBooked}
-                link={t('finance.pg.seeOnWeb')}
+                line={ruleBooked.line}
+                link={ruleBooked.link}
                 onPress={() => openFinanceWeb('/finance/todo')}
               />
             ) : null}

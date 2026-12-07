@@ -45,12 +45,15 @@ export const FINANCE_TODO_EN = {
 
   // *Private* for a supplier also leaves its later mail alone: said under the buttons, in the web's words.
   'finance.supplier.privateNote': {
-    one: 'Private takes this invoice out of the business. Whombat leaves this supplier’s next private invoices alone too.',
+    one: 'Private, not for a business: this invoice leaves the business, and Whombat leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
     other:
-      'Private takes these {count} invoices out of the business. Whombat leaves this supplier’s next private invoices alone too.',
+      'Private, not for a business: these {count} invoices leave the business, and Whombat leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
   },
   'finance.group.privateNote':
-    'Private for all of them: Whombat leaves {name}’s next private invoices alone too.',
+    'Private, not for a business: Whombat also leaves {name}’s next invoices alone when they don’t name one of your businesses.',
+  // Under one document's “Which business?”, where *Private* is one of the answers.
+  'finance.which.privateNote':
+    'Private, not for a business: Whombat also leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
 } as const;
 
 export const FINANCE_TODO_NL: Record<keyof typeof FINANCE_TODO_EN, MessageValue> = {
@@ -92,10 +95,12 @@ export const FINANCE_TODO_NL: Record<keyof typeof FINANCE_TODO_EN, MessageValue>
   'finance.supplier.from.invoice_words': 'Door “{word}” op de facturen',
 
   'finance.supplier.privateNote': {
-    one: 'Privé haalt deze factuur uit het bedrijf. Whombat laat de volgende privéfacturen van deze leverancier ook met rust.',
+    one: 'Privé, niet voor een bedrijf: deze factuur gaat uit het bedrijf, en Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
     other:
-      'Privé haalt deze {count} facturen uit het bedrijf. Whombat laat de volgende privéfacturen van deze leverancier ook met rust.',
+      'Privé, niet voor een bedrijf: deze {count} facturen gaan uit het bedrijf, en Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
   },
   'finance.group.privateNote':
-    'Privé voor allemaal: Whombat laat de volgende privéfacturen van {name} ook met rust.',
+    'Privé, niet voor een bedrijf: Whombat laat ook de volgende facturen van {name} met rust als ze geen van je bedrijven noemen.',
+  'finance.which.privateNote':
+    'Privé, niet voor een bedrijf: Whombat laat ook de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
 };

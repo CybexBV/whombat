@@ -57,7 +57,7 @@ export const EN_FINANCE_PAYMENT_RULES = {
     one: 'Your rules booked 1 payment since {day}',
     other: 'Your rules booked {n} payments since {day}',
   },
-  'fin.pr.seeThem': 'See them',
+  'fin.pr.seeThem': { one: 'See it', other: 'See them' },
   'fin.pr.waits': { one: '1 payment waits for its invoice', other: '{n} payments wait for their invoice' },
   'fin.pr.waitsLine': 'Whombat waits two weeks for an invoice before it asks you.',
   'fin.pr.asksOn': 'Asks on {day}',

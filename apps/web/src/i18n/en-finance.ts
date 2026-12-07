@@ -259,7 +259,8 @@ export const EN_FINANCE = {
     'You said this invoice is private. Whombat leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
   'fin.dos.forBusiness': 'It’s for a business',
   'fin.dos.private': 'Private, not for a business',
-  'fin.dos.privateLine': 'Whombat leaves this supplier’s next private invoices alone too.',
+  'fin.dos.privateLine':
+    'Whombat leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
   'fin.dos.reject': 'Reject the booking',
   'fin.dos.moreChoices': 'More choices',
   'fin.dos.page': '{file} · page {n} of {m}',
@@ -1098,7 +1099,7 @@ export const EN_FINANCE = {
   'fin.todo.madeBy.whombat': 'made by Whombat',
   'fin.todo.probably': 'Probably {business}.',
   'fin.todo.chooseMenu': 'Choose…',
-  'fin.todo.private': 'Private',
+  'fin.todo.private': 'Private, not for a business',
   'fin.todo.dupLine': 'Same supplier, number and amount as one from {day}. A copy?',
   'fin.todo.dupLineMaybe': 'Might be a copy of one from {day}. Is it?',
   'fin.todo.dupLineNoNumber': 'Same supplier, amount and date as one from {day}. A copy?',

@@ -54,7 +54,7 @@ export const FINANCE_PAYMENTS_EN = {
     one: 'Your rules booked 1 payment since {day}',
     other: 'Your rules booked {count} payments since {day}',
   },
-  'finance.pg.seeOnWeb': 'See them on the web',
+  'finance.pg.seeOnWeb': { one: 'See it on the web', other: 'See them on the web' },
 
   'finance.ans.receipt_lost': 'Receipt lost',
   'finance.ans.no_receipt_kind': 'No receipt for this kind',
@@ -113,7 +113,7 @@ export const FINANCE_PAYMENTS_NL: Record<keyof typeof FINANCE_PAYMENTS_EN, Messa
     one: 'Je regels hebben sinds {day} 1 betaling geboekt',
     other: 'Je regels hebben sinds {day} {count} betalingen geboekt',
   },
-  'finance.pg.seeOnWeb': 'Bekijk ze op het web',
+  'finance.pg.seeOnWeb': { one: 'Bekijk hem op het web', other: 'Bekijk ze op het web' },
 
   'finance.ans.receipt_lost': 'Bonnetje kwijt',
   'finance.ans.no_receipt_kind': 'Hier hoort geen bonnetje bij',

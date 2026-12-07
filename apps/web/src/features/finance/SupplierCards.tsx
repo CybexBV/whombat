@@ -13,6 +13,7 @@
  */
 
 import { useFinanceChange, useFinanceChart } from '@whombat/client/finance/react';
+import { supplierAdvice } from '@whombat/client/finance/review';
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAccount,
@@ -309,7 +310,9 @@ export function SupplierCard({
   const [account, setAccount] = useState<string | null>(null);
   const choosing = card.chosen === null || changing;
   const folded = folds && card.chosen === null && !elsewise && readySuggestions([card]).length === 1;
-  const selected = picked ?? card.chosen?.choice ?? (elsewise ? null : card.suggested);
+  // A Private that is only Whombat's guess starts nothing picked: one press would leave the supplier's mail alone.
+  const advice = supplierAdvice(card);
+  const selected = picked ?? card.chosen?.choice ?? (elsewise ? null : advice);
   const chart = useFinanceChart(burrow, choosing && selected === 'other' ? card.administrationId : null);
   // Only what the box takes: a cost or asset account without a role, open on every day the card's drafts book on.
   const fitting = (chart.data?.accounts ?? []).filter(
@@ -493,8 +496,8 @@ export function SupplierCard({
             </button>
           ))}
       </div>
-      {!picked && !card.chosen && !elsewise && card.suggested ? (
-        <p className={css.hint} data-supplier-suggested={card.suggested}>
+      {!picked && !card.chosen && !elsewise && advice ? (
+        <p className={css.hint} data-supplier-suggested={advice}>
           {card.suggestedFrom
             ? t(`fin.sup.from.${card.suggestedFrom}` as never, { word: card.suggestedWord ?? '' })
             : t('fin.sup.suggested')}

@@ -133,7 +133,7 @@ export const FINANCE_EN = {
   'finance.ready.bookedAs': 'As {category}',
 
   'finance.which.ask': 'Which business is this for?',
-  'finance.which.private': 'Private',
+  'finance.which.private': 'Private, not for a business',
   'finance.which.notInvoice': 'Not an invoice',
   'finance.which.paidFrom': 'Paid from {business}’s account on {day}',
   'finance.which.paidInto': 'Paid into {business}’s account on {day}',
@@ -171,7 +171,7 @@ export const FINANCE_EN = {
   'finance.supplier.c.training': 'Training and books',
   'finance.supplier.c.freelancers': 'Freelancers and contractors',
   'finance.supplier.c.bank_costs': 'Bank costs',
-  'finance.supplier.c.private': 'Private',
+  'finance.supplier.c.private': 'Private, not for a business',
   'finance.supplier.c.other': 'Something else…',
   'finance.supplier.c.for_accountant': 'To sort out with my accountant',
 
@@ -371,7 +371,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.ready.bookedAs': 'Als {category}',
 
   'finance.which.ask': 'Voor welk bedrijf is dit?',
-  'finance.which.private': 'Privé',
+  'finance.which.private': 'Privé, niet voor een bedrijf',
   'finance.which.notInvoice': 'Geen factuur',
   'finance.which.paidFrom': 'Betaald van de rekening van {business} op {day}',
   'finance.which.paidInto': 'Betaald op de rekening van {business} op {day}',
@@ -409,7 +409,7 @@ export const FINANCE_NL: Record<keyof typeof FINANCE_EN, MessageValue> = {
   'finance.supplier.c.training': 'Opleiding en boeken',
   'finance.supplier.c.freelancers': 'Freelancers en inhuur',
   'finance.supplier.c.bank_costs': 'Bankkosten',
-  'finance.supplier.c.private': 'Privé',
+  'finance.supplier.c.private': 'Privé, niet voor een bedrijf',
   'finance.supplier.c.other': 'Iets anders…',
   'finance.supplier.c.for_accountant': 'Uitzoeken met mijn accountant',
 

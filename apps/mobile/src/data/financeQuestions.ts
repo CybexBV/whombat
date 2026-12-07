@@ -6,8 +6,9 @@
  *
  * What the phone answers in place:
  * - a ready suggestion: *Book* (with its payment when the two fit only each other), and *Book all*;
- * - “Which business?” for a document, and for a group of documents: the businesses and *Private*;
- * - a supplier's card: its suggestion (*Use …*) or one of the plain choices;
+ * - “Which business?” for a document, and for a group of documents: the businesses and *Private* (for one document
+ *   only when To do says the version the card shows);
+ * - a supplier's card: its suggestion (*Use …*) or one of the plain choices; a guessed *Private* is no suggestion;
  * - a receipt or invoice the bank shows no payment of: how it was paid (the business card first on a newer box);
  * - a business's receipts that ask how they were paid, all at once: *Business card*, *My own money* or *Cash*;
  * - a party's waiting payments, all at once: the party's last answer in one press, when it needs nothing more;
@@ -33,6 +34,7 @@ import {
   type ReviewEntry,
   receiptGroupEntryKey,
   receiptGroupItems,
+  supplierAdvice,
   supplierEntryKey,
   waitsForLater,
 } from '@whombat/client/finance/review';
@@ -83,7 +85,8 @@ export type PhoneAnswer =
   /** Every ready suggestion on the screen, each with the payments that wait for it. */
   | { kind: 'book_all' }
   | { kind: 'route'; dossierId: string; administrationId: string }
-  | { kind: 'private'; dossierId: string }
+  /** At the version the card showed: a document that changed since refuses it, so later mail isn't left alone by it. */
+  | { kind: 'private'; dossierId: string; expectedVersion: number }
   | { kind: 'not_invoice'; dossierId: string }
   | { kind: 'group'; body: FinanceAnswerGroupBody }
   | { kind: 'supplier'; counterpartyId: string; body: FinanceSupplierChoiceBody }
@@ -457,12 +460,14 @@ function supplierCard(
   const { t, tp } = mobileTranslator(input.locale);
   const business = input.businesses.find((b) => b.id === card.administrationId);
   const plain = supplierButtons(card, input.locale);
+  // A *Private* that is only Whombat's guess is no suggestion: every choice shows alike, with Private's note.
+  const advice = supplierAdvice(card);
   // Where the suggestion comes from, in the web's words; an older box only ever suggests the owner's own choice.
   const from = card.suggestedFrom
     ? t(`finance.supplier.from.${card.suggestedFrom}`, { word: card.suggestedWord ?? '' })
     : t('finance.supplier.suggested');
   const suggestion: AnswerButton | null =
-    card.suggested === 'other'
+    advice === 'other'
       ? card.suggestedAccountCode
         ? {
             id: 'supplier:suggested',
@@ -481,18 +486,22 @@ function supplierCard(
             hint: from,
           }
         : null
-      : card.suggested
+      : advice
         ? {
             id: 'supplier:suggested',
-            label: t('finance.supplier.use', { choice: t(`finance.supplier.c.${card.suggested}`) }),
+            // *Private* by its own name, which already says what it is; the others as “Use …”.
+            label:
+              advice === 'private'
+                ? t('finance.supplier.c.private')
+                : t('finance.supplier.use', { choice: t(`finance.supplier.c.${advice}`) }),
             answer: {
               kind: 'supplier',
               counterpartyId: card.counterpartyId,
               body: {
                 administrationId: card.administrationId,
-                choice: card.suggested,
+                choice: advice,
                 expected: null,
-                ...(card.suggested === 'private' && card.dossiers ? { dossiers: card.dossiers } : {}),
+                ...(advice === 'private' && card.dossiers ? { dossiers: card.dossiers } : {}),
               },
             },
             main: true,
@@ -506,7 +515,7 @@ function supplierCard(
   ].filter((f): f is string => !!f);
   // *Private* also leaves the supplier's later mail alone: offered only where its note shows under the buttons (its own
   // suggestion, or every choice at once), never folded under *More* without it.
-  const privateShown = !suggestion || card.suggested === 'private';
+  const privateShown = !suggestion || advice === 'private';
   const offered = privateShown ? plain : plain.filter((p) => p.id !== 'supplier:private');
   const privateNote =
     privateShown && plain.some((p) => p.id === 'supplier:private')
@@ -528,7 +537,7 @@ function supplierCard(
     facts,
     question: t('finance.supplier.ask'),
     answers: suggestion ? [suggestion] : offered,
-    more: suggestion ? offered.filter((p) => p.id !== `supplier:${card.suggested}`) : [],
+    more: suggestion ? offered.filter((p) => p.id !== `supplier:${advice}`) : [],
     ...(privateNote.length ? { notes: privateNote } : {}),
     web: `/finance/todo?admin=${enc(card.administrationId)}`,
     native: true,
@@ -773,7 +782,8 @@ function paymentGroupCard(group: FinancePaymentGroup, input: QuestionInput, seve
             input.locale,
           ),
           answer: { kind: 'bank_group', bankLineId: tap.bankLineId, body: tap.body, name: party },
-          main: true,
+          // The main button only when it is advice, as a single payment's (`suggestionKnown`): first all the same.
+          main: suggestionKnown(group.hint, tap.suggestion, input.today),
         },
       ]
     : [{ id: 'web', label: t('finance.q.openWeb'), answer: { kind: 'web', path: web }, main: true }];
@@ -1092,6 +1102,11 @@ export function itemCard(
     const suggested = input.businesses.find((b) => b.id === item.suggestedAdministrationId);
     const likeliest = payer ?? suggested ?? null;
     const choices = businessesFor(input.businesses, d.issueDate, input.today, [likeliest?.id]);
+    // *Private* goes against the version this card shows, and the note under the buttons says what it does to the
+    // supplier's later mail (a sale's marks nobody). Without the version (an older box) the document's page on the
+    // web, which explains it, has it.
+    const privateAt = d.version;
+    const bought = d.kind !== 'sales_invoice' && d.kind !== 'sales_credit_note';
     return {
       ...base,
       kind: 'which_business',
@@ -1116,12 +1131,16 @@ export function itemCard(
           answer: { kind: 'route' as const, dossierId: d.id, administrationId: b.id },
           main: b.id === likeliest?.id,
         })),
-        {
-          id: 'private',
-          label: t('finance.which.private'),
-          answer: { kind: 'private', dossierId: d.id },
-          main: false,
-        },
+        ...(privateAt
+          ? [
+              {
+                id: 'private',
+                label: t('finance.which.private'),
+                answer: { kind: 'private' as const, dossierId: d.id, expectedVersion: privateAt },
+                main: false,
+              },
+            ]
+          : []),
         {
           id: 'not_invoice',
           label: t('finance.which.notInvoice'),
@@ -1129,6 +1148,7 @@ export function itemCard(
           main: false,
         },
       ],
+      ...(privateAt && bought ? { notes: [t('finance.which.privateNote')] } : {}),
       native: true,
     };
   }
