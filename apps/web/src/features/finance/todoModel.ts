@@ -105,7 +105,8 @@ export type TodoAction =
     }
   | { kind: 'reject'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
-  | { kind: 'private'; dossierId: string }
+  /** With the version To do showed (a newer box): sent back, so a document changed since refuses it. */
+  | { kind: 'private'; dossierId: string; version?: number }
   /** The document isn't an invoice at all (a deed, a letter): put aside, kept in the archive, back with *Reopen*. */
   | { kind: 'not_invoice'; dossierId: string }
   | { kind: 'duplicate'; dossierId: string; of: string }
@@ -847,9 +848,12 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
           label: a.name,
           suggested: a.id === suggested?.id,
         }));
-      // For none of the businesses: its supplier's next private invoices are left alone too. Or no invoice at all.
+      // For none of the businesses: its supplier's next invoices that name none of them are left alone too. Or no
+      // invoice at all.
       const aside: TodoAction[] = [
-        ...(ctx.privateOn ? [{ kind: 'private' as const, dossierId: d.id }] : []),
+        ...(ctx.privateOn
+          ? [{ kind: 'private' as const, dossierId: d.id, ...(d.version ? { version: d.version } : {}) }]
+          : []),
         { kind: 'not_invoice', dossierId: d.id },
       ];
       return row(line, [...routes, ...aside]);

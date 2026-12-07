@@ -137,6 +137,9 @@ describe('a To do row', () => {
     const row = todoRow(ask, { ...ctx, privateOn: true });
     expect(row.actions.map((a) => a.kind)).toEqual(['route', 'route', 'private', 'not_invoice']);
     expect(row.actions.at(-2)).toEqual({ kind: 'private', dossierId: 'fds_1' });
+    // With the version To do showed, Private sends that one back: a document changed since refuses it.
+    const shown = todoRow({ ...ask, dossier: { ...dossier, version: 4 } }, { ...ctx, privateOn: true });
+    expect(shown.actions.at(-2)).toEqual({ kind: 'private', dossierId: 'fds_1', version: 4 });
   });
 
   it('puts a waiting document aside as no invoice from its row, where it may be none', () => {

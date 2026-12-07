@@ -2,8 +2,9 @@
  * “Which business?” says why (docs/architecture/finance.md, To do), end to end: a group's card and a document's page
  * carry Whombat's reasons for each choice from evidence the box has (the business whose account paid them, the
  * business whose own address they are sent to, where the supplier's earlier invoices went, a person who is none of the
- * businesses) and the likely answer; an app below session minor 108 gets neither. Needs Postgres: the reasons read the
- * waiting documents, their payments, the supplier's earlier documents and the businesses in one snapshot.
+ * businesses) and the likely answer; one document's row carries the version To do showed, which its *Private* sends back
+ * and is refused with once it changed; an app below session minor 108 gets none of it. Needs Postgres: the reasons read
+ * the waiting documents, their payments, the supplier's earlier documents and the businesses in one snapshot.
  */
 import { type FinanceBusinessGroup, type InvoiceFields, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
@@ -126,6 +127,31 @@ async function payFromTrading(id: string, supplier: string) {
     description: row?.fields.invoiceNumber ?? '',
   });
 }
+
+describe('“Which business?” for one document', () => {
+  it('carries the version To do showed, which Private sends back and is refused with once it changed', async () => {
+    const id = await waiting(await party('Voorbeeld Kapper B.V.'), { name: 'Robin Jansen' });
+    const rowOf = async (minor = MINOR) =>
+      (
+        (await apiCall('finance.todo', { query: { limit: 100, group: 'choice' } }, minor)).items as {
+          dossier: { id: string; version?: number } | null;
+        }[]
+      ).find((i) => i.dossier?.id === id);
+    expect((await rowOf())?.dossier?.version).toBe(1);
+    expect((await rowOf(MINOR - 1))?.dossier).not.toHaveProperty('version');
+
+    // Read again meanwhile: the version the phone showed is stale, and Private changes nothing.
+    await db().update(financeDossiers).set({ version: 2 }).where(eq(financeDossiers.id, id));
+    await expect(
+      apiCall('finance.dossiersAct', {
+        params: { dossierId: id },
+        body: { action: 'private', expectedVersion: 1 },
+      }),
+    ).rejects.toMatchObject({ extra: { details: { code: 'stale' } } });
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, id));
+    expect(row?.privateAt).toBeNull();
+  });
+});
 
 describe('“Which business?” says why', () => {
   it('names who paid and where the supplier’s earlier invoices went, on the group and the page', async () => {

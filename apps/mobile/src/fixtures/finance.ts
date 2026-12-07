@@ -448,7 +448,8 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
       group: 'choice',
       kind: 'question',
       date: telecom.issueDate,
-      dossier: telecom,
+      // A row's document with the version To do showed, which its Private sends back.
+      dossier: { ...telecom, version: 1 },
       question: question('fqs_demotelecom', telecom.id, 'choose_administration'),
       suggestedAdministrationId: DEMO_HOLDING,
     }),

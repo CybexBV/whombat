@@ -258,7 +258,8 @@ export const NL_FINANCE = {
     'Je zei dat deze factuur privé is. Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
   'fin.dos.forBusiness': 'Het is voor een bedrijf',
   'fin.dos.private': 'Privé, niet voor een bedrijf',
-  'fin.dos.privateLine': 'Whombat laat de volgende privéfacturen van deze leverancier ook met rust.',
+  'fin.dos.privateLine':
+    'Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
   'fin.dos.reject': 'Boeking afwijzen',
   'fin.dos.moreChoices': 'Meer keuzes',
   'fin.dos.page': '{file} · pagina {n} van {m}',
@@ -1118,7 +1119,7 @@ export const NL_FINANCE = {
   'fin.todo.madeBy.whombat': 'door Whombat gemaakt',
   'fin.todo.probably': 'Waarschijnlijk {business}.',
   'fin.todo.chooseMenu': 'Kiezen…',
-  'fin.todo.private': 'Privé',
+  'fin.todo.private': 'Privé, niet voor een bedrijf',
   'fin.todo.dupLine': 'Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie?',
   'fin.todo.dupLineMaybe': 'Misschien een kopie van die van {day}. Klopt dat?',
   'fin.todo.dupLineNoNumber': 'Zelfde leverancier, bedrag en datum als die van {day}. Een kopie?',

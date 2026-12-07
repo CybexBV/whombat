@@ -145,7 +145,7 @@ export const FINANCE_HELP = splitPairs({
   'finance.card.answers.c.training': ['Training and books', 'Opleiding en boeken'],
   'finance.card.answers.c.freelancers': ['Freelancers and contractors', 'Freelancers en inhuur'],
   'finance.card.answers.c.bank_costs': ['Bank costs', 'Bankkosten'],
-  'finance.card.answers.c.private': ['private, out of the business', 'privé, uit het bedrijf'],
+  'finance.card.answers.c.private': ['private, not for a business', 'privé, niet voor een bedrijf'],
 
   // A document's business, and how a receipt was paid.
   'finance.card.answers.private': ['private, not for a business', 'privé, niet voor een bedrijf'],

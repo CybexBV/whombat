@@ -209,7 +209,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * fuel, marketing, rent, food and drinks, training, freelancers, bank costs, *Private*) and where a card's suggestion
  * comes from, `finance.supplierChoices` (use many suggestions at once), the receipts asking how they were paid as one
  * group (`receiptGroup`, `finance.itemAnswers`, the *Business card* answer and a typed receipt's `paidWith`), the
- * reasons beside “Which business?”, and the count of bookings whose VAT is a guess for the accountant.
+ * reasons beside “Which business?”, the count of bookings whose VAT is a guess for the accountant, and the version of a
+ * To do row's document, which its *Private* sends back.
  *
  * Minor 109 (`FINANCE_MONEY_PICTURE_MINOR`) is Finance's money picture, complete-up-to and period readiness:
  * `payableDueSoon`, `completeUpTo`, `periodReadiness`, `hasEuB2bSales` and `bank.otherCurrencies` on Overview, the
@@ -620,7 +621,7 @@ export const FINANCE_ASSISTANT_HELP_MINOR = 111;
  * *Private* (`SUPPLIER_CHOICE_KEYS_BEFORE_MORE` are the older ones) with `suggestedFrom` and `suggestedWord` on a card and
  * `finance.supplierChoices`; To do's `receiptGroup`, `finance.itemAnswers` and the `card` answer, and `paidWith` on a
  * typed receipt; `reasons` on a “Which business?” group and a document's page; `vatGuesses` on the VAT return and the
- * accountant's `vat_guess` items. Below it a card's newer choice is sent as the account it books on, the new fields and
+ * accountant's `vat_guess` items; the `version` of a To do row's document. Below it a card's newer choice is sent as the account it books on, the new fields and
  * items are left out, and every receipt keeps its own row.
  */
 export const FINANCE_DOCUMENT_GUESSES_MINOR = 108;

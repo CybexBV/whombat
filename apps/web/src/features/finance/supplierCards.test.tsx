@@ -272,12 +272,17 @@ describe('supplier cards in To do', () => {
     renderApp('/finance/todo', mockedServices(fetch));
     const section = await screen.findByRole('region', { name: 'Suppliers' });
     await user.click(section.querySelector('[data-todo-fold-all]') as HTMLElement);
-    // Not folded to one line with a one-press Use: the whole card, Private picked, and what it does said.
+    // Not folded to one line with a one-press Use: the whole card. Private only from the list of suppliers Whombat
+    // knows is no advice: nothing picked, no reason line, and Use this waits for the owner's own pick.
     const shop = cardOf(`${TRADE}:fcp_fxsuper`) as HTMLElement;
     expect(within(shop).queryByRole('button', { name: 'Use' })).toBeNull();
-    expect(shop.querySelector('[aria-pressed="true"]')?.getAttribute('data-supplier-choice')).toBe('private');
+    expect(shop.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(shop.querySelector('[data-supplier-suggested]')).toBeNull();
+    expect(within(shop).getByRole('button', { name: 'Use this' })).toHaveProperty('disabled', true);
+    await user.click(shop.querySelector('[data-supplier-choice="private"]') as HTMLElement);
+    // Picked: what it does now and to later invoices, said before the press.
     expect(effectOf(shop)).toContain('3');
-    expect(effectOf(shop)).toContain('next private invoices');
+    expect(effectOf(shop)).toContain('don’t name one of your businesses');
     expect(choiceCalls(calls)).toHaveLength(0);
 
     await user.click(within(shop).getByRole('button', { name: 'Use this' }));

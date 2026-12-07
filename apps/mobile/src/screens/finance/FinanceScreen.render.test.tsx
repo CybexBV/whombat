@@ -90,7 +90,7 @@ describe('Finance on the phone', () => {
       .find(
         (n) => n.props.accessibilityRole === 'link' && String(n.props.accessibilityLabel).startsWith(booked),
       );
-    expect(String(link?.props.accessibilityLabel)).toContain(t('finance.pg.seeOnWeb'));
+    expect(String(link?.props.accessibilityLabel)).toContain(tp('finance.pg.seeOnWeb', 3));
 
     await press(t('finance.snap.button'));
     await press(t('finance.snap.library'));

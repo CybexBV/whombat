@@ -403,7 +403,7 @@ export async function dossierSummaries(
   db: Db | Tx,
   burrowId: string,
   ids: string[],
-  options: { receipts?: boolean; beforeStart?: boolean } = {},
+  options: { receipts?: boolean; beforeStart?: boolean; version?: boolean } = {},
 ): Promise<FinanceDossierSummary[]> {
   if (ids.length === 0) return [];
   const rows = await db
@@ -424,7 +424,10 @@ export async function dossierSummaries(
       : new Set<string>(),
   ]);
   const includeBeforeStart = options.beforeStart ?? true;
-  return rows.map((r) => summaryOf(r, open, undefined, typeFirst, includeBeforeStart));
+  return rows.map((r) => ({
+    ...summaryOf(r, open, undefined, typeFirst, includeBeforeStart),
+    ...(options.version ? { version: r.dossier.version } : {}),
+  }));
 }
 
 /* Questions -------------------------------------------------------------------------------------------------------- */

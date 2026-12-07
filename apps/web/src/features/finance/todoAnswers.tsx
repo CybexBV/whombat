@@ -169,7 +169,8 @@ export function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: S
       case 'not_invoice':
       case 'ready':
       case 'propose_dossier': {
-        const expectedVersion = await version(a.dossierId);
+        // Private goes against the version the row showed when To do says it; the others read it first.
+        const expectedVersion = a.kind === 'private' && a.version ? a.version : await version(a.dossierId);
         const body =
           a.kind === 'duplicate'
             ? { action: 'duplicate' as const, expectedVersion, of: a.of }

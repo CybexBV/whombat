@@ -174,8 +174,11 @@ describe('a party’s waiting payments as one group on To do', () => {
       return el;
     });
     expect(line.dataset.ruleBooked).toBe('3');
-    expect(document.querySelector('[data-invoice-waits]')?.getAttribute('data-invoice-waits')).toBe('1');
-    await user.click(within(line).getByRole('button', { name: EN_FINANCE['fin.pr.seeThem'] }));
+    // One payment waits for its invoice: its link says “it”; the rules' three, “them”.
+    const waits = document.querySelector<HTMLElement>('[data-invoice-waits]') as HTMLElement;
+    expect(waits.dataset.invoiceWaits).toBe('1');
+    expect(within(waits).getByRole('button').textContent).toBe(EN_FINANCE['fin.pr.seeThem'].one);
+    await user.click(within(line).getByRole('button', { name: EN_FINANCE['fin.pr.seeThem'].other }));
     const dialog = await screen.findByRole('dialog');
     // It says the list is everything they booked, beside the line's recent count.
     expect(dialog.textContent).toContain(EN_FINANCE['fin.pr.bookedLine']);

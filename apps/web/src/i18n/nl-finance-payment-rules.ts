@@ -62,7 +62,7 @@ export const NL_FINANCE_PAYMENT_RULES = {
     one: 'Je regels hebben sinds {day} 1 betaling geboekt',
     other: 'Je regels hebben sinds {day} {n} betalingen geboekt',
   },
-  'fin.pr.seeThem': 'Bekijken',
+  'fin.pr.seeThem': { one: 'Bekijken', other: 'Bekijken' },
   'fin.pr.waits': { one: '1 betaling wacht op de factuur', other: '{n} betalingen wachten op hun factuur' },
   'fin.pr.waitsLine': 'Whombat wacht twee weken op een factuur voordat het je iets vraagt.',
   'fin.pr.asksOn': 'Vraagt op {day}',

@@ -388,13 +388,13 @@ function RuleBookedLine({
   admin: string | undefined;
   fmt: FinanceFormat;
 }) {
-  const { t, tp } = fmt;
+  const { tp } = fmt;
   const [open, setOpen] = useState(false);
   return (
     <p className={css.quiet} data-rule-booked={booked.count}>
       <span>{tp('fin.pr.ruleBooked', booked.count, { day: fmt.dayShort(booked.since) })}</span>
       <button type="button" className={fin.linkish} data-rule-booked-open="" onClick={() => setOpen(true)}>
-        {t('fin.pr.seeThem')}
+        {tp('fin.pr.seeThem', booked.count)}
       </button>
       {open ? (
         <RuleBookedModal burrow={burrow} admin={admin} fmt={fmt} onClose={() => setOpen(false)} />
@@ -517,7 +517,7 @@ function InvoiceWaitsLine({ waits, fmt }: { waits: FinanceInvoiceWaits; fmt: Fin
           data-invoice-waits-open=""
           onClick={() => setOpen((o) => !o)}
         >
-          {open ? t('fin.pr.hide') : t('fin.pr.seeThem')}
+          {open ? t('fin.pr.hide') : tp('fin.pr.seeThem', waits.waiting)}
         </button>
       </p>
       {open ? (

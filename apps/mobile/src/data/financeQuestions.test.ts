@@ -146,6 +146,36 @@ describe('the phone’s Finance questions', () => {
     expect(which?.answers[0]?.main).toBe(true);
   });
 
+  it('offers Private for one document only at the version To do showed, saying what it does to later invoices', () => {
+    const [which] = byKind(financeQuestionCards(input), 'which_business');
+    const item = input.items.find((i) => i.key === which?.key) as FinanceTodoItem;
+    const shown = item.dossier?.version;
+    expect(shown).toBeGreaterThan(0);
+    expect(which?.answers.find((a) => a.id === 'private')?.answer).toEqual({
+      kind: 'private',
+      dossierId: item.dossier?.id,
+      expectedVersion: shown,
+    });
+    expect(which?.notes).toEqual([t('finance.which.privateNote')]);
+    const cardOf = (dossier: object) =>
+      byKind(
+        financeQuestionCards({
+          ...input,
+          items: input.items.map((i) => (i.key === item.key ? ({ ...i, dossier } as FinanceTodoItem) : i)),
+        }),
+        'which_business',
+      )[0];
+    // A box that doesn't say the version: Private waits for the document's page on the web, which explains it.
+    const { version: _, ...unversioned } = item.dossier as NonNullable<FinanceTodoItem['dossier']>;
+    const older = cardOf(unversioned);
+    expect(older?.answers.map((a) => a.id)).not.toContain('private');
+    expect(older?.notes).toBeUndefined();
+    // A sale's Private marks no supplier: no note about later invoices.
+    const sale = cardOf({ ...item.dossier, kind: 'sales_invoice' });
+    expect(sale?.answers.map((a) => a.id)).toContain('private');
+    expect(sale?.notes).toBeUndefined();
+  });
+
   it('answers a group of documents with one business for all of them', () => {
     const [group] = byKind(financeQuestionCards(input), 'business_group');
     const first = group?.answers[0]?.answer;
@@ -190,10 +220,20 @@ describe('the phone’s Finance questions', () => {
         'supplier',
       )[0];
     const note = tp('finance.supplier.privateNote', 2);
-    // Private suggested: its button sends the invoices as shown, and the note says what it does now and later.
-    const suggested = cardWith({ suggested: 'private', suggestedFrom: 'known_supplier' });
-    expect(suggested?.answers[0]?.answer).toMatchObject({ body: { choice: 'private', dossiers } });
+    // Private the owner chose for it in another business: its button sends the invoices as shown, by Private's own
+    // name, and the note says what it does now and later.
+    const suggested = cardWith({ suggested: 'private', suggestedFrom: 'other_business' });
+    expect(suggested?.answers[0]).toMatchObject({
+      label: t('finance.supplier.c.private'),
+      main: true,
+      answer: { body: { choice: 'private', dossiers } },
+    });
     expect(suggested?.notes).toEqual([note]);
+    // Private only from Whombat's list of suppliers it knows is no advice: every choice alike, none the main one.
+    const guessed = cardWith({ suggested: 'private', suggestedFrom: 'known_supplier' });
+    expect(guessed?.answers.map((a) => a.id)).toContain('supplier:private');
+    expect(guessed?.answers.some((a) => a.main)).toBe(false);
+    expect(guessed?.notes).toEqual([note]);
     // Every choice at once: Private among them, with the note.
     const none = cardWith({ suggested: null, suggestedFrom: undefined });
     expect(none?.answers.map((a) => a.id)).toContain('supplier:private');
@@ -602,6 +642,26 @@ describe('the phone’s Finance questions', () => {
     expect(card?.remember).toBeUndefined();
   });
 
+  it('draws a group’s answer as the main button only when Whombat knows it, as a single payment’s', () => {
+    const group = input.paymentGroups?.[0] as FinancePaymentGroup;
+    const mainOf = (hint: Partial<FinancePaymentHint>) =>
+      byKind(
+        financeQuestionCards({ ...input, paymentGroups: [{ ...group, hint: { ...group.hint, ...hint } }] }),
+        'payment_group',
+      )[0]?.answers[0]?.main;
+    const last = group.hint.last as NonNullable<FinancePaymentHint['last']>;
+    const rule = (waits: FinancePaymentRuleWait) => ({
+      rule: { id: 'fbr_demo', answer: last.answer, accountName: last.accountName, waits },
+    });
+    // The party's last answer, and a rule that only came after the payment: advice.
+    expect(mainOf({})).toBe(true);
+    expect(mainOf(rule('earlier'))).toBe(true);
+    // A rule that held the payment back, Decide later, or an invoice that now asks: first, in the plain look.
+    expect(mainOf(rule('amount'))).toBe(false);
+    expect(mainOf({ last: { ...last, answer: { answer: 'decide_later' } } })).toBe(false);
+    expect(mainOf({ invoice: { name: 'Example Mobile', asksOn: input.today } })).toBe(false);
+  });
+
   it('shows no payment groups without them, and asks a grouped payment only in its group', () => {
     expect(byKind(financeQuestionCards({ ...input, paymentGroups: undefined }), 'payment_group')).toEqual([]);
     const group = input.paymentGroups?.[0] as FinancePaymentGroup;
@@ -774,9 +834,14 @@ describe('the phone’s Finance questions', () => {
     expect(order.answers.map((a) => a.id).slice(-2)).toEqual(['bank:own_transfer', 'bank:for_accountant']);
   });
 
-  it('reads in Dutch', () => {
+  it('reads in Dutch, with one name for Private', () => {
+    const nl = mobileTranslator('nl');
     const cards = financeQuestionCards({ ...input, locale: 'nl' });
-    expect(byKind(cards, 'which_business')[0]?.answers.find((a) => a.id === 'private')?.label).toBe('Privé');
+    const label = byKind(cards, 'which_business')[0]?.answers.find((a) => a.id === 'private')?.label;
+    expect(label).toBe(nl.t('finance.supplier.c.private'));
+    expect(label).toContain('niet voor een bedrijf');
+    expect(t('finance.which.private')).toBe(t('finance.supplier.c.private'));
+    expect(t('finance.which.private')).toContain('not for a business');
   });
 });
 

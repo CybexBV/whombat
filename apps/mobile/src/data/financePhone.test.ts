@@ -368,9 +368,16 @@ describe('To do’s number on the phone', () => {
 
 describe('what the owner’s rules booked, on the phone', () => {
   it('is a quiet line on a box that keeps rules, and nothing when they booked nothing', () => {
-    const line = ruleBookedWords({ count: 3, since: '2026-11-11' }, true, 'en');
-    expect(line).toContain('3');
-    expect(line).toContain(financeDay('2026-11-11', 'en'));
+    const words = ruleBookedWords({ count: 3, since: '2026-11-11' }, true, 'en');
+    expect(words?.line).toContain('3');
+    expect(words?.line).toContain(financeDay('2026-11-11', 'en'));
+    // Its link says “them” for three, “it” for one.
+    const { tp } = mobileTranslator('en');
+    expect(words?.link).toBe(tp('finance.pg.seeOnWeb', 3));
+    expect(ruleBookedWords({ count: 1, since: '2026-11-11' }, true, 'en')?.link).toBe(
+      tp('finance.pg.seeOnWeb', 1),
+    );
+    expect(tp('finance.pg.seeOnWeb', 1)).not.toBe(tp('finance.pg.seeOnWeb', 3));
     expect(ruleBookedWords({ count: 3, since: '2026-11-11' }, false, 'en')).toBeNull();
     expect(ruleBookedWords({ count: 0, since: '2026-11-11' }, true, 'en')).toBeNull();
     expect(ruleBookedWords(undefined, true, 'en')).toBeNull();

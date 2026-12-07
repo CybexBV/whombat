@@ -1244,6 +1244,8 @@ async function fill(
       dossierSummaries(db, burrowId, [...dossierIds], {
         receipts: readsFinanceReceipts(protocolMinor),
         beforeStart: readsFinanceRatesBeforeStart(protocolMinor),
+        // The version each row showed, which its Private sends back so a changed document refuses it.
+        version: readsFinanceDocumentGuesses(protocolMinor),
       }),
       guards && pageLineRows.length > 0
         ? computeBankLineNotes(db, burrowId, pageLineRows, {

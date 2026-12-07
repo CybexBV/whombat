@@ -205,16 +205,20 @@ export function FinanceQuestionsScreen({ navigation, route }: Props) {
         });
         return reply.sameSupplier ? sameSupplierCard(answer.dossierId, reply.sameSupplier, rawLocale) : null;
       }
-      case 'private':
-      case 'not_invoice': {
+      case 'private': {
+        // At the version the card showed: one that changed since is refused, and To do shows it as it is now.
         const reply = await act.mutateAsync({
           params: { dossierId: answer.dossierId },
-          body: { action: answer.kind, expectedVersion: await version(answer.dossierId) },
+          body: { action: 'private', expectedVersion: answer.expectedVersion },
         });
-        return answer.kind === 'private' && reply.sameSupplier
-          ? sameSupplierCard(answer.dossierId, reply.sameSupplier, rawLocale)
-          : null;
+        return reply.sameSupplier ? sameSupplierCard(answer.dossierId, reply.sameSupplier, rawLocale) : null;
       }
+      case 'not_invoice':
+        await act.mutateAsync({
+          params: { dossierId: answer.dossierId },
+          body: { action: 'not_invoice', expectedVersion: await version(answer.dossierId) },
+        });
+        return null;
       case 'group': {
         const reply = await group.mutateAsync({ body: answer.body });
         showNotice(tp('finance.q.answered', reply.done));
