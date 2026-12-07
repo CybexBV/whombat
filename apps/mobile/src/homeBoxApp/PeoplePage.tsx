@@ -1,10 +1,12 @@
 /**
- * People on a Home box, on the phone (docs/decisions/home.md): who may come into the home and how. You first (your name,
- * your ways in, Leave unless you're the owner), then everyone on it (the owner sees how each gets in, by kind and date,
- * and may make someone admin or member, remove a way in or a person, never the owner), the joins waiting for the
- * owner's yes (with the code the joiner reads out) and the owner's invites (make one for a person and a kind, for 1 to
- * 14 days, shown once to share; cancel one). What the person sees follows their role on the Home box. Words are the
- * shared `homeBoxAppWords`; every change goes into the person's own sealed session.
+ * People on a Home box, on the phone (docs/decisions/home.md, the Home box mock's phone People): who may come into the
+ * home and how. The 34 title and its lead, then Waiting to join (only while someone waits: the code to check, “Yes, as
+ * member” filling the line, “Yes, as admin” and “No” sharing the next), You (your face, name and role, your ways in, each
+ * a Whombat saying what it does; the owner unfolds a Whombat's four jobs as switches under it), Everyone on the home
+ * (the owner sees each person's ways in by kind and date only, with a role select and Remove; others see names and
+ * roles) and the owner's Invites (each open one with Cancel invite, then Make an invite). A member ends with Leave this
+ * home, which asks first. What the person sees follows their role on the Home box. Words are the shared
+ * `homeBoxAppWords`; every change goes into the person's own sealed session.
  */
 import { homeSince } from '@whombat/client/home-box';
 import {
@@ -32,25 +34,43 @@ import {
   useHomePeopleChanges,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useState } from 'react';
-import { Share, View } from 'react-native';
+import { Share, Switch, View } from 'react-native';
 import { useI18n, useMobileT } from '../i18n';
-import { Card, ErrorLine, Field, Note } from '../managed/ui';
+import { ErrorLine, Field } from '../managed/ui';
 import { useAppNavigation } from '../navigation/hooks';
 import { SettingsPage } from '../settings/SettingsPages';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { copyToClipboard } from '../ui/clipboard';
-import { Button, SectionLabel } from '../ui/primitives';
-import { RadioCards } from '../ui/radioCards';
-import { Sheet } from '../ui/sheet';
+import { Copy, LinkIcon, Plus } from '../ui/icons';
+import { Button } from '../ui/primitives';
+import { Sheet, SheetScrollView } from '../ui/sheet';
+import { switchColors } from '../ui/switchColors';
 import { HomeConnectionLine } from './ConnectionLine';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
+import {
+  Choices,
+  Face,
+  FieldLabel,
+  foldIcon,
+  Label,
+  PlainButton,
+  RowCard,
+  RowWords,
+  Section,
+  SelectField,
+  ThisOneChip,
+  TwoPart,
+  WayTile,
+} from './parts';
 
 type Ask =
   | { kind: 'leave' }
   | { kind: 'removePerson'; person: string; name: string }
   /** `person` null: one of your own ways in. */
   | { kind: 'removeWay'; person: string | null; way: string; name: string; last: boolean };
+
+type Jobs = ReturnType<typeof useHomePeopleChanges>['jobs'];
 
 /** People, inside a Home box's scope. */
 export function HomeBoxPeoplePage({ back }: { back?: string }) {
@@ -59,14 +79,18 @@ export function HomeBoxPeoplePage({ back }: { back?: string }) {
   const w = homeBoxAppWords(rawLocale).people;
   if (!here) return null;
   return (
-    <SettingsPage title={w.title} back={back ?? here.name}>
+    <SettingsPage
+      title={w.title}
+      titleSize={34}
+      lead={fillWords(w.lead, { home: here.name })}
+      back={back ?? here.name}
+    >
       <People here={here} />
     </SettingsPage>
   );
 }
 
 function People({ here }: { here: HomeBoxHere }) {
-  const theme = useTheme();
   const { rawLocale } = useI18n();
   const words = homeBoxAppWords(rawLocale);
   const w = words.people;
@@ -91,6 +115,12 @@ function People({ here }: { here: HomeBoxHere }) {
   const waiting = decide && joins.data ? joinsView(joins.data.joins, o) : [];
   const open = decide && invites.data ? invitesView(invites.data.invites, o) : [];
   const home = here.name;
+  const setJobs = (way: string, jobs: WayRowView['jobs'], job: string, on: boolean) => {
+    if (!jobs) return;
+    setError(null);
+    const next = jobs.filter((j) => (j.job === job ? on : j.on)).map((j) => j.job);
+    theirs.jobs.mutate({ way, jobs: next as never }, { onError: failed });
+  };
 
   const confirm = () => {
     if (!ask) return;
@@ -119,7 +149,7 @@ function People({ here }: { here: HomeBoxHere }) {
     return (
       <>
         <HomeConnectionLine here={here} />
-        <Card>
+        <RowCard>
           <View style={{ padding: 16, gap: 12 }}>
             <ErrorLine text={w.loadError} />
             <Button
@@ -131,72 +161,18 @@ function People({ here }: { here: HomeBoxHere }) {
               }}
             />
           </View>
-        </Card>
+        </RowCard>
       </>
     );
 
   return (
-    <>
-      <Text size={14} lh={1.45} color={theme.colors.ink2} style={{ paddingHorizontal: 6, marginTop: -8 }}>
-        {fillWords(w.lead, { home })}
-      </Text>
+    <View style={{ gap: 22 }}>
       <HomeConnectionLine here={here} />
       <ErrorLine text={error} />
 
-      {you ? (
-        <YouCard
-          you={you}
-          home={home}
-          renaming={mine.rename}
-          onRemoveWay={(way) =>
-            setAsk({
-              kind: 'removeWay',
-              person: null,
-              way: way.way,
-              name: you.name,
-              last: you.ways.length === 1,
-            })
-          }
-          onLeave={() => setAsk({ kind: 'leave' })}
-          onFailed={failed}
-        />
-      ) : null}
-
-      {everyone.length > 0 ? (
-        <View style={{ gap: 6 }}>
-          <SectionLabel>{fillWords(w.everyone, { home }).toUpperCase()}</SectionLabel>
-          <Card>
-            {everyone.map((p, i) => (
-              <PersonRow
-                key={p.person}
-                person={p}
-                first={i === 0}
-                onRole={(next) => {
-                  setError(null);
-                  theirs.role.mutate({ person: p.person, role: next }, { onError: failed });
-                }}
-                onRemove={() => setAsk({ kind: 'removePerson', person: p.person, name: p.name })}
-                onRemoveWay={(way) =>
-                  setAsk({
-                    kind: 'removeWay',
-                    person: p.person,
-                    way: way.way,
-                    name: p.name,
-                    last: (p.ways?.length ?? 0) === 1,
-                  })
-                }
-              />
-            ))}
-          </Card>
-          {decide ? null : <Note text={w.othersHidden} />}
-        </View>
-      ) : null}
-
       {waiting.length > 0 ? (
-        <View style={{ gap: 6 }}>
-          <SectionLabel>{w.waiting.toUpperCase()}</SectionLabel>
-          <Note text={w.checkCode} />
-          <Card>
+        <Section label={w.waiting} hint={w.checkCode}>
+          <RowCard>
             {waiting.map((j, i) => (
               <JoinRow
                 key={j.join}
@@ -213,23 +189,67 @@ function People({ here }: { here: HomeBoxHere }) {
                 }}
               />
             ))}
-          </Card>
-        </View>
+          </RowCard>
+        </Section>
+      ) : null}
+
+      {you ? (
+        <YouCard
+          you={you}
+          home={home}
+          decide={decide}
+          renaming={mine.rename}
+          jobs={theirs.jobs}
+          onJob={setJobs}
+          onRemoveWay={(way) =>
+            setAsk({
+              kind: 'removeWay',
+              person: null,
+              way: way.way,
+              name: you.name,
+              last: you.ways.length === 1,
+            })
+          }
+          onFailed={failed}
+        />
+      ) : null}
+
+      {everyone.length > 0 ? (
+        <Section label={fillWords(w.everyone, { home })} {...(decide ? {} : { hint: w.othersHidden })}>
+          <RowCard>
+            {everyone.map((p, i) => (
+              <PersonRow
+                key={p.person}
+                person={p}
+                first={i === 0}
+                decide={decide}
+                jobs={theirs.jobs}
+                onJob={setJobs}
+                onRole={(next) => {
+                  setError(null);
+                  theirs.role.mutate({ person: p.person, role: next }, { onError: failed });
+                }}
+                onRemove={() => setAsk({ kind: 'removePerson', person: p.person, name: p.name })}
+                onRemoveWay={(way) =>
+                  setAsk({
+                    kind: 'removeWay',
+                    person: p.person,
+                    way: way.way,
+                    name: p.name,
+                    last: (p.ways?.length ?? 0) === 1,
+                  })
+                }
+              />
+            ))}
+          </RowCard>
+        </Section>
       ) : null}
 
       {decide ? (
-        <View style={{ gap: 6 }}>
-          <SectionLabel>{w.invites.toUpperCase()}</SectionLabel>
-          <Note text={fillWords(w.invitesLead, { home })} />
-          <Card>
-            {open.length === 0 ? (
-              <View style={{ padding: 16 }}>
-                <Text size={14} color={theme.colors.mut}>
-                  {w.noInvites}
-                </Text>
-              </View>
-            ) : (
-              open.map((inv, i) => (
+        <Section label={w.invites} hint={fillWords(w.invitesLead, { home })}>
+          {open.length > 0 ? (
+            <RowCard>
+              {open.map((inv, i) => (
                 <InviteRow
                   key={inv.invite}
                   invite={inv}
@@ -239,10 +259,20 @@ function People({ here }: { here: HomeBoxHere }) {
                     inviting.cancel.mutate({ invite: inv.invite }, { onError: failed });
                   }}
                 />
-              ))
-            )}
-          </Card>
-          <Button label={w.make} variant="secondary" onPress={() => setMaking(true)} />
+              ))}
+            </RowCard>
+          ) : (
+            <EmptyCard text={w.noInvites} />
+          )}
+          <View style={{ flexDirection: 'row' }}>
+            <PlainButton label={w.make} icon={Plus} onPress={() => setMaking(true)} />
+          </View>
+        </Section>
+      ) : null}
+
+      {you?.canLeave ? (
+        <View style={{ flexDirection: 'row' }}>
+          <PlainButton label={w.leave} danger onPress={() => setAsk({ kind: 'leave' })} />
         </View>
       ) : null}
 
@@ -261,28 +291,54 @@ function People({ here }: { here: HomeBoxHere }) {
         <InviteSheet
           visible={making}
           here={here}
-          people={people.data.people}
+          people={people.data}
           make={inviting.make}
           onClose={() => setMaking(false)}
         />
       ) : null}
-    </>
+    </View>
   );
+}
+
+function EmptyCard({ text }: { text: string }) {
+  const theme = useTheme();
+  return (
+    <RowCard>
+      <Text size={14} color={theme.colors.mut} style={{ paddingVertical: 16, paddingHorizontal: 18 }}>
+        {text}
+      </Text>
+    </RowCard>
+  );
+}
+
+/** A row in a card: 14 × 16 inside, a hairline above all but the first. */
+function rowStyle(theme: ReturnType<typeof useTheme>, first: boolean) {
+  return {
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 10,
+    borderTopWidth: first ? 0 : 1,
+    borderTopColor: theme.colors.line,
+  } as const;
 }
 
 function YouCard({
   you,
   home,
+  decide,
   renaming,
+  jobs,
+  onJob,
   onRemoveWay,
-  onLeave,
   onFailed,
 }: {
   you: ReturnType<typeof youView>;
   home: string;
+  decide: boolean;
   renaming: ReturnType<typeof useHomeMeChanges>['rename'];
+  jobs: Jobs;
+  onJob: (way: string, jobs: WayRowView['jobs'], job: string, on: boolean) => void;
   onRemoveWay: (way: WayRowView) => void;
-  onLeave: () => void;
   onFailed: (e: unknown) => void;
 }) {
   const theme = useTheme();
@@ -291,21 +347,19 @@ function YouCard({
   const [name, setName] = useState<string | null>(null);
   const typed = name?.trim() ?? '';
   return (
-    <View style={{ gap: 6 }}>
-      <SectionLabel>{w.you.toUpperCase()}</SectionLabel>
-      <Card>
-        <View style={{ padding: 16, gap: 10 }}>
+    <Section label={w.you}>
+      <RowCard>
+        <View style={rowStyle(theme, true)}>
           {name === null ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text size={16} weight={600}>
-                  {you.name}
-                </Text>
-                <Text size={13} lh={1.4} color={theme.colors.mut}>
-                  {`${you.roleLabel} · ${you.roleLine}`}
-                </Text>
-              </View>
-              <Button label={w.rename} variant="secondary" onPress={() => setName(you.name)} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              <Face name={you.name} />
+              <RowWords title={you.name} meta={`${you.roleLabel} · ${you.roleLine}`} />
+              <PlainButton
+                label={w.rename}
+                grow={false}
+                onPress={() => setName(you.name)}
+                accessibilityLabel={fillWords(w.renameTitle, { home })}
+              />
             </View>
           ) : (
             <View style={{ gap: 10 }}>
@@ -317,85 +371,157 @@ function YouCard({
                 autoFocus
                 autoCapitalize="words"
               />
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    label={w.save}
-                    disabled={typed.length === 0 || typed === you.name}
-                    busy={renaming.isPending}
-                    onPress={() =>
-                      renaming.mutate({ name: typed }, { onSuccess: () => setName(null), onError: onFailed })
-                    }
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Button label={w.cancel} variant="secondary" onPress={() => setName(null)} />
-                </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <PlainButton
+                  label={w.save}
+                  filled
+                  disabled={typed.length === 0 || typed === you.name || renaming.isPending}
+                  onPress={() =>
+                    renaming.mutate({ name: typed }, { onSuccess: () => setName(null), onError: onFailed })
+                  }
+                />
+                <PlainButton label={w.cancel} onPress={() => setName(null)} />
               </View>
             </View>
           )}
         </View>
-        <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
-          <Text size={12} mono color={theme.colors.mut}>
-            {w.yourWays.toUpperCase()}
-          </Text>
+        <View
+          style={{
+            paddingTop: 14,
+            paddingHorizontal: 16,
+            paddingBottom: 2,
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.line,
+          }}
+        >
+          <Label>{w.yourWays}</Label>
         </View>
-        {you.ways.map((way) => (
-          <WayRow key={way.way} way={way} onRemove={() => onRemoveWay(way)} />
-        ))}
-        {you.canLeave ? (
-          <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: theme.colors.line }}>
-            <Button label={w.leave} variant="secondary" onPress={onLeave} />
-          </View>
-        ) : null}
-      </Card>
-    </View>
+        <View style={{ paddingTop: 2, paddingHorizontal: 16, paddingBottom: 6 }}>
+          {you.ways.map((way, i) => (
+            <WayRow
+              key={way.way}
+              way={way}
+              first={i === 0}
+              decide={decide}
+              jobs={jobs}
+              onJob={onJob}
+              onRemove={() => onRemoveWay(way)}
+            />
+          ))}
+        </View>
+      </RowCard>
+    </Section>
   );
 }
 
-/** A way in: its kind (and its name, for your own), since when and when last seen, a Whombat's jobs, Remove. */
-function WayRow({ way, onRemove }: { way: WayRowView; onRemove?: () => void }) {
+/**
+ * A way in: its tile, its name (another person's: its kind), its kind and dates, what a Whombat does, the way in use now
+ * marked THIS ONE. Under the words, for the owner a Whombat's What it may do, and Remove except on the way in use now.
+ */
+function WayRow({
+  way,
+  first,
+  decide,
+  jobs,
+  onJob,
+  onRemove,
+}: {
+  way: WayRowView;
+  first: boolean;
+  decide: boolean;
+  jobs: Jobs;
+  onJob: (way: string, jobs: WayRowView['jobs'], job: string, on: boolean) => void;
+  onRemove?: () => void;
+}) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const w = homeBoxAppWords(rawLocale).people;
-  const title = way.name ? `${way.name} · ${way.kindLabel}` : way.kindLabel;
+  const [unfolded, setUnfolded] = useState(false);
+  const mayChange = decide && way.jobs !== null;
+  const mayRemove = way.removable && onRemove !== undefined;
+  // While a change is on its way, its switches show what was asked.
+  const asked = jobs.isPending && jobs.variables?.way === way.way ? (jobs.variables.jobs as string[]) : null;
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        minHeight: 56,
-        paddingVertical: 10,
-        paddingHorizontal: 16,
-        borderTopWidth: 1,
-        borderTopColor: theme.colors.line,
-      }}
-    >
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text size={14.5} weight={500}>
-          {title}
-        </Text>
-        <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-          {way.line}
-        </Text>
-        {way.jobsLine ? (
-          <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-            {way.jobsLine}
-          </Text>
-        ) : null}
-      </View>
-      {way.thisOne ? (
-        <Text size={12.5} weight={600} color={theme.colors.ink2}>
-          {w.thisOne}
-        </Text>
-      ) : way.removable && onRemove ? (
-        <Button
-          label={w.remove}
-          variant="quiet"
-          onPress={onRemove}
-          accessibilityLabel={`${w.removeWay}: ${title}`}
+    <View style={{ paddingVertical: 10, borderTopWidth: first ? 0 : 1, borderTopColor: theme.colors.line }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+        <WayTile kind={way.kind} />
+        <RowWords
+          title={way.title}
+          meta={way.meta}
+          extra={way.jobsLine}
+          beside={way.thisOne ? <ThisOneChip>{w.thisOne}</ThisOneChip> : null}
         />
+      </View>
+      {mayChange || mayRemove ? (
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, marginLeft: 44 }}>
+          {mayChange ? (
+            <PlainButton
+              label={w.jobs}
+              after={foldIcon(unfolded)}
+              expanded={unfolded}
+              onPress={() => setUnfolded((v) => !v)}
+              accessibilityLabel={`${w.jobs}: ${way.title}`}
+            />
+          ) : null}
+          {mayRemove ? (
+            <PlainButton
+              label={w.remove}
+              onPress={onRemove}
+              accessibilityLabel={`${w.removeWay}: ${way.title}`}
+            />
+          ) : null}
+        </View>
+      ) : null}
+      {mayChange && unfolded && way.jobs ? (
+        <View
+          accessibilityLabel={w.jobs}
+          style={{
+            marginTop: 10,
+            marginLeft: 44,
+            paddingVertical: 6,
+            paddingHorizontal: 16,
+            borderRadius: theme.radii.buttonLarge,
+            backgroundColor: theme.colors.sf2,
+          }}
+        >
+          <View style={{ paddingTop: 8, paddingBottom: 2 }}>
+            <Label>{w.jobs}</Label>
+          </View>
+          {way.jobs.map((job, i) => {
+            const on = asked ? asked.includes(job.job) : job.on;
+            return (
+              <View
+                key={job.job}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingVertical: 10,
+                  borderTopWidth: i === 0 ? 0 : 1,
+                  borderTopColor: theme.colors.line,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                  <Text size={14} weight={600}>
+                    {job.label}
+                  </Text>
+                  <Text size={13} lh={1.4} color={theme.colors.mut}>
+                    {job.line}
+                  </Text>
+                </View>
+                <Switch
+                  value={on}
+                  disabled={jobs.isPending}
+                  onValueChange={(next) => onJob(way.way, way.jobs, job.job, next)}
+                  accessibilityRole="switch"
+                  accessibilityLabel={`${job.label}: ${way.title}`}
+                  accessibilityHint={job.line}
+                  {...switchColors(theme, on)}
+                />
+              </View>
+            );
+          })}
+        </View>
       ) : null}
     </View>
   );
@@ -404,12 +530,18 @@ function WayRow({ way, onRemove }: { way: WayRowView; onRemove?: () => void }) {
 function PersonRow({
   person,
   first,
+  decide,
+  jobs,
+  onJob,
   onRole,
   onRemove,
   onRemoveWay,
 }: {
   person: PersonView;
   first: boolean;
+  decide: boolean;
+  jobs: Jobs;
+  onJob: (way: string, jobs: WayRowView['jobs'], job: string, on: boolean) => void;
   onRole: (role: 'admin' | 'member') => void;
   onRemove: () => void;
   onRemoveWay: (way: WayRowView) => void;
@@ -418,50 +550,63 @@ function PersonRow({
   const { rawLocale } = useI18n();
   const words = homeBoxAppWords(rawLocale);
   const w = words.people;
-  const otherRole = person.otherRole;
+  const [choosing, setChoosing] = useState(false);
+  const roles = (['member', 'admin'] as const).map((r) => ({ value: r, label: words.roles[r] }));
+  const roleLabel = `${w.role}, ${person.name}`;
   return (
     <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: theme.colors.line }}>
-      <View style={{ paddingVertical: 12, paddingHorizontal: 16, gap: 10 }}>
-        <View style={{ gap: 2 }}>
-          <Text size={15} weight={600}>
-            {person.isYou ? `${person.name} · ${w.you}` : person.name}
-          </Text>
-          <Text size={13} color={theme.colors.mut}>
-            {person.roleLabel}
-          </Text>
+      <View style={rowStyle(theme, true)}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Face name={person.name} />
+          <RowWords title={person.name} meta={person.line} />
         </View>
         {person.canChangeRole || person.canRemove ? (
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            {person.canChangeRole && otherRole ? (
-              <View style={{ flex: 1 }}>
-                <Button
-                  label={otherRole === 'admin' ? w.makeAdmin : w.makeMember}
-                  variant="secondary"
-                  onPress={() => onRole(otherRole)}
-                  accessibilityLabel={`${otherRole === 'admin' ? w.makeAdmin : w.makeMember}: ${person.name}`}
-                />
-              </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {person.canChangeRole && person.role !== 'owner' ? (
+              <SelectField
+                value={person.roleLabel}
+                label={roleLabel}
+                open={choosing}
+                onPress={() => setChoosing((v) => !v)}
+              />
             ) : null}
             {person.canRemove ? (
-              <View style={{ flex: 1 }}>
-                <Button
-                  label={w.remove}
-                  variant="secondary"
-                  onPress={onRemove}
-                  accessibilityLabel={fillWords(w.removePerson, { name: person.name })}
-                />
-              </View>
+              <PlainButton
+                label={w.remove}
+                onPress={onRemove}
+                accessibilityLabel={fillWords(w.removePerson, { name: person.name })}
+              />
             ) : null}
           </View>
         ) : null}
+        {choosing && person.role !== 'owner' ? (
+          <Choices
+            label={roleLabel}
+            options={roles}
+            value={person.role}
+            onChange={(next) => {
+              setChoosing(false);
+              if (next !== person.role) onRole(next);
+            }}
+          />
+        ) : null}
       </View>
-      {person.ways?.map((way) => (
-        <WayRow
-          key={way.way}
-          way={way}
-          {...(person.canRemove || person.isYou ? { onRemove: () => onRemoveWay(way) } : {})}
-        />
-      ))}
+      {/* Your own ways in are under You. */}
+      {!person.isYou && person.ways && person.ways.length > 0 ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
+          {person.ways.map((way, i) => (
+            <WayRow
+              key={way.way}
+              way={way}
+              first={i === 0}
+              decide={decide}
+              jobs={jobs}
+              onJob={onJob}
+              {...(person.canRemove ? { onRemove: () => onRemoveWay(way) } : {})}
+            />
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -483,50 +628,62 @@ function JoinRow({
   const { rawLocale } = useI18n();
   const w = homeBoxAppWords(rawLocale).people;
   return (
-    <View
-      style={{
-        padding: 16,
-        gap: 10,
-        borderTopWidth: first ? 0 : 1,
-        borderTopColor: theme.colors.line,
-      }}
-    >
-      <View style={{ gap: 2 }}>
-        <Text size={15} weight={600}>
-          {join.name}
-        </Text>
-        <Text size={13} color={theme.colors.mut}>
-          {join.brings ? `${join.line} · ${join.brings}` : join.line}
-        </Text>
-        <Text size={14} mono weight={600} style={{ marginTop: 4 }}>
-          {join.code}
-        </Text>
+    <View style={rowStyle(theme, first)}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Face name={join.name} />
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Text size={15} weight={600}>
+            {join.name}
+          </Text>
+          <Text size={13.5} lh={1.4} color={theme.colors.mut}>
+            {join.line}
+          </Text>
+          <View
+            accessible
+            accessibilityLabel={join.code}
+            style={{
+              alignSelf: 'flex-start',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              marginTop: 3,
+              paddingVertical: 5,
+              paddingHorizontal: 10,
+              borderRadius: theme.radii.small,
+              backgroundColor: theme.colors.sf2,
+            }}
+          >
+            <Text size={12} color={theme.colors.mut}>
+              {join.codeLabel}
+            </Text>
+            <Text size={14} weight={500} mono tracking={0.08} selectable>
+              {join.fingerprint}
+            </Text>
+          </View>
+        </View>
       </View>
-      <Button
-        label={w.approveMember}
-        disabled={busy}
-        onPress={() => onApprove('member')}
-        accessibilityLabel={`${w.approveMember}: ${join.name}`}
-      />
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Button
-            label={w.approveAdmin}
-            variant="secondary"
-            disabled={busy}
-            onPress={() => onApprove('admin')}
-            accessibilityLabel={`${w.approveAdmin}: ${join.name}`}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            label={w.refuse}
-            variant="secondary"
-            disabled={busy}
-            onPress={onRefuse}
-            accessibilityLabel={`${w.refuse}: ${join.name}`}
-          />
-        </View>
+      <View style={{ flexDirection: 'row' }}>
+        <PlainButton
+          label={w.approveMember}
+          filled
+          disabled={busy}
+          onPress={() => onApprove('member')}
+          accessibilityLabel={`${w.approveMember}: ${join.name}`}
+        />
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <PlainButton
+          label={w.approveAdmin}
+          disabled={busy}
+          onPress={() => onApprove('admin')}
+          accessibilityLabel={`${w.approveAdmin}: ${join.name}`}
+        />
+        <PlainButton
+          label={w.refuse}
+          disabled={busy}
+          onPress={onRefuse}
+          accessibilityLabel={`${w.refuse}: ${join.name}`}
+        />
       </View>
     </View>
   );
@@ -545,27 +702,18 @@ function InviteRow({
   const { rawLocale } = useI18n();
   const w = homeBoxAppWords(rawLocale).people;
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        minHeight: 56,
-        paddingVertical: 10,
-        paddingHorizontal: 16,
-        borderTopWidth: first ? 0 : 1,
-        borderTopColor: theme.colors.line,
-      }}
-    >
-      <Text size={14} lh={1.4} style={{ flex: 1 }}>
-        {invite.line}
-      </Text>
-      <Button
-        label={w.cancelInvite}
-        variant="quiet"
-        onPress={onCancel}
-        accessibilityLabel={`${w.cancelInvite}: ${invite.line}`}
-      />
+    <View style={rowStyle(theme, first)}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <WayTile icon={LinkIcon} />
+        <RowWords title={invite.title} meta={invite.meta} />
+      </View>
+      <View style={{ flexDirection: 'row' }}>
+        <PlainButton
+          label={w.cancelInvite}
+          onPress={onCancel}
+          accessibilityLabel={`${w.cancelInvite}: ${invite.line}`}
+        />
+      </View>
     </View>
   );
 }
@@ -620,7 +768,10 @@ function ConfirmSheet({
   );
 }
 
-/** Make an invite: for whom, to add what, for how long; then the link, shown once, to share or copy. */
+/**
+ * Make an invite: For (everyone on the Home box, the owner as “… (you)”), To add (the two-part switch) and Lasts (1 to
+ * 14 days, a week unless changed); then the link, shown once and whole, to copy or share.
+ */
 function InviteSheet({
   visible,
   here,
@@ -630,7 +781,7 @@ function InviteSheet({
 }: {
   visible: boolean;
   here: HomeBoxHere;
-  people: Parameters<typeof inviteChoices>[0];
+  people: NonNullable<ReturnType<typeof useHomePeople>['data']>;
   make: ReturnType<typeof useHomeInviteChanges>['make'];
   onClose: () => void;
 }) {
@@ -638,20 +789,26 @@ function InviteSheet({
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const w = homeBoxAppWords(rawLocale).people;
-  const choices = inviteChoices(people, { locale: rawLocale });
-  const [person, setPerson] = useState<string>(choices.people[0]?.person ?? '');
+  const choices = inviteChoices(people.people, { locale: rawLocale, you: people.you });
+  const [person, setPerson] = useState<string>(choices.defaultPerson ?? '');
   const [kind, setKind] = useState<'whombat' | 'app'>('app');
   const [days, setDays] = useState(choices.defaultDays);
+  const [unfolded, setUnfolded] = useState<'for' | 'days' | null>(null);
   const [made, setMade] = useState<{ name: string; link: string; line: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const defaultPerson = choices.defaultPerson ?? '';
   useEffect(() => {
     if (!visible) return;
     setMade(null);
     setError(null);
+    setUnfolded(null);
     setKind('app');
     setDays(choices.defaultDays);
-  }, [visible, choices.defaultDays]);
+    setPerson((cur) => cur || defaultPerson);
+  }, [visible, choices.defaultDays, defaultPerson]);
   const title = made ? fillWords(w.madeTitle, { name: made.name }) : w.makeTitle;
+  const personName = choices.people.find((p) => p.person === person)?.name ?? '';
+  const daysLabel = choices.days.find((d) => d.days === days)?.label ?? '';
   const submit = () => {
     if (!person || make.isPending) return;
     setError(null);
@@ -672,56 +829,122 @@ function InviteSheet({
     );
   };
   return (
-    <Sheet visible={visible} onClose={onClose} label={title} title={title}>
-      {made ? (
-        <View style={{ gap: 12, paddingHorizontal: 16, paddingBottom: 12 }}>
-          <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
-            {made.line}
-          </Text>
-          <Text size={13} mono lh={1.45} selectable>
-            {made.link}
-          </Text>
-          <Button
-            label={t('homeBoxApp.share')}
-            size="lg"
-            onPress={() => void Share.share({ message: made.link, url: made.link })}
-          />
-          <Button
-            label={w.copy}
-            variant="secondary"
-            size="lg"
-            onPress={() => void copyToClipboard(made.link, w.copied, rawLocale)}
-          />
-          <Button label={w.done} variant="quiet" onPress={onClose} />
-        </View>
-      ) : (
-        <View style={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
-          <Text size={14} lh={1.45} color={theme.colors.ink2}>
-            {fillWords(w.invitesLead, { home: here.name })}
-          </Text>
-          <RadioCards
-            label={w.makeFor}
-            options={choices.people.map((p) => ({ value: p.person, title: p.name }))}
-            value={person}
-            onChange={setPerson}
-          />
-          <RadioCards
-            label={w.makeKind}
-            options={choices.kinds.map((k) => ({ value: k.kind, title: k.label }))}
-            value={kind}
-            onChange={setKind}
-          />
-          <RadioCards
-            label={w.makeDays}
-            options={choices.days.map((d) => ({ value: d.days, title: d.label }))}
-            value={days}
-            onChange={setDays}
-          />
-          <ErrorLine text={error} />
-          <Button label={w.makeSubmit} size="lg" busy={make.isPending} disabled={!person} onPress={submit} />
-          <Button label={w.cancel} variant="quiet" onPress={onClose} />
-        </View>
-      )}
+    <Sheet visible={visible} onClose={onClose} label={title}>
+      <SheetScrollView>
+        <Text
+          size={21}
+          weight={700}
+          tracking={-0.01}
+          accessibilityRole="header"
+          style={{ paddingHorizontal: 16, paddingBottom: 6 }}
+        >
+          {title}
+        </Text>
+        {made ? (
+          <View style={{ gap: 12, paddingHorizontal: 16, paddingBottom: 12 }}>
+            <Text size={14.5} lh={1.55} color={theme.colors.ink2}>
+              {made.line}
+            </Text>
+            <View
+              style={{
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                borderWidth: 1,
+                borderColor: theme.colors.line2,
+                borderRadius: theme.radii.button,
+                backgroundColor: theme.colors.bg,
+              }}
+            >
+              <Text size={13} mono lh={1.5} color={theme.colors.ink2} selectable>
+                {made.link}
+              </Text>
+            </View>
+            <Button
+              label={w.copy}
+              icon={Copy}
+              size="lg"
+              onPress={() => void copyToClipboard(made.link, w.copied, rawLocale)}
+            />
+            <Button
+              label={t('homeBoxApp.share')}
+              variant="secondary"
+              size="lg"
+              onPress={() => void Share.share({ message: made.link, url: made.link })}
+            />
+            <Button label={w.done} variant="quiet" onPress={onClose} />
+          </View>
+        ) : (
+          <View style={{ gap: 16, paddingHorizontal: 16, paddingBottom: 12 }}>
+            <Text size={14.5} lh={1.55} color={theme.colors.ink2}>
+              {fillWords(w.makeLead, { home: here.name })}
+            </Text>
+            <View style={{ gap: 6 }}>
+              <FieldLabel>{w.makeFor}</FieldLabel>
+              <View style={{ flexDirection: 'row' }}>
+                <SelectField
+                  value={personName}
+                  label={w.makeFor}
+                  open={unfolded === 'for'}
+                  surface={theme.colors.bg}
+                  onPress={() => setUnfolded((v) => (v === 'for' ? null : 'for'))}
+                />
+              </View>
+              {unfolded === 'for' ? (
+                <Choices
+                  label={w.makeFor}
+                  options={choices.people.map((p) => ({ value: p.person, label: p.name }))}
+                  value={person}
+                  onChange={(next) => {
+                    setPerson(next);
+                    setUnfolded(null);
+                  }}
+                />
+              ) : null}
+            </View>
+            <View style={{ gap: 6 }}>
+              <FieldLabel>{w.makeKind}</FieldLabel>
+              <TwoPart
+                label={w.makeKind}
+                options={choices.kinds.map((k) => ({ value: k.kind, label: k.label }))}
+                value={kind}
+                onChange={setKind}
+              />
+            </View>
+            <View style={{ gap: 6 }}>
+              <FieldLabel>{w.makeDays}</FieldLabel>
+              <View style={{ flexDirection: 'row' }}>
+                <SelectField
+                  value={daysLabel}
+                  label={w.makeDays}
+                  open={unfolded === 'days'}
+                  surface={theme.colors.bg}
+                  onPress={() => setUnfolded((v) => (v === 'days' ? null : 'days'))}
+                />
+              </View>
+              {unfolded === 'days' ? (
+                <Choices
+                  label={w.makeDays}
+                  options={choices.days.map((d) => ({ value: d.days, label: d.label }))}
+                  value={days}
+                  onChange={(next) => {
+                    setDays(next);
+                    setUnfolded(null);
+                  }}
+                />
+              ) : null}
+            </View>
+            <ErrorLine text={error} />
+            <Button
+              label={w.makeSubmit}
+              size="lg"
+              busy={make.isPending}
+              disabled={!person}
+              onPress={submit}
+            />
+            <Button label={w.cancel} variant="quiet" onPress={onClose} />
+          </View>
+        )}
+      </SheetScrollView>
     </Sheet>
   );
 }

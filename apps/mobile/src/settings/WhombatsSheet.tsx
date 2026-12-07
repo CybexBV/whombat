@@ -3,8 +3,10 @@
  * Whombat button in a tab's top row and from Settings. Under YOUR WHOMBATS: All Whombats first (Chat and Inbox of every
  * Whombat in the app's own tabs) with what waits on all of them, then each Whombat with its letter mark, where it
  * stands and what waits there, the open one ticked; then the person's Whombat Home boxes, each once with a house
- * (docs/decisions/home.md); then Add a box (a Whombat or a Whombat Home) and Manage your Whombats. Rows run edge to edge
- * between hairlines, 44dp at least. While All Whombats is on its pool says each Whombat's state and count; otherwise the
+ * (docs/decisions/home.md) under YOUR HOMES; then Add a box (a Whombat or a Whombat Home) and Manage your Whombats, as the
+ * Home box mock's phone sheet draws them. Rows run edge to edge between hairlines, 60dp with 36dp marks, on the raised
+ * surface. While a Home box is open, the Whombat that carries it isn't ticked and says its state, never “This
+ * Whombat”. While All Whombats is on its pool says each Whombat's state and count; otherwise the
  * directory's words do, the open Whombat's Inbox and the phone's shade count what waits (no session is opened just for
  * a count). Each mark wears its agent's small head, as the phone last saw that agent, so the person sees whose it is.
  */
@@ -24,6 +26,7 @@ import { useIsOwner } from '../data/role';
 import { AddBoxChoice } from '../homeBoxApp/AddBoxChoice';
 import { useHomeDevice } from '../homeBoxApp/device';
 import { useHomeBoxes } from '../homeBoxApp/entries';
+import { useHomeBoxScope } from '../homeBoxApp/here';
 import { HomeBoxSwitchRows } from '../homeBoxApp/SwitchRows';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
@@ -70,13 +73,16 @@ function useHomeRows(onClose: () => void, current: string | null) {
   const homes = useHomeBoxes();
   const navigation = useAppNavigation();
   const { later, onDismissed } = useAfterSheet();
-  const rows = homeSwitchRows(homes.entries, null, rawLocale, current);
+  const openBox = useHomeBoxScope()?.box ?? null;
+  const rows = homeSwitchRows(homes.entries, openBox, rawLocale, current);
   const open = (then: () => void) => {
     onClose();
     later(then);
   };
   return {
     rows,
+    /** A Home box is open: no Whombat is “This Whombat” then. */
+    inHome: openBox !== null,
     onDismissed,
     openHome: (box: string) => open(() => navigation.navigate('HomeBox', { box })),
     addHome: () => open(() => navigation.navigate('HomeBoxAdd')),
@@ -149,16 +155,7 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
       all?.leave();
       if (r.device !== current) whombats.open(r.appliance);
     });
-  const row = {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 22,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.line,
-  } as const;
+  const row = sheetRow(theme);
   return (
     <Sheet
       visible={visible}
@@ -167,6 +164,7 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
       title={w.kicker}
       label={w.yourWhombats}
       maxHeight="80%"
+      surface="sf"
     >
       <ScrollView>
         {view === null ? (
@@ -185,34 +183,40 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
                 testID="whombat-all"
                 style={row}
               >
-                <AllMark size={38} />
+                <AllMark size={36} />
                 <RowWords title={view.all.label} line={view.all.line} />
                 <RowEnd here={view.all.here} waiting={view.all.waiting} />
               </Touchable>
             ) : null}
-            {view.rows.map((r) => (
-              <Touchable
-                key={r.device}
-                onPress={() => pick(r)}
-                feedback="wash"
-                accessibilityRole="button"
-                accessibilityState={{ selected: r.here }}
-                accessibilityLabel={r.label}
-                testID={`whombat-${r.device}`}
-                style={row}
-              >
-                <Mark
-                  name={r.name}
-                  accent={r.tint}
-                  size={38}
-                  soft
-                  online={r.setUp ? null : r.online}
-                  agent={r.agent}
-                />
-                <RowWords title={r.name} line={r.line} />
-                <RowEnd here={r.here} waiting={r.waiting} />
-              </Touchable>
-            ))}
+            {view.rows.map((r) => {
+              // While a Home box is open, the Whombat that carries it says its state.
+              const here = r.here && !homes.inHome;
+              const line = r.here && homes.inHome ? (r.online ? w.online : w.offline) : r.line;
+              return (
+                <Touchable
+                  key={r.device}
+                  onPress={() => pick(r)}
+                  feedback="wash"
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: here }}
+                  accessibilityLabel={r.here && homes.inHome ? `${r.name}, ${line}` : r.label}
+                  testID={`whombat-${r.device}`}
+                  style={row}
+                >
+                  <Mark
+                    name={r.name}
+                    accent={r.tint}
+                    size={36}
+                    soft
+                    online={r.setUp ? null : r.online}
+                    agent={r.agent}
+                    ring={theme.colors.sf}
+                  />
+                  <RowWords title={r.name} line={line} />
+                  <RowEnd here={here} waiting={r.waiting} />
+                </Touchable>
+              );
+            })}
           </>
         )}
         <HomeBoxSwitchRows rows={homes.rows} onOpen={homes.openHome} />
@@ -221,16 +225,13 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
           onPress={() => go(() => managed.switchAppliance())}
           feedback="wash"
           accessibilityRole="button"
-          style={row}
+          style={actionRow(theme)}
         >
-          <View style={{ width: 38, alignItems: 'center' }}>
-            <LayoutGrid size={18} color={theme.colors.mut} />
-          </View>
-          <Text size={15.5} color={theme.colors.ink}>
+          <LayoutGrid size={20} color={theme.colors.mut} strokeWidth={2} />
+          <Text size={16} weight={500} color={theme.colors.ink2}>
             {w.manage}
           </Text>
         </Touchable>
-        <View style={{ height: 1, backgroundColor: theme.colors.line }} />
       </ScrollView>
     </Sheet>
   );
@@ -254,45 +255,57 @@ function DemoSheetBody({ visible, onClose }: { visible: boolean; onClose: () => 
       title={w.kicker}
       label={w.yourWhombats}
       maxHeight="80%"
+      surface="sf"
     >
       <ScrollView>
         <Touchable
           onPress={onClose}
           feedback="wash"
           accessibilityRole="button"
-          accessibilityState={{ selected: true }}
-          accessibilityLabel={`${name}, ${w.thisWhombat}`}
-          style={{
-            minHeight: 44,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            paddingVertical: 10,
-            paddingHorizontal: 22,
-            borderTopWidth: 1,
-            borderTopColor: theme.colors.line,
-          }}
+          accessibilityState={{ selected: !homes.inHome }}
+          accessibilityLabel={`${name}, ${homes.inHome ? w.online : w.thisWhombat}`}
+          style={sheetRow(theme)}
         >
-          <Mark name={name} accent={null} size={38} soft online={null} agent={null} />
-          <RowWords title={name} line={w.thisWhombat} />
-          <RowEnd here waiting={0} />
+          <Mark name={name} accent={null} size={36} soft online={null} agent={null} ring={theme.colors.sf} />
+          <RowWords title={name} line={homes.inHome ? w.online : w.thisWhombat} />
+          <RowEnd here={!homes.inHome} waiting={0} />
         </Touchable>
         <HomeBoxSwitchRows rows={homes.rows} onOpen={homes.openHome} />
         <AddBoxChoice open={visible} onHome={homes.addHome} />
-        <View style={{ height: 1, backgroundColor: theme.colors.line }} />
       </ScrollView>
     </Sheet>
   );
 }
 
+type Theme = ReturnType<typeof useTheme>;
+
+/** A box's row in the sheet: edge to edge under a hairline, 60dp, a 36dp mark 14 before its words. */
+export function sheetRow(theme: Theme) {
+  return {
+    minHeight: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 22,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.line,
+  } as const;
+}
+
+/** An action at the sheet's foot (Add a box, Manage your Whombats): 52dp, its glyph 20 in `mut`, its words in `ink2`. */
+export function actionRow(theme: Theme) {
+  return { ...sheetRow(theme), minHeight: 52 } as const;
+}
+
 function RowWords({ title, line }: { title: string; line: string }) {
   const theme = useTheme();
   return (
-    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-      <Text size={15.5} weight={600} numberOfLines={1}>
+    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+      <Text size={16} weight={600} numberOfLines={1}>
         {title}
       </Text>
-      <Text size={13} lh={1.4} color={theme.colors.mut} numberOfLines={1}>
+      <Text size={14} lh={1.4} color={theme.colors.mut} numberOfLines={1}>
         {line}
       </Text>
     </View>
@@ -302,7 +315,7 @@ function RowWords({ title, line }: { title: string; line: string }) {
 /** The ticked row's check, else what waits there as a red pill. The row's name says both. */
 function RowEnd({ here, waiting }: { here: boolean; waiting: number }) {
   const theme = useTheme();
-  if (here) return <Check size={20} color={theme.colors.ink} strokeWidth={2.25} />;
+  if (here) return <Check size={18} color={theme.colors.ink2} strokeWidth={2.25} />;
   return waiting > 0 ? <WaitingPill count={waiting} /> : null;
 }
 

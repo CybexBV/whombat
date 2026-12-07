@@ -9,8 +9,10 @@ import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { House, Plus, Server } from '../ui/icons';
+import { ChevronRight, House, Plus } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { WhombatLogo } from '../ui/WhombatLogo';
+import { useHomeTint } from './parts';
 
 export function AddBoxChoice({
   open,
@@ -30,11 +32,12 @@ export function AddBoxChoice({
   useEffect(() => {
     if (!open) setChoosing(false);
   }, [open]);
+  // As the sheet's other actions: 52dp, edge to edge under a hairline.
   const row = {
-    minHeight: 44,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
     paddingVertical: 10,
     paddingHorizontal: 22,
     borderTopWidth: 1,
@@ -50,37 +53,35 @@ export function AddBoxChoice({
         accessibilityLabel={words.menu.add}
         style={row}
       >
-        <View style={{ width: 38, alignItems: 'center' }}>
-          <Plus size={18} color={theme.colors.mut} />
-        </View>
-        <Text size={15.5} color={theme.colors.ink}>
+        <Plus size={20} color={theme.colors.mut} strokeWidth={2} />
+        <Text size={16} weight={500} color={theme.colors.ink2}>
           {words.menu.add}
         </Text>
       </Touchable>
       {choosing ? (
         <View accessibilityLabel={w.lead}>
-          {onWhombat ? (
-            <Choice icon={Server} title={w.whombat} line={w.whombatLine} onPress={onWhombat} />
-          ) : null}
-          <Choice icon={House} title={w.home} line={w.homeLine} onPress={onHome} />
+          {onWhombat ? <Choice title={w.whombat} line={w.whombatLine} onPress={onWhombat} /> : null}
+          <Choice home title={w.home} line={w.homeLine} onPress={onHome} />
         </View>
       ) : null}
     </>
   );
 }
 
+/** One of the two cards' choices: the Whombat mark or the house on Home's wood tone, its words and a chevron. */
 function Choice({
-  icon: Icon,
+  home = false,
   title,
   line,
   onPress,
 }: {
-  icon: typeof House;
+  home?: boolean;
   title: string;
   line: string;
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const tint = useHomeTint(theme.colors.sf);
   return (
     <Touchable
       onPress={onPress}
@@ -88,26 +89,40 @@ function Choice({
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${line}`}
       style={{
-        minHeight: 44,
+        minHeight: 60,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 12,
-        paddingVertical: 10,
-        paddingLeft: 72,
+        gap: 14,
+        paddingVertical: 12,
+        paddingLeft: 56,
         paddingRight: 22,
         borderTopWidth: 1,
         borderTopColor: theme.colors.line,
       }}
     >
-      <Icon size={18} color={theme.colors.ink2} strokeWidth={1.9} />
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text size={15} weight={600}>
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: theme.radii.button,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: home ? tint.fill : theme.colors.sf2,
+        }}
+      >
+        {home ? <House size={18} color={tint.glyph} strokeWidth={2} /> : <WhombatLogo height={18} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Text size={15.5} weight={600}>
           {title}
         </Text>
-        <Text size={13} lh={1.4} color={theme.colors.mut}>
+        <Text size={13.5} lh={1.45} color={theme.colors.mut}>
           {line}
         </Text>
       </View>
+      <ChevronRight size={18} color={theme.colors.mut} strokeWidth={2} />
     </Touchable>
   );
 }
