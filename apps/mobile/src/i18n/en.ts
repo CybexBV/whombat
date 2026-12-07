@@ -633,6 +633,7 @@ export const EN = {
   'connections.addConnectionText.all': 'All',
   'connections.addConnectionText.connected': 'Connected',
   'connections.addConnectionText.setUp': 'Set up',
+  'connections.addConnectionText.beta': 'Beta',
   'connections.addConnectionText.footer': 'Not in the list?',
   'connections.addConnectionText.connect': 'Connect',
   'connections.addConnectionText.mcp': 'any MCP server',

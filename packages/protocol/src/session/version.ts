@@ -252,8 +252,15 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 108 adds Finance's documents with good first guesses (`FINANCE_DOCUMENT_GUESSES_MINOR`).
 // Minor 109 adds Finance's money picture, complete-up-to, period readiness, foreign bank balances and rough tax estimate.
 // Minor 111 adds the assistant's help with To do (`FINANCE_ASSISTANT_HELP_MINOR`).
+// Minor 112 adds Picnic (Beta) and account+2FA Sign in again on `connections.setSecret` (`PICNIC_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 111 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 112 };
+
+/**
+ * Session protocol minor (major 5) that carries `account` and `challenge` on `connections.setSecret` so stored-only
+ * password+2FA connections like Picnic can sign in again in place.
+ */
+export const PICNIC_MINOR = 112;
 
 /**
  * Session protocol minor (major 5) for Finance's money picture, trust signals and simpler Reports: Overview's

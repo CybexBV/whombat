@@ -91,8 +91,8 @@ export const connectionCatalogRoutes = [
       viewer,
       ctx.params.connectionId,
       ctx.body.secret,
-      // A session's two-step code (SG-09).
       ctx.body.code,
+      { account: ctx.body.account, challenge: ctx.body.challenge },
     );
     return { connection: await connectionView(ctx.services.db, row), eventId };
   }),

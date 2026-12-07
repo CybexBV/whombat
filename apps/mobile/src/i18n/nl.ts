@@ -640,6 +640,7 @@ export const NL = {
   'connections.addConnectionText.all': 'Alles',
   'connections.addConnectionText.connected': 'Verbonden',
   'connections.addConnectionText.setUp': 'Instellen',
+  'connections.addConnectionText.beta': 'Bèta',
   'connections.addConnectionText.footer': 'Staat het er niet bij?',
   'connections.addConnectionText.connect': 'Koppelen',
   'connections.addConnectionText.mcp': 'elke MCP-server',

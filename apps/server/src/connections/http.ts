@@ -63,9 +63,10 @@ export async function connectionFetch(
       const policy = await connectionPolicy(services, url, {
         ...(options.pinnedCertSha256 ? { pinnedCertSha256: options.pinnedCertSha256 } : {}),
       });
+      const hasUa = Object.keys(init.headers ?? {}).some((k) => k.toLowerCase() === 'user-agent');
       return outboundRequest(
         url,
-        { ...init, headers: { 'user-agent': 'Whombat', ...(init.headers ?? {}) } },
+        { ...init, headers: { ...(hasUa ? {} : { 'user-agent': 'Whombat' }), ...(init.headers ?? {}) } },
         {
           ...policy,
           deadlineMs: Math.min(policy.deadlineMs ?? deadlineMs, deadlineMs),

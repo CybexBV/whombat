@@ -279,14 +279,24 @@ export function reconnectServiceLoginBody(
   };
 }
 
-/** Replace token or password's body: the secret, and a session's two-step code once the service asked (CT-733, SG-09). */
+/**
+ * Replace token/password or Sign in again body: the secret, a session's or provisioner's two-step code once asked,
+ * and for stored-only account sign-ins (Picnic) the account and sealed challenge.
+ */
 export function setSecretBody(
   method: CatalogSignIn | null | undefined,
   secret: string,
   code = '',
+  extra?: { account?: string | null; challenge?: string | null; acceptsCode?: boolean },
 ): SetConnectionSecretBody {
   const typed = code.trim();
-  return { secret, ...(asksTwoStepCode(method) && typed ? { code: typed } : {}) };
+  const sendCode = Boolean(typed && (asksTwoStepCode(method) || extra?.acceptsCode));
+  const account = extra?.account?.trim();
+  return {
+    secret,
+    ...(account ? { account } : {}),
+    ...(sendCode ? { code: typed, ...(extra?.challenge ? { challenge: extra.challenge } : {}) } : {}),
+  };
 }
 
 /** `connections.startOAuth`'s body for a new connection, including its access level when agents use it. */

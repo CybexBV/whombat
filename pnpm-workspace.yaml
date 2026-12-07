@@ -16,6 +16,7 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@anthropic-ai/claude-code-linux-arm64@2.1.302'
   - '@anthropic-ai/claude-code-linux-x64@2.1.302'
+  - picnic-api@5.7.1
 # The contracts packages (core, protocol, …) are workspace packages: everything here builds against their sources.
 overrides:
   # ssh2's optional native helpers (vault.md VT-D42): cpu-features (it only orders ciphers) and nan (build headers) are

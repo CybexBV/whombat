@@ -715,29 +715,42 @@ export function createCatalogFixtures({ connected }: { connected: boolean }) {
                 method: 'nextcloud_login',
               },
             );
-          // UniFi's code belongs to the challenge it made (SG-06, SG-07): without that challenge it asks again.
+          // UniFi's and Picnic's codes belong to the challenge they made: without that challenge it asks again.
           const unifi = catalogId.startsWith('unifi');
+          const picnic = catalogId === 'picnic';
+          const challenged = unifi || picnic;
           const current = `fixture-challenge-${challenges}`;
           if (
             login.password === '2fa' &&
-            (!login.code || (unifi && (challenges === 0 || login.challenge !== current)))
+            (!login.code || (challenged && (challenges === 0 || login.challenge !== current)))
           )
             return refuse(
               409,
               'second_factor_needed',
-              unifi
-                ? 'Enter the code from your authenticator app, or the one UniFi just emailed to m•••@burrowhq.example.'
-                : 'Enter the code from your authenticator app.',
-              unifi ? { challenge: `fixture-challenge-${++challenges}` } : {},
+              picnic
+                ? 'Enter the 6-digit code Picnic just sent by SMS.'
+                : unifi
+                  ? 'Enter the code from your authenticator app, or the one UniFi just emailed to m•••@burrowhq.example.'
+                  : 'Enter the code from your authenticator app.',
+              challenged ? { challenge: `fixture-challenge-${++challenges}` } : {},
             );
           if (login.code === '000000')
             return refuse(
               409,
               'sign_in_refused',
-              unifi
-                ? 'That code didn’t work. Enter the newest code.'
-                : 'That code didn’t work. Enter the newest one.',
-              { reason: 'code', ...(unifi ? { challenge: `fixture-challenge-${++challenges}` } : {}) },
+              picnic
+                ? 'That code didn’t work. Check the SMS and try again.'
+                : unifi
+                  ? 'That code didn’t work. Enter the newest code.'
+                  : 'That code didn’t work. Enter the newest one.',
+              {
+                reason: 'code',
+                ...(picnic
+                  ? { challenge: current }
+                  : unifi
+                    ? { challenge: `fixture-challenge-${++challenges}` }
+                    : {}),
+              },
             );
         }
         const session = sessionOf(catalogId);
@@ -833,6 +846,7 @@ export function createCatalogFixtures({ connected }: { connected: boolean }) {
           typeof body.label === 'string' ? body.label : undefined,
         );
         connection.access = body.access === 'read' ? 'read' : 'manage';
+        if (catalogId === 'picnic' && login?.account) connection.detail = login.account;
         return json({ connection, eventId: null }, 201);
       }
       case api.connections.update.id: {
@@ -858,6 +872,23 @@ export function createCatalogFixtures({ connected }: { connected: boolean }) {
             ? null
             : sessionRefusal(row.connection.catalogId, body.secret);
         if (refusedPassword) return refusedPassword;
+        if (row.connection.catalogId === 'picnic') {
+          const current = `fixture-challenge-${challenges}`;
+          if (body.secret === 'wrong')
+            return refuse(409, 'sign_in_refused', 'Wrong email or password.', { reason: 'password' });
+          if (body.secret === '2fa' && (!body.code || challenges === 0 || body.challenge !== current))
+            return refuse(409, 'second_factor_needed', 'Enter the 6-digit code Picnic just sent by SMS.', {
+              challenge: `fixture-challenge-${++challenges}`,
+            });
+          if (body.code === '000000')
+            return refuse(409, 'sign_in_refused', 'That code didn’t work. Check the SMS and try again.', {
+              reason: 'code',
+              challenge: current,
+            });
+          if (typeof body.account === 'string' && body.account.trim()) {
+            row.connection.detail = body.account.trim();
+          }
+        }
         const code = codeRefusal(row.connection.catalogId, body.secret);
         if (code) return code;
         if (body.secret === 'wrong')

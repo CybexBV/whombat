@@ -265,6 +265,7 @@ them. How the split was made: `docs.md`.
 - `service-slots.md` — a service's Summary in slots (Worth a look strip, Live, Inventory, Shelf, Trend, People, Machine) on phone, foldable and desktop.
 - `t3code.md` — T3 Code through its MCP server for outside agents: a pairing code, 30-day sign-ins, its tools, its page,
   and its threads waking the agent.
+- `picnic.md` — Picnic online supermarket (Beta): `beta`/`betaNote` catalog markers, email + SMS 2FA sign-in and in-place sign-in again, `picnic-api` through Whombat outbound, 13 typed tools without checkout, calm page.
 - `council.md` — the council: several AI models of different providers on one question, each in its own T3 Code
   thread and copy of the project, led by the agent to one answer, plan or result; its card, its plan built through a
   delegation and checked.

@@ -103,6 +103,7 @@ export function ConnectPage({
         <SectionLabel as="h2" id="connect-title">
           CONNECT
         </SectionLabel>
+        {entry.beta && entry.betaNote ? <GitHubNotice tone="neutral" text={entry.betaNote} /> : null}
         {notice && <GitHubNotice text={notice} />}
         <div className={styles.card}>
           {!list.data && !list.error ? (

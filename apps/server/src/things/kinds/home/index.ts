@@ -10,6 +10,7 @@ import { ADGUARD_KIND, PIHOLE_KIND } from './dns';
 import { ESPHOME_KIND } from './esphome';
 import { FRIGATE_KIND } from './frigate';
 import { CONTROLS_LIVE_S, HA_CONTROL_ACTIONS } from './ha-controls';
+import { PICNIC_KIND } from './picnic';
 import { PROTECT_KIND } from './protect';
 import { VICTRON_KIND } from './victron';
 import { EVCS_KIND } from './victron-evcs';
@@ -30,4 +31,5 @@ export const HOME_KINDS: Record<string, KindModule> = {
   adguard: { ...ADGUARD_KIND, ranges: ['24h'] },
   victron: VICTRON_KIND,
   victron_evcs: EVCS_KIND,
+  picnic: PICNIC_KIND,
 };
