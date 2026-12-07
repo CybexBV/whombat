@@ -674,6 +674,67 @@ describe('the threads at work and the council', () => {
     expect(locked.ship?.changes?.[0]).toMatchObject({ thread: 'k_house6', stop: 'check', state: 'running' });
     expect(DeskWidgetView.safeParse(locked).success).toBe(true);
   });
+
+  it('links a change to the card of the agent that checks it, a helper’s to its lead’s', () => {
+    const read = code([
+      { threadId: 'mcp:launch:lead', title: 'Home box', status: 'running' },
+      {
+        threadId: 'thread:delegated-task:kid',
+        title: 'Box link',
+        status: 'running',
+        parentThreadId: 'mcp:launch:lead',
+        relationshipToParent: 'subagent',
+      },
+      { threadId: 'other', title: 'House wave 6', status: 'running' },
+    ]);
+    const change = (id: string, branch: string, t3Thread?: string) => ({
+      id,
+      project: 'whombat-home',
+      branch,
+      stop: 'check' as const,
+      state: 'fixing' as const,
+      ...(t3Thread ? { t3Thread } : {}),
+    });
+    const view = softwareView('w_soft', {
+      title: 'Software',
+      models: null,
+      modelsMissing: true,
+      modelsDown: false,
+      code: read,
+      codeMissing: false,
+      codeDown: false,
+      whombatCouncil: null,
+      ship: {
+        tests: [],
+        land: { queue: [] },
+        ci: [],
+        release: {},
+        apps: [],
+        changes: [
+          change('c_link00000000', 't3/home-box-link', 'thread:delegated-task:kid'),
+          change('c_ui0000000000', 't3/home-box-ui', 'mcp:launch:lead'),
+          // An agent the page has no card for: the thread on its branch, as before.
+          change('c_wave00000000', 't3/house-wave-6', 'gone'),
+        ],
+      },
+      branchThreads: new Map([
+        ['t3/house-wave-6', [{ key: flowKey('con_t3', 'other'), title: 'House wave 6' }]],
+      ]),
+      buildsMissing: false,
+      buildsDown: false,
+      now: NOW,
+      timeZone: 'UTC',
+    }).view;
+    if (view.kind !== 'flows') throw new Error('not flows');
+    const lead = flowKey('con_t3', 'mcp:launch:lead');
+    expect(view.ship?.changes?.map((c) => [c.title, c.thread])).toEqual([
+      ['Home box link', lead],
+      ['Home box ui', lead],
+      ['House wave 6', flowKey('con_t3', 'other')],
+    ]);
+    expect(view.ship?.changes?.some((c) => 't3Thread' in c)).toBe(false);
+    expect(DeskWidgetView.safeParse(view).success).toBe(true);
+  });
 });
 
 describe('a T3 Code council', () => {

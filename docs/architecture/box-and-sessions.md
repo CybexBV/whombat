@@ -306,8 +306,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   list read 20 threads a page (`t3code/list-pages.ts`) so a reviewer that answered keeps its seat; and a build feed (`DeskBuildFeed`) read through an API connection
   the widget names. The feed says where each change is on its way (`changes`: checked, joining main, in a release, out),
   the day's numbers (`today`) and last night's full check (`night`); the runtime names each change after the T3 Code
-  thread on its branch, reading the branch of each listed thread and keeping it half an hour, and calls the tests, the
-  land and the newest event by those names (`software-changes.ts`). Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
+  thread on its branch, reading the branch of each listed thread and keeping it half an hour, links it to the card of
+  the thread whose agent checks or lands it (the feed's `t3Thread`, T3 Code's id of that thread, from the run's
+  environment; a helper's goes to its lead's card), and calls the tests, the land and the newest event by those names
+  (`software-changes.ts`). Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
   untouched): Claude's and ChatGPT's from the gateway poller's accounts, Gemini's from the Antigravity accounts in
   Fusebox's list (read once a minute). The runtime shares each maker's coding tokens equally among the work that moved in the last minute
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat

@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 7 December 2026
+
+- On the Software page, a change being checked or fixed now draws its line to the thread actually working on it, also
+  when a helper of that thread made the change.
+
 ## 6 December 2026
 
 - Put your home on a screen: with a Home box paired, Add a widget has a Home row with a room, the lights, the blinds,
