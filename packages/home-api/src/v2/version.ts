@@ -1,0 +1,24 @@
+/**
+ * Home API 2.0: a Home box shared by several people. The rule is 1.x's (`../version.ts`): the same major or no talk, a
+ * minor only adds, both sides speak the lower minor. Major 2 changes who the Home box listens to: it keeps its own list
+ * of people, each with several ways in, and checks every person itself. A Whombat no longer speaks for a person; it
+ * carries that person's sealed session and does the jobs the owner allows. A 1.x Whombat or app and a 2.x Home box
+ * refuse each other with `unsupported_version`, on every channel, in the first frame either side reads.
+ */
+import type { HomeApiVersion } from '../version.js';
+
+export {
+  formatHomeApiVersion,
+  type HomeApiAgreement,
+  HomeApiVersion,
+  homeApiAgreement,
+  parseHomeApiVersion,
+  WhoMustUpdate,
+} from '../version.js';
+
+/**
+ * This definition's version. Major 2 is the shared Home box: people with roles and ways in, invites, joining by the
+ * letters with the owner's yes, the sealed app session and the jobs a linked Whombat may do. It keeps all of 1.2:
+ * the home's pages, setting it up, its backups and control with the owner's pause.
+ */
+export const HOME_API: HomeApiVersion = { major: 2, minor: 0 };
