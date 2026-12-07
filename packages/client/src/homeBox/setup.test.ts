@@ -404,10 +404,8 @@ describe('the made-up Home box speaks 1.1, as the contract says', () => {
       code: 'import_source',
     });
     const { upload } = await (api.uploadImport as NonNullable<typeof api.uploadImport>)({
-      name: 'config.zip',
-      type: 'application/zip',
-      size: 10,
-      read: async () => new Uint8Array(),
+      burrow: 'hq',
+      file: { name: 'config.zip', type: 'application/zip', size: 10, read: async () => new Uint8Array() },
     });
     expect((await api.call('import.preview', { from: { kind: 'upload', upload } })).preview).toBeTruthy();
   });

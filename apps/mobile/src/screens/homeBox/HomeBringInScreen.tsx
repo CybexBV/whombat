@@ -26,6 +26,7 @@ import { useHomeBoxSettings, useHomeBringIn } from '@whombat/client/home-box/rea
 import * as DocumentPicker from 'expo-document-picker';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { useBurrowBase } from '../../data/BurrowProvider';
 import { useIsOwner } from '../../data/role';
 import { toasts } from '../../data/toast';
 import { useI18n } from '../../i18n';
@@ -73,7 +74,8 @@ export function HomeBringInScreen({ navigation, route }: Props) {
   const section = homeBoxWords(rawLocale).section;
   const w = homeSetupWords(rawLocale).bringIn;
   const settings = useHomeBoxSettings(here.api, box !== null && owner);
-  const { upload, preview, commit } = useHomeBringIn(here.api);
+  const { slug } = useBurrowBase();
+  const { upload, preview, commit } = useHomeBringIn(here.api, slug);
   // This Home Assistant is chosen at first when this Whombat has a connection to one; what the owner picks wins.
   const [picked, setPicked] = useState<HomeImportDraft | null>(null);
   const hasHa = settings.data ? settings.data.homeAssistant !== null : false;

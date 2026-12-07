@@ -122,7 +122,10 @@ export interface HomeBoxApi {
    * Bring in from a zip: sends the zip of Home Assistant's configuration to this Whombat and answers with the upload's
    * id for `import.preview`. Missing where nothing can take one.
    */
-  uploadImport?(source: ChunkSource, options?: UploadStreamOptions): Promise<{ upload: string }>;
+  uploadImport?(
+    input: { burrow: string; file: ChunkSource },
+    options?: UploadStreamOptions,
+  ): Promise<{ upload: string }>;
 }
 
 /** A refusal of a Home call (`not_paired`, `wrong_letters`, …): an answer, said in plain words by `homeBoxErrorText`. */
@@ -160,7 +163,7 @@ export function homeBoxApi(session: ApplianceSession, lang: () => string | null 
       });
       return homeBoxOutput(call, answer);
     },
-    uploadImport: (source, options) => sendHomeImportZip(session, source, options),
+    uploadImport: (input, options) => sendHomeImportZip(session, input, options),
   };
 }
 

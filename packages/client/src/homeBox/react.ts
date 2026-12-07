@@ -323,12 +323,13 @@ export function useHomeBackupRestore(api: HomeBoxApi | null) {
  * preview read from where the owner chose (`import.preview`), and bringing it in (`import.commit`), after which every
  * page of Home reads again.
  */
-export function useHomeBringIn(api: HomeBoxApi | null) {
+export function useHomeBringIn(api: HomeBoxApi | null, burrow: string | null) {
   const qc = useQueryClient();
   const upload = useMutation({
     mutationFn: ({ source, options }: { source: ChunkSource; options?: UploadStreamOptions }) => {
-      if (!api?.uploadImport) throw new HomeBoxError({ code: 'unknown_call', call: 'import.upload' });
-      return api.uploadImport(source, options);
+      if (!api?.uploadImport || !burrow)
+        throw new HomeBoxError({ code: 'unknown_call', call: 'import.upload' });
+      return api.uploadImport({ burrow, file: source }, options);
     },
   });
   const preview = useMutation({

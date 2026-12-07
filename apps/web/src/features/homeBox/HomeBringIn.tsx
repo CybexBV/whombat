@@ -26,6 +26,7 @@ import { useHomeBoxSettings, useHomeBringIn } from '@whombat/client/home-box/rea
 import { Info, Layers, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
+import { useOpenBurrow } from '../../app/routing/openBurrow';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
@@ -75,7 +76,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
   const toast = useToast();
   const navigate = useNavigate();
   const settings = useHomeBoxSettings(homeBox);
-  const { upload, preview, commit } = useHomeBringIn(homeBox);
+  const { upload, preview, commit } = useHomeBringIn(homeBox, useOpenBurrow());
   const hasHa = settings.data ? settings.data.homeAssistant !== null : false;
   // This Home Assistant is chosen at first when this Whombat has a connection to one (as `settings` says).
   const [typed, setDraft] = useState<HomeImportDraft | null>(null);

@@ -386,11 +386,12 @@ let fakeUploads = 0;
 
 /** The made-up Whombat takes any zip: it reads it through, saying how far, and answers with an upload id. */
 export async function fakeHomeImportUpload(
-  source: { size: number },
+  input: { file: { size: number } },
   options: { onProgress?: (p: { sent: number; total: number }) => void } = {},
 ): Promise<{ upload: string }> {
-  options.onProgress?.({ sent: 0, total: source.size });
-  options.onProgress?.({ sent: source.size, total: source.size });
+  const { size } = input.file;
+  options.onProgress?.({ sent: 0, total: size });
+  options.onProgress?.({ sent: size, total: size });
   fakeUploads += 1;
   return { upload: `zip-${String(fakeUploads).padStart(6, '0')}` };
 }
