@@ -1,0 +1,1 @@
+- Picnic product photos now render on a crisp white square background so transparent product cutouts stay bright and uncropped in dark mode across Chat cards and the Picnic page.
