@@ -16,7 +16,7 @@ import {
   type FinanceTodoItem,
   newId,
 } from '@whombat/core';
-import { paymentGroupEntryKey } from '@whombat/core/finance';
+import { groupEntryKey, paymentGroupEntryKey, supplierEntryKey } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   aboutOf,
@@ -105,6 +105,8 @@ describe('the card a payment group names', () => {
     const digested = fromPaymentGroup(group);
     expect(digested.card).toBe(paymentGroupEntryKey(group));
     expect(digested.bankLineIds).toEqual(['fbl_4', 'fbl_5']);
+  });
+});
 
 const WhichGroup = FinanceTodoDigestOutput.shape.whichBusiness.shape.groups.element;
 const SupplierCard = FinanceTodoDigestOutput.shape.suppliers.shape.cards.element;
@@ -163,6 +165,7 @@ describe('a “Which business?” group in the digest', () => {
     const first = dossiers[0]?.id as string;
     const out = digestGroup(group, new Map([[first, read({ lines: ['Stroom en gas, januari'] })]]));
     expect(WhichGroup.safeParse(out).success).toBe(true);
+    expect(out.card).toBe(groupEntryKey(group));
     expect(out.waiting).toBe(14);
     expect(out.documents?.map((d) => d.dossierId)).toEqual(dossiers.slice(0, 8).map((d) => d.id));
     expect(out.documents?.[0]).toMatchObject({
@@ -231,6 +234,7 @@ describe('a supplier card in the digest', () => {
       suggested: card.suggested,
       choices: ['energy', 'other'],
       ...out,
+      card: supplierEntryKey(card),
     };
     expect(SupplierCard.safeParse(digestCard).success).toBe(true);
   });
