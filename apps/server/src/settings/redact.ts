@@ -1,24 +1,28 @@
 /**
- * What the assistant reads of a setting's answer. A shared link's address carries the key that opens what it shares
- * (after `#`), so the assistant reads every other fact of a link but never its address: a link stays where the person
- * made it, and the assistant's turn, which a channel may see, never holds one.
+ * What the assistant reads of a setting's answer. Some addresses open something by themselves: a shared link's carries
+ * the key to what it shares (after `#`), and Tailscale's sign-in link adds the box to whichever tailnet opens it. The
+ * assistant reads every other fact of them but never the address, so its turn, which a channel may see, never holds
+ * one: the person opens them where they are, on the page.
  */
 
-/** Ops whose answers hold shared links' addresses. */
-const LINK_OPS = /^shares\./;
+/** Ops whose answers hold such addresses, and the key each address is under. */
+const HIDDEN: readonly [ops: RegExp, key: string][] = [
+  [/^shares\./, 'url'],
+  [/^host\.tailscale(\.|$)/, 'loginUrl'],
+];
 
-/** A copy without every `url` key, at any depth. */
-function withoutUrls(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutUrls);
+/** A copy without every `key` key, at any depth. */
+function without(value: unknown, key: string): unknown {
+  if (Array.isArray(value)) return value.map((v) => without(v, key));
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
-      .filter(([k]) => k !== 'url')
-      .map(([k, v]) => [k, withoutUrls(v)]),
+      .filter(([k]) => k !== key)
+      .map(([k, v]) => [k, without(v, key)]),
   );
 }
 
 /** The answer as the assistant reads it. */
 export function outputForAssistant(op: string, output: unknown): unknown {
-  return LINK_OPS.test(op) ? withoutUrls(output) : output;
+  return HIDDEN.reduce((out, [ops, key]) => (ops.test(op) ? without(out, key) : out), output);
 }

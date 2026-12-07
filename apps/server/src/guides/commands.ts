@@ -110,7 +110,7 @@ export const actOnGuide = defineCommand({
     /** How the route answered a typed setting's card (assistant-settings.md): never what was typed. */
     setting: z
       .object({
-        outcome: z.enum(['done', 'failed', 'declined']),
+        outcome: z.enum(['done', 'started', 'failed', 'declined']),
         refusal: z.string().max(300).optional(),
         label: z.string().min(1).max(200),
       })

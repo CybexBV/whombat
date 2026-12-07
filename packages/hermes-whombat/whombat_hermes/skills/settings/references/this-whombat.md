@@ -22,7 +22,7 @@ The cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and t
 - Set your mail server (it needs a password) — `host.mail.set` · theirs: send them there
 - Test your mail server (it needs a password) — `host.mail.test` · theirs: send them there
 - Read how the box connects to the network — `host.network` · read
-- Read whether Tailscale is on — `host.tailscale` · theirs: send them there
+- Read whether Tailscale is on — `host.tailscale` · read
 - Turn Tailscale off — `host.tailscale.off` · change, always asks
 - Turn Tailscale on — `host.tailscale.on` · change, always asks
 - Sign the box in to Tailscale — `host.tailscale.signIn` · change, always asks
@@ -154,9 +154,9 @@ The box’s screen and other screens: what they show, the lock, night and Talk.
 
 The version and updates, When to update, When it may restart, Ask before updating and the agents’ updates.
 
-- Turn “Ask before updating” on or off — `appliance.update.ask` · change, always asks
+- Turn “Ask before updating” on or off — `appliance.update.ask` · theirs: send them there
 - Check for updates now — `appliance.update.check` · change
-- Install an update that waits for the owner — `appliance.update.install` · change, always asks
+- Install an update that waits for the owner — `appliance.update.install` · theirs: send them there
 - Choose when this Whombat installs its own updates — `appliance.update.window` · change, always asks
 - Read the quiet hours for updates and restarts — `changeWindow.get` · read
 - Change the quiet hours for updates and restarts — `changeWindow.set` · change, always asks

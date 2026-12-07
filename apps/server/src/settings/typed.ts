@@ -30,7 +30,7 @@ import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants } from '../read/principals';
 import type { Services } from '../services';
-import { previewLines, SETTINGS_KEY } from './command';
+import { PREVIEW_LINES, previewLines, SETTINGS_KEY } from './command';
 
 /** The card's form and its decline, by id. */
 export const TYPED_FORM = 'setting';
@@ -49,7 +49,6 @@ const FIELD_LABEL = {
   oneTimeCode: 'settings.typed.field.oneTimeCode',
   accessKeyId: 'settings.typed.field.accessKeyId',
   screenCode: 'settings.typed.field.screenCode',
-  linkCode: 'settings.typed.field.linkCode',
   hostKey: 'settings.typed.field.hostKey',
 } as const satisfies Record<TypedField, string>;
 
@@ -139,7 +138,7 @@ export function typedCard(args: {
     fields,
     ...(args.bound && Object.keys(args.bound).length ? { bound: { ...args.bound } } : {}),
   };
-  const lines = args.lines ?? previewLines(args.input);
+  const lines = args.lines ?? previewLines(args.input).slice(0, PREVIEW_LINES);
   const body = [
     tServer(args.locale, 'settings.typed.body', { name: args.agent }),
     [where, ...lines].join('\n'),
@@ -228,7 +227,7 @@ export const askTypedSetting = defineCommand({
 
 /** How the person's press on a typed setting's card ended, for the locked card and the assistant. Never what was typed. */
 export interface SavedSetting {
-  outcome: 'done' | 'failed' | 'declined';
+  outcome: 'done' | 'started' | 'failed' | 'declined';
   refusal?: string | undefined;
   label: string;
 }
@@ -373,7 +372,7 @@ export async function answerTypedSetting(
         label: tServer(locale, 'settings.typed.failed'),
       };
     return {
-      outcome: 'done',
+      outcome: went === 'started' ? 'started' : 'done',
       label: tServer(locale, went === 'started' ? 'settings.typed.started' : 'settings.typed.done'),
     };
   }

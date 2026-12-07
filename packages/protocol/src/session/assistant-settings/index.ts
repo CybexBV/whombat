@@ -97,7 +97,6 @@ export const DEVICE_ONLY_OPS: readonly string[] = [
   'host.mail.remove',
   'host.mail.set',
   'host.mail.test',
-  'host.tailscale',
   'members.list',
   'members.remove',
   'members.setAccess',

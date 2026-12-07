@@ -36,17 +36,18 @@ Whombat Team.
   purpose and its starting defaults ask on a card.
 - “Join my Wi-Fi” → `host.wifi.scan`, then `settings_change` `host.wifi.join` with the network; a card asks the
   person for the password. “Wi-Fi only” → `host.cable.set` (asks); follow `host.network` until it reads Wi-Fi only.
-- Tailscale: on, off and sign-in (`host.tailscale.on`, `host.tailscale.off`, `host.tailscale.signIn`) all ask; the
-  page shows whether it is on (`settings_open` `appliance.network`).
+- Tailscale: `host.tailscale` reads whether it is on; on, off and sign-in (`host.tailscale.on`,
+  `host.tailscale.off`, `host.tailscale.signIn`) all ask. You never see the sign-in link: they open it on the page
+  (`settings_open` `appliance.network`).
 - Whombat Link → `reach.get`; `link.on`, `link.off`, `ownAddress.reach.set` ask on a card. Linking to an account is on
   the page, which shows whose account the code belongs to first: `settings_open` `appliance.network`.
 - “Change my address” → `ownAddress.check` the name first, then `ownAddress.rename` (asks).
 - Mail server → read it with `host.mail`. Setting, testing or removing it is on the page, where the person types its
   password: `settings_open` `appliance.network`.
 - “Any updates?” → `settings_read` `appliance.status` and `updates.channel.get`; `appliance.update.check` looks now.
-  Hours → `appliance.update.window` (asks). “Ask before updating”, installing one that waits and Beta or Production
-  → `appliance.update.ask`, `appliance.update.install`, `updates.channel.set`, each on a card. Quiet hours for
-  changes → `changeWindow.get`, `changeWindow.set` (asks).
+  Hours → `appliance.update.window` (asks); Beta or Production → `updates.channel.set` (asks). “Ask before updating”
+  and installing an update that waits for them are theirs alone, on the page (`settings_open` `appliance.about`).
+  Quiet hours for changes → `changeWindow.get`, `changeWindow.set` (asks).
 - “What’s new?”, “since when does it…?” → `whombat_whats_new` (with a query for one thing).
 - Bluetooth → `host.bluetooth.scan`, `host.bluetooth.pair`, `host.bluetooth.connect`; the pairing code is confirmed by
   the person on the device. Forget or disconnect ask.

@@ -410,6 +410,22 @@ export function vaultCardLine(person: string, card: Pick<GuideCard, 'title' | 'a
   }
 }
 
+/** What the turn a typed setting's card woke is told: how the change went, never what was typed. */
+export function settingCardLine(person: string, card: Pick<GuideCard, 'title' | 'answer'>): string {
+  const a = card.answer;
+  const title = `(“${card.title}”)`;
+  switch (a?.settingOutcome) {
+    case 'done':
+      return `${person} typed what your card ${title} asked for and the change is made. Say so in one short line and carry on with what they wanted.`;
+    case 'started':
+      return `${person} typed what your card ${title} asked for and the change has started; it finishes by itself. Say in one short line that it is on its way, and read the setting again only if what comes next needs it.`;
+    case 'failed':
+      return `${person} typed what your card ${title} asked for, but the change didn’t go through${a.settingRefusal ? ` (${a.settingRefusal})` : ''}. Say in one short line what went wrong and what they can do.`;
+    default:
+      return `${person} said no to your card ${title}: nothing changed. Carry on without it.`;
+  }
+}
+
 /** What the turn a connect card woke is told: it is connected (or allowed more), by its id, ready to use. */
 export function connectCardLine(
   person: string,
@@ -687,6 +703,14 @@ function requestLines(ctx: DispatchContext): string[] {
   ) {
     // The person connected on the agent's connect card (connect-by-talking.md): it is there to use now.
     parts.push(connectCardLine(personName(ctx, 'The person'), ctx.trigger.card));
+  } else if (
+    ctx.trigger?.card?.kind === 'guide' &&
+    ctx.trigger.card.settingAsk &&
+    ctx.trigger.authorId === ctx.agent.id &&
+    (trigger === 'dm' || trigger === 'mention')
+  ) {
+    // The person answered the agent's typed setting card (assistant-settings.md): how it went, never a value.
+    parts.push(settingCardLine(personName(ctx, 'The person'), ctx.trigger.card));
   } else if (
     ctx.trigger?.card?.kind === 'guide' &&
     ctx.trigger.authorId === ctx.agent.id &&

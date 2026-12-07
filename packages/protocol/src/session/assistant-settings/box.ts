@@ -10,8 +10,8 @@ export const BOX_SETTINGS = {
   'appliance.status': read('appliance.overview', 'Read how this Whombat is doing'),
   // Whombat Home pairing and calls stay the person's directly (ephemeral + secret).
   'homeBox.call': NONE,
-  // The own address (4.3): who reaches the box's page, and which account the box belongs to, change only on the
-  // owner's yes; linking the box to an account takes the code they read off the account site, typed on the card.
+  // The own address (4.3): who reaches the box's page changes only on the owner's yes; linking the box to an account
+  // stays on the page, which shows whose account the code is on first.
   'ownAddress.status': never('appliance.network', 'Read this Whombat’s own address and its certificate'),
   'ownAddress.reach.set': ask(
     'appliance.network',
@@ -36,9 +36,9 @@ export const BOX_SETTINGS = {
   'link.mail.set': ask('you.notifications', 'Choose which emails Whombat Link sends you'),
   'updates.channel.get': read('appliance.about', 'Read which updates this Whombat takes'),
   'updates.channel.set': ask('appliance.about', 'Choose Production or Beta updates'),
-  // Whether updates wait for the owner, and installing one that waits: only on the owner's own yes on a card.
-  'appliance.update.ask': ask('appliance.about', 'Turn “Ask before updating” on or off'),
-  'appliance.update.install': ask('appliance.about', 'Install an update that waits for the owner'),
+  // Whether updates wait for the owner, and the owner's yes to one: theirs alone, so nobody acting for them turns it off.
+  'appliance.update.ask': never('appliance.about', 'Turn “Ask before updating” on or off'),
+  'appliance.update.install': never('appliance.about', 'Install an update that waits for the owner'),
   // Looking for a newer version now only does sooner what the box does each hour; what waits for the owner still waits.
   'appliance.update.check': change('appliance.about', 'Check for updates now'),
   // When updates install is a choice of hours, not of trust: an update still waits for the owner where they asked.
@@ -243,7 +243,7 @@ export const BOX_SETTINGS = {
   'host.metrics': read('appliance.overview', 'Read how busy the box is'),
   'host.network': read('appliance.network', 'Read how the box connects to the network'),
   'host.recheckAgents': check('agent.ai', 'Check again whether Claude and ChatGPT are ready'),
-  'host.tailscale': never('appliance.network', 'Read whether Tailscale is on'),
+  'host.tailscale': read('appliance.network', 'Read whether Tailscale is on'),
   'host.tailscale.off': ask('appliance.network', 'Turn Tailscale off'),
   'host.tailscale.on': ask('appliance.network', 'Turn Tailscale on'),
   'host.tailscale.signIn': ask('appliance.network', 'Sign the box in to Tailscale'),

@@ -92,8 +92,8 @@ export const PEOPLE_SETTINGS = {
   }),
   'connectors.status': read('connections', 'Read which Google and Microsoft apps are set up'),
 
-  // Devices and push: the person's own phones and computers, read and renamed as they ask; signing one out or stopping
-  // its pushes asks. Push handles are plumbing.
+  // Devices and push: the person's own phones and computers stay on the page (their handlers need an enrolled device).
+  // Push handles are plumbing.
   'devices.register': NONE,
   'devices.registerLiveActivity': NONE,
   'devices.remove': ask('you.devices', 'Stop sending pushes to a device'),
@@ -135,8 +135,8 @@ export const PEOPLE_SETTINGS = {
 
   'guides.act': NONE,
 
-  // Who is on the Whombat: the assistant reads it and, on the owner's yes, changes a role, access or channels or
-  // removes someone. An invitation stays on the page: its link is shown once, to the person who made it.
+  // Who is on the Whombat stays on the page: those handlers need an enrolled device, and an invitation's link is shown
+  // once, to the person who made it.
   'members.invite': never('you.people', 'Invite someone to this Whombat'),
   'members.list': never('you.people', 'See who is on this Whombat'),
   'members.remove': never('you.people', 'Remove someone from this Whombat'),

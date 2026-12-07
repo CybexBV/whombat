@@ -5,10 +5,20 @@
  * that change: the card keeps just those, and they are put onto the keys it holds when the change runs, so a key the
  * person changed while the card waited stays as they set it.
  */
-import { type Grant, isKeyId, type KeyScope, keyLabel, type Tier, tierLabel } from '@whombat/core';
+import {
+  clampGrants,
+  type Grant,
+  isKeyId,
+  type KeyId,
+  type KeyScope,
+  keyLabel,
+  type Tier,
+  tierLabel,
+} from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { automations, catalogConnections, vaultEntries } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
 import { loadGrants } from '../read/principals';
 import { previewLines } from './command';
 
@@ -16,13 +26,11 @@ import { previewLines } from './command';
 const LINES_MAX = 6;
 
 /** A connection tool's three choices, as Connections shows them. */
-const TOOL_TIER: Record<string, Record<'en' | 'nl', string>> = {
-  can: { en: 'Allowed', nl: 'Toegestaan' },
-  ask: { en: 'Asks', nl: 'Vraagt' },
-  off: { en: 'Off', nl: 'Uit' },
+const TOOL_TIER: Record<string, string> = {
+  can: 'settings.permission.tool.can',
+  ask: 'settings.permission.tool.ask',
+  off: 'settings.permission.tool.off',
 };
-
-const dutch = (locale?: string | null) => (locale ?? '').toLowerCase().startsWith('nl');
 
 type GrantIn = { keyId: string; tier: Tier; scope?: KeyScope | undefined };
 type Held = { tier: Tier; scope?: KeyScope | undefined };
@@ -51,12 +59,12 @@ function scopeWords(scope: KeyScope | undefined, locale?: string | null): string
   const parts = [...named.slice(0, 3), ...(named.length > 3 ? ['…'] : [])];
   if (links)
     parts.push(
-      dutch(locale)
-        ? `${links} koppeling${links === 1 ? '' : 'en'}`
-        : `${links} connection${links === 1 ? '' : 's'}`,
+      tServer(locale, links === 1 ? 'settings.permission.connection' : 'settings.permission.connections', {
+        n: links,
+      }),
     );
   if (!parts.length) return '';
-  return dutch(locale) ? ` (alleen ${parts.join(', ')})` : ` (only ${parts.join(', ')})`;
+  return ` ${tServer(locale, 'settings.permission.only', { list: parts.join(', ') })}`;
 }
 
 /** Lines for the keys whose tier or scope differs, every one of them. */
@@ -131,7 +139,6 @@ export async function permissionChange(
   },
 ): Promise<Change> {
   const { op, input, locale } = args;
-  const nl = dutch(locale);
   const params = (input.params ?? {}) as {
     connectionId?: string;
     tool?: string;
@@ -143,7 +150,10 @@ export async function permissionChange(
     if (!given) return null;
     const { held, merged } = await mergedOntoHeld(db, args.agentId, given);
     const before = new Map<string, Held>(held.map((g) => [g.keyId, g]));
-    const after = new Map<string, Held>(merged.map((g) => [g.keyId, g]));
+    // As it is stored: a key that can't go above Ask me first shows Ask me first.
+    const after = new Map<string, Held>(
+      clampGrants(merged as (GrantIn & { keyId: KeyId })[]).grants.map((g) => [g.keyId, g]),
+    );
     const lines = diffLines(before, after, locale);
     if (!lines.length) return { refused: PERMISSION_TEXT.nothing };
     if (lines.length > LINES_MAX) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX) };
@@ -178,7 +188,10 @@ export async function permissionChange(
     const lines = diffLines(before, after, locale);
     if (!lines.length) return { refused: PERMISSION_TEXT.nothing };
     if (lines.length > LINES_MAX - 1) return { refused: PERMISSION_TEXT.tooMany(LINES_MAX - 1) };
-    return { input, lines: [`${nl ? 'Automatisering' : 'Automation'}: ${row.name}`, ...lines] };
+    return {
+      input,
+      lines: [tServer(locale, 'settings.permission.automation', { name: row.name }), ...lines],
+    };
   }
   if (op === 'connections.setTool' || op === 'connections.setToolLimits') {
     if (!params.connectionId || !params.tool) return null;
@@ -192,7 +205,7 @@ export async function permissionChange(
     if (op === 'connections.setToolLimits') return withRest(input, `${name}`);
     const tier = (input.body as { tier?: string } | undefined)?.tier;
     if (!tier) return null;
-    const words = TOOL_TIER[tier]?.[nl ? 'nl' : 'en'] ?? tier;
+    const words = TOOL_TIER[tier] ? tServer(locale, TOOL_TIER[tier] as never) : tier;
     return { input, lines: [`${name}: ${words}`] };
   }
   if (op === 'vault.giveKey' || op === 'vault.takeKey' || op === 'vault.setTool') {

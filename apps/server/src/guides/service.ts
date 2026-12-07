@@ -28,6 +28,7 @@ import { connectionOfAccount } from '../connectors/lookup';
 import { accounts, assistantStates, connections, messages, principals } from '../db/schema/index';
 import { enqueueDispatches } from '../domain/dispatch';
 import { postMessage } from '../domain/messages';
+import { thePerson } from '../domain/the-person';
 import { askedFrom } from '../domain/wake';
 import { ApiError } from '../lib/errors';
 import { iso } from '../lib/time';
@@ -356,6 +357,9 @@ export class GuideService {
     const { card, place } = await guideTarget(this.services.db, burrowId, messageId, personId);
     if (card.guide !== 'settings' || !card.settingAsk) return undefined;
     if (body.actionId !== TYPED_FORM && body.actionId !== TYPED_DECLINE) return undefined;
+    // The Whombat's settings are its owner's: whoever else could see the card, only they run it.
+    if ((await thePerson(this.services.db, burrowId))?.id !== personId)
+      throw guideError('not_yours', 'Only the owner can answer this.');
     if (this.#setting.has(messageId)) throw guideError('guide_closed', 'This was answered already.');
     this.#setting.add(messageId);
     let answered: SavedSetting;

@@ -104,7 +104,7 @@ export interface Transition {
 
 /** How the route answered a typed setting's card: never what was typed. */
 export interface SavedSettingAnswer {
-  outcome: 'done' | 'failed' | 'declined';
+  outcome: 'done' | 'started' | 'failed' | 'declined';
   refusal?: string | undefined;
   label: string;
 }

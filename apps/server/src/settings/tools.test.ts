@@ -1,7 +1,7 @@
 import { createOperationAllowlist } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { type ServedSelection, servesTool } from '../mcp/served';
-import { alwaysAsks, changeTier, previewLines } from './command';
+import { alwaysAsks, changeTier, PREVIEW_LINES, previewFits, previewLines } from './command';
 import { clipValue, inputSchemaOf, VALUE_MAX, withBurrow } from './tools';
 
 const allowlist = createOperationAllowlist();
@@ -44,6 +44,14 @@ describe('the card’s lines', () => {
     expect(lines).toContain('on: true');
     expect(lines.join(' ')).not.toContain('garden');
     expect(previewLines({ use: 'wifi' })).toEqual(['use: wifi']);
+  });
+
+  it('tell a change with more parts than a card shows, so none is ever cut', () => {
+    const parts = (n: number) => ({
+      body: Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, i])),
+    });
+    expect(previewFits(parts(PREVIEW_LINES))).toBe(true);
+    expect(previewFits(parts(PREVIEW_LINES + 1))).toBe(false);
   });
 });
 

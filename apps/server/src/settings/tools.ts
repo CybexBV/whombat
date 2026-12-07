@@ -43,7 +43,7 @@ import { shortName } from '../read/principals';
 import { askedByMember } from '../runtime/asker';
 import { askThingAction } from '../things/actions';
 import { ownTurn } from '../vault/self-serve';
-import { changeSetting, runBound, thingCardWords } from './command';
+import { changeSetting, PREVIEW_LINES, previewFits, runBound, thingCardWords } from './command';
 import { permissionChange } from './permission';
 import { askTypedSetting, inputFits, typedCard, typedFor, typedPartsGiven, withValueAt } from './typed';
 
@@ -73,6 +73,7 @@ export const SETTINGS_TOOL_TEXT = {
     'A card asks the person to type what only they may type and press the button. Stop and wait: you are woken with how it went.',
   tooLong: 'That input is too long to put on a card.',
   noConnection: 'There is no such connection here. Read connections.list for its id.',
+  tooManyParts: `That sets more parts than one card shows (${PREVIEW_LINES}). Set the ones that matter most now, and the rest in a second change. Nothing ran and nobody was asked.`,
   typedInChannel:
     'Others can see this conversation, so no card to type a secret goes here. Ask the person to ask you in their own Chat.',
 } as const;
@@ -363,6 +364,9 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   const { targets, changed } = ask;
   if (changed) return failed('refused', changedWhileAskedText(changed));
   if (ask.said?.refused) return failed('invalid', `${ask.said.refused} Nothing ran and nobody was asked.`);
+  // A card shows every part it would run: one with more parts than it shows is asked for in two changes.
+  if (!permission && !thingCardWords(ask, input.op).lines && !previewFits(full))
+    return failed('invalid', SETTINGS_TOOL_TEXT.tooManyParts);
   let res: Awaited<ReturnType<typeof ctx.services.pipeline.commit<typeof changeSetting.schema, unknown>>>;
   try {
     res = await ctx.services.pipeline.commit(
@@ -411,6 +415,7 @@ async function askTyped(
   const given = typedPartsGiven(typed, full);
   if (given.length) return failed('invalid', SETTINGS_TOOL_TEXT.typedGiven(given));
   if (!inputFits(full)) return failed('invalid', SETTINGS_TOOL_TEXT.tooLong);
+  if (!previewFits(full)) return failed('invalid', SETTINGS_TOOL_TEXT.tooManyParts);
   const spec = specOf(op);
   // Everything but the parts the person types must already fit the op: checked with a stand-in in each part they must
   // type, so only what is said about those parts themselves is left out.

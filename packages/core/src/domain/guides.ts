@@ -428,7 +428,7 @@ export const GuideAnswer = z.object({
   /** An `add_connection` card that connected on the card (`connectAsk`): the new connection, for the agent to use. */
   connectionId: ConnectionId.optional(),
   /** A `settings` card the person typed on (`settingAsk`): how the change went. Absent on every other card. */
-  settingOutcome: z.enum(['done', 'failed', 'declined']).optional(),
+  settingOutcome: z.enum(['done', 'started', 'failed', 'declined']).optional(),
   /** With `failed`: what the setting answered, in its own words (never what was typed). */
   settingRefusal: z.string().max(300).optional(),
 });

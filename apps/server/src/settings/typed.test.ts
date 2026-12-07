@@ -119,9 +119,13 @@ describe('how a typed setting went', () => {
 });
 
 describe('what the assistant reads of an answer', () => {
-  it('never holds a shared link’s address, which carries its key', () => {
+  it('never holds an address that opens something by itself', () => {
     const links = { links: [{ id: 'shr_1', title: 'Plan', url: 'https://example.com/s/1#k=secret' }] };
     expect(outputForAssistant('shares.list', links)).toEqual({ links: [{ id: 'shr_1', title: 'Plan' }] });
     expect(outputForAssistant('connections.list', links)).toEqual(links);
+    // Nor Tailscale's sign-in link, which adds the box to whichever tailnet opens it.
+    const tailscale = { state: 'needs_sign_in', loginUrl: 'https://login.tailscale.com/a/x1' };
+    expect(outputForAssistant('host.tailscale.signIn', tailscale)).toEqual({ state: 'needs_sign_in' });
+    expect(outputForAssistant('host.tailscale', tailscale)).toEqual({ state: 'needs_sign_in' });
   });
 });

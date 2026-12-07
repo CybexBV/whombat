@@ -39,8 +39,8 @@ import { askThingAction, namedTitle, type ThingActionAsk, thingActionConnectionI
 /** The key every settings change needs. */
 export const SETTINGS_KEY = 'settings.change' as const;
 
-/** Most lines the card shows of the change's input. */
-const PREVIEW_LINES = 6;
+/** Most lines a card shows of a change's input: a change with more is refused before any card, so none is cut. */
+export const PREVIEW_LINES = 10;
 const PREVIEW_VALUE = 60;
 
 let allowlist: ReturnType<typeof createOperationAllowlist> | null = null;
@@ -66,12 +66,13 @@ export function changeTier(held: Tier | null, op: string, input?: unknown): Tier
 
 /**
  * The change's input as the card shows it: `key: value` lines of what it sets, leaving out the Whombat's own slug,
- * values cut short. Nothing secret reaches here (secret ops are never the assistant's).
+ * values cut short. Nothing secret reaches here (secret ops are never the assistant's). One line more than a card shows
+ * at most, to tell that it wouldn't fit (`previewFits`).
  */
 export function previewLines(input: Record<string, unknown>): string[] {
   const out: string[] = [];
   const walk = (value: unknown, path: string) => {
-    if (out.length >= PREVIEW_LINES) return;
+    if (out.length > PREVIEW_LINES) return;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
         if (path === 'params' && k === 'burrow') continue;
@@ -85,6 +86,11 @@ export function previewLines(input: Record<string, unknown>): string[] {
   for (const part of ['params', 'query', 'body'] as const) if (part in input) walk(input[part], part);
   if (!('params' in input) && !('body' in input) && !('query' in input)) walk(input, '');
   return out;
+}
+
+/** Whether a card shows every part of the input: one that can't is asked for in parts, never cut. */
+export function previewFits(input: Record<string, unknown>): boolean {
+  return previewLines(input).length <= PREVIEW_LINES;
 }
 
 const Input = z.object({
@@ -153,7 +159,7 @@ export const changeSetting = defineCommand({
         title: words.slice(0, 160),
         question: `${words}?`.slice(0, 160),
         target: where,
-        whatHappens: [`In ${where}`, ...(input.lines ?? previewLines(input.input))],
+        whatHappens: [`In ${where}`, ...(input.lines ?? previewLines(input.input).slice(0, PREVIEW_LINES))],
         explainer: alwaysAsks(input.op, input.input)
           ? `${actor.shortName} always asks before this change. If you approve, it runs once, as you.`
           : `${actor.shortName} asks before changing your settings. If you approve, it runs once, as you.`,

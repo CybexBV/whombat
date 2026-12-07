@@ -72,7 +72,6 @@ export const TYPED_FIELDS = {
   clientSecret: 'secret',
   accessKeyId: 'text',
   screenCode: 'text',
-  linkCode: 'text',
   hostKey: 'text',
   oneTimeCode: 'text',
 } as const;
