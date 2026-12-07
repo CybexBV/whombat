@@ -4,7 +4,9 @@
  * minutes give new ones, five wrong tries in a row make it wait a minute; the right letters pair it; unpairing makes it
  * show new letters again, as unpairing on either side does. Once paired and connected, it answers the read-only Home
  * section calls (`overview`, `room`, `devices`, `device`, `history`, `energy`, `compare`, `compare.homeIsRight`,
- * `settings`) against a live mutable made-up home and emits `HomeLiveMessage` updates to subscribed listeners.
+ * `settings`) against a live mutable made-up home and emits `HomeLiveMessage` updates to subscribed listeners. It speaks
+ * Home API 1.1 too (`./fakeSetup`): what it reads, Compare's mapping and earlier days, the shadow week, Bring in three
+ * ways, and its backups (which this Whombat keeps, paired or not) with the recovery code `KXQ7-MTR4-BH29-VWNA-C3PD-YEFG-8JQT`.
  */
 import {
   type CompareState,
@@ -33,7 +35,22 @@ import {
   buildSettings,
   createFakeHomeState,
 } from './fakeHome';
+import {
+  buildFakeCompareDay,
+  buildFakeImportPreview,
+  buildFakeMapping,
+  buildFakeShadowCheck,
+  buildFakeShadowWeek,
+  commitFakeImport,
+  createFakeSetupState,
+  FAKE_RECOVERY_CODE,
+  type FakeHaProblem,
+  mapFake,
+  setFakeSources,
+} from './fakeSetup';
 import { type HomeBoxApi, homeBoxOutput } from './index';
+
+export { FAKE_RECOVERY_CODE, type FakeHaProblem };
 
 /**
  * The worlds: `waiting` (nothing paired, one Home box showing letters), `paired` (paired and connected), `unreachable`
@@ -54,6 +71,8 @@ export interface FakeHomeBoxOptions {
   owner?: string;
   /** The first letters its screen shows. */
   letters?: string;
+  /** Why this Whombat's Home Assistant can't be read for Bring in; none by default. */
+  haProblem?: FakeHaProblem;
 }
 
 export interface FakeHomeBox {
@@ -100,6 +119,7 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
   });
 
   const homeState = createFakeHomeState(now);
+  const setup = createFakeSetupState(homeState, options.haProblem ?? null);
   const liveListeners = new Set<(message: HomeLiveMessage) => void>();
   const emit = (message: HomeLiveMessage) => {
     for (const listener of liveListeners) listener(message);
@@ -177,6 +197,15 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
         }
         emit({ kind: 'pairing', paired: false });
         return ok({ unpaired: true });
+      // The backups this Whombat keeps: answered by Whombat, paired or not.
+      case 'backups':
+        return ok({ backups: setup.backups.map((b) => ({ ...b })), place: true });
+      case 'backups.delete': {
+        const at = setup.backups.findIndex((b) => b.name === input.name);
+        if (at < 0) return refuse({ code: 'not_found', what: 'backup' });
+        setup.backups.splice(at, 1);
+        return ok({ deleted: true });
+      }
       default:
         break;
     }
@@ -203,8 +232,10 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
       }
       case 'energy':
         return ok(buildEnergy(homeState));
-      case 'compare':
-        return ok(buildCompare(homeState));
+      case 'compare': {
+        const res = buildFakeCompareDay(homeState, typeof input.day === 'string' ? input.day : undefined);
+        return isError(res) ? refuse(res) : ok(res);
+      }
       case 'compare.homeIsRight': {
         const diffId = String(input.difference ?? '');
         const idx = homeState.differences.findIndex((d) => d.id === diffId);
@@ -232,8 +263,55 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
         });
         return ok({ difference: updated, day });
       }
-      case 'settings':
-        return ok(buildSettings(homeState, pairing.homeBox.version ?? '0.1.0'));
+      case 'settings': {
+        const settings = buildSettings(homeState, pairing.homeBox.version ?? '0.1.0');
+        const last = setup.backups.at(-1);
+        return ok({
+          ...settings,
+          homeBox: { ...settings.homeBox, api: { major: 1, minor: 1 } },
+          backups: {
+            ...settings.backups,
+            last: last ? { at: last.at, bytes: last.bytes } : null,
+            recovery: setup.recovery,
+          },
+        });
+      }
+      case 'sources':
+        return ok(setup.sources);
+      case 'sources.set':
+        return ok(setFakeSources(setup, input as unknown as HomeCallInput<'sources.set'>));
+      case 'compare.mapping':
+        return ok(buildFakeMapping(homeState, setup, input as HomeCallInput<'compare.mapping'>));
+      case 'compare.map': {
+        const res = mapFake(homeState, setup, (input as HomeCallInput<'compare.map'>).map ?? []);
+        return isError(res) ? refuse(res) : ok(res);
+      }
+      case 'shadow.check':
+        return ok(buildFakeShadowCheck(homeState, setup));
+      case 'shadow.week':
+        return ok(buildFakeShadowWeek(homeState));
+      case 'recovery.written':
+        setup.recovery = 'written';
+        return ok({ recovery: 'written' });
+      case 'backup.restore': {
+        const backup = setup.backups.find((b) => b.name === input.name);
+        if (!backup) return refuse({ code: 'not_found', what: 'backup' });
+        if (input.recoveryCode !== FAKE_RECOVERY_CODE) return refuse({ code: 'wrong_recovery_code' });
+        return ok({ restored: true, from: backup.at });
+      }
+      case 'import.preview': {
+        const from = ((input as { from?: unknown }).from ?? { kind: 'home_assistant' }) as Parameters<
+          typeof buildFakeImportPreview
+        >[2];
+        const res = buildFakeImportPreview(homeState, setup, from);
+        return isError(res) ? refuse(res) : ok(res);
+      }
+      case 'import.commit': {
+        const res = commitFakeImport(homeState, setup, String(input.preview ?? ''));
+        if (isError(res)) return refuse(res);
+        emit({ kind: 'changed', what: ['rooms', 'devices'] });
+        return ok(res);
+      }
       default:
         return refuse({ code: 'unknown_call', call: call.slice(0, 64) });
     }
@@ -299,5 +377,19 @@ export function fakeHomeBoxApi(box: FakeHomeBox): HomeBoxApi {
       const { body } = await box.call({ api: HOME_API, call, input });
       return homeBoxOutput(call, HomeBoxCallOutput.parse(body));
     },
+    uploadImport: fakeHomeImportUpload,
   };
+}
+
+let fakeUploads = 0;
+
+/** The made-up Whombat takes any zip: it reads it through, saying how far, and answers with an upload id. */
+export async function fakeHomeImportUpload(
+  source: { size: number },
+  options: { onProgress?: (p: { sent: number; total: number }) => void } = {},
+): Promise<{ upload: string }> {
+  options.onProgress?.({ sent: 0, total: source.size });
+  options.onProgress?.({ sent: source.size, total: source.size });
+  fakeUploads += 1;
+  return { upload: `zip-${String(fakeUploads).padStart(6, '0')}` };
 }
