@@ -256,6 +256,7 @@ export const NL_FINANCE = {
     'Whombat heeft dit apart gelegd: het kwam met je mail mee maar lijkt geen factuur. Is het er wel een, houd het dan.',
   'fin.dos.privateNotice':
     'Je zei dat deze factuur privé is. Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
+  'fin.dos.privateNoticeOnly': 'Je zei dat deze factuur privé is.',
   'fin.dos.forBusiness': 'Het is voor een bedrijf',
   'fin.dos.private': 'Privé, niet voor een bedrijf',
   'fin.dos.privateLine':

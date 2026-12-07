@@ -158,6 +158,27 @@ describe('the period package’s periods and differences', () => {
     expect(diffSource.subPeriods).toContain('2028-Q1');
   });
 
+  it('covers a yearly VAT return’s calendar year when asked (vatYear), with that return in it', async () => {
+    const mei = await createAdmin('Mei', {
+      fiscalYearStartMonth: 5,
+      vatPeriod: 'year',
+      startDate: '2026-05-01',
+    });
+    await post(mei, '2027-02-10', sale(40_000), 'sales', 'February sale');
+    await post(mei, '2027-11-10', sale(60_000), 'sales', 'November sale');
+
+    const entries = readZipEntries((await downloadPackage(mei, '2027', { vatYear: true })).bytes);
+    expect(manifestOf(entries).range).toEqual({ from: '2027-01-01', to: '2027-12-31' });
+    expect(must(entries.get('reports/journal.csv'), 'journal').bytes.toString('utf8')).toContain(
+      'February sale',
+    );
+    // The return itself, as Reports exports it, not the fiscal year's months.
+    expect(must(entries.get('reports/vat.csv'), 'vat').bytes.toString('utf8')).toBe(
+      await exportCsv(mei, 'vat', { period: '2027' }),
+    );
+    expect([...entries.keys()].some((p) => p.startsWith('reports/vat-'))).toBe(false);
+  });
+
   it('shows the differences Compare shows now, with explanations beside their figures', async () => {
     const nu = await createAdmin('Nu');
     await post(nu, '2027-01-10', sale(100_000), 'sales', 'Q1 sale');

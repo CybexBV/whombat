@@ -346,6 +346,7 @@ function ImportPage({
           imp={imp}
           business={admins.find((a) => a.id === imp.administrationId)?.name ?? ''}
           startDate={admins.find((a) => a.id === imp.administrationId)?.startDate ?? admin.startDate}
+          ownBooks={(admins.find((a) => a.id === imp.administrationId) ?? admin).officialFiler === 'whombat'}
           currency={previewCurrency(
             imp,
             banks.data?.bankAccounts.find((b) => b.iban === imp.preview?.bank?.iban)?.currency,
@@ -418,6 +419,7 @@ function PreviewCard({
   imp,
   business,
   startDate,
+  ownBooks,
   currency,
   fmt,
   running,
@@ -427,6 +429,8 @@ function PreviewCard({
   imp: FinanceImport;
   business: string;
   startDate: string;
+  /** The owner keeps the books: a file with the wrong first day comes from their previous program, not an accountant. */
+  ownBooks: boolean;
   /**
    * What the file's amounts are in: the business's own currency, or a statement file's (its accounts'); null for a
    * statement file whose money has no one currency, which shows no total.
@@ -529,12 +533,19 @@ function PreviewCard({
               const openingDateLine =
                 x.code === 'opening_date'
                   ? x.at && isCalendarDate(x.at)
-                    ? t(imp.kind === 'opening_csv' ? 'fin.imp.openingDate.csv' : 'fin.imp.openingDate.xaf', {
-                        fileDate: fmt.day(x.at),
+                    ? t(
+                        imp.kind === 'opening_csv'
+                          ? ownBooks
+                            ? 'fin.imp.openingDate.csvOwn'
+                            : 'fin.imp.openingDate.csv'
+                          : ownBooks
+                            ? 'fin.imp.openingDate.xafOwn'
+                            : 'fin.imp.openingDate.xaf',
+                        { fileDate: fmt.day(x.at), startDate: fmt.day(startDate), business },
+                      )
+                    : t(ownBooks ? 'fin.imp.openingDate.noFileDateOwn' : 'fin.imp.openingDate.noFileDate', {
                         startDate: fmt.day(startDate),
-                        business,
                       })
-                    : t('fin.imp.openingDate.noFileDate', { startDate: fmt.day(startDate) })
                   : null;
               return (
                 <small

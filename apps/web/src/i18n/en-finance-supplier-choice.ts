@@ -29,8 +29,8 @@ export const EN_FINANCE_SUPPLIER_CHOICE = {
     other: '{n} invoices go to sort out with your accountant; their VAT is a guess for them to check.',
   },
   'fin.sup.decideLater': {
-    one: '1 invoice goes under To sort out until you decide; its VAT is a guess for you to check.',
-    other: '{n} invoices go under To sort out until you decide; their VAT is a guess for you to check.',
+    one: '1 invoice goes under To sort out; its VAT is a guess for you to check.',
+    other: '{n} invoices go under To sort out; their VAT is a guess for you to check.',
   },
   'fin.sup.suggested': 'What you chose for this supplier in another business.',
   'fin.sup.account': 'Category',

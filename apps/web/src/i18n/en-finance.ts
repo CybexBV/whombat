@@ -257,6 +257,7 @@ export const EN_FINANCE = {
     'Whombat put this aside: it came with your mail but doesn’t look like an invoice. If it is one, keep it.',
   'fin.dos.privateNotice':
     'You said this invoice is private. Whombat leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
+  'fin.dos.privateNoticeOnly': 'You said this invoice is private.',
   'fin.dos.forBusiness': 'It’s for a business',
   'fin.dos.private': 'Private, not for a business',
   'fin.dos.privateLine':

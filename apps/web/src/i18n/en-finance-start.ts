@@ -151,11 +151,22 @@ export const EN_FINANCE_START = {
     'This file is dated {fileDate}, while {business}’s books start on {startDate}. Ask your accountant for the starting figures dated {startDate}.',
   'fin.imp.openingDate.noFileDate':
     'This file doesn’t open on {startDate}. Ask your accountant for the export (auditfile) that opens on {startDate}.',
+  // The same for an owner who keeps the books: the file comes from their previous bookkeeping program.
+  'fin.imp.openingDate.xafOwn':
+    'This file opens on {fileDate}, while {business}’s books start on {startDate}. Get the export (auditfile) that opens on {startDate} from your previous bookkeeping program, or use an opening balance CSV dated {startDate}.',
+  'fin.imp.openingDate.csvOwn':
+    'This file is dated {fileDate}, while {business}’s books start on {startDate}. Use the starting figures dated {startDate}.',
+  'fin.imp.openingDate.noFileDateOwn':
+    'This file doesn’t open on {startDate}. Get the export (auditfile) that opens on {startDate} from your previous bookkeeping program.',
   // Business strip standard categories (no role pickers for the owner)
   'fin.strip.rolesAutoNote':
     'Whombat uses the standard categories for your legal form. Your accountant can adjust them in Settings → Finance → For your accountant.',
   'fin.strip.rolesAutoLine':
     'Whombat can set up the standard categories for {business} automatically. Your accountant can adjust them later in Settings.',
+  'fin.strip.rolesAutoNoteOwn':
+    'Whombat uses the standard categories for your legal form. You can change them later in Settings → Finance.',
+  'fin.strip.rolesAutoLineOwn':
+    'Whombat can set up the standard categories for {business} automatically. You can change them later in Settings.',
   'fin.strip.rolesAutoAction': 'Use standard categories',
   // Settings → Finance, calmer
   'fin.set.guideRow': 'Guided setup',

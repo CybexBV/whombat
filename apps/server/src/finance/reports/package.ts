@@ -1,6 +1,6 @@
 /**
  * The period package for the accountant (`finance.exportsPackage`): one ZIP per quarter (`2027-Q1`) or fiscal year
- * (`2027`), streamed, with:
+ * (`2027`; with `vatYear` the calendar year of a yearly VAT return), streamed, with:
  * - `reports/`: profit & loss, trial balance, the journal (read in pages), open items, and for books in EUR the VAT
  *   return and the comparison with the accountant's figures;
  * - `accountant/`: the *For your accountant* list, and the differences with the accountant's figures with the owner's
@@ -147,6 +147,8 @@ export interface PeriodPackageOptions {
   extraSections?: readonly PeriodPackageSection[];
   /** The payments with no invoice (`readPackageMissingInvoices`): when it finds any, adds `accountant/missing-invoices.csv`. */
   readMissingInvoices?: MissingInvoicesReader;
+  /** A year is the calendar year of a yearly VAT return, not the fiscal year (`packagePeriodBounds`). */
+  vatYear?: boolean;
 }
 
 /** One VAT return (and comparison) in the package, with its dates. */
@@ -175,21 +177,26 @@ export interface PackagePeriodBounds {
   subPeriods: string[];
 }
 
-/** Resolves a quarter (`2027-Q1`) or fiscal year (`2027`) into its dates, trial-balance spans and periods. */
+/**
+ * Resolves a quarter (`2027-Q1`) or fiscal year (`2027`) into its dates, trial-balance spans and periods; with
+ * `vatYear`, a year is the calendar year a yearly VAT return counts, which a fiscal year from May cuts in two.
+ */
 export function packagePeriodBounds(
   admin: Pick<AdministrationRow, 'fiscalYearStartMonth' | 'vatPeriod'>,
   period: PackagePeriodKey,
+  vatYear = false,
 ): PackagePeriodBounds {
   const kind = periodKind(period);
   if (kind !== 'quarter' && kind !== 'year') {
     throw badRequest('A period package covers one quarter (for example 2027-Q1) or one year (2027).');
   }
-  const range =
-    kind === 'quarter' ? periodRange(period) : fiscalYearRange(Number(period), admin.fiscalYearStartMonth);
-  const months =
-    kind === 'quarter'
-      ? monthsOfPeriod(period)
-      : monthsOfFiscalYear(Number(period), admin.fiscalYearStartMonth);
+  const byCalendar = kind === 'quarter' || vatYear;
+  const range = byCalendar
+    ? periodRange(period)
+    : fiscalYearRange(Number(period), admin.fiscalYearStartMonth);
+  const months = byCalendar
+    ? monthsOfPeriod(period)
+    : monthsOfFiscalYear(Number(period), admin.fiscalYearStartMonth);
 
   const inside = (key: string) => {
     const r = periodRange(key);
@@ -677,7 +684,7 @@ export async function* streamPeriodPackage(
   timeZone: string,
   options: PeriodPackageOptions = {},
 ): AsyncGenerator<Uint8Array> {
-  const bounds = packagePeriodBounds(admin, period);
+  const bounds = packagePeriodBounds(admin, period, options.vatYear);
   const exp = currencyExponent(admin.baseCurrency);
   const now = options.now ?? new Date();
   const locale = options.locale ?? 'en';

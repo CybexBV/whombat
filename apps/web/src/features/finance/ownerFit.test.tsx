@@ -241,7 +241,10 @@ describe('An owner who keeps the books', () => {
       const later = must(card.querySelector<HTMLElement>('[data-supplier-choice="for_accountant"]'));
       expect(later.textContent).toMatch(words);
       await user.click(later);
-      expect(must(card.querySelector('[data-supplier-effect]')).textContent).toMatch(words);
+      const effect = must(card.querySelector('[data-supplier-effect]')).textContent ?? '';
+      expect(effect).toMatch(words);
+      // Nothing asks about a supplier's invoices again, so its effect promises no later decision.
+      expect(effect).not.toMatch(/until you decide/);
       app.unmount();
       // The accountant's list and the VAT return say who checks the guessed VAT; the return's items too.
       app = open(`/finance/reports?admin=${HOLD}&report=accountant&period=2026-Q3`, own).app;
@@ -347,6 +350,70 @@ describe('See them shows the payments it counts', () => {
     await found('[data-finance-accountant]');
     const read = must(urls.findLast((u) => u.pathname.endsWith('/reports/accountant')));
     expect(read.searchParams.get('from')).toBe('2026-01-01');
+  });
+
+  it('downloads a yearly VAT return’s package on its calendar year, and names a monthly return’s quarter', async () => {
+    const user = userEvent.setup();
+    const withReadiness =
+      (over: Partial<FinancePeriodReadiness>, vatPeriod: FinanceAdministration['vatPeriod']): Answer =>
+      async (call, res) => {
+        if (isGet(call, `${FIN}/administrations`))
+          return admins(res, (a) => (a.id === HOLD ? { ...a, fiscalYearStartMonth: 5, vatPeriod } : a));
+        if (isGet(call, `${FIN}/overview`))
+          return figures(res, (b) =>
+            b.administrationId === HOLD ? { ...b, periodReadiness: readiness(over) } : b,
+          );
+        return res;
+      };
+    const yearly = open(
+      `/finance?admin=${HOLD}`,
+      withReadiness({ period: '2026', from: '2026-01-01', to: '2026-12-31', packagePeriod: '2026' }, 'year'),
+    );
+    const opened = vi
+      .spyOn(must(yearly.app.services.client.session), 'openResource')
+      .mockRejectedValue(new Error('no package here'));
+    const button = await found('[data-readiness-package]');
+    // The package is the checklist's own year, so the button names no other days.
+    expect(button.textContent).not.toContain('–');
+    await user.click(button);
+    await waitFor(() => expect(opened).toHaveBeenCalled());
+    expect(opened.mock.calls[0]?.[0]).toMatchObject({
+      op: 'finance.exportsPackage',
+      input: { query: { administrationId: HOLD, period: '2026', vatYear: true } },
+    });
+    yearly.app.unmount();
+
+    open(
+      `/finance?admin=${HOLD}`,
+      withReadiness(
+        { period: '2026-07', from: '2026-07-01', to: '2026-07-31', packagePeriod: '2026-Q3' },
+        'month',
+      ),
+    );
+    expect((await found('[data-readiness-package]')).textContent).toContain('30 Sep');
+  });
+
+  it('names both years of a fiscal year across two, and forgets a yearly return’s year on another business', async () => {
+    const user = userEvent.setup();
+    const { app } = open(
+      `/finance/reports?admin=${HOLD}&report=accountant&period=%222026%22&vatYear=true`,
+      async (call, res) =>
+        isGet(call, `${FIN}/administrations`) ? admins(res, (a) => ({ ...a, fiscalYearStartMonth: 5 })) : res,
+    );
+    await found('[data-finance-accountant]');
+    const picker = within(await found('[data-finance-report]')).getByRole('combobox', { name: /period/i });
+    const year2025 = must(
+      [...(picker as HTMLSelectElement).options].find((o) => o.value === '2025'),
+      'fiscal year 2025',
+    );
+    expect(year2025.textContent).toMatch(/2025.*2026/);
+
+    await user.selectOptions(
+      must(document.querySelector<HTMLSelectElement>('[data-business-select]')),
+      TRADE,
+    );
+    await waitFor(() => expect(app.location()).toContain(TRADE));
+    expect(app.location()).not.toContain('vatYear');
   });
 
   it('gives a payment waiting on suspense a way to its booking', async () => {
@@ -498,6 +565,54 @@ describe('The Overview card says each thing once, with no line led by a dot', ()
     for (const el of [decide.parentElement, row]) {
       for (const sep of within(must(el)).queryAllByText('·'))
         expect(sep.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+});
+
+describe('The Overview card’s Why? says whole sentences', () => {
+  it('names the figure each line is about, and no accountant for an owner who keeps the books', async () => {
+    const user = userEvent.setup();
+    for (const filer of ['whombat', 'accountant'] as const) {
+      const { app } = open(`/finance?admin=${HOLD}`, async (call, res) => {
+        if (isGet(call, `${FIN}/administrations`))
+          return admins(res, (a) =>
+            a.id === HOLD ? { ...a, officialFiler: filer, vatCashScheme: true } : a,
+          );
+        if (isGet(call, `${FIN}/overview`))
+          return figures(res, (b) =>
+            b.administrationId === HOLD && b.vat
+              ? {
+                  ...b,
+                  bank: {
+                    amount: 100_000,
+                    at: '2026-11-10',
+                    accounts: 2,
+                    unexplained: 4_500,
+                    withoutStatements: 1,
+                  },
+                  result: { ...b.result, beforeCorporateTax: true, waitingPayments: 2 },
+                  vat: { ...b.vat, due: '2027-01-31' },
+                }
+              : b,
+          );
+        return res;
+      });
+      const card = (await found(`[data-finance-business="${HOLD}"] [data-business-why]`)).closest(
+        `[data-finance-business="${HOLD}"]`,
+      ) as HTMLElement;
+      await user.click(must(card.querySelector<HTMLButtonElement>('[data-business-why]')));
+      const panel = must(card.querySelector<HTMLElement>('[data-business-why-panel]'));
+      const lines = [...panel.querySelectorAll('li')].map((li) => li.textContent?.trim() ?? '');
+      // The weekend, the cash scheme, corporate tax and the account without statements, among them.
+      expect(lines.length).toBeGreaterThanOrEqual(5);
+      for (const line of lines) expect(line, line).toMatch(/^[A-Z0-9].*\.$/);
+      expect(lines.some((l) => /weekend/.test(l) && /VAT/.test(l))).toBe(true);
+      expect(lines.some((l) => /invoice date/.test(l) && /VAT/.test(l))).toBe(true);
+      expect(lines.some((l) => /corporate tax/.test(l) && /result/i.test(l))).toBe(true);
+      if (filer === 'whombat')
+        expect(lines, lines.join(' | ')).not.toContainEqual(expect.stringMatching(/accountant/i));
+      else expect(panel.textContent).toMatch(/accountant/i);
+      app.unmount();
     }
   });
 });

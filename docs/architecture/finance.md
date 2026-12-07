@@ -3256,7 +3256,9 @@ transaction closes before the first byte goes out.
 Every file covers the package's dates (`packagePeriodBounds`). VAT runs by calendar, so a fiscal year that doesn't
 start in January gets the VAT returns and comparisons of its own quarters (its months when the business files monthly
 or the year doesn't start on a quarter), each named after its period (`reports/vat-2027-Q3.csv`); a quarter or a
-January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
+January year has one `vat.csv` and one `comparison.csv`. From minor 109 a year asked for with `vatYear` is the calendar
+year a yearly VAT return counts, January to December, with that return's `vat.csv` and its trial balance in two spans
+where the fiscal year starts inside it. The ZIP holds:
 
 - `reports/`: `profit-loss.csv`, `trial-balance.csv` (in two spans when a quarter crosses the fiscal year's start),
   `journal.csv` streamed in pages of 1,000 lines up to the snapshot's last entry number, `open-items.csv`, and for euro
@@ -4038,7 +4040,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   an old balance, past 7 days, puts its day right beside the figure, rounded down to whole euros; rough tax estimate
   labels and *Coming in* opening Open invoices); then a card per business (only the one
   chosen in the header) headed by *Complete up to `{day}`* (or a one-line blocker) and four clean one-line tiles from
-  `finance.overview` (moving long small-print caveats behind card *Why?*, which repeats nothing a tile says): in the bank
+  `finance.overview` (moving long small-print caveats behind card *Why?*, which repeats nothing a tile says and puts
+  each as a whole sentence naming its figure, without an accountant where the owner keeps the books): in the bank
   (the latest statements' balances, naming the books' part (“€5,000 from the books”) when an account no statement
   covers adds one, also under a difference nobody explained, or “No euro balance” with foreign balances in their own currency when only foreign accounts exist, or “No statements
   yet · Import” when none has one), the result this fiscal year beside last year's, this period's VAT to pay or
@@ -4060,7 +4063,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   as money that isn't the owner's to spend, with *Tax bills* to enter the provisional ones and showing any rough tax
   estimate plainly. From minor 109, when an open VAT return is due within 30 days, a compact *Ready for your accountant*
   checklist (*Ready to file* where the owner files from these books) with a visible *Download package* button sits under
-  *Keep aside*; its title, and its VAT lines to decide and VAT guesses, open the period's VAT return. Its payments line
+  *Keep aside* (a yearly return's package is its calendar year, `vatYear`; a monthly return's is its quarter, and the
+  button names those days); its title, and its VAT lines to decide and VAT guesses, open the period's VAT return. Its payments line
   names the payments set aside on suspense (“wait for your accountant”, or, as a warning that holds *Ready* up, “wait
   until you decide” where no accountant files) instead of “Every payment explained”, with *See them* opening the
   period's accountant's list on the period's own days, and a line names the documents still asking “Which business?”
@@ -4280,7 +4284,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   first, and the paid line goes when a reason says it; *Private* is offered beside Whombat's own
   draft too, and when choosing another business for an invoice in one (“It leaves {business} and stays out of the
   books.”); wherever it marks the supplier (`privateMarksSupplier`: a supplier the box read, on what the owner buys) it
-  also says that Whombat leaves the supplier's next invoices alone, as To do's ⋯ and the phone's card do. Then *How
+  also says that Whombat leaves the supplier's next invoices alone, as To do's ⋯ and the phone's card do, and so does
+  the page's notice once it is private (elsewhere the notice only says it is private). Then *How
   Whombat books this*:
   who made the suggestion and when, whether its month is open, each line by its category's plain name (Plain words,
   below) and the open item last as “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or
@@ -4399,8 +4404,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   line made before the chart came books the account its choice shows. Amounts are in the business's own currency. A
   draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
 - **Reports**: one business's (the header's, passed as `admin`), in four top-level views (a select at phone width),
-  with the period picker, a visible *Download package* button (`usePackageDownload`) and `⋯` (CSV) at its right, which
-  wrap at phone width:
+  with the period picker, a visible *Download package* button (`usePackageDownload`; a year on the VAT return, Compare,
+  the Opgaaf ICP or the list a yearly return opened is packaged as that calendar year, `vatYear`, from minor 109) and
+  `⋯` (CSV) at its right, which wrap at phone width:
   *Profit and loss* (the default, omitting zero-net lines), *VAT return* (with the *Ready for your accountant* checklist
   from minor 109, the same as Overview's with the same due day, the deadlines' own for the period: also for a return
   Whombat doesn't draft, under the cash scheme or a mixed or split scheme, while the period has one; it leaves the
@@ -4410,7 +4416,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   invoices* (*Money coming in* and *Bills to pay*),
   and *For your accountant* (sub-views: *Accountant’s list* via `AccountantReport.tsx`, over a VAT period's own days
   (`listRange`, also across a fiscal year's first day; a year is the fiscal year, except a yearly VAT return's, which a
-  checklist's *See them* marks with `vatYear` and the list reads January to December), a payment waiting on suspense opening
+  checklist's *See them* marks with `vatYear` and the list reads January to December until another period or business is
+  chosen; a year across two names both), a payment waiting on suspense opening
   its booking in *All bookings*, with its year-end checklists above it once To do asks for them and below it while
   their year still runs, and, from minor 108, a notice counting the bookings whose VAT is a guess (for the accountant to
   check, or the owner where they file; so says the VAT return's, and its filing panel's items to check) and “VAT is a guess” on each, *Account totals*, *All bookings*, *With your accountant*, and *Opgaaf ICP* shown only when the business has

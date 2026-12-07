@@ -19,6 +19,7 @@ export const NL_FINANCE_GROUPS = {
   'fin.group.supplierNoName': { one: 'Eén leverancier · 1 factuur', other: 'Eén leverancier · {n} facturen' },
   'fin.group.supplierLine': 'Voor welk bedrijf zijn ze? Eén antwoord doet ze allemaal.',
   'fin.group.from': 'Van {suppliers}.',
+  'fin.group.fromEndsInStop': 'Van {suppliers}',
   'fin.group.more': { one: '1 andere', other: '{n} andere' },
   'fin.group.unknownSupplier': 'een onbekende leverancier',
   'fin.group.paid': {

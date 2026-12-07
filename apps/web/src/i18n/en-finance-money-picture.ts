@@ -167,7 +167,7 @@ export const EN_FINANCE_MONEY_PICTURE = {
     other: '{n} bookings’ VAT is a guess for you to check',
   },
   'fin.ready.downloadPackage': 'Download package',
-  'fin.ready.downloadPackagePeriod': 'Package ({period})',
+  'fin.ready.downloadPackagePeriod': 'Download package ({dates})',
   'fin.ready.openTodo': 'Open To do',
   'fin.ready.openCompare': 'Compare',
   'fin.ready.openImport': 'Import',
@@ -191,4 +191,18 @@ export const EN_FINANCE_MONEY_PICTURE = {
   // The Overview's footer where the owner files every business shown from these books.
   'fin.ov.shadowOwn':
     'Whombat keeps these books for you. It sends nothing to your bank, the tax office or anyone else.',
+  // A business card's Why?: each line a whole sentence that names the figure it is about.
+  'fin.mp.whyWithoutStatements': {
+    one: 'The bank figure leaves out 1 account without statements.',
+    other: 'The bank figure leaves out {n} accounts without statements.',
+  },
+  'fin.mp.whyBeforeCorporateTax':
+    'The result this year is before corporate tax, which your accountant books.',
+  'fin.mp.whyBeforeCorporateTaxOwn': 'The result this year is before corporate tax.',
+  'fin.mp.whyWaitingPaymentsOwn': {
+    one: '1 payment waits for you, so the result this year can still change.',
+    other: '{n} payments wait for you, so the result this year can still change.',
+  },
+  'fin.mp.whyVatWeekend': 'The VAT is due on a weekend: pay it before the weekend.',
+  'fin.mp.whyVatCash': 'This VAT is counted by invoice date, though the business files VAT by payment date.',
 } as const;

@@ -171,7 +171,7 @@ export const NL_FINANCE_MONEY_PICTURE = {
     other: 'Btw van {n} boekingen is een inschatting die je zelf controleert',
   },
   'fin.ready.downloadPackage': 'Pakket downloaden',
-  'fin.ready.downloadPackagePeriod': 'Pakket ({period})',
+  'fin.ready.downloadPackagePeriod': 'Pakket downloaden ({dates})',
   'fin.ready.openTodo': 'Open Te doen',
   'fin.ready.openCompare': 'Vergelijken',
   'fin.ready.openImport': 'Importeren',
@@ -194,4 +194,17 @@ export const NL_FINANCE_MONEY_PICTURE = {
     'Markeer je hem als ingediend, dan stelt Whombat de boeking voor van de btw die je betaalt of terugkrijgt, op {day}.',
   'fin.ov.shadowOwn':
     'Whombat houdt deze boekhouding voor je bij. Er gaat niets naar je bank, de Belastingdienst of wie dan ook.',
+  'fin.mp.whyWithoutStatements': {
+    one: 'Het bedrag op de bank telt 1 rekening zonder afschriften niet mee.',
+    other: 'Het bedrag op de bank telt {n} rekeningen zonder afschriften niet mee.',
+  },
+  'fin.mp.whyBeforeCorporateTax':
+    'Het resultaat dit jaar is vóór vennootschapsbelasting, die je accountant boekt.',
+  'fin.mp.whyBeforeCorporateTaxOwn': 'Het resultaat dit jaar is vóór vennootschapsbelasting.',
+  'fin.mp.whyWaitingPaymentsOwn': {
+    one: '1 betaling wacht op jou, dus het resultaat dit jaar kan nog veranderen.',
+    other: '{n} betalingen wachten op jou, dus het resultaat dit jaar kan nog veranderen.',
+  },
+  'fin.mp.whyVatWeekend': 'De btw-deadline valt in een weekend: betaal vóór het weekend.',
+  'fin.mp.whyVatCash': 'Deze btw is geteld op factuurdatum, terwijl het bedrijf btw aangeeft op betaaldatum.',
 } as const satisfies Record<keyof typeof EN_FINANCE_MONEY_PICTURE, MessageEntry>;

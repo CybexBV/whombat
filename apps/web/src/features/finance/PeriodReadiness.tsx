@@ -6,6 +6,7 @@
  */
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinancePeriodReadiness, PackagePeriodKey } from '@whombat/core';
+import { periodKind, periodRange } from '@whombat/core/finance';
 import { FINANCE_PERIOD_PACKAGE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { AlertCircle, Check, ClipboardCheck, Download, Info } from 'lucide-react';
 import { cx } from '../../components/cx';
@@ -13,6 +14,7 @@ import { Icon } from '../../components/Icon';
 import type { FinanceFormat } from './format';
 import css from './PeriodReadiness.module.css';
 import { fin, StatusChip, TabLink } from './parts';
+import { packageRange } from './periodPackage';
 import { accountantListOf } from './search';
 import { usePackageDownload } from './usePackageDownload';
 
@@ -40,6 +42,12 @@ export function PeriodReadiness({
   const vatReturn = { admin: admin.id, report: 'vat' as const, period: readiness.period };
   const pkg = usePackageDownload(burrow, admin, fmt);
   const pkgPeriod = readiness.packagePeriod as PackagePeriodKey;
+  // A yearly return's package is its calendar year, the days the checklist counts, not the fiscal year of that number;
+  // a monthly return's is its quarter, which the button names.
+  const pkgVatYear = periodKind(readiness.period) === 'year';
+  const pkgDays = packageRange(pkgPeriod, admin.fiscalYearStartMonth, pkgVatYear);
+  const shownDays = periodRange(readiness.period);
+  const pkgOtherDays = pkgDays.from !== shownDays.from || pkgDays.to !== shownDays.to;
   // Payments on suspense wait for the accountant when one keeps the books (the package carries them), else until the
   // owner decides, which holds the period up. The period's accountant's list shows them either way.
   const setAside = readiness.setAsidePayments ?? 0;
@@ -277,7 +285,7 @@ export function PeriodReadiness({
 
       {pkg.busy ? (
         <div className={css.status} role="status" data-package-busy={pkg.busy}>
-          <span>{t('fin.rep.packageBusy', { dates: pkg.datesOf(pkg.busy) })}</span>
+          <span>{t('fin.rep.packageBusy', { dates: pkg.busyDates ?? '' })}</span>
           <button type="button" className={cx(fin.btn, fin.small)} onClick={pkg.abort}>
             {t('fin.cancel')}
           </button>
@@ -298,10 +306,14 @@ export function PeriodReadiness({
       disabled={pkg.busy !== null}
       data-export-package={pkgPeriod}
       data-readiness-package=""
-      onClick={() => void pkg.download(pkgPeriod)}
+      onClick={() => void pkg.download(pkgPeriod, pkgVatYear)}
     >
       <Icon icon={Download} size={14} />
-      <span>{t('fin.ready.downloadPackage')}</span>
+      <span>
+        {pkgOtherDays
+          ? t('fin.ready.downloadPackagePeriod', { dates: pkg.datesOf(pkgPeriod, pkgVatYear) })
+          : t('fin.ready.downloadPackage')}
+      </span>
     </button>
   ) : null;
 

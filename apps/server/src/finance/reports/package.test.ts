@@ -63,6 +63,20 @@ describe('period package helpers', () => {
     expect(febCrossing.vatPeriods.map((v) => v.period)).toEqual(['2027-Q1']);
   });
 
+  it('covers a yearly VAT return’s calendar year when asked, across the fiscal year’s first day', () => {
+    const mayYearly = { fiscalYearStartMonth: 5, vatPeriod: 'year' } as const;
+    const vat = packagePeriodBounds(mayYearly, '2027', true);
+    expect(vat.periodKind).toBe('year');
+    expect([vat.from, vat.to]).toEqual(['2027-01-01', '2027-12-31']);
+    expect(vat.vatPeriods.map((v) => v.period)).toEqual(['2027']);
+    expect(vat.trialSpans.map((s) => [s.from, s.to])).toEqual([
+      ['2027-01-01', '2027-04-30'],
+      ['2027-05-01', '2027-12-31'],
+    ]);
+    // Without it, the same key is still the fiscal year.
+    expect(packagePeriodBounds(mayYearly, '2027').from).toBe('2027-05-01');
+  });
+
   it('refuses monthly period keys', () => {
     expect(() => packagePeriodBounds(quarterly, '2027-01')).toThrow();
   });

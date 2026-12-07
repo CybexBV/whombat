@@ -12,7 +12,11 @@ import { waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceAdministration } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_ANSWERS_MINOR, FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_MONEY_PICTURE_MINOR,
+  FINANCE_PERIOD_PACKAGE_MINOR,
+} from '@whombat/protocol/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
 import * as saveBlobMod from '../../lib/saveBlob';
@@ -414,6 +418,52 @@ describe('ReportsTab period package menu', () => {
       name: /period package \(1 jan – 31 mar 2026\)/i,
     });
     expect(q1Btn.getAttribute('data-export-package')).toBe('2026-Q1');
+  });
+
+  it('packages the list a yearly VAT return opened on its calendar year; a box from before reads the fiscal year', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(saveBlobMod, 'saveBlob').mockImplementation(() => undefined);
+    const yearlyFromMay = (minor: number) => {
+      const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), minor);
+      const origCall = services.client.session.call.bind(services.client.session);
+      vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+        const res = await origCall(ep, input, options);
+        if (ep.id !== api.finance.administrationsList.id || res.status !== 200) return res;
+        const body = res.body as { administrations: FinanceAdministration[] };
+        const administrations = body.administrations.map((a) =>
+          a.id === HOLD ? { ...a, vatPeriod: 'year' as const, fiscalYearStartMonth: 5 } : a,
+        );
+        return { ...res, body: { ...body, administrations } };
+      });
+      return services;
+    };
+    const url = `/finance/reports?admin=${HOLD}&report=accountant&period=%222026%22&vatYear=true`;
+
+    const services = yearlyFromMay(FINANCE_MONEY_PICTURE_MINOR);
+    const openSpy = vi.spyOn(services.client.session, 'openResource');
+    const view = renderApp(url, services);
+    const btn = await within(await findReportBody()).findByRole('button', {
+      name: /period package \(1 jan – 31 dec 2026\)/i,
+    });
+    await user.click(btn);
+    await waitFor(() =>
+      expect(openSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            query: { administrationId: HOLD, period: '2026', vatYear: true },
+          }),
+        }),
+        expect.anything(),
+      ),
+    );
+    view.unmount();
+
+    renderApp(url, yearlyFromMay(FINANCE_MONEY_PICTURE_MINOR - 1));
+    expect(
+      await within(await findReportBody()).findByRole('button', {
+        name: /period package \(1 may 2026 – 30 apr 2027\)/i,
+      }),
+    ).toBeTruthy();
   });
 
   it('aborts the sink and never starts the download if Reports unmounts while openPackageSink is pending', async () => {

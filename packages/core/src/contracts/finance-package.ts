@@ -22,7 +22,7 @@ import {
   VatFiling,
   VatPeriod,
 } from '../domain/finance.js';
-import { BurrowParam, endpoint } from './endpoint.js';
+import { BurrowParam, endpoint, QueryBool } from './endpoint.js';
 
 const B = z.object({ burrow: BurrowParam });
 const P = '/burrows/:burrow/finance';
@@ -35,6 +35,11 @@ export type PackagePeriodKey = z.infer<typeof PackagePeriodKey>;
 export const FinancePackageQuery = z.object({
   administrationId: FinanceAdministrationId,
   period: PackagePeriodKey,
+  /**
+   * A year as a yearly VAT return counts it, January to December, instead of the fiscal year of the same number (from
+   * `FINANCE_MONEY_PICTURE_MINOR`; an older box reads the fiscal year).
+   */
+  vatYear: QueryBool.optional(),
 });
 export type FinancePackageQuery = z.infer<typeof FinancePackageQuery>;
 
