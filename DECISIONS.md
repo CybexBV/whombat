@@ -218,6 +218,7 @@ decision gets a row in the section it belongs to.
 | HOM-22…HOM-24, HOM-26 | Home's section reads only: Rooms, Devices, Energy and Compare at `/home`, drawn alike on web and phone from one view layer. (`home.md`) |
 | HOM-27…HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds; unpairing takes them off the screens. (`home.md`) |
 | HOM-32…HOM-37 | A Home box is set up from Whombat, Bring in reads Home Assistant three ways, backups open with a recovery code and outlive unpairing. (`home.md`) |
+| HOM-38…HOM-42 | Whombat keeps the Home box's backups unread at its backup place, relays its updates, reads Home Assistant for it and sends Bring in's summary. (`home.md`) |
 
 ## Conversations and behaviour
 

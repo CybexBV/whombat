@@ -6,11 +6,12 @@
  * pins the Home box's Ed25519 PeerId (`expectedAppliancePeerId`) inside the handshake so a box
  * with any other key is rejected before a single frame is sent or read.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   type Asker,
   type BoxAskName,
   HOME_API,
+  HOME_LINK_CHUNK_BYTES,
   HOME_LINK_FRAME_MAX_BYTES,
   HOME_LINK_PROLOGUE,
   HOME_MESSAGE_MAX_BYTES,
@@ -37,6 +38,125 @@ import {
 import { nodeNoiseCrypto } from '@whombat/secure-channel/node';
 import { connectTcpSocket, socketByteStream } from './socket-stream';
 import type { LoadedHomeBoxPairing } from './store';
+
+/** What a box ask is answered with. */
+export type BoxAnswerResult = Extract<LinkFrame, { t: 'box_answer' }>['result'];
+
+/**
+ * The bytes that travel with one box ask. `incoming` is what the Home box sends after an ask that carries bytes
+ * (`backup.put`), raw, in order, ending after its last chunk; null for any other ask. `send` sends bytes as the ask's
+ * chunks before its answer (`backup.get`, `update.get`), cut to `HOME_LINK_CHUNK_BYTES`; it says how many went and
+ * their sha256.
+ */
+export interface BoxAskBytes {
+  readonly incoming: AsyncIterable<Uint8Array> | null;
+  send(bytes: AsyncIterable<Uint8Array>): Promise<{ bytes: number; sha256: string }>;
+}
+
+/** Box asks whose bytes follow them as chunks from the Home box. */
+const ASKS_WITH_BYTES: ReadonlySet<BoxAskName> = new Set(['backup.put']);
+/** Box asks answered at once; one more is answered `busy`. */
+const BOX_ASKS_AT_ONCE = 8;
+/** Chunks waiting for their ask's handler before the link reads on (the Home box then waits for credit). */
+const INCOMING_CHUNKS_QUEUED = 8;
+
+/**
+ * One box ask's incoming chunks: checked as they come (in order, each at most a chunk, nothing after the last) and
+ * handed to the ask's handler in order. Reading the link waits while the handler is behind, so a backup is never held
+ * in memory whole; once the handler is done (or gave up), what still comes is dropped.
+ */
+class IncomingChunks implements AsyncIterable<Uint8Array> {
+  private readonly queue: Uint8Array[] = [];
+  private nextSeq = 0;
+  private ended = false;
+  private failure: Error | null = null;
+  private dropped = false;
+  private wakeReader: (() => void) | null = null;
+  private wakeWriter: (() => void) | null = null;
+
+  /** Takes one chunk frame; resolves once there is room for the next. */
+  async push(frame: Extract<LinkFrame, { t: 'chunk' }>): Promise<void> {
+    if (this.dropped || this.ended || this.failure) return;
+    if (frame.seq !== this.nextSeq) return this.fail(new Error('Chunks came out of order.'));
+    const bytes = Buffer.from(frame.data, 'base64');
+    if (bytes.byteLength > HOME_LINK_CHUNK_BYTES) return this.fail(new Error('A chunk was too big.'));
+    this.nextSeq += 1;
+    this.queue.push(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    if (frame.last) this.ended = true;
+    this.wake();
+    while (this.queue.length >= INCOMING_CHUNKS_QUEUED && !this.dropped && !this.failure) {
+      await new Promise<void>((resolve) => {
+        this.wakeWriter = resolve;
+      });
+    }
+  }
+
+  fail(err: Error): void {
+    if (this.ended && this.queue.length === 0) return;
+    this.failure ??= err;
+    this.wake();
+  }
+
+  /** The handler is done with them: nothing more is kept. */
+  drop(): void {
+    this.dropped = true;
+    this.queue.length = 0;
+    this.wake();
+  }
+
+  private wake(): void {
+    const reader = this.wakeReader;
+    this.wakeReader = null;
+    reader?.();
+    const writer = this.wakeWriter;
+    this.wakeWriter = null;
+    writer?.();
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+    for (;;) {
+      const next = this.queue.shift();
+      if (next) {
+        const writer = this.wakeWriter;
+        this.wakeWriter = null;
+        writer?.();
+        yield next;
+        continue;
+      }
+      if (this.failure) throw this.failure;
+      if (this.ended || this.dropped) return;
+      await new Promise<void>((resolve) => {
+        this.wakeReader = resolve;
+      });
+    }
+  }
+}
+
+/** Bytes from any source cut into pieces of at most `size`, the last one marked. */
+async function* pieces(
+  source: AsyncIterable<Uint8Array>,
+  size: number,
+): AsyncGenerator<{ bytes: Uint8Array; last: boolean }> {
+  let held: Uint8Array | null = null;
+  let buffer = new Uint8Array(0);
+  for await (const part of source) {
+    if (part.byteLength === 0) continue;
+    const joined = new Uint8Array(buffer.byteLength + part.byteLength);
+    joined.set(buffer, 0);
+    joined.set(part, buffer.byteLength);
+    buffer = joined;
+    while (buffer.byteLength >= size) {
+      if (held) yield { bytes: held, last: false };
+      held = buffer.slice(0, size);
+      buffer = buffer.slice(size);
+    }
+  }
+  if (buffer.byteLength > 0) {
+    if (held) yield { bytes: held, last: false };
+    held = buffer;
+  }
+  yield { bytes: held ?? new Uint8Array(0), last: true };
+}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -69,10 +189,8 @@ export interface HomeBoxLinkOptions {
   readonly onStateChange?: (state: HomeBoxLinkState) => void;
   readonly onLive?: (api: HomeApiVersion, message: HomeLivePayload) => void;
   readonly onPeerMismatch?: (err: PeerMismatchError) => void;
-  readonly onBoxAsk?: (
-    ask: BoxAskName,
-    input: unknown,
-  ) => Promise<Extract<LinkFrame, { t: 'box_answer' }>['result']>;
+  /** Answers what the Home box asks Whombat; its bytes come and go through `bytes`. */
+  readonly onBoxAsk?: (ask: BoxAskName, input: unknown, bytes: BoxAskBytes) => Promise<BoxAnswerResult>;
 }
 
 interface PendingAsk {
@@ -111,6 +229,9 @@ export class HomeBoxLink {
   private consecutiveFailures = 0;
   private expectedLiveSeq = 0;
   private readonly pendingAsks = new Map<string, PendingAsk>();
+  /** Box asks being answered now, and the incoming chunks of those that carry bytes. */
+  private boxAsksNow = 0;
+  private readonly incoming = new Map<string, IncomingChunks>();
   private connectWaiters: Array<() => void> = [];
 
   private linkState: HomeBoxLinkState;
@@ -201,6 +322,8 @@ export class HomeBoxLink {
     readonly call: string;
     readonly input: unknown;
     readonly deadlineMs?: number;
+    /** Bytes sent with the ask as its chunks (the Home Assistant summary Bring in reads). */
+    readonly attached?: { readonly kind: 'home_assistant_summary'; readonly bytes: Uint8Array };
   }): Promise<
     { ok: true; api: HomeApiVersion; output: unknown } | { ok: false; api: HomeApiVersion; error: HomeError }
   > {
@@ -235,6 +358,15 @@ export class HomeBoxLink {
       lang: params.lang,
       call: params.call,
       input: params.input,
+      ...(params.attached
+        ? {
+            attached: {
+              kind: params.attached.kind,
+              bytes: params.attached.bytes.byteLength,
+              sha256: createHash('sha256').update(params.attached.bytes).digest('hex'),
+            },
+          }
+        : {}),
       deadlineMs,
     });
     const encoded = encoder.encode(JSON.stringify(frame));
@@ -253,6 +385,8 @@ export class HomeBoxLink {
 
     try {
       await channel.send(encoded);
+      // The ask's bytes follow it; its answer comes after the last of them.
+      if (params.attached) await this.sendChunks(channel, id, oneOf(params.attached.bytes));
     } catch {
       const pending = this.pendingAsks.get(id);
       if (pending) {
@@ -293,6 +427,35 @@ export class HomeBoxLink {
       this.pendingAsks.delete(id);
       pending.resolve({ ok: false, error });
     }
+    for (const chunks of this.incoming.values()) chunks.fail(new Error('The link to the Home box closed.'));
+    this.incoming.clear();
+  }
+
+  /**
+   * Sends bytes as chunks of the ask or box ask `id`, in order, each waiting for the channel (its flow control holds a
+   * big file back rather than queueing it). Throws when the link closed meanwhile.
+   */
+  private async sendChunks(
+    channel: SecureConnection,
+    id: string,
+    source: AsyncIterable<Uint8Array>,
+  ): Promise<{ bytes: number; sha256: string }> {
+    const hash = createHash('sha256');
+    let bytes = 0;
+    let seq = 0;
+    for await (const piece of pieces(source, HOME_LINK_CHUNK_BYTES)) {
+      if (this.activeChannel !== channel) throw new Error('The link to the Home box closed.');
+      hash.update(piece.bytes);
+      bytes += piece.bytes.byteLength;
+      await this.sendFrame(channel, {
+        t: 'chunk',
+        id,
+        seq: seq++,
+        last: piece.last,
+        data: Buffer.from(piece.bytes).toString('base64'),
+      });
+    }
+    return { bytes, sha256: hash.digest('hex') };
   }
 
   private clearKeepalive(): void {
@@ -549,24 +712,56 @@ export class HomeBoxLink {
         }
         return;
       }
-      case 'box_ask': {
-        const result = await this.answerBoxAsk(frame.ask, frame.input);
-        await this.sendFrame(channel, { t: 'box_answer', id: frame.id, result });
+      case 'box_ask':
+        // Answered beside the link's reading: a backup's chunks come after its ask and are read meanwhile.
+        this.startBoxAsk(channel, frame);
         return;
-      }
       case 'chunk':
-        // Ignored until backup/update streaming asks are enabled in a later step.
+        // Chunks of an ask Whombat isn't reading (done, refused or unknown) are let go.
+        await this.incoming.get(frame.id)?.push(frame);
         return;
       default:
         throw new Error(`Unexpected frame type ${frame.t} on open link`);
     }
   }
 
-  private async answerBoxAsk(
-    ask: BoxAskName,
-    input: unknown,
-  ): Promise<Extract<LinkFrame, { t: 'box_answer' }>['result']> {
-    if (this.onBoxAsk) return this.onBoxAsk(ask, input);
+  private startBoxAsk(channel: SecureConnection, frame: Extract<LinkFrame, { t: 'box_ask' }>): void {
+    const carries = ASKS_WITH_BYTES.has(frame.ask);
+    const answer = (result: BoxAnswerResult) =>
+      this.activeChannel === channel
+        ? this.sendFrame(channel, { t: 'box_answer', id: frame.id, result }).catch(() => {})
+        : Promise.resolve();
+    if (this.boxAsksNow >= BOX_ASKS_AT_ONCE || this.incoming.has(frame.id)) {
+      void answer({ ok: false, error: { code: 'busy' } });
+      return;
+    }
+    // Made before the next frame is read, so the ask's first chunk finds it.
+    const chunks = carries ? new IncomingChunks() : null;
+    if (chunks) this.incoming.set(frame.id, chunks);
+    this.boxAsksNow += 1;
+    const bytes: BoxAskBytes = {
+      incoming: chunks,
+      send: (source) => this.sendChunks(channel, frame.id, source),
+    };
+    void (async () => {
+      let result: BoxAnswerResult;
+      try {
+        result = await this.answerBoxAsk(frame.ask, frame.input, bytes);
+      } catch {
+        result = { ok: false, error: { code: 'offline' } };
+      } finally {
+        this.boxAsksNow -= 1;
+        if (chunks) {
+          chunks.drop();
+          if (this.incoming.get(frame.id) === chunks) this.incoming.delete(frame.id);
+        }
+      }
+      await answer(result);
+    })();
+  }
+
+  private async answerBoxAsk(ask: BoxAskName, input: unknown, bytes: BoxAskBytes): Promise<BoxAnswerResult> {
+    if (this.onBoxAsk) return this.onBoxAsk(ask, input, bytes);
     if (ask === 'time') {
       return { ok: true, output: { now: this.clock().toISOString() } };
     }
@@ -575,4 +770,8 @@ export class HomeBoxLink {
     }
     return { ok: false, error: { code: 'offline' } };
   }
+}
+
+async function* oneOf(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
+  yield bytes;
 }

@@ -49,6 +49,7 @@ import { makeThumbnail } from '../files/thumbnails';
 import { financeArchive } from '../finance/archive';
 import { financeEnabled, whenFinanceOff } from '../finance/module';
 import { financeDownloadable, financeUploadTarget } from '../finance/uploads';
+import { HOME_IMPORT_MAX_BYTES, homeImportUploads } from '../home-box/import-uploads';
 import { openConsoleStream } from '../hosts/console';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
 import { pageSetPreview } from '../pages/cover';
@@ -617,6 +618,7 @@ export class SessionUploads {
       if (!spec.sha256) throw badRequest('A recording’s upload names its sha256.');
       return this.openDictation(ctx, spec, spec.target.burrow);
     }
+    if (spec.target.type === 'home-import') return this.openHomeImport(ctx, spec, spec.target.burrow);
     const target = await this.target(ctx, spec);
     if (this.busy.has(target.key)) throw conflict('That file is uploading already.');
     // Reserve before any file setup can yield: another stream must not truncate the same partial file.
@@ -834,6 +836,35 @@ export class SessionUploads {
     );
   }
 
+  /**
+   * A zip of Home Assistant's configuration for Whombat Home's Bring in (docs/decisions/home.md): the owner's, its size
+   * and sha256 named, written to a file of its own as it comes and never resumed.
+   */
+  private async openHomeImport(
+    ctx: StreamContext,
+    spec: Extract<StreamSpec, { kind: 'upload' }>,
+    burrowSlug: string,
+  ): Promise<OpenedStream> {
+    if (isMemberSession(ctx.principal)) throw notFound('Upload');
+    await access(ctx.services, ctx.principal, burrowSlug);
+    if (!spec.sha256) throw badRequest('A Home Assistant zip’s upload names its sha256.');
+    if (spec.size > HOME_IMPORT_MAX_BYTES)
+      throw new ApiError('too_large', 'That zip is too big to bring in.', { details: { code: 'too_big' } });
+    const store = homeImportUploads(ctx.services);
+    const slot = store.begin();
+    if (!slot)
+      throw new ApiError('unavailable', 'Another zip is on its way. Try again in a moment.', {
+        details: { code: 'busy' },
+      });
+    return receiveToFile(ctx, spec, slot.path, {
+      done: () => {
+        store.finish(slot.id, slot.path);
+        return { upload: slot.id };
+      },
+      failed: () => store.abandon(slot.path),
+    });
+  }
+
   private async complete(
     principal: SessionPrincipal,
     person: BurrowAccess['principal'],
@@ -994,6 +1025,129 @@ export function receiveDictation(
         await stream.reset(STREAM_RESET.internal);
       } finally {
         letGo();
+      }
+    })();
+  });
+  return {
+    meta: { kind: 'upload', received: 0, chunkSize: spec.chunkSize },
+    onChunk: (chunk) => {
+      const upload = {
+        next: announcedUpTo,
+        size: spec.size,
+        chunkSize: spec.chunkSize,
+        queued: queue.length,
+      };
+      if (!chunkMayFollow(chunk, upload)) {
+        void stream.reset(STREAM_RESET.protocolError);
+        return;
+      }
+      queue.push({ chunk, got: 0, hash: createHash('sha256') });
+      announcedUpTo = chunk.offset + chunk.size;
+    },
+  };
+}
+
+/**
+ * An upload written to `path` as it comes, never resumed (`opened.meta.received` is 0): each chunk and the whole file
+ * checked against their sha256. END answers `stream_done{output: done()}`; a stream that stops short, or doesn't match,
+ * runs `failed` (which deletes the file) and resets.
+ */
+function receiveToFile(
+  ctx: StreamContext,
+  spec: Extract<StreamSpec, { kind: 'upload' }>,
+  path: string,
+  on: { done: () => unknown; failed: () => void },
+): OpenedStream {
+  const { stream } = ctx;
+  type Pending = { chunk: Chunk; got: number; hash: ReturnType<typeof createHash> };
+  const queue: Pending[] = [];
+  const whole = createHash('sha256');
+  let announcedUpTo = 0;
+  let received = 0;
+  let settled = false;
+  let fh: FileHandle | null = null;
+  let active: Promise<void> = Promise.resolve();
+  const fail = async () => {
+    if (settled) return;
+    settled = true;
+    await active.catch(() => {});
+    await fh?.close().catch(() => {});
+    fh = null;
+    on.failed();
+  };
+  stream.onReset(() => void fail());
+  const receive = async (data: Uint8Array) => {
+    fh ??= await open(path, 'w', 0o600);
+    let bytes = data;
+    while (bytes.length > 0) {
+      const current = queue[0];
+      if (!current) throw new StreamReset(STREAM_RESET.protocolError, 'DATA before its chunk');
+      const part = bytes.subarray(0, Math.min(bytes.length, current.chunk.size - current.got));
+      bytes = bytes.subarray(part.length);
+      await fh.write(part, 0, part.length, current.chunk.offset + current.got);
+      current.got += part.length;
+      current.hash.update(part);
+      whole.update(part);
+      if (current.got < current.chunk.size) continue;
+      queue.shift();
+      if (current.hash.digest('hex') !== current.chunk.sha256) {
+        await ctx
+          .send({
+            t: 'error',
+            stream: stream.id,
+            code: 'bad_request',
+            message: 'That chunk doesn’t match its sha256.',
+            retryable: false,
+            details: { code: 'upload_integrity', index: current.chunk.index },
+          })
+          .catch(() => {});
+        throw new StreamReset(STREAM_RESET.integrity, 'chunk sha256 mismatch');
+      }
+      received = current.chunk.offset + current.chunk.size;
+      await ctx.send({ t: 'chunk_ack', stream: stream.id, index: current.chunk.index, received });
+    }
+  };
+  stream.onData((data) => {
+    active = receive(data);
+    return active;
+  });
+  stream.onEnd(() => {
+    void (async () => {
+      await active.catch(() => {});
+      if (settled || stream.resetCode !== null) return;
+      if (queue.length > 0 || received !== spec.size || whole.digest('hex') !== spec.sha256) {
+        await ctx
+          .send({
+            t: 'error',
+            stream: stream.id,
+            code: 'bad_request',
+            message: 'The zip doesn’t match its sha256.',
+            retryable: false,
+            details: { code: 'upload_integrity' },
+          })
+          .catch(() => {});
+        await fail();
+        await stream.reset(STREAM_RESET.integrity);
+        return;
+      }
+      try {
+        await fh?.close();
+        fh = null;
+        // An empty zip never wrote: its file is made here.
+        if (spec.size === 0) await (await open(path, 'w', 0o600)).close();
+        settled = true;
+        const output = on.done();
+        await ctx.send({
+          t: 'stream_done',
+          stream: stream.id,
+          size: spec.size,
+          sha256: spec.sha256 ?? '',
+          output,
+        });
+        await stream.end();
+      } catch (err) {
+        ctx.services.log.warn({ err: String(err) }, 'session upload could not be completed');
+        await stream.reset(STREAM_RESET.internal);
       }
     })();
   });

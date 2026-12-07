@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "minor_version": 5,
+  "key": "core.config_entries",
+  "data": {
+    "entries": [
+      { "entry_id": "knx01", "domain": "knx", "title": "KNX Interface", "version": 1, "minor_version": 2, "source": "user", "disabled_by": null, "pref_disable_new_entities": false, "pref_disable_polling": false, "unique_id": null, "options": {}, "data": { "connection_type": "tunneling", "host": "10.100.0.20", "port": 3671, "individual_address": "1.1.250", "knxkeys_filename": "knx/keyring.knxkeys", "knxkeys_password": "fixture-entry-knxkeys-value", "connection_token": "eyJmaXh0dXJl.eyJlbnRyeQ.dG9rZW4" } },
+      { "entry_id": "hue01", "domain": "hue", "title": "Hue bridge", "version": 1, "source": "zeroconf", "disabled_by": null, "unique_id": "001788fffe000001", "options": {}, "data": { "host": "10.100.0.30", "api_key": "fixture-hue-app-value", "api_version": 2 } },
+      { "entry_id": "hue02", "domain": "hue", "title": "Garden bridge", "version": 1, "source": "zeroconf", "disabled_by": "user", "unique_id": "001788fffe000002", "options": {}, "data": { "host": "10.100.0.31", "api_key": "fixture-hue-garden-value", "api_version": 2 } },
+      { "entry_id": "met01", "domain": "met", "title": "Home", "version": 1, "source": "onboarding", "disabled_by": null, "unique_id": null, "options": {}, "data": { "track_home": true } },
+      { "entry_id": "sun01", "domain": "sun", "title": "Sun", "version": 1, "source": "import", "disabled_by": null, "unique_id": null, "options": {}, "data": {} }
+    ]
+  }
+}

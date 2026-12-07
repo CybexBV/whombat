@@ -397,6 +397,13 @@ export const UploadTarget = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('finance-document'), burrow: Burrow, uploadId: FinanceUploadId }),
   /**
+   * A zip of Home Assistant's configuration for Whombat Home's Bring in (session minor 106, `HOME_IMPORT_UPLOAD_MINOR`;
+   * Whombat home.md): no reservation, the box's owner only, never resumed, its sha256 named. The box keeps it until
+   * Bring in reads it or half an hour passes; `stream_done.output` is `HomeImportUploadOutput`, the id Bring in names
+   * (`import.preview` from `{kind: 'upload', upload}`).
+   */
+  z.object({ type: z.literal('home-import'), burrow: Burrow }),
+  /**
    * Retired: a file for Whombat House's setup, from its Beta trial. It still decodes, so an older app that sends one
    * keeps its session, and the box refuses the stream.
    */
@@ -412,6 +419,10 @@ export const UploadTarget = z.discriminatedUnion('type', [
   }),
 ]);
 export type UploadTarget = z.infer<typeof UploadTarget>;
+
+/** `stream_done.output` of a `home-import` upload: the id of the zip the box keeps for Bring in. */
+export const HomeImportUploadOutput = z.object({ upload: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) });
+export type HomeImportUploadOutput = z.infer<typeof HomeImportUploadOutput>;
 
 export const StreamSpec = z.discriminatedUnion('kind', [
   z.object({
