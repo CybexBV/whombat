@@ -200,8 +200,8 @@ decision gets a row in the section it belongs to.
 | FIN-2363, FIN-2364 | After an answer, the party's other waiting lines are offered the same answer, each its own period; the owner's yes answers each as alone, names refusals and keeps no rule. (`finance.md`) |
 | FIN-2440, FIN-2441 | To do groups a party's waiting payments; one answer answers the ones still ticked, and each it couldn't answer is named with why. (`finance.md`) |
 | FIN-2442, FIN-2443 | The owner's tick “Also for new payments from …” keeps a rule that books the party's new payments as matching runs; the assistant can't make one. (`finance.md`) |
-| FIN-2444 | A rule's payment waits when a document fits or a receipt may be paid by it, it's over twice the rule's largest, its month is closed, or it was undone. (`finance.md`) |
-| FIN-2445, FIN-2446 | Stopping a rule keeps what it booked; To do's quiet line counts the rules' bookings and lists them a page at a time, each with Undo. (`finance.md`) |
+| FIN-2444 | A rule's payment waits when a document fits, a receipt may be paid by it, its invoice may still come, it's over twice what the owner answered, its month is closed, or it was undone. (`finance.md`) |
+| FIN-2445, FIN-2446 | Stopping a rule keeps what it booked; To do's line counts 30 days of its bookings and lists all of them a page at a time, each with Undo. (`finance.md`) |
 | FIN-2447, FIN-2448 | A payment to a supplier that sends invoices waits 14 days for one, then asks with Add the invoice first; Missing invoices lists those without one, also on suspense. (`finance.md`) |
 | FIN-2449…FIN-2451 | Money in gets “A customer paid” (split at the VAT the owner names, unknown to the accountant) and “A refund from a supplier” (a cost, no VAT, listed for the accountant). (`finance.md`) |
 | FIN-2452, FIN-2453 | The money-in answers wait for a rollback release that reads them; session minor 107 gates groups, rules, hints and money in. (`finance.md`) |
@@ -214,8 +214,8 @@ decision gets a row in the section it belongs to.
 | FIN-2425…FIN-2428 | To do also walks one card at a time: Book all first, then what clears most and the next return, with Skip, Back and progress. (`finance.md`) |
 | FIN-2429 | To do's number counts what the owner sees, rows and cards each once, the same on the tab and the Overview; Inbox items stay per reason. (`finance.md`) |
 | FIN-2460…FIN-2463 | A supplier card suggests the owner's choice elsewhere, else a well-known supplier's, else its invoices' words; no AI guess, and only the owner's press uses it. (`finance.md`) |
-| FIN-2464…FIN-2466 | Supplier cards add car and fuel, marketing, rent, food, training, freelancers, bank costs and Private; Private puts aside the invoices the card showed. (`finance.md`) |
-| FIN-2467…FIN-2469 | A suggested card is one line with Use; Use all suggestions makes each ticked choice as its own card would; results speak in categories, never account codes. (`finance.md`) |
+| FIN-2464…FIN-2466 | Supplier cards add car and fuel, marketing, rent, food, training, freelancers, bank costs and Private; Private sets aside the invoices as shown and says it does later ones too. (`finance.md`) |
+| FIN-2467…FIN-2469 | A suggested card is one line with Use; Use all suggestions makes each ticked choice but Private as its own card would; results speak in categories, not codes. (`finance.md`) |
 | FIN-2470…FIN-2473 | Receipts asking how they were paid group per business for one answer; Business card waits for its own card payment; the receipt form asks how it was paid. (`finance.md`) |
 | FIN-2474 | “Which business?” shows Whombat's reasons beside each choice and outlines the likely one; nothing is answered by them. (`finance.md`) |
 | FIN-2475 | A booking left on suspense with VAT taken from the document is a VAT guess, counted on the VAT return and marked on the accountant's list. (`finance.md`) |
@@ -251,6 +251,7 @@ decision gets a row in the section it belongs to.
 | FIN-2620 | The phone draws a payment's answer as the main button only when Whombat knows it: the sure answer, the invoice it pays, the party's rule or last. (`finance.md`) |
 | FIN-2621 | The phone's money reads the Overview's sums: Yours to spend across the card with its balance's age and gaps, rough tax estimate named. (`finance.md`) |
 | FIN-2622 | A phone card answering many receipts or payments at once lets the owner open every one first; its count is what the answer sends. (`finance.md`) |
+| FIN-2630 | On the phone, Private for a supplier is offered only where its note says it leaves the supplier's later invoices alone too. (`finance.md`) |
 | FIN-2600 | Finance's Dutch calls the owner's accountant *accountant*, never *boekhouder*, on the web, the phone and the box. (`finance.md`) |
 | FIN-2601 | A new business in Settings → Finance starts as B.V. filing VAT returns, as the guided start does, so Save takes what it shows. (`finance.md`) |
 | FIN-2610 | A “Which business?” card stands for all its questions, past the 200 it lists; beside a filter they are rows, counted as rows. (`finance.md`) |
