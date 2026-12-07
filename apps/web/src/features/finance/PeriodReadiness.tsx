@@ -13,8 +13,8 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import type { FinanceFormat } from './format';
 import css from './PeriodReadiness.module.css';
-import { packageRange } from './periodPackage';
 import { fin, StatusChip, TabLink } from './parts';
+import { packageRange } from './periodPackage';
 import { accountantListOf } from './search';
 import { usePackageDownload } from './usePackageDownload';
 
