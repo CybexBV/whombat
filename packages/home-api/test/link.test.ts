@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BOX_ASK_EXAMPLES, LINK_EXAMPLES, PAIR_EXAMPLES } from '../src/examples.js';
+import { BOX_ASK_EXAMPLES, LINK_EXAMPLES, PAIR_EXAMPLES, SCREEN_ASKER } from '../src/examples.js';
 import {
+  Asker,
   BOX_ASKS,
   type BoxAskName,
   HOME_LINK_CHUNK_BYTES,
@@ -113,5 +114,22 @@ describe('the link between the boxes', () => {
   it('uses prologues of its own, apart from each other and from Whombat’s app sessions', () => {
     const prologues = new Set([HOME_PAIR_PROLOGUE, HOME_LINK_PROLOGUE, 'whombat-secure-session/2']);
     expect(prologues.size).toBe(3);
+  });
+
+  it('says, from 1.2, which screen controls and the Home widgets it shows', () => {
+    expect(Asker.parse(SCREEN_ASKER)).toEqual(SCREEN_ASKER);
+    expect(Asker.safeParse({ ...SCREEN_ASKER, shows: ['server:kitchen'] }).success).toBe(false);
+    // The one locked screen widgets are read as stays as it was.
+    expect(Asker.safeParse({ who: 'screen', screen: 'screens', locked: true }).success).toBe(true);
+  });
+
+  it('welcomes a Whombat with what Home does', () => {
+    const welcome = LINK_EXAMPLES.find((f) => f.t === 'welcome');
+    for (const mode of ['watching', 'switching']) {
+      expect(LinkFrame.safeParse({ ...welcome, homeBox: { version: '0.2.0', mode } }).success).toBe(true);
+    }
+    expect(LinkFrame.safeParse({ ...welcome, homeBox: { version: '0.2.0', mode: 'driving' } }).success).toBe(
+      false,
+    );
   });
 });

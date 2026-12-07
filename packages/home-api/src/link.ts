@@ -21,11 +21,13 @@
  */
 import { z } from 'zod';
 import { Bytes, HomeBackupName, HomeReleaseChannel, Lang, Name, Timestamp, Version } from './common.js';
+import { HomeMode } from './control.js';
 import { HomeCallNameText } from './envelope.js';
 import { HomeError } from './errors.js';
 import { HA_STATES_PER_ASK, HaStateReading } from './ha-summary.js';
 import { HomeLiveCarried } from './live.js';
 import { HomeApiVersion, WhoMustUpdate } from './version.js';
+import { HomeWidgetRef } from './widgets.js';
 
 export const LinkId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 /** Whombat's own id for a person or a screen: opaque to the Home box, the same each time. */
@@ -34,8 +36,18 @@ export const AskerId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 /** Who asks, as Whombat tells the Home box. */
 export const Asker = z.discriminatedUnion('who', [
   z.object({ who: z.literal('person'), person: AskerId, name: Name, role: z.enum(['owner', 'member']) }),
-  /** One of Whombat's screens, for its widgets; `locked` while nobody has unlocked it. */
-  z.object({ who: z.literal('screen'), screen: AskerId, locked: z.boolean() }),
+  /**
+   * One of Whombat's screens; `locked` while nobody has unlocked it. Widgets are read as one locked screen for all of
+   * them. From 1.2 a screen controls as itself: its name, and the Home widgets it shows (`shows`), which decide what it
+   * may control (`screenMayControl`). A screen without `shows` controls nothing.
+   */
+  z.object({
+    who: z.literal('screen'),
+    screen: AskerId,
+    locked: z.boolean(),
+    name: Name.optional(),
+    shows: z.array(HomeWidgetRef).max(64).optional(),
+  }),
 ]);
 export type Asker = z.infer<typeof Asker>;
 
@@ -140,7 +152,8 @@ export const LinkFrame = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('welcome'),
     api: HomeApiVersion,
-    homeBox: z.object({ version: Version, mode: z.literal('watching') }),
+    /** `watching` to a Whombat below 1.2 (`homeModeFor`). */
+    homeBox: z.object({ version: Version, mode: HomeMode }),
   }),
   /** The Home box speaks another major: it says which version it speaks and who must update, then closes. */
   z.object({

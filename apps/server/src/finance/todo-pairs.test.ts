@@ -14,6 +14,10 @@ import {
 
 const at = new Date('2027-05-20T10:00:00Z');
 
+/** A card payment's words, in the shape the bank writes them, for a made-up shop. */
+const cardWords = (shop: string) =>
+  `${shop} 16-05-2027 10:42 TERMINALID: Q1W2E3R4 CARD NO: 4000 12** **** 0001 TRANSACTION NO.: I12345`;
+
 const line = (over: Partial<BankLineRow> = {}): BankLineRow => ({
   id: 'fbl_1',
   burrowId: 'brw_1',
@@ -94,6 +98,7 @@ const world = (over: Partial<PairWorld> = {}): PairWorld => ({
   settled: [],
   nameHolders: new Map(),
   counterparties: [{ id: 'fcp_1', name: 'Paperclip Supplies BV' }],
+  cardReceipts: new Set(),
   ...over,
 });
 
@@ -165,6 +170,24 @@ describe('findTodoPairs', () => {
   it('leaves out receipts and an item two documents share', () => {
     expect(findTodoPairs(world({ items: [item({ documentKind: 'receipt' })] })).ofLine.size).toBe(0);
     expect(findTodoPairs(world({ items: [item({ documentCount: 2 })] })).ofLine.size).toBe(0);
+  });
+
+  it('pairs a booked receipt the owner said the card paid with its card payment, by the shop', () => {
+    const receipt = item({ documentKind: 'receipt', invoiceNumber: null, itemRef: 'fcp_1:~r1' });
+    const card = line({ counterpartyName: null, description: cardWords('PAPERCLIP SUPPLIES UTRECHT NLD') });
+    const said = new Set([`fad_a\0fcp_1:~r1`]);
+    expect(
+      findTodoPairs(world({ lines: [card], items: [receipt], cardReceipts: said })).ofLine.get('fbl_1'),
+    ).toMatchObject({
+      kind: 'item',
+      itemRef: 'fcp_1:~r1',
+    });
+    // Not said, or another shop: no pair.
+    expect(findTodoPairs(world({ lines: [card], items: [receipt] })).ofLine.size).toBe(0);
+    const other = line({ counterpartyName: null, description: cardWords('VOORBEELD BAKKERIJ UTRECHT NLD') });
+    expect(findTodoPairs(world({ lines: [other], items: [receipt], cardReceipts: said })).ofLine.size).toBe(
+      0,
+    );
   });
 
   it('pairs nothing for a payment that names a bill paid already', () => {

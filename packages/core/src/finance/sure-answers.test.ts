@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { FinanceSureAnswer } from '../domain/finance-same-way.js';
 import { DUTCH_TAX_OFFICE_IBANS } from './answers.js';
 import {
+  booksByItself,
   DUTCH_DIVIDEND_TAX_IBANS,
   readBankLineTax,
   readDividendTaxMonth,
@@ -14,7 +16,9 @@ import {
   sameWayParty,
   sureAnswerBody,
   sureAnswerFor,
+  sureAnswerOfBooking,
   sureAnswerReading,
+  suspenseTaxDescription,
 } from './sure-answers.js';
 import { betalingskenmerkCheckDigit } from './vat-filing.js';
 
@@ -96,6 +100,21 @@ describe('readBankLineTax', () => {
     expect(readBankLineTax(paid, quarters)).toEqual({ tax: 'payroll_tax', period: '2026-10', refund: false });
   });
 
+  it('reads payroll tax paid during its own month, never of a month that starts after the payment', () => {
+    // Paid with the salaries, before the month ends.
+    const june = line({ description: payrollRef(6, '06'), bookingDate: '2026-06-22' });
+    expect(readBankLineTax(june, quarters)).toEqual({ tax: 'payroll_tax', period: '2026-06', refund: false });
+    expect(readBankLineTax({ ...june, bookingDate: '2026-06-01' }, quarters)?.period).toBe('2026-06');
+    // July's reference paid in June names a month that hasn't started: the tax reads, its period doesn't.
+    const early = line({ description: payrollRef(6, '07'), bookingDate: '2026-06-30' });
+    expect(readBankLineTax(early, quarters)).toEqual({ tax: 'payroll_tax', period: null, refund: false });
+  });
+
+  it('keeps VAT’s own rule: a quarter still running has no period', () => {
+    const during = line({ description: vatRef(6, '24'), bookingDate: '2026-06-20' });
+    expect(readBankLineTax(during, quarters)).toEqual({ tax: 'vat', period: null, refund: false });
+  });
+
   it('reads a refund only as money in, and dividend tax only as money out', () => {
     const refund = { description: 'TERUGGAAF NR. 1 OB.2EKWART26', bookingDate: '2026-08-07' };
     expect(readBankLineTax(line({ ...refund, amount: 99_600 }), quarters)).toEqual({
@@ -147,7 +166,67 @@ describe('sureAnswerReading and sureAnswerFor', () => {
       part: 'payroll_tax',
       period: '2026-10',
     });
-    expect(sureAnswerFor(payroll, { ...CAN, payrollTax: false })).toBeNull();
+    expect(sureAnswerFor(payroll, { ...CAN, payrollTax: false, suspense: false })).toBeNull();
+  });
+
+  it('gives payroll tax no payroll run covers to the accountant, with its period', () => {
+    const june = sureAnswerReading(
+      line({ description: payrollRef(6, '06'), bookingDate: '2026-06-22' }),
+      setup,
+    );
+    expect(sureAnswerFor(june, { ...CAN, payrollTax: false })).toEqual({
+      answer: 'for_accountant',
+      tax: 'payroll_tax',
+      period: '2026-06',
+    });
+    expect(sureAnswerFor(june, { ...CAN, payrollTax: false, officialFiler: 'whombat' })?.answer).toBe(
+      'decide_later',
+    );
+    // Any legal form pays payroll tax for its staff.
+    const one = sureAnswerReading(line({ description: payrollRef(6, '05'), bookingDate: '2026-06-09' }), {
+      ...setup,
+      formKind: 'eenmanszaak',
+    });
+    expect(sureAnswerFor(one, { ...CAN, payrollTax: false })).toMatchObject({
+      tax: 'payroll_tax',
+      period: '2026-05',
+    });
+    // A salary without its run stays a question.
+    const salary = sureAnswerReading(
+      line({
+        counterpartyName: 'Voorbeeld, Jan',
+        counterpartyIban: 'NL91ABNA0417164300',
+        description: 'Salaris Mei 2026',
+        bookingDate: '2026-06-09',
+      }),
+      setup,
+    );
+    expect(sureAnswerFor(salary, { ...CAN, netSalary: false })).toBeNull();
+  });
+
+  it('reads the accountant’s answer for payroll tax by its tax and period, four weeks too', () => {
+    const sure = { answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' } as const;
+    expect(FinanceSureAnswer.safeParse(sure).success).toBe(true);
+    expect(FinanceSureAnswer.safeParse({ ...sure, period: '2026-P03' }).success).toBe(true);
+    expect(FinanceSureAnswer.safeParse({ ...sure, tax: 'dividend_tax', period: '2026-P03' }).success).toBe(
+      false,
+    );
+    expect(FinanceSureAnswer.safeParse({ ...sure, tax: 'vat' }).success).toBe(false);
+  });
+
+  it('names the tax and its period in the draft, never the reference', () => {
+    const payroll = line({ description: payrollRef(6, '06'), bookingDate: '2026-06-22' });
+    expect(suspenseTaxDescription(payroll)).toBe('Payroll tax · 2026-06');
+    const dividend = line({ description: '123456789DIB26011001', bookingDate: '2026-01-29' });
+    expect(suspenseTaxDescription({ ...dividend, counterpartyIban: DIVIDEND })).toBe(
+      'Dividend tax · 2026-01',
+    );
+    expect(
+      suspenseTaxDescription(line({ description: vatRef(6, '24'), bookingDate: '2026-07-20' })),
+    ).toBeNull();
+    expect(
+      suspenseTaxDescription(line({ counterpartyName: 'Voorbeeld', counterpartyIban: 'NL91ABNA0417164300' })),
+    ).toBeNull();
   });
 
   it('sends dividend tax to the accountant, only for a BV', () => {
@@ -206,6 +285,43 @@ describe('sureAnswerReading and sureAnswerFor', () => {
       answer: 'for_accountant',
       expectedDraft: null,
     });
+  });
+});
+
+describe('what Whombat books by itself', () => {
+  it('books a tax’s sure answer, never Decide later or a net salary', () => {
+    const year = { from: '2025-01-01', to: '2025-12-31' };
+    expect(booksByItself({ answer: 'vat', vatPeriod: '2026-Q3', refund: true })).toBe(true);
+    expect(booksByItself({ answer: 'vpb', fiscalYear: year })).toBe(true);
+    expect(booksByItself({ answer: 'payroll', part: 'payroll_tax', period: '2026-06' })).toBe(true);
+    expect(booksByItself({ answer: 'for_accountant', tax: 'dividend_tax', period: '2026-05' })).toBe(true);
+    expect(booksByItself({ answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' })).toBe(true);
+    expect(booksByItself({ answer: 'payroll', part: 'net_salary', period: '2026-06' })).toBe(false);
+    expect(booksByItself({ answer: 'decide_later', tax: 'payroll_tax', period: '2026-06' })).toBe(false);
+  });
+
+  it('reads back what a booking was booked as, from its origin and the payment’s own words', () => {
+    const refund = line({ amount: 8_000, description: 'TERUGGAAF NR. 000000000 OB.3EKWART26' });
+    expect(sureAnswerOfBooking({ kind: 'answer', answer: 'vat', vatPeriod: '2026-Q3' }, refund)).toEqual({
+      answer: 'vat',
+      vatPeriod: '2026-Q3',
+      refund: true,
+    });
+    const payroll = line({ description: payrollRef(6, '06'), bookingDate: '2026-06-22' });
+    expect(sureAnswerOfBooking({ kind: 'answer', answer: 'for_accountant' }, payroll)).toEqual({
+      answer: 'for_accountant',
+      tax: 'payroll_tax',
+      period: '2026-06',
+    });
+    expect(
+      sureAnswerOfBooking(
+        { kind: 'answer', answer: 'payroll', payroll: { part: 'payroll_tax', period: '2026-06' } },
+        payroll,
+      ),
+    ).toEqual({ answer: 'payroll', part: 'payroll_tax', period: '2026-06' });
+    // Words that name no tax, or another kind of draft, read as nothing.
+    expect(sureAnswerOfBooking({ kind: 'answer', answer: 'for_accountant' }, line({}))).toBeNull();
+    expect(sureAnswerOfBooking({ kind: 'match' }, payroll)).toBeNull();
   });
 });
 

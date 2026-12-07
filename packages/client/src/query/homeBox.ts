@@ -600,5 +600,15 @@ export function applyHomeBoxMessage(
       for (const call of calls) invalidateHomeCall(qc, call);
       return true;
     }
+
+    case 'control':
+      // An owner paused control or let it go on (Home API 1.2): the overview carries it for everyone.
+      patchLiveEndpoint<Overview>(
+        qc,
+        'homeBox',
+        (d) => ({ ...d, pause: { paused: msg.paused, since: msg.since, by: msg.by } }),
+        { call: 'overview' },
+      );
+      return true;
   }
 }

@@ -38,6 +38,11 @@ const thermostat = {
   ],
   compare: 'matches',
 } as const;
+/** The thermostat's set point: 5 to 30 °C in half degrees. */
+const SET_TO_RANGE = { kind: 'number', min: 5, max: 30, step: 0.5, unit: '°C' } as const;
+/** A blind or a valve: 0 to 100 % in steps of one. */
+const PERCENT_RANGE = { kind: 'number', min: 0, max: 100, step: 1, unit: '%' } as const;
+
 /** The thermostat's fourth value: its mode, on its page but not on its row. */
 const thermostatMode = v('kitchen-thermostat.mode', 'Mode', { kind: 'state', state: 'comfort' });
 
@@ -457,7 +462,282 @@ export const CALL_EXAMPLES = {
     },
   },
   'backups.delete': { input: { name: 'home-20261211T021000Z.backup' }, output: { deleted: true } },
+  control: {
+    input: { device: 'kitchen-ceiling', control: 'on', value: true, request: 'tap-7Qm2xK9a' },
+    output: {
+      request: 'tap-7Qm2xK9a',
+      value: 'kitchen-ceiling.on',
+      outcome: 'confirmed',
+      reading: { kind: 'on', on: true },
+      at: AT,
+      again: false,
+    },
+  },
+  pause: { input: {}, output: { paused: false, since: null, by: null } },
+  'pause.set': {
+    input: { paused: true },
+    output: { paused: true, since: AT, by: 'Mara Okafor' },
+  },
 } as const satisfies Record<HomeCallName, { input: unknown; output: unknown }>;
+
+/* Home API 1.2: control -------------------------------------------------------------------------------------------- */
+
+const lastSetToByScreen = {
+  request: 'plus-9Tn3VbWe',
+  by: { who: 'screen', name: 'Kitchen wall' },
+  at: '2026-12-12T14:10:00+01:00',
+  wanted: temp(21.5),
+  state: 'confirmed',
+} as const;
+
+/** The thermostat as a Home box at 1.2 shows it to a person: its set point writable, the rest read. */
+const thermostat12 = {
+  ...thermostat,
+  main: {
+    ...thermostat.main,
+    writable: false,
+    range: { kind: 'number', min: -20, max: 50, step: 0.1, unit: '°C' },
+  },
+  more: [
+    { ...thermostat.more[0], writable: true, range: SET_TO_RANGE, lastSet: lastSetToByScreen },
+    { ...thermostat.more[1], writable: false, range: null, lastSet: null },
+  ],
+} as const;
+
+/** One of the floor heating's valves: a kind of its own from 1.2, how far open, set by hand. */
+const kitchenValve = {
+  id: 'kitchen-floor-valve',
+  name: 'Floor heating',
+  room: 'kitchen',
+  roomName: 'Kitchen',
+  kind: 'valve',
+  maker: 'knx',
+  where: '3/3/7',
+  main: {
+    ...v('kitchen-floor-valve.position', 'Open', { kind: 'number', value: 35, unit: '%' }),
+    writable: true,
+    range: PERCENT_RANGE,
+    lastSet: null,
+  },
+  more: [],
+  compare: 'matches',
+} as const;
+
+const charger12 = {
+  id: 'car-charger',
+  name: 'Car charger',
+  room: null,
+  roomName: null,
+  kind: 'charger',
+  maker: 'charger',
+  where: 'Modbus 1',
+  main: {
+    ...v('car-charger.charging', 'Charging', { kind: 'on', on: false }),
+    writable: true,
+    range: { kind: 'on' },
+    lastSet: null,
+  },
+  more: [
+    {
+      ...v('car-charger.current', 'Current', { kind: 'number', value: 16, unit: 'A' }),
+      writable: true,
+      range: { kind: 'number', min: 6, max: 32, step: 1, unit: 'A' },
+      lastSet: {
+        request: 'slide-2Kd7NwQs',
+        by: { who: 'person', name: 'Mara Okafor' },
+        at: '2026-12-12T13:40:00+01:00',
+        wanted: { kind: 'number', value: 10, unit: 'A' },
+        state: 'overridden',
+      },
+    },
+  ],
+  compare: 'not_compared',
+} as const;
+
+const paused = { paused: true, since: '2026-12-12T14:02:00+01:00', by: 'Mara Okafor' } as const;
+
+/**
+ * Answers as a Home box at 1.2 gives them to an asker at 1.2: Home switches, values say whether they may be set and
+ * what may, each source what it sends, valves are valves. `answerForMinor` turns each into what an asker at 1.1 hears.
+ */
+export const SWITCHING_EXAMPLES = [
+  { call: 'box.status', input: {}, output: { ...paired, mode: 'switching' } },
+  {
+    call: 'overview',
+    input: {},
+    output: {
+      ...CALL_EXAMPLES.overview.output,
+      mode: 'switching',
+      noRoom: {
+        devices: 7,
+        kinds: [
+          ...CALL_EXAMPLES.overview.output.noRoom.kinds,
+          { maker: 'knx', kind: 'climate', count: 1 },
+          { maker: 'knx', kind: 'valve', count: 1 },
+        ],
+      },
+      pause: paused,
+    },
+  },
+  {
+    call: 'room',
+    input: { room: 'kitchen' },
+    output: {
+      ...CALL_EXAMPLES.room.output,
+      groups: [{ group: 'climate', devices: [thermostat12, kitchenValve] }],
+    },
+  },
+  {
+    call: 'device',
+    input: { device: 'kitchen-thermostat' },
+    output: {
+      ...CALL_EXAMPLES.device.output,
+      device: thermostat12,
+      values: [...thermostat12.more, thermostat12.main, { ...thermostatMode, writable: false }],
+      source: {
+        ...CALL_EXAMPLES.device.output.source,
+        sends: { groups: [{ value: 'kitchen-thermostat.set-to', address: '3/2/1', type: '9.001' }] },
+      },
+    },
+  },
+  {
+    call: 'device',
+    input: { device: 'car-charger' },
+    output: {
+      device: charger12,
+      values: [charger12.main, ...charger12.more],
+      groups: [],
+      source: {
+        via: 'modbus',
+        address: '10.100.20.114',
+        unit: 1,
+        every: 10,
+        values: 6,
+        oneAtATime: true,
+        sends: {
+          registers: [
+            { value: 'car-charger.charging', unit: 1, register: 5010, words: 1 },
+            { value: 'car-charger.current', unit: 1, register: 5016, words: 1 },
+          ],
+        },
+      },
+      comparison: null,
+      chart: ['car-charger.current'],
+    },
+  },
+  {
+    call: 'widget',
+    input: { ref: 'homebox:room:kitchen' },
+    output: {
+      view: 'room',
+      at: AT,
+      paused: false,
+      room: 'kitchen',
+      roomName: 'Kitchen',
+      temperature: 21.8,
+      humidity: 49,
+      setTo: 21.5,
+      heating: 12,
+      someoneHere: true,
+      lights: {
+        on: 1,
+        of: 2,
+        rows: [
+          {
+            row: 'light',
+            device: 'kitchen-ceiling',
+            name: 'Ceiling',
+            on: true,
+            level: 80,
+            controls: { on: 'on', level: 'brightness' },
+          },
+          {
+            row: 'light',
+            device: 'kitchen-pantry',
+            name: 'Pantry',
+            on: false,
+            level: null,
+            controls: { on: 'on', level: null },
+          },
+        ],
+      },
+      setpoint: { device: 'kitchen-thermostat', control: 'set-to', range: SET_TO_RANGE },
+    },
+  },
+  {
+    call: 'widget',
+    input: { ref: 'homebox:blinds:living-room' },
+    output: {
+      view: 'blinds',
+      at: AT,
+      paused: true,
+      place: { kind: 'room', id: 'living-room', name: 'Living room' },
+      rows: [
+        {
+          row: 'blind',
+          device: 'living-room-blind-left',
+          name: 'Blind left',
+          closed: 30,
+          controls: { closed: 'closed' },
+        },
+      ],
+    },
+  },
+  {
+    call: 'widget',
+    input: { ref: 'homebox:door:garden-gate' },
+    output: {
+      view: 'door',
+      at: AT,
+      paused: false,
+      device: 'garden-gate',
+      name: 'Gate',
+      roomName: 'Garden',
+      open: false,
+      since: '2026-12-12T09:14:00+01:00',
+      compare: 'matches',
+      controls: { open: 'open' },
+    },
+  },
+  {
+    call: 'shadow.week',
+    input: {},
+    output: { ...CALL_EXAMPLES['shadow.week'].output, verdict: 'superseded' },
+  },
+  {
+    call: 'import.preview',
+    input: {},
+    output: {
+      ...CALL_EXAMPLES['import.preview'].output,
+      makers: [
+        {
+          maker: 'knx',
+          devices: 124,
+          values: 254,
+          kinds: [
+            { kind: 'light', count: 52 },
+            { kind: 'climate', count: 15 },
+            { kind: 'valve', count: 22 },
+          ],
+        },
+      ],
+    },
+  },
+] as const satisfies readonly { call: HomeCallName; input: unknown; output: unknown }[];
+
+/** A screen in the kitchen as Whombat names it when it controls, with the Home widgets it shows. */
+export const SCREEN_ASKER = {
+  who: 'screen',
+  screen: 'scr_kitchen-wall',
+  locked: true,
+  name: 'Kitchen wall',
+  shows: [
+    'homebox:room:kitchen',
+    'homebox:blinds:ground-floor',
+    'homebox:energy',
+    'homebox:door:garden-gate',
+  ],
+} as const;
 
 /** The wall screen's widgets in the design, each with its ref: one of every view. */
 export const WIDGET_EXAMPLES = [
@@ -611,7 +891,44 @@ export const LIVE_EXAMPLES = [
     lastBackup: { at: '2026-12-12T03:10:00+01:00', bytes: 224_395_264 },
   },
   { kind: 'changed', what: ['rooms', 'devices'] },
+  { kind: 'control', paused: true, since: '2026-12-12T14:02:00+01:00', by: 'Mara Okafor' },
 ] as const;
+
+/** Live values from 1.2: one a control confirms, one on its way, and one something else changed after Whombat set it. */
+export const CONTROL_LIVE_EXAMPLE = {
+  kind: 'values',
+  at: AT,
+  changes: [
+    {
+      value: 'kitchen-ceiling.on',
+      device: 'kitchen-ceiling',
+      reading: { kind: 'on', on: true },
+      compare: 'not_compared',
+      request: 'tap-7Qm2xK9a',
+      confirmed: true,
+    },
+    {
+      value: 'living-room-blind-left.closed',
+      device: 'living-room-blind-left',
+      reading: { kind: 'number', value: 40, unit: '%' },
+      compare: 'not_compared',
+      request: 'slide-4Hc8LpQz',
+      confirmed: false,
+    },
+    {
+      value: 'kitchen-thermostat.set-to',
+      device: 'kitchen-thermostat',
+      reading: temp(20),
+      compare: 'matches',
+      overridden: {
+        request: 'plus-9Tn3VbWe',
+        by: { who: 'screen', name: 'Kitchen wall' },
+        at: '2026-12-12T14:10:00+01:00',
+        wanted: temp(21.5),
+      },
+    },
+  ],
+} as const;
 
 /** One frame of each kind on the link, and of the pairing. */
 export const LINK_EXAMPLES = [
@@ -859,7 +1176,23 @@ export const ERROR_EXAMPLES = {
   too_big: { code: 'too_big' },
   import_source: { code: 'import_source', source: 'github', problem: 'not_found' },
   wrong_recovery_code: { code: 'wrong_recovery_code' },
+  paused: { code: 'paused', since: '2026-12-12T14:02:00+01:00', by: 'Mara Okafor' },
+  out_of_range: { code: 'out_of_range', value: 'kitchen-thermostat.set-to', range: SET_TO_RANGE },
+  not_controllable: { code: 'not_controllable', value: 'garden-gate.open', why: 'unlock_first' },
+  not_confirmed: {
+    code: 'not_confirmed',
+    request: 'tap-7Qm2xK9a',
+    value: 'kitchen-ceiling.on',
+    sentAt: '2026-12-12T14:31:58+01:00',
+  },
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
+
+/** A device that doesn't answer a control, as a Home box at 1.2 says it. */
+export const DEVICE_UNREACHABLE = {
+  code: 'unreachable',
+  since: '2026-12-12T09:02:00+01:00',
+  device: 'menerga-ventilation',
+} as const;
 
 /** Inputs every answering side must refuse with `invalid_input`. */
 export const REFUSED = [
@@ -911,4 +1244,42 @@ export const REFUSED = [
     why: 'a recovery code is seven groups of four',
   },
   { call: 'compare.map', input: { map: [] }, why: 'at least one value' },
+  {
+    call: 'control',
+    input: { device: 'kitchen-ceiling', control: 'on', value: true },
+    why: 'a control has a request id',
+  },
+  {
+    call: 'control',
+    input: { device: 'kitchen-ceiling', control: 'on', value: true, request: 'short' },
+    why: 'a request id is at least eight characters',
+  },
+  {
+    call: 'control',
+    input: {
+      device: 'kitchen-ceiling',
+      control: 'on',
+      value: true,
+      request: 'tap-7Qm2xK9a',
+      address: '1/1/4',
+    },
+    why: 'nothing rides along to a device: no address, no register',
+  },
+  {
+    call: 'control',
+    input: { device: 'kitchen-ceiling', control: 'kitchen-ceiling.on', value: true, request: 'tap-7Qm2xK9a' },
+    why: 'a control is the value’s own word, not its id',
+  },
+  {
+    call: 'control',
+    input: { device: 'kitchen-ceiling', control: 'on', value: { on: true }, request: 'tap-7Qm2xK9a' },
+    why: 'a value is true or false, a number or a state’s word',
+  },
+  {
+    call: 'control',
+    input: { device: 'kitchen-thermostat', control: 'set-to', value: Number.NaN, request: 'tap-7Qm2xK9a' },
+    why: 'a number is a number',
+  },
+  { call: 'pause.set', input: {}, why: 'pause says paused or not' },
+  { call: 'pause.set', input: { paused: true, until: AT }, why: 'a pause lasts until an owner lets go' },
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];

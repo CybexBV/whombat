@@ -90,6 +90,10 @@ describe('the sure answer on To do’s bank row', () => {
     expect(kinds({ answer: 'for_accountant', tax: 'dividend_tax', period: '2026-01' })).not.toContain(
       'suspense_answer',
     );
+    // So does payroll tax no payroll run covers.
+    const payroll = kinds({ answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' });
+    expect(payroll[0]).toBe('sure_answer');
+    expect(payroll).not.toContain('suspense_answer');
   });
 
   it('names the tax and its own period in short', () => {
@@ -110,6 +114,12 @@ describe('the sure answer on To do’s bank row', () => {
     ).toBe('fin.sure.vpb|2025');
     expect(sureAnswerLabel({ answer: 'decide_later', tax: 'dividend_tax', period: '2026-05' }, words)).toBe(
       'fin.sure.dividend.decide_later|m05 2026',
+    );
+    expect(sureAnswerLabel({ answer: 'for_accountant', tax: 'payroll_tax', period: '2026-06' }, words)).toBe(
+      'fin.sure.payrollTax.for_accountant|m06 2026',
+    );
+    expect(sureAnswerLabel({ answer: 'decide_later', tax: 'payroll_tax', period: '2026-P03' }, words)).toBe(
+      'fin.sure.payrollTax.decide_later|fin.sure.fourWeeks|3',
     );
   });
 });

@@ -10,6 +10,7 @@ import {
   CompareState,
   Count,
   DeviceId,
+  type DeviceKind,
   FloorId,
   KilowattHours,
   Name,
@@ -19,12 +20,13 @@ import {
   Timestamp,
   Watts,
 } from './common.js';
+import { NumberRange, ValueWord } from './control.js';
 import { Value } from './model.js';
 
 /** The ref kind Home's widgets use in the desk widget grammar. */
 export const HOME_WIDGET_REF_KIND = 'homebox';
 
-/** The views of this major. */
+/** The views of this major. From 1.2 they carry their controls, for screens that control what they show. */
 export const HOME_WIDGET_VIEWS = [
   'room',
   'lights',
@@ -95,6 +97,13 @@ export const WidgetPlace = z.discriminatedUnion('kind', [
 ]);
 export type WidgetPlace = z.infer<typeof WidgetPlace>;
 
+/**
+ * From 1.2: the words of the values a row's controls set on its device (`control`'s `control`); null where this one
+ * can't be set. Left out for an asker below 1.2.
+ */
+const LightControls = z.object({ on: ValueWord.nullable(), level: ValueWord.nullable() });
+const BlindControls = z.object({ closed: ValueWord.nullable() });
+
 /** A light by name: on or off, and its brightness where it dims. */
 export const WidgetLight = z.object({
   row: z.literal('light'),
@@ -102,6 +111,7 @@ export const WidgetLight = z.object({
   name: Name,
   on: z.boolean(),
   level: Percent.nullable(),
+  controls: LightControls.optional(),
 });
 
 /** A room's lights in one row: how many are on. */
@@ -113,7 +123,14 @@ const WidgetBlind = z.object({
   device: DeviceId,
   name: Name,
   closed: Percent.nullable(),
+  controls: BlindControls.optional(),
 });
+
+/** From 1.2: a room's heating set point, with plus and minus: its thermostat, the value's word and its range. */
+export const WidgetSetpoint = z.object({ device: DeviceId, control: ValueWord, range: NumberRange });
+
+/** From 1.2, on every view: control is paused, so the screen greys its controls. Left out below 1.2. */
+const paused = z.boolean().optional();
 
 /** A room's blinds in one row: how far they are closed on average. */
 const WidgetBlindsRoom = z.object({
@@ -130,6 +147,7 @@ export const HomeWidgetView = z.discriminatedUnion('view', [
   z.object({
     view: z.literal('room'),
     at: Timestamp,
+    paused,
     room: RoomId,
     roomName: Name,
     temperature: z.number().nullable(),
@@ -138,11 +156,13 @@ export const HomeWidgetView = z.discriminatedUnion('view', [
     heating: Percent.nullable(),
     someoneHere: z.boolean(),
     lights: z.object({ on: Count, of: Count, rows: z.array(WidgetLight).max(12) }),
+    setpoint: WidgetSetpoint.nullable().optional(),
   }),
   /** Lights: in a room by name, on a floor or in the whole home a row per room. */
   z.object({
     view: z.literal('lights'),
     at: Timestamp,
+    paused,
     place: WidgetPlace,
     on: Count,
     of: Count,
@@ -152,22 +172,26 @@ export const HomeWidgetView = z.discriminatedUnion('view', [
   z.object({
     view: z.literal('blinds'),
     at: Timestamp,
+    paused,
     place: WidgetPlace,
     rows: z.array(z.discriminatedUnion('row', [WidgetBlind, WidgetBlindsRoom])).max(24),
   }),
   z.object({
     view: z.literal('climate'),
     at: Timestamp,
+    paused,
     room: RoomId,
     roomName: Name,
     temperature: z.number().nullable(),
     setTo: z.number().nullable(),
     heating: Percent.nullable(),
     humidity: Percent.nullable(),
+    setpoint: WidgetSetpoint.nullable().optional(),
   }),
   z.object({
     view: z.literal('energy'),
     at: Timestamp,
+    paused,
     sun: Watts,
     battery: z.object({ percent: Percent, watts: Watts }).nullable(),
     grid: Watts,
@@ -176,6 +200,7 @@ export const HomeWidgetView = z.discriminatedUnion('view', [
   z.object({
     view: z.literal('charger'),
     at: Timestamp,
+    paused,
     state: StateWord,
     watts: Watts,
     lastCharge: z.object({ kWh: KilowattHours, ended: Timestamp }).nullable(),
@@ -184,24 +209,97 @@ export const HomeWidgetView = z.discriminatedUnion('view', [
   z.object({
     view: z.literal('ventilation'),
     at: Timestamp,
+    paused,
     state: StateWord,
     temperature: z.number().nullable(),
     attention: z.array(Value).max(4),
     differs: z.array(Name).max(16),
   }),
   /**
-   * A door or gate, read only: open or closed, and since when. Opening one from a screen comes with the minor that
-   * lets Home switch, and then only where an owner chose so for that screen.
+   * A door or gate: open or closed, and since when. From 1.2 `controls.open` names the value that opens it, where it can
+   * be opened; a locked screen must be unlocked first.
    */
   z.object({
     view: z.literal('door'),
     at: Timestamp,
+    paused,
     device: DeviceId,
     name: Name,
     roomName: Name.nullable(),
     open: z.boolean().nullable(),
     since: Timestamp.nullable(),
     compare: CompareState,
+    controls: z.object({ open: ValueWord.nullable() }).optional(),
   }),
 ]);
 export type HomeWidgetView = z.infer<typeof HomeWidgetView>;
+
+/* What a screen may control (from 1.2) --------------------------------------------------------------------------- */
+
+/** The device kinds each view lets a screen control, in the place it shows. */
+export const SCREEN_CONTROLS: Record<HomeWidgetViewName, readonly DeviceKind[]> = {
+  room: ['light', 'blind', 'climate', 'valve'],
+  lights: ['light'],
+  blinds: ['blind'],
+  climate: ['climate', 'valve'],
+  energy: ['energy'],
+  charger: ['charger'],
+  ventilation: ['ventilation'],
+  door: ['contact'],
+};
+
+/** A device as the screen rule sees it: its kind, and the room and floor it is in (none for what hangs in no room). */
+export interface ControlTarget {
+  device: string;
+  kind: DeviceKind;
+  room: string | null;
+  floor: string | null;
+}
+
+/**
+ * Whether a widget's ref takes in a device, by what its view names (`HOME_WIDGET_SCOPE`): a Room or Climate widget its
+ * room only, a Lights or Blinds widget its room, its floor or the whole home, a view of the whole home everything, a Door
+ * widget its own door.
+ */
+function widgetTakesIn(
+  scope: (typeof HOME_WIDGET_SCOPE)[HomeWidgetViewName],
+  id: string | null,
+  target: ControlTarget,
+): boolean {
+  switch (scope) {
+    case 'room':
+      return id !== null && id === target.room;
+    case 'place':
+      return (
+        id === null ||
+        (id === target.room && target.room !== null) ||
+        (id === target.floor && target.floor !== null)
+      );
+    case 'none':
+      return id === null;
+    case 'device':
+      return id !== null && id === target.device;
+  }
+}
+
+/**
+ * Whether a screen showing these Home widgets may control a device: `yes`; `unlock_first` for a door or gate on a locked
+ * screen; `no` when none of its widgets shows that kind in the device's room, its floor or the whole home. A screen
+ * controls what it shows, in any room it shows, not only its own.
+ */
+export function screenMayControl(
+  shows: readonly string[],
+  target: ControlTarget,
+  locked: boolean,
+): 'yes' | 'unlock_first' | 'no' {
+  let answer: 'unlock_first' | 'no' = 'no';
+  for (const ref of shows) {
+    const shown = parseHomeWidgetRef(ref);
+    if (!shown || !SCREEN_CONTROLS[shown.view].includes(target.kind)) continue;
+    const { view, id } = shown;
+    if (!widgetTakesIn(HOME_WIDGET_SCOPE[view], id, target)) continue;
+    if (view !== 'door' || !locked) return 'yes';
+    answer = 'unlock_first';
+  }
+  return answer;
+}

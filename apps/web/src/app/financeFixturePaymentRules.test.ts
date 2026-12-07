@@ -42,7 +42,8 @@ describe('payment groups in the fixture world', () => {
     const inGroups = new Set(groups.flatMap((g) => g.lines.map((l) => l.id)));
     expect(todo.items.some((i) => i.bankLine && inGroups.has(i.bankLine.id))).toBe(false);
     expect(todo.invoiceWaits?.waiting).toBe(1);
-    expect(todo.ruleBooked?.count).toBe(3);
+    // The energy rule's three, the card payment Whombat paired with its invoice and the VAT refund it booked.
+    expect(todo.ruleBooked).toMatchObject({ count: 5, paired: 1, sure: 1 });
     // The hosting payment past its two weeks asks for its invoice; the energy settlement waits on its size.
     const hints = todo.items.flatMap((i) => (i.paymentHint ? [i.paymentHint] : []));
     expect(hints.some((h) => h.invoice !== null)).toBe(true);
@@ -53,7 +54,9 @@ describe('payment groups in the fixture world', () => {
     const rules = f.bankRules.response.parse((await call(fx, f.bankRules)).body).rules;
     expect(rules.map((r) => r.stoppedAt === null)).toEqual([true, false]);
     const booked = f.bankRuleBooked.response.parse((await call(fx, f.bankRuleBooked)).body).bookings;
-    expect(booked).toHaveLength(3);
+    expect(booked).toHaveLength(5);
+    expect(booked.filter((b) => b.paired)).toHaveLength(1);
+    expect(booked.filter((b) => b.sure)).toHaveLength(1);
     expect(booked.every((b) => b.canUndo && !b.undone)).toBe(true);
   });
 

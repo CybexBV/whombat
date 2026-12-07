@@ -269,6 +269,23 @@ decision gets a row in the section it belongs to.
 | FIN-2710 | An owner who keeps their own books meets no accountant on the Overview, a supplier card's choice left to sort out, the VAT notes, the starting figures or the categories. (`finance.md`) |
 | FIN-2720 | “The others the same way” and To do's groups leave out a payment a receipt waiting for its card payment may be, offer and yes alike. (`finance.md`) |
 | FIN-2730 | A yearly VAT return's period package is its calendar year (`vatYear`), as its checklist counts it; a monthly return's checklist names its quarter's days. (`finance.md`) |
+| FIN-2740, FIN-2741 | A payment that surely pays a booked invoice is booked by itself as To do's one press books it: on import, after the invoice is booked and hourly. (`finance.md`) |
+| FIN-2742 | A booked receipt the owner said the business card paid pairs with its card payment as a booked invoice does. (`finance.md`) |
+| FIN-2743 | A pair is undone as a rule's booking, and a payment taken back or rejected is never paired by itself again. (`finance.md`) |
+| FIN-2744, FIN-2745 | What Whombat paired shows with what the rules booked, “Paired with invoice …”; only certain pairs with booked invoices book. (`finance.md`) |
+| FIN-2750 | To do asks a supplier's invoices the statements don't show paid as one card per supplier and business; one a payment may pay stays a row. (`finance.md`) |
+| FIN-2751, FIN-2752 | The card names supplier, count, total and months, and offers an invoice's own answers by name; cash only where a cash box exists. (`finance.md`) |
+| FIN-2753 | `finance.itemAnswers` answers invoices, with Not paid yet too; one changed meanwhile is named and keeps its row, the rest go on. (`finance.md`) |
+| FIN-2754, FIN-2755 | Minor 113 gates the card and its Not paid yet; the phone asks it in place and the assistant counts its invoices. (`finance.md`) |
+| FIN-2760 | Where a Finance document stands is said in fixed sentences filled in with the box's exact facts, never written by an AI model. (`finance.md`) |
+| FIN-2761 | A document's page says first, in one plain sentence, where it stands and the one thing left, with To do's answers right there for how it was paid. (`finance.md`) |
+| FIN-2762 | The page reads a booked document's money and To do's question for it from the box (`item`); the question names the statements' last day. (`finance.md`) |
+| FIN-2763 | A document paid by bank says the day it was paid (a card's own day); paid with own money or cash says how, not when. (`finance.md`) |
+| FIN-2764 | The phone's card asking how a document was paid says the same sentence as its page on the web. (`finance.md`) |
+| FIN-2770, FIN-2771, FIN-2772 | A payroll tax payment's month counts once started; payroll tax no payroll run covers goes to the accountant as its sure answer (from minor 115). (`finance.md`) |
+| FIN-2780, FIN-2781 | A tax payment whose reference makes its answer certain books itself as the press would: on import after the pairs, and hourly. (`finance.md`) |
+| FIN-2782 | Not by itself: Decide later, a salary, payroll tax where payroll runs in Whombat, a payment taken back, a closed month, or what Book all holds. (`finance.md`) |
+| FIN-2783, FIN-2784 | Tax payments Whombat booked show in “What Whombat booked by itself” with their tax and period (minor 116), each with Undo. (`finance.md`) |
 | FIN-2549 | A Finance Inbox item's To do link opens the phone's questions where the phone shows Finance; other Finance pages open the web. (`finance.md`) |
 | FIN-2550 | The phone's demo world has Finance only when asked (`EXPO_PUBLIC_WHOMBAT_FINANCE=1`). (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
@@ -288,14 +305,16 @@ decision gets a row in the section it belongs to.
 | HOM-01…HOM-05 | Whombat Home runs on a Home box of its own, never on the internet, paired by six letters on its screen; each side keeps only the other's key. (`home.md`) |
 | HOM-06…HOM-11, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
 | HOM-12…HOM-14 | Whombat keeps no table, backup kind or name for Home; Home's backups and updates pass through it unread, and it reads Home Assistant for the Home box. (`home.md`) |
-| HOM-15, HOM-17, HOM-18 | Home is a place only while a Home box is paired; its widgets show on Screens, and doors and gates open without unlocking only where an owner chose so. (`home.md`) |
+| HOM-15, HOM-17, HOM-18 | Home is a place only while a Home box is paired; its widgets show on Screens, and doors and gates open from a screen only once it is unlocked. (`home.md`) |
 | HOM-19 | Whombat Home is the one exception to the House removal: Whombat carries its request and its message, and nothing of House comes back. (`home.md`, `house-removed.md`) |
 | HOM-20, HOM-21 | Owners pair and unpair a Home box at Settings → This Whombat → Whombat Home, on the web and the phone; unpairing on either side unpairs both. (`home.md`) |
-| HOM-22…HOM-24, HOM-26 | Home's section reads only: Rooms, Devices, Energy and Compare at `/home`, owners' Bring in and Set up Compare, drawn alike on web and phone from one view layer. (`home.md`) |
+| HOM-22…HOM-24, HOM-26 | Home's section: Rooms, Devices, Energy and Compare at `/home`, with controls that show what the device reports, drawn alike on web and phone. (`home.md`) |
 | HOM-27…HOM-31 | Room screens: Home widgets are `homebox:` panels the runtime asks the Home box for as a locked screen, kept seconds; unpairing takes them off the screens. (`home.md`) |
 | HOM-32…HOM-37 | A Home box is set up from Whombat, Bring in reads Home Assistant three ways, backups open with a recovery code and outlive unpairing. (`home.md`) |
 | HOM-38…HOM-42 | Whombat keeps the Home box's backups unread at its backup place, relays its updates, reads Home Assistant for it and sends Bring in's summary. (`home.md`) |
 | HOM-43 | Support runs Bring in's and Compare's Home Assistant reads on the box through the root socket, read only, never a token. (`home.md`) |
+| HOM-44…HOM-47 | Home API 1.2: everyone controls within each value's range; one owners' pause stops all control; every control is written down on the Home box. (`home.md`) |
+| HOM-48…HOM-51 | Screens control what they show; Home Assistant runs beside Home, last writer wins; devices only directly; floor heating valves are valves. (`home.md`) |
 
 ## Conversations and behaviour
 

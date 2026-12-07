@@ -307,6 +307,9 @@ export function draftOriginSubtitle(
             ? t('fin.todo.origin.account', { day, account: accountName })
             : null;
       }
+      if (origin.kind === 'pays_item' && origin.pairedBy === 'whombat') {
+        return number ? t('fin.bank.origin.paired', { number }) : t('fin.bank.origin.pairedNoNumber');
+      }
       return number ? t('fin.bank.origin.match', { number }) : t('fin.bank.origin.matchNoNumber');
     }
     case 'bank_fee':

@@ -18,6 +18,7 @@ import type {
   FinanceDossier,
   FinanceDossierSummary,
   FinanceEntry,
+  FinanceInvoiceGroup,
   FinanceItemAsk,
   FinancePaymentGroup,
   FinanceProposal,
@@ -480,6 +481,8 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
         fuelVat: null,
         putOff: false,
         paidBy: null,
+        // The last day the business's statements cover, which the card's sentence names.
+        statementsThrough: shift(today, -2),
       },
     }),
     item({
@@ -607,6 +610,32 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
         receipt('fds_democoffee', 'Voorbeeld Koffie', -18, 875),
         receipt('fds_demooffice', 'Example Office Store B.V.', -14, 2399),
         receipt('fds_demogarage', 'Example Parking B.V.', -11, 650),
+      ],
+    },
+  ];
+
+  // Five invoices of one supplier whose payments aren't in Holding's statements: one card for all five (a box from
+  // minor 113), with own money, no cash box, and *Not paid yet*.
+  const hosting = (n: number, days: number, open: number): FinanceItemAsk => ({
+    ...receipt(`fds_demohosting${n}`, 'Example Hosting GmbH', days, open),
+    itemRef: `fcp_demohosting:EH-${2026_000 + n}`,
+    documentKind: 'purchase_invoice',
+    invoiceNumber: `EH-${2026_000 + n}`,
+    dueDate: shift(today, days + 14),
+    canNotReceipt: false,
+  });
+  let invoiceGroups: FinanceInvoiceGroup[] = [
+    {
+      administrationId: DEMO_HOLDING,
+      counterpartyId: 'fcp_demohosting',
+      name: 'Example Hosting GmbH',
+      count: 5,
+      invoices: [
+        hosting(1, -150, 3025),
+        hosting(2, -120, 3025),
+        hosting(3, -90, 3146),
+        hosting(4, -60, 3146),
+        hosting(5, -30, 3267),
       ],
     },
   ];
@@ -910,9 +939,10 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
             supplierCards,
             businessGroups,
             receiptGroups,
+            invoiceGroups,
             paymentGroups,
-            // What the owner's rules booked by themselves in the last 30 days.
-            ruleBooked: { count: 3, since: shift(today, -24) },
+            // What Whombat booked by itself in the last 30 days: the rules' three and a payment paired with its invoice.
+            ruleBooked: { count: 4, since: shift(today, -24), paired: 1 },
           });
         }
         case 'finance.bankAnswers': {
@@ -1026,9 +1056,13 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
             .map((g) => ({ ...g, receipts: g.receipts.filter((r) => !answered.has(r.dossierId)) }))
             .map((g) => ({ ...g, count: g.receipts.length }))
             .filter((g) => g.receipts.length >= 2);
+          invoiceGroups = invoiceGroups
+            .map((g) => ({ ...g, invoices: g.invoices.filter((r) => !answered.has(r.dossierId)) }))
+            .map((g) => ({ ...g, count: g.invoices.length }))
+            .filter((g) => g.invoices.length >= 2);
           return json({
             done: answered.size,
-            drafted: sent.answer === 'card' ? 0 : answered.size,
+            drafted: sent.answer === 'card' || sent.answer === 'later' ? 0 : answered.size,
             refused: [],
           });
         }

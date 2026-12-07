@@ -72,7 +72,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   its provisioner (`connections/provision/picnic.ts`) sends the MD5-hashed password with a deterministic per-burrow
   `x-picnic-did`, triggers Picnic’s SMS two-step code automatically when required, preserves the sealed challenge
   across typos, and discards the password. Signing in again on the connection page runs the same email, password and
-  SMS flow in place via `connections.setSecret` (`account`, `code`, `challenge`, session minor 112). All 13 typed
+  SMS flow in place via `connections.setSecret` (`account`, `code`, `challenge`, session minor 117). All 13 typed
   Picnic tools (`apps/server/src/picnic/`) wrap `picnic-api` by overriding `sendRequestWithHeaders` so authenticated
   storefront requests go through `signedConnectionFetch` (enforcing storefront-origin binding) and unauthenticated
   public CDN RSC bundles go through `connectionFetch` with in-memory caching; checkout and payment endpoints are never

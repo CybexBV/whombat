@@ -21,8 +21,10 @@ import type { HandlerContext, RouteDef } from '../../routes/define';
 import { dossierAiConsentFor } from '../ai-reading/waiting';
 import { toFinanceDocument } from '../archive';
 import { toFinanceBankLine } from '../bank/views';
+import { dossierItem } from '../booking/dossier-item';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
+import { dayIn } from '../dates';
 import { financeSetAsideBeforeStart } from '../documents/before-start';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import {
@@ -47,6 +49,7 @@ import {
   readsFinanceAiReading,
   readsFinanceAiSharedMail,
   readsFinanceDocumentGuesses,
+  readsFinanceDocumentStanding,
   readsFinanceRatesBeforeStart,
   readsFinanceSupplierHint,
   routingFor,
@@ -218,6 +221,10 @@ export const financeDocumentRoutes: RouteDef[] = [
     const supplierHint = readsFinanceSupplierHint(protocolMinor)
       ? await supplierHintOn(services.db, row)
       : null;
+    // A booked invoice's or receipt's money, for the plain sentence at the top of its page.
+    const item = readsFinanceDocumentStanding(protocolMinor)
+      ? await dossierItem(services.db, row, dayIn(services.clock(), access.burrow.timeZone), protocolMinor)
+      : null;
     const rateFields = rates
       ? {
           ecbRate: rates.ecbRate,
@@ -236,6 +243,7 @@ export const financeDocumentRoutes: RouteDef[] = [
       ...(businessReasons ? { businessReasons } : {}),
       ...(aiConsent ? { aiConsent } : {}),
       ...(supplierHint ? { supplierHint } : {}),
+      ...(item ? { item } : {}),
     };
   }),
 

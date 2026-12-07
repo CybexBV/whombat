@@ -41,6 +41,7 @@
     "./finance/photo": "./src/finance/photo.ts",
     "./finance/react": "./src/finance/react.ts",
     "./finance/review": "./src/finance/review.ts",
+    "./finance/standing": "./src/finance/standing.ts",
     "./finance/status": "./src/finance/status.ts",
     "./home-box": "./src/homeBox/index.ts",
     "./home-box/react": "./src/homeBox/react.ts",

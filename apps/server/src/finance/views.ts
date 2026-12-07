@@ -35,11 +35,13 @@ import {
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_DOCUMENT_GUESSES_MINOR,
+  FINANCE_DOCUMENT_STANDING_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_ICP_MINOR,
+  FINANCE_INVOICE_GROUPS_MINOR,
   FINANCE_MONEY_PICTURE_MINOR,
   FINANCE_NAME_MATCH_MINOR,
   FINANCE_NO_DRAFT_REASON_MINOR,
@@ -47,6 +49,7 @@ import {
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_PAIRS_MINOR,
   FINANCE_PAYMENT_RULES_MINOR,
+  FINANCE_PAYROLL_TAX_SURE_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -55,6 +58,8 @@ import {
   FINANCE_SETUP_LATER_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
   FINANCE_SUPPLIER_HINT_MINOR,
+  FINANCE_SURE_PAIRS_MINOR,
+  FINANCE_SURE_TAXES_MINOR,
   FINANCE_TODO_SETUP_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
@@ -184,11 +189,32 @@ export const readsFinancePaymentRules = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_PAYMENT_RULES_MINOR;
 
 /**
+ * Whether the caller reads the payments Whombat paired with their invoice by itself: in the list and count of what it
+ * booked by itself, and a draft's `pairedBy`.
+ */
+export const readsFinanceSurePairs = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SURE_PAIRS_MINOR;
+
+/**
+ * Whether the caller reads the tax payments Whombat booked by itself on their sure answer: in the list and count of
+ * what it booked by itself (`sure`), and a draft's `bookedBy`.
+ */
+export const readsFinanceSureTaxes = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_SURE_TAXES_MINOR;
+
+/**
  * Whether the caller reads a bank line's sure answer in To do (`sureAnswer`), the offer after an answer (`sameWay`) and
  * may send the yes (`finance.bankAnswerSame`).
  */
 export const readsFinanceSameWay = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_SAME_WAY_MINOR;
+
+/**
+ * Whether the caller reads payroll tax for the accountant as a bank line's sure answer (`sureAnswer` with
+ * `tax: 'payroll_tax'`); an older app reads only dividend tax there, so such a line gets none.
+ */
+export const readsFinancePayrollTaxSure = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_PAYROLL_TAX_SURE_MINOR;
 
 /**
  * Whether the caller reads To do's supplier cards (`supplierCards`) and may answer one (`finance.supplierChoice`): only
@@ -211,6 +237,20 @@ export const readsFinanceSupplierHint = (minor: number | undefined): boolean =>
  */
 export const readsFinanceDocumentGuesses = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_DOCUMENT_GUESSES_MINOR;
+
+/**
+ * Whether the caller reads a supplier's invoices asked together (`invoiceGroups`) and answers them with
+ * `finance.itemAnswers`: only then does To do leave their rows out while the card shows them.
+ */
+export const readsFinanceInvoiceGroups = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_INVOICE_GROUPS_MINOR;
+
+/**
+ * Whether the caller reads where a document stands: a booked document's `item` on its page and the statements' last day
+ * on an item's question (`statementsThrough`).
+ */
+export const readsFinanceDocumentStanding = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_DOCUMENT_STANDING_MINOR;
 
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
@@ -388,7 +428,9 @@ export function filterLookReasonsForMinor(
 
 /**
  * A draft's origin as a caller's session minor reads it: an own-money answer is unknown below receipts, a cost answer
- * (*Receipt lost*, *No receipt for this kind*) below the double check on costs.
+ * (*Receipt lost*, *No receipt for this kind*) below the double check on costs, a pair Whombat booked by itself is the
+ * owner's *Pays an invoice* below the sure pairs, and a tax answer it booked by itself is the owner's own answer below
+ * the sure taxes.
  */
 export function originForMinor(origin: DraftOrigin | null, protocolMinor?: number): DraftOrigin | null {
   if (origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor)) return null;
@@ -396,6 +438,14 @@ export function originForMinor(origin: DraftOrigin | null, protocolMinor?: numbe
     return null;
   if (origin?.kind === 'answer' && isCostAnswer(origin.answer) && !readsFinanceRematch(protocolMinor))
     return null;
+  // A pair Whombat booked by itself reads as the owner's *Pays an invoice* in an app that doesn't know it.
+  if (origin?.kind === 'pays_item' && origin.pairedBy && !readsFinanceSurePairs(protocolMinor))
+    return { kind: 'pays_item' };
+  // A tax answer Whombat booked by itself reads as the owner's own answer in an app that doesn't know it.
+  if (origin?.kind === 'answer' && origin.bookedBy && !readsFinanceSureTaxes(protocolMinor)) {
+    const { bookedBy: _bookedBy, ...own } = origin;
+    return own;
+  }
   return origin;
 }
 

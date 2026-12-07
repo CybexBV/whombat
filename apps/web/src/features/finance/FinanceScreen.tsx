@@ -30,6 +30,7 @@ import { FinanceHeader, shownBusiness } from './FinanceHeader';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { GuidedStart } from './GuidedStart';
 import { ImportTab } from './ImportTab';
+import { useInvoiceGroupsOn } from './InvoiceGroups';
 import { Overview } from './Overview';
 import { EmptyCard, fin } from './parts';
 import { QuestionsTab } from './QuestionsTab';
@@ -71,6 +72,7 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch, review
   const cardsOn = useSupplierCardsOn();
   const linkOn = useBankLinkOn();
   const receiptGroupsOn = useReceiptGroupsOn();
+  const invoiceGroupsOn = useInvoiceGroupsOn();
   // What the owner sees in To do, rows and cards each once: the same number on the tab and the overview's bar.
   const counts = todoCountsShown(todo.data, {
     supplierCards: cardsOn,
@@ -80,6 +82,7 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch, review
     bankLinks: linkOn,
     yearEnd: protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR),
     receiptGroups: receiptGroupsOn,
+    invoiceGroups: invoiceGroupsOn,
   });
 
   if (!status.available) {

@@ -2,8 +2,10 @@
  * The obvious answer to a waiting bank line (docs/architecture/finance.md, “Quick answers”): what the line's own words
  * make sure of (core's `sureAnswerReading`: the tax office's reference, a refund's text, a dividend tax return's number,
  * a salary's month), filled in for To do's first button when the business can draft it now: the account its role
- * needs is set, and for payroll the part can be tapped. Read for a page of lines at once; only a line that waits as
- * `new` with no draft and takes quick answers gets one. The owner presses it: nothing is drafted here.
+ * needs is set, and for payroll the part can be tapped. Payroll tax that no payroll run covers goes to the accountant
+ * (or *Decide later*) with its period, as dividend tax does. Read for a page of lines at once; only a line that waits as
+ * `new` with no draft and takes quick answers gets one. Nothing is drafted here: the owner's press drafts it, and a
+ * tax's answer Whombat books by itself (`sure-taxes.ts`).
  */
 import type { AccountRole, FinanceDate, FinanceSureAnswer, FormKind, OfficialFiler } from '@whombat/core';
 import {
@@ -111,7 +113,8 @@ export async function sureAnswerOf(
   let payrollTax = false;
   let netSalary = false;
   if (reading.answer === 'payroll') {
-    // The answer is offered only after a payroll run, and a part only while what the run left covers the payment.
+    // The answer is offered only after a payroll run, and a part only while what the run left covers the payment;
+    // payroll tax it doesn't cover is the accountant's to book.
     const refDay = row.bookingDate > today ? row.bookingDate : today;
     if (await hasRecentPayroll(db, biz.id, refDay, biz.chart)) {
       const options = await readPayrollPartOptions(db, burrowId, biz, biz.chart, row);

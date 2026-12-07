@@ -10,6 +10,7 @@ import { type BusinessMoneyPicture, businessMoneyPicture } from '@whombat/core/f
 import {
   FINANCE_BANK_LINK_MINOR,
   FINANCE_DOCUMENT_GUESSES_MINOR,
+  FINANCE_INVOICE_GROUPS_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_RULES_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -52,7 +53,13 @@ export function phoneTodoCountsOn(protocol: ProtocolVersion | null | undefined):
     bankLinks: at(FINANCE_BANK_LINK_MINOR),
     yearEnd: at(FINANCE_YEAR_END_MINOR),
     receiptGroups: at(FINANCE_DOCUMENT_GUESSES_MINOR),
+    invoiceGroups: at(FINANCE_INVOICE_GROUPS_MINOR),
   };
+}
+
+/** Whether the box asks a supplier's invoices together (`invoiceGroups`, `finance.itemAnswers` with *Later*). */
+export function financeInvoiceGroupsOn(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, FINANCE_INVOICE_GROUPS_MINOR);
 }
 
 /**
@@ -74,8 +81,9 @@ export function financePaymentRulesOn(protocol: ProtocolVersion | null | undefin
 /**
  * The quiet line under To do's count: what the owner's rules booked by themselves lately (“Your rules booked 3 payments
  * since 11 Nov”) and its link to the web (“See them on the web”, “See it” for one), from a box that keeps rules; null
- * when they booked nothing. The payments that wait two weeks for their invoice get no line here: they aren't questions
- * yet.
+ * when they booked nothing. When some are payments Whombat paired with their invoice (`paired`) or tax payments it
+ * booked on their sure answer (`sure`), it says Whombat booked them by itself. The payments that wait two weeks for
+ * their invoice get no line here: they aren't questions yet.
  */
 export function ruleBookedWords(
   booked: FinanceRuleBooked | null | undefined,
@@ -85,7 +93,9 @@ export function ruleBookedWords(
   if (!on || !booked || booked.count === 0) return null;
   const { tp } = mobileTranslator(locale);
   return {
-    line: tp('finance.pg.ruleBooked', booked.count, { day: financeDay(booked.since, locale) }),
+    line: tp(booked.paired || booked.sure ? 'finance.pg.selfBooked' : 'finance.pg.ruleBooked', booked.count, {
+      day: financeDay(booked.since, locale),
+    }),
     link: tp('finance.pg.seeOnWeb', booked.count),
   };
 }
