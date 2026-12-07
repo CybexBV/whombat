@@ -3693,7 +3693,7 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 | Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report`, `_mail_test` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
-| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document` | Two reads, one card that carries many of To do's answers, and a file from the owner's Chat put into Finance (below). |
+| Help with To do | `finance_money_summary`, `finance_todo_digest`, `finance_propose_answers`, `finance_add_document` | Two reads, saving many of To do's answers the owner gave in their own message, and a file from the owner's Chat put into Finance (below). |
 
 `finance_mail_test` runs a mailbox's test run (`assistant/mail-test.ts`, see Mail intake): the mailbox it names, else
 the one Finance reads, else the only one there is; the folders Finance reads of it with their businesses, or for one
@@ -3716,21 +3716,19 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
   each payment group with the answer its words make sure of (`sure`: the answer, and what it is for a payroll part,
   the accountant or an own transfer, `for_accountant: net salary`, `own_transfer: own account`),
   “Which business?” groups, receipts asking how they were paid, setup questions and the next VAT returns.
-- `finance_propose_answers` puts many answers on one card. It carries only these: a waiting payment's quick answer
+- `finance_propose_answers` saves the answers the owner gave in the message the turn answers, at once and without a
+  card: their message is their word. It takes only these: a waiting payment's quick answer
   (`finance.bankAnswer`'s answers, a cost with *receipt lost* or *no receipt for this* in its category included), a
   supplier's choice (`finance.supplierChoice`), the business of one document waiting for “Which business?”
   (`finance.dossiersRoute`), a “Which business?” group's business or *Private* (`finance.dossiersAnswerGroup`),
   how a receipt or other item was paid (`finance.itemAnswer`: own money, the business's cash, *Later*) and *Later* on a
-  setup question (`finance.setupDismiss` with `later`). Up to 200, each item once. Before any card the box reads what
-  waits now (`readyAnswers`) and turns each proposal into the owner command's own input, with its draft, version or
-  open amount as To do shows it and what the box read about the item (party, day, amount). An answer To do doesn't
-  offer, an item that no longer waits, one proposed twice or a payment something may be paired with now (`pairedFirst`,
-  `document_fits`) refuses the whole call with `not_ready`, naming each one and why, and no card is made. The payroll
-  answer says why it can't be used and what to give instead: no payroll runs in Whombat (`payroll_no_run`, the
-  accountant's: `for_accountant`), or no run covers it yet or it is more than the run left (`payroll_run_first`,
-  `payroll_more_than_run`: the owner books that month's run first). So does a call
-  with more answers than one card shows in full (`answersShownInFull`): it says how many, from the first, fit
-  (`fits`), and the assistant puts those on this card and the rest on a next one after the owner's yes.
+  setup question (`finance.setupDismiss` with `later`). Up to 200, each item once. The box first reads what waits now
+  (`readyAnswers`) and turns each answer into the owner command's own input, with its draft, version or open amount as
+  To do shows it. An answer To do doesn't offer, an item that no longer waits, one given twice or a payment something
+  may be paired with now (`pairedFirst`, `document_fits`) refuses the whole call with `not_ready`, naming each one and
+  why, and nothing is saved. The payroll answer says why it can't be used and what to give instead: no payroll runs in
+  Whombat (`payroll_no_run`, the accountant's: `for_accountant`), or no run covers it yet or it is more than the run
+  left (`payroll_run_first`, `payroll_more_than_run`: the owner books that month's run first).
 - `finance_add_document` takes a file the owner sent in this turn's own Chat (the same check as reading it): a photo,
   PDF or e-invoice. A photo goes as a receipt, a PDF as a document, unless the assistant says which. It is stored as
   the owner's own upload (`financeAddDocument`: their upload row, the same archive, HEIF refused for a receipt), so
@@ -3739,45 +3737,21 @@ in plain words without account numbers, ids or bookkeeping words, and to ask abo
   waits for their choice (`waitsForBusiness`), since placing a receipt is the owner's own choice. Nothing is booked, so
   it has no card.
 
-**The card of answers** (`financeAnswerBatch`, `askAnswers`). Its title (“Answer 14 questions in Finance”) and the
-assistant's line above it (`cardText`: “I put your 14 answers on one card. Check them and say yes. To change one, say no
-and tell me which.”) name no amounts or names, and its question names nothing (“Use these answers?”). Its target is the
-business when every answer is for one, else Finance. “What happens” has one line per group of the same answer (and,
-for payments and receipts, the same business, which the line names when the card covers more than one), with how
-many and their total when they share a currency (“5 payments to Example Hosting B.V. → to sort out with your
-accountant · €605,00: 4 November 2026 · €121,00; …”), grouped by core's `groupAnswerLines`, each item of a group of more
-than one once, in its group's line, saying only what the line doesn't (a payment's day and amount, another item's
-name). An answer alone in its group shows as its item; an answer for several documents names each of them in its line
-the same way (its day and amount, and its supplier where the line names someone else: a “Which business?” group's
-documents, a supplier's *Private*, from `documents`, which the box reads with the answer); *Private* on a supplier says
-how many invoices it takes out and from whom, then a line that Whombat leaves the supplier's next invoices alone (also after a “Which business?” group of
-one supplier's documents answered *Private*). The lines speak to the owner (“your own money”). Every answer the tool takes has words in both languages (typed maps
-in `assistant/answers.ts`, walked by `answer-words.test.ts`). Every line stays on the
-card: the yes does exactly what it lists. A card carries only as many answers as its lines name in full
-(`answersShownInFull`): every group's line names all of its items within the one line an approval keeps (280
-characters), since every app shows the lines and the phone's approval shows no Details. A run longer than that goes on
-several cards, and an answer whose documents one line can't name goes on none (the owner answers it in Finance). The
-explainer, under the card's Details, says that each answer is used as the owner's own tap would and one that changed
-since is left as it is. Cards can't take a row out, so the owner says yes to all, or no with a note
-saying which to change: the no wakes the assistant with the note as any declined card does.
-
-The card's facts are the answers as the box read them and the names of the businesses and categories its words use,
-so only a rename between the card and the yes makes the whole card `stale`. At the yes each answer runs its owner
-command's own work (`financeOwnWork` in `module.ts`: the command's apply, its input read by its own schema, past its
-actor check, which the card's own `financeActor` and `cardStillTrue` already passed), in a savepoint of its own
-(`ctx.attempt`). A payment something may be paired with now (`pairedFirst`, read in the transaction: an invoice that
-came in while the card waited) is refused as `stale`, `document_fits`, before its command. An answer its own command
-refuses (an item answered since, a draft changed, a group that no longer
-waits, *Later* on a setup question put off or left out since, or solved since: To do's setup list, read in the
-transaction, no longer asks it, named as already handled) is rolled back alone and named in the result with its
-code and reason; the others are used. A “Which business?” group whose documents partly changed is used for those still
-waiting and named in `partly` with how many were left. A yes that used nothing fails as `stale`: the card shows that it
-didn't work, and the approval keeps one plain line in the owner's language as its error (“Nothing was done: everything
-on this card was answered or changed since. Ask {assistant} to go through them again.”). Why each was left isn't kept,
-and the assistant isn't woken: the approval engine keeps only a failed command's message and wakes no one, so the owner
-asks the assistant again. After a commit that used something the assistant is woken in the card's
-thread (`answerAfterApproval`) with
-what was used and what was left and why; when it can't be woken the owner reads a line in their language instead.
+**Saving the answers** (`financeAnswerBatch`, a `direct` Finance command). Only a turn the owner's own message
+started may save them (`ownersAnswerTurn` in `module.ts`: a message to the assistant or a mention the owner wrote in
+their private Chat, or a retry of one); a turn woken by a card's yes or no, by an automation or by anything else is
+refused, so the assistant asks first and saves what the owner answers. Each answer runs its owner command's own work
+(`financeOwnWork` in `module.ts`: the command's apply, its input read by its own schema, past its actor check) in a
+savepoint of its own (`ctx.attempt`). A payment something may be paired with now (`pairedFirst`, read again in the
+transaction after each answer that isn't a payment, as a receipt or document answered in the same call may be what it
+waits for) is refused as `stale`, `document_fits`, before its command. An answer its own command refuses (an item
+answered meanwhile, a draft changed, a group that no longer waits, *Later* on a setup question put off, left out or
+solved meanwhile) is rolled back alone and named in the result with its code and reason; the others are saved. A
+“Which business?” group whose documents partly changed is saved for those still waiting and named in `partly` with how
+many were left. A call that saved nothing fails as `stale`. The result comes back to the assistant in the same turn,
+which says in one short sentence what it saved and asks its next few questions in the same message. The answers make
+drafts, so nothing is in the books before the owner presses Book; a wrong one is changed in Finance or by telling the
+assistant. A card an earlier release asked runs on its yes the same way, without waking the assistant.
 Remembering an answer for new payments, *for good* on a setup question, the same answer for a party's other lines
 (`finance.bankAnswerSame`), a payment paired with an invoice (`finance.bankPayItem`) and booking stay the owner's own.
 
