@@ -45,11 +45,13 @@ function ideasOf(things: readonly Thing[], input: AutomationIdeasInput): string[
   const network = of(['unifi_network', 'pihole', 'adguard', 'opnsense']);
   const storage = of(['synology', 'qnap', 'truenas', 'unraid']);
   const code = of(['github', 'gitlab', 'forgejo']);
+  const picnic = of(['picnic']);
   const findMy = of(['findmy']);
   const home = input.findMyHome ?? [];
   return [
     ...(mail ? ['Each morning, sum up my new mail'] : []),
     ...(findMy ? (home.length ? home.map(findMyHomeIdea) : [findMyHomeIdea(null)]) : []),
+    ...(picnic ? ['Every Sunday, show this week’s Picnic offers on my usuals'] : []),
     ...(server ? [`Every Monday, tell me how ${server.name} is doing`] : []),
     ...(homeAssistant ? ['Each night at 23:00, tell me if a light is still on'] : []),
     ...(storage ? [`Every Sunday, check ${storage.name} has enough room`] : []),
@@ -57,6 +59,7 @@ function ideasOf(things: readonly Thing[], input: AutomationIdeasInput): string[
     ...(media ? ['Each Friday, what’s new to watch'] : []),
     ...(network ? ['Each morning, tell me about new devices on my network'] : []),
     ...(code ? ['Every Monday, sum up last week’s issues'] : []),
+    ...(picnic ? ['Check my Picnic cart before cut-off for missing staples and out-of-stock items'] : []),
   ];
 }
 

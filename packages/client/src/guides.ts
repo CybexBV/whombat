@@ -22,8 +22,9 @@ export function optimisticGuideLabel(card: GuideCard, input: GuideActInput, loca
   const sending = clientTree(locale, GUIDES_WORDS).sending;
   for (const block of card.blocks) {
     if (block.type === 'choices' && block.id === input.actionId) {
+      if (card.guide === 'picnic') return sending;
       const titles = block.options.filter((o) => input.optionIds?.includes(o.id)).map((o) => o.title);
-      if (titles.length) return titles.join(', ');
+      if (titles.length) return titles.join(', ').slice(0, 200);
     }
     if (block.type === 'actions') {
       const action = block.actions.find((a) => a.id === input.actionId);

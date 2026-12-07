@@ -19,7 +19,7 @@ import type { DispatchRow } from '../runtime/context';
 import type { Services } from '../services';
 
 /** The topics a turn may post this way: the rest are the guides' own steps. */
-const ASK_TOPICS: readonly string[] = ['add_connection', 'secret', 'settings'];
+const ASK_TOPICS: readonly string[] = ['add_connection', 'secret', 'settings', 'picnic'];
 
 export const askWithCard = defineCommand({
   name: 'guides.ask',

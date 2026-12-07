@@ -8,11 +8,16 @@ import {
   PicnicCartSetArgs,
   PicnicDeliveriesArgs,
   PicnicFavoritesArgs,
+  PicnicForgottenArgs,
+  PicnicMyOffersArgs,
   PicnicProductArgs,
   PicnicPromotionsArgs,
   PicnicRecipeCartArgs,
+  PicnicRecipeCreateArgs,
   PicnicRecipesArgs,
+  PicnicReplacementsArgs,
   PicnicSearchArgs,
+  PicnicShowProductsArgs,
   PicnicSlotSelectArgs,
   PicnicSlotsArgs,
 } from '@whombat/core';
@@ -20,6 +25,8 @@ import PicnicClient from 'picnic-api';
 import type { z } from 'zod';
 import type { Adapter, AdapterContext } from '../connections/adapters/types';
 import { type CallOutput, ConnectionArgumentError, renderBody } from '../connections/request';
+import { postTurnCard } from '../guides/ask';
+import { buildPicnicProductCard } from './card';
 import { bumpPicnicGeneration, picnicClientForAdapter } from './client';
 import {
   compactCart,
@@ -32,10 +39,26 @@ import {
   compactPromotions,
   compactRecipe,
   compactRecipeSummaries,
+  compactReplacements,
   compactSearch,
   compactSlots,
   extractRecipeId,
 } from './format';
+import { mapBounded, readForgottenItems, readPersonalizedOffers } from './offers';
+
+function noteToHtml(text: string): string {
+  const escaped = text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+  return escaped
+    .split(/\r?\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line) => `<p>${line}</p>`)
+    .join('');
+}
 
 function parseArgs<T>(schema: z.ZodType<T>, raw: Readonly<Record<string, unknown>>): T {
   const parsed = schema.safeParse(raw);
@@ -179,6 +202,87 @@ export const PICNIC_ADAPTER: Adapter = {
     });
   },
 
+  picnic_my_offers: (ctx, raw) => {
+    const args = parseArgs(PicnicMyOffersArgs, raw);
+    return runPicnic(ctx, (client) =>
+      readPersonalizedOffers(client, {
+        ...(args.limit !== undefined ? { limit: args.limit } : {}),
+        ...(args.historyOrders !== undefined ? { historyOrders: args.historyOrders } : {}),
+        ...(args.includeOtherHighlights !== undefined
+          ? { includeOtherHighlights: args.includeOtherHighlights }
+          : {}),
+      }),
+    );
+  },
+
+  picnic_show_products: async (ctx, raw) => {
+    const args = parseArgs(PicnicShowProductsArgs, raw);
+    const call = ctx.call;
+    if (!call?.conversationId) {
+      return okJson({
+        posted: false,
+        reason:
+          'No active chat conversation to post a product card into; summarize the products briefly instead.',
+      });
+    }
+    const card = buildPicnicProductCard({
+      custody: call.services.custody,
+      connectionId: call.connectionId,
+      now: call.services.clock(),
+      input: args,
+    });
+    const messageId = await postTurnCard(
+      call.services,
+      {
+        id: call.callId,
+        burrowId: call.burrowId,
+        agentId: call.agentId,
+        conversationId: call.conversationId,
+        threadRootId: call.threadRootId ?? null,
+      },
+      card,
+    );
+    return okJson({
+      posted: true,
+      messageId,
+      itemCount: args.items.length,
+      note: 'The interactive card is already visible to the person in this thread. Keep your reply to 1–2 short sentences without repeating the list.',
+    });
+  },
+
+  picnic_forgotten: (ctx, raw) => {
+    const args = parseArgs(PicnicForgottenArgs, raw);
+    return runPicnic(ctx, (client) =>
+      readForgottenItems(client, {
+        ...(args.limit !== undefined ? { limit: args.limit } : {}),
+        ...(args.historyOrders !== undefined ? { historyOrders: args.historyOrders } : {}),
+      }),
+    );
+  },
+
+  picnic_replacements: (ctx, raw) => {
+    const args = parseArgs(PicnicReplacementsArgs, raw);
+    return runPicnic(ctx, async (client) => {
+      if (args.productId) {
+        return compactReplacements(await client.cart.getReplacements(args.productId));
+      }
+      const cart = await client.cart.getCart();
+      const unavailable = cart.items.filter((i) => i.isUnavailable);
+      if (unavailable.length === 0) return { unavailableCount: 0, items: [] };
+      const results = await mapBounded(unavailable.slice(0, 6), 3, async (item) => {
+        const res = await client.cart.getReplacements(item.productId).catch(() => null);
+        return {
+          productId: item.productId,
+          name: item.name,
+          quantity: item.quantity,
+          ...(item.unavailableReason ? { reason: item.unavailableReason } : {}),
+          replacements: res ? compactReplacements(res).replacements : [],
+        };
+      });
+      return { unavailableCount: unavailable.length, items: results };
+    });
+  },
+
   picnic_recipes: (ctx, raw) => {
     const args = parseArgs(PicnicRecipesArgs, raw);
     return runPicnic(ctx, async (client) => {
@@ -277,6 +381,42 @@ export const PICNIC_ADAPTER: Adapter = {
         return { cart: compactCart(await client.cart.getCart()) };
       },
       true,
+    );
+  },
+
+  picnic_recipe_create: (ctx, raw) => {
+    const args = parseArgs(PicnicRecipeCreateArgs, raw);
+    return runPicnic(
+      ctx,
+      async (client) => {
+        const portions = args.portions ?? 4;
+        const created = await client.recipe.createUserDefinedRecipe(
+          args.name,
+          args.ingredients.map((i) => ({
+            sellingUnitId: i.productId,
+            quantity: i.quantity ?? 1,
+          })),
+          portions,
+        );
+        let noteSaved = false;
+        if (args.note?.trim()) {
+          const html = noteToHtml(args.note);
+          if (html) {
+            noteSaved = await client.recipe
+              .setUserDefinedRecipeNote(created.sellingGroupId, html)
+              .then(() => true)
+              .catch(() => false);
+          }
+        }
+        return {
+          recipeId: created.sellingGroupId,
+          name: args.name,
+          portions,
+          ingredientCount: args.ingredients.length,
+          ...(args.note?.trim() ? { noteSaved } : {}),
+        };
+      },
+      false,
     );
   },
 };

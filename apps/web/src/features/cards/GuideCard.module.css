@@ -11,6 +11,12 @@
   border-width: 1.5px;
 }
 
+.brandLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
 .title {
   line-height: 1.25;
 }
@@ -71,8 +77,12 @@ button.option:hover:not(:disabled) {
   border-color: var(--line2);
 }
 
+.option[data-multi],
 .option[data-selected] {
   padding-right: 38px;
+}
+
+.option[data-selected] {
   border-color: var(--face-banjo);
 }
 
@@ -100,6 +110,27 @@ button.option:hover:not(:disabled) {
   color: var(--ink2);
 }
 
+.optionThumb {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  overflow: hidden;
+}
+
+.optionThumbPic {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+}
+
+.optionThumbPic img {
+  object-fit: contain;
+}
+
 .optionText {
   display: flex;
   flex: 1;
@@ -109,14 +140,30 @@ button.option:hover:not(:disabled) {
   padding-top: 2px;
 }
 
+.optionMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 .optionTitle {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+  min-width: 0;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
+}
+
+.optionRight {
+  flex: none;
+  color: var(--ink);
+  font: var(--type-mono-meta);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .optionDescription {
@@ -135,7 +182,8 @@ button.option:hover:not(:disabled) {
 }
 
 /* Selected: the developer-green outline and its check (the plan card's “in progress” colour). */
-.check {
+.check,
+.uncheck {
   position: absolute;
   top: 12px;
   right: 12px;
@@ -145,8 +193,16 @@ button.option:hover:not(:disabled) {
   width: 18px;
   height: 18px;
   border-radius: 50%;
+}
+
+.check {
   background: var(--face-banjo);
   color: var(--on-solid);
+}
+
+.uncheck {
+  border: 1.5px solid var(--line2);
+  background: var(--sf);
 }
 
 /* Buttons ------------------------------------------------------------------------------------------------------ */

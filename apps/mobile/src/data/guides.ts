@@ -28,6 +28,8 @@ export function guideText(locale?: string) {
     chooseFile: t('data.guides.chooseFile'),
     fileTooBig: t('data.guides.fileTooBig'),
     fileUnreadable: t('data.guides.fileUnreadable'),
+    selectAll: t('data.guides.selectAll'),
+    clear: t('data.guides.clear'),
   } as const;
 }
 
@@ -47,9 +49,12 @@ export interface GuideView {
 }
 
 /** The quiet row of a locked card: “You chose Google”, a button's label as is, or the expiry note. */
-export function guideAnswerText(card: Pick<GuideCard, 'state' | 'answer'>, locale?: string): string | null {
+export function guideAnswerText(
+  card: Pick<GuideCard, 'state' | 'answer'> & { guide?: GuideCard['guide'] },
+  locale?: string,
+): string | null {
   if (card.answer)
-    return card.answer.optionIds
+    return card.answer.optionIds && card.guide !== 'picnic'
       ? mobileTranslator(locale).t('data.guides.youChose', { label: card.answer.label })
       : card.answer.label;
   return card.state === 'expired' ? guideText(locale).expired : null;

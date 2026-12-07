@@ -32,6 +32,8 @@ import { thePerson } from '../domain/the-person';
 import { askedFrom } from '../domain/wake';
 import { ApiError } from '../lib/errors';
 import { iso } from '../lib/time';
+import type { SavedPicnicAnswer } from '../picnic/card';
+import { answerPicnicCartCard } from '../picnic/card-answer';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow, toActor } from '../read/principals';
 import type { Services } from '../services';
@@ -424,6 +426,29 @@ export class GuideService {
 
   /** The connect cards being answered now: a second send of the same card is refused, so one connection is made. */
   readonly #connecting = new Set<string>();
+  /** The Picnic product cards being submitted now: prevents duplicate cart additions on double-taps. */
+  readonly #picnic = new Set<string>();
+
+  /**
+   * Answers an interactive Picnic product card: adds ticked products directly to the person's Picnic cart before the
+   * commit locks the card. Returns undefined for any other card.
+   */
+  async answerPicnicCard(
+    burrowId: string,
+    personId: string,
+    messageId: string,
+    body: z.output<typeof GuideActBody>,
+  ): Promise<SavedPicnicAnswer | undefined> {
+    const { card } = await guideTarget(this.services.db, burrowId, messageId, personId);
+    if (card.guide !== 'picnic' || !card.picnicCart) return undefined;
+    if (this.#picnic.has(messageId)) throw guideError('guide_closed', 'This was answered already.');
+    this.#picnic.add(messageId);
+    try {
+      return await answerPicnicCartCard(this.services, burrowId, card, body);
+    } finally {
+      this.#picnic.delete(messageId);
+    }
+  }
 
   /**
    * Answers an `add_connection` card that connects on the card when this act is its Connect or its Not now: checks the

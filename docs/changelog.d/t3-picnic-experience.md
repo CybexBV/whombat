@@ -1,0 +1,2 @@
+- Picnic in Chat now shows interactive product cards with real product photos, offer badges and one-tap Add selected to cart — and matching this week’s offers against your usuals and past orders runs in one quick step.
+- Picnic’s page now shows product photos and +1/−1/Swap buttons on your cart, an “Offers on your usuals” shelf with one-tap Add, a Delivery slots tab to pick a window, and live delivery ETA when your driver is on the way.

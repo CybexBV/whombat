@@ -6,6 +6,7 @@ import type PicnicClient from 'picnic-api';
 
 type Cart = PicnicClient.Types.cart.Cart;
 type CartLineItem = PicnicClient.Types.cart.CartLineItem;
+type CartReplacements = PicnicClient.Types.cart.CartReplacements;
 type DeliverySlots = PicnicClient.Types.cart.DeliverySlots;
 type Product = PicnicClient.Types.catalog.Product;
 type ProductTile = PicnicClient.Types.catalog.ProductTile;
@@ -37,6 +38,77 @@ export function extractRecipeId(input: string): string {
   return hex?.[1] ?? trimmed;
 }
 
+/** Infers a sensible bundle quantity from Picnic promo labels (e.g. “1+1 gratis” → 2, “2+1” → 3, “2 voor €4,99” → 2). */
+export function inferPromoCount(labels: readonly (string | null | undefined)[]): number {
+  for (const raw of labels) {
+    if (!raw) continue;
+    const text = raw.toLowerCase();
+    const plus = /\b([1-5])\s*\+\s*([1-3])\b/.exec(text);
+    if (plus) {
+      const total = Number(plus[1]) + Number(plus[2]);
+      if (total >= 2 && total <= 8) return total;
+    }
+    if (
+      /\b2e\s+(?:halve|gratis|voor|met|\d+\s*%|-?\s*\d+%)/i.test(text) ||
+      /\b2\.\s+zum\s+halben\b/i.test(text) ||
+      /\b2[eè]me\b/i.test(text)
+    ) {
+      return 2;
+    }
+    const bundle = /\b([2-6])\s+(?:voor|für|pour|for)\s*€?\s*\d/i.exec(text);
+    if (bundle) {
+      const n = Number(bundle[1]);
+      if (n >= 2 && n <= 6) return n;
+    }
+  }
+  return 1;
+}
+
+/** Estimates the effective per-unit price in cents when buying `suggestedCount` of a promoted tile. */
+export function effectivePromoUnitCents(tile: ProductTile, suggestedCount: number): number {
+  if (tile.priceRanges?.length) {
+    let best = tile.displayPrice;
+    for (const tier of tile.priceRanges) {
+      const from =
+        (tier as { from_quantity?: number; fromQuantity?: number }).from_quantity ??
+        (tier as { fromQuantity?: number }).fromQuantity;
+      const unitPrice = (tier as { price?: number }).price;
+      if (
+        typeof from === 'number' &&
+        typeof unitPrice === 'number' &&
+        from <= suggestedCount &&
+        unitPrice > 0 &&
+        unitPrice < best
+      ) {
+        best = unitPrice;
+      }
+    }
+    if (best < tile.displayPrice) return best;
+  }
+  const labels = tile.labels.map((l) => l.text).filter((x): x is string => Boolean(x));
+  for (const raw of labels) {
+    const text = raw.toLowerCase();
+    const plus = /\b([1-5])\s*\+\s*([1-3])\b/.exec(text);
+    if (plus) {
+      const paid = Number(plus[1]);
+      const free = Number(plus[2]);
+      if (paid > 0 && free > 0) return Math.round((tile.displayPrice * paid) / (paid + free));
+    }
+    if (/\b2e\s+halve\b|\b2\.\s+zum\s+halben\b/i.test(text)) {
+      return Math.round(tile.displayPrice * 0.75);
+    }
+    const bundlePrice = /\b([2-6])\s+(?:voor|für|pour|for)\s*€?\s*(\d+)(?:[.,](\d{1,2}))?/i.exec(text);
+    if (bundlePrice) {
+      const qty = Number(bundlePrice[1]);
+      const euros = Number(bundlePrice[2]);
+      const cents = bundlePrice[3] ? Number(bundlePrice[3].padEnd(2, '0')) : 0;
+      const totalCents = euros * 100 + cents;
+      if (qty > 0 && totalCents > 0) return Math.round(totalCents / qty);
+    }
+  }
+  return tile.displayPrice;
+}
+
 export function compactTile(t: ProductTile, extra?: { boughtBefore?: boolean; section?: string | null }) {
   const promo = t.labels.map((l) => l.text).filter((x): x is string => Boolean(x));
   return {
@@ -48,6 +120,7 @@ export function compactTile(t: ProductTile, extra?: { boughtBefore?: boolean; se
     priceCents: t.displayPrice,
     ...(t.originalPrice !== null ? { originalPrice: formatEuros(t.originalPrice) } : {}),
     ...(t.unitPrice ? { unitPrice: t.unitPrice } : {}),
+    ...(t.imageId ? { imageId: t.imageId } : {}),
     ...(promo.length ? { promo } : {}),
     ...(t.isUnavailable ? { available: false } : {}),
     ...(extra?.boughtBefore ? { boughtBefore: true } : {}),
@@ -93,6 +166,7 @@ export function compactProduct(product: Product, alternatives?: CheaperAlternati
     price: formatEuros(product.displayPrice),
     priceCents: product.displayPrice,
     ...(product.originalPrice !== null ? { originalPrice: formatEuros(product.originalPrice) } : {}),
+    ...(product.imageIds[0] ? { imageId: product.imageIds[0] } : {}),
     ...(product.unitPrice ? { unitPrice: product.unitPrice } : {}),
     ...(product.comparisonPrice
       ? {
@@ -133,6 +207,7 @@ export function compactProduct(product: Product, alternatives?: CheaperAlternati
             name: a.name,
             unitQuantity: a.unitQuantity,
             price: formatEuros(a.displayPrice),
+            ...(a.imageId ? { imageId: a.imageId } : {}),
             comparisonPrice: `${formatEuros(a.comparisonPrice.price)}/${a.comparisonPrice.unit}`,
             savingPerUnit: `${formatEuros(a.savingPerUnit)}/${a.comparisonPrice.unit}`,
           })),
@@ -150,6 +225,7 @@ function compactCartItem(item: CartLineItem) {
     price: formatEuros(item.displayPrice),
     priceCents: item.displayPrice,
     ...(item.originalPrice !== null ? { originalPrice: formatEuros(item.originalPrice) } : {}),
+    ...(item.imageId ? { imageId: item.imageId } : {}),
     ...(item.labels.length ? { labels: item.labels.map((l) => l.text) } : {}),
     ...(item.isUnavailable
       ? {
@@ -344,6 +420,14 @@ export function compactRecipeSummaries(recipes: readonly RecipeSummary[]) {
     ...(r.cookingTimeMinutes !== null ? { cookingTimeMinutes: r.cookingTimeMinutes } : {}),
     ...(r.tags.length ? { tags: r.tags } : {}),
   }));
+}
+
+export function compactReplacements(res: CartReplacements, limit = 8) {
+  return {
+    productId: res.productId,
+    ...(res.reason ? { reason: res.reason } : {}),
+    replacements: res.replacements.slice(0, limit).map((tile) => compactTile(tile)),
+  };
 }
 
 export function compactRecipe(recipe: Recipe) {

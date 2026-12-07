@@ -44,4 +44,12 @@ describe('what the Automations page suggests (care-plan.md; flows.md 5.1)', () =
     // Without a Find My connection, nobody's arrival is offered.
     expect(automationIdeas([], 3, { findMyHome: ['Mara Visser'] }).join(' ')).not.toContain('Mara');
   });
+
+  it('offers weekly Picnic offers and pre-cut-off cart ideas when Picnic is connected', () => {
+    const picnic = { kind: 'connection' as const, catalogId: 'picnic', name: 'Picnic' };
+    const ideas = automationIdeas([picnic]);
+    expect(ideas[0]).toContain('Picnic offers');
+    expect(ideas[1]).toContain('Picnic cart');
+    expect(automationIdeas([]).join(' ')).not.toContain('Picnic');
+  });
 });

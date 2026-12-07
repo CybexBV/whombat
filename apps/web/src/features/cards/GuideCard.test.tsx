@@ -577,4 +577,129 @@ describe('OAuth connect cards', () => {
     expect(within(card).queryByRole('button', { name: 'Sign in…' })).toBeNull();
     expect(within(card).queryByRole('link', { name: 'Sign in…' })).toBeNull();
   });
+
+  it('renders interactive Picnic product cards with preselected items, Select all/Clear, prices and direct locked summaries', async () => {
+    const user = userEvent.setup();
+    const ref = 'eyJjIjoiY29uX3BpY25pYyJ9.abcdefghijklmnop';
+    const picnicCard: GuideCardData = {
+      kind: 'guide',
+      guide: 'picnic',
+      node: 'pick',
+      step: null,
+      title: 'This week’s offers on your usuals',
+      body: 'Tick what you want in your cart.',
+      state: 'open',
+      answer: null,
+      blocks: [
+        {
+          type: 'choices',
+          id: 'items',
+          mode: 'multi',
+          defaultSelected: ['p0'],
+          submitLabel: 'Add selected to cart',
+          options: [
+            {
+              id: 'p0',
+              title: 'Becel Original',
+              description: '500 g · €1.75 each',
+              icon: null,
+              image: { thing: 'connection:con_picnic', ref, alt: 'Becel Original' },
+              right: '€3.49 · ×2',
+              badge: { label: '1+1 gratis', tone: 'ok' },
+              disabled: false,
+            },
+            {
+              id: 'p1',
+              title: 'Bertolli Olijfolie',
+              description: '750 ml · Usually €8.99',
+              icon: null,
+              right: '€6.49',
+              badge: { label: '−28%', tone: 'ok' },
+              disabled: false,
+            },
+            {
+              id: 'p2',
+              title: 'Alpro Havermelk',
+              description: '1 L · Bought 4 times',
+              icon: null,
+              right: '2 for €4.00',
+              badge: { label: '2 voor €4', tone: 'ok' },
+              disabled: false,
+            },
+          ],
+        },
+        {
+          type: 'actions',
+          actions: [{ id: 'picnic_skip', label: 'Not now', style: 'quiet', href: null }],
+        },
+      ],
+      picnicCart: {
+        connectionId: 'con_picnic',
+        items: [
+          { optionId: 'p0', productId: 's1', name: 'Becel Original', count: 2 },
+          { optionId: 'p1', productId: 's2', name: 'Bertolli Olijfolie', count: 1 },
+          { optionId: 'p2', productId: 's3', name: 'Alpro Havermelk', count: 2 },
+        ],
+      },
+    };
+    const { calls } = renderDm([picnicCard]);
+    const card = await cardNamed('This week’s offers on your usuals');
+    expect(within(card).getByText('PICNIC')).toBeTruthy();
+    expect(within(card).getByText('€3.49 · ×2')).toBeTruthy();
+    // p0 is preselected so submit immediately shows count (1)
+    expect(within(card).getByRole('button', { name: 'Add selected to cart (1)' })).toBeTruthy();
+    // Select all picks all 3 items and flips toggle to Clear
+    await user.click(within(card).getByRole('button', { name: 'Select all' }));
+    expect(within(card).getByRole('button', { name: 'Clear' })).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: 'Add selected to cart (3)' }));
+    expect(calls[0]?.body).toEqual({ actionId: 'items', optionIds: ['p0', 'p1', 'p2'] });
+  });
+
+  it('shows a locked Picnic product card summary directly without “You chose”', async () => {
+    const lockedPicnic: GuideCardData = {
+      kind: 'guide',
+      guide: 'picnic',
+      node: 'pick',
+      step: null,
+      title: 'This week’s offers on your usuals',
+      body: '',
+      state: 'done',
+      answer: {
+        actionId: 'items',
+        optionIds: ['p0', 'p1'],
+        label: 'Added 3 items · Cart €13.47 (saved €3.49)',
+        at: '2026-12-07T15:00:00.000Z',
+      },
+      blocks: [
+        {
+          type: 'choices',
+          id: 'items',
+          mode: 'multi',
+          submitLabel: 'Add selected to cart',
+          options: [
+            {
+              id: 'p0',
+              title: 'Becel Original',
+              description: '500 g',
+              icon: null,
+              badge: null,
+              disabled: false,
+            },
+            {
+              id: 'p1',
+              title: 'Bertolli Olijfolie',
+              description: '750 ml',
+              icon: null,
+              badge: null,
+              disabled: false,
+            },
+          ],
+        },
+      ],
+    };
+    renderDm([lockedPicnic]);
+    const doneCard = await cardNamed('This week’s offers on your usuals');
+    expect(within(doneCard).getByText('Added 3 items · Cart €13.47 (saved €3.49)')).toBeTruthy();
+    expect(within(doneCard).queryByText(/You chose/)).toBeNull();
+  });
 });

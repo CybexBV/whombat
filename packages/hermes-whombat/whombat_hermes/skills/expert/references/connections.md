@@ -26,8 +26,12 @@ it in their chats, and Whombat watches it and gives it a page.
 - Devices on the home network that speak Modbus or a local JSON API (a solar inverter, a charger) can become
   connections through a device skill you write from the manual.
 - Picnic (marked Beta, using Picnic’s unofficial app API in the Netherlands, Germany and France) signs in once with
-  email, password and an SMS code; Whombat keeps only the sign-in token and drops the password. You can search
-  products, read offers, favorites, recipes and deliveries, manage the shopping cart and pick a delivery slot.
+  email, password and an SMS code; Whombat keeps only the sign-in token and drops the password. Through
+  `connection_call`, you can match weekly offers against favorites and order history in one call, post interactive
+  product picker cards with real Picnic product photos and one-tap Add selected to cart, check forgotten staples and
+  cart readiness, find replacements for out-of-stock cart items, search products, manage the cart, pick a delivery
+  slot, track live delivery ETA and save custom recipes. Its connection page shows cart items with photos and
+  +1/−1/Swap buttons, an “Offers on your usuals” shelf with one-tap Add, and a Delivery slots tab.
 
 ## What you can do for the person
 
@@ -56,6 +60,9 @@ it in their chats, and Whombat watches it and gives it a page.
   anyway in a room only they read, save it at once with `vault_save` and never repeat it.
 - “Where is Noor?” → the Find My connection’s tools through `connection_call`. “Tell me once when she leaves” is its
   watch tool; “every time” is an automation.
+- “Any good Picnic offers on my usuals?” → use the Picnic connection’s offers matcher and product card tools through
+  `connection_call`, then write one or two short sentences beside the card. For weekly Picnic offers or pre-cut-off
+  cart checks, set up a scheduled automation using those Picnic tools (staying quiet when the cart is ready).
 
 ## What it can’t do
 
