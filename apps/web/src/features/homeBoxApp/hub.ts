@@ -125,6 +125,14 @@ export interface HomeBoxHubOptions {
 }
 
 /** The hub over the app's Whombats: the pool's sessions, the one open now, and this browser's own list. */
+/**
+ * The Whombat a join through it names as the person's link: only one they own, whose key the app knows. Anyone else's
+ * carries the join and is never named.
+ */
+export function joinLinkOf(whombat: HomeBoxWhombat): { key: PeerIdString; name: string } | null {
+  return whombat.owner && whombat.key ? { key: whombat.key as PeerIdString, name: whombat.name } : null;
+}
+
 export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
   const own = options.own ?? memoryOwnHomeBoxStore();
   const listeners = new Set<() => void>();
@@ -161,16 +169,18 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     return cache;
   };
 
+  const asking = new Set<string>();
   const askLent = (device: string) => {
     const session = lent.get(device);
     const whombat = options.whombats().find((w) => w.device === device);
-    if (!session || !whombat?.owner) return;
+    if (!session || !whombat?.owner || asking.has(device)) return;
     const state = session.state();
     if (state.status !== 'open' || !whombatSpeaksHomeV2(state.info.protocol)) return;
     if (!lentSpeaks.has(device)) {
       lentSpeaks.add(device);
       changed();
     }
+    asking.add(device);
     whombatHomeApi(session, options.lang)
       .call('boxes', {})
       .then(
@@ -180,10 +190,15 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
           changed();
         },
         () => {},
-      );
+      )
+      .finally(() => asking.delete(device));
   };
 
-  options.subscribeWhombats(changed);
+  options.subscribeWhombats(() => {
+    changed();
+    // Whether the person owns a Whombat may be learnt after it lent its session: ask it for its links then.
+    for (const device of lent.keys()) if (!lentBoxes.has(device)) askLent(device);
+  });
   own.subscribe(changed);
 
   const hub: HomeBoxHub = {
@@ -229,11 +244,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       if (!session || !whombat)
         return { ok: false, error: { code: 'unreachable', since: new Date().toISOString() } };
       return joinThroughWhombat({
-        whombat: {
-          session,
-          link:
-            whombat.owner && whombat.key ? { key: whombat.key as PeerIdString, name: whombat.name } : null,
-        },
+        whombat: { session, link: joinLinkOf(whombat) },
         handle: input.handle,
         letters: input.letters,
         name: input.name,
@@ -250,11 +261,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       if (!session || !whombat)
         return { ok: false, error: { code: 'unreachable', since: new Date().toISOString() } };
       return inviteThroughWhombat({
-        whombat: {
-          session,
-          link:
-            whombat.owner && whombat.key ? { key: whombat.key as PeerIdString, name: whombat.name } : null,
-        },
+        whombat: { session, link: joinLinkOf(whombat) },
         handle: input.handle,
         invite: input.invite,
         identity: await options.identity.get(),

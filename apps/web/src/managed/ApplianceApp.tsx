@@ -10,6 +10,7 @@ import {
   createClient,
   itemsNeedNewerApp,
   leftOut,
+  myRoleIn,
   PART_NEEDS_NEWER_APP,
   theAgentOf,
   withBurrow,
@@ -647,6 +648,10 @@ function createSetup(input: {
         name: appliance.name,
         key: appliance.peerId,
         session: raw,
+        readRole: () =>
+          createClient({ session: raw })
+            .me.get({ deadlineMs: 8_000 })
+            .then((me) => myRoleIn(me, me.memberships[0]?.burrowSlug ?? '').role),
       }),
     managed: {
       applianceId: appliance.device,

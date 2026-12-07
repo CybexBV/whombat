@@ -588,7 +588,8 @@ export function UnifiedApp({
           device: s.device,
           name: s.name,
           online: s.status === 'open',
-          owner: s.viewerRole !== 'member',
+          // Only its owner's join may name it as a link; an unknown role is no owner.
+          owner: s.viewerRole === 'owner',
           speaksHome: s.homeBoxes != null,
           key: appliancesRef.current.find((a) => a.device === s.device)?.peerId ?? null,
           boxes: s.homeBoxes ?? null,

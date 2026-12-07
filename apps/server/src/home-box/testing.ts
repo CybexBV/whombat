@@ -223,6 +223,13 @@ export interface FakeHomeBoxV2Handle {
     readonly whombatKey?: PeerIdString;
     readonly until: string;
   }): JoinId;
+  /** The joins waiting for the owner's yes now, as the owner's People shows them (for approving one an app made). */
+  waitingJoins(): readonly {
+    readonly join: JoinId;
+    readonly name: string;
+    readonly appKey: PeerIdString;
+    readonly linkKey: PeerIdString | null;
+  }[];
   approveJoin(joinId: JoinId, role: 'admin' | 'member'): { person: PersonId; way: WayInId } | null;
   refuseJoin(joinId: JoinId): boolean;
   createInvite(personId: PersonId, kind: 'whombat' | 'app'): string;
@@ -1149,6 +1156,13 @@ export async function startFakeHomeBoxV2(options: FakeHomeBoxV2Options = {}): Pr
       });
       return joinId;
     },
+    waitingJoins: () =>
+      [...waitingJoins.values()].map((j) => ({
+        join: j.join,
+        name: j.name,
+        appKey: j.joiner.key,
+        linkKey: j.link?.key ?? null,
+      })),
     approveJoin: approveJoinInternal,
     refuseJoin: (joinId) => {
       const j = waitingJoins.get(joinId);

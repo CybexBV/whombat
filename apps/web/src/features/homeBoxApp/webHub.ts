@@ -26,13 +26,44 @@ export function webHubBasics(): Pick<
 /**
  * The hub of a page holding one Whombat: its Home boxes come from that Whombat (once its pages lend their session)
  * and from this browser's own list. Its Home boxes open in its own pages, so there is no other Whombat to switch to.
+ * Whether the person owns it is read from the Whombat each time the session opens; until then, and when it can't be
+ * read, they are not its owner: their joins name no link and its own Home calls aren't asked.
  */
 export function singleWhombatHomeBoxHub(input: {
   device: string;
   name: string | null;
   key: string | null;
   session: ApplianceSession;
+  /** The person's role on this Whombat, as its `me` says. */
+  readRole: () => Promise<'owner' | 'member' | null>;
 }): HomeBoxHub {
+  const listeners = new Set<() => void>();
+  let owner = false;
+  let reading = false;
+  const tell = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const learnRole = () => {
+    if (reading || input.session.state().status !== 'open') return;
+    reading = true;
+    Promise.resolve()
+      .then(() => input.readRole())
+      .then(
+        (role) => role === 'owner',
+        () => false,
+      )
+      .then((next) => {
+        reading = false;
+        if (next === owner) return;
+        owner = next;
+        tell();
+      });
+  };
+  input.session.onState(() => {
+    learnRole();
+    tell();
+  });
+  learnRole();
   return createHomeBoxHub({
     ...webHubBasics(),
     whombats: () => [
@@ -40,14 +71,18 @@ export function singleWhombatHomeBoxHub(input: {
         device: input.device,
         name: input.name ?? 'Whombat',
         online: input.session.state().status === 'open',
-        // Its owner's session answers its links; anyone else's is refused, and then it lists none.
-        owner: true,
+        owner,
         speaksHome: false,
         key: input.key,
         boxes: null,
       },
     ],
-    subscribeWhombats: (listener) => input.session.onState(() => listener()),
+    subscribeWhombats: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     session: (device) => (device === input.device ? input.session : null),
     open: () => {},
     openWhombat: () => {},

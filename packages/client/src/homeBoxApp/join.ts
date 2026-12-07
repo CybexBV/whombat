@@ -119,6 +119,13 @@ export interface JoinThroughInput {
   crypto?: InitiatorOptions['crypto'];
 }
 
+/** A refusal as the Whombat or Home box said it, else out of reach (a tunnel or connection that went away). */
+function unreachableError(error: unknown): HomeError {
+  return error instanceof HomeBoxV2Error
+    ? error.error
+    : { code: 'unreachable', since: new Date().toISOString() };
+}
+
 async function addLink(
   whombat: JoinWhombat,
   box: PeerIdString,
@@ -155,13 +162,7 @@ export async function joinThroughWhombat(input: JoinThroughInput): Promise<JoinT
       ...(input.lang && { lang: input.lang }),
     });
   } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof HomeBoxV2Error
-          ? error.error
-          : { code: 'unreachable', since: new Date().toISOString() },
-    };
+    return { ok: false, error: unreachableError(error) };
   }
   const stopWatching = watchAbort(pipe, input.signal);
   let waiting: { box: PeerIdString; home: string; until: string } | null = null;
@@ -213,13 +214,7 @@ export async function joinThroughWhombat(input: JoinThroughInput): Promise<JoinT
     const w = waiting as { box: PeerIdString; home: string; until: string } | null;
     if (w)
       return { ok: 'waiting', box: w.box, fingerprint: fingerprint(w.box), home: w.home, until: w.until };
-    return {
-      ok: false,
-      error:
-        error instanceof HomeBoxV2Error
-          ? error.error
-          : { code: 'unreachable', since: new Date().toISOString() },
-    };
+    return { ok: false, error: unreachableError(error) };
   } finally {
     stopWatching();
   }
@@ -250,13 +245,7 @@ export async function inviteThroughWhombat(input: InviteThroughInput): Promise<I
       ...(input.lang && { lang: input.lang }),
     });
   } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof HomeBoxV2Error
-          ? error.error
-          : { code: 'unreachable', since: new Date().toISOString() },
-    };
+    return { ok: false, error: unreachableError(error) };
   }
   try {
     const outcome = await joinHomeBoxByInviteOverPipe({
@@ -279,8 +268,11 @@ export async function inviteThroughWhombat(input: InviteThroughInput): Promise<I
       role: outcome.done.role,
       linked,
     };
-  } catch {
-    // The handshake failed: this Home box isn't the invite's (its key didn't match), or it went away.
-    return { ok: false, error: { code: 'invite', problem: 'other_box' } };
+  } catch (error) {
+    // Only a key that isn't the invite's means another Home box; a connection that drops is out of reach. The
+    // channel's stable code, not the class: an error's class doesn't always survive the phone's JavaScript.
+    if ((error as { code?: unknown } | null)?.code === 'PEER_MISMATCH')
+      return { ok: false, error: { code: 'invite', problem: 'other_box' } };
+    return { ok: false, error: unreachableError(error) };
   }
 }
