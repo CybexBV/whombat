@@ -1,6 +1,6 @@
 /**
  * A supplier's invoices that ask how they were paid, answered together on To do (a box from
- * `FINANCE_INVOICE_GROUPS_MINOR`, its `invoiceGroups`): one card per supplier and business, “Hetzner · 7 invoices · €… ·
+ * `FINANCE_INVOICE_GROUPS_MINOR`, its `invoiceGroups`): one card per supplier and business, “Voorbeeld Hosting · 7 invoices · €… ·
  * Jan–Jul”, a plain line that their payments aren't in the business's bank statements, a few of them by number, day and
  * amount, opening to all of them, where the owner unticks the ones paid another way. *Paid with my own money*, the
  * business's cash (only where it has a cash box) and *Not paid yet* answer the ticked ones in one press

@@ -1,7 +1,7 @@
 /**
  * Where a Finance document stands, in one plain sentence (Whombat finance.md, the document page): booked or not, in which
- * business, and the one thing left with its answers, e.g. “Booked in Cybex BV. One thing isn’t clear: how it was paid.
- * Whombat didn’t find a payment of €32.15 to Hetzner in Cybex BV’s bank statements (they go up to 3 December).”
+ * business, and the one thing left with its answers, e.g. “Booked in Voorbeeld B.V.. One thing isn’t clear: how it was paid.
+ * Whombat didn’t find a payment of €41.50 to Voorbeeld Hosting in Voorbeeld B.V.’s bank statements (they go up to 3 December).”
  *
  * The words are fixed sentences filled in with exact facts the box sends (the amount, the party, the business, the
  * statements' last day), never a model's: they are always right, instant, translated and testable. Pure, so the web's
@@ -166,7 +166,7 @@ export interface StandingFormat {
   day: (date: string) => string;
 }
 
-/** Its sentence: what it is (`lead`, “Booked in Cybex BV.”) and the one thing left (`rest`), each a whole sentence. */
+/** Its sentence: what it is (`lead`, “Booked in Voorbeeld B.V..”) and the one thing left (`rest`), each a whole sentence. */
 export interface StandingWords {
   lead: string;
   rest: string;

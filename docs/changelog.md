@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 7 December 2026
 
+- A subscription paid by card now pairs with its invoice by itself, also when the card's shop name fits two companies
+  of the same brand.
 - Connect your Picnic supermarket account (Beta, in the Netherlands, Germany and France): sign in with your email,
   password and SMS code so Whombat can search groceries, manage your cart, pick a delivery slot and track deliveries
   while you still confirm and pay in the Picnic app.
