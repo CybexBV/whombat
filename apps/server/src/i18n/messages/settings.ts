@@ -49,6 +49,11 @@ export const SETTINGS = splitPairs({
   'settings.permission.tool.ask': ['Asks', 'Vraagt'],
   'settings.permission.tool.off': ['Off', 'Uit'],
   'settings.permission.only': ['(only {list})', '(alleen {list})'],
+  'settings.permission.repos': ['repositories {list}', 'repository’s {list}'],
+  'settings.permission.branches': ['branches {list}', 'branches {list}'],
+  'settings.permission.environments': ['environments {list}', 'omgevingen {list}'],
+  'settings.permission.connectionsIn': ['connections {list}', 'koppelingen {list}'],
+  'settings.permission.none': ['none', 'geen'],
   'settings.permission.automation': ['Automation: {name}', 'Automatisering: {name}'],
   'settings.permission.vault': ['Vault: {name}', 'Kluis: {name}'],
 });

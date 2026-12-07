@@ -217,16 +217,17 @@ async function approvalItems(
   const start = windowStartOf(burrow);
   const later = nextLocalTime(ctx.now, burrow.timeZone, start.hour, start.minute);
   return rows.map((r) => {
+    const body = inboxBody(r);
     const item: NeedsYouItem = {
       id: `approval:${r.number}`,
       ref: { kind: 'approval', id: String(r.number) },
       kind: 'approval',
       severity: 'warn',
       title: clip(r.question || r.title, 200),
-      body: clip(inboxBody(r), BODY_MAX),
+      body: clip(body, BODY_MAX),
       at: new Date(r.created_at).toISOString(),
       approvalNumber: r.number,
-      actions: approvalActions(later, locale),
+      actions: inboxApprovalActions(body, later, locale),
     };
     return {
       conversationId: r.conversation_id,
@@ -279,6 +280,19 @@ function draftItem(item: NeedsYouItem, data: unknown, locale?: string): NeedsYou
  * The approval's words everywhere (needs-you-list.md): a yes, a yes for `later` (tonight), a no; without a later
  * time a yes and a no.
  */
+/**
+ * An approval row's buttons. A row too short for the approval's own lines (a change of what the assistant may do that
+ * names many keys) takes no yes, now or tonight: the approval, which shows every line, does.
+ */
+export function inboxApprovalActions(
+  body: string,
+  later: Date | null,
+  locale?: string,
+): NeedsYouItem['actions'] {
+  const actions = approvalActions(later, locale);
+  return body.length <= BODY_MAX ? actions : actions.filter((a) => a.kind === 'decline');
+}
+
 function approvalActions(later: Date | null, locale?: string): NeedsYouItem['actions'] {
   const ask = locale ? approvalAskWords(locale) : APPROVAL_ASK_WORDS;
   const words = { yes: ask.now, yesOnly: ask.yes, tonight: ask.later, no: ask.no };

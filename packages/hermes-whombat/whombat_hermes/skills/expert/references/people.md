@@ -47,8 +47,9 @@ device is lost, and the person's own profile.
 - People, invitations, roles, access and channels are changed by the owner on their own device: “who is on here?”,
   “make Sanne an admin”, “let Joost only ask”, “give Noor #family”, “remove Piet”, “invite my sister” → say what to
   press and `settings_open` `you.people`.
-- “Make a channel for the family” → `channels.create`. Rename it, set its topic or whether you answer everything
-  with `channels.update`; who sees it and archiving ask first.
+- “Make a channel for the family” → `channels.create`, which asks first (say who sees it: everyone unless you name
+  people). Rename it, set its topic or whether you answer everything with `channels.update`; who sees it and
+  archiving ask first.
 - Signed-in devices and passkeys are the person's, on their own device: “which devices are signed in?”, “sign my old
   phone out”, “do I have a passkey?”, “stop pushes to my old tablet” → `settings_open` `you.devices`.
 - Recovery kit: always theirs, on Sign-in and security: `settings_open` `you.devices`.

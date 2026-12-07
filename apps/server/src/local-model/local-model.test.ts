@@ -170,6 +170,13 @@ describe('what a model said when it refused', () => {
     // A body that isn't JSON is cut only once the key is out of it.
     const plain = answerDetail(401, Buffer.from(`${'x'.repeat(195)}sk-example-1234 tail`), 'sk-example-1234');
     expect(plain).not.toContain('sk-ex');
+    // Nor as an address would carry it.
+    const plus = answerDetail(
+      401,
+      Buffer.from(JSON.stringify({ detail: 'bad key=sk%2Bkey-1234' })),
+      'sk+key-1234',
+    );
+    expect(plus).toBe('HTTP 401: bad key=…');
   });
 
   it('takes the key out of the whole check, a short one with the sentence it is in', () => {

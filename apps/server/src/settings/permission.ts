@@ -42,8 +42,8 @@ function automationGrantOf(g: Grant): AutomationGrantIn {
   return {
     keyId: g.keyId,
     tier: g.tier,
-    ...(g.scope?.repos?.length ? { repos: [...g.scope.repos] } : {}),
-    ...(g.scope?.connections?.length ? { connections: [...g.scope.connections] } : {}),
+    ...(g.scope?.repos ? { repos: [...g.scope.repos] } : {}),
+    ...(g.scope?.connections ? { connections: [...g.scope.connections] } : {}),
   };
 }
 
@@ -56,31 +56,41 @@ function grantsOf(input: Record<string, unknown>): GrantIn[] | null {
 function scopeKey(scope: KeyScope | undefined): string {
   if (!scope) return '';
   const parts = Object.entries(scope)
-    .filter(([, v]) => Array.isArray(v) && v.length)
+    .filter(([, v]) => Array.isArray(v))
     .map(([k, v]) => [k, [...(v as string[])].sort()])
     .sort();
-  // Holding everywhere reads the same with no scope at all or an empty one.
+  // Holding everywhere reads the same with no scope at all or one without lists; an empty list holds nowhere.
   return parts.length ? JSON.stringify(parts) : '';
 }
 
+/** Each part of where a key holds, by the words that name it on the card. */
+const SCOPE_WORDS = [
+  ['repos', 'settings.permission.repos'],
+  ['branches', 'settings.permission.branches'],
+  ['environments', 'settings.permission.environments'],
+  ['connections', 'settings.permission.connectionsIn'],
+] as const;
+
 /**
- * “ (only web, docs, Gmail)”: where a key holds, every repository and connection by its name, in the line's words;
- * nothing when it holds everywhere.
+ * “ (only repositories web, docs; connections Gmail)”: where a key holds, each part named for what it is and every
+ * repository and connection by its name (“none” for an empty list, which holds nowhere); nothing when it holds
+ * everywhere.
  */
-function scopeWords(
+export function scopeWords(
   scope: KeyScope | undefined,
   labels: ReadonlyMap<string, string>,
   locale?: string | null,
 ): string {
   if (!scope) return '';
-  const parts = [
-    ...(scope.repos ?? []),
-    ...(scope.branches ?? []),
-    ...(scope.environments ?? []),
-    ...(scope.connections ?? []).map((id) => labels.get(id) ?? id),
-  ];
+  const parts = SCOPE_WORDS.flatMap(([part, words]) => {
+    const list = scope[part];
+    if (!Array.isArray(list)) return [];
+    const names = part === 'connections' ? list.map((id) => labels.get(id) ?? id) : list;
+    const shown = names.length ? names.join(', ') : tServer(locale, 'settings.permission.none');
+    return [tServer(locale, words, { list: shown })];
+  });
   if (!parts.length) return '';
-  return ` ${tServer(locale, 'settings.permission.only', { list: parts.join(', ') })}`;
+  return ` ${tServer(locale, 'settings.permission.only', { list: parts.join('; ') })}`;
 }
 
 /** The names of the connections these keys hold on, by id. */
@@ -166,8 +176,10 @@ export async function inputWhenRun(db: Db, agentId: string, op: string, input: u
   const merged = new Map<string, AutomationGrantIn>(
     (await loadGrants(db, row.principalId, { asStored: true })).map((g) => [g.keyId, automationGrantOf(g)]),
   );
+  // Every key stays as it is stored, a Just watch one too: it is what stops a wider key (merging) reaching this one
+  // (merging into main).
   for (const g of given as unknown as AutomationGrantIn[]) merged.set(g.keyId, g);
-  return withGrants([...merged.values()].filter((g) => g.tier !== 'cannot'));
+  return withGrants([...merged.values()]);
 }
 
 /** Why the tool asks the assistant again instead of posting a card the person couldn't read whole. */

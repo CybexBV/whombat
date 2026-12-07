@@ -171,6 +171,16 @@ function policyOf(net: LocalModelNet, baseUrl: string, deadlineMs: number): Outb
   };
 }
 
+/** How a key may come back in a server's words: as sent, in an address (`%2B`) or escaped in JSON. */
+function keyForms(key: string): string[] {
+  return [...new Set([key, encodeURIComponent(key), JSON.stringify(key).slice(1, -1)])];
+}
+
+/** `text` with every form of `key` taken out. */
+function scrubKey(text: string, key: string): string {
+  return keyForms(key).reduce((t, form) => t.split(form).join('…'), text);
+}
+
 /** What an error answer says: an OpenAI-style `error.message`, else the start of the body. */
 export function answerDetail(status: number, body: Buffer, key: string | null): string {
   const text = body.toString('utf8');
@@ -196,7 +206,7 @@ export function answerDetail(status: number, body: Buffer, key: string | null): 
   }
   // A model's error may say back the key it was sent: it is kept and shown, so the key never is (taken out before the
   // text is cut, so no part of it is left at the cut).
-  if (said && key && key.length >= 4) said = said.split(key).join('…');
+  if (said && key && key.length >= 4) said = scrubKey(said, key);
   return said ? `HTTP ${status}: ${said.slice(0, most)}` : `HTTP ${status}`;
 }
 
@@ -298,12 +308,14 @@ export async function testLocalModel(services: Services, target: LocalModelTarge
  */
 export function withoutKey(check: LocalModelCheck, key: string | null): LocalModelCheck {
   if (!key) return check;
-  const detail = check.detail?.includes(key)
-    ? key.length >= 4
-      ? check.detail.split(key).join('…')
-      : null
-    : check.detail;
-  return { ...check, models: check.models.filter((m) => !m.includes(key)), detail };
+  const holds = (text: string) => keyForms(key).some((form) => text.includes(form));
+  const detail =
+    check.detail && holds(check.detail)
+      ? key.length >= 4
+        ? scrubKey(check.detail, key)
+        : null
+      : check.detail;
+  return { ...check, models: check.models.filter((m) => !holds(m)), detail };
 }
 
 /**

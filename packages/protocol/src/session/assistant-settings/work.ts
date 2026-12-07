@@ -63,12 +63,9 @@ export const WORK_SETTINGS = {
   'chats.unarchive': NONE,
   'chats.unread': NONE,
 
-  // Channels are rooms like Chat: the assistant has its own tools there. It makes and renames one as the owner asks;
-  // who sees one, and archiving it, ask.
-  'channels.create': guarded(change('you.people', 'Make a channel'), {
-    'body.visibility': 'ask',
-    'body.memberIds': 'ask',
-  }),
+  // Channels are rooms like Chat: the assistant has its own tools there. It renames one as the owner asks; making one
+  // (who sees it: everyone unless it says otherwise) and archiving it ask.
+  'channels.create': ask('you.people', 'Make a channel'),
   'channels.list': NONE,
   'channels.markUnread': NONE,
   'channels.people': NONE,
