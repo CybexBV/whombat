@@ -45,7 +45,10 @@ export const FinanceBankRule = z.object({
   answer: FinanceSameWayAnswer,
   /** A cost answer's category, by name. */
   accountName: Name.nullable(),
-  /** The largest payment it answered, positive: one more than twice as large waits for the owner. */
+  /**
+   * The largest payment the owner answered for it, positive (never one it booked itself): one more than twice as large
+   * waits for the owner.
+   */
   largest: MinorAmount,
   madeAt: Timestamp,
   /** How many payments it booked, and the last time it did. */

@@ -4,7 +4,8 @@
  * - To do groups a party's waiting payments (their rows leave the list, the group counts as one choice), omitted below
  *   session minor 107; one answer answers the group, naming what it couldn't, and remembers the rule when asked;
  * - a rule books new payments of its party by itself (its draft naming it), never one a document fits, one far larger
- *   than it has seen, one from before it, or one the owner took back; *Undo* reverses it and the payment waits again;
+ *   than the owner answered (its own bookings never raise that), one from before it, one the owner took back, or one
+ *   that waits for its invoice; *Undo* reverses it and the payment waits again;
  *   a stopped rule books nothing; it books in matching's own step, so a payment is never marked looked at without it;
  *   what it booked is listed a page at a time and To do counts all of it;
  * - a payment to a supplier that sends invoices waits quietly for two weeks, then asks, and the missing invoices list
@@ -248,7 +249,8 @@ describe('the owner’s rules', () => {
     expect(booked).toMatchObject({ madeBy: 'rule', status: 'posted', origin: { rule: rule.id } });
     for (const id of [large, fitted, refund]) expect((await lineOf(id))?.status).toBe('new');
     const [stored] = await db().select().from(financeBankRules).where(eq(financeBankRules.id, rule.id));
-    expect(stored).toMatchObject({ uses: 1, largest: 4_500 });
+    // What it booked doesn't raise how large a payment it may book: that stays the owner's own answer's.
+    expect(stored).toMatchObject({ uses: 1, largest: 4_200 });
     expect(stored?.lastUsedAt).not.toBeNull();
 
     const todo = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR);
@@ -305,6 +307,91 @@ describe('the owner’s rules', () => {
     expect((await lineOf(later))?.status).toBe('new');
     const rules = await apiCall('finance.bankRules', { query: { administrationId: adminId } }, MINOR);
     expect(rules.rules.map((r: { id: string; uses: number }) => [r.id, r.uses])).toEqual([[rule.id, 1]]);
+  });
+
+  it('never raises its own limit: each payment is held to what the owner answered', async () => {
+    const { pay } = await business('Rule Limit Biz');
+    const first = await pay(-5_000, '2026-04-20');
+    await apiCall(
+      'finance.bankAnswer',
+      {
+        params: { bankLineId: first },
+        body: { answer: 'receipt_lost', accountCode: COST, expectedDraft: null },
+      },
+      MINOR,
+    );
+    const rule = await apiCall(
+      'finance.bankRuleAdd',
+      { body: { bankLineId: first, answer: { answer: 'receipt_lost', accountCode: COST } } },
+      MINOR,
+    );
+    expect(rule.largest).toBe(5_000);
+    // One import, each twice the one before: only the first is within twice what the owner answered.
+    const lines = [
+      await pay(-10_000, '2026-05-20'),
+      await pay(-20_000, '2026-05-21'),
+      await pay(-40_000, '2026-05-22'),
+    ];
+    await match(lines);
+    expect(await Promise.all(lines.map(async (id) => (await lineOf(id))?.status))).toEqual([
+      'booked',
+      'new',
+      'new',
+    ]);
+    // Nor across imports.
+    const next = await pay(-15_000, '2026-06-20');
+    await match([next]);
+    expect((await lineOf(next))?.status).toBe('new');
+    const [stored] = await db().select().from(financeBankRules).where(eq(financeBankRules.id, rule.id));
+    expect(stored).toMatchObject({ uses: 1, largest: 5_000 });
+  });
+
+  it('never books a payment while it waits for its invoice, and leaves it to the owner', async () => {
+    const { adminId, pay } = await business('Rule Invoice Wait Biz');
+    const print = { name: 'Voorbeeld Drukwerk B.V.', iban: nextIban() };
+    const today = await kit.serverToday();
+    const first = await pay(-3_000, addDays(today, -60), print);
+    await apiCall(
+      'finance.bankAnswer',
+      {
+        params: { bankLineId: first },
+        body: { answer: 'receipt_lost', accountCode: COST, expectedDraft: null },
+      },
+      MINOR,
+    );
+    await apiCall(
+      'finance.bankRuleAdd',
+      { body: { bankLineId: first, answer: { answer: 'receipt_lost', accountCode: COST } } },
+      MINOR,
+    );
+    // The supplier sends invoices: one of its purchase invoices is in the business.
+    const party = await kit.seedParty(adminId, print.name);
+    await kit.seedDossier({
+      adminId,
+      counterpartyId: party,
+      issueDate: addDays(today, -90),
+      invoiceNumber: 'INV-DRUK-01',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+      supplierName: print.name,
+    });
+    // Paid two days ago: To do keeps it two weeks for its invoice, and so does the rule.
+    const fresh = await pay(-3_100, addDays(today, -2), print);
+    await match([fresh]);
+    expect((await lineOf(fresh))?.status).toBe('new');
+    const todo = await apiCall('finance.todo', { query: { administrationId: adminId } }, MINOR);
+    expect(todo.invoiceWaits.lines.map((l: { bankLine: { id: string } }) => l.bankLine.id)).toContain(fresh);
+    // Its rule's answer comes first, and the rule leaves it to the owner.
+    const bank = await apiCall(
+      'finance.bankLines',
+      { query: { administrationId: adminId, status: 'new' } },
+      MINOR,
+    );
+    expect(bank.hints.find((h: { bankLineId: string }) => h.bankLineId === fresh)).toMatchObject({
+      rule: { waits: 'earlier' },
+      invoice: { name: print.name },
+    });
   });
 
   it('books in the same step that matches the payment', async () => {

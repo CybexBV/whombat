@@ -7,9 +7,11 @@
  * - **Run** by matching, in its own transaction, on payments a statement import or the bank link stored
  *   (`bookByRules` from `finance_match_bank_lines`): a payment that came after the rule, of its party, business,
  *   direction and currency, that no document or open invoice fits and no open receipt or invoice may be paid by (asking
- *   yet or not, `claimedLines`) or holds, within twice the largest payment the rule answered, on an open day, and whose
- *   own words give the answer (a tax's period), is answered as the owner would answer it alone and booked at once, its
- *   draft naming the rule. Anything else waits in To do with the rule's answer first (`payment-facts.ts`).
+ *   yet or not, `claimedLines`) or holds, that doesn't wait for its invoice (a supplier that sends invoices, within the
+ *   two weeks To do keeps for it), within twice the largest payment the owner answered for the rule (what the rule
+ *   booked itself never raises that), on an open day, and whose own words give the answer (a tax's period), is answered
+ *   as the owner would answer it alone and booked at once, its draft naming the rule. Anything else waits in To do with
+ *   the rule's answer first (`payment-facts.ts`); one that waited for its invoice is the owner's from then on.
  * - **Stopped** by the owner (`finance_bank_rule_stop`): new payments ask again; nothing it booked is undone.
  * - **Undo** of one booking (`finance_bank_rule_undo`): its entry reversed on its own day while that month is open, the
  *   payment back in To do, where the rule leaves it to the owner.
@@ -36,6 +38,7 @@ import {
   ruleAnswerAllowed,
   ruleFor,
   sameAnswer,
+  waitsForInvoice,
 } from '@whombat/core/finance';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, not, or, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -65,6 +68,7 @@ import {
   answeredBefore,
   type BankRuleRow,
   groupable,
+  invoiceSenderFor,
   loadPaymentFacts,
   ruleBody,
   toFinanceBankRule,
@@ -253,6 +257,7 @@ export async function bookByRules(
     return rule && line.createdAt >= rule.row.madeAt ? [{ line, rule }] : [];
   });
   if (fitting.length === 0) return [];
+  const today = dayIn(ctx.now, ctx.burrow.timeZone);
   const [before, bounds, answerable, claimed] = await Promise.all([
     answeredBefore(
       tx,
@@ -275,12 +280,12 @@ export async function bookByRules(
       tx,
       ctx.burrow.id,
       fitting.map((f) => f.line),
-      dayIn(ctx.now, ctx.burrow.timeZone),
+      today,
     ),
   ]);
   const can = new Map(answerable.flatMap((m) => [...m]));
   const booked: string[] = [];
-  const used = new Map<string, { uses: number; largest: number }>();
+  const used = new Map<string, number>();
   for (const { line, rule } of fitting) {
     const lineBounds = bounds.get(line.adminId);
     const f = can.get(line.id);
@@ -288,8 +293,11 @@ export async function bookByRules(
     if (before.has(line.id) || claimed.has(line.id) || !f?.canAnswer || f.drafted || f.documentFits || !biz)
       continue;
     if (lineBounds && dayBlockedReason(line.bookingDate, lineBounds)) continue;
-    const largest = used.get(rule.row.id)?.largest ?? rule.row.largest;
-    if (!ruleAmountFits(largest, line.amount)) continue;
+    // A payment to a supplier that sends invoices waits for its invoice, as To do keeps it: booked now, its cost would
+    // reach the books without the invoice's VAT. If none comes, it asks the owner in To do.
+    if (invoiceSenderFor(facts.senders, line) && waitsForInvoice(line.bookingDate, today)) continue;
+    // Only what the owner answered sets how large a payment may be: a booking of the rule's own never raises it.
+    if (!ruleAmountFits(rule.row.largest, line.amount)) continue;
     const body = ruleBody(rule.row, line, biz);
     if (!body) continue;
     // Answered and booked as the owner's own answer and *Book* would: a check that refuses leaves the payment as it
@@ -317,13 +325,12 @@ export async function bookByRules(
       throw error;
     }
     booked.push(line.id);
-    const was = used.get(rule.row.id) ?? { uses: 0, largest };
-    used.set(rule.row.id, { uses: was.uses + 1, largest: Math.max(was.largest, Math.abs(line.amount)) });
+    used.set(rule.row.id, (used.get(rule.row.id) ?? 0) + 1);
   }
-  for (const [ruleId, { uses, largest }] of used) {
+  for (const [ruleId, uses] of used) {
     await tx
       .update(financeBankRules)
-      .set({ uses: sql`${financeBankRules.uses} + ${uses}`, lastUsedAt: ctx.now, largest })
+      .set({ uses: sql`${financeBankRules.uses} + ${uses}`, lastUsedAt: ctx.now })
       .where(eq(financeBankRules.id, ruleId));
   }
   if (booked.length > 0) {
