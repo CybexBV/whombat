@@ -5,7 +5,18 @@
  * that show Home, on Home's topic. An app skips a kind it doesn't know (a newer minor's).
  */
 import { z } from 'zod';
-import { Bytes, CompareState, Count, DeviceId, Reading, Timestamp, ValueId, Version } from './common.js';
+import {
+  Bytes,
+  CompareState,
+  Count,
+  DeviceId,
+  Name,
+  Reading,
+  Timestamp,
+  ValueId,
+  Version,
+} from './common.js';
+import { HOME_CONTROL_MINOR, Overridden, RequestId } from './control.js';
 import { HOME_MESSAGE_MAX_BYTES, homeJsonBytes } from './sizes.js';
 import { HOME_API, HomeApiVersion } from './version.js';
 
@@ -18,14 +29,24 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('link'), state: z.enum(['connected', 'unreachable']), since: Timestamp }),
   /**
    * Values that changed, at most a few times a second in all: the Home box gathers them, and sends more than fit one
-   * message as several (`splitLiveValues`).
+   * message as several (`splitLiveValues`). From 1.2 a change Whombat made names its `request`: `confirmed` once the
+   * device reports the value wanted, false while it is on its way. `overridden` says something other than Whombat
+   * (Home Assistant, a wall switch, the energy manager) changed a value Whombat set, and what Whombat had set.
    */
   z.object({
     kind: z.literal('values'),
     at: Timestamp,
     changes: z
       .array(
-        z.object({ value: ValueId, device: DeviceId, reading: Reading.nullable(), compare: CompareState }),
+        z.object({
+          value: ValueId,
+          device: DeviceId,
+          reading: Reading.nullable(),
+          compare: CompareState,
+          request: RequestId.optional(),
+          confirmed: z.boolean().optional(),
+          overridden: Overridden.optional(),
+        }),
       )
       .min(1)
       .max(HOME_LIVE_VALUES_MAX),
@@ -43,6 +64,13 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
     version: Version,
     updates: z.enum(['up_to_date', 'available', 'installing', 'went_back']),
     lastBackup: z.object({ at: Timestamp, bytes: Bytes }).nullable(),
+  }),
+  /** From 1.2: an owner paused control, or let it go on. Every app greys its controls or lights them again. */
+  z.object({
+    kind: z.literal('control'),
+    paused: z.boolean(),
+    since: Timestamp,
+    by: Name.nullable(),
   }),
   /** Something an app shows changed shape (Bring in added devices, a room was renamed): read it again. */
   z.object({
@@ -64,7 +92,30 @@ export const HOME_LIVE_TOPIC: Record<HomeLiveKind, 'burrow' | 'homebox'> = {
   compare: 'homebox',
   box: 'homebox',
   changed: 'homebox',
+  control: 'homebox',
 };
+
+/** The kinds a minor brought after 1.0; a link at a lower minor never carries them. */
+const LIVE_KIND_SINCE: Partial<Record<HomeLiveKind, number>> = { control: HOME_CONTROL_MINOR };
+
+/**
+ * A live message as the Home box sends it over a link at `minor`: null for a kind that minor lacks, and values without
+ * what 1.2 added. Whombat passes on what it gets; an app at a lower minor than the link skips a kind it doesn't know
+ * and reads past fields it doesn't know.
+ */
+export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if ((LIVE_KIND_SINCE[message.kind] ?? 0) > minor) return null;
+  if (message.kind !== 'values' || minor >= HOME_CONTROL_MINOR) return message;
+  return {
+    ...message,
+    changes: message.changes.map(({ value, device, reading, compare }) => ({
+      value,
+      device,
+      reading,
+      compare,
+    })),
+  };
+}
 
 /** A live message as Whombat carries it: any kind of the right shape, so a newer one passes through. */
 export const HomeLiveCarried = z.looseObject({ kind: z.string().regex(/^[a-z][a-z_]{0,31}$/) });

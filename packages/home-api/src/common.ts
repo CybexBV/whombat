@@ -63,7 +63,11 @@ export const MAKERS = ['knx', 'shelly', 'victron', 'menerga', 'charger'] as cons
 export const Maker = z.enum(MAKERS);
 export type Maker = z.infer<typeof Maker>;
 
-/** What a device is. A room page shows lights, blinds, climate, sensors (contacts, sensors, buttons) and power. */
+/**
+ * What a device is. A room page shows lights, blinds, climate (with the floor heating's valves), sensors (contacts,
+ * sensors, buttons) and power. `valve` came with 1.2: a floor heating valve, how far open from 0 to 100 %, never a
+ * blind; an asker below 1.2 hears it as `climate` (`deviceKindFor`).
+ */
 export const DEVICE_KINDS = [
   'light',
   'blind',
@@ -76,9 +80,18 @@ export const DEVICE_KINDS = [
   'ventilation',
   'charger',
   'interface',
+  'valve',
 ] as const;
 export const DeviceKind = z.enum(DEVICE_KINDS);
 export type DeviceKind = z.infer<typeof DeviceKind>;
+
+/** The kinds an asker below 1.2 knows. */
+export const DEVICE_KINDS_1_1: readonly DeviceKind[] = DEVICE_KINDS.filter((k) => k !== 'valve');
+
+/** A kind as an asker at `minor` may hear it. */
+export function deviceKindFor(minor: number, kind: DeviceKind): DeviceKind {
+  return minor < 2 && kind === 'valve' ? 'climate' : kind;
+}
 
 /** Units the Home box reads in. The apps write them for people: W below 1 kW, kW with one decimal above. */
 export const UNITS = ['°C', '%', 'W', 'kWh', 'V', 'A', 'lx', 'm/s', 'mm/h', 'h'] as const;

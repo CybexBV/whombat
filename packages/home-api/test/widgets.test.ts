@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { WIDGET_EXAMPLES } from '../src/examples.js';
+import { SCREEN_ASKER, SWITCHING_EXAMPLES, WIDGET_EXAMPLES } from '../src/examples.js';
 import {
+  type ControlTarget,
   HOME_IN_WHOMBAT,
   HOME_WIDGET_SCOPE,
   HOME_WIDGET_VIEWS,
@@ -8,6 +9,8 @@ import {
   HomeWidgetView,
   homeWidgetRef,
   parseHomeWidgetRef,
+  SCREEN_CONTROLS,
+  screenMayControl,
 } from '../src/index.js';
 
 /** Whombat's desk widget ref grammar (`DESK_WIDGET_REF_RE` in `@whombat/core`) with Home's ref kind added. */
@@ -79,11 +82,66 @@ describe('Home’s widgets', () => {
     expect(new Set(rows('homebox:blinds:living-room'))).toEqual(new Set(['blind']));
   });
 
-  it('shows doors and gates, but never opens one in this major', () => {
+  it('shows doors and gates as they are, with no control to an asker below 1.2', () => {
     expect(HOME_WIDGET_SCOPE.door).toBe('device');
     const door = WIDGET_EXAMPLES.find((e) => e.view.view === 'door')?.view;
     expect(door && Object.keys(door).sort()).toEqual(
       ['at', 'compare', 'device', 'name', 'open', 'roomName', 'since', 'view'].sort(),
     );
+  });
+
+  it('carries its controls and whether control is paused from 1.2', () => {
+    const views = SWITCHING_EXAMPLES.flatMap((e) =>
+      e.call === 'widget' ? [HomeWidgetView.parse(e.output)] : [],
+    );
+    expect(views.map((v) => v.view).sort()).toEqual(['blinds', 'door', 'room']);
+    const room = views.find((v) => v.view === 'room');
+    expect(room?.view === 'room' && room.setpoint).toMatchObject({
+      device: 'kitchen-thermostat',
+      control: 'set-to',
+    });
+    expect(room?.view === 'room' && room.lights.rows.map((r) => r.controls?.level ?? null)).toEqual([
+      'brightness',
+      null,
+    ]);
+  });
+
+  describe('what a screen may control', () => {
+    const at = (kind: ControlTarget['kind'], room: string | null, floor: string | null, device = 'x') => ({
+      device,
+      kind,
+      room,
+      floor,
+    });
+    const shows = SCREEN_ASKER.shows;
+
+    it('controls what it shows, in any room it shows, not only its own', () => {
+      expect(screenMayControl(shows, at('light', 'kitchen', 'ground-floor'), true)).toBe('yes');
+      expect(screenMayControl(shows, at('valve', 'kitchen', 'ground-floor'), true)).toBe('yes');
+      // Blinds on the whole ground floor, from a widget for that floor.
+      expect(screenMayControl(shows, at('blind', 'living-room', 'ground-floor'), true)).toBe('yes');
+      // The Victron from Energy now, which shows the whole home.
+      expect(screenMayControl(shows, at('energy', null, null), true)).toBe('yes');
+    });
+
+    it('controls nothing it doesn’t show', () => {
+      expect(screenMayControl(shows, at('light', 'living-room', 'ground-floor'), false)).toBe('no');
+      expect(screenMayControl(shows, at('blind', 'bedroom', 'first-floor'), false)).toBe('no');
+      expect(screenMayControl(shows, at('charger', null, null), false)).toBe('no');
+      expect(screenMayControl([], at('light', 'kitchen', 'ground-floor'), false)).toBe('no');
+      expect(screenMayControl(['not a ref'], at('light', 'kitchen', 'ground-floor'), false)).toBe('no');
+    });
+
+    it('opens a door or gate only once the screen is unlocked', () => {
+      const gate = at('contact', 'garden', 'outside', 'garden-gate');
+      expect(screenMayControl(shows, gate, true)).toBe('unlock_first');
+      expect(screenMayControl(shows, gate, false)).toBe('yes');
+      expect(screenMayControl(shows, { ...gate, device: 'front-door' }, false)).toBe('no');
+    });
+
+    it('names what each view controls', () => {
+      expect(Object.keys(SCREEN_CONTROLS).sort()).toEqual([...HOME_WIDGET_VIEWS].sort());
+      expect(SCREEN_CONTROLS.blinds).not.toContain('valve');
+    });
   });
 });
