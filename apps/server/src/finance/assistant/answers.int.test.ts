@@ -34,6 +34,7 @@ import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor, sessionFor } from '../../test/tokens';
 import { financeApproveProposal, financeCreateProposal } from '../commands/booking';
+import { ANSWERS_ONLY_FROM_OWNER } from '../module';
 
 const t = useTestServer({ seed: true, app: true });
 const kit = financeVatKit(t);
@@ -292,17 +293,18 @@ describe('saving the owner’s answers', () => {
       trigger: 'approval_granted',
       messageId: said.result.id,
     });
-    for (const { dispatchId } of [general, woken]) {
-      const refused = await call(
-        { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId },
-        'finance_propose_answers',
-        {
-          answers: [payment(line, 'for_accountant')],
-        },
-      );
-      expect(refused.isError).toBe(true);
-      expect(refused.body.error.details.code).toBe('owner_only');
-    }
+    const ask = (dispatchId: string) =>
+      call({ dispatchId, agentId: IDS.dusty, burrowId: t.burrowId }, 'finance_propose_answers', {
+        answers: [payment(line, 'for_accountant')],
+      });
+    // Outside the owner's Chat, Finance's tools aren't there at all.
+    expect((await ask(general.dispatchId)).isError).toBe(true);
+    const refused = await ask(woken.dispatchId);
+    // Woken by the yes, Finance is served, and saving is what refuses.
+    expect(refused.body.error, refused.text).toMatchObject({
+      details: { code: 'owner_only' },
+      message: ANSWERS_ONLY_FROM_OWNER,
+    });
     expect(await answerOf(line)).toBeNull();
   });
 });
