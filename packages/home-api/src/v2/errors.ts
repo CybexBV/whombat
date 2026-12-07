@@ -98,8 +98,11 @@ export const HomeError = z.discriminatedUnion('code', [
   }),
   /** The owner removed this person or this way in. */
   z.object({ code: z.literal('removed') }),
-  /** The Home box has as many people, ways in, invites or waiting joins as it keeps. */
-  z.object({ code: z.literal('full'), what: z.enum(['people', 'ways', 'invites', 'joins']) }),
+  /**
+   * The Home box has as many people, ways in, invites or waiting joins as it keeps; or (`boxes`, Whombat's answer to
+   * `boxes.add`) this Whombat links as many Home boxes as it may.
+   */
+  z.object({ code: z.literal('full'), what: z.enum(['people', 'ways', 'invites', 'joins', 'boxes']) }),
   /** The owner can't leave, be removed or lose their role: there is always one owner. */
   z.object({ code: z.literal('only_owner') }),
   /** A sealed tunnel closed, or this Whombat carries as many as it may. */

@@ -287,8 +287,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 117 adds Picnic (Beta) and account+2FA Sign in again on `connections.setSecret` (`PICNIC_MINOR`).
 // Minor 118 adds net salaries for the accountant and own transfers as sure answers (`FINANCE_SALARY_TRANSFER_SURE_MINOR`).
 // Minor 119 adds interactive Picnic product cards with product photos in Chat (`PICNIC_CARDS_MINOR`).
+// Minor 120 adds Home API 2 on Whombat: its own Home calls, sealed tunnels and per-person links (`HOME_V2_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 119 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 120 };
 
 /**
  * Session protocol minor (major 5) for the payments Finance pairs with their invoice by itself: a waiting payment that
@@ -364,6 +365,15 @@ export const HOME_SCREENS_MINOR = 105;
  * Whombat Home's Bring in reads (docs/decisions/home.md). An app offers the upload only to a box at this minor or later.
  */
 export const HOME_IMPORT_UPLOAD_MINOR = 106;
+
+/**
+ * Session protocol minor (major 5) whose box speaks Home API 2 (docs/decisions/home.md): `homeBox.call` at `api.major`
+ * 2 answers the Whombat's own calls (its person's links, the Home boxes waiting on its network, sealed tunnels, the
+ * backups it keeps), a tunnel's sealed pieces go on `homebox:<tunnel>` to the session that opened it, and its links'
+ * changes on its owner's `me:` topic. The apps reach a Home box through a Whombat only from this minor; an older box
+ * speaks 1.x, which a Home box at 2 refuses, so the apps say that Whombat must update.
+ */
+export const HOME_V2_MINOR = 120;
 
 /**
  * Session protocol minor (major 5) for wire-efficiency additions: `home.shell`, `hosts-metrics:<burrowId>` ephemeral

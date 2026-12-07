@@ -46,6 +46,7 @@
     "./home-box": "./src/homeBox/index.ts",
     "./home-box/react": "./src/homeBox/react.ts",
     "./home-box/fake": "./src/homeBox/fake.ts",
+    "./home-box/v2": "./src/homeBox/v2/index.ts",
     "./hosts": "./src/hosts/index.ts",
     "./hosts/react": "./src/hosts/react.ts",
     "./hosts/status": "./src/hosts/status.ts",
