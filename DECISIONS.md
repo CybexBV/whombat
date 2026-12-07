@@ -248,10 +248,13 @@ decision gets a row in the section it belongs to.
 | FIN-2565, FIN-2566 | The phone answers a party's payments as one card, its last answer in one press; “Also for new payments” is a switch beside it, off at first. (`finance.md`) |
 | FIN-2567, FIN-2568 | The phone walks payment groups with the other cards by what they settle, and puts a payment's last answer first. (`finance.md`) |
 | FIN-2569 | The phone's Finance place says what the owner's rules booked lately, with a link to the web where each can be undone. (`finance.md`) |
-| FIN-2620 | The phone draws a payment's answer as the main button only when Whombat knows it: the sure answer, the invoice it pays, a rule or last answer the web would lead with. (`finance.md`) |
+| FIN-2620 | The phone draws a payment's or a party's payments' answer as the main button only when Whombat knows it: the sure answer, the invoice it pays, a rule or last answer. (`finance.md`) |
 | FIN-2621 | The phone's money reads the Overview's sums: Yours to spend across the card with its balance's age and gaps, rough tax estimate named. (`finance.md`) |
 | FIN-2622 | A phone card answering many receipts or payments at once lets the owner open every one first; its count is what the answer sends. (`finance.md`) |
 | FIN-2630 | On the phone, Private for a supplier is offered only where its note says it leaves the supplier's later invoices alone too. (`finance.md`) |
+| FIN-2680 | One document's Private from To do (phone card, web row) sends back the version To do showed; a document changed since refuses it. (`finance.md`) |
+| FIN-2681 | A supplier card starts at Private only when the owner chose it for that supplier elsewhere, never on a guess from Whombat's list. (`finance.md`) |
+| FIN-2682 | Private has one name everywhere, “Private, not for a business”, and its effect on later mail is said in the assistant's words. (`finance.md`) |
 | FIN-2650 | A payment's answer has one name everywhere: the phone's first-person words on the web's buttons and chips, the assistant saying the same in the second person. (`finance.md`) |
 | FIN-2600 | Finance's Dutch calls the owner's accountant *accountant*, never *boekhouder*, on the web, the phone and the box. (`finance.md`) |
 | FIN-2601 | A new business in Settings → Finance starts as B.V. filing VAT returns, as the guided start does, so Save takes what it shows. (`finance.md`) |

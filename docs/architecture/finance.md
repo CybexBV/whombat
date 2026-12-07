@@ -2773,7 +2773,8 @@ the question's place until it posts.
 A `new` dossier without a problem is still being read: it only counts as `reading`. Within a group items go by date,
 undated last, then by key. The counts are of the scope; the group, `reason` and `only` (`bank` from minor 40; `overdue`
 and `deadlines` from `FINANCE_DEADLINES_MINOR`) filters apply after counting, then a page
-by the cursor `group|date|key`. Only the page's items are filled in: the dossier's summary, the business routing leans to
+by the cursor `group|date|key`. Only the page's items are filled in: the dossier's summary (from session minor 108 with
+its `version`, which a row's *Private* sends back so a document changed since refuses it), the business routing leans to
 (`suggestedAdministrationId`: a routing that asks with one candidate it had evidence for), the dossier a possible
 duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts`) and (from session minor 37)
 `canPaysItem` (`booking/pays-item.ts`), (from session minor 36) each draft's main account (`draftAccount`: code and
@@ -4066,7 +4067,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   when empty: *Ready to book* (each with *Book*, and *Book all*, which sends `bookAll: { pressId }` from session minor
   36 with one press id per press, passes over any draft refused with `needs_look` showing its reason on that row, and
   stops at any other refusal such as `look_timeout` or `draft_outdated`, saying how many were booked, which stopped and
-  why), *Questions for you* (the businesses, the suggested one as the main button or else in one *Choose…*, then *Private* on a box at session minor 34 and *Not an invoice* (`dossiersAct` `not_invoice`); a possible
+  why), *Questions for you* (the businesses, the suggested one as the main button or else in one *Choose…*, then *Private, not for a business* on a box at session minor 34, sent at the version the row showed when To do carries it (from minor 108), and *Not an invoice* (`dossiersAct` `not_invoice`); a possible
   copy, whose line says only what the two share (the same
   number and amount and day, or what differs when the amount or the day doesn't match; once their numbers or suppliers,
   compared by name, differ, or a numberless pair's amount or day, only that it may be a copy, `copyModel.ts`) and which
@@ -4175,8 +4176,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   account). From minor 99 the card's line says how many payments wait under it (“3 payments wait for these”). From
   minor 108 a card with a suggestion is one line (“Phone and internet?”, where it comes from, *Use* and *Something
   else*, which opens the choices), a chosen card is one quiet line naming the choice with *Change* until something is
-  booked with it, the choices add *Private* (its line says it also leaves the supplier's next private invoices alone, and
-  a card that suggests it stays open, never folded), and the opened suppliers' section starts with “4 suggestions ready” and *Check and use all*: a list
+  booked with it, the choices add *Private, not for a business* (its line says Whombat also leaves the supplier's next
+  invoices alone when they don't name one of the businesses, and a card that suggests it stays open, never folded; it
+  starts selected only when the owner chose it in another business, `supplierAdvice`, never on a guess from Whombat's
+  list, which starts nothing selected and shows no reason line), and the opened suppliers' section starts with “4 suggestions ready” and *Check and use all*: a list
   of the suggested cards (not *Something else…* or *Private*), ticked, whose *Use 4 suggestions* sends them to
   `finance.supplierChoices` and names any that refused. Before 108 the card shows the choice with *Change* the same way
   but in full. The tab and the overview's bar count each card still waiting as one choice (`todoCountsShown`).
@@ -4527,11 +4530,13 @@ the web's `reviewOrder` (ready rows oldest first, the cards that clear the most,
 then questions before what needs a look, oldest first) and puts the cards the phone can't answer in place after the
 rest; rows only a later statement or document settles stay out, as in the web's walk. The phone answers ready rows
 (`finance.proposalsApprove`, `finance.bookPair`, *Book all* one at a time with one press key, passing over
-`needs_look` and `draft_outdated`), “Which business?” (`finance.dossiersRoute`, `finance.dossiersAct` with `private`
-or `not_invoice`, at the dossier's version read first), a group (`finance.dossiersAnswerGroup`), a supplier's category
-(`finance.supplierChoice`, its hint saying where a suggestion comes from, `suggestedFrom`; *Private* only on a card
-that suggests it or nothing, with a note under the answers that it leaves the supplier's next private invoices alone
-too, and so on a group of one supplier's documents), “How was it paid?”
+`needs_look` and `draft_outdated`), “Which business?” (`finance.dossiersRoute` and `finance.dossiersAct`'s
+`not_invoice` at the dossier's version read first; `private` at the version the card shows, from To do's row, offered
+only when the row carries it, with a note under the answers that Whombat leaves the supplier's next invoices alone when
+they don't name one of the businesses, none for a sale), a group (`finance.dossiersAnswerGroup`), a supplier's category
+(`finance.supplierChoice`, its hint saying where a suggestion comes from, `suggestedFrom`; the card starts at the
+suggestion `supplierAdvice` gives, which leaves out a *Private* only from Whombat's list; *Private* only on a card
+that suggests it or nothing, with that note, and so on a group of one supplier's documents), “How was it paid?”
 (`finance.itemAnswer`, with `itemAnswerChoices`' answers and order from `@whombat/client/finance/review`, the web's
 too: *Business card* first from minor 108, what the owner already said first of all), a business's receipts at once on
 a box from minor 108 (`receiptGroups`: *Business card*, *My own money* or *Cash*, alike as on the web's card, through
@@ -4554,7 +4559,7 @@ invoice it probably pays, `paymentHintFacts`). A payment's first answer is drawn
 Whombat knows it: the sure answer, the invoice it pays, or the party's rule or last answer, but not when the rule held
 this payment back (anything but the payment coming before it), when the last answer was *Decide later*, or once the
 payment's invoice asks (`suggestionKnown`; the card keeps that answer first, `suggestedPlain`); otherwise every answer
-looks the same. Any other card says what it needs and opens on the web. An answer's
+looks the same. A party's payments' card draws its one-press answer by the same rule, read from the group's hint. Any other card says what it needs and opens on the web. An answer's
 `sameWay` or `sameSupplier` offer becomes the next card, and *Yes* sends it back (`finance.bankAnswerSame`,
 `finance.dossiersSameSupplier`). Every answer reads Finance again (`useFinanceChange`); the screen keeps only which cards
 were answered or skipped, for *Previous* and the count.
