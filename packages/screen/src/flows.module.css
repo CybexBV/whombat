@@ -1101,20 +1101,6 @@
   fill-opacity: 0.85;
 }
 
-.revBadge circle {
-  fill: var(--sf);
-  stroke: var(--warn);
-  stroke-width: 1.25;
-}
-
-.revBadge path {
-  fill: none;
-  stroke: var(--on-solid);
-  stroke-width: 1.55;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 @keyframes dash-move {
   from {
     stroke-dashoffset: 12;
@@ -1131,10 +1117,6 @@
 
 :global([data-theme="light"]) .card {
   box-shadow: 0 4px 16px -10px var(--shade);
-}
-
-:global([data-theme="light"]) .revBadge path {
-  stroke: var(--ink);
 }
 
 /* Reduced motion & Settings editor preview */
